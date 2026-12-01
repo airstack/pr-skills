@@ -203,7 +203,8 @@
 #   PR_MERGE_REAP_TIMEOUT, default 180 s, ends a hung reap so RESULT still prints),
 # PR_MERGE_SUITE_STEP_PREFIX (the step-name prefix that means a suite ran),
 # PR_MERGE_HANDOFF (the batch handoff file, default from aos-workspace.sh),
-# and the waits — PR_MERGE_POLL, PR_MERGE_HEAD_WAIT, PR_MERGE_MERGEABLE_WAIT, PR_MERGE_ABSENT_WAIT,
+# and the waits — PR_MERGE_POLL, PR_MERGE_HEAD_WAIT, PR_MERGE_MERGEABLE_WAIT, PR_MERGE_ISSUE_WAIT,
+# PR_MERGE_ABSENT_WAIT,
 # PR_MERGE_CI_TIMEOUT, PR_MERGE_PUSH_RUN_WAIT, PR_MERGE_LABEL_OFF_WAIT, all
 # seconds — plus the two real sleeps behind them,
 # PR_MERGE_POLL_SLEEP (default POLL) and PR_MERGE_SETTLE, which a test sets
@@ -249,6 +250,7 @@ SETTLE="${PR_MERGE_SETTLE:-2}"
 HEAD_WAIT="${PR_MERGE_HEAD_WAIT:-30}"
 # How long GitHub may report mergeable=UNKNOWN (still computing) on the as-is path.
 MERGEABLE_WAIT="${PR_MERGE_MERGEABLE_WAIT:-30}"
+ISSUE_WAIT="${PR_MERGE_ISSUE_WAIT:-3}"
 ABSENT_WAIT="${PR_MERGE_ABSENT_WAIT:-60}"
 CI_TIMEOUT="${PR_MERGE_CI_TIMEOUT:-1800}"
 # How long to wait for the bring-forward's own CI run to exist before
@@ -744,13 +746,13 @@ asis_gate() {  # 0: merge as is; 1: bring forward, ASIS_WHY says why; INSTRUMENT
   read -ra risk <<<"${AOS_MERGE_RISK_PATHS:-}"
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    if grep -qxF -- "$f" <<<"$PR_FILES"; then hit="${hit:+$hit }$f"; continue; fi
+    if grep -qxF -- "$f" <<<"$PR_FILES"; then hit="${hit:+$hit; }a file the PR changes: $f"; continue; fi
     for p in ${risk[@]+"${risk[@]}"}; do
       # shellcheck disable=SC2254 # $p is a pattern on purpose
-      case "$f" in $p) hit="${hit:+$hit }$f"; break ;; esac
+      case "$f" in $p) hit="${hit:+$hit; }a risk path ($p): $f"; break ;; esac
     done
   done <<<"$delta"
-  [ -z "$hit" ] || { ASIS_WHY="$BASE changed $hit since $H0's merge base, a file the PR changes or a risk path"; return 1; }
+  [ -z "$hit" ] || { ASIS_WHY="$BASE changed, since $H0's merge base, $hit"; return 1; }
   note "CI is green on $H0, and none of the $(wc -l <<<"$rows" | tr -d ' ') file(s) $BASE gained since is the PR's or a risk path"
 }
 if [ -z "$BRING_FORWARD" ]; then
@@ -1100,7 +1102,12 @@ if [ "$MSTATE" != "MERGED" ] || [ -z "$MSHA" ]; then
 fi
 OPEN=""
 for issue in $(jq -r '.closingIssuesReferences[]?.number' "$TD/after"); do
-  ist="$(gh issue view "$issue" --json state --jq .state 2>/dev/null)" || ist="unreadable"
+  # GitHub closes a linked issue a few seconds after the merge: read up to 3 times.
+  for try in 1 2 3; do
+    ist="$(gh issue view "$issue" --json state --jq .state 2>/dev/null)" || ist="unreadable"
+    [ "$ist" = "CLOSED" ] || [ "$try" -eq 3 ] && break
+    sleep "$ISSUE_WAIT"
+  done
   [ "$ist" = "CLOSED" ] || OPEN="${OPEN:+$OPEN }#$issue=$ist"
 done
 note "MERGED as $MSHA"

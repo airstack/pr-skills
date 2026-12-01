@@ -348,3 +348,22 @@ def test_a_patch_line_may_name_a_path_with_a_space(env):
     p = run(repo, "--check")
     assert p.returncode == 0, p.stdout
 
+
+
+def test_base_warns_when_the_copy_is_not_the_base_tag(env):
+    up, repo = env
+    for rel, text in V1.items():
+        write(repo, rel, text)
+    write(repo, f"{SK}/pr-b/SKILL.md", "b, from another commit\n")
+    p = run(repo, "--base", "v0.1.0")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert lines(p, "WARN|base-mismatch") == ["WARN|base-mismatch|files=1"]
+    assert p.stdout.index("WARN|base-mismatch") < p.stdout.index("DONE|")
+
+
+def test_base_on_an_exact_copy_does_not_warn(env):
+    up, repo = env
+    for rel, text in V1.items():
+        write(repo, rel, text)
+    p = run(repo, "--base", "v0.1.0")
+    assert p.returncode == 0 and lines(p, "WARN|base-mismatch") == []

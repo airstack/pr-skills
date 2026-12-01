@@ -181,6 +181,19 @@ def test_an_unclosed_closing_issue_is_on_the_result_line(land):
     assert "WARN closing issue(s) not closed: #41=OPEN" in _result(out)
 
 
+def test_a_closing_issue_that_closes_a_moment_later_is_no_warn(land):
+    proc, out, calls, _ = land(issues={"41": ["OPEN", "CLOSED"]})
+    assert proc.returncode == 0, out
+    assert "closing issues closed" in _result(out) and "WARN" not in _result(out)
+    assert sum(c.startswith("gh issue view 41 ") for c in calls) == 2
+
+
+def test_a_closing_issue_still_open_after_every_read_warns(land):
+    proc, out, calls, _ = land(issues={"41": ["OPEN"]})
+    assert "WARN closing issue(s) not closed: #41=OPEN" in _result(out)
+    assert sum(c.startswith("gh issue view 41 ") for c in calls) == 3
+
+
 def test_usage_and_environment_are_exit_2_before_any_read(land, tmp_path):
     env = dict(os.environ)
     env.pop("AOS_AGENT", None)

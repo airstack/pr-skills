@@ -20,6 +20,7 @@ The entry seat for one issue: pick a mode, then run `pr-coordinator` (Land) or `
 ## Ask first
 
 1. Pick the mode:
+   - "implement and land", "fix and land" or "build and land", on one issue: **Build, then land**.
    - "land", "merge", "ship" or "through review": **Land**.
    - "stop at the PR", "build only", "just implement", or a dispatched seat: **Build**.
    - Neither: ask once, first, and wait: "Build only (stop at a ready PR), or land it (review and merge)?"
@@ -28,14 +29,19 @@ The entry seat for one issue: pick a mode, then run `pr-coordinator` (Land) or `
 ## Land
 
 1. Run `../pr-protocol/scripts/board.py show`. With `live=yes`, send the director "land #<n>"
-   (`../pr-protocol/references/active-board.md`, "Finding the director"), tell the user, and stop.
+   (`../pr-protocol/references/active-board.md`, "Finding the director"), tell the user, and stop. In **Build, then
+   land**, run Build steps 1 to 8, send the director the PR to adopt, then run `t3-thread.py done` under T3.
 2. Load `pr-coordinator` with this issue as its queue (its handoff: pr-coordinator, "Handoff", an issue queue).
-   Run its Setup with no monitor yet, then its Stage 1.
+   Run its Setup with no monitor yet, then its Stage 1. In **Build, then land**, skip Stage 1: run Build first
+   (steps 1 to 8), then come back here with that PR, and export the coordinator signature and
+   `AOS_SKILL=pr-coordinator` again.
 3. Arm one monitor on this issue's PRs:
    `AOS_SWEEP_STATE="$(../pr-protocol/scripts/aos-workspace.sh fleet)/sweep-issue-<n>.state"
    ../pr-protocol/scripts/pr-sweep.sh --poll 300 --pr <pr>`. A split opens another PR: restart with one more
    `--pr`, same state file.
-4. Route with Stage 2. Run Stage 3 at the first `READY`.
+4. Route with Stage 2. Run Stage 3 at the first `READY`. In **Build, then land**, this seat is the implementer:
+   every dispatch to it (a BLOCKS, a conflict STOP, a generated-path reopen) is `pr-implementer`, Fix rounds, run
+   here with `AOS_SKILL=pr-implementer` on each post. Review and merge stay with other seats.
 5. On `WATCH-ERROR pr-not-in-sweep:<pr>`, run `gh pr view <pr> --json state`:
    - `OPEN`: restart with `AOS_SWEEP_MAX_PRS` above the open PR count.
    - `CLOSED`: read its last comment and tell the user why.

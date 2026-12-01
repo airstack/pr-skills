@@ -196,7 +196,7 @@ At stand-down:
 - Add a test run to a brief or a seat message beyond what `docs/agents/testing.md`, "Test economy", allows. A red
   that a narrow run let through is CI's to catch at landing; file the selection gap as an issue.
 - Read a PR thread (exceptions: TIMEOUT/SPLIT-ASK, `tail -20` only; QUESTION, the newest comment only).
-- Review, implement, or merge anything yourself.
+- Review, implement, or merge anything yourself. Except: pr-work-on-issue's Build, then land builds its own PR.
 - Trust a subagent's "done": verify the forge state it claims.
 - Resume a dead subagent: re-dispatch fresh from the handoff file.
 - Dispatch without naming model + effort (`docs/agents/pr-seats.md`, "Models and effort").
