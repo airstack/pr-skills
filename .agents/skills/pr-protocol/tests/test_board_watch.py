@@ -90,7 +90,7 @@ def test_normalize_strips_clocks_and_counts():
 
 def test_fingerprint_wakes_on_others_acts_only():
     sweep = [
-        f"EVENT|5|lane-report|lane=a|agent=coord[r|m:e]@box",
+        "EVENT|5|lane-report|lane=a|agent=coord[r|m:e]@box",
         f"EVENT|6|directive|lane=a|agent={DIR}",
         f"EVENT|7|lane-report|lane=a|agent={DIR}",
         "EVENT|8|register|lane=b|agent=coord-b[r|m:e]@box",
