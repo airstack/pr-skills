@@ -1,0 +1,12 @@
+line-length = 120
+# A path named on the command line still obeys `exclude`.
+force-exclude = true
+
+[format]
+# The scripts embed shell and JSON in Python strings; the default would flip their outer quotes.
+quote-style = "preserve"
+# Tests keep their hand formatting. Markdown holds illustration, not source.
+exclude = ["**/tests/**", "**/*.md"]
+
+[lint]
+select = ["F", "E9"]
