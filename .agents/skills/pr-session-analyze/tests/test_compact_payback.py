@@ -16,6 +16,8 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 _spec = importlib.util.spec_from_file_location("compact_payback", SCRIPTS / "compact_payback.py")
 cp = importlib.util.module_from_spec(_spec)
+# A dataclass looks its module up in sys.modules; before Python 3.14 an unregistered one is None there.
+sys.modules["compact_payback"] = cp
 _spec.loader.exec_module(cp)
 
 W = cp.Weights(read=0.05, write=2.0, inp=1.0, out=5.0)
@@ -89,6 +91,7 @@ def test_cli_prints_the_totals(tmp_path: Path):
 def test_digest_weights_price_a_cache_read_as_opus_and_sonnet_5_5_do():
     spec = importlib.util.spec_from_file_location("analyze_fleet", SCRIPTS / "analyze_fleet.py")
     af = importlib.util.module_from_spec(spec)
+    sys.modules.setdefault("analyze_fleet", af)
     spec.loader.exec_module(af)
     sys.path.insert(0, str(SCRIPTS))
     import cost_whatif as cw
