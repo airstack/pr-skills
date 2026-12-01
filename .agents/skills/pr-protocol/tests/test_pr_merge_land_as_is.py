@@ -306,3 +306,14 @@ def test_a_file_list_in_the_callers_environment_is_never_read(land, tmp_path, mo
     proc, out, calls, _ = land(as_is=True, status=[_status(ci="ABSENT", jobs="n/a"), _status(head=H1, ci="SUCCESS")],
                                files=["src/a.py"])  # fmt: skip
     assert proc.returncode == 0 and "no CI run needed" not in out and "gh pr update-branch 7" in calls, out
+
+
+def test_with_asis_ci_the_reason_names_each_cause_apart(land, tmp_path, monkeypatch):
+    _asis_ci(tmp_path, monkeypatch)
+    after_bf = _status(head=H1, ci="SUCCESS")
+    proc, out, _, _ = land(as_is=True, status=[_status(ci="SUCCESS", jobs="4"), after_bf], files=["src/a.py"],
+                           main_delta=["src/a.py", "tests/gates/test_x.py"])  # fmt: skip
+    assert proc.returncode == 0, out
+    assert "a file the PR changes: src/a.py" in out, out
+    assert "a risk path (tests/gates/*): tests/gates/test_x.py" in out, out
+    assert "a file the PR changes: tests/gates" not in out, out

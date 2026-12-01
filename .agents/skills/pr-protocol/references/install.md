@@ -20,8 +20,10 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
    uv run --script /tmp/pr-skills/.agents/skills/pr-protocol/scripts/aos-skills-update.py --tag <tag>
    ```
    It copies every file under `.agents/skills/` at the tag and writes `.aos-pr-skills.lock`. Other repos'
-   skills go in the same directory and stay untouched. A repo that copied the skills by hand passes
-   `--base <the tag it copied>` once instead.
+   skills go in the same directory and stay untouched. A repo whose copy equals a tag byte for byte passes
+   `--base <that tag>` once instead. Any other copy: delete `.agents/skills/pr-*` first and install with `--tag`.
+   `--base` prints `WARN|base-mismatch|files=<n>` when the copy differs from the tag: each such file then reads as
+   a local edit.
 2. Harness skills dir: `mkdir -p .claude && ln -s ../.agents/skills .claude/skills` (remove a real one first).
 3. Add `.agents/skills/pr-*/tests` to pytest, never also via the symlink. No pytest setup:
    `uv run --no-project --with pytest python -m pytest .agents/skills/pr-*/tests`. Tests marked `consumer` check

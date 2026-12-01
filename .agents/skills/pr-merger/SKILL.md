@@ -135,8 +135,9 @@ One line per PR: number, merge sha or refusal reason. Plus: issues closed; `--br
 made a merge; reopens posted; the script's `note` lines; the version PR or report line; deviations (pr-protocol,
 Deviation). Before you report, remove each tree you made (the `release-<date>` tree once its PR is pushed):
 `git worktree remove <tree>` from the primary checkout, never `--force`. A dirty tree or unpushed commits: keep it
-and name it. Name each landed PR that changed `.agents/skills/pr-*`: it needs its sync issue
-(`docs/agents/pr-improve.md`, "Sync"). Under T3, settle your own thread last (pr-protocol `references/harness.md`,
+and name it. A landed PR that changed `.agents/skills/pr-*`: follow the repo's sync rule
+(`docs/agents/pr-improve.md`, "Sync"). A tag bump (the lock's `tag` line moved, no `patch` line added) needs no
+sync issue. A STOP on a red gate: quote each failing test id from the gate output. Under T3, settle your own thread last (pr-protocol `references/harness.md`,
 "Worktree cleanup"). End with nothing running.
 
 ## Context

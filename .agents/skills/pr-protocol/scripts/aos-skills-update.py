@@ -289,6 +289,10 @@ def update(root: Path, upstream: str, lock_path: Path, up: Upstream, tag: str | 
 
     if base_tag:
         base = {p: b for p, (_, b) in up.tree(up.commit(base_tag)).items()}
+        differ = sum(1 for p, b in base.items() if (h := local_blob(root / p)) is not None and h != b)
+        if differ:
+            # Each differing file merges as a local edit: right for real edits, wrong for a copy of another commit.
+            out(f"WARN|base-mismatch|files={differ}")
     elif lk is not None:
         if up.commit(lk.tag) != lk.commit:
             raise Fail(f"tag-moved|tag={lk.tag} lock={lk.commit} upstream={up.commit(lk.tag)}")

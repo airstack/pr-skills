@@ -74,7 +74,14 @@ if args[:2] == ["pr", "merge"]:
         refuse("Pull request Head sha does not match the expected value")
     sys.exit(state.get("merge_rc", 0))
 if args[:2] == ["issue", "view"]:
-    sys.stdout.write(state["issues"].get(args[2], "OPEN")); sys.exit(0)
+    # A list is one answer per read: GitHub closes a linked issue a few seconds after the merge.
+    seq = state["issues"].get(args[2], "OPEN")
+    if isinstance(seq, list):
+        s = seq.pop(0) if len(seq) > 1 else seq[0]
+        state["issues"][args[2]] = seq; save()
+    else:
+        s = seq
+    sys.stdout.write(s); sys.exit(0)
 if args[:2] == ["run", "view"]:
     sys.stdout.write(state.get("log_failed", "")); sys.exit(0)
 if args[:2] == ["run", "rerun"]:
@@ -285,6 +292,7 @@ def land(tmp_path):
                    FAKE_SCOPE_OUT=scope_out, FAKE_SCOPE_RC=str(scope_rc),
                    PR_MERGE_POLL="1", PR_MERGE_HEAD_WAIT=head_wait,
                    PR_MERGE_MERGEABLE_WAIT="2",
+                   PR_MERGE_ISSUE_WAIT="0",
                    PR_MERGE_PUSH_RUN_WAIT=push_run_wait,
                    PR_MERGE_LABEL_OFF_WAIT="2",
                    PR_MERGE_ABSENT_WAIT="1", PR_MERGE_CI_TIMEOUT="6",
