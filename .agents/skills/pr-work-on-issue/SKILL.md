@@ -30,7 +30,7 @@ The entry seat for one issue: pick a mode, then run `pr-coordinator` (Land) or `
 
 1. Run `../pr-protocol/scripts/board.py show`. With `live=yes`, send the director "land #<n>"
    (`../pr-protocol/references/active-board.md`, "Finding the director"), tell the user, and stop. In **Build, then
-   land**, run Build instead: its Hold step 1 sends the PR to the director. Stop there.
+   land**, run Build steps 1 to 8, send the director the PR to adopt, then run `t3-thread.py done` under T3.
 2. Load `pr-coordinator` with this issue as its queue (its handoff: pr-coordinator, "Handoff", an issue queue).
    Run its Setup with no monitor yet, then its Stage 1. In **Build, then land**, skip Stage 1: run Build first
    (steps 1 to 8), then come back here with that PR, and export the coordinator signature and
