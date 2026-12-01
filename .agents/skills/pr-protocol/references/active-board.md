@@ -1,0 +1,79 @@
+# Active board
+
+Contents: Find it · The body · Comments · Labels · The merge turn ·
+Rotation · Finding the director. Scripts are in `scripts/`.
+
+The board is the director's channel to the lanes: one open issue labeled
+`active-board`, a new one each day. A closed board's last comment is that
+day's report.
+
+**Find it** with `scripts/board.py show` (pointer `.aos/active-board` in
+the primary checkout, else the open `active-board` issue). It prints:
+
+```
+BOARD|<n>|opened=<date>|rotate=due|no|director=<signature>|thread=<t3 thread id>|heartbeat_m=<m>|live=yes|no
+```
+
+`BOARD|none`: no board. `live=yes`: a director claim stands and its
+heartbeat (body line 1) is ≤30 minutes old. `board.py watch` beats for the
+director while it touched the board in the last hour.
+
+**The body** is the director's: heartbeat line, then Plan (`board.py plan`,
+`board.py heartbeat`). Others only read it.
+
+**Comments** are tagged acts (`aos-tag.sh <board> <action>`):
+
+| action | posted by | fields | means |
+| :--- | :--- | :--- | :--- |
+| `director-claim` | director | — | newest claim stands; an older claimant stands down. Body: `t3: thread=<id>` under T3 |
+| `register` | coordinator | `lane` | runs the lane; newest per lane stands. Body: `t3: thread=<id>` under T3 |
+| `directive` | director | `lane` (`all` = every lane) | start, drop, hold or merge, and why. Say what moved, not what remains |
+| `lane-report` | coordinator | `lane` | what changed. Last line: `followups: #n, #m` or `followups: none` |
+| `design-done` | designer | — | the issue, and the spec PR or decision comment id |
+| `stand-down` | any seat | `lane` (optional) | nulls the same agent's claim or lane registration. The director's lane stand-down clears that lane's seat, whoever holds it |
+
+`board.py sweep` (director) and `board.py inbox --lane <x>` (coordinator)
+print acts newer than the seat's last `board.py ack`, ending `MARK|<id>`. Ack
+that id as the tick's last step. The watch never acks.
+
+**Labels:**
+
+| label | written by | means |
+| :--- | :--- | :--- |
+| `ready` | director only | scheduled: the lane may start it |
+| `lane:<x>` | director on issues and on PRs it hands to a lane; the coordinator on PRs it opens | which lane owns it |
+| `active-board` | director | the open board: one issue each day |
+| `design-wanted` | triage adds it; the director removes it when it accepts a design | needs a design before anyone builds it |
+| `held` | director only | do not start or merge until the board says so. `pr-sweep.sh` shows a held READY PR as `HELD` |
+| `off-board` | the director, for the owner (`board.py offboard <n>`) | the sweep skips it until the label is removed |
+
+**The merge turn.** `board.py merge-turn`: one turn per machine. Take it, naming the batch's PRs, before dispatching a
+merger; release it when the merger reports. A `take` from the holder's lane renews it (any signature: the merger renews
+between PRs) and adds its `--prs`; a merger never releases it. The merger renews with `take --renew`, which never takes
+a turn its lane lost (`MERGE-TURN|lost`). A `take` or `wait` from another lane joins a FIFO queue, once per lane; a
+freed turn passes to the queue's head. The turn frees itself 15 minutes (`AOS_MERGE_TURN_GRACE_M`) after the last named
+PR merged or closed, when no renewal came in those 15 minutes either. A turn passed to the queue's head frees 10 minutes
+(`AOS_MERGE_TURN_TAKE_M`) after the pass when the head never takes it. Older than 120 minutes is stale, and so is a
+queued request; the director releases a dead holder's turn with `--force`.
+
+An issue is taken when an open PR body links it (`references/tags.md`, "Issue claims").
+
+**Rotation.** On `rotate=due` the director runs `board.py open` (new board,
+Plan carried, report posted, old closed). `inbox` prints
+`ROTATED|<old>|<new>`; the coordinator registers again (the roster falls back
+to the old board's registrations until then).
+
+## Finding the director
+
+A coordinator or designer checks at setup, unless a director launched it.
+Subagents never check. `pr-work-on-issue` runs steps 1 and 2 only.
+
+1. Run `board.py show`.
+2. `live=yes`: under T3, send urgent news to its `thread=` with
+   `t3_thread_send`, `mode: auto`. Post it on the board too.
+3. `live=no` or `BOARD|none`, under T3: ask the user once, "No live
+   director on the active board. Start one?" On yes, `t3_thread_launch` a
+   thread titled with the text after `TITLE|mode=<m>|` from
+   `scripts/board.py title director`, message `Use the pr-director skill.`
+   Never start one without asking.
+4. `live=no`, no T3: say so in your report and continue.

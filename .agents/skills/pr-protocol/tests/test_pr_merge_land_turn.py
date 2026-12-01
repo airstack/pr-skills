@@ -1,0 +1,155 @@
+"""`pr-merge-land.sh --lane <x>`: the merge-turn renew runs before any write and
+decides by board.py's exit code (#2964). No `--lane`: a `merge-turn show` read
+that STOPs on a turn another lane holds (#4072)."""
+from __future__ import annotations
+
+from merge_land_harness import H0, _result, _status
+
+AS_IS = [_status()]
+
+
+def _writes(calls):
+    return [c for c in calls if c.startswith(("gh pr merge", "gh pr update-branch", "gh pr edit", "tag "))]
+
+
+def test_a_lost_turn_stops_before_any_write(land):
+    proc, out, calls, handoff = land("--lane", "apps", as_is=True, status=AS_IS,
+                                     board=(1, "MERGE-TURN|lost|lane=apps|now=lane=platform"))
+    assert proc.returncode == 1, out
+    assert _result(out).startswith("RESULT: STOP"), out
+    assert "MERGE-TURN|lost|lane=apps|now=lane=platform" in _result(out), out
+    assert "this run made no write" in _result(out), out
+    assert "board merge-turn take --lane apps --renew --prs 7" in calls, calls
+    assert not _writes(calls), calls
+    assert not [c for c in calls if c.startswith("status")], "the renew runs before step 1"
+    assert "STOP" in handoff.read_text()
+
+
+def test_a_lost_turn_stops_the_bring_forward_path_too(land):
+    proc, out, calls, _ = land("--lane", "apps", board=(1, "MERGE-TURN|busy|lane=platform|agent=a|age_m=3|queued=1"))
+    assert proc.returncode == 1, out
+    assert not _writes(calls), calls
+
+
+def test_the_exit_code_decides_not_the_text(land):
+    # A taken line with exit 1 still stops; exit 2 is INSTRUMENT.
+    proc, out, calls, _ = land("--lane", "apps", as_is=True, status=AS_IS,
+                               board=(1, "MERGE-TURN|taken|lane=apps"))
+    assert proc.returncode == 1, out
+    assert not _writes(calls), calls
+    proc, out, calls, _ = land("--lane", "apps", as_is=True, status=AS_IS,
+                               board=(2, "INSTRUMENT|merge-turn take: OSError: x"))
+    assert proc.returncode == 2, out
+    assert _result(out).startswith("RESULT: INSTRUMENT") and "INSTRUMENT|merge-turn" in _result(out), out
+    assert not _writes(calls), calls
+
+
+def test_a_taken_turn_lands(land):
+    proc, out, calls, _ = land("--lane", "apps", as_is=True, status=AS_IS,
+                               board=(0, "MERGE-TURN|taken|lane=apps"))
+    assert proc.returncode == 0, out
+    renew = calls.index("board merge-turn take --lane apps --renew --prs 7")
+    assert renew < calls.index("status"), "the renew runs before step 1"
+    assert f"gh pr merge 7 --merge --match-head-commit {H0}" in calls, calls
+
+
+HELD_B = "MERGE-TURN|held|lane=b|agent=co-b[r|m:e]@box|thread=T-b|prs=9|age_m=3|stale=no"
+
+
+def test_a_lane_run_stops_while_another_lane_holds_the_turn(land):
+    # Lane b holds the turn: board.py's renew for lane a answers `lost`, exit 1.
+    proc, out, calls, _ = land("--lane", "a", as_is=True, status=AS_IS,
+                               board=(1, "MERGE-TURN|lost|lane=a|now=lane=b"))
+    assert proc.returncode == 1, out
+    assert _result(out).startswith("RESULT: STOP"), out
+    assert not _writes(calls), calls
+
+
+def test_no_lane_stops_while_a_lane_holds_the_turn(land):
+    proc, out, calls, handoff = land(as_is=True, status=AS_IS, board=(0, HELD_B + "|free=no"))
+    assert proc.returncode == 1, out
+    assert _result(out).startswith("RESULT: STOP"), out
+    assert "another lane holds the merge turn" in _result(out) and "lane=b" in _result(out), out
+    assert "this run made no write" in _result(out), out
+    assert "board merge-turn show" in calls, calls
+    assert not [c for c in calls if c.startswith("board merge-turn take")], "no --lane never takes"
+    assert not _writes(calls), calls
+    assert not [c for c in calls if c.startswith("status")], "the read runs before step 1"
+    assert "STOP" in handoff.read_text()
+
+
+def test_no_lane_stops_on_the_bring_forward_path_too(land):
+    proc, out, calls, _ = land(board=(0, HELD_B + "|free=no"))
+    assert proc.returncode == 1, out
+    assert not _writes(calls), calls
+
+
+def test_no_lane_lands_on_a_free_turn(land):
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, board=(0, "MERGE-TURN|free\nMERGE-QUEUE|none"))
+    assert proc.returncode == 0, out
+    assert calls.index("board merge-turn show") < calls.index("status"), "the read runs before step 1"
+    assert f"gh pr merge 7 --merge --match-head-commit {H0}" in calls, calls
+
+
+def test_no_lane_lands_on_a_stale_or_freed_turn(land):
+    for line in (HELD_B.replace("stale=no", "stale=yes") + "|free=yes", HELD_B + "|free=yes"):
+        proc, out, calls, _ = land(as_is=True, status=AS_IS, board=(0, line))
+        assert proc.returncode == 0, out
+        assert f"gh pr merge 7 --merge --match-head-commit {H0}" in calls, calls
+
+
+def test_no_lane_unreadable_show_is_instrument(land):
+    for board in ((2, "INSTRUMENT|merge-turn show: OSError: x"), (0, "MERGE-TURN|taken|lane=x")):
+        proc, out, calls, _ = land(as_is=True, status=AS_IS, board=board)
+        assert proc.returncode == 2, out
+        assert _result(out).startswith("RESULT: INSTRUMENT"), out
+        assert board[1] in _result(out), "the RESULT line names the cause"
+        assert not _writes(calls), calls
+
+
+def test_lane_without_a_value_is_misinvoked(land):
+    proc, out, calls, handoff = land("--lane", as_is=True, status=AS_IS)
+    assert proc.returncode == 2, out
+    assert "--lane takes a lane name" in _result(out)
+    assert not [c for c in calls if c.startswith(("board ", "gh pr merge"))], calls
+    assert not handoff.exists(), "a misinvocation is no batch outcome"
+
+
+def test_lane_never_takes_the_next_flag_as_its_value(land):
+    proc, out, calls, handoff = land("--lane", "--resume", as_is=True, status=AS_IS)
+    assert proc.returncode == 2, out
+    assert "--lane takes a lane name" in _result(out), out
+    assert not [c for c in calls if c.startswith(("board ", "gh pr merge"))], calls
+    assert not handoff.exists(), "a misinvocation is no batch outcome"
+
+
+def test_gate_never_takes_the_next_flag_as_its_command(land):
+    proc, out, calls, handoff = land("--gate", "--resume", as_is=True, status=AS_IS)
+    assert proc.returncode == 2, out
+    assert "--gate takes a command" in _result(out), out
+    assert not [c for c in calls if c.startswith("gh pr merge")], calls
+    assert not handoff.exists(), "a misinvocation is no batch outcome"
+
+
+QUEUED_B = "MERGE-QUEUE|1|lane=b|agent=co-b[r|m:e]@box|prs=9|age_m=2"
+
+
+def test_no_lane_stops_on_a_free_turn_while_a_lane_is_queued(land):
+    # `show` never settles: a free turn passes to the queue's head only on the
+    # next take, so a no-lane run must not jump the queued lane (#4107).
+    for turn in ("MERGE-TURN|free", HELD_B + "|free=yes"):
+        proc, out, calls, handoff = land(as_is=True, status=AS_IS, board=(0, f"{turn}\n{QUEUED_B}"))
+        assert proc.returncode == 1, out
+        assert _result(out).startswith("RESULT: STOP"), out
+        assert "another lane waits in the merge-turn queue" in _result(out) and "lane=b" in _result(out), out
+        assert "this run made no write" in _result(out), out
+        assert not [c for c in calls if c.startswith("board merge-turn take")], "no --lane never takes"
+        assert not _writes(calls), calls
+        assert not [c for c in calls if c.startswith("status")], "the read runs before step 1"
+        assert "STOP" in handoff.read_text()
+
+
+def test_no_lane_lands_on_a_freed_turn_with_an_empty_queue(land):
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, board=(0, HELD_B + "|free=yes\nMERGE-QUEUE|none"))
+    assert proc.returncode == 0, out
+    assert f"gh pr merge 7 --merge --match-head-commit {H0}" in calls, calls
