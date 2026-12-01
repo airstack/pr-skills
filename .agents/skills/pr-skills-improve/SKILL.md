@@ -42,8 +42,8 @@ Give each target one disposition (`references/run.md`, "Dispositions"). For each
 1. Prove the claim with one command at `origin/main`. For a model or effort change, use
    `../pr-session-analyze/scripts/cost_whatif.py`.
 2. Edit the one file that owns the fact; point to it elsewhere.
-   A file the skills lock lists (`.aos-pr-skills.lock`, or the file `AOS_SKILLS_LOCK` names) is upstream's. Read
-   `AOS_SKILLS_LOCAL_EDITS` in `.aos-pr-skills.env`:
+   A file the skills lock lists (`.aos-pr-skills.lock`, or the file `AOS_SKILLS_LOCK` names), or a new file in a
+   skill dir that holds one, is upstream's. Read `AOS_SKILLS_LOCAL_EDITS`: the environment, else `.aos-pr-skills.env`:
    - `no`: never edit it here. File the change as an issue on `AOS_SKILLS_UPSTREAM` (pr-protocol
      `references/install.md`, "Write .aos-pr-skills.env"), with the evidence, and log it under Handed off. An
      urgent fix also takes a `patch` line (pr-protocol `references/install.md`, "Make local edits").

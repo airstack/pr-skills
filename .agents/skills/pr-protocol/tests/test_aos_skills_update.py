@@ -322,3 +322,29 @@ def test_a_slow_ls_remote_warns_instead_of_crashing(env, tmp_path, monkeypatch):
     u = mod.Upstream.__new__(mod.Upstream)
     u.url = str(up)
     assert u.remote_newest() is None
+
+
+def test_strict_check_sees_an_added_file_through_a_symlinked_skills_dir(env):
+    up, repo = env
+    strict(repo)
+    run(repo, "--tag", "v0.2.0")
+    (repo / "real").mkdir()
+    (repo / SK).rename(repo / "real" / "skills")
+    (repo / SK).symlink_to(Path("..") / "real" / "skills")
+    write(repo, "real/skills/pr-b/extra.md", "added\n")
+    git(repo, "add", "-A")
+    p = run(repo, "--check")
+    assert p.returncode == 1, p.stdout
+    assert lines(p, "LOCAL|") == [f"LOCAL|path={SK}/pr-b/extra.md state=added"]
+
+
+def test_a_patch_line_may_name_a_path_with_a_space(env):
+    up, repo = env
+    strict(repo)
+    run(repo, "--tag", "v0.2.0")
+    write(repo, f"{SK}/pr-b/new file.md", "urgent\n")
+    with (repo / ".aos-pr-skills.lock").open("a") as f:
+        f.write(f"patch {SK}/pr-b/new file.md https://example.invalid/pull/3\n")
+    p = run(repo, "--check")
+    assert p.returncode == 0, p.stdout
+

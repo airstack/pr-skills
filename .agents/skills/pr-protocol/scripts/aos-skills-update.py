@@ -17,7 +17,7 @@ The lock holds `upstream`, `tag`, `commit`, one `file <blob> <path>` line per up
 the working file, upstream: the new tag), keeps files the lock does not list, and drops every patch line.
 
 Output, one fact per line: UPDATED|, REMOVED|, LOCAL|, CONFLICT|, PATCH|, BEHIND|, DONE|, WARN|, ERROR|.
-Exit: 0 done; 1 a conflict, or under strict mode an edit with no patch line; 2 an error.
+Exit: 0 done; 1 a conflict, or under strict mode an edit or added file with no patch line; 2 an error.
 """
 
 from __future__ import annotations
@@ -81,7 +81,7 @@ class Lock:
                 setattr(lk, key, rest.strip())
             elif key == "file" and len(parts := rest.split(" ", 1)) == 2:
                 lk.files[parts[1]] = parts[0]
-            elif key == "patch" and len(parts := rest.split(" ", 1)) == 2:
+            elif key == "patch" and len(parts := rest.rsplit(" ", 1)) == 2:
                 lk.patches[parts[0]] = parts[1].strip()
             else:
                 raise Fail(f"bad-lock|path={path} line={n}")
@@ -230,10 +230,22 @@ def settings(root: Path) -> tuple[dict[str, str], str, Path, bool]:
 def added_files(root: Path, lk: Lock) -> list[str]:
     """Files git tracks, or would track, inside a skill dir the lock lists files in, that the lock does not list."""
     skills = sorted({"/".join(p.split("/")[:3]) for p in lk.files if p.count("/") >= 3})
-    if not skills:
-        return []
-    p = git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *skills, cwd=root)
-    return sorted({f for f in p.stdout.split("\0") if f and f not in lk.files and (root / f).exists()})
+    real_root = root.resolve()
+    found: set[str] = set()
+    for skill in skills:
+        # git does not follow a pathspec through a symlink: ask for the real dir, then map back.
+        try:
+            real = (root / skill).resolve().relative_to(real_root).as_posix()
+        except ValueError:
+            out(f"WARN|skill-dir-outside-repo path={skill}")
+            continue
+        p = git("--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", real,
+                cwd=root)  # fmt: skip
+        for f in filter(None, p.stdout.split("\0")):
+            path = skill + f[len(real) :]
+            if path not in lk.files and (root / path).exists():
+                found.add(path)
+    return sorted(found)
 
 
 def check(root: Path, upstream: str, lock_path: Path, strict: bool, up: Upstream) -> int:
