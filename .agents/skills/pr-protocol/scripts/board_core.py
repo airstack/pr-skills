@@ -17,6 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import aos_env  # noqa: E402
+
 PR_SWEEP = os.environ.get("AOS_PR_SWEEP_SH") or str(HERE / "pr-sweep.sh")
 COLLISION = os.environ.get("AOS_COLLISION_SH") or str(HERE / "collision-matrix.sh")
 

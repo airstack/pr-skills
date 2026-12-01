@@ -8,7 +8,8 @@
 Run it from the consumer repo. It reads `.aos-pr-skills.env` (aos_env.py says which one):
   AOS_SKILLS_UPSTREAM     `owner/repo` on GitHub, or a git URL or path; default airstack/pr-skills
   AOS_SKILLS_LOCK         the lock file, relative to the repo root; default .aos-pr-skills.lock
-  AOS_SKILLS_LOCAL_EDITS  `yes` (default) or `no`; `no` makes --check fail on an edit with no patch line
+  AOS_SKILLS_LOCAL_EDITS  `yes` (default) or `no`; `no` makes --check fail on an edit, or a file added in an
+                          upstream skill dir, with no patch line
 The upstream cache is a bare clone in the fleet dir (AOS_DIR).
 
 The lock holds `upstream`, `tag`, `commit`, one `file <blob> <path>` line per upstream file, and the
@@ -40,6 +41,7 @@ DEFAULT_UPSTREAM = "airstack/pr-skills"
 DEFAULT_LOCK = ".aos-pr-skills.lock"
 HEADER = "# Written by aos-skills-update.py. Edit only patch lines: patch <path> <upstream PR or issue url>.\n"
 TAG = re.compile(r"^v\d+(\.\d+)*$")
+LS_REMOTE_TIMEOUT = 30
 
 
 class Fail(Exception):
@@ -153,8 +155,11 @@ class Upstream:
         return tags[0]
 
     def remote_newest(self) -> str | None:
-        p = subprocess.run(["git", "ls-remote", "--tags", "--refs", self.url], capture_output=True, text=True,
-                           timeout=30)  # fmt: skip
+        try:
+            p = subprocess.run(["git", "ls-remote", "--tags", "--refs", self.url], capture_output=True, text=True,
+                               timeout=LS_REMOTE_TIMEOUT)  # fmt: skip
+        except (subprocess.TimeoutExpired, OSError):
+            return None
         if p.returncode != 0:
             return None
         tags = [ln.rsplit("refs/tags/", 1)[-1] for ln in p.stdout.splitlines()]
@@ -222,6 +227,15 @@ def settings(root: Path) -> tuple[dict[str, str], str, Path, bool]:
     return cfg, upstream, lock, strict
 
 
+def added_files(root: Path, lk: Lock) -> list[str]:
+    """Files git tracks, or would track, inside a skill dir the lock lists files in, that the lock does not list."""
+    skills = sorted({"/".join(p.split("/")[:3]) for p in lk.files if p.count("/") >= 3})
+    if not skills:
+        return []
+    p = git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *skills, cwd=root)
+    return sorted({f for f in p.stdout.split("\0") if f and f not in lk.files and (root / f).exists()})
+
+
 def check(root: Path, upstream: str, lock_path: Path, strict: bool, up: Upstream) -> int:
     lk = Lock.read(lock_path)
     if lk is None:
@@ -236,6 +250,13 @@ def check(root: Path, upstream: str, lock_path: Path, strict: bool, up: Upstream
             continue
         out(f"LOCAL|path={path}" + (" state=deleted" if have is None else ""))
         bad += 1
+    if strict:
+        for path in added_files(root, lk):
+            if path in lk.patches:
+                out(f"PATCH|path={path} url={lk.patches[path]}")
+                continue
+            out(f"LOCAL|path={path} state=added")
+            bad += 1
     newest = up.remote_newest()
     if newest is None:
         out(f"WARN|upstream-unreachable url={up.url}")

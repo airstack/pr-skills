@@ -30,6 +30,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import aos_env  # noqa: E402
+
 SKILLS = Path(os.environ.get("AOS_SKILLS_DIR") or HERE.parents[1])
 VERSION = 1
 TAIL_BYTES = 256 * 1024

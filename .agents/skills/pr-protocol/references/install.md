@@ -50,8 +50,10 @@ when a newer tag exists. Under `AOS_SKILLS_LOCAL_EDITS="no"` it exits 1 on a `LO
 
 - **Default (`AOS_SKILLS_LOCAL_EDITS="yes"`):** edit any upstream file. The next update merges it three ways
   against the locked tag. A file you add under `.agents/skills/` is yours: the tool never reads or touches it.
-- **Strict (`"no"`):** every change goes upstream first. For an urgent fix, edit the file and add
-  `patch <path> <upstream PR or issue url>` to the lock. `--check` allows it until the next update drops the line.
+- **Strict (`"no"`):** every change goes upstream first, and so does a new file inside an upstream skill's
+  directory (`LOCAL|... state=added`). Your own skills go in their own directories. For an urgent fix, edit or add
+  the file and add `patch <path> <upstream PR or issue url>` to the lock. `--check` allows it until the next update
+  drops the line.
 - To offer a change upstream, open an issue on the upstream repo.
 
 ## Write .aos-pr-skills.env
@@ -64,7 +66,7 @@ check and label names must have none.
 | :--- | :--- |
 | `AOS_SKILLS_UPSTREAM` | optional: `aos-skills-update.py` source, `owner/repo` on GitHub or a git URL or path; default `airstack/pr-skills` |
 | `AOS_SKILLS_LOCK` | optional: the lock file, relative to the repo root; default `.aos-pr-skills.lock` |
-| `AOS_SKILLS_LOCAL_EDITS` | optional: `yes` (default) or `no`; `no` makes `aos-skills-update.py --check` exit 1 on an edit with no patch line, and refuses an ignored env file or lock |
+| `AOS_SKILLS_LOCAL_EDITS` | optional: `yes` (default) or `no`; `no` makes `aos-skills-update.py --check` exit 1 on an edit or an added file with no patch line, and refuses an ignored env file or lock |
 | `AOS_DIR` | optional: the machine-local fleet dir (workspaces, board, seats, reports, upstream cache), relative to the primary checkout or absolute; default `.aos` |
 | `AOS_CI_CHECKS_DEFAULT` | checks `ci-signoff` starts; `--bring-forward` waits on them; `aos-status.sh` reads red or running as not ready (absent passes). Never required in branch protection (a default landing runs no CI) |
 | `AOS_VERIFY_CMD` | `--bring-forward` pre-merge verify, called with `<pr> <head>`; not on PATH = every landing refused |

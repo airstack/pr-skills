@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -255,3 +256,69 @@ def test_an_executable_upstream_file_stays_executable(env):
     git(up, "tag", "v0.3.0")
     run(repo, "--tag", "v0.3.0")
     assert (repo / f"{SK}/pr-b/run.sh").stat().st_mode & 0o111
+
+
+def strict(repo: Path) -> None:
+    env = repo / ".aos-pr-skills.env"
+    env.write_text(env.read_text() + 'AOS_SKILLS_LOCAL_EDITS="no"\n')
+
+
+def test_strict_check_fails_on_a_file_added_in_an_upstream_skill(env):
+    up, repo = env
+    strict(repo)
+    run(repo, "--tag", "v0.2.0")
+    write(repo, f"{SK}/pr-b/extra.md", "added here\n")
+    p = run(repo, "--check")
+    assert p.returncode == 1, p.stdout
+    assert lines(p, "LOCAL|") == [f"LOCAL|path={SK}/pr-b/extra.md state=added"]
+
+
+def test_strict_check_ignores_ignored_files_and_the_consumers_own_skills(env):
+    up, repo = env
+    strict(repo)
+    run(repo, "--tag", "v0.2.0")
+    (repo / ".gitignore").write_text("__pycache__/\n")
+    write(repo, f"{SK}/pr-b/__pycache__/x.pyc", "bytes\n")
+    write(repo, f"{SK}/my-skill/SKILL.md", "ours\n")
+    p = run(repo, "--check")
+    assert p.returncode == 0, p.stdout
+    assert lines(p, "LOCAL|") == []
+
+
+def test_strict_check_allows_an_added_file_with_a_patch_line(env):
+    up, repo = env
+    strict(repo)
+    run(repo, "--tag", "v0.2.0")
+    write(repo, f"{SK}/pr-b/extra.md", "urgent\n")
+    with (repo / ".aos-pr-skills.lock").open("a") as f:
+        f.write(f"patch {SK}/pr-b/extra.md https://example.invalid/pull/2\n")
+    p = run(repo, "--check")
+    assert p.returncode == 0, p.stdout
+    assert lines(p, "PATCH|") == [f"PATCH|path={SK}/pr-b/extra.md url=https://example.invalid/pull/2"]
+
+
+def test_the_default_mode_does_not_report_an_added_file(env):
+    up, repo = env
+    run(repo, "--tag", "v0.2.0")
+    write(repo, f"{SK}/pr-b/extra.md", "ours\n")
+    p = run(repo, "--check")
+    assert p.returncode == 0 and lines(p, "LOCAL|") == []
+
+
+def test_a_slow_ls_remote_warns_instead_of_crashing(env, tmp_path, monkeypatch):
+    import importlib.util
+
+    up, repo = env
+    spec = importlib.util.spec_from_file_location("aos_skills_update", TOOL)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["aos_skills_update"] = mod
+    spec.loader.exec_module(mod)
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    (stub / "git").write_text("#!/bin/sh\nsleep 5\n")
+    (stub / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stub}:{os.environ['PATH']}")
+    monkeypatch.setattr(mod, "LS_REMOTE_TIMEOUT", 0.2)
+    u = mod.Upstream.__new__(mod.Upstream)
+    u.url = str(up)
+    assert u.remote_newest() is None
