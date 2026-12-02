@@ -2,9 +2,13 @@
 
 - Stop a seat with the harness's stop tool (Claude Code: `TaskStop`).
 - Export each role variable in every shell call that needs it.
-- **Long watches.** A background command stops at the harness's longest timeout: 2 h under Claude Code. A watch
-  script (`pr-sweep.sh`, `pr-thread-watch.sh`) runs at that timeout and is re-armed by its skill. `board.py watch`
-  ends on its own heartbeat (pr-director `references/seats.md`, "The watch").
+- **Long watches.** A background command stops at the harness's longest timeout: 2 h under Claude Code. Run a
+  watch script (`pr-sweep.sh`, `pr-thread-watch.sh`) at that timeout. With `--poll`, it ends on its own first, at
+  `--lifetime-m` minutes (default 115). Its last line is then `WATCH-END|rearm|state=<file>`.
+  1. On that line, run the same command again in the background, as a tracked task. Never use `nohup`.
+  2. The harness stopped it with no such line: arm it again the same way.
+
+  `board.py watch` ends on its own heartbeat (pr-director `references/seats.md`, "The watch").
 - **Reading a script's lines.** A wrapper on `PATH` (a `uv` shim, a spinner) can print a carriage return on stderr
   ahead of a script's first line. Trim each line before you match it, and decide by the exit code where the script
   gives one.

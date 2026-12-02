@@ -7,7 +7,8 @@ Contents: Watching · Lifecycle · Coordinator sweep. Core rules: `SKILL.md`.
 - One PR: `scripts/pr-thread-watch.sh --poll 60 <pr>`. The coordinator's queue: `scripts/pr-sweep.sh`.
 - No event-stream monitor: run the thread watch in the background with `--until-change --state <file>`; it exits on
   its first new line. Restart it after each wake with the same state file.
-- The sweep never exits. Pair it with a background command that exits on the watch file's first new line.
+- The sweep exits only on `WATCH-END|rearm` (`references/harness.md`, "Long watches"). Pair it with a background
+  command that exits on the watch file's first new line.
 - Under T3, a top-level thread may use `watch_pull_request` when `references/harness.md`, "Watching under T3", allows
   it.
 
