@@ -51,12 +51,17 @@ A decision you cannot make goes in your report as NEEDS_CONTEXT, never on the th
 Post every act with `../pr-protocol/scripts/aos-tag.sh <pr> <action> --body-file <f>` (`--head`, `--ids`).
 
 1. Post `action=hold` before touching anything.
-2. Fix, rerun the Build step 4 checks, and push. A defect this PR's own change caused goes in a separate commit
+2. `git switch <the PR's branch>` ("Resumed turns", below).
+3. Fix, rerun the Build step 4 checks, and push. A defect this PR's own change caused goes in a separate commit
    that names that change.
-3. Post `action=finding-ack` with `ids=` (the forge comment ids you answered) and `head=`.
-4. Post `action=hold-clear` with `head=`.
+4. Post `action=finding-ack` with `ids=` (the forge comment ids you answered) and `head=`.
+5. Post `action=hold-clear` with `head=`.
 
 Ack a reviewer's fix commit only after reading its diff; name its sha. Every `head=` is `git rev-parse HEAD`, pasted.
+
+**Resumed turns.** Your last turn ended detached ("Stop"). Before any commit in a resumed turn (a fix round, a
+conflict merge, a stack base merge), run `git switch <the PR's branch>`. When git says another worktree holds the
+branch, stop and say so: that seat owns the PR.
 
 Never merge another PR's branch into yours, except a stacked PR's own base (before you build, and for a conflict).
 
@@ -89,13 +94,16 @@ done, head, next step, open questions.
 After a seat notice (past `aos-compact-at`):
 - At ready or the end of a fix round: do not compact. Add `context=<n>k over-compact-at` to your stop line; the next
   round goes to a fresh implementer.
+- Resumed for one `finding-ack` of a reviewer commit that one `git show` reads: read it, post the ack, and stop with
+  the same stop line. Anything more: stop and say so; a fresh implementer takes it.
 - Mid-build: push what passes, append to your handoff, then compact (pr-protocol `references/harness.md`,
   "Compaction").
 
 ## Stop
 
-Stop at ready and at the end of every fix round, with nothing running. Report one line: PR, head oid, state, each
-check's result line; plus one line per deviation (pr-protocol, Deviation).
+Stop at ready and at the end of every fix round, with nothing running. After the last push of every turn, run
+`git switch --detach`, so the next seat can check out the branch. Report one line: PR, head oid, state, each check's
+result line; plus one line per deviation (pr-protocol, Deviation).
 
 ## Never
 
