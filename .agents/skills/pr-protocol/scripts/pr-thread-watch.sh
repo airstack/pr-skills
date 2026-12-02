@@ -2,13 +2,15 @@
 # One PR thread as a Monitor event stream: one line per CHANGE, silence
 # otherwise.
 #
-#   usage: pr-thread-watch.sh [--poll SECONDS [--until-change]] [--state FILE] <pr-number>
+#   usage: pr-thread-watch.sh [--poll SECONDS [--until-change] [--max-m MIN]] [--state FILE] <pr-number>
 #          (no --poll: emit the baseline once and exit; --until-change: exit
 #          after the first poll that printed anything past the baseline;
-#          --state: resume from FILE instead of a baseline, and keep it current)
+#          --state: resume from FILE instead of a baseline, and keep it current;
+#          --max-m, default 115: end before the next poll would pass MIN minutes,
+#          with `WATCH-END|rearm|state=<FILE or none>`; run the same command again)
 #
 #   exit 0  the PR reached a terminal state (MERGED or CLOSED), one-shot done,
-#           or --until-change heard its change
+#           --until-change heard its change, or --max-m ran out
 #   exit 2  usage
 #
 # A HARNESS THAT WAKES ONLY ON PROCESS EXIT HEARS A STREAM AT ITS END. Claude
@@ -65,18 +67,21 @@ trap 'rc=$?; if [ "$DONE" != 1 ]; then printf "WATCH-ERROR %s died unexpectedly 
 # ignored when it matters.
 trap 'DONE=1; exit 0' TERM INT
 
-POLL=""; PR=""; UNTIL=0; STATE_FILE=""
+POLL=""; PR=""; UNTIL=0; STATE_FILE=""; MAX_M=115
 while [ $# -gt 0 ]; do
   case "$1" in
     --poll) POLL="${2:-}"; shift 2 ;;
     --until-change) UNTIL=1; shift ;;
     --state) STATE_FILE="${2:-}"; [ -n "$STATE_FILE" ] || die "--state needs a file"; shift 2 ;;
-    -h|--help) DONE=1; sed -n '2,12p' "$0"; exit 0 ;;
+    --max-m) MAX_M="${2:-}"; shift 2 ;;
+    -h|--help) DONE=1; sed -n '2,14p' "$0"; exit 0 ;;
     -*) die "unknown flag: $1" ;;
     *) [ -z "$PR" ] || die "unexpected argument: $1"; PR="$1"; shift ;;
   esac
 done
-case "$PR" in ''|*[!0-9]*) die "usage: $ME [--poll SECONDS [--until-change]] [--state FILE] <pr-number>" ;; esac
+USAGE="usage: $ME [--poll SECONDS [--until-change] [--max-m MIN]] [--state FILE] <pr-number>"
+case "$PR" in ''|*[!0-9]*) die "$USAGE" ;; esac
+case "$MAX_M" in ''|*[!0-9]*) die "--max-m takes whole minutes" ;; esac
 if [ -n "$POLL" ]; then
   case "$POLL" in *[!0-9]*|0) die "--poll takes whole seconds" ;; esac
 elif [ "$UNTIL" = 1 ]; then
@@ -285,5 +290,9 @@ fi
 while :; do
   poll_once
   if [ "$UNTIL" = 1 ] && [ "$SAID" -gt 0 ]; then DONE=1; exit 0; fi
+  if [ $((SECONDS + POLL)) -ge $((MAX_M * 60)) ]; then
+    printf 'WATCH-END|rearm|state=%s\n' "${STATE_FILE:-none}"
+    DONE=1; exit 0
+  fi
   sleep "$POLL"
 done

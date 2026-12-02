@@ -191,3 +191,24 @@ def test_an_empty_or_corrupt_state_file_is_refused_as_unreadable(watch, tmp_path
     proc, out = watch(args=("--state", str(state), "7"))
     assert proc.returncode == 2, out
     assert f"--state {state} is unreadable" in out, out
+
+
+def test_a_poll_ends_on_its_own_with_a_rearm_line_at_its_time_limit(watch, tmp_path):
+    state = tmp_path / "watch.state"
+    proc, out = watch(args=("--poll", "1", "--max-m", "0", "--state", str(state), "7"), timeout=30)
+    assert proc.returncode == 0, out
+    lines = out.splitlines()
+    assert lines[0].startswith("PR7 OPEN head="), out
+    assert lines[1:] == [f"WATCH-END|rearm|state={state}"], out
+
+
+def test_a_poll_with_no_state_file_ends_with_state_none(watch):
+    proc, out = watch(args=("--poll", "1", "--until-change", "--max-m", "0", "7"), timeout=30)
+    assert proc.returncode == 0, out
+    assert out.splitlines()[-1] == "WATCH-END|rearm|state=none", out
+
+
+def test_max_m_needs_whole_minutes(watch):
+    proc, out = watch(args=("--poll", "1", "--max-m", "x", "7"))
+    assert proc.returncode == 2, out
+    assert "--max-m takes whole minutes" in out, out

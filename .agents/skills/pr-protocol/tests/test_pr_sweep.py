@@ -684,3 +684,24 @@ def test_a_gh_hint_on_stderr_is_not_parsed_as_the_graphql_answer(sweep):
     assert proc.returncode == 0, proc.stderr
     assert "WATCH-ERROR" not in out, out
     assert field(out, 7, "findings") == "none", out
+
+
+def test_a_poll_ends_on_its_own_with_a_rearm_line_at_its_time_limit(sweep, tmp_path):
+    ticks = tmp_path / "ticks.log"
+    ticks.write_text("")
+    proc, out, _, state = sweep([pr_node(7)], env_extra={"FAKE_PRIMARY_LOG": str(ticks)},
+                                args=("--poll", "1", "--max-m", "0"))
+    assert proc.returncode == 0, proc.stderr
+    assert out.splitlines()[-1] == f"WATCH-END|rearm|state={state}", out
+    assert ticks.read_text().splitlines() == ["tick"]
+
+
+def test_a_poll_inside_its_time_limit_prints_no_rearm_line(sweep):
+    proc, out, _, _ = sweep([pr_node(7)], args=("--poll", "1", "--max-m", "1"), ticks=2)
+    assert proc.returncode == 0, proc.stderr
+    assert "WATCH-END" not in out, out
+
+
+def test_max_m_needs_whole_minutes(sweep):
+    proc, out, _, _ = sweep([pr_node(7)], args=("--poll", "1", "--max-m", "x"))
+    assert (proc.returncode, out) == (2, "WATCH-ERROR --max-m-needs-minutes\n")
