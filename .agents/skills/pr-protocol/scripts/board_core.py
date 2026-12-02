@@ -509,7 +509,7 @@ def queue_lines(queue: list[dict]) -> list[str]:
         return ["MERGE-QUEUE|none"]
     return [
         f"MERGE-QUEUE|{i}|lane={r['lane']}|agent={r['agent']}|prs={','.join(map(str, r.get('prs', []))) or 'none'}"
-        f"|age_m={minutes_since(r['at'])}"
+        f"|age_m={minutes_since(r['at'])}" + ("|p0=main-red-fix" if r.get("p0") else "")
         for i, r in enumerate(queue, 1)
     ]
 

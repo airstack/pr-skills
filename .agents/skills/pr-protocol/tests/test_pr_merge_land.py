@@ -128,6 +128,31 @@ def test_a_run_that_never_appears_is_refired_once_then_instrument(land):
     assert not [c for c in calls if c.startswith("tag ")]
 
 
+def test_a_run_that_never_appears_names_the_actions_delay_and_the_safe_recovery(land):
+    proc, out, _, _ = land(status=[_status()] + [_status(head=H1, ci="ABSENT")] * 9)
+    assert proc.returncode == 2, out
+    assert "Actions delay" in _result(out) and "by hand and leave it on" in _result(out), out
+
+
+def test_a_queued_run_newer_than_the_label_is_waited_for_not_refired(land):
+    # #28: under an Actions delay the label's run exists but has no checks
+    # yet. A re-fire would remove the label that run's jobs check.
+    proc, out, calls, _ = land(status=[_status()] + [_status(head=H1, ci="ABSENT")] * 4
+                               + [_status(head=H1, ci="SUCCESS")], arrived=[1])
+    assert proc.returncode == 0, out
+    assert calls.count("gh pr edit 7 --add-label ci-signoff") == 1, calls
+    assert "gh pr edit 7 --remove-label ci-signoff" not in calls, calls
+    assert "the event arrived" in out, out
+
+
+def test_a_run_that_arrives_then_finishes_with_no_checks_still_refires_once(land):
+    # The arrived run completed (all jobs skipped): no verdict, the wait resumes.
+    proc, out, calls, _ = land(status=[_status()] + [_status(head=H1, ci="ABSENT")] * 2
+                               + [_status(head=H1, ci="SUCCESS")], arrived=[1, 0])
+    assert proc.returncode == 0, out
+    assert calls.count("gh pr edit 7 --add-label ci-signoff") == 2, calls
+
+
 def test_a_refired_label_that_then_runs_green_lands(land):
     proc, out, calls, _ = land(status=[_status(), _status(head=H1, ci="ABSENT"), _status(head=H1, ci="SUCCESS")])
     assert proc.returncode == 0, out

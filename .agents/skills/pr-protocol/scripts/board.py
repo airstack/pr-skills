@@ -14,10 +14,11 @@
     board.py heartbeat             mark the director alive
     board.py report                print the open board's report so far
     board.py labels --lanes a,b    create the board labels (idempotent)
-    board.py merge-turn take|wait|release|show --lane <x> [--prs a,b] [--force] [--renew]
+    board.py merge-turn take|wait|release|show --lane <x> [--prs a,b] [--force] [--renew] [--main-red-fix]
                                    the one merge turn this machine's lanes share:
                                    a take from the holder's lane renews it and adds
-                                   its PRs; other lanes queue, first come first served.
+                                   its PRs; other lanes queue, first come first served,
+                                   except that --main-red-fix queues ahead of the rest.
                                    take and wait exit 0 only with MERGE-TURN|taken;
                                    1 busy, queued, lost or timeout; 2 REFUSED or INSTRUMENT
     board.py close [<n>]           report and close a board (stop rule, stray board)

@@ -37,6 +37,17 @@ if args[:2] == ["pr", "view"] and "mergeable" in args:
     m = seq.pop(0) if len(seq) > 1 else seq[0]
     state["mergeable"] = seq; save()
     sys.stdout.write(m); sys.exit(0)
+if args[:2] == ["pr", "view"] and "body" in " ".join(args):
+    # The closing-link read before the merge (lib/closing-links.sh).
+    # `links` is one answer per read; a re-save moves to `links_after_resave`.
+    seq = state["links"]
+    links = seq.pop(0) if len(seq) > 1 else seq[0]
+    state["links"] = seq; save()
+    if links == "error":
+        sys.stderr.write("fake gh: HTTP 502\n"); sys.exit(1)
+    sys.stdout.write(json.dumps({"baseRefName": state.get("pr_base", "main"), "body": state["body"],
+                                 "closingIssuesReferences": [{"number": n} for n in links]}))
+    sys.exit(0)
 if args[:2] == ["pr", "view"] and "baseRefName" in " ".join(args):
     sys.stdout.write(state.get("pr_base", "main")); sys.exit(0)
 if args[:2] == ["pr", "view"]:
@@ -51,6 +62,10 @@ if args[:2] == ["pr", "update-branch"]:
 if args[:2] == ["pr", "edit"]:
     if "--add-label" in args: state["labeled"] = True
     if "--remove-label" in args: state["labeled"] = False
+    if "--body-file" in args:
+        state["resaved"] = state.get("resaved", 0) + 1
+        if state.get("links_after_resave") is not None:
+            state["links"] = state["links_after_resave"]
     save(); sys.exit(0)
 if args[:2] == ["pr", "merge"]:
     # THE PIN IS ENFORCED HERE, so every landing test fails if the script
@@ -88,6 +103,12 @@ if args[:2] == ["run", "rerun"]:
     state["reran"] = state.get("reran", 0) + 1; save(); sys.exit(0)
 if args[:1] == ["api"]:
     jq = args[args.index("--jq") + 1] if "--jq" in args else ""
+    if "/actions/runs?" in args[1] and "created_at" in jq:
+        # Unfinished runs created since the label went on; a list, one per poll.
+        seq = state.get("arrived", [0])
+        n = seq.pop(0) if len(seq) > 1 else seq[0]
+        state["arrived"] = seq; save()
+        sys.stdout.write(str(n)); sys.exit(0)
     if "/actions/runs?" in args[1] and "completed" in jq:
         # How many runs on the head have not completed; a list, one per poll.
         seq = state.get("unfinished", [0])
@@ -240,7 +261,8 @@ def land(tmp_path):
             push_run_wait="2", scope_out="RESULT: AUTHOR f.py", scope_rc=0,
             failed_steps=None, red_run="123", base=None, pr_base="main",
             unfinished=None, log_failed="", t3=None, as_is=False, mergeable=None,
-            files=None, main_delta=None, board=(0, "MERGE-TURN|free")):
+            files=None, main_delta=None, board=(0, "MERGE-TURN|free"), arrived=None,
+            body="Closes #41", links=None, links_after_resave=None):
         # The suites written before the as-is default drive the bring-forward
         # path, so the flag is on unless a test asks for the default (as_is).
         state = {
@@ -264,6 +286,10 @@ def land(tmp_path):
             "mergeable": mergeable if mergeable is not None else ["MERGEABLE"],
             "files": files or [],
             "main_delta": main_delta or [],
+            "arrived": arrived if arrived is not None else [0],
+            "body": body,
+            "links": links if links is not None else [[41]],
+            "links_after_resave": links_after_resave,
         }
         state_path = tmp_path / "gh-state.json"
         state_path.write_text(json.dumps(state))
@@ -296,6 +322,7 @@ def land(tmp_path):
                    PR_MERGE_PUSH_RUN_WAIT=push_run_wait,
                    PR_MERGE_LABEL_OFF_WAIT="2",
                    PR_MERGE_ABSENT_WAIT="1", PR_MERGE_CI_TIMEOUT="6",
+                   PR_MERGE_LABEL_EVENT_WAIT="1", CLOSING_LINKS_WAIT="0",
                    PR_MERGE_POLL_SLEEP="0.05", PR_MERGE_SETTLE="0.05")
         # t3=(rc, out) runs under T3 with a fake guard; None runs outside T3.
         env.pop("T3CODE_THREAD_ID", None)

@@ -158,9 +158,15 @@
 #      `uses:` step given no `name:` (the checkout, the uv install): a
 #      download, not a suite. Any red whose step cannot be read, and a
 #      second red after the re-run, are verdicts. NEVER APPEARING is a
-#      third case: no run ~60s
+#      third case: no run PR_MERGE_LABEL_EVENT_WAIT seconds (default 900)
 #      after labeling means the `labeled` event was dropped; the label is
-#      re-fired once, and a still-empty read after that is INSTRUMENT.
+#      re-fired once, and a still-empty read that long after is INSTRUMENT.
+#      THE WAIT IS LONG AND THE LABEL STAYS ON (#28). When the forge's
+#      Actions queue runs minutes behind, a re-fire removes the label, the
+#      delayed run's jobs check it and skip, and the re-fired run is the one
+#      that arrives late. A run on the head created since the label went on
+#      and not yet completed is the event arriving: the wait goes on with no
+#      re-fire, and CI_TIMEOUT counts from there.
 #      THE LABEL WAITS FOR THE PUSH'S OWN RUN, when step 2 moved the head. The
 #      bring-forward fires a `pull_request` event whose payload is snapshotted
 #      BEFORE the label exists, so its jobs skip; label first and that run
@@ -185,7 +191,12 @@
 #      `ci=` value names only the FIRST check that is not green, so the
 #      per-check row is read first: a red or a running check beside the
 #      absent one is what `ci=` then reports, and it routes as that.
-#   6. `gh pr merge --merge --match-head-commit <head>`. Never squash, never
+#   6. `lib/closing-links.sh` first, on both paths: when the base is
+#      AOS_BASE_BRANCH, every issue the body closes must be in the forge's
+#      `closingIssuesReferences`. A retarget (a stack's lower PR merged) can
+#      drop one; one re-save of the body restores it. Still missing is a STOP
+#      with nothing merged; a broken read is INSTRUMENT. Then
+#      `gh pr merge --merge --match-head-commit <head>`. Never squash, never
 #      rebase, and never an unpinned head: everything above is an assertion
 #      about ONE sha, and a merge that does not name it can land a push that
 #      arrived between the green read and the merge.
@@ -198,13 +209,14 @@
 # PR_MERGE_SCOPE (resolution-verify.sh, called with --scope),
 # PR_MERGE_GATES (pre-merge-gates.sh), PR_MERGE_T3 (t3-thread.py),
 # PR_MERGE_BOARD (board.py: a take with --lane, a show without),
+# PR_MERGE_CLOSING (lib/closing-links.sh, the closing-link read before step 6),
 # PR_MERGE_REAP (`$AOS_MERGE_REAP`: run with the PR number after LANDED, to remove
 #   the worktrees tied to the PR; its failure is one WARN note, never the verdict;
 #   PR_MERGE_REAP_TIMEOUT, default 180 s, ends a hung reap so RESULT still prints),
 # PR_MERGE_SUITE_STEP_PREFIX (the step-name prefix that means a suite ran),
 # PR_MERGE_HANDOFF (the batch handoff file, default from aos-workspace.sh),
 # and the waits — PR_MERGE_POLL, PR_MERGE_HEAD_WAIT, PR_MERGE_MERGEABLE_WAIT,
-# PR_MERGE_ISSUE_WAIT, PR_MERGE_ABSENT_WAIT, PR_MERGE_CI_TIMEOUT,
+# PR_MERGE_ISSUE_WAIT, PR_MERGE_ABSENT_WAIT, PR_MERGE_LABEL_EVENT_WAIT, PR_MERGE_CI_TIMEOUT,
 # PR_MERGE_PUSH_RUN_WAIT, PR_MERGE_LABEL_OFF_WAIT, all seconds — plus the two
 # real sleeps behind them, PR_MERGE_POLL_SLEEP (default POLL) and
 # PR_MERGE_SETTLE, which a test sets near zero while the accounting above
@@ -239,6 +251,7 @@ VERIFY="${PR_MERGE_VERIFY:-$AOS_VERIFY_CMD}"
 SCOPE="${PR_MERGE_SCOPE:-$HERE/resolution-verify.sh}"
 T3_THREAD="${PR_MERGE_T3:-$HERE/t3-thread.py}"
 BOARD="${PR_MERGE_BOARD:-$HERE/board.py}"
+CLOSING="${PR_MERGE_CLOSING:-$HERE/lib/closing-links.sh}"
 REAP="${PR_MERGE_REAP-${AOS_MERGE_REAP:-}}"
 REAP_TIMEOUT="${PR_MERGE_REAP_TIMEOUT:-180}"
 # Empty when the repo names no runner: only a run with `--gate` needs one.
@@ -252,6 +265,11 @@ HEAD_WAIT="${PR_MERGE_HEAD_WAIT:-30}"
 MERGEABLE_WAIT="${PR_MERGE_MERGEABLE_WAIT:-30}"
 ISSUE_WAIT="${PR_MERGE_ISSUE_WAIT:-3}"
 ABSENT_WAIT="${PR_MERGE_ABSENT_WAIT:-60}"
+# How long the label may sit with no run on the head before the re-fire, and
+# again after it before INSTRUMENT. Long on purpose: when the forge's Actions
+# queue runs minutes behind, a re-fire removes the label the delayed run's
+# jobs then check, and they skip (#28).
+LABEL_EVENT_WAIT="${PR_MERGE_LABEL_EVENT_WAIT:-900}"
 CI_TIMEOUT="${PR_MERGE_CI_TIMEOUT:-1800}"
 # How long to wait for the bring-forward's own CI run to exist before
 # labeling, and for the forge to agree the label came off during the careful
@@ -871,7 +889,13 @@ fi
 # the 1000-line bar for one source file and this is its largest concern — the label, the
 # two waits and the check loop. The helpers below read a dozen of the caller's
 # globals, so the extraction is real work, not a `source` line.
-label_on()  { gh pr edit "$PR" --add-label "$LABEL"    >/dev/null 2>"$TD/err" || instrument "cannot add the label: $(head -n 1 "$TD/err")"; LABEL_ON=1; }
+label_on()  {
+  gh pr edit "$PR" --add-label "$LABEL" >/dev/null 2>"$TD/err" || instrument "cannot add the label: $(head -n 1 "$TD/err")"
+  # A minute early: the local clock and the forge's need not agree, and a run
+  # counted as new by mistake only waits longer, never decides anything.
+  LABEL_ON=1; LABEL_AT="$(date -u -d "@$(( $(date +%s) - 60 ))" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null \
+    || date -u -r "$(( $(date +%s) - 60 ))" +%Y-%m-%dT%H:%M:%SZ)"
+}
 label_off() { LABEL_ON=""; gh pr edit "$PR" --remove-label "$LABEL" >/dev/null 2>"$TD/err" || note "WARN: could not remove the label: $(head -n 1 "$TD/err")"; }
 label_gone() {  # the forge agrees the label is off; non-zero on a broken read too
   local ls
@@ -940,6 +964,17 @@ setup_red() {  # setup_red <head> — 0 when every failed step of every failed j
   [ -n "$SETUP_STEPS" ] || return 1
   return 0
 }
+run_arrived() {  # run_arrived <head> — 0 when a run created since the label went on has not completed
+  # THE EVENT ARRIVED, ITS CHECKS HAVE NOT. Under an Actions delay the run sits
+  # queued with no check entries, so the checks read ABSENT. Re-firing then
+  # removes the label that run's jobs check, and they skip. A broken read says
+  # no: the label wait is bounded either way.
+  local n
+  n="$(gh api "repos/$REPO/actions/runs?head_sha=$1&per_page=100" \
+        --jq "[.workflow_runs[] | select(.status != \"completed\" and .created_at >= \"$LABEL_AT\")] | length" \
+        2>/dev/null)" || return 1
+  case "$n" in ''|*[!0-9]*|0) return 1 ;; esac
+}
 run_unfinished() {  # run_unfinished <head> — 0 when a run on the head has not completed or cannot be read
   # A job can conclude `failure` while a sibling job keeps the run open, and
   # failed-steps.sh and --log-failed both answer only for a completed run: read
@@ -1003,7 +1038,7 @@ step 5 "label $LABEL on $H1 and wait for every check"
 # ever appear on this head and the wait would spend its whole bound proving it.
 [ -z "$PUSHED" ] || wait_for_push_run "$H1"
 label_on
-refired=""; retoggled=""; reran=""; elapsed=0; absent_for=0; canceled_for=0
+refired=""; retoggled=""; reran=""; arrived=""; elapsed=0; absent_for=0; canceled_for=0
 while :; do
   sleep "$POLL_SLEEP"; elapsed=$((elapsed + POLL))
   ci_read
@@ -1014,13 +1049,23 @@ while :; do
       note "every check SUCCESS on $H1 with jobs=$JOBS after ${elapsed}s"; break ;;
     ABSENT)
       canceled_for=0
-      absent_for=$((absent_for + POLL))
-      if [ "$absent_for" -ge "$ABSENT_WAIT" ]; then
-        if [ -z "$refired" ]; then
-          note "no run on $H1 after ${absent_for}s — labeled event dropped; re-firing the label once"
-          label_off; sleep "$SETTLE"; label_on; refired=1; absent_for=0
-        else
-          instrument "no CI run on $H1 after re-firing the label — report that head and stop"
+      if run_arrived "$H1"; then
+        # The label's run exists and waits in the forge's queue: keep the
+        # label on and wait for its checks. CI_TIMEOUT bounds this.
+        [ -n "$arrived" ] || note "a run on $H1 newer than the label has not started its checks — the event arrived; waiting"
+        arrived=1; absent_for=0
+      else
+        # No run yet. The label wait bounds this, not CI_TIMEOUT, which counts
+        # from the run's arrival.
+        elapsed=$((elapsed - POLL))
+        absent_for=$((absent_for + POLL))
+        if [ "$absent_for" -ge "$LABEL_EVENT_WAIT" ]; then
+          if [ -z "$refired" ]; then
+            note "no run on $H1 ${absent_for}s after labeling — labeled event dropped; re-firing the label once"
+            label_retoggle; refired=1; absent_for=0
+          else
+            instrument "no CI run on $H1 ${absent_for}s after re-firing the label. The cause can be an Actions delay. To recover: add $LABEL by hand and leave it on, wait for a non-skipped run on $H1 to finish green, then run again with --resume"
+          fi
         fi
       fi ;;
     *" IN_PROGRESS"|*" QUEUED"|*" PENDING"|*" WAITING"|*" REQUESTED")
@@ -1086,6 +1131,15 @@ done
 fi  # the bring-forward path, step 5
 
 # ── 6. merge ─────────────────────────────────────────────────────────────────
+# The closing links first: a retarget can drop one, and the merge is the last
+# moment a dropped link can be restored rather than found as an open issue.
+"$CLOSING" "$PR" "${AOS_BASE_BRANCH:-main}" >"$TD/links" 2>"$TD/links.err"; cl=$?
+sed 's/^/        /' "$TD/links"
+case "$cl" in
+  0) : ;;
+  1) stop "closing link(s) missing before the merge: $(sed -n 's/^MISSING //p' "$TD/links") — nothing merged; re-save the PR body, confirm its closing issues, then run again" ;;
+  *) instrument "cannot read the closing links before the merge: $(head -n 1 "$TD/links.err")" ;;
+esac
 step 6 "gh pr merge $PR --merge --match-head-commit $H1"
 gh pr merge "$PR" --merge --match-head-commit "$H1" >"$TD/merge.out" 2>"$TD/merge.err"; mg=$?
 [ "$mg" -eq 0 ] || note "merge exited $mg: $(head -n 1 "$TD/merge.err") — reading the forge (a 503 can still land it)"

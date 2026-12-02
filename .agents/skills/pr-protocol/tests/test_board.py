@@ -778,6 +778,53 @@ def test_a_free_turn_goes_to_the_queues_head_first_come_first_served(world):
     assert world.run("merge-turn", "take", "--lane", "c", env=C).stdout.strip() == "MERGE-TURN|taken|lane=c"
 
 
+def test_a_main_red_fix_queues_ahead_of_unflagged_lanes(world):
+    # #29: a red main blocks every lane; the lane with the fix goes first.
+    world.run("merge-turn", "take", "--lane", "a", env=A)
+    world.run("merge-turn", "take", "--lane", "b", env=B, now="2026-11-13T22:01:00Z")
+    busy = world.run("merge-turn", "take", "--lane", "c", "--prs", "40", "--main-red-fix", env=C,
+                     now="2026-11-13T22:02:00Z")
+    assert busy.returncode == 1, "the flag never takes a held turn from its holder"
+    assert busy.stdout.strip().endswith("|queued=1")
+    assert world.run("merge-turn", "show", now="2026-11-13T22:02:00Z").stdout.splitlines()[1:] == [
+        "MERGE-QUEUE|1|lane=c|agent=co-c[r|m:e]@box|prs=40|age_m=0|p0=main-red-fix",
+        "MERGE-QUEUE|2|lane=b|agent=co-b[r|m:e]@box|prs=none|age_m=1"]
+    assert world.run("merge-turn", "release", env=A).stdout.strip() == "MERGE-TURN|released|lane=a|to=c"
+
+
+def test_main_red_fixes_keep_first_come_first_served_among_themselves(world):
+    world.run("merge-turn", "take", "--lane", "a", env=A)
+    world.run("merge-turn", "take", "--lane", "b", "--main-red-fix", env=B)
+    world.run("merge-turn", "take", "--lane", "c", "--main-red-fix", env=C)
+    world.run("merge-turn", "take", "--lane", "d", env={"AOS_AGENT": "co-d[r|m:e]@box"})
+    assert [l.split("|")[2] for l in lines(world.run("merge-turn", "show"), "MERGE-QUEUE")] == [
+        "lane=b", "lane=c", "lane=d"]
+
+
+def test_a_repeat_that_adds_the_flag_moves_the_lane_up(world):
+    world.run("merge-turn", "take", "--lane", "a", env=A)
+    world.run("merge-turn", "take", "--lane", "b", env=B)
+    world.run("merge-turn", "take", "--lane", "c", "--prs", "40", env=C)
+    again = world.run("merge-turn", "wait", "--lane", "c", "--prs", "41", "--main-red-fix", "--timeout-m", "0",
+                      env=C)
+    assert again.stdout.strip().endswith("|queued=1")
+    queue = lines(world.run("merge-turn", "show"), "MERGE-QUEUE")
+    assert [l.split("|")[2] for l in queue] == ["lane=c", "lane=b"]
+    assert "|prs=40,41|" in queue[0] and queue[0].endswith("|p0=main-red-fix")
+    # A later repeat without the flag keeps it.
+    world.run("merge-turn", "take", "--lane", "c", env=C)
+    assert lines(world.run("merge-turn", "show"), "MERGE-QUEUE")[0].endswith("|p0=main-red-fix")
+
+
+def test_a_main_red_fix_takes_a_free_turn_ahead_of_an_unflagged_queue(world):
+    world.run("merge-turn", "take", "--lane", "a", env=A)
+    world.run("merge-turn", "take", "--lane", "b", env=B)
+    (world.home / "board" / "merge-turn.json").unlink()  # freed with no pass (a by-hand delete)
+    assert world.run("merge-turn", "take", "--lane", "c", "--main-red-fix", env=C).stdout.strip() == (
+        "MERGE-TURN|taken|lane=c")
+    assert [l.split("|")[2] for l in lines(world.run("merge-turn", "show"), "MERGE-QUEUE")] == ["lane=b"]
+
+
 def test_a_free_turn_with_a_queue_refuses_another_lane(world):
     world.run("merge-turn", "take", "--lane", "a", env=A)
     world.run("merge-turn", "take", "--lane", "b", env=B)
