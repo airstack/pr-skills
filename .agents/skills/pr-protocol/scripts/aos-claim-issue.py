@@ -241,7 +241,17 @@ def claim(args) -> int:
             return 2
         titles[n] = row["title"]
         lanes |= {lab["name"][5:] for lab in row.get("labels") or [] if lab["name"].startswith("lane:")}
+    lanes.discard("")
     lane = args.lane or (next(iter(lanes)) if len(lanes) == 1 else "")
+    if args.lane:
+        # Before any write: a missing label fails pr create after the push.
+        p = subprocess.run(["gh", "api", f"repos/{{owner}}/{{repo}}/labels/lane%3A{args.lane}"],
+                           capture_output=True, text=True)  # fmt: skip
+        if p.returncode != 0:
+            if "404" in p.stderr or "Not Found" in p.stderr:
+                raise Instrument(f"no label lane:{args.lane} in this repo; "
+                                 f"create it (gh label create lane:{args.lane}) or fix --lane")  # fmt: skip
+            raise Instrument(f"cannot read the label lane:{args.lane}: {p.stderr.strip()[:200]}")
 
     reuse = False
     if args.branch:

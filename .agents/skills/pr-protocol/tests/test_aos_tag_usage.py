@@ -89,3 +89,14 @@ def test_a_ref_name_is_never_taken_for_a_head(tmp_path):
     proc = _run(tmp_path, "1", "signoff", "--head", "main")
     assert proc.returncode == 2
     assert "--head must be a full 40-char sha" in proc.stderr
+
+
+def test_a_short_head_that_names_a_ref_is_refused(tmp_path):
+    co = _repo(tmp_path)
+    full = _git(co, "rev-parse", "HEAD")
+    _git(co, "branch", "cafe")
+    assert not full.startswith("cafe")
+    proc = _run(tmp_path, "1", "signoff", "--head", "cafe")
+    assert proc.returncode == 2
+    assert "--head must be a full 40-char sha" in proc.stderr
+    assert not (tmp_path / "posted").exists()

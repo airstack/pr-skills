@@ -67,16 +67,18 @@ args = sys.argv[1:]
 comments = {
     "10": ["Consolidated into this issue (same files). Include their scope here: - #12 - #13 (see acme/x#99)",
            "Unrelated: see #14."],
-    "11": ["Looks like #15."],
+    "11": ["Looks like #15.", "> Consolidated into this issue: #17", "Was #18 consolidated into this issue?"],
 }
 if args[:2] == ["pr", "view"]:
     if "--template" in args:
         sys.stdout.write("# PR\\n")
     elif "--jq" in args:
-        sys.stdout.write("Closes #10\\nRefs #11\\n\\nLike #16.\\n")
+        sys.stdout.write("Closes #10\\nRefs #11\\nCloses #20\\n\\nLike #16.\\n")
     sys.exit(0)
 if args[:1] == ["api"]:
     path = next(a for a in args if a.startswith("repos/"))
+    if "/issues/20/" in path:
+        sys.stderr.write("HTTP 502"); sys.exit(1)
     if "/issues/" in path:
         sys.stdout.write("".join(c + "\\n" for c in comments[path.split("/")[4]]))
     sys.exit(0)
@@ -93,3 +95,4 @@ def test_brief_names_each_issue_a_linked_issue_folds_in(repo):
     folded = ["FOLDED|12|into=10", "FOLDED|13|into=10"]
     assert [ln for ln in proc.stdout.splitlines() if ln.startswith("FOLDED|")] == folded
     assert [ln for ln in out.read_text().splitlines() if ln.startswith("FOLDED|")] == folded
+    assert "NOTE|could not read the comments of #20; its folds are unknown" in proc.stdout.splitlines()

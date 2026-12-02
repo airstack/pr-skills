@@ -146,7 +146,8 @@ if [ -n "$HEAD" ]; then
   # resolves to one commit is expanded; a ref name never is.
   if printf '%s' "$HEAD" | grep -Eq '^[0-9a-f]{4,39}$'; then
     FULL="$(git rev-parse -q --verify "$HEAD^{commit}" 2>/dev/null)" || FULL=""
-    if [ -n "$FULL" ]; then
+    # A branch or tag named like hex resolves to the ref: keep only a prefix match.
+    if [ -n "$FULL" ] && [ "${FULL#"$HEAD"}" != "$FULL" ]; then
       printf '%s: --head %s is %s\n' "$ME" "$HEAD" "$FULL" >&2
       HEAD="$FULL"
     fi

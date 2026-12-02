@@ -94,6 +94,11 @@ if args[:2] == ["pr", "close"]:
     world["prs"] = [p for p in world["prs"] if p["number"] != int(args[2])]
     save()
     log({"close": int(args[2])}); sys.exit(0)
+if args[0] == "api" and "/labels/" in args[1]:
+    name = args[1].rsplit("/", 1)[1].replace("%3A", ":")
+    if name in world.get("labels", []):
+        out({"name": name})
+    sys.stderr.write("gh: Not Found (HTTP 404)"); sys.exit(1)
 if args[0] == "api":
     n = re.search(r"issues/(\d+)/comments", args[1]).group(1)
     for c in world.get("comments", {}).get(n, []):
@@ -237,9 +242,27 @@ def test_a_refs_draft_refers_to_each_issue(world):
 
 def test_a_draft_takes_the_lane_flag_as_its_label(world):
     world.data["issues"] = [issue(10, "P2", "lane:docs")]
+    world.data["labels"] = ["lane:ux"]
     proc = world.run("aos-claim-issue.py", 10, "--branch", "pr/thing", "--lane", "ux")
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert world.logged()[0]["labels"] == ["lane:ux"]
+
+
+def test_a_lane_flag_with_no_such_label_refuses_before_any_write(world):
+    world.data["issues"] = [issue(10, "P2")]
+    proc = world.run("aos-claim-issue.py", 10, "--branch", "pr/thing", "--lane", "nope")
+    assert proc.returncode == 2
+    assert kinds(proc, "INSTRUMENT") == [
+        "INSTRUMENT|no label lane:nope in this repo; create it (gh label create lane:nope) or fix --lane"]
+    assert world.logged() == [] and world.tag_calls() == []
+    assert subprocess.run(["git", "rev-parse", "--verify", "-q", "pr/thing"], cwd=world.origin).returncode != 0
+
+
+def test_a_bare_lane_label_names_no_lane(world):
+    world.data["issues"] = [issue(10, "P2", "lane:"), issue(11, "P2", "lane:platform")]
+    proc = world.run("aos-claim-issue.py", 10, 11, "--branch", "pr/thing")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert world.logged()[0]["labels"] == ["lane:platform"]
 
 
 def test_a_draft_takes_the_issues_one_lane_label(world):

@@ -7,7 +7,7 @@
 # Default OUTFILE: <workspace>/brief.md
 #
 # For each issue the body links (Closes, Fixes, Resolves, Refs), a comment that
-# says "consolidated into this issue" or "folded into this issue" folds the
+# starts "consolidated into this issue" or "folded into this issue" folds the
 # issues it names into that one. The brief and stdout get one line per folded
 # issue: FOLDED|<n>|into=<m>.
 set -euo pipefail
@@ -41,8 +41,12 @@ folded=""
 for m in $(printf '%s\n' "$body" \
     | grep -oiE '(^|[^[:alnum:]_])(close[sd]?|fix(e[sd])?|resolve[sd]?|refs):?[[:space:]]+#[0-9]+' \
     | grep -oE '[0-9]+$' | sort -un); do
-  for n in $(gh api --paginate "repos/{owner}/{repo}/issues/${m}/comments" --jq '.[].body | gsub("[\r\n]"; " ")' \
-      | grep -iE '(consolidated|folded) into this issue' \
+  if ! comments="$(gh api --paginate "repos/{owner}/{repo}/issues/${m}/comments" \
+      --jq '.[].body | gsub("[\r\n]"; " ")')"; then
+    echo "NOTE|could not read the comments of #${m}; its folds are unknown"
+    continue
+  fi
+  for n in $(printf '%s\n' "$comments" | grep -iE '^[[:space:]]*(consolidated|folded) into this issue' \
       | grep -oE '(^|[^[:alnum:]_/])#[0-9]+' | grep -oE '[0-9]+$' | sort -un); do
     [ "$n" = "$m" ] || folded="${folded}FOLDED|${n}|into=${m}"$'\n'
   done
