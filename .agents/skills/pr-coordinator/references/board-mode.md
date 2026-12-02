@@ -19,6 +19,8 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
      .agents/skills/pr-protocol/scripts/pr-sweep.sh --poll 300 --label lane:<x>
    ```
 
+   On `WATCH-END|rearm`, arm it again (pr-protocol `references/harness.md`, "Long watches").
+
 3. Your handoff: SKILL.md, "Handoff" (board mode).
 4. Register, unless you are an adopter:
 
