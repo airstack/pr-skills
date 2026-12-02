@@ -11,6 +11,9 @@
 # open is aos-status's answer (`FINDINGS: open=`), never re-derived here.
 #
 # FLAG precedence, first match wins:
+#   CONFLICT   signed off (the signoff tag or the ci-signoff label) and GitHub
+#              reads the PR as CONFLICTING with its base: the merge would STOP.
+#              GitHub's UNKNOWN (not computed yet) never counts
 #   READY      batchable per aos-status.sh (queried only when a
 #              signoff TAG stands — the cheap screen; the ci-signoff label
 #              comes with the signoff or at landing, by the repo's merge policy)
@@ -150,6 +153,7 @@ query($owner:String!,$repo:String!,$n:Int!) {
       nodes {
         number
         isDraft
+        mergeable
         createdAt
         changedFiles
         labels(first:20){nodes{name}}
@@ -163,7 +167,7 @@ GRAPHQL
 
 # Emits one TSV row per PR:
 # number draft signoff suites head_age lastc_age hold_age claim_age split head_oid lastc_iso
-# signed nfindings ncomments resolved question held nostart
+# signed nfindings ncomments resolved question held nostart conflicting
 read -r -d '' JQ <<'JQPROG' || true
 def act:
   ((.body // "") | split("\n")
@@ -283,7 +287,8 @@ def live($ev; $take; $null):
     ((($cs | .[-1]) // {}) | (.a == "" and .q == true) | tostring),
     (([$p.labels.nodes[].name] | index("held")) != null | tostring),
     ($p.isDraft and (($p.commits.totalCount // 0) <= 1) and (($p.changedFiles // 0) == 0)
-     and mins($p.createdAt // null) >= $nostart | tostring) ]
+     and mins($p.createdAt // null) >= $nostart | tostring),
+    ($p.mergeable == "CONFLICTING" | tostring) ]
 | @tsv
 JQPROG
 
@@ -335,7 +340,9 @@ tick() {
 
   local newstate="" status_needed=0
   local n draft signoff suites headage lastage holdage claimage split oid lastc signed nfind ncom resolved question held nostart
-  while IFS=$'\t' read -r n draft signoff suites headage lastage holdage claimage split oid lastc signed nfind ncom resolved question held nostart; do
+  local conflicting
+  while IFS=$'\t' read -r n draft signoff suites headage lastage holdage claimage split oid lastc signed nfind ncom \
+      resolved question held nostart conflicting; do
     [ -n "${n:-}" ] || continue
 
     # ready: only ask the predicate's owner about PRs the cheap screen passed.
@@ -380,7 +387,9 @@ tick() {
     prev_sig="$(awk -F'\t' -v p="$n" '$1==p{print $3}' "$STATE" 2>/dev/null || true)"
 
     local flag
-    if [ "$ready" = "yes" ] && [ "$held" = "true" ]; then
+    if [ "$conflicting" = "true" ] && { [ "$signed" = "true" ] || [ "$signoff" = "true" ]; }; then
+      flag="CONFLICT"
+    elif [ "$ready" = "yes" ] && [ "$held" = "true" ]; then
       flag="HELD"
     elif [ "$ready" = "yes" ]; then
       flag="READY"

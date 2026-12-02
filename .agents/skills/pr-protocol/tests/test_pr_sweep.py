@@ -97,11 +97,12 @@ def _combined(contexts):
 
 
 def pr_node(number: int, *, draft=False, labels=(), comments=(), head_min=10,
-            checks=None, total=None) -> dict:
+            checks=None, total=None, mergeable="MERGEABLE") -> dict:
     contexts = list(checks) if checks is not None else [run_ctx(n) for n in REQUIRED]
     return {
         "number": number,
         "isDraft": draft,
+        "mergeable": mergeable,
         "labels": {"nodes": [{"name": n} for n in labels]},
         "commits": {"nodes": [{"commit": {
             "oid": "%040x" % number,
@@ -684,6 +685,37 @@ def test_a_gh_hint_on_stderr_is_not_parsed_as_the_graphql_answer(sweep):
     assert proc.returncode == 0, proc.stderr
     assert "WATCH-ERROR" not in out, out
     assert field(out, 7, "findings") == "none", out
+
+
+@pytest.mark.parametrize("labels", [(), ("held",)])
+def test_a_signed_off_pr_that_conflicts_is_CONFLICT_not_READY(sweep, labels):
+    proc, out, _, _ = sweep([pr_node(7, labels=labels, mergeable="CONFLICTING", comments=[comment("signoff", 5)])],
+                            status={"7": {"ready": "yes"}})
+    assert proc.returncode == 0, proc.stderr
+    assert out.startswith("PR|7|CONFLICT|"), out
+
+
+def test_a_signoff_label_alone_that_conflicts_is_CONFLICT(sweep):
+    proc, out, _, _ = sweep([pr_node(7, labels=["ci-signoff"], mergeable="CONFLICTING")])
+    assert proc.returncode == 0, proc.stderr
+    assert out.startswith("PR|7|CONFLICT|"), out
+
+
+def test_an_unsigned_pr_that_conflicts_is_not_CONFLICT(sweep):
+    proc, out, _, _ = sweep([pr_node(7, mergeable="CONFLICTING")])
+    assert proc.returncode == 0, proc.stderr
+    assert out.startswith("PR|7|REVIEW|"), out
+
+
+def test_a_signed_off_pr_github_has_not_computed_yet_stays_READY(sweep):
+    proc, out, _, _ = sweep([pr_node(7, mergeable="UNKNOWN", comments=[comment("signoff", 5)])],
+                            status={"7": {"ready": "yes"}})
+    assert proc.returncode == 0, proc.stderr
+    assert out.startswith("PR|7|READY|"), out
+
+
+def test_the_query_reads_mergeable():
+    assert "\n        mergeable\n" in SCRIPT.read_text()
 
 
 def test_a_poll_ends_on_its_own_with_a_rearm_line_at_its_time_limit(sweep, tmp_path):

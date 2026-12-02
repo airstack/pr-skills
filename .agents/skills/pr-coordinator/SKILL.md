@@ -89,6 +89,7 @@ Act ONLY on flags.
 
 | flag | action |
 | :--- | :--- |
+| `CONFLICT` | signed off, but it conflicts with its base: act before the merge turn. Skip a PR in the current merge turn: the merger posts its own reopen. Post `action=reopen` naming `conflicts with main` (the wire token) and the real base (`baseRefName`, per pr-protocol), and remove `ci-signoff` if present. Resume the implementer as in Stage 3 step 6, with the signoff head; the implementer finds the conflicted paths in its merge. Until its `hold-clear` raises `RESOLVED`, a `REOPENED` or `REVIEW` on this PR needs nothing |
 | `READY` | add to merge set |
 | `RED` | the review owner clears a red at signoff, the merger one at landing (label off + `action=reopen`). 2+ ticks with that seat gone: treat as TIMEOUT |
 | `TIMEOUT` | confirm death from the forge (`ci-signoff` label, CI run, PR state), its worktree's newest mtime and any live test run (`docs/agents/testing.md`, "Running a suite"), never from its last text. Read the handoff + `comments \| tail -20`. Clear its state: `action=review-release` (stale claim) or `action=hold-clear` (stale hold), skill=pr-coordinator, `aos-tag.sh --for <its signature>` when another seat's claim or hold stands. A dead implementer: push its branch as-is, then run `git -C <its tree> switch --detach`. Re-dispatch fresh. Then `aos-status.sh <pr>`: a nonzero `FINDINGS: open=` is findings nobody heard; dispatch on it |
