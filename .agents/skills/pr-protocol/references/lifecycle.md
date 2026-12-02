@@ -38,8 +38,10 @@ merger/PR:   as is (default): no conflict → merge the signoff head; no CI
              (aos-status refuses the merged head): signoff head = FIRST
              parent, second parent on `origin/<base>` → verify → add
              ci-signoff (the ONE CI run) → green → merge
-conflict:    CONFLICTING or update-branch refuses → the script names the
-             paths → action=reopen → implementer merges `origin/<base>` onto
+conflict:    the sweep's CONFLICT on a signed-off PR → coordinator posts
+             action=reopen. At landing: CONFLICTING or update-branch
+             refuses → the script names the paths → action=reopen.
+             Both → implementer merges `origin/<base>` onto
              the signoff head (one merge commit, conflicted paths only),
              posts hold-clear → RESOLUTION VERIFY, never a fresh round
 resolution   `resolution-verify.sh <signoff head> <merged head> --base
