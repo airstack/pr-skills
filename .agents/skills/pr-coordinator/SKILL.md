@@ -121,7 +121,8 @@ Act ONLY on flags.
   owner to re-sign and release after it.
 - When the implementer stopped with `context=<n>k over-compact-at` (`docs/agents/pr-seats.md`, "Compaction"), or
   for round 2+ on security work, the fix round goes to a fresh seat (the owner's named model, else the
-  implementer's). Brief it with the finding ids, the PR head and the implementer's handoff.
+  implementer's). Brief it with the finding ids, the PR head and the implementer's handoff. One exception: a round
+  that is only a `finding-ack` of a reviewer commit, read in one `git show`, resumes the same seat.
 - Before re-dispatching over a seat that stopped with local commits: push its branch as-is, then stop it.
 
 **Rulings.** A ruling that adds or moves work posts as `action=finding` with `head=`, quoting the property
