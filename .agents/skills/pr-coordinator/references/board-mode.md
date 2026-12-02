@@ -64,6 +64,8 @@ Rules: `docs/agents/pr-merge.md`, "Merge economy" and "Merge turn". Stage 3 chan
      `board.py merge-turn wait --lane <x> --prs <a,b> --timeout-m 25` in the background. It exits by the same codes;
      exit 1 (`timeout`): run it again.
    - 2 (`REFUSED` or `INSTRUMENT`): stop, and report the line.
+   - Main is red and this batch holds the fix: add `--main-red-fix` to `take` and `wait`. Your lane then queues
+     ahead of lanes without the flag. Use it only for that fix, never to jump the queue for other work.
    - `merge-turn show` prints the queue (`MERGE-QUEUE|` lines).
    - Put this line in the merger's brief: "Merge-turn lane: `<x>`. Run `pr-merge-land.sh <pr> --lane <x>`. Never
      release the turn." The script renews the turn before each PR; on `MERGE-TURN|lost` it STOPs and merges nothing.

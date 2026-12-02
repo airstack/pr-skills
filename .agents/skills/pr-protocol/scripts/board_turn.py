@@ -96,24 +96,34 @@ def pass_turn(queue: list[dict]) -> str:
     return head["lane"]
 
 
-def enqueue(queue: list[dict], lane: str, me: str, prs: list[int]) -> int:
+def _p0_slot(queue: list[dict]) -> int:
+    """Where a main-red fix joins: after every flagged request, before every
+    other one. Flagged requests keep first come first served among themselves."""
+    return next((i for i, r in enumerate(queue) if not r.get("p0")), len(queue))
+
+
+def enqueue(queue: list[dict], lane: str, me: str, prs: list[int], p0: bool = False) -> int:
     """Record a lane's request once: a repeat keeps its place, refreshes its
-    time and adds its PRs. Returns the 1-based position."""
-    for i, req in enumerate(queue):
-        if req["lane"] == lane:
-            req.update(
-                agent=me,
-                thread=os.environ.get("T3CODE_THREAD_ID", ""),
-                at=iso(now()),
-                prs=sorted(set(req.get("prs", [])) | set(prs)),
-            )
-            save_queue(queue)
-            return i + 1
-    queue.append(
-        {"lane": lane, "agent": me, "thread": os.environ.get("T3CODE_THREAD_ID", ""), "prs": prs, "at": iso(now())}
+    time and adds its PRs. A request flagged `p0` (a main-red fix, #29) goes
+    ahead of every unflagged one; a repeat that adds the flag moves up there.
+    The flag never comes off on a repeat. Returns the 1-based position."""
+    req = next((r for r in queue if r["lane"] == lane), None)
+    if req is None:
+        req = {"lane": lane, "prs": prs}
+        queue.insert(_p0_slot(queue) if p0 else len(queue), req)
+    elif p0 and not req.get("p0"):
+        queue.remove(req)
+        queue.insert(_p0_slot(queue), req)
+    req.update(
+        agent=me,
+        thread=os.environ.get("T3CODE_THREAD_ID", ""),
+        at=iso(now()),
+        prs=sorted(set(req.get("prs", [])) | set(prs)),
     )
+    if p0:
+        req["p0"] = True
     save_queue(queue)
-    return len(queue)
+    return queue.index(req) + 1
 
 
 def settle() -> tuple[dict | None, list[dict], bool]:
@@ -143,16 +153,19 @@ def take_turn(args) -> tuple[int, str]:
         merged = sorted(set(cur.get("prs", [])) | set(prs))
         write_turn(cur["lane"], cur["agent"], cur.get("thread", ""), merged)
         return 0, f"MERGE-TURN|taken|lane={args.lane}"
+    p0 = bool(getattr(args, "main_red_fix", False))
     if cur and not free:
-        pos = enqueue(queue, args.lane, me, prs)
+        pos = enqueue(queue, args.lane, me, prs, p0)
         return 1, (
             f"MERGE-TURN|busy|lane={cur['lane']}|agent={cur['agent']}|age_m={minutes_since(cur['at'])}|queued={pos}"
         )
-    if queue and queue[0]["lane"] != args.lane:
-        pos = enqueue(queue, args.lane, me, prs)
-        return 1, f"MERGE-TURN|queued|head={queue[0]['lane']}|queued={pos}"
     if queue:
-        queue.pop(0)
+        # A free turn with lanes waiting goes to the queue's head. Joining
+        # first lets a main-red fix become the head ahead of unflagged lanes.
+        pos = enqueue(queue, args.lane, me, prs, p0)
+        if queue[0]["lane"] != args.lane:
+            return 1, f"MERGE-TURN|queued|head={queue[0]['lane']}|queued={pos}"
+        prs = queue.pop(0).get("prs", prs)
         save_queue(queue)
     write_turn(args.lane, me, os.environ.get("T3CODE_THREAD_ID", ""), prs)
     return 0, f"MERGE-TURN|taken|lane={args.lane}"
@@ -163,7 +176,10 @@ def merge_turn(args) -> int:
     on one main is what pr-merger's one-merger rule exists to stop. The turn
     belongs to its lane: any seat of that lane renews it (the merger, between
     PRs), only its taker or the director releases it. Other lanes queue,
-    first come first served, and a freed turn passes to the queue's head."""
+    first come first served, and a freed turn passes to the queue's head. A
+    request with --main-red-fix queues ahead of every unflagged one: a red
+    main blocks every lane, and the lane holding the fix should not wait on
+    them. It never takes a held turn from its holder."""
     if args.op == "show":
         with locked():
             cur = read_turn()
@@ -220,3 +236,8 @@ def add_parser(sub) -> None:
         help="take: renew only; MERGE-TURN|lost when the lane no longer holds the turn (the merger)",
     )
     s.add_argument("--timeout-m", type=float, default=180, help="wait: give up after this many minutes")
+    s.add_argument(
+        "--main-red-fix",
+        action="store_true",
+        help="take/wait: this batch fixes a red main; queue ahead of every request without the flag",
+    )

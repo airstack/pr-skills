@@ -32,7 +32,8 @@ Merge rules: `docs/agents/pr-merge.md`, "Merge economy". The script reads each P
 1. `git fetch -q origin <base> && git worktree add <root>/merge-batch-<date> origin/<base>` (`<root>` is
    `AOS_WORKTREE_ROOT` in `.aos-pr-skills.env`), and run every script from there.
 2. When done, `git worktree remove <root>/merge-batch-<date>` from the primary checkout. `prune-worktrees` reaps it
-   only once its base merges and it sits idle 24 h.
+   only once its base merges and it sits idle for the repo's prune idle window (set by its prune tool or config).
+   Never wait for, or report, a fixed number of hours.
 
 Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
 
@@ -71,6 +72,9 @@ It appends every outcome to the batch handoff and ends in one `RESULT:` line. Ne
     base moved after the bring-forward: the fix is landing order, not another merge); a push since signoff. Only a
     conflict in the PR's own files and a suite red post a reopen. When the RESULT line says `DID NOT POST`, post the
     named reopen by hand, first. No other STOP posts one.
+  - Closing link missing (`STEP 6`): the body says `Closes #N`, but the forge does not link `#N`, even after one
+    re-save of the body. This happens most after a retarget. Nothing merged, no reopen. Check the PR's base and
+    body, re-save the body by hand, then run again.
   - `NOTES` (untagged comments since signoff): read them. None objects: re-run with `--notes-read`. One objects:
     post `action=reopen`, stop.
   - `STEP 0` (T3 settle guard): run its `T3|pin` line, then re-run. No `T3|` line: report to the coordinator
@@ -78,6 +82,8 @@ It appends every outcome to the batch handoff and ends in one `RESULT:` line. Ne
 - **`INSTRUMENT` (2):** a read or write failed. Never a reopen. Re-run once when the line says to; a second one stops
   the batch, naming the head.
   - A `--bring-forward` merge had already landed: re-run with `--resume`.
+  - No CI run after the label re-fire: the cause can be an Actions delay. Add `ci-signoff` by hand and leave it on.
+    Wait for a non-skipped run on that head to finish green, then re-run with `--resume`.
   - At most `PR_MERGE_MAX_HOPS` (default 2) bring-forward merges above the signoff head; past it, a re-signoff.
     Raise it only after you read the chain and every merge in it is the script's.
 
@@ -85,7 +91,8 @@ A forge conflict stands even when `git merge-tree` says NONE (renames, a criss-c
 nothing.
 
 When a landed PR's branch was another PR's base, the forge retargets that PR to the default branch. Confirm its
-`baseRefName` and report it.
+`baseRefName` and report it. A retarget can drop the PR's closing link; the script checks the link and re-saves the
+body once before it merges (`STEP 6`).
 
 ## After the list — the version
 
