@@ -43,6 +43,8 @@
   when its parent is. A PR link does not count. T3 keeps a tree that is dirty, detached ("no branch"), busy, or has
   an open terminal. When set (both keys are optional), `AOS_DONE_PRUNE` (`t3-thread.py done`) and `AOS_MERGE_REAP`
   (`pr-merge-land.sh`) remove a detached one when it is clean, idle and merged; they also keep a dirty or busy tree.
+  - An implementer's tree ends each turn detached (pr-implementer, "Stop"), so T3 keeps it after its PR merges. Set
+    `AOS_DONE_PRUNE` or `AOS_MERGE_REAP`, or remove the tree by hand.
   - A seat that owns no PR of its own (review owner, merger) settles its own thread last, when its arc or batch ends:
     `t3_thread_organize`, action `settle`, its `T3CODE_THREAD_ID`.
 - **Done.** A top-level thread runs `AOS_SKILL=<your skill> t3-thread.py done "<status>"` once, when its arc is done,
