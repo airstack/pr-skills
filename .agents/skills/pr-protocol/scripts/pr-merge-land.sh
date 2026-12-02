@@ -203,13 +203,13 @@
 #   PR_MERGE_REAP_TIMEOUT, default 180 s, ends a hung reap so RESULT still prints),
 # PR_MERGE_SUITE_STEP_PREFIX (the step-name prefix that means a suite ran),
 # PR_MERGE_HANDOFF (the batch handoff file, default from aos-workspace.sh),
-# and the waits — PR_MERGE_POLL, PR_MERGE_HEAD_WAIT, PR_MERGE_MERGEABLE_WAIT, PR_MERGE_ISSUE_WAIT,
-# PR_MERGE_ABSENT_WAIT,
-# PR_MERGE_CI_TIMEOUT, PR_MERGE_PUSH_RUN_WAIT, PR_MERGE_LABEL_OFF_WAIT, all
-# seconds — plus the two real sleeps behind them,
-# PR_MERGE_POLL_SLEEP (default POLL) and PR_MERGE_SETTLE, which a test sets
-# near zero while the accounting above still counts whole seconds. PR_MERGE_MAX_HOPS is the one seam that is
-# also an operator's escape hatch, so both stops that enforce it name it.
+# and the waits — PR_MERGE_POLL, PR_MERGE_HEAD_WAIT, PR_MERGE_MERGEABLE_WAIT,
+# PR_MERGE_ISSUE_WAIT, PR_MERGE_ABSENT_WAIT, PR_MERGE_CI_TIMEOUT,
+# PR_MERGE_PUSH_RUN_WAIT, PR_MERGE_LABEL_OFF_WAIT, all seconds — plus the two
+# real sleeps behind them, PR_MERGE_POLL_SLEEP (default POLL) and
+# PR_MERGE_SETTLE, which a test sets near zero while the accounting above
+# still counts whole seconds. PR_MERGE_MAX_HOPS is the one seam that is also
+# an operator's escape hatch, so both stops that enforce it name it.
 #
 # BASE, unprefixed like the branch names it stands beside: the branch
 # `check_shape`'s bring-forward ancestry compares the second parent

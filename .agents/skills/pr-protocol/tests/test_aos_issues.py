@@ -80,7 +80,8 @@ if args[:2] == ["pr", "create"]:
     world["prs"].append({"number": n, "title": flag("--title"), "isDraft": True, "labels": [], "body": body,
                          "createdAt": "2026-11-14T00:00:00Z", "head": flag("--head")})
     save()
-    log({"create": n, "body": body, "base": flag("--base"), "head": flag("--head"), "draft": "--draft" in args})
+    log({"create": n, "body": body, "base": flag("--base"), "head": flag("--head"), "draft": "--draft" in args,
+         "labels": [args[i + 1] for i, a in enumerate(args) if a == "--label"]})
     print(f"https://github.com/acme/w/pull/{n}"); sys.exit(0)
 if args[:2] == ["pr", "edit"]:
     pr = next(p for p in world["prs"] if p["number"] == int(args[2]))
@@ -93,6 +94,11 @@ if args[:2] == ["pr", "close"]:
     world["prs"] = [p for p in world["prs"] if p["number"] != int(args[2])]
     save()
     log({"close": int(args[2])}); sys.exit(0)
+if args[0] == "api" and "/labels/" in args[1]:
+    name = args[1].rsplit("/", 1)[1].replace("%3A", ":")
+    if name in world.get("labels", []):
+        out({"name": name})
+    sys.stderr.write("gh: Not Found (HTTP 404)"); sys.exit(1)
 if args[0] == "api":
     n = re.search(r"issues/(\d+)/comments", args[1]).group(1)
     for c in world.get("comments", {}).get(n, []):
@@ -232,6 +238,62 @@ def test_a_refs_draft_refers_to_each_issue(world):
     proc = world.run("aos-claim-issue.py", 10, 11, "--branch", "part-2", "--refs")
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert world.logged()[0]["body"] == "Refs #10\nRefs #11\n"
+
+
+def test_a_draft_takes_the_lane_flag_as_its_label(world):
+    world.data["issues"] = [issue(10, "P2", "lane:docs")]
+    world.data["labels"] = ["lane:ux"]
+    proc = world.run("aos-claim-issue.py", 10, "--branch", "pr/thing", "--lane", "ux")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert world.logged()[0]["labels"] == ["lane:ux"]
+
+
+def test_a_lane_flag_with_no_such_label_refuses_before_any_write(world):
+    world.data["issues"] = [issue(10, "P2")]
+    proc = world.run("aos-claim-issue.py", 10, "--branch", "pr/thing", "--lane", "nope")
+    assert proc.returncode == 2
+    assert kinds(proc, "INSTRUMENT") == [
+        "INSTRUMENT|no label lane:nope in this repo; create it (gh label create lane:nope) or fix --lane"]
+    assert world.logged() == [] and world.tag_calls() == []
+    assert subprocess.run(["git", "rev-parse", "--verify", "-q", "pr/thing"], cwd=world.origin).returncode != 0
+
+
+def test_a_bare_lane_label_names_no_lane(world):
+    world.data["issues"] = [issue(10, "P2", "lane:"), issue(11, "P2", "lane:platform")]
+    proc = world.run("aos-claim-issue.py", 10, 11, "--branch", "pr/thing")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert world.logged()[0]["labels"] == ["lane:platform"]
+
+
+def test_a_draft_takes_the_issues_one_lane_label(world):
+    world.data["issues"] = [issue(10, "P2", "lane:platform"), issue(11, "P2", "lane:platform"), issue(12, "P2")]
+    proc = world.run("aos-claim-issue.py", 10, 11, 12, "--branch", "pr/thing")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert world.logged()[0]["labels"] == ["lane:platform"]
+
+
+def test_issues_in_two_lanes_open_an_unlabeled_draft_and_say_so(world):
+    world.data["issues"] = [issue(10, "P2", "lane:a"), issue(11, "P2", "lane:b")]
+    proc = world.run("aos-claim-issue.py", 10, 11, "--branch", "pr/thing")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert world.logged()[0]["labels"] == []
+    assert "NOTE|no lane label: the issues name lanes a, b; add one with gh pr edit 900 --add-label lane:<x>" in (
+        proc.stdout)
+
+
+def test_no_lane_anywhere_opens_an_unlabeled_draft(world):
+    world.data["issues"] = [issue(10, "P2")]
+    proc = world.run("aos-claim-issue.py", 10, "--branch", "pr/thing")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert world.logged()[0]["labels"] == [] and "lane" not in proc.stdout
+
+
+def test_lane_goes_with_branch_only(world):
+    world.data["issues"] = [issue(10, "P2")]
+    world.data["prs"] = [pr(500, "Work.")]
+    proc = world.run("aos-claim-issue.py", 10, "--pr", 500, "--lane", "ux")
+    assert proc.returncode == 2 and "--lane goes with --branch" in proc.stderr
+    assert world.logged() == []
 
 
 def test_your_own_claim_does_not_stop_you(world):
