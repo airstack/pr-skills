@@ -4,7 +4,7 @@
 - Export each role variable in every shell call that needs it.
 - **Long watches.** A background command stops at the harness's longest timeout: 2 h under Claude Code. Run a
   watch script (`pr-sweep.sh`, `pr-thread-watch.sh`) at that timeout. With `--poll`, it ends on its own first, at
-  `--max-m` minutes (default 115). Its last line is then `WATCH-END|rearm|state=<file>`.
+  `--lifetime-m` minutes (default 115). Its last line is then `WATCH-END|rearm|state=<file>`.
   1. On that line, run the same command again in the background, as a tracked task. Never use `nohup`.
   2. The harness stopped it with no such line: arm it again the same way.
 

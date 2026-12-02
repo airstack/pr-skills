@@ -38,7 +38,8 @@ The entry seat for one issue: pick a mode, then run `pr-coordinator` (Land) or `
 3. Arm one monitor on this issue's PRs:
    `AOS_SWEEP_STATE="$(../pr-protocol/scripts/aos-workspace.sh fleet)/sweep-issue-<n>.state"
    ../pr-protocol/scripts/pr-sweep.sh --poll 300 --pr <pr>`. A split opens another PR: restart with one more
-   `--pr`, same state file.
+   `--pr`, same state file. On `WATCH-END|rearm`, arm it again (pr-protocol `references/harness.md`, "Long
+   watches").
 4. Route with Stage 2. Run Stage 3 at the first `READY`. In **Build, then land**, this seat is the implementer:
    every dispatch to it (a BLOCKS, a conflict STOP, a generated-path reopen) is `pr-implementer`, Fix rounds, run
    here with `AOS_SKILL=pr-implementer` on each post. Review and merge stay with other seats.

@@ -690,18 +690,28 @@ def test_a_poll_ends_on_its_own_with_a_rearm_line_at_its_time_limit(sweep, tmp_p
     ticks = tmp_path / "ticks.log"
     ticks.write_text("")
     proc, out, _, state = sweep([pr_node(7)], env_extra={"FAKE_PRIMARY_LOG": str(ticks)},
-                                args=("--poll", "1", "--max-m", "0"))
+                                args=("--poll", "1", "--lifetime-m", "0"))
     assert proc.returncode == 0, proc.stderr
     assert out.splitlines()[-1] == f"WATCH-END|rearm|state={state}", out
     assert ticks.read_text().splitlines() == ["tick"]
 
 
 def test_a_poll_inside_its_time_limit_prints_no_rearm_line(sweep):
-    proc, out, _, _ = sweep([pr_node(7)], args=("--poll", "1", "--max-m", "1"), ticks=2)
+    proc, out, _, _ = sweep([pr_node(7)], args=("--poll", "1", "--lifetime-m", "1"), ticks=2)
     assert proc.returncode == 0, proc.stderr
     assert "WATCH-END" not in out, out
 
 
-def test_max_m_needs_whole_minutes(sweep):
-    proc, out, _, _ = sweep([pr_node(7)], args=("--poll", "1", "--max-m", "x"))
-    assert (proc.returncode, out) == (2, "WATCH-ERROR --max-m-needs-minutes\n")
+@pytest.mark.parametrize("value", ["x", "", "12345"])
+def test_lifetime_m_needs_whole_minutes_of_at_most_four_digits(sweep, value):
+    proc, out, _, _ = sweep([pr_node(7)], args=("--poll", "1", "--lifetime-m", value), ticks=1)
+    assert (proc.returncode, out) == (2, "WATCH-ERROR --lifetime-m-needs-minutes\n")
+
+
+def test_a_leading_zero_lifetime_reads_as_decimal_minutes(sweep):
+    proc, out, _, _ = sweep([pr_node(7)], args=("--poll", "1", "--lifetime-m", "08"), ticks=2)
+    assert proc.returncode == 0, proc.stderr
+    assert "WATCH-END" not in out, out
+    assert proc.stderr == "", proc.stderr
+    proc, out, _, state = sweep([pr_node(7)], args=("--poll", "1", "--lifetime-m", "00"))
+    assert out.splitlines()[-1] == f"WATCH-END|rearm|state={state}", out
