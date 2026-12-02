@@ -24,6 +24,11 @@
   to the forge (implementer, review owner, merger, designer). Continue it with `t3_thread_send`, `mode: auto`. A read
   answers once and posts nothing (a reader, a review subagent, a council member): run it with the `Agent` tool in
   the foreground. Put parallel reads in one message.
+  - At dispatch, record the full thread id `delegate_task` returns in your handoff. Send only to that id. Its form:
+    `thread:delegated-task:command%3Amcp%3A<cmd>%3Adelegate-task%3A<uuid>`. T3 refuses a short form
+    (`delegate-task:<uuid>`, `delegated-task:<uuid>`) with `thread_not_found`.
+  - A send to a child whose task finished starts a new task in it. Never send to a retired seat: start a fresh
+    seat instead.
 - **`T3|` lines.** Scripts cannot change a thread. `t3-thread.py`, `aos-claim-issue.py`, `create-worktree.sh` and
   `pr-merge-land.sh` print `T3|<verb>|<thread>[|<text>]`. Run each, in order, through the MCP tool `t3-thread.py`'s
   header names. The last field runs to end of line.

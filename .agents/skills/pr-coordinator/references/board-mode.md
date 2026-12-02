@@ -44,7 +44,8 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
 
 2. Start no work outside your `QUEUE`. A follow-up you find gets an issue (`docs/agents/issue-tracker.md`)
    and a line in your next `lane-report`.
-3. Label each PR you open: `gh pr edit <p> --add-label lane:<x>`.
+3. Label each PR you open with your lane. A draft: pass `--lane <x>` to `aos-claim-issue.py` (Stage 1 step 2.2).
+   Any other PR: `gh pr edit <p> --add-label lane:<x>`.
 
 ## Merging
 

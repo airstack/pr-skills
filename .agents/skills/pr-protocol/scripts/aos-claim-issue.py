@@ -2,7 +2,7 @@
 """aos-claim-issue.py — claim issues for a PR: open a draft, or link an open PR.
 
     aos-claim-issue.py <issue>... --branch <name> [--base <branch>] [--title <t>]
-                       [--body-file <f>] [--refs] [--takeover]
+                       [--body-file <f>] [--refs] [--lane <x>] [--takeover]
     aos-claim-issue.py <issue>... --pr <n> [--closes] [--takeover]
     env: AOS_AGENT, AOS_SKILL (as aos-tag.sh)
 
@@ -13,6 +13,10 @@ against that base, whose body starts with one `Closes #N` line per issue
 appends one `Refs #N` line per issue (`Closes` with --closes) to that
 PR's body. Either way it then posts an `issue-claim` tag on each issue that
 names the PR.
+
+A new draft gets the label `lane:<x>`: from --lane, else from the one lane
+label the issues carry. Issues in two lanes and no --lane: no label, and a
+NOTE says so.
 
 The base branch is AOS_BASE_BRANCH unless --base names another. A stacked
 PR passes --base <the PR below's branch>: the empty commit takes its tree
@@ -64,6 +68,7 @@ AOS_TAG = os.environ.get("AOS_TAG_SH") or str(HERE / "aos-tag.sh")
 BASE = (_FACTS.get("AOS_BASE_BRANCH") or ["main"])[0]
 SIGNATURE = re.compile(r"^\S+\[[^]]+\]@\S+$")
 CLOSES = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)")
+LANE = re.compile(r"^[a-z0-9-]+$")
 
 
 class Wrote(Exception):
@@ -126,7 +131,7 @@ def reusable(branch: str, base: str) -> bool:
     raise Instrument(f"{branch} holds other work; pick another --branch")
 
 
-def open_draft(issues: list[int], args, titles: dict[int, str], reuse: bool) -> int:
+def open_draft(issues: list[int], args, titles: dict[int, str], reuse: bool, lane: str) -> int:
     body = link_lines("Refs" if args.refs else "Closes", issues) + "\n"
     if args.body_file:
         body += "\n" + Path(args.body_file).read_text(encoding="utf-8").strip() + "\n"
@@ -142,10 +147,11 @@ def open_draft(issues: list[int], args, titles: dict[int, str], reuse: bool) -> 
         run(["git", "push", "-q", "origin", f"{sha}:refs/heads/{args.branch}"])
         print(f"NOTE|pushed {args.branch}")
     path = write_tmp(body)
+    label = ["--label", f"lane:{lane}"] if lane else []
     try:
         out = gh(
             "pr", "create", "--draft", "--base", args.base, "--head", args.branch,
-            "--title", args.title or titles[issues[0]], "--body-file", path,
+            "--title", args.title or titles[issues[0]], "--body-file", path, *label,
         )  # fmt: skip
     except Instrument as exc:
         raise Wrote(f"{exc}; the branch {args.branch} stands with no PR; re-run the same command") from exc
@@ -227,12 +233,15 @@ def back_out(args, pr: int, added: str) -> None:
 def claim(args) -> int:
     issues = list(dict.fromkeys(args.issues))
     titles = {}
+    lanes = set()
     for n in issues:
-        row = gh_json("issue", "view", str(n), "--json", "state,title")
+        row = gh_json("issue", "view", str(n), "--json", "state,title,labels")
         if row["state"] != "OPEN":
             print(f"NOTE|#{n} is {row['state']}; nothing to claim")
             return 2
         titles[n] = row["title"]
+        lanes |= {lab["name"][5:] for lab in row.get("labels") or [] if lab["name"].startswith("lane:")}
+    lane = args.lane or (next(iter(lanes)) if len(lanes) == 1 else "")
 
     reuse = False
     if args.branch:
@@ -252,7 +261,10 @@ def claim(args) -> int:
     if args.pr:
         pr, added = args.pr, link_pr(args.pr, issues, "Closes" if args.closes else "Refs")
     else:
-        pr, added = open_draft(issues, args, titles, reuse), ""
+        pr, added = open_draft(issues, args, titles, reuse, lane), ""
+        if args.branch and not lane and lanes:
+            print(f"NOTE|no lane label: the issues name lanes {', '.join(sorted(lanes))}; "
+                  f"add one with gh pr edit {pr} --add-label lane:<x>")  # fmt: skip
 
     try:
         if not args.takeover:
@@ -301,12 +313,17 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--body-file", help="the rest of the draft's body")
     ap.add_argument("--refs", action="store_true", help="the draft says Refs, not Closes: a line-only claim")
     ap.add_argument("--closes", action="store_true", help="--pr: append Closes, not Refs")
+    ap.add_argument("--lane", help="--branch: label the draft lane:<x> (default: the issues' one lane label)")
     ap.add_argument("--takeover", action="store_true", help="claim issues another open PR links")
     args = ap.parse_args(argv)
     if args.pr and (args.title or args.body_file or args.refs):
         ap.error("--title, --body-file and --refs go with --branch; --pr appends Refs unless --closes")
     if args.pr and args.base:
         ap.error("--base goes with --branch; --pr links a PR that already has its base")
+    if args.pr and args.lane:
+        ap.error("--lane goes with --branch; label an open PR with gh pr edit")
+    if args.lane and not LANE.match(args.lane):
+        ap.error(f"--lane must be lowercase letters, digits, hyphens: {args.lane}")
     args.base = args.base or BASE
     if args.branch and args.closes:
         ap.error("--closes goes with --pr; a new draft says Closes unless --refs")

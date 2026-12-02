@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Post one @aos protocol comment and PROVE it landed intact.
 #
-#   usage: aos-tag.sh <pr|issue> <action> --body-file <f> [--head <sha>] [--ids <i,j>]
+#   usage: aos-tag.sh <number> <action> --body-file <f> [--head <sha>] [--ids <i,j>]
 #                     [--for <signature>] [--lane <name>] [--pr <n>]
+#          <number> is the PR, issue or board issue number. A short --head
+#          sha that git resolves to one commit is expanded.
 #   env:   AOS_AGENT  full signature `<id>[<role>|<model>:<effort>]@<machine>`
 #          AOS_SKILL  the skill generating the comment
 #
@@ -28,6 +30,8 @@ set -euo pipefail
 ME="aos-tag.sh"
 die() { printf '%s: %s\n' "$ME" "$*" >&2; exit 2; }
 fail() { printf '%s: %s\n' "$ME" "$*" >&2; exit 1; }
+USAGE="usage: $ME <number> <action> --body-file <f> [--head <sha>] [--ids <i,j>] [--for <signature>] [--lane <name>] [--pr <n>]
+  <number>: the PR, issue or board issue number"
 
 # ── the vocabulary ───────────────────────────────────────────────────────────
 #
@@ -56,13 +60,16 @@ while [ $# -gt 0 ]; do
     --pr) FOR_PR="${2:-}"; [ -n "$FOR_PR" ] || die "--pr needs a number"; shift 2 ;;
     -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     -*) die "unknown flag: $1" ;;
-    *) if [ -z "$PR" ]; then PR="$1"; elif [ -z "$ACTION" ]; then ACTION="$1"; else die "unexpected argument: $1"; fi; shift ;;
+    *) if [ -z "$PR" ]; then
+         case "$1" in ''|*[!0-9]*) die "not a number: $1
+$USAGE" ;; esac
+         PR="$1"
+       elif [ -z "$ACTION" ]; then ACTION="$1"; else die "unexpected argument: $1"; fi; shift ;;
   esac
 done
 
 [ -n "$PR" ] && [ -n "$ACTION" ] && [ -n "$BODY_FILE" ] \
-  || die "usage: $ME <pr|issue> <action> --body-file <f> [--head <sha>] [--ids <i,j>] [--for <signature>] [--lane <name>] [--pr <n>]"
-case "$PR" in ''|*[!0-9]*) die "pr must be a number: $PR" ;; esac
+  || die "$USAGE"
 case "$ACTIONS" in *" $ACTION "*) : ;; *) die "unknown action: $ACTION (see pr-protocol/SKILL.md)" ;; esac
 [ -f "$BODY_FILE" ] || die "no such body file: $BODY_FILE"
 [ -s "$BODY_FILE" ] || die "body file is empty: $BODY_FILE"
@@ -135,9 +142,17 @@ esac
 if [ -n "$HEAD" ]; then
   # FULL 40-char sha, always. A short sha compares unequal to the forge's
   # headRefOid, so every reader downstream would call a current head STALE —
-  # a wrong answer that looks like a real one.
+  # a wrong answer that looks like a real one. A short hex sha that git
+  # resolves to one commit is expanded; a ref name never is.
+  if printf '%s' "$HEAD" | grep -Eq '^[0-9a-f]{4,39}$'; then
+    FULL="$(git rev-parse -q --verify "$HEAD^{commit}" 2>/dev/null)" || FULL=""
+    if [ -n "$FULL" ]; then
+      printf '%s: --head %s is %s\n' "$ME" "$HEAD" "$FULL" >&2
+      HEAD="$FULL"
+    fi
+  fi
   printf '%s' "$HEAD" | grep -Eq '^[0-9a-f]{40}$' \
-    || die "--head must be a full 40-char sha, got: $HEAD"
+    || die "--head must be a full 40-char sha, or a short one git resolves to one commit; got: $HEAD"
 fi
 
 command -v gh >/dev/null || die "gh not on PATH"

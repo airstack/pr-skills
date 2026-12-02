@@ -44,7 +44,10 @@ Open one PR per work batch (`docs/agents/pr-issues.md`, "Batching and PR cuts").
 queue that those rules put in the same PR, up to the policy's size target. A review follow-up rides an open PR in its
 area, never a signed-off one. When a follow-up joins an open PR, write its plan lines again.
 
-1. Verify each issue claim against the code, one command per claim, including whether it is already fixed
+1. Read each issue with `../pr-protocol/scripts/issue-brief.sh <n>`: the body and every comment. A comment can
+   fold other issues in ("Consolidated into this issue: #a, #b"). Give each folded issue its own scope line in
+   step 2.1, or reopen it. `pr-brief.sh` prints a `FOLDED|<n>|into=<m>` line for each one.
+   Verify each issue claim against the code, one command per claim, including whether it is already fixed
    (`git log -S<symbol> origin/main`, the test tree). A grep follows pr-review-subagent's sweep rule.
    Estimate the batch's changed source lines now. Over the size target (`docs/agents/pr-issues.md`, "Batching and
    PR cuts"): cut it into PRs or a stack before you open the draft; do not wait for the implementer to ask.
@@ -112,6 +115,8 @@ Act ONLY on flags.
 - A seat whose result says it waits for a reader or a message is asleep: resume it, saying what it waited
   for. A seat with its own background work running is not stalled.
 - The implementer's fix-round report (`hold-clear` posted): resume the review owner with the new head.
+  When that owner's arc ended, send the fix read to a new review owner. Brief it with the prior verdict's comment id
+  and the open finding ids.
 - "Signed off, one ack owed" is a stop: the ack is activity since signoff. Get the ack first, or resume the
   owner to re-sign and release after it.
 - When the implementer stopped with `context=<n>k over-compact-at` (`docs/agents/pr-seats.md`, "Compaction"), or

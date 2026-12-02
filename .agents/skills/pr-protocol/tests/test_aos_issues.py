@@ -80,7 +80,8 @@ if args[:2] == ["pr", "create"]:
     world["prs"].append({"number": n, "title": flag("--title"), "isDraft": True, "labels": [], "body": body,
                          "createdAt": "2026-11-14T00:00:00Z", "head": flag("--head")})
     save()
-    log({"create": n, "body": body, "base": flag("--base"), "head": flag("--head"), "draft": "--draft" in args})
+    log({"create": n, "body": body, "base": flag("--base"), "head": flag("--head"), "draft": "--draft" in args,
+         "labels": [args[i + 1] for i, a in enumerate(args) if a == "--label"]})
     print(f"https://github.com/acme/w/pull/{n}"); sys.exit(0)
 if args[:2] == ["pr", "edit"]:
     pr = next(p for p in world["prs"] if p["number"] == int(args[2]))
@@ -232,6 +233,44 @@ def test_a_refs_draft_refers_to_each_issue(world):
     proc = world.run("aos-claim-issue.py", 10, 11, "--branch", "part-2", "--refs")
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert world.logged()[0]["body"] == "Refs #10\nRefs #11\n"
+
+
+def test_a_draft_takes_the_lane_flag_as_its_label(world):
+    world.data["issues"] = [issue(10, "P2", "lane:docs")]
+    proc = world.run("aos-claim-issue.py", 10, "--branch", "pr/thing", "--lane", "ux")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert world.logged()[0]["labels"] == ["lane:ux"]
+
+
+def test_a_draft_takes_the_issues_one_lane_label(world):
+    world.data["issues"] = [issue(10, "P2", "lane:platform"), issue(11, "P2", "lane:platform"), issue(12, "P2")]
+    proc = world.run("aos-claim-issue.py", 10, 11, 12, "--branch", "pr/thing")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert world.logged()[0]["labels"] == ["lane:platform"]
+
+
+def test_issues_in_two_lanes_open_an_unlabeled_draft_and_say_so(world):
+    world.data["issues"] = [issue(10, "P2", "lane:a"), issue(11, "P2", "lane:b")]
+    proc = world.run("aos-claim-issue.py", 10, 11, "--branch", "pr/thing")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert world.logged()[0]["labels"] == []
+    assert "NOTE|no lane label: the issues name lanes a, b; add one with gh pr edit 900 --add-label lane:<x>" in (
+        proc.stdout)
+
+
+def test_no_lane_anywhere_opens_an_unlabeled_draft(world):
+    world.data["issues"] = [issue(10, "P2")]
+    proc = world.run("aos-claim-issue.py", 10, "--branch", "pr/thing")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert world.logged()[0]["labels"] == [] and "lane" not in proc.stdout
+
+
+def test_lane_goes_with_branch_only(world):
+    world.data["issues"] = [issue(10, "P2")]
+    world.data["prs"] = [pr(500, "Work.")]
+    proc = world.run("aos-claim-issue.py", 10, "--pr", 500, "--lane", "ux")
+    assert proc.returncode == 2 and "--lane goes with --branch" in proc.stderr
+    assert world.logged() == []
 
 
 def test_your_own_claim_does_not_stop_you(world):

@@ -65,6 +65,10 @@ Per round:
    area, resume each reader on the fixes in its own area. Keep each reader alive until the PR closes.
    - A reply relayed by your dispatcher counts as returned.
    - With several readers, post nothing until all have replied.
+   - **Reader gone.** The round-1 reader cannot be resumed when it belonged to another session (an earlier owner's).
+     Dispatch a FRESH reader at the same tier and model. Use the Dispatch block, with the fix-round package
+     (`--since`) as its diff. Add the prior verdict's comment id and the open finding ids to its brief. Its scope is
+     the fix delta.
    - **If the resumed subagent pushed commits, that delta goes to a FRESH reader.**
    - **Head moves mid-round:** resume every reader with `--since` the head it was dispatched at. The verdict cites
      the head every reader reached.
