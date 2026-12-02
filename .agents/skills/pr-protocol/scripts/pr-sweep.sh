@@ -332,8 +332,8 @@ tick() {
   local newstate="" status_needed=0
   local n draft signoff suites headage lastage holdage claimage split oid lastc signed nfind ncom resolved question held nostart
   local conflicting
-  while IFS=$'\t' read -r n draft signoff suites headage lastage holdage claimage split oid lastc signed nfind ncom resolved \
-      question held nostart conflicting; do
+  while IFS=$'\t' read -r n draft signoff suites headage lastage holdage claimage split oid lastc signed nfind ncom \
+      resolved question held nostart conflicting; do
     [ -n "${n:-}" ] || continue
 
     # ready: only ask the predicate's owner about PRs the cheap screen passed.
