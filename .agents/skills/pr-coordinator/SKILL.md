@@ -104,8 +104,8 @@ Act ONLY on flags.
   unless the owner says its reviewer fixes in-round. One seat per BLOCKS; say which.
 - A stack PR moved (a push, a fix round, a merge of its base): run `../pr-protocol/scripts/stack-check.sh
   <bottom> ... <top>` from your handoff's stack. `NEXT|<pr>|merge=<branch>`: resume that PR's implementer to merge
-  `origin/<branch>` (pr-implementer, Fix rounds), then run it again. `NEXT|none`: the stack is current. An `ERROR|`
-  line is a stop: fix the stack record or the PR's base first.
+  `origin/<branch>` (pr-implementer, Fix rounds), then run it again. `NEXT|none`: the stack is current. `ERROR|moved`: run it
+  again. Any other `ERROR|` line is a stop: fix the stack record or the PR's base first.
 - Where the head must not move (a bring-forward, a version PR), the dispatch says, in these words: "tell any
   reviewer subagent you dispatch: NO in-round commits". A subagent never reads a standing `hold`.
 - A reader's report that reaches you: relay it verbatim to its owner, who posts the tags.

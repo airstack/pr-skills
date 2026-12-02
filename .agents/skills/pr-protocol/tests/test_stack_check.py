@@ -17,6 +17,11 @@ if args[:2] == ["pr", "view"]:
     pr = prs.get(args[2])
     if pr is None:
         sys.stderr.write("no pull request found\n"); sys.exit(1)
+    if "--jq" in args:
+        # The script's one form: `[.a, .b, ...] | join(" ")` over the --json fields.
+        q = args[args.index("--jq") + 1]
+        keys = [k.strip().lstrip(".") for k in q.split("|")[0].strip("[] ").split(",")]
+        sys.stdout.write(" ".join(str(pr[k]) for k in keys) + "\n"); sys.exit(0)
     sys.stdout.write(json.dumps(pr)); sys.exit(0)
 sys.stderr.write("fake gh: unexpected " + " ".join(args) + "\n"); sys.exit(2)
 '''
@@ -127,3 +132,35 @@ def test_fewer_than_two_prs_is_a_usage_error(stack):
     *_, run = stack
     p = run("1")
     assert p.returncode == 2 and "usage" in (p.stdout + p.stderr).lower()
+
+
+def test_with_two_stale_prs_the_lowest_is_next(stack):
+    work, prs, publish, pr, run = stack
+    for n, br in ((1, "b1"), (2, "b2")):
+        git(work, "checkout", "-q", br)
+        prs[n] = pr(n, prs[n]["baseRefName"], br, commit(work, f"fix-{br}"))
+        git(work, "push", "-q", "origin", br)
+    publish(prs)
+    p = run("1", "2", "3")
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert "STACK|2|base=b1|contains_lower=no" in p.stdout and "STACK|3|base=b2|contains_lower=no" in p.stdout
+    assert lines(p, "NEXT|") == ["NEXT|2|merge=b1"]
+
+
+def test_a_head_that_moved_after_the_read_is_refused(stack):
+    work, prs, publish, pr, run = stack
+    stale = prs[2]["headRefOid"]
+    git(work, "checkout", "-q", "b2")
+    newer = commit(work, "late-push")
+    git(work, "update-ref", "refs/pull/2/head", newer)
+    git(work, "push", "-q", "-f", "origin", "refs/pull/2/head")
+    p = run("1", "2", "3")
+    assert p.returncode == 2, p.stdout
+    assert f"ERROR|moved|pr=2 gh={stale} fetched={newer}" in p.stdout
+    assert lines(p, "NEXT|") == []
+
+
+def test_a_pr_argument_that_is_not_a_number_is_a_usage_error(stack):
+    *_, run = stack
+    p = run("1", "two")
+    assert p.returncode == 2 and "ERROR|usage" in p.stdout
