@@ -29,8 +29,9 @@ follow "Finding the director" (`../pr-protocol/references/active-board.md`).
 1. Mint signature `<id>[pr-coordinator|<model>:<effort>]@<machine>`. Export it as `AOS_AGENT`, and
    `AOS_SKILL=pr-coordinator`.
 2. Arm ONE monitor: `../pr-protocol/scripts/pr-sweep.sh --poll 300`. Read its output file on every wake. Run it in
-   the background at the harness's longest timeout (pr-protocol `references/harness.md`, "Long watches"). When the
-   harness stopped it, arm it again. When it ended on a `WATCH-ERROR` line, fix the cause first, then arm it.
+   the background at the harness's longest timeout (pr-protocol `references/harness.md`, "Long watches"). When it
+   ends on `WATCH-END|rearm`, or the harness stopped it, run the same command again as a tracked background task,
+   never with `nohup`. When it ended on a `WATCH-ERROR` line, fix the cause first, then arm it.
 3. Timeouts are yours: `AOS_TIMEOUT_CLAIM`, `AOS_TIMEOUT_HOLD` (minutes). Defaults are in the script.
 4. Before the first dispatch, write your concurrency budget into the handoff, and the last rate-limit reset you
    know. Review owners: one for each PR the sweep flags `REVIEW`, with no cap. Count only owners with a round in

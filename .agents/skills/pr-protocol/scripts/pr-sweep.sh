@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# pr-sweep.sh [--poll <sec>] [--label <name>] [--pr <n>]... — the pr-coordinator's single tick/monitor feed.
+# pr-sweep.sh [--poll <sec> [--lifetime-m <min>]] [--label <name>] [--pr <n>]...
+# The pr-coordinator's single tick/monitor feed.
 #
 # One line per open PR, pipe-delimited, stable field order:
 #   PR|<n>|<FLAG>|head_age_m=..|ready=..|signoff=..|suites=..|last_comment_m=..|hold=..|findings=..
@@ -69,11 +70,15 @@
 # on every tick: silence would read as QUIET. The default state file then
 # carries the numbers, so it never overwrites the full sweep's baseline.
 #
-# --poll <sec>: loop forever, emitting only lines whose MATERIAL state changed
+# --poll <sec>: loop until --lifetime-m, emitting only lines whose MATERIAL state changed
 # since the previous tick (ages alone never count as a change — a monitor
 # consumes this and unchanged means silence). Instrument failures print
 # `WATCH-ERROR <reason>` on STDOUT, because stderr never reaches a monitor.
 # AOS_SWEEP_TICKS=<n> (tests): stop after n ticks, with no sleep after the last.
+#
+# --lifetime-m <min> (default 115; 4 digits at most): --poll ends on its own before the next tick would
+# pass <min> minutes, under the harness's 2 h kill. Its last line is
+# `WATCH-END|rearm|state=<file>`, exit 0: run the same command again.
 #
 # Protocol: ../references/tags.md (tag grammar), ../references/lifecycle.md (coordinator sweep).
 set -euo pipefail
@@ -90,6 +95,7 @@ trap 'rm -f "$GH_ERR"' EXIT
 CHECKS="${AOS_CI_CHECKS:-$AOS_CI_CHECKS_DEFAULT}"
 
 POLL=0
+LIFETIME_M=115
 LABEL=""
 PRS="[]"
 while [ $# -gt 0 ]; do
@@ -99,6 +105,9 @@ while [ $# -gt 0 ]; do
           PRS="$(printf '%s' "$PRS" | jq -c --argjson n "$2" '. + [$n]')"; shift 2 ;;
     --poll) POLL="${2:-300}"; shift 2 ;;
     --poll=*) POLL="${1#--poll=}"; shift ;;
+    # Base 10 forced: bash reads a leading zero as octal. Four digits keep the product far from a wrap.
+    --lifetime-m) case "${2:-}" in ''|*[!0-9]*|?????*) echo "WATCH-ERROR --lifetime-m-needs-minutes"; exit 2 ;; esac
+                  LIFETIME_M=$((10#$2)); shift 2 ;;
     # The whole header block, derived: a line range goes stale the next time
     # the header grows and ends the help mid-sentence.
     -h|--help) awk 'NR == 1 { next } /^#/ { print; next } { exit }' "${BASH_SOURCE[0]}"; exit 0 ;;
@@ -445,6 +454,10 @@ else
     tick || true
     n=$((n + 1))
     [ "$TICKS" -gt 0 ] && [ "$n" -ge "$TICKS" ] && break
+    if [ $((SECONDS + POLL)) -ge $((LIFETIME_M * 60)) ]; then
+      printf 'WATCH-END|rearm|state=%s\n' "$STATE"
+      break
+    fi
     sleep "$POLL"
   done
 fi
