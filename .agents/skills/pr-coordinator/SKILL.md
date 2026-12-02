@@ -96,7 +96,7 @@ Act ONLY on flags.
 | `QUESTION` | answer the newest comment (`comments \| tail -1`): a ruling (Rulings), or resume the seat that can and name it in one thread line. Stands until a newer comment |
 | `RESOLVED` | a RESOLUTION VERIFY (pr-review-owner: Resolution verify), never a fresh round: resume the PR's last owner with the signoff head and the merged head. A fresh owner only when that seat is gone, briefed for the verify alone, no prescope |
 | `REVIEW` | a fresh review owner for the PR, at once (Setup step 4). Brief: the review class (`docs/agents/pr-review.md`, "Review classes"), from the PR's paths (`gh pr diff <pr> --name-only`). The class comes from the paths; priority only decides the light row. A security PR's per-PR reads and cold read are your call: write them in its `Review depth:` line (`docs/agents/pr-review.md`, "Review depth"). Also the PR body's `Review depth:` line, "batched PR: one scope per issue" for a batch, and whether it meets the cold-read bar (`../pr-review-owner/references/cold-read.md`, "The bar"). A stack gets ONE owner, at its top PR, briefed with every PR; lower PRs wait. Readers you dispatch yourself (post-landing, whole-series) run on pr-review-subagent |
-| `NOSTART` | the draft has only its opener commit after 45 minutes. Read the child's thread once. Never started, or dead: cancel, run `git -C <its tree> switch --detach`, dispatch fresh. Working unpushed: tell it to push (pr-implementer, Build step 4) |
+| `NOSTART` | the draft has only its opener commit after 45 minutes. Read the child's thread once. Never started, or dead: cancel; if its tree exists, run `git -C <its tree> switch --detach`; dispatch fresh. Working unpushed: tell it to push (pr-implementer, Build step 4) |
 | `QUIET` / `WIP` | nothing |
 | `PRIMARY\|DIRTY` (a line, not a PR flag) | tell the director once (no director: the owner), with the line. Never clean it (pr-protocol, "The primary checkout"). `PRIMARY\|CLEAN` ends it |
 | `WATCH-ERROR primary-dirty-failed` (a line; the sweep runs on) | the primary checkout's read failed. Run `../pr-protocol/scripts/primary-dirty.sh` once by hand. It answers (a `PRIMARY\|DIRTY` line or none): carry on. Still failing: say so, with its exit code and output, in your next `lane-report` (no board: tell the owner once) |
@@ -125,8 +125,8 @@ Act ONLY on flags.
 - When the stop was `over-compact-at`, one exception: a round that is only a `finding-ack` of a reviewer commit,
   read in one `git show`, resumes the same seat. It posts no `hold-clear`: on its stop line, resume the review owner
   with the head, as for a fix-round report.
-- Before re-dispatching over a seat that stopped with local commits: push its branch as-is, run
-  `git -C <its tree> switch --detach`, then stop it.
+- Before re-dispatching over a seat that stopped with local commits: push its branch as-is, stop the seat, then run
+  `git -C <its tree> switch --detach`.
 
 **Rulings.** A ruling that adds or moves work posts as `action=finding` with `head=`, quoting the property
 it rules on. It states the property, a brake ("if the code disagrees, stop and say so on the issue"), and
