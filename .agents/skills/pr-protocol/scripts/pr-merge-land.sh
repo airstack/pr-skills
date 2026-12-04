@@ -83,12 +83,18 @@
 #      and conflicts makes GitHub refuse the merge, and step 7 STOPs on it.
 #      THE GENERATED-FILE EXCEPTION (pr-merge.md, its generated-file rule): a PR that changes
 #      a path `is_generated_path` names (AOS_GENERATED_PATHS in .aos-pr-skills.env;
-#      a rename's old path counts) merges as is only when its head
+#      a rename's old path counts) merges only when its head
 #      already contains the tip of its base (compare base...head reads
 #      `ahead` or `identical`, i.e. the base is an ancestor of the head).
 #      Otherwise STOP with no reopen: the implementer merges the base,
 #      regenerates and runs the checks that rule names, the review owner signs
-#      the new head, and the next run merges it.
+#      the new head, and the next run merges it. THE BRING-FORWARD ROUTE RUNS
+#      THE SAME GUARD before step 2 (#34): update-branch is a text merge, and
+#      a clean text merge leaves a generated file stale. A head that holds the
+#      base tip makes update-branch a no-op; a base that moves between the
+#      guard and update-branch makes a push, and that STOPs after step 2.
+#      A file list cut at 3000 may hide a generated path: the guard then
+#      passes only a head that holds the base tip, else INSTRUMENT.
 #
 # THE STEPS, and the reason each is shaped the way it is:
 #
@@ -382,7 +388,7 @@ TD="$(mktemp -d "${TMPDIR:-/tmp}/pr-merge-land.XXXXXX")" || instrument "mktemp f
 NOTED=""
 trap 'rm -rf "$TD"' EXIT
 
-NOTES_READ=""; RESUME=""; SETTLE_OK=""; LANE=""; BRING_FORWARD=""; GATES=(); NOCI=""; PR_FILES_CUT=""
+NOTES_READ=""; RESUME=""; SETTLE_OK=""; LANE=""; BRING_FORWARD=""; GATES=(); NOCI=""; PR_FILES_CUT=""; GEN=""
 unset PR_FILES
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -657,20 +663,31 @@ pr_files() {  # sets PR_FILES once: each path the PR changes, one per line, a re
   PR_FILES="$(tr '\t' '\n' <<<"$rows")"
 }
 
-generated_guard() {  # STOP unless the PR changes no generated path, or its head already holds the base tip
-  local gen="" f cmp
+generated_guard() {  # STOP unless the PR changes no generated path, or its head already holds the base tip; sets GEN
+  # BOTH ROUTES RUN THIS, before any write (#34). On the bring-forward route,
+  # `gh pr update-branch` merges the base as TEXT: a clean text merge leaves a
+  # generated file stale against the merged code, and CI goes red after the
+  # merge turn is spent. A head that already holds the base tip needs no
+  # merge, so update-branch is then a no-op and the guard passes.
+  local f cmp
+  GEN=""
   pr_files
-  [ -z "$PR_FILES_CUT" ] || [ -z "${AOS_GENERATED_PATHS:-}" ] \
-    || instrument "PR #$PR changes 3000+ files (GitHub's list limit); the generated-file guard is blind — re-run with --bring-forward"
   while IFS= read -r f; do
-    [ -n "$f" ] && is_generated_path "$f" && gen="${gen:+$gen }$f"
+    [ -n "$f" ] && is_generated_path "$f" && GEN="${GEN:+$GEN }$f"
   done <<<"$PR_FILES"
-  [ -n "$gen" ] || return 0
+  # A cut list may hide a generated path. Only a head that holds the base
+  # tip is safe then, so the compare below still decides; a blind guard
+  # never stops as if it had seen one.
+  [ -z "$PR_FILES_CUT" ] || [ -z "${AOS_GENERATED_PATHS:-}" ] || [ -n "$GEN" ] || GEN="(unknown: 3000+ files, more than GitHub lists)"
+  [ -n "$GEN" ] || return 0
   cmp="$(gh api "repos/$REPO/compare/$BASE...$H0" --jq .status 2>"$TD/err")" \
     || instrument "cannot compare $BASE with $H0: $(head -n 1 "$TD/err")"
   case "$cmp" in
-    ahead|identical) note "generated path(s) $gen, and $H0 already contains $BASE ($cmp): merging as is" ;;
-    behind|diverged) stop "PR #$PR changes generated path(s) $gen and its head $H0 does not contain the tip of $BASE ($cmp) — docs/agents/pr-merge.md, \"Merge economy\", generated-file rule: implementer merges $BASE, regenerates, runs that rule's checks; re-signoff, then re-run. No merge, no reopen" ;;
+    ahead|identical) note "generated path(s) $GEN, and $H0 already contains $BASE ($cmp): no merge of $BASE needed" ;;
+    behind|diverged)
+      [ -z "$PR_FILES_CUT" ] || [ "${GEN#(unknown}" = "$GEN" ] \
+        || instrument "PR #$PR changes 3000+ files (GitHub's list limit) and its head $H0 does not contain the tip of $BASE ($cmp); the generated-file guard is blind. Merge $BASE into the head, regenerate, re-signoff, then run again"
+      stop "PR #$PR changes generated path(s) $GEN and its head $H0 does not contain the tip of $BASE ($cmp) — docs/agents/pr-merge.md, \"Merge economy\", generated-file rule: implementer merges $BASE, regenerates, runs that rule's checks; re-signoff, then re-run. No merge, no reopen" ;;
     *) instrument "the compare of $BASE with $H0 answered '$cmp' — unplaceable, so no merge" ;;
   esac
 }
@@ -800,6 +817,8 @@ if [ -z "$BRING_FORWARD" ]; then
   H1="$H0"
 else
 # ── 2. bring-forward ─────────────────────────────────────────────────────────
+# The generated-file guard first (#34): update-branch is a text merge.
+generated_guard
 step 2 "gh pr update-branch $PR  (head before: $H0)"
 attempt=0
 while :; do
@@ -854,6 +873,12 @@ case "$UB" in
     note "merged $BASE into the branch: head now $H1" ;;
   *) instrument "update-branch exited 0 with an unrecognized message: $(printf '%s' "$UB" | head -n 1)" ;;
 esac
+# The guard passed on a head that held the base tip, so update-branch had
+# nothing to merge. A push here means the base moved in between: the forge
+# made a text merge over generated path(s). No CI run can bless that.
+if [ -n "$PUSHED" ] && [ -n "$GEN" ]; then
+  stop "PR #$PR changes generated path(s) $GEN and $BASE moved after the guard, so update-branch merged it as text (head now $H1) — docs/agents/pr-merge.md, \"Merge economy\", generated-file rule: implementer regenerates on $H1, runs that rule's checks; re-signoff, then re-run. No reopen"
+fi
 
 # ── 3. the signoff shape ─────────────────────────────────────────────────────
 step 3 "signoff head $SIGNOFF_HEAD vs head $H1"
