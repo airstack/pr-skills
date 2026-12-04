@@ -83,9 +83,11 @@
 #      and conflicts makes GitHub refuse the merge, and step 7 STOPs on it.
 #      THE GENERATED-FILE EXCEPTION (pr-merge.md, its generated-file rule): a PR that changes
 #      a path `is_generated_path` names (AOS_GENERATED_PATHS in .aos-pr-skills.env;
-#      a rename's old path counts) merges only when its head
-#      already contains the tip of its base (compare base...head reads
-#      `ahead` or `identical`, i.e. the base is an ancestor of the head).
+#      a rename's old path counts) merges only when its SIGNOFF head
+#      already contains the tip of its base (compare base...signoff-head reads
+#      `ahead` or `identical`, i.e. the base is an ancestor of that head).
+#      The signoff head, not the current head (#37): on --resume the current
+#      head is a text merge that holds the base by construction.
 #      Otherwise STOP with no reopen: the implementer merges the base,
 #      regenerates and runs the checks that rule names, the review owner signs
 #      the new head, and the next run merges it. THE BRING-FORWARD ROUTE RUNS
@@ -94,7 +96,9 @@
 #      base tip makes update-branch a no-op; a base that moves between the
 #      guard and update-branch makes a push, and that STOPs after step 2.
 #      A file list cut at 3000 may hide a generated path: the guard then
-#      passes only a head that holds the base tip, else INSTRUMENT.
+#      passes only a head that holds the base tip, else INSTRUMENT. Step 5b
+#      compares again just before the merge (#37): the base can move during
+#      the CI wait, and the merge pins only the head.
 #
 # THE STEPS, and the reason each is shaped the way it is:
 #
@@ -200,6 +204,13 @@
 #      `ci=` value names only the FIRST check that is not green, so the
 #      per-check row is read first: a red or a running check beside the
 #      absent one is what `ci=` then reports, and it routes as that.
+#  5b. Both paths, after step 6's closing-links read and just before the
+#      merge: what the waits above can change is read again. With `--lane`,
+#      the renew again (exit 1 STOPs, nothing merged: a lost turn, or main
+#      marked red on a turn taken without --main-red-fix). No `--lane`:
+#      `merge-turn show`, and only a `MAIN-RED|set` line STOPs (#39). A PR that changes a generated path: compare the base
+#      with the head to merge again, and STOP unless it reads `ahead` or
+#      `identical` (#37).
 #   6. `lib/closing-links.sh` first, on both paths: when the base is
 #      AOS_BASE_BRANCH, every issue the body closes must be in the forge's
 #      `closingIssuesReferences`. A retarget (a stack's lower PR merged) can
@@ -680,6 +691,8 @@ generated_guard() {  # STOP unless the PR changes no generated path, or its head
   # merge, so update-branch is then a no-op and the guard passes.
   local f cmp
   GEN=""
+  # No generated path in the repo: nothing to guard, and no file list to read (#39).
+  [ -n "${AOS_GENERATED_PATHS:-}" ] || return 0
   pr_files
   while IFS= read -r f; do
     [ -n "$f" ] && is_generated_path "$f" && GEN="${GEN:+$GEN }$f"
@@ -689,15 +702,38 @@ generated_guard() {  # STOP unless the PR changes no generated path, or its head
   # never stops as if it had seen one.
   [ -z "$PR_FILES_CUT" ] || [ -z "${AOS_GENERATED_PATHS:-}" ] || [ -n "$GEN" ] || GEN="(unknown: 3000+ files, more than GitHub lists)"
   [ -n "$GEN" ] || return 0
-  cmp="$(gh api "repos/$REPO/compare/$BASE...$H0" --jq .status 2>"$TD/err")" \
-    || instrument "cannot compare $BASE with $H0: $(head -n 1 "$TD/err")"
+  # The SIGNOFF head, not H0 (#37): on --resume, H0 is a text merge this
+  # script (or an older one) pushed above the signoff head. That merge holds
+  # the base by construction, so a compare on it reads `ahead` and would pass
+  # a stale generated file. Only the head the review owner signed was
+  # regenerated, so only it can answer. On every other run H0 IS that head.
+  need_signoff_head
+  cmp="$(gh api "repos/$REPO/compare/$BASE...$SIGNOFF_HEAD" --jq .status 2>"$TD/err")" \
+    || instrument "cannot compare $BASE with $SIGNOFF_HEAD: $(head -n 1 "$TD/err")"
   case "$cmp" in
-    ahead|identical) note "generated path(s) $GEN, and $H0 already contains $BASE ($cmp): no merge of $BASE needed" ;;
+    ahead|identical) note "generated path(s) $GEN, and signoff head $SIGNOFF_HEAD already contains $BASE ($cmp): no merge of $BASE needed" ;;
     behind|diverged)
       [ -z "$PR_FILES_CUT" ] || [ "${GEN#(unknown}" = "$GEN" ] \
-        || instrument "PR #$PR changes 3000+ files (GitHub's list limit) and its head $H0 does not contain the tip of $BASE ($cmp); the generated-file guard is blind. Merge $BASE into the head, regenerate, re-signoff, then run again"
-      stop "PR #$PR changes generated path(s) $GEN and its head $H0 does not contain the tip of $BASE ($cmp) — docs/agents/pr-merge.md, \"Merge economy\", generated-file rule: implementer merges $BASE, regenerates, runs that rule's checks; re-signoff, then re-run. No merge, no reopen" ;;
-    *) instrument "the compare of $BASE with $H0 answered '$cmp' — unplaceable, so no merge" ;;
+        || instrument "PR #$PR changes 3000+ files (GitHub's list limit) and its signoff head $SIGNOFF_HEAD does not contain the tip of $BASE ($cmp); the generated-file guard is blind. Merge $BASE into the head, regenerate, re-signoff, then run again"
+      stop "PR #$PR changes generated path(s) $GEN and its signoff head $SIGNOFF_HEAD does not contain the tip of $BASE ($cmp) — docs/agents/pr-merge.md, \"Merge economy\", generated-file rule: implementer merges $BASE, regenerates, runs that rule's checks; re-signoff, then re-run. No merge, no reopen" ;;
+    *) instrument "the compare of $BASE with $SIGNOFF_HEAD answered '$cmp' — unplaceable, so no merge" ;;
+  esac
+}
+
+generated_recheck() {  # generated_recheck <head> — just before the merge: the base must not have moved past <head> (#37)
+  # The guard read the base once, before step 2. Step 5 can wait up to
+  # PR_MERGE_CI_TIMEOUT, and the as-is route waits on GitHub's mergeable
+  # read. If the base moves in that window, `--match-head-commit` pins only
+  # the head, and the forge text-merges over the generated paths. Only a PR
+  # that changes a generated path is checked; GEN says so.
+  local cmp
+  [ -n "$GEN" ] || return 0
+  cmp="$(gh api "repos/$REPO/compare/$BASE...$1" --jq .status 2>"$TD/err")" \
+    || instrument "cannot compare $BASE with $1 before the merge: $(head -n 1 "$TD/err")"
+  case "$cmp" in
+    ahead|identical) note "generated path(s) $GEN, and $1 still contains $BASE ($cmp)" ;;
+    behind|diverged) stop "PR #$PR changes generated path(s) $GEN and $BASE moved past $1 before the merge ($cmp) — nothing merged; the forge would merge it as text. docs/agents/pr-merge.md, \"Merge economy\", generated-file rule: implementer merges $BASE, regenerates, runs that rule's checks; re-signoff, then re-run. No reopen" ;;
+    *) instrument "the compare of $BASE with $1 before the merge answered '$cmp' — unplaceable, so no merge" ;;
   esac
 }
 
@@ -936,6 +972,32 @@ case "$cl" in
   1) stop "closing link(s) missing before the merge: $(sed -n 's/^MISSING //p' "$TD/links") — nothing merged; re-save the PR body, confirm its closing issues, then run again" ;;
   *) instrument "cannot read the closing links before the merge: $(head -n 1 "$TD/links.err")" ;;
 esac
+# ── 5b. just before the merge: what can change during the waits above ───────
+# Step 5 can wait up to PR_MERGE_CI_TIMEOUT. In that time the base can move
+# (#37) and the director can mark main red (#39): both were read only before
+# step 2, so both are read again here, after the closing-links read and
+# right before the one write that lands. The base cannot be pinned, so a
+# window of seconds stays between this read and the merge.
+step 5b "re-read the merge turn and the base before the merge"
+if [ -n "$LANE" ]; then
+  # The renew again: exit 0 goes on, and it keeps the turn fresh after a long
+  # CI wait. Exit 1 is a lost turn or a main-red refusal.
+  "$BOARD" merge-turn take --lane "$LANE" --renew --prs "$PR" >"$TD/turn.out" 2>"$TD/turn.err"; tn=$?
+  sed 's/^/        /' "$TD/turn.out"
+  TURN="$(tr -d '\r' <"$TD/turn.out" | sed '/^[[:space:]]*$/d' | tail -n 1)"
+  case "$tn" in
+    0) ;;
+    1) stop "the merge turn is not this lane's any more (${TURN:-no turn line}); nothing merged" ;;
+    *) instrument "board.py merge-turn exited $tn before the merge: ${TURN:-$(head -n 1 "$TD/turn.err")}" ;;
+  esac
+else
+  "$BOARD" merge-turn show >"$TD/turn.out" 2>"$TD/turn.err"; tn=$?
+  [ "$tn" -eq 0 ] || instrument "board.py merge-turn show exited $tn before the merge: $(cat "$TD/turn.out" "$TD/turn.err" | head -n 1)"
+  RED="$(tr -d '\r' <"$TD/turn.out" | grep '^MAIN-RED|set' | head -n 1)"
+  [ -z "$RED" ] || stop "main was marked red during this run (${RED}); nothing merged; only a lane whose turn was taken with --main-red-fix lands now"
+fi
+generated_recheck "$H1"
+
 step 6 "gh pr merge $PR --merge --match-head-commit $H1"
 gh pr merge "$PR" --merge --match-head-commit "$H1" >"$TD/merge.out" 2>"$TD/merge.err"; mg=$?
 [ "$mg" -eq 0 ] || note "merge exited $mg: $(head -n 1 "$TD/merge.err") — reading the forge (a 503 can still land it)"

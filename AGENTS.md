@@ -1,0 +1,39 @@
+# AGENTS.md
+
+This repo is the upstream source of the pr-* agent skills: a fleet of AI agents that takes GitHub issues through
+implement, review and merge. Other repos install the skills; this repo does not run them on itself.
+
+## Install the skills into another repo
+
+Follow `.agents/skills/pr-protocol/references/install.md`. The short form is in `README.md`. Install and update
+only from a `v*` tag, never from `main`. The update tool copies only `.agents/skills/`. This file does not go to
+the target repo, and the `AGENTS.md` the skills cite is the target repo's own.
+
+## Develop in this repo
+
+- **Layout.** `.agents/skills/pr-protocol/` holds the shared scripts, references and all tests. Each other
+  `.agents/skills/pr-*/` is one role's skill.
+- **Do not run the fleet here.** This repo has no `.aos-pr-skills.env`, no policy docs and no fleet labels. Do
+  not run `pr-work-on-issue`, the board, or `pr-merge-land.sh` against this repo. Fix bugs as ordinary code
+  changes on a branch.
+- **Tests** (as CI runs them):
+  `uv run --no-project --python 3.13 --with pytest --with pytest-xdist python -m pytest -q -n auto -p no:cacheprovider -m "not consumer" .agents/skills/pr-*/tests`.
+  Tests marked `consumer` check a target repo's docs, so they are skipped here.
+- **Lint:** `uvx ruff check .agents && uvx ruff format --check .agents` (`ruff.toml`: 120 columns, quotes kept).
+- **Every behavior change gets a test** that fails without the change. Script tests drive the real script with
+  fakes for `gh` and its helpers (for example `tests/merge_land_harness.py`). Extend those fakes; do not mock
+  inside the script.
+- **Scripts decide by exit code, never by matching text:** 0 goes on, 1 is STOP or a refusal, 2 is INSTRUMENT
+  (a broken read). Keep that contract when you add a branch.
+- **Paths in a skill's docs resolve from that skill's directory.** `tests/test_skill_paths.py` checks this.
+- **Doc style:** short sentences, one idea each, close to ASD-STE100. Name the issue a rule comes from (`#38`).
+- **Keep docs and code in step.** A change to a script's output line or flag updates every doc that cites it
+  (`grep -rn` the line across `.agents`).
+
+## Release
+
+1. Merge the PR to `main` after its CI passes.
+2. On `main`, tag with an annotated tag: `git tag -a vX.Y.Z -m "vX.Y.Z: <one-line summary> (#<issues>)"`, and
+   push the tag. There is no version file and no changelog: the tag message is the release note.
+3. Tags never move. A fix after a tag is a new patch version.
+4. A target repo moves to the new tag with `aos-skills-update.py --tag vX.Y.Z`.

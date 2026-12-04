@@ -79,7 +79,7 @@ def write_turn(lane: str, agent: str, thread: str, prs: list[int], passed: bool 
     """`passed` marks a turn handed to the queue's head and not yet taken. A
     seat on an older board.py ignores the key; its renewal drops it. `p0`
     marks a turn taken for a main-red fix: its renewals go on while main is
-    marked red."""
+    marked red. `main-red clear` takes the flag off (#38)."""
     turn = {"lane": lane, "agent": agent, "thread": thread, "prs": prs, "at": iso(now())}
     if passed:
         turn["passed"] = True
@@ -116,7 +116,8 @@ def enqueue(queue: list[dict], lane: str, me: str, prs: list[int], p0: bool = Fa
     """Record a lane's request once: a repeat keeps its place, refreshes its
     time and adds its PRs. A request flagged `p0` (a main-red fix, #29) goes
     ahead of every unflagged one; a repeat that adds the flag moves up there.
-    The flag never comes off on a repeat. Returns the 1-based position."""
+    The flag never comes off on a repeat; `main-red clear` takes it off
+    every request (#38). Returns the 1-based position."""
     req = next((r for r in queue if r["lane"] == lane), None)
     if req is None:
         req = {"lane": lane, "prs": prs}
@@ -151,6 +152,27 @@ def settle() -> tuple[dict | None, list[dict], bool]:
     return cur, queue, free
 
 
+def requeue_holder(cur: dict, queue: list[dict], prs: list[int]) -> str:
+    """While main is marked red, a turn taken without --main-red-fix must not
+    wait out its grace or stale timeout in front of the fix (#38). Its lane
+    goes back into the queue first among the unflagged requests (where a
+    passed head stood before its pass, so it keeps its place), and the turn
+    passes on: to a flagged head, or nobody. The lane gets it back in normal
+    order once the mark is cleared. Returns the refusal line."""
+    queue[:] = [r for r in queue if r["lane"] != cur["lane"]]
+    req = {
+        "lane": cur["lane"],
+        "prs": sorted(set(cur.get("prs", [])) | set(prs)),
+        "agent": cur["agent"],
+        "thread": cur.get("thread", ""),
+        "at": iso(now()),
+    }
+    queue.insert(_p0_slot(queue), req)
+    save_queue(queue)
+    to = pass_turn(queue)
+    return f"MERGE-TURN|queued|head={to or 'none'}|queued={queue.index(req) + 1}|main=red"
+
+
 def take_turn(args) -> tuple[int, str]:
     me = os.environ.get("AOS_AGENT", "unknown")
     prs = [int(x) for x in (args.prs or "").split(",") if x.strip().isdigit()]
@@ -160,21 +182,27 @@ def take_turn(args) -> tuple[int, str]:
         # Never take or queue in the merger's name; the merger stops.
         held = f"lane={cur['lane']}" if cur and not free else "free"
         return 1, f"MERGE-TURN|lost|lane={args.lane}|now={held}"
-    # The flag never comes off a lane's queued request, so a repeat without it still counts.
+    # The flag stays on a lane's queued request until `main-red clear`, so a repeat without it still counts.
     mine = next((r for r in queue if r["lane"] == args.lane), None)
     p0 = bool(getattr(args, "main_red_fix", False)) or bool(mine and mine.get("p0"))
     # While main is marked red (#31), only a main-red fix lands: an unflagged
     # request reads busy or queued with |main=red, and a renewal of a turn
-    # taken without the flag stops the merger before its next PR.
+    # taken without the flag stops the merger before its next PR. That turn
+    # does not stay held: its lane is queued again and the turn passes on (#38).
     red = bool(read_main_red()) and not p0
     if cur and not free and cur["lane"] == args.lane:
         if red and not cur.get("p0"):
-            return 1, f"MERGE-TURN|busy|lane={args.lane}|main=red|need=--main-red-fix"
+            return 1, requeue_holder(cur, queue, prs)
         # A renewal by lane, whatever the signature: the merger renews its
         # coordinator's turn. Its PRs join the list, so the turn never frees
         # while its holder has PRs left to land.
         merged = sorted(set(cur.get("prs", [])) | set(prs))
-        write_turn(cur["lane"], cur["agent"], cur.get("thread", ""), merged, p0=bool(cur.get("p0")) or p0)
+        # The flag is for one batch (#38): the merger's --renew, the passed
+        # head's first take, and any take while the mark is set keep it (more
+        # PRs for the same fix); with no mark, the coordinator's new take for
+        # a later batch, without the flag, drops it. `clear` strips the rest.
+        keep = bool(cur.get("p0")) and (bool(args.renew) or bool(cur.get("passed")) or bool(read_main_red()))
+        write_turn(cur["lane"], cur["agent"], cur.get("thread", ""), merged, p0=keep or p0)
         return 0, f"MERGE-TURN|taken|lane={args.lane}"
     tag = "|main=red" if red else ""
     if cur and not free:
@@ -259,19 +287,23 @@ def merge_turn(args) -> int:
 
 def main_red(args) -> int:
     """The director's mark that main is red (#31). One owner avoids
-    conflicting calls: set and clear need AOS_SKILL=pr-director. `--force`
-    is for a fleet with no live director (the board says director=none, or
-    the director's seat is dead): a coordinator or the operator clears a mark
-    left behind. The mark never expires by itself; its line prints its age."""
+    conflicting calls: set and clear need AOS_SKILL=pr-director. `clear
+    --force` is for a fleet with no live director (the board says
+    director=none, or the director's seat is dead): a coordinator or the
+    operator clears a mark left behind, once main's CI is green. `set` has no
+    --force (#39). The mark never expires by itself; its line prints its age."""
     path = home() / "board" / "main-red.json"
     with locked():
         mark = read_main_red()
         if args.op == "show":
             print(main_red_line(mark) if mark else "MAIN-RED|clear")
             return 0
-        if os.environ.get("AOS_SKILL") != "pr-director" and not args.force:
+        if os.environ.get("AOS_SKILL") != "pr-director" and not (args.force and args.op == "clear"):
+            # --force clears only (#39): this script never reads main's CI, so
+            # a mark is set only by the director, who reads it.
             print(
-                f"REFUSED|main-red {args.op} is the director's call (AOS_SKILL=pr-director); --force with no live director"
+                f"REFUSED|main-red {args.op} is the director's call (AOS_SKILL=pr-director); "
+                "clear --force with no live director"
             )
             return 1
         if args.op == "set":
@@ -281,6 +313,19 @@ def main_red(args) -> int:
                 write_atomic(path, json.dumps(mark))
             print(main_red_line(mark))
             return 0
+        # The flag lasts one red episode (#38): it comes off the held turn and
+        # every queued request, so a lane that landed this fix is no fix lane
+        # for the next mark, and its later batches never jump the queue. A
+        # clear with no mark set strips too: main is green, so a flag set
+        # before any mark has nothing left to fix.
+        cur = read_turn()
+        if cur and cur.pop("p0", None) is not None:
+            write_atomic(home() / "board" / "merge-turn.json", json.dumps(cur))
+        queue = read_queue()
+        if any("p0" in r for r in queue):
+            for r in queue:
+                r.pop("p0", None)
+            save_queue(queue)
         if not mark:
             print("MAIN-RED|clear")
             return 0
@@ -296,7 +341,9 @@ def add_parser(sub) -> None:
     r = sub.add_parser("main-red", help="the director's mark that main is red")
     r.add_argument("op", choices=["set", "clear", "show"])
     r.add_argument("--note", help="set: why main is red (a run, a PR)")
-    r.add_argument("--force", action="store_true", help="set/clear without AOS_SKILL=pr-director (no live director)")
+    r.add_argument(
+        "--force", action="store_true", help="clear without AOS_SKILL=pr-director (no live director); never set"
+    )
     s = sub.add_parser("merge-turn")
     s.add_argument("op", choices=["take", "wait", "release", "show"])
     s.add_argument("--lane")
