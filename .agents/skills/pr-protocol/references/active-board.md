@@ -62,15 +62,24 @@ no two seats make conflicting calls). Set and clear need `AOS_SKILL=pr-director`
 
 - A freed turn passes only to a `--main-red-fix` request. With none in the queue, the turn stays free.
 - An unflagged `take` or `wait` reads `busy` or `queued` with `|main=red` (exit 1) and joins the queue.
-- A renewal of a turn taken without the flag reads `MERGE-TURN|busy|lane=<x>|main=red|need=--main-red-fix`, so
-  the merger stops before its next PR.
+- A renewal of a turn taken without the flag reads `MERGE-TURN|queued|head=<fix lane or none>|queued=<n>|main=red`
+  (exit 1), so the merger stops before its next PR. The turn does not wait out its grace: the lane goes back into
+  the queue at the front of the lanes without the flag, and the turn passes to a flagged head, or frees.
+- `pr-merge-land.sh` renews (or, with no `--lane`, reads the mark) again just before its merge (`STEP 5b`). A mark
+  set during a run's CI wait stops that run with nothing merged.
 - `merge-turn show` and the sweep print `MAIN-RED|set|agent=<a>|age_m=<m>|note=<why>`. A `pr-merge-land.sh`
   run with no `--lane` STOPs on that line.
 
-`clear` lets the queue run in its normal order, and passes a free turn to the queue's head at once. The mark never expires by itself; `age_m` shows how long it has
+`clear` takes the `--main-red-fix` flag off the held turn and every queued request (the flag lasts one red
+episode), lets the queue run in its normal order, and passes a free turn to the queue's head at once. A lane that
+holds the fix for a later mark takes the turn with the flag again. The mark never expires by itself; `age_m` shows how long it has
 been set. **No live director** (the BOARD line says `director=none`, or the director's thread is dead): nobody sets
 the mark, and the merge turn works as above without it. A mark the last director left behind is cleared by a
-coordinator or the owner with `board.py main-red clear --force`, once main's CI is green.
+coordinator or the owner with `board.py main-red clear --force`, once main's CI is green. `--force` works only
+with `clear`: the script never reads main's CI, so only the director sets the mark.
+
+**Versions.** Every lane worktree must run pr-skills v0.1.10 or later before a director uses the mark. An older
+`board.py` ignores the mark, keeps a held turn through it, and drops the `--main-red-fix` flag on its renewals.
 
 An issue is taken when an open PR body links it (`references/tags.md`, "Issue claims").
 

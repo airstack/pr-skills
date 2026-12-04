@@ -162,7 +162,16 @@ if args[:1] == ["api"]:
                 names = [f["filename"]] + ([f["previous_filename"]] if f.get("previous_filename") else [])
                 rows.append("\t".join(names) if "join" in jq else "\n".join(names))
             sys.stdout.write("\n".join(rows)); sys.exit(0)
-        sys.stdout.write(state.get("compare", "ahead")); sys.exit(0)
+        # `compare` is one answer for every range; a dict answers by range
+        # (`main...<sha>`, "*" for the rest); a list answers in turn and repeats its last.
+        ans = state.get("compare", "ahead")
+        if isinstance(ans, dict):
+            key = args[1].split("/compare/", 1)[1]
+            ans = ans.get(key, ans.get("*", "ahead"))
+        if isinstance(ans, list):
+            ans = ans.pop(0) if len(ans) > 1 else ans[0]
+            save()
+        sys.stdout.write(ans); sys.exit(0)
 sys.stderr.write("fake gh: unhandled " + " ".join(args) + "\n"); sys.exit(1)
 '''
 
@@ -216,6 +225,11 @@ exit "${FAKE_T3_RC:-0}"
 
 FAKE_BOARD = r'''#!/usr/bin/env bash
 printf 'board %s\n' "$*" >> "$FAKE_LOG"
+# FAKE_BOARD_LATE_OUT answers every call after the first (the re-read before the merge).
+n="$(cat "$FAKE_LOG.board-n" 2>/dev/null || echo 0)"; echo $((n + 1)) > "$FAKE_LOG.board-n"
+if [ "$n" -ge 1 ] && [ -n "${FAKE_BOARD_LATE_OUT+x}" ]; then
+  printf '%s\n' "$FAKE_BOARD_LATE_OUT"; exit "${FAKE_BOARD_LATE_RC:-0}"
+fi
 printf '%s\n' "$FAKE_BOARD_OUT"
 exit "${FAKE_BOARD_RC:-0}"
 '''
@@ -261,7 +275,7 @@ def land(tmp_path):
             push_run_wait="2", scope_out="RESULT: AUTHOR f.py", scope_rc=0,
             failed_steps=None, red_run="123", base=None, pr_base="main",
             unfinished=None, log_failed="", t3=None, as_is=False, mergeable=None,
-            files=None, main_delta=None, board=(0, "MERGE-TURN|free"), arrived=None,
+            files=None, main_delta=None, board=(0, "MERGE-TURN|free"), board_late=None, arrived=None,
             body="Closes #41", links=None, links_after_resave=None):
         # The suites written before the as-is default drive the bring-forward
         # path, so the flag is on unless a test asks for the default (as_is).
@@ -300,6 +314,7 @@ def land(tmp_path):
             if stale.exists():
                 stale.unlink()
         log.write_text("")
+        (tmp_path / "calls.log.board-n").unlink(missing_ok=True)
         verify_file = tmp_path / "verify.txt"
         verify_file.write_text(verify_out)
         env = dict(os.environ,
@@ -324,6 +339,10 @@ def land(tmp_path):
                    PR_MERGE_ABSENT_WAIT="1", PR_MERGE_CI_TIMEOUT="6",
                    PR_MERGE_LABEL_EVENT_WAIT="1", CLOSING_LINKS_WAIT="0",
                    PR_MERGE_POLL_SLEEP="0.05", PR_MERGE_SETTLE="0.05")
+        # board_late=(rc, out): board.py's answer from its second call on (step 5b's re-read).
+        env.pop("FAKE_BOARD_LATE_OUT", None)
+        if board_late is not None:
+            env.update(FAKE_BOARD_LATE_RC=str(board_late[0]), FAKE_BOARD_LATE_OUT=board_late[1])
         # t3=(rc, out) runs under T3 with a fake guard; None runs outside T3.
         env.pop("T3CODE_THREAD_ID", None)
         if t3 is not None:

@@ -67,8 +67,12 @@ Rules: `docs/agents/pr-merge.md`, "Merge economy" and "Merge turn". Stage 3 chan
    - Main is red and this batch holds the fix: add `--main-red-fix` to `take` and `wait`. Your lane then queues
      ahead of lanes without the flag. Use it only for that fix, never to jump the queue for other work.
    - `merge-turn show` prints the queue (`MERGE-QUEUE|` lines), and `MAIN-RED|set|...` when the director has
-     marked main red. An exit 1 line that ends `|main=red` is a wait, as for `busy`: only a `--main-red-fix`
-     batch lands until the director clears the mark. With no live director (BOARD `director=none`, or its thread
+     marked main red. An exit 1 line that contains `|main=red` is a wait, as for `busy`: only a `--main-red-fix`
+     batch lands until the director clears the mark.
+   - Your lane held the turn when the director marked main red, and the turn was taken without
+     `--main-red-fix`: the next renewal (yours, or your merger's `STEP T` or `STEP 5b`) reads
+     `MERGE-TURN|queued|...|main=red`. Your lane no longer holds the turn: it is back in the queue at the front
+     of the lanes without the flag, and the turn went to the fix. Do not release. Run `wait` as for `busy`. With no live director (BOARD `director=none`, or its thread
      is dead) and main's CI green again: `board.py main-red clear --force`, and say so in your handoff.
    - Put this line in the merger's brief: "Merge-turn lane: `<x>`. Run `pr-merge-land.sh <pr> --lane <x>`. Never
      release the turn." The script renews the turn before each PR; on `MERGE-TURN|lost` it STOPs and merges nothing.

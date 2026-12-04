@@ -363,3 +363,58 @@ def test_the_bring_forward_route_without_a_generated_path_never_compares_for_the
                                parents={H1: [H0, "c" * 40]})
     # `diverged` would refuse check_shape's base read; this asserts only the guard's compare is absent.
     assert f"compare/main...{H0}" not in " ".join(calls), calls
+
+
+# ── #37: the guard reads the signoff head, and the base again before the merge ──
+RESUMING = ("no signoff head %s is not the current head — pushed since signoff "
+            "(a bring-forward merge is the one exception: prove the parent shape, "
+            "then re-read with --exempt-head)" % H0)
+
+
+def test_resume_over_a_text_merge_of_a_generated_path_stops(land):
+    # H1 is a bring-forward text merge above the signoff head H0. It holds the
+    # base, so a compare on H1 reads `ahead`; the signoff head does not.
+    proc, out, calls, _ = land("--resume", head=H1, files=GEN_FILES,
+                               compare={f"main...{H0}": "diverged", "*": "ahead"},
+                               update=[{"rc": 0, "out": "✓ PR branch already up-to-date"}],
+                               status=[_status(ready=RESUMING, head=H1), _status(head=H1),
+                                       _status(head=H1, ci="SUCCESS")])
+    assert proc.returncode == 1, out
+    res = _result(out)
+    assert "generated-file rule" in res and f"signoff head {H0}" in res, res
+    assert f"compare/main...{H0}" in " ".join(calls), calls
+    assert f"compare/main...{H1}" not in " ".join(calls), calls
+    assert not [c for c in calls if c.startswith(("gh pr update-branch", "gh pr edit", "tag ", "gh pr merge"))], calls
+
+
+def test_a_base_that_moves_during_the_ci_wait_stops_before_the_merge(land):
+    proc, out, calls, _ = land(files=GEN_FILES, compare={f"main...{H0}": ["ahead", "diverged"]},
+                               update=[{"rc": 0, "out": "✓ PR branch already up-to-date"}],
+                               status=[_status(), _status(ci="SUCCESS")])
+    assert proc.returncode == 1, out
+    res = _result(out)
+    assert "moved past" in res and "nothing merged" in res and "generated-file rule" in res, res
+    assert [c for c in calls if c.startswith("gh pr edit")], "the CI run happened first"
+    assert not [c for c in calls if c.startswith("gh pr merge")], calls
+
+
+def test_a_base_that_moves_on_the_as_is_route_stops_before_the_merge(land):
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, files=GEN_FILES, compare=["ahead", "behind"])
+    assert proc.returncode == 1, out
+    assert "moved past" in _result(out), out
+    assert not [c for c in calls if c.startswith("gh pr merge")], calls
+    # Still `ahead` at the re-read: it lands.
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, files=GEN_FILES, compare=["ahead", "identical"])
+    assert proc.returncode == 0, out
+    assert len([c for c in calls if f"compare/main...{H0}" in c]) == 2, calls
+
+
+def test_no_generated_path_in_the_repo_reads_no_file_list(land, tmp_path, monkeypatch):
+    # #39: an empty AOS_GENERATED_PATHS returns before the paginated file list.
+    fixture = Path(os.environ["AOS_PR_SKILLS_ENV"]).read_text()
+    bare = tmp_path / "bare.env"
+    bare.write_text("".join(ln for ln in fixture.splitlines(True) if not ln.startswith("AOS_GENERATED_")))
+    monkeypatch.setenv("AOS_PR_SKILLS_ENV", str(bare))
+    proc, out, calls, _ = land(files=GEN_FILES)
+    assert proc.returncode == 0, out
+    assert not [c for c in calls if "/pulls/7/files" in c], calls
