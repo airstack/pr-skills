@@ -108,7 +108,10 @@
 #      held turn with `free=no` STOPs with nothing merged, and so does any
 #      `MERGE-QUEUE|<n>` line (`show` never passes a free turn to the queue's
 #      head, so a lane that waits comes first); anything else is
-#      INSTRUMENT. A by-hand `gh pr merge` skips this check (pr-merger).
+#      INSTRUMENT. A `MAIN-RED|set` line (the director's mark, #31) STOPs too:
+#      while main is marked red only a turn taken with --main-red-fix lands,
+#      and with --lane the take answers that itself (exit 1, `|main=red`).
+#      A by-hand `gh pr merge` skips this check (pr-merger).
 #   0. Under T3, `t3-thread.py guard`, unless --settle-ok says this merge may
 #      settle the thread that runs the batch. A stop prints the T3| lines to
 #      run before the next try. It comes first, so a stop costs no
@@ -485,6 +488,10 @@ else
   # next take. So a queued lane comes first, even on a free turn (#4107).
   QUEUED="$(tr -d '\r' <"$TD/turn.out" | grep '^MERGE-QUEUE|[0-9]' | head -n 1)"
   [ -z "$QUEUED" ] || stop "another lane waits in the merge-turn queue (${QUEUED}); this run made no write; in board mode the coordinator takes the turn and dispatches with --lane <x>"
+  # The director's main-red mark (#31): only a --main-red-fix turn lands,
+  # and a run with no --lane holds no turn to carry the flag.
+  RED="$(tr -d '\r' <"$TD/turn.out" | grep '^MAIN-RED|set' | head -n 1)"
+  [ -z "$RED" ] || stop "main is marked red (${RED}); this run made no write; only a lane whose turn was taken with --main-red-fix lands now"
 fi
 
 if [ -n "${T3CODE_THREAD_ID:-}" ] && [ -z "$SETTLE_OK" ]; then

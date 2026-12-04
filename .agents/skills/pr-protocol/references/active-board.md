@@ -57,6 +57,21 @@ PR merged or closed, when no renewal came in those 15 minutes either. A turn pas
 (`AOS_MERGE_TURN_TAKE_M`) after the pass when the head never takes it. Older than 120 minutes is stale, and so is a
 queued request; the director releases a dead holder's turn with `--force`.
 
+**Main is red.** `board.py main-red set --note <why>|clear|show`: the director's mark that main is red (one owner, so
+no two seats make conflicting calls). Set and clear need `AOS_SKILL=pr-director`. While it is set:
+
+- A freed turn passes only to a `--main-red-fix` request. With none in the queue, the turn stays free.
+- An unflagged `take` or `wait` reads `busy` or `queued` with `|main=red` (exit 1) and joins the queue.
+- A renewal of a turn taken without the flag reads `MERGE-TURN|busy|lane=<x>|main=red|need=--main-red-fix`, so
+  the merger stops before its next PR.
+- `merge-turn show` and the sweep print `MAIN-RED|set|agent=<a>|age_m=<m>|note=<why>`. A `pr-merge-land.sh`
+  run with no `--lane` STOPs on that line.
+
+`clear` lets the queue run in its normal order. The mark never expires by itself; `age_m` shows how long it has
+been set. **No live director** (the BOARD line says `director=none`, or the director's thread is dead): nobody sets
+the mark, and the merge turn works as above without it. A mark the last director left behind is cleared by a
+coordinator or the owner with `board.py main-red clear --force`, once main's CI is green.
+
 An issue is taken when an open PR body links it (`references/tags.md`, "Issue claims").
 
 **Rotation.** On `rotate=due` the director runs `board.py open` (new board,

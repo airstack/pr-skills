@@ -19,10 +19,12 @@ from board_core import (  # noqa: E402 — after the path insert: -I and -P drop
     home,
     iso,
     locked,
+    main_red_line,
     minutes_since,
     now,
     parse_iso,
     queue_lines,
+    read_main_red,
     read_queue,
     read_turn,
     save_queue,
@@ -73,25 +75,33 @@ def turn_free(cur: dict | None) -> bool:
     return landed is not None and landed >= grace
 
 
-def write_turn(lane: str, agent: str, thread: str, prs: list[int], passed: bool = False) -> None:
+def write_turn(lane: str, agent: str, thread: str, prs: list[int], passed: bool = False, p0: bool = False) -> None:
     """`passed` marks a turn handed to the queue's head and not yet taken. A
-    seat on an older board.py ignores the key; its renewal drops it."""
+    seat on an older board.py ignores the key; its renewal drops it. `p0`
+    marks a turn taken for a main-red fix: its renewals go on while main is
+    marked red."""
     turn = {"lane": lane, "agent": agent, "thread": thread, "prs": prs, "at": iso(now())}
     if passed:
         turn["passed"] = True
+    if p0:
+        turn["p0"] = True
     write_atomic(home() / "board" / "merge-turn.json", json.dumps(turn))
 
 
 def pass_turn(queue: list[dict]) -> str:
     """The turn is free: hand it to the request at the head of the queue. The
     head's next take (or wait poll) finds its own lane holding the turn and
-    renews it. Returns the lane it went to, or "" when nobody waits."""
+    renews it. Returns the lane it went to, or "" when nobody waits. While
+    main is marked red, only a --main-red-fix request takes it; flagged
+    requests stand first in the queue, so the head is the only one to check."""
     path = home() / "board" / "merge-turn.json"
-    if not queue:
+    if not queue or (read_main_red() and not queue[0].get("p0")):
         path.unlink(missing_ok=True)
         return ""
     head = queue.pop(0)
-    write_turn(head["lane"], head["agent"], head.get("thread", ""), head.get("prs", []), passed=True)
+    write_turn(
+        head["lane"], head["agent"], head.get("thread", ""), head.get("prs", []), passed=True, p0=bool(head.get("p0"))
+    )
     save_queue(queue)
     return head["lane"]
 
@@ -132,8 +142,8 @@ def settle() -> tuple[dict | None, list[dict], bool]:
     cur, queue = read_turn(), read_queue()
     free = turn_free(cur)
     if cur and free and queue:
-        pass_turn(queue)
-        cur, queue, free = read_turn(), read_queue(), False
+        passed = pass_turn(queue)
+        cur, queue, free = read_turn(), read_queue(), not passed
     return cur, queue, free
 
 
@@ -146,28 +156,39 @@ def take_turn(args) -> tuple[int, str]:
         # Never take or queue in the merger's name; the merger stops.
         held = f"lane={cur['lane']}" if cur and not free else "free"
         return 1, f"MERGE-TURN|lost|lane={args.lane}|now={held}"
+    p0 = bool(getattr(args, "main_red_fix", False))
+    # While main is marked red (#31), only a main-red fix lands: an unflagged
+    # request reads busy or queued with |main=red, and a renewal of a turn
+    # taken without the flag stops the merger before its next PR.
+    red = bool(read_main_red()) and not p0
     if cur and not free and cur["lane"] == args.lane:
+        if red and not cur.get("p0"):
+            return 1, f"MERGE-TURN|busy|lane={args.lane}|main=red|need=--main-red-fix"
         # A renewal by lane, whatever the signature: the merger renews its
         # coordinator's turn. Its PRs join the list, so the turn never frees
         # while its holder has PRs left to land.
         merged = sorted(set(cur.get("prs", [])) | set(prs))
-        write_turn(cur["lane"], cur["agent"], cur.get("thread", ""), merged)
+        write_turn(cur["lane"], cur["agent"], cur.get("thread", ""), merged, p0=bool(cur.get("p0")) or p0)
         return 0, f"MERGE-TURN|taken|lane={args.lane}"
-    p0 = bool(getattr(args, "main_red_fix", False))
+    tag = "|main=red" if red else ""
     if cur and not free:
         pos = enqueue(queue, args.lane, me, prs, p0)
         return 1, (
             f"MERGE-TURN|busy|lane={cur['lane']}|agent={cur['agent']}|age_m={minutes_since(cur['at'])}|queued={pos}"
+            + tag
         )
-    if queue:
+    if queue or red:
         # A free turn with lanes waiting goes to the queue's head. Joining
         # first lets a main-red fix become the head ahead of unflagged lanes.
         pos = enqueue(queue, args.lane, me, prs, p0)
+        if red:
+            head = queue[0]["lane"] if queue[0].get("p0") else "none"
+            return 1, f"MERGE-TURN|queued|head={head}|queued={pos}{tag}"
         if queue[0]["lane"] != args.lane:
             return 1, f"MERGE-TURN|queued|head={queue[0]['lane']}|queued={pos}"
         prs = queue.pop(0).get("prs", prs)
         save_queue(queue)
-    write_turn(args.lane, me, os.environ.get("T3CODE_THREAD_ID", ""), prs)
+    write_turn(args.lane, me, os.environ.get("T3CODE_THREAD_ID", ""), prs, p0=p0)
     return 0, f"MERGE-TURN|taken|lane={args.lane}"
 
 
@@ -179,7 +200,9 @@ def merge_turn(args) -> int:
     first come first served, and a freed turn passes to the queue's head. A
     request with --main-red-fix queues ahead of every unflagged one: a red
     main blocks every lane, and the lane holding the fix should not wait on
-    them. It never takes a held turn from its holder."""
+    them. It never takes a held turn from its holder. While the director's
+    main-red mark is set (`main-red`), the turn goes only to a flagged
+    request: see take_turn and pass_turn."""
     if args.op == "show":
         with locked():
             cur = read_turn()
@@ -190,6 +213,10 @@ def merge_turn(args) -> int:
             print(turn_line(cur) + (f"|free={'yes' if turn_free(cur) else 'no'}" if cur else ""))
             for line in queue_lines(read_queue()):
                 print(line)
+            # Last, so the lines above keep their places; printed only when set.
+            mark = read_main_red()
+            if mark:
+                print(main_red_line(mark))
         return 0
     if args.op in ("take", "wait") and not args.lane:
         print("REFUSED|merge-turn take and wait need --lane")
@@ -224,7 +251,43 @@ def merge_turn(args) -> int:
         return 0
 
 
+def main_red(args) -> int:
+    """The director's mark that main is red (#31). One owner avoids
+    conflicting calls: set and clear need AOS_SKILL=pr-director. `--force`
+    is for a fleet with no live director (the board says director=none, or
+    the director's seat is dead): a coordinator or the operator clears a mark
+    left behind. The mark never expires by itself; its line prints its age."""
+    path = home() / "board" / "main-red.json"
+    with locked():
+        mark = read_main_red()
+        if args.op == "show":
+            print(main_red_line(mark) if mark else "MAIN-RED|clear")
+            return 0
+        if os.environ.get("AOS_SKILL") != "pr-director" and not args.force:
+            print(
+                f"REFUSED|main-red {args.op} is the director's call (AOS_SKILL=pr-director); --force with no live director"
+            )
+            return 1
+        if args.op == "set":
+            if not mark:
+                # The first set's time stays: re-setting never hides how long main has been red.
+                mark = {"agent": os.environ.get("AOS_AGENT", "unknown"), "at": iso(now()), "note": args.note or ""}
+                write_atomic(path, json.dumps(mark))
+            print(main_red_line(mark))
+            return 0
+        if not mark:
+            print("MAIN-RED|clear")
+            return 0
+        path.unlink()
+        print(f"MAIN-RED|cleared|agent={mark['agent']}|was_m={minutes_since(mark['at'])}")
+        return 0
+
+
 def add_parser(sub) -> None:
+    r = sub.add_parser("main-red", help="the director's mark that main is red")
+    r.add_argument("op", choices=["set", "clear", "show"])
+    r.add_argument("--note", help="set: why main is red (a run, a PR)")
+    r.add_argument("--force", action="store_true", help="set/clear without AOS_SKILL=pr-director (no live director)")
     s = sub.add_parser("merge-turn")
     s.add_argument("op", choices=["take", "wait", "release", "show"])
     s.add_argument("--lane")

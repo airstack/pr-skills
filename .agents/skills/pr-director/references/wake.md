@@ -58,6 +58,7 @@ a line that stays.
 | :--- | :--- |
 | `EVENT register`, `EVENT directive` | none |
 | `EVENT lane-report` | triage each new `followups:` issue, then group and queue them as batches (SKILL.md, "Scheduling", step 4). A decision the lane needs: a `directive` (yours, or the owner's answer via **For the owner**) |
+| `EVENT lane-report` naming a red gate, or a red CI run on main | `board.py main-red set --note "<run or gate commit>"` (`../pr-protocol/references/active-board.md`, "Main is red"). Only you set and clear it. Then as for `MAIN-RED\|set` |
 | `EVENT design-done` | review the design (Designs, `references/seats.md`) |
 | `EVENT stand-down` | none; the next sweep shows the lane |
 | `NEW` | triage now (`docs/agents/issue-tracker.md`), then schedule or leave it. Owner keeps it off the board: `board.py offboard <n>` |
@@ -76,6 +77,7 @@ a line that stays.
 | `STALL … REVIEW … lane_busy=no` | not in `woken:`: wake the lane naming the PR and its age, record `#<p>`, `--max-m 20`. Woken 20+ minutes ago: launch an adopter and `directive` the lane: "PR #<p> is adopted; drop it, and unlink it from your thread." Adopter live 40+ more minutes: **For the owner**. Adopter dead: launch another |
 | other `STALL` | wake the lane once, arm with `--max-m 15`. Still stalled 15+ minutes after: **For the owner**. Never adopt a PR that is merging |
 | `MERGE-TURN\|held` | none, unless `stale=yes` or its `thread=` is dead: `board.py merge-turn release --force`, and wake the lanes waiting for it |
+| `MAIN-RED\|set` | main's newest CI run on the base is green: `board.py main-red clear`, and wake the lanes in `MERGE-QUEUE`. Still red: a lane must hold the fix (a `p0=main-red-fix` queue line, or the turn). None does: `directive` the lane that owns the red to take the turn with `--main-red-fix` |
 | `COLLIDE` | one `directive` per lane (`--lane <x>`): the PR with more files merges first, the other waits. Or add `held`, with its release under **Holds** |
 | `ORPHAN … age_m≥30` | label it `lane:<x>` for its area and launch an adopter. Owner keeps it off: `board.py offboard <p>`. Otherwise **For the owner** once, recorded in the state file |
 | `INSTRUMENT` | run the sweep again once. Still failing: tell the owner |

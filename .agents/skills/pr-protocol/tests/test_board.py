@@ -825,6 +825,65 @@ def test_a_main_red_fix_takes_a_free_turn_ahead_of_an_unflagged_queue(world):
     assert [l.split("|")[2] for l in lines(world.run("merge-turn", "show"), "MERGE-QUEUE")] == ["lane=b"]
 
 
+DIRECTOR = {"AOS_AGENT": "dir-1[pr-director|m:e]@box", "AOS_SKILL": "pr-director"}
+
+
+def test_main_red_is_the_directors_mark_and_force_is_the_no_director_path(world):
+    # #31: only the director sets and clears it; --force is for a fleet with no live director.
+    refused = world.run("main-red", "set", env={**A, "AOS_SKILL": "pr-coordinator"})
+    assert refused.returncode == 1 and refused.stdout.startswith("REFUSED|main-red set"), refused.stdout
+    assert world.run("main-red", "show").stdout.strip() == "MAIN-RED|clear"
+    out = world.run("main-red", "set", "--note", "run 9 red | test_x", env=DIRECTOR, now="2026-11-13T20:00:00Z")
+    assert out.stdout.strip() == "MAIN-RED|set|agent=dir-1[pr-director|m:e]@box|age_m=0|note=run 9 red / test_x"
+    # A re-set keeps the first time: the age never hides how long main has been red.
+    again = world.run("main-red", "set", "--note", "later", env=DIRECTOR, now="2026-11-13T21:00:00Z")
+    assert "|age_m=60|note=run 9 red / test_x" in again.stdout, again.stdout
+    assert world.run("main-red", "clear", env={**A, "AOS_SKILL": "pr-coordinator"}).returncode == 1
+    cleared = world.run("main-red", "clear", "--force", env={**A, "AOS_SKILL": "pr-coordinator"},
+                        now="2026-11-13T22:00:00Z")
+    assert cleared.stdout.strip() == "MAIN-RED|cleared|agent=dir-1[pr-director|m:e]@box|was_m=120", cleared.stdout
+    assert world.run("main-red", "show").stdout.strip() == "MAIN-RED|clear"
+
+
+def test_while_main_is_red_a_freed_turn_passes_only_to_a_main_red_fix(world):
+    world.run("merge-turn", "take", "--lane", "a", "--prs", "20", env=A)
+    world.run("merge-turn", "take", "--lane", "b", env=B)
+    world.run("main-red", "set", "--note", "run 9", env=DIRECTOR)
+    # The holder's renewal (its merger, between PRs) stops: the turn was not taken for a fix.
+    renew = world.run("merge-turn", "take", "--lane", "a", "--renew", "--prs", "21", env=MERGER)
+    assert renew.returncode == 1 and renew.stdout.strip() == "MERGE-TURN|busy|lane=a|main=red|need=--main-red-fix"
+    show = world.run("merge-turn", "show").stdout.splitlines()
+    assert show[-1] == "MAIN-RED|set|agent=dir-1[pr-director|m:e]@box|age_m=0|note=run 9", show
+    # Released with only unflagged lanes waiting: nobody gets it.
+    assert world.run("merge-turn", "release", env=A).stdout.strip() == "MERGE-TURN|released|lane=a"
+    assert world.run("merge-turn", "show").stdout.splitlines()[0] == "MERGE-TURN|free"
+    queued = world.run("merge-turn", "take", "--lane", "b", env=B)
+    assert queued.returncode == 1 and queued.stdout.strip() == "MERGE-TURN|queued|head=none|queued=1|main=red"
+    timeout = world.run("merge-turn", "wait", "--lane", "c", "--timeout-m", "0", env=C)
+    assert timeout.returncode == 1 and timeout.stdout.strip().endswith("|main=red"), timeout.stdout
+    # The fix takes the free turn ahead of both, and its merger's renewals go on.
+    assert world.run("merge-turn", "take", "--lane", "d", "--main-red-fix", env={"AOS_AGENT": "co-d[r|m:e]@box"}
+                     ).stdout.strip() == "MERGE-TURN|taken|lane=d"
+    assert world.run("merge-turn", "take", "--lane", "d", "--renew", "--prs", "50", env=MERGER).returncode == 0
+    busy = world.run("merge-turn", "take", "--lane", "b", env=B)
+    assert busy.returncode == 1 and busy.stdout.strip().endswith("|main=red"), busy.stdout
+    # Cleared: the queue runs in its normal order again.
+    world.run("main-red", "clear", env=DIRECTOR)
+    assert world.run("merge-turn", "release", "--force", env=B).stdout.strip() == "MERGE-TURN|released|lane=d|to=b"
+    assert world.run("merge-turn", "take", "--lane", "b", env=B).stdout.strip() == "MERGE-TURN|taken|lane=b"
+    assert "MAIN-RED" not in world.run("merge-turn", "show").stdout
+
+
+def test_a_stale_turn_while_main_is_red_frees_rather_than_passing_to_an_unflagged_lane(world):
+    world.run("merge-turn", "take", "--lane", "a", env=A, now="2026-11-13T20:00:00Z")
+    world.run("merge-turn", "take", "--lane", "b", env=B, now="2026-11-13T21:50:00Z")
+    world.run("main-red", "set", env=DIRECTOR, now="2026-11-13T21:55:00Z")
+    late = "2026-11-13T22:01:00Z"  # a's turn is stale (120 min)
+    out = world.run("merge-turn", "take", "--lane", "b", env=B, now=late)
+    assert out.returncode == 1 and out.stdout.strip() == "MERGE-TURN|queued|head=none|queued=1|main=red", out.stdout
+    assert world.run("merge-turn", "show", now=late).stdout.splitlines()[0] == "MERGE-TURN|free"
+
+
 def test_a_free_turn_with_a_queue_refuses_another_lane(world):
     world.run("merge-turn", "take", "--lane", "a", env=A)
     world.run("merge-turn", "take", "--lane", "b", env=B)
