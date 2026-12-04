@@ -514,6 +514,18 @@ def queue_lines(queue: list[dict]) -> list[str]:
     ]
 
 
+def read_main_red() -> dict | None:
+    """The director's main-red mark (#31), or None. Set, it never expires:
+    `main_red_line` prints its age so a forgotten mark is easy to see."""
+    path = home() / "board" / "main-red.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def main_red_line(mark: dict) -> str:
+    note = " ".join(str(mark.get("note") or "none").replace("|", "/").split())
+    return f"MAIN-RED|set|agent={mark['agent']}|age_m={minutes_since(mark['at'])}|note={note}"
+
+
 def turn_line(cur: dict | None) -> str:
     if not cur:
         return "MERGE-TURN|free"

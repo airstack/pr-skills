@@ -153,3 +153,12 @@ def test_no_lane_lands_on_a_freed_turn_with_an_empty_queue(land):
     proc, out, calls, _ = land(as_is=True, status=AS_IS, board=(0, HELD_B + "|free=yes\nMERGE-QUEUE|none"))
     assert proc.returncode == 0, out
     assert f"gh pr merge 7 --merge --match-head-commit {H0}" in calls, calls
+
+
+def test_no_lane_stops_while_main_is_marked_red(land):
+    # #31: a run with no --lane holds no turn to carry --main-red-fix.
+    red = "MAIN-RED|set|agent=dir-1[pr-director|m:e]@box|age_m=7|note=run 9"
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, board=(0, f"MERGE-TURN|free\nMERGE-QUEUE|none\n{red}"))
+    assert proc.returncode == 1, out
+    assert "main is marked red" in _result(out) and "age_m=7" in _result(out), out
+    assert not [c for c in calls if c.startswith(("status", "gh pr merge"))], calls

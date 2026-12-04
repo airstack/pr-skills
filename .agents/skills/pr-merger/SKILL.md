@@ -60,7 +60,9 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
   `busy`, `queued`) is a STOP that merges nothing, 2 is INSTRUMENT. The RESULT line names the turn line. Never
   release the turn: the coordinator does. In board mode every dispatch names a lane. With no `--lane`, `STEP T`
   reads `board.py merge-turn show`: a turn another lane holds (`free=no`) or a lane in the queue (`MERGE-QUEUE|<n>`)
-  is a STOP that merges nothing, even on a free turn. A by-hand `gh pr merge` skips this check: never make one.
+  is a STOP that merges nothing, even on a free turn. So is a `MAIN-RED|set` line (the director marked main red),
+  and with `--lane` a renewal that reads `|main=red`: report the line. A by-hand `gh pr merge` skips this check:
+  never make one.
 
 It appends every outcome to the batch handoff and ends in one `RESULT:` line. Never make a local merge. Exits:
 

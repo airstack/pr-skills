@@ -21,6 +21,12 @@
                                    except that --main-red-fix queues ahead of the rest.
                                    take and wait exit 0 only with MERGE-TURN|taken;
                                    1 busy, queued, lost or timeout; 2 REFUSED or INSTRUMENT
+    board.py main-red set [--note <text>]|clear|show [--force]
+                                   the director's mark that main is red: while set,
+                                   the merge turn goes only to a --main-red-fix
+                                   request; an unflagged take or wait reads busy or
+                                   queued with |main=red. set and clear need
+                                   AOS_SKILL=pr-director, or --force (no live director)
     board.py close [<n>]           report and close a board (stop rule, stray board)
     board.py title director|coordinator --lane <x>|designer --issue <n>|adopter --pr <p>
                                    the title of a seat's thread: TITLE|mode=<m>|<title>
@@ -110,12 +116,14 @@ from board_core import (  # noqa: E402 — after the path insert: -I and -P drop
     act_lines,
     print_act,
     priority,
+    read_main_red,
     read_turn,
     roster,
     repo,
     run,
     save_state,
     taken_by,
+    main_red_line,
     turn_line,
     write_atomic,
 )
@@ -298,6 +306,9 @@ def collect(
 
     turn = read_turn()
     out.append(turn_line(turn))
+    red = read_main_red()
+    if red:
+        out.append(main_red_line(red))
     turn_busy = bool(turn) and not turn_free(turn)
     lane_by_pr = {str(p["number"]): p["lane"] for p in prs}
     tops, under = stacks(prs)
@@ -821,6 +832,12 @@ def cmd_merge_turn(args) -> int:
     return merge_turn(args)
 
 
+def cmd_main_red(args) -> int:
+    from board_turn import main_red
+
+    return main_red(args)
+
+
 def cmd_close(args) -> int:
     """Report and close one board: the stop rule's end of day, or a stray
     board a half-done rotation left open."""
@@ -891,6 +908,7 @@ def main(argv: list[str]) -> int:
         "report": cmd_report,
         "labels": cmd_labels,
         "merge-turn": cmd_merge_turn,
+        "main-red": cmd_main_red,
         "close": cmd_close,
         "title": cmd_title,
         "watch": cmd_watch,
@@ -901,10 +919,10 @@ def main(argv: list[str]) -> int:
         print(f"INSTRUMENT|{exc}")
         return 2
     except Exception as exc:
-        if args.cmd != "merge-turn":
+        if args.cmd not in ("merge-turn", "main-red"):
             raise
         # A crash must not exit 1: a seat reads 1 as busy and waits on a turn it never asked for.
-        print(f"INSTRUMENT|merge-turn {args.op}: {type(exc).__name__}: {exc}")
+        print(f"INSTRUMENT|{args.cmd} {args.op}: {type(exc).__name__}: {exc}")
         return 2
 
 
