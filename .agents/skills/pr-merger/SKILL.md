@@ -64,8 +64,10 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
   and with `--lane` a renewal that reads `|main=red`: report the line. A by-hand `gh pr merge` skips this check:
   never make one.
 - **`STEP 5b`**, on every run, just before the merge: with `--lane` the script renews the turn again; with no
-  `--lane` it reads only `MAIN-RED|set`. For a PR that changes a generated file it compares the base with the head
-  again. A base that moved, a lost turn or a new red mark is a STOP that merges nothing: report the line. The
+  `--lane` it runs step T's read again: a held turn, a queued lane or `MAIN-RED|set` (#41). For a PR that changes a
+  generated file it compares the base with the head again. A base that moved, a lost turn, a queued lane or a new red
+  mark is a STOP that merges nothing: report the line. A renew refused with `|main=red` means the lane is queued again
+  and waits for the fix lane; it did not lose the turn to another lane. The
   `ci-signoff` label comes off on that STOP, so a re-run starts a new CI run.
 
 It appends every outcome to the batch handoff and ends in one `RESULT:` line. Never make a local merge. Exits:

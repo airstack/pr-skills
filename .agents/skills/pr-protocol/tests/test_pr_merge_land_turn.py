@@ -193,3 +193,43 @@ def test_a_broken_renew_before_the_merge_is_instrument(land):
     assert proc.returncode == 2, out
     assert "before the merge" in _result(out), out
     assert not [c for c in calls if c.startswith("gh pr merge")], calls
+
+
+# ── #41: with no --lane, step 5b runs step T's whole read again ──
+def test_no_lane_stops_when_a_lane_took_the_turn_during_the_run(land):
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, board=(0, "MERGE-TURN|free\nMERGE-QUEUE|none"),
+                               board_late=(0, HELD_B + "|free=no\nMERGE-QUEUE|none"))
+    assert proc.returncode == 1, out
+    assert "took the merge turn during this run" in _result(out) and "nothing merged" in _result(out), out
+    assert not [c for c in calls if c.startswith("gh pr merge")], calls
+
+
+def test_no_lane_stops_when_a_lane_queued_during_the_run(land):
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, board=(0, "MERGE-TURN|free\nMERGE-QUEUE|none"),
+                               board_late=(0, f"MERGE-TURN|free\n{QUEUED_B}"))
+    assert proc.returncode == 1, out
+    assert "joined the merge-turn queue" in _result(out) and "nothing merged" in _result(out), out
+    assert not [c for c in calls if c.startswith("gh pr merge")], calls
+
+
+def test_no_lane_show_with_no_turn_line_before_the_merge_is_instrument(land):
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, board=(0, "MERGE-TURN|free\nMERGE-QUEUE|none"),
+                               board_late=(0, "MERGE-QUEUE|none"))
+    assert proc.returncode == 2, out
+    assert "no turn line before the merge" in _result(out), out
+    assert not [c for c in calls if c.startswith("gh pr merge")], calls
+
+
+def test_a_main_red_requeue_before_the_merge_says_queued_not_lost(land):
+    proc, out, calls, _ = land("--lane", "apps", as_is=True, status=AS_IS,
+                               board=(0, "MERGE-TURN|taken|lane=apps"), board_late=(1, RED_REFUSAL))
+    assert proc.returncode == 1, out
+    assert "queued again" in _result(out) and "not this lane's" not in _result(out), out
+
+
+def test_a_lost_turn_before_the_merge_still_says_lost(land):
+    lost = "MERGE-TURN|lost|lane=apps|now=lane=b"
+    proc, out, calls, _ = land("--lane", "apps", as_is=True, status=AS_IS,
+                               board=(0, "MERGE-TURN|taken|lane=apps"), board_late=(1, lost))
+    assert proc.returncode == 1, out
+    assert "not this lane's any more" in _result(out) and lost in _result(out), out

@@ -888,6 +888,20 @@ def test_a_reap_failure_is_one_warn_note_and_the_landing_stands(land, tmp_path, 
     assert "WARN reap: exit 3: boom" in out
 
 
+def test_a_reap_warn_shows_the_cause_not_the_just_wrapper_line(land, tmp_path, monkeypatch):
+    # #42: a `just` recipe ends on its own error line; the cause comes before it.
+    reap = tmp_path / "reap"
+    reap.write_text("#!/bin/sh\necho pruning\necho 'fatal: cannot lock ref refs/remotes/origin/x' >&2\n"
+                    "echo 'error: recipe `reap` failed on line 12 with exit code 128' >&2\nexit 128\n")
+    reap.chmod(0o755)
+    monkeypatch.setenv("PR_MERGE_REAP", str(reap))
+    proc, out, _, _ = land()
+    assert proc.returncode == 0 and _result(out).startswith("RESULT: LANDED"), out
+    warn = next(line for line in out.splitlines() if "WARN reap" in line)
+    assert "exit 128: pruning | fatal: cannot lock ref" in warn, out
+    assert "error: recipe" not in warn, out
+
+
 def test_a_hung_reap_ends_at_its_time_limit_and_result_still_prints(land, tmp_path, monkeypatch):
     # #3640: the reap blocks on a named pipe nobody writes (a hung `gh` or `git fetch`).
     fifo = tmp_path / "hang"

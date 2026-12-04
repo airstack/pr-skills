@@ -66,8 +66,9 @@ no two seats make conflicting calls). Set and clear need `AOS_SKILL=pr-director`
   (exit 1), so the merger stops before its next PR. The turn does not wait out its grace: the lane goes back into
   the queue at the front of the lanes without the flag, and the turn passes to a flagged head, or frees. A flagged turn keeps its flag while the mark is set; with no mark, the
   holder's own new `take` without the flag drops it (its merger's `--renew` keeps it).
-- `pr-merge-land.sh` renews (or, with no `--lane`, reads only the mark) again just before its merge (`STEP 5b`). A mark
-  set during a run's CI wait stops that run with nothing merged.
+- `pr-merge-land.sh` renews (or, with no `--lane`, reads the turn, the queue and the mark, #41) again just before its
+  merge (`STEP 5b`). A mark set during a run's CI wait stops that run with nothing merged. The STOP line says the lane
+  is queued again and waits for the fix lane.
 - `merge-turn show` and the sweep print `MAIN-RED|set|agent=<a>|age_m=<m>|note=<why>`. A `pr-merge-land.sh`
   run with no `--lane` STOPs on that line.
 

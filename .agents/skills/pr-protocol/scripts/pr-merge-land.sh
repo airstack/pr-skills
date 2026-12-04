@@ -208,7 +208,10 @@
 #      merge: what the waits above can change is read again. With `--lane`,
 #      the renew again (exit 1 STOPs, nothing merged: a lost turn, or main
 #      marked red on a turn taken without --main-red-fix). No `--lane`:
-#      `merge-turn show`, and only a `MAIN-RED|set` line STOPs (#39). A PR that changes a generated path: compare the base
+#      `merge-turn show`, with step T's checks: a `MAIN-RED|set` line (#39),
+#      a held turn with `free=no` or a `MERGE-QUEUE|<n>` line (#41) STOPs,
+#      nothing merged. A refused renew that reads `|main=red` says the lane is
+#      queued again, not that it lost the turn (#41). A PR that changes a generated path: compare the base
 #      with the head to merge again, and STOP unless it reads `ahead` or
 #      `identical` (#37).
 #   6. `lib/closing-links.sh` first, on both paths: when the base is
@@ -341,7 +344,7 @@ finish() {  # finish <LANDED|STOP|INSTRUMENT> <why>
   case "$verdict" in LANDED) exit 0 ;; STOP) exit 1 ;; *) exit 2 ;; esac
 }
 reap() {  # remove the worktrees tied to the landed PR: one note line; a failure never changes the verdict
-  local out rc log pid dog
+  local out rc log pid dog why
   # A TIME LIMIT, so a hung `gh` or `git fetch` in the reap cannot keep the
   # RESULT line from printing (#3640). No `timeout(1)`: macOS has none. The
   # reap runs in its own process group (`set -m`), so the limit ends its
@@ -371,7 +374,11 @@ reap() {  # remove the worktrees tied to the landed PR: one note line; a failure
   if [ "$rc" -eq 0 ]; then
     note "reap: $(printf '%s\n' "$out" | grep '^prune-worktrees' | tail -n 1)"
   else
-    note "WARN reap: exit $rc: $(printf '%s\n' "$out" | tail -n 1)"
+    # The cause, not the wrapper (#42): a `just` recipe as the reap command
+    # always ends on its own `error: recipe <name> failed` line, so the last
+    # line alone hides the real error. Up to 3 other lines, on one note line.
+    why="$(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d' | grep -v '^error: recipe' | tail -n 3 | paste -sd '|' - | sed 's/|/ | /g')"
+    note "WARN reap: exit $rc: ${why:-$(printf '%s\n' "$out" | tail -n 1)}"
   fi
 }
 stop()       { finish STOP "$*"; }
@@ -987,14 +994,31 @@ if [ -n "$LANE" ]; then
   TURN="$(tr -d '\r' <"$TD/turn.out" | sed '/^[[:space:]]*$/d' | tail -n 1)"
   case "$tn" in
     0) ;;
-    1) stop "the merge turn is not this lane's any more (${TURN:-no turn line}); nothing merged" ;;
+    1)
+      # A main-red refusal requeues the lane (#38): it waits for the fix lane,
+      # it did not lose the turn to another lane (#41).
+      case "$TURN" in
+        *'|main=red'*) stop "main was marked red during this run (${TURN}); nothing merged; this lane is queued again and waits for the fix lane to land" ;;
+        *) stop "the merge turn is not this lane's any more (${TURN:-no turn line}); nothing merged" ;;
+      esac ;;
     *) instrument "board.py merge-turn exited $tn before the merge: ${TURN:-$(head -n 1 "$TD/turn.err")}" ;;
   esac
 else
+  # The same three checks as step T (#41): during the CI wait another lane
+  # can take the turn or join the queue, and the director can mark main red.
   "$BOARD" merge-turn show >"$TD/turn.out" 2>"$TD/turn.err"; tn=$?
-  [ "$tn" -eq 0 ] || instrument "board.py merge-turn show exited $tn before the merge: $(cat "$TD/turn.out" "$TD/turn.err" | head -n 1)"
+  sed 's/^/        /' "$TD/turn.out"
+  TURN="$(tr -d '\r' <"$TD/turn.out" | grep '^MERGE-TURN|' | head -n 1)"
+  [ "$tn" -eq 0 ] || instrument "board.py merge-turn show exited $tn before the merge: ${TURN:-$(cat "$TD/turn.out" "$TD/turn.err" | head -n 1)}"
   RED="$(tr -d '\r' <"$TD/turn.out" | grep '^MAIN-RED|set' | head -n 1)"
   [ -z "$RED" ] || stop "main was marked red during this run (${RED}); nothing merged; only a lane whose turn was taken with --main-red-fix lands now"
+  case "$TURN" in
+    'MERGE-TURN|free'|'MERGE-TURN|held|'*'|free=yes') ;;
+    'MERGE-TURN|held|'*'|free=no') stop "another lane took the merge turn during this run (${TURN}); nothing merged" ;;
+    *) instrument "board.py merge-turn show printed no turn line before the merge: ${TURN:-$(head -n 1 "$TD/turn.out")}" ;;
+  esac
+  QUEUED="$(tr -d '\r' <"$TD/turn.out" | grep '^MERGE-QUEUE|[0-9]' | head -n 1)"
+  [ -z "$QUEUED" ] || stop "another lane joined the merge-turn queue during this run (${QUEUED}); nothing merged"
 fi
 generated_recheck "$H1"
 
