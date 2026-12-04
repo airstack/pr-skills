@@ -884,6 +884,34 @@ def test_a_stale_turn_while_main_is_red_frees_rather_than_passing_to_an_unflagge
     assert world.run("merge-turn", "show", now=late).stdout.splitlines()[0] == "MERGE-TURN|free"
 
 
+def test_clearing_main_red_passes_a_free_turn_so_a_dead_head_frees_in_minutes(world):
+    world.run("merge-turn", "take", "--lane", "a", env=A, now="2026-11-13T20:00:00Z")
+    world.run("merge-turn", "take", "--lane", "b", env=B, now="2026-11-13T20:01:00Z")
+    world.run("merge-turn", "take", "--lane", "c", env=C, now="2026-11-13T20:02:00Z")
+    world.run("main-red", "set", env=DIRECTOR, now="2026-11-13T20:03:00Z")
+    world.run("merge-turn", "release", env=A, now="2026-11-13T20:04:00Z")
+    out = world.run("main-red", "clear", env=DIRECTOR, now="2026-11-13T20:30:00Z")
+    assert out.stdout.strip().endswith("|was_m=27|to=b"), out.stdout
+    # b's seat is gone: the pass frees after AOS_MERGE_TURN_TAKE_M, and c gets it.
+    assert world.run("merge-turn", "take", "--lane", "c", env=C, now="2026-11-13T20:41:00Z").stdout.strip() == (
+        "MERGE-TURN|taken|lane=c")
+
+
+def test_while_main_is_red_a_dead_flagged_head_frees_in_minutes(world):
+    D = {"AOS_AGENT": "co-d[r|m:e]@box"}
+    world.run("merge-turn", "take", "--lane", "a", env=A, now="2026-11-13T20:00:00Z")
+    world.run("merge-turn", "take", "--lane", "b", "--main-red-fix", env=B, now="2026-11-13T20:01:00Z")
+    world.run("merge-turn", "take", "--lane", "d", "--main-red-fix", env=D, now="2026-11-13T20:02:00Z")
+    world.run("main-red", "set", env=DIRECTOR, now="2026-11-13T20:03:00Z")
+    assert world.run("merge-turn", "release", env=A, now="2026-11-13T20:04:00Z").stdout.strip() == (
+        "MERGE-TURN|released|lane=a|to=b")
+    # b never takes its pass; d's repeat without the flag still counts, and gets the turn.
+    assert world.run("merge-turn", "take", "--lane", "d", env=D, now="2026-11-13T20:15:00Z").stdout.strip() == (
+        "MERGE-TURN|taken|lane=d")
+    assert world.run("merge-turn", "take", "--lane", "d", "--renew", env=MERGER, now="2026-11-13T20:16:00Z"
+                     ).returncode == 0, "a turn passed to a fix keeps the flag for its merger"
+
+
 def test_a_free_turn_with_a_queue_refuses_another_lane(world):
     world.run("merge-turn", "take", "--lane", "a", env=A)
     world.run("merge-turn", "take", "--lane", "b", env=B)

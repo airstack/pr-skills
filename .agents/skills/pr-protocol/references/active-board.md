@@ -67,7 +67,7 @@ no two seats make conflicting calls). Set and clear need `AOS_SKILL=pr-director`
 - `merge-turn show` and the sweep print `MAIN-RED|set|agent=<a>|age_m=<m>|note=<why>`. A `pr-merge-land.sh`
   run with no `--lane` STOPs on that line.
 
-`clear` lets the queue run in its normal order. The mark never expires by itself; `age_m` shows how long it has
+`clear` lets the queue run in its normal order, and passes a free turn to the queue's head at once. The mark never expires by itself; `age_m` shows how long it has
 been set. **No live director** (the BOARD line says `director=none`, or the director's thread is dead): nobody sets
 the mark, and the merge turn works as above without it. A mark the last director left behind is cleared by a
 coordinator or the owner with `board.py main-red clear --force`, once main's CI is green.

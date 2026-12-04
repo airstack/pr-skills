@@ -141,7 +141,11 @@ def settle() -> tuple[dict | None, list[dict], bool]:
     Returns the turn, the queue, and whether the turn is free to take."""
     cur, queue = read_turn(), read_queue()
     free = turn_free(cur)
-    if cur and free and queue:
+    # While main is marked red, a freed turn with no flagged head leaves no
+    # turn file. When a flagged head stands there later, pass to it, so a
+    # dead head's pass frees after AOS_MERGE_TURN_TAKE_M like any other.
+    red_head = not cur and bool(queue) and bool(queue[0].get("p0")) and bool(read_main_red())
+    if (cur and free and queue) or red_head:
         passed = pass_turn(queue)
         cur, queue, free = read_turn(), read_queue(), not passed
     return cur, queue, free
@@ -156,7 +160,9 @@ def take_turn(args) -> tuple[int, str]:
         # Never take or queue in the merger's name; the merger stops.
         held = f"lane={cur['lane']}" if cur and not free else "free"
         return 1, f"MERGE-TURN|lost|lane={args.lane}|now={held}"
-    p0 = bool(getattr(args, "main_red_fix", False))
+    # The flag never comes off a lane's queued request, so a repeat without it still counts.
+    mine = next((r for r in queue if r["lane"] == args.lane), None)
+    p0 = bool(getattr(args, "main_red_fix", False)) or bool(mine and mine.get("p0"))
     # While main is marked red (#31), only a main-red fix lands: an unflagged
     # request reads busy or queued with |main=red, and a renewal of a turn
     # taken without the flag stops the merger before its next PR.
@@ -279,7 +285,10 @@ def main_red(args) -> int:
             print("MAIN-RED|clear")
             return 0
         path.unlink()
-        print(f"MAIN-RED|cleared|agent={mark['agent']}|was_m={minutes_since(mark['at'])}")
+        # The queue runs in normal order again: a free turn passes to its head
+        # now, so a dead head frees after AOS_MERGE_TURN_TAKE_M, not the stale timeout.
+        to = pass_turn(read_queue()) if not read_turn() else ""
+        print(f"MAIN-RED|cleared|agent={mark['agent']}|was_m={minutes_since(mark['at'])}" + (f"|to={to}" if to else ""))
         return 0
 
 
