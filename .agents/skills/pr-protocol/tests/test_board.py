@@ -984,6 +984,32 @@ def test_clearing_main_red_takes_the_flag_off_the_turn_and_the_queue(world):
     assert again.returncode == 1 and again.stdout.strip().endswith("|main=red"), again.stdout
 
 
+def test_a_flag_set_with_no_mark_does_not_outlive_its_batch(world):
+    # #38 review: a lane flags its fix before any mark; its coordinator's new take
+    # without the flag drops it, and a clear with no mark strips it too.
+    world.run("merge-turn", "take", "--lane", "a", "--main-red-fix", env=A, now="2026-11-13T20:00:00Z")
+    assert json.loads((world.home / "board" / "merge-turn.json").read_text())["p0"] is True
+    assert world.run("merge-turn", "take", "--lane", "a", "--renew", env=MERGER, now="2026-11-13T20:01:00Z"
+                     ).returncode == 0
+    assert json.loads((world.home / "board" / "merge-turn.json").read_text())["p0"] is True, "--renew keeps it"
+    world.run("merge-turn", "take", "--lane", "a", "--prs", "30", env=A, now="2026-11-13T20:02:00Z")
+    assert "p0" not in json.loads((world.home / "board" / "merge-turn.json").read_text()), "a new batch drops it"
+    world.run("main-red", "set", env=DIRECTOR, now="2026-11-13T20:03:00Z")
+    out = world.run("merge-turn", "take", "--lane", "a", "--renew", env=MERGER, now="2026-11-13T20:04:00Z")
+    assert out.returncode == 1 and out.stdout.strip().endswith("|main=red"), out.stdout
+
+
+def test_a_clear_with_no_mark_set_still_strips_the_flag(world):
+    world.run("merge-turn", "take", "--lane", "a", "--main-red-fix", env=A, now="2026-11-13T20:00:00Z")
+    world.run("merge-turn", "take", "--lane", "b", "--main-red-fix", env=B, now="2026-11-13T20:01:00Z")
+    assert world.run("main-red", "clear", env=DIRECTOR, now="2026-11-13T20:02:00Z").stdout.strip() == "MAIN-RED|clear"
+    assert "p0" not in json.loads((world.home / "board" / "merge-turn.json").read_text())
+    assert "p0=" not in world.run("merge-turn", "show", now="2026-11-13T20:02:00Z").stdout
+    world.run("main-red", "set", env=DIRECTOR, now="2026-11-13T20:03:00Z")
+    out = world.run("merge-turn", "take", "--lane", "a", "--renew", env=MERGER, now="2026-11-13T20:04:00Z")
+    assert out.returncode == 1 and out.stdout.strip() == "MERGE-TURN|queued|head=none|queued=1|main=red", out.stdout
+
+
 def test_a_free_turn_with_a_queue_refuses_another_lane(world):
     world.run("merge-turn", "take", "--lane", "a", env=A)
     world.run("merge-turn", "take", "--lane", "b", env=B)

@@ -204,11 +204,11 @@
 #      `ci=` value names only the FIRST check that is not green, so the
 #      per-check row is read first: a red or a running check beside the
 #      absent one is what `ci=` then reports, and it routes as that.
-#  5b. Both paths, just before the merge: what the waits above can change is
-#      read again. With `--lane`, the renew again (exit 1 STOPs, nothing
-#      merged: a lost turn, or main marked red on a turn taken without
-#      --main-red-fix). No `--lane`: `merge-turn show`, and a `MAIN-RED|set`
-#      line STOPs (#39). A PR that changes a generated path: compare the base
+#  5b. Both paths, after step 6's closing-links read and just before the
+#      merge: what the waits above can change is read again. With `--lane`,
+#      the renew again (exit 1 STOPs, nothing merged: a lost turn, or main
+#      marked red on a turn taken without --main-red-fix). No `--lane`:
+#      `merge-turn show`, and only a `MAIN-RED|set` line STOPs (#39). A PR that changes a generated path: compare the base
 #      with the head to merge again, and STOP unless it reads `ahead` or
 #      `identical` (#37).
 #   6. `lib/closing-links.sh` first, on both paths: when the base is
@@ -962,10 +962,22 @@ if [ -n "$BRING_FORWARD" ]; then
   ci_wait_green "$H1"
 fi
 
+# ── 6. merge ─────────────────────────────────────────────────────────────────
+# The closing links first: a retarget can drop one, and the merge is the last
+# moment a dropped link can be restored rather than found as an open issue.
+"$CLOSING" "$PR" "${AOS_BASE_BRANCH:-main}" >"$TD/links" 2>"$TD/links.err"; cl=$?
+sed 's/^/        /' "$TD/links"
+case "$cl" in
+  0) : ;;
+  1) stop "closing link(s) missing before the merge: $(sed -n 's/^MISSING //p' "$TD/links") — nothing merged; re-save the PR body, confirm its closing issues, then run again" ;;
+  *) instrument "cannot read the closing links before the merge: $(head -n 1 "$TD/links.err")" ;;
+esac
 # ── 5b. just before the merge: what can change during the waits above ───────
 # Step 5 can wait up to PR_MERGE_CI_TIMEOUT. In that time the base can move
 # (#37) and the director can mark main red (#39): both were read only before
-# step 2, so both are read again here, before the one write that lands.
+# step 2, so both are read again here, after the closing-links read and
+# right before the one write that lands. The base cannot be pinned, so a
+# window of seconds stays between this read and the merge.
 step 5b "re-read the merge turn and the base before the merge"
 if [ -n "$LANE" ]; then
   # The renew again: exit 0 goes on, and it keeps the turn fresh after a long
@@ -986,16 +998,6 @@ else
 fi
 generated_recheck "$H1"
 
-# ── 6. merge ─────────────────────────────────────────────────────────────────
-# The closing links first: a retarget can drop one, and the merge is the last
-# moment a dropped link can be restored rather than found as an open issue.
-"$CLOSING" "$PR" "${AOS_BASE_BRANCH:-main}" >"$TD/links" 2>"$TD/links.err"; cl=$?
-sed 's/^/        /' "$TD/links"
-case "$cl" in
-  0) : ;;
-  1) stop "closing link(s) missing before the merge: $(sed -n 's/^MISSING //p' "$TD/links") — nothing merged; re-save the PR body, confirm its closing issues, then run again" ;;
-  *) instrument "cannot read the closing links before the merge: $(head -n 1 "$TD/links.err")" ;;
-esac
 step 6 "gh pr merge $PR --merge --match-head-commit $H1"
 gh pr merge "$PR" --merge --match-head-commit "$H1" >"$TD/merge.out" 2>"$TD/merge.err"; mg=$?
 [ "$mg" -eq 0 ] || note "merge exited $mg: $(head -n 1 "$TD/merge.err") — reading the forge (a 503 can still land it)"

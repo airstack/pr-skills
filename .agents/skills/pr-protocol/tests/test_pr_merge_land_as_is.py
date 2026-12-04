@@ -418,3 +418,16 @@ def test_no_generated_path_in_the_repo_reads_no_file_list(land, tmp_path, monkey
     proc, out, calls, _ = land(files=GEN_FILES)
     assert proc.returncode == 0, out
     assert not [c for c in calls if "/pulls/7/files" in c], calls
+
+
+def test_resume_whose_signoff_head_holds_the_base_rechecks_the_merge_head(land):
+    # A resume over a merge from before v0.1.8: the signoff head holds the
+    # base, so the guard passes; the re-check before the merge reads H1.
+    proc, out, calls, _ = land("--resume", head=H1, files=GEN_FILES,
+                               compare={f"main...{H0}": "ahead", f"main...{H1}": "diverged", "*": "ahead"},
+                               update=[{"rc": 0, "out": "✓ PR branch already up-to-date"}],
+                               status=[_status(ready=RESUMING, head=H1), _status(head=H1),
+                                       _status(head=H1, ci="SUCCESS")])
+    assert proc.returncode == 1, out
+    assert f"moved past {H1}" in _result(out), out
+    assert not [c for c in calls if c.startswith("gh pr merge")], calls

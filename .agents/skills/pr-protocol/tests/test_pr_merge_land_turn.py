@@ -175,6 +175,8 @@ def test_a_lane_whose_renew_is_refused_before_the_merge_merges_nothing(land):
     assert "nothing merged" in _result(out) and RED_REFUSAL in _result(out), out
     assert len([c for c in calls if c == "board merge-turn take --lane apps --renew --prs 7"]) == 2, calls
     assert not [c for c in calls if c.startswith("gh pr merge")], calls
+    # The label comes off on this STOP, after the CI run it started.
+    assert calls.index("gh pr edit 7 --remove-label ci-signoff") > calls.index("gh pr edit 7 --add-label ci-signoff"), calls
 
 
 def test_no_lane_stops_on_a_mark_set_during_the_run(land):
@@ -182,4 +184,12 @@ def test_no_lane_stops_on_a_mark_set_during_the_run(land):
     proc, out, calls, _ = land(as_is=True, status=AS_IS, board_late=(0, red))
     assert proc.returncode == 1, out
     assert "main was marked red during this run" in _result(out) and "nothing merged" in _result(out), out
+    assert not [c for c in calls if c.startswith("gh pr merge")], calls
+
+
+def test_a_broken_renew_before_the_merge_is_instrument(land):
+    proc, out, calls, _ = land("--lane", "apps", as_is=True, status=AS_IS,
+                               board=(0, "MERGE-TURN|taken|lane=apps"), board_late=(2, "INSTRUMENT|merge-turn: x"))
+    assert proc.returncode == 2, out
+    assert "before the merge" in _result(out), out
     assert not [c for c in calls if c.startswith("gh pr merge")], calls

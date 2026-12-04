@@ -63,9 +63,10 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
   is a STOP that merges nothing, even on a free turn. So is a `MAIN-RED|set` line (the director marked main red),
   and with `--lane` a renewal that reads `|main=red`: report the line. A by-hand `gh pr merge` skips this check:
   never make one.
-- **`STEP 5b`**, on every run, just before the merge: the script reads the turn (or `MAIN-RED|set`) again, and for
-  a PR that changes a generated file it compares the base with the head again. A base that moved, a lost turn or a
-  new red mark is a STOP that merges nothing: report the line.
+- **`STEP 5b`**, on every run, just before the merge: with `--lane` the script renews the turn again; with no
+  `--lane` it reads only `MAIN-RED|set`. For a PR that changes a generated file it compares the base with the head
+  again. A base that moved, a lost turn or a new red mark is a STOP that merges nothing: report the line. The
+  `ci-signoff` label comes off on that STOP, so a re-run starts a new CI run.
 
 It appends every outcome to the batch handoff and ends in one `RESULT:` line. Never make a local merge. Exits:
 

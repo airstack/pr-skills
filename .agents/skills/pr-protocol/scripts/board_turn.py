@@ -197,7 +197,11 @@ def take_turn(args) -> tuple[int, str]:
         # coordinator's turn. Its PRs join the list, so the turn never frees
         # while its holder has PRs left to land.
         merged = sorted(set(cur.get("prs", [])) | set(prs))
-        write_turn(cur["lane"], cur["agent"], cur.get("thread", ""), merged, p0=bool(cur.get("p0")) or p0)
+        # The flag is for one batch (#38): the merger's --renew and the
+        # passed head's first take keep it; the coordinator's new take for a
+        # later batch, without the flag, drops it.
+        keep = bool(cur.get("p0")) and (bool(args.renew) or bool(cur.get("passed")))
+        write_turn(cur["lane"], cur["agent"], cur.get("thread", ""), merged, p0=keep or p0)
         return 0, f"MERGE-TURN|taken|lane={args.lane}"
     tag = "|main=red" if red else ""
     if cur and not free:
@@ -308,13 +312,11 @@ def main_red(args) -> int:
                 write_atomic(path, json.dumps(mark))
             print(main_red_line(mark))
             return 0
-        if not mark:
-            print("MAIN-RED|clear")
-            return 0
-        path.unlink()
         # The flag lasts one red episode (#38): it comes off the held turn and
         # every queued request, so a lane that landed this fix is no fix lane
-        # for the next mark, and its later batches never jump the queue.
+        # for the next mark, and its later batches never jump the queue. A
+        # clear with no mark set strips too: main is green, so a flag set
+        # before any mark has nothing left to fix.
         cur = read_turn()
         if cur and cur.pop("p0", None) is not None:
             write_atomic(home() / "board" / "merge-turn.json", json.dumps(cur))
@@ -323,6 +325,10 @@ def main_red(args) -> int:
             for r in queue:
                 r.pop("p0", None)
             save_queue(queue)
+        if not mark:
+            print("MAIN-RED|clear")
+            return 0
+        path.unlink()
         # The queue runs in normal order again: a free turn passes to its head
         # now, so a dead head frees after AOS_MERGE_TURN_TAKE_M, not the stale timeout.
         to = pass_turn(read_queue()) if not read_turn() else ""
