@@ -9,6 +9,8 @@
 #   env:   AOS_CI_CHECKS  the CI checks that gate a merge, space-separated
 #                         (default: .aos-pr-skills.env — the required jobs of
 #                         one run; ADR-0058, ADR-0063)
+#          AOS_STATUS_RETRY_SLEEPS  the waits, in seconds, between tries of the
+#                         two CI run reads (default "2 5": three tries; #32)
 #
 #   exit 0  the read succeeded — the answer is on stdout, whatever the answer is
 #   exit 2  INSTRUMENT: a read failed, so there is NO answer
@@ -167,18 +169,54 @@ fi
 # is read, and JOBS is the smallest count among them. Query runs by the FULL
 # 40-char sha — a short sha returns an empty set, which reads as a real
 # negative.
+#
+# A 5XX IS A RETRY, NOT AN ANSWER (#32). The two run reads below are single
+# calls, and one 502 from the API stopped a merge batch on a green PR. Each
+# read gets a try per wait in AOS_STATUS_RETRY_SLEEPS plus one. A 4xx is the
+# request itself being wrong (a bad repo, no access, a run that is gone) and
+# no retry changes it, so it stops at once. A 5xx, a network failure or an
+# empty answer is tried again, and INSTRUMENT comes only when every try
+# fails. Retries print nothing: pr-merge-land.sh reports the FIRST stderr
+# line of an INSTRUMENT, so the INSTRUMENT line must stay first.
+#
+# gh_read runs inside `$(...)`, so the reason a read failed goes to a file:
+# a variable set in that subshell never reaches the caller.
+RETRY_SLEEPS="${AOS_STATUS_RETRY_SLEEPS-2 5}"
+gh_read() {  # gh_read <api path> <jq filter>: the value on stdout; 1 when every try fails
+  local out rc s tries=0 why=""
+  : > "$TD/gh_read.why"
+  for s in $RETRY_SLEEPS ""; do
+    tries=$((tries + 1)); rc=0
+    out="$(gh api "$1" --jq "$2" 2>"$TD/gh_read.err")" || rc=$?
+    if [ "$rc" -eq 0 ] && [ -n "$out" ]; then printf '%s\n' "$out"; return 0; fi
+    if [ "$rc" -ne 0 ]; then
+      why="$(head -n 1 "$TD/gh_read.err")"
+      if grep -qE 'HTTP 4[0-9]{2}' "$TD/gh_read.err"; then
+        printf '%s; a 4xx, not retried' "$why" > "$TD/gh_read.why"; return 1
+      fi
+    else
+      why="an empty answer"
+    fi
+    [ -n "$s" ] || break
+    sleep "$s"
+  done
+  printf '%s after %s tries' "${why:-no detail}" "$tries" > "$TD/gh_read.why"
+  return 1
+}
+gh_read_why() { cat "$TD/gh_read.why" 2>/dev/null || true; }
+
 JOBS="n/a"
 case "$SUITES" in
   ABSENT|*UNORDERED) : ;;
   *)
     if [ -z "$RUNIDS" ]; then
-      RUNIDS="$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD&per_page=100" \
-                 --jq '[.workflow_runs[]?] | sort_by(.run_started_at // "") | last | .id // empty' 2>/dev/null || true)"
+      RUNIDS="$(gh_read "repos/$REPO/actions/runs?head_sha=$HEAD&per_page=100" \
+                 '[.workflow_runs[]?] | sort_by(.run_started_at // "") | last | .id // empty')" || RUNIDS=""
     fi
-    [ -n "$RUNIDS" ] || instrument "the CI checks concluded $SUITES on $HEAD but no workflow run resolves — cannot certify it ran"
+    [ -n "$RUNIDS" ] || instrument "the CI checks concluded $SUITES on $HEAD but no workflow run resolves — cannot certify it ran ($(gh_read_why))"
     for rid in $RUNIDS; do
-      j="$(gh api "repos/$REPO/actions/runs/$rid/jobs?per_page=1" --jq '.total_count' 2>/dev/null || true)"
-      case "$j" in ''|*[!0-9]*) instrument "cannot read the job count of run $rid" ;; esac
+      j="$(gh_read "repos/$REPO/actions/runs/$rid/jobs?per_page=1" '.total_count')" || j=""
+      case "$j" in ''|*[!0-9]*) instrument "cannot read the job count of run $rid (${j:+not a number: $j}$(gh_read_why))" ;; esac
       if [ "$JOBS" = "n/a" ] || [ "$j" -lt "$JOBS" ]; then JOBS="$j"; fi
     done
     ;;
