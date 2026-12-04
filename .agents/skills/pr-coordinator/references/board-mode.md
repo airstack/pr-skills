@@ -75,7 +75,8 @@ Rules: `docs/agents/pr-merge.md`, "Merge economy" and "Merge turn". Stage 3 chan
      `MERGE-TURN|queued|...|main=red`. Your lane no longer holds the turn: it is back in the queue at the front
      of the lanes without the flag, and the turn passed to the fix, or freed. Do not release. Run `wait` as for
      `busy`.
-   - The flag is for one batch. A new `take` for a later batch, without `--main-red-fix`, drops it from your turn.
+   - The flag is for one batch. Once the mark is cleared, a new `take` without `--main-red-fix` drops it from your
+     turn.
    - Put this line in the merger's brief: "Merge-turn lane: `<x>`. Run `pr-merge-land.sh <pr> --lane <x>`. Never
      release the turn." The script renews the turn before each PR; on `MERGE-TURN|lost` it STOPs and merges nothing.
    - When the merger reports: `merge-turn release --lane <x>`, unless its STOP line names

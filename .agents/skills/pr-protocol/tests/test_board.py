@@ -999,6 +999,18 @@ def test_a_flag_set_with_no_mark_does_not_outlive_its_batch(world):
     assert out.returncode == 1 and out.stdout.strip().endswith("|main=red"), out.stdout
 
 
+def test_while_main_is_red_a_take_without_the_flag_keeps_the_fix_lanes_flag(world):
+    # More PRs for the same fix: the coordinator's take without the flag must not
+    # drop it while the mark is set, or the merger's next renew loses the turn.
+    world.run("main-red", "set", env=DIRECTOR, now="2026-11-13T20:00:00Z")
+    world.run("merge-turn", "take", "--lane", "a", "--prs", "30", "--main-red-fix", env=A, now="2026-11-13T20:01:00Z")
+    assert world.run("merge-turn", "take", "--lane", "a", "--prs", "31", env=A, now="2026-11-13T20:02:00Z"
+                     ).stdout.strip() == "MERGE-TURN|taken|lane=a"
+    assert json.loads((world.home / "board" / "merge-turn.json").read_text())["p0"] is True
+    assert world.run("merge-turn", "take", "--lane", "a", "--renew", env=MERGER, now="2026-11-13T20:03:00Z"
+                     ).stdout.strip() == "MERGE-TURN|taken|lane=a"
+
+
 def test_a_clear_with_no_mark_set_still_strips_the_flag(world):
     world.run("merge-turn", "take", "--lane", "a", "--main-red-fix", env=A, now="2026-11-13T20:00:00Z")
     world.run("merge-turn", "take", "--lane", "b", "--main-red-fix", env=B, now="2026-11-13T20:01:00Z")

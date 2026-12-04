@@ -197,10 +197,11 @@ def take_turn(args) -> tuple[int, str]:
         # coordinator's turn. Its PRs join the list, so the turn never frees
         # while its holder has PRs left to land.
         merged = sorted(set(cur.get("prs", [])) | set(prs))
-        # The flag is for one batch (#38): the merger's --renew and the
-        # passed head's first take keep it; the coordinator's new take for a
-        # later batch, without the flag, drops it.
-        keep = bool(cur.get("p0")) and (bool(args.renew) or bool(cur.get("passed")))
+        # The flag is for one batch (#38): the merger's --renew, the passed
+        # head's first take, and any take while the mark is set keep it (more
+        # PRs for the same fix); with no mark, the coordinator's new take for
+        # a later batch, without the flag, drops it. `clear` strips the rest.
+        keep = bool(cur.get("p0")) and (bool(args.renew) or bool(cur.get("passed")) or bool(read_main_red()))
         write_turn(cur["lane"], cur["agent"], cur.get("thread", ""), merged, p0=keep or p0)
         return 0, f"MERGE-TURN|taken|lane={args.lane}"
     tag = "|main=red" if red else ""
