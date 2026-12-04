@@ -37,6 +37,24 @@ if args[:2] == ["pr", "view"]:
             for r in runs if r["event"] == "pull_request"],
     })); sys.exit(0)
 if args[:1] == ["api"]:
+    # A failure plan for the two CI run reads (#32): FAKE_FAIL_PLAN maps
+    # "jobs" or "runs" to a list of answers, one per call, before the real
+    # one — an HTTP code (gh's stderr shape, exit 1) or "empty" (exit 0, no
+    # output). Every call of either read is logged to FAKE_CALL_LOG.
+    kind = "jobs" if "/jobs" in args[1] else "runs" if "/actions/runs?" in args[1] else ""
+    if kind and os.environ.get("FAKE_CALL_LOG"):
+        with open(os.environ["FAKE_CALL_LOG"], "a") as f:
+            f.write(kind + "\n")
+    plan = json.loads(os.environ.get("FAKE_FAIL_PLAN") or "{}").get(kind, [])
+    if plan:
+        log = open(os.environ["FAKE_CALL_LOG"]).read().split()
+        n = log.count(kind) - 1
+        if n < len(plan):
+            if plan[n] == "empty":
+                sys.exit(0)
+            sys.stderr.write(f"gh: Server Error (HTTP {plan[n]})\n"); sys.exit(1)
+    if kind == "runs":
+        sys.stdout.write(os.environ.get("FAKE_SHA_RUN", "")); sys.exit(0)
     # `commits/<sha>/check-runs --jq .check_runs[]`: one REST-shaped run per
     # line, every event. `event` is the harness's own key, not GitHub's.
     if "/check-runs" in args[1]:
@@ -106,7 +124,7 @@ def status(tmp_path):
     (bindir / "gh").chmod(0o755)
 
     def run(*flags, comments=None, reviews=None, labels=("ci-signoff",),
-            runs=None, head=HEAD, state="OPEN", jobs="1", jobs_map=None):
+            runs=None, head=HEAD, state="OPEN", jobs="1", jobs_map=None, extra_env=None):
         runs = runs if runs is not None else GREEN_RUNS
         env = dict(os.environ,
                    PATH=f"{bindir}{os.pathsep}{os.environ['PATH']}",
@@ -116,7 +134,8 @@ def status(tmp_path):
                    FAKE_JOBS=jobs,
                    FAKE_JOBS_MAP=json.dumps(jobs_map) if jobs_map is not None else "",
                    FAKE_COMMENTS=json.dumps(comments or []),
-                   FAKE_REVIEWS=json.dumps(reviews or []))
+                   FAKE_REVIEWS=json.dumps(reviews or []),
+                   **(extra_env or {}))
         proc = subprocess.run([str(SCRIPT), "7", *flags], capture_output=True,
                               text=True, env=env)
         return proc, proc.stdout + proc.stderr
@@ -723,3 +742,68 @@ def test_a_for_naming_a_seat_that_never_claimed_nulls_nothing(status):
 def test_the_stale_signoff_refusal_names_the_exemption(status):
     proc, out = status(head=MERGE, comments=[_signoff()])
     assert "--exempt-head" in _row(out, "READY:"), out
+
+
+# --- a transient API failure is retried, not an answer (#32) ---------------
+#
+# The two CI run reads are single calls. One 502 used to stop a merge batch on
+# a green PR. A 5xx or an empty answer is tried again; a 4xx is not.
+
+def _retry(status, tmp_path, plan, runs=None, sha_run=""):
+    log = tmp_path / "calls.log"
+    log.write_text("")
+    proc, out = status(comments=[_signoff()], runs=runs, extra_env={
+        "AOS_STATUS_RETRY_SLEEPS": "0 0", "FAKE_CALL_LOG": str(log),
+        "FAKE_FAIL_PLAN": json.dumps(plan), "FAKE_SHA_RUN": sha_run})
+    return proc, out, log.read_text().split()
+
+
+def test_a_502_on_the_job_count_read_is_retried_and_certifies(status, tmp_path):
+    proc, out, calls = _retry(status, tmp_path, {"jobs": ["502"]})
+    assert proc.returncode == 0, out
+    assert "INSTRUMENT" not in out, out
+    assert _row(out, "READY:") == "READY: yes", out
+    assert calls.count("jobs") == 2, calls
+
+
+def test_an_empty_job_count_answer_is_retried(status, tmp_path):
+    proc, out, calls = _retry(status, tmp_path, {"jobs": ["empty", "503"]})
+    assert proc.returncode == 0, out
+    assert _row(out, "READY:") == "READY: yes", out
+    assert calls.count("jobs") == 3, calls
+
+
+def test_a_502_on_every_try_is_INSTRUMENT_on_the_first_stderr_line(status, tmp_path):
+    proc, out, calls = _retry(status, tmp_path, {"jobs": ["502", "502", "502"]})
+    assert proc.returncode == 2, out
+    first = proc.stderr.splitlines()[0]
+    assert first.startswith("INSTRUMENT aos-status.sh: cannot read the job count of run 99"), proc.stderr
+    assert "HTTP 502" in first and "after 3 tries" in first, first
+    assert calls.count("jobs") == 3, calls
+
+
+def test_a_4xx_on_the_job_count_read_is_INSTRUMENT_with_no_retry(status, tmp_path):
+    proc, out, calls = _retry(status, tmp_path, {"jobs": ["404"]})
+    assert proc.returncode == 2, out
+    assert "HTTP 404" in proc.stderr and "not retried" in proc.stderr, proc.stderr
+    assert calls.count("jobs") == 1, calls
+
+
+def _no_run_url(c):
+    return {**c, "details_url": ""}
+
+
+def test_a_502_on_the_head_sha_runs_read_is_retried_and_certifies(status, tmp_path):
+    runs = [_no_run_url(c) for c in GREEN_RUNS]
+    proc, out, calls = _retry(status, tmp_path, {"runs": ["502"]}, runs=runs, sha_run="99")
+    assert proc.returncode == 0, out
+    assert _row(out, "READY:") == "READY: yes", out
+    assert calls.count("runs") == 2 and calls.count("jobs") == 1, calls
+
+
+def test_a_4xx_on_the_head_sha_runs_read_is_INSTRUMENT_with_no_retry(status, tmp_path):
+    runs = [_no_run_url(c) for c in GREEN_RUNS]
+    proc, out, calls = _retry(status, tmp_path, {"runs": ["403"]}, runs=runs, sha_run="99")
+    assert proc.returncode == 2, out
+    assert "no workflow run resolves" in proc.stderr and "HTTP 403" in proc.stderr, proc.stderr
+    assert calls.count("runs") == 1, calls
