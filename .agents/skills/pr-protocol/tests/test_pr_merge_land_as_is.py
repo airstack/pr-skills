@@ -274,6 +274,10 @@ def test_the_as_is_path_reads_the_prs_file_list_once(land, tmp_path, monkeypatch
 def test_a_pr_at_githubs_3000_file_cap_is_brought_forward_never_merged_with_no_run(land, tmp_path, monkeypatch):
     # The list may be cut short: its first 3000 files being prose says nothing of the rest.
     _asis_ci(tmp_path, monkeypatch, noci="docs/*")
+    # No generated paths here: with them, the blind generated-file guard
+    # decides a cut list before update-branch (#34; tested on its own).
+    cfg = tmp_path / "asis.env"
+    cfg.write_text("".join(ln for ln in cfg.read_text().splitlines(True) if not ln.startswith("AOS_GENERATED_")))
     many = [f"docs/{i}.md" for i in range(3000)]
     proc, out, calls, _ = land(as_is=True, status=[_status(ci="ABSENT", jobs="n/a"), _status(head=H1, ci="SUCCESS")],
                                files=many)  # fmt: skip
@@ -288,9 +292,13 @@ def test_a_pr_at_githubs_3000_file_cap_is_brought_forward_never_merged_with_no_r
 def test_a_cut_file_list_is_instrument_for_the_generated_file_guard(land, tmp_path, monkeypatch):
     # The fixture config names generated paths; without AOS_MERGE_ASIS_CI the guard is the list's only reader.
     many = [f"docs/{i}.md" for i in range(3000)]
-    proc, out, calls, _ = land(as_is=True, status=AS_IS, files=many)
-    assert proc.returncode == 2 and "3000" in _result(out), out
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, files=many, compare="diverged")
+    assert proc.returncode == 2 and "3000" in _result(out) and "blind" in _result(out), out
+    assert "--bring-forward" not in _result(out), "the bring-forward route runs the same guard"
     assert not [c for c in calls if c.startswith("gh pr merge")], calls
+    # A head that holds the base tip needs no merge, so a blind guard passes it.
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, files=many, compare="ahead")
+    assert proc.returncode == 0, out
     # A repo that names no generated path has no reader of the list to starve.
     fixture = Path(os.environ["AOS_PR_SKILLS_ENV"]).read_text()
     bare = tmp_path / "bare.env"
@@ -317,3 +325,41 @@ def test_with_asis_ci_the_reason_names_each_cause_apart(land, tmp_path, monkeypa
     assert "a file the PR changes: src/a.py" in out, out
     assert "a risk path (tests/gates/*): tests/gates/test_x.py" in out, out
     assert "a file the PR changes: tests/gates" not in out, out
+
+
+# ── #34: the bring-forward route runs the generated-file guard before update-branch ──
+GEN_FILES = ["apps/web/src/generated/views.ts", "apps/web/ui/views/home/board.ts"]
+
+
+def test_the_bring_forward_route_stops_on_a_generated_path_before_update_branch(land):
+    proc, out, calls, _ = land(files=GEN_FILES, compare="diverged")
+    assert proc.returncode == 1, out
+    res = _result(out)
+    assert "generated path(s) apps/web/src/generated/views.ts" in res and "generated-file rule" in res, res
+    assert "No merge, no reopen" in res, res
+    assert not [c for c in calls if c.startswith(("gh pr update-branch", "gh pr edit", "verify ", "tag ", "gh pr merge"))], calls
+    assert "compare/main..." + H0 in " ".join(calls), calls
+
+
+def test_the_bring_forward_route_lands_a_generated_path_whose_head_holds_the_base_tip(land):
+    proc, out, calls, _ = land(files=GEN_FILES, compare="ahead",
+                               update=[{"rc": 0, "out": "✓ PR branch already up-to-date"}],
+                               status=[_status(), _status(ci="SUCCESS")])
+    assert proc.returncode == 0, out
+    assert "gh pr update-branch 7" in calls and f"gh pr merge 7 --merge --match-head-commit {H0}" in calls, calls
+
+
+def test_a_base_that_moves_after_the_guard_stops_the_text_merge_before_ci(land):
+    # The guard read `ahead`, then the base moved and update-branch made a text merge.
+    proc, out, calls, _ = land(files=GEN_FILES, compare="ahead")
+    assert proc.returncode == 1, out
+    res = _result(out)
+    assert "generated path(s)" in res and "moved after the guard" in res and H1 in res, res
+    assert not [c for c in calls if c.startswith(("gh pr edit", "verify ", "tag ", "gh pr merge"))], calls
+
+
+def test_the_bring_forward_route_without_a_generated_path_never_compares_for_the_guard(land):
+    proc, out, calls, _ = land(files=["README.md"], compare="diverged",
+                               parents={H1: [H0, "c" * 40]})
+    # `diverged` would refuse check_shape's base read; this asserts only the guard's compare is absent.
+    assert f"compare/main...{H0}" not in " ".join(calls), calls

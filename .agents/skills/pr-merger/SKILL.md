@@ -49,7 +49,8 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
     that PR with `--bring-forward` and pass its suites as `--gate`: do not let step 1b decide.
 - **`--bring-forward`:** only when the review owner named a semantic dependency on a just-merged PR, or when
   "Merge economy" says the PR's landing does. Adds `update-branch`, the verify (`AOS_VERIFY_CMD`), the `ci-signoff`
-  label and a wait for every check on that head. When "Merge economy" names a both-sides int check for a base merge,
+  label and a wait for every check on that head. The generated-file stop above runs here too, before
+  `update-branch`: report it the same way. When "Merge economy" names a both-sides int check for a base merge,
   run it right before that PR's run and pass its suites as `--gate`.
 - **`--gate '<cmd>'`:** only when the owner's signoff requires gates on the merging head (`docs/agents/testing.md`,
   "Full suite and merge gates"), or for a `--bring-forward` as above. A red STOPs with no reopen: report its output.
