@@ -119,8 +119,9 @@ Act ONLY on flags.
 - The implementer's fix-round report (`hold-clear` posted): resume the review owner with the new head.
   When that owner's arc ended, send the fix read to a new review owner. Brief it with the prior verdict's comment id
   and the open finding ids.
-- "Signed off, one ack owed" is a stop: the ack is activity since signoff. Get the ack first, or resume the
-  owner to re-sign and release after it.
+- "Signed off, one ack owed" is not a stop when the ack names the signed head: a `finding-ack` at that head is not
+  activity since signoff (#45). An ack at another head, or a new finding, is activity: resume the owner to re-sign
+  and release after it.
 - When the implementer stopped with `context=<n>k over-compact-at` (`docs/agents/pr-seats.md`, "Compaction"), or
   for round 2+ on security work, the fix round goes to a fresh seat (the owner's named model, else the
   implementer's). Brief it with the finding ids, the PR head and the implementer's handoff.

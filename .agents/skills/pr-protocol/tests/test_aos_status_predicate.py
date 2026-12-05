@@ -261,6 +261,51 @@ def test_one_ack_by_any_other_agent_clears(status):
     assert "acked=5" in row, out
 
 
+# ── #45: a finding-ack after the signoff, at the signed head, is not activity ──
+def test_a_finding_ack_after_the_signoff_at_the_signed_head_does_not_void_it(status):
+    proc, out = status(comments=[
+        _finding(),
+        _signoff(),
+        _c("11", "2026-01-01T11:00:00Z",
+           f"{_tag('finding-ack', head=HEAD, agent='designer-3', ids='5')}\nacked"),
+    ])
+    assert proc.returncode == 0, out
+    assert _row(out, "READY:") == "READY: yes", out
+    assert "acked=5" in _row(out, "FINDINGS:"), out
+
+
+def test_a_finding_ack_after_the_signoff_at_another_head_still_voids_it(status):
+    proc, out = status(comments=[
+        _finding(),
+        _signoff(),
+        _c("11", "2026-01-01T11:00:00Z",
+           f"{_tag('finding-ack', head='b' * 40, agent='designer-3', ids='5')}\nacked"),
+    ])
+    row = _row(out, "READY:")
+    assert row.startswith("READY: no") and "activity since signoff" in row, out
+
+
+def test_a_finding_ack_with_no_head_after_the_signoff_still_voids_it(status):
+    proc, out = status(comments=[
+        _finding(),
+        _signoff(),
+        _c("11", "2026-01-01T11:00:00Z", f"{_tag('finding-ack', agent='designer-3', ids='5')}\nacked"),
+    ])
+    row = _row(out, "READY:")
+    assert row.startswith("READY: no") and "activity since signoff" in row, out
+
+
+def test_a_new_finding_after_the_signoff_still_voids_it_even_when_acked(status):
+    proc, out = status(comments=[
+        _signoff(),
+        _finding(cid="11", ts="2026-01-01T11:00:00Z"),
+        _c("12", "2026-01-01T11:10:00Z",
+           f"{_tag('finding-ack', head=HEAD, agent='impl-2', ids='11')}\nacked"),
+    ])
+    row = _row(out, "READY:")
+    assert row.startswith("READY: no") and "activity since signoff" in row and "11" in row, out
+
+
 def test_a_self_ack_does_not_clear(status):
     proc, out = status(comments=[
         _finding(agent="finder-9"),

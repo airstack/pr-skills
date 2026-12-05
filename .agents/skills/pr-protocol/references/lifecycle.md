@@ -27,7 +27,8 @@ signoff:     owner posts verdict + signoff (head=), releases. Label and CI
              only when `docs/agents/pr-merge.md` says so: the PR goes
              SILENT, queued for a batch
 batchable:   signoff on current head, no open finding, no hold, no activity
-             since signoff (release exempt), suites not known-red
+             since signoff (release and a finding-ack at the signed head
+             exempt, #45), suites not known-red
              ← aos-status READY
 coordinator: orders batchable set by collision matrix → spawns merger
 merger/PR:   as is (default): no conflict → merge the signoff head; no CI
