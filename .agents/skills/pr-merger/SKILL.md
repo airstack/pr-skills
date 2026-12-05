@@ -50,7 +50,8 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
 
 - **Default (as is):** it checks READY on the signoff head and `mergeable`, then merges pinned to that head. It runs
   no `update-branch`, verify or `ci-signoff`. On `CONFLICTING` it posts the reopen. A PR that changes a generated
-  file on a signoff head without its base tip STOPs with no reopen (`docs/agents/pr-merge.md`, "Merge economy", the
+  file on a signoff head without its base tip STOPs with no reopen when the base changed a generated path or a
+  generator input since that head's merge base (#52) (`docs/agents/pr-merge.md`, "Merge economy", the
   generated-file rule): report it.
 - **`AOS_MERGE_ASIS_CI=yes`:** step 1b decides. As is when every file of the PR matches `AOS_MERGE_NOCI_PATHS`, or
   when the signoff head's CI run is green and the base's new files miss the PR's files and the risk paths. Else it
@@ -61,7 +62,8 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
 - **`--bring-forward`:** only when the review owner named a semantic dependency on a just-merged PR, or when
   "Merge economy" says the PR's landing does. Adds `update-branch`, the verify (`AOS_VERIFY_CMD`), the `ci-signoff`
   label and a wait for every check on that head. The generated-file stop above runs here too, before
-  `update-branch` and on `--resume`: report it the same way. When "Merge economy" names a both-sides int check for a base merge,
+  `update-branch` and on `--resume`. It runs again after a push by `update-branch`, on what that push brought in.
+  Report it the same way. When "Merge economy" names a both-sides int check for a base merge,
   run it right before that PR's run and pass its suites as `--gate`.
 - **`--gate '<cmd>'`:** only when the owner's signoff requires gates on the merging head (`docs/agents/testing.md`,
   "Full suite and merge gates"), or for a `--bring-forward` as above. A red STOPs with no reopen: report its output.
@@ -76,8 +78,8 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
   never make one.
 - **`STEP 5b`**, on every run, just before the merge: with `--lane` the script renews the turn again; with no
   `--lane` it runs step T's read again: a held turn, a queued lane or `MAIN-RED|set` (#41). For a PR that changes a
-  generated file it compares the base with the head again. A base that moved, a lost turn, a queued lane or a new red
-  mark is a STOP that merges nothing: report the line. A renew refused with `|main=red` means the lane is queued again
+  generated file it compares the base with the head again. A base that moved onto a generated path or input, a
+  lost turn, a queued lane or a new red mark is a STOP that merges nothing: report the line. A renew refused with `|main=red` means the lane is queued again
   and waits for the fix lane; it did not lose the turn to another lane. The
   `ci-signoff` label comes off on that STOP, so a re-run starts a new CI run.
 
