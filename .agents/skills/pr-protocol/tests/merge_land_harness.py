@@ -162,6 +162,11 @@ if args[:1] == ["api"]:
                 delta = delta.get(key, delta.get("*", []))
             if delta == "FAIL":
                 sys.stderr.write("HTTP 502: Bad Gateway\n"); sys.exit(1)
+            if delta == "NOFILES":
+                # An answer with no `files` array: a filter that demands one errors, as jq would.
+                if "error(" in jq:
+                    sys.stderr.write("no files list in the compare answer\n"); sys.exit(1)
+                sys.exit(0)
             rows = []
             for f in delta:
                 if isinstance(f, str):

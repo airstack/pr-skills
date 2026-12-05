@@ -756,7 +756,9 @@ is_generated_input() {  # is_generated_input <repo-relative path>
 gen_delta() {  # gen_delta <from> <to> — sets GEN_WHY and returns 1 when the strict rule must decide
   local rows f hit=""
   GEN_WHY=""
-  rows="$(gh api "repos/$REPO/compare/$1...$2" --paginate --jq '.files[]? | [.filename, (.previous_filename // empty)] | join("\t")' 2>"$TD/err")" \
+  # No --paginate: GitHub gives the file list on the first page only. An
+  # answer with no `files` array is a broken read, never "no change".
+  rows="$(gh api "repos/$REPO/compare/$1...$2" --jq 'if (.files | type) == "array" then .files[] | [.filename, (.previous_filename // empty)] | join("\t") else error("no files list in the compare answer") end' 2>"$TD/err")" \
     || instrument "cannot list what $2 gained since $1's merge base: $(head -n 1 "$TD/err")"
   [ -n "$rows" ] || return 0
   # The compare API lists at most 300 files: a list that long may hide a
@@ -833,7 +835,8 @@ generated_recheck() {  # generated_recheck <head> — just before the merge: the
   case "$cmp" in
     ahead|identical) note "generated path(s) $GEN, and $1 still contains $BASE ($cmp)" ;;
     behind|diverged)
-      if [ -n "$GEN_INPUT" ]; then GEN_WHY="PR #$PR changes generator input(s) $GEN_INPUT"
+      if [ -n "$PR_FILES_CUT" ]; then GEN_WHY="PR #$PR changes 3000+ files, more than GitHub lists"
+      elif [ -n "$GEN_INPUT" ]; then GEN_WHY="PR #$PR changes generator input(s) $GEN_INPUT"
       elif gen_delta "$1" "$BASE"; then
         note "generated path(s) $GEN; $BASE moved past $1 ($cmp), but on no generated path or generator input (#52)"
         return 0

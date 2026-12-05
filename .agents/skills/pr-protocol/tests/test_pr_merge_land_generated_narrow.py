@@ -149,3 +149,47 @@ def test_the_recheck_before_the_merge_stops_on_a_late_generated_path(land):
     assert f"moved past {H1}" in res and "apps/admin/src/generated/routes.ts" in res and "nothing merged" in res, res
     assert [c for c in calls if c.startswith("gh pr edit")], "the CI run happened first"
     assert not _merged(calls), calls
+
+
+def test_a_compare_answer_with_no_file_list_is_instrument(land):
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, files=GEN_FILES, compare="diverged", main_delta="NOFILES")
+    assert proc.returncode == 2 and "no files list" in _result(out), out
+    assert not _merged(calls), calls
+
+
+def test_the_recheck_keeps_the_strict_rule_for_a_cut_file_list(land):
+    # The cut list may hide a generator input, so the narrow rule cannot pass it.
+    many = GEN_FILES + [f"docs/{i}.md" for i in range(3000)]
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, files=many, compare=["ahead", "behind"],
+                               main_delta=["README.md"])  # fmt: skip
+    assert proc.returncode == 1, out
+    assert "moved past" in _result(out) and "3000+ files" in _result(out), out
+    assert not _merged(calls), calls
+
+
+def test_the_recheck_keeps_the_strict_rule_for_a_pr_that_changes_a_generator_input(land, tmp_path, monkeypatch):
+    _inputs(tmp_path, monkeypatch)
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, files=GEN_FILES + ["tools/gen/views.py"],
+                               compare=["ahead", "behind"], main_delta=["README.md"])  # fmt: skip
+    assert proc.returncode == 1, out
+    assert "moved past" in _result(out) and "generator input(s) tools/gen/views.py" in _result(out), out
+    assert not _merged(calls), calls
+
+
+RESUMING = ("no signoff head %s is not the current head — pushed since signoff "
+            "(a bring-forward merge is the one exception: prove the parent shape, "
+            "then re-read with --exempt-head)" % H0)
+
+
+def test_resume_over_a_text_merge_that_brought_in_no_generated_path_lands(land):
+    # H1 is an earlier text merge above the signoff head H0. The guard judges
+    # what the base gained since H0's merge base; this run pushes nothing.
+    proc, out, calls, _ = land("--resume", head=H1, files=GEN_FILES,
+                               compare={f"main...{H0}": "diverged", "*": "ahead"},
+                               main_delta={f"{H0}...main": ["README.md", "docs/a.md"]},
+                               update=[{"rc": 0, "out": "✓ PR branch already up-to-date"}],
+                               status=[_status(ready=RESUMING, head=H1), _status(head=H1),
+                                       _status(head=H1, ci="SUCCESS")])  # fmt: skip
+    assert proc.returncode == 0 and _result(out).startswith("RESULT: LANDED"), out
+    assert f"compare/{H0}...main" in " ".join(calls), calls
+    assert f"gh pr merge 7 --merge --match-head-commit {H1}" in calls, calls
