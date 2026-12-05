@@ -226,3 +226,20 @@ def test_preflight_skips_the_t3_guard(land):
     proc, out, calls, _ = land("--preflight", as_is=True, status=AS_IS, t3=(1, "GUARD|stop|x"))
     assert proc.returncode == 0, out
     assert "t3-thread.py guard" not in out, out
+
+
+def test_a_misinvoked_preflight_still_prints_one_preflight_line(land):
+    proc, out, calls, _ = land("--preflight", "--lane", "x", as_is=True, status=AS_IS)
+    assert proc.returncode == 2, out
+    assert _pf(out).startswith("PREFLIGHT|7|instrument|--preflight takes no turn"), out
+
+
+def test_ci_mode_handover_clears_the_no_ci_route(land, tmp_path, monkeypatch):
+    # Every file matches a no-CI glob, but one is generated: CI mode brings it
+    # forward, the CI run happens, and the RESULT line must not say "no CI run".
+    _env(tmp_path, monkeypatch, AOS_GENERATED_CI="yes", AOS_MERGE_ASIS_CI="yes", AOS_MERGE_NOCI_PATHS="apps/*")
+    proc, out, calls, _ = land(as_is=True, files=GEN_FILES, compare=BF_COMPARE, main_delta=OTHER_GEN,
+                               status=[_status(ci="ABSENT", jobs="n/a"), _status(head=H1, ci="SUCCESS")])  # fmt: skip
+    assert proc.returncode == 0 and _result(out).startswith("RESULT: LANDED"), out
+    assert [c for c in calls if c.startswith("gh pr edit")], "the CI run happened"
+    assert "with no CI run" not in _result(out), out

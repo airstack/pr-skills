@@ -363,14 +363,20 @@ beat_start() {  # after step T took the turn
   local parent=$$
   # The ticker checks its parent before each beat: a parent killed with no
   # trap leaves no ticker beating for it.
-  ( while sleep "${PR_MERGE_BEAT_S:-60}"; do
+  # TERM stops it between beats, never inside one: bash runs the trap after a
+  # foreground command ends, and `wait` on the sleep returns at once. So
+  # beat_end can wait for it, and no beat lands after the done mark (#58: a
+  # late beat reads as a live run, and a release under it is refused).
+  ( trap 'kill "$!" 2>/dev/null; exit 0' TERM
+    while :; do
+      sleep "${PR_MERGE_BEAT_S:-60}" & wait "$!"
       kill -0 "$parent" 2>/dev/null || exit 0
       "$BOARD" merge-turn beat --lane "$LANE" --prs "$PR" --step "$(cat "$TD/beat-step" 2>/dev/null)" >/dev/null 2>&1
     done ) >/dev/null 2>&1 </dev/null &
   TICKER=$!
 }
 beat_end() {  # beat_end <rc>, from the EXIT trap
-  [ -n "$TICKER" ] && kill "$TICKER" 2>/dev/null
+  [ -n "$TICKER" ] && { kill "$TICKER" 2>/dev/null; wait "$TICKER" 2>/dev/null; }
   [ -n "$BEATING" ] || return 0
   beat "${BEAT_STEP:-T}" --done "$1"
 }
@@ -385,8 +391,8 @@ finish() {  # finish <LANDED|STOP|INSTRUMENT> <why>
   if [ -n "${LABEL_ON:-}" ] && [ "$verdict" != "LANDED" ]; then label_off; fi
   if [ "$verdict" = "LANDED" ] && [ -n "$REAP" ]; then reap; fi
   line="RESULT: $verdict — PR #$PR: $why"
-  if [ -n "${PREFLIGHT:-}" ] && [ -z "${MISINVOKED:-}" ]; then
-    # A preflight is no batch outcome: no handoff line (#57).
+  if [ -n "${PREFLIGHT:-}" ]; then
+    # A preflight is no batch outcome: no handoff line, and always one PREFLIGHT line (#57).
     case "$verdict" in
       OK) printf 'PREFLIGHT|%s|ok|%s\n' "$PR" "$why" ;;
       STOP) printf 'PREFLIGHT|%s|stop|%s|%s\n' "$PR" "${PF_RULE:-ready}" "$why" ;;
@@ -903,7 +909,7 @@ generated_recheck() {  # generated_recheck <head> — just before the merge: the
         return 0
       fi
       # CI mode: no seat work. The re-run merges the base again, and CI decides again.
-      [ -z "$GEN_CI_MODE" ] || stop "PR #$PR changes generated path(s) $GEN and $BASE moved past $1 before the merge ($cmp): $GEN_WHY — nothing merged; the CI run did not see it. AOS_GENERATED_CI=yes: re-run with --resume; it merges $BASE again and CI decides. No reopen"
+      [ -z "$GEN_CI_MODE" ] || stop "PR #$PR changes generated path(s) $GEN and $BASE moved past $1 before the merge ($cmp): $GEN_WHY — nothing merged; no check ran on that merge. AOS_GENERATED_CI=yes: re-run with --resume; it merges $BASE again and CI decides. No reopen"
       stop "PR #$PR changes generated path(s) $GEN and $BASE moved past $1 before the merge ($cmp): $GEN_WHY — nothing merged; the forge would merge it as text. docs/agents/pr-merge.md, \"Merge economy\", generated-file rule: implementer merges $BASE, regenerates, runs that rule's checks; re-signoff, then re-run. No reopen" ;;
     *) instrument "the compare of $BASE with $1 before the merge answered '$cmp' — unplaceable, so no merge" ;;
   esac
@@ -1048,7 +1054,8 @@ if [ -z "$BRING_FORWARD" ]; then
   note "GitHub reports no conflict on $H0"
   generated_guard
   if [ -n "$GEN_CI" ]; then
-    BRING_FORWARD=1
+    # The bring-forward runs CI after all: the no-run route of step 1b is off.
+    BRING_FORWARD=1; NOCI=""
   else
     note "merging $H0 as it is, with no bring-forward and no CI run"
     H1="$H0"

@@ -3,6 +3,8 @@ decides by board.py's exit code (#2964). No `--lane`: a `merge-turn show` read
 that STOPs on a turn another lane holds (#4072)."""
 from __future__ import annotations
 
+import time
+
 from merge_land_harness import H0, _result, _status
 
 AS_IS = [_status()]
@@ -306,3 +308,15 @@ def test_the_ticker_beats_a_long_step_and_dies_with_a_killed_run(land, tmp_path)
     assert len(_beats(tmp_path)) == n, "the ticker stopped with its parent"
     assert not [b for b in _beats(tmp_path) if "--done" in b]
     subprocess.run(["pkill", "-f", str(slow)], check=False)
+
+
+def test_no_ticker_beat_lands_after_the_done_mark(land, tmp_path, monkeypatch):
+    # #58 review: a beat in flight when the run ends must not overwrite the
+    # done mark. A late beat reads as a live run, and a release under it is refused.
+    monkeypatch.setenv("PR_MERGE_BEAT_S", "0.05")
+    monkeypatch.setenv("FAKE_BEAT_SLEEP", "0.3")
+    proc, out, calls, _ = land("--lane", "apps", as_is=True, status=AS_IS)
+    assert proc.returncode == 0, out
+    time.sleep(0.6)  # long enough for an orphaned beat to land
+    beats = (tmp_path / "calls.log.beats").read_text().splitlines()
+    assert beats and "--done 0" in beats[-1], beats

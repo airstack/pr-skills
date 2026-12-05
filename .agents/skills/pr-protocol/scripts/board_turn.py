@@ -66,16 +66,18 @@ def turn_free(cur: dict | None) -> bool:
     took it, so a dead head holds the other lanes minutes, not the stale
     timeout. The head's take renews the turn, which clears the mark. A turn
     whose land run died frees AOS_LAND_DEAD_M minutes after its last beat
-    and its last renewal (#47). A turn whose land run is live never frees,
-    whatever its age (#58): a take under it costs the holder's PR a refresh."""
+    and its last renewal (#47). Short of the stale limit, a turn whose land
+    run is live never frees (#58): a take under it costs the holder's PR a
+    refresh. The stale limit stays the backstop: a land run renews the turn
+    at its start and before its merge, so only a hung run reaches it."""
     if not cur:
+        return True
+    age = minutes_since(cur["at"])
+    if age >= int(os.environ.get("AOS_MERGE_TURN_M", "120")):
         return True
     rec = read_land(cur["lane"])
     if land_state(rec) == "live":
         return False
-    age = minutes_since(cur["at"])
-    if age >= int(os.environ.get("AOS_MERGE_TURN_M", "120")):
-        return True
     if cur.get("passed") and age >= int(os.environ.get("AOS_MERGE_TURN_TAKE_M", "10")):
         return True
     # #47: the holder's land run died (its thread settled and took the
@@ -384,9 +386,11 @@ def merge_turn(args) -> int:
             return 1
         # #58: a release under a live land run makes that run stop with
         # "turn lost" at its next renewal, and its PR needs a refresh. A dead
-        # run frees the turn by itself (turn_free), so no flag overrides this.
+        # run frees the turn by itself (turn_free). A stale turn (a hung run
+        # that still beats) is the one case `--force` releases.
         rec = read_land(cur["lane"])
-        if land_state(rec) == "live":
+        stale = minutes_since(cur["at"]) >= int(os.environ.get("AOS_MERGE_TURN_M", "120"))
+        if land_state(rec) == "live" and not (args.force and stale):
             print(
                 f"MERGE-TURN|land-live|lane={cur['lane']}|pr={rec.get('pr') or 'none'}"
                 f"|step={rec.get('step') or 'none'}|beat_m={minutes_since(rec['at'])}|retry when it ends"

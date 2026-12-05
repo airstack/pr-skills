@@ -238,7 +238,11 @@ exit "${FAKE_T3_RC:-0}"
 
 FAKE_BOARD = r'''#!/usr/bin/env bash
 # A heartbeat (#47) is no turn read: its own log, never counted, always 0.
-if [ "$1 $2" = "merge-turn beat" ]; then printf '%s\n' "$*" >> "$FAKE_LOG.beats"; exit 0; fi
+# FAKE_BEAT_SLEEP slows a beat that is not the done mark, so a test can catch one in flight.
+if [ "$1 $2" = "merge-turn beat" ]; then
+  case " $* " in *" --done "*) ;; *) [ -z "${FAKE_BEAT_SLEEP:-}" ] || sleep "$FAKE_BEAT_SLEEP" ;; esac
+  printf '%s\n' "$*" >> "$FAKE_LOG.beats"; exit 0
+fi
 printf 'board %s\n' "$*" >> "$FAKE_LOG"
 # FAKE_BOARD_LATE_OUT answers every call after the first (the re-read before the merge).
 n="$(cat "$FAKE_LOG.board-n" 2>/dev/null || echo 0)"; echo $((n + 1)) > "$FAKE_LOG.board-n"

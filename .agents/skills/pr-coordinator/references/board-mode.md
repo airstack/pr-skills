@@ -94,7 +94,7 @@ Rules: `docs/agents/pr-merge.md`, "Merge economy" and "Merge turn". Stage 3 chan
    - When the merger reports: `merge-turn release --lane <x>`, unless its STOP line names
      `MERGE-TURN|queued|...|main=red` (your lane is queued; run `wait`). Only you (the taker) or the director
      releases. A release while the lane's land run is live is refused (`MERGE-TURN|land-live|...`, exit 1, #58):
-     wait for the run to end. `release` takes no `--to`: to hand the turn to a lane other than the queue's head,
+     wait for the run to end. Only a stale turn (a hung run) releases with `--force`. `release` takes no `--to`: to hand the turn to a lane other than the queue's head,
      `yield` the lanes in front of it first.
 3. A `HELD` sweep line: leave it out of every batch.
 4. When the director asks your lane to gate main after a wave, run the gate as "Merge economy" says. Put the
