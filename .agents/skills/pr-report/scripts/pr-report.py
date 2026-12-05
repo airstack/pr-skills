@@ -27,8 +27,8 @@ Store: `<AOS_REPORTS_DIR>/pr-reports/` (default `.aos/reports/pr-reports/`, mach
     DEFAULT|<--since value>|<why>                           the window an unattended run uses
     REPLACE|<id>|<why>                                      an older report the default window covers (ask first)
 
-`generate` prints `REPORT|<html path>`, `NUMBERS|<key=value ...>` (the headline numbers), then `REPLACED|<id>`
-for each report it removed.
+`generate` prints `REPORT|<html path>`, `NUMBERS|<key=value ...>` (the headline numbers), `TIME|<key=value ...>`
+(seconds per phase: gh reads, transcript scan, PR linking), then `REPLACED|<id>` for each report it removed.
 
 Exit 0: done. Exit 1: a refusal (an unknown --replace id, a bad window). Exit 2: a read failed (gh, git).
 """
@@ -42,9 +42,11 @@ import re
 import shutil
 import socket
 import statistics
+import time as clock
+from bisect import bisect_right
 import subprocess
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -68,6 +70,22 @@ ROLES = (
     ("Other", set()),
 )
 ROLE_NAMES = [r for r, _ in ROLES]
+OVERHEAD = ROLES[3][1]  # the Coordinator group: work across many PRs, never linked to one
+
+# Command linking ("Tokens per PR"). The branch rules link a message by its head branch, or a number in its branch,
+# worktree or a `#N` in its session title. With COMMAND_LINKING on, a message they leave unlinked is linked, in order,
+# by: any 3-6 digit number in the session title (`rev-5518`); the PR the session's own commands named last
+# (PR_MENTIONS; before the first one, the PR it names most); and, for a subagent, its parent session's PR at that time.
+# Coordinator-group sessions skip these rules: their tokens stay fleet overhead. `generate --command-linking off`
+# overrides it for one run. The `TIME|` line shows its cost.
+COMMAND_LINKING = True
+PR_MENTIONS = tuple(re.compile(p) for p in (
+    r"\bgh pr (?:view|diff|checks|comment|review|edit|merge|ready|checkout|close)\s+(\d+)",
+    r"\bgh api \S*/(?:pulls|issues)/(\d+)",
+    r"(?:pr-brief|review-package|pr-merge-land|stack-check|resolution-verify|pr-thread-watch|check-closing-intent)"
+    r"\.sh\s+(?:--?\S+\s+(?:\S+\s+)?)*?(\d+)\b",
+    r"--pr[= ](\d+)\b",
+))  # fmt: skip
 
 
 class Instrument(Exception):
@@ -277,16 +295,28 @@ def msg_cost(model: str, u: dict) -> float:
             + (u.get("cache_read_input_tokens") or 0) * r + (w5 * 1.25 + w1 * 2) * i) / 1e6  # fmt: skip
 
 
-def scan_file(args: tuple[str, float, float]) -> dict:
-    """One transcript: its role and, per message in [start, end), (epoch, tokens, cache read, cost, branch, cwd)."""
-    path, start, end = args
+def mentions_in(name: str, inp: dict) -> list[int]:
+    """The PR numbers one tool call names (PR_MENTIONS on a Bash command; a pull-request tool's number)."""
+    if name == "Bash":
+        cmd = str(inp.get("command") or "")
+        return [int(n) for rx in PR_MENTIONS for n in rx.findall(cmd)]
+    if "pull_request" in name:
+        n = inp.get("number") or inp.get("pullNumber") or inp.get("pr")
+        return [int(n)] if str(n or "").isdigit() else []
+    return []
+
+
+def scan_file(args: tuple[str, float, float, bool]) -> dict:
+    """One transcript: its role; per message in [start, end), (epoch, tokens, cache read, cost, branch, cwd); and,
+    with `mentions`, every (epoch, PR number) its tool calls name, in or before the window."""
+    path, start, end, mentions = args
     p = Path(path)
     st = tx.Stats(path=path, session=p.stem)
     if p.parent.name == "subagents" or "/subagents/" in path:
         meta = tx.read_meta(p)
         st.agent_type = str(meta.get("agentType") or "subagent")
         st.description = str(meta.get("description") or "")
-    seen, msgs = set(), []
+    seen, msgs, named = set(), [], []
     branch = ""
     with p.open(errors="replace") as f:
         for line in f:
@@ -308,9 +338,14 @@ def scan_file(args: tuple[str, float, float]) -> dict:
             if b and b != "HEAD":
                 branch = b
             msg = e.get("message") or {}
+            ts = tx.parse_ts(e.get("timestamp"))
             for blk in msg.get("content") or []:
-                if isinstance(blk, dict) and blk.get("type") == "tool_use" and blk.get("name") == "Skill":
+                if not isinstance(blk, dict) or blk.get("type") != "tool_use":
+                    continue
+                if blk.get("name") == "Skill":
                     st.skills_loaded.append(str((blk.get("input") or {}).get("skill") or "?"))
+                elif mentions and ts is not None and ts.timestamp() < end:
+                    named += [(ts.timestamp(), n) for n in mentions_in(str(blk.get("name")), blk.get("input") or {})]
             mid = msg.get("id") or e.get("uuid")
             if mid in seen:
                 continue
@@ -320,7 +355,6 @@ def scan_file(args: tuple[str, float, float]) -> dict:
             if skill:
                 st.skill_usage[skill]["turns"] += 1
                 st.skill_usage[skill]["output_tokens"] += u.get("output_tokens") or 0
-            ts = tx.parse_ts(e.get("timestamp"))
             if ts is None or not (start <= ts.timestamp() < end):
                 continue
             tok = sum(u.get(k) or 0 for k in tx.USAGE)
@@ -328,7 +362,9 @@ def scan_file(args: tuple[str, float, float]) -> dict:
                 msgs.append((ts.timestamp(), tok, u.get("cache_read_input_tokens") or 0,
                              msg_cost(msg.get("model") or "", u), b if b and b != "HEAD" else branch,
                              Path(e.get("cwd") or "").name))  # fmt: skip
-    return {"role": st.role(), "title": st.title, "msgs": msgs}
+    sub = p.parent.name == "subagents"
+    return {"path": path, "role": st.role(), "title": st.title, "msgs": msgs, "named": named,
+            "session": p.parent.parent.name if sub else p.stem, "subagent": sub}  # fmt: skip
 
 
 def role_group(role: str) -> int:
@@ -365,6 +401,16 @@ class Linker:
             for i in p["closingIssuesReferences"]["nodes"]:
                 self.issue[i["number"]] = p["number"]  # the newest PR that closes the issue wins
 
+    def resolve(self, n: int) -> int | None:
+        """A PR number as is, an issue number as the PR that closes it."""
+        return n if n in self.num else self.issue.get(n)
+
+    def title_number(self, title: str) -> int | None:
+        for m in reversed(re.findall(r"(?<!\d)(\d{3,6})(?!\d)", title or "")):
+            if pr := self.resolve(int(m)):
+                return pr
+        return None
+
     def by_number(self, text: str) -> int | None:
         for m in reversed(self.NUM.findall(text or "")):
             n = int(m)
@@ -378,6 +424,30 @@ class Linker:
         if branch in self.head:
             return self.head[branch]
         return self.by_number(branch) or self.by_number(cwd) or self.by_number(" ".join(re.findall(r"#\d+", title)))
+
+
+def link_session(res: dict, link: Linker, parent: list[tuple[float, int]] | None, extended: bool) -> list:
+    """The PR (or None) of each of a session's messages: the branch rules, then the command rules (COMMAND_LINKING)."""
+    out = [link(b, c, res["title"]) for _, _, _, _, b, c in res["msgs"]]
+    if not extended or res["role"] in OVERHEAD:
+        return out
+    by_title = link.title_number(res["title"])
+    known = sorted((t, pr) for t, n in res["named"] if (pr := link.resolve(n)))
+    times = [t for t, _ in known]
+    most = Counter(pr for _, pr in known).most_common(1)
+    p_times = [t for t, _ in parent or []]
+    for i, m in enumerate(res["msgs"]):
+        if out[i]:
+            continue
+        if by_title:
+            out[i] = by_title
+        elif known:
+            k = bisect_right(times, m[0])
+            out[i] = known[k - 1][1] if k else most[0][0]
+        elif parent:
+            k = bisect_right(p_times, m[0])
+            out[i] = parent[k - 1][1] if k else parent[0][1]
+    return out
 
 
 # ---------------------------------------------------------------- build
@@ -399,8 +469,10 @@ def machine_name() -> str:
     return socket.gethostname().split(".")[0] or "this machine"
 
 
-def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int, machine: str) -> dict:
+def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int, machine: str,
+          extended: bool = COMMAND_LINKING) -> dict:  # fmt: skip
     tz = since.tzinfo
+    t0 = clock.monotonic()
     root = primary_root(repo)
     cfg = aos_env.config(repo)
     span = until - since
@@ -413,6 +485,7 @@ def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int
     prs_all = paged(PR_QUERY, "pullRequests", p_since, owner, name, repo)
     issues_all = paged(ISSUE_QUERY, "issues", p_since, owner, name, repo)
     open_now, parked = open_counts(owner, name, parked_labels, repo)
+    t_gh = clock.monotonic() - t0
 
     last_day = (until - timedelta(microseconds=1)).astimezone(tz).date()
     first_day = since.astimezone(tz).date()
@@ -426,6 +499,7 @@ def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int
         return t is not None and a <= t < b
 
     # Tokens.
+    t1 = clock.monotonic()
     start, end = p_since.timestamp(), until.timestamp()
     files = transcript_files(root, cfg, start)
     link = Linker(prs_all)
@@ -434,29 +508,37 @@ def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int
     pr_tok: dict[int, list[float]] = defaultdict(lambda: [0.0] * n_days)
     pr_cost: dict[int, float] = defaultdict(float)
     prior = {"tok": 0.0, "cost": 0.0, "pr_tok": defaultdict(float)}
-    cache_read = total = linked = 0.0
+    cache_read = total = linked = overhead = 0.0
     with ProcessPoolExecutor(max_workers=max(1, jobs)) as ex:
-        results = ex.map(scan_file, [(str(f), start, end) for f in files], chunksize=8)
-        for res in results:
-            g = role_group(res["role"])
-            for t, n, cr, c, branch, cwd in res["msgs"]:
-                pr = link(branch, cwd, res["title"])
-                when = datetime.fromtimestamp(t, timezone.utc)
-                if when < since:
-                    prior["tok"] += n
-                    prior["cost"] += c
-                    if pr:
-                        prior["pr_tok"][pr] += n
-                    continue
-                i = day_index(when, days, tz)
-                tok[i][g] += n
-                cost_day[i] += c
-                total += n
-                cache_read += cr
+        results = list(ex.map(scan_file, [(str(f), start, end, extended) for f in files], chunksize=8))
+    t_scan = clock.monotonic() - t1
+    t2 = clock.monotonic()
+    timeline: dict[str, list[tuple[float, int]]] = {}
+    for res in sorted(results, key=lambda r: r["subagent"]):  # each parent session before its subagents
+        prs_of = link_session(res, link, None if not res["subagent"] else timeline.get(res["session"]), extended)
+        if not res["subagent"]:
+            timeline[res["session"]] = sorted((m[0], pr) for m, pr in zip(res["msgs"], prs_of) if pr)
+        g = role_group(res["role"])
+        for (t, n, cr, c, _branch, _cwd), pr in zip(res["msgs"], prs_of):
+            when = datetime.fromtimestamp(t, timezone.utc)
+            if when < since:
+                prior["tok"] += n
+                prior["cost"] += c
                 if pr:
-                    pr_tok[pr][i] += n
-                    pr_cost[pr] += c
-                    linked += n
+                    prior["pr_tok"][pr] += n
+                continue
+            i = day_index(when, days, tz)
+            tok[i][g] += n
+            cost_day[i] += c
+            total += n
+            cache_read += cr
+            if pr:
+                pr_tok[pr][i] += n
+                pr_cost[pr] += c
+                linked += n
+            elif res["role"] in OVERHEAD:
+                overhead += n
+    t_link = clock.monotonic() - t2
 
     # PRs: state as of `until`.
     def state_at(p):
@@ -473,7 +555,9 @@ def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int
         return created < b and (in_win(created, a, b) or (at and in_win(at, a, b)) or toks.get(p["number"]))
 
     cur = [p for p in prs_all if keep(p, since, until, pr_tok)]
+    t3 = clock.monotonic()
     rounds = review_rounds([p["number"] for p in cur], owner, name, repo) if cur else {}
+    t_gh += clock.monotonic() - t3
     out_prs = []
     for p in cur:
         created = ts(p["createdAt"])
@@ -544,6 +628,10 @@ def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int
         "cost": [round(c, 2) for c in cost_day],
         "cacheShare": round(cache_read / total, 3) if total else 0,
         "linkedShare": round(linked / total, 3) if total else 0,
+        "overheadShare": round(overhead / total, 3) if total else 0,
+        "commandLinking": extended,
+        "timings": {"gh": round(t_gh, 1), "scan": round(t_scan, 1), "link": round(t_link, 1),
+                    "total": round(clock.monotonic() - t0, 1)},
         "transcripts": len(files),
         "prior": prior_out,
         "parked": [[i["number"], i["title"], (until - ts(i["createdAt"])).days] for i in parked],
@@ -588,7 +676,7 @@ def cmd_generate(a, repo: Path, now: datetime) -> int:
     since, until = window(a.since, a.until, now, last_until)
     if since >= until:
         raise Refuse(f"empty window: {since.isoformat()} to {until.isoformat()}")
-    data = build(repo, since, until, now, a.jobs, a.machine or machine_name())
+    data = build(repo, since, until, now, a.jobs, a.machine or machine_name(), a.command_linking == "on")
     rid = now.strftime("%Y-%m-%dT%H%M")
     k = 2
     while (d / f"{rid}.json").exists() and rid not in a.replace:
@@ -605,6 +693,9 @@ def cmd_generate(a, repo: Path, now: datetime) -> int:
     write_manifest(d)
     print(f"REPORT|{d / (rid + '.html')}")
     print("NUMBERS|" + " ".join(f"{k}={v}" for k, v in numbers(data).items()))
+    tm = data["timings"]
+    print(f"TIME|total={tm['total']}s gh={tm['gh']}s scan={tm['scan']}s link={tm['link']}s files={data['transcripts']} "
+          f"command_linking={'on' if data['commandLinking'] else 'off'} linked={data['linkedShare']}")  # fmt: skip
     for old in a.replace:
         if old != rid:
             print(f"REPLACED|{old}")
@@ -623,6 +714,8 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--until")
             p.add_argument("--replace", action="append", default=[], metavar="ID")
             p.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 2))
+            p.add_argument("--command-linking", choices=("on", "off"), default="on" if COMMAND_LINKING else "off",
+                           help="override COMMAND_LINKING for this run")  # fmt: skip
             p.add_argument("--machine", help="the name the report gives this machine (default: the short host name)")
     a = ap.parse_args(argv)
     tz = local_tz()

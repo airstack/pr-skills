@@ -219,6 +219,7 @@ const pct = (a,p) => { if(!a.length) return null; const s=[...a].sort((x,y)=>x-y
 const fM = v => v == null ? '—' : v >= 1000 ? (v/1000).toFixed(v >= 10000 ? 1 : 2)+' B' : v >= 100 ? Math.round(v)+' M' : v >= 1 ? v.toFixed(1)+' M' : v >= 0.001 ? Math.round(v*1000)+' K' : '0';
 const fH = v => v == null ? '—' : v < 10 ? v.toFixed(1)+' h' : Math.round(v)+' h';
 const fUsd = v => v == null ? '—' : v >= 100 ? '$'+Math.round(v).toLocaleString('en-US') : '$'+v.toFixed(v >= 10 ? 0 : 2);
+const SPLIT = (() => { const l=Math.round(D.linkedShare*100), o=Math.round((D.overheadShare||0)*100); return `${l} % linked to a PR, ${o} % fleet overhead (coordinator), ${Math.max(0,100-l-o)} % not linked`; })();
 const RANGE = N === 1 ? short(0) : `${short(0)} – ${short(N-1)}`;
 const PRIOR = `prior ${N} day${N===1?'':'s'}`;
 const labelEvery = Math.max(1, Math.ceil(N/10));
@@ -355,7 +356,7 @@ const INFO = {
   ttm: `<p>For each PR that merged in this range: the time from when the PR was opened to when it merged.</p><p>The big number is the median: half of the PRs merged faster than this. The small number is p90: 9 of 10 PRs merged faster than this.</p><p>Draft time counts. The clock does not stop at night.</p>`,
   ipr: `<p>The average number of issues that each merged PR closed.</p><p>A PR closes an issue when its body says <code>Closes #N</code> and it merges. A value above 1 means some PRs closed more than one issue.</p>`,
   newi: `<p><b>Big number:</b> issues filed in this range.</p><p><b>Small number:</b> all open issues in the repo at the end of the range (or of the day you picked).</p>`,
-  tok: `<p><b>Big number:</b> all tokens that Claude Code sessions on <b>${esc(D.machine)}</b> used in this repo: input, output, cache writes and cache reads. Other machines, and other agents (not Claude Code), are not counted.</p><p><b>Small number:</b> tokens linked to PRs, divided by the PRs that used tokens. A session is linked to a PR by its branch, its worktree, or a number in its title. Sessions not linked (coordinator, board) are not in this number.</p>`,
+  tok: `<p><b>Big number:</b> all tokens that Claude Code sessions on <b>${esc(D.machine)}</b> used in this repo: input, output, cache writes and cache reads. Other machines, and other agents (not Claude Code), are not counted.</p><p><b>Small number:</b> tokens linked to PRs, divided by the PRs that used tokens.</p><p>A message is linked to a PR by its branch, a number in its branch, worktree or title${D.commandLinking?', the PR its session\'s commands named last (<code>gh pr view N</code>, <code>pr-merge-land.sh N</code>), or, for a subagent, its parent session\'s PR':''}. Coordinator sessions are fleet overhead and are not linked.</p>`,
   cost: `<p>Claude Code on <b>${esc(D.machine)}</b> only. The list price of those tokens, per model (the price table in pr-session-analyze's <code>cost_whatif.py</code>).</p><p>A subscription does not bill per token, so this is what the same work would cost through the API.</p>`,
 };
 function renderKpis(){
@@ -401,7 +402,7 @@ function renderSummary(){
   if(sel==null && D.parked.length) att.push(`<li><b>${D.parked.length} issue${D.parked.length>1?'s':''}</b> wait on you (label <code>${esc(D.parkedLabels.join(', '))}</code>): ${D.parked.slice(0,6).map(i=>`${aIssue(i[0])} (${i[2]} d)`).join(', ')}${D.parked.length>6?' …':''}.</li>`);
   const cost = [`<li>On ${esc(D.machine)}: ${fM(m.tok)} tokens, about ${fUsd(m.cost)} at list price.${sel==null?` ${Math.round(D.cacheShare*100)} % were cache reads.`:''}</li>`,
     `<li>Implementers used ${share(0)} % of tokens. Reviewers used ${share(1)} %. Coordinators used ${share(3)} %.</li>`];
-  if(sel==null) cost.push(`<li>${Math.round(D.linkedShare*100)} % of tokens are linked to a PR.</li>`);
+  if(sel==null) cost.push(`<li>Tokens: ${SPLIT}.</li>`);
   document.getElementById('summary').innerHTML = `<h3>Progress</h3><ul>${prog.join('')}</ul><h3>Needs attention</h3><ul>${att.join('')||'<li>Nothing.</li>'}</ul><h3>Cost</h3><ul>${cost.join('')}</ul>`;
 }
 
@@ -490,7 +491,7 @@ function renderTokens(){
 function renderPerPr(){
   const sel=state.sel;
   document.getElementById('ppr-title').textContent = sel==null ? 'Tokens per PR · top 10' : `Tokens per PR · ${wday(sel)} ${short(sel)} · top 10`;
-  document.getElementById('ppr-note').textContent = `Sessions linked to a PR by branch, worktree or title. ${Math.round(D.linkedShare*100)} % of all tokens are linked; the rest (coordinator, board, unlinked) is not in this chart.`;
+  document.getElementById('ppr-note').textContent = `Tokens: ${SPLIT}. Only linked tokens are in this chart.`;
   const rows=[...D.prs].map(p=>({p,t:prTok(p,sel)})).filter(r=>r.t>0).sort((a,b)=>b.t-a.t).slice(0,10);
   const W=520,rh=24,m={l:52,r:64,t:4},H=m.t+rows.length*rh,iw=W-m.l-m.r,max=Math.max(...rows.map(r=>r.t)),g=[];
   rows.forEach((r,i)=>{const y=m.t+i*rh,w=Math.max(3,r.t/max*iw);
@@ -545,7 +546,7 @@ function renderPrTable(){
   more.onclick = () => { state.allPrs=!state.allPrs; renderPrTable(); };
 }
 function renderFooter(){
-  document.getElementById('footer').innerHTML = `Data: <code>gh</code> (PRs, issues, review-round comments) and ${D.transcripts} Claude Code transcripts on <b>${esc(D.machine)}</b>. Cost is list price per model. Tokens from other machines are not counted. Open issues per day are counted back from today's total; a reopened issue is not counted.<br>Window: ${esc(D.since)} → ${esc(D.until)} (${esc(D.tz)}) · generated ${esc(D.generated)} · report <code>${esc(D.id)}</code>`;
+  document.getElementById('footer').innerHTML = `Data: <code>gh</code> (PRs, issues, review-round comments) and ${D.transcripts} Claude Code transcripts on <b>${esc(D.machine)}</b>. Cost is list price per model. Tokens from other machines are not counted. Open issues per day are counted back from today's total; a reopened issue is not counted.<br>PR linking: ${D.commandLinking?'branch and command rules':'branch rules only'}.<br>Window: ${esc(D.since)} → ${esc(D.until)} (${esc(D.tz)}) · generated ${esc(D.generated)} · report <code>${esc(D.id)}</code>`;
 }
 
 function render(){

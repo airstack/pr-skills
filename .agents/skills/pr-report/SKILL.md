@@ -81,8 +81,10 @@ Do not open the page in a browser unless asked. Do not paste the JSON.
   machine (the short host name; `--machine <name>` sets another). They are input, output, cache writes and cache
   reads. Cost is list price
   per model (pr-session-analyze `scripts/cost_whatif.py`).
-- **Tokens per PR**: a session links to a PR by its branch, then a number in its branch, worktree or title (a PR
-  number, or an issue a PR closes). The footer and the summary give the linked share.
+- **Tokens per PR**: a message links to a PR by its branch, then a number in its branch, worktree or title (a PR
+  number, or an issue a PR closes). With `COMMAND_LINKING` (top of `scripts/pr-report.py`, on by default), it then
+  links by the PR the session's commands named last, and a subagent by its parent's PR. Coordinator sessions stay
+  fleet overhead. The summary gives the split: linked, overhead, not linked. `TIME|` shows what each phase cost.
 - **Review rounds**: the `action=round-start` comments on the PR (pr-review-owner `SKILL.md`, "Per round").
 - **Open issues per day** are counted back from today's total. A reopened issue is not counted.
 - **Waits on you**: open issues with an `AOS_PARKED` label.

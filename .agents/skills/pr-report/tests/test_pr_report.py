@@ -75,7 +75,7 @@ WORLD = {
         pr(10, "2026-12-01T10:00:00Z", "pr/feat-a-3", merged="2026-12-01T14:00:00Z", closes=[33],
            comments=[ROUND, "a verdict", ROUND]),  # fmt: skip
         pr(11, "2026-12-02T09:00:00Z", "t3/x", closed="2026-12-03T09:00:00Z", title="Fix </script><b>x</b>"),
-        pr(12, "2026-12-04T08:00:00Z", "pr/b"),
+        pr(12, "2026-12-04T08:00:00Z", "pr/b", closes=[333]),
         pr(9, "2026-11-25T08:00:00Z", "pr/old", merged="2026-11-26T08:00:00Z", closes=[6]),
         pr(8, "2026-11-01T08:00:00Z", "pr/older", merged="2026-11-02T08:00:00Z"),  # before the stop
         pr(7, "2026-10-01T08:00:00Z", "pr/oldest", merged="2026-10-02T08:00:00Z"),
@@ -150,7 +150,7 @@ def env(tmp_path: Path):
                               else [sys.executable, str(SCRIPT), *args, "--now", now],
                               cwd=repo, env={**e, **extra}, capture_output=True, text=True, timeout=120)  # fmt: skip
 
-    run.repo, run.log = repo, log
+    run.repo, run.log, run.projects = repo, log, projects
     run.store = repo / ".aos" / "reports" / "pr-reports"
     return run
 
@@ -160,7 +160,7 @@ def _lines(out: str, tag: str) -> list[str]:
 
 
 def test_generate_counts_the_window_and_the_one_before(env):
-    r = env("generate", "--since", "7d", "--machine", "box-1")
+    r = env("generate", "--since", "7d", "--machine", "box-1", "--command-linking", "off")
     assert r.returncode == 0, r.stderr
     html = Path(_lines(r.stdout, "REPORT")[0].split("|", 1)[1])
     assert html == env.store / "2026-12-05T1200.html"
@@ -244,3 +244,47 @@ def test_window_specs():
     assert mod.window("last", None, now, None)[0] == mod.window("7d", None, now, None)[0]
     with pytest.raises(mod.Refuse):
         mod.window("soon", None, now, None)
+
+
+def _bash(ts, mid, cmd, skill=None):
+    """An assistant line with no usage: one Bash call (and a Skill load)."""
+    content = [{"type": "tool_use", "id": f"b-{mid}", "name": "Bash", "input": {"command": cmd}}]
+    if skill:
+        content.append({"type": "tool_use", "id": f"s-{mid}", "name": "Skill", "input": {"skill": skill}})
+    return {"type": "assistant", "timestamp": ts, "gitBranch": "main", "cwd": "/x/repo",
+            "message": {"id": mid, "model": "claude-opus-5-5", "usage": {}, "content": content}}  # fmt: skip
+
+
+def test_command_linking_follows_titles_commands_and_parents(env):
+    d = env.projects / re.sub(r"[/.]", "-", str(env.repo.resolve()))
+    # A merger on main: the PR it names first before any call, then the PR it named last.
+    _write(d / "s4.jsonl", [
+        _bash("2026-12-04T07:00:00Z", "k0", "echo start", skill="pr-merger"),
+        _msg("2026-12-04T08:00:00Z", "k1", M, branch="main", cwd="/x/repo"),
+        _bash("2026-12-04T09:00:00Z", "k2", "../pr-protocol/scripts/pr-merge-land.sh --gate 12"),
+        _msg("2026-12-04T09:05:00Z", "k3", M, branch="main", cwd="/x/repo"),
+        _bash("2026-12-04T10:00:00Z", "k4", "gh pr view 11 --json state"),
+        _msg("2026-12-04T10:05:00Z", "k5", M, branch="main", cwd="/x/repo"),
+    ])  # fmt: skip
+    # A number in the title, not `#N`: issue 333, which PR 12 closes.
+    _write(d / "s5.jsonl", [{"type": "custom-title", "customTitle": "rev-333 review owner"},
+                            _msg("2026-12-03T10:00:00Z", "t1", M, branch="main", cwd="/x/repo")])  # fmt: skip
+    # A coordinator names a PR, and stays fleet overhead.
+    _write(d / "s6.jsonl", [_bash("2026-12-04T11:00:00Z", "q0", "gh pr view 12", skill="pr-coordinator"),
+                            _msg("2026-12-04T11:05:00Z", "q1", M, branch="main", cwd="/x/repo")])  # fmt: skip
+
+    def run(mode):
+        r = env("generate", "--since", "7d", "--command-linking", mode)
+        assert r.returncode == 0, r.stderr
+        assert re.search(rf"^TIME\|total=[\d.]+s gh=[\d.]+s scan=[\d.]+s link=[\d.]+s files=7 command_linking={mode} ",
+                         r.stdout, re.M), r.stdout  # fmt: skip
+        return json.loads(Path(_lines(r.stdout, "REPORT")[0].split("|", 1)[1]).with_suffix(".json").read_text())
+
+    off = run("off")
+    assert (off["commandLinking"], off["linkedShare"], off["overheadShare"]) == (False, round(45 / 98, 3), round(10 / 98, 3))
+    on = run("on")
+    by = {p["n"]: p["tok"] for p in on["prs"]}
+    assert on["commandLinking"] and (on["linkedShare"], on["overheadShare"]) == (round(88 / 98, 3), round(10 / 98, 3))
+    assert by[12][4:6] == [10, 40]  # the title (Dec 3); the merger before and after its first call (Dec 4)
+    assert by[11][5] == 10  # the merger after `gh pr view 11`
+    assert by[10][4] == 3  # the subagent of s1: its parent's PR at that time
