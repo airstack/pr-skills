@@ -2,7 +2,7 @@
 """pr-report.py — the owner's PR report: one HTML page with charts, tables and a summary for a time window.
 
     pr-report.py plan     [--repo R]                       what exists, and the window to use when nobody says
-    pr-report.py generate [--since S] [--until U] [--replace ID]... [--repo R]
+    pr-report.py generate [--since S] [--until U] [--include-today] [--replace ID]... [--repo R]
                                                            collect, write the report, print its path
     pr-report.py list     [--repo R]                       one line per report, newest first
 
@@ -10,9 +10,21 @@ Data: `gh` (PRs, issues, review-round comments) and this machine's Claude Code t
 the same reader pr-session-analyze uses). Tokens from other machines are not counted. Cost is list price
 (pr-session-analyze's cost_whatif.PRICES).
 
-`--since`: `<n>d` (today and the n-1 days before it, from local midnight), `<n>h`, `last` (from the end of the
-newest report; `7d` when there is none), or an ISO date or time. `--until`: an ISO date (the end of that day) or
-time; default now. Each report compares with the window of the same length just before it.
+Windows are whole days by default, so every number is final and a re-run gives the same window:
+
+    --since <n>d       the n full days before today (local midnight to midnight)
+    --since <n>h       the n whole hours before the current hour
+    --since last       from the end of the newest report to today's midnight; 7d when there is none, or when
+                       it already reaches today
+    --since <date>     from that date's midnight; or an ISO time
+    --until <date>     to the end of that day (or an ISO time); default: today's midnight
+    --include-today    end at now: today (or the current hour) is in, as a partial last column
+
+A window of HOUR_MAX hours or less is grouped by hour, one longer than WEEK_MIN_DAYS days by week (Monday to
+Sunday), and the rest by day. Each report compares with the window of the same length just before it.
+
+Tokens come from transcripts Claude Code keeps for `cleanupPeriodDays` (its settings.json; default 30). A window
+that starts before that marks its tokens incomplete (`tokPartial`, `priorTokPartial` in the JSON).
 
 Store: `<AOS_REPORTS_DIR>/pr-reports/` (default `.aos/reports/pr-reports/`, machine-local and gitignored):
 
@@ -28,7 +40,8 @@ Store: `<AOS_REPORTS_DIR>/pr-reports/` (default `.aos/reports/pr-reports/`, mach
     REPLACE|<id>|<why>                                      an older report the default window covers (ask first)
 
 `generate` prints `REPORT|<html path>`, `NUMBERS|<key=value ...>` (the headline numbers), `TIME|<key=value ...>`
-(seconds per phase: gh reads, transcript scan, PR linking), then `REPLACED|<id>` for each report it removed.
+(seconds: total, gh reads, review-round reads, transcript scan, PR linking; the reads and the scan overlap), then
+`REPLACED|<id>` for each report it removed.
 
 Exit 0: done. Exit 1: a refusal (an unknown --replace id, a bad window). Exit 2: a read failed (gh, git).
 """
@@ -47,8 +60,8 @@ from bisect import bisect_right
 import subprocess
 import sys
 from collections import Counter, defaultdict
-from concurrent.futures import ProcessPoolExecutor
-from datetime import date, datetime, time, timedelta, timezone
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -79,6 +92,9 @@ OVERHEAD = ROLES[3][1]  # the Coordinator group: work across many PRs, never lin
 # Coordinator-group sessions skip these rules: their tokens stay fleet overhead. `generate --command-linking off`
 # overrides it for one run. The `TIME|` line shows its cost.
 COMMAND_LINKING = True
+HOUR_MAX = 72  # hours: a window this long or shorter is grouped by hour
+WEEK_MIN_DAYS = 45  # days: a window longer than this is grouped by week
+GH_THREADS = 6  # gh calls at once (the PR, issue and review-round reads)
 PR_MENTIONS = tuple(re.compile(p) for p in (
     r"\bgh pr (?:view|diff|checks|comment|review|edit|merge|ready|checkout|close)\s+(\d+)",
     r"\bgh api \S*/(?:pulls|issues)/(\d+)",
@@ -133,7 +149,8 @@ def reports(d: Path) -> list[dict]:
         if data.get("kind") != KIND:
             continue
         out.append({"id": f.stem, "file": f.stem + ".html", "since": data["since"], "until": data["until"],
-                    "generated": data["generated"], "days": len(data["days"]), "repo": data.get("repo", "")})  # fmt: skip
+                    "generated": data["generated"], "label": data.get("rangeLabel", ""), "unit": data.get("unit", ""),
+                    "repo": data.get("repo", "")})  # fmt: skip
     return sorted(out, key=lambda r: r["generated"], reverse=True)
 
 
@@ -166,45 +183,140 @@ def parse_when(value: str, tz, end: bool = False) -> datetime:
     return ts
 
 
-def window(spec: str, until_spec: str | None, now: datetime, last_until: datetime | None) -> tuple[datetime, datetime]:
+def midnight(d: date, tz) -> datetime:
+    return datetime.combine(d, time(), tz)
+
+
+def window(spec: str, until_spec: str | None, now: datetime, last_until: datetime | None,
+           include_today: bool = False) -> tuple[datetime, datetime]:  # fmt: skip
+    """The window [since, until) a `--since`/`--until` pair names (module doc, "Windows")."""
     tz = now.tzinfo
-    until = parse_when(until_spec, tz, end=True) if until_spec else now
+    today = midnight(now.date(), tz)
+    hours = re.fullmatch(r"(\d+)h", spec)
+    if until_spec:
+        until = parse_when(until_spec, tz, end=True)
+    elif include_today:
+        until = now
+    elif hours:
+        until = now.replace(minute=0, second=0, microsecond=0)
+    else:
+        until = today
     if spec == "last":
-        if last_until is None:
-            spec = "7d"
-        else:
+        if last_until is not None and last_until < until:
             return last_until, until
+        spec = "7d"
     if m := re.fullmatch(r"(\d+)d", spec):
         n = int(m.group(1))
         if n < 1:
             raise Refuse("--since wants at least 1d")
-        ref = (until - timedelta(microseconds=1)).astimezone(tz).date()
-        return datetime.combine(ref - timedelta(days=n - 1), time(), tz), until
-    if m := re.fullmatch(r"(\d+)h", spec):
-        return until - timedelta(hours=int(m.group(1))), until
+        u = until.astimezone(tz)
+        end_day = u.date() if u == midnight(u.date(), tz) else u.date() + timedelta(days=1)
+        return midnight(end_day - timedelta(days=n), tz), until
+    if hours:
+        if int(hours.group(1)) < 1:
+            raise Refuse("--since wants at least 1h")
+        return until - timedelta(hours=int(hours.group(1))), until
     return parse_when(spec, tz), until
 
 
-def plan(rows: list[dict], now: datetime) -> list[str]:
-    """The window an unattended run uses: since the newest report's end, else the last 7 days.
+def unit_of(since: datetime, until: datetime) -> str:
+    span = until - since
+    if span <= timedelta(hours=HOUR_MAX):
+        return "hour"
+    return "week" if span > timedelta(days=WEEK_MIN_DAYS) else "day"
 
-    The newest report's end is too recent (under an hour) or too old (over 7 days): the last 7 days."""
-    out = []
-    if not rows:
-        return ["DEFAULT|7d|no report yet: the last 7 days"]
-    last = rows[0]
-    end = datetime.fromisoformat(last["until"])
-    age = (now - end).total_seconds() / 3600
-    out.append(f"LAST|{last['id']}|{last['since']}|{last['until']}|{age:.1f}")
-    if age < 1:
-        out.append("DEFAULT|7d|the newest report ended under an hour ago: the last 7 days")
-    elif age > 7 * 24:
-        out.append("DEFAULT|7d|the newest report ended over 7 days ago: the last 7 days")
+
+def buckets(since: datetime, until: datetime, unit: str, tz) -> list[dict]:
+    """The columns of the per-unit charts: each one's start and end (clipped to the window) and its labels."""
+    s = since.astimezone(tz)
+    if unit == "hour":
+        start, step = s.replace(minute=0, second=0, microsecond=0), timedelta(hours=1)
+    elif unit == "day":
+        start, step = midnight(s.date(), tz), timedelta(days=1)
     else:
-        out.append(f"DEFAULT|last|since the newest report ended ({last['until']})")
-    s7, _ = window("7d", None, now, None)
+        start, step = midnight(s.date() - timedelta(days=s.weekday()), tz), timedelta(days=7)
+    out = []
+    while start < until:
+        b0, b1 = max(start, since), min(start + step, until)
+        a, z = b0.astimezone(tz), b1.astimezone(tz)
+        partial = b0 > start or b1 < start + step
+        if unit == "hour":
+            short = a.strftime("%b %-d") if a.hour == 0 or not out else a.strftime("%H:%M")
+            top, mid, long = (
+                a.strftime("%a %b %-d"),
+                a.strftime("%H:%M"),
+                a.strftime("%a %b %-d %H:%M") + z.strftime("–%H:%M"),
+            )
+        elif unit == "day":
+            short, top, mid, long = (
+                a.strftime("%b %-d"),
+                a.strftime("%a"),
+                a.strftime("%b %-d"),
+                a.strftime("%a %b %-d"),
+            )
+            if partial:
+                long += f" ({a.strftime('%H:%M')}–{z.strftime('%H:%M') if b1 < start + step else '24:00'})"
+        else:
+            short, top, mid = start.strftime("%b %-d"), "Week of", start.strftime("%b %-d")
+            long = f"{a.strftime('%b %-d')} – {(z - timedelta(microseconds=1)).strftime('%b %-d')}"
+        out.append({"start": b0.isoformat(timespec="seconds"), "end": b1.isoformat(timespec="seconds"),
+                    "short": short, "top": top, "mid": mid, "long": long + (" (partial)" if partial else ""),
+                    "partial": partial})  # fmt: skip
+        start += step
+    return out
+
+
+def range_label(since: datetime, until: datetime) -> str:
+    span = until - since
+    if span <= timedelta(hours=HOUR_MAX):
+        h = span.total_seconds() / 3600
+        return f"{h:g} hour{'' if h == 1 else 's'}"
+    d = round(span.total_seconds() / 86400, 1)
+    return f"{d:g} day{'' if d == 1 else 's'}"
+
+
+def range_text(since: datetime, until: datetime, unit: str, tz) -> str:
+    a, z = since.astimezone(tz), until.astimezone(tz)
+    if unit == "hour":
+        return f"{a.strftime('%b %-d %H:%M')} – {z.strftime('%b %-d %H:%M')}"
+    last = (z - timedelta(microseconds=1)) if z == midnight(z.date(), tz) else z
+    end = last.strftime("%b %-d, %Y") + ("" if z == midnight(z.date(), tz) else z.strftime(" (to %H:%M)"))
+    return f"{a.strftime('%b %-d')} – {end}"
+
+
+def transcript_floor(now: datetime) -> tuple[datetime, int]:
+    """The oldest time this machine still has every transcript for: Claude Code deletes a transcript
+    `cleanupPeriodDays` (settings.json; default 30) after its last write."""
+    days = 30
+    try:
+        days = int(json.loads((tx.projects_dir().parent / "settings.json").read_text()).get("cleanupPeriodDays", 30))
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return now - timedelta(days=max(days, 1)), days
+
+
+def plan(rows: list[dict], now: datetime) -> list[str]:
+    """The window an unattended run uses: since the newest report's end, else the 7 full days before today."""
+    out = []
+    s7, u7 = window("7d", None, now, None)
+    if not rows:
+        out.append("DEFAULT|7d|no report yet: the 7 days before today")
+    else:
+        last = rows[0]
+        end = datetime.fromisoformat(last["until"])
+        age = (now - end).total_seconds() / 3600
+        out.append(f"LAST|{last['id']}|{last['since']}|{last['until']}|{age:.1f}")
+        if end >= u7:
+            out.append("DEFAULT|7d|the newest report already reaches today: the 7 days before today")
+        elif end < u7 - timedelta(days=7):
+            out.append("DEFAULT|7d|the newest report ended over 7 days ago: the 7 days before today")
+        else:
+            out.append(f"DEFAULT|last|since the newest report ended ({last['until']}) to today")
     for r in rows:
-        if datetime.fromisoformat(r["since"]) >= s7 and r["days"] < 7:
+        a, z = datetime.fromisoformat(r["since"]), datetime.fromisoformat(r["until"])
+        if (a, z) == (s7, u7):
+            out.append(f"REPLACE|{r['id']}|it has the same window: the 7 days before today")
+        elif a >= s7 and z <= now:
             out.append(f"REPLACE|{r['id']}|its window ({r['since']} to {r['until']}) is inside the last 7 days")
     return out
 
@@ -266,17 +378,16 @@ totalCount nodes{{number title createdAt}}}}}}}}"""
     return r["open"]["totalCount"], (r["parked"]["nodes"] if parked else [])
 
 
-def review_rounds(nums: list[int], owner: str, name: str, repo: Path) -> dict[int, int]:
-    """Per PR: the `action=round-start` comments the review owner posted (pr-review-owner, "Per round")."""
+def review_rounds(part: list[int], owner: str, name: str, repo: Path) -> dict[int, int]:
+    """Per PR (up to 15 in one query): the `action=round-start` comments the review owner posted (pr-review-owner,
+    "Per round")."""
+    body = " ".join(f"p{n}:pullRequest(number:{n}){{comments(first:100){{nodes{{body}}}}}}" for n in part)
+    q = f"query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{{body}}}}}"
+    r = graphql(q, repo, owner=owner, name=name)["repository"]
     out = {}
-    for i in range(0, len(nums), 15):
-        part = nums[i : i + 15]
-        body = " ".join(f"p{n}:pullRequest(number:{n}){{comments(first:100){{nodes{{body}}}}}}" for n in part)
-        q = f"query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{{body}}}}}"
-        r = graphql(q, repo, owner=owner, name=name)["repository"]
-        for n in part:
-            nodes = ((r.get(f"p{n}") or {}).get("comments") or {}).get("nodes") or []
-            out[n] = sum(1 for c in nodes if ROUND_START.search(c.get("body") or ""))
+    for n in part:
+        nodes = ((r.get(f"p{n}") or {}).get("comments") or {}).get("nodes") or []
+        out[n] = sum(1 for c in nodes if ROUND_START.search(c.get("body") or ""))
     return out
 
 
@@ -453,15 +564,15 @@ def link_session(res: dict, link: Linker, parent: list[tuple[float, int]] | None
 # ---------------------------------------------------------------- build
 
 
-def day_index(ts: datetime | None, days: list[date], tz) -> int | None:
+def bucket_index(ts: datetime | None, since: datetime, until: datetime, starts: list[float]) -> int | None:
+    """The column `ts` falls in: -1 before the window, len(starts) at or after its end."""
     if ts is None:
         return None
-    d = ts.astimezone(tz).date()
-    if d < days[0]:
+    if ts < since:
         return -1
-    if d > days[-1]:
-        return len(days)
-    return (d - days[0]).days
+    if ts >= until:
+        return len(starts)
+    return bisect_right(starts, ts.timestamp()) - 1
 
 
 def machine_name() -> str:
@@ -471,26 +582,18 @@ def machine_name() -> str:
 
 def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int, machine: str,
           extended: bool = COMMAND_LINKING) -> dict:  # fmt: skip
+    """Read gh and the transcripts (at once: gh calls in threads, the scan in processes) and count the window."""
     tz = since.tzinfo
     t0 = clock.monotonic()
     root = primary_root(repo)
     cfg = aos_env.config(repo)
     span = until - since
     p_since = since - span
-    view = json.loads(gh("repo", "view", "--json", "nameWithOwner,url", repo=repo))
-    nwo = view["nameWithOwner"]
-    owner, name = nwo.split("/", 1)
-    parked_labels = (cfg.get("AOS_PARKED") or "").split()
-
-    prs_all = paged(PR_QUERY, "pullRequests", p_since, owner, name, repo)
-    issues_all = paged(ISSUE_QUERY, "issues", p_since, owner, name, repo)
-    open_now, parked = open_counts(owner, name, parked_labels, repo)
-    t_gh = clock.monotonic() - t0
-
-    last_day = (until - timedelta(microseconds=1)).astimezone(tz).date()
-    first_day = since.astimezone(tz).date()
-    days = [first_day + timedelta(days=i) for i in range((last_day - first_day).days + 1)]
-    n_days = len(days)
+    unit = unit_of(since, until)
+    cols = buckets(since, until, unit, tz)
+    starts = [datetime.fromisoformat(b["start"]).timestamp() for b in cols]
+    n_b = len(cols)
+    floor, keep_days = transcript_floor(now)
 
     def ts(v):
         return tx.parse_ts(v)
@@ -498,49 +601,9 @@ def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int
     def in_win(t, a=since, b=until):
         return t is not None and a <= t < b
 
-    # Tokens.
-    t1 = clock.monotonic()
-    start, end = p_since.timestamp(), until.timestamp()
-    files = transcript_files(root, cfg, start)
-    link = Linker(prs_all)
-    tok = [[0.0] * len(ROLES) for _ in range(n_days)]
-    cost_day = [0.0] * n_days
-    pr_tok: dict[int, list[float]] = defaultdict(lambda: [0.0] * n_days)
-    pr_cost: dict[int, float] = defaultdict(float)
-    prior = {"tok": 0.0, "cost": 0.0, "pr_tok": defaultdict(float)}
-    cache_read = total = linked = overhead = 0.0
-    with ProcessPoolExecutor(max_workers=max(1, jobs)) as ex:
-        results = list(ex.map(scan_file, [(str(f), start, end, extended) for f in files], chunksize=8))
-    t_scan = clock.monotonic() - t1
-    t2 = clock.monotonic()
-    timeline: dict[str, list[tuple[float, int]]] = {}
-    for res in sorted(results, key=lambda r: r["subagent"]):  # each parent session before its subagents
-        prs_of = link_session(res, link, None if not res["subagent"] else timeline.get(res["session"]), extended)
-        if not res["subagent"]:
-            timeline[res["session"]] = sorted((m[0], pr) for m, pr in zip(res["msgs"], prs_of) if pr)
-        g = role_group(res["role"])
-        for (t, n, cr, c, _branch, _cwd), pr in zip(res["msgs"], prs_of):
-            when = datetime.fromtimestamp(t, timezone.utc)
-            if when < since:
-                prior["tok"] += n
-                prior["cost"] += c
-                if pr:
-                    prior["pr_tok"][pr] += n
-                continue
-            i = day_index(when, days, tz)
-            tok[i][g] += n
-            cost_day[i] += c
-            total += n
-            cache_read += cr
-            if pr:
-                pr_tok[pr][i] += n
-                pr_cost[pr] += c
-                linked += n
-            elif res["role"] in OVERHEAD:
-                overhead += n
-    t_link = clock.monotonic() - t2
+    def col(t):
+        return bucket_index(t, since, until, starts)
 
-    # PRs: state as of `until`.
     def state_at(p):
         m, c = ts(p["mergedAt"]), ts(p["closedAt"])
         if m and m < until:
@@ -554,42 +617,102 @@ def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int
         st, at = state_at(p)
         return created < b and (in_win(created, a, b) or (at and in_win(at, a, b)) or toks.get(p["number"]))
 
-    cur = [p for p in prs_all if keep(p, since, until, pr_tok)]
-    t3 = clock.monotonic()
-    rounds = review_rounds([p["number"] for p in cur], owner, name, repo) if cur else {}
-    t_gh += clock.monotonic() - t3
+    view = json.loads(gh("repo", "view", "--json", "nameWithOwner,url", repo=repo))
+    nwo = view["nameWithOwner"]
+    owner, name = nwo.split("/", 1)
+    parked_labels = (cfg.get("AOS_PARKED") or "").split()
+    start, end = p_since.timestamp(), until.timestamp()
+    files = transcript_files(root, cfg, start)
+    link_t = rounds_t = 0.0
+    with ProcessPoolExecutor(max_workers=max(1, jobs)) as px, ThreadPoolExecutor(GH_THREADS) as tp:
+        scanning = px.map(scan_file, [(str(f), start, end, extended) for f in files], chunksize=8)
+        f_prs = tp.submit(paged, PR_QUERY, "pullRequests", p_since, owner, name, repo)
+        f_iss = tp.submit(paged, ISSUE_QUERY, "issues", p_since, owner, name, repo)
+        f_open = tp.submit(open_counts, owner, name, parked_labels, repo)
+        prs_all, issues_all, (open_now, parked) = f_prs.result(), f_iss.result(), f_open.result()
+        t_gh = clock.monotonic() - t0
+
+        def ask_rounds(nums):
+            return [tp.submit(review_rounds, nums[i : i + 15], owner, name, repo) for i in range(0, len(nums), 15)]
+
+        early = [p["number"] for p in prs_all if keep(p, since, until, {})]
+        round_futs = ask_rounds(early)  # the PRs the window keeps by date; those it keeps by tokens follow
+        results = list(scanning)
+        t_scan = clock.monotonic() - t0
+
+        # Tokens.
+        t2 = clock.monotonic()
+        link = Linker(prs_all)
+        tok = [[0.0] * len(ROLES) for _ in range(n_b)]
+        cost_b = [0.0] * n_b
+        pr_tok: dict[int, list[float]] = defaultdict(lambda: [0.0] * n_b)
+        pr_cost: dict[int, float] = defaultdict(float)
+        prior = {"tok": 0.0, "cost": 0.0, "pr_tok": defaultdict(float)}
+        cache_read = total = linked = overhead = 0.0
+        timeline: dict[str, list[tuple[float, int]]] = {}
+        for res in sorted(results, key=lambda r: r["subagent"]):  # each parent session before its subagents
+            prs_of = link_session(res, link, timeline.get(res["session"]) if res["subagent"] else None, extended)
+            if not res["subagent"]:
+                timeline[res["session"]] = sorted((m[0], pr) for m, pr in zip(res["msgs"], prs_of) if pr)
+            g = role_group(res["role"])
+            for (t, n, cr, c, _branch, _cwd), pr in zip(res["msgs"], prs_of):
+                if t < since.timestamp():
+                    prior["tok"] += n
+                    prior["cost"] += c
+                    if pr:
+                        prior["pr_tok"][pr] += n
+                    continue
+                i = bisect_right(starts, t) - 1
+                tok[i][g] += n
+                cost_b[i] += c
+                total += n
+                cache_read += cr
+                if pr:
+                    pr_tok[pr][i] += n
+                    pr_cost[pr] += c
+                    linked += n
+                elif res["role"] in OVERHEAD:
+                    overhead += n
+        link_t = clock.monotonic() - t2
+
+        cur = [p for p in prs_all if keep(p, since, until, pr_tok)]
+        t3 = clock.monotonic()
+        round_futs += ask_rounds(sorted({p["number"] for p in cur} - set(early)))
+        rounds = {}
+        for f in round_futs:
+            rounds.update(f.result())
+        rounds_t = clock.monotonic() - t3
+
     out_prs = []
     for p in cur:
         created = ts(p["createdAt"])
         st, at = state_at(p)
         ttm = round((at - created).total_seconds() / 3600, 2) if st == "merged" else None
-        end_i = day_index(at, days, tz) if at and at >= since else None
         out_prs.append({
             "n": p["number"], "title": p["title"], "url": p["url"], "state": st, "draft": p["isDraft"],
-            "opened": day_index(created, days, tz), "openedAt": p["createdAt"],
-            "end": end_i, "ttm": ttm, "rounds": rounds.get(p["number"], 0),
+            "opened": col(created), "openedAt": p["createdAt"],
+            "end": col(at) if at and at >= since else None, "ttm": ttm, "rounds": rounds.get(p["number"], 0),
             "issues": len(p["closingIssuesReferences"]["nodes"]),
-            "tok": [round(v / 1e6, 4) for v in pr_tok.get(p["number"], [0.0] * n_days)],
+            "tok": [round(v / 1e6, 4) for v in pr_tok.get(p["number"], [0.0] * n_b)],
             "cost": round(pr_cost.get(p["number"], 0.0), 2),
         })  # fmt: skip
 
-    # Issues.
-    filed = [0] * n_days
-    closed = [0] * n_days
+    # Issues: per column, and open at each column's end, counted back from today's total.
+    filed = [0] * n_b
+    closed = [0] * n_b
     created_after_until = closed_after_until = 0
     for it in issues_all:
         c, x = ts(it["createdAt"]), ts(it["closedAt"])
         if in_win(c):
-            filed[day_index(c, days, tz)] += 1
+            filed[col(c)] += 1
         if in_win(x):
-            closed[day_index(x, days, tz)] += 1
+            closed[col(x)] += 1
         created_after_until += c >= until
         closed_after_until += bool(x and x >= until and c < until)
-    open_until = open_now - created_after_until + closed_after_until
-    open_eod = [0] * n_days
-    o = open_until
-    for i in reversed(range(n_days)):
-        open_eod[i] = o
+    open_end = [0] * n_b
+    o = open_now - created_after_until + closed_after_until
+    for i in reversed(range(n_b)):
+        open_end[i] = o
         o = o - filed[i] + closed[i]
     open_start = o
 
@@ -621,17 +744,22 @@ def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int
         "since": since.isoformat(timespec="seconds"),
         "until": until.isoformat(timespec="seconds"),
         "tz": str(tz),
-        "days": [d.isoformat() for d in days],
-        "filed": filed, "issClosed": closed, "openEod": open_eod, "openStart": open_start,
+        "unit": unit,
+        "rangeLabel": range_label(since, until),
+        "rangeText": range_text(since, until, unit, tz),
+        "buckets": cols,
+        "filed": filed, "issClosed": closed, "openEnd": open_end, "openStart": open_start,
         "roles": ROLE_NAMES,
         "tok": [[round(v / 1e6, 4) for v in row] for row in tok],
-        "cost": [round(c, 2) for c in cost_day],
+        "cost": [round(c, 2) for c in cost_b],
         "cacheShare": round(cache_read / total, 3) if total else 0,
         "linkedShare": round(linked / total, 3) if total else 0,
         "overheadShare": round(overhead / total, 3) if total else 0,
         "commandLinking": extended,
-        "timings": {"gh": round(t_gh, 1), "scan": round(t_scan, 1), "link": round(t_link, 1),
-                    "total": round(clock.monotonic() - t0, 1)},
+        "tokensFrom": floor.isoformat(timespec="seconds"), "keepDays": keep_days,
+        "tokPartial": since < floor, "priorTokPartial": p_since < floor,
+        "timings": {"gh": round(t_gh, 1), "rounds": round(rounds_t, 1), "scan": round(t_scan, 1),
+                    "link": round(link_t, 1), "total": round(clock.monotonic() - t0, 1)},
         "transcripts": len(files),
         "prior": prior_out,
         "parked": [[i["number"], i["title"], (until - ts(i["createdAt"])).days] for i in parked],
@@ -652,7 +780,7 @@ def numbers(data: dict) -> dict:
         "prs_closed_unmerged": sum(1 for p in prs if p["state"] == "closed" and p["end"] is not None),
         "median_merge_h": round(statistics.median(p["ttm"] for p in merged), 1) if merged else "-",
         "issues_filed": sum(data["filed"]), "issues_closed": sum(data["issClosed"]),
-        "issues_open": data["openEod"][-1],
+        "issues_open": data["openEnd"][-1], "unit": data["unit"],
         "machine": data["machine"], "tokens_m": round(tok, 1), "cost_usd": round(sum(data["cost"])),
     }  # fmt: skip
 
@@ -673,7 +801,7 @@ def cmd_generate(a, repo: Path, now: datetime) -> int:
         if rid not in ids:
             raise Refuse(f"--replace {rid}: no such report in {d}")
     last_until = datetime.fromisoformat(rows[0]["until"]) if rows else None
-    since, until = window(a.since, a.until, now, last_until)
+    since, until = window(a.since, a.until, now, last_until, a.include_today)
     if since >= until:
         raise Refuse(f"empty window: {since.isoformat()} to {until.isoformat()}")
     data = build(repo, since, until, now, a.jobs, a.machine or machine_name(), a.command_linking == "on")
@@ -694,7 +822,8 @@ def cmd_generate(a, repo: Path, now: datetime) -> int:
     print(f"REPORT|{d / (rid + '.html')}")
     print("NUMBERS|" + " ".join(f"{k}={v}" for k, v in numbers(data).items()))
     tm = data["timings"]
-    print(f"TIME|total={tm['total']}s gh={tm['gh']}s scan={tm['scan']}s link={tm['link']}s files={data['transcripts']} "
+    print(f"TIME|total={tm['total']}s gh={tm['gh']}s rounds={tm['rounds']}s scan={tm['scan']}s link={tm['link']}s "
+          f"files={data['transcripts']} "
           f"command_linking={'on' if data['commandLinking'] else 'off'} linked={data['linkedShare']}")  # fmt: skip
     for old in a.replace:
         if old != rid:
@@ -712,6 +841,7 @@ def main(argv: list[str] | None = None) -> int:
         if name == "generate":
             p.add_argument("--since", default="7d")
             p.add_argument("--until")
+            p.add_argument("--include-today", action="store_true", help="end at now (a partial last column)")
             p.add_argument("--replace", action="append", default=[], metavar="ID")
             p.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 2))
             p.add_argument("--command-linking", choices=("on", "off"), default="on" if COMMAND_LINKING else "off",
@@ -731,7 +861,7 @@ def main(argv: list[str] | None = None) -> int:
             print("\n".join(plan(rows, now)))
         else:
             for r in rows:
-                print(f"{r['id']}|{r['since']}|{r['until']}|{r['days']}d|{d / r['file']}")
+                print(f"{r['id']}|{r['since']}|{r['until']}|{r['label']}|{d / r['file']}")
         return 0
     except Refuse as e:
         print(f"pr-report: {e}", file=sys.stderr)
