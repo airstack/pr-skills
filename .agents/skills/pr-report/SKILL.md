@@ -67,7 +67,8 @@ removed.
 1. Give the owner the HTML path as a link they can open (an absolute path). `index.html` in the same folder is
    always the newest report.
 2. Add three to five short lines from `NUMBERS`: PRs merged and closed without merge, issues filed, closed and
-   open, the median time to merge, the tokens and the estimated cost.
+   open, the median time to merge, the tokens and the estimated cost. Say that the tokens and the cost are Claude
+   Code's on one machine (`machine=`) only.
 3. Say which report you replaced, if any.
 
 Do not open the page in a browser unless asked. Do not paste the JSON.
@@ -76,7 +77,9 @@ Do not open the page in a browser unless asked. Do not paste the JSON.
 
 - **Each report compares** with the window of the same length just before it. A picked day compares with the
   daily average of the window.
-- **Tokens** are this machine's only. They are input, output, cache writes and cache reads. Cost is list price
+- **Tokens** are Claude Code's on this machine only: no other machine, no other agent. The page names the
+  machine (the short host name; `--machine <name>` sets another). They are input, output, cache writes and cache
+  reads. Cost is list price
   per model (pr-session-analyze `scripts/cost_whatif.py`).
 - **Tokens per PR**: a session links to a PR by its branch, then a number in its branch, worktree or title (a PR
   number, or an issue a PR closes). The footer and the summary give the linked share.

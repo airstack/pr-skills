@@ -27,7 +27,7 @@ world = json.load(open(os.environ["FAKE_WORLD"]))
 def out(obj):
     sys.stdout.write(json.dumps(obj)); sys.exit(0)
 if args[:2] == ["repo", "view"]:
-    print("acme/w"); sys.exit(0)
+    out({"nameWithOwner": "acme/w", "url": "https://github.com/acme/w"})
 fs = dict(args[i + 1].split("=", 1) for i, a in enumerate(args) if a == "-f")
 q = fs["query"]
 def page(rows):
@@ -160,7 +160,7 @@ def _lines(out: str, tag: str) -> list[str]:
 
 
 def test_generate_counts_the_window_and_the_one_before(env):
-    r = env("generate", "--since", "7d")
+    r = env("generate", "--since", "7d", "--machine", "box-1")
     assert r.returncode == 0, r.stderr
     html = Path(_lines(r.stdout, "REPORT")[0].split("|", 1)[1])
     assert html == env.store / "2026-12-05T1200.html"
@@ -171,6 +171,7 @@ def test_generate_counts_the_window_and_the_one_before(env):
         "issues_closed": "1", "issues_open": "5", "median_merge_h": "4.0"}  # fmt: skip
 
     d = json.loads(html.with_suffix(".json").read_text())
+    assert (d["machine"], d["repoUrl"], nums["machine"]) == ("box-1", "https://github.com/acme/w", "box-1")
     assert d["since"] == "2026-11-29T00:00:00+00:00" and d["days"][0] == "2026-11-29" and len(d["days"]) == 7
     by = {p["n"]: p for p in d["prs"]}
     assert set(by) == {10, 11, 12}  # #9 merged before the window; #8 is past the update stop

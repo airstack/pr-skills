@@ -40,6 +40,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import statistics
 import subprocess
 import sys
@@ -393,13 +394,19 @@ def day_index(ts: datetime | None, days: list[date], tz) -> int | None:
     return (d - days[0]).days
 
 
-def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int) -> dict:
+def machine_name() -> str:
+    """The short host name: the `@<machine>` an agent signature names on this box (aos-tag.sh)."""
+    return socket.gethostname().split(".")[0] or "this machine"
+
+
+def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int, machine: str) -> dict:
     tz = since.tzinfo
     root = primary_root(repo)
     cfg = aos_env.config(repo)
     span = until - since
     p_since = since - span
-    nwo = gh("repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner", repo=repo).strip()
+    view = json.loads(gh("repo", "view", "--json", "nameWithOwner,url", repo=repo))
+    nwo = view["nameWithOwner"]
     owner, name = nwo.split("/", 1)
     parked_labels = (cfg.get("AOS_PARKED") or "").split()
 
@@ -524,6 +531,8 @@ def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int
     return {
         "kind": KIND,
         "repo": nwo,
+        "repoUrl": view["url"],
+        "machine": machine,
         "generated": now.isoformat(timespec="seconds"),
         "since": since.isoformat(timespec="seconds"),
         "until": until.isoformat(timespec="seconds"),
@@ -556,7 +565,7 @@ def numbers(data: dict) -> dict:
         "median_merge_h": round(statistics.median(p["ttm"] for p in merged), 1) if merged else "-",
         "issues_filed": sum(data["filed"]), "issues_closed": sum(data["issClosed"]),
         "issues_open": data["openEod"][-1],
-        "tokens_m": round(tok, 1), "cost_usd": round(sum(data["cost"])),
+        "machine": data["machine"], "tokens_m": round(tok, 1), "cost_usd": round(sum(data["cost"])),
     }  # fmt: skip
 
 
@@ -579,7 +588,7 @@ def cmd_generate(a, repo: Path, now: datetime) -> int:
     since, until = window(a.since, a.until, now, last_until)
     if since >= until:
         raise Refuse(f"empty window: {since.isoformat()} to {until.isoformat()}")
-    data = build(repo, since, until, now, a.jobs)
+    data = build(repo, since, until, now, a.jobs, a.machine or machine_name())
     rid = now.strftime("%Y-%m-%dT%H%M")
     k = 2
     while (d / f"{rid}.json").exists() and rid not in a.replace:
@@ -614,6 +623,7 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--until")
             p.add_argument("--replace", action="append", default=[], metavar="ID")
             p.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 2))
+            p.add_argument("--machine", help="the name the report gives this machine (default: the short host name)")
     a = ap.parse_args(argv)
     tz = local_tz()
     now = (parse_when(a.now, tz) if a.now else datetime.now(tz)).astimezone(tz)
