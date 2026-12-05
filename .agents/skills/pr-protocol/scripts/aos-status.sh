@@ -347,9 +347,18 @@ jq -r "$JQ_TAG"'
   # activity would deadlock every PR (round-2 fixture: signoff alone = READY
   # yes, signoff + release = READY no). Bookkeeping is exempt; anything else
   # tagged still refuses.
+  #
+  # A FINDING-ACK AT THE SIGNED HEAD IS BOOKKEEPING TOO (#45). It answers a
+  # finding with no new commit, and the findings arm above already reads what
+  # it clears. Counting it as activity made the owner re-sign the same head.
+  # An ack that names another head still refuses, and so does a new finding:
+  # the signer never read it.
   | ( [ $ev[] | select($so != null and .ts > $so.ts)
             | select(.tag != null)
-            | select((.tag.action // "") != "review-release") ] | first )   as $after
+            | select((.tag.action // "") != "review-release")
+            | select(((.tag.action // "") == "finding-ack"
+                      and (.tag.head // "") != ""
+                      and (.tag.head // "") == ($so.tag.head // "")) | not) ] | first )   as $after
   | ( [ $ev[] | select($so != null and .ts > $so.ts)
             | select(.tag == null) ] )                                      as $notes
 
