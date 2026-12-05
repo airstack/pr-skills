@@ -1,0 +1,245 @@
+"""pr-report.py: the window, the numbers it collects, the store, and replace."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+SKILL = Path(__file__).resolve().parents[1]
+SCRIPT = SKILL / "scripts" / "pr-report.py"
+NOW = "2026-12-05T12:00:00Z"
+M = 1_000_000
+
+# The forge: GraphQL answers from the world file, two rows a page, so the update-time stop is tested.
+FAKE_GH = f"#!{sys.executable}\n" + r'''import json, os, re, sys
+args = sys.argv[1:]
+if os.environ.get("FAKE_GH_FAIL"):
+    sys.stderr.write("HTTP 502\n"); sys.exit(1)
+world = json.load(open(os.environ["FAKE_WORLD"]))
+def out(obj):
+    sys.stdout.write(json.dumps(obj)); sys.exit(0)
+if args[:2] == ["repo", "view"]:
+    print("acme/w"); sys.exit(0)
+fs = dict(args[i + 1].split("=", 1) for i, a in enumerate(args) if a == "-f")
+q = fs["query"]
+def page(rows):
+    rows = sorted(rows, key=lambda r: r["updatedAt"], reverse=True)
+    start = int(fs.get("after") or 0)
+    part = rows[start:start + 2]
+    return {"pageInfo": {"hasNextPage": start + 2 < len(rows), "endCursor": str(start + 2)}, "nodes": part}
+if "pullRequests(first:" in q:
+    with open(os.environ["FAKE_LOG"], "a") as f:
+        f.write("prs " + (fs.get("after") or "0") + "\n")
+    rows = [{k: v for k, v in p.items() if k != "comments"} for p in world["prs"]]
+    out({"data": {"repository": {"pullRequests": page(rows)}}})
+if "issues(first:100" in q:
+    out({"data": {"repository": {"issues": page(world["issues"])}}})
+if "open:issues(states:OPEN)" in q:
+    out({"data": {"repository": {"open": {"totalCount": world["open"]},
+                                 "parked": {"totalCount": len(world["parked"]), "nodes": world["parked"]}}}})
+if "pullRequest(number:" in q:
+    res = {}
+    for alias, n in re.findall(r"(p\d+):pullRequest\(number:(\d+)\)", q):
+        pr = next(p for p in world["prs"] if p["number"] == int(n))
+        res[alias] = {"comments": {"nodes": [{"body": b} for b in pr.get("comments", [])]}}
+    out({"data": {"repository": res}})
+sys.stderr.write("unknown call: " + " ".join(args)); sys.exit(1)
+'''
+
+
+def pr(n, created, head, merged=None, closed=None, closes=(), comments=(), title=None, updated=None):
+    last = max(x for x in (created, merged, closed) if x)
+    return {"number": n, "title": title or f"PR {n}", "url": f"https://github.com/acme/w/pull/{n}",
+            "state": "MERGED" if merged else "CLOSED" if closed else "OPEN", "isDraft": False,
+            "createdAt": created, "updatedAt": updated or last, "mergedAt": merged, "closedAt": merged or closed,
+            "headRefName": head, "closingIssuesReferences": {"nodes": [{"number": i} for i in closes]},
+            "comments": list(comments)}  # fmt: skip
+
+
+def issue(n, created, closed=None):
+    return {"number": n, "title": f"I {n}", "state": "CLOSED" if closed else "OPEN", "createdAt": created,
+            "updatedAt": closed or created, "closedAt": closed}  # fmt: skip
+
+
+ROUND = "<!-- @aos action=round-start skill=pr-review-owner -->"
+WORLD = {
+    "prs": [
+        pr(10, "2026-12-01T10:00:00Z", "pr/feat-a-3", merged="2026-12-01T14:00:00Z", closes=[33],
+           comments=[ROUND, "a verdict", ROUND]),  # fmt: skip
+        pr(11, "2026-12-02T09:00:00Z", "t3/x", closed="2026-12-03T09:00:00Z", title="Fix </script><b>x</b>"),
+        pr(12, "2026-12-04T08:00:00Z", "pr/b"),
+        pr(9, "2026-11-25T08:00:00Z", "pr/old", merged="2026-11-26T08:00:00Z", closes=[6]),
+        pr(8, "2026-11-01T08:00:00Z", "pr/older", merged="2026-11-02T08:00:00Z"),  # before the stop
+        pr(7, "2026-10-01T08:00:00Z", "pr/oldest", merged="2026-10-02T08:00:00Z"),
+        pr(6, "2026-09-01T08:00:00Z", "pr/oldest2", merged="2026-09-02T08:00:00Z"),  # a page never read
+    ],
+    "issues": [
+        issue(33, "2026-11-30T10:00:00Z", "2026-12-01T14:00:00Z"),
+        issue(4, "2026-12-02T10:00:00Z"),
+        issue(6, "2026-11-20T10:00:00Z", "2026-11-27T10:00:00Z"),
+    ],
+    "open": 5,
+    "parked": [{"number": 2, "title": "an owner step", "createdAt": "2026-11-01T00:00:00Z"}],
+}
+
+
+def _msg(ts, mid, scale, branch="HEAD", cwd="/x/t3-abc", skill=None):
+    usage = {"input_tokens": 1 * scale, "output_tokens": scale // 2, "cache_read_input_tokens": 8 * scale + scale // 2,
+             "cache_creation_input_tokens": 0}  # fmt: skip
+    content = [{"type": "text", "text": "hi"}]
+    if skill:
+        content.append({"type": "tool_use", "id": f"t-{mid}", "name": "Skill", "input": {"skill": skill}})
+    return {"type": "assistant", "timestamp": ts, "gitBranch": branch, "cwd": cwd,
+            "message": {"id": mid, "model": "claude-opus-5-5", "usage": usage, "content": content}}  # fmt: skip
+
+
+def _write(path: Path, entries: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(e, separators=(",", ":")) + "\n" for e in entries))
+
+
+def _transcripts(projects: Path, repo: Path) -> None:
+    d = projects / re.sub(r"[/.]", "-", str(repo.resolve()))
+    m1 = _msg("2026-12-01T11:00:00Z", "m1", M, branch="pr/feat-a-3", skill="pr-implementer")
+    _write(d / "s1.jsonl", [
+        _msg("2026-11-01T11:00:00Z", "m-old", M),  # before both windows
+        _msg("2026-11-25T11:00:00Z", "m0", 4 * M // 10, branch="pr/feat-a-3"),  # the window before: 4 M
+        m1, m1,  # one message id written twice: counted once (10 M)
+        _msg("2026-12-02T10:00:00Z", "m2", M),  # HEAD: the session's last branch, PR 10 (10 M)
+    ])  # fmt: skip
+    # A title number links it (PR 12); the title names the role.
+    _write(d / "s2.jsonl", [{"type": "custom-title", "customTitle": "rev #12"},
+                            _msg("2026-12-04T10:00:00Z", "r1", 2 * M)])  # fmt: skip
+    # An issue number in the branch links the PR that closes it.
+    _write(d / "s3.jsonl", [_msg("2026-12-01T12:00:00Z", "c1", M // 2, branch="issue-33-fix", skill="pr-coordinator")])
+    sub = d / "s1" / "subagents" / "agent-1.jsonl"
+    _write(sub, [_msg("2026-12-03T10:00:00Z", "a1", 3 * M // 10, branch="main")])  # not linked
+    sub.with_suffix(".meta.json").write_text(json.dumps({"agentType": "general-purpose", "description": "review round 1"}))
+
+
+@pytest.fixture
+def env(tmp_path: Path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    cfg = tmp_path / "aos-pr-skills.env"
+    cfg.write_text('AOS_REPORTS_DIR=".aos/reports"\nAOS_PARKED="operator"\n')
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gh").write_text(FAKE_GH)
+    (bin_dir / "gh").chmod(0o755)
+    world = tmp_path / "world.json"
+    world.write_text(json.dumps(WORLD))
+    projects = tmp_path / "projects"
+    _transcripts(projects, repo)
+    log = tmp_path / "gh.log"
+    e = {k: v for k, v in os.environ.items() if not k.startswith(("AOS_", "FAKE_"))}
+    e |= {"AOS_PR_SKILLS_ENV": str(cfg), "CLAUDE_PROJECTS_DIR": str(projects), "FAKE_WORLD": str(world),
+          "FAKE_LOG": str(log), "PATH": f"{bin_dir}:{e['PATH']}", "TZ": "UTC"}  # fmt: skip
+
+    def run(*args: str, now: str = NOW, **extra: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(SCRIPT), *args, "--now", now, "--jobs", "1"] if args[0] == "generate"
+                              else [sys.executable, str(SCRIPT), *args, "--now", now],
+                              cwd=repo, env={**e, **extra}, capture_output=True, text=True, timeout=120)  # fmt: skip
+
+    run.repo, run.log = repo, log
+    run.store = repo / ".aos" / "reports" / "pr-reports"
+    return run
+
+
+def _lines(out: str, tag: str) -> list[str]:
+    return [ln for ln in out.splitlines() if ln.startswith(tag + "|")]
+
+
+def test_generate_counts_the_window_and_the_one_before(env):
+    r = env("generate", "--since", "7d")
+    assert r.returncode == 0, r.stderr
+    html = Path(_lines(r.stdout, "REPORT")[0].split("|", 1)[1])
+    assert html == env.store / "2026-12-05T1200.html"
+    nums = dict(kv.split("=", 1) for kv in _lines(r.stdout, "NUMBERS")[0].split("|", 1)[1].split())
+    assert {k: nums[k] for k in ("prs_opened", "prs_merged", "prs_closed_unmerged",
+           "issues_filed", "issues_closed", "issues_open", "median_merge_h")} == {
+        "prs_opened": "3", "prs_merged": "1", "prs_closed_unmerged": "1", "issues_filed": "2",
+        "issues_closed": "1", "issues_open": "5", "median_merge_h": "4.0"}  # fmt: skip
+
+    d = json.loads(html.with_suffix(".json").read_text())
+    assert d["since"] == "2026-11-29T00:00:00+00:00" and d["days"][0] == "2026-11-29" and len(d["days"]) == 7
+    by = {p["n"]: p for p in d["prs"]}
+    assert set(by) == {10, 11, 12}  # #9 merged before the window; #8 is past the update stop
+    assert by[10]["rounds"] == 2 and by[10]["ttm"] == 4.0 and by[10]["issues"] == 1 and by[10]["end"] == 2
+    assert by[11]["state"] == "closed" and by[12]["state"] == "open"
+    # Tokens in millions. Day 2 (Dec 1): the implementer 10 and the coordinator 5, both linked to #10.
+    assert by[10]["tok"] == [0, 0, 15, 10, 0, 0, 0] and by[12]["tok"] == [0, 0, 0, 0, 0, 20, 0]
+    roles = dict(zip(d["roles"], zip(*d["tok"])))
+    assert roles["Implementer"] == (0, 0, 10, 10, 0, 0, 0)
+    assert roles["Reviewer"] == (0, 0, 0, 0, 3, 20, 0)  # the subagent by its description, s2 by its title
+    assert roles["Coordinator"] == (0, 0, 5, 0, 0, 0, 0)
+    assert d["linkedShare"] == round(45 / 48, 3)
+    assert d["openEod"] == [4, 5, 4, 5, 5, 5, 5] and d["openStart"] == 4
+    # Opus 5.5 list price: 1 M in x $4, 0.5 M out x $20, 8.5 M read x $0.2 = $15.70 per 10 M.
+    assert d["cost"][2] == pytest.approx(15.7 * 1.5)
+    assert d["prior"]["merged"] == 1 and d["prior"]["ttm"] == 24.0
+    assert d["prior"]["tok"] == 4.0 and d["prior"]["issClosed"] == 1
+    assert d["parked"] == [[2, "an owner step", 34]]
+    assert env.log.read_text().split() == ["prs", "0", "prs", "2", "prs", "4"]  # it stopped at #8
+
+    page = html.read_text()
+    assert "__DATA__" not in page and "</script><b>" not in page and "<\\/script><b>x<\\/b>" in page
+    assert (env.store / "index.html").read_text() == page
+    assert "2026-12-05T1200" in (env.store / "manifest.js").read_text()
+    assert (env.repo / ".aos" / ".gitignore").read_text() == "*\n"
+
+
+def test_plan_defaults_since_the_last_report_or_to_7d(env):
+    r = env("plan")
+    assert r.returncode == 0 and _lines(r.stdout, "DEFAULT") == ["DEFAULT|7d|no report yet: the last 7 days"]
+    assert r.stdout.startswith("REPORTS|0|")
+    assert env("generate", "--since", "7d").returncode == 0
+    assert _lines(env("plan", now="2026-12-05T12:30:00Z").stdout, "DEFAULT")[0].startswith("DEFAULT|7d|")
+    later = env("plan", now="2026-12-07T12:00:00Z").stdout
+    assert _lines(later, "LAST")[0].startswith("LAST|2026-12-05T1200|") and later.count("DEFAULT|last|") == 1
+    assert _lines(env("plan", now="2026-12-20T12:00:00Z").stdout, "DEFAULT")[0].startswith("DEFAULT|7d|")
+    r = env("generate", "--since", "last", now="2026-12-07T12:00:00Z")
+    d = json.loads(Path(_lines(r.stdout, "REPORT")[0].split("|", 1)[1]).with_suffix(".json").read_text())
+    assert d["since"] == "2026-12-05T12:00:00+00:00" and d["days"] == ["2026-12-05", "2026-12-06", "2026-12-07"]
+
+
+def test_a_mid_week_report_is_offered_for_replace_and_replaced(env):
+    assert env("generate", "--since", "3d", now="2026-12-03T12:00:00Z").returncode == 0
+    plan = env("plan").stdout
+    assert _lines(plan, "REPLACE")[0].startswith("REPLACE|2026-12-03T1200|")
+    assert env("generate", "--replace", "2026-11-01T0000").returncode == 1
+    r = env("generate", "--since", "7d", "--replace", "2026-12-03T1200")
+    assert r.returncode == 0 and _lines(r.stdout, "REPLACED") == ["REPLACED|2026-12-03T1200"]
+    assert sorted(p.name for p in env.store.iterdir()) == [
+        "2026-12-05T1200.html", "2026-12-05T1200.json", "index.html", "manifest.js"]  # fmt: skip
+    assert "2026-12-03T1200" not in (env.store / "manifest.js").read_text()
+    assert not _lines(env("plan").stdout, "REPLACE")
+
+
+def test_a_failed_read_is_exit_2_and_writes_nothing(env):
+    r = env("generate", FAKE_GH_FAIL="1")
+    assert r.returncode == 2 and "HTTP 502" in r.stderr
+    assert not list(env.store.glob("*.html"))
+
+
+def test_window_specs():
+    spec = importlib.util.spec_from_file_location("pr_report", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    now = datetime(2026, 12, 5, 12, tzinfo=timezone.utc)
+    assert mod.window("1d", None, now, None)[0] == datetime(2026, 12, 5, tzinfo=timezone.utc)
+    assert mod.window("6h", None, now, None)[0] == datetime(2026, 12, 5, 6, tzinfo=timezone.utc)
+    s, u = mod.window("2026-12-01", "2026-12-03", now, None)
+    assert (s.day, u.day, u.hour) == (1, 4, 0)  # an --until date is the end of that day
+    assert mod.window("last", None, now, None)[0] == mod.window("7d", None, now, None)[0]
+    with pytest.raises(mod.Refuse):
+        mod.window("soon", None, now, None)
