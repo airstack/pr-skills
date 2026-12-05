@@ -75,10 +75,18 @@ Rules: `docs/agents/pr-merge.md`, "Merge economy" and "Merge turn". Stage 3 chan
      `MERGE-TURN|queued|...|main=red`. Your lane no longer holds the turn: it is back in the queue at the front
      of the lanes without the flag, and the turn passed to the fix, or freed. Do not release. Run `wait` as for
      `busy`.
+   - The director asks your lane to let another lane go first: `board.py merge-turn yield --lane <x> --to <y>`.
+     Your `wait` keeps running and keeps the new place. To leave the queue: stop your `wait` first, then
+     `board.py merge-turn leave --lane <x>`. Never edit the queue file by hand (#48).
    - The flag is for one batch. Once the mark is cleared, a new `take` without `--main-red-fix` drops it from your
      turn.
    - Put this line in the merger's brief: "Merge-turn lane: `<x>`. Run `pr-merge-land.sh <pr> --lane <x>`. Never
      release the turn." The script renews the turn before each PR; on `MERGE-TURN|lost` it STOPs and merges nothing.
+   - While the merger runs, `merge-turn show` prints its land run as a `LAND|` line (#47). `state=dead` (the
+     run stopped beating and never ended: its thread settled and killed it) or a `STALL|merge-turn|...` sweep
+     line: wake the merger (`t3_thread_send`, `mode: auto`) to re-run that PR in the foreground. Its thread is
+     dead: `merge-turn release --lane <x>`, then take the turn again and dispatch a new merger. A dead run's
+     turn frees by itself 10 minutes after its last beat; then `take` again before you dispatch.
    - When the merger reports: `merge-turn release --lane <x>`, unless its STOP line names
      `MERGE-TURN|queued|...|main=red` (your lane is queued; run `wait`). Only you (the taker) or the director
      releases.

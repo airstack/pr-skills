@@ -514,6 +514,39 @@ def queue_lines(queue: list[dict]) -> list[str]:
     ]
 
 
+def land_path(lane: str) -> Path:
+    """The lane's land record (#47): `pr-merge-land.sh --lane` beats it at
+    each step and every AOS_LAND_BEAT_S seconds while it runs, and marks it
+    `done` on exit. A run the harness killed never marks it done."""
+    return home() / "board" / f"land-{lane}.json"
+
+
+def read_land(lane: str) -> dict | None:
+    path = land_path(lane)
+    try:
+        return json.loads(path.read_text()) if path.exists() else None
+    except ValueError:
+        return None
+
+
+def land_state(rec: dict | None) -> str:
+    """none: no run since the turn was taken. done: the last run ended.
+    live: a run beat in the last AOS_LAND_STALE_M minutes. dead: a run that
+    stopped beating and never ended: its process is gone (#47)."""
+    if not rec:
+        return "none"
+    if "done" in rec:
+        return "done"
+    return "live" if minutes_since(rec["at"]) < int(os.environ.get("AOS_LAND_STALE_M", "3")) else "dead"
+
+
+def land_line(rec: dict) -> str:
+    return (
+        f"LAND|lane={rec['lane']}|pr={rec.get('pr') or 'none'}|step={rec.get('step') or 'none'}"
+        f"|state={land_state(rec)}|beat_m={minutes_since(rec['at'])}" + (f"|rc={rec['done']}" if "done" in rec else "")
+    )
+
+
 def read_main_red() -> dict | None:
     """The director's main-red mark (#31), or None. Set, it never expires:
     `main_red_line` prints its age so a forgotten mark is easy to see."""

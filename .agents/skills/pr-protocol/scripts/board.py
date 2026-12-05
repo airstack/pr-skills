@@ -21,6 +21,15 @@
                                    except that --main-red-fix queues ahead of the rest.
                                    take and wait exit 0 only with MERGE-TURN|taken;
                                    1 busy, queued, lost or timeout; 2 REFUSED or INSTRUMENT
+    board.py merge-turn beat --lane <x> --prs <p> --step <s> [--done <rc>]
+                                   pr-merge-land.sh's heartbeat (#47); `show` prints it
+                                   as a LAND| line
+    board.py merge-turn leave --lane <x>
+                                   take the lane out of the queue (#48); prints the queue.
+                                   0 left or not-queued; 1 holding (release first)
+    board.py merge-turn yield --lane <x> --to <y>
+                                   move lane x to just after lane y in the queue (#48).
+                                   0 yielded; 1 holding, not-queued or refused
     board.py main-red set [--note <text>]|clear|show [--force]
                                    the director's mark that main is red: while set,
                                    the merge turn goes only to a --main-red-fix
@@ -54,7 +63,8 @@ Env: GH_REPO; AOS_AGENT (keys a coordinator's inbox state); AOS_BOARD_HOME
 (the .aos directory; tests); AOS_PR_SWEEP_SH, AOS_COLLISION_SH (stubs);
 AOS_DIRECTOR_STALE_M (30), AOS_STALL_REVIEW_M (30), AOS_STALL_FLAG_M (45),
 AOS_QUEUE_LOW (2), AOS_MERGE_TURN_M (120), AOS_MERGE_TURN_GRACE_M (15),
-AOS_MERGE_TURN_TAKE_M (10), AOS_MERGE_WAIT_POLL_S (60).
+AOS_MERGE_TURN_TAKE_M (10), AOS_MERGE_WAIT_POLL_S (60), AOS_LAND_STALE_M (3),
+AOS_LAND_DEAD_M (10), AOS_LAND_IDLE_M (20).
 """
 
 from __future__ import annotations
@@ -118,6 +128,8 @@ from board_core import (  # noqa: E402 — after the path insert: -I and -P drop
     priority,
     read_main_red,
     read_turn,
+    read_land,
+    land_state,
     roster,
     repo,
     run,
@@ -310,6 +322,17 @@ def collect(
     if red:
         out.append(main_red_line(red))
     turn_busy = bool(turn) and not turn_free(turn)
+    if turn_busy:
+        # #47: a lane holds the turn with no land running. Idle from the newer
+        # of its last land beat and its last take or renewal.
+        rec = read_land(turn["lane"])
+        if land_state(rec) != "live":
+            idle = min(minutes_since(turn["at"]), minutes_since(rec["at"]) if rec else 10**6)
+            if idle >= int(os.environ.get("AOS_LAND_IDLE_M", "20")):
+                out.append(
+                    f"STALL|merge-turn|LAND-{land_state(rec).upper()}|lane={turn['lane']}"
+                    f"|pr={(rec or {}).get('pr') or 'none'}|step={(rec or {}).get('step') or 'none'}|idle_m={idle}"
+                )
     lane_by_pr = {str(p["number"]): p["lane"] for p in prs}
     tops, under = stacks(prs)
     review_m = int(os.environ.get("AOS_STALL_REVIEW_M", "30"))

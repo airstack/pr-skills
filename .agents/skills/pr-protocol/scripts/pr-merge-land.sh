@@ -231,7 +231,8 @@
 # PR_MERGE_TAG (aos-tag.sh), PR_MERGE_VERIFY (`$AOS_VERIFY_CMD`),
 # PR_MERGE_SCOPE (resolution-verify.sh, called with --scope),
 # PR_MERGE_GATES (pre-merge-gates.sh), PR_MERGE_T3 (t3-thread.py),
-# PR_MERGE_BOARD (board.py: a take with --lane, a show without),
+# PR_MERGE_BOARD (board.py: a take with --lane, a show without; with --lane,
+#   `merge-turn beat` too, the heartbeat: PR_MERGE_BEAT_S, default 60 s, #47),
 # PR_MERGE_CLOSING (lib/closing-links.sh, the closing-link read before step 6),
 # PR_MERGE_REAP (`$AOS_MERGE_REAP`: run with the PR number after LANDED, to remove
 #   the worktrees tied to the PR; its failure is one WARN note, never the verdict;
@@ -319,7 +320,39 @@ HANDOFF=""
 # routes through `finish()` too: the header's "the last line is always
 # RESULT:" and "every outcome is appended" hold from the first line of the
 # script, not only once step 1 starts.
-step() { printf 'STEP %s  %s\n' "$1" "$2"; }
+step() { printf 'STEP %s  %s\n' "$1" "$2"; beat "$1"; }
+# THE HEARTBEAT (#47). A land run in a background task dies with its thread
+# when the harness settles that thread: no RESULT line, no handoff line, and
+# the lane holds the merge turn with nothing running. So, with --lane, the run
+# beats the lane's land record (`board.py merge-turn beat`) at each step and
+# every PR_MERGE_BEAT_S seconds between, and marks it done on exit. `merge-turn
+# show` prints it as a LAND| line; a run that stops beating without that mark
+# is dead, and its turn frees (board_turn.turn_free). A beat never decides
+# anything here: its failure is ignored.
+BEATING=""; BEAT_STEP=""; TICKER=""
+beat() {  # beat <step> [--done <rc>]
+  [ -n "$BEATING" ] || return 0
+  BEAT_STEP="$1"; shift
+  [ -n "${TD:-}" ] && [ -d "$TD" ] && printf '%s' "$BEAT_STEP" > "$TD/beat-step" 2>/dev/null
+  "$BOARD" merge-turn beat --lane "$LANE" --prs "$PR" --step "$BEAT_STEP" "$@" >/dev/null 2>&1 || true
+}
+beat_start() {  # after step T took the turn
+  BEATING=1
+  beat T
+  local parent=$$
+  # The ticker checks its parent before each beat: a parent killed with no
+  # trap leaves no ticker beating for it.
+  ( while sleep "${PR_MERGE_BEAT_S:-60}"; do
+      kill -0 "$parent" 2>/dev/null || exit 0
+      "$BOARD" merge-turn beat --lane "$LANE" --prs "$PR" --step "$(cat "$TD/beat-step" 2>/dev/null)" >/dev/null 2>&1
+    done ) >/dev/null 2>&1 </dev/null &
+  TICKER=$!
+}
+beat_end() {  # beat_end <rc>, from the EXIT trap
+  [ -n "$TICKER" ] && kill "$TICKER" 2>/dev/null
+  [ -n "$BEATING" ] || return 0
+  beat "${BEAT_STEP:-T}" --done "$1"
+}
 note() { printf '        %s\n' "$*"; }
 finish() {  # finish <LANDED|STOP|INSTRUMENT> <why>
   local verdict="$1" why="$2" line
@@ -409,7 +442,7 @@ fi
 # mktemp here is itself a pre-flight INSTRUMENT, routed the same way.
 TD="$(mktemp -d "${TMPDIR:-/tmp}/pr-merge-land.XXXXXX")" || instrument "mktemp failed"
 NOTED=""
-trap 'rm -rf "$TD"' EXIT
+trap 'beat_end $?; rm -rf "$TD"' EXIT
 
 NOTES_READ=""; RESUME=""; SETTLE_OK=""; LANE=""; BRING_FORWARD=""; GATES=(); NOCI=""; PR_FILES_CUT=""; GEN=""
 unset PR_FILES
@@ -485,7 +518,7 @@ if [ -n "$LANE" ]; then
   # print a carriage return, so it is trimmed.
   TURN="$(tr -d '\r' <"$TD/turn.out" | sed '/^[[:space:]]*$/d' | tail -n 1)"
   case "$tn" in
-    0) ;;
+    0) beat_start ;;
     1) stop "the merge turn is not this lane's (${TURN:-no turn line}); this run made no write" ;;
     *) instrument "board.py merge-turn exited $tn: ${TURN:-$(head -n 1 "$TD/turn.err")}" ;;
   esac

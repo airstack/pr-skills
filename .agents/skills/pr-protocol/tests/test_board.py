@@ -1413,3 +1413,152 @@ def test_the_seats_read_a_take_by_its_exit_code():
     assert "Decide by its exit code" in board_mode and "2 (`REFUSED` or `INSTRUMENT`)" in board_mode
     harness = (SKILL / "references" / "harness.md").read_text(encoding="utf-8")
     assert "Trim each line before you match it" in harness
+
+
+def queued_lanes(world):
+    return [l.split("|")[2] for l in lines(world.run("merge-turn", "show"), "MERGE-QUEUE")]
+
+
+def test_leave_takes_a_queued_lane_out_and_prints_the_queue(world):
+    # #48: a lane yields its place without editing the queue file by hand.
+    world.run("merge-turn", "take", "--lane", "a", env=A)
+    world.run("merge-turn", "take", "--lane", "b", env=B)
+    world.run("merge-turn", "take", "--lane", "c", env=C)
+    left = world.run("merge-turn", "leave", "--lane", "b", env=B)
+    assert left.returncode == 0
+    assert left.stdout.splitlines()[0] == "MERGE-TURN|left|lane=b"
+    assert lines(left, "MERGE-QUEUE")[0].startswith("MERGE-QUEUE|1|lane=c|")
+    # The release now passes the turn to c, not to b.
+    assert world.run("merge-turn", "release", env=A).stdout.strip() == "MERGE-TURN|released|lane=a|to=c"
+
+
+def test_leave_when_not_queued_is_a_clear_no_op(world):
+    world.run("merge-turn", "take", "--lane", "a", env=A)
+    out = world.run("merge-turn", "leave", "--lane", "b", env=B)
+    assert out.returncode == 0
+    assert out.stdout.splitlines() == ["MERGE-TURN|not-queued|lane=b", "MERGE-QUEUE|none"]
+
+
+def test_leave_while_holding_the_turn_is_refused(world):
+    world.run("merge-turn", "take", "--lane", "a", env=A)
+    world.run("merge-turn", "take", "--lane", "b", env=B)
+    out = world.run("merge-turn", "leave", "--lane", "a", env=A)
+    assert out.returncode == 1
+    assert out.stdout.splitlines()[0] == "MERGE-TURN|holding|lane=a|release first"
+    assert world.run("merge-turn", "show").stdout.startswith("MERGE-TURN|held|lane=a|")
+    # A turn passed to the queue's head and not yet taken is held too.
+    world.run("merge-turn", "release", env=A)
+    assert world.run("merge-turn", "leave", "--lane", "b", env=B).returncode == 1
+
+
+def test_leave_and_yield_need_a_lane(world):
+    assert world.run("merge-turn", "leave").returncode == 2
+    assert world.run("merge-turn", "yield", "--lane", "b").stdout.strip() == "REFUSED|merge-turn yield needs --to"
+
+
+def test_yield_moves_a_lane_behind_another_and_a_wait_keeps_the_new_place(world):
+    world.run("merge-turn", "take", "--lane", "a", env=A)
+    world.run("merge-turn", "take", "--lane", "b", env=B)
+    world.run("merge-turn", "take", "--lane", "c", env=C)
+    world.run("merge-turn", "take", "--lane", "d", env={"AOS_AGENT": "co-d[r|m:e]@box"})
+    out = world.run("merge-turn", "yield", "--lane", "b", "--to", "c", env=B)
+    assert out.returncode == 0
+    assert out.stdout.splitlines()[0] == "MERGE-TURN|yielded|lane=b|to=c|queued=2"
+    assert queued_lanes(world) == ["lane=c", "lane=b", "lane=d"]
+    # b's running wait polls again: it keeps the place the yield gave it.
+    world.run("merge-turn", "wait", "--lane", "b", "--timeout-m", "0", env=B)
+    assert queued_lanes(world) == ["lane=c", "lane=b", "lane=d"]
+    # Moving up works too: d goes just after c.
+    world.run("merge-turn", "yield", "--lane", "d", "--to", "c")
+    assert queued_lanes(world) == ["lane=c", "lane=d", "lane=b"]
+
+
+def test_yield_refusals(world):
+    world.run("merge-turn", "take", "--lane", "a", env=A)
+    world.run("merge-turn", "take", "--lane", "b", env=B)
+    world.run("merge-turn", "take", "--lane", "c", env=C)
+    for args, line in [
+        (("--lane", "a", "--to", "b"), "MERGE-TURN|holding|lane=a|release first"),
+        (("--lane", "x", "--to", "b"), "MERGE-TURN|not-queued|lane=x"),
+        (("--lane", "b", "--to", "x"), "MERGE-TURN|not-queued|lane=x"),
+        (("--lane", "b", "--to", "b"), "MERGE-TURN|refused|lane=b|to=b|same lane"),
+    ]:
+        out = world.run("merge-turn", "yield", *args)
+        assert out.returncode == 1, args
+        assert out.stdout.splitlines()[0] == line
+    assert queued_lanes(world) == ["lane=b", "lane=c"]
+
+
+def test_yield_keeps_main_red_fixes_ahead(world):
+    world.run("merge-turn", "take", "--lane", "a", env=A)
+    world.run("merge-turn", "take", "--lane", "b", "--main-red-fix", env=B)
+    world.run("merge-turn", "take", "--lane", "c", "--main-red-fix", env=C)
+    world.run("merge-turn", "take", "--lane", "d", env={"AOS_AGENT": "co-d[r|m:e]@box"})
+    world.run("merge-turn", "take", "--lane", "e", env={"AOS_AGENT": "co-e[r|m:e]@box"})
+    out = world.run("merge-turn", "yield", "--lane", "b", "--to", "d")
+    assert out.returncode == 1
+    assert out.stdout.splitlines()[0] == "MERGE-TURN|refused|lane=b|to=d|a main-red fix stays ahead"
+    # An unflagged lane behind a flagged one goes behind every flagged one.
+    assert world.run("merge-turn", "yield", "--lane", "e", "--to", "b").stdout.splitlines()[0] == (
+        "MERGE-TURN|yielded|lane=e|to=b|queued=3")
+    assert queued_lanes(world) == ["lane=b", "lane=c", "lane=e", "lane=d"]
+    world.run("merge-turn", "yield", "--lane", "b", "--to", "c")
+    assert queued_lanes(world) == ["lane=c", "lane=b", "lane=e", "lane=d"]
+
+
+def beat(world, *extra, now=NOW, lane="a"):
+    return world.run("merge-turn", "beat", "--lane", lane, "--prs", "20", "--step", "4b", *extra, now=now)
+
+
+def test_show_prints_the_holders_land_run(world):
+    # #47: the coordinator sees whether its merger's land is alive.
+    world.run("merge-turn", "take", "--lane", "a", "--prs", "20", env=A, now="2026-11-13T21:50:00Z")
+    assert not lines(world.run("merge-turn", "show"), "LAND")
+    assert beat(world, now="2026-11-13T21:59:00Z").returncode == 0
+    assert lines(world.run("merge-turn", "show"), "LAND") == ["LAND|lane=a|pr=20|step=4b|state=live|beat_m=1"]
+    assert lines(world.run("merge-turn", "show", now="2026-11-13T22:05:00Z"), "LAND") == [
+        "LAND|lane=a|pr=20|step=4b|state=dead|beat_m=6"]
+    beat(world, "--done", "1", now="2026-11-13T22:05:00Z")
+    assert lines(world.run("merge-turn", "show", now="2026-11-13T22:05:00Z"), "LAND") == [
+        "LAND|lane=a|pr=20|step=4b|state=done|beat_m=0|rc=1"]
+
+
+def test_a_dead_land_run_frees_the_turn(world):
+    # #47: the land's thread settled and killed it; the PR never merged, so
+    # the grace never starts. The turn frees AOS_LAND_DEAD_M after the last beat.
+    world.run("merge-turn", "take", "--lane", "a", "--prs", "20", env=A, now="2026-11-13T21:00:00Z")
+    world.run("merge-turn", "take", "--lane", "a", "--renew", env=MERGER, now="2026-11-13T21:01:00Z")
+    beat(world, now="2026-11-13T21:20:00Z")
+    world.run("merge-turn", "take", "--lane", "b", env=B, now="2026-11-13T21:21:00Z")
+    assert "|free=no" in world.run("merge-turn", "show", now="2026-11-13T21:29:00Z").stdout
+    assert "|free=yes" in world.run("merge-turn", "show", now="2026-11-13T21:30:00Z").stdout
+    assert world.run("merge-turn", "take", "--lane", "b", env=B, now="2026-11-13T21:30:00Z").returncode == 0
+    # b's fresh turn drops a's old record; b's own record starts empty.
+    assert not lines(world.run("merge-turn", "show", now="2026-11-13T21:30:00Z"), "LAND")
+
+
+def test_a_finished_or_live_land_never_frees_the_turn(world):
+    world.run("merge-turn", "take", "--lane", "a", "--prs", "20", env=A, now="2026-11-13T21:00:00Z")
+    beat(world, "--done", "1", now="2026-11-13T21:05:00Z")
+    assert "|free=no" in world.run("merge-turn", "show").stdout
+    beat(world, now="2026-11-13T21:59:00Z")
+    assert "|free=no" in world.run("merge-turn", "show").stdout
+
+
+def test_a_dead_run_after_a_renewal_waits_out_the_renewal(world):
+    world.run("merge-turn", "take", "--lane", "a", "--prs", "20", env=A, now="2026-11-13T21:00:00Z")
+    beat(world, now="2026-11-13T21:30:00Z")
+    world.run("merge-turn", "take", "--lane", "a", env=A, now="2026-11-13T21:55:00Z")
+    assert "|free=no" in world.run("merge-turn", "show").stdout
+
+
+def test_the_sweep_flags_a_held_turn_with_no_land_running(world):
+    world.run("merge-turn", "take", "--lane", "a", "--prs", "20", env=A, now="2026-11-13T21:30:00Z")
+    assert not [l for l in lines(world.run("sweep", now="2026-11-13T21:45:00Z"), "STALL") if "merge-turn" in l]
+    assert [l for l in lines(world.run("sweep", now="2026-11-13T21:50:00Z"), "STALL") if "merge-turn" in l] == [
+        "STALL|merge-turn|LAND-NONE|lane=a|pr=none|step=none|idle_m=20"]
+    beat(world, now="2026-11-13T21:55:00Z")
+    assert not [l for l in lines(world.run("sweep", now="2026-11-13T21:56:00Z"), "STALL") if "merge-turn" in l]
+    beat(world, "--done", "1", now="2026-11-13T21:56:00Z")
+    assert [l for l in lines(world.run("sweep", now="2026-11-13T22:16:00Z"), "STALL") if "merge-turn" in l] == [
+        "STALL|merge-turn|LAND-DONE|lane=a|pr=20|step=4b|idle_m=20"]
