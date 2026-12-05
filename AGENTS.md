@@ -35,5 +35,7 @@ the target repo, and the `AGENTS.md` the skills cite is the target repo's own.
 1. Merge the PR to `main` after its CI passes.
 2. On `main`, tag with an annotated tag: `git tag -a vX.Y.Z -m "vX.Y.Z: <one-line summary> (#<issues>)"`, and
    push the tag. There is no version file and no changelog: the tag message is the release note.
+   `.github/workflows/release.yml` then makes the GitHub release page: the tag message, the commits since the
+   previous `v*` tag (`.github/scripts/release-notes.sh`), and a compare link. Check that the page exists.
 3. Tags never move. A fix after a tag is a new patch version.
 4. A target repo moves to the new tag with `aos-skills-update.py --tag vX.Y.Z`.
