@@ -96,7 +96,7 @@ def normalize(line: str) -> str | None:
         age = _field(parts, "age_m")
         return f"ORPHAN|{parts[1]}|{'due' if age is not None and age >= ORPHAN_DUE_M else 'young'}"
     if kind == "STALL":
-        keep = [p for p in parts[1:] if not p.startswith("flag_age_m=")]
+        keep = [p for p in parts[1:] if not p.startswith(("flag_age_m=", "idle_m="))]
         age = _field(parts, "flag_age_m")
         if len(parts) > 2 and parts[2] == "REVIEW" and age is not None and age >= REVIEW_LONG_M:
             keep.append("long")

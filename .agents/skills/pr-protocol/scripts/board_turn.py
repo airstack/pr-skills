@@ -17,6 +17,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from board_core import (  # noqa: E402 — after the path insert: -I and -P drop the script directory
     gh_json,
     home,
+    land_line,
+    land_path,
+    land_state,
     iso,
     locked,
     main_red_line,
@@ -24,6 +27,7 @@ from board_core import (  # noqa: E402 — after the path insert: -I and -P drop
     now,
     parse_iso,
     queue_lines,
+    read_land,
     read_main_red,
     read_queue,
     read_turn,
@@ -60,13 +64,22 @@ def turn_free(cur: dict | None) -> bool:
     in minutes, not at the stale timeout. A turn passed to the queue's head
     frees AOS_MERGE_TURN_TAKE_M minutes after the pass when the head never
     took it, so a dead head holds the other lanes minutes, not the stale
-    timeout. The head's take renews the turn, which clears the mark."""
+    timeout. The head's take renews the turn, which clears the mark. A turn
+    whose land run died frees AOS_LAND_DEAD_M minutes after its last beat
+    and its last renewal (#47)."""
     if not cur:
         return True
     age = minutes_since(cur["at"])
     if age >= int(os.environ.get("AOS_MERGE_TURN_M", "120")):
         return True
     if cur.get("passed") and age >= int(os.environ.get("AOS_MERGE_TURN_TAKE_M", "10")):
+        return True
+    # #47: the holder's land run died (its thread settled and took the
+    # process with it) and nobody renewed since. Free it; a merger that is
+    # still alive gets MERGE-TURN|lost at its next renewal and merges nothing.
+    dead_m = int(os.environ.get("AOS_LAND_DEAD_M", "10"))
+    rec = read_land(cur["lane"])
+    if land_state(rec) == "dead" and minutes_since(rec["at"]) >= dead_m and age >= dead_m:
         return True
     grace = int(os.environ.get("AOS_MERGE_TURN_GRACE_M", "15"))
     if age < grace:
@@ -99,6 +112,7 @@ def pass_turn(queue: list[dict]) -> str:
         path.unlink(missing_ok=True)
         return ""
     head = queue.pop(0)
+    land_path(head["lane"]).unlink(missing_ok=True)
     write_turn(
         head["lane"], head["agent"], head.get("thread", ""), head.get("prs", []), passed=True, p0=bool(head.get("p0"))
     )
@@ -222,8 +236,69 @@ def take_turn(args) -> tuple[int, str]:
             return 1, f"MERGE-TURN|queued|head={queue[0]['lane']}|queued={pos}"
         prs = queue.pop(0).get("prs", prs)
         save_queue(queue)
+    # A fresh turn: a land record from the lane's last turn says nothing about this one.
+    land_path(args.lane).unlink(missing_ok=True)
     write_turn(args.lane, me, os.environ.get("T3CODE_THREAD_ID", ""), prs, p0=p0)
     return 0, f"MERGE-TURN|taken|lane={args.lane}"
+
+
+def holds_turn(cur: dict | None, lane: str) -> bool:
+    """The lane holds the turn, or it was passed to the lane and not yet taken."""
+    return bool(cur) and not turn_free(cur) and cur["lane"] == lane
+
+
+def leave_queue(args) -> tuple[int, str]:
+    """#48: a lane gives up its place in the queue (the director asked it to
+    yield). A lane that holds the turn is refused: it releases, which passes
+    the turn on. Stop the lane's `wait` first: its next poll queues it again,
+    at the back."""
+    cur, queue = read_turn(), read_queue()
+    if holds_turn(cur, args.lane):
+        return 1, f"MERGE-TURN|holding|lane={args.lane}|release first"
+    if not any(r["lane"] == args.lane for r in queue):
+        return 0, f"MERGE-TURN|not-queued|lane={args.lane}"
+    save_queue([r for r in queue if r["lane"] != args.lane])
+    return 0, f"MERGE-TURN|left|lane={args.lane}"
+
+
+def yield_place(args) -> tuple[int, str]:
+    """#48: move lane x to just after lane y in the queue, so a more urgent
+    batch lands first. A running `wait` of x keeps its new place: a repeat
+    request keeps its place. Flagged requests (--main-red-fix) stay ahead of
+    unflagged ones: an unflagged x goes after every flagged request too, and
+    a flagged x never goes behind an unflagged y (refused)."""
+    cur, queue = read_turn(), read_queue()
+    if args.lane == args.to:
+        return 1, f"MERGE-TURN|refused|lane={args.lane}|to={args.to}|same lane"
+    if holds_turn(cur, args.lane):
+        return 1, f"MERGE-TURN|holding|lane={args.lane}|release first"
+    me = next((r for r in queue if r["lane"] == args.lane), None)
+    if me is None:
+        return 1, f"MERGE-TURN|not-queued|lane={args.lane}"
+    them = next((r for r in queue if r["lane"] == args.to), None)
+    if them is None:
+        return 1, f"MERGE-TURN|not-queued|lane={args.to}"
+    if me.get("p0") and not them.get("p0"):
+        return 1, f"MERGE-TURN|refused|lane={args.lane}|to={args.to}|a main-red fix stays ahead"
+    queue.remove(me)
+    at = queue.index(them) + 1
+    if not me.get("p0"):
+        at = max(at, _p0_slot(queue))
+    queue.insert(at, me)
+    save_queue(queue)
+    return 0, f"MERGE-TURN|yielded|lane={args.lane}|to={args.to}|queued={at + 1}"
+
+
+def land_beat(args) -> int:
+    """#47: `pr-merge-land.sh --lane` says it is alive: at each step, every
+    AOS_LAND_BEAT_S seconds between, and `--done <rc>` on its way out. A
+    beat never fails a land: it prints nothing and exits 0 once written."""
+    rec = {"lane": args.lane, "pr": args.prs or "", "step": args.step or "", "at": iso(now())}
+    if args.done is not None:
+        rec["done"] = args.done
+    with locked():
+        write_atomic(land_path(args.lane), json.dumps(rec))
+    return 0
 
 
 def merge_turn(args) -> int:
@@ -251,10 +326,27 @@ def merge_turn(args) -> int:
             mark = read_main_red()
             if mark:
                 print(main_red_line(mark))
+            # #47: the holder's land run, when one ran in this turn. Last, so the lines above keep their places.
+            rec = read_land(cur["lane"]) if cur else None
+            if rec:
+                print(land_line(rec))
         return 0
-    if args.op in ("take", "wait") and not args.lane:
-        print("REFUSED|merge-turn take and wait need --lane")
+    if args.op in ("take", "wait", "leave", "yield", "beat") and not args.lane:
+        print(f"REFUSED|merge-turn {args.op} needs --lane")
         return 2
+    if args.op == "yield" and not args.to:
+        print("REFUSED|merge-turn yield needs --to")
+        return 2
+    if args.op == "beat":
+        return land_beat(args)
+    if args.op in ("leave", "yield"):
+        # No settle: a reorder never passes the turn. Exit 1 is a refusal.
+        with locked():
+            rc, line = (leave_queue if args.op == "leave" else yield_place)(args)
+            print(line)
+            for q in queue_lines(read_queue()):
+                print(q)
+        return rc
     if args.op == "take":
         with locked():
             rc, line = take_turn(args)
@@ -345,8 +437,11 @@ def add_parser(sub) -> None:
         "--force", action="store_true", help="clear without AOS_SKILL=pr-director (no live director); never set"
     )
     s = sub.add_parser("merge-turn")
-    s.add_argument("op", choices=["take", "wait", "release", "show"])
+    s.add_argument("op", choices=["take", "wait", "release", "show", "leave", "yield", "beat"])
+    s.add_argument("--step", help="beat: the land step now running")
+    s.add_argument("--done", type=int, help="beat: the land run ended with this exit code")
     s.add_argument("--lane")
+    s.add_argument("--to", help="yield: the lane to move --lane behind in the queue")
     s.add_argument("--prs", help="comma-joined PR numbers this turn lands")
     s.add_argument("--force", action="store_true", help="release another seat's turn (a dead holder)")
     s.add_argument(

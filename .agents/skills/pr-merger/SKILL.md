@@ -37,6 +37,17 @@ Merge rules: `docs/agents/pr-merge.md`, "Merge economy". The script reads each P
 
 Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
 
+- **Never end your turn while it runs (#47).** Run it in the foreground, one call per PR. A thread that settles
+  kills its background tasks: the run dies with no `RESULT:` line, and your lane holds the merge turn with
+  nothing running. A call that can outlast the harness's foreground limit (a CI wait, a gate): run it in the
+  background and wait for it in the same turn with the harness's background wait (T3: `t3_background_wait` with
+  its task id). Never report "will continue" with a run still going.
+  - A run that died (no `RESULT:` line): run it again. When it had passed `STEP 2` (a bring-forward), add
+    `--resume`.
+  - With `--lane`, the script beats the lane's land record at each step and every 60 seconds, and marks it done on
+    exit. `board.py merge-turn show` prints it as `LAND|lane=<x>|pr=<p>|step=<s>|state=live|dead|done|...`. A run
+    killed with no exit is `dead`, and its turn frees 10 minutes (`AOS_LAND_DEAD_M`) after its last beat.
+
 - **Default (as is):** it checks READY on the signoff head and `mergeable`, then merges pinned to that head. It runs
   no `update-branch`, verify or `ci-signoff`. On `CONFLICTING` it posts the reopen. A PR that changes a generated
   file on a signoff head without its base tip STOPs with no reopen (`docs/agents/pr-merge.md`, "Merge economy", the

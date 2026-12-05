@@ -403,3 +403,12 @@ def test_the_collision_matrix_is_cached_by_heads_and_only_when_whole(world):
 def test_a_lane_whose_queue_runs_low_wakes_once_not_per_count():
     assert board_watch.normalize("QUEUE-LOW|a|queued=1") == board_watch.normalize("QUEUE-LOW|a|queued=0")
     assert board_watch.normalize("QUEUE-LOW|a|queued=0") == "QUEUE-LOW|a"
+
+
+def test_a_merge_turn_stall_wakes_once_not_each_minute():
+    # #47: idle_m grows each sweep; the stall is one wake.
+    n = board_watch.normalize
+    assert n("STALL|merge-turn|LAND-NONE|lane=a|pr=none|step=none|idle_m=20") == (
+        n("STALL|merge-turn|LAND-NONE|lane=a|pr=none|step=none|idle_m=31")
+    )
+    assert n("STALL|merge-turn|LAND-DONE|lane=a|pr=20|step=7|idle_m=20") == "STALL|merge-turn|LAND-DONE|lane=a|pr=20|step=7"

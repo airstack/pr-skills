@@ -57,6 +57,28 @@ PR merged or closed, when no renewal came in those 15 minutes either. A turn pas
 (`AOS_MERGE_TURN_TAKE_M`) after the pass when the head never takes it. Older than 120 minutes is stale, and so is a
 queued request; the director releases a dead holder's turn with `--force`.
 
+**The land heartbeat (#47).** `pr-merge-land.sh --lane <x>` beats the lane's land record
+(`board.py merge-turn beat`) at each step and every 60 seconds (`PR_MERGE_BEAT_S`), and marks it done on exit.
+`merge-turn show` prints `LAND|lane=<x>|pr=<p>|step=<s>|state=<live|dead|done>|beat_m=<m>[|rc=<n>]` after the other
+lines. `dead` is a run with no beat for 3 minutes (`AOS_LAND_STALE_M`) and no done mark: the harness killed it (a
+settled thread takes its background tasks). Such a turn frees 10 minutes (`AOS_LAND_DEAD_M`) after the last beat,
+when no renewal came since; a merger still alive reads `MERGE-TURN|lost` at its next renewal and merges nothing. A
+fresh take or pass drops the lane's old record. The sweep prints `STALL|merge-turn|LAND-<NONE|DONE|DEAD>|lane=<x>|
+pr=<p>|step=<s>|idle_m=<m>` when the turn is held, no run is live, and nothing beat or renewed for 20 minutes
+(`AOS_LAND_IDLE_M`).
+
+**Reorder the queue (#48).** Never edit the queue file by hand. Both commands work under the board lock, print the
+queue after, and never pass the turn:
+
+- `board.py merge-turn yield --lane <x> --to <y>`: moves lane x to just after lane y. Use it when the director asks
+  a lane to let a more urgent batch land first. The lane's running `wait` keeps its new place. A `--main-red-fix`
+  request never goes behind one without the flag (exit 1, `refused`). Exit 0 `yielded`; exit 1 `holding`,
+  `not-queued` or `refused`.
+- `board.py merge-turn leave --lane <x>`: takes the lane out of the queue. Stop the lane's `wait` first: its next
+  poll queues it again, at the back. Exit 0 `left`, or `not-queued` (nothing to do); exit 1 `holding`.
+- A lane that holds the turn (or was passed it) gets `MERGE-TURN|holding|lane=<x>|release first` (exit 1). Release
+  the turn instead: the release passes it to the queue's head.
+
 **Main is red.** `board.py main-red set --note <why>|clear|show`: the director's mark that main is red (one owner, so
 no two seats make conflicting calls). Set and clear need `AOS_SKILL=pr-director`. While it is set:
 

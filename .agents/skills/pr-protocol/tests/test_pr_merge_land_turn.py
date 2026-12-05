@@ -233,3 +233,76 @@ def test_a_lost_turn_before_the_merge_still_says_lost(land):
                                board=(0, "MERGE-TURN|taken|lane=apps"), board_late=(1, lost))
     assert proc.returncode == 1, out
     assert "not this lane's any more" in _result(out) and lost in _result(out), out
+
+
+def _beats(tmp_path):
+    p = tmp_path / "calls.log.beats"
+    return p.read_text().splitlines() if p.exists() else []
+
+
+def test_a_lane_run_beats_each_step_and_marks_done_on_exit(land, tmp_path):
+    # #47: the lane's land record says the run is alive, and when it ended.
+    proc, out, calls, _ = land("--lane", "apps", as_is=True, status=AS_IS, board=(0, "MERGE-TURN|taken|lane=apps"))
+    assert proc.returncode == 0, out
+    beats = _beats(tmp_path)
+    assert beats[0] == "merge-turn beat --lane apps --prs 7 --step T", beats
+    assert "merge-turn beat --lane apps --prs 7 --step 6" in beats, beats
+    assert beats[-1].endswith("--done 0"), beats
+    assert not [c for c in calls if "beat" in c], "a beat is no turn read"
+
+
+def test_a_stop_after_the_take_marks_done_with_its_code(land, tmp_path):
+    proc, out, _, _ = land("--lane", "apps", as_is=True, status=[_status(ready="no open findings")],
+                           board=(0, "MERGE-TURN|taken|lane=apps"))
+    assert proc.returncode == 1, out
+    assert _beats(tmp_path)[-1].endswith("--done 1"), _beats(tmp_path)
+
+
+def test_no_beat_without_the_turn_or_without_a_lane(land, tmp_path):
+    land("--lane", "apps", as_is=True, status=AS_IS, board=(1, "MERGE-TURN|lost|lane=apps|now=free"))
+    assert _beats(tmp_path) == []
+    land(as_is=True, status=AS_IS, board=(0, "MERGE-TURN|free"))
+    assert _beats(tmp_path) == []
+
+
+def test_the_ticker_beats_a_long_step_and_dies_with_a_killed_run(land, tmp_path):
+    # A slow verify (step 4) stands in for a gate. Killed with no trap (the
+    # harness settling the thread): no done mark, and the ticker stops.
+    import os
+    import signal
+    import subprocess
+    import time
+
+    slow = tmp_path / "slow-verify"
+    slow.write_text("#!/usr/bin/env bash\nsleep 30\n")
+    slow.chmod(0o755)
+    captured = {}
+    real_run = subprocess.run
+
+    def popen_instead(cmd, **kw):
+        kw.pop("capture_output", None)
+        kw.pop("text", None)
+        env = dict(kw.pop("env"), PR_MERGE_BEAT_S="0.1")
+        captured["p"] = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                         start_new_session=False, **kw)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    subprocess.run = popen_instead
+    try:
+        land("--lane", "apps", board=(0, "MERGE-TURN|taken|lane=apps"), verify_cmd=str(slow),
+             status=[_status(), _status()])
+    finally:
+        subprocess.run = real_run
+    p = captured["p"]
+    deadline = time.time() + 20
+    while time.time() < deadline and sum("--step 4" in b for b in _beats(tmp_path)) < 3:
+        time.sleep(0.1)
+    assert sum("--step 4" in b for b in _beats(tmp_path)) >= 3, _beats(tmp_path)
+    os.kill(p.pid, signal.SIGKILL)
+    p.wait()
+    time.sleep(0.5)
+    n = len(_beats(tmp_path))
+    time.sleep(0.5)
+    assert len(_beats(tmp_path)) == n, "the ticker stopped with its parent"
+    assert not [b for b in _beats(tmp_path) if "--done" in b]
+    subprocess.run(["pkill", "-f", str(slow)], check=False)
