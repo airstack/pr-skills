@@ -94,7 +94,7 @@ check and label names must have none.
 | `AOS_WORKTREES_WARN_DIR` | optional: the worktree root `worktree-size.sh` measures; default `~/.t3/worktrees` |
 | `AOS_WORKTREES_WARN_GIB` | optional: its size limit in GiB; over it, one `WARN|worktrees|` line on stderr; `0` = off; default `50` |
 | `AOS_THREAD_TITLES` | optional: `template` (default, from `board.py title`) or `generate` (T3 regenerates after the first answer) |
-| `AOS_REPORTS_DIR` | optional: `aos-reports.py` store; default `$AOS_DIR/reports` (machine-local) |
+| `AOS_REPORTS_DIR` | optional: the report store of `aos-reports.py` and pr-report (its `pr-reports/` folder); default `$AOS_DIR/reports` (machine-local) |
 | `AOS_PRUNE_DAYS` | optional: `aos-prune.py` deletes a closed PR's workspace and an issue brief this many days after their newest file; default 7 |
 | `AOS_SESSION_REPORTS` | optional: roles owing a session report, e.g. `pr-director pr-coordinator`; `t3-thread.py done` refuses them until it exists |
 | `AOS_HEAVY_RECIPES` | optional: whole-suite `just` recipes pr-session-analyze counts; default `test test-all` |
