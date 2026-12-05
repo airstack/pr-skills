@@ -66,9 +66,13 @@ def turn_free(cur: dict | None) -> bool:
     took it, so a dead head holds the other lanes minutes, not the stale
     timeout. The head's take renews the turn, which clears the mark. A turn
     whose land run died frees AOS_LAND_DEAD_M minutes after its last beat
-    and its last renewal (#47)."""
+    and its last renewal (#47). A turn whose land run is live never frees,
+    whatever its age (#58): a take under it costs the holder's PR a refresh."""
     if not cur:
         return True
+    rec = read_land(cur["lane"])
+    if land_state(rec) == "live":
+        return False
     age = minutes_since(cur["at"])
     if age >= int(os.environ.get("AOS_MERGE_TURN_M", "120")):
         return True
@@ -78,7 +82,6 @@ def turn_free(cur: dict | None) -> bool:
     # process with it) and nobody renewed since. Free it; a merger that is
     # still alive gets MERGE-TURN|lost at its next renewal and merges nothing.
     dead_m = int(os.environ.get("AOS_LAND_DEAD_M", "10"))
-    rec = read_land(cur["lane"])
     if land_state(rec) == "dead" and minutes_since(rec["at"]) >= dead_m and age >= dead_m:
         return True
     grace = int(os.environ.get("AOS_MERGE_TURN_GRACE_M", "15"))
@@ -291,7 +294,7 @@ def yield_place(args) -> tuple[int, str]:
 
 def land_beat(args) -> int:
     """#47: `pr-merge-land.sh --lane` says it is alive: at each step, every
-    AOS_LAND_BEAT_S seconds between, and `--done <rc>` on its way out. A
+    PR_MERGE_BEAT_S seconds between, and `--done <rc>` on its way out. A
     beat never fails a land: it prints nothing and exits 0 once written."""
     rec = {"lane": args.lane, "pr": args.prs or "", "step": args.step or "", "at": iso(now())}
     if args.done is not None:
@@ -337,6 +340,13 @@ def merge_turn(args) -> int:
     if args.op == "yield" and not args.to:
         print("REFUSED|merge-turn yield needs --to")
         return 2
+    if args.op == "release" and args.to:
+        # #58: a release passes the turn to the queue's head only. It never
+        # took --to, and a silent ignore handed the turn to the wrong lane.
+        print(
+            "REFUSED|merge-turn release takes no --to; run `yield --lane <y> --to <x>` first to put x ahead, then release"
+        )
+        return 2
     if args.op == "beat":
         return land_beat(args)
     if args.op in ("leave", "yield"):
@@ -371,6 +381,16 @@ def merge_turn(args) -> int:
             return 0
         if cur["agent"] != os.environ.get("AOS_AGENT", "unknown") and not args.force:
             print(f"MERGE-TURN|not-yours|agent={cur['agent']}")
+            return 1
+        # #58: a release under a live land run makes that run stop with
+        # "turn lost" at its next renewal, and its PR needs a refresh. A dead
+        # run frees the turn by itself (turn_free), so no flag overrides this.
+        rec = read_land(cur["lane"])
+        if land_state(rec) == "live":
+            print(
+                f"MERGE-TURN|land-live|lane={cur['lane']}|pr={rec.get('pr') or 'none'}"
+                f"|step={rec.get('step') or 'none'}|beat_m={minutes_since(rec['at'])}|retry when it ends"
+            )
             return 1
         to = pass_turn(queue)
         print(f"MERGE-TURN|released|lane={cur['lane']}" + (f"|to={to}" if to else ""))

@@ -52,7 +52,9 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
   no `update-branch`, verify or `ci-signoff`. On `CONFLICTING` it posts the reopen. A PR that changes a generated
   file on a signoff head without its base tip STOPs with no reopen when the base changed a generated path or a
   generator input since that head's merge base (#52) (`docs/agents/pr-merge.md`, "Merge economy", the
-  generated-file rule): report it.
+  generated-file rule): report it. With `AOS_GENERATED_CI=yes` (#56) it does not stop there: it brings the PR
+  forward, and the CI run on the merged head decides. A STOP at `STEP 5b` in that mode says to re-run with
+  `--resume`: do that, with no reopen.
 - **`AOS_MERGE_ASIS_CI=yes`:** step 1b decides. As is when every file of the PR matches `AOS_MERGE_NOCI_PATHS`, or
   when the signoff head's CI run is green and the base's new files miss the PR's files and the risk paths. Else it
   brings the PR forward on its own and prints why. Report each PR it brought forward, with that line.
@@ -65,6 +67,9 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
   `update-branch` and on `--resume`. It runs again after a push by `update-branch`, on what that push brought in.
   Report it the same way. When "Merge economy" names a both-sides int check for a base merge,
   run it right before that PR's run and pass its suites as `--gate`.
+- **`--preflight` (#57):** the checks only, with no turn, no write and no post. It prints one line:
+  `PREFLIGHT|<pr>|ok|route=<as-is|bring-forward>[|why=<why>]` (exit 0), `PREFLIGHT|<pr>|stop|<ready|conflict|generated>|<why>`
+  (exit 1) or `PREFLIGHT|<pr>|instrument|<why>` (exit 2). It takes no `--lane` and no `--gate`.
 - **`--gate '<cmd>'`:** only when the owner's signoff requires gates on the merging head (`docs/agents/testing.md`,
   "Full suite and merge gates"), or for a `--bring-forward` as above. A red STOPs with no reopen: report its output.
   Otherwise no local suite.

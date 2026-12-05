@@ -516,7 +516,7 @@ def queue_lines(queue: list[dict]) -> list[str]:
 
 def land_path(lane: str) -> Path:
     """The lane's land record (#47): `pr-merge-land.sh --lane` beats it at
-    each step and every AOS_LAND_BEAT_S seconds while it runs, and marks it
+    each step and every PR_MERGE_BEAT_S seconds while it runs, and marks it
     `done` on exit. A run the harness killed never marks it done."""
     return home() / "board" / f"land-{lane}.json"
 

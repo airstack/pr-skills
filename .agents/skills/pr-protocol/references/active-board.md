@@ -55,7 +55,10 @@ freed turn passes to the queue's head. A `take` or `wait` with `--main-red-fix` 
 ahead of every request without the flag, and `show` marks it `|p0=main-red-fix`. It never takes a held turn. The turn frees itself 15 minutes (`AOS_MERGE_TURN_GRACE_M`) after the last named
 PR merged or closed, when no renewal came in those 15 minutes either. A turn passed to the queue's head frees 10 minutes
 (`AOS_MERGE_TURN_TAKE_M`) after the pass when the head never takes it. Older than 120 minutes is stale, and so is a
-queued request; the director releases a dead holder's turn with `--force`.
+queued request; the director releases a dead holder's turn with `--force`. A turn whose land run is live never frees,
+whatever its age, and a `release` (with `--force` too) under a live run is refused with
+`MERGE-TURN|land-live|lane=<x>|pr=<p>|step=<s>|beat_m=<m>|retry when it ends` (exit 1, #58). A dead run frees the turn
+by itself. `release` takes no `--to` (`REFUSED`, exit 2): reorder with `yield` first.
 
 **The land heartbeat (#47).** `pr-merge-land.sh --lane <x>` beats the lane's land record
 (`board.py merge-turn beat`) at each step and every 60 seconds (`PR_MERGE_BEAT_S`), and marks it done on exit.
