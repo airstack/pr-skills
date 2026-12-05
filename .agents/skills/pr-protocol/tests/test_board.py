@@ -1562,3 +1562,54 @@ def test_the_sweep_flags_a_held_turn_with_no_land_running(world):
     beat(world, "--done", "1", now="2026-11-13T21:56:00Z")
     assert [l for l in lines(world.run("sweep", now="2026-11-13T22:16:00Z"), "STALL") if "merge-turn" in l] == [
         "STALL|merge-turn|LAND-DONE|lane=a|pr=20|step=4b|idle_m=20"]
+
+
+def test_a_live_land_keeps_the_turn_past_the_grace(world):
+    # #58: the turn names a PR that merged long ago, and the next PR's land is
+    # live in a long wait. No take may free the turn under it.
+    world.run("merge-turn", "take", "--lane", "a", "--prs", "20", env=A, now="2026-11-13T21:00:00Z")
+    world.data["pr_state"] = {"20": "MERGED"}
+    world.data["pr_closed"] = {"20": "2026-11-13T21:05:00Z"}
+    beat(world, now="2026-11-13T21:59:00Z")
+    assert "|free=no" in world.run("merge-turn", "show").stdout
+    busy = world.run("merge-turn", "take", "--lane", "b", env=B)
+    assert busy.returncode == 1 and busy.stdout.startswith("MERGE-TURN|busy|lane=a|"), busy.stdout
+    # The run ends: the grace applies again.
+    beat(world, "--done", "0")
+    assert world.run("merge-turn", "take", "--lane", "b", env=B).stdout.strip() == "MERGE-TURN|taken|lane=b"
+
+
+def test_a_release_under_a_live_land_is_refused_even_with_force(world):
+    world.run("merge-turn", "take", "--lane", "a", "--prs", "20", env=A, now="2026-11-13T21:50:00Z")
+    world.run("merge-turn", "take", "--lane", "b", env=B)
+    beat(world, now="2026-11-13T21:59:00Z")
+    for env, extra in ((A, ()), (B, ("--force",))):
+        out = world.run("merge-turn", "release", "--lane", "a", *extra, env=env)
+        assert out.returncode == 1, out.stdout
+        assert out.stdout.strip() == "MERGE-TURN|land-live|lane=a|pr=20|step=4b|beat_m=1|retry when it ends"
+    assert "|lane=a|" in world.run("merge-turn", "show").stdout.splitlines()[0]
+    # A finished run releases as before.
+    beat(world, "--done", "0")
+    assert world.run("merge-turn", "release", "--lane", "a", env=A).stdout.strip() == (
+        "MERGE-TURN|released|lane=a|to=b")
+
+
+def test_a_release_with_to_is_refused_and_names_yield(world):
+    world.run("merge-turn", "take", "--lane", "a", "--prs", "20", env=A)
+    world.run("merge-turn", "take", "--lane", "b", env=B)
+    world.run("merge-turn", "take", "--lane", "c", env=C)
+    out = world.run("merge-turn", "release", "--lane", "a", "--to", "c", env=A)
+    assert out.returncode == 2, out.stdout
+    assert out.stdout.startswith("REFUSED|merge-turn release takes no --to") and "yield" in out.stdout
+    assert "|lane=a|" in world.run("merge-turn", "show").stdout.splitlines()[0]
+
+
+def test_a_hung_land_that_still_beats_frees_at_the_stale_limit(world):
+    # #58 review: the stale limit stays the backstop. A healthy land renews the
+    # turn at its start and before its merge, so only a hung run reaches it.
+    world.run("merge-turn", "take", "--lane", "a", "--prs", "20", env=A, now="2026-11-13T19:59:00Z")
+    world.run("merge-turn", "take", "--lane", "b", env=B, now="2026-11-13T21:00:00Z")
+    beat(world, now="2026-11-13T21:59:00Z")
+    assert "|stale=yes|free=yes" in world.run("merge-turn", "show").stdout
+    out = world.run("merge-turn", "release", "--lane", "a", "--force", env=B)
+    assert out.returncode == 0 and out.stdout.strip() == "MERGE-TURN|released|lane=a|to=b", out.stdout

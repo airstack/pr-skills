@@ -55,7 +55,11 @@ Rules: `docs/agents/pr-merge.md`, "Merge economy" and "Merge turn". Stage 3 chan
 
 1. Collision matrix over your lane only:
    `collision-matrix.sh $(gh pr list --label lane:<x> --limit 200 --json number --jq '.[].number')`.
-2. Before you dispatch the merger: `board.py merge-turn take --lane <x> --prs <a,b>`. Decide by its exit code,
+2. Before you take the turn, run `pr-merge-land.sh <p> --preflight` for each PR of the batch (#57). It takes no
+   turn and writes nothing. A `PREFLIGHT|<p>|stop|...` line: leave that PR out of the batch and route it (a
+   `generated` stop needs a refresh: merge the base, regenerate, run the checks, resolution verify, re-signoff).
+   Do every refresh before the turn, never inside a held turn: a held turn blocks every other lane (#58).
+   Then, before you dispatch the merger: `board.py merge-turn take --lane <x> --prs <a,b>`. Decide by its exit code,
    never by matching the line:
    - 0 (`MERGE-TURN|taken`): dispatch the merger. **Hard rule: dispatch it only on exit 0.** Read the exit code
      first; never dispatch on any other.
@@ -89,7 +93,9 @@ Rules: `docs/agents/pr-merge.md`, "Merge economy" and "Merge turn". Stage 3 chan
      turn frees by itself 10 minutes after its last beat; then `take` again before you dispatch.
    - When the merger reports: `merge-turn release --lane <x>`, unless its STOP line names
      `MERGE-TURN|queued|...|main=red` (your lane is queued; run `wait`). Only you (the taker) or the director
-     releases.
+     releases. A release while the lane's land run is live is refused (`MERGE-TURN|land-live|...`, exit 1, #58):
+     wait for the run to end. Only a stale turn (a hung run) releases with `--force`. `release` takes no `--to`: to hand the turn to a lane other than the queue's head,
+     `yield` the lanes in front of it first.
 3. A `HELD` sweep line: leave it out of every batch.
 4. When the director asks your lane to gate main after a wave, run the gate as "Merge economy" says. Put the
    gate's commit and its result line in your next `lane-report`. A red gate: follow that policy's steps for a red.

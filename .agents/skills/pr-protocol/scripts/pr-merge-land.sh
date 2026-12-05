@@ -2,6 +2,7 @@
 # Land ONE signed-off PR: the pr-merger skill's per-PR loop as a script.
 #
 #   usage: pr-merge-land.sh <pr> [--notes-read] [--bring-forward] [--resume] [--settle-ok] [--gate <cmd>]... [--lane <x>]
+#          pr-merge-land.sh <pr> --preflight [--notes-read] [--bring-forward] [--resume]
 #   env:   AOS_AGENT, AOS_SKILL   — the signature aos-tag.sh signs with
 #
 #   By default a signed-off PR that GitHub reports conflict-free merges AS IT
@@ -19,6 +20,14 @@
 #           here and the merger reports; nothing after this PR lands
 #   exit 2  INSTRUMENT — a read or a write failed, so there is NO answer;
 #           the same distinction aos-status.sh draws, kept on purpose
+#
+#   --preflight (#57): the checks only, before a lane takes the merge turn.
+#   Steps 1, 1b, GitHub's conflict read and the generated-file guard, with no
+#   turn, no write, no post and no handoff line. It prints
+#   `PREFLIGHT|<pr>|ok|route=<as-is|bring-forward>[|why=<why>]` (exit 0),
+#   `PREFLIGHT|<pr>|stop|<ready|conflict|generated>|<why>` (exit 1) or
+#   `PREFLIGHT|<pr>|instrument|<why>` (exit 2), then the RESULT line
+#   (`RESULT: OK` on exit 0).
 #
 # The last line is always `RESULT: LANDED|STOP|INSTRUMENT — <why>`, and every
 # outcome is appended to the batch handoff before it is printed — every
@@ -105,6 +114,11 @@
 #      then passes only a head that holds the base tip, else INSTRUMENT. Step
 #      5b compares again just before the merge (#37): the base can move
 #      during the CI wait, and the merge pins only the head.
+#      TWO OPT-IN MODES (#56): AOS_GENERATED_MATCH=file counts only the
+#      generated files the PR also changes. AOS_GENERATED_CI=yes turns each
+#      guard STOP before step 2 into a bring-forward: the CI run on the merged
+#      head decides, with no seat refresh and no re-signoff. A STOP at step 5b
+#      in that mode asks for a re-run with --resume.
 #
 # THE STEPS, and the reason each is shaped the way it is:
 #
@@ -349,14 +363,20 @@ beat_start() {  # after step T took the turn
   local parent=$$
   # The ticker checks its parent before each beat: a parent killed with no
   # trap leaves no ticker beating for it.
-  ( while sleep "${PR_MERGE_BEAT_S:-60}"; do
+  # TERM stops it between beats, never inside one: bash runs the trap after a
+  # foreground command ends, and `wait` on the sleep returns at once. So
+  # beat_end can wait for it, and no beat lands after the done mark (#58: a
+  # late beat reads as a live run, and a release under it is refused).
+  ( trap 'kill "$!" 2>/dev/null; exit 0' TERM
+    while :; do
+      sleep "${PR_MERGE_BEAT_S:-60}" & wait "$!"
       kill -0 "$parent" 2>/dev/null || exit 0
       "$BOARD" merge-turn beat --lane "$LANE" --prs "$PR" --step "$(cat "$TD/beat-step" 2>/dev/null)" >/dev/null 2>&1
     done ) >/dev/null 2>&1 </dev/null &
   TICKER=$!
 }
 beat_end() {  # beat_end <rc>, from the EXIT trap
-  [ -n "$TICKER" ] && kill "$TICKER" 2>/dev/null
+  [ -n "$TICKER" ] && { kill "$TICKER" 2>/dev/null; wait "$TICKER" 2>/dev/null; }
   [ -n "$BEATING" ] || return 0
   beat "${BEAT_STEP:-T}" --done "$1"
 }
@@ -371,7 +391,14 @@ finish() {  # finish <LANDED|STOP|INSTRUMENT> <why>
   if [ -n "${LABEL_ON:-}" ] && [ "$verdict" != "LANDED" ]; then label_off; fi
   if [ "$verdict" = "LANDED" ] && [ -n "$REAP" ]; then reap; fi
   line="RESULT: $verdict — PR #$PR: $why"
-  if [ -n "${MISINVOKED:-}" ]; then
+  if [ -n "${PREFLIGHT:-}" ]; then
+    # A preflight is no batch outcome: no handoff line, and always one PREFLIGHT line (#57).
+    case "$verdict" in
+      OK) printf 'PREFLIGHT|%s|ok|%s\n' "$PR" "$why" ;;
+      STOP) printf 'PREFLIGHT|%s|stop|%s|%s\n' "$PR" "${PF_RULE:-ready}" "$why" ;;
+      *) printf 'PREFLIGHT|%s|instrument|%s\n' "$PR" "$why" ;;
+    esac
+  elif [ -n "${MISINVOKED:-}" ]; then
     note "not appended to any batch handoff: no batch attempted"
   elif [ -n "$HANDOFF" ]; then
     mkdir -p "$(dirname "$HANDOFF")" 2>/dev/null
@@ -381,7 +408,7 @@ finish() {  # finish <LANDED|STOP|INSTRUMENT> <why>
     note "WARN: no fleet workspace — this outcome is in NO batch handoff"
   fi
   printf '%s\n' "$line"
-  case "$verdict" in LANDED) exit 0 ;; STOP) exit 1 ;; *) exit 2 ;; esac
+  case "$verdict" in LANDED|OK) exit 0 ;; STOP) exit 1 ;; *) exit 2 ;; esac
 }
 reap() {  # remove the worktrees tied to the landed PR: one note line; a failure never changes the verdict
   local out rc log pid dog why
@@ -452,6 +479,7 @@ NOTED=""
 trap 'beat_end $?; rm -rf "$TD"' EXIT
 
 NOTES_READ=""; RESUME=""; SETTLE_OK=""; LANE=""; BRING_FORWARD=""; GATES=(); NOCI=""; PR_FILES_CUT=""; GEN=""
+PREFLIGHT=""; PF_RULE=""; GEN_INPUT=""; GEN_WHY=""; GEN_CI=""; GEN_CI_WHY=""
 unset PR_FILES
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -460,6 +488,7 @@ while [ $# -gt 0 ]; do
     # Only a bring-forward leaves a head to resume from, so --resume takes that path.
     --resume) RESUME=1; BRING_FORWARD=1; shift ;;
     --settle-ok) SETTLE_OK=1; shift ;;
+    --preflight) PREFLIGHT=1; shift ;;
     --lane) [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#-}" = "$2" ] || misinvoked "--lane takes a lane name"; LANE="$2"; shift 2 ;;
     # A value that starts with `-` is the next flag, never a value: taking it drops that flag.
     --gate) [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#-}" = "$2" ] || misinvoked "--gate takes a command"; GATES+=("$2"); shift 2 ;;
@@ -468,7 +497,12 @@ while [ $# -gt 0 ]; do
     *) [ -z "$PR" ] || misinvoked "unexpected argument: $1"; PR="$1"; shift ;;
   esac
 done
-case "$PR" in ''|*[!0-9]*) misinvoked "usage: $ME <pr> [--notes-read] [--bring-forward] [--resume] [--settle-ok] [--gate <cmd>]... [--lane <x>]" ;; esac
+case "$PR" in ''|*[!0-9]*) misinvoked "usage: $ME <pr> [--notes-read] [--bring-forward] [--resume] [--settle-ok] [--gate <cmd>]... [--lane <x>] [--preflight]" ;; esac
+# A preflight takes no turn and lands nothing: a flag that only shapes a land is a mistake (#57).
+if [ -n "$PREFLIGHT" ]; then
+  [ -z "$LANE" ] || misinvoked "--preflight takes no turn: drop --lane"
+  [ "${#GATES[@]}" -eq 0 ] || misinvoked "--preflight runs no gate: drop --gate"
+fi
 [ -n "${AOS_AGENT:-}" ] || misinvoked "AOS_AGENT is not set"
 [ -n "${AOS_SKILL:-}" ] || instrument "AOS_SKILL is not set"
 command -v gh >/dev/null || instrument "gh not on PATH"
@@ -517,7 +551,9 @@ reopened() {  # reopened <action posted?> — the clause the RESULT line carries
 REPO="$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null)" || REPO=""
 [ -n "$REPO" ] || instrument "cannot resolve the repo — run in a checkout gh can see"
 
-if [ -n "$LANE" ]; then
+if [ -n "$PREFLIGHT" ]; then
+  step T "skipped: --preflight takes no turn"
+elif [ -n "$LANE" ]; then
   step T "board.py merge-turn take --lane $LANE --renew --prs $PR"
   "$BOARD" merge-turn take --lane "$LANE" --renew --prs "$PR" >"$TD/turn.out" 2>"$TD/turn.err"; tn=$?
   sed 's/^/        /' "$TD/turn.out"
@@ -552,7 +588,7 @@ else
   [ -z "$RED" ] || stop "main is marked red (${RED}); this run made no write; only a lane whose turn was taken with --main-red-fix lands now"
 fi
 
-if [ -n "${T3CODE_THREAD_ID:-}" ] && [ -z "$SETTLE_OK" ]; then
+if [ -n "${T3CODE_THREAD_ID:-}" ] && [ -z "$SETTLE_OK" ] && [ -z "$PREFLIGHT" ]; then
   step 0 "t3-thread.py guard"
   "$T3_THREAD" guard >"$TD/guard.out" 2>"$TD/guard.err"; gd=$?
   cat "$TD/guard.out"
@@ -649,6 +685,7 @@ check_shape() {  # check_shape <head> — <head> IS the signoff head, or bring-f
 }
 
 # ── 1. READY ─────────────────────────────────────────────────────────────────
+PF_RULE=ready
 step 1 "aos-status.sh $PR"
 read_status
 RESUMED=""
@@ -766,12 +803,38 @@ gen_delta() {  # gen_delta <from> <to> — sets GEN_WHY and returns 1 when the s
   [ "$(wc -l <<<"$rows")" -lt 300 ] || { GEN_WHY="$2 gained 300 or more files since $1's merge base, more than GitHub lists"; return 1; }
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    if is_generated_path "$f"; then hit="${hit:+$hit }$f"
+    if is_generated_path "$f"; then
+      # PER-FILE MODE (#56, AOS_GENERATED_MATCH=file): only a generated file
+      # the PR also changes (or renamed away) counts. A generator input always counts.
+      [ "$GEN_MATCH" = file ] && ! grep -qxF -- "$f" <<<"$PR_FILES" && continue
+      hit="${hit:+$hit }$f"
     elif is_generated_input "$f"; then hit="${hit:+$hit }$f (generator input)"
     fi
   done < <(tr '\t' '\n' <<<"$rows")
   [ -z "$hit" ] || { GEN_WHY="$2 changed $hit since $1's merge base"; return 1; }
   return 0
+}
+
+# THE TWO OPT-IN MODES (#56), both off by default; a value that is neither is
+# a typo, never read as off.
+#   AOS_GENERATED_MATCH=file: the narrow rule counts only the generated files
+#     the PR also changes. A base change in one package can still leave
+#     another package's output stale; only the repo's CI on the base finds it.
+#   AOS_GENERATED_CI=yes: the repo's CI fails on a stale generated file on
+#     every head it checks. Where the guard would stop, the PR is brought
+#     forward instead: update-branch merges the base, and step 5's CI run on
+#     that merged head decides. No seat refresh and no re-signoff.
+gen_settings() {  # sets GEN_MATCH and GEN_CI_MODE, or INSTRUMENT on a typo
+  case "${AOS_GENERATED_MATCH:-}" in ""|any) GEN_MATCH=any ;; file) GEN_MATCH=file ;;
+    *) instrument "AOS_GENERATED_MATCH is '$AOS_GENERATED_MATCH': any, file or empty" ;; esac
+  case "${AOS_GENERATED_CI:-}" in ""|no) GEN_CI_MODE="" ;; yes) GEN_CI_MODE=yes ;;
+    *) instrument "AOS_GENERATED_CI is '$AOS_GENERATED_CI': yes, no or empty" ;; esac
+}
+GEN_MATCH=any; GEN_CI_MODE=""
+gen_ci_or_stop() {  # gen_ci_or_stop <why> — 0: CI decides (GEN_CI set, the caller brings forward); 1: the caller STOPs
+  [ -n "$GEN_CI_MODE" ] || return 1
+  GEN_CI=1; GEN_CI_WHY="$1"
+  note "generated path(s) $GEN: $1 — AOS_GENERATED_CI=yes: bringing forward; the CI run on the merged head decides (#56)"
 }
 
 generated_guard() {  # STOP unless the PR changes no generated path, its head holds the base tip, or the narrow rule passes; sets GEN
@@ -781,9 +844,10 @@ generated_guard() {  # STOP unless the PR changes no generated path, its head ho
   # goes red after the merge turn is spent. A head that already holds the
   # base tip needs no merge. Else the narrow rule (#52) decides.
   local f cmp
-  GEN=""; GEN_INPUT=""
+  GEN=""; GEN_INPUT=""; PF_RULE=generated
   # No generated path in the repo: nothing to guard, and no file list to read (#39).
   [ -n "${AOS_GENERATED_PATHS:-}" ] || return 0
+  gen_settings
   pr_files
   while IFS= read -r f; do
     [ -n "$f" ] || continue
@@ -806,8 +870,10 @@ generated_guard() {  # STOP unless the PR changes no generated path, its head ho
   case "$cmp" in
     ahead|identical) note "generated path(s) $GEN, and signoff head $SIGNOFF_HEAD already contains $BASE ($cmp): no merge of $BASE needed" ;;
     behind|diverged)
-      [ -z "$PR_FILES_CUT" ] || [ "${GEN#(unknown}" = "$GEN" ] \
-        || instrument "PR #$PR changes 3000+ files (GitHub's list limit) and its signoff head $SIGNOFF_HEAD does not contain the tip of $BASE ($cmp); the generated-file guard is blind. Merge $BASE into the head, regenerate, re-signoff, then run again"
+      if [ -n "$PR_FILES_CUT" ] && [ "${GEN#(unknown}" != "$GEN" ]; then
+        gen_ci_or_stop "the generated-file guard is blind: PR #$PR changes 3000+ files" && return 0
+        instrument "PR #$PR changes 3000+ files (GitHub's list limit) and its signoff head $SIGNOFF_HEAD does not contain the tip of $BASE ($cmp); the generated-file guard is blind. Merge $BASE into the head, regenerate, re-signoff, then run again"
+      fi
       # The narrow rule needs the PR's whole file list: a cut list may hide a generator input.
       if [ -n "$PR_FILES_CUT" ]; then GEN_WHY="PR #$PR changes 3000+ files, more than GitHub lists"
       elif [ -n "$GEN_INPUT" ]; then GEN_WHY="PR #$PR changes generator input(s) $GEN_INPUT"
@@ -815,6 +881,7 @@ generated_guard() {  # STOP unless the PR changes no generated path, its head ho
         note "generated path(s) $GEN; signoff head $SIGNOFF_HEAD does not contain $BASE ($cmp), but $BASE changed no generated path or generator input since its merge base (#52)"
         return 0
       fi
+      gen_ci_or_stop "$GEN_WHY" && return 0
       stop "PR #$PR changes generated path(s) $GEN and its signoff head $SIGNOFF_HEAD does not contain the tip of $BASE ($cmp): $GEN_WHY — docs/agents/pr-merge.md, \"Merge economy\", generated-file rule: implementer merges $BASE, regenerates, runs that rule's checks; re-signoff, then re-run. No merge, no reopen" ;;
     *) instrument "the compare of $BASE with $SIGNOFF_HEAD answered '$cmp' — unplaceable, so no merge" ;;
   esac
@@ -841,6 +908,8 @@ generated_recheck() {  # generated_recheck <head> — just before the merge: the
         note "generated path(s) $GEN; $BASE moved past $1 ($cmp), but on no generated path or generator input (#52)"
         return 0
       fi
+      # CI mode: no seat work. The re-run merges the base again, and CI decides again.
+      [ -z "$GEN_CI_MODE" ] || stop "PR #$PR changes generated path(s) $GEN and $BASE moved past $1 before the merge ($cmp): $GEN_WHY — nothing merged; no check ran on that merge. AOS_GENERATED_CI=yes: re-run with --resume; it merges $BASE again and CI decides. No reopen"
       stop "PR #$PR changes generated path(s) $GEN and $BASE moved past $1 before the merge ($cmp): $GEN_WHY — nothing merged; the forge would merge it as text. docs/agents/pr-merge.md, \"Merge economy\", generated-file rule: implementer merges $BASE, regenerates, runs that rule's checks; re-signoff, then re-run. No reopen" ;;
     *) instrument "the compare of $BASE with $1 before the merge answered '$cmp' — unplaceable, so no merge" ;;
   esac
@@ -950,15 +1019,13 @@ if [ -z "$BRING_FORWARD" ]; then
 fi
 
 # ── 2a. as is: GitHub's conflict read ───────────────────────────────────────
-if [ -z "$BRING_FORWARD" ]; then
-  step 2a "gh pr view $PR --json mergeable  (merge as is on $H0)"
-  waited=0
+mergeable_read() {  # sets MERGEABLE to MERGEABLE or CONFLICTING; INSTRUMENT on anything else
+  local waited=0
   while :; do
     MERGEABLE="$(gh pr view "$PR" --json mergeable --jq .mergeable 2>"$TD/err")" \
       || instrument "cannot read whether PR #$PR conflicts: $(head -n 1 "$TD/err")"
     case "$MERGEABLE" in
-      MERGEABLE) note "GitHub reports no conflict on $H0"; break ;;
-      CONFLICTING) conflict_route "GitHub reports a conflict" "on GitHub" ;;
+      MERGEABLE|CONFLICTING) return 0 ;;
       UNKNOWN)
         [ "$waited" -lt "$MERGEABLE_WAIT" ] \
           || instrument "GitHub still reports mergeable=UNKNOWN for PR #$PR after ${MERGEABLE_WAIT}s — no merge; re-run"
@@ -966,13 +1033,39 @@ if [ -z "$BRING_FORWARD" ]; then
       *) instrument "GitHub's mergeable read came back as '$MERGEABLE' — unplaceable, so no merge" ;;
     esac
   done
+}
+if [ -n "$PREFLIGHT" ]; then
+  # #57: the reads a land would make next, with no write. A conflict is
+  # reported, never reopened: the land run that meets it posts the reopen.
+  step 2a "gh pr view $PR --json mergeable  (preflight)"
+  PF_RULE=conflict
+  mergeable_read
+  [ "$MERGEABLE" = MERGEABLE ] || stop "GitHub reports a conflict with $BASE on $H0"
+  note "GitHub reports no conflict on $H0"
   generated_guard
-  note "merging $H0 as it is, with no bring-forward and no CI run"
-  H1="$H0"
-else
+  if [ -n "$GEN_CI" ]; then finish OK "route=bring-forward|why=$GEN_CI_WHY; CI on the merged head decides"
+  elif [ -n "$BRING_FORWARD" ]; then finish OK "route=bring-forward${ASIS_WHY:+|why=$ASIS_WHY}"
+  else finish OK "route=as-is"; fi
+fi
+if [ -z "$BRING_FORWARD" ]; then
+  step 2a "gh pr view $PR --json mergeable  (merge as is on $H0)"
+  mergeable_read
+  [ "$MERGEABLE" = MERGEABLE ] || conflict_route "GitHub reports a conflict" "on GitHub"
+  note "GitHub reports no conflict on $H0"
+  generated_guard
+  if [ -n "$GEN_CI" ]; then
+    # The bring-forward runs CI after all: the no-run route of step 1b is off.
+    BRING_FORWARD=1; NOCI=""
+  else
+    note "merging $H0 as it is, with no bring-forward and no CI run"
+    H1="$H0"
+  fi
+fi
+if [ -n "$BRING_FORWARD" ]; then
 # ── 2. bring-forward ─────────────────────────────────────────────────────────
-# The generated-file guard first (#34): update-branch is a text merge.
-generated_guard
+# The generated-file guard first (#34): update-branch is a text merge. The
+# as-is route above already ran it when AOS_GENERATED_CI handed the PR over.
+[ -n "$GEN_CI" ] || generated_guard
 step 2 "gh pr update-branch $PR  (head before: $H0)"
 attempt=0
 while :; do
@@ -1032,7 +1125,9 @@ esac
 # holds no generated path or generator input. A PR that changes a generator
 # input, or whose file list is cut, keeps the strict rule: no CI run can
 # bless a text merge for it.
-if [ -n "$PUSHED" ] && [ -n "$GEN" ]; then
+if [ -n "$PUSHED" ] && [ -n "$GEN" ] && [ -n "$GEN_CI_MODE" ]; then
+  note "generated path(s) $GEN; update-branch merged $BASE as text (head now $H1) — AOS_GENERATED_CI=yes: the CI run on $H1 decides (#56)"
+elif [ -n "$PUSHED" ] && [ -n "$GEN" ]; then
   if [ -n "$PR_FILES_CUT" ]; then GEN_WHY="PR #$PR changes 3000+ files, more than GitHub lists"
   elif [ -n "$GEN_INPUT" ]; then GEN_WHY="PR #$PR changes generator input(s) $GEN_INPUT"
   elif gen_delta "$SIGNOFF_HEAD" "$H1"; then GEN_WHY=""

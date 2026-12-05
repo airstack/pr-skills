@@ -181,7 +181,8 @@ Land when the READY set is worth it (2+ PRs, or one aging). Rules: `docs/agents/
    reads READY. Post `action=reopen` yourself naming the generated paths and the repo's generated-file rule, with
    `conflicts with main` (the wire token). Resume the implementer as in step 6, citing `docs/agents/pr-merge.md`,
    "Merge economy", its generated-file rule: the merge commit carries the regenerated files and runs the checks
-   that rule names.
+   that rule names. Exception: with `AOS_GENERATED_CI=yes` (#56), a STOP that says `re-run with --resume` needs no
+   reopen and no implementer: dispatch the merger again with `--resume`.
 
 ## Handoff
 
