@@ -10,6 +10,9 @@ from pathlib import Path
 from merge_land_harness import H0, H1, _result, _status
 
 AS_IS = [_status()]
+# A base that changed a generated path since the signoff head's merge base: the
+# narrow rule (#52) stops as the strict one does. Not one of the PR's own paths.
+BASE_GEN = ["apps/admin/src/generated/routes.ts"]
 
 
 def _writes(calls):
@@ -124,7 +127,7 @@ def test_resume_takes_the_bring_forward_path(land):
 
 def test_a_generated_file_on_a_head_behind_its_base_stops_citing_the_rule(land):
     gen = ["apps/web/src/generated/views.ts", "apps/web/ui/views/home/board.ts"]
-    proc, out, calls, _ = land(as_is=True, status=AS_IS, files=gen, compare="diverged")
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, files=gen, compare="diverged", main_delta=BASE_GEN)
     assert proc.returncode == 1, out
     res = _result(out)
     assert "generated-file rule" in res and "apps/web/src/generated/views.ts" in res and "board.ts" not in res, res
@@ -143,7 +146,8 @@ def test_the_generated_guard_compares_the_prs_own_base_with_the_signoff_head(lan
     # `behind` stops like `diverged`; the appx artifacts count; the compare is
     # <baseRefName>...<signoff head>; an answer it cannot place never merges.
     for path in ("services/app-host/modules/m.js", "services/app-host/templates/t.html"):
-        proc, out, calls, _ = land(as_is=True, status=AS_IS, files=[path], compare="behind", pr_base="rel")
+        proc, out, calls, _ = land(as_is=True, status=AS_IS, files=[path], compare="behind", pr_base="rel",
+                                   main_delta=BASE_GEN)
         assert proc.returncode == 1 and "generated-file rule" in _result(out), (path, out)
         assert f"compare/rel...{H0}" in " ".join(calls), calls
         assert not [c for c in calls if c.startswith(("tag ", "gh pr merge"))], calls
@@ -156,7 +160,7 @@ def test_a_file_renamed_out_of_a_generated_path_stops_like_a_change_to_it(land, 
     # The rename's new path is not generated; its old one is, and the move
     # changes that path too.
     moved = [{"filename": "apps/web/src/views.ts", "previous_filename": "apps/web/src/generated/views.ts"}]
-    proc, out, calls, _ = land(as_is=True, status=AS_IS, files=moved, compare="diverged")
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, files=moved, compare="diverged", main_delta=BASE_GEN)
     assert proc.returncode == 1, out
     assert "generated-file rule" in _result(out) and "apps/web/src/generated/views.ts" in _result(out), out
     assert not [c for c in calls if c.startswith(("tag ", "gh pr merge"))], calls
@@ -332,7 +336,7 @@ GEN_FILES = ["apps/web/src/generated/views.ts", "apps/web/ui/views/home/board.ts
 
 
 def test_the_bring_forward_route_stops_on_a_generated_path_before_update_branch(land):
-    proc, out, calls, _ = land(files=GEN_FILES, compare="diverged")
+    proc, out, calls, _ = land(files=GEN_FILES, compare="diverged", main_delta=BASE_GEN)
     assert proc.returncode == 1, out
     res = _result(out)
     assert "generated path(s) apps/web/src/generated/views.ts" in res and "generated-file rule" in res, res
@@ -351,10 +355,11 @@ def test_the_bring_forward_route_lands_a_generated_path_whose_head_holds_the_bas
 
 def test_a_base_that_moves_after_the_guard_stops_the_text_merge_before_ci(land):
     # The guard read `ahead`, then the base moved and update-branch made a text merge.
-    proc, out, calls, _ = land(files=GEN_FILES, compare="ahead")
+    proc, out, calls, _ = land(files=GEN_FILES, compare="ahead", main_delta=BASE_GEN)
     assert proc.returncode == 1, out
     res = _result(out)
-    assert "generated path(s)" in res and "moved after the guard" in res and H1 in res, res
+    assert "generated path(s)" in res and "update-branch merged main into it as text" in res and H1 in res, res
+    assert f"compare/{H0}...{H1}" in " ".join(calls), "the push is judged on what it brought in"
     assert not [c for c in calls if c.startswith(("gh pr edit", "verify ", "tag ", "gh pr merge"))], calls
 
 
@@ -375,7 +380,7 @@ def test_resume_over_a_text_merge_of_a_generated_path_stops(land):
     # H1 is a bring-forward text merge above the signoff head H0. It holds the
     # base, so a compare on H1 reads `ahead`; the signoff head does not.
     proc, out, calls, _ = land("--resume", head=H1, files=GEN_FILES,
-                               compare={f"main...{H0}": "diverged", "*": "ahead"},
+                               compare={f"main...{H0}": "diverged", "*": "ahead"}, main_delta=BASE_GEN,
                                update=[{"rc": 0, "out": "✓ PR branch already up-to-date"}],
                                status=[_status(ready=RESUMING, head=H1), _status(head=H1),
                                        _status(head=H1, ci="SUCCESS")])
@@ -388,7 +393,7 @@ def test_resume_over_a_text_merge_of_a_generated_path_stops(land):
 
 
 def test_a_base_that_moves_during_the_ci_wait_stops_before_the_merge(land):
-    proc, out, calls, _ = land(files=GEN_FILES, compare={f"main...{H0}": ["ahead", "diverged"]},
+    proc, out, calls, _ = land(files=GEN_FILES, compare={f"main...{H0}": ["ahead", "diverged"]}, main_delta=BASE_GEN,
                                update=[{"rc": 0, "out": "✓ PR branch already up-to-date"}],
                                status=[_status(), _status(ci="SUCCESS")])
     assert proc.returncode == 1, out
@@ -399,7 +404,8 @@ def test_a_base_that_moves_during_the_ci_wait_stops_before_the_merge(land):
 
 
 def test_a_base_that_moves_on_the_as_is_route_stops_before_the_merge(land):
-    proc, out, calls, _ = land(as_is=True, status=AS_IS, files=GEN_FILES, compare=["ahead", "behind"])
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, files=GEN_FILES, compare=["ahead", "behind"],
+                               main_delta=BASE_GEN)
     assert proc.returncode == 1, out
     assert "moved past" in _result(out), out
     assert not [c for c in calls if c.startswith("gh pr merge")], calls
@@ -425,7 +431,7 @@ def test_resume_whose_signoff_head_holds_the_base_rechecks_the_merge_head(land):
     # base, so the guard passes; the re-check before the merge reads H1.
     proc, out, calls, _ = land("--resume", head=H1, files=GEN_FILES,
                                compare={f"main...{H0}": "ahead", f"main...{H1}": "diverged", "*": "ahead"},
-                               update=[{"rc": 0, "out": "✓ PR branch already up-to-date"}],
+                               main_delta=BASE_GEN, update=[{"rc": 0, "out": "✓ PR branch already up-to-date"}],
                                status=[_status(ready=RESUMING, head=H1), _status(head=H1),
                                        _status(head=H1, ci="SUCCESS")])
     assert proc.returncode == 1, out

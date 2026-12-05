@@ -75,7 +75,8 @@ check and label names must have none.
 | `AOS_GATE_RUNNER` | the pre-merge gate runner, relative to the repo root |
 | `AOS_SUITE_STEP_PREFIX` | the CI step-name prefix that means a suite ran |
 | `AOS_BASE_BRANCH` | the branch a new draft PR starts from |
-| `AOS_GENERATED_PATHS`, `AOS_GENERATED_EXCEPT` | optional: generated-file globs (`*` matches `/`) and exceptions. `pr-merge-land.sh` stops a PR touching one when its signoff head lacks the base tip, or the base moves before the merge. Empty: never stops |
+| `AOS_GENERATED_PATHS`, `AOS_GENERATED_EXCEPT` | optional: generated-file globs (`*` matches `/`) and exceptions. `pr-merge-land.sh` stops a PR touching one when its signoff head lacks the base tip and the base changed a generated path or generator input since that head's merge base (#52). The repo's CI must check its generated files on each push to the base: the narrow rule relies on it. Empty: never stops |
+| `AOS_GENERATED_INPUTS` | optional: generator-input globs (a generator's code, templates, config). A base change to one stops like a generated path. A PR that changes one keeps the strict rule: its signoff head must hold the base tip (#52) |
 | `AOS_MERGE_ASIS_CI`, `AOS_MERGE_RISK_PATHS`, `AOS_MERGE_NOCI_PATHS` | optional: `yes` = `pr-merge-land.sh` merges as is only on a green CI run at the signoff head (the review owner adds `ci-signoff` at signoff), with no file the base gained since among the PR's files or the risk globs; else it brings the PR forward. A PR whose every file matches a no-CI glob (no `/` = root-level only) merges as is with no run and no label. Absent: neither check |
 | `AOS_WORKTREE_ROOT` | where every worktree lives, relative to the primary checkout |
 | `AOS_WORKTREE_HOOK` | optional: shell command preparing a new tree ("Set up T3 worktrees") |

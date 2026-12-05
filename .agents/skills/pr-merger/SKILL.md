@@ -50,7 +50,8 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
 
 - **Default (as is):** it checks READY on the signoff head and `mergeable`, then merges pinned to that head. It runs
   no `update-branch`, verify or `ci-signoff`. On `CONFLICTING` it posts the reopen. A PR that changes a generated
-  file on a signoff head without its base tip STOPs with no reopen (`docs/agents/pr-merge.md`, "Merge economy", the
+  file on a signoff head without its base tip STOPs with no reopen when the base changed a generated path or a
+  generator input since that head's merge base (#52) (`docs/agents/pr-merge.md`, "Merge economy", the
   generated-file rule): report it.
 - **`AOS_MERGE_ASIS_CI=yes`:** step 1b decides. As is when every file of the PR matches `AOS_MERGE_NOCI_PATHS`, or
   when the signoff head's CI run is green and the base's new files miss the PR's files and the risk paths. Else it
@@ -76,7 +77,7 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
   never make one.
 - **`STEP 5b`**, on every run, just before the merge: with `--lane` the script renews the turn again; with no
   `--lane` it runs step T's read again: a held turn, a queued lane or `MAIN-RED|set` (#41). For a PR that changes a
-  generated file it compares the base with the head again. A base that moved, a lost turn, a queued lane or a new red
+  generated file it compares the base with the head again. A base that moved onto a generated path or input, a lost turn, a queued lane or a new red
   mark is a STOP that merges nothing: report the line. A renew refused with `|main=red` means the lane is queued again
   and waits for the fix lane; it did not lose the turn to another lane. The
   `ci-signoff` label comes off on that STOP, so a re-run starts a new CI run.

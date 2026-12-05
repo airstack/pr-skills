@@ -154,8 +154,16 @@ if args[:1] == ["api"]:
         if "files" in jq:
             # What the base gained since the head's merge base (the as-is gate):
             # one row per file, a rename's old path after a tab, as `join` gives.
+            # `main_delta` is one list for every range; a dict answers by range
+            # (`<sha>...main`, "*" for the rest).
+            delta = state.get("main_delta", [])
+            if isinstance(delta, dict):
+                key = args[1].split("/compare/", 1)[1]
+                delta = delta.get(key, delta.get("*", []))
+            if delta == "FAIL":
+                sys.stderr.write("HTTP 502: Bad Gateway\n"); sys.exit(1)
             rows = []
-            for f in state.get("main_delta", []):
+            for f in delta:
                 if isinstance(f, str):
                     rows.append(f)
                     continue
