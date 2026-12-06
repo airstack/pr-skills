@@ -85,7 +85,8 @@ Rules: `docs/agents/pr-merge.md`, "Merge economy" and "Merge turn". Stage 3 chan
      its `--gate`. Use the file path from the repo root, the whole test name, and at least 10 characters of the
      failure text from the red run on main. Never name a test that this batch could have broken. A gate that did
      not run is never accepted. Each gate then runs on its own, with its own worktree: N gates take about N times
-     as long.
+     as long. The repo's gate runner must print `GATE-PART` lines (`../pr-protocol/references/install.md`,
+     "Give the repo its own scripts"); without them no red is a known red.
    - The director asks your lane to let another lane go first: `board.py merge-turn yield --lane <x> --to <y>`.
      Your `wait` keeps running and keeps the new place. To leave the queue: stop your `wait` first, then
      `board.py merge-turn leave --lane <x>`. Never edit the queue file by hand (#48).

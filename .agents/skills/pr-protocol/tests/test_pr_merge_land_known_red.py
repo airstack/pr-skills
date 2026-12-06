@@ -14,6 +14,7 @@ RED = "MAIN-RED|set|agent=dir[pr-director|m:e]@box|age_m=3|issue=50|note=run 9"
 LOG = """=========================== short test summary info ============================
 FAILED tests/test_a.py::test_one - AssertionError: assert 1 == 2
 ========================= 1 failed, 3 passed in 0.12s ==========================
+GATE-PART|-|fail
 RESULT: FAILED — 1 of 1 gate(s) red
 """
 ENTRY = "tests/test_a.py::test_one::assert 1 == 2"
@@ -82,6 +83,14 @@ def test_another_failure_beside_the_known_one_stops(land, gate):
     assert not _merged(calls), calls
 
 
+def test_a_runner_that_prints_no_gate_part_line_stops(land, gate):
+    # The runner's own GATE-PART lines are the contract (#63): without them no red is a known red.
+    gate(LOG.replace("GATE-PART|-|fail\n", ""))
+    proc, out, calls, _ = land("--gate", "just t", "--known-red", ENTRY, as_is=True, status=AS_IS, red=(0, RED))
+    assert proc.returncode == 1 and "not only the known red" in _result(out), out
+    assert "no GATE-PART line" in out and not _merged(calls), out
+
+
 def test_a_red_with_no_result_line_stops_without_the_check(land, gate):
     gate(LOG.replace("RESULT: FAILED — 1 of 1 gate(s) red\n", ""))
     proc, out, calls, _ = land("--gate", "just t", "--known-red", ENTRY, as_is=True, status=AS_IS, red=(0, RED))
@@ -112,7 +121,7 @@ def test_known_red_needs_a_gate(land):
 
 def test_each_gate_runs_on_its_own_and_a_killed_gate_beside_the_known_red_stops(land, gate):
     # Review of #66, item 2, input A: gate 1 holds only the known red; gate 2 was killed and printed no summary.
-    gate(more={"just u": ("gate red (exit 137)\nRESULT: FAILED — 1 of 1 gate(s) red\n", 1)})
+    gate(more={"just u": ("gate red (exit 137)\nGATE-PART|-|fail\nRESULT: FAILED — 1 of 1 gate(s) red\n", 1)})
     proc, out, calls, _ = land("--gate", "just t", "--gate", "just u", "--known-red", ENTRY, as_is=True,
                                status=AS_IS, red=(0, RED))  # fmt: skip
     assert proc.returncode == 1, out
