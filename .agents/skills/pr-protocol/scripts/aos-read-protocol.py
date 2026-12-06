@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""aos-read-protocol.py — print the shared files a fleet role reads before it acts.
+"""aos-read-protocol.py — list the shared files a fleet role reads before it acts.
 
 Usage: aos-read-protocol.py <role skill>     (for example: aos-read-protocol.py pr-merger)
 
-Prints pr-protocol's SKILL.md, references/harness.md and the references the role's row in
-the Roles table names. Each file starts with `READ|<path>|tokens=<n>` (path from the repo
-root, tokens = chars/4); the last line is `READ|done|files=<n>`.
-Exit 0: printed. 1: not a fleet role (`READ|unknown-role|<skill>`). 2: a file is missing.
+Lists pr-protocol's SKILL.md, references/harness.md and the references the role's row in
+the Roles table names: one `READ|<absolute path>|tokens=<n>` line each (tokens = chars/4),
+then `READ|done|files=<n>`. The seat reads each file whole with its Read tool. It prints an
+index, not the text: the text of several files passes the harness's Bash output limit
+(30k chars in Claude Code), and the seat would see only a preview.
+Exit 0: listed. 1: not a fleet role (`READ|unknown-role|<skill>`). 2: a file is missing.
 """
 
 from __future__ import annotations
@@ -30,19 +32,15 @@ def main(argv: list[str]) -> int:
     if files is None:
         print(f"READ|unknown-role|{argv[0]}")
         return 1
-    base = aos_protocol.PROTOCOL
-    root = base.parents[2]  # the checkout: .agents/skills/pr-protocol -> .
-    show = lambda p: p.relative_to(root) if p.is_relative_to(root) else p  # noqa: E731
+    base = aos_protocol.PROTOCOL.resolve()
     try:
-        texts = [(base / f, (base / f).read_text(encoding="utf-8")) for f in files]
+        sizes = [(base / f, len((base / f).read_text(encoding="utf-8"))) for f in files]
     except OSError as e:
         print(f"READ|error|{e}")
         return 2
-    for path, text in texts:
-        print(f"READ|{show(path)}|tokens={len(text) // 4}")
-        print(text.rstrip("\n"))
-        print()
-    print(f"READ|done|files={len(texts)}")
+    for path, chars in sizes:
+        print(f"READ|{path}|tokens={chars // 4}")
+    print(f"READ|done|files={len(sizes)}")
     return 0
 
 

@@ -71,9 +71,9 @@ def read_notice(skill: str) -> str:
     name = skill.split(":")[-1].strip().lstrip("/")
     files = ", ".join(aos_protocol.required(name) or [])
     cmd = Path(__file__).resolve().parent / "aos-read-protocol.py"
-    return (f"Seat notice ({seats.AUTO_TAG}): before your next step, run `{cmd} {name}` and read all of its "
-            f"output. It prints the pr-protocol files {name} reads first: {files}. Skip it only when you already "
-            "read each of them whole in this session.")  # fmt: skip
+    return (f"Seat notice ({seats.AUTO_TAG}): before your next step, run `{cmd} {name}` and read each file it "
+            f"lists, whole, with your Read tool: the pr-protocol files {name} reads first ({files}). Skip it only "
+            "when you read each of them whole since your last compaction.")  # fmt: skip
 
 
 def on_skill(inp: dict, path: Path) -> None:
@@ -174,8 +174,13 @@ def on_session_compact(inp: dict, path: Path) -> None:
         # records the size after the compaction.
         rec["postCompact"] = "next-stop"
         seats.save(path, rec)
-    emit("SessionStart", f"You were compacted ({rec['role']}). Read your handoff or state file first, "
-         "then go on from its next step.")  # fmt: skip
+    text = f"You were compacted ({rec['role']}). Read your handoff or state file first, then go on from its next step."
+    if aos_protocol.required(rec["role"]) is not None:
+        # The summary keeps no rule text, so the role reads its protocol files again (about 4-9k tokens). This notice
+        # does it, not the Skill-load one: `protocolNotice` stays set, so a reloaded skill gets no second notice.
+        cmd = Path(__file__).resolve().parent / "aos-read-protocol.py"
+        text += f" Before that step, run `{cmd} {rec['role']}` and read each file it lists, whole."
+    emit("SessionStart", text)
 
 
 HANDLERS = {

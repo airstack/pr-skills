@@ -309,6 +309,13 @@ def test_pre_compact_and_session_compact_speak_only_for_a_role(env):
     out = json.loads(hook("session-compact", base).stdout)
     assert out["hookSpecificOutput"]["hookEventName"] == "SessionStart"
     assert record(env)["compactions"] == 1
+    # a fleet role reads its protocol files again: the summary keeps no rule text (review of #75)
+    assert "aos-read-protocol.py pr-coordinator`" in out["hookSpecificOutput"]["additionalContext"]
+
+
+def test_session_compact_names_no_read_for_a_role_outside_the_table(env):
+    base = seat(env, 10, "pr-review-owner")  # a role skill the fixture's Roles table lacks
+    assert "aos-read-protocol" not in notice(hook("session-compact", base))
 
 
 def test_after_a_compaction_the_notice_starts_over(env):
