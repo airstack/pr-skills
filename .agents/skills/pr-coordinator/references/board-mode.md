@@ -82,7 +82,9 @@ Rules: `docs/agents/pr-merge.md`, "Merge economy" and "Merge turn". Stage 3 chan
      `STEP 5b` renews with `--main-red-fix` and the land goes on.
    - Main is red for two independent causes, and your batch fixes one (#63): the gate fails on the other cause's
      test. Name that test in the merger's brief: `--known-red '<test file>::<test name>::<failure text>'` beside
-     its `--gate`. Take the text from the red run on main. Never name a test that this batch could have broken.
+     its `--gate`. Use the file path from the repo root, the whole test name, and at least 10 characters of the
+     failure text from the red run on main. Never name a test that this batch could have broken. A gate that did
+     not run is never accepted.
    - The director asks your lane to let another lane go first: `board.py merge-turn yield --lane <x> --to <y>`.
      Your `wait` keeps running and keeps the new place. To leave the queue: stop your `wait` first, then
      `board.py merge-turn leave --lane <x>`. Never edit the queue file by hand (#48).

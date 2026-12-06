@@ -10,6 +10,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "known-red.py"
 
 VITEST_NAME = "an approve over many rows > picks 102 inboxes"
 VITEST_RED = f"""[rpc-hub-3]  RUN  v4.1.12 /w/services/rpc-hub
+[rpc-hub-2]  RUN  v4.1.12 /w/services/rpc-hub
 [rpc-hub-3]  \x1b[31m❯\x1b[39m |shared| src/approvals/kind.int.test.ts (97 tests | 1 failed) 16945ms
 [rpc-hub-2]  ✓ |shared| src/webhooks/push.int.test.ts (7 tests) 204ms
 [rpc-hub-3] ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
@@ -35,7 +36,7 @@ FAILED tests/test_b.py::test_two - KeyError: 'k'
 RESULT: FAILED — 1 of 1 gate(s) red
 """
 PYTEST_A = "tests/test_a.py::TestX::test_one::assert 1 == 2"
-PYTEST_B = "tests/test_b.py::test_two::KeyError"
+PYTEST_B = "tests/test_b.py::test_two::KeyError: 'k'"
 
 
 def run(tmp_path: Path, log: str, *entries: str) -> subprocess.CompletedProcess:
@@ -57,16 +58,25 @@ def test_a_vitest_red_that_is_only_the_known_test_is_accepted(tmp_path):
     assert last(r).startswith("RESULT: OK")
 
 
-def test_the_vitest_name_can_be_the_last_part_of_the_chain(tmp_path):
-    entry = "src/approvals/kind.int.test.ts::picks 102 inboxes::expected 308"
-    assert run(tmp_path, VITEST_RED, entry).returncode == 0
+def test_a_name_or_file_that_only_ends_the_same_is_another_test(tmp_path):
+    # Review of #66, item 5: the last part of the chain, or a short path, can name another suite's test.
+    for entry in ("services/rpc-hub/src/approvals/kind.int.test.ts::picks 102 inboxes::expected 308 to be",
+                  f"kind.int.test.ts::{VITEST_NAME}::expected 308 to be",
+                  f"services/other/src/approvals/kind.int.test.ts::{VITEST_NAME}::expected 308 to be"):
+        r = run(tmp_path, VITEST_RED, entry)
+        assert r.returncode == 1 and "match no known-red entry" in last(r), (entry, r.stdout)
+
+
+def test_a_failure_text_shorter_than_ten_characters_is_instrument(tmp_path):
+    r = run(tmp_path, VITEST_RED, f"services/rpc-hub/src/approvals/kind.int.test.ts::{VITEST_NAME}::expected")
+    assert r.returncode == 2 and "at least 10 characters" in last(r)
 
 
 def test_another_failure_text_is_refused(tmp_path):
     entry = "src/approvals/kind.int.test.ts::picks 102 inboxes::expected 1 to be 2"
     r = run(tmp_path, VITEST_RED, entry)
     assert r.returncode == 1, r.stdout
-    assert "KNOWN-RED|unmatched|src/approvals/kind.int.test.ts::" in r.stdout
+    assert "KNOWN-RED|unmatched|/w/services/rpc-hub/src/approvals/kind.int.test.ts::" in r.stdout
     assert last(r).startswith("RESULT: REFUSED") and "match no known-red entry" in last(r)
 
 
@@ -77,7 +87,7 @@ def test_a_pytest_red_needs_an_entry_for_every_failed_test(tmp_path):
 
 
 def test_an_entry_that_did_not_fail_is_named_not_seen(tmp_path):
-    other = "tests/test_c.py::test_three::boom"
+    other = "tests/test_c.py::test_three::boom: no such row"
     r = run(tmp_path, PYTEST_RED, PYTEST_A, PYTEST_B, other)
     assert r.returncode == 0 and f"KNOWN-RED|not-seen|{other}" in r.stdout
 
@@ -86,7 +96,7 @@ def test_a_count_that_does_not_match_the_failures_read_is_refused(tmp_path):
     # The summary counts 3, and only 2 FAILED lines were printed: a failure the check cannot see.
     log = PYTEST_RED.replace("2 failed, 3 passed", "3 failed, 2 passed")
     r = run(tmp_path, log, PYTEST_A, PYTEST_B)
-    assert r.returncode == 1 and "count 3 failed test(s), and 2 were read" in last(r)
+    assert r.returncode == 1 and "counts 3 failed test(s), and 2 were read" in last(r)
 
 
 def test_a_red_with_no_test_summary_is_refused(tmp_path):
@@ -114,3 +124,49 @@ def test_a_bad_entry_or_log_is_instrument(tmp_path):
     r = subprocess.run([sys.executable, str(SCRIPT), "--log", str(tmp_path / "none"), "--entry", PYTEST_A],
                        capture_output=True, text=True)  # fmt: skip
     assert r.returncode == 2 and "cannot read the gate log" in r.stdout
+
+
+def test_a_shard_with_no_summary_is_refused(tmp_path):
+    # Review of #66, item 2, input B: one shard holds the known red, another died before its summary.
+    r = run(tmp_path, VITEST_RED + "[rpc-hub-4] Error: worker exited unexpectedly\n", VITEST_ENTRY)
+    assert r.returncode == 1 and "stream [rpc-hub-4]: no test summary" in last(r), r.stdout
+
+
+def test_a_run_killed_before_its_summary_is_refused(tmp_path):
+    # A second run in the shard starts and never prints its summary: a killed worker.
+    r = run(tmp_path, VITEST_RED + "[rpc-hub-3]  RUN  v4.1.12 /w/services/approval\n[rpc-hub-3]  ✓ src/a.test.ts\n",
+            VITEST_ENTRY)
+    assert r.returncode == 1 and "a test run ended with no summary" in last(r), r.stdout
+
+
+def test_a_vitest_unhandled_error_is_refused(tmp_path):
+    # Review of #66, item 3.
+    for extra in ("[rpc-hub-3] ⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯\n", "[rpc-hub-3] Vitest caught 1 unhandled error during the test run.\n",
+                  "[rpc-hub-3]       Errors  1 error\n"):
+        r = run(tmp_path, VITEST_RED + extra, VITEST_ENTRY)
+        assert r.returncode == 1 and "unhandled error" in last(r), (extra, r.stdout)
+    # A passing test's name that says "unhandled error" is no error.
+    log = VITEST_RED.replace("✓ |shared| src/webhooks/push", "✓ logs an unhandled error once; src/webhooks/push")
+    assert run(tmp_path, log, VITEST_ENTRY).returncode == 0
+
+
+def test_a_summary_must_count_the_failures_of_its_own_run(tmp_path):
+    # Two runs in one shard: the first's count is short by one, the second's long by one. The totals agree.
+    two = VITEST_RED.replace("Tests  1 failed | 3928", "Tests  0 failed | 3929") + (
+        "[rpc-hub-3]  RUN  v4.1.12 /w/services/approval\n[rpc-hub-3]       Tests  1 failed | 3 passed (4)\n")
+    r = run(tmp_path, two, VITEST_ENTRY)
+    assert r.returncode == 1 and "were read in its run" in last(r), r.stdout
+
+
+def test_pytest_q_and_rootdir_are_read(tmp_path):
+    log = ("rootdir: /w/svc, configfile: pyproject.toml\nFAILED tests/test_a.py::TestX::test_one - AssertionError: assert 1 == 2\n"
+           "1 failed, 3 passed in 0.12s\n")
+    assert run(tmp_path, log, "svc/tests/test_a.py::TestX::test_one::assert 1 == 2").returncode == 0
+    assert run(tmp_path, log, "other/tests/test_a.py::TestX::test_one::assert 1 == 2").returncode == 1
+
+
+def test_a_wrappers_recap_after_the_runs_is_not_counted_twice(tmp_path):
+    # The test-broker repeats the vitest summary and the FAIL line, untagged, after the shards end.
+    recap = (f"vitest: Tests 1 failed | 3928 passed (3929)\n      Tests  1 failed | 3928 passed (3929)\n"
+             f" FAIL  src/approvals/kind.int.test.ts > {VITEST_NAME}\n")
+    assert run(tmp_path, VITEST_RED + recap, VITEST_ENTRY).returncode == 0

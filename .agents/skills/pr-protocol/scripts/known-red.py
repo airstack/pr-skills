@@ -6,30 +6,39 @@
 While main is red for two independent causes, each fix PR's gate fails on the other cause. `pr-merge-land.sh
 --known-red` names that failure, and this script decides whether the red is only that failure.
 
-It reads failed tests in two formats, after it strips color codes and a leading `[tag] ` stream prefix:
-  - pytest: the short summary lines `FAILED <file>::<name> - <text>`; the count from `N failed` and `N error(s)`
-    on the final `===` line.
-  - vitest: the ` FAIL  [|project| ]<file> > <describe> > … > <name>` lines in a `Failed Tests` block, with the
-    next line as the text; the count from each `Tests  N failed` line.
+It reads failed tests in two formats, after it strips color codes and a leading `[tag] ` stream prefix. Each
+`[tag]` stream is read on its own: parallel shards write into one log.
+  - pytest: a run starts at `test session starts` (absent with `-q`) and ends at its final line (`N failed, …
+    in 0.1s`). Its failures are the short summary lines `FAILED <file>::<name> - <text>`. `rootdir:` gives the
+    root of the file paths.
+  - vitest: a run starts at ` RUN  v<version> <root>` and ends at its `Tests  …` line. Its failures are the
+    ` FAIL  [|project| ]<file> > <describe> > … > <name>` lines in a `Failed Tests` block, with the next line as
+    the text. A summary or FAIL line outside a run is not read: a wrapper's recap after the runs repeats them.
 
-An entry matches a failure when:
-  - the file is the same, or one path ends with `/` and the other (a package-relative path);
-  - the name is the same: the whole vitest ` > ` chain, or its last part;
-  - the entry's text is a part of the failure's text (an error line holds numbers that change).
+An entry matches a failure when all three are true:
+  - the file is the path the log prints, or that path with folders in front (a repo-relative path for a
+    package-relative one) that also end the failure's full path (root + path). A bare file name never matches;
+  - the name is the same: the whole vitest ` > ` chain, or the whole pytest name after the file;
+  - the entry's text (at least 10 characters) is a part of the failure's text: an error line holds numbers that
+    change.
 
 Exit 0 only when all of these are true:
-  1. the log has a test summary with at least one failure;
+  1. the summaries count at least one failure;
   2. every failed test matches an entry;
-  3. the summaries' failure count equals the number of failed tests read (each failed test is read once);
-  4. no suite failed to load: no vitest `Failed Suites` block, and no pytest `ERROR` line without a test name.
+  3. each summary's count equals the failures read in its run, and the total equals the different failed tests;
+  4. every run that started has its summary, and every `[tag]` stream has at least one summary (a killed worker
+     or a shard that died prints none);
+  5. no suite failed to load and nothing ran outside a test: no vitest `Failed Suites` block, `Unhandled Errors`
+     block or `Errors  N error` line, and no pytest `ERROR` line or error count.
 Then it prints `KNOWN-RED|accepted|<entry>` for each entry that matched, `KNOWN-RED|not-seen|<entry>` for each one
 that did not, and last `RESULT: OK — …`.
 
 Exit 1: `KNOWN-RED|unmatched|<file>::<name>|<text>` for each failure no entry matches, and last `RESULT: REFUSED — …`.
 Exit 2: bad usage, a bad entry, or a log that cannot be read: `RESULT: INSTRUMENT — …`.
 
-Limit: a gate that is red for a reason that is not a test (a build or a lint step) prints no test summary. When a
-known-red test also fails, the count check cannot see that other red. The merger reads the gate output.
+`pr-merge-land.sh` runs each gate on its own when `--known-red` is set, so a log holds one gate. Limit: inside one
+gate, a step that is not a test (a build or lint step) and fails after the tests prints no test summary, so this
+check cannot see it. The merger reads the gate output.
 """
 
 from __future__ import annotations
@@ -40,69 +49,113 @@ import sys
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 PREFIX = re.compile(r"^(\[[^\]\s]+\]) ?")
+MIN_TEXT = 10
+PYTEST_START = re.compile(r"^=+ test session starts =+$")
+PYTEST_ROOT = re.compile(r"^rootdir: ([^,\s]+)")
 PYTEST_FAIL = re.compile(r"^FAILED (\S+?)::(.+?)(?: - (.*))?$")
 PYTEST_ERROR = re.compile(r"^ERROR (\S+)")
-PYTEST_FINAL = re.compile(r"^=+ .*\bin [0-9.]+s\b.*=+$")
+# The final line, with or without `-q`: `=== 1 failed, 3 passed in 0.12s ===` or `1 failed, 3 passed in 0.12s`.
+PYTEST_FINAL = re.compile(r"^=*\s*\d+ (failed|passed|errors?|skipped|xfailed|xpassed|deselected)\b.*\bin [0-9.]+s\b")
+VITEST_START = re.compile(r"^\s*RUN\s+v\d\S*\s+(\S+)")
 VITEST_BLOCK = re.compile(r"Failed (Tests|Suites) \d+")
 VITEST_FAIL = re.compile(r"^\s*FAIL\s+(?:\|[^|]+\|\s+)?(\S+) > (.+?)\s*$")
-VITEST_COUNT = re.compile(r"^\s*Tests\s+(\d+) failed\b")
+VITEST_FILES = re.compile(r"^\s*Test Files\s+")
+VITEST_TESTS = re.compile(r"^\s*Tests\s+(?:(\d+) failed\b)?")
+VITEST_UNHANDLED = re.compile(
+    r"⎯\s*Unhandled Errors?\s*⎯|Vitest caught \d+ unhandled errors?|^\s*Errors\s+\d+ errors?\b"
+)
 
 
-def streams(raw: list[str]) -> list[list[str]]:
+def streams(raw: list[str]) -> dict[str, list[str]]:
     """The log's lines, split by their `[tag] ` prefix: parallel shards write into one log, so a failure's next
-    line is read in its own stream. Lines with no tag form one stream."""
+    line is read in its own stream. Lines with no tag form the stream `""`."""
     out: dict[str, list[str]] = {}
     for line in raw:
         line = ANSI.sub("", line.rstrip("\r\n"))
         m = PREFIX.match(line)
         out.setdefault(m.group(1) if m else "", []).append(line[m.end() :] if m else line)
-    return list(out.values())
+    return out
 
 
-def parse(lines: list[str], fails: dict[tuple[str, str], str]) -> tuple[int, bool, list[str]]:
-    """One stream: adds its failed tests ((file, name) -> text) to `fails`. Returns the summaries' failure count,
-    whether a summary was seen, and the reasons the red cannot be read as test failures only."""
-    count, seen, bad = 0, False, []
-    block = ""
+def parse(tag: str, lines: list[str], fails: dict[tuple[str, str], tuple[str, str]]) -> tuple[int, list[str]]:
+    """One stream. Adds its failed tests ((full path, name) -> (path as printed, text)) to `fails`. Returns the failures its
+    summaries count, and the reasons the red cannot be read as known test failures only.
+
+    Each test run is read from its start (vitest `RUN v…`, pytest `test session starts`) to its summary. A run
+    whose summary never comes (a killed worker), a summary whose count differs from the failures read in its run,
+    or a tagged stream with no summary at all (a shard that died before its run) is a reason."""
+    count, bad = 0, []
+    where = f"stream {tag}" if tag else "the untagged output"
+    root, open_run, run_fails, summaries, block = "", "", 0, 0, ""
+
+    def close(n: int) -> None:
+        nonlocal count, open_run, run_fails, summaries, block
+        if n != run_fails:
+            bad.append(f"{where}: a summary counts {n} failed test(s), and {run_fails} were read in its run")
+        count += n
+        open_run, run_fails, block = "", 0, ""
+        summaries += 1
+
+    def full(path: str) -> str:
+        return f"{root.rstrip('/')}/{path}" if root and not path.startswith("/") else path
+
     for i, line in enumerate(lines):
+        if VITEST_UNHANDLED.search(line):
+            bad.append(f"{where}: vitest reports an unhandled error: {line.strip()}")
+            continue
+        start = VITEST_START.match(line)
+        if start or PYTEST_START.match(line):
+            if open_run:
+                bad.append(f"{where}: a test run ended with no summary")
+            open_run, run_fails, block = ("vitest" if start else "pytest"), 0, ""
+            root = start.group(1) if start else root
+            continue
+        if m := PYTEST_ROOT.match(line):
+            root = m.group(1)
+            continue
         if m := VITEST_BLOCK.search(line):
             block = m.group(1)
             if block == "Suites":
-                bad.append("a vitest suite failed to load (a Failed Suites block)")
+                bad.append(f"{where}: a vitest suite failed to load (a Failed Suites block)")
             continue
-        if m := VITEST_COUNT.match(line):
-            count += int(m.group(1))
-            seen = True
-            block = ""
+        if VITEST_FILES.match(line):
             continue
-        if line.lstrip().startswith("Tests ") and " passed" in line and "failed" not in line:
-            seen = True
+        # A vitest summary or FAIL line counts only inside a run: a wrapper's recap after the runs repeats them.
+        if m := VITEST_TESTS.match(line):
+            if open_run == "vitest" and (" passed" in line or m.group(1)):
+                close(int(m.group(1) or 0))
             continue
-        if block == "Tests" and (m := VITEST_FAIL.match(line)):
+        if open_run == "vitest" and block == "Tests" and (m := VITEST_FAIL.match(line)):
             text = next((x.strip() for x in lines[i + 1 :] if x.strip()), "")
-            fails.setdefault((m.group(1), m.group(2)), text)
+            fails.setdefault((full(m.group(1)), m.group(2)), (m.group(1), text))
+            run_fails += 1
             continue
         if m := PYTEST_FAIL.match(line):
-            fails.setdefault((m.group(1), m.group(2)), m.group(3) or "")
+            fails.setdefault((full(m.group(1)), m.group(2)), (m.group(1), m.group(3) or ""))
+            run_fails += 1
             continue
-        if m := PYTEST_ERROR.match(line):
-            bad.append(f"a pytest error outside a test: {line.strip()}")
+        if PYTEST_ERROR.match(line):
+            bad.append(f"{where}: a pytest error outside a test: {line.strip()}")
             continue
-        if PYTEST_FINAL.match(line):
-            seen = True
-            for n, word in re.findall(r"(\d+) (failed|errors?)\b", line):
-                count += int(n)
+        if open_run != "vitest" and PYTEST_FINAL.match(line):
+            n = 0
+            for k, word in re.findall(r"(\d+) (failed|errors?)\b", line):
+                n += int(k)
                 if word.startswith("error"):
-                    bad.append(f"pytest counted {n} error(s): {line.strip()}")
-    return count, seen, bad
+                    bad.append(f"{where}: pytest counted {k} error(s): {line.strip()}")
+            close(n)
+    if open_run:
+        bad.append(f"{where}: a test run ended with no summary")
+    if tag and not summaries:
+        bad.append(f"{where}: no test summary (a shard that stopped before its run ends)")
+    return count, bad
 
 
-def same_file(a: str, b: str) -> bool:
-    return a == b or a.endswith("/" + b) or b.endswith("/" + a)
-
-
-def same_name(entry: str, name: str) -> bool:
-    return entry == name or entry == name.split(" > ")[-1]
+def same_file(entry: str, rel: str, full: str) -> bool:
+    """The entry names the failed test's file: the path the log prints, or that path with folders in front (a
+    repo-relative path for a package-relative one) that also end the full path (root + path). A bare file name,
+    or the path of another package, is another file."""
+    return entry == rel or (entry.endswith("/" + rel) and (entry == full or full.endswith("/" + entry)))
 
 
 def main(argv: list[str]) -> int:
@@ -116,6 +169,9 @@ def main(argv: list[str]) -> int:
         if len(parts) < 3 or not parts[0].strip() or not "::".join(parts[1:-1]).strip() or not parts[-1].strip():
             print(f"RESULT: INSTRUMENT — a known-red entry needs '<test file>::<test name>::<failure text>': {e}")
             return 2
+        if len(parts[-1].strip()) < MIN_TEXT:
+            print(f"RESULT: INSTRUMENT — a known-red failure text needs at least {MIN_TEXT} characters: {e}")
+            return 2
         entries.append((e, parts[0].strip(), "::".join(parts[1:-1]).strip(), parts[-1].strip()))
     if not entries:
         print("RESULT: INSTRUMENT — no known-red entry")
@@ -127,16 +183,16 @@ def main(argv: list[str]) -> int:
         print(f"RESULT: INSTRUMENT — cannot read the gate log: {exc}")
         return 2
 
-    found: dict[tuple[str, str], str] = {}
-    count, seen, bad = 0, False, []
-    for stream in streams(raw):
-        c, s, b = parse(stream, found)
-        count, seen, bad = count + c, seen or s, bad + b
-    fails = [(f, n, t) for (f, n), t in found.items()]
+    found: dict[tuple[str, str], tuple[str, str]] = {}
+    count, bad = 0, []
+    for tag, stream in streams(raw).items():
+        c, b = parse(tag, stream, found)
+        count, bad = count + c, bad + b
+    fails = [(rel, full, n, t) for (full, n), (rel, t) in found.items()]
     matched: dict[str, bool] = {e[0]: False for e in entries}
     unmatched = []
-    for f, n, t in fails:
-        hit = next((e for e in entries if same_file(e[1], f) and same_name(e[2], n) and e[3] in t), None)
+    for rel, f, n, t in fails:
+        hit = next((e for e in entries if same_file(e[1], rel, f) and e[2] == n and e[3] in t), None)
         if hit:
             matched[hit[0]] = True
         else:
@@ -146,12 +202,12 @@ def main(argv: list[str]) -> int:
     why = ""
     if bad:
         why = bad[0]
-    elif not seen or count == 0:
+    elif count == 0:
         why = "the log has no test summary with a failure: the red is not a test failure this check can read"
     elif unmatched:
         why = f"{len(unmatched)} failed test(s) match no known-red entry"
     elif count != len(fails):
-        why = f"the summaries count {count} failed test(s), and {len(fails)} were read"
+        why = f"the summaries count {count} failed test(s), and {len(fails)} different ones were read"
     if why:
         print(f"RESULT: REFUSED — {why}")
         return 1
