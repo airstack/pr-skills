@@ -7,8 +7,9 @@ Dispatch as a seat (pr-protocol `references/harness.md`, "Seats and reads"):
   description: "Implement PR [N]: [title]"
   model: [MODEL — REQUIRED; omitted, it inherits the session's]
   prompt: |
-    FIRST load `pr-implementer` through the harness's skill tool, or read
-    [SKILL_FILE] in full. Follow it exactly. One PR: [N].
+    Use the pr-implementer skill. Load it through the harness's skill tool;
+    read [SKILL_FILE] in full only when the harness has none. Follow it
+    exactly. One PR: [N].
 
     Brief: [BRIEF_FILE]   ← the draft PR's scope. Its claims are UNVERIFIED:
     check each against the code (one command per claim).

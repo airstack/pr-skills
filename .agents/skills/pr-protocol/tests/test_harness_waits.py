@@ -1,4 +1,4 @@
-"""The skill docs never teach a wait or a send that T3 or the harness refuses (#72)."""
+"""The skill docs never teach a wait, a send or a seat brief that T3 or the harness refuses or wastes (#72)."""
 
 from __future__ import annotations
 
@@ -49,3 +49,12 @@ def test_harness_states_each_rule():
     for rule in ('taskIds: ["<id>"]', "None of these IDs is running", "Never start a command with `sleep`",
                  "`mode: steer`", "thread_not_sendable"):  # fmt: skip
         assert rule in text, rule
+
+
+def test_every_seat_brief_names_its_skill_first():
+    # #72: seats briefed with "you are the merger (skill: pr-merger)" or "read this file" never loaded the skill.
+    text = " ".join(HARNESS.read_text().split())
+    assert "opens with `Use the <role> skill.`" in text
+    tmpl = (SKILLS / "pr-coordinator" / "pr-implementer-prompt.md").read_text()
+    prompt = tmpl.split("prompt: |", 1)[1].lstrip("\n").splitlines()
+    assert prompt[0].strip() == "Use the pr-implementer skill. Load it through the harness's skill tool;"

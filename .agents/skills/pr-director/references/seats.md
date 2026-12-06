@@ -90,6 +90,9 @@ Take each title from `board.py title` (`TITLE|mode=<m>|<title>`: everything afte
 `mode=generate`, add `regen` to the entry; once that seat has answered, `t3_thread_update` with
 `action: regenerate_title` and its `threadId`, then drop `regen`.
 
+Every seat brief opens with `Use the <role> skill.`, a one-off run or probe seat too (pr-protocol
+`references/harness.md`, "Seats and reads").
+
 - **Coordinator**, title from `board.py title coordinator --lane <x>`:
 
   > Use the pr-coordinator skill in board mode. Lane: <x>. Board: #<b>.
