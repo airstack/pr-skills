@@ -83,7 +83,7 @@ def test_required_reads_count_whole_reads_and_the_read_command(tmp_path):
          "role": "pr-merger", "models": {"claude-sonnet-5-5": 9}},
         # ran the command (it lists the files) but read none of them: not a read
         {"path": _transcript(tmp_path / "c.jsonl", [("Bash", {"command": f"/r/{p}scripts/aos-read-protocol.py pr-merger"},
-                                                      "READ|/r/a|tokens=1\nREAD|done|files=3")]),
+                                                      "READ|/r/a|tokens=1\nREAD|done|files=2")]),
          "role": "pr-merger", "models": {"claude-opus-5-5": 3}},
         # a wrong-role run, and a cat of the script (its source has `READ|done|files={...}`): neither counts
         {"path": _transcript(tmp_path / "h.jsonl", [("Bash", {"command": f"/r/{p}scripts/aos-read-protocol.py pr-status"},
@@ -103,9 +103,9 @@ def test_required_reads_count_whole_reads_and_the_read_command(tmp_path):
     rows = dr.required_rows(seat_reads)
     assert rows == [
         ["pr-director", "?", 1, 0, 0, 0, 0, 0],
-        ["pr-merger", "haiku-5-5", 1, 0, 0, 0, 0, 0],
-        ["pr-merger", "opus-5-5", 1, 0, 0, 0, 0, 1],
-        ["pr-merger", "sonnet-5-5", 2, 1, 1, 1, 1, 0],
+        ["pr-merger", "haiku-5-5", 1, 0, 0, 0, "-", 0],
+        ["pr-merger", "opus-5-5", 1, 0, 0, 0, "-", 1],
+        ["pr-merger", "sonnet-5-5", 2, 1, 1, 1, "-", 0],
         ["sub:pr-review-subagent", "?", 1, 0, 0, 0, "-", 0],
     ]
 

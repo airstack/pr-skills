@@ -28,13 +28,13 @@ def run(*args: str, skills: Path | None = None) -> subprocess.CompletedProcess:
 
 def test_lists_the_roles_files_as_absolute_paths_and_prints_no_text():
     # An index, not the text: the text of five files passes Claude Code's 30k-char Bash output limit (review of #75).
-    out = run("pr-merger")
+    out = run("pr-implementer")
     assert out.returncode == 0
     lines = out.stdout.splitlines()
     assert all(ln.startswith("READ|") for ln in lines) and lines[-1] == "READ|done|files=3"
     paths = [Path(ln.split("|")[1]) for ln in lines[:-1]]
     assert [p.relative_to(SKILLS / "pr-protocol").as_posix() for p in paths] == [
-        "SKILL.md", "references/harness.md", "references/lifecycle.md"]  # fmt: skip
+        "SKILL.md", "references/harness.md", "references/tags.md"]  # fmt: skip
     assert all(p.is_absolute() and p.is_file() for p in paths)
     assert lines[0].endswith(f"|tokens={len((SKILLS / 'pr-protocol' / 'SKILL.md').read_text()) // 4}")
 
