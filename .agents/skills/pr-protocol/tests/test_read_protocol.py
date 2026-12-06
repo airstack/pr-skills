@@ -26,18 +26,22 @@ def run(*args: str, skills: Path | None = None) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, str(CMD), *args], capture_output=True, text=True, env=env, timeout=30)
 
 
-def test_prints_the_roles_files_with_a_line_before_each():
+def test_lists_the_roles_files_as_absolute_paths_and_prints_no_text():
+    # An index, not the text: the text of five files passes Claude Code's 30k-char Bash output limit (review of #75).
     out = run("pr-merger")
     assert out.returncode == 0
-    heads = [ln for ln in out.stdout.splitlines() if ln.startswith("READ|")]
-    assert [h.split("|")[1] for h in heads] == [
-        ".agents/skills/pr-protocol/SKILL.md",
-        ".agents/skills/pr-protocol/references/harness.md",
-        ".agents/skills/pr-protocol/references/lifecycle.md",
-        "done",
-    ]
-    assert heads[-1] == "READ|done|files=3"
-    assert "## Roles" in out.stdout and "# Harness rules" in out.stdout
+    lines = out.stdout.splitlines()
+    assert all(ln.startswith("READ|") for ln in lines) and lines[-1] == "READ|done|files=3"
+    paths = [Path(ln.split("|")[1]) for ln in lines[:-1]]
+    assert [p.relative_to(SKILLS / "pr-protocol").as_posix() for p in paths] == [
+        "SKILL.md", "references/harness.md", "references/lifecycle.md"]  # fmt: skip
+    assert all(p.is_absolute() and p.is_file() for p in paths)
+    assert lines[0].endswith(f"|tokens={len((SKILLS / 'pr-protocol' / 'SKILL.md').read_text()) // 4}")
+
+
+def test_every_roles_index_stays_small():
+    for name in aos_protocol.roles(SKILLS / "pr-protocol"):
+        assert len(run(name).stdout) < 2000, name
 
 
 def test_an_unknown_role_exits_1():

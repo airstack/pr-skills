@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 Contents: The channel · Roles · Repo docs · The primary checkout · The PR plan · Signatures · Posting a tag ·
 Actions · Rules that stop a merge · Labels · Handoff · Deviation · Formatting. Read all of this file, then the
-references your role row names: `scripts/aos-read-protocol.py <your role skill>` prints them all.
+references your role row names: `scripts/aos-read-protocol.py <your role skill>` lists them all.
 
 ## The channel
 
