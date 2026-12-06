@@ -2,6 +2,7 @@
 # Land ONE signed-off PR: the pr-merger skill's per-PR loop as a script.
 #
 #   usage: pr-merge-land.sh <pr> [--notes-read] [--bring-forward] [--resume] [--settle-ok] [--gate <cmd>]... [--lane <x>]
+#          [--known-red '<test file>::<test name>::<failure text>']...
 #          pr-merge-land.sh <pr> --preflight [--notes-read] [--bring-forward] [--resume]
 #   env:   AOS_AGENT, AOS_SKILL   — the signature aos-tag.sh signs with
 #
@@ -177,7 +178,14 @@
 #      in a worktree of its own, before the label: an owner's gate
 #      (docs/agents/testing.md, "Full suite and merge gates"). A red STOPs with no reopen — the
 #      merger reads the gate's output and decides — and a head that cannot
-#      be checked out is INSTRUMENT.
+#      be checked out is INSTRUMENT. `--known-red <entry>` (#63, repeatable,
+#      only with `--gate`): while main is marked red for two causes, each fix
+#      PR's gate fails on the other cause. A red gate (exit 1, a `RESULT:
+#      FAILED` line) then goes on only if main is marked red (`main-red show`)
+#      and `known-red.py` reads every failed test in the log as one of the
+#      entries (its header has the rules). The run prints each accepted entry
+#      and names them on its LANDED line. Not marked red, or another failure:
+#      the same STOP as a red gate. A broken read is INSTRUMENT.
 #   5. The `ci-signoff` label starts the PR's ONE CI run on the head that
 #      merges. Every check must conclude SUCCESS with jobs on that exact head
 #      (aos-status.sh reads all three; a zero-job success is not a run). Red:
@@ -306,6 +314,7 @@ CLOSING="${PR_MERGE_CLOSING:-$HERE/lib/closing-links.sh}"
 REAP="${PR_MERGE_REAP-${AOS_MERGE_REAP:-}}"
 REAP_TIMEOUT="${PR_MERGE_REAP_TIMEOUT:-180}"
 # Empty when the repo names no runner: only a run with `--gate` needs one.
+KNOWN_RED_PY="$HERE/known-red.py"
 GATE_RUNNER="${PR_MERGE_GATES:-${AOS_GATE_RUNNER:+$(git -C "$HERE" rev-parse --show-toplevel)/$AOS_GATE_RUNNER}}"
 SUITE_STEP="${PR_MERGE_SUITE_STEP_PREFIX:-$AOS_SUITE_STEP_PREFIX}"
 POLL="${PR_MERGE_POLL:-20}"
@@ -482,7 +491,7 @@ TD="$(mktemp -d "${TMPDIR:-/tmp}/pr-merge-land.XXXXXX")" || instrument "mktemp f
 NOTED=""
 trap 'beat_end $?; rm -rf "$TD"' EXIT
 
-NOTES_READ=""; RESUME=""; SETTLE_OK=""; LANE=""; BRING_FORWARD=""; GATES=(); NOCI=""; PR_FILES_CUT=""; GEN=""
+NOTES_READ=""; RESUME=""; SETTLE_OK=""; LANE=""; BRING_FORWARD=""; GATES=(); KNOWN=(); KR_NOTE=""; NOCI=""; PR_FILES_CUT=""; GEN=""
 PREFLIGHT=""; PF_RULE=""; GEN_INPUT=""; GEN_WHY=""; GEN_CI=""; GEN_CI_WHY=""
 unset PR_FILES
 while [ $# -gt 0 ]; do
@@ -496,17 +505,20 @@ while [ $# -gt 0 ]; do
     --lane) [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#-}" = "$2" ] || misinvoked "--lane takes a lane name"; LANE="$2"; shift 2 ;;
     # A value that starts with `-` is the next flag, never a value: taking it drops that flag.
     --gate) [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#-}" = "$2" ] || misinvoked "--gate takes a command"; GATES+=("$2"); shift 2 ;;
+    --known-red) [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#-}" = "$2" ] || misinvoked "--known-red takes '<test file>::<test name>::<failure text>'"; KNOWN+=("$2"); shift 2 ;;
     -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
     -*) misinvoked "unknown flag: $1" ;;
     *) [ -z "$PR" ] || misinvoked "unexpected argument: $1"; PR="$1"; shift ;;
   esac
 done
-case "$PR" in ''|*[!0-9]*) misinvoked "usage: $ME <pr> [--notes-read] [--bring-forward] [--resume] [--settle-ok] [--gate <cmd>]... [--lane <x>] [--preflight]" ;; esac
+case "$PR" in ''|*[!0-9]*) misinvoked "usage: $ME <pr> [--notes-read] [--bring-forward] [--resume] [--settle-ok] [--gate <cmd>]... [--known-red <entry>]... [--lane <x>] [--preflight]" ;; esac
 # A preflight takes no turn and lands nothing: a flag that only shapes a land is a mistake (#57).
 if [ -n "$PREFLIGHT" ]; then
   [ -z "$LANE" ] || misinvoked "--preflight takes no turn: drop --lane"
   [ "${#GATES[@]}" -eq 0 ] || misinvoked "--preflight runs no gate: drop --gate"
 fi
+# A known red is read from the gate log (#63): with no gate there is nothing to read.
+[ "${#KNOWN[@]}" -eq 0 ] || [ "${#GATES[@]}" -gt 0 ] || misinvoked "--known-red needs --gate: it reads the gate's log"
 [ -n "${AOS_AGENT:-}" ] || misinvoked "AOS_AGENT is not set"
 [ -n "${AOS_SKILL:-}" ] || instrument "AOS_SKILL is not set"
 command -v gh >/dev/null || instrument "gh not on PATH"
@@ -1157,6 +1169,25 @@ if grep -q 'moved under head' "$TD/verify"; then
 fi
 fi  # the bring-forward path, steps 2-4
 
+# A red gate with --known-red (#63): it goes on only while main is marked red,
+# and only when every failed test in the log is a named entry. Else the same
+# STOP as any red gate.
+known_red() {
+  local rn kr args=() e
+  "$BOARD" main-red show >"$TD/red.out" 2>"$TD/red.err"; rn=$?
+  [ "$rn" -eq 0 ] || instrument "board.py main-red show exited $rn after a red gate: $(cat "$TD/red.out" "$TD/red.err" | head -n 1)"
+  grep -q '^MAIN-RED|set' "$TD/red.out" \
+    || stop "pre-merge gate red on $H1, no reopen — see output above: $GRESULT; --known-red applies only while main is marked red"
+  for e in "${KNOWN[@]}"; do args+=(--entry "$e"); done
+  "$KNOWN_RED_PY" --log "$TD/gates" "${args[@]}" >"$TD/known" 2>&1; kr=$?
+  sed 's/^/        /' "$TD/known"
+  case "$kr" in
+    0) KR_NOTE="; known red accepted: $(sed -n 's/^KNOWN-RED|accepted|//p' "$TD/known" | paste -sd ';' - | sed 's/;/; /g')"
+       note "the gate red is only the known red (#63)$KR_NOTE" ;;
+    1) stop "pre-merge gate red on $H1, and not only the known red — see output above: $(grep '^RESULT:' "$TD/known" | tail -n 1)" ;;
+    *) instrument "known-red.py could not read the gate log: $(grep '^RESULT:' "$TD/known" | tail -n 1)" ;;
+  esac
+}
 if [ "${#GATES[@]}" -gt 0 ]; then
   step 4b "${#GATES[@]} pre-merge gate(s) on $H1"
   "$GATE_RUNNER" "$PR" "$H1" "${GATES[@]}" >"$TD/gates" 2>&1; gr=$?
@@ -1164,7 +1195,9 @@ if [ "${#GATES[@]}" -gt 0 ]; then
   GRESULT="$(grep '^RESULT:' "$TD/gates" | tail -n 1)"
   case "$gr" in
     0) : ;;
-    1) stop "pre-merge gate red on $H1, no reopen — see output above: ${GRESULT:-no RESULT line}" ;;
+    1) [ "${#KNOWN[@]}" -gt 0 ] && case "$GRESULT" in 'RESULT: FAILED'*) true ;; *) false ;; esac \
+         || stop "pre-merge gate red on $H1, no reopen — see output above: ${GRESULT:-no RESULT line}"
+       known_red ;;
     *) instrument "pre-merge gates did not run on $H1: ${GRESULT:-exit $gr, no RESULT line}" ;;
   esac
 fi
@@ -1287,6 +1320,6 @@ note "MERGED as $MSHA"
 # The checkpoint's P0 names a PR that merged with no CI run first (the repo's merge policy).
 [ -z "$NOCI" ] || MSHA="$MSHA with no CI run (AOS_MERGE_NOCI_PATHS)"
 if [ -n "$OPEN" ]; then
-  finish LANDED "merged as $MSHA — WARN closing issue(s) not closed: $OPEN"
+  finish LANDED "merged as $MSHA — WARN closing issue(s) not closed: $OPEN$KR_NOTE"
 fi
-finish LANDED "merged as $MSHA; closing issues closed"
+finish LANDED "merged as $MSHA; closing issues closed$KR_NOTE"

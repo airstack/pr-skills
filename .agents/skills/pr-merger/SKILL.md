@@ -73,6 +73,13 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
 - **`--gate '<cmd>'`:** only when the owner's signoff requires gates on the merging head (`docs/agents/testing.md`,
   "Full suite and merge gates"), or for a `--bring-forward` as above. A red STOPs with no reopen: report its output.
   Otherwise no local suite.
+- **`--known-red '<test file>::<test name>::<failure text>'` (#63, repeatable, only with `--gate`):** only when your
+  dispatch names it. Main is red for two independent causes, and this PR fixes one. Its gate then fails on the
+  other cause's test. With the entry, a red gate goes on only while main is marked red, and only when every failed
+  test in the gate log is a named entry (`../pr-protocol/scripts/known-red.py`: pytest and vitest output). The
+  run prints `KNOWN-RED|accepted|<entry>` lines, and the LANDED line names the entries. Anything else is the same
+  STOP as a red gate. Limit: a red that is not a test (a build or lint step) prints no test summary, so the check
+  cannot see it beside a known red. Read the gate output before you report LANDED.
 - **`--lane <x>`:** pass it on every PR when your dispatch names a merge-turn lane. Before any write, the script
   runs `board.py merge-turn take --lane <x> --renew --prs <pr>` (`STEP T`) and decides by its exit code: 1 (`lost`,
   `busy`, `queued`) is a STOP that merges nothing, 2 is INSTRUMENT. The RESULT line names the turn line. Never
