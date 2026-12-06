@@ -9,6 +9,13 @@
   2. The harness stopped it with no such line: arm it again the same way.
 
   `board.py watch` ends on its own heartbeat (pr-director `references/seats.md`, "The watch").
+- **Waits (#72).** Each failed wait costs a turn at full context.
+  - Never start a command with `sleep` (`sleep 60; gh pr checks`): the harness blocks it. To wait for a condition,
+    loop on the check: `until <check>; do sleep 5; done`, in the foreground or as a Monitor.
+  - `t3_background_wait` takes `taskIds: ["<id>"]`, an array, never `taskId`. Pass only the id of a background
+    command or a Monitor that you started. Never pass an Agent, Workflow or `delegate_task` id.
+  - Before you call it, check that the task still runs. When its done notice has come, or its output file shows it
+    ended, read the output. Do not wait on it: T3 refuses with `None of these IDs is running`.
 - **Reading a script's lines.** A wrapper on `PATH` (a `uv` shim, a spinner) can print a carriage return on stderr
   ahead of a script's first line. Trim each line before you match it, and decide by the exit code where the script
   gives one.
@@ -25,9 +32,16 @@
   - Call `unwatch_pull_request` before you hand the work back.
 - Under T3 (`T3CODE_THREAD_ID` set), link every PR you open, drafts too.
 - **Seats and reads.** Under T3, start a child seat with `delegate_task`: a role skill that runs many turns or posts
-  to the forge (implementer, review owner, merger, designer). Continue it with `t3_thread_send`, `mode: auto`. A read
-  answers once and posts nothing (a reader, a review subagent, a council member): run it with the `Agent` tool in
-  the foreground. Put parallel reads in one message.
+  to the forge (implementer, review owner, merger, designer). Continue it with `t3_thread_send`, `mode: auto`.
+  Never `mode: steer`, not even for a correction: it fails with `thread_not_sendable` once the child's turn ends,
+  and `auto` steers a turn that still runs (#72). A read answers once and posts nothing (a reader, a review
+  subagent, a council member): run it with the `Agent` tool in the foreground. Put parallel reads in one message.
+  - **The brief's first line names the skill (#72).** Every seat brief, and every brief file it points to, opens
+    with `Use the <role> skill.` (for example `Use the pr-merger skill.`). The seat loads it with the harness's skill
+    tool, not by reading `SKILL.md` as a file: only a loaded skill sets the seat's role for the seat hook (its
+    compaction notices). Read the file only where the harness has no skill tool. A seat with no role skill (a probe,
+    a one-off run, a release): its first line names the repo policy doc to read first (`docs/agents/testing.md` for
+    a suite run). A seat without its skill misses the repo's rules (one merge seat ran the whole suite 8 times).
   - At dispatch, record the full thread id `delegate_task` returns in your handoff. Send only to that id. Its form:
     `thread:delegated-task:command%3Amcp%3A<cmd>%3Adelegate-task%3A<uuid>`. T3 refuses a short form
     (`delegate-task:<uuid>`, `delegated-task:<uuid>`) with `thread_not_found`.
