@@ -33,7 +33,7 @@ so the signature is the identity.
 | merger | `pr-merger` | `lifecycle.md` |
 | issue seat | `pr-work-on-issue` | `lifecycle.md`, `tags.md`, `active-board.md` |
 
-Every role also reads `references/harness.md`; `aos-read-protocol.py` prints from this table. One monitor per skill.
+Every role also reads `references/harness.md`; `aos-read-protocol.py` lists from this table. One monitor per skill.
 
 ## Repo docs
 

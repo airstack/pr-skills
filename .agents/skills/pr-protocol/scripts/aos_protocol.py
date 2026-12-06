@@ -1,7 +1,7 @@
 """aos_protocol.py — the files each fleet role reads before it acts.
 
 The source is the Roles table in pr-protocol's SKILL.md: every role reads that SKILL.md and
-`references/harness.md`, then the references its row names. `aos-read-protocol.py` prints them;
+`references/harness.md`, then the references its row names. `aos-read-protocol.py` lists them;
 the seat hook names that command when a role skill loads; pr-session-analyze's `doc_reads.py`
 checks the reads.
 """
