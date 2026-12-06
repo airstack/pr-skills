@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -33,7 +34,9 @@ import aos_seats as seats  # noqa: E402
 # Wired by an older settings file: accepted, and do nothing.
 RETIRED = {"prompt", "record", "subagent-stop"}
 STOP_RETRIES = 5
-HANDOFF_MARK = "over-compact-at"  # the implementer's hand-off stop line (pr-implementer, "Context")
+# The implementer's stop line past `aos-compact-at` (pr-implementer, "Context"): it compacted in place, or its
+# compaction failed and a fresh seat takes the next round (#71).
+HANDOFF_MARK = re.compile(r"context=\d+k (compacted|over-compact-at)\b")
 
 
 def emit(event: str, text: str) -> None:
@@ -104,10 +107,10 @@ def on_stop(inp: dict, path: Path) -> None:
         # the max must not start a loop of compactions.
         step = max(1, min(seats.RENUDGE_TOKENS, rec["maxAt"] - rec["compactAt"]))
         grown = not isinstance(rec.get("postCompact"), int) or ctx >= rec["postCompact"] + step
-        # An implementer whose last message carries its hand-off stop line (`context=<n>k over-compact-at`) is done:
-        # its next round goes to a fresh seat, so a compaction would be wasted. Another role may quote that line.
-        handed_off = rec.get("role") == "pr-implementer" and HANDOFF_MARK in str(
-            inp.get("last_assistant_message") or ""
+        # An implementer whose last message carries its stop line past the compact point has already queued its
+        # own `/compact`, or handed off to a fresh seat: a second send would be wasted. Another role may quote it.
+        handed_off = rec.get("role") == "pr-implementer" and bool(
+            HANDOFF_MARK.search(str(inp.get("last_assistant_message") or ""))
         )
         send = (level == "max" and grown and not handed_off and not rec.get("autoQueued")
                 and seats.auto_compact(seats.config()))  # fmt: skip
