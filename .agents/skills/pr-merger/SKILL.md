@@ -70,13 +70,13 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
   "Full suite and merge gates"), or for a `--bring-forward` as above. A red STOPs with no reopen: report its output.
   Otherwise no local suite.
 - **`--known-red '<test file>::<test name>::<failure text>'` (#63, repeatable, only with `--gate`):** only when your
-  dispatch names it (main is red for a second, independent cause). Name the file from the repo root, the whole test
-  name (the full vitest `a > b > c` chain), and at least 10 characters of the failure text. The script goes on past
-  a red gate only while main is marked red and every failed test is a named entry. It prints
-  `KNOWN-RED|accepted|<entry>` lines, and the LANDED line names the entries. Anything else is the same STOP as a red
-  gate. Each gate then runs on its own, so N gates take about N times as long. The script does not see a build or
-  lint failure after a test failure in the same part, or TAP, jest or go test output: read the gate output before
-  you report LANDED.
+  dispatch names it (main is red for two independent causes: this PR fixes one, and its gate fails on the other). Name
+  the file from the repo root, the whole test name (the full vitest `a > b > c` chain), and at least 10 characters of
+  the failure text. The script goes on past a red gate only while main is marked red and every failed test is a named
+  entry. It prints `KNOWN-RED|accepted|<entry>` lines, and the LANDED line names the entries. Anything else is the same
+  STOP as a red gate. Each gate then runs on its own, so N gates take about N times as long. The script does not see a
+  build or lint failure after a test failure in the same part, or TAP, jest or go test output: read the gate output
+  before you report LANDED.
 - **`--lane <x>`:** pass it on every PR when your dispatch names a merge-turn lane (in board mode, every dispatch
   does). Before any write, the script renews the turn (`STEP T`) and decides by its exit code: 1 (`lost`, `busy`,
   `queued`) is a STOP that merges nothing, 2 is INSTRUMENT. A renewal that reads `|main=red` is the same STOP. Never
