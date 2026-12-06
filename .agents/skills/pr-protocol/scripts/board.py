@@ -20,10 +20,12 @@
                                    its PRs; other lanes queue, first come first served,
                                    except that --main-red-fix queues ahead of the rest.
                                    take and wait exit 0 only with MERGE-TURN|taken;
-                                   1 busy, queued, lost or timeout; 2 REFUSED or INSTRUMENT
+                                   1 busy, queued, lost or timeout; 2 REFUSED, INSTRUMENT,
+                                   or landed (#67: every --prs PR already landed in
+                                   this lane, so the take is a leftover loop's)
     board.py merge-turn beat --lane <x> --prs <p> --step <s> [--done <rc>]
                                    pr-merge-land.sh's heartbeat (#47); `show` prints it
-                                   as a LAND| line
+                                   as a LAND| line. --done 0 records <p> as landed (#67)
     board.py merge-turn leave --lane <x>
                                    take the lane out of the queue (#48); prints the queue.
                                    0 left or not-queued; 1 holding (release first)
