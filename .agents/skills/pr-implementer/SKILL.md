@@ -91,13 +91,13 @@ done, head, next step, open questions.
 
 ## Context
 
-After a seat notice (past `aos-compact-at`):
-- At ready or the end of a fix round: do not compact. Add `context=<n>k over-compact-at` to your stop line; the next
-  round goes to a fresh implementer.
-- Resumed for one `finding-ack` of a reviewer commit that one `git show` reads: read it, post the ack, and stop with
-  the same stop line. Anything more: stop and say so; a fresh implementer takes it.
-- Mid-build: push what passes, append to your handoff, then compact (pr-protocol `references/harness.md`,
-  "Compaction").
+After a seat notice (past `aos-compact-at`), compact in place (#71). The same seat takes the next round.
+- At ready or the end of a fix round: finish "Stop" first (push, `git switch --detach`). Append to your handoff, queue
+  `/compact` (pr-protocol `references/harness.md`, "Compaction"), and add `context=<n>k compacted` to your stop line.
+  When the hook says it queued `/compact` itself, do not queue a second: append and stop with the same line.
+- The `/compact` send failed: add `context=<n>k over-compact-at` instead. A fresh implementer takes the next round.
+- Mid-build: push what passes, append to your handoff, then compact.
+- A resumed turn after a compaction: read your handoff first, then do what the resume asks.
 
 ## Stop
 

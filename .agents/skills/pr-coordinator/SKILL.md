@@ -122,12 +122,15 @@ Act ONLY on flags.
 - "Signed off, one ack owed" is not a stop when the ack names the signed head: a `finding-ack` at that head is not
   activity since signoff (#45). An ack at another head, or a new finding, is activity: resume the owner to re-sign
   and release after it.
-- When the implementer stopped with `context=<n>k over-compact-at` (`docs/agents/pr-seats.md`, "Compaction"), or
-  for round 2+ on security work, the fix round goes to a fresh seat (the owner's named model, else the
-  implementer's). Brief it with the finding ids, the PR head and the implementer's handoff.
-- When the stop was `over-compact-at`, one exception: a round that is only a `finding-ack` of a reviewer commit,
-  read in one `git show`, resumes the same seat. It posts no `hold-clear`: on its stop line, resume the review owner
-  with the head, as for a fix-round report.
+- An implementer that stopped with `context=<n>k compacted` queued `/compact` on its own thread (#71). Resume that
+  seat for the next round (a fix round, or one `finding-ack`) with `t3_thread_send`, `mode: queue`: the send waits
+  for the compaction. Never `auto` here: it would steer into the compaction turn.
+- The fix round goes to a fresh seat only when: the stop was `context=<n>k over-compact-at` (its compaction failed;
+  `docs/agents/pr-seats.md`, "Compaction"), the seat's thread ended, or it is round 2+ on security work. Use the
+  owner's named model, else the implementer's. Brief it with the finding ids, the PR head and the implementer's
+  handoff.
+- A round that is only a `finding-ack` of a reviewer commit posts no `hold-clear`: on the implementer's stop line,
+  resume the review owner with the head, as for a fix-round report.
 - Before re-dispatching over a seat that stopped with local commits: push its branch as-is, stop the seat, then run
   `git -C <its tree> switch --detach`.
 

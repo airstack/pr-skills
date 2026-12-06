@@ -382,10 +382,27 @@ def test_no_auto_compact_for_an_implementer_that_handed_off(env):
     assert len(sent(env)) == 1
 
 
+def test_no_auto_compact_for_an_implementer_that_compacted_itself(env):
+    # #71: at ready the implementer queues its own `/compact`; the hook must not queue a second.
+    env["config"].write_text('AOS_AUTO_COMPACT="on"\n')
+    base = seat(env, 1600, "pr-implementer")
+    hook("stop", {**base, "last_assistant_message": "Ready for review. context=2k compacted"})
+    assert sent(env) == []
+    hook("stop", {**base, "last_assistant_message": "I compacted the module."})  # the word alone is no mark
+    assert len(sent(env)) == 1
+
+
 def test_another_role_that_quotes_the_hand_off_line_still_gets_its_auto_compact(env):
     env["config"].write_text('AOS_AUTO_COMPACT="on"\n')
     base = seat(env, 1600, "pr-coordinator")
     hook("stop", {**base, "last_assistant_message": "The implementer stopped: context=210k over-compact-at"})
+    assert len(sent(env)) == 1
+
+
+def test_another_role_that_quotes_the_compacted_line_still_gets_its_auto_compact(env):
+    env["config"].write_text('AOS_AUTO_COMPACT="on"\n')
+    base = seat(env, 1600, "pr-coordinator")
+    hook("stop", {**base, "last_assistant_message": "The implementer stopped: context=210k compacted"})
     assert len(sent(env)) == 1
 
 

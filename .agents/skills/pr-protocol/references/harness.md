@@ -79,7 +79,8 @@
     first. Your skill's "Context" step may say to hand off instead.
   1. Write your handoff or state file: all the next turn needs.
   2. `t3_thread_send` `/compact` with `threadId: $T3CODE_THREAD_ID` and `mode: queue` (`auto` would inject it as
-     text). A `delegate_task` child does the same on its own thread. This is the one send that uses `queue`.
+     text). A `delegate_task` child does the same on its own thread. Only this send, and a coordinator's resume of
+     an implementer that stopped with `context=<n>k compacted` (pr-coordinator), use `queue`.
   3. End the turn. Next turn: read your handoff first (the director runs Resume).
   - No seat compacts another. An Agent-tool subagent cannot be compacted.
 - **The primary checkout.** It owns the repo's `.git` (`git worktree list | head -1`). Every seat reads the skills,
