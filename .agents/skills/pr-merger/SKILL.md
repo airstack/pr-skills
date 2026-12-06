@@ -77,8 +77,9 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
   dispatch names it. Main is red for two independent causes, and this PR fixes one. Its gate then fails on the
   other cause's test. With the entry, each gate runs on its own (each sets up its own worktree, so N gates take
   about N times as long). A red gate goes on only while main is marked red, and only when
-  `../pr-protocol/scripts/known-red.py` agrees: the gate runner's `GATE-PART|<name>|pass|fail|not-run` lines name
-  each failed part, and every failed test in those parts is a named entry (pytest and vitest output; every run must
+  `../pr-protocol/scripts/known-red.py` agrees: the gate runner's `GATE-PARTS` plan and its
+  `GATE-PART|<name>|pass|fail|not-run` lines name each part's result, and every failed test in those parts is a
+  named entry (pytest and vitest output; every run must
   print its summary). A runner that prints no `GATE-PART` line gets no known red. Name the file from the repo root,
   the whole test name (the full vitest `a > b > c` chain), and at least 10 characters of the failure text. A part
   or gate that did not run is never accepted. The run prints `KNOWN-RED|accepted|<entry>` lines, and the LANDED

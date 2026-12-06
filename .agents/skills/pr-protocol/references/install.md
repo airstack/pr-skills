@@ -110,9 +110,14 @@ check and label names must have none.
   `RESULT: OK` or `RESULT: FAILED`; prints `moved under head` when the base moved.
 - **Gate runner** (`AOS_GATE_RUNNER`, required only if a signoff names gates): `<runner> <pr> <oid> <cmd>...`; runs
   each gate on the head in its own installed worktree; exit 0 green, 1 red, 2 nothing ran; last line `RESULT:`.
-  For `pr-merge-land.sh --known-red` (#63) it also prints one untagged line per part (a shard or a step) of a gate:
-  `GATE-PART|<name>|pass|fail|not-run`. `<name>` is the `[name] ` prefix of that part's output lines, or `-` for
-  output with no prefix. The runner decides each part's result from its own tools. Without these lines,
+  For `pr-merge-land.sh --known-red` (#63, #68) it also prints, untagged and after every part's output:
+  1. `GATE-PARTS|<name>,<name>,…`: every part (a shard or a step) the gate planned. Take it from the plan, never
+     from the results, so a part that died without a result is still named.
+  2. One `GATE-PART|<name>|pass|fail|not-run` line per planned part. The runner decides each result from its own
+     tools.
+
+  `<name>` is the `[name] ` prefix of that part's output lines, or `-` for output with no prefix. Lines printed
+  before a part's output ends do not count, so a test cannot speak for a part. Without these lines,
   `--known-red` accepts no red.
 - **Optional:** `prune-worktrees` (calls `sweep-test-homes.sh` if present), `mutate.py`, the `AOS_WORKTREE_HOOK`
   script. Absent: write "None: skip this step." under the doc section that names it.
