@@ -556,7 +556,9 @@ def read_main_red() -> dict | None:
 
 def main_red_line(mark: dict) -> str:
     note = " ".join(str(mark.get("note") or "none").replace("|", "/").split())
-    return f"MAIN-RED|set|agent={mark['agent']}|age_m={minutes_since(mark['at'])}|note={note}"
+    # issue= (#61) shows only when the director named the red's issue: a PR that closes it is the fix.
+    issue = f"|issue={mark['issue']}" if mark.get("issue") else ""
+    return f"MAIN-RED|set|agent={mark['agent']}|age_m={minutes_since(mark['at'])}{issue}|note={note}"
 
 
 def turn_line(cur: dict | None) -> str:

@@ -78,7 +78,8 @@ Rules: `docs/agents/pr-merge.md`, "Merge economy" and "Merge turn". Stage 3 chan
      `--main-red-fix`: the next renewal (yours, or your merger's `STEP T` or `STEP 5b`) reads
      `MERGE-TURN|queued|...|main=red`. Your lane no longer holds the turn: it is back in the queue at the front
      of the lanes without the flag, and the turn passed to the fix, or freed. Do not release. Run `wait` as for
-     `busy`.
+     `busy`. One exception (#61): when the mark names an issue (`issue=<n>`) and the PR under land closes it,
+     `STEP 5b` renews with `--main-red-fix` and the land goes on.
    - The director asks your lane to let another lane go first: `board.py merge-turn yield --lane <x> --to <y>`.
      Your `wait` keeps running and keeps the new place. To leave the queue: stop your `wait` first, then
      `board.py merge-turn leave --lane <x>`. Never edit the queue file by hand (#48).

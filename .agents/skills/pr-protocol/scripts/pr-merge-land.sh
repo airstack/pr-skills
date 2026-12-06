@@ -231,7 +231,11 @@
 #      `merge-turn show`, with step T's checks: a `MAIN-RED|set` line (#39),
 #      a held turn with `free=no` or a `MERGE-QUEUE|<n>` line (#41) STOPs,
 #      nothing merged. A refused renew that reads `|main=red` says the lane is
-#      queued again, not that it lost the turn (#41). A PR that changes a generated path: compare the base
+#      queued again, not that it lost the turn (#41). The named fix goes on
+#      (#61): when the mark carries `issue=<n>` (`main-red set --issue`) and
+#      <n> is among the closing links step 6 read, the lane's renew carries
+#      --main-red-fix (read with `main-red show` first, as a refused renew has
+#      already passed the turn on), and with no `--lane` the mark is no STOP. A PR that changes a generated path: compare the base
 #      with the head to merge again (#37). STOP unless it reads `ahead` or
 #      `identical`, or the narrow rule passes what the base gained since that
 #      head's merge base (#52).
@@ -1190,10 +1194,34 @@ esac
 # right before the one write that lands. The base cannot be pinned, so a
 # window of seconds stays between this read and the merge.
 step 5b "re-read the merge turn and the base before the merge"
+# Is this PR the named fix for a main-red mark (#61)? The mark's issue=<n> (the
+# director's `main-red set --issue`) must be among the closing links step 6 just
+# read. Prints the issue number when it is; prints nothing otherwise. A mark
+# with no issue, or a base other than the default branch (SKIP), is no match.
+red_fix_issue() {
+  local n linked
+  n="$(printf '%s\n' "$1" | sed -n 's/^MAIN-RED|set|.*|issue=\([0-9][0-9]*\)|.*$/\1/p' | head -n 1)"
+  [ -n "$n" ] || return 0
+  linked="$(sed -n 's/^OK .*linked=\[\([^]]*\)\].*$/\1/p' "$TD/links" | head -n 1)"
+  case " $linked " in *" $n "*) printf '%s\n' "$n" ;; esac
+}
 if [ -n "$LANE" ]; then
+  # A mark set during the CI wait whose issue this PR closes (#61): the renew
+  # carries --main-red-fix, so the board keeps the turn as the fix's. Without
+  # it the renew is refused, the lane is queued again, and the lane must take
+  # the turn with the flag and run the land again. The mark is read first: a
+  # refused renew has already passed the turn on.
+  "$BOARD" main-red show >"$TD/red.out" 2>"$TD/red.err"; rn=$?
+  [ "$rn" -eq 0 ] || instrument "board.py main-red show exited $rn before the merge: $(cat "$TD/red.out" "$TD/red.err" | head -n 1)"
+  FIX=""
+  FIX_ISSUE="$(red_fix_issue "$(tr -d '\r' <"$TD/red.out")")"
+  if [ -n "$FIX_ISSUE" ]; then
+    FIX="--main-red-fix"
+    echo "        main is marked red for #$FIX_ISSUE, and this PR closes it: the renew carries --main-red-fix (#61)"
+  fi
   # The renew again: exit 0 goes on, and it keeps the turn fresh after a long
   # CI wait. Exit 1 is a lost turn or a main-red refusal.
-  "$BOARD" merge-turn take --lane "$LANE" --renew --prs "$PR" >"$TD/turn.out" 2>"$TD/turn.err"; tn=$?
+  "$BOARD" merge-turn take --lane "$LANE" --renew --prs "$PR" $FIX >"$TD/turn.out" 2>"$TD/turn.err"; tn=$?
   sed 's/^/        /' "$TD/turn.out"
   TURN="$(tr -d '\r' <"$TD/turn.out" | sed '/^[[:space:]]*$/d' | tail -n 1)"
   case "$tn" in
@@ -1215,7 +1243,12 @@ else
   TURN="$(tr -d '\r' <"$TD/turn.out" | grep '^MERGE-TURN|' | head -n 1)"
   [ "$tn" -eq 0 ] || instrument "board.py merge-turn show exited $tn before the merge: ${TURN:-$(cat "$TD/turn.out" "$TD/turn.err" | head -n 1)}"
   RED="$(tr -d '\r' <"$TD/turn.out" | grep '^MAIN-RED|set' | head -n 1)"
-  [ -z "$RED" ] || stop "main was marked red during this run (${RED}); nothing merged; only a lane whose turn was taken with --main-red-fix lands now"
+  if [ -n "$RED" ]; then
+    # The named fix goes on (#61): the mark's issue is among this PR's closing links.
+    FIX_ISSUE="$(red_fix_issue "$RED")"
+    [ -n "$FIX_ISSUE" ] || stop "main was marked red during this run (${RED}); nothing merged; only a lane whose turn was taken with --main-red-fix lands now"
+    echo "        main is marked red for #$FIX_ISSUE, and this PR closes it: the land goes on as the fix (#61)"
+  fi
   case "$TURN" in
     'MERGE-TURN|free'|'MERGE-TURN|held|'*'|free=yes') ;;
     'MERGE-TURN|held|'*'|free=no') stop "another lane took the merge turn during this run (${TURN}); nothing merged" ;;

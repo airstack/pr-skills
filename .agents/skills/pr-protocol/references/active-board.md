@@ -82,7 +82,7 @@ queue after, and never pass the turn:
 - A lane that holds the turn (or was passed it) gets `MERGE-TURN|holding|lane=<x>|release first` (exit 1). Release
   the turn instead: the release passes it to the queue's head.
 
-**Main is red.** `board.py main-red set --note <why>|clear|show`: the director's mark that main is red (one owner, so
+**Main is red.** `board.py main-red set --note <why> [--issue <n>]|clear|show`: the director's mark that main is red (one owner, so
 no two seats make conflicting calls). Set and clear need `AOS_SKILL=pr-director`. While it is set:
 
 - A freed turn passes only to a `--main-red-fix` request. With none in the queue, the turn stays free.
@@ -94,7 +94,10 @@ no two seats make conflicting calls). Set and clear need `AOS_SKILL=pr-director`
 - `pr-merge-land.sh` renews (or, with no `--lane`, reads the turn, the queue and the mark, #41) again just before its
   merge (`STEP 5b`). A mark set during a run's CI wait stops that run with nothing merged. The STOP line says the lane
   is queued again and waits for the fix lane.
-- `merge-turn show` and the sweep print `MAIN-RED|set|agent=<a>|age_m=<m>|note=<why>`. A `pr-merge-land.sh`
+- The named fix is the exception (#61). `--issue <n>` names the issue that tracks the red. A re-set adds it to a mark
+  set without one. When the PR under land closes that issue (its closing links, read just before), `STEP 5b` renews
+  with `--main-red-fix`, and the land goes on. With no `--lane`, the mark is then no STOP.
+- `merge-turn show` and the sweep print `MAIN-RED|set|agent=<a>|age_m=<m>[|issue=<n>]|note=<why>`. A `pr-merge-land.sh`
   run with no `--lane` STOPs on that line.
 
 `clear` takes the `--main-red-fix` flag off the held turn and every queued request (the flag lasts one red

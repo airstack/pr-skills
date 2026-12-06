@@ -320,3 +320,55 @@ def test_no_ticker_beat_lands_after_the_done_mark(land, tmp_path, monkeypatch):
     time.sleep(0.6)  # long enough for an orphaned beat to land
     beats = (tmp_path / "calls.log.beats").read_text().splitlines()
     assert beats and "--done 0" in beats[-1], beats
+
+
+# ── #61: a mark set during the run does not stop the PR that is its named fix ──
+RED_41 = "MAIN-RED|set|agent=dir[pr-director|m:e]@box|age_m=0|issue=41|note=run 9"
+RED_99 = "MAIN-RED|set|agent=dir[pr-director|m:e]@box|age_m=0|issue=99|note=run 9"
+RENEW = "board merge-turn take --lane apps --renew --prs 7"
+
+
+def test_a_lane_whose_pr_closes_the_red_issue_renews_as_the_fix_and_lands(land):
+    # The PR closes #41 (the harness body); the mark names #41.
+    proc, out, calls, _ = land("--lane", "apps", as_is=True, status=AS_IS,
+                               board=(0, "MERGE-TURN|taken|lane=apps"), board_late=(0, "MERGE-TURN|taken|lane=apps"),
+                               red=(0, RED_41))
+    assert proc.returncode == 0, out
+    assert "main-red show" in " ".join(calls), calls
+    assert calls.count(f"{RENEW} --main-red-fix") == 1, calls
+    assert calls.index("board main-red show") < calls.index(f"{RENEW} --main-red-fix"), calls
+    assert "this PR closes it" in out and "#41" in out, out
+    assert [c for c in calls if c.startswith("gh pr merge")], calls
+
+
+def test_a_lane_whose_pr_closes_another_issue_renews_without_the_flag(land):
+    for red in (RED_99, "MAIN-RED|set|agent=dir[pr-director|m:e]@box|age_m=0|note=run 9", "MAIN-RED|clear"):
+        proc, out, calls, _ = land("--lane", "apps", as_is=True, status=AS_IS,
+                                   board=(0, "MERGE-TURN|taken|lane=apps"), board_late=(1, RED_REFUSAL),
+                                   red=(0, red))
+        assert proc.returncode == 1, out
+        assert "main was marked red during this run" in _result(out), out
+        assert not [c for c in calls if "--main-red-fix" in c], calls
+        assert not [c for c in calls if c.startswith("gh pr merge")], calls
+
+
+def test_a_broken_mark_read_before_the_merge_is_instrument(land):
+    proc, out, calls, _ = land("--lane", "apps", as_is=True, status=AS_IS,
+                               board=(0, "MERGE-TURN|taken|lane=apps"), red=(2, "INSTRUMENT|x"))
+    assert proc.returncode == 2, out
+    assert "main-red show" in _result(out), out
+    assert not [c for c in calls if c.startswith("gh pr merge")], calls
+
+
+def test_no_lane_lands_the_named_fix_on_a_mark_set_during_the_run(land):
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, board_late=(0, f"MERGE-TURN|free\n{RED_41}"))
+    assert proc.returncode == 0, out
+    assert "the land goes on as the fix" in out, out
+    assert [c for c in calls if c.startswith("gh pr merge")], calls
+
+
+def test_no_lane_stops_on_a_mark_whose_issue_this_pr_does_not_close(land):
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, board_late=(0, f"MERGE-TURN|free\n{RED_99}"))
+    assert proc.returncode == 1, out
+    assert "main was marked red during this run" in _result(out), out
+    assert not [c for c in calls if c.startswith("gh pr merge")], calls

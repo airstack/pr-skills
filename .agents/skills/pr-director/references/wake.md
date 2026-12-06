@@ -58,7 +58,7 @@ a line that stays.
 | :--- | :--- |
 | `EVENT register`, `EVENT directive` | none |
 | `EVENT lane-report` | triage each new `followups:` issue, then group and queue them as batches (SKILL.md, "Scheduling", step 4). A decision the lane needs: a `directive` (yours, or the owner's answer via **For the owner**) |
-| `EVENT lane-report` naming a red gate, or a red CI run on main | `board.py main-red set --note "<run or gate commit>"` (`../pr-protocol/references/active-board.md`, "Main is red"). Only you set and clear it. Then as for `MAIN-RED\|set` |
+| `EVENT lane-report` naming a red gate, or a red CI run on main | `board.py main-red set --note "<run or gate commit>" [--issue <n>]` (`--issue`: the issue that tracks the red; a land run of a PR that closes it goes on as the fix, #61) (`../pr-protocol/references/active-board.md`, "Main is red"). Only you set and clear it. Then as for `MAIN-RED\|set` |
 | `EVENT design-done` | review the design (Designs, `references/seats.md`) |
 | `EVENT stand-down` | none; the next sweep shows the lane |
 | `NEW` | triage now (`docs/agents/issue-tracker.md`), then schedule or leave it. Owner keeps it off the board: `board.py offboard <n>` |

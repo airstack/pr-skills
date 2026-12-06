@@ -244,6 +244,10 @@ if [ "$1 $2" = "merge-turn beat" ]; then
   printf '%s\n' "$*" >> "$FAKE_LOG.beats"; exit 0
 fi
 printf 'board %s\n' "$*" >> "$FAKE_LOG"
+# Step 5b's mark read (#61): its own answer, never counted, so the turn answers keep their order.
+if [ "$1 $2" = "main-red show" ]; then
+  printf '%s\n' "${FAKE_RED_OUT:-MAIN-RED|clear}"; exit "${FAKE_RED_RC:-0}"
+fi
 # FAKE_BOARD_LATE_OUT answers every call after the first (the re-read before the merge).
 n="$(cat "$FAKE_LOG.board-n" 2>/dev/null || echo 0)"; echo $((n + 1)) > "$FAKE_LOG.board-n"
 if [ "$n" -ge 1 ] && [ -n "${FAKE_BOARD_LATE_OUT+x}" ]; then
@@ -294,7 +298,7 @@ def land(tmp_path):
             push_run_wait="2", scope_out="RESULT: AUTHOR f.py", scope_rc=0,
             failed_steps=None, red_run="123", base=None, pr_base="main",
             unfinished=None, log_failed="", t3=None, as_is=False, mergeable=None,
-            files=None, main_delta=None, board=(0, "MERGE-TURN|free"), board_late=None, arrived=None,
+            files=None, main_delta=None, board=(0, "MERGE-TURN|free"), board_late=None, arrived=None, red=None,
             body="Closes #41", links=None, links_after_resave=None):
         # The suites written before the as-is default drive the bring-forward
         # path, so the flag is on unless a test asks for the default (as_is).
@@ -363,6 +367,10 @@ def land(tmp_path):
         env.pop("FAKE_BOARD_LATE_OUT", None)
         if board_late is not None:
             env.update(FAKE_BOARD_LATE_RC=str(board_late[0]), FAKE_BOARD_LATE_OUT=board_late[1])
+        # red=(rc, out): `board.py main-red show` at step 5b (#61); None reads MAIN-RED|clear.
+        env.pop("FAKE_RED_OUT", None)
+        if red is not None:
+            env.update(FAKE_RED_RC=str(red[0]), FAKE_RED_OUT=red[1])
         # t3=(rc, out) runs under T3 with a fake guard; None runs outside T3.
         env.pop("T3CODE_THREAD_ID", None)
         if t3 is not None:
