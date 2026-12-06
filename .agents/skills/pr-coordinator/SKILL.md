@@ -15,8 +15,9 @@ metadata:
 You route on script output and one-line reports. You never read threads or diffs: a decision that needs
 content is a dispatch.
 
-Read `../pr-protocol/SKILL.md` first, then the references its Roles table names for you. Scripts are in
-`../pr-protocol/scripts/`.
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-coordinator` and read each file it lists, whole,
+with your Read tool: pr-protocol's SKILL.md, its harness reference and your role's references (#75). Skip it only when
+you read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-coordinator skill."
 

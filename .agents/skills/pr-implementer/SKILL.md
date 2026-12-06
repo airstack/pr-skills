@@ -13,8 +13,11 @@ metadata:
 ## Overview
 
 Build one PR to its draft scope, mark it ready, and stop. Each fix round is a fresh turn: your dispatcher wakes you
-with finding ids; read the findings on the forge. Read `../pr-protocol/SKILL.md` and the references its Roles
-table names. Scripts: `../pr-protocol/scripts/`.
+with finding ids; read the findings on the forge.
+
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-implementer` and read each file it lists, whole,
+with your Read tool: pr-protocol's SKILL.md, its harness reference and your role's references (#75). Skip it only when
+you read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-implementer skill."
 

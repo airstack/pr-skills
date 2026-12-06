@@ -12,8 +12,11 @@ metadata:
 
 ## Overview
 
-The entry seat for one issue: pick a mode, then run `pr-coordinator` (Land) or `pr-implementer` (Build). Protocol:
-`../pr-protocol/SKILL.md`. Scripts: `../pr-protocol/scripts/`.
+The entry seat for one issue: pick a mode, then run `pr-coordinator` (Land) or `pr-implementer` (Build).
+
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-work-on-issue` and read each file it lists, whole,
+with your Read tool: pr-protocol's SKILL.md, its harness reference and your role's references (#75). Skip it only when
+you read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-work-on-issue skill."
 

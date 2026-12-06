@@ -53,3 +53,62 @@ def test_slices_that_cover_most_of_a_file_count_as_a_whole_read():
     assert dr.chunked_whole(section_tokens=850, file_tokens=1000)
     assert not dr.chunked_whole(section_tokens=300, file_tokens=1000)
     assert not dr.chunked_whole(section_tokens=300, file_tokens=0)
+
+
+# --- required reads (#75) --------------------------------------------------
+
+
+def _transcript(path, calls):
+    """A transcript with one tool_use and its tool_result per (tool, input[, result])."""
+    import json
+
+    with open(path, "w") as fh:
+        for n, (tool, inp, *res) in enumerate(calls):
+            fh.write(json.dumps({"message": {"content": [{"type": "tool_use", "id": f"t{n}", "name": tool,
+                                                          "input": inp}]}}) + "\n")  # fmt: skip
+            fh.write(json.dumps({"message": {"content": [{"type": "tool_result", "tool_use_id": f"t{n}",
+                                                          "content": res[0] if res else "x" * 400}]}}) + "\n")  # fmt: skip
+    return str(path)
+
+
+def test_required_reads_count_whole_reads_and_the_read_command(tmp_path):
+    p = ".agents/skills/pr-protocol/"
+    digest = {"sessions": [
+        # read all three merger files whole
+        {"path": _transcript(tmp_path / "a.jsonl", [("Bash", {"command": f"cat /r/{p}SKILL.md /r/{p}references/harness.md"}),
+                                                     ("Read", {"file_path": f"/r/{p}references/lifecycle.md"})]),
+         "role": "pr-merger", "models": {"claude-sonnet-5-5": 9}},
+        # only grepped the protocol: reads nothing required
+        {"path": _transcript(tmp_path / "b.jsonl", [("Bash", {"command": f"grep -n Roles /r/{p}SKILL.md"})]),
+         "role": "pr-merger", "models": {"claude-sonnet-5-5": 9}},
+        # ran the command (it lists the files) but read none of them: not a read
+        {"path": _transcript(tmp_path / "c.jsonl", [("Bash", {"command": f"/r/{p}scripts/aos-read-protocol.py pr-merger"},
+                                                      "READ|/r/a|tokens=1\nREAD|done|files=3")]),
+         "role": "pr-merger", "models": {"claude-opus-5-5": 3}},
+        # a wrong-role run, and a cat of the script (its source has `READ|done|files={...}`): neither counts
+        {"path": _transcript(tmp_path / "h.jsonl", [("Bash", {"command": f"/r/{p}scripts/aos-read-protocol.py pr-status"},
+                                                      "READ|unknown-role|pr-status"),
+                                                     ("Bash", {"command": f"cat /r/{p}scripts/aos-read-protocol.py"},
+                                                      'print(f"READ|done|files={len(sizes)}")')]),
+         "role": "pr-merger", "models": {"claude-haiku-5-5": 1}},
+        # not a fleet role: no row
+        {"path": _transcript(tmp_path / "d.jsonl", []), "role": "other", "models": {}},
+        # a director's reader carries its parent's role: no row; a review subagent has no refs of its own
+        {"path": _transcript(tmp_path / "e.jsonl", []), "role": "pr-director", "models": {},
+         "subagents": [{"path": _transcript(tmp_path / "f.jsonl", []), "role": "pr-director", "models": {}},
+                       {"path": _transcript(tmp_path / "g.jsonl", []), "role": "pr-review-subagent", "models": {}}]},
+    ]}  # fmt: skip
+    seat_reads: list = []
+    dr.scan(digest, seat_reads=seat_reads)
+    rows = dr.required_rows(seat_reads)
+    assert rows == [
+        ["pr-director", "?", 1, 0, 0, 0, 0, 0],
+        ["pr-merger", "haiku-5-5", 1, 0, 0, 0, 0, 0],
+        ["pr-merger", "opus-5-5", 1, 0, 0, 0, 0, 1],
+        ["pr-merger", "sonnet-5-5", 2, 1, 1, 1, 1, 0],
+        ["sub:pr-review-subagent", "?", 1, 0, 0, 0, "-", 0],
+    ]
+
+
+def test_a_read_run_with_a_quoted_path_is_seen():
+    assert dr.READ_RUN.search('"/r/.agents/skills/pr-protocol/scripts/aos-read-protocol.py" pr-merger').group(1) == "pr-merger"

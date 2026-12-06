@@ -47,6 +47,7 @@ Exit 1, or a time older than 7 days: use `24h`.
 
    `<target>` is a skill, a repo path or a script. Look for:
    - a doc many sessions read whole (Files read most); a command many seats failed (Failing tool calls);
+   - a role or model whose seats skip their required reads (`doc_reads.py`, "Required reads");
    - a role with low cache hit, many rebuilds or a high peak context. "Compaction points" counts sessions past their
      skill's `aos-compact-at`; many past max means seats ignore notices or the hook is off. "Compactions" splits
      them by starter: harness, seat, or seat hook (`AOS_AUTO_COMPACT`). `compact_payback.py` gives their net cost;
@@ -66,7 +67,7 @@ Exit 1, or a time older than 7 days: use `24h`.
 | One session's wall time: model, tools, idle, test runs | `scripts/analyze_wallclock.py <session-id> [--agent <substr>]` |
 | A model swap's cost (same tokens, the other model's price) | `scripts/cost_whatif.py price <digest.json> --swap <role>=<model>[:<effort>]` |
 | Turns per effort at one PR size | `scripts/cost_whatif.py effort <digest.json>` |
-| Cites followed by a whole-file read | `scripts/doc_reads.py <digest.json>` |
+| Cites followed by a whole-file read; seats that read their required files | `scripts/doc_reads.py <digest.json>` |
 | Did compactions cost less than they saved (summary call + cache write after, against smaller reads) | `scripts/compact_payback.py --since <time>` |
 | A failing command's real output: each `sed`, `echo "==="` or fleet-script call in one session | `scripts/analyze_{sed,echo,aos}_calls.py <session-id>` |
 

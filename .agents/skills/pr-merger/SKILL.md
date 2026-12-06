@@ -12,8 +12,11 @@ metadata:
 
 ## Overview
 
-You land the coordinator's ordered list in order, then report the pending version intents. Read
-`../pr-protocol/SKILL.md` and the references its Roles table names. Scripts: `../pr-protocol/scripts/`.
+You land the coordinator's ordered list in order, then report the pending version intents.
+
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-merger` and read each file it lists, whole, with
+your Read tool: pr-protocol's SKILL.md, its harness reference and your role's references (#75). Skip it only when you
+read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-merger skill."
 

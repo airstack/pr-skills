@@ -15,6 +15,11 @@ as whole too (the `chunked` column).
 
 A file with many cross reads and many lines is the one to split: move the cited part to
 its own reference file and cite that. Tokens are chars/4 of the tool result.
+
+"Required reads" (#75): for each fleet role and model, how many seats read every file
+pr-protocol's Roles table gives the role, whole or in slices. A low share means seats act
+without the shared rules. "by the command" counts seats whose `aos-read-protocol.py` run
+listed its files (`READ|done|`); the command only lists them, so a run is not a read.
 """
 
 from __future__ import annotations
@@ -25,12 +30,22 @@ import os
 import re
 import sys
 from collections import defaultdict
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pr-protocol" / "scripts"))
+import aos_protocol  # noqa: E402
 
 DOC = re.compile(
     r"((?:\.agents|\.claude)/skills/[A-Za-z0-9_./-]+\.md|docs/agents/[A-Za-z0-9_.-]+\.md"
     r"|docs/DEVELOPMENT\.md|docs/dev/[A-Za-z0-9_.-]+\.md|AGENTS\.md)"
 )
 COVER = 0.8
+PROTOCOL_DIR = ".agents/skills/pr-protocol/"
+READ_CMD = "aos-read-protocol.py"
+READ_RUN = re.compile(r"aos-read-protocol\.py['\"]?\s+['\"]?(pr-[a-z-]+)")
+READ_DONE = re.compile(r"READ\|done\|files=\d+")  # the source text has `files={...}`: a `cat` of it does not match
+# A subagent carries its parent's role unless it loaded its own skill: only this one is a role of its own.
+SUB_ROLES = {"sub:pr-review-subagent"}
 EVERY_SEAT = (".agents/skills/pr-protocol/SKILL.md", ".agents/skills/pr-protocol/references/harness.md")
 
 
@@ -67,16 +82,22 @@ def is_own(role: str, doc: str) -> bool:
     return doc in EVERY_SEAT or f"/skills/{role.removeprefix('sub:')}/" in doc
 
 
-def scan(digest: dict, file_tokens=lambda doc: 0) -> dict:
+def top_model(rec: dict) -> str:
+    models = rec.get("models") or {}
+    return max(models, key=models.get).removeprefix("claude-") if models else "?"
+
+
+def scan(digest: dict, file_tokens=lambda doc: 0, seat_reads: list | None = None) -> dict:
+    """Read stats per doc. With `seat_reads`, also append (role, model, docs read whole, roles READ_CMD listed)."""
     stats: dict = defaultdict(lambda: defaultdict(lambda: [0, 0]))
     seats = []
     for s in digest["sessions"]:
-        seats.append((s["path"], s["role"]))
-        seats += [(a["path"], "sub:" + a["role"]) for a in s.get("subagents") or []]
-    for path, role in seats:
+        seats.append((s["path"], s["role"], top_model(s)))
+        seats += [(a["path"], "sub:" + a["role"], top_model(a)) for a in s.get("subagents") or []]
+    for path, role, model in seats:
         if not os.path.exists(path):
             continue
-        calls, sliced = {}, defaultdict(int)
+        calls, sliced, whole, listed, cmd_calls = {}, defaultdict(int), set(), set(), {}
         with open(path) as fh:
             for line in fh:
                 if '"tool_use"' not in line and '"tool_result"' not in line:
@@ -90,10 +111,16 @@ def scan(digest: dict, file_tokens=lambda doc: 0) -> dict:
                         continue
                     if b.get("type") == "tool_use" and b.get("name") in ("Read", "Bash"):
                         inp = b.get("input") or {}
+                        run = READ_RUN.search(inp.get("command") or "") if b["name"] == "Bash" else None
+                        if run:
+                            cmd_calls[b["id"]] = run.group(1)
                         hits = docs_in(inp.get("file_path", "") if b["name"] == "Read" else inp.get("command", ""))
                         if hits:
                             calls[b["id"]] = (b["name"], inp, hits)
-                    elif b.get("type") == "tool_result" and b.get("tool_use_id") in calls:
+                    elif b.get("type") == "tool_result" and b.get("tool_use_id") in cmd_calls:
+                        if READ_DONE.search(json.dumps(b.get("content"))):
+                            listed.add(cmd_calls[b["tool_use_id"]])
+                    if b.get("type") == "tool_result" and b.get("tool_use_id") in calls:
                         tool, inp, hits = calls.pop(b["tool_use_id"])
                         c = b.get("content")
                         tok = (
@@ -108,6 +135,7 @@ def scan(digest: dict, file_tokens=lambda doc: 0) -> dict:
                         for doc in hits:
                             k = read_kind(tool, inp, doc)
                             if k == "whole":
+                                whole.add(doc)
                                 k = "own" if is_own(role, doc) else "cross"
                             elif k == "section":
                                 sliced[doc] += tok
@@ -115,9 +143,36 @@ def scan(digest: dict, file_tokens=lambda doc: 0) -> dict:
                             stats[doc][k][1] += tok
         for doc, tok in sliced.items():
             if chunked_whole(tok, file_tokens(doc)):
+                whole.add(doc)
                 stats[doc]["chunked"][0] += 1
                 stats[doc]["chunked"][1] += tok
+        if seat_reads is not None:
+            seat_reads.append((role, model, whole, listed))
     return stats
+
+
+def required_rows(seat_reads: list, protocol: Path | None = None) -> list[list]:
+    """[role, model, seats, read all, protocol SKILL.md, harness.md, role refs, by READ_CMD] per fleet role and model."""
+    groups: dict = defaultdict(lambda: [0] * 6)
+    for role, model, whole, listed in seat_reads:
+        if role.startswith("sub:") and role not in SUB_ROLES:
+            continue
+        files = aos_protocol.required(role.removeprefix("sub:"), protocol or aos_protocol.PROTOCOL)
+        if files is None:
+            continue
+        need = [PROTOCOL_DIR + f for f in files]
+        have = {d for d in need if d in whole}
+        g = groups[(role, model)]
+        g[0] += 1
+        g[1] += have == set(need)
+        g[2] += need[0] in have
+        g[3] += need[1] in have
+        g[4] = g[4] + (set(need[2:]) <= have) if need[2:] else "-"  # a role with no refs of its own
+        # a run for another role counts when it listed every file this role needs
+        g[5] += any(
+            set(files) <= set(aos_protocol.required(r, protocol or aos_protocol.PROTOCOL) or []) for r in listed
+        )
+    return [[r, m, *g] for (r, m), g in sorted(groups.items())]
 
 
 def main(argv=None) -> int:
@@ -133,8 +188,9 @@ def main(argv=None) -> int:
         except OSError:
             return 0
 
+    seat_reads: list = []
     with open(a.digest) as f:
-        stats = scan(json.load(f), file_tokens)
+        stats = scan(json.load(f), file_tokens, seat_reads)
 
     def lines(doc):
         try:
@@ -156,6 +212,13 @@ def main(argv=None) -> int:
             f"| {doc} | {lines(doc)} | {v['cross'][0]} | {v['cross'][1] / 1e3:.0f}k | {v['own'][0]} | "
             f"{v['section'][0]} | {v['chunked'][0]} | {v['grep'][0]} |"
         )
+    print("\n## Required reads (#75)\n")
+    print("Seats that read each file pr-protocol's Roles table gives their role, whole or in slices. \"by the "
+          f"command\": seats whose `{READ_CMD}` run listed the files (a run is not a read).\n")  # fmt: skip
+    print("| role | model | seats | read all | protocol SKILL.md | harness.md | role refs | by the command |")
+    print("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |")
+    for r in required_rows(seat_reads):
+        print("| " + " | ".join(str(x) for x in r) + " |")
     return 0
 
 

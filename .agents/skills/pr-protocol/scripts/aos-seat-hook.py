@@ -12,6 +12,8 @@ error it prints nothing and exits 0.
 
 - skill (PostToolUse, matcher Skill) / expansion (UserPromptExpansion, a typed
   `/pr-x`): a role skill (one with `aos-compact-at`) sets the seat's role and limits.
+  On the Skill tool, the first fleet role skill of a session (pr-protocol's Roles table)
+  also gets a notice: run `aos-read-protocol.py <role>` before the next step.
 - stop: read the context size. Past `aos-compact-at`: a notice that says how to
   compact (again after 50k more). Past `aos-compact-max`: a notice at every stop;
   with AOS_AUTO_COMPACT="on" in the fleet config, the hook queues `/compact` itself, once.
@@ -29,6 +31,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import aos_protocol  # noqa: E402
 import aos_seats as seats  # noqa: E402
 
 # Wired by an older settings file: accepted, and do nothing.
@@ -43,22 +46,40 @@ def emit(event: str, text: str) -> None:
     print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}))
 
 
-def set_role(inp: dict, path: Path, skill: str) -> None:
+def set_role(inp: dict, path: Path, skill: str, notice: bool = False) -> bool:
+    """Set the seat's role. With `notice`: True the first time in a session that a fleet role loads."""
     points = seats.compact_points(skill)
     if not points:
-        return  # a support skill (pr-protocol, pr-status) or any other skill: the role stays
+        return False  # a support skill (pr-protocol, pr-status) or any other skill: the role stays
+    due = False
     with seats.locked(path):
         rec = seats.load(path)
+        if notice and not rec.get("protocolNotice") and aos_protocol.required(skill) is not None:
+            rec["protocolNotice"] = True
+            due = True
         rec.update(session=inp.get("session_id"), thread=os.environ["T3CODE_THREAD_ID"],
                    role=skill.split(":")[-1].strip().lstrip("/"), compactAt=points[0], maxAt=points[1])  # fmt: skip
         if inp.get("cwd"):
             rec["cwd"] = inp["cwd"]
         seats.save(path, rec)
     seats.prune(path.parent)
+    return due
+
+
+def read_notice(skill: str) -> str:
+    """Seats often skip the protocol read their role skill asks for (#75): name it once, as a command."""
+    name = skill.split(":")[-1].strip().lstrip("/")
+    files = ", ".join(aos_protocol.required(name) or [])
+    cmd = Path(__file__).resolve().parent / "aos-read-protocol.py"
+    return (f"Seat notice ({seats.AUTO_TAG}): before your next step, run `{cmd} {name}` and read each file it "
+            f"lists, whole, with your Read tool: the pr-protocol files {name} reads first ({files}). Skip it only "
+            "when you read each of them whole since your last compaction.")  # fmt: skip
 
 
 def on_skill(inp: dict, path: Path) -> None:
-    set_role(inp, path, str((inp.get("tool_input") or {}).get("skill") or ""))
+    skill = str((inp.get("tool_input") or {}).get("skill") or "")
+    if set_role(inp, path, skill, notice=True):
+        emit("PostToolUse", read_notice(skill))
 
 
 def on_expansion(inp: dict, path: Path) -> None:
@@ -153,8 +174,13 @@ def on_session_compact(inp: dict, path: Path) -> None:
         # records the size after the compaction.
         rec["postCompact"] = "next-stop"
         seats.save(path, rec)
-    emit("SessionStart", f"You were compacted ({rec['role']}). Read your handoff or state file first, "
-         "then go on from its next step.")  # fmt: skip
+    text = f"You were compacted ({rec['role']}). Read your handoff or state file first, then go on from its next step."
+    if aos_protocol.required(rec["role"]) is not None:
+        # The summary keeps no rule text, so the role reads its protocol files again (about 4-9k tokens). This notice
+        # does it, not the Skill-load one: `protocolNotice` stays set, so a reloaded skill gets no second notice.
+        cmd = Path(__file__).resolve().parent / "aos-read-protocol.py"
+        text += f" Before that step, run `{cmd} {rec['role']}` and read each file it lists, whole."
+    emit("SessionStart", text)
 
 
 HANDLERS = {

@@ -10,9 +10,9 @@ disable-model-invocation: true
 
 # PR protocol
 
-Contents: The channel · Roles · Repo docs · The primary checkout · The PR plan ·
-Signatures · Posting a tag · Actions · Rules that stop a merge · Labels · Handoff ·
-Deviation · Formatting. Read all of this file, then the references your role row names.
+Contents: The channel · Roles · Repo docs · The primary checkout · The PR plan · Signatures · Posting a tag ·
+Actions · Rules that stop a merge · Labels · Handoff · Deviation · Formatting. Read all of this file, then the
+references your role row names: `scripts/aos-read-protocol.py <your role skill>` lists them all.
 
 ## The channel
 
@@ -31,9 +31,9 @@ so the signature is the identity.
 | review owner | `pr-review-owner` | `lifecycle.md`, `tags.md` |
 | review subagent | `pr-review-subagent` | none |
 | merger | `pr-merger` | `lifecycle.md` |
+| issue seat | `pr-work-on-issue` | `lifecycle.md`, `tags.md`, `active-board.md` |
 
-Every role also reads `references/harness.md`. Each skill arms at most one
-monitor.
+Every role also reads `references/harness.md`; `aos-read-protocol.py` lists from this table. One monitor per skill.
 
 ## Repo docs
 

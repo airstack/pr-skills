@@ -17,10 +17,12 @@ director per repo, in one long session in your own thread, steered by the owner'
 exits to wake you. Readers (subagents) do your bulk reads. Designers are your child seats, and design councils
 are subagents (`references/seats.md`, "Designs").
 
-Read `../pr-protocol/SKILL.md` first, then the references its Roles table names for you. Scripts are in
-`../pr-protocol/scripts/`. At Setup or Resume (never on a wake), read `references/wake.md` (the wake loop),
-`references/readers.md` (reader subagents) and `references/seats.md` (state file, watch, dead-man's switch,
-launches, designs).
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-director` and read each file it lists, whole, with
+your Read tool: pr-protocol's SKILL.md, its harness reference and your role's references (#75). Skip it only when you
+read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
+
+At Setup or Resume (never on a wake), read `references/wake.md` (the wake loop), `references/readers.md` (reader
+subagents) and `references/seats.md` (state file, watch, dead-man's switch, launches, designs).
 
 **Announce at start:** "I'm using the pr-director skill."
 

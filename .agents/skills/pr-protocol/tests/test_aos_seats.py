@@ -59,6 +59,10 @@ def env(tmp_path: Path, monkeypatch):
     }.items():
         (skills / name).mkdir(parents=True)
         (skills / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: x\n{front}---\n\n# {name}\n")
+    (skills / "pr-protocol" / "SKILL.md").write_text(  # a Roles table: the read notice's source
+        "---\nname: pr-protocol\n---\n\n## Roles\n\n| role | skill | also read |\n| :--- | :--- | :--- |\n"
+        "| coordinator | `pr-coordinator` | `lifecycle.md`, `tags.md` |\n| implementer | `pr-implementer` | `tags.md` |\n"
+        "\n## Repo docs\n")
     sends = tmp_path / "t3-sends.log"
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -305,6 +309,13 @@ def test_pre_compact_and_session_compact_speak_only_for_a_role(env):
     out = json.loads(hook("session-compact", base).stdout)
     assert out["hookSpecificOutput"]["hookEventName"] == "SessionStart"
     assert record(env)["compactions"] == 1
+    # a fleet role reads its protocol files again: the summary keeps no rule text (review of #75)
+    assert "aos-read-protocol.py pr-coordinator`" in out["hookSpecificOutput"]["additionalContext"]
+
+
+def test_session_compact_names_no_read_for_a_role_outside_the_table(env):
+    base = seat(env, 10, "pr-review-owner")  # a role skill the fixture's Roles table lacks
+    assert "aos-read-protocol" not in notice(hook("session-compact", base))
 
 
 def test_after_a_compaction_the_notice_starts_over(env):
@@ -412,3 +423,31 @@ def test_a_max_at_or_under_the_compact_point_is_ignored(tmp_path):
         d.mkdir()
         (d / "SKILL.md").write_text(f"---\nname: pr-x{i}\nmetadata:\n  aos-compact-at: 200k\n  aos-compact-max: {mx}\n---\n")
         assert seats.compact_points(f"pr-x{i}", tmp_path) == (200_000, 300_000)
+
+
+# --- the protocol read notice (#75) ---------------------------------------
+
+
+def test_a_fleet_role_gets_the_read_notice_once(env):
+    t = write_lines(env["projects"] / "s1.jsonl", [turn("a", 100)])
+    base = {"session_id": "s1", "transcript_path": str(t)}
+    text = notice(hook("skill", {**base, "tool_input": {"skill": "pr-implementer"}}))
+    assert "aos-read-protocol.py pr-implementer`" in text
+    assert "SKILL.md, references/harness.md, references/tags.md" in text
+    assert notice(hook("skill", {**base, "tool_input": {"skill": "pr-implementer"}})) == ""  # once per session
+    assert notice(hook("skill", {**base, "tool_input": {"skill": "pr-coordinator"}})) == ""
+
+
+def test_no_read_notice_outside_the_roles_table(env):
+    t = write_lines(env["projects"] / "s1.jsonl", [turn("a", 100)])
+    base = {"session_id": "s1", "transcript_path": str(t)}
+    out = hook("skill", {**base, "tool_input": {"skill": "pr-review-owner"}})  # a role skill, not in the fixture table
+    assert out.returncode == 0 and out.stdout == ""
+    assert record(env)["role"] == "pr-review-owner"
+
+
+def test_a_typed_role_skill_leaves_the_notice_for_the_skill_tool(env):
+    t = write_lines(env["projects"] / "s1.jsonl", [turn("a", 100)])
+    base = {"session_id": "s1", "transcript_path": str(t)}
+    assert hook("expansion", {**base, "expansion_type": "slash_command", "command_name": "/pr-implementer"}).stdout == ""
+    assert "aos-read-protocol.py" in notice(hook("skill", {**base, "tool_input": {"skill": "pr-implementer"}}))
