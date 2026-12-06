@@ -153,3 +153,48 @@ def test_aos_primary_names_the_checkout(repo, tmp_path):
 def test_a_bad_argument_is_an_error_line(repo):
     r = run(repo, "--max", "many")
     assert r.returncode == 2 and r.stdout.startswith("PRIMARY|ERROR|")
+
+
+# AOS_PRIMARY_LINK_CHECK (#62): a consumer command that finds primary node_modules links into a worktree.
+def test_an_unset_link_check_changes_nothing(repo):
+    r = run(repo, AOS_PRIMARY_LINK_CHECK="")
+    assert (r.returncode, r.stdout) == (0, "")
+
+
+def test_a_passing_link_check_on_a_clean_primary_prints_nothing(repo):
+    r = run(repo, AOS_PRIMARY_LINK_CHECK="exit 0")
+    assert (r.returncode, r.stdout) == (0, "")
+
+
+def test_a_failing_link_check_is_a_finding_on_a_clean_primary(repo):
+    # git status is clean: the damage shows only through the check.
+    check = 'echo 3; echo "fix: run just relink-primary | then pnpm install"; exit 1'
+    r = run(repo, AOS_PRIMARY_LINK_CHECK=check)
+    assert r.returncode == 1
+    assert r.stdout == "PRIMARY|NODE_MODULES|3 link(s) into a worktree|fix=fix: run just relink-primary / then pnpm install\n"
+
+
+def test_the_link_check_runs_in_the_primary_with_aos_primary_set(repo, tmp_path):
+    tree = tmp_path / "tree"
+    git(repo, "worktree", "add", "-q", "--detach", str(tree))
+    check = 'echo 1; echo "$PWD $AOS_PRIMARY"; exit 1'
+    assert run(tree, AOS_PRIMARY_LINK_CHECK=check).stdout.endswith(f"|fix={repo} {repo}\n")
+
+
+def test_a_link_check_with_no_count_reads_unknown(repo):
+    r = run(repo, AOS_PRIMARY_LINK_CHECK="echo relink the primary; exit 1")
+    assert r.stdout == "PRIMARY|NODE_MODULES|? link(s) into a worktree|fix=relink the primary\n"
+    assert run(repo, AOS_PRIMARY_LINK_CHECK="exit 1").stdout.endswith("|fix=none\n")
+
+
+def test_a_dirty_primary_with_bad_links_prints_both_lines_dirty_first(repo):
+    (repo / "a.txt").write_text("local work\n")
+    r = run(repo, AOS_PRIMARY_LINK_CHECK="echo 2; echo relink; exit 1")
+    lines = r.stdout.splitlines()
+    assert r.returncode == 1 and len(lines) == 2
+    assert lines[0].startswith("PRIMARY|DIRTY|") and lines[1] == "PRIMARY|NODE_MODULES|2 link(s) into a worktree|fix=relink"
+
+
+def test_a_broken_link_check_is_an_error_line(repo):
+    r = run(repo, AOS_PRIMARY_LINK_CHECK="echo 'no | jq'; exit 127")
+    assert (r.returncode, r.stdout) == (2, "PRIMARY|ERROR|AOS_PRIMARY_LINK_CHECK exited 127: no / jq\n")

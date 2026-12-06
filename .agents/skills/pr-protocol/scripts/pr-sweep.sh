@@ -52,10 +52,12 @@
 #   WIP        draft
 #   QUIET      none of the above
 #
-# PRIMARY|DIRTY|… : the primary checkout holds uncommitted files or is off main
-# (primary-dirty.sh, one line before the PR lines). Report it; never clean it
-# (pr-protocol SKILL.md, "The primary checkout"). --poll prints it when it
-# changes, and `PRIMARY|CLEAN` once it is clean again.
+# PRIMARY|DIRTY|… : the primary checkout holds uncommitted files or is off main.
+# PRIMARY|NODE_MODULES|… : its node_modules links point into a worktree (#62;
+# only with AOS_PRIMARY_LINK_CHECK). primary-dirty.sh prints these lines before
+# the PR lines. Report them; never clean them (pr-protocol SKILL.md, "The
+# primary checkout"). --poll prints them when they change, and `PRIMARY|CLEAN`
+# once the primary is clean again.
 #
 # --label <name>: only PRs carrying that label — a board lane's coordinator
 # passes `lane:<x>` so it never routes another lane's PRs. Pair it with its
