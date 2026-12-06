@@ -10,7 +10,7 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "known-red.py"
 
 VITEST_NAME = "an approve over many rows > picks 102 inboxes"
-VITEST_RED = f"""[rpc-hub-3]  RUN  v4.1.12 /w/services/rpc-hub
+VITEST_BODY = f"""[rpc-hub-3]  RUN  v4.1.12 /w/services/rpc-hub
 [rpc-hub-2]  RUN  v4.1.12 /w/services/rpc-hub
 [rpc-hub-3]  \x1b[31m❯\x1b[39m |shared| src/approvals/kind.int.test.ts (97 tests | 1 failed) 16945ms
 [rpc-hub-2]  ✓ |shared| src/webhooks/push.int.test.ts (7 tests) 204ms
@@ -25,9 +25,17 @@ VITEST_RED = f"""[rpc-hub-3]  RUN  v4.1.12 /w/services/rpc-hub
 [rpc-hub-3]       Tests  1 failed | 3928 passed (3929)
 [rpc-hub-2]  Test Files  36 passed (36)
 [rpc-hub-2]       Tests  1281 passed | 1 skipped (1282)
-GATE-PART|rpc-hub-3|fail
-GATE-PART|rpc-hub-2|pass
 """
+# The runner's own lines, after every part's output (#68): the plan, then one result per planned part.
+VITEST_PARTS = "GATE-PARTS|rpc-hub-3,rpc-hub-2\nGATE-PART|rpc-hub-3|fail\nGATE-PART|rpc-hub-2|pass\n"
+
+
+def vt(extra: str = "", parts: str = VITEST_PARTS) -> str:
+    """The vitest gate log: the parts' output, `extra` after it, then the runner's part lines."""
+    return VITEST_BODY + extra + parts
+
+
+VITEST_RED = vt()
 VITEST_ENTRY = f"services/rpc-hub/src/approvals/kind.int.test.ts::{VITEST_NAME}::expected 308 to be less than or equal to 306"
 
 PYTEST_RED = """============================= test session starts ==============================
@@ -36,6 +44,7 @@ F.F..
 FAILED tests/test_a.py::TestX::test_one - AssertionError: assert 1 == 2
 FAILED tests/test_b.py::test_two - KeyError: 'k'
 ========================= 2 failed, 3 passed in 0.12s ==========================
+GATE-PARTS|-
 GATE-PART|-|fail
 RESULT: FAILED — 1 of 1 gate(s) red
 """
@@ -118,7 +127,7 @@ def test_pytest_q_and_rootdir_are_read(tmp_path):
     log = (
         "rootdir: /w/svc, configfile: pyproject.toml\n"
         "FAILED tests/test_a.py::TestX::test_one - AssertionError: assert 1 == 2\n"
-        "1 failed, 3 passed in 0.12s\nGATE-PART|-|fail\n"
+        "1 failed, 3 passed in 0.12s\nGATE-PARTS|-\nGATE-PART|-|fail\n"
     )
     assert run(tmp_path, log, "svc/tests/test_a.py::TestX::test_one::assert 1 == 2").returncode == 0
     assert run(tmp_path, log, "other/tests/test_a.py::TestX::test_one::assert 1 == 2").returncode == 1
@@ -126,35 +135,40 @@ def test_pytest_q_and_rootdir_are_read(tmp_path):
 
 # ── the parts: the runner's GATE-PART lines ──
 def test_a_log_with_no_gate_part_line_is_refused(tmp_path):
-    r = run(tmp_path, VITEST_RED.replace("GATE-PART|rpc-hub-3|fail\nGATE-PART|rpc-hub-2|pass\n", ""), VITEST_ENTRY)
+    r = run(tmp_path, vt(parts="GATE-PARTS|rpc-hub-3,rpc-hub-2\n"), VITEST_ENTRY)
     assert refused(r, "no GATE-PART line"), r.stdout
+    r = run(tmp_path, vt(parts="GATE-PART|rpc-hub-3|fail\nGATE-PART|rpc-hub-2|pass\n"), VITEST_ENTRY)
+    assert refused(r, "0 GATE-PARTS line(s)"), r.stdout
 
 
 def test_a_part_that_died_before_its_tests_is_refused(tmp_path):
     # Fourth review of #66: a shard prints only its setup lines, then is killed. Its runner says it failed.
-    extra = "[unit-2] === [2s] install\n[unit-2] === [40s] test\nGATE-PART|unit-2|fail\n"
-    assert refused(run(tmp_path, VITEST_RED + extra, VITEST_ENTRY), "part unit-2 failed, and no failed test"), extra
+    extra = "[unit-2] === [2s] install\n[unit-2] === [40s] test\n"
+    parts = VITEST_PARTS.replace("rpc-hub-2\n", "rpc-hub-2,unit-2\n", 1) + "GATE-PART|unit-2|fail\n"
+    assert refused(run(tmp_path, vt(extra, parts), VITEST_ENTRY), "part unit-2 failed, and no failed test"), extra
     # A failed part that printed nothing at all.
-    r = run(tmp_path, VITEST_RED + "GATE-PART|unit-3|fail\n", VITEST_ENTRY)
+    parts = VITEST_PARTS.replace("rpc-hub-2\n", "rpc-hub-2,unit-3\n", 1) + "GATE-PART|unit-3|fail\n"
+    r = run(tmp_path, vt(parts=parts), VITEST_ENTRY)
     assert refused(r, "part unit-3 failed, and the log has no lines of it"), r.stdout
 
 
 def test_a_part_that_did_not_run_is_refused(tmp_path):
-    r = run(tmp_path, VITEST_RED + "GATE-PART|unit-2|not-run\n", VITEST_ENTRY)
+    parts = VITEST_PARTS.replace("rpc-hub-2\n", "rpc-hub-2,unit-2\n", 1) + "GATE-PART|unit-2|not-run\n"
+    r = run(tmp_path, vt(parts=parts), VITEST_ENTRY)
     assert refused(r, "part unit-2 did not run"), r.stdout
 
 
 def test_a_gate_part_line_inside_a_part_does_not_count(tmp_path):
     # Only the runner speaks for a part: a tagged GATE-PART line is a test's output.
-    log = VITEST_RED.replace("GATE-PART|rpc-hub-3|fail\nGATE-PART|rpc-hub-2|pass\n", "[rpc-hub-3] GATE-PART|rpc-hub-3|fail\n")
-    assert refused(run(tmp_path, log, VITEST_ENTRY), "no GATE-PART line")
+    log = vt(parts="GATE-PARTS|rpc-hub-3,rpc-hub-2\n[rpc-hub-3] GATE-PART|rpc-hub-3|fail\n")
+    assert refused(run(tmp_path, log, VITEST_ENTRY), "GATE-PART")
 
 
 def test_console_lines_from_tools_and_tests_are_not_read_as_parts(tmp_path):
     # Review of #66, item 10, and pnpm's own line when a test script fails: no part, so no red to read.
     extra = "[svc] token verify failed: bad sig\n[ELIFECYCLE] Test failed. See above for more details.\n"
     extra += "[test-broker] 4 CPU(s) granted: vitest --maxWorkers=4\nshard s9 timed out after 1800s\n"
-    assert run(tmp_path, VITEST_RED + extra, VITEST_ENTRY).returncode == 0
+    assert run(tmp_path, vt(extra), VITEST_ENTRY).returncode == 0
 
 
 # ── the runs: each must end with its summary, and count what it read ──
@@ -166,30 +180,28 @@ def test_a_count_that_does_not_match_the_failures_read_is_refused(tmp_path):
 
 def test_a_summary_must_count_the_failures_of_its_own_run(tmp_path):
     # Two runs in one shard: the first's count is short by one, the second's long by one. The totals agree.
-    two = VITEST_RED.replace("Tests  1 failed | 3928", "Tests  0 failed | 3929").replace(
-        "GATE-PART",
-        "[rpc-hub-3]  RUN  v4.1.12 /w/services/approval\n[rpc-hub-3]       Tests  1 failed | 3 passed (4)\nGATE-PART",
-        1,
+    two = vt("[rpc-hub-3]  RUN  v4.1.12 /w/services/approval\n[rpc-hub-3]       Tests  1 failed | 3 passed (4)\n").replace(
+        "Tests  1 failed | 3928", "Tests  0 failed | 3929"
     )
     assert refused(run(tmp_path, two, VITEST_ENTRY), "were read in its run")
 
 
 def test_a_red_with_no_test_summary_is_refused(tmp_path):
     # A build or lint red prints no test summary: the check cannot read it as a known red.
-    log = "error TS2322: Type 'string' is not assignable\nGATE-PART|-|fail\nRESULT: FAILED — 1 gate red\n"
+    log = "error TS2322: Type 'string' is not assignable\nGATE-PARTS|-\nGATE-PART|-|fail\nRESULT: FAILED — 1 gate red\n"
     assert refused(run(tmp_path, log, PYTEST_A), "part - failed, and no failed test")
 
 
 def test_a_run_killed_before_its_summary_is_refused(tmp_path):
     extra = "[rpc-hub-3]  RUN  v4.1.12 /w/services/approval\n[rpc-hub-3]  ✓ src/a.test.ts\n"
-    assert refused(run(tmp_path, VITEST_RED + extra, VITEST_ENTRY), "a test run ended with no summary")
+    assert refused(run(tmp_path, vt(extra), VITEST_ENTRY), "a test run ended with no summary")
 
 
 def test_a_pytest_q_run_killed_before_its_summary_is_refused(tmp_path):
     # Second review of #66, item 9: the second -q run prints progress, then dies.
     log = (
         "FAILED tests/test_a.py::TestX::test_one - AssertionError: assert 1 == 2\n1 failed, 3 passed in 0.12s\n"
-        "..F\nGATE-PART|-|fail\n"
+        "..F\nGATE-PARTS|-\nGATE-PART|-|fail\n"
     )
     assert refused(run(tmp_path, log, PYTEST_A), "a test run ended with no summary")
     assert "Killed" in run(tmp_path, log + "Killed\n", PYTEST_A).stdout
@@ -197,14 +209,14 @@ def test_a_pytest_q_run_killed_before_its_summary_is_refused(tmp_path):
 
 def test_a_vitest_run_with_no_test_files_ends_at_that_line(tmp_path):
     none0 = "[rpc-hub-2]  RUN  v4.1.12 /w/services/empty\n[rpc-hub-2] No test files found, exiting with code 0\n"
-    assert run(tmp_path, VITEST_RED + none0, VITEST_ENTRY).returncode == 0
-    r = run(tmp_path, VITEST_RED + none0.replace("code 0", "code 1"), VITEST_ENTRY)
+    assert run(tmp_path, vt(none0), VITEST_ENTRY).returncode == 0
+    r = run(tmp_path, vt(none0.replace("code 0", "code 1")), VITEST_ENTRY)
     assert refused(r, "found no test files and exited 1"), r.stdout
 
 
 # ── what is never a test failure ──
 def test_a_suite_that_failed_to_load_is_refused(tmp_path):
-    log = VITEST_RED + "[rpc-hub-3] ⎯⎯⎯ Failed Suites 1 ⎯⎯⎯\n[rpc-hub-3]  FAIL  src/x.test.ts [ src/x.test.ts ]\n"
+    log = vt("[rpc-hub-3] ⎯⎯⎯ Failed Suites 1 ⎯⎯⎯\n[rpc-hub-3]  FAIL  src/x.test.ts [ src/x.test.ts ]\n")
     assert refused(run(tmp_path, log, VITEST_ENTRY), "failed to load")
 
 
@@ -220,7 +232,7 @@ def test_a_vitest_unhandled_error_is_refused(tmp_path):
         "[rpc-hub-3] Vitest caught 1 unhandled error during the test run.\n",
         "[rpc-hub-3]       Errors  1 error\n",
     ):
-        assert refused(run(tmp_path, VITEST_RED + extra, VITEST_ENTRY), "unhandled error"), extra
+        assert refused(run(tmp_path, vt(extra), VITEST_ENTRY), "unhandled error"), extra
     # A passing test's name that says "unhandled error" is no error.
     log = VITEST_RED.replace("✓ |shared| src/webhooks/push", "✓ logs an unhandled error once; src/webhooks/push")
     assert run(tmp_path, log, VITEST_ENTRY).returncode == 0
@@ -232,7 +244,7 @@ def test_a_wrappers_recap_after_the_runs_is_not_counted_twice(tmp_path):
         "vitest: Tests 1 failed | 3928 passed (3929)\n      Tests  1 failed | 3928 passed (3929)\n"
         f" FAIL  src/approvals/kind.int.test.ts > {VITEST_NAME}\nError: Test timed out in 5000ms.\n"
     )
-    assert run(tmp_path, VITEST_RED + recap, VITEST_ENTRY).returncode == 0
+    assert run(tmp_path, vt(recap), VITEST_ENTRY).returncode == 0
 
 
 def test_a_recap_that_names_a_failure_no_run_read_is_refused(tmp_path):
@@ -241,8 +253,8 @@ def test_a_recap_that_names_a_failure_no_run_read_is_refused(tmp_path):
         "[rpc-hub-3] ⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\n[rpc-hub-3]  FAIL  src/z.unit.test.ts > other\n"
         "[rpc-hub-3] AssertionError: boom\n[rpc-hub-3]       Tests  1 failed (1)\n"
     )
-    assert refused(run(tmp_path, VITEST_RED + extra, VITEST_ENTRY), "never read in one: src/z.unit.test.ts > other")
-    r = run(tmp_path, VITEST_RED + "      Tests  2 failed | 3927 passed (3929)\n", VITEST_ENTRY)
+    assert refused(run(tmp_path, vt(extra), VITEST_ENTRY), "never read in one: src/z.unit.test.ts > other")
+    r = run(tmp_path, vt("      Tests  2 failed | 3927 passed (3929)\n"), VITEST_ENTRY)
     assert refused(r, "outside every run counts 2"), r.stdout
 
 
@@ -257,3 +269,42 @@ def test_a_bad_entry_or_log_is_instrument(tmp_path):
         text=True,
     )
     assert r.returncode == 2 and "cannot read the gate log" in r.stdout
+
+
+# ── the plan (#68): GATE-PARTS names every part, from the gate's plan, not from its results ──
+def test_a_planned_part_with_no_result_line_is_refused(tmp_path):
+    # F1: the bridge drops the line of the part that died. The plan still names it.
+    extra = "[s2] === install\n"
+    parts = "GATE-PARTS|rpc-hub-3,rpc-hub-2,s2\nGATE-PART|rpc-hub-3|fail\nGATE-PART|rpc-hub-2|pass\n"
+    r = run(tmp_path, vt(extra, parts), VITEST_ENTRY)
+    assert refused(r, "part s2 is planned, and the gate printed 0 GATE-PART line(s) for it"), r.stdout
+
+
+def test_a_result_line_for_a_part_not_planned_is_refused(tmp_path):
+    r = run(tmp_path, vt(parts=VITEST_PARTS + "GATE-PART|s9|pass\n"), VITEST_ENTRY)
+    assert refused(r, "part s9 has a GATE-PART line, and GATE-PARTS does not plan it"), r.stdout
+    r = run(tmp_path, vt(parts=VITEST_PARTS + "GATE-PART|rpc-hub-2|pass\n"), VITEST_ENTRY)
+    assert refused(r, "part rpc-hub-2 is planned, and the gate printed 2"), r.stdout
+
+
+def test_a_test_run_in_a_part_not_planned_is_refused(tmp_path):
+    # The plan and the results both leave out s2, but s2's output holds a test run.
+    extra = "[s2]  RUN  v4.1.12 /w/services/x\n[s2]       Tests  3 passed (3)\n"
+    assert refused(run(tmp_path, vt(extra), VITEST_ENTRY), "the output of part s2 holds a test run")
+
+
+def test_part_lines_count_only_after_every_parts_output(tmp_path):
+    # F2: an untagged test run prints its own GATE-PART lines. They come before the end of the run, so they do
+    # not count; the gate printed none after it.
+    log = (
+        "============================= test session starts ==============================\n"
+        "GATE-PARTS|-\nGATE-PART|-|pass\n"
+        "FAILED tests/test_a.py::TestX::test_one - AssertionError: assert 1 == 2\n"
+        "========================= 1 failed, 3 passed in 0.12s ==========================\n"
+    )
+    r = run(tmp_path, log, PYTEST_A)
+    assert refused(r, "came before the end of the parts' output"), r.stdout
+    assert run(tmp_path, log + "GATE-PARTS|-\nGATE-PART|-|fail\n", PYTEST_A).returncode == 0
+    # A part's lines after the runner's: the runner's lines no longer come after every part.
+    r = run(tmp_path, VITEST_RED + "[rpc-hub-2] late output\n", VITEST_ENTRY)
+    assert refused(r, "came before the end of the parts' output"), r.stdout

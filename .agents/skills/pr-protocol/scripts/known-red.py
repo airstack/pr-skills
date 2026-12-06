@@ -7,13 +7,15 @@ While main is red for two independent causes, each fix PR's gate fails on the ot
 --known-red` names that failure, and this script decides whether the red is only that failure.
 
 THE PARTS. Only the gate runner knows which of its parts (shards, steps) failed: a part that dies quietly leaves
-no text to find. So the runner prints one line per part, untagged:
+no text to find. So the runner prints, untagged and after every part's output:
 
-    GATE-PART|<name>|pass|fail|not-run
+    GATE-PARTS|<name>,<name>,…              every part it planned, from the plan, not from the results (#68)
+    GATE-PART|<name>|pass|fail|not-run      one per planned part
 
 `<name>` is the `[name]` prefix of that part's lines, or `-` for untagged output. The runner owns how it learns
-each part's result (its own tools' output, exit codes). This script reads no tool's own format. With no
-GATE-PART line, a known red is refused.
+each part's result (its own tools' output, exit codes). This script reads no tool's own format. A line printed
+before the last line of any part's output (a tagged line, or an untagged line inside a test run) does not
+count: a test's output cannot speak for a part. With no plan or no result line, a known red is refused.
 
 THE TESTS. It reads failed tests in two formats, after it strips color codes and the `[name] ` prefix. Each
 `[name]` stream is read on its own: parallel parts write into one log.
@@ -34,8 +36,9 @@ An entry matches a failure when all three are true:
     change.
 
 Exit 0 only when all of these are true:
-  1. the log has GATE-PART lines; no part is `not-run`; each `fail` part has its stream, and that stream's runs
-     count at least one failed test;
+  1. after every part's output, the log has one GATE-PARTS line and one GATE-PART line for each planned part,
+     and none for another part; every stream that holds a test run is a planned part; no part is `not-run`;
+     each `fail` part has its stream, and that stream's runs count at least one failed test;
   2. every failed test matches an entry;
   3. each summary's count equals the failures read in its run, and the total equals the different failed tests;
   4. every run that started has its summary (a killed worker prints none), and no line starts with `Killed`,
@@ -65,6 +68,7 @@ import sys
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 PREFIX = re.compile(r"^(\[[^\]\s]+\]) ?")
 PART = re.compile(r"^GATE-PART\|([^|\s]+)\|(pass|fail|not-run)\s*$")
+PLAN = re.compile(r"^GATE-PARTS\|([^|\s]+)\s*$")
 MIN_TEXT = 10
 PYTEST_START = re.compile(r"^=+ test session starts =+$")
 PYTEST_ROOT = re.compile(r"^rootdir: ([^,\s]+)")
@@ -87,28 +91,38 @@ VITEST_UNHANDLED = re.compile(
 KILLED = re.compile(r"^\s*(Killed|Terminated|Segmentation fault)\b")
 
 
-def streams(raw: list[str]) -> dict[str, list[str]]:
-    """The log's lines by their `[name] ` prefix, the prefix taken off. Untagged lines are the stream `""`."""
-    out: dict[str, list[str]] = {}
-    for line in raw:
+def streams(raw: list[str]) -> dict[str, tuple[list[str], list[int]]]:
+    """The log's lines by their `[name] ` prefix, the prefix taken off, each with its line number in the log.
+    Untagged lines are the stream `""`."""
+    out: dict[str, tuple[list[str], list[int]]] = {}
+    for n, line in enumerate(raw):
         line = ANSI.sub("", line.rstrip("\r\n"))
         m = PREFIX.match(line)
-        out.setdefault(m.group(1)[1:-1] if m else "", []).append(line[m.end() :] if m else line)
+        lines, nums = out.setdefault(m.group(1)[1:-1] if m else "", ([], []))
+        lines.append(line[m.end() :] if m else line)
+        nums.append(n)
     return out
 
 
 def parse(
-    name: str, lines: list[str], fails: dict[tuple[str, str], tuple[str, str]], recap: list[tuple[str, str, str]]
-) -> tuple[int, list[str]]:
+    name: str,
+    lines: list[str],
+    nums: list[int],
+    fails: dict[tuple[str, str], tuple[str, str]],
+    recap: list[tuple[str, str, str]],
+) -> tuple[int, list[str], bool, int]:
     """One stream. Adds its failed tests ((full path, name) -> (path as printed, text)) to `fails`, and the FAIL
-    lines and counts outside every run to `recap`. Returns the failures its runs' summaries count, and the
-    reasons the red cannot be read as known test failures only."""
+    lines and counts outside every run to `recap`. Returns the failures its runs' summaries count, the reasons
+    the red cannot be read as known test failures only, whether it holds a test run, and the log line number of
+    its last line inside a run (-1: none)."""
     count, bad = 0, []
     where = f"part [{name}]" if name else "the untagged output"
     root, open_run, run_fails, block = "", "", 0, ""
+    has_run, last_in_run, cur = False, -1, -1
 
     def close(n: int) -> None:
-        nonlocal count, open_run, run_fails, block
+        nonlocal count, open_run, run_fails, block, last_in_run
+        last_in_run = cur
         if n != run_fails:
             bad.append(f"{where}: a summary counts {n} failed test(s), and {run_fails} were read in its run")
         count += n
@@ -118,6 +132,9 @@ def parse(
         return f"{root.rstrip('/')}/{path}" if root and not path.startswith("/") else path
 
     for i, line in enumerate(lines):
+        cur = nums[i]
+        if open_run:
+            last_in_run = cur
         if KILLED.match(line):
             bad.append(f"{where}: a process was killed: {line.strip()}")
             continue
@@ -130,6 +147,7 @@ def parse(
                 bad.append(f"{where}: a test run ended with no summary")
             open_run, run_fails, block = ("vitest" if start else "pytest"), 0, ""
             root = start.group(1) if start else root
+            has_run, last_in_run = True, cur
             continue
         if (m := VITEST_NONE.search(line)) and open_run == "vitest":
             if m.group(1) != "0":
@@ -139,6 +157,7 @@ def parse(
         if PYTEST_PROGRESS.match(line):
             if not open_run:
                 open_run, run_fails, block = "pytest", 0, ""
+                has_run, last_in_run = True, cur
             continue
         if m := PYTEST_ROOT.match(line):
             root = m.group(1)
@@ -183,15 +202,35 @@ def parse(
             close(n)
     if open_run:
         bad.append(f"{where}: a test run ended with no summary")
-    return count, bad
+    return count, bad, has_run, last_in_run
 
 
-def parts_check(parts: list[tuple[str, str]], counts: dict[str, int]) -> list[str]:
-    """The runner's GATE-PART lines against the streams: a part that did not run, or a failed part with no
-    failed test read in its stream, is a red this check cannot read as a known red."""
+def parts_check(
+    plans: list[str], parts: list[tuple[str, str]], early: int, counts: dict[str, int], runs: set[str]
+) -> list[str]:
+    """The runner's GATE-PARTS plan and GATE-PART lines against the streams (#68). Each planned part needs one
+    result line, and no other part may have one. A stream with a test run must be a planned part, so a bridge
+    that drops a dead part's line is caught. A part that did not run, or a failed part with no failed test read
+    in its stream, is a red this check cannot read as a known red."""
+    if early and not parts:
+        return [f"{early} GATE-PART line(s) came before the end of the parts' output: print them after every part"]
+    if len(plans) != 1:
+        return [
+            f"the gate runner printed {len(plans)} GATE-PARTS line(s) after the parts' output: a known red needs one"
+        ]
     if not parts:
         return ["the gate runner printed no GATE-PART line: a known red needs one per part"]
+    plan = plans[0].split(",")
     bad = []
+    named = [n for n, _ in parts]
+    for n in sorted(set(plan)):
+        if named.count(n) != 1:
+            bad.append(f"part {n} is planned, and the gate printed {named.count(n)} GATE-PART line(s) for it")
+    for n in sorted(set(named) - set(plan)):
+        bad.append(f"part {n} has a GATE-PART line, and GATE-PARTS does not plan it")
+    for key in sorted(runs):
+        if (key or "-") not in plan:
+            bad.append(f"the output of part {key or '-'} holds a test run, and GATE-PARTS does not plan it")
     for name, state in parts:
         key = "" if name == "-" else name
         if state == "not-run":
@@ -239,13 +278,23 @@ def main(argv: list[str]) -> int:
     count, bad, counts = 0, [], {}
     recap: list[tuple[str, str, str]] = []
     by_name = streams(raw)
-    # GATE-PART lines are the runner's own, so only untagged ones count: a part's output cannot speak for it.
-    parts = [(m.group(1), m.group(2)) for x in by_name.get("", []) if (m := PART.match(x))]
-    for name, stream in by_name.items():
-        c, b = parse(name, stream, found, recap)
+    runs: set[str] = set()
+    end = -1  # the log line number of the last line of any part's output
+    for name, (stream, nums) in by_name.items():
+        c, b, has_run, last_in_run = parse(name, stream, nums, found, recap)
         counts[name] = c
         count, bad = count + c, bad + b
-    bad = parts_check(parts, counts) + bad
+        if has_run:
+            runs.add(name)
+        end = max(end, nums[-1] if name else last_in_run)
+    # The plan and result lines are the runner's own (#68, F2). Only untagged ones after the end of every part's
+    # output count: a test's output, tagged or inside a run, cannot speak for a part.
+    lines, nums = by_name.get("", ([], []))
+    late = [x for x, n in zip(lines, nums) if n > end]
+    plans = [m.group(1) for x in late if (m := PLAN.match(x))]
+    parts = [(m.group(1), m.group(2)) for x in late if (m := PART.match(x))]
+    early = sum(1 for x, n in zip(lines, nums) if n <= end and PART.match(x))
+    bad = bad + parts_check(plans, parts, early, counts, runs)
     fails = [(rel, full, n, t) for (full, n), (rel, t) in found.items()]
     for kind, a, b in recap:
         if kind == "fail" and not any(n == b and (r == a or f.endswith("/" + a)) for r, f, n, _ in fails):

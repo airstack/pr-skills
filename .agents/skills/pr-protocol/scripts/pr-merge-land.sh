@@ -182,8 +182,8 @@
 #      only with `--gate`): while main is marked red for two causes, each fix
 #      PR's gate fails on the other cause. A red gate (exit 1, a `RESULT:
 #      FAILED` line) then goes on only if main is marked red (`main-red show`)
-#      and `known-red.py` agrees: the gate runner's `GATE-PART|<name>|…`
-#      lines name each failed part, and every failed test in them is one of
+#      and `known-red.py` agrees: the gate runner's `GATE-PARTS` plan and
+#      `GATE-PART|<name>|…` lines name each part's result, and every failed test in them is one of
 #      the entries (its header has the rules). With --known-red each gate runs on
 #      its own, so a log holds one gate (each run sets up its own worktree:
 #      N gates take about N times as long). A gate that did not run (exit 2, or a

@@ -14,6 +14,7 @@ RED = "MAIN-RED|set|agent=dir[pr-director|m:e]@box|age_m=3|issue=50|note=run 9"
 LOG = """=========================== short test summary info ============================
 FAILED tests/test_a.py::test_one - AssertionError: assert 1 == 2
 ========================= 1 failed, 3 passed in 0.12s ==========================
+GATE-PARTS|-
 GATE-PART|-|fail
 RESULT: FAILED — 1 of 1 gate(s) red
 """
@@ -121,7 +122,7 @@ def test_known_red_needs_a_gate(land):
 
 def test_each_gate_runs_on_its_own_and_a_killed_gate_beside_the_known_red_stops(land, gate):
     # Review of #66, item 2, input A: gate 1 holds only the known red; gate 2 was killed and printed no summary.
-    gate(more={"just u": ("gate red (exit 137)\nGATE-PART|-|fail\nRESULT: FAILED — 1 of 1 gate(s) red\n", 1)})
+    gate(more={"just u": ("gate red (exit 137)\nGATE-PARTS|-\nGATE-PART|-|fail\nRESULT: FAILED — 1 of 1 gate(s) red\n", 1)})
     proc, out, calls, _ = land("--gate", "just t", "--gate", "just u", "--known-red", ENTRY, as_is=True,
                                status=AS_IS, red=(0, RED))  # fmt: skip
     assert proc.returncode == 1, out
