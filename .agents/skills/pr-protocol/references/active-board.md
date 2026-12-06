@@ -94,6 +94,10 @@ no two seats make conflicting calls). Set and clear need `AOS_SKILL=pr-director`
 - `pr-merge-land.sh` renews (or, with no `--lane`, reads the turn, the queue and the mark, #41) again just before its
   merge (`STEP 5b`). A mark set during a run's CI wait stops that run with nothing merged. The STOP line says the lane
   is queued again and waits for the fix lane.
+- Two causes (#63): each fix PR's gate fails on the other cause's test. The coordinator names that test in the
+  merger's dispatch: `pr-merge-land.sh --gate <cmd> --known-red '<test file>::<test name>::<failure text>'`. The red
+  gate then goes on only while the mark is set, only when the gate runner's `GATE-PART` lines name each failed
+  part, and only when every failed test in them is a named entry.
 - The named fix is the exception (#61). `--issue <n>` names the issue that tracks the red. A re-set adds it to a mark
   set without one. When the PR under land closes that issue (its closing links, read just before), `STEP 5b` renews
   with `--main-red-fix`, and the land goes on. With no `--lane`, the mark is then no STOP.
