@@ -42,7 +42,7 @@ DOC = re.compile(
 COVER = 0.8
 PROTOCOL_DIR = ".agents/skills/pr-protocol/"
 READ_CMD = "aos-read-protocol.py"
-READ_RUN = re.compile(r"aos-read-protocol\.py\s+['\"]?(pr-[a-z-]+)")
+READ_RUN = re.compile(r"aos-read-protocol\.py['\"]?\s+['\"]?(pr-[a-z-]+)")
 READ_DONE = re.compile(r"READ\|done\|files=\d+")  # the source text has `files={...}`: a `cat` of it does not match
 # A subagent carries its parent's role unless it loaded its own skill: only this one is a role of its own.
 SUB_ROLES = {"sub:pr-review-subagent"}
