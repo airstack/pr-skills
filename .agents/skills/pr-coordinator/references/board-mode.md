@@ -66,7 +66,9 @@ Rules: `docs/agents/pr-merge.md`, "Merge economy" and "Merge turn". Stage 3 chan
    - 1 (`busy` or `queued`): your lane is now in the turn's queue (`../pr-protocol/references/active-board.md`,
      "The merge turn"). Run
      `board.py merge-turn wait --lane <x> --prs <a,b> --timeout-m 25` in the background. It exits by the same codes;
-     exit 1 (`timeout`): run it again.
+     exit 1 (`timeout`): run it again. Never write your own shell loop around `take` (#67): a loop that outlives
+     its land takes the turn again. Exit 2 `MERGE-TURN|landed` says the named PRs already landed in your lane: stop
+     the wait, and take no turn for them.
    - 2 (`REFUSED` or `INSTRUMENT`): stop, and report the line.
    - Main is red and this batch holds the fix: add `--main-red-fix` to `take` and `wait`. Your lane then queues
      ahead of lanes without the flag. Use it only for that fix, never to jump the queue for other work.
@@ -94,6 +96,8 @@ Rules: `docs/agents/pr-merge.md`, "Merge economy" and "Merge turn". Stage 3 chan
      turn.
    - Put this line in the merger's brief: "Merge-turn lane: `<x>`. Run `pr-merge-land.sh <pr> --lane <x>`. Never
      release the turn." The script renews the turn before each PR; on `MERGE-TURN|lost` it STOPs and merges nothing.
+   - When the merger reports, stop any `wait` you started for this batch, release the turn, and check with
+     `merge-turn show` that your lane no longer holds it and is not in the queue (#67).
    - While the merger runs, `merge-turn show` prints its land run as a `LAND|` line (#47). `state=dead` (the
      run stopped beating and never ended: its thread settled and killed it) or a `STALL|merge-turn|...` sweep
      line: wake the merger (`t3_thread_send`, `mode: auto`) to re-run that PR in the foreground. Its thread is

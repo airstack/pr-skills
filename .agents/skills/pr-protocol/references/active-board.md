@@ -59,6 +59,9 @@ queued request; the director releases a dead holder's turn with `--force`. Short
 run is live never frees, and a `release` under a live run is refused with
 `MERGE-TURN|land-live|lane=<x>|pr=<p>|step=<s>|beat_m=<m>|retry when it ends` (exit 1, #58). A dead run frees the turn
 by itself. A stale turn frees even under a live run (a hung run), and `--force` then releases it. `release` takes no `--to` (`REFUSED`, exit 2): reorder with `yield` first.
+A land run that ends LANDED (`beat --done 0`) records its PR for the lane. A later `take` or `wait` whose `--prs` all
+landed in that lane reads `MERGE-TURN|landed|lane=<x>|prs=<p>|…` (exit 2) and never takes the turn or joins the queue
+(#67): it is a loop left running after its land. Wait with `merge-turn wait`, never a shell loop around `take`.
 
 **The land heartbeat (#47).** `pr-merge-land.sh --lane <x>` beats the lane's land record
 (`board.py merge-turn beat`) at each step and every 60 seconds (`PR_MERGE_BEAT_S`), and marks it done on exit.

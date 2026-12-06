@@ -205,3 +205,5 @@ After a seat notice, at a safe point: write where the batch stands in your hando
   for it; `--notes-read` without reading the notes; `--resume` on a PR this batch has not brought forward.
 - Resolve a conflict the scope read gave to the author, however small.
 - Post a reopen on an INSTRUMENT exit; a reopen nulls the signoff.
+- Wait for the merge turn with a shell loop around `board.py merge-turn take` (#67). The script renews the turn
+  itself; the coordinator takes and waits. Before you report, stop every background command you started.

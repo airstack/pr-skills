@@ -1625,3 +1625,45 @@ def test_main_red_set_can_name_the_reds_issue_and_a_reset_adds_it(world):
     again = world.run("main-red", "set", "--issue", "62", env=DIRECTOR, now="2026-11-13T20:30:00Z")
     assert again.stdout.strip() == "MAIN-RED|set|agent=dir-1[pr-director|m:e]@box|age_m=30|issue=62|note=run 10"
     assert world.run("main-red", "show", now="2026-11-13T20:30:00Z").stdout.strip() == again.stdout.strip()
+
+
+def test_a_take_for_prs_its_lane_already_landed_is_refused(world):
+    # #67: a merger's background `until merge-turn take …` loop outlived its land. After the release it must not
+    # take the turn again, nor join the queue.
+    world.run("merge-turn", "take", "--lane", "a", "--prs", "20", env=A, now="2026-11-13T21:00:00Z")
+    beat(world, "--done", "0", now="2026-11-13T21:10:00Z")
+    world.run("merge-turn", "release", env=A, now="2026-11-13T21:11:00Z")
+    again = world.run("merge-turn", "take", "--lane", "a", "--prs", "20", env=A, now="2026-11-13T21:13:00Z")
+    assert again.returncode == 2, again.stdout
+    assert again.stdout.strip().startswith("MERGE-TURN|landed|lane=a|prs=20|"), again.stdout
+    show = world.run("merge-turn", "show", now="2026-11-13T21:13:00Z").stdout.splitlines()
+    assert show[0] == "MERGE-TURN|free" and not [x for x in show if x.startswith("MERGE-QUEUE|1")], show
+    # `wait` stops at once on the same answer, with no poll.
+    waited = world.run("merge-turn", "wait", "--lane", "a", "--prs", "20", "--timeout-m", "5", env=A)
+    assert waited.returncode == 2 and "MERGE-TURN|landed|" in waited.stdout, waited.stdout
+
+
+def test_a_take_with_a_pr_not_yet_landed_goes_on(world):
+    world.run("merge-turn", "take", "--lane", "a", "--prs", "20", env=A, now="2026-11-13T21:00:00Z")
+    beat(world, "--done", "0", now="2026-11-13T21:10:00Z")
+    world.run("merge-turn", "release", env=A, now="2026-11-13T21:11:00Z")
+    # A new batch that holds PR 20 and a new PR 21: the lane has work left, so it takes the turn.
+    out = world.run("merge-turn", "take", "--lane", "a", "--prs", "20,21", env=A, now="2026-11-13T21:13:00Z")
+    assert out.returncode == 0 and out.stdout.strip() == "MERGE-TURN|taken|lane=a", out.stdout
+    # The merger's renew between PRs is never refused, even for a PR that landed.
+    renew = world.run("merge-turn", "take", "--lane", "a", "--renew", "--prs", "20", env=MERGER,
+                      now="2026-11-13T21:14:00Z")  # fmt: skip
+    assert renew.returncode == 0, renew.stdout
+
+
+def test_a_land_that_did_not_land_records_nothing(world):
+    # Only --done 0 (LANDED) records the PR: a STOP (1) or INSTRUMENT (2) left it open.
+    world.run("merge-turn", "take", "--lane", "a", "--prs", "20", env=A, now="2026-11-13T21:00:00Z")
+    beat(world, "--done", "1", now="2026-11-13T21:10:00Z")
+    world.run("merge-turn", "release", env=A, now="2026-11-13T21:11:00Z")
+    out = world.run("merge-turn", "take", "--lane", "a", "--prs", "20", env=A, now="2026-11-13T21:13:00Z")
+    assert out.returncode == 0, out.stdout
+    # Another lane's landed PR is that lane's: lane b's take for PR 20 goes on.
+    beat(world, "--done", "0", now="2026-11-13T21:20:00Z", lane="a")
+    out = world.run("merge-turn", "take", "--lane", "b", "--prs", "20", env=B, now="2026-11-13T21:21:00Z")
+    assert out.returncode == 1 and "landed" not in out.stdout, out.stdout

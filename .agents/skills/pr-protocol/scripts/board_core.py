@@ -521,6 +521,19 @@ def land_path(lane: str) -> Path:
     return home() / "board" / f"land-{lane}.json"
 
 
+def landed_path(lane: str) -> Path:
+    """#67: the PRs a lane's land runs landed (a `beat --done 0`), newest last. A take for PRs that all landed
+    is a loop left running after its land: it must not hold the turn again."""
+    return home() / "board" / f"landed-{lane}.json"
+
+
+def read_landed(lane: str) -> list[int]:
+    try:
+        return [int(x) for x in json.loads(landed_path(lane).read_text())]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
 def read_land(lane: str) -> dict | None:
     path = land_path(lane)
     try:

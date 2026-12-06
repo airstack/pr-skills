@@ -19,6 +19,7 @@ from board_core import (  # noqa: E402 — after the path insert: -I and -P drop
     home,
     land_line,
     land_path,
+    landed_path,
     land_state,
     iso,
     locked,
@@ -28,6 +29,7 @@ from board_core import (  # noqa: E402 — after the path insert: -I and -P drop
     parse_iso,
     queue_lines,
     read_land,
+    read_landed,
     read_main_red,
     read_queue,
     read_turn,
@@ -195,6 +197,14 @@ def requeue_holder(cur: dict, queue: list[dict], prs: list[int]) -> str:
 def take_turn(args) -> tuple[int, str]:
     me = os.environ.get("AOS_AGENT", "unknown")
     prs = [int(x) for x in (args.prs or "").split(",") if x.strip().isdigit()]
+    # #67: every named PR already landed in this lane. The take comes from a loop left running after its land
+    # (a background `until merge-turn take …`): it must never hold the turn or join the queue again.
+    landed = read_landed(args.lane)
+    if prs and not args.renew and all(p in landed for p in prs):
+        return 2, (
+            f"MERGE-TURN|landed|lane={args.lane}|prs={','.join(map(str, prs))}"
+            "|every named PR already landed in this lane; stop the loop that retries take"
+        )
     cur, queue, free = settle()
     if args.renew and not (cur and not free and cur["lane"] == args.lane):
         # A merger's renew between PRs: its lane no longer holds the turn.
@@ -303,6 +313,11 @@ def land_beat(args) -> int:
         rec["done"] = args.done
     with locked():
         write_atomic(land_path(args.lane), json.dumps(rec))
+        if args.done == 0:
+            # #67: the run LANDED its PR. Kept per lane, the newest 500, so a take for it later is refused.
+            prs = [int(x) for x in (args.prs or "").split(",") if x.strip().isdigit()]
+            landed = [p for p in read_landed(args.lane) if p not in prs] + prs
+            write_atomic(landed_path(args.lane), json.dumps(landed[-500:]))
     return 0
 
 
@@ -370,6 +385,9 @@ def merge_turn(args) -> int:
         while True:
             with locked():
                 rc, line = take_turn(args)
+            if rc == 2:
+                print(line)  # #67: the named PRs landed: no turn to wait for.
+                return 2
             if rc == 0 or time.monotonic() >= deadline:
                 print(line if rc == 0 else f"MERGE-TURN|timeout|{line}")
                 return rc
