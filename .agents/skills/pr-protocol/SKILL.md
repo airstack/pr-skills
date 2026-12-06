@@ -44,7 +44,7 @@ step." `references/install.md` lists every cite.
 ## The primary checkout
 
 **No session writes to the primary checkout; work goes in a worktree.** What is allowed there, and the
-`PRIMARY|DIRTY` line: `references/harness.md`, "The primary checkout".
+`PRIMARY|DIRTY` and `PRIMARY|NODE_MODULES` lines: `references/harness.md`, "The primary checkout".
 
 ## The PR plan
 

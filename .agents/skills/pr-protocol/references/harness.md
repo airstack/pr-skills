@@ -77,7 +77,10 @@
   3. To read a file at another commit, use `git show <sha>:<path>`, never `git checkout <sha> -- <path>`.
   4. `scripts/primary-dirty.sh` names each uncommitted file there, or a branch other than `main`. `pr-sweep.sh` prints
      its `PRIMARY|DIRTY|` line before the PR lines. `matches=origin/main` means the files are already on main.
-  5. On that line, tell the director once (or the owner, with no director). Never clean it yourself: a file can be
+     With `AOS_PRIMARY_LINK_CHECK` set (#62), a `PRIMARY|NODE_MODULES|` line says that the primary's `node_modules`
+     links point into a worktree. `git status` does not show this. The links break when that tree is removed. The
+     line's `fix=` names the repair.
+  5. On either line, tell the director once (or the owner, with no director). Never clean it yourself: a file can be
      another seat's work.
   6. **Under T3**, with T3's auto-pull on (`defaultAutoPull`), T3 runs `git pull --ff-only` there when the tree is
      clean, on the default branch and behind its upstream: after each merge. A pull can fail after it writes the

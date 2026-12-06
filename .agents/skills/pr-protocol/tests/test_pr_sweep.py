@@ -747,3 +747,19 @@ def test_a_leading_zero_lifetime_reads_as_decimal_minutes(sweep):
     assert proc.stderr == "", proc.stderr
     proc, out, _, state = sweep([pr_node(7)], args=("--poll", "1", "--lifetime-m", "00"))
     assert out.splitlines()[-1] == f"WATCH-END|rearm|state={state}", out
+
+
+LINKS = "PRIMARY|NODE_MODULES|3 link(s) into a worktree|fix=relink the primary"
+
+
+def test_both_primary_lines_come_before_the_pr_lines_and_print_once_per_change(sweep):
+    # primary-dirty.sh prints DIRTY, then the AOS_PRIMARY_LINK_CHECK finding (#62).
+    both = {"FAKE_PRIMARY": f"{DIRTY}\n{LINKS}", "FAKE_PRIMARY_RC": "1"}
+    _, out, _, _ = sweep([pr_node(7)], env_extra=both)
+    assert out.splitlines()[:2] == [DIRTY, LINKS] and out.splitlines()[2].startswith("PR|7|")
+    proc, out, _, _ = sweep([pr_node(7)], env_extra=both, args=("--poll", "1"), ticks=2)
+    assert proc.returncode == 0, proc.stderr
+    assert out.splitlines().count(LINKS) == 1
+    # the DIRTY line goes, the link finding stays: a change, so the remaining line prints again
+    _, out, _, _ = sweep([pr_node(7)], env_extra={"FAKE_PRIMARY": LINKS, "FAKE_PRIMARY_RC": "1"}, args=("--poll", "1"), ticks=1)
+    assert LINKS in out.splitlines() and "PRIMARY|CLEAN" not in out.splitlines()

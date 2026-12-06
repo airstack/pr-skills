@@ -82,6 +82,7 @@ check and label names must have none.
 | `AOS_MERGE_ASIS_CI`, `AOS_MERGE_RISK_PATHS`, `AOS_MERGE_NOCI_PATHS` | optional: `yes` = `pr-merge-land.sh` merges as is only on a green CI run at the signoff head (the review owner adds `ci-signoff` at signoff), with no file the base gained since among the PR's files or the risk globs; else it brings the PR forward. A PR whose every file matches a no-CI glob (no `/` = root-level only) merges as is with no run and no label. Absent: neither check |
 | `AOS_WORKTREE_ROOT` | where every worktree lives, relative to the primary checkout |
 | `AOS_WORKTREE_HOOK` | optional: shell command preparing a new tree ("Set up T3 worktrees") |
+| `AOS_PRIMARY_LINK_CHECK` | optional (#62): a command that finds the primary's `node_modules` links into a worktree. `primary-dirty.sh` runs it with `bash -c` in the primary, with `AOS_PRIMARY` set. Exit 0: none. Exit 1: found; stdout line 1 is the count, line 2 the fix. Then the sweep prints `PRIMARY\|NODE_MODULES\|<n> link(s) into a worktree\|fix=<text>`. Another exit: `PRIMARY\|ERROR`. Empty: no check |
 | `AOS_PRIORITIES`, `AOS_KINDS` | the priority and kind labels, highest priority first |
 | `AOS_PARKED` | labels never scheduled, where a missing priority is no news |
 | `AOS_UNSCHEDULED` | labels not scheduled, where a missing priority is still news |
