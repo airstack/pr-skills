@@ -27,13 +27,13 @@ def run(*args: str, skills: Path | None = None) -> subprocess.CompletedProcess:
 
 
 def test_prints_the_roles_files_with_a_line_before_each():
-    out = run("pr-merger")
+    out = run("pr-implementer")
     assert out.returncode == 0
     heads = [ln for ln in out.stdout.splitlines() if ln.startswith("READ|")]
     assert [h.split("|")[1] for h in heads] == [
         ".agents/skills/pr-protocol/SKILL.md",
         ".agents/skills/pr-protocol/references/harness.md",
-        ".agents/skills/pr-protocol/references/lifecycle.md",
+        ".agents/skills/pr-protocol/references/tags.md",
         "done",
     ]
     assert heads[-1] == "READ|done|files=3"

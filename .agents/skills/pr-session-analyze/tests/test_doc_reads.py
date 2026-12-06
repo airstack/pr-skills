@@ -96,7 +96,7 @@ def test_required_reads_count_whole_reads_and_the_read_command(tmp_path):
     rows = dr.required_rows(seat_reads)
     assert rows == [
         ["pr-director", "?", 1, 0, 0, 0, 0, 0],
-        ["pr-merger", "opus-5-5", 1, 1, 1, 1, 1, 1],
-        ["pr-merger", "sonnet-5-5", 2, 1, 1, 1, 1, 0],
+        ["pr-merger", "opus-5-5", 1, 1, 1, 1, "-", 1],
+        ["pr-merger", "sonnet-5-5", 2, 1, 1, 1, "-", 0],
         ["sub:pr-review-subagent", "?", 1, 0, 0, 0, "-", 0],
     ]

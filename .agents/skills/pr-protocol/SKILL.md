@@ -30,7 +30,7 @@ so the signature is the identity.
 | implementer | `pr-implementer` | `tags.md` |
 | review owner | `pr-review-owner` | `lifecycle.md`, `tags.md` |
 | review subagent | `pr-review-subagent` | none |
-| merger | `pr-merger` | `lifecycle.md` |
+| merger | `pr-merger` | none |
 | issue seat | `pr-work-on-issue` | `lifecycle.md`, `tags.md`, `active-board.md` |
 
 Every role also reads `references/harness.md`; `aos-read-protocol.py` prints from this table. One monitor per skill.

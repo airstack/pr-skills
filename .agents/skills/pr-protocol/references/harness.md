@@ -41,7 +41,7 @@
     tool, not by reading `SKILL.md` as a file: only a loaded skill sets the seat's role for the seat hook (its
     compaction notices). Read the file only where the harness has no skill tool. A seat with no role skill (a probe,
     a one-off run, a release): its first line names the repo policy doc to read first (`docs/agents/testing.md` for
-    a suite run). A seat without its skill misses the repo's rules (one merge seat ran the whole suite 8 times).
+    a suite run).
   - At dispatch, record the full thread id `delegate_task` returns in your handoff. Send only to that id. Its form:
     `thread:delegated-task:command%3Amcp%3A<cmd>%3Adelegate-task%3A<uuid>`. T3 refuses a short form
     (`delegate-task:<uuid>`, `delegated-task:<uuid>`) with `thread_not_found`.

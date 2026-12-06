@@ -33,78 +33,61 @@ Merge rules: `docs/agents/pr-merge.md`, "Merge economy". The script reads each P
 
 **Batch on a base other than `main`** (main's copy of the script lacks the base's fixes):
 1. `git fetch -q origin <base> && git worktree add <root>/merge-batch-<date> origin/<base>` (`<root>` is
-   `AOS_WORKTREE_ROOT` in `.aos-pr-skills.env`), and run every script from there.
-2. When done, `git worktree remove <root>/merge-batch-<date>` from the primary checkout. `prune-worktrees` reaps it
-   only once its base merges and it sits idle for the repo's prune idle window (set by its prune tool or config).
-   Never wait for, or report, a fixed number of hours.
+   `AOS_WORKTREE_ROOT` in `.aos-pr-skills.env`). Run every script from there.
+2. When done, run `git worktree remove <root>/merge-batch-<date>` from the primary checkout. Do not wait for
+   `prune-worktrees` to reap it, and never report a number of hours.
 
 Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
 
 - **Never end your turn while it runs (#47).** Run it in the foreground, one call per PR. A thread that settles
-  kills its background tasks: the run dies with no `RESULT:` line, and your lane holds the merge turn with
-  nothing running. A call that can outlast the harness's foreground limit (a CI wait, a gate): run it in the
-  background and wait for it in the same turn with the harness's background wait (T3: `t3_background_wait` with
-  `taskIds: ["<id>"]`, while it still runs; pr-protocol `references/harness.md`, "Waits"). Never report "will continue" with a run still going.
-  - A run that died (no `RESULT:` line): run it again. When it had passed `STEP 2` (a bring-forward), add
-    `--resume`.
-  - With `--lane`, the script beats the lane's land record at each step and every 60 seconds, and marks it done on
-    exit. `board.py merge-turn show` prints it as `LAND|lane=<x>|pr=<p>|step=<s>|state=live|dead|done|...`. A run
-    killed with no exit is `dead`, and its turn frees 10 minutes (`AOS_LAND_DEAD_M`) after its last beat.
+  kills its background tasks, and your lane then holds the merge turn with nothing running. A call that can outlast
+  the harness's foreground limit (a CI wait, a gate): run it in the background and wait in the same turn (T3:
+  `t3_background_wait` with `taskIds: ["<id>"]`, while it still runs; pr-protocol `references/harness.md`, "Waits").
+  Never report "will continue" with a run still going.
+  - A run that died (no `RESULT:` line): run it again. Add `--resume` when it had passed `STEP 2` (a bring-forward).
+  - With `--lane`, `board.py merge-turn show` prints the run as
+    `LAND|lane=<x>|pr=<p>|step=<s>|state=live|dead|done|...`. A run killed with no exit is `dead`; its turn frees 10
+    minutes (`AOS_LAND_DEAD_M`) after its last beat.
 
-- **Default (as is):** it checks READY on the signoff head and `mergeable`, then merges pinned to that head. It runs
-  no `update-branch`, verify or `ci-signoff`. On `CONFLICTING` it posts the reopen. A PR that changes a generated
-  file on a signoff head without its base tip STOPs with no reopen when the base changed a generated path or a
-  generator input since that head's merge base (#52) (`docs/agents/pr-merge.md`, "Merge economy", the
-  generated-file rule): report it. With `AOS_GENERATED_CI=yes` (#56) it does not stop there: it brings the PR
-  forward, and the CI run on the merged head decides. A STOP at `STEP 5b` in that mode says to re-run with
+- **Default (as is):** it checks READY on the signoff head and `mergeable`, then merges pinned to that head. No
+  `update-branch`, verify or `ci-signoff`. On `CONFLICTING` it posts the reopen. A PR that changes a generated file
+  can STOP with no reopen (#52; `docs/agents/pr-merge.md`, "Merge economy", the generated-file rule): report it. With
+  `AOS_GENERATED_CI=yes` (#56) it brings that PR forward instead. A STOP at `STEP 5b` that says to re-run with
   `--resume`: do that, with no reopen.
-- **`AOS_MERGE_ASIS_CI=yes`:** step 1b decides. As is when every file of the PR matches `AOS_MERGE_NOCI_PATHS`, or
-  when the signoff head's CI run is green and the base's new files miss the PR's files and the risk paths. Else it
-  brings the PR forward on its own and prints why. Report each PR it brought forward, with that line.
-  - Gap: step 1b decides inside the run, so no both-sides check runs before a bring-forward it chooses. When "Merge
-    economy" names that check, run it before each PR's run (`X` = `origin/<base>`). When it prints a package, run
-    that PR with `--bring-forward` and pass its suites as `--gate`: do not let step 1b decide.
-- **`--bring-forward`:** only when the review owner named a semantic dependency on a just-merged PR, or when
-  "Merge economy" says the PR's landing does. Adds `update-branch`, the verify (`AOS_VERIFY_CMD`), the `ci-signoff`
-  label and a wait for every check on that head. The generated-file stop above runs here too, before
-  `update-branch` and on `--resume`. It runs again after a push by `update-branch`, on what that push brought in.
-  Report it the same way. When "Merge economy" names a both-sides int check for a base merge,
-  run it right before that PR's run and pass its suites as `--gate`.
-- **`--preflight` (#57):** the checks only, with no turn, no write and no post. It prints one line:
+- **`AOS_MERGE_ASIS_CI=yes`:** the script chooses as is or a bring-forward (step 1b) and prints why. Report each PR
+  it brought forward, with that line. When "Merge economy" names a both-sides check, run it before each PR's run
+  (`X` = `origin/<base>`). When it prints a package, run that PR with `--bring-forward` and pass its suites as
+  `--gate`.
+- **`--bring-forward`:** only when the review owner named a semantic dependency on a just-merged PR, or "Merge
+  economy" says the PR's landing does. Adds `update-branch`, the verify (`AOS_VERIFY_CMD`), the `ci-signoff` label
+  and a wait for every check on that head. The generated-file STOP applies here too: report it the same way. When
+  "Merge economy" names a both-sides int check for a base merge, run it right before that PR's run and pass its
+  suites as `--gate`.
+- **`--preflight` (#57):** the checks only, with no turn, no write and no post. One line:
   `PREFLIGHT|<pr>|ok|route=<as-is|bring-forward>[|why=<why>]` (exit 0), `PREFLIGHT|<pr>|stop|<ready|conflict|generated>|<why>`
   (exit 1) or `PREFLIGHT|<pr>|instrument|<why>` (exit 2). It takes no `--lane` and no `--gate`.
 - **`--gate '<cmd>'`:** only when the owner's signoff requires gates on the merging head (`docs/agents/testing.md`,
   "Full suite and merge gates"), or for a `--bring-forward` as above. A red STOPs with no reopen: report its output.
   Otherwise no local suite.
 - **`--known-red '<test file>::<test name>::<failure text>'` (#63, repeatable, only with `--gate`):** only when your
-  dispatch names it. Main is red for two independent causes, and this PR fixes one. Its gate then fails on the
-  other cause's test. With the entry, each gate runs on its own (each sets up its own worktree, so N gates take
-  about N times as long). A red gate goes on only while main is marked red, and only when
-  `../pr-protocol/scripts/known-red.py` agrees: the gate runner's `GATE-PARTS` plan and its
-  `GATE-PART|<name>|pass|fail|not-run` lines name each part's result, and every failed test in those parts is a
-  named entry (pytest and vitest output; every run must
-  print its summary). A runner that prints no `GATE-PART` line gets no known red. Name the file from the repo root,
-  the whole test name (the full vitest `a > b > c` chain), and at least 10 characters of the failure text. A part
-  or gate that did not run is never accepted. The run prints `KNOWN-RED|accepted|<entry>` lines, and the LANDED
-  line names the entries. Anything else is the same STOP as a red gate. Limit: a part that fails for a reason that
-  is not a test after one of its tests failed (a build or lint step in the same part) is not seen. Output of
-  another test runner (TAP, jest, go test) is not read either. Read the gate output before you report LANDED.
-- **`--lane <x>`:** pass it on every PR when your dispatch names a merge-turn lane. Before any write, the script
-  runs `board.py merge-turn take --lane <x> --renew --prs <pr>` (`STEP T`) and decides by its exit code: 1 (`lost`,
-  `busy`, `queued`) is a STOP that merges nothing, 2 is INSTRUMENT. The RESULT line names the turn line. Never
-  release the turn: the coordinator does. In board mode every dispatch names a lane. With no `--lane`, `STEP T`
-  reads `board.py merge-turn show`: a turn another lane holds (`free=no`) or a lane in the queue (`MERGE-QUEUE|<n>`)
-  is a STOP that merges nothing, even on a free turn. So is a `MAIN-RED|set` line (the director marked main red),
-  and with `--lane` a renewal that reads `|main=red`: report the line. A by-hand `gh pr merge` skips this check:
-  never make one.
-- **`STEP 5b`**, on every run, just before the merge: with `--lane` the script renews the turn again; with no
-  `--lane` it runs step T's read again: a held turn, a queued lane or `MAIN-RED|set` (#41). For a PR that changes a
-  generated file it compares the base with the head again. A base that moved onto a generated path or input, a
-  lost turn, a queued lane or a new red mark is a STOP that merges nothing: report the line. One exception (#61):
-  when the mark names an issue (`issue=<n>`) and this PR closes that issue, the PR is the fix. The script then
-  renews with `--main-red-fix` (with no `--lane`, it goes on), and the land continues. A renew refused with `|main=red` means the lane is queued again
-  and waits for the fix lane; it did not lose the turn to another lane. The
-  `ci-signoff` label comes off on that STOP, so a re-run starts a new CI run.
+  dispatch names it (main is red for a second, independent cause). Name the file from the repo root, the whole test
+  name (the full vitest `a > b > c` chain), and at least 10 characters of the failure text. The script goes on past
+  a red gate only while main is marked red and every failed test is a named entry. It prints
+  `KNOWN-RED|accepted|<entry>` lines, and the LANDED line names the entries. Anything else is the same STOP as a red
+  gate. Each gate then runs on its own, so N gates take about N times as long. The script does not see a build or
+  lint failure after a test failure in the same part, or TAP, jest or go test output: read the gate output before
+  you report LANDED.
+- **`--lane <x>`:** pass it on every PR when your dispatch names a merge-turn lane (in board mode, every dispatch
+  does). Before any write, the script renews the turn (`STEP T`) and decides by its exit code: 1 (`lost`, `busy`,
+  `queued`) is a STOP that merges nothing, 2 is INSTRUMENT. A renewal that reads `|main=red` is the same STOP. Never
+  release the turn: the coordinator does. With no `--lane`, `STEP T` reads `board.py merge-turn show`: another lane's
+  turn (`free=no`), a queued lane (`MERGE-QUEUE|<n>`) or a `MAIN-RED|set` line is a STOP that merges nothing, even on
+  a free turn. Report the line. Never merge by hand with `gh pr merge`: it skips this check.
+- **`STEP 5b`**, just before each merge, checks the turn, the red mark (#41) and the generated-file base again. A
+  lost turn, a queued lane, a new red mark or a base that moved onto a generated path or input is a STOP that merges
+  nothing: report the line. Exception (#61): when the red mark names an issue (`issue=<n>`) that this PR closes, the
+  PR is the fix and the land goes on. A renew refused with `|main=red` means your lane is queued behind the fix lane;
+  it did not lose the turn. The `ci-signoff` label comes off on that STOP, so a re-run starts a new CI run.
 
 It appends every outcome to the batch handoff and ends in one `RESULT:` line. Never make a local merge. Exits:
 
@@ -117,9 +100,9 @@ It appends every outcome to the batch handoff and ends in one `RESULT:` line. Ne
     base moved after the bring-forward: the fix is landing order, not another merge); a push since signoff. Only a
     conflict in the PR's own files and a suite red post a reopen. When the RESULT line says `DID NOT POST`, post the
     named reopen by hand, first. No other STOP posts one.
-  - Closing link missing (`STEP 6`): the body says `Closes #N`, but the forge does not link `#N`, even after one
-    re-save of the body. This happens most after a retarget. Nothing merged, no reopen. Check the PR's base and
-    body, re-save the body by hand, then run again.
+  - Closing link missing (`STEP 6`): the forge does not link the body's `Closes #N`, even after the script re-saved
+    the body once (most often after a retarget). Nothing merged, no reopen. Check the PR's base and body, re-save
+    the body by hand, then run again.
   - `NOTES` (untagged comments since signoff): read them. None objects: re-run with `--notes-read`. One objects:
     post `action=reopen`, stop.
   - `STEP 0` (T3 settle guard): run its `T3|pin` line, then re-run. No `T3|` line: report to the coordinator
@@ -136,8 +119,7 @@ A forge conflict stands even when `git merge-tree` says NONE (renames, a criss-c
 nothing.
 
 When a landed PR's branch was another PR's base, the forge retargets that PR to the default branch. Confirm its
-`baseRefName` and report it. A retarget can drop the PR's closing link; the script checks the link and re-saves the
-body once before it merges (`STEP 6`).
+`baseRefName` and report it.
 
 ## After the list — the version
 

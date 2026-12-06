@@ -29,10 +29,9 @@ follow "Finding the director" (`../pr-protocol/references/active-board.md`).
 
 1. Mint signature `<id>[pr-coordinator|<model>:<effort>]@<machine>`. Export it as `AOS_AGENT`, and
    `AOS_SKILL=pr-coordinator`.
-2. Arm ONE monitor: `../pr-protocol/scripts/pr-sweep.sh --poll 300`. Read its output file on every wake. Run it in
-   the background at the harness's longest timeout (pr-protocol `references/harness.md`, "Long watches"). When it
-   ends on `WATCH-END|rearm`, or the harness stopped it, run the same command again as a tracked background task,
-   never with `nohup`. When it ended on a `WATCH-ERROR` line, fix the cause first, then arm it.
+2. Arm ONE monitor: `../pr-protocol/scripts/pr-sweep.sh --poll 300`, in the background, armed and re-armed as
+   pr-protocol `references/harness.md`, "Long watches", says. Read its output file on every wake. When it ended on
+   a `WATCH-ERROR` line, fix the cause first, then arm it.
 3. Timeouts are yours: `AOS_TIMEOUT_CLAIM`, `AOS_TIMEOUT_HOLD` (minutes). Defaults are in the script.
 4. Before the first dispatch, write your concurrency budget into the handoff, and the last rate-limit reset you
    know. Review owners: one for each PR the sweep flags `REVIEW`, with no cap. Count only owners with a round in
@@ -93,13 +92,13 @@ Act ONLY on flags.
 | `CONFLICT` | signed off, but it conflicts with its base: act before the merge turn. Skip a PR in the current merge turn: the merger posts its own reopen. Post `action=reopen` naming `conflicts with main` (the wire token) and the real base (`baseRefName`, per pr-protocol), and remove `ci-signoff` if present. Resume the implementer as in Stage 3 step 6, with the signoff head; the implementer finds the conflicted paths in its merge. Until its `hold-clear` raises `RESOLVED`, a `REOPENED` or `REVIEW` on this PR needs nothing |
 | `READY` | add to merge set |
 | `RED` | the review owner clears a red at signoff, the merger one at landing (label off + `action=reopen`). 2+ ticks with that seat gone: treat as TIMEOUT |
-| `TIMEOUT` | confirm death from the forge (`ci-signoff` label, CI run, PR state), its worktree's newest mtime and any live test run (`docs/agents/testing.md`, "Running a suite"), never from its last text. Read the handoff + `comments \| tail -20`. Clear its state: `action=review-release` (stale claim) or `action=hold-clear` (stale hold), skill=pr-coordinator, `aos-tag.sh --for <its signature>` when another seat's claim or hold stands. A dead implementer: push its branch as-is, then run `git -C <its tree> switch --detach`. Re-dispatch fresh. Then `aos-status.sh <pr>`: a nonzero `FINDINGS: open=` is findings nobody heard; dispatch on it |
+| `TIMEOUT` | confirm death from the forge (`ci-signoff` label, CI run, PR state), its worktree's newest mtime and any live test run (`docs/agents/testing.md`, "Running a suite"), never from its last text. Read the handoff + `comments \| tail -20`. Clear its state: `action=review-release` (stale claim) or `action=hold-clear` (stale hold), skill=pr-coordinator, `aos-tag.sh --for <its signature>` when another seat's claim or hold stands. A dead implementer: "Re-dispatch" below. Then `aos-status.sh <pr>`: a nonzero `FINDINGS: open=` is findings nobody heard; dispatch on it |
 | `REOPENED` | dispatch a review owner for a fresh round; an implementer first when the reopen names a red |
 | `SPLIT-ASK` | re-triage; close or split the draft. Post the ruling as a tagged act (`aos-tag.sh`): that clears the flag |
 | `QUESTION` | answer the newest comment (`comments \| tail -1`): a ruling (Rulings), or resume the seat that can and name it in one thread line. Stands until a newer comment |
 | `RESOLVED` | a RESOLUTION VERIFY (pr-review-owner: Resolution verify), never a fresh round: resume the PR's last owner with the signoff head and the merged head. A fresh owner only when that seat is gone, briefed for the verify alone, no prescope |
-| `REVIEW` | a fresh review owner for the PR, at once (Setup step 4). Brief: the review class (`docs/agents/pr-review.md`, "Review classes"), from the PR's paths (`gh pr diff <pr> --name-only`). The class comes from the paths; priority only decides the light row. A security PR's per-PR reads and cold read are your call: write them in its `Review depth:` line (`docs/agents/pr-review.md`, "Review depth"). Also the PR body's `Review depth:` line, "batched PR: one scope per issue" for a batch, and whether it meets the cold-read bar (`../pr-review-owner/references/cold-read.md`, "The bar"). A stack gets ONE owner, at its top PR, briefed with every PR; lower PRs wait. Readers you dispatch yourself (post-landing, whole-series) run on pr-review-subagent |
-| `NOSTART` | the draft has only its opener commit after 45 minutes. Read the child's thread once. Never started, or dead: cancel; if its tree exists, run `git -C <its tree> switch --detach`; dispatch fresh. Working unpushed: tell it to push (pr-implementer, Build step 4) |
+| `REVIEW` | a fresh review owner for the PR, at once (Setup step 4). Brief: the review class from the PR's paths (`gh pr diff <pr> --name-only`; `docs/agents/pr-review.md`, "Review classes"; priority only decides the light row); the PR body's `Review depth:` line (a security PR's per-PR reads and cold read are yours to write there: "Review depth"); "batched PR: one scope per issue" for a batch; and whether it meets the cold-read bar (`../pr-review-owner/references/cold-read.md`, "The bar"). A stack gets ONE owner, at its top PR, briefed with every PR; lower PRs wait. Readers you dispatch yourself (post-landing, whole-series) run on pr-review-subagent |
+| `NOSTART` | the draft has only its opener commit after 45 minutes. Read the child's thread once. Never started, or dead: cancel, then "Re-dispatch" below. Working unpushed: tell it to push (pr-implementer, Build step 4) |
 | `QUIET` / `WIP` | nothing |
 | `PRIMARY\|DIRTY` or `PRIMARY\|NODE_MODULES` (a line, not a PR flag) | tell the director once (no director: the owner), with the line. Never clean it (pr-protocol, "The primary checkout"). `PRIMARY\|CLEAN` ends it |
 | `WATCH-ERROR primary-dirty-failed` (a line; the sweep runs on) | the primary checkout's read failed. Run `../pr-protocol/scripts/primary-dirty.sh` once by hand. It answers (`PRIMARY\|DIRTY` or `PRIMARY\|NODE_MODULES` lines, or none): carry on. Still failing: say so, with its exit code and output, in your next `lane-report` (no board: tell the owner once) |
@@ -132,8 +131,8 @@ Act ONLY on flags.
   handoff.
 - A round that is only a `finding-ack` of a reviewer commit posts no `hold-clear`: on the implementer's stop line,
   resume the review owner with the head, as for a fix-round report.
-- Before re-dispatching over a seat that stopped with local commits: push its branch as-is, stop the seat, then run
-  `git -C <its tree> switch --detach`.
+- **Re-dispatch** over a dead, stuck or stopped implementer: push its branch as-is (when it has local commits), stop
+  the seat, run `git -C <its tree> switch --detach` (when the tree exists), then dispatch fresh.
 
 **Rulings.** A ruling that adds or moves work posts as `action=finding` with `head=`, quoting the property
 it rules on. It states the property, a brake ("if the code disagrees, stop and say so on the issue"), and
