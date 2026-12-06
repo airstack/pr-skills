@@ -196,3 +196,25 @@ def test_a_pytest_q_run_killed_before_its_summary_is_refused(tmp_path):
 def test_a_tagged_console_line_with_no_run_is_not_a_shard(tmp_path):
     # Second review of #66, item 10: `[svc] warn …` is console output, not a shard that died.
     assert run(tmp_path, VITEST_RED + "[svc] warn slow request 1200ms\n", VITEST_ENTRY).returncode == 0
+
+
+def test_a_shard_that_timed_out_before_its_run_is_refused(tmp_path):
+    # Third review of #66, item A: the shard's own lines show no error; the runner names the timeout, untagged.
+    extra = "[s2] provisioning shard 2 of 2\n[s2] pnpm install done\nshard s2 timed out after 1800s\n"
+    r = run(tmp_path, VITEST_RED + extra, VITEST_ENTRY)
+    assert r.returncode == 1 and "a run was stopped: shard s2 timed out" in last(r), r.stdout
+    # The same shard with its own timeout line is a stream with no run that shows an error.
+    r = run(tmp_path, VITEST_RED + "[s2] provisioning shard 2 of 2\n[s2] timed out after 1800s\n", VITEST_ENTRY)
+    assert r.returncode == 1 and "stream [s2]: an error and no test run" in last(r), r.stdout
+
+
+def test_a_recap_of_a_tests_own_timeout_text_is_no_stopped_run(tmp_path):
+    # The test-broker's recap repeats a failure's text, untagged: `Error: Test timed out in 5000ms.`
+    assert run(tmp_path, VITEST_RED + "Error: Test timed out in 5000ms.\n", VITEST_ENTRY).returncode == 0
+
+
+def test_a_vitest_run_with_no_test_files_ends_at_that_line(tmp_path):
+    none0 = "[rpc-hub-2]  RUN  v4.1.12 /w/services/empty\n[rpc-hub-2] No test files found, exiting with code 0\n"
+    assert run(tmp_path, VITEST_RED + none0, VITEST_ENTRY).returncode == 0
+    r = run(tmp_path, VITEST_RED + none0.replace("code 0", "code 1"), VITEST_ENTRY)
+    assert r.returncode == 1 and "found no test files and exited 1" in last(r), r.stdout

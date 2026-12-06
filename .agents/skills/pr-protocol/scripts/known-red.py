@@ -27,7 +27,10 @@ Exit 0 only when all of these are true:
   2. every failed test matches an entry;
   3. each summary's count equals the failures read in its run, and the total equals the different failed tests;
   4. every run that started has its summary (a killed worker prints none); a `[tag]` stream with no run shows
-     no error (a shard that died before its run); no `Killed`, `Terminated` or `Segmentation fault` line;
+     no error (a shard that died before its run); no `Killed`, `Terminated` or `Segmentation fault` line; and
+     outside every run, no line where a runner word (shard, worker, job, process, step, gate, suite, command)
+     comes before `timed out`, `aborted`, `cancelled` or `killed` (a runner names a shard it stopped). A vitest
+     run may end at `No test files found, exiting with code 0`;
   5. no suite failed to load and nothing ran outside a test: no vitest `Failed Suites` block, `Unhandled Errors`
      block or `Errors  N error` line, and no pytest `ERROR` line or error count;
   6. a FAIL line or summary outside every run (a wrapper's recap) names only failures the runs read, and counts
@@ -40,7 +43,9 @@ Exit 2: bad usage, a bad entry, or a log that cannot be read: `RESULT: INSTRUMEN
 
 `pr-merge-land.sh` runs each gate on its own when `--known-red` is set, so a log holds one gate. Limit: inside one
 gate, a step that is not a test (a build or lint step) and fails after the tests prints no test summary, so this
-check cannot see it. The merger reads the gate output.
+check cannot see it. Output of a test runner it does not parse (TAP `not ok`, go test, jest) is not seen either.
+A tagged console line that says `error` or `failed` outside a run is read as a shard that died: it fails closed.
+The merger reads the gate output.
 """
 
 from __future__ import annotations
@@ -67,7 +72,16 @@ VITEST_TESTS = re.compile(r"^\s*Tests\s+(?:(\d+) failed\b)?")
 PYTEST_PROGRESS = re.compile(r"^[.FEsxX]+(\s+\[\s*\d+%\])?$")
 KILLED = re.compile(r"^\s*(Killed|Terminated|Segmentation fault)\b")
 # A tagged stream with no run is console output (`[svc] warn …`), unless it shows an error: a shard that died.
-ERRORISH = re.compile(r"\b(error|fail(ed|ure)?|killed|crash(ed)?|exited)\b", re.I)
+ERRORISH = re.compile(
+    r"\b(error|fail(ed|ure)?|killed|crash(ed)?|exited|timed out|time ?out|aborted|cancell?ed)\b", re.I
+)
+# A run that never ended is often named only by its runner, outside every run: `shard s2 timed out after 1800s`.
+# A runner word must come first: a recap repeats a test's own `Error: Test timed out in 5000ms.`
+STOPPED = re.compile(
+    r"\b(shard|worker|job|process|step|gate|suite|command)\b[^.]*\b(timed out|aborted|cancell?ed|killed)\b", re.I
+)
+# vitest with a filter that matches no file prints this in place of a summary.
+VITEST_NONE = re.compile(r"No test files found, exiting with code (\d+)")
 VITEST_UNHANDLED = re.compile(
     r"⎯\s*Unhandled Errors?\s*⎯|Vitest caught \d+ unhandled errors?|^\s*Errors\s+\d+ errors?\b"
 )
@@ -123,6 +137,14 @@ def parse(
                 bad.append(f"{where}: a test run ended with no summary")
             open_run, run_fails, block, has_run = ("vitest" if start else "pytest"), 0, "", True
             root = start.group(1) if start else root
+            continue
+        if not open_run and STOPPED.search(line) and not VITEST_FAIL.match(line) and not PYTEST_FAIL.match(line):
+            bad.append(f"{where}: a run was stopped: {line.strip()}")
+            continue
+        if (m := VITEST_NONE.search(line)) and open_run == "vitest":
+            if m.group(1) != "0":
+                bad.append(f"{where}: a vitest run found no test files and exited {m.group(1)}")
+            close(0)
             continue
         if PYTEST_PROGRESS.match(line):
             if not open_run:
