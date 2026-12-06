@@ -1613,3 +1613,15 @@ def test_a_hung_land_that_still_beats_frees_at_the_stale_limit(world):
     assert "|stale=yes|free=yes" in world.run("merge-turn", "show").stdout
     out = world.run("merge-turn", "release", "--lane", "a", "--force", env=B)
     assert out.returncode == 0 and out.stdout.strip() == "MERGE-TURN|released|lane=a|to=b", out.stdout
+
+
+def test_main_red_set_can_name_the_reds_issue_and_a_reset_adds_it(world):
+    # #61: issue= tells pr-merge-land.sh which PR is the fix. It shows only when named.
+    out = world.run("main-red", "set", "--issue", "61", "--note", "run 9", env=DIRECTOR, now="2026-11-13T20:00:00Z")
+    assert out.stdout.strip() == "MAIN-RED|set|agent=dir-1[pr-director|m:e]@box|age_m=0|issue=61|note=run 9"
+    world.run("main-red", "clear", env=DIRECTOR)
+    world.run("main-red", "set", "--note", "run 10", env=DIRECTOR, now="2026-11-13T20:00:00Z")
+    # The issue is filed after the mark: a re-set names it and keeps the first time and note.
+    again = world.run("main-red", "set", "--issue", "62", env=DIRECTOR, now="2026-11-13T20:30:00Z")
+    assert again.stdout.strip() == "MAIN-RED|set|agent=dir-1[pr-director|m:e]@box|age_m=30|issue=62|note=run 10"
+    assert world.run("main-red", "show", now="2026-11-13T20:30:00Z").stdout.strip() == again.stdout.strip()

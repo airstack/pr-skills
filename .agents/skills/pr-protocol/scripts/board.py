@@ -30,12 +30,14 @@
     board.py merge-turn yield --lane <x> --to <y>
                                    move lane x to just after lane y in the queue (#48).
                                    0 yielded; 1 holding, not-queued or refused
-    board.py main-red set [--note <text>]|clear|show [--force]
+    board.py main-red set [--note <text>] [--issue <n>]|clear|show [--force]
                                    the director's mark that main is red: while set,
                                    the merge turn goes only to a --main-red-fix
                                    request; an unflagged take or wait reads busy or
                                    queued with |main=red. set and clear need
-                                   AOS_SKILL=pr-director, or --force (no live director)
+                                   AOS_SKILL=pr-director, or --force (no live director).
+                                   --issue names the red's issue: pr-merge-land.sh
+                                   lands a PR that closes it as the fix (#61)
     board.py close [<n>]           report and close a board (stop rule, stray board)
     board.py title director|coordinator --lane <x>|designer --issue <n>|adopter --pr <p>
                                    the title of a seat's thread: TITLE|mode=<m>|<title>

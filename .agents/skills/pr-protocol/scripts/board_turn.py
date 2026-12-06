@@ -426,6 +426,12 @@ def main_red(args) -> int:
             if not mark:
                 # The first set's time stays: re-setting never hides how long main has been red.
                 mark = {"agent": os.environ.get("AOS_AGENT", "unknown"), "at": iso(now()), "note": args.note or ""}
+                if args.issue:
+                    mark["issue"] = args.issue
+                write_atomic(path, json.dumps(mark))
+            elif args.issue and mark.get("issue") != args.issue:
+                # The red's issue can be filed after the mark (#61): a re-set names it, and the time stays.
+                mark["issue"] = args.issue
                 write_atomic(path, json.dumps(mark))
             print(main_red_line(mark))
             return 0
@@ -457,6 +463,7 @@ def add_parser(sub) -> None:
     r = sub.add_parser("main-red", help="the director's mark that main is red")
     r.add_argument("op", choices=["set", "clear", "show"])
     r.add_argument("--note", help="set: why main is red (a run, a PR)")
+    r.add_argument("--issue", type=int, help="set: the issue that tracks the red; a PR that closes it is the fix (#61)")
     r.add_argument(
         "--force", action="store_true", help="clear without AOS_SKILL=pr-director (no live director); never set"
     )

@@ -84,7 +84,9 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
 - **`STEP 5b`**, on every run, just before the merge: with `--lane` the script renews the turn again; with no
   `--lane` it runs step T's read again: a held turn, a queued lane or `MAIN-RED|set` (#41). For a PR that changes a
   generated file it compares the base with the head again. A base that moved onto a generated path or input, a
-  lost turn, a queued lane or a new red mark is a STOP that merges nothing: report the line. A renew refused with `|main=red` means the lane is queued again
+  lost turn, a queued lane or a new red mark is a STOP that merges nothing: report the line. One exception (#61):
+  when the mark names an issue (`issue=<n>`) and this PR closes that issue, the PR is the fix. The script then
+  renews with `--main-red-fix` (with no `--lane`, it goes on), and the land continues. A renew refused with `|main=red` means the lane is queued again
   and waits for the fix lane; it did not lose the turn to another lane. The
   `ci-signoff` label comes off on that STOP, so a re-run starts a new CI run.
 
