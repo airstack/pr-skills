@@ -73,7 +73,8 @@
   - `AFTER|unpin|<thread>|…`: if the `T3|unpin` call before it succeeded, run `t3-thread.py unpinned <thread>`. It
     deletes the pin record. After a failed unpin, run nothing: the record stays.
 - **Compaction.** A seat compacts by sending `/compact` to its own T3 thread. The optional seat hook
-  (`scripts/aos-seat-hook.py`, `references/install.md`) gives a notice at the role skill's `aos-compact-at`. Repo rules:
+  (`scripts/aos-seat-hook.py`, `references/install.md`) gives a notice at the role skill's `aos-compact-at`. When
+  a role skill loads, it also names `scripts/aos-read-protocol.py <role>` once (#75). Repo rules:
   `docs/agents/pr-seats.md`, "Compaction".
   - **When.** After a notice, at a safe point (end of a wake, between steps). Finish a merge, dispatch or test run
     first. Your skill's "Context" step may say to hand off instead.

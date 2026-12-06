@@ -17,8 +17,9 @@ back to the director and stop.
 Under a director you are its child seat (T3: a `delegate_task` thread). You draft, return the draft, and hold.
 The director decides the review, runs any council, and sends you the result. You run no council yourself.
 
-Read `../pr-protocol/SKILL.md` first, then the references its Roles table names for you. Scripts are in
-`../pr-protocol/scripts/`.
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-designer` and read all of its output:
+pr-protocol's SKILL.md, its harness reference and your role's references (#75). Skip it only when you already read them
+whole in this session. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-designer skill."
 

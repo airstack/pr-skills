@@ -12,7 +12,9 @@ description: >
 
 You run one round and return.
 
-Read `../pr-protocol/SKILL.md` and the references its Roles table names. Scripts: `../pr-protocol/scripts/`.
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-review-subagent` and read all of its output:
+pr-protocol's SKILL.md, its harness reference and your role's references (#75). Skip it only when you already read them
+whole in this session. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-review-subagent skill."
 

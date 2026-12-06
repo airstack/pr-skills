@@ -15,7 +15,9 @@ metadata:
 You hold the THREAD, never the diff. A pr-review-subagent does every diff read. One exception: `git show <sha>` of a
 reviewer's own trivial commit (Self-correction depth 1).
 
-Read `../pr-protocol/SKILL.md` and the references its Roles table names. Scripts: `../pr-protocol/scripts/`.
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-review-owner` and read all of its output:
+pr-protocol's SKILL.md, its harness reference and your role's references (#75). Skip it only when you already read them
+whole in this session. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-review-owner skill."
 

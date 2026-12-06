@@ -164,7 +164,8 @@ machine, pull, choose "Import from t3.json", and remove other run-on-create acti
 
 Per-role compaction for Claude Code under T3 (no-op without T3). Limits are role-skill frontmatter `metadata`:
 `aos-compact-at` (notice at end of turn; repeats every 50k more) and `aos-compact-max` (default 1.5×; notice at every
-stop). `AOS_AUTO_COMPACT="on"` queues `/compact aos-seat-hook: …` once per crossing of the max.
+stop). `AOS_AUTO_COMPACT="on"` queues `/compact aos-seat-hook: …` once per crossing of the max. When a fleet role
+skill loads through the Skill tool, the hook also names `scripts/aos-read-protocol.py <role>` once per session (#75).
 
 Add to `.claude/settings.json` `hooks`, each running
 `"${CLAUDE_PROJECT_DIR:-.}/.agents/skills/pr-protocol/scripts/aos-seat-hook.py" <arg>`:
