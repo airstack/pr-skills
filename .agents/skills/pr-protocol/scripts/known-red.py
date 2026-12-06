@@ -8,12 +8,12 @@ While main is red for two independent causes, each fix PR's gate fails on the ot
 
 It reads failed tests in two formats, after it strips color codes and a leading `[tag] ` stream prefix. Each
 `[tag]` stream is read on its own: parallel shards write into one log.
-  - pytest: a run starts at `test session starts` (absent with `-q`) and ends at its final line (`N failed, …
-    in 0.1s`). Its failures are the short summary lines `FAILED <file>::<name> - <text>`. `rootdir:` gives the
+  - pytest: a run starts at `test session starts`, or with `-q` at its first progress line (`..F`), and ends at
+    its final line (`N failed, … in 0.1s`). Its failures are the short summary lines `FAILED <file>::<name> - <text>`. `rootdir:` gives the
     root of the file paths.
   - vitest: a run starts at ` RUN  v<version> <root>` and ends at its `Tests  …` line. Its failures are the
     ` FAIL  [|project| ]<file> > <describe> > … > <name>` lines in a `Failed Tests` block, with the next line as
-    the text. A summary or FAIL line outside a run is not read: a wrapper's recap after the runs repeats them.
+    the text. A summary or FAIL line outside a run is a recap: it may only repeat what the runs read.
 
 An entry matches a failure when all three are true:
   - the file is the path the log prints, or that path with folders in front (a repo-relative path for a
@@ -26,10 +26,12 @@ Exit 0 only when all of these are true:
   1. the summaries count at least one failure;
   2. every failed test matches an entry;
   3. each summary's count equals the failures read in its run, and the total equals the different failed tests;
-  4. every run that started has its summary, and every `[tag]` stream has at least one summary (a killed worker
-     or a shard that died prints none);
+  4. every run that started has its summary (a killed worker prints none); a `[tag]` stream with no run shows
+     no error (a shard that died before its run); no `Killed`, `Terminated` or `Segmentation fault` line;
   5. no suite failed to load and nothing ran outside a test: no vitest `Failed Suites` block, `Unhandled Errors`
-     block or `Errors  N error` line, and no pytest `ERROR` line or error count.
+     block or `Errors  N error` line, and no pytest `ERROR` line or error count;
+  6. a FAIL line or summary outside every run (a wrapper's recap) names only failures the runs read, and counts
+     no more of them.
 Then it prints `KNOWN-RED|accepted|<entry>` for each entry that matched, `KNOWN-RED|not-seen|<entry>` for each one
 that did not, and last `RESULT: OK — …`.
 
@@ -61,6 +63,11 @@ VITEST_BLOCK = re.compile(r"Failed (Tests|Suites) \d+")
 VITEST_FAIL = re.compile(r"^\s*FAIL\s+(?:\|[^|]+\|\s+)?(\S+) > (.+?)\s*$")
 VITEST_FILES = re.compile(r"^\s*Test Files\s+")
 VITEST_TESTS = re.compile(r"^\s*Tests\s+(?:(\d+) failed\b)?")
+# pytest -q prints no start line: its first progress line (`..F`) starts the run.
+PYTEST_PROGRESS = re.compile(r"^[.FEsxX]+(\s+\[\s*\d+%\])?$")
+KILLED = re.compile(r"^\s*(Killed|Terminated|Segmentation fault)\b")
+# A tagged stream with no run is console output (`[svc] warn …`), unless it shows an error: a shard that died.
+ERRORISH = re.compile(r"\b(error|fail(ed|ure)?|killed|crash(ed)?|exited)\b", re.I)
 VITEST_UNHANDLED = re.compile(
     r"⎯\s*Unhandled Errors?\s*⎯|Vitest caught \d+ unhandled errors?|^\s*Errors\s+\d+ errors?\b"
 )
@@ -77,16 +84,20 @@ def streams(raw: list[str]) -> dict[str, list[str]]:
     return out
 
 
-def parse(tag: str, lines: list[str], fails: dict[tuple[str, str], tuple[str, str]]) -> tuple[int, list[str]]:
+def parse(
+    tag: str, lines: list[str], fails: dict[tuple[str, str], tuple[str, str]], recap: list[tuple[str, str, str]]
+) -> tuple[int, list[str]]:
     """One stream. Adds its failed tests ((full path, name) -> (path as printed, text)) to `fails`. Returns the failures its
     summaries count, and the reasons the red cannot be read as known test failures only.
 
     Each test run is read from its start (vitest `RUN v…`, pytest `test session starts`) to its summary. A run
     whose summary never comes (a killed worker), a summary whose count differs from the failures read in its run,
-    or a tagged stream with no summary at all (a shard that died before its run) is a reason."""
+    or a tagged stream with no run that shows an error (a shard that died before its run) is a reason. A FAIL
+    line or a vitest summary outside a run (a wrapper's recap) goes to `recap`: ("fail", path, name) or
+    ("count", n, where), checked against the runs once every stream is read."""
     count, bad = 0, []
     where = f"stream {tag}" if tag else "the untagged output"
-    root, open_run, run_fails, summaries, block = "", "", 0, 0, ""
+    root, open_run, run_fails, summaries, block, has_run = "", "", 0, 0, "", False
 
     def close(n: int) -> None:
         nonlocal count, open_run, run_fails, summaries, block
@@ -100,6 +111,9 @@ def parse(tag: str, lines: list[str], fails: dict[tuple[str, str], tuple[str, st
         return f"{root.rstrip('/')}/{path}" if root and not path.startswith("/") else path
 
     for i, line in enumerate(lines):
+        if KILLED.match(line):
+            bad.append(f"{where}: a process was killed: {line.strip()}")
+            continue
         if VITEST_UNHANDLED.search(line):
             bad.append(f"{where}: vitest reports an unhandled error: {line.strip()}")
             continue
@@ -107,8 +121,12 @@ def parse(tag: str, lines: list[str], fails: dict[tuple[str, str], tuple[str, st
         if start or PYTEST_START.match(line):
             if open_run:
                 bad.append(f"{where}: a test run ended with no summary")
-            open_run, run_fails, block = ("vitest" if start else "pytest"), 0, ""
+            open_run, run_fails, block, has_run = ("vitest" if start else "pytest"), 0, "", True
             root = start.group(1) if start else root
+            continue
+        if PYTEST_PROGRESS.match(line):
+            if not open_run:
+                open_run, run_fails, block, has_run = "pytest", 0, "", True
             continue
         if m := PYTEST_ROOT.match(line):
             root = m.group(1)
@@ -120,10 +138,16 @@ def parse(tag: str, lines: list[str], fails: dict[tuple[str, str], tuple[str, st
             continue
         if VITEST_FILES.match(line):
             continue
-        # A vitest summary or FAIL line counts only inside a run: a wrapper's recap after the runs repeats them.
+        # A vitest summary or FAIL line counts only inside a run. Outside one it is a recap: it may only repeat
+        # what the runs read.
         if m := VITEST_TESTS.match(line):
             if open_run == "vitest" and (" passed" in line or m.group(1)):
                 close(int(m.group(1) or 0))
+            elif open_run != "vitest" and (k := re.search(r"(\d+) failed\b", line)) and int(k.group(1)):
+                recap.append(("count", k.group(1), where))
+            continue
+        if open_run != "vitest" and (m := VITEST_FAIL.match(line)):
+            recap.append(("fail", m.group(1), m.group(2)))
             continue
         if open_run == "vitest" and block == "Tests" and (m := VITEST_FAIL.match(line)):
             text = next((x.strip() for x in lines[i + 1 :] if x.strip()), "")
@@ -146,8 +170,10 @@ def parse(tag: str, lines: list[str], fails: dict[tuple[str, str], tuple[str, st
             close(n)
     if open_run:
         bad.append(f"{where}: a test run ended with no summary")
-    if tag and not summaries:
-        bad.append(f"{where}: no test summary (a shard that stopped before its run ends)")
+    if tag and not summaries and not has_run and any(ERRORISH.search(x) for x in lines):
+        bad.append(f"{where}: an error and no test run (a shard that stopped before its run)")
+    elif tag and not summaries and has_run and not open_run:
+        bad.append(f"{where}: no test summary")
     return count, bad
 
 
@@ -185,10 +211,16 @@ def main(argv: list[str]) -> int:
 
     found: dict[tuple[str, str], tuple[str, str]] = {}
     count, bad = 0, []
+    recap: list[tuple[str, str, str]] = []
     for tag, stream in streams(raw).items():
-        c, b = parse(tag, stream, found)
+        c, b = parse(tag, stream, found, recap)
         count, bad = count + c, bad + b
     fails = [(rel, full, n, t) for (full, n), (rel, t) in found.items()]
+    for kind, a, b in recap:
+        if kind == "fail" and not any(n == b and (r == a or f.endswith("/" + a)) for r, f, n, _ in fails):
+            bad.append(f"a failure outside every run was never read in one: {a} > {b}")
+        if kind == "count" and int(a) > len(fails):
+            bad.append(f"{b}: a summary outside every run counts {a} failed test(s), and {len(fails)} were read")
     matched: dict[str, bool] = {e[0]: False for e in entries}
     unmatched = []
     for rel, f, n, t in fails:

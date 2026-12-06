@@ -129,7 +129,7 @@ def test_a_bad_entry_or_log_is_instrument(tmp_path):
 def test_a_shard_with_no_summary_is_refused(tmp_path):
     # Review of #66, item 2, input B: one shard holds the known red, another died before its summary.
     r = run(tmp_path, VITEST_RED + "[rpc-hub-4] Error: worker exited unexpectedly\n", VITEST_ENTRY)
-    assert r.returncode == 1 and "stream [rpc-hub-4]: no test summary" in last(r), r.stdout
+    assert r.returncode == 1 and "stream [rpc-hub-4]: an error and no test run" in last(r), r.stdout
 
 
 def test_a_run_killed_before_its_summary_is_refused(tmp_path):
@@ -170,3 +170,29 @@ def test_a_wrappers_recap_after_the_runs_is_not_counted_twice(tmp_path):
     recap = (f"vitest: Tests 1 failed | 3928 passed (3929)\n      Tests  1 failed | 3928 passed (3929)\n"
              f" FAIL  src/approvals/kind.int.test.ts > {VITEST_NAME}\n")
     assert run(tmp_path, VITEST_RED + recap, VITEST_ENTRY).returncode == 0
+
+
+def test_a_recap_that_names_a_failure_no_run_read_is_refused(tmp_path):
+    # Second review of #66, item 8: after the run, a block with no RUN line names another failure.
+    extra = ("[rpc-hub-3] ⎯⎯⎯ Failed Tests 1 ⎯⎯⎯\n[rpc-hub-3]  FAIL  src/z.unit.test.ts > other\n"
+             "[rpc-hub-3] AssertionError: boom\n[rpc-hub-3]       Tests  1 failed (1)\n")
+    r = run(tmp_path, VITEST_RED + extra, VITEST_ENTRY)
+    assert r.returncode == 1 and "never read in one: src/z.unit.test.ts > other" in r.stdout, r.stdout
+    # A recap that counts more failures than the runs read.
+    r = run(tmp_path, VITEST_RED + "      Tests  2 failed | 3927 passed (3929)\n", VITEST_ENTRY)
+    assert r.returncode == 1 and "outside every run counts 2" in last(r), r.stdout
+
+
+def test_a_pytest_q_run_killed_before_its_summary_is_refused(tmp_path):
+    # Second review of #66, item 9: the second -q run prints progress, then dies.
+    log = ("FAILED tests/test_a.py::TestX::test_one - AssertionError: assert 1 == 2\n1 failed, 3 passed in 0.12s\n"
+           "..F\n")
+    r = run(tmp_path, log, PYTEST_A)
+    assert r.returncode == 1 and "a test run ended with no summary" in last(r), r.stdout
+    r = run(tmp_path, log + "Killed\n", PYTEST_A)
+    assert r.returncode == 1 and "Killed" in r.stdout, r.stdout
+
+
+def test_a_tagged_console_line_with_no_run_is_not_a_shard(tmp_path):
+    # Second review of #66, item 10: `[svc] warn …` is console output, not a shard that died.
+    assert run(tmp_path, VITEST_RED + "[svc] warn slow request 1200ms\n", VITEST_ENTRY).returncode == 0

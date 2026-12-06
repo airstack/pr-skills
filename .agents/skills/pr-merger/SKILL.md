@@ -75,7 +75,8 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
   Otherwise no local suite.
 - **`--known-red '<test file>::<test name>::<failure text>'` (#63, repeatable, only with `--gate`):** only when your
   dispatch names it. Main is red for two independent causes, and this PR fixes one. Its gate then fails on the
-  other cause's test. With the entry, each gate runs on its own, and a red gate goes on only while main is marked
+  other cause's test. With the entry, each gate runs on its own (each sets up its own worktree, so N gates take
+  about N times as long), and a red gate goes on only while main is marked
   red, and only when every failed test in its log is a named entry (`../pr-protocol/scripts/known-red.py`: pytest
   and vitest output; every run and every shard must print its summary). Name the file from the repo root, the
   whole test name (the full vitest `a > b > c` chain), and at least 10 characters of the failure text. A gate that
