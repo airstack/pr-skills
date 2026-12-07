@@ -45,7 +45,8 @@ Dispatch as a seat (pr-protocol `references/harness.md`, "Seats and reads"):
     per factual claim your diff adds.
 
     Stop at: PR marked ready, nothing running. Fix rounds come back by
-    message with the finding ids.
+    message with the finding ids. Never end a turn on a plan or a
+    "next:" line: do the step (pr-implementer, Stop).
     Report one line: PR, head oid, state, each check's result line verbatim.
 ```
 
