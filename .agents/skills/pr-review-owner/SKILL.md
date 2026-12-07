@@ -178,7 +178,8 @@ next step, open questions, and **the reviewer's agent id** (and the cold reader'
 ## Context
 
 After a seat notice, at a safe point: append the round, open findings and next step to your handoff, then compact
-(pr-protocol `references/harness.md`, "Compaction").
+(pr-protocol `references/harness.md`, "Compaction"). After a compaction, do not load this skill again: its text is
+still in context (#81).
 
 ## Never
 

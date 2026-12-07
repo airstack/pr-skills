@@ -180,7 +180,8 @@ quote each failing test id from the gate output. Under T3, settle your own threa
 ## Context
 
 After a seat notice, at a safe point: write where the batch stands in your handoff, then compact (pr-protocol
-`references/harness.md`, "Compaction").
+`references/harness.md`, "Compaction"). After a compaction, do not load this skill again: its text is still in
+context (#81).
 
 ## Never
 

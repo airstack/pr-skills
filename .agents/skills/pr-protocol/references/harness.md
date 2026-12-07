@@ -83,6 +83,9 @@
      text). A `delegate_task` child does the same on its own thread. Only this send, and a coordinator's resume of
      an implementer that stopped with `context=<n>k compacted` (pr-coordinator), use `queue`.
   3. End the turn. Next turn: read your handoff first (the director runs Resume).
+  - **After a compaction, do not load your skill again (#81).** The harness keeps the loaded skill text in context.
+    A second Skill call only spends context. The hook's compaction notice says the same. A fresh session still loads
+    the skill once.
   - No seat compacts another. An Agent-tool subagent cannot be compacted.
 - **The primary checkout.** It owns the repo's `.git` (`git worktree list | head -1`). Every seat reads the skills,
   the scripts and `.aos/` there, so it holds no work (SKILL.md, "The primary checkout").

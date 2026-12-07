@@ -174,7 +174,11 @@ def on_session_compact(inp: dict, path: Path) -> None:
         # records the size after the compaction.
         rec["postCompact"] = "next-stop"
         seats.save(path, rec)
-    text = f"You were compacted ({rec['role']}). Read your handoff or state file first, then go on from its next step."
+    # #81: the harness keeps the loaded skill text in context, so a second Skill call only spends context.
+    text = (
+        f"You were compacted ({rec['role']}). Do not load your skill again: its text is still in context. "
+        "Read your handoff or state file first, then go on from its next step."
+    )
     if aos_protocol.required(rec["role"]) is not None:
         # The summary keeps no rule text, so the role reads its protocol files again (about 4-9k tokens). This notice
         # does it, not the Skill-load one: `protocolNotice` stays set, so a reloaded skill gets no second notice.

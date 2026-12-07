@@ -318,6 +318,12 @@ def test_session_compact_names_no_read_for_a_role_outside_the_table(env):
     assert "aos-read-protocol" not in notice(hook("session-compact", base))
 
 
+@pytest.mark.parametrize("role", ["pr-coordinator", "pr-review-owner"])
+def test_session_compact_says_not_to_load_the_skill_again(env, role):
+    # #81: every role, in the fixture's Roles table or not, keeps its skill text through a compaction.
+    assert "Do not load your skill again" in notice(hook("session-compact", seat(env, 10, role)))
+
+
 def test_after_a_compaction_the_notice_starts_over(env):
     base = seat(env, 1600)
     assert hook("stop", {**base, "stop_hook_active": True}).stdout == ""  # the loop guard: a max notice repeats

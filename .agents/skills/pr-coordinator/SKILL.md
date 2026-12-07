@@ -198,7 +198,8 @@ is in `../pr-protocol/scripts/aos-workspace.sh fleet`, named by your mode:
 - Otherwise: `handoff-coordinator.md`. Run only one such coordinator per checkout at a time.
 
 **Context.** On a large-context seat notice, at the end of a tick: append to this handoff, then send
-yourself `/compact` (pr-protocol `references/harness.md`, "Compaction").
+yourself `/compact` (pr-protocol `references/harness.md`, "Compaction"). After a compaction, do not load this
+skill again: its text is still in context (#81).
 
 At stand-down:
 

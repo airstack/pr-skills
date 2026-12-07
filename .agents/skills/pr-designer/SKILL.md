@@ -72,7 +72,8 @@ read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 Your handoff is `handoff-designer.md` in `../pr-protocol/scripts/aos-workspace.sh <n>` (the issue number). Append
 the draft's state after each step. On a large-context seat notice: append to it, then compact (pr-protocol
-`references/harness.md`, "Compaction").
+`references/harness.md`, "Compaction"). After a compaction, do not load this skill again: its text is still in
+context (#81).
 
 ## Never
 
