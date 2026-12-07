@@ -64,7 +64,7 @@ One T3 scheduled task checks that the watch still runs:
    placeholders. The prompt loads no skill unless the watch is dead:
 
    ```text
-   Director dead-man's switch. Do not load a skill first. Run: `grep '^paused:' <state file>; python3 <pr-protocol scripts>/board.py watch --status`. If paused is yes, or the status is WATCH-RUNNING (any session), reply in one line and stop. Only if the status is WATCH-NONE and the fleet is not paused: load the pr-director skill and follow references/wake.md, the dead-man's switch row.
+   Director dead-man's switch. Do not load a skill first. Run: `grep '^paused:' <state file>; python3 <pr-protocol scripts>/board.py watch --status`. If paused is yes, or the status is WATCH-RUNNING (any session), reply in one line and stop. Only if the status is WATCH-NONE and the fleet is not paused: load the pr-director skill and follow references/wake.md, the dead-man's switch row. Any other output: load the pr-director skill and follow wake.md.
    ```
 
    Write the returned id as `switch:`.
