@@ -94,8 +94,10 @@ Rules: `docs/agents/pr-merge.md`, "Merge economy" and "Merge turn". Stage 3 chan
      `board.py merge-turn leave --lane <x>`. Never edit the queue file by hand (#48).
    - The flag is for one batch. Once the mark is cleared, a new `take` without `--main-red-fix` drops it from your
      turn.
-   - Put this line in the merger's brief: "Merge-turn lane: `<x>`. Run `pr-merge-land.sh <pr> --lane <x>`. Never
-     release the turn." The script renews the turn before each PR; on `MERGE-TURN|lost` it STOPs and merges nothing.
+   - Put this line in the merger's brief: "Merge-turn lane: `<x>`. Run `pr-merge-land.sh <pr> --lane <x>`. The
+     turn is mine: run no `merge-turn` write." Each land run prints `MERGE-TURN|keep|lane=<x>|coordinator
+     releases` before its `RESULT:` line (#80). The script renews the turn before each PR; on `MERGE-TURN|lost`
+     it STOPs and merges nothing.
    - When the merger reports, stop any `wait` you started for this batch, release the turn, and check with
      `merge-turn show` that your lane no longer holds it and is not in the queue (#67).
    - While the merger runs, `merge-turn show` prints its land run as a `LAND|` line (#47). `state=dead` (the

@@ -372,3 +372,33 @@ def test_no_lane_stops_on_a_mark_whose_issue_this_pr_does_not_close(land):
     assert proc.returncode == 1, out
     assert "main was marked red during this run" in _result(out), out
     assert not [c for c in calls if c.startswith("gh pr merge")], calls
+
+
+def _lines(out):
+    return [ln for ln in out.splitlines() if ln.strip()]
+
+
+def test_a_lane_run_says_the_coordinator_releases_the_turn(land):
+    # #80: a merger's release is refused (not-yours). The line just before RESULT says the turn stays.
+    proc, out, _, _ = land("--lane", "apps", as_is=True, status=AS_IS, board=(0, "MERGE-TURN|taken|lane=apps"))
+    assert proc.returncode == 0, out
+    assert _lines(out)[-2:] == ["MERGE-TURN|keep|lane=apps|coordinator releases", _result(out)], out
+    assert _result(out).startswith("RESULT: LANDED"), "RESULT stays the last line"
+
+
+def test_a_lane_stop_says_the_coordinator_releases_the_turn_too(land):
+    proc, out, _, _ = land("--lane", "apps", as_is=True, status=AS_IS,
+                           board=(1, "MERGE-TURN|lost|lane=apps|now=lane=platform"))
+    assert proc.returncode == 1, out
+    assert _lines(out)[-2] == "MERGE-TURN|keep|lane=apps|coordinator releases", out
+
+
+def test_no_lane_prints_no_keep_line(land):
+    proc, out, _, _ = land(as_is=True, status=AS_IS)
+    assert proc.returncode == 0, out
+    assert "MERGE-TURN|keep" not in out, out
+
+
+def test_a_lane_preflight_prints_no_keep_line(land):
+    proc, out, _, _ = land("--lane", "apps", "--preflight", as_is=True, status=AS_IS)
+    assert "MERGE-TURN|keep" not in out, out
