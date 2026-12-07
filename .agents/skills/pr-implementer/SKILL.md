@@ -40,7 +40,8 @@ you read them whole since your last compaction. Scripts: `../pr-protocol/scripts
    Follow `docs/agents/testing.md`, "Running a suite" and "Reporting a run", and "Move and rename PRs" when tests
    moved. Never background the full suite. Push each commit once its checks pass: a draft with only its opener commit
    reads `NOSTART` at 45 minutes.
-5. Put a closing keyword (`Closes`, `Fixes`, `Resolves`) only on the body's link lines. In prose write "see #<n>".
+5. Put a closing keyword (`Closes`, `Fixes`, `Resolves`) only on the body's link lines. In prose write "see #<n>",
+   never "fix #<n>", "fixes #<n>" or "closes #<n>": the forge reads those as a close.
 6. Push the last commit. On that head, run the PR body's `Test plan:` line (`../pr-protocol/SKILL.md`, "The PR
    plan"); quote each result line. No such line: `docs/agents/testing.md`, "Test economy". Your diff reached a
    higher class than the line says: run the higher plan, and say so in your stop line.

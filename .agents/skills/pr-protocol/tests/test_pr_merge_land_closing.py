@@ -35,6 +35,7 @@ def test_a_link_still_missing_after_the_resave_stops_with_nothing_merged(land):
     assert proc.returncode == 1, out
     assert _result(out).startswith("RESULT: STOP"), out
     assert "closing link(s) missing" in _result(out) and "#41" in _result(out), out
+    assert '"see #N" or "Refs #N"' in _result(out), "the STOP names the repair"
     assert not [c for c in calls if c.startswith("gh pr merge")], calls
     assert not [c for c in calls if c.startswith("tag ")], "a missing link is no verdict on the code: no reopen"
 
@@ -63,3 +64,30 @@ def test_the_bring_forward_path_checks_the_links_too(land):
     proc, out, calls, _ = land(links=[[]], links_after_resave=[[]])
     assert proc.returncode == 1, out
     assert "closing link(s) missing" in _result(out), out
+
+
+def test_a_pull_request_after_a_keyword_is_not_declared(land):
+    # The forge never lists a pull request in closingIssuesReferences, so a
+    # body that names an earlier pull request after "fix" must not STOP.
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, body="Closes #41\nFollows the fix #50 made.",
+                               links=[[41]], prs=[50])
+    assert proc.returncode == 0, out
+    assert not _resaves(calls), calls
+    assert "#50 is a pull request" in out, out
+    assert [c for c in calls if c.startswith("gh pr merge")], calls
+
+
+def test_an_unlinked_issue_after_a_keyword_still_stops(land):
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, body="Closes #41\nFollows the fix #50 made.",
+                               links=[[41]], links_after_resave=[[41]], prs=[])
+    assert proc.returncode == 1, out
+    assert "#50" in _result(out), out
+    assert not [c for c in calls if c.startswith("gh pr merge")], calls
+
+
+def test_a_failed_pull_request_read_is_instrument(land):
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, links=[[]], prs="error")
+    assert proc.returncode == 2, out
+    assert _result(out).startswith("RESULT: INSTRUMENT"), out
+    assert not _resaves(calls), calls
+    assert not [c for c in calls if c.startswith("gh pr merge")], calls

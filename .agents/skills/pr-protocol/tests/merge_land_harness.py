@@ -103,6 +103,12 @@ if args[:2] == ["run", "rerun"]:
     state["reran"] = state.get("reran", 0) + 1; save(); sys.exit(0)
 if args[:1] == ["api"]:
     jq = args[args.index("--jq") + 1] if "--jq" in args else ""
+    if "/issues/" in args[1] and "pull_request" in jq:
+        # Is #N a pull request? `prs` lists the numbers that are; "error" fails the read.
+        if state.get("prs") == "error":
+            sys.stderr.write("fake gh: HTTP 502\n"); sys.exit(1)
+        n = int(args[1].rsplit("/", 1)[1])
+        sys.stdout.write("true" if n in state.get("prs", []) else "false"); sys.exit(0)
     if "/actions/runs?" in args[1] and "created_at" in jq:
         # Unfinished runs created since the label went on; a list, one per poll.
         seq = state.get("arrived", [0])
@@ -299,7 +305,7 @@ def land(tmp_path):
             failed_steps=None, red_run="123", base=None, pr_base="main",
             unfinished=None, log_failed="", t3=None, as_is=False, mergeable=None,
             files=None, main_delta=None, board=(0, "MERGE-TURN|free"), board_late=None, arrived=None, red=None,
-            body="Closes #41", links=None, links_after_resave=None):
+            body="Closes #41", links=None, links_after_resave=None, prs=None):
         # The suites written before the as-is default drive the bring-forward
         # path, so the flag is on unless a test asks for the default (as_is).
         state = {
@@ -327,6 +333,7 @@ def land(tmp_path):
             "body": body,
             "links": links if links is not None else [[41]],
             "links_after_resave": links_after_resave,
+            "prs": prs if prs is not None else [],
         }
         state_path = tmp_path / "gh-state.json"
         state_path.write_text(json.dumps(state))

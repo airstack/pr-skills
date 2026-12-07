@@ -13,6 +13,14 @@
 #           after the re-save
 #   exit 2  a read or the re-save failed
 #
+# A PULL REQUEST IS NEVER A CLOSING LINK. A body can name an earlier pull
+# request after a closing keyword ("... fix #N" in mid-sentence). The forge
+# lists only issues in `closingIssuesReferences`, so that number never links,
+# and a re-save cannot change it. So a declared number the forge does not link
+# is read once more (`issues/<n> .pull_request`), and a pull request is dropped
+# before the re-save. An issue number stays: the forge DOES close an issue
+# named after a keyword in mid-sentence (check-closing-intent.sh header).
+#
 # WHY THE LINK GOES MISSING. A stack's top PR targets the branch of the PR
 # below it. When that one merges, the forge retargets the top PR to the
 # default branch, and the retarget can drop the body's `Closes #N` from
@@ -56,6 +64,22 @@ jq -r '.body // ""' "$TD/pr" >"$TD/body"
 DECLARED="$(sed 's/`[^`]*`//g' "$TD/body" | grep -oiE "$KEYS" | grep -oE '[0-9]+' | sort -un | tr '\n' ' ')"
 LINKED="$(forge_nums)"
 MISSING="$(missing)"
+if [ -n "$MISSING" ]; then
+  # Read only the unlinked numbers: a linked one is an issue already.
+  KEEP=""
+  for n in $DECLARED; do
+    if printf '%s\n' "$LINKED" | grep -qx "$n"; then KEEP="$KEEP$n "; continue; fi
+    is_pr="$(gh api "repos/{owner}/{repo}/issues/$n" --jq '.pull_request != null' 2>"$TD/err")" \
+      || { echo "closing-links: cannot read #$n: $(head -n 1 "$TD/err")" >&2; exit 2; }
+    case "$is_pr" in
+      true) echo "PR #$n is a pull request, not an issue: the forge never links it; not counted" ;;
+      false) KEEP="$KEEP$n " ;;
+      *) echo "closing-links: cannot tell if #$n is a pull request: '$is_pr'" >&2; exit 2 ;;
+    esac
+  done
+  DECLARED="$KEEP"
+  MISSING="$(missing)"
+fi
 if [ -z "$MISSING" ]; then
   echo "OK declared=[${DECLARED% }] linked=[$(echo $LINKED)]"
   exit 0

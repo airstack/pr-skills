@@ -1249,7 +1249,7 @@ fi
 sed 's/^/        /' "$TD/links"
 case "$cl" in
   0) : ;;
-  1) stop "closing link(s) missing before the merge: $(sed -n 's/^MISSING //p' "$TD/links") — nothing merged; re-save the PR body, confirm its closing issues, then run again" ;;
+  1) stop "closing link(s) missing before the merge: $(sed -n 's/^MISSING //p' "$TD/links") — nothing merged; for each #N: when this PR does not close #N, rewrite that body line as \"see #N\" or \"Refs #N\"; when it does, re-save the body; then run again (with --resume on the --bring-forward path)" ;;
   *) instrument "cannot read the closing links before the merge: $(head -n 1 "$TD/links.err")" ;;
 esac
 # ── 5b. just before the merge: what can change during the waits above ───────

@@ -55,7 +55,8 @@ area, never a signed-off one. When a follow-up joins an open PR, write its plan 
 2. Open the draft. **The PR is the batch**: the unit assigned, collision-checked and scheduled.
    1. Write the body to a file: intended files, scope, and step 1's swept-tree line verbatim for each
       test-name check. A batched PR says "batched PR: one scope per issue", with a scope line per issue. A
-      closing keyword goes only on link lines (the script's, or a parent's); elsewhere write "see #<n>".
+      closing keyword goes only on link lines (the script's, or a parent's); elsewhere write "see #<n>",
+      never "fix #<n>", "fixes #<n>" or "closes #<n>": the forge reads those as a close.
       Add the PR plan's `Test plan:` and `Review depth:` lines, from the batch's class and top priority
       (`../pr-protocol/SKILL.md`, "The PR plan"). When every other child of a parent is closed or in this PR, start
       the file with `Closes #<parent>`: a link line only, no scope line, and never in the next step's claim

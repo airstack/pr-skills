@@ -101,8 +101,9 @@ It appends every outcome to the batch handoff and ends in one `RESULT:` line. Ne
     conflict in the PR's own files and a suite red post a reopen. When the RESULT line says `DID NOT POST`, post the
     named reopen by hand, first. No other STOP posts one.
   - Closing link missing (`STEP 6`): the forge does not link the body's `Closes #N`, even after the script re-saved
-    the body once (most often after a retarget). Nothing merged, no reopen. Check the PR's base and body, re-save
-    the body by hand, then run again.
+    the body once (most often after a retarget). Nothing merged, no reopen. The STOP line names the repair: when the
+    PR does not close #N, rewrite that body line as "see #N" or "Refs #N"; when it does, re-save the body. Then run
+    again (`--resume` on the `--bring-forward` path).
   - `NOTES` (untagged comments since signoff): read them. None objects: re-run with `--notes-read`. One objects:
     post `action=reopen`, stop.
   - `STEP 0` (T3 settle guard): run its `T3|pin` line, then re-run. No `T3|` line: report to the coordinator
