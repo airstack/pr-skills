@@ -1667,3 +1667,23 @@ def test_a_land_that_did_not_land_records_nothing(world):
     beat(world, "--done", "0", now="2026-11-13T21:20:00Z", lane="a")
     out = world.run("merge-turn", "take", "--lane", "b", "--prs", "20", env=B, now="2026-11-13T21:21:00Z")
     assert out.returncode == 1 and "landed" not in out.stdout, out.stdout
+
+
+def test_a_plan_line_is_not_a_stop_and_the_coordinator_wakes_it():
+    """#84: a seat that ends its turn on "next: start PR A" has no PR, so the sweep
+    never flags it. The implementer must not stop there; the coordinator reads seats
+    with no PR and resumes one whose result names a next step."""
+    skills = SKILL.parent
+
+    def flat(*parts):
+        return " ".join(skills.joinpath(*parts).read_text(encoding="utf-8").split())
+
+    stop = flat("pr-implementer", "SKILL.md").split("## Stop", 1)[1].split("## Never", 1)[0]
+    assert 'Never end a turn on a plan or a "next:" line (#84)' in stop, stop
+    assert "End a turn only on one of these: a push, an opened or ready PR, a reported blocker" in stop, stop
+    assert "named long run with its ETA" in stop, stop
+    assert 'Never end a turn on a plan or a "next:" line' in flat("pr-coordinator", "pr-implementer-prompt.md")
+    coordinator = flat("pr-coordinator", "SKILL.md").split("**Reports that are dispatches.**", 1)[1]
+    assert "with no push, no PR and no blocker, is idle (#84). Resume it at once with that step." in coordinator
+    tick = flat("pr-coordinator", "references", "board-mode.md").split("## Every tick", 1)[1].split("## Merging", 1)[0]
+    assert "Read the thread of each seat you launched that has no PR yet" in tick, tick

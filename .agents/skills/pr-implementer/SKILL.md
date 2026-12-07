@@ -111,6 +111,10 @@ Stop at ready and at the end of every fix round, with nothing running. After the
 `git switch --detach`, so the next seat can check out the branch. Report one line: PR, head oid, state, each check's
 result line; plus one line per deviation (pr-protocol, Deviation).
 
+Never end a turn on a plan or a "next:" line (#84). Nobody reads it as a wake: no PR or push shows on the sweep,
+so the seat sits idle. End a turn only on one of these: a push, an opened or ready PR, a reported blocker
+(BLOCKED or NEEDS_CONTEXT), or a named long run with its ETA. You know the next step: do it in this turn.
+
 ## Never
 
 - Force-push after the PR opens; it orphans every standing `head=`.

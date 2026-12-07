@@ -117,6 +117,8 @@ Act ONLY on flags.
 - A reader's report that reaches you: relay it verbatim to its owner, who posts the tags.
 - A seat whose result says it waits for a reader or a message is asleep: resume it, saying what it waited
   for. A seat with its own background work running is not stalled.
+- A seat whose last result names a next step ("next: start PR A"), with no push, no PR and no blocker, is idle
+  (#84). Resume it at once with that step. The sweep cannot see a seat that has no PR yet.
 - The implementer's fix-round report (`hold-clear` posted): resume the review owner with the new head.
   When that owner's arc ended, send the fix read to a new review owner. Brief it with the prior verdict's comment id
   and the open finding ids.
