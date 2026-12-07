@@ -30,6 +30,9 @@
 #   `PREFLIGHT|<pr>|instrument|<why>` (exit 2), then the RESULT line
 #   (`RESULT: OK` on exit 0).
 #
+# With `--lane <x>`, the line before it is `MERGE-TURN|keep|lane=<x>|coordinator
+# releases` (#80): the merger never releases the turn.
+#
 # The last line is always `RESULT: LANDED|STOP|INSTRUMENT — <why>`, and every
 # outcome is appended to the batch handoff before it is printed — every
 # outcome, not every exit: a refusal of the INVOCATION is none, see
@@ -424,6 +427,11 @@ finish() {  # finish <LANDED|STOP|INSTRUMENT> <why>
       || note "WARN: could not append to the handoff at $HANDOFF"
   else
     note "WARN: no fleet workspace — this outcome is in NO batch handoff"
+  fi
+  # #80: the coordinator took the lane's turn, and only it releases the turn. A merger's release is refused
+  # (`MERGE-TURN|not-yours`), so a lane run says so just before its RESULT line.
+  if [ -n "${LANE:-}" ] && [ -z "${PREFLIGHT:-}" ] && [ -z "${MISINVOKED:-}" ]; then
+    printf 'MERGE-TURN|keep|lane=%s|coordinator releases\n' "$LANE"
   fi
   printf '%s\n' "$line"
   case "$verdict" in LANDED|OK) exit 0 ;; STOP) exit 1 ;; *) exit 2 ;; esac

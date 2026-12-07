@@ -79,10 +79,12 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
   before you report LANDED.
 - **`--lane <x>`:** pass it on every PR when your dispatch names a merge-turn lane (in board mode, every dispatch
   does). Before any write, the script renews the turn (`STEP T`) and decides by its exit code: 1 (`lost`, `busy`,
-  `queued`) is a STOP that merges nothing, 2 is INSTRUMENT. A renewal that reads `|main=red` is the same STOP. Never
-  release the turn: the coordinator does. With no `--lane`, `STEP T` reads `board.py merge-turn show`: another lane's
-  turn (`free=no`), a queued lane (`MERGE-QUEUE|<n>`) or a `MAIN-RED|set` line is a STOP that merges nothing, even on
-  a free turn. Report the line. Never merge by hand with `gh pr merge`: it skips this check.
+  `queued`) is a STOP that merges nothing, 2 is INSTRUMENT. A renewal that reads `|main=red` is the same STOP. Each
+  `--lane` run prints `MERGE-TURN|keep|lane=<x>|coordinator releases` before its `RESULT:` line (#80): the turn is
+  the coordinator's, and it ends it after your report. Run no `merge-turn` write yourself (`show` is a read). With
+  no `--lane`, `STEP T` reads `board.py merge-turn show`: another lane's turn (`free=no`), a queued lane
+  (`MERGE-QUEUE|<n>`) or a `MAIN-RED|set` line is a STOP that merges nothing, even on a free turn. Report the line. Never merge by
+  hand with `gh pr merge`: it skips this check.
 - **`STEP 5b`**, just before each merge, checks the turn, the red mark (#41) and the generated-file base again. A
   lost turn, a queued lane, a new red mark or a base that moved onto a generated path or input is a STOP that merges
   nothing: report the line. Exception (#61): when the red mark names an issue (`issue=<n>`) that this PR closes, the
@@ -178,7 +180,8 @@ quote each failing test id from the gate output. Under T3, settle your own threa
 ## Context
 
 After a seat notice, at a safe point: write where the batch stands in your handoff, then compact (pr-protocol
-`references/harness.md`, "Compaction").
+`references/harness.md`, "Compaction"). After a compaction, do not load this skill again: its text is still in
+context (#81).
 
 ## Never
 
