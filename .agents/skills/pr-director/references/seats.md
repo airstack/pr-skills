@@ -59,8 +59,15 @@ One T3 scheduled task checks that the watch still runs:
 2. A `Director switch` task bound to this thread exists: write its id as `switch:`. One bound to another
    thread: disable it.
 3. None: call `schedule_task` with `schedule: {type: "interval", everyMs: 3000000}`,
-   `bindToCurrentThread: true`, `freshSession: false`, title `Director switch`, prompt `Use the pr-director
-   skill. Dead-man's switch: check the watch (wake.md).` Write the returned id as `switch:`.
+   `bindToCurrentThread: true`, `freshSession: false`, title `Director switch`, and this prompt. Put the state
+   file's absolute path and the absolute path of the pr-protocol `scripts/` directory in place of the two
+   placeholders. The prompt loads no skill unless the watch is dead:
+
+   ```text
+   Director dead-man's switch. Do not load a skill first. Run: `grep '^paused:' <state file>; python3 <pr-protocol scripts>/board.py watch --status`. If paused is yes, or the status is WATCH-RUNNING (any session), reply in one line and stop. Only if the status is WATCH-NONE and the fleet is not paused: load the pr-director skill and follow references/wake.md, the dead-man's switch row. Any other output: load the pr-director skill and follow wake.md.
+   ```
+
+   Write the returned id as `switch:`.
 
 To disable it, pass `scheduledTaskId` from `switch:` with `enabled: false`; a call with no id creates a new
 task.
