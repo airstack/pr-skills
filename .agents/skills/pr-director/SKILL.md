@@ -30,7 +30,9 @@ subagents) and `references/seats.md` (state file, watch, dead-man's switch, laun
 
 - **After a compaction, run Resume before you act.** Your context opens with a compaction summary, or a
   state file's `thread:` is `$T3CODE_THREAD_ID` and you cannot see your own Setup or Resume output: run
-  **Resume**. A compaction keeps the session id, so the `session:` check below misses it.
+  **Resume**. A compaction keeps the session id, so the `session:` check below misses it. After a compaction
+  the harness keeps the skill text in context: do not call the Skill tool again; run Resume from the text you
+  have. A fresh session (`freshSession: true`, or a new session) still loads the skill once.
 - No state file, and no claim from this thread on the board: **Setup**.
 - No state file, but a claim from this thread stands: rebuild the state file with a new signature and run
   **Resume** from step 2.

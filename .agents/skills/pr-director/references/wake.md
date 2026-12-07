@@ -39,10 +39,10 @@ two wakes in a row, put it under **For the owner**.
 | `WATCH-ERROR`, exit 3 | its lines | `board.py sweep` once. Fails too: **For the owner**, re-arm. Two such wakes in a row: tell the owner |
 | `WATCH-CLAIM` | the thread it names | as for a newer claim (the loop, step 2) |
 | `WATCH-BUSY`, exit 4 | its `session=` | yours: nothing. Not yours: arm with `--takeover` |
-| `WATCH-STOPPED` | nothing | `paused: yes`: nothing. Else `board.py watch --status`: `WATCH-NONE`, arm it; `WATCH-RUNNING`, nothing. Another session's takeover is taken back only by the dead-man's switch |
+| `WATCH-STOPPED` | nothing | `paused: yes`: nothing. Else `board.py watch --status`: `WATCH-NONE`, arm it; `WATCH-RUNNING` (any session), nothing. Only Resume arms with `--takeover` |
 | a seat's message | the message | act on it (`design-done`: Designs, `references/seats.md`), then the loop |
 | a kept reader's answer, or a designer's answer | the answer | act on it (designer: Designs, `references/seats.md`), then the loop |
-| the dead-man's switch | nothing | `paused: yes`: end. Else `board.py watch --status`: `WATCH-NONE`, arm it, then the loop; `WATCH-RUNNING` with your `session=`, end silently; another session's, arm with `--takeover`, then the loop |
+| the dead-man's switch | nothing | `paused: yes`: end. Else `board.py watch --status`: `WATCH-RUNNING` of any session (also another session of this thread), end, with no takeover; `WATCH-NONE`, arm it, then the loop. Its prompt runs these two checks before it loads the skill (`references/seats.md`, "The dead-man's switch", step 3) |
 | the owner | the message | SKILL.md, "Owner message" |
 
 **A rule with a time in it** (a STALL wake 20 minutes ago): arm with `--max-m` = the smaller of 45 and the
