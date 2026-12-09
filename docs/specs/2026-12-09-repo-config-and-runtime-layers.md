@@ -2,7 +2,7 @@
 
 **Status:** Draft
 
-**Issues:** #86 (part 1), #87 (part 2), #88 (part 3), #89 (part 4), #90 (part 5), #91 (reads).
+**Issues:** #86 (part 1), #87 (part 2), #88 (part 3), #89 (part 4), #90 (part 5), #91 (reads), #93 (release-blocker cleanup).
 
 ## Summary
 
@@ -82,7 +82,9 @@ All parts land in one tag. The first update to that tag uses `bootstrap` (see "R
 
 ### Other rules
 
-1. The `.gitignore` inside the directory makes it self-contained. The root `.gitignore` needs no pr-skills line.
+1. The `.gitignore` inside the directory makes it self-contained. A fresh install needs no pr-skills line in the root
+   `.gitignore`. A repo that moved from v0.1.x keeps its old root lines while `AOS_DIR` points outside
+   `.aos-pr-skills/` (see `0001`).
 2. `AOS_DIR` still moves the state directory. Its default changes from `.aos` to `.aos-pr-skills/state`. Every path
    into state is built from `aos_dir()`, never written literally.
 3. The env file stays shell-sourced. Scripts source it today. JSON would make every shell script need a parser.
@@ -117,7 +119,7 @@ Which suite to run: `docs/agents/testing.md`, "Which command".
 ### The rule
 
 This text goes in pr-protocol `SKILL.md`, and in this repo's `README.md`, `CONTRIBUTING.md` and `AGENTS.md`. Many
-people point their agent at `AGENTS.md` only.
+people point their agent at `AGENTS.md` only. This repo has no `CONTRIBUTING.md` yet: part 2 creates it.
 
 > `{{AOS_DOC_X}}` means the path set for `AOS_DOC_X` in `.aos-pr-skills/config/pr-skills.env`. If the key is not set,
 > the path is `.aos-pr-skills/policy/<x>.md`. `<x>` is the key's suffix in lower case with dashes
@@ -190,6 +192,8 @@ rendered <blob> .agents/skills/pr-protocol/SKILL.md
    hand merge.
 5. `unrender <file>` puts a rendered local edit back in token form, for an upstream PR. It works from the token text in
    the locked upstream blob, line by line, not from the values. Two keys that map to one file therefore stay apart.
+   When the upstream line itself changed (so no line maps one to one), it refuses that line and prints
+   `UNRENDER|refused|<file>:<line>|upstream line changed`. The person edits that line by hand.
 
 ### Fail closed, but never on a new key
 
@@ -260,9 +264,9 @@ A repo with no wrapper needs no setting and no doc beyond that. Today no skill o
 A repo with its own wrapper sets its commands in `pr-skills.env`. Each one is optional:
 
 ```sh
-AOS_SKILLS_PREVIEW_CMD="just pr-skills-update --dry-run {tag}"
-AOS_SKILLS_UPDATE_CMD="just pr-skills-update {tag}"
-AOS_SKILLS_VERIFY_CMD="just pr-skills-check && just test-skills"
+AOS_SKILLS_PREVIEW_CMD="./scripts/update-skills.sh --dry-run {tag}"
+AOS_SKILLS_UPDATE_CMD="./scripts/update-skills.sh {tag}"
+AOS_SKILLS_VERIFY_CMD="./scripts/check-skills.sh"
 ```
 
 The defaults: the built-in preview, the built-in merge, and `aos-skills-update.py check`. A wrapper that calls the old
@@ -270,16 +274,24 @@ flags must change in the same PR as the update.
 
 ### Migrations
 
-- `pr-protocol/migrations/NNNN-<name>.py`. Each module has `needed(repo) -> bool`, a check of the repo's state, and
-  `apply(repo)`, which is safe to run twice.
-- `aos-skills-migrate.py` runs each module whose `needed()` is true, in id order. Output: `MIGRATE|applied|<id>|…`,
-  `MIGRATE|none`, `MIGRATE|refused|<id>|<reason>`. It writes files and commits nothing.
-- `check` exits 1 with `MIGRATE|pending|<id>|run aos-skills-migrate.py` while any `needed()` is true. A missed
-  migration cannot merge.
-- `run` and `bootstrap` run the **new** tree's `aos-skills-migrate.py` after the merge.
-- **Repo files and machine files.** A migration runs in the update worktree. It changes committed files there.
-  For gitignored files it checks and writes the **primary checkout**, because a worktree has none. It never deletes or
-  moves a gitignored file in the primary checkout: running seats read it.
+- `pr-protocol/migrations/NNNN-<name>.py`. A module has one or two parts, each a pair of a state check and an
+  action that is safe to run twice:
+  - **repo part** (`repo_needed`, `repo_apply`): committed files. It runs once, in the update worktree, and its
+    changes reach every machine in the update PR.
+  - **machine part** (`machine_needed`, `machine_apply`): gitignored files in the primary checkout. It must run on
+    **every** machine, because the update PR cannot carry gitignored files. It may only create or copy. It never
+    deletes, moves or overwrites a file.
+- `aos-skills-migrate.py [--repo|--machine]` runs each part whose check is true, in id order (default: both).
+  Output: `MIGRATE|applied|<id>|repo|…` or `…|machine|…`, `MIGRATE|none`, `MIGRATE|refused|<id>|<part>|<reason>`. It
+  writes files and commits nothing.
+- `check` exits 1 with `MIGRATE|pending|<id>|repo|run aos-skills-migrate.py` while a repo part is needed. A missed
+  repo migration cannot merge. `check` does not judge machine parts: CI has no primary checkout of a teammate.
+- `run` and `bootstrap` run the **new** tree's `aos-skills-migrate.py` (both parts) after the merge, so the machine
+  that did the update is done.
+- **Other machines.** The loader runs `aos-skills-migrate.py --machine` before it prints anything, in every session.
+  When a teammate pulls the update, their first seat on the new code applies the machine parts. The loader prints
+  `MIGRATE|applied|<id>|machine|…` lines after `RUNTIME|`. A refused machine part makes `SETUP|broken` (see
+  "`aos-setup.py check`"). The machine part is safe to run unasked because it only creates or copies.
 
 State checks are used, not version numbers, because they give the same answer whatever path a repo took to get there.
 The old updater refuses a lock line it does not know (`bad-lock`, exit 2). So after the update the old tool cannot
@@ -289,24 +301,31 @@ run against the new lock by mistake. That refusal is safe.
 
 `needed()`: the root env or lock file exists, or `.aos-pr-skills/config/` does not.
 
+Repo part. `repo_needed()`: a committed root env or lock file exists, or `.aos-pr-skills/.gitignore` does not.
+
 1. Resolve the env and lock paths as `settings()` does today, with `AOS_PR_SKILLS_ENV` and `AOS_SKILLS_LOCK`.
 2. A committed env or lock file: `git mv` it to `.aos-pr-skills/config/pr-skills.env` or `pr-skills.lock`.
-3. A gitignored env file (in the primary checkout): **copy** it to the new path in the primary checkout. Leave the old
-   file. `MIGRATION.md` lists its removal as a manual step after all old worktrees are gone.
-4. Write `.aos-pr-skills/.gitignore`.
-5. Pin the state directory: if the primary checkout has `.aos/` and the env file has no `AOS_DIR` line, add
-   `AOS_DIR=".aos"`. Running seats keep their state.
-6. If `AOS_DIR` now points outside `.aos-pr-skills/`, make sure `<AOS_DIR>/.gitignore` exists with `*` in the primary
-   checkout. Then remove the old pr-skills lines from the root `.gitignore`. The state directory stays ignored
-   either way.
-7. Never move `.aos/` itself. The repo moves it later, by changing `AOS_DIR` while no watch runs.
+3. Write `.aos-pr-skills/.gitignore`.
+4. Pin the state directory: if `.aos/` is in the root `.gitignore` and the env file has no `AOS_DIR` line, add
+   `AOS_DIR=".aos"`. The check uses the committed `.gitignore`, so the result is the same on every machine. Running
+   seats keep their state.
+5. Leave the root `.gitignore` as it is. Its old lines keep `.aos/` (and any gitignored root env file) ignored on
+   every machine. `MIGRATION.md` lists their removal as a manual step for when `AOS_DIR` points inside
+   `.aos-pr-skills/` and no old file is left.
+
+Machine part. `machine_needed()`: the primary checkout has a gitignored root env file and no
+`.aos-pr-skills/config/pr-skills.env`.
+
+1. **Copy** the old file to the new path. Leave the old file. Seats on old branches still read it.
+
+Never move `.aos/` itself. The repo moves it later, by changing `AOS_DIR` while no watch runs.
 
 **`0002-doc-tokens`**
 
-`needed()`: the env file has no `AOS_DOC_*` line at all, and at least one old literal path from the token list
-exists. A repo that later deletes a pin to use a default does not trigger it again.
+Repo part only. `repo_needed()`: the env file has no `AOS_DOC_*` line at all, and at least one old literal path from
+the token list exists. A repo that later deletes a pin to use a default does not trigger it again.
 
-`apply()`: for each key whose old literal path exists, write the `AOS_DOC_*` line with that path. A repo keeps its
+`repo_apply()`: for each key whose old literal path exists, write the `AOS_DOC_*` line with that path. A repo keeps its
 layout. A new repo gets the `policy/` defaults.
 
 ### `CHANGELOG.md` and `MIGRATION.md`
@@ -325,7 +344,9 @@ Both live in this repo's root and are written for agents. One section per tag:
 
 ```md
 ## v0.2.0
-- auto: 0001-config-dir — moves env and lock, writes .aos-pr-skills/.gitignore, pins AOS_DIR when .aos/ exists.
+- auto: 0001-config-dir — moves env and lock, writes .aos-pr-skills/.gitignore, pins AOS_DIR when .aos/ is ignored.
+  Each machine copies a gitignored root env file at its first seat on the new code (machine part).
+- manual, later: remove the old root .gitignore lines once AOS_DIR points inside .aos-pr-skills/.
 - auto: 0002-doc-tokens — pins the current doc paths as AOS_DOC_* lines.
 - manual: a repo wrapper that calls --tag, --base or --check changes to plan, run or check.
 - manual: run /pr-setup, then /pr-setup-machine.
@@ -333,7 +354,8 @@ Both live in this repo's root and are written for agents. One section per tag:
 ```
 
 `AGENTS.md`, "Release", changes: a release PR adds the tag's `CHANGELOG.md` and `MIGRATION.md` sections. The tag
-message stays a one-line summary.
+message stays a one-line summary. `.github/workflows/release.yml` and `.github/scripts/release-notes.sh` take the
+release page text from the tag's `CHANGELOG.md` section, not the tag message. They fail when the section is missing.
 
 ## 4. The runtime layer
 
@@ -345,6 +367,9 @@ Skill prose names operations. Only runbook files name tools, env vars or harness
 `link-pr` · `settle` · `schedule`
 
 The Roles table in pr-protocol `SKILL.md` gains an **ops** column: the operations each role uses.
+
+`start-seat` in every runbook puts the loader command with `--launched-by <launcher role>` in the seat's brief (see
+"`aos-setup.py check`").
 
 ### Runbook pieces
 
@@ -381,6 +406,8 @@ One shared library, `aos_runtime.py`, used by the loader and by every script:
   marker: `harness=unknown`, and the runbook uses `generic.md`.
 - `AOS_RUNTIME=<harness>` and `AOS_T3=0|1` override detection, for tests.
 - Scripts follow the same detection. For example, `T3|…` lines print only when T3 is on.
+- Runtime-specific defaults move behind it. Example: the T3 worktree root (`~/.t3/worktrees`, today a literal default
+  in `worktree-size.sh` and `aos_transcripts.py`) comes from `aos_runtime.py`, and only when T3 is on.
 
 ### The loader
 
@@ -392,16 +419,20 @@ RUNTIME|harness=claude|t3=yes
 SETUP|ok
 READ|<abs>/.agents/skills/pr-protocol/SKILL.md|tokens=1899
 READ|<abs>/.agents/skills/pr-protocol/references/tags.md|tokens=959
-READ|<abs aos_dir>/runtime/claude-t3-pr-implementer.md|tokens=…
+READ|<abs aos_dir>/runtime/claude-t3-pr-implementer-<hash8>.md|tokens=…
 READ|done|files=3
 ```
 
 - **Why a file.** Claude Code passes at most 30,000 characters of Bash output to the model (`BASH_MAX_OUTPUT_LENGTH`,
   default). Above that, the model gets a 2 KB preview and a file path, which is easy to miss. Other harnesses have
   their own limits. A Read that is too big fails loudly instead.
-- **Where.** Under `aos_dir()`, so it follows the `AOS_DIR` pin. The runbook names scripts by absolute path, because it
-  does not sit in a skill directory.
-- **Writes.** Atomic: write a temp file, then rename. Seats of one role and runtime write the same bytes.
+- **Where.** Under `aos_dir()`, so it follows the `AOS_DIR` pin. The file name ends in a hash of its content.
+- **Script paths.** The runbook names scripts by path from the checkout root (`.agents/skills/pr-protocol/scripts/…`),
+  never by absolute path. A seat runs them from its own checkout root, so each seat uses its own branch's scripts.
+- **Different branches.** The loader builds the runbook from the runtime pieces in the seat's own checkout. Two
+  checkouts with different pieces (for example an update PR's worktree and `main`) make different content, so
+  different file names. They never write one file with different bytes. Equal content gives one file.
+- **Writes.** Atomic: write a temp file, then rename. The loader deletes runbook files not written for 7 days.
 - **End marker.** The runbook's last line is `RUNBOOK|end|<role>|<hash>`. The skill says: if you did not see it, read
   the file again.
 - **Order.** `RUNTIME|`, `SETUP|` and any `ROLE|unsupported` line come first, so they survive a cut.
@@ -415,22 +446,36 @@ READ|done|files=3
 - A coordinator without T3 starts implementers as background subagents, at most two. It says at start that its seats
   end with the session.
 
+### Install per harness
+
+`install.md` is Claude Code only today. Part 4 scope:
+
+| Piece | In this release |
+|---|---|
+| Skills directory | In scope. `install.md` gets one row per harness: the path where it finds skills (Claude Code: the `.claude/skills` link). The implementation confirms the path for Codex, Grok Build and Antigravity. A harness with no row: `install.md` says to point it at `.agents/skills` by hand. |
+| Hooks (`.claude/settings.json`) | Claude Code only. Hooks stay optional. Other harnesses run without them. |
+| Auto-compact (`aos-seat-hook.py`, `/compact`) | Claude Code only. In other harnesses the `compact` operation section says how to compact, or `UNSUPPORTED`. |
+| Session analysis (pr-session-analyze) | Claude Code transcripts only, out of scope. The skill says so, and prints `ANALYZE|unsupported|<harness>` for another harness. |
+
 ## 5. Repo policy and machine capabilities
 
 ### Role keys
 
-| Role key | Skill | Where it calls `pick` |
-|---|---|---|
-| `coordinator` | pr-coordinator | the director's launch |
-| `designer` | pr-designer | the director's launch |
-| `implementer` | pr-implementer | the coordinator's dispatch |
-| `review-owner` | pr-review-owner | the coordinator's dispatch |
-| `review-reader` | pr-review-subagent | the review owner's round |
-| `security-lead` | pr-security-review | the director's launch of the reviewers |
-| `security-slice` | (read) | the security lead's fan-out |
-| `council` | (read) | the director's design council |
-| `reader` | (read) | the director's readers |
-| `merger` | pr-merger | the coordinator's dispatch |
+| Role key | Kind | Skill | Where it calls `pick` |
+|---|---|---|---|
+| `coordinator` | seat | pr-coordinator | the director's launch |
+| `designer` | seat | pr-designer | the director's launch |
+| `implementer` | seat | pr-implementer | the coordinator's dispatch |
+| `review-owner` | seat | pr-review-owner | the coordinator's dispatch |
+| `review-reader` | read | pr-review-subagent | the review owner's round |
+| `security-lead` | seat | pr-security-review | the director's launch of the reviewers |
+| `security-slice` | read | (read) | the security lead's fan-out |
+| `council` | read | (read) | the director's design council |
+| `reader` | read | (read) | the director's readers |
+| `merger` | seat | pr-merger | the coordinator's dispatch |
+
+The kind is fixed in code, not in config. A seat needs its own thread (to get messages and watch PRs) and outlives
+the session that started it. A read answers once.
 
 ### `config.json` (committed): what the team wants
 
@@ -442,7 +487,8 @@ READ|done|files=3
     "implementer":   { "models": ["claude-opus-5-5"], "need": "first", "effort": "medium", "via": ["grok", "claude"] },
     "review-reader": { "models": ["gemini-4-neon", "claude-opus-5-5"], "need": "first", "effort": "high",
                        "differFrom": "implementer" },
-    "security-lead": { "models": ["claude-opus-5-5", "gemini-4-neon"], "need": "all", "effort": "high" },
+    "security-lead":  { "models": ["claude-opus-5-5"], "need": "first", "effort": "high" },
+    "security-slice": { "models": ["claude-opus-5-5", "gemini-4-neon"], "need": "all", "effort": "high" },
     "merger":        { "models": ["claude-sonnet-5-5"], "need": "first", "effort": "medium" }
   }
 }
@@ -450,11 +496,16 @@ READ|done|files=3
 
 - `models`: models the team accepts, in order.
 - `need`: `first` = the first model this machine can run. `all` = every listed model must run (for example two
-  independent security reviewers).
+  independent security reviewers). `all` is for **read** roles only: the seat that fans out the reads joins their
+  answers and posts once. On a seat role, `/pr-setup` refuses `all`, and `pick` treats it as `first` with a
+  `NOTE|<role>: need all is for reads; used first` line.
 - `effort`: generic (`low`, `medium`, `high`). The machine file maps it to each model's own option key.
 - `via`: a **preference** for harness kind (billing, quota). It never makes a gap: a machine without Grok runs Opus
   through Claude Code. The model is policy; the harness is a preference.
-- `differFrom`: prefer a vendor other than the one that filled the named role on the same PR.
+- `differFrom`: prefer a vendor other than the one that filled the named role on the same PR. It needs the PR:
+  `pick <role> --pr N`. `pick --pr N` records the route of its first `PICK|` line in `state/models/filled.json`
+  (key: PR and role; a later pick overwrites). When the named role has no record for that PR, or `pick` got no
+  `--pr`, there is no preference and no note.
 - `allowProxy`: `false` drops proxy routes (see "Route tags").
 - A role with no entry, or a repo with no `config.json`, uses the built-in policy:
 
@@ -463,7 +514,7 @@ READ|done|files=3
   "roles": { "*": { "models": ["@top"], "need": "first", "effort": "medium" } } }
 ```
 
-`@top` means the top-tier models in the shipped catalog that the seat's own harness can run.
+`@top` means the top-tier models in the catalog (see "The model catalog") that the seat's own harness can run.
 
 ### `config.local.json` (gitignored): what this machine can run
 
@@ -482,6 +533,7 @@ READ|done|files=3
     "grok/gemini-4-neon":   { "reasoning_effort": "{effort}" }
   },
   "harnessModels": { "claude": ["claude-opus-5-5", "claude-sonnet-5-5"], "codex": ["gpt-6.2-sol"] },
+  "catalog": { "gemini-4.1-neon": { "vendor": "google", "tier": "top" } },
   "approvals": [
     { "role": "security-lead", "wanted": "gemini-4-neon", "use": "gpt-6.2-sol",
       "roleHash": "sha256:…", "quote": "<owner's words>", "at": "<time>" }
@@ -537,21 +589,27 @@ T3 does not show base URLs, so `/pr-setup-machine` asks which instances go throu
 
 ### `aos-models.py pick <role>`
 
-Prints the agents to start. It never fails.
+Prints the routes to start. `pick` chooses the route. The runbook's `start-seat` or `start-read` section says how to
+start it.
 
 ```
-PICK|delegate|instance=grok|model=claude-opus-5-5|opt.effort=high|opt.fastMode=false|opt.contextWindow=300k
-PICK|subagent|model=claude-opus-5-5|effort=high
-PICK|self|effort=high
-NOTE|security-lead: gemini-4-neon → gpt-6.2-sol (approved <time>)
-GAP|security-lead|wanted=gemini-4-neon|candidates=gpt-6.2-sol,claude-fable-5-2|ask=owner
+PICK|t3|kind=seat|instance=grok|model=claude-opus-5-5|opt.effort=high|opt.fastMode=false|opt.contextWindow=300k
+PICK|harness|kind=read|model=claude-opus-5-5|effort=high
+PICK|self|kind=read|effort=high
+NOTE|security-slice: gemini-4-neon → gpt-6.2-sol (approved <time>)
+GAP|security-slice|wanted=gemini-4-neon|candidates=gpt-6.2-sol,claude-fable-5-2|ask=owner
 ```
 
-- `PICK|delegate`: start a T3 child on that instance with those fields.
-- `PICK|subagent`: use the harness's own subagent tool with that model.
-- `PICK|self`: run on your own model.
+- `PICK|t3`: a T3 route on that instance, with those fields. A seat starts in its own T3 thread or child; a read
+  starts as a read-only T3 child.
+- `PICK|harness`: the harness's own subagent tool, with that model.
+- `PICK|self`: the caller's own model and harness.
 - `NOTE|`: tell the user; start nothing.
 - `GAP|`: start nothing for that model; follow "Gaps".
+
+**Exit codes.** `pick` exits 0 in every config state. A file that does not parse, or no config at all, gives the
+built-in policy, or `PICK|self` with one `NOTE|` that names the problem. An unknown role key uses the built-in policy,
+with a `NOTE|`. Exit 2 is only for a usage error (no role argument). Exit 1 is never used: `pick` never stops a seat.
 
 **One rule for the skill prose:** "Run `aos-models.py pick <role>`. Start one agent per `PICK|` line, with exactly its
 fields. Act on `NOTE|` and `GAP|` lines as the runbook says. Never choose a model or harness yourself."
@@ -562,15 +620,20 @@ fields. Act on `NOTE|` and `GAP|` lines as the runbook says. Never choose a mode
    1. Under T3: list the enabled instances that have the model. Drop proxy routes when `allowProxy` is false. Drop
       routes to an avoided harness.
    2. Order them: `via` first, then the seat's own instance, then the rest.
-   3. If the first route is the seat's own instance and model, print `PICK|subagent` (cheaper, keeps the cache).
-      Else print `PICK|delegate`.
-   4. Without T3: look in `harnessModels` for the current harness. Found: `PICK|subagent`.
+   3. A **seat** always gets `PICK|t3`, even on the caller's own instance and model: a subagent ends with its parent
+      and has no thread for `message-seat` or `watch-pr`.
+   4. A **read** whose first route is the caller's own instance and model gets `PICK|harness` (cheaper, keeps the
+      cache). Else `PICK|t3`.
+   5. Without T3: look in `harnessModels` for the current harness. Found: `PICK|harness`, for a seat too. The
+      runbook's `start-seat` then says "a background subagent; it ends with this session" (see "Roles a runtime
+      cannot serve").
 2. A model with no route but an approval: the approved model, plus a `NOTE|`.
 3. A model with no route and no approval: `GAP|`.
-4. `need: first` stops at the first model with a route. `need: all` handles every model. With `need: all`, a seat
-   starts the agents it has and holds the gap ones. The work counts as done only when all have run, or the owner
+4. `need: first` stops at the first model with a route. `need: all` (read roles only) handles every model. With
+   `need: all`, the calling seat starts the reads it has and holds the gap ones. The work counts as done only when all have run, or the owner
    approves a change.
 5. No `config.local.json` in a delegated child: `PICK|self`.
+6. `differFrom` (with `--pr`): among routes of equal rank, prefer one whose vendor differs from the recorded one.
 
 **`aos-models.py explain <role>`** shows the chain: wanted, found routes with tags, dropped routes and why, avoids,
 approvals, the choice.
@@ -586,7 +649,8 @@ approvals, the choice.
   (default: `AOS_APPROVAL_UNTIL`, which defaults to `24h`; written to `state/`) or `--machine` (written to
   `config.local.json`).
 - **Never** run `approve` without an owner answer in this chat. The `--quote` is the proof.
-- `approve` refuses a model that is not in the shipped catalog or is not reachable on this machine.
+- `approve` refuses a model that is not reachable on this machine. A model that discovery found on an instance here
+  is reachable, even when no catalog lists it yet.
 
 ### Quota
 
@@ -598,8 +662,15 @@ seat: a switch mid-session rewrites the whole prompt cache.
 ### The model catalog
 
 pr-skills ships a catalog: model id → vendor, tier (`top`, `mid`, `fast`) and aliases. Aliases cover a renamed id or
-an id with a date suffix. `/pr-setup-machine` reports "name not found on any instance" apart from "no route". A model
-in neither the catalog nor any instance can be named in `config.json`, but `check` reports it as `unknown-model`.
+an id with a date suffix. Models change faster than tags, so two layers add to it, with the same entry form:
+
+1. `config.json` `catalog`: team-wide entries (for example a new top model the team uses), committed.
+2. `config.local.json` `catalog`: entries for this machine. `/pr-setup-machine` offers one for each model that
+   discovery found with no catalog entry, and asks for its tier.
+
+The merged catalog serves `@top` and `unknown-model`. A new model never waits for a pr-skills release.
+`/pr-setup-machine` reports "name not found on any instance" apart from "no route". A model in no catalog layer and on
+no instance can be named in `config.json`, but `check` reports it as `unknown-model`.
 
 ### `aos-setup.py check`
 
@@ -608,8 +679,8 @@ Runs inside the loader. No MCP. It prints one `SETUP|` line per true state. A st
 | State | Cause | Effect |
 |---|---|---|
 | `ok` | — | — |
-| `missing-machine` | `config.json` exists, `config.local.json` does not | A **new top-level session** stops: "Run `/pr-setup-machine`." Running seats and delegated children go on (`PICK|self`). |
-| `broken` | A file does not parse, or its `schema` is newer than the tool | Same as `missing-machine`. |
+| `missing-machine` | `config.json` exists, `config.local.json` does not | A **session the owner started** stops: "Run `/pr-setup-machine`." Launched seats and children go on (`PICK|self`). |
+| `broken` | A file does not parse, its `schema` is newer than the tool, or a machine migration refused | Same as `missing-machine`. |
 | `missing-policy` | No `config.json` (with or without a machine file) | Goes on with the built-in policy. One note: "Run `/pr-setup` to set models for this repo." |
 | `policy-changed` | A role's hash differs from `roleHashes` | Goes on. Unmet roles turn into gaps. One note. |
 | `stale` | Discovery older than `AOS_MACHINE_STALE_DAYS` (default 14), or pr-skills newer than the file | Goes on. One note. |
@@ -619,7 +690,11 @@ Runs inside the loader. No MCP. It prints one `SETUP|` line per true state. A st
 - An update never stops work. Right after an update, a repo has no `config.json`, so the state is `missing-policy`,
   which does not block.
 - Tools read the current schema and the one before it. A new optional field makes a file `stale`, never `broken`.
-- Only `check`, in a new top-level session, can stop work. `pick` never stops a running seat.
+- Only `check`, in a session the owner started, can stop work. `pick` never stops a running seat.
+- **"A session the owner started"** is one whose loader command has no `--launched-by <role>`. Every `start-seat`
+  section puts that flag in the brief's loader command. So the coordinators a director launches after a `/pr-setup`
+  PR merges do not stop: the director already passed this check, or stopped at it. The flag only skips a setup
+  prompt. It grants nothing.
 
 ## 6. The setup skills
 
@@ -658,8 +733,8 @@ this skill calls MCP for config. Normal runs never do.
 Today the review owner, the security lead, the design council and the director's readers start reads with Claude
 Code's `Agent` tool, which runs only Claude models. They change to `pick`:
 
-- `PICK|subagent` → the harness's own subagent tool (as today in Claude Code).
-- `PICK|delegate` → a read-only T3 child. Its answer arrives as a wake.
+- `PICK|harness` → the harness's own subagent tool (as today in Claude Code).
+- `PICK|t3` → a read-only T3 child. Its answer arrives as a wake.
 - `need: all` roles (security slices, council members) start one read per `PICK|` line.
 
 ## Prompt caching
@@ -675,21 +750,28 @@ Indicative numbers from one consumer fleet over 24 hours:
 
 ## Tests and release gates
 
-1. **Tool-name guard.** No `SKILL.md` or role reference names `delegate_task`, `t3_`, the `Agent` tool, `TaskStop`,
-   `Monitor` or `T3CODE`. Only `runtime/*.md` may.
-2. **Matrix.** Every role × each harness (and `unknown`) × T3 on and off × each `check` state:
+1. **Tool-name guard.** No `SKILL.md` or role reference names `delegate_task`, `t3_`, `TaskStop`, `Monitor`,
+   `T3CODE` or `CLAUDE_CODE_SESSION_ID` (pr-director uses it today). For the Claude Code subagent tool it matches only
+   `` `Agent` `` and `Agent tool`, because a bare "Agent" is normal prose. Only `runtime/*.md` may name them.
+2. **Repo-command guard.** No skill text or script names a command that only one consumer repo has (for example a
+   `just` recipe, `pnpm`, `vitest`, or a repo script). The literal-reference test (part 2) catches paths only; this
+   one catches command names, with an allow-list for the `AOS_*_CMD` defaults. It keeps the release-blocker cleanup
+   (see "Rollout") from coming back.
+3. **Matrix.** Every role × each harness (and `unknown`) × T3 on and off × each `check` state:
    - loader stdout under 4 KB;
    - the runbook within Read limits and ending in its marker;
    - no operation without a section or a named fallback;
    - no other vendor's model name in a no-T3 Claude Code runbook;
-   - `pick` always prints at least one `PICK|` or `GAP|` line.
-3. **Literal references** (part 2).
-4. **Tokens.** Every token in the skills is in the token list. A render with fixture values leaves no `{{AOS_DOC_`.
+   - `pick` always prints at least one `PICK|` or `GAP|` line, and always exits 0;
+   - a seat role under T3 never gets `PICK|harness`.
+4. **Literal references** (part 2).
+5. **Tokens.** Every token in the skills is in the token list. A render with fixture values leaves no `{{AOS_DOC_`.
    Render-then-merge keeps a local edit and does not flag token lines. `unrender` restores two keys that share one
-   file.
-5. **Migrations.** Each pair on a fixture repo with the old layout, run from a worktree: applied once, a no-op the
-   second time, and no gitignored file deleted in the primary checkout.
-6. **Update flow.** `plan`, `run` and `bootstrap` against a fixture upstream with two tags, with a stop at each step.
+   file. `unrender` refuses a line whose upstream text changed.
+6. **Migrations.** Each part on a fixture repo with the old layout, run from a worktree: applied once, a no-op the
+   second time, and no gitignored file deleted in the primary checkout. A second fixture "teammate" clone that pulls
+   the update PR: its loader applies the machine part, and `.aos/` stays ignored.
+7. **Update flow.** `plan`, `run` and `bootstrap` against a fixture upstream with two tags, with a stop at each step.
 
 ## Rollout
 
@@ -703,6 +785,7 @@ One issue per part. One PR may carry several. No tag until all have landed.
 | 4 (#89) | Runtime layer: operations, runbook pieces, `harness.md` split, loader file output, guards | — |
 | 5 (#90) | Repo policy and machine capabilities: `config.json`, `config.local.json`, `pick`, `explain`, `approve`, `avoid`, `check`, `/pr-setup`, `/pr-setup-machine` | 1, 4 |
 | 6 (#91) | Reads through `pick` | 4, 5 |
+| 7 (#93) | Release blocker: remove consumer-repo commands and names from the skills (`prune-worktrees` becomes an `AOS_*_CMD` key with a fixed output line; heavy-run patterns come from `AOS_HEAVY_RECIPES`), plus the repo-command guard | 4 |
 
 **Bootstrap from v0.1.x.** The installed v0.1.x updater copies raw files: it cannot render tokens or run migrations.
 So the first update uses the **new** tag's tool from a temporary clone, as a fresh install does today:
@@ -724,6 +807,9 @@ Then commit everything in one PR (with any wrapper change), merge, and run `/pr-
 later update is `aos-skills-update.py run`.
 
 ## Decisions
+
+Earlier decisions by the owner, kept against review suggestions: the names `config.json` and `/pr-setup`, one tag
+for all parts, and the implementation in the same PR as this spec once it is approved.
 
 1. An approval with no time lasts `AOS_APPROVAL_UNTIL` (default `24h`).
 2. `config.local.json` is stale after `AOS_MACHINE_STALE_DAYS` (default `14`).
