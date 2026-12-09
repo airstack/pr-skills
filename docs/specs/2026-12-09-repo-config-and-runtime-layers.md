@@ -90,8 +90,8 @@ All parts land in one tag. The first update to that tag uses `bootstrap` (see "R
 3. The env file stays shell-sourced. Scripts source it today. JSON would make every shell script need a parser.
 4. Env keys match `AOS_[A-Z_]+` everywhere (env readers, the token renderer, tests). No digits.
 5. New settings in `pr-skills.env`, each optional: `AOS_APPROVAL_UNTIL` (default `24h`: how long an `approve --until`
-   lasts when no time is given) and `AOS_MACHINE_STALE_DAYS` (default `14`: when `check` calls `config.local.json`
-   stale).
+   lasts when no time is given), `AOS_MACHINE_STALE_DAYS` (default `14`: when `check` calls `config.local.json`
+   stale) and `AOS_QUOTA_RETRY` (default `24h`: when `pick` offers a route that failed on quota again).
 
 ## 2. Doc tokens
 
@@ -299,8 +299,6 @@ run against the new lock by mistake. That refusal is safe.
 
 **`0001-config-dir`**
 
-`needed()`: the root env or lock file exists, or `.aos-pr-skills/config/` does not.
-
 Repo part. `repo_needed()`: a committed root env or lock file exists, or `.aos-pr-skills/.gitignore` does not.
 
 1. Resolve the env and lock paths as `settings()` does today, with `AOS_PR_SKILLS_ENV` and `AOS_SKILLS_LOCK`.
@@ -364,7 +362,11 @@ release page text from the tag's `CHANGELOG.md` section, not the tag message. Th
 Skill prose names operations. Only runbook files name tools, env vars or harness features:
 
 `start-seat` · `start-read` · `message-seat` · `stop-seat` · `background` · `wait` · `watch-pr` · `compact` ·
-`link-pr` · `settle` · `schedule`
+`link-pr` · `settle` · `schedule` · `discover` · `smoke-test`
+
+`discover` and `smoke-test` serve only `/pr-setup-machine`. They are operations because they need runtime tools
+(T3's capability list, a T3 child, a harness subagent tool). So the setup skill stays free of tool names, like every
+other skill.
 
 The Roles table in pr-protocol `SKILL.md` gains an **ops** column: the operations each role uses.
 
@@ -524,7 +526,9 @@ the session that started it. A read answers once.
   "discoveredAt": "<time>",
   "roleHashes": { "implementer": "sha256:…", "security-lead": "sha256:…" },
   "instances": {
-    "grok":        { "driver": "cursor",      "tag": "native", "models": ["claude-opus-5-5", "gemini-4-neon"] },
+    "grok":        { "driver": "cursor",      "tag": "native", "models": ["grok-4.7", "claude-opus-5-5", "gemini-4-neon"],
+                     "unusable": { "claude-opus-5-5": { "class": "quota", "reason": "<summary>", "at": "<time>",
+                                                        "until": "<time>" } } },
     "claudeAgent": { "driver": "claudeAgent", "tag": "native", "models": ["claude-opus-5-5", "claude-sonnet-5-5"] },
     "codex":       { "driver": "codex",       "tag": "proxy",  "models": ["gpt-6.2-sol", "gemini-4-argon"] }
   },
@@ -532,7 +536,12 @@ the session that started it. A read answers once.
     "grok/claude-opus-5-5": { "effort": "{effort}", "fastMode": false, "contextWindow": "300k" },
     "grok/gemini-4-neon":   { "reasoning_effort": "{effort}" }
   },
-  "harnessModels": { "claude": ["claude-opus-5-5", "claude-sonnet-5-5"], "codex": ["gpt-6.2-sol"] },
+  "harnessModels": {
+    "grok":   [{ "model": "grok-4.7", "slug": "grok-4.7-{effort}", "efforts": ["low", "medium", "high", "xhigh"] },
+               { "model": "gemini-4-neon", "slug": "gemini-4-neon-{effort}", "efforts": ["low", "medium", "high"],
+                 "unusable": { "class": "quota", "reason": "<summary>", "at": "<time>", "until": "<time>" } }],
+    "claude": [{ "model": "claude-opus-5-5", "slug": "claude-opus-5-5" }]
+  },
   "catalog": { "gemini-4.1-neon": { "vendor": "google", "tier": "top" } },
   "approvals": [
     { "role": "security-lead", "wanted": "gemini-4-neon", "use": "gpt-6.2-sol",
@@ -561,9 +570,21 @@ the session that started it. A read answers once.
 - **Listed is not usable.** A harness or T3 can list a model that the account's plan does not cover. On one Grok Build
   plan, Claude and Gemini models were listed, but a call failed with "not included in your weekly usage". The same
   happened through T3: a `delegate_task` child on that instance with `claude-opus-5-5` or `gemini-4-neon` ended
-  `failed` with that summary, and one with `grok-4.7` completed. Only the
-  smoke test (see `/pr-setup-machine`) shows what runs. A route that fails it is stored with `"usable": false` and
-  its reason, and `pick` never chooses it.
+  `failed` with that summary, and one with `grok-4.7` completed. Only the smoke test (see `/pr-setup-machine`) shows
+  what runs.
+- **`unusable`**: a route that failed the smoke test. For a T3 route it sits in `instances.<id>.unusable.<model>`;
+  for a harness route, on the `harnessModels` entry. It holds a **class**, the failure text and times:
+
+  | Class | When | Expiry |
+  |---|---|---|
+  | `quota` | A usage or plan-limit message ("not included in your weekly usage", "buy credits"). The text cannot tell a used-up weekly quota from a model the plan never covers, so both count as `quota`. | `until` = now + `AOS_QUOTA_RETRY` (default `24h`) |
+  | `not-in-plan` | The owner says the plan never covers the model. | none |
+  | `bad-id` | The instance or tool refused the model id or slug. | none |
+  | `disabled` | The instance is disabled or missing. | none |
+
+  `pick` skips an unusable route until its `until`. After that it offers the route again. If the dispatch fails
+  again, `mark-failed` records it with a new expiry. `/pr-setup-machine` tests every unusable route again when it
+  runs. `mark-failed` uses the same classes, so the `degraded` row and this field agree.
 - **`roleHashes`**: a hash of each role's entry in `config.json` when this file was written. A change to one role drops
   only that role's approvals.
 - **Options per model, not per instance.** Inside one instance, one model takes `effort` and another
@@ -594,7 +615,7 @@ start it.
 
 ```
 PICK|t3|kind=seat|instance=grok|model=claude-opus-5-5|opt.effort=high|opt.fastMode=false|opt.contextWindow=300k
-PICK|harness|kind=read|model=claude-opus-5-5|effort=high
+PICK|harness|kind=read|model=grok-4.7|effort=high|slug=grok-4.7-high
 PICK|self|kind=read|effort=high
 NOTE|security-slice: gemini-4-neon → gpt-6.2-sol (approved <time>)
 GAP|security-slice|wanted=gemini-4-neon|candidates=gpt-6.2-sol,claude-fable-5-2|ask=owner
@@ -602,7 +623,10 @@ GAP|security-slice|wanted=gemini-4-neon|candidates=gpt-6.2-sol,claude-fable-5-2|
 
 - `PICK|t3`: a T3 route on that instance, with those fields. A seat starts in its own T3 thread or child; a read
   starts as a read-only T3 child.
-- `PICK|harness`: the harness's own subagent tool, with that model.
+- `PICK|harness`: the harness's own subagent tool. Pass `slug` as the tool's model name. `pick` fills in the
+  `harnessModels` template, so no agent builds a slug. When the role's effort is not in the entry's `efforts`,
+  `pick` uses the nearest one the entry accepts and prints `NOTE|<role>: effort <wanted> → <used> on <model>`. An
+  entry with no template prints `slug=<model id>`.
 - `PICK|self`: the caller's own model and harness.
 - `NOTE|`: tell the user; start nothing.
 - `GAP|`: start nothing for that model; follow "Gaps".
@@ -684,7 +708,7 @@ Runs inside the loader. No MCP. It prints one `SETUP|` line per true state. A st
 | `missing-policy` | No `config.json` (with or without a machine file) | Goes on with the built-in policy. One note: "Run `/pr-setup` to set models for this repo." |
 | `policy-changed` | A role's hash differs from `roleHashes` | Goes on. Unmet roles turn into gaps. One note. |
 | `stale` | Discovery older than `AOS_MACHINE_STALE_DAYS` (default 14), or pr-skills newer than the file | Goes on. One note. |
-| `degraded` | An instance in use is disabled, or a dispatch on it failed (`mark-failed <instance> <model> --reason "<summary>"`, with an expiry). A plan-limit failure marks only that model on that instance. | Goes on. `pick` skips it until the expiry. One note. |
+| `degraded` | An instance in use is disabled, or a dispatch on it failed (`mark-failed <instance> <model> --class <class> --reason "<summary>"`, with an expiry; classes as in `unusable`). A plan-limit failure marks only that model on that instance. | Goes on. `pick` skips it until the expiry. One note. |
 | `unknown-model` | `config.json` names a model in no catalog and on no instance | Goes on. One note. |
 
 - An update never stops work. Right after an update, a repo has no `config.json`, so the state is `missing-policy`,
@@ -711,22 +735,25 @@ Runs inside the loader. No MCP. It prints one `SETUP|` line per true state. A st
 **`/pr-setup-machine`** (this machine, never committed):
 
 1. No `config.json`: stop and say "Run `/pr-setup` first". The owner may answer "use the built-in policy" instead.
-2. Discover. Under T3: `orchestrator_capabilities` (the short list, then one `search` per model the policy names,
-   because the short list leaves models out). Also any harness list command it finds (for example `grok models`).
+2. Run the `discover` operation from its runbook. The T3 section: the capability list (the short list, then one
+   search per model the policy names, because the short list leaves models out). Each harness section: its list
+   command, if it has one (for example `grok models`).
 3. Ask which instances this repo may use, and which go through a proxy.
 4. Walk each gap: approve a substitute, or leave it to ask every time.
-5. Smoke test, required: one "reply OK" task per chosen route, at the lowest effort.
-   - **Under T3** (the main path): a `delegate_task` child in `wait` mode with the route's instance, model id and
-     options. A pass is status `completed` with the reply. A failure is status `failed`, and its `summary` holds the
-     reason (for example "Claude Opus 5.5 is not included in your weekly usage…"). T3 returns `executedModel: null`
-     for some drivers, so T3 cannot prove which model ran. The pass rests on the instance accepting the model id.
-   - **Without T3:** the harness's own subagent tool with its slug form. Where the harness reports usage per model
-     (for example `grok -p … --output-format json`), a pass also needs that record to name the expected model.
-   - A failure marks the route unusable, with its reason: not in the plan, invalid model id or slug, or disabled.
+5. Smoke test, required: run the `smoke-test` operation once per chosen route, at the lowest effort, with a
+   "reply OK" task. Also once per route in `unusable`. The runbook sections say:
+   - **T3** (the main path): a T3 child that the caller waits for, with the route's instance, model id and options.
+     A pass is status `completed` with the reply. A failure is status `failed`, and its summary holds the reason (for
+     example "Claude Opus 5.5 is not included in your weekly usage…"). T3 reports no executed model for some drivers,
+     so it cannot prove which model ran. The pass rests on the instance accepting the model id.
+   - **A harness without T3:** its own subagent tool with the slug. Where the harness reports usage per model (for
+     example `grok -p … --output-format json`), a pass also needs that record to name the expected model.
+   - A failure is stored in `unusable`, with its class (see "config.local.json"). A pass removes the entry.
 6. Write `config.local.json`, then run `check`.
 
 The director may suggest either skill after a note. It never runs them, because both ask the owner questions. Only
-this skill calls MCP for config. Normal runs never do.
+this skill calls MCP for config, through its runbook. Normal runs never do. Both setup skills load the protocol like any
+role (`aos-read-protocol.py pr-setup-machine`), so the tool-name guard covers them with no exemption.
 
 ## 7. Reads through `pick`
 
@@ -753,10 +780,14 @@ Indicative numbers from one consumer fleet over 24 hours:
 1. **Tool-name guard.** No `SKILL.md` or role reference names `delegate_task`, `t3_`, `TaskStop`, `Monitor`,
    `T3CODE` or `CLAUDE_CODE_SESSION_ID` (pr-director uses it today). For the Claude Code subagent tool it matches only
    `` `Agent` `` and `Agent tool`, because a bare "Agent" is normal prose. Only `runtime/*.md` may name them.
-2. **Repo-command guard.** No skill text or script names a command that only one consumer repo has (for example a
-   `just` recipe, `pnpm`, `vitest`, or a repo script). The literal-reference test (part 2) catches paths only; this
-   one catches command names, with an allow-list for the `AOS_*_CMD` defaults. It keeps the release-blocker cleanup
-   (see "Rollout") from coming back.
+2. **Repo-command guard.** No skill text tells a seat to **run** a command that only one consumer repo has (a
+   `just` recipe, `pnpm …`, `vitest …`, a repo script). Scripts must not **call** one either; the `AOS_*_CMD` keys
+   carry such commands. The guard looks at commands to run: code spans and code blocks in skill text that start a
+   command line, and `subprocess`/shell calls in scripts. It does not match tool names in prose. Allow-list, each with
+   its reason in the test: output parsers that read a test runner's **output** (`known-red.py`, the test-run patterns
+   in pr-session-analyze, the output format in `pr-merger/SKILL.md`), and the `AOS_*_CMD` defaults. The
+   literal-reference test (part 2) catches paths only. This guard keeps the release-blocker cleanup (see "Rollout")
+   from coming back.
 3. **Matrix.** Every role × each harness (and `unknown`) × T3 on and off × each `check` state:
    - loader stdout under 4 KB;
    - the runbook within Read limits and ending in its marker;
