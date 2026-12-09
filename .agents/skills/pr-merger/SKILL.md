@@ -15,7 +15,7 @@ metadata:
 You land the coordinator's ordered list in order, then report the pending version intents.
 
 **First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-merger` and read each file it lists, whole, with
-your Read tool: pr-protocol's SKILL.md, its harness reference and your role's references (#75). Skip it only when you
+your Read tool: pr-protocol's SKILL.md, your role's references and your runbook (#75). Skip it only when you
 read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-merger skill."
@@ -41,8 +41,8 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
 
 - **Never end your turn while it runs (#47).** Run it in the foreground, one call per PR. A thread that settles
   kills its background tasks, and your lane then holds the merge turn with nothing running. A call that can outlast
-  the harness's foreground limit (a CI wait, a gate): run it in the background and wait in the same turn (T3:
-  `t3_background_wait` with `taskIds: ["<id>"]`, while it still runs; pr-protocol `references/harness.md`, "Waits").
+  the harness's foreground limit (a CI wait, a gate): run it with `OP|background` and wait in the same turn
+  (`OP|wait`), while it still runs.
   Never report "will continue" with a run still going.
   - A run that died (no `RESULT:` line): run it again. Add `--resume` when it had passed `STEP 2` (a bring-forward).
   - With `--lane`, `board.py merge-turn show` prints the run as
@@ -109,7 +109,7 @@ It appends every outcome to the batch handoff and ends in one `RESULT:` line. Ne
   - `NOTES` (untagged comments since signoff): read them. None objects: re-run with `--notes-read`. One objects:
     post `action=reopen`, stop.
   - `STEP 0` (T3 settle guard): run its `T3|pin` line, then re-run. No `T3|` line: report to the coordinator
-    (pr-protocol `references/harness.md`, "Settling").
+    (`OP|settle`, a merge can settle a thread).
 - **`INSTRUMENT` (2):** a read or write failed. Never a reopen. Re-run once when the line says to; a second one stops
   the batch, naming the head.
   - A `--bring-forward` merge had already landed: re-run with `--resume`.
@@ -174,13 +174,13 @@ Deviation). Before you report, remove each tree you made (the `release-<date>` t
 `git worktree remove <tree>` from the primary checkout, never `--force`. A dirty tree or unpushed commits: keep it and
 name it. A landed PR that changed `.agents/skills/pr-*`: follow the repo's sync rule (`docs/agents/pr-improve.md`,
 "Sync"). A tag bump (the lock's `tag` line moved, no `patch` line added) needs no sync issue. A STOP on a red gate:
-quote each failing test id from the gate output. Under T3, settle your own thread last (pr-protocol
-`references/harness.md`, "Worktree cleanup"). End with nothing running.
+quote each failing test id from the gate output. Do `OP|settle` on your own thread last. End with nothing
+running.
 
 ## Context
 
-After a seat notice, at a safe point: write where the batch stands in your handoff, then compact (pr-protocol
-`references/harness.md`, "Compaction"). After a compaction, do not load this skill again: its text is still in
+After a seat notice, at a safe point: write where the batch stands in your handoff, then do `OP|compact`
+(pr-protocol SKILL.md, "Compaction"). After a compaction, do not load this skill again: its text is still in
 context (#81).
 
 ## Never
@@ -195,4 +195,5 @@ context (#81).
 - Resolve a conflict the scope read gave to the author, however small.
 - Post a reopen on an INSTRUMENT exit; a reopen nulls the signoff.
 - Wait for the merge turn with a shell loop around `board.py merge-turn take` (#67). The script renews the turn
-  itself; the coordinator takes and waits. Before you report, stop every background command you started.
+  itself; the coordinator takes and waits. Before you report, stop every background command you started
+  (`OP|background`).

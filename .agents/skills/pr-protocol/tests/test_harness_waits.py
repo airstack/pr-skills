@@ -1,4 +1,6 @@
-"""The skill docs never teach a wait, a send or a seat brief that T3 or the harness refuses or wastes (#72)."""
+"""The skill docs never teach a wait, a send or a seat brief that T3 or the harness refuses or wastes (#72).
+
+The rules live in the runbook pieces (`runtime/*.md`, #89) and in pr-protocol's SKILL.md."""
 
 from __future__ import annotations
 
@@ -6,7 +8,8 @@ import re
 from pathlib import Path
 
 SKILLS = Path(__file__).resolve().parents[2]
-HARNESS = SKILLS / "pr-protocol" / "references" / "harness.md"
+RUNTIME = SKILLS / "pr-protocol" / "runtime"
+CORE = SKILLS / "pr-protocol" / "SKILL.md"
 
 
 def _docs():
@@ -25,10 +28,16 @@ def _lines(pattern: str, allow: str):
     return hits
 
 
+def _section(name: str, op: str) -> str:
+    text = (RUNTIME / name).read_text()
+    return " ".join(text.split(f"## OP|{op}\n", 1)[1].split("\n## ", 1)[0].split())
+
+
 def test_background_wait_takes_task_ids():
     # T3 refuses `taskId`: "Unknown argument. Accepted arguments: taskIds, waiting." A doc that says "its task id"
-    # next to the tool taught seats the wrong name.
-    assert _lines(r"`taskId`", r"never `taskId`") == []
+    # next to the tool taught seats the wrong name. A delegated task's `taskId` (task_cancel, a send's reply) is
+    # another tool's field.
+    assert _lines(r"`taskId`", r"never `taskId`|`task_cancel`|`delegate_task`|new `taskId`") == []
     for md in _docs():
         flat = " ".join(md.read_text().split())  # the old merger line broke across two lines
         assert not re.search(r"t3_background_wait` with (its )?task id", flat), md
@@ -44,17 +53,25 @@ def test_no_doc_starts_a_command_with_sleep():
     assert _lines(r"`sleep \d+;", r"[Nn]ever start a command with `sleep`") == []
 
 
-def test_harness_states_each_rule():
-    text = HARNESS.read_text()
-    for rule in ('taskIds: ["<id>"]', "None of these IDs is running", "Never start a command with `sleep`",
-                 "`mode: steer`", "thread_not_sendable"):  # fmt: skip
-        assert rule in text, rule
+def test_the_runbooks_state_each_rule():
+    wait = _section("t3.md", "wait")
+    for rule in ('taskIds: ["<id>"]', "None of these IDs is running", "Never start a command with `sleep`"):
+        assert rule in wait, rule
+    for name in ("generic.md", "claude.md"):
+        assert "Never start a command with `sleep`" in _section(name, "wait"), name
+    send = _section("t3.md", "message-seat")
+    assert "`mode: steer`" in send and "thread_not_sendable" in send
 
 
 def test_every_seat_brief_names_its_skill_first():
     # #72: seats briefed with "you are the merger (skill: pr-merger)" or "read this file" never loaded the skill.
-    text = " ".join(HARNESS.read_text().split())
-    assert "opens with `Use the <role> skill.`" in text
+    assert "opens with `Use the <role> skill.`" in " ".join(CORE.read_text().split())
+    for piece in sorted(RUNTIME.glob("*.md")):
+        if "## OP|start-seat" in piece.read_text():
+            brief = _section(piece.name, "start-seat")
+            assert "first line: `Use the <role> skill.`" in brief, piece.name
+            # #89: the seat's loader names its launcher, so a launched seat skips the owner's setup prompt.
+            assert "aos-read-protocol.py <role> --launched-by <your role>" in brief, piece.name
     tmpl = (SKILLS / "pr-coordinator" / "pr-implementer-prompt.md").read_text()
     prompt = tmpl.split("prompt: |", 1)[1].lstrip("\n").splitlines()
     assert prompt[0].strip() == "Use the pr-implementer skill. Load it through the harness's skill tool;"

@@ -16,7 +16,7 @@ Build one PR to its draft scope, mark it ready, and stop. Each fix round is a fr
 with finding ids; read the findings on the forge.
 
 **First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-implementer` and read each file it lists, whole,
-with your Read tool: pr-protocol's SKILL.md, its harness reference and your role's references (#75). Skip it only when
+with your Read tool: pr-protocol's SKILL.md, your role's references and your runbook (#75). Skip it only when
 you read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-implementer skill."
@@ -96,10 +96,10 @@ done, head, next step, open questions.
 ## Context
 
 After a seat notice (past `aos-compact-at`), compact in place (#71). The same seat takes the next round.
-- At ready or the end of a fix round: finish "Stop" first (push, `git switch --detach`). Append to your handoff, queue
-  `/compact` (pr-protocol `references/harness.md`, "Compaction"), and add `context=<n>k compacted` to your stop line.
+- At ready or the end of a fix round: finish "Stop" first (push, `git switch --detach`). Append to your handoff, do
+  `OP|compact` (pr-protocol SKILL.md, "Compaction"), and add `context=<n>k compacted` to your stop line.
   When the hook says it queued `/compact` itself, do not queue a second: append and stop with the same line.
-- The `/compact` send failed: add `context=<n>k over-compact-at` instead. A fresh implementer takes the next round.
+- The compaction could not be queued: add `context=<n>k over-compact-at` instead. A fresh implementer takes the next round.
 - Mid-build: push what passes, append to your handoff, then compact.
 - A resumed turn after a compaction: read your handoff first, then do what the resume asks. The harness keeps the
   skill text in context: do not call the Skill tool again; work from the text you have. A fresh session

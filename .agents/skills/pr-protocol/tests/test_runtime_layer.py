@@ -1,0 +1,209 @@
+"""The runtime layer (#89): skills name operations, never tools; runbooks per role, harness and T3.
+
+Release gates from the spec (docs/specs/2026-12-09-repo-config-and-runtime-layers.md, "Tests and release gates"):
+1. the tool-name guard, 2. the operation form, 4. the matrix. Part 5 (#90) adds the `check` states and `pick` to the
+matrix: extend CHECK_STATES and `test_matrix`.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SKILLS = Path(__file__).resolve().parents[2]
+PROTOCOL = SKILLS / "pr-protocol"
+RUNTIME = PROTOCOL / "runtime"
+LOADER = PROTOCOL / "scripts" / "aos-read-protocol.py"
+sys.path.insert(0, str(PROTOCOL / "scripts"))
+import aos_protocol  # noqa: E402
+
+HARNESSES = ("claude", "codex", "grok", "antigravity", "unknown")
+# Part 5 (#90): one entry per `aos-setup.py check` state, set up by a fixture before the loader runs.
+CHECK_STATES = ("none",)
+# Read limits: Claude Code's Read tool reads 2000 lines by default and refuses a file of about 25k tokens.
+READ_MAX_LINES, READ_MAX_CHARS = 2000, 25_000 * 4
+LOADER_MAX_BYTES = 4096
+
+# The tool names only runtime/*.md may write (spec item 1, and the T3 and Claude Code tools the skills named before).
+TOOLS = re.compile(
+    r"delegate_task|\bt3_|TaskStop|\bMonitor\b|T3CODE|CLAUDE_CODE_SESSION_ID|`Agent`|\bAgent tool\b|SendMessage"
+    r"|(?:un)?watch_pull_request|(?:un)?link_pull_request|schedule_task|list_scheduled_tasks|task_cancel"
+    r"|orchestrator_capabilities|run_in_background|subagent_type"
+)
+SPAN = re.compile(r"`[^`\n]*`")
+
+
+def skill_text_files() -> list[Path]:
+    """Every skill and role reference: all Markdown under pr-*/, less tests and the runbook pieces."""
+    return sorted(
+        p
+        for p in SKILLS.glob("pr-*/**/*.md")
+        if "tests" not in p.relative_to(SKILLS).parts and RUNTIME not in p.parents
+    )
+
+
+def _text(path: Path) -> str:
+    text = path.read_text(encoding="utf-8")
+    if path == PROTOCOL / "SKILL.md":  # the Roles table's ops column lists the ops; it does not use them
+        text = re.sub(r"^## Roles\n.*?(?=^## )", "", text, flags=re.M | re.S)
+    return text
+
+
+def role_text(role: str) -> str:
+    """The text a role reads: its own skill directory, and the pr-protocol files the loader lists for it."""
+    own = [p for p in skill_text_files() if p.relative_to(SKILLS).parts[0] == role]
+    shared = [PROTOCOL / f for f in aos_protocol.required(role) or []]
+    return "\n".join(_text(p) for p in own + shared)
+
+
+def uses(text: str) -> list[str]:
+    found = set(aos_protocol.OP_USE.findall(text))
+    return [op for op in aos_protocol.OPS if op in found] + sorted(found - set(aos_protocol.OPS))
+
+
+ROLES = sorted(aos_protocol.roles(PROTOCOL))
+
+
+# --- 1. the tool-name guard ----------------------------------------------------------------------------------
+
+
+def test_no_skill_text_names_a_tool():
+    hits = []
+    for md in skill_text_files():
+        for n, line in enumerate(md.read_text(encoding="utf-8").splitlines(), 1):
+            if m := TOOLS.search(line):
+                hits.append(f"{md.relative_to(SKILLS)}:{n}: {m.group(0)}")
+    assert not hits, "name an operation (`OP|<name>`); the tool goes in runtime/*.md:\n" + "\n".join(hits)
+
+
+def test_the_guard_is_not_blind():
+    pieces = "\n".join(p.read_text() for p in RUNTIME.glob("*.md"))
+    for name in ("delegate_task", "t3_thread_send", "TaskStop", "Monitor", "T3CODE_THREAD_ID", "`Agent`",
+                 "CLAUDE_CODE_SESSION_ID"):  # fmt: skip
+        assert TOOLS.search(name), name
+        assert name in pieces, name
+    assert not TOOLS.search("An agent reads it. The agent tools differ.")  # a bare "agent" is prose
+
+
+# --- 2. the operation form -----------------------------------------------------------------------------------
+
+
+def test_every_operation_in_skill_text_is_known_and_has_a_generic_section():
+    _, generic = aos_protocol.sections(RUNTIME / "generic.md")
+    assert list(generic) == list(aos_protocol.OPS), "generic.md covers every operation, in order"
+    bad = []
+    for md in skill_text_files():
+        for op in set(aos_protocol.OP_USE.findall(md.read_text(encoding="utf-8"))):
+            if op not in generic:
+                bad.append(f"{md.relative_to(SKILLS)}: OP|{op}")
+    assert not bad, bad
+
+
+def test_no_runtime_file_has_a_section_for_an_unknown_operation():
+    for piece in sorted(RUNTIME.glob("*.md")):
+        text = piece.read_text(encoding="utf-8")
+        heads = re.findall(r"^## (.*)$", text, re.M)
+        assert all(h.startswith("OP|") for h in heads), (piece.name, heads)
+        names = [h.removeprefix("OP|") for h in heads]
+        assert len(names) == len(set(names)), piece.name
+        assert set(names) <= set(aos_protocol.OPS), (piece.name, set(names) - set(aos_protocol.OPS))
+
+
+def test_a_runtime_section_cites_no_other_operation():
+    # A runbook holds only its role's operations: a section that points at another one could dangle.
+    for piece in sorted(RUNTIME.glob("*.md")):
+        _, secs = aos_protocol.sections(piece)
+        for op, body in secs.items():
+            assert not aos_protocol.OP_USE.findall(body), (piece.name, op)
+
+
+def test_no_skill_text_writes_an_operation_name_bare_in_a_code_span():
+    bare = {f"`{op}`" for op in aos_protocol.OPS}
+    hits = [
+        f"{md.relative_to(SKILLS)}:{n}: {span}"
+        for md in skill_text_files()
+        for n, line in enumerate(md.read_text(encoding="utf-8").splitlines(), 1)
+        for span in SPAN.findall(line)
+        if span in bare
+    ]
+    assert not hits, "write `OP|<name>`:\n" + "\n".join(hits)
+
+
+def raw_pipes_in_table_cells(text: str) -> list[str]:
+    """Code spans in a table row with a raw `|`: GitHub ends the cell there, even inside backticks."""
+    out = []
+    for line in text.splitlines():
+        if line.lstrip().startswith("|"):
+            out += [s for s in SPAN.findall(line) if re.search(r"(?<!\\)\|", s)]
+    return out
+
+
+def test_a_table_cell_escapes_its_pipes():
+    assert raw_pipes_in_table_cells("| `WARN|x` | y |") == ["`WARN|x`"]
+    assert raw_pipes_in_table_cells("| `OP\\|watch-pr` | y |\nprose `OP|watch-pr`") == []
+    assert aos_protocol.OP_USE.findall("| `OP\\|watch-pr` |") == aos_protocol.OP_USE.findall("`OP|watch-pr`")
+    hits = []
+    for md in skill_text_files() + sorted(RUNTIME.glob("*.md")):
+        hits += [f"{md.relative_to(SKILLS)}: {s}" for s in raw_pipes_in_table_cells(md.read_text(encoding="utf-8"))]
+    assert not hits, "write `\\|` inside a table cell:\n" + "\n".join(hits)
+
+
+# --- 4. the matrix -------------------------------------------------------------------------------------------
+
+
+def load(role: str, harness: str, t3: bool, state: Path) -> subprocess.CompletedProcess:
+    env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "T3CODE_THREAD_ID", "AOS_SKILLS_DIR")}
+    env.update(AOS_DIR=str(state), AOS_RUNTIME=harness, AOS_T3="1" if t3 else "0")
+    return subprocess.run([sys.executable, str(LOADER), role], capture_output=True, text=True, env=env, timeout=30)
+
+
+@pytest.mark.parametrize("check", CHECK_STATES)
+@pytest.mark.parametrize("t3", [True, False], ids=["t3", "no-t3"])
+@pytest.mark.parametrize("harness", HARNESSES)
+@pytest.mark.parametrize("role", ROLES)
+def test_matrix(tmp_path, role, harness, t3, check):
+    out = load(role, harness, t3, tmp_path)
+    refused = role in aos_protocol.NEEDS_T3 and not t3
+    assert out.returncode == (1 if refused else 0), out.stdout + out.stderr
+    assert len(out.stdout.encode()) < LOADER_MAX_BYTES
+    lines = out.stdout.splitlines()
+    assert lines[0] == f"RUNTIME|harness={harness}|t3={'yes' if t3 else 'no'}"
+    if refused:
+        assert lines[1] == f"ROLE|unsupported|{role}|needs t3"
+    runbook = Path(lines[-2].split("|")[1])
+    text = runbook.read_text(encoding="utf-8")
+    # The runbook is within Read limits and ends in its marker.
+    assert len(text.splitlines()) < READ_MAX_LINES and len(text) < READ_MAX_CHARS
+    assert text.splitlines()[-1] == f"RUNBOOK|end|{role}|{runbook.stem.rsplit('-', 1)[1]}"
+    assert str(tmp_path) not in text and "/home/" not in text  # stable bytes: no path, no session
+    # The ops column, the role's skill text and the runbook's sections all match.
+    column = aos_protocol.role_ops(role)
+    sections = [h.removeprefix("OP|") for h in re.findall(r"^## (OP\|.*)$", text, re.M)]
+    assert column == uses(role_text(role)) == sections, (column, uses(role_text(role)), sections)
+    # No operation without a section or a named fallback.
+    flat = " ".join(role_text(role).split())
+    for op in column:
+        body = text.split(f"## OP|{op}\n", 1)[1].split("\n## ", 1)[0]
+        if aos_protocol.unsupported(body) and not refused:
+            assert re.search(rf"`OP\\?\|{op}`[^.]*?UNSUPPORTED:", flat), f"{role}: name a fallback next to OP|{op}"
+    # A no-T3 Claude Code runbook names no other vendor's model.
+    if harness == "claude" and not t3:
+        assert not re.search(r"(?i)\b(gpt|gemini|grok|composer|codex)\b|\bo[134]-", text), role
+
+
+def test_the_runbook_layers_t3_then_the_harness_then_generic():
+    _, t3 = aos_protocol.sections(RUNTIME / "t3.md")
+    _, claude = aos_protocol.sections(RUNTIME / "claude.md")
+    _, generic = aos_protocol.sections(RUNTIME / "generic.md")
+    on = aos_protocol.runbook("pr-coordinator", "claude", True)
+    off = aos_protocol.runbook("pr-coordinator", "claude", False)
+    plain = aos_protocol.runbook("pr-coordinator", "unknown", False)
+    assert t3["message-seat"] in on and claude["message-seat"] in off and generic["message-seat"] in plain
+    assert "start-read" not in t3 and claude["start-read"] in on  # T3 has no section: the harness's applies
+    assert generic["link-pr"] in off and t3["link-pr"] in on
+    assert "<your role>" not in on and "--launched-by pr-coordinator" in on

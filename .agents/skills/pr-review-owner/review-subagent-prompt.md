@@ -14,7 +14,7 @@ Before round 1:
 ## Dispatch — round 1
 
 ```
-Dispatch with the harness's agent tool:
+Start a read (`OP|start-read`):
   description: "Review PR [N] round [R]"
   model: [MODEL — REQUIRED; an omitted model silently inherits the session's]
   effort: [EFFORT — REQUIRED: docs/agents/pr-seats.md, "Models and effort"]
@@ -54,7 +54,7 @@ A fresh dispatch, never a resume. [DIFF_FILE] from `review-package.sh <pr>` (no 
 head; round-1 [ISSUE_FILE]; its own detached tree `rev-<pr>-cold` at [HEAD_SHA].
 
 ```
-Dispatch with the harness's agent tool:
+Start a read (`OP|start-read`):
   description: "Cold read PR [N]"
   model: [MODEL — REQUIRED; an omitted model silently inherits the session's]
   effort: [EFFORT — REQUIRED: docs/agents/pr-seats.md, "Models and effort"]
@@ -89,7 +89,7 @@ Resume the id the dispatch returned; never dispatch again (exceptions: pr-review
 and Cold read). Reply handling: pr-review-owner, Stage 2 step 3.
 
 ```
-Resume the existing agent:
+Resume the read (`OP|start-read`, resume):
   to: [AGENT_ID from the round-1 dispatch, or the cold-read dispatch for a fix of its BLOCKS]
   summary: "PR [N] round [R]: judge the fix at [HEAD_SHA]"
   message: |

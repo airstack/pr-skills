@@ -10,30 +10,41 @@ disable-model-invocation: true
 
 # PR protocol
 
-Contents: The channel · Roles · Repo docs · The primary checkout · The PR plan · Signatures · Posting a tag ·
-Actions · Rules that stop a merge · Labels · Handoff · Deviation · Formatting. Read all of this file, then the
-references your role row names: `scripts/aos-read-protocol.py <your role skill>` lists them all.
+Contents: Operations · The channel · Roles · Repo docs · The primary checkout · Seat briefs · Script lines ·
+Compaction · The PR plan · Signatures · Posting a tag · Actions · Rules that stop a merge · Labels · Handoff ·
+Deviation · Formatting. Read all of this file, then each file `scripts/aos-read-protocol.py <your role skill>` lists:
+your role's references, and last your runbook.
+
+## Operations
+
+`OP|<name>` is an operation. Do it exactly as the runbook section `## OP|<name>` says. It is never a skill, command
+or tool with a similar name. In a Markdown table it is written `OP\|<name>`; it is the same operation. If the
+section says `UNSUPPORTED`, do the fallback the skill names next to the operation. If your runbook has no such
+section, read the runbook again (check for `RUNBOOK|end`). If the section is still missing, stop and say so.
+
+The loader's first line, `RUNTIME|harness=<h>|t3=yes|no`, names the harness and whether T3 Code runs this session
+(`t3=yes`). Your runbook holds only your role's operations, for this runtime (#89).
 
 ## The channel
 
-The forge (PR comments, labels, commits, the active board) is the record. A peer message (`t3_thread_send`)
-only wakes or steers a seat: post the act it announces on the forge too. Seats can share one forge account,
-so the signature is the identity.
+The forge (PR comments, labels, commits, the active board) is the record. A peer message to a seat only
+wakes or steers a seat: post the act it announces on the forge too. Seats can share one forge account, so the
+signature is the identity.
 
 ## Roles
 
-| role | skill | also read, in `references/` |
-| :--- | :--- | :--- |
-| director | `pr-director` | `active-board.md` |
-| designer | `pr-designer` | `active-board.md` |
-| coordinator | `pr-coordinator` | `lifecycle.md`, `tags.md`, `active-board.md` |
-| implementer | `pr-implementer` | `tags.md` |
-| review owner | `pr-review-owner` | `lifecycle.md`, `tags.md` |
-| review subagent | `pr-review-subagent` | none |
-| merger | `pr-merger` | none |
-| issue seat | `pr-work-on-issue` | `lifecycle.md`, `tags.md`, `active-board.md` |
+| role | skill | ops | also read, in `references/` |
+| :--- | :--- | :--- | :--- |
+| director | `pr-director` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|background`, `OP\|compact`, `OP\|settle`, `OP\|schedule` | `active-board.md` |
+| designer | `pr-designer` | `OP\|start-seat`, `OP\|message-seat`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `active-board.md` |
+| coordinator | `pr-coordinator` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|stop-seat`, `OP\|background`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md` |
+| implementer | `pr-implementer` | `OP\|compact` | `tags.md` |
+| review owner | `pr-review-owner` | `OP\|start-read`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|settle` | `lifecycle.md`, `tags.md` |
+| review subagent | `pr-review-subagent` | none | none |
+| merger | `pr-merger` | `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle` | none |
+| issue seat | `pr-work-on-issue` | `OP\|start-seat`, `OP\|message-seat`, `OP\|background`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md` |
 
-Every role also reads `references/harness.md`; `aos-read-protocol.py` lists from this table. One monitor per skill.
+`aos-read-protocol.py` lists from this table, and writes your runbook from the ops column. One monitor per skill.
 
 ## Repo docs
 
@@ -43,8 +54,45 @@ step." `references/install.md` lists every cite.
 
 ## The primary checkout
 
-**No session writes to the primary checkout; work goes in a worktree.** What is allowed there, and the
-`PRIMARY|DIRTY` and `PRIMARY|NODE_MODULES` lines: `references/harness.md`, "The primary checkout".
+**No session writes to the primary checkout; work goes in a worktree.** It owns the repo's `.git` (`git worktree
+list | head -1`). Every seat reads the skills, the scripts and `.aos/` there.
+
+1. There, never edit or add a file, never check out a branch or a commit, and never run `git checkout`, `restore`,
+   `reset`, `merge`, `pull`, `stash` or `apply`. Work goes in a worktree (`docs/DEVELOPMENT.md`, "Worktrees").
+2. Allowed there: reads, `git fetch`, `git worktree add|remove`, and gitignored files (`.aos/`, `CLAUDE.local.md`).
+   To read a file at another commit, use `git show <sha>:<path>`, never `git checkout <sha> -- <path>`.
+3. `scripts/primary-dirty.sh` names each uncommitted file there, or a branch other than `main`. `pr-sweep.sh` prints
+   its `PRIMARY|DIRTY|` line before the PR lines. `matches=origin/main` means the files are already on main. With
+   `AOS_PRIMARY_LINK_CHECK` set (#62), a `PRIMARY|NODE_MODULES|` line says the primary's `node_modules` links point
+   into a worktree, which `git status` does not show; the links break when that tree goes. Its `fix=` names the repair.
+4. On either line, tell the director once (or the owner, with no director). Never clean it yourself: a file can be
+   another seat's work.
+5. With T3's auto-pull on (`defaultAutoPull`), T3 runs `git pull --ff-only` there after each merge. A pull can fail
+   after it writes the files and before it moves `HEAD`: the merge's files then show as uncommitted
+   (`matches=origin/main`), T3 stops its pulls, and seats read old skills and scripts there.
+
+## Seat briefs
+
+Every seat brief, and every brief file it points to, opens with `Use the <role> skill.` (for example `Use the
+pr-merger skill.`), a probe or one-off seat too (#72). The seat loads it with the harness's skill loader, not by
+reading `SKILL.md` as a file: only a loaded skill sets the seat's role for the seat hook. Read the file only where the
+harness has no skill loader. A seat with no role skill (a probe, a one-off run, a release): its first line names the
+repo policy doc to read first (`docs/agents/testing.md` for a suite run). Your runbook's section for starting a seat adds the loader line.
+
+## Script lines
+
+- Export each role variable (`AOS_AGENT`, `AOS_SKILL`) in every shell call that needs it.
+- A wrapper on `PATH` (a `uv` shim, a spinner) can print a carriage return on stderr ahead of a script's first line.
+  Trim each line before you match it, and decide by the exit code where the script gives one.
+- `T3|…` lines print only under T3: do each, in order, as your runbook's opening part says.
+
+## Compaction
+
+A seat compacts at a safe point after a seat notice (the end of a wake, between steps), never mid-merge, mid-dispatch
+or mid-test-run, as your runbook says (#75). Repo rules: `docs/agents/pr-seats.md`, "Compaction". Write your handoff
+first; your skill's "Context" step may say to hand off instead. After a compaction, do not load your skill again: the
+harness keeps its text (#81). Run `scripts/aos-read-protocol.py <role>` again and read what it lists. No seat
+compacts another.
 
 ## The PR plan
 

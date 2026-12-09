@@ -58,7 +58,8 @@ Give each target one disposition (`references/run.md`, "Dispositions"). For each
    Run `docs/agents/testing.md`, "Checks before a push". `gh pr create --draft`; body: one row per change (target,
    evidence, change, figure to watch). Never mark it ready or merge it.
 3. **Issues.** One per area, per `docs/agents/issue-tracker.md`.
-4. Under T3, link each PR you opened (pr-protocol `references/harness.md`).
+4. Link each PR you opened to your thread: `OP|link-pr` (UNSUPPORTED: skip it). This skill loads no runbook:
+   read the section in pr-protocol `runtime/t3.md` under T3.
 5. Write the log (`references/run.md`, "The log").
 6. Write your session report (pr-session-report).
 
@@ -66,8 +67,9 @@ Never edit outside the scope, or change a gate, a contract or an ADR to fit a fi
 
 ## Scheduling
 
-The owner sets it. Under T3: `schedule_task` with `{type: "fixed_time", timeOfDay}` and the prompt
-`Use the pr-skills-improve skill.`, an hour or more after the pr-session-analyze run.
+The owner sets it: a daily task at a fixed time (`OP|schedule`, pr-protocol `runtime/t3.md`; UNSUPPORTED: the
+owner runs it by hand) with the prompt `Use the pr-skills-improve skill.`, an hour or more after the
+pr-session-analyze run.
 
 ## Then stop
 

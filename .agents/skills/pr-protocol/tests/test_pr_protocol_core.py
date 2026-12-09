@@ -15,7 +15,8 @@ REPO = Path(subprocess.run(["git", "-C", str(SKILL), "rev-parse", "--show-toplev
 CORE = SKILL / "SKILL.md"
 INSTALL = SKILL / "references" / "install.md"
 # Every seat reads the whole core; a reader that stops early must still meet the contents line.
-MAX_BODY_LINES = 150
+# 200 since #89: the core took the non-tool rules of the old harness reference, which no role reads now.
+MAX_BODY_LINES = 200
 CONTENTS_WITHIN = 15
 
 

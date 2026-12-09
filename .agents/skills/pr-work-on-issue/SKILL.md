@@ -15,7 +15,7 @@ metadata:
 The entry seat for one issue: pick a mode, then run `pr-coordinator` (Land) or `pr-implementer` (Build).
 
 **First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-work-on-issue` and read each file it lists, whole,
-with your Read tool: pr-protocol's SKILL.md, its harness reference and your role's references (#75). Skip it only when
+with your Read tool: pr-protocol's SKILL.md, your role's references and your runbook (#75). Skip it only when
 you read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-work-on-issue skill."
@@ -33,7 +33,7 @@ you read them whole since your last compaction. Scripts: `../pr-protocol/scripts
 
 1. Run `../pr-protocol/scripts/board.py show`. With `live=yes`, send the director "land #<n>"
    (`../pr-protocol/references/active-board.md`, "Finding the director"), tell the user, and stop. In **Build, then
-   land**, run Build steps 1 to 8, send the director the PR to adopt, then run `t3-thread.py done` under T3.
+   land**, run Build steps 1 to 8, send the director the PR to adopt, then do `OP|settle` on your own thread.
 2. Load `pr-coordinator` with this issue as its queue (its handoff: pr-coordinator, "Handoff", an issue queue).
    Run its Setup with no monitor yet, then its Stage 1. In **Build, then land**, skip Stage 1: run Build first
    (steps 1 to 8), then come back here with that PR, and export the coordinator signature and
@@ -41,8 +41,7 @@ you read them whole since your last compaction. Scripts: `../pr-protocol/scripts
 3. Arm one monitor on this issue's PRs:
    `AOS_SWEEP_STATE="$(../pr-protocol/scripts/aos-workspace.sh fleet)/sweep-issue-<n>.state"
    ../pr-protocol/scripts/pr-sweep.sh --poll 300 --pr <pr>`. A split opens another PR: restart with one more
-   `--pr`, same state file. On `WATCH-END|rearm`, arm it again (pr-protocol `references/harness.md`, "Long
-   watches").
+   `--pr`, same state file. Run it with `OP|background`; on `WATCH-END|rearm`, arm it again as that section says.
 4. Route with Stage 2. Run Stage 3 at the first `READY`. In **Build, then land**, this seat is the implementer:
    every dispatch to it (a BLOCKS, a conflict STOP, a generated-path reopen) is `pr-implementer`, Fix rounds, run
    here with `AOS_SKILL=pr-implementer` on each post. Review and merge stay with other seats.
@@ -50,20 +49,20 @@ you read them whole since your last compaction. Scripts: `../pr-protocol/scripts
    - `OPEN`: restart with `AOS_SWEEP_MAX_PRS` above the open PR count.
    - `CLOSED`: read its last comment and tell the user why.
    - `MERGED` or `CLOSED` with another of the issue's PRs open: restart without that `--pr`. None open: step 6.
-6. Stand down: stop the monitor, then follow the coordinator's Handoff (it ends with `t3-thread.py done`).
+6. Stand down: stop the monitor, then follow the coordinator's Handoff (it ends with `OP|settle`).
 
 ## Build
 
 1. Mint `<id>[pr-implementer|<model>:<effort>]@<machine>` as `AOS_AGENT`; export `AOS_SKILL=pr-implementer`.
-2. Under T3, run `../pr-protocol/scripts/board.py show`. With `live=yes`, end your last answer with
+2. Run `../pr-protocol/scripts/board.py show`. With `live=yes`, end your last answer with
    `followups: #n, #m`, `followups: none`, or one `followups:` line per follow-up with no issue yet
    (`../pr-protocol/references/active-board.md`, "Finding the director").
 3. Run `../pr-protocol/scripts/issue-brief.sh <n>`.
 4. Check every claim in it against the code. Wrong: say so on the issue and stop. A decision only the user can make:
    ask in one paragraph. Any other decision: make it, and state the assumption in the PR body.
 5. Claim: `../pr-protocol/scripts/aos-claim-issue.py <n> --branch issue/<n>-<slug>` (`--refs` if the issue outlives
-   the PR). Non-zero exit: `../pr-protocol/references/tags.md`, "Issue claims". Under T3, link the `LINK|` URL to
-   this thread.
+   the PR). Non-zero exit: `../pr-protocol/references/tags.md`, "Issue claims". Link the `LINK|` URL to this
+   thread: `OP|link-pr` (UNSUPPORTED: skip it).
 6. Cut your worktree on `issue/<n>-<slug>` with no `--base` (`docs/DEVELOPMENT.md`, "Worktrees").
 7. Load `pr-implementer`. Follow its Build steps 2 to 4, its Handoff after every push, and its Never list. First
    push: `git push -u origin issue/<n>-<slug>`.
@@ -79,17 +78,17 @@ ready. Hold it through independent review (default), or stand down?"
 - **Hold**, or no answer:
   1. With `live=yes`, send the director the PR to adopt. Otherwise tell the user a review owner must claim it
      (`pr-review-owner`).
-  2. Watch the PR (`../pr-protocol/references/lifecycle.md`, "Watching"). This replaces `pr-implementer`'s "Arm no
+  2. Watch the PR (`OP|watch-pr`). This replaces `pr-implementer`'s "Arm no
      monitor".
   3. On each finding, run `pr-implementer`, Fix rounds.
-  4. At signoff, stop the watch and report; the merge is the user's or a coordinator's. Under T3, run
-     `t3-thread.py done "<status>"` (pr-protocol `references/harness.md`, "Done").
-- **Stand down**: write the handoff (`pr-implementer`, Handoff). Under T3, run `t3-thread.py done "<status>"`.
+  4. At signoff, stop the watch and report; the merge is the user's or a coordinator's. Then do `OP|settle` on
+     your own thread.
+- **Stand down**: write the handoff (`pr-implementer`, Handoff). Then do `OP|settle` on your own thread.
 
 ## Context
 
-After a seat notice, at a safe point: append to the handoff of the role you run, then compact (pr-protocol
-`references/harness.md`, "Compaction").
+After a seat notice, at a safe point: append to the handoff of the role you run, then do `OP|compact`
+(pr-protocol SKILL.md, "Compaction").
 
 ## Never
 

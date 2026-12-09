@@ -3,13 +3,14 @@
 One per draft PR. Placeholders in [CAPS].
 
 ```
-Dispatch as a seat (pr-protocol `references/harness.md`, "Seats and reads"):
+Start as a seat (`OP|start-seat`), in its own worktree:
   description: "Implement PR [N]: [title]"
   model: [MODEL — REQUIRED; omitted, it inherits the session's]
   prompt: |
     Use the pr-implementer skill. Load it through the harness's skill tool;
     read [SKILL_FILE] in full only when the harness has none. Follow it
     exactly. One PR: [N].
+    [LOADER_LINE]
 
     Brief: [BRIEF_FILE]   ← the draft PR's scope. Its claims are UNVERIFIED:
     check each against the code (one command per claim).
@@ -32,8 +33,8 @@ Dispatch as a seat (pr-protocol `references/harness.md`, "Seats and reads"):
     [WORKERS] workers (`docs/agents/testing.md`, "Running a suite"), in the
     foreground, and no whole suite beyond what "Test economy" in that file
     allows. On the final head, run the PR body's `Test plan:` line
-    (pr-protocol, "The PR plan"). Start no subagent that inherits this brief (Claude Code:
-    `fork`); research with a read-only one (Claude Code: `Explore`).
+    (pr-protocol, "The PR plan"). Start no subagent that inherits this brief or
+    your context; research only with a read-only one.
 
     [CONTEXT: where this fits, dependencies — 2-3 lines max]
 
@@ -54,3 +55,4 @@ Dispatch as a seat (pr-protocol `references/harness.md`, "Seats and reads"):
 - [WORKERS]: lower while other seats run suites.
 - [RESET_TIME]: the reset fixed at Setup, unchanged until a 429 moves it.
 - [SKILL_FILE]: the pr-implementer SKILL.md path on this machine.
+- [LOADER_LINE]: the brief's loader line, as your runbook's `OP|start-seat` gives it (`--launched-by pr-coordinator`).

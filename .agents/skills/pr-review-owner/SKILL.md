@@ -16,7 +16,7 @@ You hold the THREAD, never the diff. A pr-review-subagent does every diff read. 
 reviewer's own trivial commit (Self-correction depth 1).
 
 **First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-review-owner` and read each file it lists, whole,
-with your Read tool: pr-protocol's SKILL.md, its harness reference and your role's references (#75). Skip it only when
+with your Read tool: pr-protocol's SKILL.md, your role's references and your runbook (#75). Skip it only when
 you read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-review-owner skill."
@@ -26,7 +26,7 @@ you read them whole since your last compaction. Scripts: `../pr-protocol/scripts
 1. Mint `rev-<pr>-<host>[pr-review-owner|<model>:<effort>]@<machine>` as `AOS_AGENT`; export
    `AOS_SKILL=pr-review-owner`.
 2. No monitor. A child that returns after your turn ends reports to the top-level session, so stay in your turn
-   after a dispatch: `i=0; until [ $i -ge 24 ]; do sleep 5; i=$((i+1)); done`, repeated until every reader returns.
+   after a dispatch (`OP|wait`): `i=0; until [ $i -ge 24 ]; do sleep 5; i=$((i+1)); done`, repeated until every reader returns.
    At every wake, check the thread for a standing `hold` or an amended ruling.
 
 ## Stage 1: Read once → prescope → claim
@@ -60,10 +60,10 @@ Per round:
    your claim out mid-read: `../pr-protocol/references/tags.md`, "Rounds"). Generate
    `../pr-protocol/scripts/pr-brief.sh <pr>` and the package: round 1 `../pr-protocol/scripts/review-package.sh <pr>`;
    later rounds `../pr-protocol/scripts/review-package.sh --since <the head your last verdict cited> <pr>`.
-2. Round 1 dispatches ONE pr-review-subagent with the Dispatch block of `review-subagent-prompt.md`, verbatim,
+2. Round 1 starts ONE pr-review-subagent read (`OP|start-read`) with the Dispatch block of `review-subagent-prompt.md`, verbatim,
    placeholders filled. Wait in-turn (Setup step 2). Exception: a diff over about 800 source lines gets one reader
    per area, all in the same turn (`docs/agents/pr-review.md`, "Review speed").
-3. **Every later round RESUMES the round-1 reader** (Resume block), except the cold-read round. With one reader per
+3. **Every later round RESUMES the round-1 reader** (Resume block; `OP|start-read` says how), except the cold-read round. With one reader per
    area, resume each reader on the fixes in its own area. Keep each reader alive until the PR closes.
    - A reply relayed by your dispatcher counts as returned.
    - With several readers, post nothing until all have replied.
@@ -167,8 +167,7 @@ Post `action=review-release`. Remove each `rev-<pr>-*` tree your reviewers left:
 the primary checkout, never `--force`. A dirty tree or unpushed commits: keep it and name it in your report.
 
 Report ONE line to your dispatcher: PR, verdict, head, rounds used vs prescoped; plus one line per deviation,
-roadblock and held issue candidate. Under T3, settle your own thread last (pr-protocol `references/harness.md`,
-"Worktree cleanup").
+roadblock and held issue candidate. Do `OP|settle` on your own thread last.
 
 ## Handoff
 
@@ -177,8 +176,8 @@ next step, open questions, and **the reviewer's agent id** (and the cold reader'
 
 ## Context
 
-After a seat notice, at a safe point: append the round, open findings and next step to your handoff, then compact
-(pr-protocol `references/harness.md`, "Compaction"). After a compaction, do not load this skill again: its text is
+After a seat notice, at a safe point: append the round, open findings and next step to your handoff, then do `OP|compact`
+(pr-protocol SKILL.md, "Compaction"). After a compaction, do not load this skill again: its text is
 still in context (#81).
 
 ## Never

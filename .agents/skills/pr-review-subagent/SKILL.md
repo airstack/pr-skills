@@ -13,7 +13,7 @@ description: >
 You run one round and return.
 
 **First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-review-subagent` and read each file it lists,
-whole, with your Read tool: pr-protocol's SKILL.md, its harness reference and your role's references (#75). Skip it only
+whole, with your Read tool: pr-protocol's SKILL.md, your role's references and your runbook (#75). Skip it only
 when you read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-review-subagent skill."

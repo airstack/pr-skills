@@ -11,8 +11,8 @@ append to the Log.
 ```md
 ## State
 signature: <your signature>
-thread: <$T3CODE_THREAD_ID>
-session: <$CLAUDE_CODE_SESSION_ID>
+thread: <your thread id>
+session: <your session id>
 project: <the T3 projectId of your thread>
 switch: <scheduledTaskId of the dead-man's switch>
 board: #<n>
@@ -39,7 +39,7 @@ At rotation, move the Log to `director-<old board>.md` and keep the State block.
 ## The watch
 
 `board.py watch` exits when something you act on changes, and beats the board for you. Its lines:
-`../pr-protocol/scripts/board_watch.py` header. Arm it in the background, `timeout` 3300000 ms:
+`../pr-protocol/scripts/board_watch.py` header. Arm it with `OP|background`, at a 55-minute timeout (3300000 ms):
 
 ```sh
 S=.agents/skills/pr-protocol/scripts
@@ -47,19 +47,18 @@ AOS_AGENT='<signature>' AOS_SKILL=pr-director $S/board.py watch --max-m 45
 ```
 
 - One watch at a time: a second exits `WATCH-BUSY`. At Resume, arm with `--takeover`.
-- To stop it: `TaskStop` on its task, or `board.py watch --takeover` then `TaskStop`.
+- To stop it: stop its background task (`OP|background`), or `board.py watch --takeover` and then stop it.
 - It never acks.
 
 ## The dead-man's switch
 
-One T3 scheduled task checks that the watch still runs:
+One scheduled task checks that the watch still runs (`OP|schedule`):
 
-1. Call `list_scheduled_tasks`. Disable each `Board tick` task bound to this thread: `schedule_task` with its
-   `scheduledTaskId` and `enabled: false`.
+1. List the scheduled tasks. Disable each `Board tick` task bound to this thread.
 2. A `Director switch` task bound to this thread exists: write its id as `switch:`. One bound to another
    thread: disable it.
-3. None: call `schedule_task` with `schedule: {type: "interval", everyMs: 3000000}`,
-   `bindToCurrentThread: true`, `freshSession: false`, title `Director switch`, and this prompt. Put the state
+3. None: create one every 50 minutes (3000000 ms), bound to this thread, not a fresh session, title
+   `Director switch`, with this prompt. Put the state
    file's absolute path and the absolute path of the pr-protocol `scripts/` directory in place of the two
    placeholders. The prompt loads no skill unless the watch is dead:
 
@@ -69,8 +68,7 @@ One T3 scheduled task checks that the watch still runs:
 
    Write the returned id as `switch:`.
 
-To disable it, pass `scheduledTaskId` from `switch:` with `enabled: false`; a call with no id creates a new
-task.
+To disable it, disable the task whose id is in `switch:`. Never create a second one.
 
 ## A fresh session
 
@@ -82,23 +80,21 @@ At a rotation, start a new session in your own thread. Between rotations, compac
 2. Run `../pr-protocol/scripts/aos-prune.py` and put its `PRUNE|summary` line in the Log. Exit 2: put the
    `PRUNE-ERROR` line there and go on.
 3. Write your session report (pr-session-report, with `references/session-report.md`).
-4. Call `schedule_task` with `schedule: {type: "once", runAt: <now + 2 minutes>}`,
-   `bindToCurrentThread: true`, `freshSession: true`, title `Director resume`, prompt
-   `Use the pr-director skill. Resume.`
+4. Schedule one run (`OP|schedule`) at now + 2 minutes, bound to this thread, in a fresh session, title
+   `Director resume`, prompt `Use the pr-director skill. Resume.`
 5. End the wake.
 
 ## Launch templates
 
-Launch every thread seat with `t3_thread_launch`: `modelSelection` with both `model` (yours unless the Plan names
-another) and `instanceId` (e.g. `claudeAgent`); a `clientRequestId`; model and effort in the message too;
-`workspaceStrategy` unset. Record it under `launched:`.
+Launch every thread seat as a top-level seat (`OP|start-seat`): the model (yours unless the Plan names another)
+and its effort, named in the message too. Record it under `launched:`.
 
 Take each title from `board.py title` (`TITLE|mode=<m>|<title>`: everything after the second `|`). With
-`mode=generate`, add `regen` to the entry; once that seat has answered, `t3_thread_update` with
-`action: regenerate_title` and its `threadId`, then drop `regen`.
+`mode=generate`, add `regen` to the entry; once that seat has answered, regenerate its title (`OP|start-seat`,
+"Titles"), then drop `regen`.
 
-Every seat brief opens with `Use the <role> skill.`, a one-off run or probe seat too (pr-protocol
-`references/harness.md`, "Seats and reads").
+Every seat brief opens with `Use the <role> skill.`, a one-off run or probe seat too (pr-protocol SKILL.md, "Seat
+briefs").
 
 - **Coordinator**, title from `board.py title coordinator --lane <x>`:
 
@@ -121,26 +117,24 @@ Every seat brief opens with `Use the <role> skill.`, a one-off run or probe seat
 
 ## Dead seats
 
-Dead = `t3_thread_list` shows `settled`, `failed` or `cancelled` (a missing id may be in another project:
-pass `projectId`). Clear it: `aos-tag.sh <board> stand-down --lane <x> --body-file <f>` under your own
+Dead = its thread is settled, failed or cancelled (`OP|message-seat`, read a seat's thread). Clear it: `aos-tag.sh <board> stand-down --lane <x> --body-file <f>` under your own
 signature, naming the dead thread.
 
 ## Designs
 
-A designer is your child seat (pr-protocol `references/harness.md`, "Seats and reads"): no launch template, no
+A designer is your child seat (`OP|start-seat`): no launch template, no
 `launched:` entry, no settle. The budget counts each `designers:` entry. Each answer arrives as a wake. It posts
 `design-done` on the board and also returns it: act on the first, and ignore the second.
 
-1. **Launch.** Under T3: `delegate_task`, `mode: async`, `role: design`, `isolation: worktree`, Opus at effort
-   `medium` in `target`, `title` from `board.py title designer --issue <n>` (everything after the second `|`).
-   Elsewhere: the harness's agent tool, in the background. Brief: "Use the pr-designer
+1. **Launch** a child seat (`OP|start-seat`): role design, in a worktree of its own, Opus at effort `medium`,
+   title from `board.py title designer --issue <n>` (everything after the second `|`). Brief: "Use the pr-designer
    skill on issue #<n> as the director's child seat. Board: #<b>. Model: opus, effort medium. Return the draft
    and stop." Record its task id and thread id under `designers:` as `drafting`.
 2. **Council or not.** On the draft, decide the council and its size:
    - None: a small change, or one the record already settled. Review the draft yourself.
    - One member: one contract or gate.
    - Three members: a new surface, a contract change, a security gate, or a spec PR.
-3. **Council.** Send the draft to read-only `Plan` subagents, all in one message, in the foreground, each on a
+3. **Council.** Send the draft to read-only council reads (`OP|start-read`), all at once, each on a
    different model the harness offers, effort `high` or lower (never `xhigh`). Same brief for each: the
    draft; the gates and contracts it crosses; "grep each new name across the source and the contracts for
    meanings it already has"; and "accept, change, or reject the recommendation, and why? Could any name or
@@ -148,8 +142,7 @@ A designer is your child seat (pr-protocol `references/harness.md`, "Seats and r
    are the decision. No majority: send the designer back to revise once, and rerun. Still none: **For the
    owner**.
 4. **Fold in.** Send the votes (or your review) to the designer: "Fold these in, post the decision, and post
-   `design-done`." Under T3: `t3_thread_send` to its thread, `mode: auto`. Elsewhere: the harness's message
-   tool. Record `folding`, and the new task id when the send returns one (a send to a finished child does).
+   `design-done`." (`OP|message-seat`). Record `folding`, and the new task id when the send returns one (a send to a finished child does).
 5. **Review the record.** On `design-done`, give the record to a `check` reader, or read it yourself when
    short (never a code diff). It must name the problem, the decision, the rejected options, and the review
    (the council's vote, `reviewed by director`, or "settled by <source>"). Then:
@@ -161,7 +154,7 @@ A designer is your child seat (pr-protocol `references/harness.md`, "Seats and r
    On accept, drop its `designers:` entry. A dead designer ("Dead seats"): drop the entry and launch a new one
    with the record so far.
 
-Settling seats (`t3_thread_organize`, `action: settle`, its `threadId`):
+Settling seats (`OP|settle`, another seat's thread):
 
 - When an adopter's PR merges, mark it `done`, and settle once its session report is written:
   `aos-reports.py has --thread <id>`. Exit 1, and `aos-reports.py required --role pr-coordinator` says

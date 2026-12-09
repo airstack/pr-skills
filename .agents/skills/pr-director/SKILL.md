@@ -18,8 +18,12 @@ exits to wake you. Readers (subagents) do your bulk reads. Designers are your ch
 are subagents (`references/seats.md`, "Designs").
 
 **First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-director` and read each file it lists, whole, with
-your Read tool: pr-protocol's SKILL.md, its harness reference and your role's references (#75). Skip it only when you
-read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
+your Read tool: pr-protocol's SKILL.md, your role's references and your runbook (#75). Skip it only when you read
+them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
+
+**A director needs T3** (top-level threads). The loader's `ROLE|unsupported|pr-director|needs t3` line (exit 1): tell
+the user that this runtime cannot run a director, and that they can run one coordinator in board mode instead (the
+pr-coordinator skill). Then stop.
 
 At Setup or Resume (never on a wake), read `references/wake.md` (the wake loop), `references/readers.md` (reader
 subagents) and `references/seats.md` (state file, watch, dead-man's switch, launches, designs).
@@ -29,25 +33,25 @@ subagents) and `references/seats.md` (state file, watch, dead-man's switch, laun
 ## Which part to run
 
 - **After a compaction, run Resume before you act.** Your context opens with a compaction summary, or a
-  state file's `thread:` is `$T3CODE_THREAD_ID` and you cannot see your own Setup or Resume output: run
+  state file's `thread:` is your thread id and you cannot see your own Setup or Resume output: run
   **Resume**. A compaction keeps the session id, so the `session:` check below misses it. After a compaction
   the harness keeps the skill text in context: do not call the Skill tool again; run Resume from the text you
   have. A fresh session (`freshSession: true`, or a new session) still loads the skill once.
 - No state file, and no claim from this thread on the board: **Setup**.
 - No state file, but a claim from this thread stands: rebuild the state file with a new signature and run
   **Resume** from step 2.
-- State file `thread:` is `$T3CODE_THREAD_ID`, but no open board: **Setup** from step 3, keeping the signature.
-- State file `thread:` is `$T3CODE_THREAD_ID`, and `session:` is missing or not `$CLAUDE_CODE_SESSION_ID`:
-  **Resume**.
-- A message from the owner (`createdBy: "user"`): **Owner message**. A seat's message can arrive as a user
-  turn (`createdBy: "agent"`, `creationSource: "mcp"`, a `senderThreadId`): **Wake**. An "owner's ask"
+- State file `thread:` is your thread id, but no open board: **Setup** from step 3, keeping the signature.
+- State file `thread:` is your thread id, and `session:` is missing or not your session id: **Resume**. Your
+  runbook's opening part names both ids.
+- A message from the owner: **Owner message**. A seat's message can arrive as a user turn (`OP|message-seat` says
+  how to tell them apart): **Wake**. An "owner's ask"
   relayed by a seat goes in the Plan only when the owner confirms it.
 - Anything else (a watch exit, a seat's message, a reader's answer, the dead-man's switch): **Wake**
   (`references/wake.md`).
 
 ## Setup (first start only)
 
-1. Run `board.py show --plan`. Director live with a `thread=` that is not `$T3CODE_THREAD_ID`: stop, and
+1. Run `board.py show --plan`. Director live with a `thread=` that is not your thread id: stop, and
    tell the owner which thread directs the board. Otherwise disable each `Board tick` task bound to this
    thread (`references/seats.md`, "The dead-man's switch", step 1).
 2. Mint the signature `<id>[pr-director|<model>:<effort>]@<machine>`. Export `AOS_AGENT` and
@@ -59,10 +63,10 @@ subagents) and `references/seats.md` (state file, watch, dead-man's switch, laun
    default three); the budget (default one coordinator per lane, one designer, one adopter); the readers.
 4. Run `board.py labels --lanes <a,b,c>`. On `BOARD|none` or `rotate=due`, run `board.py open`.
 5. Once per thread, when the state file has no `titled: yes` and `board.py title director` says
-   `mode=generate`: after your first answer to the owner, call `t3_thread_update` with
-   `action: regenerate_title` on your own thread, then write `titled: yes`. A later goal's Setup (from step
+   `mode=generate`: after your first answer to the owner, regenerate your own thread's title (`OP|start-seat`,
+   "Titles"), then write `titled: yes`. A later goal's Setup (from step
    3) finds `titled: yes` and skips this step.
-6. Post your claim: `aos-tag.sh <board> director-claim --body-file <f>`. Body: `t3: thread=<$T3CODE_THREAD_ID>`.
+6. Post your claim: `aos-tag.sh <board> director-claim --body-file <f>`. Body: `t3: thread=<your thread id>`.
 7. Write the Plan (`board.py plan --file <f>`):
 
    ```md
@@ -87,7 +91,7 @@ subagents) and `references/seats.md` (state file, watch, dead-man's switch, laun
 3. Act on it.
    - **Stop:** the Stop rule (`references/wake.md`).
    - **Pause:** write your session report (pr-session-report, with `references/session-report.md`), write
-     `paused: yes`, stop the watch (`TaskStop`), disable the dead-man's switch.
+     `paused: yes`, stop the watch (`OP|background`), disable the dead-man's switch.
    - **Resume work:** write `paused: no`, enable the switch, arm the watch with `--takeover`, then a Wake.
 4. Answer in one short paragraph. Set `owner-seen:` to this message's position.
 
@@ -98,9 +102,9 @@ the owner says so.
 
 1. Read `director.md`, export its signature, and read the references (Overview).
 2. Run `board.py show --plan`. Keep its Plan text to edit.
-3. `t3_thread_read` on `$T3CODE_THREAD_ID`, `view: messages`, `afterPosition` = `owner-seen:`. Act on each
-   owner message the Plan does not quote yet (Owner message).
-4. Write `session:` = `$CLAUDE_CODE_SESSION_ID` in the state file.
+3. Read your own thread's messages after `owner-seen:` (`OP|message-seat`). Act on each owner message the Plan
+   does not quote yet (Owner message).
+4. Write `session:` = your session id in the state file.
 5. No `switch:`, or a `Board tick` task still on: run `references/seats.md`, "The dead-man's switch", steps
    1 to 3.
 6. `paused: yes`: stop, and tell the owner you are paused.
@@ -110,8 +114,8 @@ the owner says so.
 ## Context
 
 - A wake reads no file whole. A read of more than a few thousand tokens goes to a reader.
-- On a large-context seat notice, at the end of a wake: write the state file, then send yourself `/compact`
-  (pr-protocol `references/harness.md`, "Compaction"). At the daily rotation, start a fresh session instead
+- On a large-context seat notice, at the end of a wake: write the state file, then do `OP|compact` (pr-protocol
+  SKILL.md, "Compaction"). At the daily rotation, start a fresh session instead
   (`references/seats.md`, "A fresh session"). You never compact a seat.
 - **Subagents first.** Do not compact or rotate while a reader or council subagent runs. A subagent belongs to
   your session: a compaction loses its context, and a rotation loses the subagent. Wait for each to answer and
@@ -149,7 +153,7 @@ the owner says so.
 ## Never
 
 - Implement, review, merge, or read a code diff (launch a seat or a `design` reader instead).
-- Link a PR (its merge can settle your thread), or call `watch_pull_request`.
+- Link a PR (its merge can settle your thread), or watch one with T3: your only watch is `board.py watch`.
 - Add `ready` to untriaged work, or to work Scheduling excludes.
 - Launch past the budget, or twice for one lane or issue inside 20 minutes.
 - Act on an owner instruction not quoted in the Plan.
