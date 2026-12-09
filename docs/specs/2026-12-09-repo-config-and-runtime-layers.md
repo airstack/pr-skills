@@ -359,10 +359,36 @@ release page text from the tag's `CHANGELOG.md` section, not the tag message. Th
 
 ### Operations, not tools
 
-Skill prose names operations. Only runbook files name tools, env vars or harness features:
+Skill prose names operations. Only runbook files name tools, env vars or harness features. The operations:
 
 `start-seat` · `start-read` · `message-seat` · `stop-seat` · `background` · `wait` · `watch-pr` · `compact` ·
 `link-pr` · `settle` · `schedule` · `discover` · `smoke-test`
+
+**The form.** Skill text always writes an operation as `OP|<name>`, in backticks: "Mark the PR ready, then do
+`OP|watch-pr` on it." Never a bare name. Reasons:
+
+- It cannot collide. No skill, plugin skill (`plugin:skill`), slash command or tool name can hold `|`. A bare
+  `watch-pr` could match a skill a user or repo installs, and a model could call that skill instead.
+- Agents already read `PREFIX|` text as protocol to look up, not a thing to call: the scripts print `READ|`, `PICK|`,
+  `SETUP|`.
+- The runbook heading is the same text (`## OP|watch-pr`), so a search for what the model saw finds the section.
+
+Forms not chosen: `op:x` and `aos:x` (the plugin-skill shape), `/x` (a slash command), `@x` (a mention or file),
+`op.x` (a dotted tool name), `{{OP_X}}` (looks like a doc token that an install replaces).
+
+**The rule**, near the top of pr-protocol `SKILL.md`:
+
+> `OP|<name>` is an operation. Do it exactly as the runbook section `## OP|<name>` says. It is never a skill, command
+> or tool with a similar name. If your runbook has no such section, read the runbook again (check for
+> `RUNBOOK|end`). If the section is still missing, stop and say so.
+
+The runbook section names the real tool, so the model gets the mapping from the runbook and never guesses it from
+the name. For example, in `t3.md`:
+
+```md
+## OP|watch-pr
+Call the T3 tool `watch_pull_request` with the PR URL. Then end your turn. T3 wakes you on reviews, checks and merge.
+```
 
 `discover` and `smoke-test` serve only `/pr-setup-machine`. They are operations because they need runtime tools
 (T3's capability list, a T3 child, a harness subagent tool). So the setup skill stays free of tool names, like every
@@ -370,7 +396,7 @@ other skill.
 
 The Roles table in pr-protocol `SKILL.md` gains an **ops** column: the operations each role uses.
 
-`start-seat` in every runbook puts the loader command with `--launched-by <launcher role>` in the seat's brief (see
+`OP|start-seat` in every runbook puts the loader command with `--launched-by <launcher role>` in the seat's brief (see
 "`aos-setup.py check`").
 
 ### Runbook pieces
@@ -385,7 +411,7 @@ pr-protocol/runtime/
   t3.md            # overlay: T3 Code
 ```
 
-Each file has one `## op: <name>` section per operation it supports. For each operation the role uses, the loader
+Each file has one `## OP|<name>` section per operation it supports. For each operation the role uses, the loader
 takes:
 
 1. the `t3.md` section, when T3 is on and the file has one; else
@@ -456,7 +482,7 @@ READ|done|files=3
 |---|---|
 | Skills directory | In scope. `install.md` gets one row per harness: the path where it finds skills (Claude Code: the `.claude/skills` link). The implementation confirms the path for Codex, Grok Build and Antigravity. A harness with no row: `install.md` says to point it at `.agents/skills` by hand. |
 | Hooks (`.claude/settings.json`) | Claude Code only. Hooks stay optional. Other harnesses run without them. |
-| Auto-compact (`aos-seat-hook.py`, `/compact`) | Claude Code only. In other harnesses the `compact` operation section says how to compact, or `UNSUPPORTED`. |
+| Auto-compact (`aos-seat-hook.py`, `/compact`) | Claude Code only. In other harnesses the `OP|compact` section says how to compact, or `UNSUPPORTED`. |
 | Session analysis (pr-session-analyze) | Claude Code transcripts only, out of scope. The skill says so, and prints `ANALYZE|unsupported|<harness>` for another harness. |
 
 ## 5. Repo policy and machine capabilities
@@ -610,7 +636,7 @@ T3 does not show base URLs, so `/pr-setup-machine` asks which instances go throu
 
 ### `aos-models.py pick <role>`
 
-Prints the routes to start. `pick` chooses the route. The runbook's `start-seat` or `start-read` section says how to
+Prints the routes to start. `pick` chooses the route. The runbook's `OP|start-seat` or `OP|start-read` section says how to
 start it.
 
 ```
@@ -645,11 +671,11 @@ fields. Act on `NOTE|` and `GAP|` lines as the runbook says. Never choose a mode
       routes to an avoided harness.
    2. Order them: `via` first, then the seat's own instance, then the rest.
    3. A **seat** always gets `PICK|t3`, even on the caller's own instance and model: a subagent ends with its parent
-      and has no thread for `message-seat` or `watch-pr`.
+      and has no thread for `OP|message-seat` or `OP|watch-pr`.
    4. A **read** whose first route is the caller's own instance and model gets `PICK|harness` (cheaper, keeps the
       cache). Else `PICK|t3`.
    5. Without T3: look in `harnessModels` for the current harness. Found: `PICK|harness`, for a seat too. The
-      runbook's `start-seat` then says "a background subagent; it ends with this session" (see "Roles a runtime
+      runbook's `OP|start-seat` then says "a background subagent; it ends with this session" (see "Roles a runtime
       cannot serve").
 2. A model with no route but an approval: the approved model, plus a `NOTE|`.
 3. A model with no route and no approval: `GAP|`.
@@ -715,7 +741,7 @@ Runs inside the loader. No MCP. It prints one `SETUP|` line per true state. A st
   which does not block.
 - Tools read the current schema and the one before it. A new optional field makes a file `stale`, never `broken`.
 - Only `check`, in a session the owner started, can stop work. `pick` never stops a running seat.
-- **"A session the owner started"** is one whose loader command has no `--launched-by <role>`. Every `start-seat`
+- **"A session the owner started"** is one whose loader command has no `--launched-by <role>`. Every `OP|start-seat`
   section puts that flag in the brief's loader command. So the coordinators a director launches after a `/pr-setup`
   PR merges do not stop: the director already passed this check, or stopped at it. The flag only skips a setup
   prompt. It grants nothing.
@@ -735,12 +761,12 @@ Runs inside the loader. No MCP. It prints one `SETUP|` line per true state. A st
 **`/pr-setup-machine`** (this machine, never committed):
 
 1. No `config.json`: stop and say "Run `/pr-setup` first". The owner may answer "use the built-in policy" instead.
-2. Run the `discover` operation from its runbook. The T3 section: the capability list (the short list, then one
+2. Do `OP|discover` (from its runbook). The T3 section: the capability list (the short list, then one
    search per model the policy names, because the short list leaves models out). Each harness section: its list
    command, if it has one (for example `grok models`).
 3. Ask which instances this repo may use, and which go through a proxy.
 4. Walk each gap: approve a substitute, or leave it to ask every time.
-5. Smoke test, required: run the `smoke-test` operation once per chosen route, at the lowest effort, with a
+5. Smoke test, required: do `OP|smoke-test` once per chosen route, at the lowest effort, with a
    "reply OK" task. Also once per route in `unusable`. The runbook sections say:
    - **T3** (the main path): a T3 child that the caller waits for, with the route's instance, model id and options.
      A pass is status `completed` with the reply. A failure is status `failed`, and its summary holds the reason (for
@@ -780,7 +806,10 @@ Indicative numbers from one consumer fleet over 24 hours:
 1. **Tool-name guard.** No `SKILL.md` or role reference names `delegate_task`, `t3_`, `TaskStop`, `Monitor`,
    `T3CODE` or `CLAUDE_CODE_SESSION_ID` (pr-director uses it today). For the Claude Code subagent tool it matches only
    `` `Agent` `` and `Agent tool`, because a bare "Agent" is normal prose. Only `runtime/*.md` may name them.
-2. **Repo-command guard.** No skill text tells a seat to **run** a command that only one consumer repo has (a
+2. **Operation form.** Every `OP|<name>` in skill text names a known operation and has a section in `generic.md`. No
+   runtime file has a section for an unknown operation. No skill text writes an operation name bare in a code span
+   (`` `watch-pr` `` without `OP|`).
+3. **Repo-command guard.** No skill text tells a seat to **run** a command that only one consumer repo has (a
    `just` recipe, `pnpm …`, `vitest …`, a repo script). Scripts must not **call** one either; the `AOS_*_CMD` keys
    carry such commands. The guard looks at commands to run: code spans and code blocks in skill text that start a
    command line, and `subprocess`/shell calls in scripts. It does not match tool names in prose. Allow-list, each with
@@ -788,21 +817,22 @@ Indicative numbers from one consumer fleet over 24 hours:
    in pr-session-analyze, the output format in `pr-merger/SKILL.md`), and the `AOS_*_CMD` defaults. The
    literal-reference test (part 2) catches paths only. This guard keeps the release-blocker cleanup (see "Rollout")
    from coming back.
-3. **Matrix.** Every role × each harness (and `unknown`) × T3 on and off × each `check` state:
+4. **Matrix.** Every role × each harness (and `unknown`) × T3 on and off × each `check` state:
    - loader stdout under 4 KB;
    - the runbook within Read limits and ending in its marker;
    - no operation without a section or a named fallback;
+   - the role's **ops** column, the `OP|` uses in that role's skill text, and the sections in its runbook all match;
    - no other vendor's model name in a no-T3 Claude Code runbook;
    - `pick` always prints at least one `PICK|` or `GAP|` line, and always exits 0;
    - a seat role under T3 never gets `PICK|harness`.
-4. **Literal references** (part 2).
-5. **Tokens.** Every token in the skills is in the token list. A render with fixture values leaves no `{{AOS_DOC_`.
+5. **Literal references** (part 2).
+6. **Tokens.** Every token in the skills is in the token list. A render with fixture values leaves no `{{AOS_DOC_`.
    Render-then-merge keeps a local edit and does not flag token lines. `unrender` restores two keys that share one
    file. `unrender` refuses a line whose upstream text changed.
-6. **Migrations.** Each part on a fixture repo with the old layout, run from a worktree: applied once, a no-op the
+7. **Migrations.** Each part on a fixture repo with the old layout, run from a worktree: applied once, a no-op the
    second time, and no gitignored file deleted in the primary checkout. A second fixture "teammate" clone that pulls
    the update PR: its loader applies the machine part, and `.aos/` stays ignored.
-7. **Update flow.** `plan`, `run` and `bootstrap` against a fixture upstream with two tags, with a stop at each step.
+8. **Update flow.** `plan`, `run` and `bootstrap` against a fixture upstream with two tags, with a stop at each step.
 
 ## Rollout
 
@@ -813,7 +843,7 @@ One issue per part. One PR may carry several. No tag until all have landed.
 | 1 (#86) | Config directory and migrations framework (`0001`) | — |
 | 2 (#87) | Doc tokens, render-then-merge, the reference test, `0002`, the rule in README, CONTRIBUTING and AGENTS | 1 |
 | 3 (#88) | Update flow: `plan`, `run`, `check`, `render`, `unrender`, `bootstrap`, repo commands, `CHANGELOG.md`, `MIGRATION.md` | 1, 2 |
-| 4 (#89) | Runtime layer: operations, runbook pieces, `harness.md` split, loader file output, guards | — |
+| 4 (#89) | Runtime layer: operations in the `OP|<name>` form, runbook pieces, `harness.md` split, loader file output, guards | — |
 | 5 (#90) | Repo policy and machine capabilities: `config.json`, `config.local.json`, `pick`, `explain`, `approve`, `avoid`, `check`, `/pr-setup`, `/pr-setup-machine` | 1, 4 |
 | 6 (#91) | Reads through `pick` | 4, 5 |
 | 7 (#93) | Release blocker: remove consumer-repo commands and names from the skills (`prune-worktrees` becomes an `AOS_*_CMD` key with a fixed output line; heavy-run patterns come from `AOS_HEAVY_RECIPES`), plus the repo-command guard | 4 |
