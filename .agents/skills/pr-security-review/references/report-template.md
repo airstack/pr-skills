@@ -1,6 +1,6 @@
 # The report
 
-File: `<YYYY-MM-DD>-<scope>.md` (UTC review day) in the reports directory (`docs/agents/pr-security.md`, "Reports").
+File: `<YYYY-MM-DD>-<scope>.md` (UTC review day) in the reports directory ({{AOS_DOC_PR_SECURITY}}, "Reports").
 
 ## Template
 
@@ -60,7 +60,7 @@ what must not ship before a fix.>
 
 ## Ids
 
-- A reviewer's file: `<letter>-n` (`docs/agents/pr-security.md`, "Reviewers").
+- A reviewer's file: `<letter>-n` ({{AOS_DOC_PR_SECURITY}}, "Reviewers").
 - The merged report: `S-n`, in table order. "Found by" keeps the reviewers' ids.
 - An id never changes after the report merges. A later report cites `<date> S-4`.
 

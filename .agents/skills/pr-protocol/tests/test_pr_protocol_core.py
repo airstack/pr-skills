@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,7 @@ REPO = Path(subprocess.run(["git", "-C", str(SKILL), "rev-parse", "--show-toplev
 CORE = SKILL / "SKILL.md"
 INSTALL = SKILL / "references" / "install.md"
 # Every seat reads the whole core; a reader that stops early must still meet the contents line.
-MAX_BODY_LINES = 150
+MAX_BODY_LINES = 153  # 150, plus the doc-token rule (#87)
 CONTENTS_WITHIN = 15
 
 
@@ -44,9 +45,15 @@ def test_every_reference_the_roles_table_names_exists():
     assert not missing, missing
 
 
-# Backticks are optional: a bare `AGENTS.md, "<heading>"` is a cite a port must satisfy too.
-CITE = re.compile(r'`?((?:docs/[\w/.-]+|AGENTS)\.md)`?(?:, "([^"]+)")?')
-ROW = re.compile(r'^\| `([^`]+)` \| ([^|]+?) \|', re.M)
+# A doc cite is a token, then an optional literal section: `{{AOS_DOC_TESTING}}, "Which command"` (#87).
+CITE = re.compile(r'\{\{(AOS_DOC_[A-Z_]+)\}\}(?:, "([^"]+)")?')
+ROW = re.compile(r'^\| `(AOS_DOC_[A-Z_]+)` \| ([^|]+?) \|', re.M)
+CITE_TABLE = "## Write the docs the skills cite"
+
+
+def _installed() -> bool:
+    """A target repo renders the tokens at install, so its skills hold none: these checks are upstream's."""
+    return any((REPO / p).is_file() for p in (".aos-pr-skills/config/pr-skills.lock", ".aos-pr-skills.lock"))
 
 
 def _cites() -> dict[tuple[str, str | None], set[str]]:
@@ -61,28 +68,39 @@ def _cites() -> dict[tuple[str, str | None], set[str]]:
 
 
 def _install_rows() -> set[tuple[str, str | None]]:
-    rows = {(f, None if sec == "—" else sec) for f, sec in ROW.findall(INSTALL.read_text(encoding="utf-8"))}
-    return {r for r in rows if r[0].endswith(".md")}
+    table = INSTALL.read_text(encoding="utf-8").split(CITE_TABLE, 1)[1].split("\n## ", 1)[0]
+    return {(k, None if sec == "—" else sec) for k, sec in ROW.findall(table)}
 
 
 def test_every_doc_cite_in_the_skills_has_an_install_row():
+    if _installed():
+        pytest.skip("the installed skills are rendered: upstream runs this")
     cites, rows = _cites(), _install_rows()
     assert len(cites) >= 10 and len(rows) >= 10, (cites, rows)
-    missing = {f"{f}, {sec!r}": sorted(where) for (f, sec), where in cites.items() if (f, sec) not in rows}
+    missing = {f"{k}, {sec!r}": sorted(where) for (k, sec), where in cites.items() if (k, sec) not in rows}
     assert not missing, f"add a row to pr-protocol/references/install.md: {missing}"
+    # A row may name a section that a cite lists second (`{{AOS_DOC_X}}, "A" and "B"`): match rows by key.
+    unused = sorted({k for k, _ in rows} - {k for k, _ in cites})
+    assert not unused, f"no token in the skills names these install.md keys; drop their rows: {unused}"
 
 
 @pytest.mark.consumer
 def test_every_install_row_names_a_heading_this_repo_has():
+    sys.path.insert(0, str(SKILL / "scripts"))
+    import aos_tokens
+
     rows = _install_rows()
     assert rows, "install.md lists no docs; this test has gone blind"
+    config = _repo_config(REPO / ".aos-pr-skills" / "config" / "pr-skills.env")
     absent = []
-    for f, sec in sorted(rows, key=str):
+    for key, sec in sorted(rows, key=str):
+        f, own = aos_tokens.split(aos_tokens.value(key, config))
+        sec = sec or own
         path = REPO / f
         if not path.is_file():
-            absent.append(f)
-        elif sec and not re.search(rf"^#+ {re.escape(sec)}$", path.read_text(encoding="utf-8"), re.M):
-            absent.append(f"{f}, {sec!r}")
+            absent.append(f"{key}: {f}")
+        elif sec and not aos_tokens.heading(path.read_text(encoding="utf-8"), sec):
+            absent.append(f"{key}: {f}, {sec!r}")
     assert not absent, absent
 
 
