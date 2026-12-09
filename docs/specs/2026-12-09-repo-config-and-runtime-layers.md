@@ -2,7 +2,7 @@
 
 **Status:** Draft
 
-**Issues:** filled in when filed (one per part, see "Rollout").
+**Issues:** #86 (part 1), #87 (part 2), #88 (part 3), #89 (part 4), #90 (part 5), #91 (reads).
 
 ## Summary
 
@@ -667,12 +667,12 @@ One issue per part. One PR may carry several. No tag until all have landed.
 
 | # | Part | Depends on |
 |---|---|---|
-| 1 | Config directory and migrations framework (`0001`) | — |
-| 2 | Doc tokens, render-then-merge, the reference test, `0002`, the rule in README, CONTRIBUTING and AGENTS | 1 |
-| 3 | Update flow: `plan`, `run`, `check`, `render`, `unrender`, `bootstrap`, repo commands, `CHANGELOG.md`, `MIGRATION.md` | 1, 2 |
-| 4 | Runtime layer: operations, runbook pieces, `harness.md` split, loader file output, guards | — |
-| 5 | Repo policy and machine capabilities: `config.json`, `config.local.json`, `pick`, `explain`, `approve`, `avoid`, `check`, `/pr-setup`, `/pr-setup-machine` | 1, 4 |
-| 6 | Reads through `pick` | 4, 5 |
+| 1 (#86) | Config directory and migrations framework (`0001`) | — |
+| 2 (#87) | Doc tokens, render-then-merge, the reference test, `0002`, the rule in README, CONTRIBUTING and AGENTS | 1 |
+| 3 (#88) | Update flow: `plan`, `run`, `check`, `render`, `unrender`, `bootstrap`, repo commands, `CHANGELOG.md`, `MIGRATION.md` | 1, 2 |
+| 4 (#89) | Runtime layer: operations, runbook pieces, `harness.md` split, loader file output, guards | — |
+| 5 (#90) | Repo policy and machine capabilities: `config.json`, `config.local.json`, `pick`, `explain`, `approve`, `avoid`, `check`, `/pr-setup`, `/pr-setup-machine` | 1, 4 |
+| 6 (#91) | Reads through `pick` | 4, 5 |
 
 **Bootstrap from v0.1.x.** The installed v0.1.x updater copies raw files: it cannot render tokens or run migrations.
 So the first update uses the **new** tag's tool from a temporary clone, as a fresh install does today:
