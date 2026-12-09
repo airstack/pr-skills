@@ -40,7 +40,8 @@ All parts land in one tag. The first update to that tag uses `bootstrap` (see "R
 
 - Any repo layout. A repo keeps its docs where they are.
 - Any harness that can run the skills. A multi-model harness keeps all its models.
-- With T3 Code or without it. Without T3, a session uses its harness's own subagent tool.
+- With T3 Code or without it. T3 is the main path and gets the most care: cross-vendor routes, and seats in their own
+  threads. Without T3, a session uses its harness's own subagent tool, and the skills still work in any harness.
 - Team-shared model choices per repo, with no silent fallback away from them.
 - Terms-of-service control: a repo can refuse routes that reuse one vendor's subscription in another vendor's harness.
 - Weak models make no model or harness choice at run time. They copy fields from one line.
@@ -494,7 +495,8 @@ READ|done|files=3
   `grok`, `antigravity`, `pi`, `opencode`).
 - **`harnessModels`**: the models each harness's own subagent tool can run, for sessions without T3. A harness's
   subagent tool may name models in its own way. Grok Build's `Task` tool takes a `model` slug with the effort in it
-  (`grok-4.7-low`, `gemini-4-neon-high`), and it offers fewer models than `grok models` lists. So each entry records
+  (`grok-4.7-low`, `gemini-4-neon-high`), and it offers fewer models than `grok models` lists. T3 does not use these
+  slugs: a `delegate_task` child takes the bare model id, with the effort as an option. So each entry records
   the slug form and the efforts the tool accepts:
 
   ```jsonc
@@ -505,7 +507,9 @@ READ|done|files=3
   ```
 
 - **Listed is not usable.** A harness or T3 can list a model that the account's plan does not cover. On one Grok Build
-  plan, Claude and Gemini models were listed, but a call failed with "not included in your weekly usage". Only the
+  plan, Claude and Gemini models were listed, but a call failed with "not included in your weekly usage". The same
+  happened through T3: a `delegate_task` child on that instance with `claude-opus-5-5` or `gemini-4-neon` ended
+  `failed` with that summary, and one with `grok-4.7` completed. Only the
   smoke test (see `/pr-setup-machine`) shows what runs. A route that fails it is stored with `"usable": false` and
   its reason, and `pick` never chooses it.
 - **`roleHashes`**: a hash of each role's entry in `config.json` when this file was written. A change to one role drops
@@ -609,7 +613,7 @@ Runs inside the loader. No MCP. It prints one `SETUP|` line per true state. A st
 | `missing-policy` | No `config.json` (with or without a machine file) | Goes on with the built-in policy. One note: "Run `/pr-setup` to set models for this repo." |
 | `policy-changed` | A role's hash differs from `roleHashes` | Goes on. Unmet roles turn into gaps. One note. |
 | `stale` | Discovery older than `AOS_MACHINE_STALE_DAYS` (default 14), or pr-skills newer than the file | Goes on. One note. |
-| `degraded` | An instance in use is disabled, or a dispatch failed on it (`mark-failed`, with an expiry) | Goes on. `pick` skips it until the expiry. One note. |
+| `degraded` | An instance in use is disabled, or a dispatch on it failed (`mark-failed <instance> <model> --reason "<summary>"`, with an expiry). A plan-limit failure marks only that model on that instance. | Goes on. `pick` skips it until the expiry. One note. |
 | `unknown-model` | `config.json` names a model in no catalog and on no instance | Goes on. One note. |
 
 - An update never stops work. Right after an update, a repo has no `config.json`, so the state is `missing-policy`,
@@ -636,9 +640,14 @@ Runs inside the loader. No MCP. It prints one `SETUP|` line per true state. A st
    because the short list leaves models out). Also any harness list command it finds (for example `grok models`).
 3. Ask which instances this repo may use, and which go through a proxy.
 4. Walk each gap: approve a substitute, or leave it to ask every time.
-5. Smoke test, required: one "reply OK" task per chosen route, at the lowest effort. A pass needs the reply and a
-   usage record that names the expected model (for example, `grok -p … --output-format json` reports usage per
-   model). A failure marks the route unusable, with its reason: not in the plan, invalid slug, or disabled.
+5. Smoke test, required: one "reply OK" task per chosen route, at the lowest effort.
+   - **Under T3** (the main path): a `delegate_task` child in `wait` mode with the route's instance, model id and
+     options. A pass is status `completed` with the reply. A failure is status `failed`, and its `summary` holds the
+     reason (for example "Claude Opus 5.5 is not included in your weekly usage…"). T3 returns `executedModel: null`
+     for some drivers, so T3 cannot prove which model ran. The pass rests on the instance accepting the model id.
+   - **Without T3:** the harness's own subagent tool with its slug form. Where the harness reports usage per model
+     (for example `grok -p … --output-format json`), a pass also needs that record to name the expected model.
+   - A failure marks the route unusable, with its reason: not in the plan, invalid model id or slug, or disabled.
 6. Write `config.local.json`, then run `check`.
 
 The director may suggest either skill after a note. It never runs them, because both ask the owner questions. Only
@@ -719,7 +728,7 @@ later update is `aos-skills-update.py run`.
 1. An approval with no time lasts `AOS_APPROVAL_UNTIL` (default `24h`).
 2. `config.local.json` is stale after `AOS_MACHINE_STALE_DAYS` (default `14`).
 3. `AOS_DOC_AGENTS` defaults to `AGENTS.md`. It is the one exception to the default rule.
-4. Grok Build's own subagents can run a chosen model. Its `Task` tool has a `model` parameter. A test with a
+4. Grok Build's own subagents can run a chosen model (without T3). Its `Task` tool has a `model` parameter. A test with a
    `composer-2.5` parent and a `grok-4.7-low` subagent recorded usage for both models. So a Grok Build seat without T3
    can run reads on other models its plan covers. The slug form and the plan limits are in "config.local.json".
 
