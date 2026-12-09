@@ -6,8 +6,8 @@ analyze_fleet.py (the fleet digest). Read-only: it changes no transcript.
 Claude Code keeps one project directory per working directory under
 `~/.claude/projects/` (`CLAUDE_PROJECTS_DIR` overrides it), named by the cwd
 with each `/` and `.` turned into `-`. One repo spans several: the primary
-checkout, each `AOS_WORKTREE_ROOT` tree under it, and each T3 worktree
-(`~/.t3/worktrees/<repo name>/<id>`). A session is `<session-id>.jsonl`; its
+checkout, each `AOS_WORKTREE_ROOT` tree under it, and, under T3, each T3 worktree
+(`<T3 worktree root>/<repo name>/<id>`, from aos_runtime.py). A session is `<session-id>.jsonl`; its
 dispatched subagents are `<session-id>/subagents/agent-<id>.jsonl`, each with
 a `.meta.json` beside it (agentType, description, model).
 
@@ -25,6 +25,8 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+
+import aos_runtime
 
 USAGE = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 # A turn that writes this many cache tokens after a gap past the cache TTL
@@ -72,6 +74,12 @@ def parse_ts(value) -> datetime | None:
     return ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
 
 
+def _t3_prefix(root: Path) -> str:
+    """`<T3 worktree root>/<repo name>/` under T3, else "": T3 trees exist only when T3 runs (aos_runtime.py)."""
+    t3 = aos_runtime.t3_worktree_root()
+    return f"{t3}/{root.resolve().name}/" if t3 else ""
+
+
 def repo_project_dirs(root: Path, worktree_root: str = ".claude/worktrees") -> list[Path]:
     """Every project directory whose sessions ran in this repo's checkouts.
 
@@ -86,12 +94,12 @@ def repo_project_dirs(root: Path, worktree_root: str = ".claude/worktrees") -> l
     real = str(root.resolve())
     own = slug(real)
     trees = own + slug(f"/{worktree_root.strip('/')}/")
-    t3 = slug(f"/.t3/worktrees/{root.resolve().name}/")
+    t3 = _t3_prefix(root)
     out = []
     for d in sorted(base.iterdir()):
         if not d.is_dir():
             continue
-        if d.name == own or d.name.startswith(trees) or t3 in d.name:
+        if d.name == own or d.name.startswith(trees) or (t3 and d.name.startswith(slug(t3))):
             out.append(d)
         elif d.name.startswith(own + "-") and recorded_cwd(d).startswith(real + "/"):
             out.append(d)
@@ -119,9 +127,9 @@ def repo_rel(path: str, root: Path, worktree_root: str = ".claude/worktrees") ->
     if p.startswith(trees):
         rest = p[len(trees) :]
         return rest.split("/", 1)[1] if "/" in rest else rest
-    t3 = f"/.t3/worktrees/{root.name}/"
-    if t3 in p:
-        rest = p.split(t3, 1)[1]
+    t3 = _t3_prefix(root)
+    if t3 and p.startswith(t3):
+        rest = p[len(t3) :]
         return rest.split("/", 1)[1] if "/" in rest else rest
     return p[len(r) :] if p.startswith(r) else p
 

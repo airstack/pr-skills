@@ -5,7 +5,7 @@ Usage: aos-seat-hook.py <skill|expansion|stop|pre-compact|session-compact>
        (the hook input JSON on stdin)
 
 Opt-in: a repo wires it in .claude/settings.json (pr-protocol references/install.md).
-It acts only in a T3 session ($T3CODE_THREAD_ID set): a seat compacts by sending
+It acts only in a T3 session (aos_runtime.py: T3 on): a seat compacts by sending
 `/compact` to its own T3 thread, and with no T3 it has no way to, so the harness's
 own auto-compaction does the work. It also skips subagents. It fails open: on any
 error it prints nothing and exits 0.
@@ -23,7 +23,6 @@ error it prints nothing and exits 0.
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 import sys
@@ -32,6 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aos_protocol  # noqa: E402
+import aos_runtime  # noqa: E402
 import aos_seats as seats  # noqa: E402
 
 # Wired by an older settings file: accepted, and do nothing.
@@ -57,7 +57,7 @@ def set_role(inp: dict, path: Path, skill: str, notice: bool = False) -> bool:
         if notice and not rec.get("protocolNotice") and aos_protocol.required(skill) is not None:
             rec["protocolNotice"] = True
             due = True
-        rec.update(session=inp.get("session_id"), thread=os.environ["T3CODE_THREAD_ID"],
+        rec.update(session=inp.get("session_id"), thread=aos_runtime.thread_id(),
                    role=skill.split(":")[-1].strip().lstrip("/"), compactAt=points[0], maxAt=points[1])  # fmt: skip
         if inp.get("cwd"):
             rec["cwd"] = inp["cwd"]
@@ -72,7 +72,8 @@ def read_notice(skill: str) -> str:
     files = ", ".join(aos_protocol.required(name) or [])
     cmd = Path(__file__).resolve().parent / "aos-read-protocol.py"
     return (f"Seat notice ({seats.AUTO_TAG}): before your next step, run `{cmd} {name}` and read each file it "
-            f"lists, whole, with your Read tool: the pr-protocol files {name} reads first ({files}). Skip it only "
+            f"lists, whole, with your Read tool: the pr-protocol files {name} reads first ({files}), then its runbook. "
+            "Skip it only "
             "when you read each of them whole since your last compaction.")  # fmt: skip
 
 
@@ -122,7 +123,7 @@ def on_stop(inp: dict, path: Path) -> None:
         if rec.get("postCompact") == "next-stop":
             rec["postCompact"] = ctx  # the first stop after a compaction: the size the summary left
         rec.setdefault("maxAt", int(rec["compactAt"] * seats.MAX_FACTOR))  # a record from an older hook
-        rec["thread"] = os.environ["T3CODE_THREAD_ID"]
+        rec["thread"] = aos_runtime.thread_id()
         level = seats.nudge_level(rec, ctx)
         # Once per crossing, and only after real growth since the last compaction: a summary that is itself past
         # the max must not start a loop of compactions.
@@ -203,7 +204,7 @@ def main() -> int:
     if event not in HANDLERS:
         print(f"usage: aos-seat-hook.py <{'|'.join(HANDLERS)}>", file=sys.stderr)
         return 2
-    if not os.environ.get("T3CODE_THREAD_ID"):
+    if not aos_runtime.t3_on():
         return 0  # not a T3 session: no way to compact, so no notice
     try:
         inp = json.load(sys.stdin)

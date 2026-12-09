@@ -8,7 +8,7 @@ Every Read or Bash call in the digest's sessions and subagents that names a skil
 whole (Read with no offset/limit, `cat`), section (Read with offset/limit, `sed -n` by
 pattern or line range, head/tail), grep (grep, wc, ls), or copy (`cat` into a file, which
 puts nothing in context). A whole read is "own" when the file is the seat's own skill or
-the pr-protocol SKILL.md and harness.md every seat reads whole; any other whole read is
+the pr-protocol SKILL.md or the runbook every seat reads whole; any other whole read is
 "cross": a seat that followed a cite and read the whole file. A seat whose section reads
 of one file add up to COVER (80%) of the file's size read it whole in slices: those count
 as whole too (the `chunked` column).
@@ -17,7 +17,7 @@ A file with many cross reads and many lines is the one to split: move the cited 
 its own reference file and cite that. Tokens are chars/4 of the tool result.
 
 "Required reads" (#75): for each fleet role and model, how many seats read every file
-pr-protocol's Roles table gives the role, whole or in slices. A low share means seats act
+pr-protocol's Roles table gives the role, and its runbook, whole or in slices. A low share means seats act
 without the shared rules. "by the command" counts seats whose `aos-read-protocol.py` run
 listed its files (`READ|done|`); the command only lists them, so a run is not a read.
 """
@@ -46,11 +46,13 @@ READ_RUN = re.compile(r"aos-read-protocol\.py['\"]?\s+['\"]?(pr-[a-z-]+)")
 READ_DONE = re.compile(r"READ\|done\|files=\d+")  # the source text has `files={...}`: a `cat` of it does not match
 # A subagent carries its parent's role unless it loaded its own skill: only this one is a role of its own.
 SUB_ROLES = {"sub:pr-review-subagent"}
-EVERY_SEAT = (".agents/skills/pr-protocol/SKILL.md", ".agents/skills/pr-protocol/references/harness.md")
+EVERY_SEAT = (".agents/skills/pr-protocol/SKILL.md",)
+# The runbook aos-read-protocol.py writes under the fleet dir: `runtime/<harness>[-t3]-<role>-<hash8>.md` (#89).
+RUNBOOK = re.compile(r"/runtime/[a-z]+(?:-t3)?-(pr-[a-z-]+)-[0-9a-f]{8}\.md")
 
 
 def docs_in(text: str) -> set[str]:
-    out = set()
+    out = {f"runbook:{m}" for m in RUNBOOK.findall(text or "")}
     for m in DOC.findall(text or ""):
         m = re.sub(r"^.*?((?:\.agents|\.claude)/skills/|docs/|AGENTS)", r"\1", m)
         out.add(m.replace(".claude/skills/", ".agents/skills/"))
@@ -60,7 +62,7 @@ def docs_in(text: str) -> set[str]:
 def read_kind(tool: str, inp: dict, doc: str) -> str:
     if tool == "Read":
         return "section" if ("offset" in inp or "limit" in inp) else "whole"
-    name = doc.rsplit("/", 1)[-1]
+    name = f"-{doc[len('runbook:') :]}-" if doc.startswith("runbook:") else doc.rsplit("/", 1)[-1]
     parts = [p for p in re.split(r"&&|;|\|\||\n", inp.get("command") or "") if name in p]
     t = " ".join(parts)
     if re.search(r"\bcat\b[^|]*>\s*\S", t):
@@ -79,7 +81,7 @@ def chunked_whole(section_tokens: int, file_tokens: int) -> bool:
 
 
 def is_own(role: str, doc: str) -> bool:
-    return doc in EVERY_SEAT or f"/skills/{role.removeprefix('sub:')}/" in doc
+    return doc in EVERY_SEAT or doc.startswith("runbook:") or f"/skills/{role.removeprefix('sub:')}/" in doc
 
 
 def top_model(rec: dict) -> str:
@@ -152,7 +154,7 @@ def scan(digest: dict, file_tokens=lambda doc: 0, seat_reads: list | None = None
 
 
 def required_rows(seat_reads: list, protocol: Path | None = None) -> list[list]:
-    """[role, model, seats, read all, protocol SKILL.md, harness.md, role refs, by READ_CMD] per fleet role and model."""
+    """[role, model, seats, read all, protocol SKILL.md, runbook, role refs, by READ_CMD] per fleet role and model."""
     groups: dict = defaultdict(lambda: [0] * 6)
     for role, model, whole, listed in seat_reads:
         if role.startswith("sub:") and role not in SUB_ROLES:
@@ -160,14 +162,16 @@ def required_rows(seat_reads: list, protocol: Path | None = None) -> list[list]:
         files = aos_protocol.required(role.removeprefix("sub:"), protocol or aos_protocol.PROTOCOL)
         if files is None:
             continue
-        need = [PROTOCOL_DIR + f for f in files]
+        runbook = "runbook:" + role.removeprefix("sub:")
+        need = [PROTOCOL_DIR + f for f in files] + [runbook]
         have = {d for d in need if d in whole}
         g = groups[(role, model)]
         g[0] += 1
         g[1] += have == set(need)
         g[2] += need[0] in have
-        g[3] += need[1] in have
-        g[4] = g[4] + (set(need[2:]) <= have) if need[2:] else "-"  # a role with no refs of its own
+        g[3] += runbook in have
+        refs = set(need[1:-1])
+        g[4] = g[4] + (refs <= have) if refs else "-"  # a role with no refs of its own
         # a run for another role counts when it listed every file this role needs
         g[5] += any(
             set(files) <= set(aos_protocol.required(r, protocol or aos_protocol.PROTOCOL) or []) for r in listed
@@ -215,7 +219,7 @@ def main(argv=None) -> int:
     print("\n## Required reads (#75)\n")
     print("Seats that read each file pr-protocol's Roles table gives their role, whole or in slices. \"by the "
           f"command\": seats whose `{READ_CMD}` run listed the files (a run is not a read).\n")  # fmt: skip
-    print("| role | model | seats | read all | protocol SKILL.md | harness.md | role refs | by the command |")
+    print("| role | model | seats | read all | protocol SKILL.md | runbook | role refs | by the command |")
     print("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |")
     for r in required_rows(seat_reads):
         print("| " + " | ".join(str(x) for x in r) + " |")

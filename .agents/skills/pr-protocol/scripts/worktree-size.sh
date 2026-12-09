@@ -3,7 +3,8 @@
 #
 #   usage: worktree-size.sh        (`just status` runs it)
 #
-# `.aos-pr-skills.env`: AOS_WORKTREES_WARN_DIR (default ~/.t3/worktrees) and AOS_WORKTREES_WARN_GIB (default 50;
+# `.aos-pr-skills.env`: AOS_WORKTREES_WARN_DIR (default: the T3 worktree root from aos_runtime.py, only under
+# T3; else no check) and AOS_WORKTREES_WARN_GIB (default 50;
 # 0 = off). `du` of a big root takes about 30 s, so the size comes from a cache file ("<epoch> <bytes>",
 # default `<fleet workspace>/worktrees-size`, env AOS_WORKTREES_SIZE_CACHE). A cache older than
 # AOS_WORKTREES_SIZE_MAX_AGE_S (3600) is read again in the background, one `du` at a time (a lock). So a first run
@@ -16,7 +17,8 @@ here=$(dirname "${BASH_SOURCE[0]}")
 . "$(dirname "${BASH_SOURCE[0]}")/lib/aos-env.sh"
 . "$(aos_env_file "$here")" || exit 0
 
-dir=${AOS_WORKTREES_WARN_DIR:-~/.t3/worktrees}
+dir=${AOS_WORKTREES_WARN_DIR:-$("$here/aos_runtime.py" t3-worktrees 2>/dev/null)}
+[ -n "$dir" ] || exit 0
 dir=${dir/#\~/$HOME}
 limit=${AOS_WORKTREES_WARN_GIB:-50}
 [[ $limit =~ ^[0-9]+$ ]] && [ "$limit" -gt 0 ] && [ -d "$dir" ] || exit 0

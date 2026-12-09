@@ -840,6 +840,14 @@ def test_outside_t3_the_guard_never_runs(land):
     assert not [c for c in calls if c.startswith("t3 ")]
 
 
+def test_the_guard_follows_the_runtime_detection(land, monkeypatch):
+    # #89: aos_runtime.py decides whether T3 runs; AOS_T3=0 turns T3 off even with a thread id set.
+    monkeypatch.setenv("AOS_T3", "0")
+    proc, out, calls, _ = land(t3=(1, "T3|pin|t-main\nGUARD|stop|x"))
+    assert proc.returncode == 0, out
+    assert not [c for c in calls if c.startswith("t3 ")]
+
+
 def test_a_guard_stop_stops_before_any_write(land):
     proc, out, calls, _ = land(t3=(1, "T3|pin|t-main\nGUARD|stop|T3 settles this thread on merge"))
     assert proc.returncode == 1, out

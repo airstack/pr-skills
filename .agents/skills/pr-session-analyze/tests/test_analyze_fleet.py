@@ -28,8 +28,12 @@ def _turn(mid: str, ts: str, skill: str | None = None, tool: dict | None = None,
     return e
 
 
+# The fixtures' T3 trees sit under /home/u/.t3; T3 trees count only when T3 is on (aos_runtime.py, #89).
+T3_ON = {"AOS_T3": "1", "T3CODE_HOME": "/home/u/.t3", "AOS_RUNTIME": "claude"}
+
+
 def _run(repo: Path, projects: Path) -> subprocess.CompletedProcess:
-    env = {**os.environ, "CLAUDE_PROJECTS_DIR": str(projects)}
+    env = {**os.environ, "CLAUDE_PROJECTS_DIR": str(projects), **T3_ON}
     return subprocess.run([sys.executable, str(SCRIPT), "--repo", str(repo), "--since", "2026-11-18T00:00Z",
                            "--until", "2026-11-19T00:00Z", "--jobs", "1"], env=env, capture_output=True, text=True)  # fmt: skip
 
@@ -189,7 +193,7 @@ def test_analyze_transcripts_reads_every_checkout_of_the_repo(tmp_path: Path):
     _write(projects / "-elsewhere" / "s3.jsonl", [_turn("m3", "2026-11-18T02:00:00Z", output_tokens=999)])
     r = subprocess.run([sys.executable, str(SCRIPT.parent / "analyze_transcripts.py"), "--repo", str(repo),
                         "--since", "2026-11-18", "--until", "2026-11-18"], cwd=tmp_path,
-                       env={**os.environ, "CLAUDE_PROJECTS_DIR": str(projects)}, capture_output=True, text=True)  # fmt: skip
+                       env={**os.environ, "CLAUDE_PROJECTS_DIR": str(projects), **T3_ON}, capture_output=True, text=True)  # fmt: skip
     assert r.returncode == 0, r.stderr
     assert "Sessions in range: 2" in r.stdout and "Total tokens (input + cache_read + cache_creation + output): 7" in r.stdout
 
@@ -267,3 +271,13 @@ def test_the_digest_names_a_read_in_an_aos_worktree_root_tree_by_its_repo_path(t
                         "--until", "2026-11-19T00:00Z", "--jobs", "1"], env=env, capture_output=True, text=True)  # fmt: skip
     assert r.returncode == 0, r.stderr
     assert "| docs/a.md | 1 | 1 |" in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize("harness", ["codex", "grok", "antigravity"])
+def test_another_harness_gets_one_unsupported_line(tmp_path: Path, harness):
+    # #89: the digest reads Claude Code transcripts only; another harness says so and exits 1.
+    repo, projects, _ = _repo(tmp_path)
+    r = subprocess.run([sys.executable, str(SCRIPT), "--repo", str(repo), "--jobs", "1"],
+                       env={**os.environ, "CLAUDE_PROJECTS_DIR": str(projects), "AOS_RUNTIME": harness},
+                       capture_output=True, text=True)  # fmt: skip
+    assert (r.returncode, r.stdout) == (1, f"ANALYZE|unsupported|{harness}\n")

@@ -44,7 +44,9 @@ def test_a_cache_write_after_a_gap_is_a_rebuild_only_past_the_ttl_it_asked_for(t
         assert len(tx.read_stats(f).rebuilds) == rebuilds, ttl
 
 
-def test_repo_rel_names_a_file_the_same_from_any_checkout(tmp_path: Path):
+def test_repo_rel_names_a_file_the_same_from_any_checkout(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("AOS_T3", "1")
+    monkeypatch.setenv("T3CODE_HOME", "/home/u/.t3")
     root = tmp_path / "myrepo"
     for read in (f"{root.resolve()}/docs/a.md", f"{root.resolve()}/.claude/worktrees/x/docs/a.md",
                  "/home/u/.t3/worktrees/myrepo/abc/docs/a.md"):  # fmt: skip
@@ -61,7 +63,24 @@ def test_repo_rel_anchors_the_worktree_root_at_the_checkout(tmp_path: Path):
     assert tx.repo_rel("/elsewhere/trees/x/docs/a.md", root, "trees") == "/elsewhere/trees/x/docs/a.md"
 
 
+def test_without_t3_a_t3_tree_is_not_the_repos(tmp_path: Path, monkeypatch):
+    # #89: the T3 worktree root comes from aos_runtime.py, and only when T3 is on.
+    monkeypatch.setenv("AOS_T3", "0")
+    monkeypatch.setenv("T3CODE_HOME", "/home/u/.t3")
+    root = tmp_path / "myrepo"
+    read = "/home/u/.t3/worktrees/myrepo/abc/docs/a.md"
+    assert tx.repo_rel(read, root) == read
+    projects = tmp_path / "p"
+    (projects / "-home-u--t3-worktrees-myrepo-abc").mkdir(parents=True)
+    monkeypatch.setenv("CLAUDE_PROJECTS_DIR", str(projects))
+    assert tx.repo_project_dirs(root) == []
+    monkeypatch.setenv("AOS_T3", "1")
+    assert [d.name for d in tx.repo_project_dirs(root)] == ["-home-u--t3-worktrees-myrepo-abc"]
+
+
 def test_repo_dirs_skip_a_sibling_and_bash_reads_skip_writes(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("AOS_T3", "1")
+    monkeypatch.setenv("T3CODE_HOME", "/home/.t3")
     projects = tmp_path / "p"
     root = tmp_path / "w" / "repo"
     own = tx.slug(str(root.resolve()))

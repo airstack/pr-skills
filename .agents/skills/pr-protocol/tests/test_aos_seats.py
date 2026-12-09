@@ -251,6 +251,8 @@ def test_without_t3_or_in_a_subagent_the_hook_does_nothing(env):
     t = write_lines(env["projects"] / "s1.jsonl", [turn("a", 1200)])
     base = {"session_id": "s1", "transcript_path": str(t)}
     assert hook("skill", {**base, "tool_input": {"skill": "pr-coordinator"}}, T3CODE_THREAD_ID=None).stdout == ""
+    # #89: aos_runtime.py decides; AOS_T3=0 is outside T3 even with a thread id set.
+    assert hook("skill", {**base, "tool_input": {"skill": "pr-coordinator"}}, AOS_T3="0").stdout == ""
     assert not env["seats"].exists() or not list(env["seats"].glob("*.json"))
     hook("skill", {**base, "agent_id": "a1", "tool_input": {"skill": "pr-coordinator"}})
     assert not list(env["seats"].glob("*.json")) if env["seats"].exists() else True
@@ -439,7 +441,7 @@ def test_a_fleet_role_gets_the_read_notice_once(env):
     base = {"session_id": "s1", "transcript_path": str(t)}
     text = notice(hook("skill", {**base, "tool_input": {"skill": "pr-implementer"}}))
     assert "aos-read-protocol.py pr-implementer`" in text
-    assert "SKILL.md, references/harness.md, references/tags.md" in text
+    assert "(SKILL.md, references/tags.md), then its runbook" in text
     assert notice(hook("skill", {**base, "tool_input": {"skill": "pr-implementer"}})) == ""  # once per session
     assert notice(hook("skill", {**base, "tool_input": {"skill": "pr-coordinator"}})) == ""
 
