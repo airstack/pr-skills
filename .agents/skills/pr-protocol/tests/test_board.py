@@ -1181,7 +1181,7 @@ def _board_core():
 
 
 def test_repo_facts_reads_only_value_lines(tmp_path):
-    f = tmp_path / ".aos-pr-skills.env"
+    f = tmp_path / "pr-skills.env"
     f.write_text('# AOS_KINDS="comment"\nAOS_KINDS="bug chore"\nAOS_X="$(cmd)" # trailing\nAOS_EMPTY=""\n')
     assert _board_core().repo_facts(f) == {"AOS_KINDS": ["bug", "chore"], "AOS_EMPTY": []}
 
@@ -1239,7 +1239,7 @@ def test_title_refuses_a_missing_subject(world):
 @pytest.mark.parametrize("mode,code", [("generate", 0), ("haiku", 2)])
 def test_title_reports_the_configured_mode(world, tmp_path, mode, code):
     config = tmp_path / "titles.env"
-    config.write_text(Path(__file__).with_name("fixture.aos-pr-skills.env").read_text()
+    config.write_text(Path(__file__).with_name("fixture.pr-skills.env").read_text()
                       + f'AOS_THREAD_TITLES="{mode}"\n')
     proc = world.run("title", "director", env={"AOS_PR_SKILLS_ENV": str(config)})
     assert proc.returncode == code, proc.stdout + proc.stderr

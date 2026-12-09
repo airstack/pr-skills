@@ -37,9 +37,9 @@ Every role also reads `references/harness.md`; `aos-read-protocol.py` lists from
 
 ## Repo docs
 
-A repo describes itself in `docs/DEVELOPMENT.md`, `docs/agents/` and `.aos-pr-skills.env`. `main` means
-`AOS_BASE_BRANCH`. A cite reads `<file>`, "<heading>". Skip a step whose section says "None: skip this
-step." `references/install.md` lists every cite.
+A repo describes itself in `docs/DEVELOPMENT.md`, `docs/agents/` and `.aos-pr-skills/config/pr-skills.env`. `main`
+means `AOS_BASE_BRANCH`. `<state>/` is the state dir `AOS_DIR` (default `.aos-pr-skills/state/`, #86). A cite reads
+`<file>`, "<heading>". Skip a step whose section says "None: skip this step." `references/install.md` lists every cite.
 
 ## The primary checkout
 

@@ -152,7 +152,7 @@ def guard(cfg: dict[str, str], thread: dict) -> int:
         return 1
     print(
         f"GUARD|stop|T3 settles this thread on merge. Turn off auto-settle on merge for project "
-        f"{root['projectId']} in T3, set AOS_SETTLE_GUARD=\"pin\" in .aos-pr-skills.env, or pass "
+        f"{root['projectId']} in T3, set AOS_SETTLE_GUARD=\"pin\" in .aos-pr-skills/config/pr-skills.env, or pass "
         f"--settle-ok to pr-merge-land.sh when this merge ends the arc"
     )
     return 1

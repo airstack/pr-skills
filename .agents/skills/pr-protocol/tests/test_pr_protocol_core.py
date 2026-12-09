@@ -130,7 +130,8 @@ def _repo_names() -> list[str]:
 
 
 def _repo_config(path: Path) -> dict[str, str]:
-    """The target repo's own `.aos-pr-skills.env`, never the fixture conftest names: this check is about the target."""
+    """The target repo's own `.aos-pr-skills/config/pr-skills.env`, never the fixture conftest names: this check is
+    about the target."""
     text = path.read_text(encoding="utf-8") if path.is_file() else ""
     return dict(re.findall(r'^(AOS_[A-Z_]+)="([^"]*)"$', text, re.M))
 
@@ -169,10 +170,10 @@ def _files_naming_the_repo(skills: Path, name: str, config: dict[str, str]) -> l
 def test_no_skill_names_the_repo():
     # The skills are the same in every repo; a repo's own name and product line go in its docs (install.md).
     names = _repo_names()  # the owner too: `<owner>/<repo>` in a skill breaks in every fork and port
-    config = _repo_config(REPO / ".aos-pr-skills.env")
+    config = _repo_config(REPO / ".aos-pr-skills" / "config" / "pr-skills.env")
     named = sorted({f for name in names for f in _files_naming_the_repo(SKILLS, name, config)})
     assert not named, (f"move the repo-specific text to the repo's docs (docs/agents/), or list a common-word "
-                       f"use in .aos-pr-skills.env AOS_SKILL_NAME_ALLOW: {named}")
+                       f"use in .aos-pr-skills/config/pr-skills.env AOS_SKILL_NAME_ALLOW: {named}")
 
 
 def _bundle(tmp_path: Path, files: dict[str, str]) -> Path:
@@ -211,6 +212,6 @@ def test_a_common_word_repo_can_allow_words_or_turn_the_check_off(tmp_path):
 
 
 def test_the_name_check_reads_the_repos_own_config(tmp_path):
-    (tmp_path / ".aos-pr-skills.env").write_text('# a comment\nAOS_SKILL_NAME_CHECK="off"\nAOS_SKILL_NAME_ALLOW="a b"\n')
-    assert _repo_config(tmp_path / ".aos-pr-skills.env") == {"AOS_SKILL_NAME_CHECK": "off", "AOS_SKILL_NAME_ALLOW": "a b"}
+    (tmp_path / "pr-skills.env").write_text('# a comment\nAOS_SKILL_NAME_CHECK="off"\nAOS_SKILL_NAME_ALLOW="a b"\n')
+    assert _repo_config(tmp_path / "pr-skills.env") == {"AOS_SKILL_NAME_CHECK": "off", "AOS_SKILL_NAME_ALLOW": "a b"}
     assert _repo_config(tmp_path / "absent.env") == {}

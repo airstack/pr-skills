@@ -18,9 +18,11 @@ skills". In short, from your repo's root:
 ```sh
 git clone -q --depth 1 --branch <tag> https://github.com/airstack/pr-skills.git /tmp/pr-skills
 uv run --script /tmp/pr-skills/.agents/skills/pr-protocol/scripts/aos-skills-update.py --tag <tag>
+.agents/skills/pr-protocol/scripts/aos-skills-migrate.py
 ```
 
-Then write `.aos-pr-skills.env` and the docs the skills cite (same file).
+Then write `.aos-pr-skills/config/pr-skills.env` and the docs the skills cite
+(same file). All pr-skills files sit under `.aos-pr-skills/`.
 
 ## Update
 
@@ -30,7 +32,8 @@ Then write `.aos-pr-skills.env` and the docs the skills cite (same file).
 ```
 
 Local edits are allowed by default. An update merges them with upstream
-changes against the tag in `.aos-pr-skills.lock`.
+changes against the tag in `.aos-pr-skills/config/pr-skills.lock`. After an
+update, run `aos-skills-migrate.py` ("Run the migrations" in `install.md`).
 
 ## Contributing
 

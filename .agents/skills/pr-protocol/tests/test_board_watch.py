@@ -19,7 +19,7 @@ from test_board import World, act, board_issue, label, lines  # noqa: E402
 # board_core reads the config when imported, and this import runs at
 # collection, before the conftest's fixture names the fixture config.
 _named = os.environ.get("AOS_PR_SKILLS_ENV")
-os.environ["AOS_PR_SKILLS_ENV"] = str(Path(__file__).with_name("fixture.aos-pr-skills.env"))
+os.environ["AOS_PR_SKILLS_ENV"] = str(Path(__file__).with_name("fixture.pr-skills.env"))
 try:
     import board_watch  # noqa: E402
 finally:
@@ -113,8 +113,8 @@ def test_quiet_board_arms_then_beats(world):
 
 def _board_config(world: World) -> dict:
     """A config that names a project board, and a sync stub that logs each run."""
-    config = world.tmp / "board.aos-pr-skills.env"
-    fixture = Path(__file__).with_name("fixture.aos-pr-skills.env")
+    config = world.tmp / "board.pr-skills.env"
+    fixture = Path(__file__).with_name("fixture.pr-skills.env")
     config.write_text(fixture.read_text() + 'AOS_PROJECT="acme/2"\n')
     stub = world.tmp / "project.sh"
     stub.write_text(f'#!/usr/bin/env bash\necho "$*" >> "{world.tmp}/syncs"\n'

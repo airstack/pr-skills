@@ -27,8 +27,8 @@ The repo's facts (system, reviewers, contract docs, reports, code search, slices
 - **Read only.** No code change, call to a live deployment, or full test gate. One package's suite to prove a
   finding is allowed (`docs/agents/testing.md`, "Which command").
 - **Two independent reviewers:** two models (`docs/agents/pr-security.md`, "Reviewers"), own thread and worktree,
-  same brief (`references/reviewer-briefs.md`). Each writes to `<main checkout>/.aos/security-review/<date>/<model>.md`
-  and reads the other's only after the director says both are done.
+  same brief (`references/reviewer-briefs.md`). Each writes to
+  `<main checkout>/<state>/security-review/<date>/<model>.md` and reads the other's only after the director says both are done.
 - **A finding has a path:** attacker, what they send, what they get. No path: "checked and sound", or drop it.
 - **The docs are the contract** (`docs/agents/pr-security.md`, "Contract docs"). A promise the code breaks is a
   finding. An accepted residual written there is not, unless the code is weaker than the text.

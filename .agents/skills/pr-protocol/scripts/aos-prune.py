@@ -1,9 +1,9 @@
 #!/usr/bin/env -S uv run --script
-"""aos-prune.py — delete old fleet workspace files under the primary checkout's `.aos/`.
+"""aos-prune.py — delete old fleet workspace files under the fleet state dir (`AOS_DIR`).
 
     aos-prune.py [--dry-run] [--days N]
 
-Days: `--days`, else `AOS_PRUNE_DAYS` (environment, then `.aos-pr-skills.env`), else 7. An age is the newest file's.
+Days: `--days`, else `AOS_PRUNE_DAYS` (environment, then `.aos-pr-skills/config/pr-skills.env`), else 7. An age is the newest file's.
 It deletes:
   pr-<n>/                               n is neither an open PR nor an open issue, and older than the days
   issue-<n>/                            older than the days (issue-brief.sh writes it again on demand)

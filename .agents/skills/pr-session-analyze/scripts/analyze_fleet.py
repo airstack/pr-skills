@@ -88,7 +88,7 @@ def family(command: str) -> str:
     return words[0]
 
 
-HEAVY_RECIPES = "test test-all"  # the default; AOS_HEAVY_RECIPES in .aos-pr-skills.env names the repo's
+HEAVY_RECIPES = "test test-all"  # the default; AOS_HEAVY_RECIPES in pr-skills.env names the repo's
 HEREDOC_RX = re.compile(r"<<-?\s*'?(\w+)'?.*?\n\1\n", re.S)
 TIMEOUT = r"timeout(?:\s+-[ks]\s*\S+|\s+--?[\w-]+(?:=\S+)?)*\s+\d+[smhd]?\s+"
 LEAD_RX = re.compile(rf"^[({{]?\s*(?:{TIMEOUT}|env\s+|[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*")
