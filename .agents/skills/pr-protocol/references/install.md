@@ -278,15 +278,17 @@ primary checkout's file. List values split on spaces: check and label names must
 | `AOS_SETTLE_GUARD` | optional: `t3-thread.py guard` when T3 settles threads on merge: `pin` (until `done`) or `none` (default: stop) |
 | `AOS_DONE_SETTLE` | optional: `yes` makes `t3-thread.py done` settle the thread; `no` is the default |
 | `AOS_DONE_PREFIX` | optional: title mark `done` adds and `start` removes; default `✅ ` |
-| `AOS_DONE_PRUNE` | optional: a worktree prune command `done` runs; a failure prints one `WARN\|` line; empty = none |
-| `AOS_MERGE_REAP` | optional: a command `pr-merge-land.sh` runs with the PR number after it lands it (remove that PR's worktrees); a failure is one `WARN reap:` note; empty = none |
+| `AOS_PRUNE_WORKTREES_CMD` | optional: the repo's worktree prune command (contract in "Give the repo its own scripts"). `worktree-size.sh` names it in its `WARN\|worktrees\|` line. Empty: the line says to remove unused worktrees, and names no command |
+| `AOS_DONE_PRUNE` | optional: a worktree prune command `done` runs; unset = `AOS_PRUNE_WORKTREES_CMD`; set empty = none; it prints `PRUNE\|<fields>` from the contract line; a failure prints one `WARN\|` line |
+| `AOS_MERGE_REAP` | optional: a command `pr-merge-land.sh` runs with the PR number after it lands it (remove that PR's worktrees); unset = `AOS_PRUNE_WORKTREES_CMD --pr`; set empty = none; its note is `reap: <fields>` from the contract line; a failure is one `WARN reap:` note |
 | `AOS_WORKTREES_WARN_DIR` | optional: the worktree root `worktree-size.sh` measures; default under T3 `~/.t3/worktrees` (`scripts/aos_runtime.py`), else none: no check |
 | `AOS_WORKTREES_WARN_GIB` | optional: its size limit in GiB; over it, one `WARN\|worktrees\|` line on stderr; `0` = off; default `50` |
 | `AOS_THREAD_TITLES` | optional: `template` (default, from `board.py title`) or `generate` (T3 regenerates after the first answer) |
 | `AOS_REPORTS_DIR` | optional: the report store of `aos-reports.py` and pr-report (its `pr-reports/` folder); default `$AOS_DIR/reports` (machine-local) |
 | `AOS_PRUNE_DAYS` | optional: `aos-prune.py` deletes a closed PR's workspace and an issue brief this many days after their newest file; default 7 |
 | `AOS_SESSION_REPORTS` | optional: roles owing a session report, e.g. `pr-director pr-coordinator`; `t3-thread.py done` refuses them until it exists |
-| `AOS_HEAVY_RECIPES` | optional: whole-suite `just` recipes pr-session-analyze counts; default `test test-all` |
+| `AOS_HEAVY_RECIPES` | optional: the repo's test commands that run a whole suite, comma-separated, each as its leading words (`make test, npm run test:all`). pr-session-analyze counts each as a test run, and as a whole-suite run when it has no path argument. Empty (default): pytest is the only test run it knows, and it reports no whole-suite runs. A value with spaces and no comma (the old space-separated recipe list) prints one `WARN\|heavy\|` line; end a single command with a comma (`make test,`) |
+| `AOS_TEST_USAGE_CMD` | optional: a command that reports the repo's test runs as JSON (contract in "Give the repo its own scripts"); pr-session-analyze adds a usage section from it. For test-broker: `.agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs --format aos-test-usage`. Empty: no section, and nothing runs |
 | `AOS_PROJECT` | optional: project board `<owner>/<number>`; `aos-project.py status` works without |
 | `AOS_EXPECT_CACHE_TTL` | optional: expected cache TTL, e.g. `main=1h sub=5m`; pr-session-analyze flags others |
 | `AOS_AUTO_COMPACT` | optional: `on` = seat hook queues `/compact` past `aos-compact-max`; default off |
@@ -310,8 +312,23 @@ primary checkout's file. List values split on spaces: check and label names must
   `<name>` is the `[name] ` prefix of that part's output lines, or `-` for output with no prefix. Lines printed
   before a part's output ends do not count, so a test cannot speak for a part. Without these lines,
   `--known-red` accepts no red.
-- **Optional:** `prune-worktrees` (calls `sweep-test-homes.sh` if present), `mutate.py`, the `AOS_WORKTREE_HOOK`
-  script. Absent: write "None: skip this step." under the doc section that names it.
+- **Worktree prune** (`AOS_PRUNE_WORKTREES_CMD`, optional, #93): removes worktrees that are clean, idle and merged.
+  It keeps a dirty or busy tree. Flags: `--dry-run` lists and removes nothing; `--root <dir>` works only under
+  `<dir>`; `--pr <n>` removes only the trees of PR `<n>` (its head branch). Exit 0 on success; any other exit is a
+  failure. Set only this key and `done` runs it as is, and a landing runs it with `--pr <n>`. Its last summary line on stdout is
+  `PRUNE-WORKTREES|pruned=<n>|kept=<n>`, optionally with more `|<key>=<value>` fields. `t3-thread.py done`
+  (`AOS_DONE_PRUNE`) and `pr-merge-land.sh` (`AOS_MERGE_REAP`) read the last such line and print its fields. With
+  no such line they print `PRUNE|done` and `reap: done`.
+- **Test-run usage** (`AOS_TEST_USAGE_CMD`, optional, #93): called as `<cmd> --days <n> --repo <owner/repo>`;
+  exit 0 and one JSON object on stdout, the contract in `pr-session-analyze/scripts/run_usage.py`: `today`
+  (`day`, `remoteHours`, `targetHours`) and `runs` (`startedAt`, no offset = UTC; `suite`, `shape`, `where`,
+  `hosts`, `localReason`, `exitCode`, `cpuMin`, `planHours`, `secs`, `worktree`, `heavy`, `checks[{name, mode}]`).
+  `where` is the real place a run went, a free string; known values are `boat`, `ssh`, `local` (with
+  `localReason`) and `advised` (not run). `exitCode` 3 means the remote runner did not start. Every field is
+  optional. A repo that uses test-broker sets the shipped adapter:
+  `AOS_TEST_USAGE_CMD=".agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs --format aos-test-usage"`.
+- **Optional:** the `AOS_WORKTREE_HOOK` script, and any other script a doc section names. Absent: write "None: skip
+  this step." under the doc section that names it.
 
 ## Set up CI and labels
 

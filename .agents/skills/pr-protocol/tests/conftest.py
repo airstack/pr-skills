@@ -50,5 +50,5 @@ def _the_fixture_env(monkeypatch):
     for var in ("AOS_T3", "AOS_RUNTIME"):
         monkeypatch.delenv(var, raising=False)
     # A shell that exports a reap would run a real `--pr` reap in a merge test that lands (#3640).
-    for reap in ("AOS_MERGE_REAP", "PR_MERGE_REAP", "PR_MERGE_REAP_TIMEOUT"):
+    for reap in ("AOS_MERGE_REAP", "PR_MERGE_REAP", "PR_MERGE_REAP_TIMEOUT", "AOS_PRUNE_WORKTREES_CMD", "AOS_DONE_PRUNE"):
         monkeypatch.delenv(reap, raising=False)

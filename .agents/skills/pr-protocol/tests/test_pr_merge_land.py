@@ -578,7 +578,7 @@ def test_a_gate_runner_that_cannot_run_is_environment_before_any_read(land, tmp_
     if make == "not executable":
         runner.write_text("#!/bin/sh\necho 'RESULT: OK'\n")
     monkeypatch.setenv("PR_MERGE_GATES", str(runner))
-    proc, out, calls, handoff = land("--gate", "just test-gates")
+    proc, out, calls, handoff = land("--gate", "./scripts/gates.sh")
     assert proc.returncode == 2, out
     assert str(runner) in _result(out) and "AOS_GATE_RUNNER" in _result(out), out
     assert not calls, "nothing is read before the bench is checked"
@@ -605,7 +605,7 @@ def test_a_repo_with_no_gate_runner_lands_without_gates(land, tmp_path, monkeypa
 @pytest.mark.parametrize("value", [None, ""])
 def test_a_gate_with_no_runner_configured_is_environment_before_any_read(land, tmp_path, monkeypatch, value):
     monkeypatch.setenv("AOS_PR_SKILLS_ENV", _config_without_gate_runner(tmp_path, value))
-    proc, out, calls, _ = land("--gate", "just test-gates")
+    proc, out, calls, _ = land("--gate", "./scripts/gates.sh")
     assert proc.returncode == 2, out
     assert "AOS_GATE_RUNNER is not set" in _result(out), out
     assert not calls, calls
@@ -645,7 +645,7 @@ def test_the_gate_runner_path_is_relative_to_the_repo_root(land, tmp_path, monke
     config.write_text(re.sub(r'^AOS_GATE_RUNNER=".*"$', 'AOS_GATE_RUNNER="tools/gates"',
                              Path(os.environ["AOS_PR_SKILLS_ENV"]).read_text(), flags=re.M))
     monkeypatch.setenv("AOS_PR_SKILLS_ENV", str(config))
-    proc, out, _, _ = land("--gate", "just test-gates", script=link, cwd=str(tmp_path))
+    proc, out, _, _ = land("--gate", "./scripts/gates.sh", script=link, cwd=str(tmp_path))
     assert proc.returncode == 0, out
     assert (runner.parent / "ran").read_text().startswith("ran 7 "), out
 
@@ -877,13 +877,51 @@ def test_settle_ok_skips_the_guard(land):
 
 def test_a_landing_runs_the_reap_with_the_pr_number_and_notes_its_summary(land, tmp_path, monkeypatch):
     reap = tmp_path / "reap"
-    reap.write_text(f"#!/bin/sh\necho \"reap $*\" >> {tmp_path}/reap.log\necho keep x\necho 'prune-worktrees: 2 trees pruned, 1 kept'\n")
+    # #93: the note is the last PRUNE-WORKTREES| line (install.md), whatever the command is called.
+    reap.write_text(f"#!/bin/sh\necho \"reap $*\" >> {tmp_path}/reap.log\necho keep x\n"
+                    "echo 'PRUNE-WORKTREES|pruned=2|kept=1'\necho 'prune-worktrees: 9 trees pruned'\n")
     reap.chmod(0o755)
     monkeypatch.setenv("PR_MERGE_REAP", f"{reap} --pr")
     proc, out, _, _ = land()
     assert proc.returncode == 0 and _result(out).startswith("RESULT: LANDED"), out
     assert (tmp_path / "reap.log").read_text() == "reap --pr 7\n"
-    assert "reap: prune-worktrees: 2 trees pruned, 1 kept" in out
+    assert "reap: pruned=2|kept=1" in out and "9 trees" not in out
+
+
+def test_with_only_the_prune_command_set_the_reap_runs_it_with_pr(land, tmp_path, monkeypatch):
+    # #93: AOS_MERGE_REAP unset: the reap is `$AOS_PRUNE_WORKTREES_CMD --pr <n>`; set empty, there is no reap.
+    reap = tmp_path / "prune"
+    reap.write_text(f"#!/bin/sh\necho \"prune $*\" >> {tmp_path}/reap.log\necho 'PRUNE-WORKTREES|pruned=1|kept=0'\n")
+    reap.chmod(0o755)
+    monkeypatch.setenv("AOS_PRUNE_WORKTREES_CMD", str(reap))
+    proc, out, _, _ = land()
+    assert proc.returncode == 0 and _result(out).startswith("RESULT: LANDED"), out
+    assert (tmp_path / "reap.log").read_text() == "prune --pr 7\n" and "reap: pruned=1|kept=0" in out
+    monkeypatch.setenv("AOS_MERGE_REAP", "")
+    proc, out, _, _ = land()
+    assert proc.returncode == 0 and "reap:" not in out
+    assert (tmp_path / "reap.log").read_text() == "prune --pr 7\n"
+
+
+def test_an_explicit_merge_reap_wins_over_the_prune_command(land, tmp_path, monkeypatch):
+    reap = tmp_path / "reap"
+    reap.write_text(f"#!/bin/sh\necho \"reap $*\" >> {tmp_path}/reap.log\n")
+    reap.chmod(0o755)
+    monkeypatch.setenv("AOS_PRUNE_WORKTREES_CMD", "/nonexistent/prune")
+    monkeypatch.setenv("AOS_MERGE_REAP", f"{reap} --only")
+    proc, out, _, _ = land()
+    assert proc.returncode == 0, out
+    assert (tmp_path / "reap.log").read_text() == "reap --only 7\n" and "reap: done" in out
+
+
+def test_a_reap_with_no_contract_line_notes_done(land, tmp_path, monkeypatch):
+    reap = tmp_path / "reap"
+    reap.write_text("#!/bin/sh\necho 'prune-worktrees: 2 trees pruned, 1 kept'\n")
+    reap.chmod(0o755)
+    monkeypatch.setenv("PR_MERGE_REAP", str(reap))
+    proc, out, _, _ = land()
+    assert proc.returncode == 0 and _result(out).startswith("RESULT: LANDED"), out
+    assert "reap: done" in out and "trees pruned" not in out
 
 
 def test_a_reap_failure_is_one_warn_note_and_the_landing_stands(land, tmp_path, monkeypatch):

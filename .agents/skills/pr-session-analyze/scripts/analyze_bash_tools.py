@@ -35,7 +35,7 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
-from _lib import locate
+from _lib import config_heavy_runs, locate
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pr-protocol" / "scripts"))
 import aos_env  # noqa: E402
@@ -48,6 +48,7 @@ def _verify_cmd() -> str:
 
 
 VERIFY_CMD = _verify_cmd()
+HEAVY = config_heavy_runs()  # the repo's test commands (`AOS_HEAVY_RECIPES`, #93): one group each
 
 # Ordered (pattern, label) rules, first match wins. Patterns match against
 # the command's first line, after leading whitespace. Add new rules near
@@ -66,8 +67,7 @@ GROUPS = [
     (r"^git worktree\b", "git worktree"),
     (r"^git\b", "git (other)"),
     *([(re.escape(VERIFY_CMD) + r"(?![\w-])", VERIFY_CMD)] if VERIFY_CMD else []),
-    (r"just test\b", "just test"),
-    (r"^just\b", "just (other)"),
+    *[("^" + r"\s+".join(re.escape(w) for w in h.split()) + r"(?![\w-])", h) for h in HEAVY],
     (r"aos-status\b", "aos-status"),
     (r"pr-merge-land\.sh\b", "pr-merge-land.sh"),
     (r"\bpr-[a-z-]+/scripts/|\.(?:agents|claude)/(?:skills/)?scripts/", "aos script (other)"),

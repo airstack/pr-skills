@@ -275,8 +275,9 @@
 # PR_MERGE_BOARD (board.py: a take with --lane, a show without; with --lane,
 #   `merge-turn beat` too, the heartbeat: PR_MERGE_BEAT_S, default 60 s, #47),
 # PR_MERGE_CLOSING (lib/closing-links.sh, the closing-link read before step 6),
-# PR_MERGE_REAP (`$AOS_MERGE_REAP`: run with the PR number after LANDED, to remove
-#   the worktrees tied to the PR; its failure is one WARN note, never the verdict;
+# PR_MERGE_REAP (`$AOS_MERGE_REAP`, default `$AOS_PRUNE_WORKTREES_CMD --pr`: run with the PR number after LANDED, to remove
+#   the worktrees tied to the PR; its note is the fields of its last `PRUNE-WORKTREES|`
+#   line, the output contract in install.md (#93); its failure is one WARN note, never the verdict;
 #   PR_MERGE_REAP_TIMEOUT, default 180 s, ends a hung reap so RESULT still prints),
 # PR_MERGE_SUITE_STEP_PREFIX (the step-name prefix that means a suite ran),
 # PR_MERGE_HANDOFF (the batch handoff file, default from aos-workspace.sh),
@@ -321,7 +322,8 @@ SCOPE="${PR_MERGE_SCOPE:-$HERE/resolution-verify.sh}"
 T3_THREAD="${PR_MERGE_T3:-$HERE/t3-thread.py}"
 BOARD="${PR_MERGE_BOARD:-$HERE/board.py}"
 CLOSING="${PR_MERGE_CLOSING:-$HERE/lib/closing-links.sh}"
-REAP="${PR_MERGE_REAP-${AOS_MERGE_REAP:-}}"
+# Unset AOS_MERGE_REAP: the repo's prune command with the contract's `--pr` (install.md, #93). Set empty: none.
+REAP="${PR_MERGE_REAP-${AOS_MERGE_REAP-${AOS_PRUNE_WORKTREES_CMD:+$AOS_PRUNE_WORKTREES_CMD --pr}}}"
 REAP_TIMEOUT="${PR_MERGE_REAP_TIMEOUT:-180}"
 # Empty when the repo names no runner: only a run with `--gate` needs one.
 KNOWN_RED_PY="${PR_MERGE_KNOWN_RED:-$HERE/known-red.py}"
@@ -439,7 +441,7 @@ finish() {  # finish <LANDED|STOP|INSTRUMENT> <why>
   case "$verdict" in LANDED|OK) exit 0 ;; STOP) exit 1 ;; *) exit 2 ;; esac
 }
 reap() {  # remove the worktrees tied to the landed PR: one note line; a failure never changes the verdict
-  local out rc log pid dog why
+  local out rc log pid dog why summary
   # A TIME LIMIT, so a hung `gh` or `git fetch` in the reap cannot keep the
   # RESULT line from printing (#3640). No `timeout(1)`: macOS has none. The
   # reap runs in its own process group (`set -m`), so the limit ends its
@@ -467,11 +469,13 @@ reap() {  # remove the worktrees tied to the landed PR: one note line; a failure
   fi
   rm -f "$log"
   if [ "$rc" -eq 0 ]; then
-    note "reap: $(printf '%s\n' "$out" | grep '^prune-worktrees' | tail -n 1)"
+    summary="$(printf '%s\n' "$out" | grep '^PRUNE-WORKTREES|' | tail -n 1)"
+    summary="${summary#PRUNE-WORKTREES|}"
+    note "reap: ${summary:-done}"
   else
-    # The cause, not the wrapper (#42): a `just` recipe as the reap command
-    # always ends on its own `error: recipe <name> failed` line, so the last
-    # line alone hides the real error. Up to 3 other lines, on one note line.
+    # The cause, not the wrapper (#42): a task runner as the reap command can
+    # end on its own `error: recipe <name> failed` line, so the last line
+    # alone hides the real error. Up to 3 other lines, on one note line.
     why="$(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d' | grep -v '^error: recipe' | tail -n 3 | paste -sd '|' - | sed 's/|/ | /g')"
     note "WARN reap: exit $rc: ${why:-$(printf '%s\n' "$out" | tail -n 1)}"
   fi
@@ -538,7 +542,7 @@ fi
 [ -n "${AOS_SKILL:-}" ] || instrument "AOS_SKILL is not set"
 command -v gh >/dev/null || instrument "gh not on PATH"
 command -v jq >/dev/null || instrument "jq not on PATH"
-# The verify command is read from the environment, so a missing `just` is a
+# The verify command is read from the environment, so a missing runner is a
 # broken instrument, not a PR that failed verification — the difference is
 # invisible once it is an exit code inside step 4.
 command -v "${VERIFY%% *}" >/dev/null || instrument "${VERIFY%% *} not on PATH"

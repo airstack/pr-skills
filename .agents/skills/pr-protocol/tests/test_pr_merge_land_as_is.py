@@ -108,9 +108,9 @@ def test_a_gate_runs_on_the_signoff_head_on_the_as_is_path(land, tmp_path, monke
     gate.write_text('#!/usr/bin/env bash\nprintf "gate %s\\n" "$*" >> "$FAKE_LOG"\necho "RESULT: OK"\n')
     gate.chmod(0o755)
     monkeypatch.setenv("PR_MERGE_GATES", str(gate))
-    proc, out, calls, _ = land("--gate", "just x", as_is=True, status=AS_IS)
+    proc, out, calls, _ = land("--gate", "gate-x", as_is=True, status=AS_IS)
     assert proc.returncode == 0, out
-    assert f"gate 7 {H0} just x" in calls, calls
+    assert f"gate 7 {H0} gate-x" in calls, calls
     assert not _writes(calls)
 
 
@@ -145,7 +145,7 @@ def test_a_generated_file_on_a_head_behind_its_base_stops_citing_the_rule(land):
 def test_the_generated_guard_compares_the_prs_own_base_with_the_signoff_head(land):
     # `behind` stops like `diverged`; the appx artifacts count; the compare is
     # <baseRefName>...<signoff head>; an answer it cannot place never merges.
-    for path in ("services/app-host/modules/m.js", "services/app-host/templates/t.html"):
+    for path in ("services/web/modules/m.js", "services/web/templates/t.html"):
         proc, out, calls, _ = land(as_is=True, status=AS_IS, files=[path], compare="behind", pr_base="rel",
                                    main_delta=BASE_GEN)
         assert proc.returncode == 1 and "generated-file rule" in _result(out), (path, out)

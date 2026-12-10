@@ -25,7 +25,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from _lib import iter_entries, locate, parse_ts, result_text  # noqa: E402
+from _lib import config_heavy_runs, heavy_match, iter_entries, locate, parse_ts, result_text  # noqa: E402
 
 # One simple command: split on shell separators, then drop the prefixes that
 # only wrap a command (env assignments, cd, timeout, time, uv run, python -m).
@@ -41,16 +41,21 @@ BG_ID = re.compile(r"(?:ID: |with ID: )(\w+)")
 IDLE_FLOOR = 60.0  # a gap before a user event longer than this is a seat waiting, not a tool
 
 
-def test_runs(cmd: str) -> list[str]:
-    """Each simple command in `cmd` that runs a suite — pytest itself or a just
-    test/verify recipe — never one that only names pytest (grep, cat, echo)."""
+HEAVY = config_heavy_runs()  # the repo's test commands (`AOS_HEAVY_RECIPES`, #93); empty: pytest only
+
+
+def test_runs(cmd: str, heavy: list[str] | None = None) -> list[str]:
+    """Each simple command in `cmd` that runs a suite — pytest itself or one of
+    the repo's `AOS_HEAVY_RECIPES` commands — never one that only names pytest
+    (grep, cat, echo)."""
+    heavy = HEAVY if heavy is None else heavy
     runs = []
     for seg in SEGMENT.split(cmd):
         seg = seg.strip()
         while (m := WRAPPER.match(seg)) and m.end():
             seg = seg[m.end() :].lstrip()
         seg = re.sub(r"^\S*/(?=pytest\b)", "", seg)  # .venv/bin/pytest
-        if re.match(r"pytest\b|just\s+(?:\S+=\S+\s+)*(?:test|verify)", seg):
+        if re.match(r"pytest\b", seg) or heavy_match(seg, heavy):
             runs.append(seg)
     return runs
 

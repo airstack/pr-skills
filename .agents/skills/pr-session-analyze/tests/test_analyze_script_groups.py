@@ -34,12 +34,15 @@ def test_the_verify_group_is_the_repos_verify_cmd(tmp_path, monkeypatch):
     import importlib
 
     cfg = tmp_path / "cfg.env"
-    cfg.write_text('AOS_VERIFY_CMD="make verify"\n')
+    cfg.write_text('AOS_VERIFY_CMD="make verify"\nAOS_HEAVY_RECIPES="make test, npm run test:all"\n')
     monkeypatch.setenv("AOS_PR_SKILLS_ENV", str(cfg))
     mod = importlib.reload(analyze_bash_tools)
     try:
         assert mod.classify("make verify 12 abc") == "make verify"
-        assert mod.classify("just verify-pr 12 abc") == "just (other)"
+        assert mod.classify("just check-all 12 abc") == "just check-all"  # #93: no built-in `just` group
+        assert mod.classify("make test 2>&1 | tail") == "make test"  # AOS_HEAVY_RECIPES: one group each
+        assert mod.classify("npm run test:all") == "npm run test:all"
+        assert mod.classify("make test-other") == "make test-other"
         cfg.write_text("# no verify\n")
         assert importlib.reload(analyze_bash_tools).VERIFY_CMD == ""  # no AOS_VERIFY_CMD: no verify group
     finally:

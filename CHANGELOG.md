@@ -51,7 +51,15 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
   `PRUNE|<fields>` from the `PRUNE-WORKTREES|` line, else `PRUNE|done`. (#93)
 - `AOS_MERGE_REAP` (`pr-merge-land.sh`): unset now means `AOS_PRUNE_WORKTREES_CMD --pr <n>`; set empty means none.
   Its note is `reap: <fields>`, else `reap: done`. (#93)
-- Pending owner decision, not final: `AOS_TEST_USAGE_CMD` for the test-run usage section of pr-session-analyze. (#93)
+- New optional key `AOS_TEST_USAGE_CMD`: the pr-session-analyze test-run usage section runs it as
+  `<cmd> --days <n> --repo <owner/repo>` and reads one JSON object (contract in `run_usage.py`). `where` is a free
+  string, the real place a run went (known: `boat`, `ssh`, `local` with `localReason`, `advised`); `hosts` is
+  optional. The summary counts runs per place, `Runs: N (boat X, ssh Y, local Z, advised W)`, and exit code 3 as
+  "remote runner did not start". Unset: no section; a bad reply: `No data: …`. The section no longer calls
+  `test-broker` from the PATH. (#93)
+- New: `pr-session-analyze/scripts/test-broker-usage.py`, the test-broker adapter for that key:
+  `AOS_TEST_USAGE_CMD=".agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs --format aos-test-usage"`.
+  (#93)
 - New: `aos-models.py pick <role> [--pr N]`, `explain`, `approve`, `avoid`, `mark-failed`, `catalog`, `lint <draft>`
   and `save-machine <draft>`. (#90)
   - `pick` prints `PICK|t3|kind=<seat|read>|instance=<id>|model=<id>|opt.<key>=<value>…`,
