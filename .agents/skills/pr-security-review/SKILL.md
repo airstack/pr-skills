@@ -13,9 +13,11 @@ description: >
 ## Overview
 
 **First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-security-review` and read each file it lists,
-whole: pr-protocol's SKILL.md, `models.md` and your runbook. Scripts: `../pr-protocol/scripts/`. Mint your
-signature (pr-protocol SKILL.md, "Signatures") and export `AOS_AGENT` and `AOS_SKILL=pr-security-review` in each
-shell call that posts or runs `aos-models.py pick`.
+whole: pr-protocol's SKILL.md, `models.md` and your runbook. Scripts: `../pr-protocol/scripts/`.
+
+**Signature:** mint `sec-<YYYY-MM-DD>-<host>[pr-security-review|<model>:<effort>]@<machine>`, with the model and
+effort your brief names. Export it as `AOS_AGENT`, and `AOS_SKILL=pr-security-review`, in each shell call that
+posts or runs `aos-models.py pick`.
 
 A read-only review of the code at one pinned commit. It ends with:
 
@@ -50,8 +52,11 @@ The repo's facts (system, contract docs, reports, code search, slices, checklist
    its sections of "Checklist". Brief: `references/reviewer-briefs.md`. Check "Where this repo breaks" first; add a
    new shape there when you find one. Models: run `../pr-protocol/scripts/aos-models.py pick security-slice`. Start
    one read per slice and `PICK|` line, with exactly its fields. Act on `NOTE|` and `GAP|` lines as the runbook says
-   (`../pr-protocol/references/models.md`). Never choose a model or harness yourself. Join each slice's answers. The
-   fan-out is done only when every read has run, or the owner approved a change for a `GAP|` line ("Gaps").
+   (`../pr-protocol/references/models.md`). Never choose a model or harness yourself. A `GAP|` line: the owner is
+   not in your chat, so send it to the director (`OP|message-seat`) as `needs-owner`, and go on with the other
+   reads. The fan-out is done only when every read has run, or the owner approved a change for the gap ("Gaps").
+   As each answer arrives, write it to `<main checkout>/<state>/security-review/<date>/<slice>-<model>.md` (outside
+   git): slice, model, answer. After a compaction, read those files first. Join each slice's answers.
 4. **Read the hottest code yourself,** whole files: the newest security-sensitive code and the lead's list in
    "Slices".
 5. **Second wave** for the coverage gaps that matter, started as in step 3. Give it the code and the checklist, not
@@ -61,14 +66,19 @@ The repo's facts (system, contract docs, reports, code search, slices, checklist
    code a finding only one model has.
 7. **Merge** into one list, most severe first: severity, service, `file:line`, impact, evidence, fix, and which
    slice and model found it. Settle every duplicate and every disagreement between models in words. Then "checked
-   and sound" with `file:line`, then "not reviewed".
-8. **Compare:** fill "since last review" (`references/report-template.md` § Compare).
-9. **File** per `docs/agents/pr-issues.md`. Search open issues first; add evidence to an existing one instead of a
+   and sound" with `file:line`, then "not reviewed". Write the draft report.
+8. **Check the draft** once, with a second read: one fresh read (`OP|start-read`) on the first `PICK|` line of a new
+   `pick security-slice`. Brief: the draft report, the pinned commit, and "check each finding's path and severity
+   against the code, and name what the draft missed in the code it cites; at most 600 words". Settle each point it
+   raises in the draft, in words.
+9. **Compare:** fill "since last review" (`references/report-template.md` § Compare).
+10. **File** per `docs/agents/pr-issues.md`. Search open issues first; add evidence to an existing one instead of a
    twin. High or critical: its own issue, at one of the top two priorities in `AOS_PRIORITIES`. Low findings of one
    area: one batch issue. Info: report only, unless the fix is one line. Put the issue number beside each finding.
    Ids never change (`references/report-template.md`, Ids).
-10. **PR:** one docs-only PR, `Closes #<review issue>`, plus what `docs/DEVELOPMENT.md`, "Versions" asks. Mark it
-    ready; a lane reviews and merges it. Send the director the PR and the counts (c/h/m/l/i).
+11. **PR:** one docs-only PR, `Closes #<review issue>`, plus what `docs/DEVELOPMENT.md`, "Versions" asks. Mark it
+    ready; a lane reviews and merges it. Send the director the PR and the counts (c/h/m/l/i) (`OP|message-seat`),
+    as your brief words it. Then stop.
 
 ## Severity
 

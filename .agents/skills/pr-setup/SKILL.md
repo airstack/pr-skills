@@ -34,10 +34,10 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
     "implementer":    { "models": ["claude-opus-5-5"], "need": "first", "effort": "medium", "via": ["claude"] },
     "review-reader":  { "models": ["claude-opus-5-5"], "need": "first", "effort": "high",
                         "differFrom": "implementer" },
-    "security-slice": { "models": ["claude-opus-5-5", "claude-fable-5-2"], "need": "all", "effort": "high" },
+    "security-slice": { "models": ["claude-opus-5-5", "<other vendor's model id>"], "need": "all", "effort": "high" },
     "merger":         { "models": ["claude-sonnet-5-5"], "need": "first", "effort": "medium" }
   },
-  "catalog": { "<new model id>": { "vendor": "<vendor>", "tier": "top" } }
+  "catalog": { "<other vendor's model id>": { "vendor": "<vendor>", "tier": "top" } }
 }
 ```
 

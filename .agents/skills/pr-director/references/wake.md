@@ -119,8 +119,8 @@ designer for the best `DESIGN` line from `board.py candidates` with `taken_by=no
 
 ## The stop rule
 
-When nothing is queued, no lane PR is open, `designers:` is empty, no adopter seat in `launched:` is live,
-and no candidate serves the goal:
+When nothing is queued, no lane PR is open, `designers:` and `security:` are empty, no adopter seat in
+`launched:` is live, and no candidate serves the goal:
 
 1. Post a `directive --lane all` to stand down, and wake each lane.
 2. On later wakes, clear each dead seat (`stand-down --lane <x>`).

@@ -9,8 +9,8 @@ Without T3, a seat is a background subagent: the `Agent` tool with `run_in_backg
 "general-purpose"`, `model`, `effort` and a `description`. It ends with this session: say so when you start it.
 
 **From a pick.** One seat per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: `model` = its `slug`,
-`effort` = its `effort`. `PICK|self`: omit `model` (it inherits yours), `effort` = its `effort`. A `PICK|t3` line
-needs T3: start nothing and say so.
+`effort` = its `effort`. `PICK|self`: omit `model` (it inherits yours), `effort` = its `effort`.
+Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user, as for a `NOTE|`.
 Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" and "Gaps", says.
 
 1. The prompt's first line: `Use the <role> skill.` (pr-protocol SKILL.md, "Seat briefs").
@@ -27,7 +27,7 @@ Start parallel reads in one message.
 
 **From a pick.** One read per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: `model` = its `slug`,
 `effort` = its `effort`. `PICK|self`: omit `model` (it inherits yours), `effort` = its `effort`.
-A `PICK|t3` line needs T3: start nothing and say so.
+Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user, as for a `NOTE|`.
 Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" and "Gaps", says.
 
 - A reader or a review subagent: `subagent_type: "general-purpose"`.

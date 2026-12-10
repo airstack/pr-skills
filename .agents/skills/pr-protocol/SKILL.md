@@ -40,7 +40,7 @@ signature is the identity.
 | coordinator | `pr-coordinator` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|stop-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md`, `models.md` |
 | implementer | `pr-implementer` | `OP\|compact` | `tags.md` |
 | review owner | `pr-review-owner` | `OP\|start-read`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|settle` | `lifecycle.md`, `tags.md`, `models.md` |
-| security reviewer | `pr-security-review` | `OP\|start-read` | `models.md` |
+| security lead | `pr-security-review` | `OP\|start-read`, `OP\|message-seat` | `models.md` |
 | review subagent | `pr-review-subagent` | none | none |
 | merger | `pr-merger` | `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle` | none |
 | issue seat | `pr-work-on-issue` | `OP\|start-seat`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md`, `models.md` |

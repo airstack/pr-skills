@@ -11,7 +11,8 @@ The `Task` tool with the brief as its prompt and the `model` slug, in the backgr
 with this session: say so when you start it.
 
 **From a pick.** One seat per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: `model` = its `slug`.
-`PICK|self`: omit `model`, so the tool uses yours. A `PICK|t3` line needs T3: start nothing and say so.
+`PICK|self`: omit `model`, so the tool uses yours.
+Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user, as for a `NOTE|`.
 Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" and "Gaps", says.
 
 1. The brief's first line: `Use the <role> skill.` (pr-protocol SKILL.md, "Seat briefs").
@@ -23,7 +24,8 @@ Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" a
 The `Task` tool in the foreground, with the brief and the `model` slug. Start parallel reads in one message.
 
 **From a pick.** One read per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: `model` = its `slug`.
-`PICK|self`: omit `model`, so the tool uses yours. A `PICK|t3` line needs T3: start nothing and say so.
+`PICK|self`: omit `model`, so the tool uses yours.
+Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user, as for a `NOTE|`.
 Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" and "Gaps", says.
 
 ## OP|discover

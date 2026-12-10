@@ -67,11 +67,12 @@ Per round:
    its fields. Act on `NOTE|` and `GAP|` lines as the runbook says. Never choose a model or harness yourself. Wait
    in-turn (Setup step 2). Exception: a diff over about 800 source lines gets one reader per area, all in the same
    turn (`docs/agents/pr-review.md`, "Review speed").
-3. **Every later round RESUMES the round-1 reader** (Resume block; `OP|start-read` says how), except the cold-read round. With one reader per
-   area, resume each reader on the fixes in its own area. Keep each reader alive until the PR closes.
+3. **Every later round RESUMES each round-1 reader** (Resume block; `OP|start-read` says how), except the cold-read
+   round: one per `PICK|` line, and with one reader per area, each reader on the fixes in its own area. Keep each
+   reader alive until the PR closes.
    - A reply relayed by your dispatcher counts as returned.
    - With several readers, post nothing until all have replied.
-   - **Reader gone.** The round-1 reader cannot be resumed when it belonged to another session (an earlier owner's).
+   - **Reader gone.** A round-1 reader cannot be resumed when it belonged to another session (an earlier owner's).
      Dispatch a FRESH reader at the same tier, from a new `pick review-reader --pr <pr>`. Use the Dispatch block,
      with the fix-round package (`--since`) as its diff. Add the prior verdict's comment id and the open finding ids
      to its brief. Its scope is the fix delta.

@@ -1,7 +1,7 @@
 # Seats, designs, the state file, the watch
 
 Contents: The state file · The watch · The dead-man's switch · A fresh session · Launch templates · Dead
-seats · Designs.
+seats · Designs · Security review.
 
 ## The state file
 
@@ -25,6 +25,7 @@ wakes: <wakes in this session>
 readers: <the profiles: readers.md, "The profiles">
 kept: <profile> <agentId> <ISO time of last use> <uses>; ...
 designers: #<issue> <task id> <thread id> <ISO time> <drafting|council|folding>; ...
+security: #<issue> <task id> <thread id> <ISO time>; ...
 launched: <title> <thread id> <ISO time> [regen] [done]; ...
 woken: <lane or #pr> <ISO time>; ...
 adopted: #<pr> <thread id> <ISO time>; ...
@@ -167,3 +168,21 @@ Settling seats (`OP|settle`, another seat's thread):
   `yes`: wake the seat to write it, and settle on a later wake.
 - A coordinator stays up while its lane has work; the stop rule clears it.
 - A settle the T3 settings refuse: leave the thread, note it in the Log.
+
+## Security review
+
+A security review issue (the owner asks for one, or it is due) gets one security lead (#91). It is your child
+seat, like a designer: no `launched:` entry, no settle.
+
+1. **Launch** a child seat (`OP|start-seat`): role review, in a worktree of its own, on the route
+   `../pr-protocol/scripts/aos-models.py pick security-lead` prints (the seat on its `PICK|` line; `NOTE|` and
+   `GAP|` as the runbook says), title from `board.py title security --issue <n>` (everything after the second `|`).
+   Brief: `../pr-security-review/references/reviewer-briefs.md`, "The lead". Record its task id and thread id
+   under `security:`.
+2. **Gaps.** The lead sends a `GAP|` line as `needs-owner`: ask the owner when the owner is here
+   (`../pr-protocol/references/models.md`, "Gaps"), and send the lead the answer (`OP|message-seat`).
+3. **Done.** Its answer arrives as a wake: `SECURITY REVIEW DONE: PR #<m>, …`. Drop its `security:` entry. The
+   report PR is a docs PR: label it `lane:<x>` and post a `directive` to land it. Its fix issues wait for you to
+   schedule them.
+
+A dead lead ("Dead seats"): drop the entry and launch a new one on the same issue.

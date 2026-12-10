@@ -2,16 +2,17 @@
 
 ## The lead
 
-The director starts one lead seat, in a worktree of its own, on the route
-`../pr-protocol/scripts/aos-models.py pick security-lead` prints: one seat per `PICK|` line, with exactly its
-fields; `NOTE|` and `GAP|` as the runbook says (`../pr-protocol/references/models.md`). It never chooses a model.
-The brief:
+The director starts one lead seat (pr-director `references/seats.md`, "Security review"): a child seat in a
+worktree of its own, on the seat on the `PICK|` line that `../pr-protocol/scripts/aos-models.py pick security-lead`
+prints, with exactly its fields. `NOTE|` and `GAP|` go as the runbook says (`../pr-protocol/references/models.md`).
+It never chooses a model. The brief:
 
 > Use the pr-security-review skill as the security lead for issue #<n>.
-> Review <scope> at origin/main `<sha>` (pin it). Weight <what landed
-> since the last report>. Model: <model>, effort <effort>. No code
-> changes; never call a live deployment. Open the report PR, then send
-> me "SECURITY REVIEW DONE: PR #<m>, <n> findings (c/h/m/l/i)".
+> Director thread: <the director's thread id>. Review <scope> at
+> origin/main `<sha>` (pin it). Weight <what landed since the last
+> report>. Model: <model>, effort <effort>. No code changes; never call
+> a live deployment. Open the report PR, then send me
+> "SECURITY REVIEW DONE: PR #<m>, <n> findings (c/h/m/l/i)" and stop.
 
 ## Slices (one read per slice and `PICK|` line, read-only, all at once)
 
