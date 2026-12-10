@@ -37,9 +37,14 @@ Every role also reads `references/harness.md`; `aos-read-protocol.py` lists from
 
 ## Repo docs
 
-A repo describes itself in `docs/DEVELOPMENT.md`, `docs/agents/` and `.aos-pr-skills/config/pr-skills.env`. `main`
+A repo describes itself in {{AOS_DOC_DEVELOPMENT}}, its policy docs and `.aos-pr-skills/config/pr-skills.env`. `main`
 means `AOS_BASE_BRANCH`. `<state>/` is the state dir `AOS_DIR` (default `.aos-pr-skills/state/`, #86). A cite reads
 `<file>`, "<heading>". Skip a step whose section says "None: skip this step." `references/install.md` lists every cite.
+`{{AOS_DOC_<X>}}` means the path set for `AOS_DOC_<X>` in `.aos-pr-skills/config/pr-skills.env`. If the key is not
+set, the path is `.aos-pr-skills/policy/<x>.md`. `<x>` is the key's suffix in lower case with dashes
+(`AOS_DOC_ISSUE_TRACKER` → `issue-tracker.md`). One exception: `AOS_DOC_AGENTS` defaults to `AGENTS.md` (#87).
+A token is never in a code block with a language (shell, Python, JSON…); a plain fence that holds a prose template
+may hold tokens.
 
 ## The primary checkout
 
@@ -56,7 +61,7 @@ Review depth: <the review class, and its row in the depth table>
 ```
 
 1. The coordinator sets both from the batch's review class and the highest priority of its issues.
-   `docs/agents/testing.md`, "Test economy", gives the test plan. `docs/agents/pr-review.md`, "Review depth",
+   {{AOS_DOC_TESTING}}, "Test economy", gives the test plan. {{AOS_DOC_PR_REVIEW}}, "Review depth",
    gives the row.
 2. The implementer runs the test plan. The review owner reviews to the depth. Neither needs a per-PR
    instruction.
@@ -129,8 +134,8 @@ Board actions: `references/active-board.md`.
 
 | label | owner | means |
 | :--- | :--- | :--- |
-| `ci-signoff` | review owner at signoff, when `docs/agents/pr-merge.md` says so; else the merger | starts a CI run on the PR's head, so CI runs while the PR waits. The merger adds it on a `--bring-forward` landing. To reopen, remove it and post a `reopen`; the merger does that itself on a landing red |
-| the repo's CI labels | the owner only | `docs/agents/testing.md`, "Full suite and merge gates". No seat touches one |
+| `ci-signoff` | review owner at signoff, when {{AOS_DOC_PR_MERGE}} says so; else the merger | starts a CI run on the PR's head, so CI runs while the PR waits. The merger adds it on a `--bring-forward` landing. To reopen, remove it and post a `reopen`; the merger does that itself on a landing red |
+| the repo's CI labels | the owner only | {{AOS_DOC_TESTING}}, "Full suite and merge gates". No seat touches one |
 | `ready`, `held`, `lane:<x>`, `active-board`, `design-wanted`, `off-board` | see the board | `references/active-board.md`, "Labels" |
 
 ## Handoff

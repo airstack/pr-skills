@@ -1,10 +1,10 @@
 # Skills improve: defaults, dispositions, and the log
 
-`docs/agents/pr-improve.md` replaces a default here when its section says more than "None: skip this step."
+{{AOS_DOC_PR_IMPROVE}} replaces a default here when its section says more than "None: skip this step."
 
 ## Default scope
 
-With no "Scope" in the policy, the improver may change `.agents/skills/` (scripts and tests too), `AGENTS.md`, each
+With no "Scope" in the policy, the improver may change `.agents/skills/` (scripts and tests too), {{AOS_DOC_AGENTS}}, each
 doc a pr-* skill cites (pr-protocol `references/install.md`, "Write the docs the skills cite"), and
 `.aos-pr-skills/config/pr-skills.env`. Anything else is an issue.
 

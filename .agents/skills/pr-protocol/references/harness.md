@@ -40,7 +40,7 @@
     with `Use the <role> skill.` (for example `Use the pr-merger skill.`). The seat loads it with the harness's skill
     tool, not by reading `SKILL.md` as a file: only a loaded skill sets the seat's role for the seat hook (its
     compaction notices). Read the file only where the harness has no skill tool. A seat with no role skill (a probe,
-    a one-off run, a release): its first line names the repo policy doc to read first (`docs/agents/testing.md` for
+    a one-off run, a release): its first line names the repo policy doc to read first ({{AOS_DOC_TESTING}} for
     a suite run).
   - At dispatch, record the full thread id `delegate_task` returns in your handoff. Send only to that id. Its form:
     `thread:delegated-task:command%3Amcp%3A<cmd>%3Adelegate-task%3A<uuid>`. T3 refuses a short form
@@ -75,7 +75,7 @@
 - **Compaction.** A seat compacts by sending `/compact` to its own T3 thread. The optional seat hook
   (`scripts/aos-seat-hook.py`, `references/install.md`) gives a notice at the role skill's `aos-compact-at`. When
   a role skill loads, and after each compaction, it also names `scripts/aos-read-protocol.py <role>` (#75). Repo rules:
-  `docs/agents/pr-seats.md`, "Compaction".
+  {{AOS_DOC_PR_SEATS}}, "Compaction".
   - **When.** After a notice, at a safe point (end of a wake, between steps). Finish a merge, dispatch or test run
     first. Your skill's "Context" step may say to hand off instead.
   1. Write your handoff or state file: all the next turn needs.
@@ -90,7 +90,7 @@
 - **The primary checkout.** It owns the repo's `.git` (`git worktree list | head -1`). Every seat reads the skills,
   the scripts and `<state>/` there, so it holds no work (SKILL.md, "The primary checkout").
   1. There, never edit or add a file, never check out a branch or a commit, and never run `git checkout`, `restore`,
-     `reset`, `merge`, `pull`, `stash` or `apply`. Work goes in a worktree (`docs/DEVELOPMENT.md`, "Worktrees").
+     `reset`, `merge`, `pull`, `stash` or `apply`. Work goes in a worktree ({{AOS_DOC_WORKTREES}}).
   2. Allowed there: reads, `git fetch`, `git worktree add|remove`, and gitignored files (such as `<state>/` and
      `CLAUDE.local.md`).
   3. To read a file at another commit, use `git show <sha>:<path>`, never `git checkout <sha> -- <path>`.

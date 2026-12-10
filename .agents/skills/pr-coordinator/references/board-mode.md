@@ -44,7 +44,7 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
    | `MARK\|<id>` | after acting on every line: `board.py ack <id> --lane <x>` |
    | `INSTRUMENT` | run it again once. Still failing: say so in a `lane-report` |
 
-2. Start no work outside your `QUEUE`. A follow-up you find gets an issue (`docs/agents/issue-tracker.md`)
+2. Start no work outside your `QUEUE`. A follow-up you find gets an issue ({{AOS_DOC_ISSUE_TRACKER}})
    and a line in your next `lane-report`.
 3. Label each PR you open with your lane. A draft: pass `--lane <x>` to `aos-claim-issue.py` (Stage 1 step 2.2).
    Any other PR: `gh pr edit <p> --add-label lane:<x>`.
@@ -54,7 +54,7 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
 
 ## Merging
 
-Rules: `docs/agents/pr-merge.md`, "Merge economy" and "Merge turn". Stage 3 changes:
+Rules: {{AOS_DOC_PR_MERGE}}, "Merge economy" and "Merge turn". Stage 3 changes:
 
 1. Collision matrix over your lane only:
    `collision-matrix.sh $(gh pr list --label lane:<x> --limit 200 --json number --jq '.[].number')`.

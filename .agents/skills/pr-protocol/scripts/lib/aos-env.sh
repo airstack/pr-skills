@@ -4,6 +4,9 @@
 # a file only the primary has reaches every worktree. aos_dir <dir> prints the fleet state dir: AOS_DIR
 # (environment, then the config file), relative to the primary checkout or absolute; default
 # .aos-pr-skills/state. Build every path into state from aos_dir, never literally (#86).
+# aos_doc <dir> <AOS_DOC_KEY> prints the repo doc the key names: its value in the config file, else
+# .aos-pr-skills/policy/<name>.md (AOS_DOC_AGENTS: AGENTS.md), as the skills render it (#87). It may end in
+# #Section. Scripts name a repo doc through it, never literally.
 # aos_env.py is the Python twin. Change both.
 AOS_ENV_REL=.aos-pr-skills/config/pr-skills.env
 AOS_STATE_REL=.aos-pr-skills/state
@@ -36,4 +39,17 @@ aos_dir() {
       printf '%s\n' "${common%/*}/$d"
       ;;
   esac
+}
+
+aos_doc() {
+  local v
+  v=$(sed -n "s/^$2=\"\(.*\)\"\$/\1/p" "$(aos_env_file "$1")" 2>/dev/null | tail -n 1)
+  if [ -z "$v" ]; then
+    if [ "$2" = AOS_DOC_AGENTS ]; then
+      v=AGENTS.md
+    else
+      v=".aos-pr-skills/policy/$(printf '%s' "${2#AOS_DOC_}" | tr 'A-Z_' 'a-z-').md"
+    fi
+  fi
+  printf '%s\n' "$v"
 }
