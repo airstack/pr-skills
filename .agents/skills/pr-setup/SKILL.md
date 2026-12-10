@@ -71,8 +71,9 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
    another machine may meet them.
 6. Commit the file alone, push, and open a docs-only PR. Link it: `OP|link-pr` (UNSUPPORTED: skip it). The policy
    is live only once the PR merges: tools read `config.json` from the primary checkout.
-7. Run `../pr-protocol/scripts/aos-setup.py check`. If it prints `missing-machine`, `stale` or `policy-changed`, or
-   once the PR merges, go on into `/pr-setup-machine`.
+7. Wait for the PR to merge. Before that, `/pr-setup-machine` would stamp the role hashes from the old `config.json`,
+   and the next check would drop its approvals. Once it merges, run `../pr-protocol/scripts/aos-setup.py check`. If
+   it prints `missing-machine`, `stale` or `policy-changed`, go on into `/pr-setup-machine`.
 
 ## Never
 

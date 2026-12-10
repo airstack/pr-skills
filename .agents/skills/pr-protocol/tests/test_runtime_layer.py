@@ -184,25 +184,22 @@ def load(role: str, harness: str, t3: bool, state: Path, cwd: Path) -> subproces
                           env=_env(harness, t3, state), cwd=cwd, timeout=30)
 
 
-@pytest.mark.parametrize("check", CHECK_STATES)
+# The runbook does not depend on the `check` state, so the runbook checks run in the `ok` state only. The setup
+# lines depend on the state and the role's class, not the harness: `test_setup_matrix` covers them.
 @pytest.mark.parametrize("t3", [True, False], ids=["t3", "no-t3"])
 @pytest.mark.parametrize("harness", HARNESSES)
 @pytest.mark.parametrize("role", ROLES)
-def test_matrix(checks, role, harness, t3, check):
-    repo, state = checks[check]
+def test_matrix(checks, role, harness, t3):
+    repo, state = checks["ok"]
     out = load(role, harness, t3, state, repo)
     refused = role in aos_protocol.NEEDS_T3 and not t3
-    stop = check in aos_models.STOP_STATES and role not in aos_models.NEVER_STOP
-    assert out.returncode == (1 if refused or stop else 0), out.stdout + out.stderr
+    assert out.returncode == (1 if refused else 0), out.stdout + out.stderr
     assert len(out.stdout.encode()) < LOADER_MAX_BYTES
     lines = out.stdout.splitlines()
     assert lines[0] == f"RUNTIME|harness={harness}|t3={'yes' if t3 else 'no'}"
-    # The setup lines come next, one per true state, before any ROLE| line: they survive a cut.
-    setup = [ln for ln in lines if ln.startswith("SETUP|")]
-    assert lines[1 : 1 + len(setup)] == setup and setup[0].startswith(f"SETUP|{check}")
-    assert any(f"|{'stop' if stop else 'go'}|" in ln for ln in setup) or check not in aos_models.STOP_STATES
+    assert lines[1] == "SETUP|ok"
     if refused:
-        assert lines[1 + len(setup)] == f"ROLE|unsupported|{role}|needs t3"
+        assert lines[2] == f"ROLE|unsupported|{role}|needs t3"
     runbook = Path(lines[-2].split("|")[1])
     text = runbook.read_text(encoding="utf-8")
     # The runbook is within Read limits and ends in its marker.
@@ -231,6 +228,37 @@ def test_matrix(checks, role, harness, t3, check):
     # A no-T3 Claude Code runbook names no other vendor's model.
     if harness == "claude" and not t3:
         assert not re.search(r"(?i)\b(gpt|gemini|grok|composer|codex)\b|\bo[134]-", text), role
+
+
+# One role of each class: an owner-started role, a role that never stops at setup, a role that needs T3.
+SETUP_ROLES = ("pr-implementer", "pr-setup-machine", "pr-director")
+
+
+def test_the_setup_roles_cover_each_class():
+    assert "pr-implementer" not in aos_models.NEVER_STOP and "pr-setup-machine" in aos_models.NEVER_STOP
+    assert "pr-director" in aos_protocol.NEEDS_T3 and set(SETUP_ROLES) <= set(ROLES)
+
+
+@pytest.mark.parametrize("check", CHECK_STATES)
+@pytest.mark.parametrize("t3", [True, False], ids=["t3", "no-t3"])
+@pytest.mark.parametrize("role", SETUP_ROLES)
+def test_setup_matrix(checks, role, t3, check):
+    repo, state = checks[check]
+    out = load(role, "claude", t3, state, repo)
+    refused = role in aos_protocol.NEEDS_T3 and not t3
+    stop = check in aos_models.STOP_STATES and role not in aos_models.NEVER_STOP
+    assert out.returncode == (1 if refused or stop else 0), out.stdout + out.stderr
+    assert len(out.stdout.encode()) < LOADER_MAX_BYTES
+    lines = out.stdout.splitlines()
+    assert lines[0] == f"RUNTIME|harness=claude|t3={'yes' if t3 else 'no'}"
+    # The setup lines come next, one per true state, before any ROLE| line: they survive a cut.
+    setup = [ln for ln in lines if ln.startswith("SETUP|")]
+    assert lines[1 : 1 + len(setup)] == setup and setup[0].startswith(f"SETUP|{check}")
+    if check in aos_models.STOP_STATES:
+        assert f"|{'stop' if stop else 'go'}|" in setup[0]
+    if refused:
+        assert lines[1 + len(setup)] == f"ROLE|unsupported|{role}|needs t3"
+    assert lines[-1].startswith("READ|done|")
 
 
 def test_a_harness_intro_replaces_the_generic_one_and_t3_adds_to_it():
@@ -263,10 +291,25 @@ def test_the_runbook_layers_t3_then_the_harness_then_generic():
 PICK_LINE = re.compile(r"^(PICK\|(t3|harness|self)\|kind=(seat|read)\||NOTE\|[^|]+: |GAP\|[^|]+\|wanted=[^|]+\|candidates=[^|]+\|ask=owner$)")
 
 
-@pytest.mark.parametrize("check", CHECK_STATES)
+# Representative role keys: a seat with an entry, a read with an entry, a need-all read, a role with no entry (the
+# built-in policy). The kind, not the key, decides the line form. States that leave `pick`'s inputs as in `ok`
+# (policy-changed, stale, unknown-model for these roles) give the same output, so they are left out.
+PICK_ROLES = ("implementer", "review-reader", "security-slice", "coordinator")
+PICK_STATES = ("ok", "missing-machine", "broken", "missing-policy", "degraded")
+
+
+def test_the_pick_roles_cover_each_kind():
+    from models_fixture import POLICY
+
+    kinds = {aos_models.ROLES[r][0] for r in PICK_ROLES}
+    assert kinds == {"seat", "read"} and "coordinator" not in POLICY["roles"]
+    assert POLICY["roles"]["security-slice"]["need"] == "all" and set(PICK_STATES) <= set(CHECK_STATES)
+
+
+@pytest.mark.parametrize("check", PICK_STATES)
 @pytest.mark.parametrize("t3", [True, False], ids=["t3", "no-t3"])
 @pytest.mark.parametrize("harness", HARNESSES)
-@pytest.mark.parametrize("role", sorted(aos_models.ROLES))
+@pytest.mark.parametrize("role", PICK_ROLES)
 def test_pick_matrix(checks, role, harness, t3, check):
     repo, state = checks[check]
     env = _env(harness, t3, state)

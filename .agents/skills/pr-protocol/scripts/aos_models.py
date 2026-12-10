@@ -109,9 +109,9 @@ def parse_time(s: Any) -> datetime | None:
         return None
     try:
         t = datetime.fromisoformat(s.replace("Z", "+00:00"))
-    except ValueError:
+        return t if t.tzinfo else t.astimezone()  # a time with no zone is local
+    except (ValueError, OverflowError, OSError):
         return None
-    return t if t.tzinfo else t.astimezone()  # a time with no zone is local
 
 
 DURATION = re.compile(r"^(\d+)([mhd])$")
@@ -122,7 +122,10 @@ def parse_until(s: str, start: datetime | None = None) -> datetime | None:
     start = start or now()
     if m := DURATION.match(s.strip()):
         n, unit = int(m.group(1)), m.group(2)
-        return start + timedelta(**{{"m": "minutes", "h": "hours", "d": "days"}[unit]: n})
+        try:
+            return start + timedelta(**{{"m": "minutes", "h": "hours", "d": "days"}[unit]: n})
+        except (OverflowError, ValueError):
+            return None
     return parse_time(s.strip())
 
 
@@ -216,7 +219,9 @@ def locked_update(path: Path, change: Callable[[dict], dict | None], read: Calla
 def prune(working: dict, at: datetime | None = None) -> dict:
     """Drop expired entries from working.json."""
     for key in ("avoid", "approvals", "failed"):
-        working[key] = [e for e in working.get(key) or [] if active(e, at) and e.get("until")]
+        entries = working.get(key)
+        entries = entries if isinstance(entries, list) else []
+        working[key] = [e for e in entries if active(e, at) and e.get("until")]
     return working
 
 
@@ -278,6 +283,49 @@ def shape_errors(policy: dict) -> list[str]:
         models = e.get("models") if isinstance(e, dict) else None
         if not isinstance(models, list) or not all(isinstance(m, str) for m in models):
             errs.append(f"{role}: models must be a list of model ids")
+    return errs
+
+
+MACHINE_KEYS = ("schema", "discoveredAt", "roleHashes", "instances", "options", "harnessModels", "catalog",
+                "approvals", "skills")  # fmt: skip
+
+
+def machine_shape_errors(machine: dict) -> list[str]:
+    """The errors that make a `config.local.json` broken: a shape `pick` cannot read. `pick` then gives
+    `PICK|self`, and `check` says `broken`."""
+    errs = []
+    for key, kind in (("instances", dict), ("options", dict), ("harnessModels", dict), ("catalog", dict),
+                      ("roleHashes", dict), ("approvals", list)):  # fmt: skip
+        if key in machine and not isinstance(machine[key], kind):
+            errs.append(f"{key}: not a JSON {'object' if kind is dict else 'array'}")
+    for i, inst in (machine.get("instances") if isinstance(machine.get("instances"), dict) else {}).items():
+        if not isinstance(inst, dict):
+            errs.append(f"instances.{i}: not an object")
+            continue
+        models = inst.get("models", [])
+        if not isinstance(models, list) or not all(isinstance(m, str) for m in models):
+            errs.append(f"instances.{i}.models: not a list of model ids")
+        if not isinstance(inst.get("unusable", {}), dict):
+            errs.append(f"instances.{i}.unusable: not an object")
+    for h, entries in (machine.get("harnessModels") if isinstance(machine.get("harnessModels"), dict) else {}).items():
+        if not isinstance(entries, list) or not all(isinstance(e, dict) and isinstance(e.get("model"), str)
+                                                    for e in entries):  # fmt: skip
+            errs.append(f"harnessModels.{h}: not a list of entries with a model")
+    return errs
+
+
+def unusable_errors(machine: dict) -> list[str]:
+    """`unusable` entries with a class outside CLASSES."""
+    errs = []
+    for i, inst in (machine.get("instances") or {}).items():
+        for m, u in (inst.get("unusable") or {}).items():
+            if not isinstance(u, dict) or u.get("class") not in CLASSES:
+                errs.append(f"instances.{i}.unusable.{m}: class must be one of {', '.join(CLASSES)}")
+    for h, entries in (machine.get("harnessModels") or {}).items():
+        for e in entries:
+            u = e.get("unusable")
+            if u is not None and (not isinstance(u, dict) or u.get("class") not in CLASSES):
+                errs.append(f"harnessModels.{h}.{e.get('model')}.unusable: class must be one of {', '.join(CLASSES)}")
     return errs
 
 
@@ -361,6 +409,8 @@ def load(base: Path | None = None) -> Ctx:
         pp = str(e)
     try:
         machine = read_json(local_path(base))
+        if machine is not None and (errs := machine_shape_errors(machine)):
+            machine, mp = None, f"config.local.json: {errs[0]}"
     except Bad as e:
         mp = str(e)
     working = prune(read_state(state_path("working.json", base)))
@@ -669,6 +719,9 @@ def pick(ctx: Ctx, role: str, pr: str | None = None, trace: list[str] | None = N
         notes.append(f"NOTE|{role}: {ctx.policy_problem}; built-in policy")
     effort = entry.get("effort") if entry.get("effort") in EFFORTS else "medium"
     need = entry.get("need", "first")
+    if need not in NEEDS:
+        notes.append(f"NOTE|{role}: unknown need {need!r}; used first")
+        need = "first"
     if need == "all" and kind == "seat":
         notes.append(f"NOTE|{role}: need all is for reads; used first")
         need = "first"
@@ -820,6 +873,9 @@ def check(base: Path | None = None, migrate_refused: str = "") -> list[tuple[str
         broken.append(str(e))
     try:
         machine = read_json(lp)
+        if machine is not None and (errs := machine_shape_errors(machine)):
+            broken.append(f"config.local.json: {errs[0]}")
+            machine = None
     except Bad as e:
         broken.append(str(e))
     if migrate_refused:
@@ -844,12 +900,14 @@ def check(base: Path | None = None, migrate_refused: str = "") -> list[tuple[str
         at = parse_time(machine.get("discoveredAt"))
         try:
             limit = timedelta(days=float(days))
-        except ValueError:
-            limit = timedelta(days=14)
+        except (ValueError, OverflowError):
+            limit, days = timedelta(days=14), "14"
         if at is None or now() - at > limit:
             stale.append("discovery older than " + days + " days" if at else "no discoveredAt")
         if machine.get("schema") != SCHEMA:
             stale.append(f"schema {machine.get('schema')}")
+        if new := sorted(k for k in machine if k not in MACHINE_KEYS):
+            stale.append(f"unknown field {','.join(new)}")
         tag, mine = _version(lock_tag(base)), _version(str(machine.get("skills") or ""))
         if tag and mine and tag > mine:
             stale.append(f"pr-skills {lock_tag(base)} is newer than the file ({machine.get('skills')})")
@@ -859,10 +917,16 @@ def check(base: Path | None = None, migrate_refused: str = "") -> list[tuple[str
         bad = [f"{f.get('instance')}/{f.get('model')} {f.get('class')} until {f.get('until')}"
                for f in working.get("failed") or []]  # fmt: skip
         insts = machine.get("instances") if isinstance(machine.get("instances"), dict) else {}
-        wanted = {canonical(m, merged_catalog(policy, machine)) for r in ROLES for m in role_entry(policy, r).get("models") or []
-                  if isinstance(m, str)}  # fmt: skip
+        cat = merged_catalog(policy, machine)
+        top = {k for k, v in cat.items() if v.get("tier") == "top"}
+        wanted: set[str] = set()
+        for r in ROLES:
+            for m in role_entry(policy, r).get("models") or []:
+                if isinstance(m, str):
+                    wanted |= top if m == "@top" else {canonical(m, cat)}
         for i, inst in insts.items():
-            if isinstance(inst, dict) and inst.get("enabled") is False and set(inst.get("models") or []) & wanted:
+            models = {canonical(m, cat) for m in inst.get("models") or [] if isinstance(m, str)}
+            if inst.get("enabled") is False and models & wanted:
                 bad.append(f"{i} disabled")
         if bad:
             found["degraded"] = "; ".join(bad[:3]) + (f" (+{len(bad) - 3})" if len(bad) > 3 else "")
@@ -882,7 +946,10 @@ def setup_lines(
 ) -> tuple[list[str], bool]:
     """The loader's `SETUP|` lines, and whether this session stops. A stop state stops only a session the owner
     started: one with no `--launched-by`, in a role that is not a setup skill."""
-    states = check(base, migrate_refused)
+    try:
+        states = check(base, migrate_refused)
+    except Exception as e:  # noqa: BLE001 - a bad file never crashes the loader: it is a broken setup
+        states = [("broken", f"setup check failed: {type(e).__name__}: {e}")]
     name = role.split(":")[-1].strip().lstrip("/")
     owner = not launched_by and name not in NEVER_STOP
     lines, stop = [], False
