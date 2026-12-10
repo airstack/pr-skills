@@ -69,8 +69,8 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
    one hook: "Set up the seat hook (optional)". Other harnesses run without it.
 7. Session analysis (pr-session-analyze) reads Claude Code transcripts only. In another harness it prints
    `ANALYZE|unsupported|<harness>`.
-8. Set the models: run `/pr-setup` (the repo policy, `config/config.json`, by a PR), then `/pr-setup-machine` on each
-   machine (`config/config.local.json`, gitignored). Until then the loader prints `SETUP|missing-policy` and every
+8. Set the models: run `/pr-setup` (the repo policy, `.aos-pr-skills/config/config.json`, by a PR), then
+   `/pr-setup-machine` on each machine (`.aos-pr-skills/config/config.local.json`, gitignored). Until then the loader prints `SETUP|missing-policy` and every
    role uses the built-in policy (`references/models.md`).
 
 ## Update the skills
