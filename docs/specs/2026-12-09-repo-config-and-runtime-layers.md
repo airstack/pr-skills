@@ -140,8 +140,9 @@ token by hand, for example to hand-merge an upstream change.
 
 1. A token stands alone. Never put it in backticks. The renderer writes the backticks. For a `path#Section` value it
    writes `` `path`, "Section" ``.
-2. Tokens appear only in Markdown: skills, references and templates. Never in scripts or code blocks. Scripts read the
-   env file at run time.
+2. Tokens appear only in Markdown: skills, references and templates. Never in scripts. In Markdown: never in a code
+   block with a language (shell, Python, JSON…); a plain fence that holds a prose template may hold tokens. Scripts
+   read the env file at run time.
 3. A section name after a whole-file token stays literal: `{{AOS_DOC_TESTING}}, "Which command"`. The repo keeps that
    section name.
 4. A key that the skills follow with a literal section name is a **file key**. Its value must be a file, with no

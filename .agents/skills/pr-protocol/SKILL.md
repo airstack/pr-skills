@@ -43,6 +43,8 @@ means `AOS_BASE_BRANCH`. `<state>/` is the state dir `AOS_DIR` (default `.aos-pr
 `{{AOS_DOC_<X>}}` means the path set for `AOS_DOC_<X>` in `.aos-pr-skills/config/pr-skills.env`. If the key is not
 set, the path is `.aos-pr-skills/policy/<x>.md`. `<x>` is the key's suffix in lower case with dashes
 (`AOS_DOC_ISSUE_TRACKER` → `issue-tracker.md`). One exception: `AOS_DOC_AGENTS` defaults to `AGENTS.md` (#87).
+A token is never in a code block with a language (shell, Python, JSON…); a plain fence that holds a prose template
+may hold tokens.
 
 ## The primary checkout
 

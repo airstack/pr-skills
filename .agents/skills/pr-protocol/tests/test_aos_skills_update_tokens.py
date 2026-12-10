@@ -217,3 +217,24 @@ def test_bad_mode_arguments_are_refused(env):
     for args in (("--file", "x"), ("--render", "--tag", "v0.1.0"), ("--check", "--render")):
         p = run(repo, *args)
         assert p.returncode == 2, (args, p.stdout, p.stderr)
+
+
+def test_check_and_unrender_refuse_a_file_left_with_conflict_markers(env):
+    # Review of #96: a --render conflict left markers in a skill, and --check still exited 0.
+    up, repo = env
+    run(repo, "--tag", "v0.1.0")
+    write(repo, A, A1_RENDERED.replace('"Which command".', '"Which command", then the rest.'))
+    write(repo, "docs/tests.md", "# Tests\n\n## Which command\n")
+    set_env(repo, VALUES.replace('"docs/testing.md"', '"docs/tests.md"'))
+    p = run(repo, "--render")
+    assert p.returncode == 1 and lines(p, "CONFLICT|") == [f"CONFLICT|path={A}"], p.stdout
+    marker = next(n for n, ln in enumerate((repo / A).read_text().splitlines(), 1) if ln.startswith("<<<<<<<"))
+
+    c = run(repo, "--check")
+    assert c.returncode == 1, c.stdout
+    assert lines(c, "CONFLICT|") == [f"CONFLICT|path={A} state=markers line={marker}"]
+
+    u = run(repo, "--unrender", A)
+    assert u.returncode == 1, u.stdout + u.stderr
+    assert u.stdout == ""
+    assert u.stderr.splitlines()[0] == f"UNRENDER|refused|{A}:{marker}|conflict markers: resolve them first"

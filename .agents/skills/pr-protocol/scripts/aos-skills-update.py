@@ -31,12 +31,14 @@ Output, one fact per line: UPDATED|, REMOVED|, LOCAL|, CONFLICT|, PATCH|, BEHIND
   REF|missing|<key>|<path>                                 --check: the file a doc key names does not exist
   REF|missing|<key>|<path>#<section>                       --check: it has no such heading
   TOKEN|unrendered|<path>:<line>                           --check: an installed file still holds a doc token
+  CONFLICT|path=<path> state=markers line=<n>              --check: an installed file still holds conflict markers
   TOKEN|stale|<key>|run aos-skills-update.py --render      --check: the key changed since the last render
   TOKEN|refused|<key>|<value>|<reason>                     a section value on a file key, or not a path
   RENDERED|path=<path>                                     --render: the file now holds the new values
   UNRENDER|refused|<file>:<line>|upstream line changed     --unrender (stderr): edit that line by hand
+  UNRENDER|refused|<file>:<line>|conflict markers: ...     --unrender (stderr): the file is refused; prints nothing
 Exit: 0 done; 1 a conflict, a refused token value, a pending repo migration, a missing ref, an unrendered or stale
-token (--check), a refused line (--unrender), or under strict mode an edit or added file with no patch line;
+token or conflict markers (--check), a refused line (--unrender), or under strict mode an edit or added file with no patch line;
 2 an error.
 """
 
@@ -295,8 +297,13 @@ def doc_problems(root: Path, lk: Lock, cfg: dict[str, str]) -> int:
     lines += aos_tokens.missing(root, vals)
     for path in sorted(lk.files):
         f = root / path
-        if aos_tokens.is_rendered(path) and f.is_file() and not f.is_symlink():
-            text = f.read_text(encoding="utf-8", errors="replace")
+        if not f.is_file() or f.is_symlink():
+            continue
+        text = f.read_text(encoding="utf-8", errors="replace")
+        # An unresolved merge from an update or --render: its markers would ship (#87).
+        if found := aos_tokens.markers(text):
+            lines.append(f"CONFLICT|path={path} state=markers line={found[0]}")
+        if aos_tokens.is_rendered(path):
             lines += [f"TOKEN|unrendered|{path}:{n}" for n in aos_tokens.unrendered(text)]
     for line in lines:
         out(line)
@@ -557,6 +564,11 @@ def unrender_file(root: Path, lock_path: Path, up: Upstream, name: str) -> int:
         working = (root / rel).read_text(encoding="utf-8")
     except OSError as e:
         raise Fail(f"no-file|path={rel_s} err={e.strerror}") from e
+    if found := aos_tokens.markers(working):
+        # A file with an unresolved merge has no one-to-one lines to map back. Resolve it first.
+        for n in found:
+            print(f"UNRENDER|refused|{rel_s}:{n}|conflict markers: resolve them first", file=sys.stderr, flush=True)
+        return 1
     upstream = up.content(lk.files[rel_s]).decode("utf-8")
     text, refusals = aos_tokens.unrender(upstream, lk.tokens, working)
     sys.stdout.write(text)

@@ -142,6 +142,24 @@ def test_the_rule_is_in_the_core_and_this_repos_front_docs():
         assert rule.search((REPO / name).read_text(encoding="utf-8")), name
 
 
+# Writing rule 2 as test_a_token_never_sits_in_backticks_or_in_a_code_block checks it: one text everywhere.
+FENCE_RULE = re.compile(
+    r"never\s+in\s+a\s+code\s+block\s+with\s+a\s+language\s+\(shell,\s+Python,\s+JSON…\);\s+a\s+plain\s+fence"
+    r"\s+that\s+holds\s+a\s+prose\s+template\s+may\s+hold\s+tokens",
+    re.I,
+)
+
+
+def test_the_code_block_rule_reads_the_same_in_every_text():
+    assert FENCE_RULE.search((SKILL / "SKILL.md").read_text(encoding="utf-8")), "pr-protocol SKILL.md"
+    if _installed():
+        return
+    spec = "docs/specs/2026-12-09-repo-config-and-runtime-layers.md"
+    for name in ("CONTRIBUTING.md", "AGENTS.md", spec):
+        text = (REPO / name).read_text(encoding="utf-8")
+        assert FENCE_RULE.search(re.sub(r"\n\s*(?:> )?", " ", text)), name
+
+
 # --- the renderer -------------------------------------------------------------------------------------------------
 
 

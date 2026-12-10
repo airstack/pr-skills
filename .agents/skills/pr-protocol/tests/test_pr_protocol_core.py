@@ -16,7 +16,7 @@ REPO = Path(subprocess.run(["git", "-C", str(SKILL), "rev-parse", "--show-toplev
 CORE = SKILL / "SKILL.md"
 INSTALL = SKILL / "references" / "install.md"
 # Every seat reads the whole core; a reader that stops early must still meet the contents line.
-MAX_BODY_LINES = 153  # 150, plus the doc-token rule (#87)
+MAX_BODY_LINES = 155  # 150, plus the doc-token rule and its code-block rule (#87)
 CONTENTS_WITHIN = 15
 
 

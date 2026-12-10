@@ -89,6 +89,7 @@ needs no fetch, so it works in a worktree and in CI. It exits 1 on any of these 
 | `REF\|missing\|<key>\|<path>` | the file the key names does not exist |
 | `REF\|missing\|<key>\|<path>#<section>` | the file has no heading with that name |
 | `TOKEN\|unrendered\|<path>:<line>` | an installed file still holds a token |
+| `CONFLICT\|path=<path> state=markers line=<n>` | an installed file still holds conflict markers from an update or `--render` |
 | `TOKEN\|stale\|<key>\|run aos-skills-update.py --render` | the key changed since the last render |
 | `TOKEN\|refused\|<key>\|<value>\|<reason>` | a `#Section` on a file key, or a value that is not a path |
 
@@ -98,7 +99,8 @@ needs no fetch, so it works in a worktree and in CI. It exits 1 on any of these 
   merge an upstream file by hand.
 - `--unrender <file>` prints an installed file with its tokens put back, for an upstream PR. It writes nothing. It
   works line by line from the locked upstream file, so two keys with the same path stay apart. A line it cannot map
-  goes to stderr as `UNRENDER|refused|<file>:<line>|upstream line changed` (exit 1): edit that line by hand.
+  goes to stderr as `UNRENDER|refused|<file>:<line>|upstream line changed` (exit 1): edit that line by hand. A file
+  with conflict markers is refused whole (`UNRENDER|refused|<file>:<line>|conflict markers: resolve them first`).
 
 ## Run the migrations
 
@@ -306,7 +308,10 @@ installs or updates the skills. So the installed skills name real paths, and an 
 - A key that is not set uses its default: `.aos-pr-skills/policy/<name>.md`, the key's suffix in lower case with
   dashes. `AOS_DOC_AGENTS` defaults to `AGENTS.md`. A key added upstream renders by this rule and never stops an
   update.
-- Migration `0002-doc-tokens` pins the old paths of a repo that has them, so the repo keeps its layout.
+- Migration `0002-doc-tokens` pins the old paths of a repo that has them, so the repo keeps its layout. It pins
+  each section key (`docs/DEVELOPMENT.md#Worktrees` and the others) when `docs/DEVELOPMENT.md` exists, with or
+  without that heading. A missing heading then makes `--check` print `REF|missing|<key>|<path>#<section>` right
+  after the upgrade: add the heading (with "None: skip this step."), or point the key at another file.
 
 | key | kind | default | the old path that `0002-doc-tokens` pins |
 | :--- | :--- | :--- | :--- |

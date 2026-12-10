@@ -17,8 +17,9 @@ Which suite to run: {{AOS_DOC_TESTING}}, "Which command".
 
 1. A token stands alone. Never put it in backticks. The update tool writes the backticks. For a `path#Section`
    value it writes the path in backticks, a comma, and the section in quotes.
-2. Tokens appear only in Markdown: skills, references and templates. Never in scripts or in code blocks with a
-   language. Scripts read the env file at run time: `aos_env.doc(here, key)` in Python, `aos_doc <dir> <key>` in
+2. Tokens appear only in Markdown: skills, references and templates. Never in scripts. In Markdown: never in a
+   code block with a language (shell, Python, JSON…); a plain fence that holds a prose template may hold tokens.
+   Scripts read the env file at run time: `aos_env.doc(here, key)` in Python, `aos_doc <dir> <key>` in
    `lib/aos-env.sh`.
 3. A section name after a whole-file token stays literal: `{{AOS_DOC_TESTING}}, "Which command"`.
 4. A key that the skills follow with a section name is a file key: its value must name a file. A key that the

@@ -27,8 +27,9 @@ the target repo, and the `AGENTS.md` the skills cite (`{{AOS_DOC_AGENTS}}`) is t
   (a broken read). Keep that contract when you add a branch.
 - **Paths in a skill's docs resolve from that skill's directory.** `tests/test_skill_paths.py` checks this.
 - **Doc tokens (#87).** Skill Markdown cites a target repo's doc as a token, never as a literal path:
-  `{{AOS_DOC_TESTING}}, "Which command"`. The token stands alone, never in backticks, and only in Markdown (not in
-  scripts or code blocks with a language). A script names a repo doc through `aos_env.doc` or `aos_doc` in
+  `{{AOS_DOC_TESTING}}, "Which command"`. The token stands alone, never in backticks, and only in Markdown, never in
+  scripts. In Markdown: never in a code block with a language (shell, Python, JSON…); a plain fence that holds a
+  prose template may hold tokens. A script names a repo doc through `aos_env.doc` or `aos_doc` in
   `lib/aos-env.sh`, never by a literal path. A new key goes in `scripts/aos_tokens.py` (`KEYS`), in `install.md`
   ("Map the doc tokens", "Write the docs the skills cite") and gets a template. `tests/test_doc_tokens.py` and
   `tests/test_literal_refs.py` check this. To read a token by hand:

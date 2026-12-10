@@ -109,6 +109,14 @@ def keys_in_bytes(path: str, data: bytes) -> set[str]:
     return keys_in(data.decode("utf-8", errors="replace"))
 
 
+MARKER = re.compile(r"^(<{7}|>{7})(?: |$)")
+
+
+def markers(text: str) -> list[int]:
+    """The 1-based numbers of the lines that open or close a merge conflict (`<<<<<<< `, `>>>>>>> `)."""
+    return [n for n, ln in enumerate(text.splitlines(), 1) if MARKER.match(ln)]
+
+
 def unrendered(text: str) -> list[int]:
     """The 1-based numbers of the lines that still hold a token."""
     return [n for n, ln in enumerate(text.splitlines(), 1) if TOKEN.search(ln)]
