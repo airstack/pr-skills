@@ -307,6 +307,9 @@ def machine_shape_errors(machine: dict) -> list[str]:
             errs.append(f"instances.{i}.models: not a list of model ids")
         if not isinstance(inst.get("unusable", {}), dict):
             errs.append(f"instances.{i}.unusable: not an object")
+    for k, v in (machine.get("options") if isinstance(machine.get("options"), dict) else {}).items():
+        if not isinstance(v, dict):
+            errs.append(f"options.{k}: not an object")
     for h, entries in (machine.get("harnessModels") if isinstance(machine.get("harnessModels"), dict) else {}).items():
         if not isinstance(entries, list) or not all(isinstance(e, dict) and isinstance(e.get("model"), str)
                                                     for e in entries):  # fmt: skip
@@ -619,11 +622,18 @@ def nearest_effort(wanted: str, accepted: list[str]) -> str:
 
 
 def harness_line(role: str, kind: str, model: str, effort: str, entry: dict, notes: list[str]) -> str:
-    efforts = [e for e in entry.get("efforts") or [] if isinstance(e, str)]
-    used = nearest_effort(effort, efforts)
+    raw = entry.get("efforts", [])
+    if not isinstance(raw, list) or not all(isinstance(e, str) for e in raw):
+        notes.append(f"NOTE|{role}: harnessModels {model} efforts is not a list of efforts; ignored")
+        raw = []
+    used = nearest_effort(effort, raw)
     if used != effort:
         notes.append(f"NOTE|{role}: effort {effort} → {used} on {model}")
-    slug = str(entry.get("slug") or model).replace("{effort}", used)
+    slug = entry.get("slug", model)
+    if not isinstance(slug, str) or not slug:
+        notes.append(f"NOTE|{role}: harnessModels {model} slug is not text; used the model id")
+        slug = model
+    slug = slug.replace("{effort}", used)
     return f"PICK|harness|kind={kind}|model={model}|effort={used}|slug={slug}"
 
 
@@ -717,7 +727,17 @@ def pick(ctx: Ctx, role: str, pr: str | None = None, trace: list[str] | None = N
         entry = role_entry(ctx.policy, role)
     if ctx.policy_problem:
         notes.append(f"NOTE|{role}: {ctx.policy_problem}; built-in policy")
-    effort = entry.get("effort") if entry.get("effort") in EFFORTS else "medium"
+    effort = entry.get("effort", "medium")
+    if not isinstance(effort, str) or effort not in EFFORTS:
+        notes.append(f"NOTE|{role}: effort {effort!r} is not one of {', '.join(EFFORTS)}; used medium")
+        effort = "medium"
+    for key in ("via",):
+        if key in entry and (not isinstance(entry[key], list) or not all(isinstance(v, str) for v in entry[key])):
+            notes.append(f"NOTE|{role}: {key} is not a list of names; ignored")
+            entry = {k: v for k, v in entry.items() if k != key}
+    if "differFrom" in entry and entry["differFrom"] not in ROLES:
+        notes.append(f"NOTE|{role}: differFrom {entry['differFrom']!r} names no role key; ignored")
+        entry = {k: v for k, v in entry.items() if k != "differFrom"}
     need = entry.get("need", "first")
     if need not in NEEDS:
         notes.append(f"NOTE|{role}: unknown need {need!r}; used first")

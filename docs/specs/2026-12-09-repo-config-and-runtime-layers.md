@@ -691,10 +691,28 @@ fields. Act on `NOTE|` and `GAP|` lines as the runbook says. Never choose a mode
    `need: all`, the calling seat starts the reads it has and holds the gap ones. The work counts as done only when all have run, or the owner
    approves a change.
 5. No `config.local.json` in a delegated child: `PICK|self`.
-6. `differFrom` (with `--pr`): among routes of equal rank, prefer one whose vendor differs from the recorded one.
+6. `differFrom` (with `--pr`): the vendor is a property of the model, so all routes of one model share it. The
+   preference works across models: with `need: first`, the first listed model that has a route and a vendor other
+   than the recorded one wins. When none differs, the list order stands.
+7. A value of the wrong type in a role entry (`via` not a list, an unknown `effort` or `need`, a `differFrom` that
+   names no role key) or in a harness entry (`efforts`, `slug`) gives a `NOTE|` that names the field. `pick` then
+   ignores the field, or uses `first` and `medium`. A machine file whose shape `pick` cannot read (for example an
+   instance whose `models` is not a list) is `broken` in `check`, and `pick` gives `PICK|self` with a note.
 
 **`aos-models.py explain <role>`** shows the chain: wanted, found routes with tags, dropped routes and why, avoids,
 approvals, the choice.
+
+**Other commands of `aos-models.py`.** The setup skills write and check files through them, so each write takes the
+lock and the temp file:
+
+| Command | What it does | Exit |
+|---|---|---|
+| `catalog` | One `CATALOG\|<id>\|vendor=…\|tier=…\|aliases=…\|layer=shipped\|repo\|machine\|here=yes\|no` line per merged catalog entry | 0 |
+| `lint <config.json draft>` | `LINT\|error\|<role>\|<what>` (for example `need: all` on a seat), `LINT\|unknown-model\|<role>\|<model>`, `LINT\|unmet\|<role>\|<GAP line>` (this machine; inform only), then `LINT\|ok` | 1 on an error, else 0 |
+| `save-machine <draft>` | Writes `config.local.json`: stamps `schema`, `discoveredAt`, the pr-skills tag (`skills`) and `roleHashes`. Fills `until` = now + `AOS_QUOTA_RETRY` on a `quota` entry with none. Prints `SAVE\|<path>`, or `SAVE\|refused\|<why>` (a shape error, or an `unusable` class not in the list) | 1 on a refusal, else 0 |
+
+`approve`, `avoid` and `mark-failed` print `APPROVE|…`, `AVOID|…` or `FAILED|…` with the expiry and the file, or
+`<CMD>|refused|<why>` with exit 1. They refuse a `--until` that is not in the future.
 
 ### Gaps
 
@@ -708,7 +726,9 @@ approvals, the choice.
   `config.local.json`).
 - **Never** run `approve` without an owner answer in this chat. The `--quote` is the proof.
 - `approve` refuses a model that is not reachable on this machine. A model that discovery found on an instance here
-  is reachable, even when no catalog lists it yet.
+  is reachable, even when no catalog lists it yet. It also refuses a reachable model with no usable route here
+  (dropped as a proxy, avoided or unusable; the line says why), and a role whose `pick` has no gap: an approval
+  answers a gap, and `pick` would never use one with none.
 
 ### Quota
 
@@ -732,7 +752,19 @@ no instance can be named in `config.json`, but `check` reports it as `unknown-mo
 
 ### `aos-setup.py check`
 
-Runs inside the loader. No MCP. It prints one `SETUP|` line per true state. A stop state comes first:
+Runs inside the loader. No MCP. It prints one `SETUP|` line per true state, in the order of the table below (a stop
+state comes first). The line format:
+
+```
+SETUP|ok                                  no other line
+SETUP|<stop state>|stop|<what to do>      a session the owner started: exit 1
+SETUP|<stop state>|go|launched by <role>  a launched seat (or `<role> goes on` for a setup skill or a review read)
+SETUP|<state>|note|<what>                 every other state
+```
+
+`aos-setup.py check [--role <role skill>] [--launched-by <role>]` prints the same lines. The loader prints them after
+`RUNTIME|` and any `MIGRATE|applied|` lines. Any error in the check itself gives `SETUP|broken`, never a traceback.
+The setup skills and `pr-review-subagent` (a read a seat always starts) never stop at a setup state.
 
 | State | Cause | Effect |
 |---|---|---|
@@ -741,7 +773,7 @@ Runs inside the loader. No MCP. It prints one `SETUP|` line per true state. A st
 | `broken` | A file does not parse, its `schema` is newer than the tool, or a machine migration refused | Same as `missing-machine`. |
 | `missing-policy` | No `config.json` (with or without a machine file) | Goes on with the built-in policy. One note: "Run `/pr-setup` to set models for this repo." |
 | `policy-changed` | A role's hash differs from `roleHashes` | Goes on. Unmet roles turn into gaps. One note. |
-| `stale` | Discovery older than `AOS_MACHINE_STALE_DAYS` (default 14), or pr-skills newer than the file | Goes on. One note. |
+| `stale` | Discovery older than `AOS_MACHINE_STALE_DAYS` (default 14), the schema before the current one, a top-level field this tool does not know, or pr-skills newer than the file | Goes on. One note. |
 | `degraded` | An instance in use is disabled, or a dispatch on it failed (`mark-failed <instance> <model> --class <class> --reason "<summary>"`, with an expiry; classes as in `unusable`). A plan-limit failure marks only that model on that instance. | Goes on. `pick` skips it until the expiry. One note. |
 | `unknown-model` | `config.json` names a model in no catalog and on no instance | Goes on. One note. |
 
@@ -764,7 +796,9 @@ Runs inside the loader. No MCP. It prints one `SETUP|` line per true state. A st
 3. Check model names against the catalog.
 4. If a machine file exists, show which roles this machine cannot meet. Inform only.
 5. Write `config.json` and open a docs-only PR.
-6. If `config.local.json` is missing, stale, or its role hashes differ, go on into `/pr-setup-machine`.
+6. Once the PR merges, if `config.local.json` is missing, stale, or its role hashes differ, go on into
+   `/pr-setup-machine`. Not before: it would stamp the role hashes from the old `config.json`, and the next check
+   would drop its approvals.
 
 **`/pr-setup-machine`** (this machine, never committed):
 
@@ -773,7 +807,7 @@ Runs inside the loader. No MCP. It prints one `SETUP|` line per true state. A st
    search per model the policy names, because the short list leaves models out). Each harness section: its list
    command, if it has one (for example `grok models`).
 3. Ask which instances this repo may use, and which go through a proxy.
-4. Walk each gap: approve a substitute, or leave it to ask every time.
+4. Write a draft of the machine file in `state/`.
 5. Smoke test, required: do `OP|smoke-test` once per chosen route, at the lowest effort, with a
    "reply OK" task. Also once per route in `unusable`. The runbook sections say:
    - **T3** (the main path): a T3 child that the caller waits for, with the route's instance, model id and options.
@@ -783,7 +817,10 @@ Runs inside the loader. No MCP. It prints one `SETUP|` line per true state. A st
    - **A harness without T3:** its own subagent tool with the slug. Where the harness reports usage per model (for
      example `grok -p … --output-format json`), a pass also needs that record to name the expected model.
    - A failure is stored in `unusable`, with its class (see "config.local.json"). A pass removes the entry.
-6. Write `config.local.json`, then run `check`.
+6. Write `config.local.json` with `aos-models.py save-machine <draft>`.
+7. Walk each gap (`explain` per role): approve a substitute (`approve --machine`), or leave it to ask every time.
+   This comes after the save: `approve` needs the machine file, and only routes that passed the smoke test count.
+8. Run `check`.
 
 The director may suggest either skill after a note. It never runs them, because both ask the owner questions. Only
 this skill calls MCP for config, through its runbook. Normal runs never do. Both setup skills load the protocol like any

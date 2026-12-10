@@ -231,8 +231,9 @@ def test_approve_refuses_an_unreachable_model(fx):
     out = run(MODELS, root, state, "approve", "merger", "example-nowhere", "--quote", "use it")
     assert out.returncode == 1 and out.stdout.startswith("APPROVE|refused|example-nowhere is not reachable")
     # Reachable means found here by discovery, even with no catalog entry.
-    set_machine(root, lambda m: m["instances"]["grok"]["models"].append("example-new"))
-    assert run(MODELS, root, state, "approve", "merger", "example-new", "--quote", "use it").returncode == 0
+    p = set_policy(root, lambda p: p["roles"].update(reader={"models": ["example-missing"]}))
+    set_machine(root, lambda m: m["instances"]["grok"]["models"].append("example-new"), p)
+    assert run(MODELS, root, state, "approve", "reader", "example-new", "--quote", "use it").returncode == 0
 
 
 def test_differ_from_prefers_another_vendor_on_the_same_pr(fx):
@@ -540,3 +541,53 @@ def test_an_unknown_field_makes_the_machine_file_stale(fx):
     set_machine(root, lambda m: m.update(newThing={"x": 1}))
     out = run(SETUP, root, state, "check")
     assert out.stdout == "SETUP|stale|note|unknown field newThing: run /pr-setup-machine\n"
+
+
+# --- merge review nits ---------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("cmd", [["avoid", "grok", "--quote", "low"],
+                                 ["approve", "reader", "example-grok", "--quote", "yes"],
+                                 ["mark-failed", "grok", OPUS, "--class", "quota", "--reason", "x"]])  # fmt: skip
+def test_a_time_in_the_past_is_refused(fx, cmd):
+    root, state = fx
+    p = set_policy(root, lambda p: p["roles"].update(reader={"models": ["example-missing"]}))
+    set_machine(root, lambda m: None, p)
+    out = run(MODELS, root, state, *cmd, "--until", iso(-timedelta(minutes=5)))
+    assert out.returncode == 1 and out.stdout.endswith("is in the past\n"), out.stdout
+    assert not (state / "models" / "working.json").exists()
+    assert run(MODELS, root, state, *cmd, "--until", "0m").returncode == 1
+
+
+def test_approve_refuses_a_role_with_no_gap(fx):
+    root, state = fx
+    out = run(MODELS, root, state, "approve", "merger", OPUS, "--quote", "use opus")
+    assert (out.returncode, out.stdout) == (1, "APPROVE|refused|no gap to approve: pick merger has a route here\n")
+    p = set_policy(root, lambda p: p["roles"].update(reader={"models": ["example-missing"]}))
+    set_machine(root, lambda m: None, p)
+    out = run(MODELS, root, state, "approve", "reader", OPUS, "--wanted", "claude-sonnet-5-5", "--quote", "x")
+    assert (out.returncode, out.stdout) == (1, "APPROVE|refused|no gap for claude-sonnet-5-5: the gaps are example-missing\n")
+    assert not (state / "models" / "working.json").exists()
+
+
+def test_a_wrong_value_type_gives_a_note_that_names_the_field(fx):
+    root, _ = fx
+    p = set_policy(root, lambda p: p["roles"]["implementer"].update(via="grok", effort=["x"], differFrom=5))
+    set_machine(root, lambda m: None, p)
+    lines = pick(fx, "implementer")
+    assert lines[0] == "PICK|t3|kind=seat|instance=claudeAgent|model=claude-opus-5-5|opt.effort=medium|opt.fastMode=false|opt.contextWindow=300k"
+    assert "NOTE|implementer: via is not a list of names; ignored" in lines
+    assert "NOTE|implementer: effort ['x'] is not one of minimal, low, medium, high, xhigh, max; used medium" in lines
+    assert "NOTE|implementer: differFrom 5 names no role key; ignored" in lines
+    set_machine(root, lambda m: m["harnessModels"]["grok"][1].update(efforts="high", slug=7))
+    lines = pick(fx, "implementer", harness="grok", t3=False)
+    assert lines[0] == "PICK|harness|kind=seat|model=claude-opus-5-5|effort=medium|slug=claude-opus-5-5"
+    assert "NOTE|implementer: harnessModels claude-opus-5-5 efforts is not a list of efforts; ignored" in lines
+    assert "NOTE|implementer: harnessModels claude-opus-5-5 slug is not text; used the model id" in lines
+
+
+def test_an_options_value_that_is_not_an_object_is_broken(fx):
+    root, state = fx
+    set_machine(root, lambda m: m["options"].update({"grok/example-gemini": "high"}))
+    assert run(SETUP, root, state, "check").stdout.startswith("SETUP|broken|stop|config.local.json: options.")
+    assert pick(fx, "implementer")[0] == "PICK|self|kind=seat|effort=medium"
