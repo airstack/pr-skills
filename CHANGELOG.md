@@ -19,8 +19,17 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
   The rest moved to pr-protocol `SKILL.md`. (#89)
 - `AOS_HEAVY_RECIPES` is a comma-separated list of whole-suite commands, each given as its leading words
   (`make test, npm run test:all`). It was a space-separated list of `just` recipes. The default is empty. (#93)
-- The skills name no consumer-repo command. `worktree-size.sh`, `t3-thread.py done` and the `pr-merge-land.sh` reap
-  run the repo's `AOS_PRUNE_WORKTREES_CMD`, and no longer name `just prune-worktrees`. (#93)
+- The skills name no consumer-repo command. `worktree-size.sh` names the repo's `AOS_PRUNE_WORKTREES_CMD` and no
+  longer names `just prune-worktrees`. (#93)
+- Seats and reads start through `aos-models.py pick`, never by a model or harness the skill text names. With no
+  `config.json`, `pick` uses the built-in policy: `@top`, `need: first`, effort `medium`. (#90, #91)
+- The read callers no longer name model families: the review owner's readers, the coordinator's readers, the
+  security fan-out, the design council and the director's readers. A director's `readers:` profile keeps only its
+  purpose and keep/fresh part. (#91)
+- The security review is one lead seat (`pick security-lead`). The lead fans out each slice on every model
+  `pick security-slice` prints, joins the answers and posts once. The two-reviewer launch, the per-reviewer files
+  and the `<letter>-n` ids are gone. The `pr-security.md` "Reviewers" and `pr-seats.md` "Models and effort" sections
+  are no longer read. (#91)
 
 ### Interface
 
@@ -37,14 +46,36 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
   runtime, and prints `RUNTIME|` first, then `ROLE|unsupported|<role>|<why>` where a runtime cannot serve a role.
   It accepts `--launched-by <role>`. `AOS_RUNTIME` and `AOS_T3` override the detection. (#89)
 - New optional key `AOS_PRUNE_WORKTREES_CMD`: the repo's prune command. It takes `--dry-run`, `--root <dir>` and
-  `--pr <n>`, and ends with `PRUNE-WORKTREES|pruned=<n>|kept=<n>`. `t3-thread.py done` prints `PRUNE|<fields>` from
-  it. (#93)
-- New optional key `AOS_TEST_USAGE_CMD`: the test-run usage section of pr-session-analyze. It is called as
-  `<cmd> --days <n> --repo <owner/repo>` and prints JSON. (#93)
-- Planned for this tag, not yet built: `aos-models.py pick|explain|approve|avoid|mark-failed`, `aos-setup.py check`,
-  the `/pr-setup` and `/pr-setup-machine` skills, `config.json` and `config.local.json`, the output prefixes `PICK|`,
-  `GAP|`, `SETUP|` and `NOTE|`, and the optional keys `AOS_APPROVAL_UNTIL`, `AOS_MACHINE_STALE_DAYS` and
-  `AOS_QUOTA_RETRY`. (#90) Reads start through `aos-models.py pick`. (#91)
+  `--pr <n>`, and ends with `PRUNE-WORKTREES|pruned=<n>|kept=<n>`. (#93)
+- `AOS_DONE_PRUNE` (`t3-thread.py done`): unset now means `AOS_PRUNE_WORKTREES_CMD`; set empty means none. It prints
+  `PRUNE|<fields>` from the `PRUNE-WORKTREES|` line, else `PRUNE|done`. (#93)
+- `AOS_MERGE_REAP` (`pr-merge-land.sh`): unset now means `AOS_PRUNE_WORKTREES_CMD --pr <n>`; set empty means none.
+  Its note is `reap: <fields>`, else `reap: done`. (#93)
+- Pending owner decision, not final: `AOS_TEST_USAGE_CMD` for the test-run usage section of pr-session-analyze. (#93)
+- New: `aos-models.py pick <role> [--pr N]`, `explain`, `approve`, `avoid`, `mark-failed`, `catalog`, `lint <draft>`
+  and `save-machine <draft>`. (#90)
+  - `pick` prints `PICK|t3|kind=<seat|read>|instance=<id>|model=<id>|opt.<key>=<value>…`,
+    `PICK|harness|kind=<seat|read>|model=<id>|effort=<effort>|slug=<name>`,
+    `PICK|self|kind=<seat|read>|effort=<effort>`,
+    `NOTE|<role>: <text>` and `GAP|<role>|wanted=<model>|candidates=<a,b|none>|ask=owner`. Start one agent per `PICK|`
+    line, with exactly its fields. `pick` always exits 0; exit 2 is a usage error only.
+  - The other commands exit 1 on a refusal (`<CMD>|refused|<why>`), for example `APPROVE|refused|…`.
+- New: `aos-setup.py check [--role <skill>] [--launched-by <role>]`. It prints one `SETUP|<state>|stop|go|note|<detail>`
+  line per true state, stop states first: `ok`, `missing-machine`, `broken`, `missing-policy`, `policy-changed`,
+  `stale`, `degraded`, `unknown-model`. A stop state exits 1 only in a session the owner started. (#90)
+- Loader order: `RUNTIME|`, then the `MIGRATE|applied|…` lines of `aos-skills-migrate.py --machine`, then `SETUP|`,
+  then any `ROLE|` line. A refused machine migration is `SETUP|broken`. A stop exits 1 unless `--launched-by` is
+  given. (#90)
+- New skills: `/pr-setup` (repo policy, `config.json`, by PR) and `/pr-setup-machine` (this machine,
+  `config.local.json`). New reference: pr-protocol `references/models.md`. (#90)
+- New files: `.aos-pr-skills/config/config.json` (committed), `.aos-pr-skills/config/config.local.json` (ignored), and
+  `state/models/working.json` and `filled.json`. Tools read `config.json` and `config.local.json` from the primary
+  checkout only. (#90)
+- New optional keys: `AOS_APPROVAL_UNTIL` (default `24h`), `AOS_MACHINE_STALE_DAYS` (default `14`) and
+  `AOS_QUOTA_RETRY` (default `24h`). (#90)
+- New operations: `OP|discover` and `OP|smoke-test` (#90); `OP|start-read` in `t3.md`, with the `PICK|t3`,
+  `PICK|harness` and `PICK|self` mappings (#91).
+- pr-security-review is in the Roles table, with `OP|start-read` and a loader first action. (#91)
 
 ### Fixed
 
