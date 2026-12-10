@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -176,7 +177,9 @@ def sweep(tmp_path):
         if ticks:
             env["AOS_SWEEP_TICKS"] = str(ticks)
         proc = subprocess.run([str(SCRIPT), *args], capture_output=True, text=True, env=env)
-        return proc, proc.stdout, log.read_text().splitlines(), state
+        # The tick's TIME line (#103) has its own tests below: the rest read the output without it.
+        out = "".join(ln for ln in proc.stdout.splitlines(keepends=True) if not ln.startswith("TIME|"))
+        return proc, out, log.read_text().splitlines(), state
 
     return run
 
@@ -665,6 +668,28 @@ def test_a_poll_prints_the_primary_line_once_then_clean_once(sweep):
     # clean again: PRIMARY|CLEAN once over two ticks
     _, out, _, _ = sweep([pr_node(7)], args=("--poll", "1"), ticks=2)
     assert out.splitlines().count("PRIMARY|CLEAN") == 1
+
+
+TIME_LINE = re.compile(r"TIME\|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+
+
+def test_a_tick_opens_with_its_utc_time(sweep):
+    # #103: a seat reads the time from the sweep, never from a `date` call of its own.
+    proc, _, _, _ = sweep([pr_node(7)], env_extra={"FAKE_PRIMARY": DIRTY, "FAKE_PRIMARY_RC": "1"})
+    lines = proc.stdout.splitlines()
+    assert TIME_LINE.fullmatch(lines[0]) and lines[1] == DIRTY, lines
+    assert sum(ln.startswith("TIME|") for ln in lines) == 1
+    # A one-shot tick with no PR and no primary line still says the time.
+    proc, _, _, _ = sweep([])
+    assert TIME_LINE.fullmatch(proc.stdout.strip()), proc.stdout
+
+
+def test_a_poll_tick_prints_its_time_only_with_a_line(sweep):
+    # The first tick prints the PR line, under one TIME line; the unchanged ticks after it print nothing at all.
+    proc, _, _, _ = sweep([pr_node(7)], args=("--poll", "1"), ticks=3)
+    lines = proc.stdout.splitlines()
+    assert [ln.split("|")[0] for ln in lines] == ["TIME", "PR"], lines
+    assert TIME_LINE.fullmatch(lines[0])
 
 
 def test_a_poll_runs_exactly_the_ticks_asked(sweep, tmp_path):

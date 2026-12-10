@@ -315,6 +315,42 @@ def test_done_refuses_a_reporting_role_with_no_session_report(t3, tmp_path, monk
     assert r.stdout.startswith("REPORT|missing|pr-coordinator|") and "T3|" not in r.stdout
 
 
+def test_done_reads_the_role_from_the_identity_record(t3, tmp_path, monkeypatch):
+    # #103: with no AOS_SKILL exported, done reads the role from the thread's identity record.
+    t3.thread("t-main")
+    monkeypatch.delenv("AOS_SKILL", raising=False)
+    monkeypatch.delenv("AOS_AGENT", raising=False)
+    monkeypatch.setenv("AOS_REPORTS_DIR", str(tmp_path / "reports"))
+    monkeypatch.setenv("AOS_RUNTIME", "claude")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-1")
+    monkeypatch.setenv("T3CODE_THREAD_ID", "t-main")
+    scripts = SCRIPT.parent
+    assert subprocess.run([sys.executable, str(scripts / "aos_seats.py"), "identity", "set",
+                           "co-1[pr-coordinator|opus:high]@box", "pr-coordinator"]).returncode == 0
+    r = t3.run("done", "merged", AOS_SESSION_REPORTS="pr-coordinator", AOS_DONE_SETTLE="yes")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert r.stdout.startswith("REPORT|missing|pr-coordinator|")
+    # A REPORT| stop keeps the record for the next done; done past the check deletes it.
+    sys.path.insert(0, str(scripts))
+    import aos_seats
+
+    record = aos_seats.identity_path("t-main")
+    assert record.exists()
+    # done refuses to delete a record that is not this session's, or that names another role: a subagent that
+    # runs done in its parent's thread deletes nothing.
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-2")
+    r = t3.run("done", "--no-report", "merged")
+    assert r.returncode == 0 and "WARN|identity record kept: the record is another session's" in r.stdout
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-1")
+    monkeypatch.setenv("AOS_SKILL", "pr-review-subagent")
+    r = t3.run("done", "--no-report", "merged")
+    assert "WARN|identity record kept: the record names pr-coordinator" in r.stdout and record.exists()
+    monkeypatch.delenv("AOS_SKILL")
+    r = t3.run("done", "--no-report", "merged")
+    assert r.returncode == 0 and r.stdout.startswith("DONE|merged"), r.stdout + r.stderr
+    assert "WARN|identity" not in r.stdout and not record.exists()
+
+
 def test_done_names_an_unfinished_report_and_what_it_lacks(t3, tmp_path, monkeypatch):
     t3.thread("t-main")
     monkeypatch.setenv("AOS_SKILL", "pr-coordinator")

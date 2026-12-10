@@ -19,7 +19,8 @@ session. Weights are relative to input; the defaults are opus-5-5 and sonnet-5-5
 
 Usage: compact_payback.py [--repo .] [--since ISO|24h|7d] [--until ISO] [--read 0.05] [--rows 10]
 Prints `TOTAL|…` and one `TRIGGER|…` line per starter (auto = the harness, manual = a /compact),
-then the worst rows by net.
+then the worst rows by net. `TOTAL|…|no_data=<n>` counts the compactions with no turn after them in the
+window: they are in no other number.
 """
 
 from __future__ import annotations
@@ -48,8 +49,12 @@ def _ctx(u: dict) -> int:
     return sum(u.get(k) or 0 for k in tx.USAGE[:3])
 
 
-def payback(entries, w: Weights, since: datetime | None = None, until: datetime | None = None) -> list[dict]:
-    """One row per compaction in [since, until) that has a turn after it."""
+def payback(entries, w: Weights, since: datetime | None = None, until: datetime | None = None,
+            no_data: list | None = None) -> list[dict]:  # fmt: skip
+    """One row per compaction in [since, until) that has a turn after it in the window.
+
+    A compaction with no turn after it before the next compaction or `until` has no data: it gets no row, and its
+    time goes on `no_data` when the caller passes a list (#103)."""
     seen: set = set()
     turns: list[tuple] = []  # (ts, usage, ttl seconds)
     marks: list[tuple] = []  # (index of the next turn, ts, meta)
@@ -66,10 +71,14 @@ def payback(entries, w: Weights, since: datetime | None = None, until: datetime 
             turns.append((tx.parse_ts(e.get("timestamp")), msg["usage"], ttl))
     rows = []
     for k, (i, ts, meta) in enumerate(marks):
-        if ts is None or (since and ts < since) or (until and ts >= until) or i >= len(turns):
+        if ts is None or (since and ts < since) or (until and ts >= until):
             continue
         end = marks[k + 1][0] if k + 1 < len(marks) else len(turns)
-        after = turns[i:end]
+        after = [t for t in turns[i:end] if not (until and t[0] and t[0] >= until)]
+        if not after:  # the window ends, or another compaction comes, before a turn
+            if no_data is not None:
+                no_data.append(ts)
+            continue
         pre, post = meta.get("preTokens") or 0, meta.get("postTokens") or 0
         first = after[0][1]
         dropped = max(pre - _ctx(first), 0)
@@ -127,16 +136,16 @@ def main(argv=None) -> int:
     w = Weights(read=args.read)
     since = _since(args.since)
     until = tx.parse_ts(args.until) if args.until else None
-    rows = []
+    rows, no_data = [], []
     for d in tx.repo_project_dirs(Path(args.repo)):
         for f in d.glob("*.jsonl"):  # main sessions; a subagent is never compacted
             if f.stat().st_mtime < since.timestamp() or b'"compact_boundary"' not in f.read_bytes():
                 continue
-            rows += [{**r, "session": f.stem[:8]} for r in payback(tx.iter_entries(f), w, since, until)]
+            rows += [{**r, "session": f.stem[:8]} for r in payback(tx.iter_entries(f), w, since, until, no_data)]
     if not rows:
-        print("TOTAL|compactions=0")
+        print(f"TOTAL|compactions=0|no_data={len(no_data)}")
         return 0
-    print(_line("TOTAL", rows))
+    print(_line("TOTAL", rows) + f"|no_data={len(no_data)}")
     for trig in sorted({r["trigger"] for r in rows}):
         print(_line(f"TRIGGER|{trig}", [r for r in rows if r["trigger"] == trig]))
     print("\nworst by net (saved - cost_lo):")

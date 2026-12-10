@@ -177,6 +177,10 @@ name it. A landed PR that changed `.agents/skills/pr-*`: follow the repo's sync 
 quote each failing test id from the gate output. Do `OP|settle` on your own thread last. End with nothing
 running.
 
+**Run end** (#103). When the runtime gives your last message to your parent (a run-end notice or a subagent
+result), do not also send it to your parent as a message. Send a message during a run only for a question or a
+blocker that cannot wait.
+
 ## Context
 
 After a seat notice, at a safe point: write where the batch stands in your handoff, then do `OP|compact`

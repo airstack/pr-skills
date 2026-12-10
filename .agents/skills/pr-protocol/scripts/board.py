@@ -63,7 +63,13 @@ Every line is pipe-delimited and starts with its kind. Exit 0 is an answer;
 exit 2 is INSTRUMENT: a read failed or came back full, so silence on a kind
 is not "none". A command that refuses exits 1.
 
-Env: GH_REPO; AOS_AGENT (keys a coordinator's inbox state); AOS_BOARD_HOME
+`sweep` and `inbox` print `TIME|<UTC time>` first (#103): a seat reads the
+time there, and runs no `date`.
+
+Env: GH_REPO; AOS_AGENT (keys a coordinator's inbox state). Under T3, `sweep`,
+`inbox` and `show` (reads) take both AOS_AGENT and AOS_SKILL from this session's
+identity record when both are unset (#103); every write (`ack`, `merge-turn`,
+`main-red`, ...) reads only what is exported; AOS_BOARD_HOME
 (the state directory; tests); AOS_PR_SWEEP_SH, AOS_COLLISION_SH (stubs);
 AOS_DIRECTOR_STALE_M (30), AOS_STALL_REVIEW_M (30), AOS_STALL_FLAG_M (45),
 AOS_QUEUE_LOW (2), AOS_MERGE_TURN_M (120), AOS_MERGE_TURN_GRACE_M (15),
@@ -82,6 +88,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import aos_seats  # noqa: E402 — after the path insert
 from board_core import (  # noqa: E402 — after the path insert: -I and -P drop the script directory
     COLLISION,
     DESIGN,
@@ -461,7 +468,17 @@ def stamp_director() -> None:
     write_atomic(home() / "board" / "director-alive", iso(now()) + "\n")
 
 
+# The commands that write nothing to the forge or to shared seat state: only these read the identity record (#103).
+READS = {"sweep", "inbox", "show"}
+
+
+def time_line() -> None:
+    """The tick's UTC time, first (#103): a seat reads it here and runs no `date`."""
+    print(f"TIME|{iso(now())}")
+
+
 def cmd_sweep(_args) -> int:
+    time_line()
     st = load_state("director")
     lines, problems, b = collect("director", st, str(home() / "board" / "pr-sweep.state"))
     for line in lines:
@@ -523,6 +540,7 @@ def cmd_offboard(args) -> int:
 
 
 def cmd_inbox(args) -> int:
+    time_line()
     lane = args.lane
     b = find_board()
     if not b:
@@ -946,6 +964,8 @@ def main(argv: list[str]) -> int:
         "title": cmd_title,
         "watch": cmd_watch,
     }[args.cmd]
+    if args.cmd in READS:
+        aos_seats.fill_identity()  # a read may use this session's identity record; a write never does (#103)
     try:
         return fn(args)
     except Instrument as exc:

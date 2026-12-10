@@ -34,7 +34,8 @@ director while it touched the board in the last hour.
 
 `board.py sweep` (director) and `board.py inbox --lane <x>` (coordinator)
 print acts newer than the seat's last `board.py ack`, ending `MARK|<id>`. Ack
-that id as the tick's last step. The watch never acks.
+that id as the tick's last step. The watch never acks. Both start with
+`TIME|<UTC time>`: the tick's time (#103).
 
 **Labels:**
 
