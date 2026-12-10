@@ -3,11 +3,13 @@
 
     aos-skills-update.py [--tag vX.Y.Z]      update to the tag (default: the newest v* tag)
     aos-skills-update.py --base vX.Y.Z ...   first run on a copy with no lock: the tag the copy came from
-    aos-skills-update.py --check             write nothing; report local edits, patches and a newer tag
+    aos-skills-update.py --check             write nothing; report local edits, patches, pending repo migrations
+                                             and a newer tag
 
-Run it from the consumer repo. It reads `.aos-pr-skills.env` (aos_env.py says which one):
+Run it from the consumer repo. It reads `.aos-pr-skills/config/pr-skills.env` (aos_env.py says which one):
   AOS_SKILLS_UPSTREAM     `owner/repo` on GitHub, or a git URL or path; default airstack/pr-skills
-  AOS_SKILLS_LOCK         the lock file, relative to the repo root; default .aos-pr-skills.lock
+  AOS_SKILLS_LOCK         the lock file, relative to the repo root; default .aos-pr-skills/config/pr-skills.lock
+                          (aos_env.lock_file says which one)
   AOS_SKILLS_LOCAL_EDITS  `yes` (default) or `no`; `no` makes --check fail on an edit, or a file added in an
                           upstream skill dir, with no patch line
 The upstream cache is a bare clone in the fleet dir (AOS_DIR).
@@ -16,8 +18,10 @@ The lock holds `upstream`, `tag`, `commit`, one `file <blob> <path>` line per up
 `patch <path> <url>` lines people add. An update merges each file three ways (base: the locked tag, local:
 the working file, upstream: the new tag), keeps files the lock does not list, and drops every patch line.
 
-Output, one fact per line: UPDATED|, REMOVED|, LOCAL|, CONFLICT|, PATCH|, BEHIND|, DONE|, WARN|, ERROR|.
-Exit: 0 done; 1 a conflict, or under strict mode an edit or added file with no patch line; 2 an error.
+Output, one fact per line: UPDATED|, REMOVED|, LOCAL|, CONFLICT|, PATCH|, BEHIND|, DONE|, WARN|, ERROR|, and from
+--check `MIGRATE|pending|<id>|repo|run aos-skills-migrate.py` for each repo migration not yet run (#86).
+Exit: 0 done; 1 a conflict, a pending repo migration (--check), or under strict mode an edit or added file with no
+patch line; 2 an error.
 """
 
 from __future__ import annotations
@@ -35,10 +39,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import aos_env  # noqa: E402
+import aos_migrate  # noqa: E402
 
 PREFIX = ".agents/skills/"
 DEFAULT_UPSTREAM = "airstack/pr-skills"
-DEFAULT_LOCK = ".aos-pr-skills.lock"
 HEADER = "# Written by aos-skills-update.py. Edit only patch lines: patch <path> <upstream PR or issue url>.\n"
 TAG = re.compile(r"^v\d+(\.\d+)*$")
 LS_REMOTE_TIMEOUT = 30
@@ -217,8 +221,7 @@ def put(path: Path, data: bytes, mode: str) -> None:
 def settings(root: Path) -> tuple[dict[str, str], str, Path, bool]:
     cfg = aos_env.config(root)
     upstream = os.environ.get("AOS_SKILLS_UPSTREAM") or cfg.get("AOS_SKILLS_UPSTREAM") or DEFAULT_UPSTREAM
-    lock = Path(os.environ.get("AOS_SKILLS_LOCK") or cfg.get("AOS_SKILLS_LOCK") or DEFAULT_LOCK).expanduser()
-    lock = lock if lock.is_absolute() else root / lock
+    lock = aos_env.lock_file(root, cfg)
     strict = (os.environ.get("AOS_SKILLS_LOCAL_EDITS") or cfg.get("AOS_SKILLS_LOCAL_EDITS") or "yes") == "no"
     if strict:
         for p in (aos_env.env_file(root), lock):
@@ -249,8 +252,17 @@ def added_files(root: Path, lk: Lock) -> list[str]:
 
 
 def check(root: Path, upstream: str, lock_path: Path, strict: bool, up: Upstream) -> int:
+    try:
+        pending = aos_migrate.pending(root, "repo")
+    except Exception as e:  # noqa: BLE001 - a migration's state check that fails is a broken read
+        raise Fail(f"migrate-check|{type(e).__name__}: {e}") from e
+    for mid in pending:
+        # A missed repo migration must not merge. Machine parts are not judged: CI has no primary of a teammate.
+        out(f"MIGRATE|pending|{mid}|repo|run aos-skills-migrate.py")
     lk = Lock.read(lock_path)
     if lk is None:
+        if pending:
+            return 1
         raise Fail(f"no-lock|path={lock_path} fix=run aos-skills-update.py")
     bad = 0
     for path, blob in sorted(lk.files.items()):
@@ -275,7 +287,7 @@ def check(root: Path, upstream: str, lock_path: Path, strict: bool, up: Upstream
     elif newest != lk.tag and tuple(map(int, newest[1:].split("."))) > tuple(map(int, lk.tag[1:].split("."))):
         out(f"BEHIND|tag={lk.tag} newest={newest}")
     out(f"DONE|check tag={lk.tag} local={bad} patches={len(lk.patches)} strict={'yes' if strict else 'no'}")
-    return 1 if strict and bad else 0
+    return 1 if (strict and bad) or pending else 0
 
 
 def update(root: Path, upstream: str, lock_path: Path, up: Upstream, tag: str | None, base_tag: str | None) -> int:

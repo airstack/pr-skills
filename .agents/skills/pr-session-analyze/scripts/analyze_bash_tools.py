@@ -43,7 +43,7 @@ import aos_env  # noqa: E402
 
 def _verify_cmd() -> str:
     """The repo's pre-merge verify (`AOS_VERIFY_CMD`): the file AOS_PR_SKILLS_ENV names, else this checkout's
-    .aos-pr-skills.env. Empty when neither sets it."""
+    .aos-pr-skills/config/pr-skills.env. Empty when neither sets it."""
     return aos_env.config(Path(__file__).resolve().parent).get("AOS_VERIFY_CMD", "").strip()
 
 

@@ -7,7 +7,7 @@ The director launches two threads at one commit, one per model, each in its own 
 > You are the <MODEL> reviewer for issue #<n>. Review <scope> at
 > origin/main `<sha>` (pin it). Follow the `pr-security-review` skill.
 > Weight <what landed since the last report>. Write your findings to
-> `<main checkout>/.aos/security-review/<date>/<model>.md` (outside git).
+> `<main checkout>/<state>/security-review/<date>/<model>.md` (outside git).
 > Do NOT read the other reviewer's file until I say both are done. No
 > code changes; never call a live deployment. Then send me
 > "<MODEL> PHASE 1 DONE: <n> findings (c/h/m/l)" and wait.
@@ -23,7 +23,7 @@ Every brief starts with:
 > system, in the words of `docs/agents/pr-security.md`, "The system">.
 > Work in the current directory (commit `<sha>`). Do not change branch,
 > edit a file, call a live deployment, run tests, start subagents,
-> or read `.aos/security-review/`. Read first: `AGENTS.md`, the named
+> or read `<state>/security-review/`. Read first: `AGENTS.md`, the named
 > contract-doc sections, the named specs. Code search: <the line from
 > `docs/agents/pr-security.md`, "Code search">. Every finding needs a
 > concrete path (who, what they send, what they get) and code you read

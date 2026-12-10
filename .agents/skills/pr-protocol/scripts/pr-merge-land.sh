@@ -95,7 +95,7 @@
 #      6 is pinned to the signoff head, so a base that moves after this read
 #      and conflicts makes GitHub refuse the merge, and step 7 STOPs on it.
 #      THE GENERATED-FILE EXCEPTION (pr-merge.md, its generated-file rule): a PR that changes
-#      a path `is_generated_path` names (AOS_GENERATED_PATHS in .aos-pr-skills.env;
+#      a path `is_generated_path` names (AOS_GENERATED_PATHS in .aos-pr-skills/config/pr-skills.env;
 #      a rename's old path counts) merges when its SIGNOFF head already
 #      contains the tip of its base (compare base...signoff-head reads
 #      `ahead` or `identical`). The signoff head, not the current head (#37):
@@ -311,7 +311,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 STATUS="${PR_MERGE_STATUS:-$HERE/aos-status.sh}"
 TAG="${PR_MERGE_TAG:-$HERE/aos-tag.sh}"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/aos-env.sh"
-. "$(aos_env_file "$HERE")" || { echo "$ME: cannot read .aos-pr-skills.env" >&2; exit 2; }
+. "$(aos_env_file "$HERE")" || { echo "$ME: cannot read .aos-pr-skills/config/pr-skills.env" >&2; exit 2; }
 # Step 5, the ONE CI run: functions only, so sourcing runs nothing (#31).
 . "$HERE/lib/merge-ci-wait.sh" || { echo "$ME: cannot read lib/merge-ci-wait.sh" >&2; exit 2; }
 VERIFY="${PR_MERGE_VERIFY:-$AOS_VERIFY_CMD}"
@@ -543,9 +543,9 @@ command -v "${VERIFY%% *}" >/dev/null || instrument "${VERIFY%% *} not on PATH"
 # A runner that cannot run shows at step 4b only as `exit 127`, after the
 # bring-forward. Check it here, and only when a gate will run.
 if [ "${#GATES[@]}" -gt 0 ]; then
-  [ -n "$GATE_RUNNER" ] || instrument "--gate needs a gate runner, and AOS_GATE_RUNNER is not set in .aos-pr-skills.env"
+  [ -n "$GATE_RUNNER" ] || instrument "--gate needs a gate runner, and AOS_GATE_RUNNER is not set in .aos-pr-skills/config/pr-skills.env"
   [ -f "$GATE_RUNNER" ] && [ -x "$GATE_RUNNER" ] \
-    || instrument "the gate runner $GATE_RUNNER is missing or not executable; set AOS_GATE_RUNNER in .aos-pr-skills.env (repo-relative)"
+    || instrument "the gate runner $GATE_RUNNER is missing or not executable; set AOS_GATE_RUNNER in .aos-pr-skills/config/pr-skills.env (repo-relative)"
 fi
 
 read_head() {  # sets HEAD_NOW to the forge's current head oid, or INSTRUMENT.
@@ -758,7 +758,7 @@ if [ -z "$RESUMED" ]; then
   [ "$H0" = "$SIGNOFF_HEAD" ] || stop "READY, but head $H0 is not the signoff head $SIGNOFF_HEAD — re-read"
 fi
 
-# THE GENERATED-PATH SET is the repo's: `AOS_GENERATED_PATHS` in .aos-pr-skills.env
+# THE GENERATED-PATH SET is the repo's: `AOS_GENERATED_PATHS` in .aos-pr-skills/config/pr-skills.env
 # (docs/agents/pr-merge.md, "Merge economy", the generated-file rule), less `AOS_GENERATED_EXCEPT`.
 # Both are space-separated shell globs over repo-relative paths, matched by
 # `case`, where `*` also matches `/`. Empty or absent means the repo has none,

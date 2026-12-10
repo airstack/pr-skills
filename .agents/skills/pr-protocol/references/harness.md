@@ -88,10 +88,10 @@
     the skill once.
   - No seat compacts another. An Agent-tool subagent cannot be compacted.
 - **The primary checkout.** It owns the repo's `.git` (`git worktree list | head -1`). Every seat reads the skills,
-  the scripts and `.aos/` there, so it holds no work (SKILL.md, "The primary checkout").
+  the scripts and `<state>/` there, so it holds no work (SKILL.md, "The primary checkout").
   1. There, never edit or add a file, never check out a branch or a commit, and never run `git checkout`, `restore`,
      `reset`, `merge`, `pull`, `stash` or `apply`. Work goes in a worktree (`docs/DEVELOPMENT.md`, "Worktrees").
-  2. Allowed there: reads, `git fetch`, `git worktree add|remove`, and gitignored files (such as `.aos/` and
+  2. Allowed there: reads, `git fetch`, `git worktree add|remove`, and gitignored files (such as `<state>/` and
      `CLAUDE.local.md`).
   3. To read a file at another commit, use `git show <sha>:<path>`, never `git checkout <sha> -- <path>`.
   4. `scripts/primary-dirty.sh` names each uncommitted file there, or a branch other than `main`. `pr-sweep.sh` prints

@@ -11,10 +11,10 @@ the target repo, and the `AGENTS.md` the skills cite is the target repo's own.
 
 ## Develop in this repo
 
-- **Layout.** `.agents/skills/pr-protocol/` holds the shared scripts, references and all tests. Each other
-  `.agents/skills/pr-*/` is one role's skill.
-- **Do not run the fleet here.** This repo has no `.aos-pr-skills.env`, no policy docs and no fleet labels. Do
-  not run `pr-work-on-issue`, the board, or `pr-merge-land.sh` against this repo. Fix bugs as ordinary code
+- **Layout.** `.agents/skills/pr-protocol/` holds the shared scripts, migrations, references and all tests. Each
+  other `.agents/skills/pr-*/` is one role's skill.
+- **Do not run the fleet here.** This repo has no `.aos-pr-skills/` directory, no policy docs and no fleet labels.
+  Do not run `pr-work-on-issue`, the board, or `pr-merge-land.sh` against this repo. Fix bugs as ordinary code
   changes on a branch.
 - **Tests** (as CI runs them):
   `uv run --no-project --python 3.13 --with pytest --with pytest-xdist python -m pytest -q -n auto -p no:cacheprovider -m "not consumer" .agents/skills/pr-*/tests`.

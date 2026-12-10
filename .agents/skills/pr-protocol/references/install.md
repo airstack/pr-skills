@@ -1,14 +1,35 @@
 # Installing the pr-* skills in another repo
 
-Contents: Tools · Install the skills · Update the skills · Make local edits · Write .aos-pr-skills.env · Give the repo its own scripts ·
-Set up CI and labels · Set up the project board (optional) · Set up T3 watching · Set up T3 worktrees (optional) ·
-Set up the seat hook (optional) · Write the policy docs · Write the docs the skills cite · Point AGENTS.md at them.
+Contents: Tools · The .aos-pr-skills directory · Install the skills · Update the skills · Run the migrations ·
+Make local edits · Write pr-skills.env · Give the repo its own scripts · Set up CI and labels · Set up the project
+board (optional) · Set up T3 watching · Set up T3 worktrees (optional) · Set up the seat hook (optional) · Write the
+policy docs · Write the docs the skills cite · Point AGENTS.md at them.
 
-Skills and scripts are the same in every repo. Repo facts go in `.aos-pr-skills.env` (scripts) and the dev docs (agents).
+Skills and scripts are the same in every repo. Repo facts go in `.aos-pr-skills/config/pr-skills.env` (scripts) and
+the dev docs (agents).
 
 ## Tools
 
 `bash`, `git`, `gh` (logged in), `jq`, `uv`. Run Python scripts with `uv run --script`, never `python3`.
+
+## The .aos-pr-skills directory
+
+Every pr-skills file in the target repo sits under one directory (#86):
+
+```
+.aos-pr-skills/
+  .gitignore          committed: ignores state/ and config/*.local.*
+  config/
+    pr-skills.env     the fleet settings ("Write pr-skills.env"); committed
+    pr-skills.lock    what aos-skills-update.py installed; committed
+  state/              what the fleet writes at run time (AOS_DIR); ignored
+```
+
+- Scripts read `pr-skills.env` and `pr-skills.lock` from the checkout they run in first, then from the primary
+  checkout. `AOS_PR_SKILLS_ENV` and `AOS_SKILLS_LOCK` override the paths.
+- A gitignored file (`state/`, `config/*.local.*`) is read from the primary checkout only. A worktree has none.
+- The skills write the state dir as `<state>/`. It is `AOS_DIR`, default `.aos-pr-skills/state/`.
+- The root `.gitignore` needs no pr-skills line.
 
 ## Install the skills
 
@@ -19,19 +40,22 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
    git clone -q --depth 1 --branch <tag> https://github.com/airstack/pr-skills.git /tmp/pr-skills
    uv run --script /tmp/pr-skills/.agents/skills/pr-protocol/scripts/aos-skills-update.py --tag <tag>
    ```
-   It copies every file under `.agents/skills/` at the tag and writes `.aos-pr-skills.lock`. Other repos'
-   skills go in the same directory and stay untouched. A repo whose copy equals a tag byte for byte passes
+   It copies every file under `.agents/skills/` at the tag and writes `.aos-pr-skills/config/pr-skills.lock`.
+   Other repos' skills go in the same directory and stay untouched. A repo whose copy equals a tag byte for byte passes
    `--base <that tag>` once instead. Any other copy: delete `.agents/skills/pr-*` first and install with `--tag`.
    `--base` prints `WARN|base-mismatch|files=<n>` when the copy differs from the tag: each such file then reads as
    a local edit.
 2. Harness skills dir: `mkdir -p .claude && ln -s ../.agents/skills .claude/skills` (remove a real one first).
 3. Add `.agents/skills/pr-*/tests` to pytest, never also via the symlink. No pytest setup:
    `uv run --no-project --with pytest python -m pytest .agents/skills/pr-*/tests`. Tests marked `consumer` check
-   the target's own docs; the rest use `tests/fixture.aos-pr-skills.env`.
+   the target's own docs; the rest use `tests/fixture.pr-skills.env`.
 4. Add `__pycache__/` and `.pytest_cache/` to `.gitignore`.
-5. Commit `.aos-pr-skills.env` and `.aos-pr-skills.lock`. Ignoring them works on one machine only: scripts read the
-   primary checkout's copy from a worktree, but CI and other clones have none.
-6. Fleet hooks are optional and go in `.claude/settings.json`, never in skill frontmatter. The one hook: "Set up the
+5. Run `.agents/skills/pr-protocol/scripts/aos-skills-migrate.py` ("Run the migrations"). On a fresh install it
+   writes `.aos-pr-skills/.gitignore`.
+6. Commit `.aos-pr-skills/.gitignore`, `config/pr-skills.env` and `config/pr-skills.lock`. Ignoring the env file or
+   the lock works on one machine only: scripts read the primary checkout's copy from a worktree, but CI and other
+   clones have none.
+7. Fleet hooks are optional and go in `.claude/settings.json`, never in skill frontmatter. The one hook: "Set up the
    seat hook (optional)".
 
 ## Update the skills
@@ -43,10 +67,56 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
    - `CONFLICT|`: resolve the markers by hand. `reason=upstream-deleted`: keep the file or delete it.
    - `PATCH|... state=expired`: the tool dropped that patch line. Check that the upstream fix landed.
 3. Exit 1 means a conflict. Resolve each one, then run the tests.
-4. Commit the files and the lock in one commit.
+4. Run `scripts/aos-skills-migrate.py` ("Run the migrations").
+5. Commit the files, the lock and the migrations' changes in one commit.
 
 `--check` writes nothing. It prints `LOCAL|` per edited or deleted file, `PATCH|` per allowed edit, and `BEHIND|`
-when a newer tag exists. Under `AOS_SKILLS_LOCAL_EDITS="no"` it exits 1 on a `LOCAL|` line: run it in CI.
+when a newer tag exists. Under `AOS_SKILLS_LOCAL_EDITS="no"` it exits 1 on a `LOCAL|` line: run it in CI. It also
+prints `MIGRATE|pending|<id>|repo|run aos-skills-migrate.py` for each repo migration not yet run, and then exits 1
+(#86). It does not judge machine parts: CI has no primary checkout of a teammate.
+
+## Run the migrations
+
+A migration changes the layout of the pr-skills files in the target repo. Each one is
+`pr-protocol/migrations/NNNN-<name>.py`. It has a repo part, a machine part, or both:
+
+- The **repo part** changes committed files. Run it in the update worktree. The update PR carries the change to every
+  machine.
+- The **machine part** changes gitignored files in the primary checkout. It must run on every machine. It only
+  creates or copies files. It never deletes, moves or overwrites a file.
+
+`scripts/aos-skills-migrate.py` runs each part whose state check is true, in id order. `--repo` or `--machine` runs
+one kind only. It writes files and commits nothing. A second run prints `MIGRATE|none`.
+
+| line | meaning |
+| :--- | :--- |
+| `MIGRATE\|applied\|<id>\|repo\|<what>` | it changed committed files: commit them in the update PR |
+| `MIGRATE\|applied\|<id>\|machine\|<what>` | it created or copied a gitignored file in the primary checkout |
+| `MIGRATE\|none` | nothing was needed |
+| `MIGRATE\|refused\|<id>\|<part>\|<reason>` | exit 1: do what the reason says, then run it again |
+| `MIGRATE\|error\|<id>\|<part>\|<detail>` | exit 2: a read failed |
+
+After a teammate pulls an update, they run `aos-skills-migrate.py --machine` once in the primary checkout.
+
+`0001-config-dir` (#86) moves a repo from the root files `.aos-pr-skills.env` and `.aos-pr-skills.lock` and the
+`.aos/` state dir:
+
+1. Repo part: it moves each committed root file to `.aos-pr-skills/config/` (`git mv`) and writes
+   `.aos-pr-skills/.gitignore`. When the root `.gitignore` ignores the old env or lock file, the new `.gitignore`
+   ignores it at its new path too. When the repo has the old layout (a root env or lock file in the index or in
+   `HEAD`) and the committed env file has no `AOS_DIR` line, it adds `AOS_DIR=".aos"`. Running seats keep their
+   state. A fresh install gets no pin. A file that `AOS_PR_SKILLS_ENV` or
+   `AOS_SKILLS_LOCK` names stays where it is, unless the setting names the old default path: then the file moves
+   and an `AOS_SKILLS_LOCK` line goes.
+2. Machine part: when the primary checkout has a root env or lock file that git does not track, it copies that file
+   to `.aos-pr-skills/config/`. If the env copy has no `AOS_DIR` line, it adds `AOS_DIR=".aos"`. The old file stays: seats on old branches
+   still read it.
+3. It leaves the root `.gitignore` as it is, and it never moves `.aos/`. Later, by hand: move the state by a change
+   to `AOS_DIR` while no watch runs. Then remove the old root `.gitignore` lines once no old file is left.
+
+For the `.gitignore` addition in step 1, the root `.gitignore` ignores an old file when it has a whole line with
+the file name, with or without a leading `/`: `.aos-pr-skills.env`, `/.aos-pr-skills.env` (the same for the lock).
+A glob, a comment after the name, or a line in another ignore file does not count.
 
 ## Make local edits
 
@@ -58,18 +128,18 @@ when a newer tag exists. Under `AOS_SKILLS_LOCAL_EDITS="no"` it exits 1 on a `LO
   drops the line.
 - To offer a change upstream, open an issue on the upstream repo.
 
-## Write .aos-pr-skills.env
+## Write pr-skills.env
 
-At the repo root, the one fixed path. Each value line is `KEY="value"` only. Scripts read, in order: the file
-`AOS_PR_SKILLS_ENV` names, the checkout's own file, the primary checkout's file. List values split on spaces:
-check and label names must have none.
+The path is `.aos-pr-skills/config/pr-skills.env`. Each value line is `KEY="value"` only, and each key matches
+`AOS_[A-Z_]+` (no digits). Scripts read, in order: the file `AOS_PR_SKILLS_ENV` names, the checkout's own file, the
+primary checkout's file. List values split on spaces: check and label names must have none.
 
 | key | what the scripts do with it |
 | :--- | :--- |
 | `AOS_SKILLS_UPSTREAM` | optional: `aos-skills-update.py` source, `owner/repo` on GitHub or a git URL or path; default `airstack/pr-skills` |
-| `AOS_SKILLS_LOCK` | optional: the lock file, relative to the repo root; default `.aos-pr-skills.lock` |
+| `AOS_SKILLS_LOCK` | optional: the lock file, relative to the repo root; default `.aos-pr-skills/config/pr-skills.lock` |
 | `AOS_SKILLS_LOCAL_EDITS` | optional: `yes` (default) or `no`; `no` makes `aos-skills-update.py --check` exit 1 on an edit or an added file with no patch line, and refuses an ignored env file or lock |
-| `AOS_DIR` | optional: the machine-local fleet dir (workspaces, board, seats, reports, upstream cache), relative to the primary checkout or absolute; default `.aos` |
+| `AOS_DIR` | optional: the machine-local state dir (workspaces, board, seats, reports, upstream cache), relative to the primary checkout or absolute; default `.aos-pr-skills/state`. Change it only while no watch runs |
 | `AOS_CI_CHECKS_DEFAULT` | checks `ci-signoff` starts; `--bring-forward` waits on them; `aos-status.sh` reads red or running as not ready (absent passes). Never required in branch protection (a default landing runs no CI) |
 | `AOS_VERIFY_CMD` | `--bring-forward` pre-merge verify, called with `<pr> <head>`; not on PATH = every landing refused |
 | `AOS_GATE_RUNNER` | the pre-merge gate runner, relative to the repo root |
@@ -102,6 +172,9 @@ check and label names must have none.
 | `AOS_PROJECT` | optional: project board `<owner>/<number>`; `aos-project.py status` works without |
 | `AOS_EXPECT_CACHE_TTL` | optional: expected cache TTL, e.g. `main=1h sub=5m`; pr-session-analyze flags others |
 | `AOS_AUTO_COMPACT` | optional: `on` = seat hook queues `/compact` past `aos-compact-max`; default off |
+| `AOS_APPROVAL_UNTIL` | optional, for `aos-models.py` (#90; no script reads it yet): how long an `approve --until` lasts when no time is given; default `24h` |
+| `AOS_MACHINE_STALE_DAYS` | optional, for `aos-setup.py check` (#90; no script reads it yet): the age in days after which `config.local.json` is stale; default `14` |
+| `AOS_QUOTA_RETRY` | optional, for `aos-models.py pick` (#90; no script reads it yet): when a route that failed on quota is offered again; default `24h` |
 | `AOS_SKILL_NAME_CHECK`, `AOS_SKILL_NAME_ALLOW` | optional, read by `tests/test_pr_protocol_core.py`: `off` stops its check that no file under `pr-*/` names the repo (default `on`). The allow list holds words that contain a common-word repo name and may stay, e.g. `docs/agents` for a repo named `docs` |
 
 ## Give the repo its own scripts
@@ -127,7 +200,7 @@ check and label names must have none.
 1. CI starts its checks on the `ci-signoff` label. Branch protection must not require them.
 2. CI names each suite step with `AOS_SUITE_STEP_PREFIX`.
 3. Create labels `ready`, `held`, `design-wanted`, `active-board`, `ci-signoff`, `lane:<x>` per lane, and those
-   `.aos-pr-skills.env` names.
+   `.aos-pr-skills/config/pr-skills.env` names.
 
 ## Set up the project board (optional)
 
@@ -179,7 +252,7 @@ Add to `.claude/settings.json` `hooks`, each running
 | `PreCompact` | — | `pre-compact` | 5 |
 | `SessionStart` | `compact` | `session-compact` | 5 |
 
-Records go under `.aos/fleet/seats/`. Remove older `prompt`, `record`, `subagent-stop` entries. Optional
+Records go under `<state>/fleet/seats/`. Remove older `prompt`, `record`, `subagent-stop` entries. Optional
 backstop in `env`, above every `aos-compact-max`: `"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000"`.
 
 ## Write the policy docs
@@ -218,7 +291,7 @@ this step." `test_pr_protocol_core.py` checks every cite has a row and every row
 | `docs/agents/testing.md` | Scratchpad | how seats name their scratch files |
 | `docs/agents/testing.md` | Test economy | targeted checks per push; each PR's test plan by class and priority |
 | `docs/agents/issue-tracker.md` | — | how to file and read issues |
-| `docs/agents/issue-tracker.md` | Labels | what each `.aos-pr-skills.env` label set means |
+| `docs/agents/issue-tracker.md` | Labels | what each `.aos-pr-skills/config/pr-skills.env` label set means |
 | `docs/agents/issue-tracker.md` | The issue skills | the triage, design-sweep and spec skills |
 | `docs/agents/issue-tracker.md` | Backlog files | files of deferred ideas, promoted to an issue when scheduled |
 | `docs/agents/pr-issues.md` | — | the repo's issue policy: filing, superseding, PR cuts |

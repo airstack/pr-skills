@@ -33,7 +33,7 @@ Merge rules: `docs/agents/pr-merge.md`, "Merge economy". The script reads each P
 
 **Batch on a base other than `main`** (main's copy of the script lacks the base's fixes):
 1. `git fetch -q origin <base> && git worktree add <root>/merge-batch-<date> origin/<base>` (`<root>` is
-   `AOS_WORKTREE_ROOT` in `.aos-pr-skills.env`). Run every script from there.
+   `AOS_WORKTREE_ROOT` in `.aos-pr-skills/config/pr-skills.env`). Run every script from there.
 2. When done, run `git worktree remove <root>/merge-batch-<date>` from the primary checkout. Do not wait for
    `prune-worktrees` to reap it, and never report a number of hours.
 
@@ -161,7 +161,7 @@ Never force, never skip.
 
 ## Handoff
 
-The script appends each outcome to `.aos/fleet/merge-batch-<date>.md` (`../pr-protocol/scripts/aos-workspace.sh
+The script appends each outcome to `<state>/fleet/merge-batch-<date>.md` (`../pr-protocol/scripts/aos-workspace.sh
 fleet`), one signed line each. Every merger on the machine shares that file: a replacement merger reads only the
 lines for its batch's PRs. Append the version PR there as one line in the same shape:
 `- <UTC time> <your signature> VERSION: PR #<m>, <before> -> <after>`. Never make another handoff file.

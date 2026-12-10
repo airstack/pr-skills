@@ -756,7 +756,7 @@ def test_a_lost_job_beside_one_still_running_is_waited_on(land):
 
 # --- no arm of this suite may write to a live fleet handoff -------------------
 #
-# `aos-workspace.sh fleet` resolves the PRIMARY checkout's `.aos/fleet/` from
+# `aos-workspace.sh fleet` resolves the PRIMARY checkout's `<AOS_DIR>/fleet/` from
 # any cwd inside it, so a run with no PR_MERGE_HANDOFF appends a merger's
 # outcome to production state. Two shapes are not outcomes at all: a `<pr>`
 # that is not a number and a missing AOS_AGENT name neither a PR nor an agent.
@@ -772,7 +772,7 @@ def stand_in_checkout(tmp_path):
 
 
 def _fleet_lines(repo):
-    fleet = repo / ".aos" / "fleet"
+    fleet = repo / ".aos-pr-skills/state" / "fleet"
     if not fleet.is_dir():
         return []
     return [ln for f in sorted(fleet.glob("merge-batch-*.md"))
