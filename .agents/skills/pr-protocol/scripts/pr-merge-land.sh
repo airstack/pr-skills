@@ -7,7 +7,7 @@
 #   env:   AOS_AGENT, AOS_SKILL   — the signature aos-tag.sh signs with
 #
 #   By default a signed-off PR that GitHub reports conflict-free merges AS IT
-#   IS: no update-branch, no verify, no ci-signoff run (docs/agents/pr-merge.md,
+#   IS: no update-branch, no verify, no ci-signoff run (the merge policy, AOS_DOC_PR_MERGE,
 #   "Merge economy"). --bring-forward takes the old path for a semantic
 #   dependency the review owner named: merge the base in, verify, one CI run.
 #   With AOS_MERGE_ASIS_CI=yes, as is also needs the review owner's CI run
@@ -95,7 +95,7 @@
 #      6 is pinned to the signoff head, so a base that moves after this read
 #      and conflicts makes GitHub refuse the merge, and step 7 STOPs on it.
 #      THE GENERATED-FILE EXCEPTION (pr-merge.md, its generated-file rule): a PR that changes
-#      a path `is_generated_path` names (AOS_GENERATED_PATHS in .aos-pr-skills.env;
+#      a path `is_generated_path` names (AOS_GENERATED_PATHS in .aos-pr-skills/config/pr-skills.env;
 #      a rename's old path counts) merges when its SIGNOFF head already
 #      contains the tip of its base (compare base...signoff-head reads
 #      `ahead` or `identical`). The signoff head, not the current head (#37):
@@ -179,7 +179,7 @@
 #      The exit alone cannot see the second, which is why the rows are read.
 #   4b. Each `--gate <cmd>` runs through pre-merge-gates.sh on that same head,
 #      in a worktree of its own, before the label: an owner's gate
-#      (docs/agents/testing.md, "Full suite and merge gates"). A red STOPs with no reopen — the
+#      (the testing doc, AOS_DOC_TESTING, "Full suite and merge gates"). A red STOPs with no reopen — the
 #      merger reads the gate's output and decides — and a head that cannot
 #      be checked out is INSTRUMENT. `--known-red <entry>` (#63, repeatable,
 #      only with `--gate`): while main is marked red for two causes, each fix
@@ -312,7 +312,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 STATUS="${PR_MERGE_STATUS:-$HERE/aos-status.sh}"
 TAG="${PR_MERGE_TAG:-$HERE/aos-tag.sh}"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/aos-env.sh"
-. "$(aos_env_file "$HERE")" || { echo "$ME: cannot read .aos-pr-skills.env" >&2; exit 2; }
+. "$(aos_env_file "$HERE")" || { echo "$ME: cannot read .aos-pr-skills/config/pr-skills.env" >&2; exit 2; }
+# The repo's merge policy doc, as the skills cite it (AOS_DOC_PR_MERGE, #87).
+MERGE_DOC="$(aos_doc "$HERE" AOS_DOC_PR_MERGE)"
 # Step 5, the ONE CI run: functions only, so sourcing runs nothing (#31).
 . "$HERE/lib/merge-ci-wait.sh" || { echo "$ME: cannot read lib/merge-ci-wait.sh" >&2; exit 2; }
 VERIFY="${PR_MERGE_VERIFY:-$AOS_VERIFY_CMD}"
@@ -547,9 +549,9 @@ command -v "${VERIFY%% *}" >/dev/null || instrument "${VERIFY%% *} not on PATH"
 # A runner that cannot run shows at step 4b only as `exit 127`, after the
 # bring-forward. Check it here, and only when a gate will run.
 if [ "${#GATES[@]}" -gt 0 ]; then
-  [ -n "$GATE_RUNNER" ] || instrument "--gate needs a gate runner, and AOS_GATE_RUNNER is not set in .aos-pr-skills.env"
+  [ -n "$GATE_RUNNER" ] || instrument "--gate needs a gate runner, and AOS_GATE_RUNNER is not set in .aos-pr-skills/config/pr-skills.env"
   [ -f "$GATE_RUNNER" ] && [ -x "$GATE_RUNNER" ] \
-    || instrument "the gate runner $GATE_RUNNER is missing or not executable; set AOS_GATE_RUNNER in .aos-pr-skills.env (repo-relative)"
+    || instrument "the gate runner $GATE_RUNNER is missing or not executable; set AOS_GATE_RUNNER in .aos-pr-skills/config/pr-skills.env (repo-relative)"
 fi
 
 read_head() {  # sets HEAD_NOW to the forge's current head oid, or INSTRUMENT.
@@ -762,8 +764,8 @@ if [ -z "$RESUMED" ]; then
   [ "$H0" = "$SIGNOFF_HEAD" ] || stop "READY, but head $H0 is not the signoff head $SIGNOFF_HEAD — re-read"
 fi
 
-# THE GENERATED-PATH SET is the repo's: `AOS_GENERATED_PATHS` in .aos-pr-skills.env
-# (docs/agents/pr-merge.md, "Merge economy", the generated-file rule), less `AOS_GENERATED_EXCEPT`.
+# THE GENERATED-PATH SET is the repo's: `AOS_GENERATED_PATHS` in .aos-pr-skills/config/pr-skills.env
+# (the merge policy, AOS_DOC_PR_MERGE, "Merge economy", the generated-file rule), less `AOS_GENERATED_EXCEPT`.
 # Both are space-separated shell globs over repo-relative paths, matched by
 # `case`, where `*` also matches `/`. Empty or absent means the repo has none,
 # and the guard never stops. It decides stop-or-merge only; what to regenerate
@@ -915,7 +917,7 @@ generated_guard() {  # STOP unless the PR changes no generated path, its head ho
         return 0
       fi
       gen_ci_or_stop "$GEN_WHY" && return 0
-      stop "PR #$PR changes generated path(s) $GEN and its signoff head $SIGNOFF_HEAD does not contain the tip of $BASE ($cmp): $GEN_WHY — docs/agents/pr-merge.md, \"Merge economy\", generated-file rule: implementer merges $BASE, regenerates, runs that rule's checks; re-signoff, then re-run. No merge, no reopen" ;;
+      stop "PR #$PR changes generated path(s) $GEN and its signoff head $SIGNOFF_HEAD does not contain the tip of $BASE ($cmp): $GEN_WHY — $MERGE_DOC, \"Merge economy\", generated-file rule: implementer merges $BASE, regenerates, runs that rule's checks; re-signoff, then re-run. No merge, no reopen" ;;
     *) instrument "the compare of $BASE with $SIGNOFF_HEAD answered '$cmp' — unplaceable, so no merge" ;;
   esac
 }
@@ -943,7 +945,7 @@ generated_recheck() {  # generated_recheck <head> — just before the merge: the
       fi
       # CI mode: no seat work. The re-run merges the base again, and CI decides again.
       [ -z "$GEN_CI_MODE" ] || stop "PR #$PR changes generated path(s) $GEN and $BASE moved past $1 before the merge ($cmp): $GEN_WHY — nothing merged; no check ran on that merge. AOS_GENERATED_CI=yes: re-run with --resume; it merges $BASE again and CI decides. No reopen"
-      stop "PR #$PR changes generated path(s) $GEN and $BASE moved past $1 before the merge ($cmp): $GEN_WHY — nothing merged; the forge would merge it as text. docs/agents/pr-merge.md, \"Merge economy\", generated-file rule: implementer merges $BASE, regenerates, runs that rule's checks; re-signoff, then re-run. No reopen" ;;
+      stop "PR #$PR changes generated path(s) $GEN and $BASE moved past $1 before the merge ($cmp): $GEN_WHY — nothing merged; the forge would merge it as text. $MERGE_DOC, \"Merge economy\", generated-file rule: implementer merges $BASE, regenerates, runs that rule's checks; re-signoff, then re-run. No reopen" ;;
     *) instrument "the compare of $BASE with $1 before the merge answered '$cmp' — unplaceable, so no merge" ;;
   esac
 }
@@ -1165,7 +1167,7 @@ elif [ -n "$PUSHED" ] && [ -n "$GEN" ]; then
   elif [ -n "$GEN_INPUT" ]; then GEN_WHY="PR #$PR changes generator input(s) $GEN_INPUT"
   elif gen_delta "$SIGNOFF_HEAD" "$H1"; then GEN_WHY=""
   fi
-  [ -z "$GEN_WHY" ] || stop "PR #$PR changes generated path(s) $GEN and update-branch merged $BASE into it as text (head now $H1): $GEN_WHY — docs/agents/pr-merge.md, \"Merge economy\", generated-file rule: implementer regenerates on $H1, runs that rule's checks; re-signoff, then re-run. No reopen"
+  [ -z "$GEN_WHY" ] || stop "PR #$PR changes generated path(s) $GEN and update-branch merged $BASE into it as text (head now $H1): $GEN_WHY — $MERGE_DOC, \"Merge economy\", generated-file rule: implementer regenerates on $H1, runs that rule's checks; re-signoff, then re-run. No reopen"
   note "generated path(s) $GEN; update-branch brought in no generated path or generator input (#52)"
 fi
 

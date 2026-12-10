@@ -94,7 +94,7 @@ fi
 # so a SUITES line fires when any of them moves.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/aos-env.sh"
-. "$(aos_env_file "$SCRIPT_DIR")" || die "cannot read .aos-pr-skills.env"
+. "$(aos_env_file "$SCRIPT_DIR")" || die "cannot read .aos-pr-skills/config/pr-skills.env"
 CHECKS="${AOS_CI_CHECKS:-$AOS_CI_CHECKS_DEFAULT}"
 CHECK_HELPER="$SCRIPT_DIR/lib/check-run-verdicts.sh"
 

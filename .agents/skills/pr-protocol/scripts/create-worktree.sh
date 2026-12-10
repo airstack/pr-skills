@@ -31,7 +31,7 @@ die() { echo "create-worktree: $*" >&2; exit 2; }
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
 . "$(dirname "${BASH_SOURCE[0]}")/lib/aos-env.sh"
-. "$(aos_env_file "$HERE")" || die "cannot read .aos-pr-skills.env"
+. "$(aos_env_file "$HERE")" || die "cannot read .aos-pr-skills/config/pr-skills.env"
 
 NAME=""
 BRANCH=""

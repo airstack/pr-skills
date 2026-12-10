@@ -14,7 +14,7 @@ import pytest
 SKILL = Path(__file__).resolve().parents[1]
 SCRIPTS = SKILL / "scripts"
 SCRIPT = SCRIPTS / "aos-project.py"
-FIXTURE = Path(__file__).with_name("fixture.aos-pr-skills.env")
+FIXTURE = Path(__file__).with_name("fixture.pr-skills.env")
 NOW = "2026-11-16T12:00:00Z"
 REPO = "acme/w"
 
@@ -248,7 +248,7 @@ class World:
 
     def board(self, project="acme/2", priorities="P0 P1 P2"):
         text = FIXTURE.read_text().replace('AOS_PRIORITIES="P0 P1 P2"', f'AOS_PRIORITIES="{priorities}"')
-        self.config = self.tmp / "board.aos-pr-skills.env"
+        self.config = self.tmp / "board.pr-skills.env"
         self.config.write_text(text + f'AOS_PROJECT="{project}"\n')
 
     def run(self, *args, now=NOW, env=None, keep=False):
@@ -507,15 +507,16 @@ def test_a_failed_read_is_instrument(world):
 
 
 def test_status_runs_from_a_bare_repo_with_only_the_skills(world, tmp_path):
-    """install.md: the skills, a .aos-pr-skills.env with no AOS_PROJECT, no other file of this repo."""
+    """install.md: the skills, a .aos-pr-skills/config/pr-skills.env with no AOS_PROJECT, no other file of this repo."""
     bare = tmp_path / "bare"
     skills = bare / ".agents" / "skills"
     skills.mkdir(parents=True)
     for d in SKILL.parent.glob("pr-*"):
         shutil.copytree(d, skills / d.name, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache"))
     subprocess.run(["git", "init", "-q"], cwd=bare, check=True)
-    (bare / ".aos-pr-skills.env").write_text('AOS_PRIORITIES="P1 P2"\nAOS_KINDS="bug"\nAOS_PARKED=""\n'
-                                         'AOS_UNSCHEDULED=""\nAOS_NOT_AREA=""\n')
+    cfg = bare / ".aos-pr-skills" / "config" / "pr-skills.env"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text('AOS_PRIORITIES="P1 P2"\nAOS_KINDS="bug"\nAOS_PARKED=""\nAOS_UNSCHEDULED=""\nAOS_NOT_AREA=""\n')
     busy_forge(world)
     world.path.write_text(json.dumps(world.data))
     env = {k: v for k, v in os.environ.items() if k != "AOS_PR_SKILLS_ENV"}
@@ -525,7 +526,7 @@ def test_status_runs_from_a_bare_repo_with_only_the_skills(world, tmp_path):
     proc = subprocess.run([sys.executable, str(script), "status"], cwd=bare, env=env, capture_output=True, text=True)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "board=none" in lines(proc, "STATUS")[0] and lines(proc, "FLIGHT")
-    assert (bare / ".aos" / "status.json").is_file()
+    assert (bare / ".aos-pr-skills/state" / "status.json").is_file()
 
 
 # ── setup ────────────────────────────────────────────────────────────────────

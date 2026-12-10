@@ -8,7 +8,7 @@ pr-session-analyze.
   `aos-compact-max` (default 1.5 x it; with AOS_AUTO_COMPACT="on" the hook
   queues `/compact` there). A value is tokens: `200000`, `200k` or `1M`.
 - A seat record is one JSON file per session under the primary checkout's
-  `.aos/fleet/seats/`: the role, its limits, the last size and the last
+  `<AOS_DIR>/fleet/seats/`: the role, its limits, the last size and the last
   notice. Every write holds a lock and goes through a temp file and a rename.
 - The context size is the last main-thread assistant turn's input +
   cache-read + cache-write tokens, read from the end of the transcript.
@@ -45,7 +45,7 @@ NOT_ROLES = {"pr-protocol", "pr-session-report", "pr-status"}
 
 
 def config() -> dict[str, str]:
-    """The fleet config: the file AOS_PR_SKILLS_ENV names, else this checkout's .aos-pr-skills.env."""
+    """The fleet config: the file AOS_PR_SKILLS_ENV names, else this checkout's .aos-pr-skills/config/pr-skills.env."""
     return aos_env.config(HERE)
 
 

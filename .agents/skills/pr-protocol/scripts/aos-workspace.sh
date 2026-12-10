@@ -3,7 +3,7 @@
 # short-lived artifacts: briefs, review packages, handoff files. Print its
 # absolute path. Adapted from superpowers sdd-workspace.
 #
-# One directory per PR (.aos/pr-<N>/), plus .aos/fleet/ for the coordinator,
+# One directory per PR (<AOS_DIR>/pr-<N>/), plus <AOS_DIR>/fleet/ for the coordinator,
 # so no PR's artifacts can shadow another's. Lives in the working tree, not
 # .git/ (agent writes to .git/ are denied) — a self-ignoring .gitignore keeps
 # it out of status and commits without touching any tracked file.

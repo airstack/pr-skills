@@ -21,7 +21,7 @@
 #
 # - NODE_MODULES (#62): an install in a worktree whose node_modules links to the primary's can rewrite the primary's
 #   links to point into that tree. `git status` stays clean, and the links break when the tree is removed. When
-#   AOS_PRIMARY_LINK_CHECK (a command, from .aos-pr-skills.env) is set, the script runs it with `bash -c` in the
+#   AOS_PRIMARY_LINK_CHECK (a command, from pr-skills.env) is set, the script runs it with `bash -c` in the
 #   primary, with AOS_PRIMARY set. The consumer repo writes the command. Its exit 0: no finding. Exit 1: a finding;
 #   its stdout's first line is the number of links, and its next line is the fix (a first line that is not a
 #   number counts as the fix, and <n> reads `?`). Any other exit is a broken check: the PRIMARY|ERROR line.

@@ -44,7 +44,7 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
    | `MARK\|<id>` | after acting on every line: `board.py ack <id> --lane <x>` |
    | `INSTRUMENT` | run it again once. Still failing: say so in a `lane-report` |
 
-2. Start no work outside your `QUEUE`. A follow-up you find gets an issue (`docs/agents/issue-tracker.md`)
+2. Start no work outside your `QUEUE`. A follow-up you find gets an issue ({{AOS_DOC_ISSUE_TRACKER}})
    and a line in your next `lane-report`.
 3. Label each PR you open with your lane. A draft: pass `--lane <x>` to `aos-claim-issue.py` (Stage 1 step 2.2).
    Any other PR: `gh pr edit <p> --add-label lane:<x>`.
@@ -54,7 +54,7 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
 
 ## Merging
 
-Rules: `docs/agents/pr-merge.md`, "Merge economy" and "Merge turn". Stage 3 changes:
+Rules: {{AOS_DOC_PR_MERGE}}, "Merge economy" and "Merge turn". Stage 3 changes:
 
 1. Collision matrix over your lane only:
    `collision-matrix.sh $(gh pr list --label lane:<x> --limit 200 --json number --jq '.[].number')`.
@@ -141,7 +141,7 @@ Body: three lines or fewer; the last is `followups: #n, #m` or `followups: none`
 The launch says "Adopt PR #<p>": that PR, and only it, is yours.
 
 1. Do not register. Ignore `SEAT` and `QUEUE` lines, and every `DIRECTIVE` that does not name PR #<p>.
-2. Read its handoff files under `.aos/pr-<p>/`, run `aos-status.sh <p>`, and link it: `OP|link-pr` (UNSUPPORTED:
+2. Read its handoff files under `<state>/pr-<p>/`, run `aos-status.sh <p>`, and link it: `OP|link-pr` (UNSUPPORTED:
    skip it).
 3. Arm the monitor (Setup, step 2). Act only on PR #<p>'s line, routed by Stage 2.
 4. Before you dispatch the merger, post your `lane-report` and write your session report: the merge can

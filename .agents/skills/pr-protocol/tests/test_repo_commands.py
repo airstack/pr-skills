@@ -2,7 +2,7 @@
 one consumer repo has.
 
 Spec: docs/specs/2026-12-09-repo-config-and-runtime-layers.md, "Tests and release gates", item 3. A repo's own
-commands go in the `AOS_*_CMD` keys of `.aos-pr-skills.env` (install.md); the skills read them from there.
+commands go in the `AOS_*_CMD` keys of `.aos-pr-skills/config/pr-skills.env` (install.md); the skills read them from there.
 
 What counts as a command to run:
 - in skill text (every Markdown file under pr-*/, less tests): a code span, or a line of a code block, that starts a
@@ -30,6 +30,10 @@ SKILLS = Path(__file__).resolve().parents[2]
 ALLOW: list[tuple[str, str, str]] = [
     ("pr-protocol/scripts/aos-read-protocol.py", r"^aos-setup\.py\b",
      "a skills script, not a repo's: part 5 (#90) adds aos-setup.py, and the loader names its check already"),
+    ("pr-protocol/references/install.md", r"^\./scripts/(?:update|check)-skills\.sh\b",
+     "example values of AOS_SKILLS_*_CMD: the AOS_*_CMD keys carry a repo's own commands"),
+    ("pr-protocol/references/install.md", r"^aos-(?:models|setup)\.py\b",
+     "skills scripts, not a repo's: part 5 (#90) adds them, and install.md names the keys they will read"),
     # Example values of AOS_HEAVY_RECIPES (#93): they show the key's format; nothing runs them.
     ("pr-protocol/references/install.md", r"^make test,(?: npm run test:all)?$", "example values of AOS_HEAVY_RECIPES"),
     ("pr-session-analyze/scripts/_lib.py", r"^make test, npm run test:all$", "an example value of AOS_HEAVY_RECIPES"),
@@ -76,8 +80,8 @@ def repo_script(word: str) -> bool:
     """A path to a script the skills do not ship (`./scripts/x.sh`, `tools/y.py`)."""
     word = word.strip("\"'")
     name = word.rsplit("/", 1)[-1]
-    if re.search(r"[<>${}*]", word) or word in (".", "./"):
-        return False
+    if re.search(r"[<>${}*]", word) or word in (".", "./") or re.fullmatch(r"\.\w+", word):
+        return False  # a bare extension (`.py`) is no script
     return bool(SCRIPT_EXT.search(name) or word.startswith("./")) and name not in OWN
 
 
@@ -290,6 +294,7 @@ CONTROL = [
     ("pr-x/scripts/a.sh", "#!/usr/bin/env bash\necho 'a; just test' | grep -c 'make x'\n"),
     ("pr-x/SKILL.md", "Run `uv run --script ../pr-protocol/scripts/aos-skills-update.py plan`.\n"),
     ("pr-x/SKILL.md", "1. Run:\n\n   ```sh\n   python3 -m pytest -q\n   ```\n"),
+    ("pr-x/scripts/a.py", '"""A migration id is the file name without `.py`."""\n'),
     ("pr-x/SKILL.md", "We stopped `just because` it was late, to `make sure` it held.\n"),
     ("pr-x/SKILL.md", "1. Step one:\n\n    just because the base moved, read it again.\n"),
     ("pr-x/scripts/a.py", 'import subprocess\nsubprocess.run(["git", "-C", root, "status"])\nsubprocess.run(argv)\n'),

@@ -30,16 +30,16 @@ read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 2. Run `../pr-protocol/scripts/board.py show`. Note the board number and the director's `thread=`. Launched
    by a user with no director: `../pr-protocol/references/active-board.md`, "Finding the director".
 3. Run `../pr-protocol/scripts/issue-brief.sh <n>`. Read the body and every comment.
-4. **REQUIRED SUB-SKILL:** sweep the record with the design-sweep skill (`docs/agents/issue-tracker.md`, "The
+4. **REQUIRED SUB-SKILL:** sweep the record with the design-sweep skill ({{AOS_DOC_ISSUE_TRACKER}}, "The
    issue skills"). A decision the record already settled is your answer: say `settled by <source>` in the
    draft.
-5. Cut your worktree `design-<n>` (`docs/DEVELOPMENT.md`, "Worktrees"). Under a director, the tree your launch made
+5. Cut your worktree `design-<n>` ({{AOS_DOC_WORKTREES}}). Under a director, the tree your launch made
    is your worktree: skip this step. Write nothing in the primary checkout.
 
 ## Procedure
 
 1. **Draft.** The problem (measured numbers and the commit they came from), two or three options, and your
-   recommendation. Name the gates and contracts (`docs/agents/domain.md`, "The design record") each option
+   recommendation. Name the gates and contracts ({{AOS_DOC_DOMAIN}}, "The design record") each option
    crosses. Choose the record's form now (step 4).
 2. **Hold for review.**
    - **Under a director:** spec form: open the spec PR as a **draft** (step 4) and return its number. Comment
@@ -52,7 +52,7 @@ read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
    the owner: push each fix to the spec PR and answer each finding until the reviewer signs off.
 4. **Record**, in the form step 1 chose:
    - **Spec PR:** the design adds a surface, changes a contract, or needs more than one PR. Use the spec
-     skill (`docs/agents/issue-tracker.md`, "The issue skills"). Open it in step 2, docs only: a **draft** under a
+     skill ({{AOS_DOC_ISSUE_TRACKER}}, "The issue skills"). Open it in step 2, docs only: a **draft** under a
      director. Body says `Refs #<n>`, never `Closes`. Link it to your thread: `OP|link-pr` (UNSUPPORTED: skip it).
    - **Decision comment:** the design fits in one PR a coordinator can scope. Post it on the issue.
 
@@ -65,7 +65,7 @@ read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
    2. Under a director: end your turn with the same line as your answer. Run by the owner: tell the owner.
 
    Leave `design-wanted` on the issue. It stays open until its last build issue closes. Give each build issue
-   you file the parent line `docs/agents/pr-issues.md`, "Parent issues" names.
+   you file the parent line {{AOS_DOC_PR_ISSUES}}, "Parent issues" names.
 6. **Answer the director.** If it sends the record back: revise, hand back again, and stop.
 
 ## Context

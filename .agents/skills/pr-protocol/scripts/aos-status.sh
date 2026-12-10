@@ -7,7 +7,7 @@
 #
 #   usage: aos-status.sh <pr> [--exempt-head <sha>]
 #   env:   AOS_CI_CHECKS  the CI checks that gate a merge, space-separated
-#                         (default: .aos-pr-skills.env — the required jobs of
+#                         (default: .aos-pr-skills/config/pr-skills.env — the required jobs of
 #                         one run; ADR-0058, ADR-0063)
 #          AOS_STATUS_RETRY_SLEEPS  the waits, in seconds, between tries of the
 #                         two CI run reads (default "2 5": three tries; #32)
@@ -49,7 +49,7 @@ done
 case "$PR" in ''|*[!0-9]*) printf '%s: usage: %s <pr> [--exempt-head <sha>]\n' "$ME" "$ME" >&2; exit 2 ;; esac
 case "${EXEMPT:-0}" in *[!0-9a-f]*) die "--exempt-head must be a sha: $EXEMPT" ;; esac
 . "$(dirname "${BASH_SOURCE[0]}")/lib/aos-env.sh"
-. "$(aos_env_file "$(dirname "${BASH_SOURCE[0]}")")" || instrument "cannot read .aos-pr-skills.env"
+. "$(aos_env_file "$(dirname "${BASH_SOURCE[0]}")")" || instrument "cannot read .aos-pr-skills/config/pr-skills.env"
 CHECKS="${AOS_CI_CHECKS:-$AOS_CI_CHECKS_DEFAULT}"
 
 command -v gh >/dev/null || instrument "gh not on PATH"

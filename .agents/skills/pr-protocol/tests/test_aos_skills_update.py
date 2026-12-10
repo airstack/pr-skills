@@ -9,6 +9,8 @@ import pytest
 
 TOOL = Path(__file__).resolve().parents[1] / "scripts" / "aos-skills-update.py"
 SK = ".agents/skills"
+ENV = ".aos-pr-skills/config/pr-skills.env"
+LOCK = ".aos-pr-skills/config/pr-skills.lock"
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -55,7 +57,8 @@ def env(tmp_path, monkeypatch):
     repo = tmp_path / "repo"
     repo.mkdir()
     git(repo, "init", "-q", "-b", "main")
-    (repo / ".aos-pr-skills.env").write_text(f'AOS_SKILLS_UPSTREAM="{up}"\n')
+    write(repo, ENV, f'AOS_SKILLS_UPSTREAM="{up}"\n')
+    write(repo, ".aos-pr-skills/.gitignore", "state/\nconfig/*.local.*\n")
     return up, repo
 
 
@@ -68,12 +71,12 @@ def lines(proc, prefix: str) -> list[str]:
 
 
 def lock(repo: Path) -> str:
-    return (repo / ".aos-pr-skills.lock").read_text()
+    return (repo / LOCK).read_text()
 
 
 def test_a_fresh_install_copies_the_tag_and_writes_the_lock(env):
     up, repo = env
-    p = run(repo, "--tag", "v0.1.0")
+    p = run(repo, "merge", "v0.1.0")
     assert p.returncode == 0, p.stdout + p.stderr
     for rel, text in V1.items():
         assert (repo / rel).read_text() == text
@@ -87,8 +90,8 @@ def test_a_fresh_install_copies_the_tag_and_writes_the_lock(env):
 
 def test_update_with_no_local_edits_matches_the_new_tag(env):
     up, repo = env
-    run(repo, "--tag", "v0.1.0")
-    p = run(repo)
+    run(repo, "merge", "v0.1.0")
+    p = run(repo, "merge")
     assert p.returncode == 0, p.stdout + p.stderr
     for rel, text in V2.items():
         assert (repo / rel).read_text() == text
@@ -99,9 +102,9 @@ def test_update_with_no_local_edits_matches_the_new_tag(env):
 
 def test_a_local_edit_upstream_did_not_touch_survives(env):
     up, repo = env
-    run(repo, "--tag", "v0.1.0")
+    run(repo, "merge", "v0.1.0")
     write(repo, f"{SK}/pr-b/SKILL.md", "b, ours\n")
-    p = run(repo)
+    p = run(repo, "merge")
     assert p.returncode == 0, p.stdout + p.stderr
     assert (repo / f"{SK}/pr-b/SKILL.md").read_text() == "b, ours\n"
     assert f"LOCAL|path={SK}/pr-b/SKILL.md" in lines(p, "LOCAL|")
@@ -109,18 +112,18 @@ def test_a_local_edit_upstream_did_not_touch_survives(env):
 
 def test_edits_on_both_sides_merge_when_they_do_not_overlap(env):
     up, repo = env
-    run(repo, "--tag", "v0.1.0")
+    run(repo, "merge", "v0.1.0")
     write(repo, f"{SK}/pr-a/SKILL.md", "ONE\ntwo\nthree\nfour\nfive\n")
-    p = run(repo)
+    p = run(repo, "merge")
     assert p.returncode == 0, p.stdout + p.stderr
     assert (repo / f"{SK}/pr-a/SKILL.md").read_text() == "ONE\ntwo\nthree\nfour\nFIVE\n"
 
 
 def test_overlapping_edits_leave_markers_and_exit_1(env):
     up, repo = env
-    run(repo, "--tag", "v0.1.0")
+    run(repo, "merge", "v0.1.0")
     write(repo, f"{SK}/pr-a/SKILL.md", "one\ntwo\nthree\nfour\nfive, ours\n")
-    p = run(repo)
+    p = run(repo, "merge")
     assert p.returncode == 1, p.stdout + p.stderr
     assert lines(p, "CONFLICT|") == [f"CONFLICT|path={SK}/pr-a/SKILL.md"]
     text = (repo / f"{SK}/pr-a/SKILL.md").read_text()
@@ -130,9 +133,9 @@ def test_overlapping_edits_leave_markers_and_exit_1(env):
 
 def test_a_file_the_consumer_added_is_never_touched(env):
     up, repo = env
-    run(repo, "--tag", "v0.1.0")
+    run(repo, "merge", "v0.1.0")
     write(repo, f"{SK}/pr-a/mine.md", "ours alone\n")
-    p = run(repo)
+    p = run(repo, "merge")
     assert p.returncode == 0
     assert (repo / f"{SK}/pr-a/mine.md").read_text() == "ours alone\n"
     assert "mine.md" not in p.stdout and "mine.md" not in lock(repo)
@@ -140,9 +143,9 @@ def test_a_file_the_consumer_added_is_never_touched(env):
 
 def test_a_locally_edited_file_upstream_deleted_is_kept_as_a_conflict(env):
     up, repo = env
-    run(repo, "--tag", "v0.1.0")
+    run(repo, "merge", "v0.1.0")
     write(repo, f"{SK}/pr-a/gone.md", "we still want this\n")
-    p = run(repo)
+    p = run(repo, "merge")
     assert p.returncode == 1
     assert lines(p, "CONFLICT|") == [f"CONFLICT|path={SK}/pr-a/gone.md reason=upstream-deleted"]
     assert (repo / f"{SK}/pr-a/gone.md").exists()
@@ -150,101 +153,145 @@ def test_a_locally_edited_file_upstream_deleted_is_kept_as_a_conflict(env):
 
 def test_check_is_clean_after_install(env):
     up, repo = env
-    run(repo, "--tag", "v0.2.0")
-    p = run(repo, "--check")
+    run(repo, "merge", "v0.2.0")
+    p = run(repo, "check")
     assert p.returncode == 0, p.stdout + p.stderr
     assert lines(p, "LOCAL|") == [] and lines(p, "BEHIND|") == []
 
 
+def test_check_exits_1_while_a_repo_migration_is_pending(env):
+    # #86: a missed repo migration cannot merge. 0001-config-dir is pending while .aos-pr-skills/.gitignore is absent.
+    up, repo = env
+    run(repo, "merge", "v0.2.0")
+    (repo / ".aos-pr-skills/.gitignore").unlink()
+    p = run(repo, "check")
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert lines(p, "MIGRATE|") == ["MIGRATE|pending|0001-config-dir|repo|run aos-skills-migrate.py"]
+
+
+def test_check_turns_a_failing_migration_check_into_a_broken_read(env, tmp_path):
+    up, repo = env
+    run(repo, "merge", "v0.2.0")
+    d = tmp_path / "migrations"
+    write(d, "0001-a.py", "def repo_needed(root): raise ValueError('oops')\ndef repo_apply(root): return ''\n")
+    p = subprocess.run([sys.executable, str(TOOL), "check"], cwd=repo, capture_output=True, text=True, timeout=60,
+                       env={**os.environ, "AOS_MIGRATIONS_DIR": str(d)})  # fmt: skip
+    assert p.returncode == 2, p.stdout + p.stderr
+    assert "ERROR|migrate-check|ValueError: oops" in p.stdout and "Traceback" not in p.stderr
+
+
+def test_check_names_the_pending_migration_when_the_lock_is_still_at_the_old_path(env):
+    # An old-layout repo: the lock is not at the new path yet. The fix is the migration, not a broken read.
+    up, repo = env
+    run(repo, "merge", "v0.2.0")
+    (repo / LOCK).rename(repo / ".aos-pr-skills.lock")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "old layout")
+    p = run(repo, "check")
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert lines(p, "MIGRATE|") == ["MIGRATE|pending|0001-config-dir|repo|run aos-skills-migrate.py"]
+    assert "ERROR|" not in p.stdout
+
+
+def test_a_worktree_reads_the_primary_checkouts_lock_when_it_has_none(env):
+    # #86: the lock is found as the env file is: the caller's checkout first, then the primary checkout.
+    up, repo = env
+    run(repo, "merge", "v0.2.0")
+    git(repo, "add", "-A", "--", SK, ".aos-pr-skills/.gitignore")
+    git(repo, "commit", "-q", "-m", "skills, lock and env ignored")
+    wt = repo.parent / "wt"
+    git(repo, "worktree", "add", "-q", str(wt))
+    assert not (wt / LOCK).exists()
+    p = run(wt, "check")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "DONE|check tag=v0.2.0" in p.stdout
+
+
 def test_check_names_each_edit_and_deletion(env):
     up, repo = env
-    run(repo, "--tag", "v0.2.0")
+    run(repo, "merge", "v0.2.0")
     write(repo, f"{SK}/pr-b/SKILL.md", "edited\n")
     (repo / f"{SK}/pr-c/SKILL.md").unlink()
-    p = run(repo, "--check")
+    p = run(repo, "check")
     assert p.returncode == 0
     assert lines(p, "LOCAL|") == [f"LOCAL|path={SK}/pr-b/SKILL.md", f"LOCAL|path={SK}/pr-c/SKILL.md state=deleted"]
 
 
 def test_check_says_behind_when_a_newer_tag_exists(env):
     up, repo = env
-    run(repo, "--tag", "v0.1.0")
-    p = run(repo, "--check")
+    run(repo, "merge", "v0.1.0")
+    p = run(repo, "check")
     assert lines(p, "BEHIND|") == ["BEHIND|tag=v0.1.0 newest=v0.2.0"]
 
 
 def test_strict_check_fails_on_an_edit_and_passes_on_a_patch_line(env):
     up, repo = env
-    (repo / ".aos-pr-skills.env").write_text((repo / ".aos-pr-skills.env").read_text() + 'AOS_SKILLS_LOCAL_EDITS="no"\n')
-    run(repo, "--tag", "v0.2.0")
+    (repo / ENV).write_text((repo / ENV).read_text() + 'AOS_SKILLS_LOCAL_EDITS="no"\n')
+    run(repo, "merge", "v0.2.0")
     write(repo, f"{SK}/pr-b/SKILL.md", "urgent fix\n")
-    assert run(repo, "--check").returncode == 1
-    with (repo / ".aos-pr-skills.lock").open("a") as f:
+    assert run(repo, "check").returncode == 1
+    with (repo / LOCK).open("a") as f:
         f.write(f"patch {SK}/pr-b/SKILL.md https://example.invalid/pull/1\n")
-    p = run(repo, "--check")
+    p = run(repo, "check")
     assert p.returncode == 0, p.stdout
     assert lines(p, "PATCH|") == [f"PATCH|path={SK}/pr-b/SKILL.md url=https://example.invalid/pull/1"]
 
 
 def test_update_expires_patch_lines(env):
     up, repo = env
-    run(repo, "--tag", "v0.1.0")
-    with (repo / ".aos-pr-skills.lock").open("a") as f:
+    run(repo, "merge", "v0.1.0")
+    with (repo / LOCK).open("a") as f:
         f.write(f"patch {SK}/pr-b/SKILL.md https://example.invalid/pull/1\n")
-    p = run(repo)
+    p = run(repo, "merge")
     assert lines(p, "PATCH|") == [f"PATCH|path={SK}/pr-b/SKILL.md url=https://example.invalid/pull/1 state=expired"]
     assert "\npatch " not in lock(repo)
 
 
 def test_strict_mode_refuses_a_gitignored_lock(env):
     up, repo = env
-    (repo / ".aos-pr-skills.env").write_text((repo / ".aos-pr-skills.env").read_text() + 'AOS_SKILLS_LOCAL_EDITS="no"\n')
-    (repo / ".gitignore").write_text(".aos-pr-skills.lock\n")
-    p = run(repo, "--tag", "v0.1.0")
+    (repo / ENV).write_text((repo / ENV).read_text() + 'AOS_SKILLS_LOCAL_EDITS="no"\n')
+    (repo / ".gitignore").write_text(LOCK + "\n")
+    p = run(repo, "merge", "v0.1.0")
     assert p.returncode == 2
     assert "ERROR|strict-ignored" in p.stdout + p.stderr
 
 
 def test_a_changed_upstream_is_refused(env, tmp_path):
     up, repo = env
-    run(repo, "--tag", "v0.1.0")
+    run(repo, "merge", "v0.1.0")
     other = tmp_path / "fork"
     git(tmp_path, "clone", "-q", str(up), str(other))
-    (repo / ".aos-pr-skills.env").write_text(f'AOS_SKILLS_UPSTREAM="{other}"\n')
-    p = run(repo)
+    (repo / ENV).write_text(f'AOS_SKILLS_UPSTREAM="{other}"\n')
+    p = run(repo, "merge")
     assert p.returncode == 2 and "ERROR|upstream-changed" in p.stdout + p.stderr
 
 
 def test_a_moved_tag_is_refused(env):
     up, repo = env
-    run(repo, "--tag", "v0.1.0")
+    run(repo, "merge", "v0.1.0")
     text = lock(repo)
     commit = git(up, "rev-parse", "v0.1.0^{commit}")
-    (repo / ".aos-pr-skills.lock").write_text(text.replace(commit, "0" * 40))
-    p = run(repo)
+    (repo / LOCK).write_text(text.replace(commit, "0" * 40))
+    p = run(repo, "merge")
     assert p.returncode == 2 and "ERROR|tag-moved" in p.stdout + p.stderr
 
 
-def test_a_copy_with_no_lock_needs_base(env):
+def test_a_copy_with_no_lock_is_refused(env):
+    # #88: --base is gone. A copy with no lock is refused; the fix says to install from a clean tree.
     up, repo = env
     for rel, text in V1.items():
         write(repo, rel, text)
-    write(repo, f"{SK}/pr-b/SKILL.md", "b, ours\n")
-    p = run(repo)
+    p = run(repo, "merge")
     assert p.returncode == 2 and "ERROR|no-lock" in p.stdout + p.stderr
-    p = run(repo, "--base", "v0.1.0")
-    assert p.returncode == 0, p.stdout + p.stderr
-    assert (repo / f"{SK}/pr-b/SKILL.md").read_text() == "b, ours\n"
-    assert (repo / f"{SK}/pr-c/SKILL.md").read_text() == "new skill\n"
-    assert "tag v0.2.0\n" in lock(repo)
+    assert "fix=delete the copied .agents/skills/pr-* dirs" in p.stdout
 
 
 def test_the_lock_and_upstream_paths_come_from_the_env_file(env):
     up, repo = env
-    (repo / ".aos-pr-skills.env").write_text(f'AOS_SKILLS_UPSTREAM="{up}"\nAOS_SKILLS_LOCK="var/skills.lock"\n')
-    p = run(repo, "--tag", "v0.1.0")
+    (repo / ENV).write_text(f'AOS_SKILLS_UPSTREAM="{up}"\nAOS_SKILLS_LOCK="var/skills.lock"\n')
+    p = run(repo, "merge", "v0.1.0")
     assert p.returncode == 0, p.stdout + p.stderr
-    assert (repo / "var/skills.lock").is_file() and not (repo / ".aos-pr-skills.lock").exists()
+    assert (repo / "var/skills.lock").is_file() and not (repo / LOCK).exists()
 
 
 def test_an_executable_upstream_file_stays_executable(env):
@@ -254,21 +301,21 @@ def test_an_executable_upstream_file_stays_executable(env):
     git(up, "add", "-A")
     git(up, "commit", "-q", "-m", "x")
     git(up, "tag", "v0.3.0")
-    run(repo, "--tag", "v0.3.0")
+    run(repo, "merge", "v0.3.0")
     assert (repo / f"{SK}/pr-b/run.sh").stat().st_mode & 0o111
 
 
 def strict(repo: Path) -> None:
-    env = repo / ".aos-pr-skills.env"
+    env = repo / ENV
     env.write_text(env.read_text() + 'AOS_SKILLS_LOCAL_EDITS="no"\n')
 
 
 def test_strict_check_fails_on_a_file_added_in_an_upstream_skill(env):
     up, repo = env
     strict(repo)
-    run(repo, "--tag", "v0.2.0")
+    run(repo, "merge", "v0.2.0")
     write(repo, f"{SK}/pr-b/extra.md", "added here\n")
-    p = run(repo, "--check")
+    p = run(repo, "check")
     assert p.returncode == 1, p.stdout
     assert lines(p, "LOCAL|") == [f"LOCAL|path={SK}/pr-b/extra.md state=added"]
 
@@ -276,11 +323,11 @@ def test_strict_check_fails_on_a_file_added_in_an_upstream_skill(env):
 def test_strict_check_ignores_ignored_files_and_the_consumers_own_skills(env):
     up, repo = env
     strict(repo)
-    run(repo, "--tag", "v0.2.0")
+    run(repo, "merge", "v0.2.0")
     (repo / ".gitignore").write_text("__pycache__/\n")
     write(repo, f"{SK}/pr-b/__pycache__/x.pyc", "bytes\n")
     write(repo, f"{SK}/my-skill/SKILL.md", "ours\n")
-    p = run(repo, "--check")
+    p = run(repo, "check")
     assert p.returncode == 0, p.stdout
     assert lines(p, "LOCAL|") == []
 
@@ -288,20 +335,20 @@ def test_strict_check_ignores_ignored_files_and_the_consumers_own_skills(env):
 def test_strict_check_allows_an_added_file_with_a_patch_line(env):
     up, repo = env
     strict(repo)
-    run(repo, "--tag", "v0.2.0")
+    run(repo, "merge", "v0.2.0")
     write(repo, f"{SK}/pr-b/extra.md", "urgent\n")
-    with (repo / ".aos-pr-skills.lock").open("a") as f:
+    with (repo / LOCK).open("a") as f:
         f.write(f"patch {SK}/pr-b/extra.md https://example.invalid/pull/2\n")
-    p = run(repo, "--check")
+    p = run(repo, "check")
     assert p.returncode == 0, p.stdout
     assert lines(p, "PATCH|") == [f"PATCH|path={SK}/pr-b/extra.md url=https://example.invalid/pull/2"]
 
 
 def test_the_default_mode_does_not_report_an_added_file(env):
     up, repo = env
-    run(repo, "--tag", "v0.2.0")
+    run(repo, "merge", "v0.2.0")
     write(repo, f"{SK}/pr-b/extra.md", "ours\n")
-    p = run(repo, "--check")
+    p = run(repo, "check")
     assert p.returncode == 0 and lines(p, "LOCAL|") == []
 
 
@@ -327,13 +374,13 @@ def test_a_slow_ls_remote_warns_instead_of_crashing(env, tmp_path, monkeypatch):
 def test_strict_check_sees_an_added_file_through_a_symlinked_skills_dir(env):
     up, repo = env
     strict(repo)
-    run(repo, "--tag", "v0.2.0")
+    run(repo, "merge", "v0.2.0")
     (repo / "real").mkdir()
     (repo / SK).rename(repo / "real" / "skills")
     (repo / SK).symlink_to(Path("..") / "real" / "skills")
     write(repo, "real/skills/pr-b/extra.md", "added\n")
     git(repo, "add", "-A")
-    p = run(repo, "--check")
+    p = run(repo, "check")
     assert p.returncode == 1, p.stdout
     assert lines(p, "LOCAL|") == [f"LOCAL|path={SK}/pr-b/extra.md state=added"]
 
@@ -341,29 +388,18 @@ def test_strict_check_sees_an_added_file_through_a_symlinked_skills_dir(env):
 def test_a_patch_line_may_name_a_path_with_a_space(env):
     up, repo = env
     strict(repo)
-    run(repo, "--tag", "v0.2.0")
+    run(repo, "merge", "v0.2.0")
     write(repo, f"{SK}/pr-b/new file.md", "urgent\n")
-    with (repo / ".aos-pr-skills.lock").open("a") as f:
+    with (repo / LOCK).open("a") as f:
         f.write(f"patch {SK}/pr-b/new file.md https://example.invalid/pull/3\n")
-    p = run(repo, "--check")
+    p = run(repo, "check")
     assert p.returncode == 0, p.stdout
 
 
-
-def test_base_warns_when_the_copy_is_not_the_base_tag(env):
+def test_the_old_flags_are_gone(env):
+    # #88: no aliases. A wrapper that calls an old flag fails loudly (argparse, exit 2).
     up, repo = env
-    for rel, text in V1.items():
-        write(repo, rel, text)
-    write(repo, f"{SK}/pr-b/SKILL.md", "b, from another commit\n")
-    p = run(repo, "--base", "v0.1.0")
-    assert p.returncode == 0, p.stdout + p.stderr
-    assert lines(p, "WARN|base-mismatch") == ["WARN|base-mismatch|files=1"]
-    assert p.stdout.index("WARN|base-mismatch") < p.stdout.index("DONE|")
-
-
-def test_base_on_an_exact_copy_does_not_warn(env):
-    up, repo = env
-    for rel, text in V1.items():
-        write(repo, rel, text)
-    p = run(repo, "--base", "v0.1.0")
-    assert p.returncode == 0 and lines(p, "WARN|base-mismatch") == []
+    for args in (("--tag", "v0.1.0"), ("--base", "v0.1.0"), ("--check",), ("--render",), ("--unrender", "x")):
+        p = run(repo, *args)
+        assert p.returncode == 2, (args, p.stdout, p.stderr)
+    assert not (repo / LOCK).exists()

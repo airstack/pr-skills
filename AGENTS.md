@@ -7,14 +7,14 @@ implement, review and merge. Other repos install the skills; this repo does not 
 
 Follow `.agents/skills/pr-protocol/references/install.md`. The short form is in `README.md`. Install and update
 only from a `v*` tag, never from `main`. The update tool copies only `.agents/skills/`. This file does not go to
-the target repo, and the `AGENTS.md` the skills cite is the target repo's own.
+the target repo, and the `AGENTS.md` the skills cite (`{{AOS_DOC_AGENTS}}`) is the target repo's own.
 
 ## Develop in this repo
 
-- **Layout.** `.agents/skills/pr-protocol/` holds the shared scripts, references and all tests. Each other
-  `.agents/skills/pr-*/` is one role's skill.
-- **Do not run the fleet here.** This repo has no `.aos-pr-skills.env`, no policy docs and no fleet labels. Do
-  not run `pr-work-on-issue`, the board, or `pr-merge-land.sh` against this repo. Fix bugs as ordinary code
+- **Layout.** `.agents/skills/pr-protocol/` holds the shared scripts, migrations, references and all tests. Each
+  other `.agents/skills/pr-*/` is one role's skill.
+- **Do not run the fleet here.** This repo has no `.aos-pr-skills/` directory, no policy docs and no fleet labels.
+  Do not run `pr-work-on-issue`, the board, or `pr-merge-land.sh` against this repo. Fix bugs as ordinary code
   changes on a branch.
 - **Tests** (as CI runs them):
   `uv run --no-project --python 3.13 --with pytest --with pytest-xdist python -m pytest -q -n auto -p no:cacheprovider -m "not consumer" .agents/skills/pr-*/tests`.
@@ -26,16 +26,37 @@ the target repo, and the `AGENTS.md` the skills cite is the target repo's own.
 - **Scripts decide by exit code, never by matching text:** 0 goes on, 1 is STOP or a refusal, 2 is INSTRUMENT
   (a broken read). Keep that contract when you add a branch.
 - **Paths in a skill's docs resolve from that skill's directory.** `tests/test_skill_paths.py` checks this.
+- **Doc tokens (#87).** Skill Markdown cites a target repo's doc as a token, never as a literal path:
+  `{{AOS_DOC_TESTING}}, "Which command"`. The token stands alone, never in backticks, and only in Markdown, never in
+  scripts. In Markdown: never in a code block with a language (shell, Python, JSON…); a plain fence that holds a
+  prose template may hold tokens. A script names a repo doc through `aos_env.doc` or `aos_doc` in
+  `lib/aos-env.sh`, never by a literal path. A new key goes in `scripts/aos_tokens.py` (`KEYS`), in `install.md`
+  ("Map the doc tokens", "Write the docs the skills cite") and gets a template. `tests/test_doc_tokens.py` and
+  `tests/test_literal_refs.py` check this. To read a token by hand:
+
+  > `{{AOS_DOC_X}}` means the path set for `AOS_DOC_X` in `.aos-pr-skills/config/pr-skills.env`. If the key is not set,
+  > the path is `.aos-pr-skills/policy/<x>.md`. `<x>` is the key's suffix in lower case with dashes
+  > (`AOS_DOC_ISSUE_TRACKER` → `issue-tracker.md`). One exception: `AOS_DOC_AGENTS` defaults to `AGENTS.md`.
 - **Doc style:** short sentences, one idea each, close to ASD-STE100. Name the issue a rule comes from (`#38`).
 - **Keep docs and code in step.** A change to a script's output line or flag updates every doc that cites it
   (`grep -rn` the line across `.agents`).
 
 ## Release
 
-1. Merge the PR to `main` after its CI passes.
-2. On `main`, tag with an annotated tag: `git tag -a vX.Y.Z -m "vX.Y.Z: <one-line summary> (#<issues>)"`, and
-   push the tag. There is no version file and no changelog: the tag message is the release note.
-   `.github/workflows/release.yml` then makes the GitHub release page: the tag message, the commits since the
-   previous `v*` tag (`.github/scripts/release-notes.sh`), and a compare link. Check that the page exists.
-3. Tags never move. A fix after a tag is a new patch version.
-4. A target repo moves to the new tag with `aos-skills-update.py --tag vX.Y.Z`.
+1. A release PR adds the tag's sections to `CHANGELOG.md` and `MIGRATION.md` (#88). Both are written for agents. A
+   change that lands before the release adds its lines under `## vX.Y.Z — unreleased` (CHANGELOG) and `## vX.Y.Z`
+   (MIGRATION). The release PR writes the tag date in place of `unreleased`. `release-notes.sh` fails on a heading
+   that still says `unreleased`.
+   - `CHANGELOG.md`: `### Breaking`, `### Interface` (new commands, flags, keys, output lines) and `### Fixed`, with
+     the issue of each line.
+   - `MIGRATION.md`: one line per action, `auto:` (a migration does it) or `manual:` (the repo does it).
+   - `aos-skills-update.py plan` and `run` print the sections between the repo's tag and the new one.
+2. Merge the PR to `main` after its CI passes.
+3. On `main`, tag with an annotated tag: `git tag -a vX.Y.Z -m "vX.Y.Z: <one-line summary> (#<issues>)"`, and
+   push the tag. The tag message stays one line. There is no version file.
+   `.github/workflows/release.yml` then makes the GitHub release page: the tag's `CHANGELOG.md` section, the
+   commits since the previous `v*` tag (`.github/scripts/release-notes.sh`), and a compare link. It fails when the
+   tag has no `CHANGELOG.md` section. Check that the page exists.
+4. Tags never move. A fix after a tag is a new patch version.
+5. A target repo moves to the new tag with `aos-skills-update.py run vX.Y.Z` (`install.md`, "Update the skills").
+   The first update from v0.1.x uses `bootstrap` (same section).

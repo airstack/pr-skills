@@ -3,7 +3,7 @@
 
     test-broker-usage.py [--runs] [--format aos-test-usage] --days <n> --repo <owner/repo>
 
-Set it in `.aos-pr-skills.env`:
+Set it in `.aos-pr-skills/config/pr-skills.env`:
 
     AOS_TEST_USAGE_CMD=".agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs --format aos-test-usage"
 

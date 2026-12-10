@@ -7,7 +7,7 @@
 # (install.md, "Give the repo its own scripts"), else "remove unused worktrees under it" and the key to set. It
 # never runs the command (#93).
 #
-# `.aos-pr-skills.env`: AOS_WORKTREES_WARN_DIR (default: the T3 worktree root from aos_runtime.py, only under
+# `pr-skills.env`: AOS_WORKTREES_WARN_DIR (default: the T3 worktree root from aos_runtime.py, only under
 # T3; else no check) and AOS_WORKTREES_WARN_GIB (default 50;
 # 0 = off). `du` of a big root takes about 30 s, so the size comes from a cache file ("<epoch> <bytes>",
 # default `<fleet workspace>/worktrees-size`, env AOS_WORKTREES_SIZE_CACHE). A cache older than

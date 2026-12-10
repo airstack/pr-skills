@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "t3-thread.py"
-FIXTURE_CONFIG = Path(__file__).with_name("fixture.aos-pr-skills.env")
+FIXTURE_CONFIG = Path(__file__).with_name("fixture.pr-skills.env")
 
 
 @pytest.fixture
@@ -64,7 +64,7 @@ def t3(tmp_path: Path):
             board.write_text(f"#!/bin/sh\necho '{line}'\n")
 
         def record(self, tid: str) -> Path:
-            return repo / ".aos" / "fleet" / f"t3-pinned-{tid}"
+            return repo / ".aos-pr-skills/state" / "fleet" / f"t3-pinned-{tid}"
 
     return T3()
 

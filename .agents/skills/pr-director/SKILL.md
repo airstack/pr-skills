@@ -126,15 +126,15 @@ the owner says so.
 
 1. Sources: `board.py candidates`, triaged `NEW` issues, follow-ups. `aos-issues.py` shows work in flight;
    read the PR or issue behind an `UNLINKED` or `ASSIGNED` line before you schedule. A backlog-file item
-   (`docs/agents/issue-tracker.md`, "Backlog files") becomes an issue first.
+   ({{AOS_DOC_ISSUE_TRACKER}}, "Backlog files") becomes an issue first.
 2. Order: the goal first. With no other owner word: the two top priorities, then bug follow-ups of today's
    merges, then the next priority's work, then designed enhancements on idle lanes only.
-   Priority labels: `docs/agents/issue-tracker.md`, "Labels".
+   Priority labels: {{AOS_DOC_ISSUE_TRACKER}}, "Labels".
 3. Never schedule the work that section names as never scheduled.
 4. Same area, same lane; a follow-up goes to the lane whose PR found it. Group and supersede by
-   `docs/agents/pr-issues.md`, "Batching and PR cuts" and "Superseding issues" (`BATCH|<area>|<issues>` lines
+   {{AOS_DOC_PR_ISSUES}}, "Batching and PR cuts" and "Superseding issues" (`BATCH|<area>|<issues>` lines
    from `candidates` are hints).
-   - Group follow-ups by area, review class (`docs/agents/pr-review.md`, "Review classes") and priority band.
+   - Group follow-ups by area, review class ({{AOS_DOC_PR_REVIEW}}, "Review classes") and priority band.
      Queue one batch per group, not one `ready` label per follow-up.
    - A higher-priority issue can make a whole batch heavier (`../pr-protocol/SKILL.md`, "The PR plan"). Keep it
      out of a lighter batch, unless it touches the same files.
@@ -146,9 +146,9 @@ the owner says so.
    label work for a seated lane, wake that seat.
 7. **Queue hygiene**, at each daily rotation (`references/wake.md`, step 2): ask a `summary` reader for the
    open issues by area (`candidates` ends with `OPEN|<count>`). Close each moot issue with the command that
-   shows it. Supersede small issues to keep the open count under `docs/agents/pr-issues.md`, "Superseding
+   shows it. Supersede small issues to keep the open count under {{AOS_DOC_PR_ISSUES}}, "Superseding
    issues" target. Leave issues an open PR names or a coordinator took. Close a parent whose children are all
-   closed, with a comment that names each child (`docs/agents/pr-issues.md`, "Parent issues").
+   closed, with a comment that names each child ({{AOS_DOC_PR_ISSUES}}, "Parent issues").
 
 ## Never
 
