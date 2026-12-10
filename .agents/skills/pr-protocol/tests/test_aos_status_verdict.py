@@ -89,7 +89,7 @@ def test_a_later_bold_word_never_supplies_the_verdict(verdict):
 def test_a_body_whose_only_bold_words_are_receipts_reports_no_verdict(verdict):
     assert verdict(
         "I could not reach a verdict this round.\n\n"
-        "**Runs:** just test-changed, green.\n**Budget:** 2 of 3 rounds spent."
+        "**Runs:** ./scripts/test-changed.sh, green.\n**Budget:** 2 of 3 rounds spent."
     ) == "UNPARSED"
 
 

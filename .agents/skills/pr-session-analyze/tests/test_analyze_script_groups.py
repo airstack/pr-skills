@@ -39,7 +39,7 @@ def test_the_verify_group_is_the_repos_verify_cmd(tmp_path, monkeypatch):
     mod = importlib.reload(analyze_bash_tools)
     try:
         assert mod.classify("make verify 12 abc") == "make verify"
-        assert mod.classify("just verify-pr 12 abc") == "just verify-pr"  # #93: no built-in `just` group
+        assert mod.classify("just check-all 12 abc") == "just check-all"  # #93: no built-in `just` group
         assert mod.classify("make test 2>&1 | tail") == "make test"  # AOS_HEAVY_RECIPES: one group each
         assert mod.classify("npm run test:all") == "npm run test:all"
         assert mod.classify("make test-other") == "make test-other"

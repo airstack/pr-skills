@@ -100,13 +100,13 @@ def _whole():
 
 def test_whole_suites_counts_each_bare_heavy_run_and_nothing_quoted():
     af = _whole()
-    heavy = ["make test", "make test-runtime", "make test-gates", "npm run test:all"]
-    chained = "(make test-runtime > /tmp/rt.log 2>&1; WORKERS=4 make  test-gates > /tmp/g.log 2>&1)"
-    assert af.whole_suites(chained, heavy) == ["make test-runtime", "make test-gates"]
+    heavy = ["make test", "make test-unit", "make test-e2e", "npm run test:all"]
+    chained = "(make test-unit > /tmp/rt.log 2>&1; WORKERS=4 make  test-e2e > /tmp/g.log 2>&1)"
+    assert af.whole_suites(chained, heavy) == ["make test-unit", "make test-e2e"]
     assert af.whole_suites("timeout 590 npm run test:all > /tmp/x.log 2>&1", heavy) == ["npm run test:all"]
     assert af.whole_suites("make test>/tmp/x.log", heavy) == ["make test"]
-    for targeted in ("make test-runtime tests/ops/x.py", 'make test-gates "$T"/a.py', "make test-runtime $F",
-                     "pgrep -fa 'make test-runtime|make test-gates'", "cat > b.md <<'EOF'\nmake test\nEOF\n",
+    for targeted in ("make test-unit tests/ops/x.py", 'make test-e2e "$T"/a.py', "make test-unit $F",
+                     "pgrep -fa 'make test-unit|make test-e2e'", "cat > b.md <<'EOF'\nmake test\nEOF\n",
                      "make test-other", "make lint", "make test a_test.go", "make test spec.rb"):  # fmt: skip
         assert af.whole_suites(targeted, heavy) == [], targeted
 
@@ -213,16 +213,16 @@ def test_with_no_usage_cmd_there_is_no_section(tmp_path: Path):
 
 def test_whole_suites_reads_a_quoted_path_a_variable_or_k_as_narrowed():
     af = _whole()
-    heavy = ["make test-runtime", "make test-gates"]
-    for cmd in ('make test-runtime "tests/x.py::test_y"', 'make test-runtime "$F"', "make test-runtime -k name",
-                'PYTEST_ADDOPTS="-k job" make test-runtime', 'make test-runtime "-k foo"', "make test-runtime '-kfoo'",
-                "make test-runtime -kfoo", 'make test-runtime "-x -k foo"'):  # fmt: skip
+    heavy = ["make test-unit", "make test-e2e"]
+    for cmd in ('make test-unit "tests/x.py::test_y"', 'make test-unit "$F"', "make test-unit -k name",
+                'PYTEST_ADDOPTS="-k job" make test-unit', 'make test-unit "-k foo"', "make test-unit '-kfoo'",
+                "make test-unit -kfoo", 'make test-unit "-x -k foo"'):  # fmt: skip
         assert af.whole_suites(cmd, heavy) == [], cmd
-    assert af.whole_suites('make test-runtime 2>&1 | grep -E "PASS|FAIL"', heavy) == ["make test-runtime"]
+    assert af.whole_suites('make test-unit 2>&1 | grep -E "PASS|FAIL"', heavy) == ["make test-unit"]
     # A -k that belongs to another command narrows nothing.
-    assert af.whole_suites("timeout -k 5 600 make test-runtime", heavy) == ["make test-runtime"]
-    assert af.whole_suites("make test-gates 2>&1 | sort -k 2", heavy) == ["make test-gates"]
-    assert af.whole_suites("timeout --signal=KILL 10m make test-gates", heavy) == ["make test-gates"]
+    assert af.whole_suites("timeout -k 5 600 make test-unit", heavy) == ["make test-unit"]
+    assert af.whole_suites("make test-e2e 2>&1 | sort -k 2", heavy) == ["make test-e2e"]
+    assert af.whole_suites("timeout --signal=KILL 10m make test-e2e", heavy) == ["make test-e2e"]
 
 
 def test_analyze_transcripts_counts_a_message_once(tmp_path: Path):

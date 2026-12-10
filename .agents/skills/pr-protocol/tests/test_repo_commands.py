@@ -42,7 +42,12 @@ ALLOW: list[tuple[str, str, str]] = [
     # one goes here, with the key.
 ]
 
-TOOL_CMD = re.compile(r"(?:just|pnpm|vitest|yarn|npx|make|npm\s+run)\s+[^\s)]")
+TOOL_CMD = re.compile(r"(?:just|pnpm|vitest|yarn|npx|make|npm\s+run)\s+([^\s)]+)")
+# `just because`, `make sure`: an English word after `just` or `make` is prose, not a recipe or a target.
+PROSE_AFTER = {
+    "a", "an", "the", "as", "at", "in", "on", "to", "for", "so", "then", "now", "once", "one", "that", "this", "it",
+    "its", "like", "after", "before", "because", "enough", "fine", "ok", "sure", "sense", "use", "room", "do", "be",
+}
 # An interpreter word: the script or command it runs comes after it (and after its options).
 INTERP = re.compile(r"^(?:bash|sh|zsh|python3?(?:\.\d+)?|node|uv\s+run)(?=\s|$)\s*(.*)$", re.S)
 DASH_C = re.compile(r"(?:^|[\s(;&|])(?:bash|sh|zsh)\s+(?:-\w+\s+)*-c\s+(?:'([^']*)'|\"([^\"]*)\"|(\S+))")
@@ -50,7 +55,8 @@ SCRIPT_EXT = re.compile(r"\.(?:sh|py|mjs|cjs|js|ts|rb|pl)$")
 # What may come before the command word on a command line.
 LEAD = re.compile(
     r"^(?:\$\s+|[A-Za-z_][A-Za-z0-9_]*=(?:\"[^\"]*\"|'[^']*'|\S*)\s+|env\s+|exec\s+|command\s+|time\s+|sudo\s+|!\s*"
-    r"|timeout(?:\s+-\S+)*\s+\d+[smhd]?\s+|(?:if|then|do|else|elif|while|until)\s+|\{\s+)+"
+    r"|timeout(?:\s+-\S+)*\s+\d+[smhd]?\s+|(?:if|then|do|else|elif|while|until)\s+|\{\s+"
+    r"|xargs(?:\s+-\S+(?:\s+\d+)?)*\s+|[^\s()=;|&]+\)\s*)+"  # `xargs just x`; a `case` arm `pat) just x`
 )
 SPLIT = re.compile(r"&&|\|\||;|\||\$\(|\(|`|\n")
 SPAN = re.compile(r"`([^`\n]+)`")
@@ -88,7 +94,7 @@ def repo_command(line: str) -> str | None:
         part = LEAD.sub("", part.strip())
         if not part:
             continue
-        if TOOL_CMD.match(part):
+        if (m := TOOL_CMD.match(part)) and not (part.split()[0] in ("just", "make") and m.group(1) in PROSE_AFTER):
             return part
         if m := INTERP.match(part):
             # `bash x.sh`, `uv run --script tools/y.py`, `uv run just test`: the first word that is not an option.
@@ -115,8 +121,15 @@ def markdown_commands(text: str) -> list[tuple[int, str]]:
             in_block.add(start + i)
             if not line.lstrip().startswith("#") and (cmd := repo_command(line)):
                 hits.append((start + i, cmd))
-    for n, line in enumerate(text.splitlines(), 1):
+    lines = text.splitlines()
+    indented = False  # an indented code block: 4 spaces or a tab, after a blank line, outside a fence
+    for n, line in enumerate(lines, 1):
         if n in in_block:
+            continue
+        prev = lines[n - 2] if n > 1 else ""
+        indented = bool(re.match(r"( {4}|\t)\S", line)) and (not prev.strip() or indented)
+        if indented and (cmd := repo_command(line.strip())):
+            hits.append((n, cmd))
             continue
         hits += [(n, cmd) for span in SPAN.findall(line.replace("``", "`")) if (cmd := repo_command(span))]
     return hits
@@ -127,26 +140,53 @@ def _call_name(node: ast.Call) -> str:
     return f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ""
 
 
+def _word(node: ast.AST) -> str:
+    """One argv word: a literal, an f-string with each computed part as `x`, else `x`."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.JoinedStr):
+        return "".join(v.value if isinstance(v, ast.Constant) else "x" for v in node.values)
+    return "x"
+
+
+def _argv(node: ast.AST) -> list[str] | None:
+    """The argv words a list holds (`["just"] + args` reads the computed part as `x`), else None."""
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return [_word(e) for e in node.elts]
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = _argv(node.left), _argv(node.right)
+        if left is not None or right is not None:
+            return (left if left is not None else ["x"]) + (right if right is not None else ["x"])
+    if isinstance(node, ast.Call) and _call_name(node) == "split" and node.args:  # shlex.split("just …")
+        return shlex.split(_word(node.args[0]), comments=False) if _word(node.args[0]) != "x" else None
+    return None
+
+
+def _command_line(node: ast.AST) -> str:
+    """The command line an argv node or a shell string holds."""
+    words = _argv(node)
+    return shlex.join(words) if words is not None else _word(node)
+
+
 def python_commands(text: str) -> list[tuple[int, str]]:
-    """Code spans anywhere in the file, and the command of each subprocess call whose argv starts with a literal."""
+    """Code spans anywhere in the file, and the command of each subprocess or `os.exec*` call."""
     hits = [(n, cmd) for n, line in enumerate(text.splitlines(), 1) for span in SPAN.findall(line)
             if (cmd := repo_command(span))]  # fmt: skip
     for node in ast.walk(ast.parse(text)):
-        if not (isinstance(node, ast.Call) and _call_name(node) in SUBPROCESS and node.args):
+        if not (isinstance(node, ast.Call) and node.args):
             continue
-        arg = node.args[0]
-        if isinstance(arg, (ast.List, ast.Tuple)):
-            words = []
-            for e in arg.elts:  # the literal words up to the first computed one
-                if not (isinstance(e, ast.Constant) and isinstance(e.value, str)):
-                    break
-                words.append(e.value)
-            line = shlex.join(words)
-        elif isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-            line = arg.value
+        name = _call_name(node)
+        if name in SUBPROCESS:
+            line = _command_line(node.args[0])
+        elif name.startswith("exec") and isinstance(node.func, ast.Attribute):
+            # os.execv(path, argv), os.execvp(file, argv); os.execl(path, arg0, arg1, …)
+            if name.startswith("execl"):
+                line = shlex.join([_word(a) for a in node.args[1:]])
+            else:
+                line = _command_line(node.args[1] if len(node.args) > 1 else node.args[0])
         else:
             continue
-        if line and (cmd := repo_command(line)):
+        if line and line != "x" and (cmd := repo_command(line)):
             hits.append((node.lineno, cmd))
     return hits
 
@@ -230,6 +270,15 @@ PLANTED = [
     ("pr-x/scripts/a.py", 'import subprocess\nsubprocess.run(["bash", "-c", "just test"])\n'),
     ("pr-x/scripts/a.sh", '#!/usr/bin/env bash\nout="$(just prune-worktrees --idle 1h)"\n'),
     ("pr-x/scripts/a.sh", "#!/usr/bin/env bash\nbash -c 'cd x && pnpm test'\n"),
+    ("pr-x/scripts/a.py", 'import subprocess\nsubprocess.run(["just"] + args)\n'),
+    ("pr-x/scripts/a.py", 'import subprocess\nsubprocess.run(["just", f"{r}-all"])\n'),
+    ("pr-x/scripts/a.py", 'import subprocess\nsubprocess.check_output(f"just {r} --fast", shell=True)\n'),
+    ("pr-x/scripts/a.py", 'import shlex, subprocess\nsubprocess.run(shlex.split("just prune-worktrees --pr 7"))\n'),
+    ("pr-x/scripts/a.py", 'import os\nos.execvp("just", ["just", "verify-pr", pr])\n'),
+    ("pr-x/scripts/a.py", 'import os\nos.execlp("pnpm", "pnpm", "test")\n'),
+    ("pr-x/SKILL.md", "Run this:\n\n    git fetch -q\n    just verify-pr 7\n\nThen stop.\n"),
+    ("pr-x/scripts/a.sh", "#!/usr/bin/env bash\nprintf '%s\\n' a b | xargs -n 1 just test-one\n"),
+    ("pr-x/scripts/a.sh", '#!/usr/bin/env bash\ncase "$1" in\n  full) just test-all ;;\nesac\n'),
 ]
 CONTROL = [
     ("pr-x/SKILL.md", "A `just` recipe, a `pnpm` workspace and `vitest` output are names, not commands.\n"),
@@ -241,6 +290,10 @@ CONTROL = [
     ("pr-x/scripts/a.sh", "#!/usr/bin/env bash\necho 'a; just test' | grep -c 'make x'\n"),
     ("pr-x/SKILL.md", "Run `uv run --script ../pr-protocol/scripts/aos-skills-update.py plan`.\n"),
     ("pr-x/SKILL.md", "1. Run:\n\n   ```sh\n   python3 -m pytest -q\n   ```\n"),
+    ("pr-x/SKILL.md", "We stopped `just because` it was late, to `make sure` it held.\n"),
+    ("pr-x/SKILL.md", "1. Step one:\n\n    just because the base moved, read it again.\n"),
+    ("pr-x/scripts/a.py", 'import subprocess\nsubprocess.run(["git", "-C", root, "status"])\nsubprocess.run(argv)\n'),
+    ("pr-x/scripts/a.sh", '#!/usr/bin/env bash\ncase "$1" in\n  full) git status ;;\nesac\n'),
 ]
 
 

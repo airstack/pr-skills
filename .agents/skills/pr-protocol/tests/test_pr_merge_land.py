@@ -578,7 +578,7 @@ def test_a_gate_runner_that_cannot_run_is_environment_before_any_read(land, tmp_
     if make == "not executable":
         runner.write_text("#!/bin/sh\necho 'RESULT: OK'\n")
     monkeypatch.setenv("PR_MERGE_GATES", str(runner))
-    proc, out, calls, handoff = land("--gate", "just test-gates")
+    proc, out, calls, handoff = land("--gate", "./scripts/gates.sh")
     assert proc.returncode == 2, out
     assert str(runner) in _result(out) and "AOS_GATE_RUNNER" in _result(out), out
     assert not calls, "nothing is read before the bench is checked"
@@ -605,7 +605,7 @@ def test_a_repo_with_no_gate_runner_lands_without_gates(land, tmp_path, monkeypa
 @pytest.mark.parametrize("value", [None, ""])
 def test_a_gate_with_no_runner_configured_is_environment_before_any_read(land, tmp_path, monkeypatch, value):
     monkeypatch.setenv("AOS_PR_SKILLS_ENV", _config_without_gate_runner(tmp_path, value))
-    proc, out, calls, _ = land("--gate", "just test-gates")
+    proc, out, calls, _ = land("--gate", "./scripts/gates.sh")
     assert proc.returncode == 2, out
     assert "AOS_GATE_RUNNER is not set" in _result(out), out
     assert not calls, calls
@@ -645,7 +645,7 @@ def test_the_gate_runner_path_is_relative_to_the_repo_root(land, tmp_path, monke
     config.write_text(re.sub(r'^AOS_GATE_RUNNER=".*"$', 'AOS_GATE_RUNNER="tools/gates"',
                              Path(os.environ["AOS_PR_SKILLS_ENV"]).read_text(), flags=re.M))
     monkeypatch.setenv("AOS_PR_SKILLS_ENV", str(config))
-    proc, out, _, _ = land("--gate", "just test-gates", script=link, cwd=str(tmp_path))
+    proc, out, _, _ = land("--gate", "./scripts/gates.sh", script=link, cwd=str(tmp_path))
     assert proc.returncode == 0, out
     assert (runner.parent / "ran").read_text().startswith("ran 7 "), out
 

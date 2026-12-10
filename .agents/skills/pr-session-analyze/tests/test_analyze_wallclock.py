@@ -24,8 +24,8 @@ CASES = [
     ("pytest -n4 x", True, False),
     ("timeout 600 uv run --project /p python -m pytest -q -x -n 6 t", True, False),
     ("cd /x && TEST_WORKERS=4 uv run --project a/b python -m pytest t -n 6 --dist worksteal", True, False),
-    ("TEST_WORKERS=4 make test-changed > log 2>&1", True, False),
-    ("make test-changed-more", False, False),
+    ("TEST_WORKERS=4 make test-quick > log 2>&1", True, False),
+    ("make test-quick-more", False, False),
     ("TEST_WORKERS=4 uv run pytest tests/ -q", True, True),
     ("uv run --project pkg pytest tests/gates/ -q 2>&1 | tail -20", True, True),
     ("python3 -m pytest t", True, True),
@@ -37,7 +37,7 @@ CASES = [
 
 @pytest.mark.parametrize(("cmd", "runs", "serial"), CASES)
 def test_a_run_is_a_command_that_runs_a_suite(cmd, runs, serial, monkeypatch):
-    monkeypatch.setattr(wall, "HEAVY", ["make test-changed"])  # AOS_HEAVY_RECIPES
+    monkeypatch.setattr(wall, "HEAVY", ["make test-quick"])  # AOS_HEAVY_RECIPES
     assert (bool(wall.test_runs(cmd)), wall.is_serial(cmd)) == (runs, serial)
 
 
