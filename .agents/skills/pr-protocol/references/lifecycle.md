@@ -23,7 +23,7 @@ review owner: read thread once → PRESCOPE in claim (docs-only → 1 round;
 finding:     reviewer posts finding + BLOCKS verdict; implementer: hold →
              fix → ack by id → clear
 signoff:     owner posts verdict + signoff (head=), releases. Label and CI
-             only when `docs/agents/pr-merge.md` says so: the PR goes
+             only when {{AOS_DOC_PR_MERGE}} says so: the PR goes
              SILENT, queued for a batch
 batchable:   signoff on current head, no open finding, no hold, no activity
              since signoff (release and a finding-ack at the signed head
@@ -31,8 +31,8 @@ batchable:   signoff on current head, no open finding, no hold, no activity
              ← aos-status READY
 coordinator: orders batchable set by collision matrix → spawns merger
 merger/PR:   as is (default): no conflict → merge the signoff head; no CI
-             unless `docs/agents/pr-merge.md` says so;
-             main gated after the wave (`docs/agents/pr-merge.md`, "Merge
+             unless {{AOS_DOC_PR_MERGE}} says so;
+             main gated after the wave ({{AOS_DOC_PR_MERGE}}, "Merge
              economy")
              --bring-forward (when: pr-coordinator, Stage 3, step 4):
              `gh pr update-branch` → merger checks the shape itself

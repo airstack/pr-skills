@@ -30,20 +30,20 @@ you read them whole since your last compaction. Scripts: `../pr-protocol/scripts
 ## Build
 
 1. Read the draft PR's body and thread once.
-2. Check every claim in the body against the code. Also `grep -rl <term>` ALL the specs (`docs/agents/domain.md`,
+2. Check every claim in the body against the code. Also `grep -rl <term>` ALL the specs ({{AOS_DOC_DOMAIN}},
    "The design record") for one the change would contradict.
-3. Build on the PR's branch. Put a new test in the cheapest tier that catches the bug (`docs/agents/testing.md`,
-   "Test tiers"). When a linked issue has a `From: <file>` line (`docs/agents/issue-tracker.md`, "Backlog
+3. Build on the PR's branch. Put a new test in the cheapest tier that catches the bug ({{AOS_DOC_TESTING}},
+   "Test tiers"). When a linked issue has a `From: <file>` line ({{AOS_DOC_ISSUE_TRACKER}}, "Backlog
    files"), delete the quoted line from that file in this PR.
-4. Run the checks in `docs/agents/testing.md`, "Checks before a push", in the foreground. Quote each result line.
+4. Run the checks in {{AOS_DOC_TESTING}}, "Checks before a push", in the foreground. Quote each result line.
    Run no more than that section and "Test economy" allow: a whole suite on a push loads every other seat.
-   Follow `docs/agents/testing.md`, "Running a suite" and "Reporting a run", and "Move and rename PRs" when tests
+   Follow {{AOS_DOC_TESTING}}, "Running a suite" and "Reporting a run", and "Move and rename PRs" when tests
    moved. Never background the full suite. Push each commit once its checks pass: a draft with only its opener commit
    reads `NOSTART` at 45 minutes.
 5. Put a closing keyword (`Closes`, `Fixes`, `Resolves`) only on the body's link lines. In prose write "see #<n>",
    never "fix #<n>", "fixes #<n>" or "closes #<n>": the forge reads those as a close.
 6. Push the last commit. On that head, run the PR body's `Test plan:` line (`../pr-protocol/SKILL.md`, "The PR
-   plan"); quote each result line. No such line: `docs/agents/testing.md`, "Test economy". Your diff reached a
+   plan"); quote each result line. No such line: {{AOS_DOC_TESTING}}, "Test economy". Your diff reached a
    higher class than the line says: run the higher plan, and say so in your stop line.
 7. Run `../pr-protocol/scripts/check-closing-intent.sh <pr> --expect "<the issues the PR closes>"` and fix what it
    names. Then `gh pr ready`, and Stop.

@@ -52,10 +52,10 @@ def _run(script: str, arg: str, cwd: Path, env: dict) -> str:
 def test_workspace_from_a_worktree_lands_in_the_primary_checkout(repo):
     primary, wt, env = repo
     out = Path(_run("aos-workspace.sh", "1319", wt, env))
-    assert out == primary / ".aos" / "pr-1319", (
+    assert out == primary / ".aos-pr-skills/state" / "pr-1319", (
         f"workspace resolved to {out}. A path under the worktree is reaped with "
         f"the tree, taking the handoff pr-protocol's recovery contract reads.")
-    assert not (wt / ".aos").exists(), f"a second workspace was created under {wt}"
+    assert not (wt / ".aos-pr-skills/state").exists(), f"a second workspace was created under {wt}"
 
 
 def test_workspace_from_a_worktree_SUBDIRECTORY_lands_in_the_primary_checkout(repo):
@@ -63,22 +63,22 @@ def test_workspace_from_a_worktree_SUBDIRECTORY_lands_in_the_primary_checkout(re
     sub = wt / "deep" / "deeper"
     sub.mkdir(parents=True)
     out = Path(_run("aos-workspace.sh", "1319", sub, env))
-    assert out == primary / ".aos" / "pr-1319", f"workspace resolved to {out}"
+    assert out == primary / ".aos-pr-skills/state" / "pr-1319", f"workspace resolved to {out}"
 
 
 def test_workspace_from_the_primary_checkout_is_unchanged(repo):
     primary, _wt, env = repo
     out = Path(_run("aos-workspace.sh", "fleet", primary, env))
-    assert out == primary / ".aos" / "fleet"
+    assert out == primary / ".aos-pr-skills/state" / "fleet"
 
 
 def test_issue_brief_writes_into_the_primary_checkout_from_a_worktree(repo):
     primary, wt, env = repo
     _run("issue-brief.sh", "1207", wt, env)
-    assert (primary / ".aos" / "issue-1207" / "brief.md").exists(), (
+    assert (primary / ".aos-pr-skills/state" / "issue-1207" / "brief.md").exists(), (
         "issue-brief.sh wrote its brief somewhere other than the primary "
         "checkout's workspace")
-    assert not (wt / ".aos").exists(), f"a second workspace was created under {wt}"
+    assert not (wt / ".aos-pr-skills/state").exists(), f"a second workspace was created under {wt}"
 
 
 @pytest.mark.parametrize("where", ["root", "subdir"])
@@ -92,4 +92,4 @@ def test_issue_brief_reports_an_absolute_path(repo, where):
     assert reported.startswith("/"), (
         f"issue-brief.sh reported {reported!r}, a path relative to its own cwd. "
         f"A reader resolving it from anywhere else gets the wrong file or none.")
-    assert Path(reported) == primary / ".aos" / "issue-1207" / "brief.md"
+    assert Path(reported) == primary / ".aos-pr-skills/state" / "issue-1207" / "brief.md"

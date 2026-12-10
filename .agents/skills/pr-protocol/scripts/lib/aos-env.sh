@@ -1,8 +1,16 @@
 # shellcheck shell=bash
 # aos-env.sh — sourced. aos_env_file <dir> prints the fleet config path: the file AOS_PR_SKILLS_ENV names;
-# else .aos-pr-skills.env at the root of <dir>'s checkout; else the one at the primary checkout's root, so a
-# gitignored config reaches every worktree. aos_dir <dir> prints the fleet dir: AOS_DIR (environment, then the
-# config file), relative to the primary checkout or absolute; default .aos. aos_env.py is the Python twin. Change both.
+# else .aos-pr-skills/config/pr-skills.env in <dir>'s checkout; else the same path in the primary checkout, so
+# a file only the primary has reaches every worktree. aos_dir <dir> prints the fleet state dir: AOS_DIR
+# (environment, then the config file), relative to the primary checkout or absolute; default
+# .aos-pr-skills/state. Build every path into state from aos_dir, never literally (#86).
+# aos_doc <dir> <AOS_DOC_KEY> prints the repo doc the key names: its value in the config file, else
+# .aos-pr-skills/policy/<name>.md (AOS_DOC_AGENTS: AGENTS.md), as the skills render it (#87). It may end in
+# #Section. Scripts name a repo doc through it, never literally.
+# aos_env.py is the Python twin. Change both.
+AOS_ENV_REL=.aos-pr-skills/config/pr-skills.env
+AOS_STATE_REL=.aos-pr-skills/state
+
 aos_env_file() {
   if [ -n "${AOS_PR_SKILLS_ENV:-}" ]; then
     printf '%s\n' "$AOS_PR_SKILLS_ENV"
@@ -10,19 +18,19 @@ aos_env_file() {
   fi
   local top common
   top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || top=.
-  if [ ! -f "$top/.aos-pr-skills.env" ] \
+  if [ ! -f "$top/$AOS_ENV_REL" ] \
     && common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
-    && [ -f "${common%/*}/.aos-pr-skills.env" ]; then
-    printf '%s\n' "${common%/*}/.aos-pr-skills.env"
+    && [ -f "${common%/*}/$AOS_ENV_REL" ]; then
+    printf '%s\n' "${common%/*}/$AOS_ENV_REL"
     return 0
   fi
-  printf '%s\n' "$top/.aos-pr-skills.env"
+  printf '%s\n' "$top/$AOS_ENV_REL"
 }
 
 aos_dir() {
   local d="${AOS_DIR:-}" common
   [ -n "$d" ] || d=$(sed -n 's/^AOS_DIR="\(.*\)"$/\1/p' "$(aos_env_file "$1")" 2>/dev/null)
-  d="${d:-.aos}"
+  d="${d:-$AOS_STATE_REL}"
   d="${d/#\~/$HOME}"
   case "$d" in
     /*) printf '%s\n' "$d" ;;
@@ -31,4 +39,17 @@ aos_dir() {
       printf '%s\n' "${common%/*}/$d"
       ;;
   esac
+}
+
+aos_doc() {
+  local v
+  v=$(sed -n "s/^$2=\"\(.*\)\"\$/\1/p" "$(aos_env_file "$1")" 2>/dev/null | tail -n 1)
+  if [ -z "$v" ]; then
+    if [ "$2" = AOS_DOC_AGENTS ]; then
+      v=AGENTS.md
+    else
+      v=".aos-pr-skills/policy/$(printf '%s' "${2#AOS_DOC_}" | tr 'A-Z_' 'a-z-').md"
+    fi
+  fi
+  printf '%s\n' "$v"
 }

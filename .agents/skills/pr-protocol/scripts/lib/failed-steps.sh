@@ -3,7 +3,7 @@
 # in — the one surface that says whether a red ever tested the code.
 #
 #   usage: failed-steps.sh <owner/repo> <sha>
-#   env:   AOS_CI_CHECKS  the required checks (default: .aos-pr-skills.env)
+#   env:   AOS_CI_CHECKS  the required checks (default: .aos-pr-skills/config/pr-skills.env)
 #
 #   exit 0  RUN: <run id> then one STEP: <name> per failed step of a failed
 #           required job
@@ -26,7 +26,7 @@ case "$SHA" in *[!0-9a-f]*|'') printf 'failed-steps.sh: not a sha: %s\n' "$SHA" 
 
 . "$(dirname "${BASH_SOURCE[0]}")/aos-env.sh"
 . "$(aos_env_file "$(dirname "${BASH_SOURCE[0]}")")" \
-  || { printf 'failed-steps.sh: cannot read .aos-pr-skills.env\n' >&2; exit 2; }
+  || { printf 'failed-steps.sh: cannot read .aos-pr-skills/config/pr-skills.env\n' >&2; exit 2; }
 CHECKS="${AOS_CI_CHECKS:-$AOS_CI_CHECKS_DEFAULT}"
 REQ="$(printf '%s\n' $CHECKS | jq -R . | jq -sc .)" \
   || { printf 'failed-steps.sh: cannot encode the check set\n' >&2; exit 2; }

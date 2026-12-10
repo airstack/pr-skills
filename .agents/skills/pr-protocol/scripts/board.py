@@ -50,7 +50,7 @@
 Wire format (tags, labels, rotation, liveness): pr-protocol/references/active-board.md.
 
 The board is one open issue labeled `active-board`. The pointer file
-`<primary checkout>/.aos/active-board` holds its number, so a seat on this
+`<AOS_DIR>/active-board` (in the primary checkout) holds its number, so a seat on this
 machine finds it without a search. The forge label is the fallback: a seat on
 another machine, or a pointer naming a closed board, searches for it and
 rewrites the pointer.
@@ -64,7 +64,7 @@ exit 2 is INSTRUMENT: a read failed or came back full, so silence on a kind
 is not "none". A command that refuses exits 1.
 
 Env: GH_REPO; AOS_AGENT (keys a coordinator's inbox state); AOS_BOARD_HOME
-(the .aos directory; tests); AOS_PR_SWEEP_SH, AOS_COLLISION_SH (stubs);
+(the state directory; tests); AOS_PR_SWEEP_SH, AOS_COLLISION_SH (stubs);
 AOS_DIRECTOR_STALE_M (30), AOS_STALL_REVIEW_M (30), AOS_STALL_FLAG_M (45),
 AOS_QUEUE_LOW (2), AOS_MERGE_TURN_M (120), AOS_MERGE_TURN_GRACE_M (15),
 AOS_MERGE_TURN_TAKE_M (10), AOS_MERGE_WAIT_POLL_S (60), AOS_LAND_STALE_M (3),

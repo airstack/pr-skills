@@ -14,7 +14,7 @@ One script writes one HTML page: number cards, charts per day, a summary, and a 
 The page has a day picker and a picker for past reports. You run the script and give the owner the link.
 
 The script is `scripts/pr-report.py`. It reads `gh` and this machine's Claude Code transcripts. It changes
-nothing on the forge. The store is `<AOS_REPORTS_DIR>/pr-reports/` (default `.aos/reports/pr-reports/`),
+nothing on the forge. The store is `<AOS_REPORTS_DIR>/pr-reports/` (default `<state>/reports/pr-reports/`),
 machine-local and gitignored.
 
 **Announce at start:** "I'm using the pr-report skill."

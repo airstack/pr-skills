@@ -48,18 +48,23 @@ signature is the identity.
 
 ## Repo docs
 
-A repo describes itself in `docs/DEVELOPMENT.md`, `docs/agents/` and `.aos-pr-skills.env`. `main` means
-`AOS_BASE_BRANCH`. A cite reads `<file>`, "<heading>". Skip a step whose section says "None: skip this
-step." `references/install.md` lists every cite.
+A repo describes itself in {{AOS_DOC_DEVELOPMENT}}, its policy docs and `.aos-pr-skills/config/pr-skills.env`. `main`
+means `AOS_BASE_BRANCH`. `<state>/` is the state dir `AOS_DIR` (default `.aos-pr-skills/state/`, #86). A cite reads
+`<file>`, "<heading>". Skip a step whose section says "None: skip this step." `references/install.md` lists every cite.
+`{{AOS_DOC_<X>}}` means the path set for `AOS_DOC_<X>` in `.aos-pr-skills/config/pr-skills.env`. If the key is not
+set, the path is `.aos-pr-skills/policy/<x>.md`. `<x>` is the key's suffix in lower case with dashes
+(`AOS_DOC_ISSUE_TRACKER` → `issue-tracker.md`). One exception: `AOS_DOC_AGENTS` defaults to `AGENTS.md` (#87).
+A token is never in a code block with a language (shell, Python, JSON…); a plain fence that holds a prose template
+may hold tokens.
 
 ## The primary checkout
 
 **No session writes to the primary checkout; work goes in a worktree.** It owns the repo's `.git` (`git worktree
-list | head -1`). Every seat reads the skills, the scripts and `.aos/` there.
+list | head -1`). Every seat reads the skills, the scripts and `<state>/` there.
 
 1. There, never edit or add a file, never check out a branch or a commit, and never run `git checkout`, `restore`,
-   `reset`, `merge`, `pull`, `stash` or `apply`. Work goes in a worktree (`docs/DEVELOPMENT.md`, "Worktrees").
-2. Allowed there: reads, `git fetch`, `git worktree add|remove`, and gitignored files (`.aos/`, `CLAUDE.local.md`).
+   `reset`, `merge`, `pull`, `stash` or `apply`. Work goes in a worktree ({{AOS_DOC_WORKTREES}}).
+2. Allowed there: reads, `git fetch`, `git worktree add|remove`, and gitignored files (`<state>/`, `CLAUDE.local.md`).
    To read a file at another commit, use `git show <sha>:<path>`, never `git checkout <sha> -- <path>`.
 3. `scripts/primary-dirty.sh` names each uncommitted file there, or a branch other than `main`. `pr-sweep.sh` prints
    its `PRIMARY|DIRTY|` line before the PR lines. `matches=origin/main` means the files are already on main. With
@@ -78,7 +83,7 @@ Every seat brief, and every brief file it points to, opens with `Use the <role> 
 pr-merger skill.`), a probe or one-off seat too (#72). The seat loads it with the harness's skill loader, not by
 reading `SKILL.md` as a file: only a loaded skill sets the seat's role for the seat hook. Read the file only where the
 harness has no skill loader. A seat with no role skill (a probe, a one-off run, a release): its first line names the
-repo policy doc to read first (`docs/agents/testing.md` for a suite run). Your runbook's section for starting a seat adds the loader line.
+repo policy doc to read first ({{AOS_DOC_TESTING}} for a suite run). Your runbook's section for starting a seat adds the loader line.
 
 ## Script lines
 
@@ -92,7 +97,7 @@ repo policy doc to read first (`docs/agents/testing.md` for a suite run). Your r
 ## Compaction
 
 A seat compacts at a safe point after a seat notice (end of a wake, between steps; never mid-merge, mid-dispatch or
-mid-test-run), as your runbook says (#75). Repo rules: `docs/agents/pr-seats.md`, "Compaction". Write your handoff
+mid-test-run), as your runbook says (#75). Repo rules: {{AOS_DOC_PR_SEATS}}, "Compaction". Write your handoff
 first; your skill's "Context" step may say to hand off instead. After it, do not load your skill again (#81): run
 `scripts/aos-read-protocol.py <role>` and read what it lists. No seat compacts another.
 
@@ -106,7 +111,7 @@ Review depth: <the review class, and its row in the depth table>
 ```
 
 1. The coordinator sets both from the batch's review class and the highest priority of its issues.
-   `docs/agents/testing.md`, "Test economy", gives the test plan. `docs/agents/pr-review.md`, "Review depth",
+   {{AOS_DOC_TESTING}}, "Test economy", gives the test plan. {{AOS_DOC_PR_REVIEW}}, "Review depth",
    gives the row.
 2. The implementer runs the test plan. The review owner reviews to the depth. Neither needs a per-PR
    instruction.
@@ -179,8 +184,8 @@ Board actions: `references/active-board.md`.
 
 | label | owner | means |
 | :--- | :--- | :--- |
-| `ci-signoff` | review owner at signoff, when `docs/agents/pr-merge.md` says so; else the merger | starts a CI run on the PR's head, so CI runs while the PR waits. The merger adds it on a `--bring-forward` landing. To reopen, remove it and post a `reopen`; the merger does that itself on a landing red |
-| the repo's CI labels | the owner only | `docs/agents/testing.md`, "Full suite and merge gates". No seat touches one |
+| `ci-signoff` | review owner at signoff, when {{AOS_DOC_PR_MERGE}} says so; else the merger | starts a CI run on the PR's head, so CI runs while the PR waits. The merger adds it on a `--bring-forward` landing. To reopen, remove it and post a `reopen`; the merger does that itself on a landing red |
+| the repo's CI labels | the owner only | {{AOS_DOC_TESTING}}, "Full suite and merge gates". No seat touches one |
 | `ready`, `held`, `lane:<x>`, `active-board`, `design-wanted`, `off-board` | see the board | `references/active-board.md`, "Labels" |
 
 ## Handoff

@@ -25,15 +25,15 @@ LABEL = "active-board"
 
 
 def _config() -> Path:
-    """The file `AOS_PR_SKILLS_ENV` names, else `.aos-pr-skills.env` at this checkout's root."""
+    """The fleet config file, as aos_env.env_file finds it."""
     if not os.environ.get("AOS_PR_SKILLS_ENV") and aos_env.checkout_root(HERE) is None:
-        sys.exit(f"board_core: {HERE} is not inside a git checkout, so there is no .aos-pr-skills.env to read")
+        sys.exit(f"board_core: {HERE} is not inside a git checkout, so there is no fleet config to read")
     return aos_env.env_file(HERE)
 
 
 def repo_facts(path: Path | None = None) -> dict[str, list[str]]:
     """This repo's label sets, from its config file."""
-    facts = dict(re.findall(r'^(AOS_[A-Z_]+)="([^"]*)"$', (path or _config()).read_text(encoding="utf-8"), re.M))
+    facts = dict(aos_env.LINE.findall((path or _config()).read_text(encoding="utf-8")))
     return {k: v.split() for k, v in facts.items()}
 
 

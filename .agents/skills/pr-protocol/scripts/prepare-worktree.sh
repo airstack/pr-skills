@@ -17,7 +17,7 @@
 #
 # The primary checkout itself is left alone.
 #
-# When `.aos-pr-skills.env` sets `AOS_WORKTREE_HOOK`, that command runs through
+# When `.aos-pr-skills/config/pr-skills.env` sets `AOS_WORKTREE_HOOK`, that command runs through
 # `bash -c` with the tree root as its working directory, and with
 # AOS_PRIMARY (the primary checkout) and AOS_WORKTREE (the tree root) in its
 # environment. It is the repo's own step: local files (`worktree-link.sh`,
@@ -33,7 +33,7 @@ absdir() { (cd "$1" 2>/dev/null && pwd -P); }
 
 AOS_WORKTREE_HOOK=""
 . "$(dirname "${BASH_SOURCE[0]}")/lib/aos-env.sh"
-. "$(aos_env_file "$(dirname "${BASH_SOURCE[0]}")")" || die "cannot read .aos-pr-skills.env"
+. "$(aos_env_file "$(dirname "${BASH_SOURCE[0]}")")" || die "cannot read .aos-pr-skills/config/pr-skills.env"
 
 PRIMARY=""
 TREE=""

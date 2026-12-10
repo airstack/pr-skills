@@ -36,7 +36,7 @@ something worth saying. Never a dispatched subagent. Scripts are in `../pr-proto
 3. Fill the front matter's `prs_opened`, `prs_merged` and `issues_filed` (space-separated numbers). Leave the keys
    `new` counted alone.
 4. Fill the five sections. Each bullet under Biting, Worked and Proposals starts with its target in brackets: a
-   skill (`[pr-merger]`), a repo path (`[docs/agents/testing.md]`), or a script (`[board.py]`).
+   skill (`[pr-merger]`), a repo path (`[README.md]`), or a script (`[board.py]`).
    - **Summary**: one to three sentences. The arc, and how it ended.
    - **Biting**: what cost time, tokens or a round, with evidence (command and output, file:line, PR or comment
      number, a count) and cost (minutes, rounds, a re-dispatch).
@@ -54,5 +54,5 @@ something worth saying. Never a dispatched subagent. Scripts are in `../pr-proto
 ## Then stop
 
 Go back to the step that sent you here. Under T3 that is `t3-thread.py done`: it also runs the worktree prune
-when `AOS_DONE_PRUNE` is set in `.aos-pr-skills.env` (the key is optional). Outside T3, when it is set, run that command
-once yourself. A prune failure is one WARN line in your report, never a stop.
+when `AOS_DONE_PRUNE` is set in `.aos-pr-skills/config/pr-skills.env` (the key is optional). Outside T3, when it is
+set, run that command once yourself. A prune failure is one WARN line in your report, never a stop.
