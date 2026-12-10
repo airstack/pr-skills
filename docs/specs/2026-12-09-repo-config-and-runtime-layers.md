@@ -697,11 +697,12 @@ fields. Act on `NOTE|` and `GAP|` lines as the runbook says. Never choose a mode
    `need: all`, the calling seat starts the reads it has and holds the gap ones. The work counts as done only when all have run, or the owner
    approves a change.
 5. No `config.local.json` (a delegated child, or a machine before `/pr-setup-machine`): `pick` cannot tell the two
-   apart, so one rule holds for both. A **read** whose models are only `@top` uses the shipped and repo catalogs'
-   top-tier models of the detected harness's home vendor: the own model (from `AOS_AGENT`) is `PICK|self`, each
-   other one `PICK|harness` with its plain id as the slug and the role's effort. Every other case gives one
-   `PICK|self`: a seat (so a seat under T3 never gets `PICK|harness`), an entry that names its models, an unknown
-   harness, or a harness whose vendor has no top-tier model in the catalog (#91).
+   apart, so one rule holds for both. A `need: all` **read** whose models are only `@top` uses the shipped and repo
+   catalogs' top-tier models of the detected harness's home vendor: the own model (from `AOS_AGENT`) is
+   `PICK|self`, each other one `PICK|harness` with its plain id as the slug and the role's effort. Every other case
+   gives one `PICK|self`: a seat (so a seat under T3 never gets `PICK|harness`), a `need: first` read (it keeps the
+   session's own model, its cost and its prompt cache), an entry that names its models, an unknown harness, or a
+   harness whose vendor has no top-tier model in the catalog (#91).
 6. `differFrom` (with `--pr`): the vendor is a property of the model, so all routes of one model share it. The
    preference works across models: with `need: first`, the first listed model that has a route and a vendor other
    than the recorded one wins. When none differs, the list order stands.

@@ -343,12 +343,13 @@ def test_no_config_at_all_gives_a_need_all_read_every_home_top_model(tmp_path, r
                                        "PICK|harness|kind=read|model=claude-fable-5-2|effort=high|slug=claude-fable-5-2"]
 
 
-def test_no_config_at_all_gives_a_need_first_read_the_own_model_first(tmp_path):
+@pytest.mark.parametrize("t3", [True, False], ids=["t3", "no-t3"])
+def test_no_config_at_all_keeps_a_need_first_read_on_the_own_model(tmp_path, t3):
+    # Only need: all fans out over @top. A need-first read stays on the session's model, known or not (cost, cache).
     root = repo(tmp_path / "r")
-    out = run(MODELS, root, tmp_path / "s", "pick", "review-reader", agent=OWN_OPUS)
-    assert out.stdout == "PICK|self|kind=read|effort=medium\n"
-    out = run(MODELS, root, tmp_path / "s", "pick", "review-reader")
-    assert out.stdout == "PICK|harness|kind=read|model=claude-fable-5-2|effort=medium|slug=claude-fable-5-2\n"
+    for agent in (OWN_OPUS, ""):
+        out = run(MODELS, root, tmp_path / "s", "pick", "review-reader", t3=t3, agent=agent)
+        assert out.stdout == "PICK|self|kind=read|effort=medium\n", agent
 
 
 @pytest.mark.parametrize("t3", [True, False], ids=["t3", "no-t3"])

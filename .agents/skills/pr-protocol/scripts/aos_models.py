@@ -732,17 +732,15 @@ def home_top(ctx: Ctx) -> list[str]:
     return sorted(out, key=lambda m: m != own)
 
 
-def home_pick(
-    ctx: Ctx, role: str, kind: str, need: str, effort: str, models: list[str], notes: list[str], why: str
-) -> Picked:
-    """`@top` with no machine file (#91): the own model is PICK|self, each other one PICK|harness with its plain id as
+def home_pick(ctx: Ctx, role: str, kind: str, effort: str, models: list[str], notes: list[str], why: str) -> Picked:
+    """`@top` on a need-all read with no machine file (#91): the own model is PICK|self, each other one PICK|harness with its plain id as
     the slug. Only reads come here, so a seat under T3 never gets PICK|harness. `pick` cannot tell a delegated child,
     so this holds in one too."""
     if why:
         notes.append(f"NOTE|{role}: {why}; @top from the catalog for {ctx.harness}")
     own = canonical(ctx.self_model, ctx.catalog) if ctx.self_model else ""
     out = [f"PICK|self|kind={kind}|effort={effort}" if m == own else harness_line(role, kind, m, effort, {}, notes)
-           for m in (models if need == "all" else models[:1])]  # fmt: skip
+           for m in models]  # fmt: skip
     return Picked(out + notes, self_pick=bool(own) and models[0] == own)
 
 
@@ -801,10 +799,13 @@ def pick(ctx: Ctx, role: str, pr: str | None = None, trace: list[str] | None = N
         if ctx.machine_problem:
             return self_pick(ctx.machine_problem)
         why = "no config.local.json on this machine (run /pr-setup-machine)" if ctx.policy is not None else ""
-        home = home_top(ctx) if kind == "read" and set(entry.get("models") or []) == {"@top"} else []
+        # Only a need-all read fans out over @top. A need-first read keeps the session's own model (cost, cache).
+        listed = entry.get("models")
+        only_top = isinstance(listed, list) and bool(listed) and all(m == "@top" for m in listed)
+        home = home_top(ctx) if kind == "read" and need == "all" and only_top else []
         if not home:
             return self_pick(why)
-        return home_pick(ctx, role, kind, entry.get("need", "first"), effort, home, notes, why)
+        return home_pick(ctx, role, kind, effort, home, notes, why)
     if not ctx.t3 and not has_harness(ctx, ctx.harness):
         return self_pick(f"config.local.json has no harnessModels for {ctx.harness}")
     if ctx.t3 and not _instances(ctx):
