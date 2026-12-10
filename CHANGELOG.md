@@ -1,0 +1,82 @@
+# Changelog
+
+What each tag changes, for the agent that updates a target repo. One section per tag, newest first.
+`aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
+what the repo must do. The release page of a tag is its section here (AGENTS.md, "Release").
+
+## v0.2.0 — unreleased
+
+### Breaking
+
+- Config moved to `.aos-pr-skills/`: `config/pr-skills.env`, `config/pr-skills.lock`, and `state/` for what the fleet
+  writes (default of `AOS_DIR`, was `.aos/`). Migration `0001-config-dir` moves it. Runtime code reads only the new
+  paths. (#86)
+- Skills cite repo docs as `{{AOS_DOC_<NAME>}}` tokens. The update tool renders each to the path in its key, else
+  to `.aos-pr-skills/policy/<name>.md`. Migration `0002-doc-tokens` pins the old paths. (#87)
+- `aos-skills-update.py` takes subcommands. The flags `--tag`, `--base`, `--check`, `--render` and `--unrender` are
+  gone, with no aliases. (#88)
+- `pr-protocol/references/harness.md` is gone. Its tool rules moved to the runbook pieces in `pr-protocol/runtime/`.
+  The rest moved to pr-protocol `SKILL.md`. (#89)
+- `AOS_HEAVY_RECIPES` is a comma-separated list of whole-suite commands, each given as its leading words
+  (`make test, npm run test:all`). It was a space-separated list of `just` recipes. The default is empty. (#93)
+- The skills name no consumer-repo command. `worktree-size.sh` names the repo's `AOS_PRUNE_WORKTREES_CMD` and no
+  longer names a repo-specific prune command. (#93)
+- Seats and reads start through `aos-models.py pick`, never by a model or harness the skill text names. With no
+  `config.json`, `pick` uses the built-in policy: `@top`, `need: first`, effort `medium`. (#90, #91)
+- The read callers no longer name model families: the review owner's readers, the coordinator's readers, the
+  security fan-out, the design council and the director's readers. A director's `readers:` profile keeps only its
+  purpose and keep/fresh part. (#91)
+- The security review is one lead seat (`pick security-lead`). The lead fans out each slice on every model
+  `pick security-slice` prints, joins the answers and posts once. The two-reviewer launch, the per-reviewer files
+  and the `<letter>-n` ids are gone. The `pr-security.md` "Reviewers" and `pr-seats.md` "Models and effort" sections
+  are no longer read. (#91)
+
+### Interface
+
+- New: `aos-skills-migrate.py [--repo|--machine]`, with `MIGRATE|applied|`, `MIGRATE|none`, `MIGRATE|refused|` and
+  `MIGRATE|error|` lines. Migrations live in `pr-protocol/migrations/`. (#86)
+- New `check` lines: `MIGRATE|pending|<id>|repo|…` (#86); `REF|missing|`, `TOKEN|unrendered|`, `TOKEN|stale|`,
+  `TOKEN|refused|`, and `CONFLICT|path=<path> state=markers line=<n>` for a file with conflict markers; `unrender`
+  refuses such a file (#87).
+- New: `aos-skills-update.py plan|run|check|render|unrender|bootstrap`, and `preview|merge`, the built-in steps of
+  `run`. New lines: `FROM|`, `TO|`, `CHANGELOG|`, `MIGRATION|`, `RUN|`, `STEP|`, `RESULT|`, `PREVIEW|`. (#88)
+- New optional keys: `AOS_SKILLS_PREVIEW_CMD`, `AOS_SKILLS_UPDATE_CMD`, `AOS_SKILLS_VERIFY_CMD`, with `{tag}`. (#88)
+- New: `CHANGELOG.md` and `MIGRATION.md` in the upstream repo root. (#88)
+- New: skills name operations as `OP|<name>`. `aos-read-protocol.py` writes one runbook file per role, harness and
+  runtime, and prints `RUNTIME|` first, then `ROLE|unsupported|<role>|<why>` where a runtime cannot serve a role.
+  It accepts `--launched-by <role>`. `AOS_RUNTIME` and `AOS_T3` override the detection. (#89)
+- New optional key `AOS_PRUNE_WORKTREES_CMD`: the repo's prune command. It takes `--dry-run`, `--root <dir>` and
+  `--pr <n>`, and ends with `PRUNE-WORKTREES|pruned=<n>|kept=<n>`. (#93)
+- `AOS_DONE_PRUNE` (`t3-thread.py done`): unset now means `AOS_PRUNE_WORKTREES_CMD`; set empty means none. It prints
+  `PRUNE|<fields>` from the `PRUNE-WORKTREES|` line, else `PRUNE|done`. (#93)
+- `AOS_MERGE_REAP` (`pr-merge-land.sh`): unset now means `AOS_PRUNE_WORKTREES_CMD --pr <n>`; set empty means none.
+  Its note is `reap: <fields>`, else `reap: done`. (#93)
+- Pending owner decision, not final: `AOS_TEST_USAGE_CMD` for the test-run usage section of pr-session-analyze. (#93)
+- New: `aos-models.py pick <role> [--pr N]`, `explain`, `approve`, `avoid`, `mark-failed`, `catalog`, `lint <draft>`
+  and `save-machine <draft>`. (#90)
+  - `pick` prints `PICK|t3|kind=<seat|read>|instance=<id>|model=<id>|opt.<key>=<value>…`,
+    `PICK|harness|kind=<seat|read>|model=<id>|effort=<effort>|slug=<name>`,
+    `PICK|self|kind=<seat|read>|effort=<effort>`,
+    `NOTE|<role>: <text>` and `GAP|<role>|wanted=<model>|candidates=<a,b|none>|ask=owner`. Start one agent per `PICK|`
+    line, with exactly its fields. `pick` always exits 0; exit 2 is a usage error only.
+  - The other commands exit 1 on a refusal (`<CMD>|refused|<why>`), for example `APPROVE|refused|…`.
+- New: `aos-setup.py check [--role <skill>] [--launched-by <role>]`. It prints one `SETUP|<state>|stop|go|note|<detail>`
+  line per true state, stop states first: `ok`, `missing-machine`, `broken`, `missing-policy`, `policy-changed`,
+  `stale`, `degraded`, `unknown-model`. A stop state exits 1 only in a session the owner started. (#90)
+- Loader order: `RUNTIME|`, then the `MIGRATE|applied|…` lines of `aos-skills-migrate.py --machine`, then `SETUP|`,
+  then any `ROLE|` line. A refused machine migration is `SETUP|broken`. A stop exits 1 unless `--launched-by` is
+  given. (#90)
+- New skills: `/pr-setup` (repo policy, `config.json`, by PR) and `/pr-setup-machine` (this machine,
+  `config.local.json`). New reference: pr-protocol `references/models.md`. (#90)
+- New files: `.aos-pr-skills/config/config.json` (committed), `.aos-pr-skills/config/config.local.json` (ignored), and
+  `state/models/working.json` and `filled.json`. Tools read `config.json` and `config.local.json` from the primary
+  checkout only. (#90)
+- New optional keys: `AOS_APPROVAL_UNTIL` (default `24h`), `AOS_MACHINE_STALE_DAYS` (default `14`) and
+  `AOS_QUOTA_RETRY` (default `24h`). (#90)
+- New operations: `OP|discover` and `OP|smoke-test` (#90); `OP|start-read` in `t3.md`, with the `PICK|t3`,
+  `PICK|harness` and `PICK|self` mappings (#91).
+- pr-security-review is in the Roles table, with `OP|start-read` and a loader first action. (#91)
+
+### Fixed
+
+- None in this tag.

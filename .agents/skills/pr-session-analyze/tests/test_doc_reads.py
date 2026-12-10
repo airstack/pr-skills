@@ -38,7 +38,21 @@ def test_read_kind(tool, inp, kind):
     ("/r/src/index.ts", None),
 ])
 def test_docs_in(path, doc):
-    assert dr.docs_in(path) == ({doc} if doc else set())
+    assert dr.docs_in(path, ("docs/agents/testing.md",)) == ({doc} if doc else set())
+
+
+def test_a_repo_doc_is_the_path_its_key_names_or_the_default(tmp_path, monkeypatch):
+    # #87: the docs counted are the ones the skills cite in this repo, not a fixed layout.
+    env = tmp_path / "pr-skills.env"
+    env.write_text('AOS_DOC_TESTING="handbook/tests.md"\nAOS_DOC_WORKTREES="handbook/dev.md#Worktrees"\n')
+    monkeypatch.setenv("AOS_PR_SKILLS_ENV", str(env))
+    docs = dr.repo_docs(tmp_path)
+    assert {"handbook/tests.md", "handbook/dev.md", ".aos-pr-skills/policy/pr-merge.md", "AGENTS.md"} <= set(docs)
+    assert "docs/agents/testing.md" not in docs
+    assert dr.docs_in("sed -n 1,40p handbook/tests.md", docs) == {"handbook/tests.md"}
+    assert dr.docs_in("/r/handbook/dev.md", docs) == {"handbook/dev.md"}
+    assert dr.docs_in("/r/.aos-pr-skills/policy/pr-merge.md", docs) == {".aos-pr-skills/policy/pr-merge.md"}
+    assert dr.docs_in("cat /r/docs/agents/testing.md", docs) == set()
 
 
 def test_own_files_are_the_roles_skill_and_the_protocol():

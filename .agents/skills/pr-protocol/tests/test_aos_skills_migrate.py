@@ -43,7 +43,10 @@ def migrate(cwd: Path, *args: str, migrations: Path | None = None) -> subprocess
 
 
 def lines(p: subprocess.CompletedProcess) -> list[str]:
-    return [ln for ln in p.stdout.splitlines() if ln.startswith("MIGRATE|")]
+    # One fact per line: a reason with a newline in it would split a MIGRATE| line (#87).
+    stray = [ln for ln in p.stdout.splitlines() if not ln.startswith("MIGRATE|")]
+    assert not stray, f"stdout lines that are not MIGRATE| lines: {stray}"
+    return p.stdout.splitlines()
 
 
 def ignored(root: Path) -> set[str]:
@@ -364,3 +367,82 @@ def test_a_bug_in_a_migration_is_a_broken_read(tmp_path):
     bad = fake_migrations(tmp_path / "x", {"0001-a.py": "import no_such_module\n"})
     p = migrate(repo, migrations=bad)
     assert p.returncode == 2 and lines(p)[0].startswith("MIGRATE|error|-|-|ModuleNotFoundError"), p.stdout
+# --- 0002-doc-tokens (#87) ------------------------------------------------------------------------------------------
+
+DOCS = "0002-doc-tokens"
+OLD_DOCS = {
+    "docs/agents/testing.md": "# Testing\n",
+    "docs/agents/pr-merge.md": "# Merge\n",
+    "docs/DEVELOPMENT.md": "# Development\n\n## Worktrees\n",
+    "AGENTS.md": "# Agents\n",
+}
+PINS = [
+    'AOS_DOC_TESTING="docs/agents/testing.md"',
+    'AOS_DOC_PR_MERGE="docs/agents/pr-merge.md"',
+    'AOS_DOC_DEVELOPMENT="docs/DEVELOPMENT.md"',
+    'AOS_DOC_WORKTREES="docs/DEVELOPMENT.md#Worktrees"',
+    'AOS_DOC_TREES="docs/DEVELOPMENT.md#Trees"',
+    'AOS_DOC_REVIEW_FOCUS="docs/DEVELOPMENT.md#Review focus"',
+    'AOS_DOC_VERSIONS="docs/DEVELOPMENT.md#Versions"',
+    'AOS_DOC_DOCS_ONLY_PRS="docs/DEVELOPMENT.md#Docs-only PRs"',
+]
+
+
+def with_docs(origin: Path, tmp_path: Path, *, env_committed: bool = True) -> Path:
+    """An old-layout repo that keeps its docs where v0.1.x cited them. Returns the update worktree."""
+    old_layout(origin, tmp_path, env_committed=env_committed)
+    wt = tmp_path / "a-update"
+    for rel, text in OLD_DOCS.items():
+        put(wt / rel, text)
+    git(wt, "add", "-A")
+    git(wt, "commit", "-q", "-m", "docs where v0.1.x cites them")
+    return wt
+
+
+def test_0002_pins_the_old_doc_paths_once_after_0001(origin, tmp_path):
+    wt = with_docs(origin, tmp_path)
+    before = ignored(tmp_path / "a")
+    p = migrate(wt, "--repo")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert [ln.split("|")[2] for ln in lines(p)] == [ID, DOCS]
+    assert lines(p)[1].startswith(f"MIGRATE|applied|{DOCS}|repo|pinned AOS_DOC_TESTING=docs/agents/testing.md ")
+    env = (wt / ENV).read_text().splitlines()
+    assert env[0] == 'AOS_BASE_BRANCH="main"'  # the file 0001 moved, with the pins after it
+    assert [ln for ln in env if ln.startswith("AOS_DOC_")] == PINS
+    assert aos_env.config(wt)["AOS_DOC_REVIEW_FOCUS"] == "docs/DEVELOPMENT.md#Review focus"
+    assert "AOS_DOC_PR_REVIEW" not in aos_env.config(wt)  # no old file: the policy/ default
+    assert migrate(wt).stdout.strip() == "MIGRATE|none"
+    assert ignored(tmp_path / "a") == before
+
+
+def test_0002_is_not_needed_without_old_doc_paths(origin, tmp_path):
+    fresh = clone(origin, tmp_path / "fresh")
+    p = migrate(fresh)
+    assert DOCS not in p.stdout, p.stdout
+
+
+def test_0002_is_not_needed_for_agents_md_alone(origin, tmp_path):
+    # AGENTS.md is the old path and the default of AOS_DOC_AGENTS: almost every repo has it, and it needs no pin.
+    fresh = clone(origin, tmp_path / "fresh")
+    put(fresh / "AGENTS.md", "# Agents\n")
+    p = migrate(fresh)
+    assert DOCS not in p.stdout, p.stdout
+    assert "AOS_DOC_" not in (fresh / ENV).read_text() if (fresh / ENV).exists() else True
+
+
+def test_0002_does_not_run_again_after_a_pin_is_deleted(origin, tmp_path):
+    wt = with_docs(origin, tmp_path)
+    migrate(wt, "--repo")
+    env = wt / ENV
+    env.write_text("".join(ln + "\n" for ln in env.read_text().splitlines() if not ln.startswith("AOS_DOC_TESTING")))
+    assert migrate(wt, "--repo").stdout.strip() == "MIGRATE|none"
+
+
+def test_0002_refuses_a_gitignored_env_file_and_names_the_lines(origin, tmp_path):
+    wt = with_docs(origin, tmp_path, env_committed=False)
+    p = migrate(wt, "--repo")
+    assert p.returncode == 1, p.stdout
+    refused = lines(p)[-1]
+    assert refused.startswith(f"MIGRATE|refused|{DOCS}|repo|"), p.stdout
+    assert 'AOS_DOC_TESTING="docs/agents/testing.md"' in refused
+    assert not (wt / ENV).exists()  # the update PR cannot carry it, so nothing is written there

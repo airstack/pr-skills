@@ -5,7 +5,7 @@ The review owner runs it (Stages 2 and 3). The coordinator reads "The bar" to br
 ## The bar
 
 The cold read is one more round after the last fix round, before signoff. The `Review depth:` line says whether a PR
-gets one (`docs/agents/pr-review.md`, "Review depth"). With no word in the line, a code PR at or above the bar gets
+gets one ({{AOS_DOC_PR_REVIEW}}, "Review depth"). With no word in the line, a code PR at or above the bar gets
 one.
 
 Bar: a new verb, config key or frontmatter key; a new subsystem or engine; a security or confinement change; or ~300

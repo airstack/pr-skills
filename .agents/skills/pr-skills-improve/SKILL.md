@@ -14,13 +14,13 @@ description: >
 
 Turn the fleet's evidence into edits that make dev agents faster and cheaper. A run ends with hot fixes (one PR,
 reviewed and merged), improvements (one draft PR for the owner), and the log the next run reads first. Defaults,
-dispositions and the log: `references/run.md`; `docs/agents/pr-improve.md` overrides. Scripts:
+dispositions and the log: `references/run.md`; {{AOS_DOC_PR_IMPROVE}} overrides. Scripts:
 `../pr-protocol/scripts/`.
 
 ## Before you start
 
 1. Mint your signature (pr-protocol, "Signatures"). Export `AOS_AGENT`, and `AOS_SKILL=pr-skills-improve`.
-2. Read `docs/agents/pr-improve.md`, then `references/run.md`.
+2. Read {{AOS_DOC_PR_IMPROVE}}, then `references/run.md`.
 3. `../pr-protocol/scripts/aos-reports.py last --kind improve`. A path: read it; the window starts at its `until`;
    skip its Declined targets unless new evidence came in. No path: the last 7 days.
 4. `gh pr list --state open --search "head:improve/"`. An open draft gets your new commits; never open a second.
@@ -53,14 +53,14 @@ Give each target one disposition (`references/run.md`, "Dispositions"). For each
 
 ## Act
 
-1. **Hot fixes.** File one issue listing them, with evidence (`docs/agents/issue-tracker.md`). Take it through
+1. **Hot fixes.** File one issue listing them, with evidence ({{AOS_DOC_ISSUE_TRACKER}}). Take it through
    pr-work-on-issue in Land mode. If a live director takes it, log it under Handed off.
-2. **Improvements.** Worktree on `improve/<date>` (`docs/DEVELOPMENT.md`, "Worktrees"), one commit per target.
-   Run `docs/agents/testing.md`, "Checks before a push". `gh pr create --draft`; body: one row per change (target,
+2. **Improvements.** Worktree on `improve/<date>` ({{AOS_DOC_WORKTREES}}), one commit per target.
+   Run {{AOS_DOC_TESTING}}, "Checks before a push". `gh pr create --draft`; body: one row per change (target,
    evidence, change, figure to watch). Never mark it ready or merge it.
-3. **Issues.** One per area, per `docs/agents/issue-tracker.md`.
+3. **Issues.** One per area, per {{AOS_DOC_ISSUE_TRACKER}}.
 4. Link each PR you opened to your thread: `OP|link-pr` (UNSUPPORTED: skip it). This skill loads no runbook:
-   read the section in pr-protocol `runtime/t3.md` under T3.
+   read the section in `../pr-protocol/runtime/t3.md` under T3.
 5. Write the log (`references/run.md`, "The log").
 6. Write your session report (pr-session-report).
 
@@ -68,7 +68,7 @@ Never edit outside the scope, or change a gate, a contract or an ADR to fit a fi
 
 ## Scheduling
 
-The owner sets it: a daily task at a fixed time (`OP|schedule`, pr-protocol `runtime/t3.md`; UNSUPPORTED: the
+The owner sets it: a daily task at a fixed time (`OP|schedule`, `../pr-protocol/runtime/t3.md`; UNSUPPORTED: the
 owner runs it by hand) with the prompt `Use the pr-skills-improve skill.`, an hour or more after the
 pr-session-analyze run.
 

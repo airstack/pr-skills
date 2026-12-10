@@ -8,7 +8,7 @@ Before round 1:
 1. Generate [BRIEF_FILE] and [DIFF_FILE] (pr-review-owner, Stage 2 step 1).
 2. Generate [ISSUE_FILE] with `../pr-protocol/scripts/issue-brief.sh <n>` (`<n>` = the PR's `Closes #N`). Fix rounds
    reuse it.
-3. Make [REVIEWER_WORKTREE]: a detached tree `rev-<pr>-r<n>` at [HEAD_SHA] (`docs/DEVELOPMENT.md`, "Worktrees").
+3. Make [REVIEWER_WORKTREE]: a detached tree `rev-<pr>-r<n>` at [HEAD_SHA] ({{AOS_DOC_WORKTREES}}).
 4. Fill [SKILL_FILE] with this machine's pr-review-subagent SKILL.md path.
 
 ## Dispatch — round 1
@@ -17,7 +17,7 @@ Before round 1:
 Start a read (`OP|start-read`):
   description: "Review PR [N] round [R]"
   model: [MODEL — REQUIRED; an omitted model silently inherits the session's]
-  effort: [EFFORT — REQUIRED: docs/agents/pr-seats.md, "Models and effort"]
+  effort: [EFFORT — REQUIRED: {{AOS_DOC_PR_SEATS}}, "Models and effort"]
   prompt: |
     You are pr-review-subagent. Read your skill first and follow it:
     [SKILL_FILE]. One round, then return.
@@ -33,7 +33,7 @@ Start a read (`OP|start-read`):
     Diff:  [DIFF_FILE]           ← commits + stat + full diff, your view of the change
 
     Scratch: a scratchpad subdirectory named after your agent id
-    (`docs/agents/testing.md`, "Scratchpad").
+    ({{AOS_DOC_TESTING}}, "Scratchpad").
 
     Read the diff file once; its context lines ARE the changed files. Do not
     re-pull it or crawl the codebase. Look outside it only for a concrete
@@ -41,7 +41,7 @@ Start a read (`OP|start-read`):
     named in your report.
 
     Fix the trivial class in-round (your Minor fixes section). Mutation runs
-    through the mutation tool (`docs/agents/testing.md`, "Coverage").
+    through the mutation tool ({{AOS_DOC_TESTING}}, "Coverage").
 
     Do not post to the PR: return your findings (your Return format); I post
     the verdict. Before you return, remove your tree (your skill, "Remove
@@ -57,7 +57,7 @@ head; round-1 [ISSUE_FILE]; its own detached tree `rev-<pr>-cold` at [HEAD_SHA].
 Start a read (`OP|start-read`):
   description: "Cold read PR [N]"
   model: [MODEL — REQUIRED; an omitted model silently inherits the session's]
-  effort: [EFFORT — REQUIRED: docs/agents/pr-seats.md, "Models and effort"]
+  effort: [EFFORT — REQUIRED: {{AOS_DOC_PR_SEATS}}, "Models and effort"]
   prompt: |
     You are pr-review-subagent. Read your skill first and follow it:
     [SKILL_FILE]. One round, then return.
@@ -74,8 +74,8 @@ Start a read (`OP|start-read`):
     Judge correctness, simplicity and elegance as if no one had reviewed it.
 
     Scratch: a scratchpad subdirectory named after your agent id
-    (`docs/agents/testing.md`, "Scratchpad"). Mutation runs through the
-    mutation tool (`docs/agents/testing.md`, "Coverage").
+    ({{AOS_DOC_TESTING}}, "Scratchpad"). Mutation runs through the
+    mutation tool ({{AOS_DOC_TESTING}}, "Coverage").
 
     Read-only: commit nothing; return a trivial defect as a NON-BLOCKING
     finding. Do not post to the PR. Before you return, remove your tree

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from pathlib import Path
 
 HOME = ".aos-pr-skills"
@@ -100,6 +101,17 @@ def lock_file(here: Path, cfg: dict[str, str] | None = None) -> Path:
         p = Path(raw).expanduser()
         return p if p.is_absolute() else (checkout_root(here) or Path.cwd()) / p
     return committed_file(here, LOCK_REL)
+
+
+def doc(here: Path, key: str, cfg: dict[str, str] | None = None) -> str:
+    """The repo doc a doc key names (#87): its value in the config, else the default rule of aos_tokens.py. The same
+    value the update tool renders into the skills, so a script names the doc the skills name. It may end in
+    `#Section`; `aos_tokens.split` parts it. Only the config counts, as for the renderer: no environment override."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import aos_tokens  # here, not at the top: a copy of this file alone still imports (test_pr_config.py)
+
+    cfg = config(here) if cfg is None else cfg
+    return cfg.get(key) or aos_tokens.default(key)
 
 
 def aos_dir(here: Path, cfg: dict[str, str] | None = None) -> Path:

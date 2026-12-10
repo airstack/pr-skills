@@ -17,20 +17,20 @@ Start as a seat (`OP|start-seat`), in its own worktree:
 
     Worktree: [DIR]  Branch: [BRANCH]  (exists; push to it, never force)
     Scratch files: a subdirectory named after your agent id in the shared
-    session scratchpad (`docs/agents/testing.md`, "Scratchpad").
+    session scratchpad ({{AOS_DOC_TESTING}}, "Scratchpad").
     Rate-limit reset last known: [RESET_TIME — UTC, or "unknown"].
 
     Standing rules:
     - Before `gh pr ready`, merge the PR's own base only when
-      `docs/agents/pr-merge.md`, "Merge economy", says so. A
+      {{AOS_DOC_PR_MERGE}}, "Merge economy", says so. A
       stacked PR merges its base first, before it builds: `B=$(gh pr view
       [N] --json baseRefName --jq .baseRefName)`, then `git fetch -q origin
       "$B" && git merge --no-edit "origin/$B"`. Never rebase.
     - Before pushing a guard, grep for the sibling arm and fix it in the same
       commit.
 
-    Run the checks in `docs/agents/testing.md`, "Checks before a push", with
-    [WORKERS] workers (`docs/agents/testing.md`, "Running a suite"), in the
+    Run the checks in {{AOS_DOC_TESTING}}, "Checks before a push", with
+    [WORKERS] workers ({{AOS_DOC_TESTING}}, "Running a suite"), in the
     foreground, and no whole suite beyond what "Test economy" in that file
     allows. On the final head, run the PR body's `Test plan:` line
     (pr-protocol, "The PR plan"). Start no subagent that inherits this brief or
