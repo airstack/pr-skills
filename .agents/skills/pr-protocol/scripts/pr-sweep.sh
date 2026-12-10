@@ -349,7 +349,7 @@ tick() {
 
     # ready: only ask the predicate's owner about PRs the cheap screen passed.
     # The screen is the signoff TAG, not the label — the label may come with
-    # the signoff or at landing (docs/agents/pr-merge.md).
+    # the signoff or at landing (the merge policy, AOS_DOC_PR_MERGE).
     #
     # findings comes off the SAME read, so the screen widens rather than the
     # tick asking twice. A window carrying no finding comment has no open

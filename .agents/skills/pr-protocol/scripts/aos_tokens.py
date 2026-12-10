@@ -185,26 +185,35 @@ def _pair(olds: list[str], news: list[str], cites: list[bool]) -> dict[int, int]
 def unrender(upstream: str, vals: dict[str, str], working: str) -> tuple[str, list[Refusal]]:
     """Put a rendered working file back in token form, from the token text of the locked `upstream` file, line by line.
 
-    A working line equal to its rendered upstream line becomes the upstream line. A local edit of a line with tokens
-    keeps the edit and gets each token back where its rendered text still stands; two keys with one value stay apart.
-    When the edited lines do not map one to one onto upstream lines with tokens, or a token's rendered text is gone,
-    the line is refused and left as it is: the person edits it by hand. A line the person added stays as written.
+        A working line equal to its rendered upstream line becomes the upstream line. A local edit of a line with tokens
+        keeps the edit and gets each token back where its rendered text still stands; two keys with one value stay apart.
+        When the edited lines do not map one to one onto upstream lines with tokens, or a token's rendered text is gone,
+        the line is refused and left as it is: the person edits it by hand. A line that maps to no upstream cite line
+    stays as written, unless it holds the rendered text of a token: no line says which key that was, so it is refused.
     """
     up = upstream.splitlines(keepends=True)
     rendered = [render(ln, vals) for ln in up]
     work = working.splitlines(keepends=True)
     out: list[str] = []
     refused: list[Refusal] = []
+    # A line that maps to no upstream cite line but holds a rendered value: no line says which key it was (#87).
+    shows = {shown(lookup(k, vals)) for k in keys_in(upstream)}
+
+    def unmapped(j: int, line: str) -> str:
+        if any(s in line for s in shows):
+            refused.append(Refusal(j + 1))
+        return line
+
     sm = difflib.SequenceMatcher(None, rendered, work, autojunk=False)
     for op, i1, i2, j1, j2 in sm.get_opcodes():
         if op == "equal":
             out += up[i1:i2]
         elif op == "insert":
-            out += work[j1:j2]
+            out += [unmapped(j1 + k, ln) for k, ln in enumerate(work[j1:j2])]
         elif op == "replace":
             olds = up[i1:i2]
             if not any(TOKEN.search(ln) for ln in olds):
-                out += work[j1:j2]
+                out += [unmapped(j1 + k, ln) for k, ln in enumerate(work[j1:j2])]
                 continue
             news = work[j1:j2]
             if len(olds) == len(news):
@@ -212,10 +221,11 @@ def unrender(upstream: str, vals: dict[str, str], working: str) -> tuple[str, li
             else:
                 pairs = _pair([render(ln, vals) for ln in olds], news, [bool(TOKEN.search(ln)) for ln in olds])
             by_new = {j: i for i, j in pairs.items()}
-            lost = {shown(lookup(k, vals)) for i, ln in enumerate(olds) if i not in pairs for k in TOKEN.findall(ln)}
             for k, new in enumerate(news):
                 back = _restore(olds[by_new[k]], vals, new) if k in by_new else new
-                if back is None or (k not in by_new and any(s in new for s in lost)):
+                if k not in by_new:
+                    back = unmapped(j1 + k, new)
+                elif back is None:
                     refused.append(Refusal(j1 + k + 1))
                     back = new
                 out.append(back)

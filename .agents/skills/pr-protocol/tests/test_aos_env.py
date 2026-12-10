@@ -150,3 +150,30 @@ def test_env_keys_match_aos_capitals_and_underscores_only():
     # #86: env keys match AOS_[A-Z_]+ everywhere. No digits.
     text = 'AOS_A_B="1"\nAOS_A2="2"\nAOS_a="3"\nOTHER="4"\n'
     assert dict(aos_env.LINE.findall(text)) == {"AOS_A_B": "1"}
+
+
+def sh_doc(here: Path, key: str) -> str:
+    lib = SCRIPTS / "lib" / "aos-env.sh"
+    out = subprocess.run(["bash", "-c", f'. "{lib}"; aos_doc "$1" "$2"', "_", str(here), key],
+                         capture_output=True, text=True, check=True)  # fmt: skip
+    return out.stdout.strip()
+
+
+def test_both_twins_name_a_doc_key_as_the_skills_render_it(repo):
+    # #87: a script names a repo doc through its key: the config value, else the renderer's default rule.
+    import aos_tokens
+
+    main, wt = repo
+    put(main / ENV, 'AOS_DOC_TESTING="docs/t.md"\nAOS_DOC_WORKTREES="docs/dev.md#Worktrees"\n')
+    want = {
+        "AOS_DOC_TESTING": "docs/t.md",
+        "AOS_DOC_WORKTREES": "docs/dev.md#Worktrees",
+        "AOS_DOC_ISSUE_TRACKER": ".aos-pr-skills/policy/issue-tracker.md",
+        "AOS_DOC_DOCS_ONLY_PRS": ".aos-pr-skills/policy/docs-only-prs.md",
+        "AOS_DOC_AGENTS": "AGENTS.md",
+    }
+    for key, value in want.items():
+        assert aos_env.doc(wt, key) == value, key
+        assert sh_doc(wt, key) == value, key
+    for key in aos_tokens.KEYS:
+        assert sh_doc(wt, key) == aos_env.doc(wt, key) == (want.get(key) or aos_tokens.default(key)), key

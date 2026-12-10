@@ -349,7 +349,6 @@ OLD_DOCS = {
 PINS = [
     'AOS_DOC_TESTING="docs/agents/testing.md"',
     'AOS_DOC_PR_MERGE="docs/agents/pr-merge.md"',
-    'AOS_DOC_AGENTS="AGENTS.md"',
     'AOS_DOC_DEVELOPMENT="docs/DEVELOPMENT.md"',
     'AOS_DOC_WORKTREES="docs/DEVELOPMENT.md#Worktrees"',
     'AOS_DOC_TREES="docs/DEVELOPMENT.md#Trees"',
@@ -390,6 +389,15 @@ def test_0002_is_not_needed_without_old_doc_paths(origin, tmp_path):
     fresh = clone(origin, tmp_path / "fresh")
     p = migrate(fresh)
     assert DOCS not in p.stdout, p.stdout
+
+
+def test_0002_is_not_needed_for_agents_md_alone(origin, tmp_path):
+    # AGENTS.md is the old path and the default of AOS_DOC_AGENTS: almost every repo has it, and it needs no pin.
+    fresh = clone(origin, tmp_path / "fresh")
+    put(fresh / "AGENTS.md", "# Agents\n")
+    p = migrate(fresh)
+    assert DOCS not in p.stdout, p.stdout
+    assert "AOS_DOC_" not in (fresh / ENV).read_text() if (fresh / ENV).exists() else True
 
 
 def test_0002_does_not_run_again_after_a_pin_is_deleted(origin, tmp_path):

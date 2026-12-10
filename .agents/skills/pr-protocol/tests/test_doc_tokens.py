@@ -117,7 +117,7 @@ def test_a_render_with_fixture_values_leaves_no_token():
 
 def test_install_md_lists_each_key_with_its_kind_default_and_old_path():
     table = INSTALL.read_text(encoding="utf-8").split("## Map the doc tokens", 1)[1].split("\n## ", 1)[0]
-    rows = re.findall(r"^\| `(AOS_DOC_[A-Z_]+)` \| (\w+) \| `([^`]+)` \| `([^`]+)` \|$", table, re.M)
+    rows = re.findall(r"^\| `(AOS_DOC_[A-Z_]+)` \| (\w+) \| `([^`]+)` \| `([^`]+)`[^|]* \|$", table, re.M)
     assert {k: (kind, d, old) for k, kind, d, old in rows} == {
         k: (kind, tk.default(k), old) for k, (kind, old) in tk.KEYS.items()
     }
@@ -235,3 +235,20 @@ def test_unrender_refuses_a_cite_line_that_no_longer_maps_one_to_one():
     )
     text, refused = tk.unrender(UPSTREAM, SHARED, working)
     assert [(r.line, r.reason) for r in refused] == [(3, "upstream line changed")]
+
+
+def test_unrender_refuses_swapped_cite_lines_that_share_one_value():
+    # Review of #96: swapped lines diff as equal + insert. The inserted line holds `docs/policy.md`, and no line
+    # says whether it was PR_MERGE or PR_REVIEW. It must be refused, not kept as a literal path with exit 0.
+    up = UPSTREAM.splitlines(keepends=True)
+    up[2], up[3] = up[3], up[2]
+    working = tk.render("".join(up), SHARED)
+    text, refused = tk.unrender(UPSTREAM, SHARED, working)
+    assert refused, text
+    assert all("docs/policy.md" in working.splitlines()[r.line - 1] for r in refused)
+
+
+def test_unrender_refuses_an_added_line_that_holds_a_rendered_value():
+    working = tk.render(UPSTREAM, SHARED) + "6. Also see `docs/policy.md`.\n"
+    _, refused = tk.unrender(UPSTREAM, SHARED, working)
+    assert [r.line for r in refused] == [7]

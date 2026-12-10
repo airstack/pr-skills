@@ -68,6 +68,9 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
    - `PATCH|... state=expired`: the tool dropped that patch line. Check that the upstream fix landed.
 3. Exit 1 means a conflict. Resolve each one, then run the tests.
 4. Run `scripts/aos-skills-migrate.py` ("Run the migrations").
+   - Until `aos-skills-update.py` has a bootstrap step (#88): when a migration pinned `AOS_DOC_*` lines (the first
+     update from v0.1.x: `0002-doc-tokens`), run `aos-skills-update.py --render` now. The update rendered the cites
+     before the pins existed, to the `.aos-pr-skills/policy/` defaults. `--check` prints `TOKEN|stale|` until then.
 5. Commit the files, the lock and the migrations' changes in one commit.
 
 `--check` writes nothing. It prints `LOCAL|` per edited or deleted file, `PATCH|` per allowed edit, and `BEHIND|`
@@ -286,8 +289,8 @@ Policy docs hold the repo's choices; a policy rule replaces the skill default; a
    template to the path its key names ("Map the doc tokens").
 2. Keep every heading. Replace "None: skip this step." with numbered rules where the repo has some; cite, never copy.
 3. Give {{AOS_DOC_TESTING}} a "Test economy" section. To make some PRs lighter, map each review class and
-   priority to a test plan there, and to a row in `pr-review.md`, "Review depth" (SKILL.md, "The PR plan").
-4. Point the issue doc at `pr-issues.md` and the testing doc at `pr-merge.md`, "Merge economy".
+   priority to a test plan there, and to a row in {{AOS_DOC_PR_REVIEW}}, "Review depth" (SKILL.md, "The PR plan").
+4. Point the issue doc at {{AOS_DOC_PR_ISSUES}} and the testing doc at {{AOS_DOC_PR_MERGE}}, "Merge economy".
 
 ## Map the doc tokens
 
@@ -315,7 +318,7 @@ installs or updates the skills. So the installed skills name real paths, and an 
 | `AOS_DOC_PR_SEATS` | file | `.aos-pr-skills/policy/pr-seats.md` | `docs/agents/pr-seats.md` |
 | `AOS_DOC_PR_SECURITY` | file | `.aos-pr-skills/policy/pr-security.md` | `docs/agents/pr-security.md` |
 | `AOS_DOC_DOMAIN` | file | `.aos-pr-skills/policy/domain.md` | `docs/agents/domain.md` |
-| `AOS_DOC_AGENTS` | file | `AGENTS.md` | `AGENTS.md` |
+| `AOS_DOC_AGENTS` | file | `AGENTS.md` | `AGENTS.md`: the default, so `0002-doc-tokens` writes no pin |
 | `AOS_DOC_DEVELOPMENT` | file | `.aos-pr-skills/policy/development.md` | `docs/DEVELOPMENT.md` |
 | `AOS_DOC_WORKTREES` | section | `.aos-pr-skills/policy/worktrees.md` | `docs/DEVELOPMENT.md#Worktrees` |
 | `AOS_DOC_TREES` | section | `.aos-pr-skills/policy/trees.md` | `docs/DEVELOPMENT.md#Trees` |
