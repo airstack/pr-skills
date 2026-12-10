@@ -11,8 +11,8 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
 1. Read your lane, the board number and the director's thread id from the launch message. No lane given:
    run `board.py show` and ask the director (`OP|message-seat`), naming any issue the owner
    gave you. No live director: "Finding the director" in the protocol.
-2. Export `AOS_AGENT` and `AOS_SKILL` in every shell call that posts or runs `board.py`. Arm one monitor on
-   your lane only, with its own state file (an adopter names it `sweep-adopt-<p>.state`):
+2. Export `AOS_AGENT` and `AOS_SKILL` in every shell call that posts or runs `board.py` or `aos-models.py pick`.
+   Arm one monitor on your lane only, with its own state file (an adopter names it `sweep-adopt-<p>.state`):
 
    ```sh
    AOS_SWEEP_STATE="$(.agents/skills/pr-protocol/scripts/aos-workspace.sh fleet)/sweep-lane-<x>.state" \

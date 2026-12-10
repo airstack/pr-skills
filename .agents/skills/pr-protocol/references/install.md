@@ -335,10 +335,9 @@ this step." `test_pr_protocol_core.py` checks every cite has a row and every row
 | `docs/agents/pr-seats.md` | Seats at once | how many implementers may build while suites run on this machine |
 | `docs/agents/pr-security.md` | — | the repo's facts for a security review (pr-security-review) |
 | `docs/agents/pr-security.md` | The system | the line every slice brief uses to name the system |
-| `docs/agents/pr-security.md` | Reviewers | the two models, their finding-id letters, measured cost |
 | `docs/agents/pr-security.md` | Contract docs | docs whose promises the code must keep, and sections to read |
 | `docs/agents/pr-security.md` | Reports | report location, naming, index, baseline |
-| `docs/agents/pr-security.md` | Code search | the code-search command reviewers and slice briefs name |
+| `docs/agents/pr-security.md` | Code search | the code-search command the lead and slice briefs name |
 | `docs/agents/pr-security.md` | Slices | slices, the lead's own reads, the apps variant |
 | `docs/agents/pr-security.md` | Checklist | each slice's questions, by numbered section |
 | `docs/agents/pr-security.md` | Where this repo breaks | the defect shapes earlier reviews found |

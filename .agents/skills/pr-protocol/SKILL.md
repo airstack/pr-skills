@@ -87,7 +87,7 @@ repo policy doc to read first (`docs/agents/testing.md` for a suite run). Your r
 
 - Never start a command with `sleep` (`sleep 60; gh pr checks`): the harness can block it, and each failed wait costs
   a turn at full context (#72). To wait for a condition, loop on the check: `until <check>; do sleep 5; done`.
-- Export each role variable (`AOS_AGENT`, `AOS_SKILL`) in every shell call that needs it.
+- Export each role variable (`AOS_AGENT`, `AOS_SKILL`) in every shell call that needs it: a post, `board.py`, `pick`.
 - A wrapper on `PATH` (a `uv` shim, a spinner) can print a carriage return on stderr ahead of a script's first line.
   Trim each line before you match it, and decide by the exit code where the script gives one.
 - `T3|…` lines print only under T3: do each, in order, as your runbook's opening part says.

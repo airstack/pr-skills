@@ -1,19 +1,17 @@
-# Two reviewers, and the slices
+# The lead, and the slices
 
-## The two reviewers
+## The lead
 
-The director launches two threads at one commit, one per model, each in its own worktree, with this brief:
+The director starts one lead seat, in a worktree of its own, on the route
+`../pr-protocol/scripts/aos-models.py pick security-lead` prints: one seat per `PICK|` line, with exactly its
+fields; `NOTE|` and `GAP|` as the runbook says (`../pr-protocol/references/models.md`). It never chooses a model.
+The brief:
 
-> You are the <MODEL> reviewer for issue #<n>. Review <scope> at
-> origin/main `<sha>` (pin it). Follow the `pr-security-review` skill.
-> Weight <what landed since the last report>. Write your findings to
-> `<main checkout>/<state>/security-review/<date>/<model>.md` (outside git).
-> Do NOT read the other reviewer's file until I say both are done. No
-> code changes; never call a live deployment. Then send me
-> "<MODEL> PHASE 1 DONE: <n> findings (c/h/m/l)" and wait.
-
-The reviewer the issue names merges after the director's GO. The other answers questions about its own findings and
-reads the draft report once.
+> Use the pr-security-review skill as the security lead for issue #<n>.
+> Review <scope> at origin/main `<sha>` (pin it). Weight <what landed
+> since the last report>. Model: <model>, effort <effort>. No code
+> changes; never call a live deployment. Open the report PR, then send
+> me "SECURITY REVIEW DONE: PR #<m>, <n> findings (c/h/m/l/i)".
 
 ## Slices (one read per slice and `PICK|` line, read-only, all at once)
 
@@ -38,5 +36,5 @@ Then the slice and its checklist sections (`docs/agents/pr-security.md`, "Slices
 
 ## Cost
 
-`docs/agents/pr-security.md`, "Reviewers". A weekly review can drop each slice whose code did not change
-(`git log <last sha>..HEAD -- <paths>` is empty) and re-check only its open findings.
+Each slice runs once per model `pick security-slice` prints. A weekly review can drop each slice whose code did not
+change (`git log <last sha>..HEAD -- <paths>` is empty) and re-check only its open findings.

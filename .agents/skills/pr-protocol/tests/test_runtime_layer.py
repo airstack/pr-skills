@@ -316,6 +316,22 @@ def test_a_read_caller_names_pick_with_its_role_key(key):
         assert "start-read" in aos_protocol.role_ops(role), role
 
 
+def test_the_security_lead_is_one_seat_from_pick():
+    # Spec part 5: `security-lead` is a seat with need: first; the two-vendor check is `security-slice`, need: all.
+    text = " ".join(own_text("pr-security-review").split())
+    assert "aos-models.py pick security-lead" in text
+    assert not re.search(r"(?i)two (independent )?reviewers|one per model|PHASE 1 DONE|<letter>-n", text)
+    assert '"Reviewers"' not in text
+
+
+def test_pick_runs_with_the_signature_exported():
+    # `pick` reads the own model from AOS_AGENT; without it a read under T3 never gets PICK|harness.
+    rule = " ".join((PROTOCOL / "references" / "models.md").read_text(encoding="utf-8").split())
+    assert "Run `pick` with `AOS_AGENT` and `AOS_SKILL` exported" in rule
+    core = (PROTOCOL / "SKILL.md").read_text(encoding="utf-8")
+    assert re.search(r"Export each role variable .*`pick`", core)
+
+
 @pytest.mark.parametrize("role", CALLERS)
 def test_no_read_caller_names_a_model_family(role):
     hits = MODEL_FAMILY.findall(own_text(role))

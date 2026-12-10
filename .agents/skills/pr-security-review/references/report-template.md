@@ -11,7 +11,7 @@ File: `<YYYY-MM-DD>-<scope>.md` (UTC review day) in the reports directory (`docs
 | --------------- | --------------------------------------------------------------------- |
 | Date            | <YYYY-MM-DD>                                                          |
 | Commit          | `<full sha>` (origin/main)                                            |
-| Reviewers       | <Model A> (`<model id>`), <Model B> (`<model id>`); merged by <which> |
+| Reads           | lead `<model id>`; slices on `<model id>`, `<model id>`                |
 | Scope           | <the modules or packages, by name>                                    |
 | Weighted        | <what landed since the last review>                                   |
 | Method          | <code reading / tests run / live checks>                              |
@@ -28,18 +28,18 @@ what must not ship before a fix.>
 
 | Id  | Sev  | Service   | Finding    | Found by | Issue |
 | --- | ---- | --------- | ---------- | -------- | ----- |
-| S-1 | high | <service> | <one line> | A-2, B-1 | #<n>  |
+| S-1 | high | <service> | <one line> | <slice>: `<model id>`, `<model id>` | #<n>  |
 
 ### S-1 (<severity>) <service>: <title>
 
-- **Found by:** A-2, B-1 (both) | B-7 (<model B> only; re-checked by <who>)
+- **Found by:** <slice> on `<model id>` and `<model id>` | on `<model id>` only (re-checked by the lead)
 - **Where:** `<file:line>` at the commit above
 - **Impact:** <who the attacker is, what they get>
 - **Evidence:** <the path in steps, a short quote of the code>
 - **Fix:** <the suggested fix>
 - **Issue:** #<n>
 
-## Settled between the reviewers
+## Settled between the models
 
 <One line per duplicate that was folded, per severity that differed
 (which won, why), and per finding that was dropped after a re-check
@@ -51,7 +51,7 @@ what must not ship before a fix.>
 
 ## Not reviewed
 
-<What neither reviewer reached. The next review starts here.>
+<What no read reached. The next review starts here.>
 
 ## Since last review
 
@@ -60,8 +60,7 @@ what must not ship before a fix.>
 
 ## Ids
 
-- A reviewer's file: `<letter>-n` (`docs/agents/pr-security.md`, "Reviewers").
-- The merged report: `S-n`, in table order. "Found by" keeps the reviewers' ids.
+- The report: `S-n`, in table order. "Found by" names the slice and each model whose read found it.
 - An id never changes after the report merges. A later report cites `<date> S-4`.
 
 ## Compare ("since last review")
