@@ -20,7 +20,7 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 - `AOS_HEAVY_RECIPES` is a comma-separated list of whole-suite commands, each given as its leading words
   (`make test, npm run test:all`). It was a space-separated list of `just` recipes. The default is empty. (#93)
 - The skills name no consumer-repo command. `worktree-size.sh` names the repo's `AOS_PRUNE_WORKTREES_CMD` and no
-  longer names `just prune-worktrees`. (#93)
+  longer names a repo-specific prune command. (#93)
 - Seats and reads start through `aos-models.py pick`, never by a model or harness the skill text names. With no
   `config.json`, `pick` uses the built-in policy: `@top`, `need: first`, effort `medium`. (#90, #91)
 - The read callers no longer name model families: the review owner's readers, the coordinator's readers, the

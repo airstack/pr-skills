@@ -8,7 +8,7 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
 - bootstrap, from v0.1.x only: the installed v0.1.x tool cannot do this update. Run `aos-skills-update.py bootstrap`
   from a clone of the new tag (pr-protocol `references/install.md`, "Bootstrap from v0.1.x").
 - auto: 0001-config-dir — moves the env and lock files to `.aos-pr-skills/config/`, writes `.aos-pr-skills/.gitignore`,
-  and pins `AOS_DIR=".aos"` when the root `.gitignore` names `.aos/`. Each machine copies a gitignored root env file
+  and pins `AOS_DIR=".aos"` when the repo has the v0.1.x root env or lock file. Each machine copies a gitignored root env file
   at its first seat on the new code (machine part).
 - manual, later: remove the old root `.gitignore` lines once `AOS_DIR` points inside `.aos-pr-skills/`.
 - auto: 0002-doc-tokens — pins the current doc paths as `AOS_DOC_*` lines.

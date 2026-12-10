@@ -4,7 +4,7 @@
 # commit since the previous v* tag, then a compare link. The tag message stays a one-line summary; it is not used.
 # Exit 1 when the tag is not annotated, when CHANGELOG.md at the tag has no `## <tag>` section with a body, or
 # when its heading still says `unreleased`.
-# Used by .github/workflows/release.yml, and by hand to fill in old tags.
+# Used by .github/workflows/release.yml. Tags before v0.2.0 have no CHANGELOG.md, so it refuses them.
 set -euo pipefail
 tag="${1:?usage: release-notes.sh <tag> [owner/repo]}"
 repo="${2:-${GITHUB_REPOSITORY:-}}"
