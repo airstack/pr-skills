@@ -183,10 +183,16 @@ def test_generate_counts_the_window_and_the_one_before(env):
     assert by[11]["state"] == "closed" and by[12]["state"] == "open"
     # Tokens in millions. Column 3 (Dec 1): the implementer 10 and the coordinator 5, both linked to #10.
     assert by[10]["tok"] == [0, 0, 0, 15, 10, 0, 0] and by[12]["tok"] == [0, 0, 0, 0, 0, 0, 20]
+    assert d["roles"] == ["Planner", "Implementer", "Reviewer", "Merger", "Researcher", "Coordinator", "Director",
+                          "Other"]  # fmt: skip
     roles = dict(zip(d["roles"], zip(*d["tok"])))
-    assert roles["Implementer"] == (0, 0, 0, 10, 10, 0, 0)
-    assert roles["Reviewer"] == (0, 0, 0, 0, 0, 3, 20)  # the subagent by its description, s2 by its title
+    # #98: the implementer's subagent is implementer work, whatever its description says.
+    assert roles["Implementer"] == (0, 0, 0, 10, 10, 3, 0)
+    assert roles["Reviewer"] == (0, 0, 0, 0, 0, 0, 20)  # s2 by its title
     assert roles["Coordinator"] == (0, 0, 0, 5, 0, 0, 0)
+    # Cost per role per column: they add up to the column's cost.
+    assert [round(sum(r), 2) for r in d["roleCost"]] == d["cost"]
+    assert d["roleCost"][3][d["roles"].index("Coordinator")] == pytest.approx(15.7 / 2)
     assert d["linkedShare"] == round(45 / 48, 3)
     assert d["openEnd"] == [4, 4, 5, 4, 5, 5, 5] and d["openStart"] == 4
     # Opus 5.5 list price: 1 M in x $4, 0.5 M out x $20, 8.5 M read x $0.2 = $15.70 per 10 M.
@@ -201,6 +207,36 @@ def test_generate_counts_the_window_and_the_one_before(env):
     assert (env.store / "index.html").read_text() == page
     assert "2026-12-05T1200" in (env.store / "manifest.js").read_text()
     assert (env.repo / ".aos-pr-skills" / "state" / ".gitignore").read_text() == "*\n"
+
+
+def test_roles_pin_per_transcript_and_the_director_is_fleet_overhead(env):
+    # #98: the eight buckets, by the role aos_transcripts.pick_role gives each transcript.
+    d = env.projects / re.sub(r"[/.]", "-", str(env.repo.resolve()))
+    # A director that runs pr-session-report later: Director, and fleet overhead.
+    _write(d / "s7.jsonl", [_msg("2026-12-02T08:00:00Z", "d1", M, skill="pr-director"),
+                            *[_msg(f"2026-12-02T09:{n:02d}:00Z", f"d{n + 2}", M // 10, skill="pr-session-report")
+                              for n in range(10)]])  # fmt: skip
+    # A seat whose launch prompt names its role, with no title rule match: Merger.
+    _write(d / "s8.jsonl", [{"type": "custom-title", "customTitle": "x7"},
+                            {"type": "user", "message": {"content": "Run as AOS_SKILL=pr-merger."}},
+                            _msg("2026-12-02T10:00:00Z", "g1", M)])  # fmt: skip
+    # An Explore subagent of the coordinator (s3): Researcher, not overhead.
+    sub = d / "s3" / "subagents" / "agent-2.jsonl"
+    _write(sub, [_msg("2026-12-02T11:00:00Z", "e1", 2 * M, branch="main")])
+    sub.with_suffix(".meta.json").write_text(json.dumps({"agentType": "Explore", "description": "Survey lane docs"}))
+    # A designer: Planner.
+    _write(d / "s9.jsonl", [_msg("2026-12-02T12:00:00Z", "p1", M, skill="pr-designer")])
+    r = env("generate", "--since", "7d", "--command-linking", "off")
+    assert r.returncode == 0, r.stderr
+    data = json.loads(Path(_lines(r.stdout, "REPORT")[0].split("|", 1)[1]).with_suffix(".json").read_text())
+    day = dict(zip(data["roles"], data["tok"][4]))  # Dec 2
+    assert day == {"Planner": 10, "Implementer": 10, "Reviewer": 0, "Merger": 10, "Researcher": 20,
+                   "Coordinator": 0, "Director": 20, "Other": 0}  # fmt: skip
+    # Overhead: the director's 20, out of 48 + 60. (The coordinator's 5 links to #10 by its branch.)
+    assert data["overheadShare"] == round(20 / 108, 3)
+    page = Path(_lines(r.stdout, "REPORT")[0].split("|", 1)[1]).read_text()
+    assert 'id="tok-view"' in page and "Tokens per role" in page and "fleet overhead (coordinator, director)" in page
+    assert "--s8:" in page and "share(3)" not in page
 
 
 def test_plan_defaults_since_the_last_report_or_to_7d(env):

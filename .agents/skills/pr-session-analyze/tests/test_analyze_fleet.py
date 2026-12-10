@@ -88,6 +88,30 @@ def test_a_parent_idle_in_the_window_keeps_its_in_window_subagent(tmp_path: Path
     assert "output 7" in r.stdout and "| sub:pr-review-subagent | 1 |" in r.stdout, r.stdout
 
 
+def _load(mid: str, ts: str, skill: str, **usage: int) -> dict:
+    return _turn(mid, ts, skill, {"type": "tool_use", "id": f"k-{mid}", "name": "Skill", "input": {"skill": skill}},
+                 **usage)  # fmt: skip
+
+
+def test_by_role_pins_one_role_per_transcript_and_a_subagent_takes_its_parents(tmp_path: Path):
+    # #98: a director that loaded pr-director before the window, then runs pr-session-report in it, stays a director.
+    repo, projects, own = _repo(tmp_path)
+    _write(projects / own / "d.jsonl", [_load("d1", "2026-11-17T20:00:00Z", "pr-director", output_tokens=1)] + [
+        _load("d2", "2026-11-18T01:00:00Z", "pr-session-report", output_tokens=1),
+        *[_turn(f"d{n}", f"2026-11-18T02:{n:02d}:00Z", "pr-session-report", output_tokens=1) for n in range(3, 30)]])
+    # A review owner's subagent with no skill and a description no rule knows is review work.
+    owner = projects / own / "r.jsonl"
+    _write(owner, [_load("r1", "2026-11-18T01:00:00Z", "pr-review-owner", output_tokens=1)])
+    sub = owner.with_suffix("") / "subagents" / "agent-a1.jsonl"
+    _write(sub, [_turn("r2", "2026-11-18T01:05:00Z", "pr-review-owner", output_tokens=3)])
+    sub.with_suffix(".meta.json").write_text(json.dumps({"agentType": "general-purpose", "description": "Map callers"}))
+    r = _run(repo, projects)
+    assert r.returncode == 0, r.stderr
+    by_role = r.stdout.split("## By role", 1)[1].split("\n## ", 1)[0]
+    assert "| pr-director | 1 |" in by_role and "pr-session-report" not in by_role, by_role
+    assert "| sub:pr-review-owner | 1 |" in by_role, by_role
+
+
 def _whole():
     import importlib.util
 
@@ -142,6 +166,8 @@ def test_the_digest_counts_test_and_whole_suite_runs_from_aos_heavy_recipes(tmp_
     cfg = tmp_path / "cfg.env"
     run = {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "make check-all > /tmp/x.log 2>&1"}}
     _write(projects / own / "s1.jsonl", [
+        # #98: the launch prompt names the role; attributionSkill never does.
+        {"type": "user", "timestamp": "2026-11-18T00:59:00Z", "message": {"content": "AOS_SKILL=pr-implementer"}},
         _turn("m1", "2026-11-18T01:00:00Z", "pr-implementer", run, output_tokens=1),
         {"type": "user", "timestamp": "2026-11-18T01:10:00Z", "message": {"content": [
             {"type": "tool_result", "tool_use_id": "b1", "content": "ok"}]}},

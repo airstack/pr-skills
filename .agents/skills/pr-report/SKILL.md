@@ -92,8 +92,15 @@ Do not open the page in a browser unless asked. Do not paste the JSON.
   hides the token and cost changes. Say so when you report a long window.
 - **Tokens per PR**: a message links to a PR by its branch, then a number in its branch, worktree or title (a PR
   number, or an issue a PR closes). With `COMMAND_LINKING` (top of `scripts/pr-report.py`, on by default), it then
-  links by the PR the session's commands named last, and a subagent by its parent's PR. Coordinator sessions stay
-  fleet overhead. The summary gives the split: linked, overhead, not linked. `TIME|` shows what each phase cost.
+  links by the PR the session's commands named last, and a subagent by its parent's PR. Coordinator and
+  director sessions stay fleet overhead. The summary gives the split: linked, overhead, not linked. `TIME|` shows what each phase cost.
+- **Tokens per role** (#98): each transcript has one role, pinned (pr-protocol `scripts/aos_transcripts.py`,
+  `pick_role`). A session takes its first role skill, else the role its launch prompt names, else its title. A
+  subagent takes its first role skill. A subagent of a coordinator or a director (or of a session with no role)
+  then takes its dispatch description or its type (`Explore` is a Researcher, `Plan` a Planner). Any other
+  subagent takes its parent's role. Utility skills (`pr-session-report`, `pr-status`, ...) never set a role. The
+  buckets: Planner, Implementer, Reviewer, Merger, Researcher, Coordinator, Director, Other. **By role** shows one
+  bar per bucket for the window or the picked column, with its share and cost.
 - **Review rounds**: the `action=round-start` comments on the PR (pr-review-owner `SKILL.md`, "Per round").
 - **Open issues per column** are counted back from today's total. A reopened issue is not counted.
 - **Waits on you**: open issues with an `AOS_PARKED` label.
