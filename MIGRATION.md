@@ -25,7 +25,10 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
   `done` and the reap print `PRUNE|done` and `reap: done`.
 - manual: `AOS_DONE_PRUNE` and `AOS_MERGE_REAP` now default to `AOS_PRUNE_WORKTREES_CMD` (the reap adds
   `--pr <n>`). Set one empty to turn it off.
-- pending owner decision: `AOS_TEST_USAGE_CMD` for the test-run usage section of pr-session-analyze.
+- manual: the pr-session-analyze test-run usage section no longer calls `test-broker` from the PATH. It runs
+  `AOS_TEST_USAGE_CMD` (unset: no section). A repo that uses test-broker sets the shipped adapter:
+  `AOS_TEST_USAGE_CMD=".agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs --format aos-test-usage"`.
+  Another tool prints the JSON contract in `pr-session-analyze/scripts/run_usage.py`. (#93)
 - manual: move any read model or effort from the pr-seats doc, "Models and effort", into `config.json` with
   `/pr-setup`. Then delete that section. (#91)
 - manual: a director's `readers:` state line drops its model and effort parts. It keeps purpose and keep/fresh. (#91)

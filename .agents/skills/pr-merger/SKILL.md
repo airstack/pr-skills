@@ -35,7 +35,7 @@ Merge rules: {{AOS_DOC_PR_MERGE}}, "Merge economy". The script reads each PR's b
 1. `git fetch -q origin <base> && git worktree add <root>/merge-batch-<date> origin/<base>` (`<root>` is
    `AOS_WORKTREE_ROOT` in `.aos-pr-skills/config/pr-skills.env`). Run every script from there.
 2. When done, run `git worktree remove <root>/merge-batch-<date>` from the primary checkout. Do not wait for
-   `prune-worktrees` to reap it, and never report a number of hours.
+   a worktree prune (`AOS_MERGE_REAP`) to reap it, and never report a number of hours.
 
 Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
 

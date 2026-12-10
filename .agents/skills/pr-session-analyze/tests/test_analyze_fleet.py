@@ -98,60 +98,157 @@ def _whole():
     return mod
 
 
-def test_whole_suites_counts_each_bare_heavy_recipe_and_nothing_quoted():
+def test_whole_suites_counts_each_bare_heavy_run_and_nothing_quoted():
     af = _whole()
-    heavy = {"test", "test-runtime", "test-gates", "test-related"}
-    chained = "(just test-runtime > /tmp/rt.log 2>&1; TEST_NIGHTLY_ONLY=all just test-gates > /tmp/g.log 2>&1)"
-    assert af.whole_suites(chained, heavy) == ["test-runtime", "test-gates (nightly=all)"]
-    assert af.whole_suites("timeout 590 just test-related > /tmp/x.log 2>&1", heavy) == ["test-related"]
-    for targeted in ("just test-runtime tests/ops/x.py", 'just test-gates "$T"/a.py', "just test-runtime $F",
-                     "pgrep -fa 'just test-runtime|just test-gates'", "cat > b.md <<'EOF'\njust test\nEOF\n"):  # fmt: skip
+    heavy = ["make test", "make test-unit", "make test-e2e", "npm run test:all"]
+    chained = "(make test-unit > /tmp/rt.log 2>&1; WORKERS=4 make  test-e2e > /tmp/g.log 2>&1)"
+    assert af.whole_suites(chained, heavy) == ["make test-unit", "make test-e2e"]
+    assert af.whole_suites("timeout 590 npm run test:all > /tmp/x.log 2>&1", heavy) == ["npm run test:all"]
+    assert af.whole_suites("make test>/tmp/x.log", heavy) == ["make test"]
+    for targeted in ("make test-unit tests/ops/x.py", 'make test-e2e "$T"/a.py', "make test-unit $F",
+                     "pgrep -fa 'make test-unit|make test-e2e'", "cat > b.md <<'EOF'\nmake test\nEOF\n",
+                     "make test-other", "make lint", "make test a_test.go", "make test spec.rb"):  # fmt: skip
         assert af.whole_suites(targeted, heavy) == [], targeted
 
 
-def test_broker_section_reads_usage_json_and_names_local_runs(tmp_path: Path, monkeypatch):
-    sys.path.insert(0, str(SCRIPT.parent))
-    import broker_usage
-    from datetime import datetime, timezone
+def test_heavy_runs_come_from_the_key_and_an_empty_key_detects_none():
+    # #93: the skills name no repo's test commands; AOS_HEAVY_RECIPES carries them, comma-separated.
+    af = _whole()
+    assert af.heavy_runs(None) == [] and af.heavy_runs("  ") == []
+    assert af.heavy_runs("make test, npm  run test:all ,") == ["make test", "npm run test:all"]
 
+
+def test_an_old_space_separated_heavy_value_warns_once(capsys):
+    af = _whole()
+    assert af.heavy_runs("test test-all") == ["test test-all"]
+    err = capsys.readouterr().err.splitlines()
+    assert len(err) == 1 and err[0].startswith("WARN|heavy|AOS_HEAVY_RECIPES='test test-all' has no comma"), err
+    for quiet in ("make check,", "pytest", "a b, c"):
+        af.heavy_runs(quiet)
+        assert capsys.readouterr().err == "", quiet
+
+
+def test_an_empty_heavy_list_detects_no_run_but_pytest():
+    af = _whole()
+    for cmd in ("just test", "pnpm test", "vitest run", "make test"):
+        assert af.whole_suites(cmd, []) == [] and not af.is_test_run(cmd, []), cmd
+    assert af.is_test_run("uv run pytest -q", [])
+    assert af.is_test_run("cd x && make test 2>&1 | tail", ["make test"])
+    assert not af.is_test_run("make test-other", ["make test"])
+
+
+def test_the_digest_counts_test_and_whole_suite_runs_from_aos_heavy_recipes(tmp_path: Path):
+    repo, projects, own = _repo(tmp_path)
+    cfg = tmp_path / "cfg.env"
+    run = {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "make check-all > /tmp/x.log 2>&1"}}
+    _write(projects / own / "s1.jsonl", [
+        _turn("m1", "2026-11-18T01:00:00Z", "pr-implementer", run, output_tokens=1),
+        {"type": "user", "timestamp": "2026-11-18T01:10:00Z", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "b1", "content": "ok"}]}},
+    ])  # fmt: skip
+
+    def digest(value: str) -> str:
+        cfg.write_text(f'AOS_HEAVY_RECIPES="{value}"\n')
+        env = {**os.environ, "CLAUDE_PROJECTS_DIR": str(projects), "AOS_PR_SKILLS_ENV": str(cfg), "AOS_RUNTIME": "claude"}
+        r = subprocess.run([sys.executable, str(SCRIPT), "--repo", str(repo), "--since", "2026-11-18T00:00Z",
+                            "--until", "2026-11-19T00:00Z", "--jobs", "1"], env=env, capture_output=True, text=True)  # fmt: skip
+        assert r.returncode == 0, r.stderr
+        return r.stdout
+
+    on = digest("make check-all,")
+    assert "Test runs: 1," in on and "| make check-all | 1 | pr-implementer 1 |" in on, on
+    off = digest("")
+    assert "Test runs: 0," in off and "Whole-suite runs" not in off, off
+
+
+def _usage_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "r"
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", "git@github.com:me/r.git"], check=True)
+    return repo
+
+
+def test_the_usage_section_reads_the_cmds_json_and_names_local_runs(tmp_path: Path):
+    # #93: the repo's own tool behind AOS_TEST_USAGE_CMD, with the generic JSON contract (run_usage.py).
+    sys.path.insert(0, str(SCRIPT.parent))
+    import run_usage
+    from datetime import datetime, timezone
+
+    repo = _usage_repo(tmp_path)
     wt = str(tmp_path / "wt")
-    usage = {"today": {"day": "2026-11-18", "boxHours": 5, "target": 4}, "runs": [
-        {"startedAt": "2026-11-18T10:00:00Z", "suite": "test-runtime", "shape": "whole", "where": "local",
-         "boatWhy": "boat did not start", "exitCode": 0, "cpuMin": 30, "secs": 600, "worktree": wt,
-         "steer": {"checks": [{"check": "sameTree", "mode": "log"}, {"check": "budget", "mode": "advise"}]}},
+    usage = {"today": {"day": "2026-11-18", "remoteHours": 5, "targetHours": 4}, "runs": [
+        {"startedAt": "2026-11-18T10:00:00Z", "suite": "unit", "shape": "whole", "where": "local",
+         "localReason": "remote runner busy", "exitCode": 0, "cpuMin": 30, "secs": 600, "worktree": wt,
+         "checks": [{"name": "sameTree", "mode": "log"}, {"name": "budget", "mode": "advise"}]},
+        {"startedAt": "2026-11-18T11:00:00", "suite": "unit", "shape": "part", "where": "boat", "exitCode": 3,
+         "hosts": ["box-1", "box-2"]},
+        {"startedAt": "2026-11-18T12:00:00+00:00", "suite": "e2e", "where": "ssh", "hosts": ["box-1"]},
+        {"startedAt": "2026-11-18T13:00:00Z", "suite": "e2e", "where": "cloud"},
         {"startedAt": "2026-11-17T10:00:00Z", "suite": "old", "shape": "whole", "where": "boat"}]}  # fmt: skip
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    (bindir / "test-broker").write_text(f"#!/bin/sh\n[ \"$6 $7\" = '--repo me/r' ] || exit 9\ncat <<'J'\n{json.dumps(usage)}\nJ\n")
-    (bindir / "test-broker").chmod(0o755)
-    monkeypatch.setenv("PATH", f"{bindir}:{os.environ['PATH']}")
+    tool = tmp_path / "usage-tool"
+    tool.write_text(f"#!/bin/sh\n[ \"$1 $2 $4 $5\" = '--json --days --repo me/r' ] || exit 9\ncat <<'J'\n"
+                    f"{json.dumps(usage)}\nJ\n")  # fmt: skip
+    tool.chmod(0o755)
     recs = [{"cwd": wt + "/sub", "turns": 5, "role": "pr-implementer", "title": "impl #1", "description": "",
              "session": "s", "subagents": []},
             {"cwd": wt + "0", "turns": 50, "role": "other", "title": "a sibling tree", "description": "",
              "session": "t", "subagents": []}]  # fmt: skip
-    since = datetime(2026, 11, 18, tzinfo=timezone.utc)
-    out = "\n".join(broker_usage.section(repo, since, datetime(2026, 11, 19, tzinfo=timezone.utc), recs, 10,
-                                         _whole().table))  # fmt: skip
-    assert "Runs: 1 (remote 0, local 1, advised 0)" in out, out
-    assert "boat did not start 1" in out and "sameTree 1" in out and "budget" not in out
+    since, until = datetime(2026, 11, 18, tzinfo=timezone.utc), datetime(2026, 11, 19, tzinfo=timezone.utc)
+    conf = {"AOS_TEST_USAGE_CMD": f"{tool} --json"}
+    out = "\n".join(run_usage.section(conf, repo, since, until, recs, 10, _whole().table))
+    assert "## Test runs (AOS_TEST_USAGE_CMD)" in out, out
+    # `where` is the real place, counted per value; a time with no offset is UTC; exit 3 is a runner that did not start.
+    assert "Runs: 4 (boat 1, ssh 1, local 1, advised 0, cloud 1); failed 1; remote runner did not start (exit 3) 1;" in out, out
+    assert "Runs by host: box-1 2, box-2 1" in out, out
+    assert "Today (2026-11-18): 5 remote hours against a target of 4." in out
+    assert "remote runner busy 1" in out and "sameTree 1" in out and "budget" not in out
     assert "| wt | 1 | pr-implementer: impl #1 |" in out
 
 
+def test_with_no_usage_cmd_there_is_no_section(tmp_path: Path):
+    sys.path.insert(0, str(SCRIPT.parent))
+    import run_usage
+    from datetime import datetime, timezone
+
+    since, until = datetime(2026, 11, 18, tzinfo=timezone.utc), datetime(2026, 11, 19, tzinfo=timezone.utc)
+    for conf in ({}, {"AOS_TEST_USAGE_CMD": " "}):  # tmp_path is no git repo: a run would fail, not return []
+        assert run_usage.section(conf, tmp_path, since, until, [], 10, _whole().table) == []
+    broken = run_usage.section({"AOS_TEST_USAGE_CMD": str(tmp_path / "missing")}, _usage_repo(tmp_path), since,
+                               until, [], 10, _whole().table)  # fmt: skip
+    assert broken[-1].startswith("No data: AOS_TEST_USAGE_CMD"), broken
+
+
+@pytest.mark.parametrize(("reply", "why"), [
+    ([], "printed JSON that is not an object"),
+    ({"runs": [1, {"where": "local"}]}, "printed a run that is not an object"),
+    ({"runs": {"a": 1}}, "printed a run that is not an object"),
+    ({"runs": [{"startedAt": "2026-11-18T10:00:00Z", "cpuMin": "lots"}]}, "printed a field of the wrong type"),
+])  # fmt: skip
+def test_a_bad_usage_reply_is_no_data_for_the_section_never_a_crash(tmp_path: Path, reply, why):
+    sys.path.insert(0, str(SCRIPT.parent))
+    import run_usage
+    from datetime import datetime, timezone
+
+    tool = tmp_path / "usage-tool"
+    tool.write_text(f"#!/bin/sh\ncat <<'J'\n{json.dumps(reply)}\nJ\n")
+    tool.chmod(0o755)
+    since, until = datetime(2026, 11, 18, tzinfo=timezone.utc), datetime(2026, 11, 19, tzinfo=timezone.utc)
+    out = run_usage.section({"AOS_TEST_USAGE_CMD": str(tool)}, _usage_repo(tmp_path), since, until, [], 10,
+                            _whole().table)  # fmt: skip
+    assert out[-1] == f"No data: AOS_TEST_USAGE_CMD {why}." or out[-1].startswith(f"No data: AOS_TEST_USAGE_CMD {why}"), out
+
 def test_whole_suites_reads_a_quoted_path_a_variable_or_k_as_narrowed():
     af = _whole()
-    heavy = {"test-runtime", "test-gates"}
-    for cmd in ('just test-runtime "tests/x.py::test_y"', 'just test-runtime "$F"', "just test-runtime -k name",
-                'PYTEST_ADDOPTS="-k job" just test-runtime', 'just test-runtime "-k foo"', "just test-runtime '-kfoo'",
-                "just test-runtime -kfoo", 'just test-runtime "-x -k foo"'):  # fmt: skip
+    heavy = ["make test-unit", "make test-e2e"]
+    for cmd in ('make test-unit "tests/x.py::test_y"', 'make test-unit "$F"', "make test-unit -k name",
+                'PYTEST_ADDOPTS="-k job" make test-unit', 'make test-unit "-k foo"', "make test-unit '-kfoo'",
+                "make test-unit -kfoo", 'make test-unit "-x -k foo"'):  # fmt: skip
         assert af.whole_suites(cmd, heavy) == [], cmd
-    assert af.whole_suites('just test-runtime 2>&1 | grep -E "PASS|FAIL"', heavy) == ["test-runtime"]
+    assert af.whole_suites('make test-unit 2>&1 | grep -E "PASS|FAIL"', heavy) == ["make test-unit"]
     # A -k that belongs to another command narrows nothing.
-    assert af.whole_suites("timeout -k 5 600 just test-runtime", heavy) == ["test-runtime"]
-    assert af.whole_suites("just test-gates 2>&1 | sort -k 2", heavy) == ["test-gates"]
-    assert af.whole_suites("timeout --signal=KILL 10m just test-gates", heavy) == ["test-gates"]
+    assert af.whole_suites("timeout -k 5 600 make test-unit", heavy) == ["make test-unit"]
+    assert af.whole_suites("make test-e2e 2>&1 | sort -k 2", heavy) == ["make test-e2e"]
+    assert af.whole_suites("timeout --signal=KILL 10m make test-e2e", heavy) == ["make test-e2e"]
 
 
 def test_analyze_transcripts_counts_a_message_once(tmp_path: Path):

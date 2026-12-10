@@ -168,10 +168,10 @@ def test_a_passing_link_check_on_a_clean_primary_prints_nothing(repo):
 
 def test_a_failing_link_check_is_a_finding_on_a_clean_primary(repo):
     # git status is clean: the damage shows only through the check.
-    check = 'echo 3; echo "fix: run just relink-primary | then pnpm install"; exit 1'
+    check = 'echo 3; echo "fix: run ./scripts/relink.sh | then reinstall"; exit 1'
     r = run(repo, AOS_PRIMARY_LINK_CHECK=check)
     assert r.returncode == 1
-    assert r.stdout == "PRIMARY|NODE_MODULES|3 link(s) into a worktree|fix=fix: run just relink-primary / then pnpm install\n"
+    assert r.stdout == "PRIMARY|NODE_MODULES|3 link(s) into a worktree|fix=fix: run ./scripts/relink.sh / then reinstall\n"
 
 
 def test_the_link_check_runs_in_the_primary_with_aos_primary_set(repo, tmp_path):
