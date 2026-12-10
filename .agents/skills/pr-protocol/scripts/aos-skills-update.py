@@ -117,8 +117,12 @@ class Lock:
     def read(cls, path: Path) -> Lock | None:
         if not path.is_file():
             return None
+        return cls.parse(path.read_text(encoding="utf-8"), path)
+
+    @classmethod
+    def parse(cls, text: str, path: Path | str) -> Lock:
         lk = cls()
-        for n, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        for n, raw in enumerate(text.splitlines(), 1):
             ln = raw.strip()
             if not ln or ln.startswith("#"):
                 continue
@@ -647,6 +651,9 @@ class Step:
 
 
 def builtin(root: Path, name: str, script: Path, *args: str) -> Step:
+    """A built-in step runs with this Python, not `uv run --script`: the shipped scripts use only the standard library
+    (no inline script metadata), this Python already runs one of them, and a nested `uv run` would add start-up time
+    and need uv on PATH in every step."""
     try:
         shown = script.relative_to(root).as_posix()
     except ValueError:
@@ -723,10 +730,23 @@ def old_file(root: Path, name: str) -> Path | None:
     return next((p for p in (root / name, primary and primary / name) if p and p.is_file()), None)
 
 
+def committed_lock(root: Path, path: Path) -> Lock | None:
+    """The lock at `path` as HEAD has it, or None (not in this checkout, or not committed)."""
+    try:
+        rel = path.resolve().relative_to(root).as_posix()
+    except ValueError:
+        return None
+    p = git("show", f"HEAD:{rel}", cwd=root, check=False)
+    return Lock.parse(p.stdout, f"HEAD:{rel}") if p.returncode == 0 else None
+
+
 def locked_tag(root: Path, lock_path: Path) -> str | None:
-    """The tag the repo has now: the lock's, else the tag of a v0.1.x lock at the old root path."""
-    for path in (lock_path, old_file(root, OLD_LOCK)):
-        if path is not None and (lk := Lock.read(path)) is not None:
+    """The tag the repo had before this update: the lock at HEAD, else the working lock; at the new path, else at
+    the v0.1.x root path. HEAD first, so a run that resumes after a stop (the working lock already names the new
+    tag) still plans from the committed tag."""
+    paths = [p for p in (lock_path, root / OLD_LOCK, old_file(root, OLD_LOCK)) if p is not None]
+    for lk in [committed_lock(root, p) for p in paths] + [Lock.read(p) for p in paths]:
+        if lk is not None:
             return lk.tag
     return None
 
@@ -796,8 +816,13 @@ def main(argv: list[str] | None = None) -> int:
             cfg, upstream, lock_path = bootstrap_settings(root)
             if locked_tag(root, lock_path) is None:
                 raise Fail(f"no-lock|path={lock_path} fix=a fresh install uses run (install.md, Install the skills)")
+            own = own_tag(root)
+            if own is None and tag is None:
+                raise Fail("no-clone-tag|fix=run bootstrap from a clone of the new tag, or name the TAG")
+            if own is not None and tag is not None and tag != own:
+                raise Fail(f"tag-mismatch|clone={own} tag={tag} fix=clone {tag} and run its bootstrap")
             up = Upstream(root, cfg, upstream)
-            to, steps = plan(root, up, lock_path, tag or own_tag(root), lambda t: bootstrap_steps(root, t))
+            to, steps = plan(root, up, lock_path, tag or own, lambda t: bootstrap_steps(root, t))
             return execute(root, steps, f"aos-skills-update.py bootstrap {to}")
         cfg, upstream, lock_path, strict = settings(root)
         if a.cmd == "render" and a.file:

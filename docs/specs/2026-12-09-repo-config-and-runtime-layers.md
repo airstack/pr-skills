@@ -220,7 +220,7 @@ rendered <blob> .agents/skills/pr-protocol/SKILL.md
 
 ### Commands
 
-`aos-skills-update.py` stays the one entry point. Its old flags (`--tag`, `--base`, `--check`) go away. `MIGRATION.md`
+`aos-skills-update.py` stays the one entry point. Its old flags (`--tag`, `--base`, `--check`, `--render`, `--unrender`) go away. `MIGRATION.md`
 lists the change, because repo wrappers call them.
 
 ```

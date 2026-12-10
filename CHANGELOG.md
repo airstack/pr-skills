@@ -26,8 +26,9 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 
 - New: `aos-skills-migrate.py [--repo|--machine]`, with `MIGRATE|applied|`, `MIGRATE|none`, `MIGRATE|refused|` and
   `MIGRATE|error|` lines. Migrations live in `pr-protocol/migrations/`. (#86)
-- New `check` lines: `MIGRATE|pending|<id>|repo|…` (#86); `REF|missing|`, `TOKEN|unrendered|`, `TOKEN|stale|` and
-  `TOKEN|refused|` (#87).
+- New `check` lines: `MIGRATE|pending|<id>|repo|…` (#86); `REF|missing|`, `TOKEN|unrendered|`, `TOKEN|stale|`,
+  `TOKEN|refused|`, and `CONFLICT|path=<path> state=markers line=<n>` for a file with conflict markers; `unrender`
+  refuses such a file (#87).
 - New: `aos-skills-update.py plan|run|check|render|unrender|bootstrap`, and `preview|merge`, the built-in steps of
   `run`. New lines: `FROM|`, `TO|`, `CHANGELOG|`, `MIGRATION|`, `RUN|`, `STEP|`, `RESULT|`, `PREVIEW|`. (#88)
 - New optional keys: `AOS_SKILLS_PREVIEW_CMD`, `AOS_SKILLS_UPDATE_CMD`, `AOS_SKILLS_VERIFY_CMD`, with `{tag}`. (#88)

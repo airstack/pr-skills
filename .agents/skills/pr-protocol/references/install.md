@@ -62,7 +62,8 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
 This section is the one place an agent reads for an update (#88). Work in an update worktree.
 
 1. Run `.agents/skills/pr-protocol/scripts/aos-skills-update.py run [<tag>]`. With no tag it takes the newest.
-2. Put its plan lines (`FROM|`, `TO|`, `CHANGELOG|`, `MIGRATION|`, `RUN|`) in the PR body.
+2. Put its plan lines (`FROM|`, `TO|`, `CHANGELOG|`, `MIGRATION|`, `RUN|`) in the PR body. After a stop, keep
+   the plan lines of the first run.
 3. Follow the repo's "Sync" section in {{AOS_DOC_PR_IMPROVE}}.
 
 The first update from v0.1.x is different: see "Bootstrap from v0.1.x" below.
@@ -71,7 +72,7 @@ The first update from v0.1.x is different: see "Bootstrap from v0.1.x" below.
 
 | line | meaning |
 | :--- | :--- |
-| `FROM\|<tag>` | the locked tag; `none` with no lock |
+| `FROM\|<tag>` | the tag of the lock at HEAD, else of the working lock; `none` with no lock |
 | `TO\|<tag>` | the tag of the update |
 | `CHANGELOG\|<tag>\|<line>` | a line of the new tag's `CHANGELOG.md`, from each section after `FROM`, up to `TO` |
 | `MIGRATION\|<tag>\|<line>` | the same from `MIGRATION.md`: what the update does, and what to do by hand |
@@ -81,7 +82,7 @@ The first update from v0.1.x is different: see "Bootstrap from v0.1.x" below.
 Then `run` runs each step in the repo root. It prints `STEP|<step>|ok|<cmd>` after each one. The last line is
 `RESULT|ok`, or `RESULT|stopped|<step>|<what to do>` at the first step that fails. Exit 0 means done. Exit 1 is a
 stop: do what the line says, then run it again. Exit 2 is a broken read. A second `run` finds nothing left to merge
-and goes on from where it stopped.
+and goes on from where it stopped. Its `FROM|` still comes from the lock at HEAD, so commit nothing between runs.
 
 - `preview`: the merge, but it writes nothing. It prints each line the merge would print as `PREVIEW|<line>`. It
   stops on a refused token value.
@@ -89,7 +90,8 @@ and goes on from where it stopped.
   - `UPDATED|`, `REMOVED|`: the file now matches the tag.
   - `LOCAL|`: a local edit stays. `state=merged` means it was merged with an upstream change.
   - `CONFLICT|`: resolve the markers by hand. `reason=upstream-deleted`: keep the file or delete it. A conflict
-    stops `run` (exit 1). The lock already names the new tag.
+    stops `run` (exit 1). The lock already names the new tag, so a second merge never merges a marker file again.
+    A second `run` with the markers left in stops at `verify`: `check` prints `CONFLICT|path=<path> state=markers`.
   - `PATCH|... state=expired`: the tool dropped that patch line. Check that the upstream fix landed.
 - `migrate`: the **new** tree's `aos-skills-migrate.py`, both parts ("Run the migrations"). So this machine is done.
 - `verify`: `aos-skills-update.py check` of the new tree ("Check").
@@ -122,7 +124,8 @@ git clone -q --depth 1 --branch <tag> https://github.com/airstack/pr-skills.git 
 uv run --script /tmp/pr-skills/.agents/skills/pr-protocol/scripts/aos-skills-update.py bootstrap
 ```
 
-`bootstrap` prints the plan lines, then runs these steps. It takes the clone's tag. It finds the old lock and env
+`bootstrap` prints the plan lines, then runs these steps. It takes the clone's tag. A TAG that is not the clone's, or no TAG from a clone that is not on a tag, is
+exit 2. It finds the old lock and env
 file at their v0.1.x root paths. It uses no repo override.
 
 1. `migrate-clone`: the clone's `aos-skills-migrate.py`. `0001-config-dir` moves the config and pins `AOS_DIR`.
@@ -133,7 +136,9 @@ file at their v0.1.x root paths. It uses no repo override.
 3. `migrate`: the new tree's `aos-skills-migrate.py`.
 4. `verify`: `check`. It must exit 0.
 
-A stop prints `RESULT|stopped|<step>|<what to do>`, as for `run`. Run `bootstrap` again after the fix. Then commit
+A stop prints `RESULT|stopped|<step>|<what to do>`, as for `run`. Run `bootstrap` again after the fix. With a
+gitignored env file, `0002-doc-tokens` refuses and names the `AOS_DOC_*` lines: add them to the env file on each
+machine (or commit the env file), then run `bootstrap` again. Then commit
 everything in one PR (with any wrapper change), merge it, and run `/pr-setup` and `/pr-setup-machine`. Every later
 update is `run`.
 

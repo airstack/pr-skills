@@ -250,7 +250,31 @@ def test_run_stops_at_update_on_a_conflict_and_a_second_run_finishes(repo):
     write(repo, A, A1.replace("5. five", "5. FIVE, ours"))  # resolved by hand
     again = tool(repo, "run", "v0.2.0")
     assert again.returncode == 0, again.stdout + again.stderr
-    assert lines(again, "FROM|") == ["FROM|v0.2.0"] and steps(again)[-1] == "RESULT|ok"
+    # FROM comes from the lock at HEAD, so the resumed run's plan lines are still the update's (#100 review).
+    assert lines(again, "FROM|") == ["FROM|v0.1.0"] and "CHANGELOG|v0.2.0|- Config moved." in again.stdout
+    assert steps(again)[-1] == "RESULT|ok"
+
+
+def test_a_second_run_with_the_markers_left_in_stops_at_verify(repo):
+    # The merge writes the lock at the new tag even on a conflict: a second merge against the old base would merge the
+    # marker file again. So the resumed run finds nothing to merge, and verify (check) stops on the markers.
+    write(repo, A, A1.replace("5. five", "5. five, ours"))
+    assert tool(repo, "run").returncode == 1
+    again = tool(repo, "run")
+    assert again.returncode == 1, again.stdout + again.stderr
+    assert f"CONFLICT|path={A} state=markers line=" in again.stdout
+    assert steps(again)[-2:] == [
+        "STEP|verify|failed|rc=1",
+        "RESULT|stopped|verify|fix each line the verify step printed, then run aos-skills-update.py run v0.2.0",
+    ]
+
+
+def test_plan_takes_from_the_committed_lock(repo):
+    assert tool(repo, "merge", "v0.2.0").returncode == 0  # the working lock names v0.2.0; HEAD's names v0.1.0
+    p = tool(repo, "plan")
+    assert lines(p, "FROM|", "TO|") == ["FROM|v0.1.0", "TO|v0.2.0"]
+    commit(repo)
+    assert lines(tool(repo, "plan"), "FROM|") == ["FROM|v0.2.0"]
 
 
 def migrations(tmp_path: Path, body: str) -> Path:
@@ -416,7 +440,7 @@ def test_bootstrap_runs_again_after_it_finished(old):
     assert tool(wt, "bootstrap", script=script).returncode == 0
     p = tool(wt, "bootstrap", script=script)
     assert p.returncode == 0, p.stdout + p.stderr
-    assert lines(p, "FROM|") == ["FROM|v0.2.0"] and "MIGRATE|none" in p.stdout
+    assert lines(p, "FROM|") == ["FROM|v0.1.0"] and "MIGRATE|none" in p.stdout  # HEAD still has the v0.1.x lock
 
 
 def test_bootstrap_stops_at_migrate_clone(old, tmp_path):
@@ -486,6 +510,49 @@ def test_bootstrap_reads_a_gitignored_old_env_from_the_primary_checkout(up, tmp_
     assert "MIGRATE|applied|0001-config-dir|machine|" in p.stdout
     assert [s.split("|")[1:3] for s in lines(p, "STEP|")][:2] == [["migrate-clone", "ok"], ["update", "ok"]]
     assert "tag v0.2.0\n" in (wt / LOCK).read_text()
+
+
+def test_bootstrap_with_an_ignored_env_stops_for_the_doc_pins_and_goes_on_after(up, tmp_path):
+    # 0002 cannot pin into a gitignored env file: it refuses and names the lines. Each machine adds them; a rerun goes on.
+    wt, script = make_old(up, tmp_path, env_committed=False)
+    p = tool(wt, "bootstrap", script=script)
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert 'MIGRATE|refused|0002-doc-tokens|repo|' in p.stdout and 'AOS_DOC_TESTING="docs/agents/testing.md"' in p.stdout
+    assert steps(p)[-2] == "STEP|migrate-clone|failed|rc=1"
+    env = tmp_path / "a" / ENV  # the machine part copied the ignored env into the primary checkout
+    env.write_text(env.read_text() + 'AOS_DOC_TESTING="docs/agents/testing.md"\n')
+    again = tool(wt, "bootstrap", script=script)
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert steps(again)[-1] == "RESULT|ok"
+    assert "token AOS_DOC_TESTING docs/agents/testing.md\n" in (wt / LOCK).read_text()
+
+
+def test_bootstrap_refuses_a_tag_that_is_not_the_clones(old):
+    wt, script = old
+    p = tool(wt, "bootstrap", "v0.1.0", script=script)
+    assert p.returncode == 2 and "ERROR|tag-mismatch|clone=v0.2.0 tag=v0.1.0" in p.stdout
+    assert "STEP|" not in p.stdout and (wt / OLD_LOCK).is_file()
+
+
+def test_bootstrap_from_a_clone_with_no_tag_needs_a_tag(old):
+    wt, script = old
+    git(script.parents[4], "tag", "-d", "v0.2.0")
+    p = tool(wt, "bootstrap", script=script)
+    assert p.returncode == 2 and "ERROR|no-clone-tag|" in p.stdout and "STEP|" not in p.stdout
+    p = tool(wt, "bootstrap", "v0.2.0", script=script)
+    assert p.returncode == 0, p.stdout + p.stderr
+
+
+def test_a_section_heading_is_its_whole_version():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("aos_skills_update_flow_mod", TOOL)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod  # dataclasses look the module up
+    spec.loader.exec_module(mod)
+    text = "## v0.2.10 — d\n- ten\n## v0.2.0-rc1\n- rc\n## v0.2.1\n- one\n"
+    assert mod.sections(text) == [("v0.2.10", ["- ten"]), ("v0.2.1", ["- one"])]
+    assert mod.version("v0.2.10") > mod.version("v0.2.1")
 
 
 def test_bootstrap_with_no_lock_says_use_run(up, tmp_path):

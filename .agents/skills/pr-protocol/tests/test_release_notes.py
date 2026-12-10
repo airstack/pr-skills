@@ -93,3 +93,27 @@ def test_this_repos_changelog_and_migration_have_the_same_tags():
     log = changelog_tags(ROOT / "CHANGELOG.md", r"^## (v\d+\.\d+\.\d+)(?: — (?:unreleased|\d{4}-\d{2}-\d{2}))?$")
     mig = changelog_tags(ROOT / "MIGRATION.md", r"^## (v\d+\.\d+\.\d+)$")
     assert log and log == mig
+
+
+def retag(repo: Path, tag: str, changelog: str) -> None:
+    write(repo, "CHANGELOG.md", changelog)
+    git(repo, "commit", "-q", "-am", tag)
+    git(repo, "tag", "-a", tag, "-m", f"{tag}: x")
+
+
+def test_an_unreleased_heading_fails(repo):
+    retag(repo, "v0.3.0", "# Changelog\n\n## v0.3.0 — unreleased\n- three\n\n" + CHANGELOG.split("\n", 2)[2])
+    p = notes(repo, "v0.3.0")
+    assert p.returncode == 1 and p.stdout == ""
+    assert "still says unreleased" in p.stderr
+
+
+def test_a_tag_is_not_a_prefix_of_a_longer_version(repo):
+    # v0.2.1 must not take the v0.2.10 section; v0.2.0 must not take a v0.2.0-rc1 section.
+    retag(repo, "v0.2.1", "# Changelog\n\n## v0.2.10 — 2027-01-01\n- ten\n\n## v0.2.1 — 2026-12-10\n- one\n")
+    p = notes(repo, "v0.2.1")
+    assert p.returncode == 0, p.stderr
+    assert p.stdout.startswith("- one\n\n## Commits since v0.2.0\n") and "- ten" not in p.stdout
+    retag(repo, "v0.4.0", "# Changelog\n\n## v0.4.0-rc1 — 2027-01-01\n- rc\n")
+    p = notes(repo, "v0.4.0")
+    assert p.returncode == 1 and 'no "## v0.4.0" section' in p.stderr

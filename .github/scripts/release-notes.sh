@@ -2,7 +2,8 @@
 # release-notes.sh <tag> [repo]: print the GitHub release notes for one v* tag.
 # The notes are the tag's section of CHANGELOG.md at the tag (AGENTS.md, "Release", #88), then every non-merge
 # commit since the previous v* tag, then a compare link. The tag message stays a one-line summary; it is not used.
-# Exit 1 when the tag is not annotated, or when CHANGELOG.md at the tag has no `## <tag>` section with a body.
+# Exit 1 when the tag is not annotated, when CHANGELOG.md at the tag has no `## <tag>` section with a body, or
+# when its heading still says `unreleased`.
 # Used by .github/workflows/release.yml, and by hand to fill in old tags.
 set -euo pipefail
 tag="${1:?usage: release-notes.sh <tag> [owner/repo]}"
@@ -18,6 +19,10 @@ section="$(printf '%s\n' "$changelog" | awk -v tag="$tag" '
   on { print }
 ' | sed '/./,$!d')"
 [ -n "$section" ] || { echo "release-notes: CHANGELOG.md at $tag has no \"## $tag\" section" >&2; exit 1; }
+heading="$(printf '%s\n' "$changelog" | awk -v tag="$tag" '$0 == "## " tag || index($0, "## " tag " ") == 1 { print; exit }')"
+case "$heading" in
+  *unreleased*) echo "release-notes: the \"## $tag\" heading still says unreleased: write the tag date" >&2; exit 1 ;;
+esac
 
 printf '%s\n' "$section"
 echo

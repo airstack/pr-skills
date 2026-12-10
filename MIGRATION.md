@@ -12,8 +12,10 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
   at its first seat on the new code (machine part).
 - manual, later: remove the old root `.gitignore` lines once `AOS_DIR` points inside `.aos-pr-skills/`.
 - auto: 0002-doc-tokens — pins the current doc paths as `AOS_DOC_*` lines.
-- manual: a repo wrapper that calls `--tag`, `--base` or `--check` changes to `plan`, `run` or `check`, in the same
-  PR as the update. A wrapper that runs as an `AOS_SKILLS_*_CMD` step calls `preview`, `merge` or `check`.
+- manual: with a gitignored env file, 0002 refuses and prints the `AOS_DOC_*` lines. Add them to the env file on
+  each machine, or commit the env file. Then run `bootstrap` again.
+- manual: a repo wrapper that calls `--tag`, `--base`, `--check`, `--render` or `--unrender` changes to `plan`,
+  `run`, `check`, `render` or `unrender`, in the same PR as the update. A wrapper that runs as an `AOS_SKILLS_*_CMD` step calls `preview`, `merge` or `check`.
 - manual: a script or doc of the repo that names `references/harness.md` names pr-protocol `SKILL.md` or
   `runtime/` instead.
 - manual: rewrite `AOS_HEAVY_RECIPES` as full commands, comma-separated (end a single command with a comma). An old

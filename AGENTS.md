@@ -45,7 +45,8 @@ the target repo, and the `AGENTS.md` the skills cite (`{{AOS_DOC_AGENTS}}`) is t
 
 1. A release PR adds the tag's sections to `CHANGELOG.md` and `MIGRATION.md` (#88). Both are written for agents. A
    change that lands before the release adds its lines under `## vX.Y.Z — unreleased` (CHANGELOG) and `## vX.Y.Z`
-   (MIGRATION). The release PR writes the tag date in place of `unreleased`.
+   (MIGRATION). The release PR writes the tag date in place of `unreleased`. `release-notes.sh` fails on a heading
+   that still says `unreleased`.
    - `CHANGELOG.md`: `### Breaking`, `### Interface` (new commands, flags, keys, output lines) and `### Fixed`, with
      the issue of each line.
    - `MIGRATION.md`: one line per action, `auto:` (a migration does it) or `manual:` (the repo does it).
