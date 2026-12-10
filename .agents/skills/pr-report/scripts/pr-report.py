@@ -424,8 +424,9 @@ def mentions_in(name: str, inp: dict) -> list[int]:
 
 
 def scan_file(args: tuple[str, float, float, bool]) -> dict:
-    """One transcript: its role (a subagent's waits for its parent's: `sub_role`); per message in [start, end), (epoch, tokens, cache read, cost, branch, cwd); and,
-    with `mentions`, every (epoch, PR number) its tool calls name, in or before the window."""
+    """One transcript: its role (a subagent's waits for its parent's: `sub_role`); per message in [start, end),
+    (epoch, tokens, cache read, cost, branch, cwd); and, with `mentions`, every (epoch, PR number) its tool calls
+    name, in or before the window."""
     path, start, end, mentions = args
     p = Path(path)
     st = tx.Stats(path=path, session=p.stem)
