@@ -1,0 +1,901 @@
+"""aos_models.py — repo model policy, machine capabilities, and the route each role gets (#90).
+
+Two files, both under `.aos-pr-skills/config/`, both read from the primary checkout only:
+  config.json        committed, by `/pr-setup` in a PR: the models, `need`, effort, `via` and `differFrom` per role
+  config.local.json  gitignored, by `/pr-setup-machine`: this machine's T3 instances, harness models, options,
+                     unusable routes, catalog entries and approvals
+And two state files under `<state>/models/` (`aos_env.aos_dir`), each entry with an expiry:
+  working.json       `approve --until`, `avoid`, `mark-failed`
+  filled.json        the route `pick --pr N` gave each role on each PR (for `differFrom`)
+
+`aos-models.py` (pick, explain, approve, avoid, mark-failed, catalog, lint, save-machine) and `aos-setup.py check`
+are the commands; the loader calls `check` in-process. Writers lock `<file>.lock`, write a temp file, and rename.
+
+The role kinds, the driver table and the shipped catalog are fixed here, not in config.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+import re
+import tempfile
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+import aos_env
+import aos_runtime
+
+HERE = Path(__file__).resolve().parent
+CONFIG_REL = f"{aos_env.HOME}/config/config.json"
+LOCAL_REL = f"{aos_env.HOME}/config/config.local.json"
+SCHEMA = 1  # tools read this schema and the one before it; a newer one is broken
+
+# Role key -> (kind, skill). The kind is fixed in code: a seat needs its own thread and outlives its starter; a read
+# answers once.
+ROLES: dict[str, tuple[str, str]] = {
+    "coordinator": ("seat", "pr-coordinator"),
+    "designer": ("seat", "pr-designer"),
+    "implementer": ("seat", "pr-implementer"),
+    "review-owner": ("seat", "pr-review-owner"),
+    "review-reader": ("read", "pr-review-subagent"),
+    "security-lead": ("seat", "pr-security-review"),
+    "security-slice": ("read", ""),
+    "council": ("read", ""),
+    "reader": ("read", ""),
+    "merger": ("seat", "pr-merger"),
+}
+BUILTIN_ENTRY = {"models": ["@top"], "need": "first", "effort": "medium"}
+BUILTIN = {"schema": SCHEMA, "allowProxy": False, "roles": {"*": BUILTIN_ENTRY}}
+NEEDS = ("first", "all")
+EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max")
+TIERS = ("top", "mid", "fast")
+ROLE_KEYS = ("models", "need", "effort", "via", "differFrom")
+CLASSES = ("quota", "not-in-plan", "bad-id", "disabled")
+
+# The shipped catalog: model id -> vendor, tier, aliases. Kept short and sure; `config.json` and `config.local.json`
+# add entries in the same form (`catalog`), so a new model never waits for a release.
+CATALOG: dict[str, dict[str, Any]] = {
+    "claude-fable-5-2": {"vendor": "anthropic", "tier": "top", "aliases": ["fable"]},
+    "claude-opus-5-5": {"vendor": "anthropic", "tier": "top", "aliases": ["opus"]},
+    "claude-sonnet-5-5": {"vendor": "anthropic", "tier": "mid", "aliases": ["sonnet"]},
+    "claude-haiku-5-5": {"vendor": "anthropic", "tier": "fast", "aliases": ["haiku"]},
+}
+
+
+@dataclass(frozen=True)
+class Driver:
+    alias: str  # the harness name a config may use for it ("" = none)
+    vendor: str  # its home vendor ("" = unknown)
+    multi: bool  # in the built-in table of multi-vendor harnesses: it bills other vendors' models on its own plan
+
+
+# T3 `driverKind` -> what the harness is. An unlisted driver serves only its own models natively: another vendor's
+# model on it is a proxy route. A driver alias names its harness in `via`, `avoid` and `harnessModels`.
+DRIVERS: dict[str, Driver] = {
+    "claudeAgent": Driver("claude", "anthropic", False),
+    "codex": Driver("codex", "openai", False),
+    "cursor": Driver("", "", True),
+    "grok": Driver("grok", "xai", True),
+    "antigravity": Driver("antigravity", "google", True),
+}
+# A harness without T3 (aos_runtime.harness()) -> its home vendor and whether it is multi-vendor.
+HARNESS_DRIVERS: dict[str, Driver] = {
+    "claude": DRIVERS["claudeAgent"],
+    "codex": DRIVERS["codex"],
+    "grok": DRIVERS["grok"],
+    "antigravity": DRIVERS["antigravity"],
+}
+DRIVER_ALIASES = ("claude", "codex", "grok", "antigravity", "pi", "opencode")
+
+
+# --- time -------------------------------------------------------------------------------------------------------
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def fmt(t: datetime) -> str:
+    return t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_time(s: Any) -> datetime | None:
+    if not isinstance(s, str) or not s:
+        return None
+    try:
+        t = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.astimezone()  # a time with no zone is local
+
+
+DURATION = re.compile(r"^(\d+)([mhd])$")
+
+
+def parse_until(s: str, start: datetime | None = None) -> datetime | None:
+    """`24h`, `90m`, `2d`, or an ISO time. None when it is neither."""
+    start = start or now()
+    if m := DURATION.match(s.strip()):
+        n, unit = int(m.group(1)), m.group(2)
+        return start + timedelta(**{{"m": "minutes", "h": "hours", "d": "days"}[unit]: n})
+    return parse_time(s.strip())
+
+
+def active(entry: Any, at: datetime | None = None) -> bool:
+    """An entry with an `until` in the future, or with no `until` at all (no expiry)."""
+    if not isinstance(entry, dict):
+        return False
+    if "until" not in entry or entry.get("until") in (None, ""):
+        return True
+    until = parse_time(entry.get("until"))
+    return until is not None and until > (at or now())
+
+
+# --- files ------------------------------------------------------------------------------------------------------
+
+
+def here() -> Path:
+    """The checkout the caller sits in; the scripts' own checkout when the caller sits in none."""
+    cwd = Path.cwd()
+    return cwd if aos_env.checkout_root(cwd) is not None else HERE
+
+
+def setting(key: str, default: str, base: Path | None = None) -> str:
+    return os.environ.get(key) or aos_env.config(base or here()).get(key) or default
+
+
+def config_path(base: Path | None = None) -> Path | None:
+    return aos_env.primary_file(base or here(), CONFIG_REL)
+
+
+def local_path(base: Path | None = None) -> Path | None:
+    return aos_env.primary_file(base or here(), LOCAL_REL)
+
+
+def state_path(name: str, base: Path | None = None) -> Path:
+    return aos_env.aos_dir(base or here()) / "models" / name
+
+
+class Bad(Exception):
+    """A file that does not parse, or whose schema this tool cannot read."""
+
+
+def read_json(path: Path | None) -> dict | None:
+    """The parsed file; None when it does not exist. Raises Bad when it does not parse or its schema is not read."""
+    if path is None or not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise Bad(f"{path.name} does not parse: {type(e).__name__}") from None
+    if not isinstance(data, dict):
+        raise Bad(f"{path.name} is not a JSON object")
+    s = data.get("schema")
+    if not isinstance(s, int) or isinstance(s, bool):
+        raise Bad(f"{path.name} has no schema number")
+    if s > SCHEMA:
+        raise Bad(f"{path.name} schema {s} is newer than this tool ({SCHEMA}): update pr-skills")
+    if s < SCHEMA - 1:
+        raise Bad(f"{path.name} schema {s} is too old for this tool ({SCHEMA})")
+    return data
+
+
+def read_state(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return {}
+
+
+def locked_update(path: Path, change: Callable[[dict], dict | None], read: Callable[[Path], dict] = read_state) -> dict:
+    """Under `<path>.lock`: read the file, apply `change`, write a temp file and rename it over the file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_name(path.name + ".lock"), "a+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        data = read(path)
+        new = change(data)
+        data = data if new is None else new
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, indent=2, sort_keys=False)
+                fh.write("\n")
+            os.replace(tmp, path)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+    return data
+
+
+def prune(working: dict, at: datetime | None = None) -> dict:
+    """Drop expired entries from working.json."""
+    for key in ("avoid", "approvals", "failed"):
+        working[key] = [e for e in working.get(key) or [] if active(e, at) and e.get("until")]
+    return working
+
+
+# --- the catalog ------------------------------------------------------------------------------------------------
+
+
+def merged_catalog(policy: dict | None, machine: dict | None) -> dict[str, dict[str, Any]]:
+    """Shipped, then `config.json` `catalog`, then `config.local.json` `catalog`; a later layer wins per id."""
+    out = {k: {**v, "layer": "shipped"} for k, v in CATALOG.items()}
+    for layer, data in (("repo", policy), ("machine", machine)):
+        cat = (data or {}).get("catalog")
+        if isinstance(cat, dict):
+            for k, v in cat.items():
+                if isinstance(v, dict):
+                    out[k] = {**out.get(k, {}), **v, "layer": layer}
+    return out
+
+
+def canonical(model: str, catalog: dict[str, dict[str, Any]]) -> str:
+    if model in catalog:
+        return model
+    for k, v in catalog.items():
+        if model in (v.get("aliases") or []):
+            return k
+    return model
+
+
+def vendor(model: str, catalog: dict[str, dict[str, Any]]) -> str:
+    return str(catalog.get(canonical(model, catalog), {}).get("vendor") or "")
+
+
+def tier(model: str, catalog: dict[str, dict[str, Any]]) -> str:
+    return str(catalog.get(canonical(model, catalog), {}).get("tier") or "")
+
+
+# --- policy -----------------------------------------------------------------------------------------------------
+
+
+def role_entry(policy: dict | None, role: str) -> dict:
+    roles = (policy or {}).get("roles")
+    roles = roles if isinstance(roles, dict) else {}
+    entry = roles.get(role, roles.get("*"))
+    return entry if isinstance(entry, dict) else dict(BUILTIN_ENTRY)
+
+
+def role_hash(policy: dict | None, role: str) -> str:
+    text = json.dumps(role_entry(policy, role), sort_keys=True, separators=(",", ":"))
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def shape_errors(policy: dict) -> list[str]:
+    """The errors that make a `config.json` broken: a shape no tool can read. A new optional field, an unknown role
+    key, or `need: all` on a seat is not one: `pick` notes those (and `lint` refuses them)."""
+    errs = []
+    roles = policy.get("roles", {})
+    if not isinstance(roles, dict):
+        return ["roles: not an object"]
+    for role, e in roles.items():
+        models = e.get("models") if isinstance(e, dict) else None
+        if not isinstance(models, list) or not all(isinstance(m, str) for m in models):
+            errs.append(f"{role}: models must be a list of model ids")
+    return errs
+
+
+def lint_policy(policy: dict) -> list[str]:
+    """Every error in a `config.json` draft (`/pr-setup` refuses each): `<role>: <what>` each."""
+    errs = []
+    if not isinstance(policy.get("allowProxy", False), bool):
+        errs.append("allowProxy: not true or false")
+    roles = policy.get("roles", {})
+    if not isinstance(roles, dict):
+        return errs + ["roles: not an object"]
+    for role, e in roles.items():
+        if role != "*" and role not in ROLES:
+            errs.append(f"{role}: unknown role key (known: {', '.join(ROLES)})")
+            continue
+        if not isinstance(e, dict):
+            errs.append(f"{role}: not an object")
+            continue
+        for k in e:
+            if k not in ROLE_KEYS:
+                errs.append(f"{role}: unknown key {k}")
+        models = e.get("models")
+        if not isinstance(models, list) or not models or not all(isinstance(m, str) and m for m in models):
+            errs.append(f"{role}: models must be a list of model ids")
+        if e.get("need", "first") not in NEEDS:
+            errs.append(f"{role}: need must be first or all")
+        if e.get("need") == "all" and ROLES.get(role, ("seat",))[0] == "seat":
+            errs.append(f"{role}: need all is for read roles only; this role is a seat")
+        if e.get("effort", "medium") not in EFFORTS:
+            errs.append(f"{role}: effort must be one of {', '.join(EFFORTS)}")
+        via = e.get("via", [])
+        if not isinstance(via, list) or not all(isinstance(v, str) for v in via):
+            errs.append(f"{role}: via must be a list of names")
+        diff = e.get("differFrom")
+        if diff is not None and diff not in ROLES:
+            errs.append(f"{role}: differFrom names no role key")
+    return errs
+
+
+# --- the context: what pick reads -------------------------------------------------------------------------------
+
+
+@dataclass
+class Ctx:
+    harness: str
+    t3: bool
+    policy: dict | None  # config.json, parsed; None when missing or broken
+    policy_problem: str  # "" or why the built-in policy is used
+    machine: dict | None
+    machine_problem: str
+    working: dict
+    filled: dict
+    self_model: str = ""
+    at: datetime = field(default_factory=now)
+    base: Path = field(default_factory=here)
+
+    @property
+    def catalog(self) -> dict[str, dict[str, Any]]:
+        return merged_catalog(self.policy, self.machine)
+
+    @property
+    def allow_proxy(self) -> bool:
+        return (self.policy or {}).get("allowProxy") is True
+
+
+def self_model_from_env() -> str:
+    """The caller's own model, from its signature `<id>[<role>|<model>:<effort>]@<machine>` in `AOS_AGENT`."""
+    m = re.search(r"\[[^|\]]+\|([^:\]]+)(?::[^\]]*)?\]", os.environ.get("AOS_AGENT", ""))
+    return m.group(1) if m else ""
+
+
+def load(base: Path | None = None) -> Ctx:
+    base = base or here()
+    policy = machine = None
+    pp = mp = ""
+    try:
+        policy = read_json(config_path(base))
+        if policy is not None and (errs := shape_errors(policy)):
+            policy, pp = None, f"config.json: {errs[0]}"
+    except Bad as e:
+        pp = str(e)
+    try:
+        machine = read_json(local_path(base))
+    except Bad as e:
+        mp = str(e)
+    working = prune(read_state(state_path("working.json", base)))
+    filled = read_state(state_path("filled.json", base))
+    return Ctx(
+        harness=aos_runtime.harness(),
+        t3=aos_runtime.t3_on(),
+        policy=policy,
+        policy_problem=pp,
+        machine=machine,
+        machine_problem=mp,
+        working=working,
+        filled=filled,
+        self_model=self_model_from_env(),
+        base=base,
+    )
+
+
+# --- routes -----------------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Route:
+    kind: str  # "t3" or "harness"
+    where: str  # T3 instance id, or harness name
+    model: str
+    tag: str  # native or proxy
+    driver: Driver | None
+    entry: dict = field(default_factory=dict)  # the harnessModels entry, for a harness route
+
+
+def _instances(ctx: Ctx) -> dict[str, dict]:
+    inst = (ctx.machine or {}).get("instances")
+    return {k: v for k, v in inst.items() if isinstance(v, dict)} if isinstance(inst, dict) else {}
+
+
+def _harness_models(ctx: Ctx, harness: str) -> list[dict]:
+    hm = (ctx.machine or {}).get("harnessModels")
+    entries = hm.get(harness) if isinstance(hm, dict) else None
+    return (
+        [e for e in entries if isinstance(e, dict) and isinstance(e.get("model"), str)]
+        if isinstance(entries, list)
+        else []
+    )
+
+
+def has_harness(ctx: Ctx, harness: str) -> bool:
+    hm = (ctx.machine or {}).get("harnessModels")
+    return isinstance(hm, dict) and isinstance(hm.get(harness), list)
+
+
+def driver_of(inst: dict) -> Driver | None:
+    return DRIVERS.get(str(inst.get("driver") or ""))
+
+
+def names_instance(name: str, inst_id: str, inst: dict) -> bool:
+    """A name in config matches an instance id first, then a driver alias."""
+    d = driver_of(inst)
+    return name == inst_id or (d is not None and d.alias == name) or name == inst.get("driver")
+
+
+def route_tag(model: str, driver: Driver | None, marked: str, catalog: dict) -> str:
+    """native: the driver's home vendor sells the model, or it is a multi-vendor harness. proxy: marked so, or an
+    unlisted driver, or another vendor's model on a single-vendor driver. A model with no known vendor is native."""
+    if marked == "proxy":
+        return "proxy"
+    v = vendor(model, catalog)
+    if driver is None:
+        return "native" if not v else "proxy"
+    if driver.multi or not v or v == driver.vendor:
+        return "native"
+    return "proxy"
+
+
+def own_instance(ctx: Ctx) -> str:
+    """The caller's own T3 instance: the first whose id or driver alias is the harness."""
+    return next((i for i, inst in _instances(ctx).items() if names_instance(ctx.harness, i, inst)), "")
+
+
+def avoided(ctx: Ctx, where: str, inst: dict | None) -> dict | None:
+    for a in ctx.working.get("avoid") or []:
+        h = str(a.get("harness") or "")
+        if active(a, ctx.at) and (h == where or (inst is not None and names_instance(h, where, inst))):
+            return a
+    return None
+
+
+def failed(ctx: Ctx, where: str, model: str) -> dict | None:
+    cat = ctx.catalog
+    for f in ctx.working.get("failed") or []:
+        if active(f, ctx.at) and f.get("instance") == where and canonical(str(f.get("model")), cat) == model:
+            return f
+    return None
+
+
+def unusable_of(ctx: Ctx, mapping: Any, model: str) -> dict | None:
+    if not isinstance(mapping, dict):
+        return None
+    cat = ctx.catalog
+    for k, v in mapping.items():
+        if canonical(k, cat) == model and active(v, ctx.at):
+            return v
+    return None
+
+
+def routes(ctx: Ctx, model: str, via: list[str], trace: list[str] | None = None) -> list[Route]:
+    """Every usable route to `model` here, in order: `via` first, then the caller's own instance, then the rest."""
+    cat = ctx.catalog
+    model = canonical(model, cat)
+    found: list[Route] = []
+
+    def drop(where: str, why: str) -> None:
+        if trace is not None:
+            trace.append(f"EXPLAIN|dropped|{model}|{where}|{why}")
+
+    if ctx.t3:
+        for inst_id, inst in _instances(ctx).items():
+            models = [canonical(m, cat) for m in inst.get("models") or [] if isinstance(m, str)]
+            if model not in models:
+                continue
+            d = driver_of(inst)
+            tag = route_tag(model, d, str(inst.get("tag") or ""), cat)
+            if inst.get("enabled") is False:
+                drop(inst_id, "instance disabled")
+            elif tag == "proxy" and not ctx.allow_proxy:
+                drop(inst_id, "proxy route; allowProxy is false")
+            elif a := avoided(ctx, inst_id, inst):
+                drop(inst_id, f"avoided until {a.get('until')}")
+            elif u := unusable_of(ctx, inst.get("unusable"), model):
+                drop(inst_id, f"unusable {u.get('class', '?')} until {u.get('until') or 'never'}")
+            elif f := failed(ctx, inst_id, model):
+                drop(inst_id, f"failed {f.get('class', '?')} until {f.get('until')}")
+            else:
+                found.append(Route("t3", inst_id, model, tag, d))
+        own = own_instance(ctx)
+        insts = _instances(ctx)
+
+        def rank(r: Route) -> tuple[int, int]:
+            for n, name in enumerate(via):
+                if names_instance(name, r.where, insts[r.where]):
+                    return (0, n)
+            return (1, 0) if r.where == own else (2, 0)
+
+        found.sort(key=rank)  # stable: file order inside a rank
+    else:
+        h = ctx.harness
+        d = HARNESS_DRIVERS.get(h)
+        for e in _harness_models(ctx, h):
+            if canonical(e["model"], cat) != model:
+                continue
+            tag = route_tag(model, d, "", cat)
+            if tag == "proxy" and not ctx.allow_proxy:
+                drop(h, "proxy route; allowProxy is false")
+            elif a := avoided(ctx, h, None):
+                drop(h, f"avoided until {a.get('until')}")
+            elif (u := e.get("unusable")) and active(u, ctx.at):
+                drop(h, f"unusable {u.get('class', '?')} until {u.get('until') or 'never'}")
+            elif f := failed(ctx, h, model):
+                drop(h, f"failed {f.get('class', '?')} until {f.get('until')}")
+            else:
+                found.append(Route("harness", h, model, tag, d, e))
+    return found
+
+
+def reachable(ctx: Ctx) -> list[str]:
+    """Every model with a usable route here (canonical ids, first seen first)."""
+    cat = ctx.catalog
+    seen: list[str] = []
+    if ctx.t3:
+        listed = [m for inst in _instances(ctx).values() for m in inst.get("models") or [] if isinstance(m, str)]
+    else:
+        listed = [e["model"] for e in _harness_models(ctx, ctx.harness)]
+    for m in listed:
+        c = canonical(m, cat)
+        if c not in seen and routes(ctx, c, []):
+            seen.append(c)
+    return seen
+
+
+def listed_anywhere(ctx: Ctx, model: str) -> bool:
+    """Discovery found the model on an instance or in a harness's models here."""
+    cat = ctx.catalog
+    model = canonical(model, cat)
+    insts = _instances(ctx).values()
+    if any(canonical(m, cat) == model for inst in insts for m in inst.get("models") or [] if isinstance(m, str)):
+        return True
+    hm = (ctx.machine or {}).get("harnessModels")
+    for entries in hm.values() if isinstance(hm, dict) else []:
+        for e in entries if isinstance(entries, list) else []:
+            if isinstance(e, dict) and canonical(str(e.get("model")), cat) == model:
+                return True
+    return False
+
+
+# --- pick -------------------------------------------------------------------------------------------------------
+
+
+def nearest_effort(wanted: str, accepted: list[str]) -> str:
+    """The accepted effort nearest the wanted one; a tie goes to the higher."""
+    if not accepted or wanted in accepted:
+        return wanted
+    order = {e: i for i, e in enumerate(EFFORTS)}
+    w = order.get(wanted, order["medium"])
+    known = [a for a in accepted if a in order] or accepted
+    return min(known, key=lambda a: (abs(order.get(a, w) - w), -order.get(a, w)))
+
+
+def harness_line(role: str, kind: str, model: str, effort: str, entry: dict, notes: list[str]) -> str:
+    efforts = [e for e in entry.get("efforts") or [] if isinstance(e, str)]
+    used = nearest_effort(effort, efforts)
+    if used != effort:
+        notes.append(f"NOTE|{role}: effort {effort} → {used} on {model}")
+    slug = str(entry.get("slug") or model).replace("{effort}", used)
+    return f"PICK|harness|kind={kind}|model={model}|effort={used}|slug={slug}"
+
+
+def t3_line(ctx: Ctx, kind: str, r: Route, effort: str) -> str:
+    opts = (ctx.machine or {}).get("options")
+    opts = opts if isinstance(opts, dict) else {}
+    o = opts.get(f"{r.where}/{r.model}")
+    if not isinstance(o, dict):
+        o = next((v for k, v in opts.items() if k.split("/", 1)[0] == r.where and canonical(k.split("/", 1)[-1],
+                  ctx.catalog) == r.model and isinstance(v, dict)), {"effort": "{effort}"})  # fmt: skip
+
+    def val(v: Any) -> str:
+        if isinstance(v, bool):
+            return "true" if v else "false"
+        return str(v).replace("{effort}", effort)
+
+    fields = "".join(f"|opt.{k}={val(v)}" for k, v in o.items())
+    return f"PICK|t3|kind={kind}|instance={r.where}|model={r.model}{fields}"
+
+
+def route_line(ctx: Ctx, role: str, kind: str, r: Route, effort: str, notes: list[str]) -> str:
+    """A seat under T3 always gets PICK|t3. A read whose route is the caller's own instance and model gets
+    PICK|harness (cheaper; keeps the cache)."""
+    if r.kind == "harness":
+        return harness_line(role, kind, r.model, effort, r.entry, notes)
+    own = canonical(ctx.self_model, ctx.catalog) if ctx.self_model else ""
+    if kind == "read" and r.where == own_instance(ctx) and own and r.model == own:
+        entry = next((e for e in _harness_models(ctx, ctx.harness) if canonical(e["model"], ctx.catalog) == r.model),
+                     {})  # fmt: skip
+        return harness_line(role, kind, r.model, effort, entry, notes)
+    return t3_line(ctx, kind, r, effort)
+
+
+def approvals(ctx: Ctx, role: str) -> list[dict]:
+    """The owner's approvals for this role that still stand: not expired, and the role's entry unchanged."""
+    h = role_hash(ctx.policy, role)
+    out = []
+    for a in [*((ctx.machine or {}).get("approvals") or []), *(ctx.working.get("approvals") or [])]:
+        if isinstance(a, dict) and a.get("role") == role and a.get("roleHash") == h and active(a, ctx.at):
+            out.append(a)
+    return out
+
+
+def expand(ctx: Ctx, models: list[str]) -> list[str]:
+    """`@top`: the catalog's top-tier models that the seat's own harness can run."""
+    cat = ctx.catalog
+    out: list[str] = []
+    for m in models:
+        if m != "@top":
+            c = canonical(m, cat)
+            out += [] if c in out else [c]
+            continue
+        if ctx.t3:
+            insts = _instances(ctx)
+            own = own_instance(ctx)
+            pool = insts[own].get("models") or [] if own else [x for i in insts.values() for x in i.get("models") or []]
+        else:
+            pool = [e["model"] for e in _harness_models(ctx, ctx.harness)]
+        for x in pool:
+            c = canonical(x, cat) if isinstance(x, str) else ""
+            if c and tier(c, cat) == "top" and c not in out:
+                out.append(c)
+    return out
+
+
+def candidates(ctx: Ctx, wanted: str, skip: list[str]) -> str:
+    cat = ctx.catalog
+    want = tier(wanted, cat)
+    rank = {t: i for i, t in enumerate(TIERS)}
+    pool = [m for m in reachable(ctx) if m not in skip]
+    pool.sort(key=lambda m: (tier(m, cat) != want, rank.get(tier(m, cat), 9), m))
+    return ",".join(pool[:4]) or "none"
+
+
+@dataclass
+class Picked:
+    lines: list[str]
+    first: Route | None = None
+    self_pick: bool = False
+
+
+def pick(ctx: Ctx, role: str, pr: str | None = None, trace: list[str] | None = None) -> Picked:
+    notes: list[str] = []
+    out: list[str] = []
+    t = trace if trace is not None else None
+    kind = ROLES.get(role, ("seat", ""))[0]
+    if role not in ROLES:
+        notes.append(f"NOTE|{role}: unknown role key; built-in policy")
+        entry = dict(BUILTIN_ENTRY)
+    else:
+        entry = role_entry(ctx.policy, role)
+    if ctx.policy_problem:
+        notes.append(f"NOTE|{role}: {ctx.policy_problem}; built-in policy")
+    effort = entry.get("effort") if entry.get("effort") in EFFORTS else "medium"
+    need = entry.get("need", "first")
+    if need == "all" and kind == "seat":
+        notes.append(f"NOTE|{role}: need all is for reads; used first")
+        need = "first"
+    if t is not None:
+        src = (
+            "config.json"
+            if ctx.policy is not None and role in ((ctx.policy or {}).get("roles") or {})
+            else ("config.json *" if ctx.policy is not None and "*" in (ctx.policy.get("roles") or {}) else "built-in")
+        )
+        t.append(
+            f"EXPLAIN|role={role}|kind={kind}|policy={src}|models={','.join(entry.get('models') or [])}"
+            f"|need={need}|effort={effort}|via={','.join(entry.get('via') or []) or '-'}"
+            f"|differFrom={entry.get('differFrom') or '-'}|allowProxy={'true' if ctx.allow_proxy else 'false'}"
+        )
+        t.append(f"EXPLAIN|runtime|harness={ctx.harness}|t3={'yes' if ctx.t3 else 'no'}"
+                 f"|own-instance={own_instance(ctx) or '-'}|own-model={ctx.self_model or '-'}")  # fmt: skip
+        for a in ctx.working.get("avoid") or []:
+            t.append(f"EXPLAIN|avoid|{a.get('harness')}|until={a.get('until')}")
+
+    def self_pick(why: str) -> Picked:
+        if why:
+            notes.append(f"NOTE|{role}: {why}; PICK|self")
+        return Picked([f"PICK|self|kind={kind}|effort={effort}", *notes], self_pick=True)
+
+    if ctx.machine is None:
+        if ctx.machine_problem:
+            return self_pick(ctx.machine_problem)
+        if ctx.policy is not None:
+            return self_pick("no config.local.json on this machine (run /pr-setup-machine)")
+        return self_pick("")
+    if not ctx.t3 and not has_harness(ctx, ctx.harness):
+        return self_pick(f"config.local.json has no harnessModels for {ctx.harness}")
+    if ctx.t3 and not _instances(ctx):
+        return self_pick("config.local.json has no T3 instances")
+    raw = [m for m in entry.get("models") or [] if isinstance(m, str)]
+    models = expand(ctx, raw)
+    if not models:
+        return self_pick("no top-tier model on this harness in any catalog" if "@top" in raw else "no models")
+    via = [v for v in entry.get("via") or [] if isinstance(v, str)]
+    found = {m: routes(ctx, m, via, t) for m in models}
+    if t is not None:
+        for m, rs in found.items():
+            for r in rs:
+                t.append(f"EXPLAIN|route|{m}|{r.kind}:{r.where}|tag={r.tag}")
+    oks = approvals(ctx, role)
+    if t is not None:
+        for a in oks:
+            t.append(
+                f"EXPLAIN|approval|wanted={a.get('wanted')}|use={a.get('use')}|until={a.get('until') or 'machine'}"
+            )
+
+    def approved(wanted: str) -> tuple[Route, dict] | None:
+        for a in oks:
+            if canonical(str(a.get("wanted")), ctx.catalog) == wanted:
+                rs = routes(ctx, str(a.get("use")), via)
+                if rs:
+                    return rs[0], a
+        return None
+
+    first: Route | None = None
+    if need == "first":
+        with_route = [m for m in models if found[m]]
+        diff = entry.get("differFrom")
+        if diff and pr and len(with_route) > 1:
+            rec = ctx.filled.get(f"{pr}/{diff}") if isinstance(ctx.filled, dict) else None
+            rv = rec.get("vendor") if isinstance(rec, dict) else ""
+            if rv:
+                other = [m for m in with_route if vendor(m, ctx.catalog) and vendor(m, ctx.catalog) != rv]
+                if other:
+                    with_route = other + [m for m in with_route if m not in other]
+                    if t is not None:
+                        t.append(f"EXPLAIN|differFrom|{diff} on PR {pr} was {rv}|prefer {other[0]}")
+        if with_route:
+            first = found[with_route[0]][0]
+            out.append(route_line(ctx, role, kind, first, effort, notes))
+        else:
+            for m in models:
+                if got := approved(m):
+                    first, a = got
+                    out.append(route_line(ctx, role, kind, first, effort, notes))
+                    notes.append(f"NOTE|{role}: {m} → {first.model} (approved {a.get('at')})")
+                    break
+            else:
+                out.append(f"GAP|{role}|wanted={models[0]}|candidates={candidates(ctx, models[0], models)}|ask=owner")
+    else:
+        for m in models:
+            if found[m]:
+                r = found[m][0]
+            elif got := approved(m):
+                r, a = got
+                notes.append(f"NOTE|{role}: {m} → {r.model} (approved {a.get('at')})")
+            else:
+                out.append(f"GAP|{role}|wanted={m}|candidates={candidates(ctx, m, models)}|ask=owner")
+                continue
+            first = first or r
+            out.append(route_line(ctx, role, kind, r, effort, notes))
+    return Picked(out + notes, first)
+
+
+def record_fill(ctx: Ctx, role: str, pr: str, picked: Picked) -> None:
+    r = picked.first
+    rec = {"route": "self", "model": "", "vendor": "", "at": fmt(ctx.at)}
+    if r is not None:
+        rec = {"route": f"{r.kind}:{r.where}", "model": r.model, "vendor": vendor(r.model, ctx.catalog),
+               "at": fmt(ctx.at)}  # fmt: skip
+
+    def change(d: dict) -> None:
+        d[f"{pr}/{role}"] = rec
+
+    locked_update(state_path("filled.json", ctx.base), change)
+
+
+# --- check ------------------------------------------------------------------------------------------------------
+
+# Roles whose session never stops at a setup state: the setup skills fix it, and a review read is always started by
+# a seat (its loader line has no `--launched-by`).
+NEVER_STOP = ("pr-setup", "pr-setup-machine", "pr-review-subagent")
+STATE_ORDER = ("missing-machine", "broken", "missing-policy", "policy-changed", "stale", "degraded", "unknown-model")
+STOP_STATES = ("missing-machine", "broken")
+
+
+def _version(tag: str) -> tuple[int, ...] | None:
+    m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", tag or "")
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def lock_tag(base: Path) -> str:
+    try:
+        text = aos_env.lock_file(base).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    m = re.search(r"^tag (\S+)$", text, re.M)
+    return m.group(1) if m else ""
+
+
+def check(base: Path | None = None, migrate_refused: str = "") -> list[tuple[str, str]]:
+    """[(state, detail)], one per true state, stop states first; [("ok", "")] when none is true."""
+    base = base or here()
+    found: dict[str, str] = {}
+    cp, lp = config_path(base), local_path(base)
+    policy = machine = None
+    broken = []
+    try:
+        policy = read_json(cp)
+        if policy is not None and (errs := shape_errors(policy)):
+            broken.append(f"config.json: {errs[0]}")
+            policy = None
+    except Bad as e:
+        broken.append(str(e))
+    try:
+        machine = read_json(lp)
+    except Bad as e:
+        broken.append(str(e))
+    if migrate_refused:
+        broken.append(f"machine migration refused: {migrate_refused}")
+    has_policy = cp is not None and cp.is_file()
+    has_machine = lp is not None and lp.is_file()
+    if has_policy and not has_machine:
+        found["missing-machine"] = "run /pr-setup-machine"
+    if broken:
+        found["broken"] = "; ".join(broken)
+    if not has_policy:
+        found["missing-policy"] = "run /pr-setup to set models for this repo"
+    if machine is not None:
+        hashes = machine.get("roleHashes") if isinstance(machine.get("roleHashes"), dict) else {}
+        changed = [r for r in ROLES if r in hashes and hashes[r] != role_hash(policy, r)]
+        if has_policy and policy is not None and not hashes:
+            changed = list(ROLES)
+        if changed and (policy is not None or not has_policy):
+            found["policy-changed"] = f"roles={','.join(changed)}: run /pr-setup-machine"
+        stale = []
+        days = setting("AOS_MACHINE_STALE_DAYS", "14", base)
+        at = parse_time(machine.get("discoveredAt"))
+        try:
+            limit = timedelta(days=float(days))
+        except ValueError:
+            limit = timedelta(days=14)
+        if at is None or now() - at > limit:
+            stale.append("discovery older than " + days + " days" if at else "no discoveredAt")
+        if machine.get("schema") != SCHEMA:
+            stale.append(f"schema {machine.get('schema')}")
+        tag, mine = _version(lock_tag(base)), _version(str(machine.get("skills") or ""))
+        if tag and mine and tag > mine:
+            stale.append(f"pr-skills {lock_tag(base)} is newer than the file ({machine.get('skills')})")
+        if stale:
+            found["stale"] = "; ".join(stale) + ": run /pr-setup-machine"
+        working = prune(read_state(state_path("working.json", base)))
+        bad = [f"{f.get('instance')}/{f.get('model')} {f.get('class')} until {f.get('until')}"
+               for f in working.get("failed") or []]  # fmt: skip
+        insts = machine.get("instances") if isinstance(machine.get("instances"), dict) else {}
+        wanted = {canonical(m, merged_catalog(policy, machine)) for r in ROLES for m in role_entry(policy, r).get("models") or []
+                  if isinstance(m, str)}  # fmt: skip
+        for i, inst in insts.items():
+            if isinstance(inst, dict) and inst.get("enabled") is False and set(inst.get("models") or []) & wanted:
+                bad.append(f"{i} disabled")
+        if bad:
+            found["degraded"] = "; ".join(bad[:3]) + (f" (+{len(bad) - 3})" if len(bad) > 3 else "")
+    if policy is not None:
+        cat = merged_catalog(policy, machine)
+        ctx = Ctx("", False, policy, "", machine, "", {}, {}, base=base)
+        unknown = sorted({m for r in (policy.get("roles") or {}).values() if isinstance(r, dict)
+                          for m in r.get("models") or [] if isinstance(m, str) and m != "@top"
+                          and canonical(m, cat) not in cat and not listed_anywhere(ctx, m)})  # fmt: skip
+        if unknown:
+            found["unknown-model"] = ",".join(unknown) + ": add it to a catalog layer"
+    return [(s, found[s]) for s in STATE_ORDER if s in found] or [("ok", "")]
+
+
+def setup_lines(
+    role: str, launched_by: str | None, base: Path | None = None, migrate_refused: str = ""
+) -> tuple[list[str], bool]:
+    """The loader's `SETUP|` lines, and whether this session stops. A stop state stops only a session the owner
+    started: one with no `--launched-by`, in a role that is not a setup skill."""
+    states = check(base, migrate_refused)
+    name = role.split(":")[-1].strip().lstrip("/")
+    owner = not launched_by and name not in NEVER_STOP
+    lines, stop = [], False
+    for state, detail in states:
+        if state == "ok":
+            lines.append("SETUP|ok")
+        elif state in STOP_STATES:
+            if owner:
+                stop = True
+                lines.append(f"SETUP|{state}|stop|{detail}")
+            else:
+                why = f"launched by {launched_by}" if launched_by else f"{name} goes on"
+                lines.append(f"SETUP|{state}|go|{why}")
+        else:
+            lines.append(f"SETUP|{state}|note|{detail}")
+    return lines, stop

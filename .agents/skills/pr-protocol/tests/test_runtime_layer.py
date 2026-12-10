@@ -1,8 +1,7 @@
 """The runtime layer (#89): skills name operations, never tools; runbooks per role, harness and T3.
 
 Release gates from the spec (docs/specs/2026-12-09-repo-config-and-runtime-layers.md, "Tests and release gates"):
-1. the tool-name guard, 2. the operation form, 4. the matrix. Part 5 (#90) adds the `check` states and `pick` to the
-matrix: extend CHECK_STATES and `test_matrix`.
+1. the tool-name guard, 2. the operation form, 4. the matrix, with each `aos-setup.py check` state and `pick` (#90).
 """
 
 from __future__ import annotations
@@ -20,11 +19,11 @@ PROTOCOL = SKILLS / "pr-protocol"
 RUNTIME = PROTOCOL / "runtime"
 LOADER = PROTOCOL / "scripts" / "aos-read-protocol.py"
 sys.path.insert(0, str(PROTOCOL / "scripts"))
+import aos_models  # noqa: E402
 import aos_protocol  # noqa: E402
+from models_fixture import CHECK_STATES, MODELS, setup_state  # noqa: E402
 
 HARNESSES = ("claude", "codex", "grok", "antigravity", "unknown")
-# Part 5 (#90): one entry per `aos-setup.py check` state, set up by a fixture before the loader runs.
-CHECK_STATES = ("none",)
 # Read limits: Claude Code's Read tool reads 2000 lines by default and refuses a file of about 25k tokens.
 READ_MAX_LINES, READ_MAX_CHARS = 2000, 25_000 * 4
 LOADER_MAX_BYTES = 4096
@@ -161,31 +160,55 @@ def test_a_table_cell_escapes_its_pipes():
 # --- 4. the matrix -------------------------------------------------------------------------------------------
 
 
-def load(role: str, harness: str, t3: bool, state: Path) -> subprocess.CompletedProcess:
-    env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "T3CODE_THREAD_ID", "AOS_SKILLS_DIR")}
+@pytest.fixture(scope="session")
+def checks(tmp_path_factory) -> dict[str, tuple[Path, Path]]:
+    """One fixture checkout and state dir per `check` state, shared: the loader and `pick` only read them (the
+    runbook writes are atomic and the same bytes)."""
+    out = {}
+    for check in CHECK_STATES:
+        base = tmp_path_factory.mktemp(f"check-{check}")
+        setup_state(base / "repo", base / "state", check)
+        out[check] = (base / "repo", base / "state")
+    return out
+
+
+def _env(harness: str, t3: bool, state: Path) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("CLAUDECODE", "T3CODE_THREAD_ID", "AOS_SKILLS_DIR", "AOS_AGENT", "AOS_MIGRATIONS_DIR")}
     env.update(AOS_DIR=str(state), AOS_RUNTIME=harness, AOS_T3="1" if t3 else "0")
-    return subprocess.run([sys.executable, str(LOADER), role], capture_output=True, text=True, env=env, timeout=30)
+    return env
+
+
+def load(role: str, harness: str, t3: bool, state: Path, cwd: Path) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(LOADER), role], capture_output=True, text=True,
+                          env=_env(harness, t3, state), cwd=cwd, timeout=30)
 
 
 @pytest.mark.parametrize("check", CHECK_STATES)
 @pytest.mark.parametrize("t3", [True, False], ids=["t3", "no-t3"])
 @pytest.mark.parametrize("harness", HARNESSES)
 @pytest.mark.parametrize("role", ROLES)
-def test_matrix(tmp_path, role, harness, t3, check):
-    out = load(role, harness, t3, tmp_path)
+def test_matrix(checks, role, harness, t3, check):
+    repo, state = checks[check]
+    out = load(role, harness, t3, state, repo)
     refused = role in aos_protocol.NEEDS_T3 and not t3
-    assert out.returncode == (1 if refused else 0), out.stdout + out.stderr
+    stop = check in aos_models.STOP_STATES and role not in aos_models.NEVER_STOP
+    assert out.returncode == (1 if refused or stop else 0), out.stdout + out.stderr
     assert len(out.stdout.encode()) < LOADER_MAX_BYTES
     lines = out.stdout.splitlines()
     assert lines[0] == f"RUNTIME|harness={harness}|t3={'yes' if t3 else 'no'}"
+    # The setup lines come next, one per true state, before any ROLE| line: they survive a cut.
+    setup = [ln for ln in lines if ln.startswith("SETUP|")]
+    assert lines[1 : 1 + len(setup)] == setup and setup[0].startswith(f"SETUP|{check}")
+    assert any(f"|{'stop' if stop else 'go'}|" in ln for ln in setup) or check not in aos_models.STOP_STATES
     if refused:
-        assert lines[1] == f"ROLE|unsupported|{role}|needs t3"
+        assert lines[1 + len(setup)] == f"ROLE|unsupported|{role}|needs t3"
     runbook = Path(lines[-2].split("|")[1])
     text = runbook.read_text(encoding="utf-8")
     # The runbook is within Read limits and ends in its marker.
     assert len(text.splitlines()) < READ_MAX_LINES and len(text) < READ_MAX_CHARS
     assert text.splitlines()[-1] == f"RUNBOOK|end|{role}|{runbook.stem.rsplit('-', 1)[1]}"
-    assert str(tmp_path) not in text and "/home/" not in text  # stable bytes: no path, no session
+    assert str(repo) not in text and "/home/" not in text  # stable bytes: no path, no session
     # The ops column, the role's skill text and the runbook's sections all match.
     column = aos_protocol.role_ops(role)
     sections = [h.removeprefix("OP|") for h in re.findall(r"^## (OP\|.*)$", text, re.M)]
@@ -216,3 +239,28 @@ def test_the_runbook_layers_t3_then_the_harness_then_generic():
     assert "start-read" not in t3 and claude["start-read"] in on  # T3 has no section: the harness's applies
     assert generic["link-pr"] in off and t3["link-pr"] in on
     assert "<your role>" not in on and "--launched-by pr-coordinator" in on
+
+
+# --- 4. the matrix: `pick` (#90) -------------------------------------------------------------------------------
+
+PICK_LINE = re.compile(r"^(PICK\|(t3|harness|self)\|kind=(seat|read)\||NOTE\|[^|]+: |GAP\|[^|]+\|wanted=[^|]+\|candidates=[^|]+\|ask=owner$)")
+
+
+@pytest.mark.parametrize("check", CHECK_STATES)
+@pytest.mark.parametrize("t3", [True, False], ids=["t3", "no-t3"])
+@pytest.mark.parametrize("harness", HARNESSES)
+@pytest.mark.parametrize("role", sorted(aos_models.ROLES))
+def test_pick_matrix(checks, role, harness, t3, check):
+    repo, state = checks[check]
+    env = _env(harness, t3, state)
+    env["AOS_AGENT"] = "x[pr-coordinator|claude-opus-5-5:high]@m"  # the own model: the case most likely to give harness
+    out = subprocess.run([sys.executable, str(MODELS), "pick", role], capture_output=True, text=True, env=env,
+                         cwd=repo, timeout=30)
+    assert out.returncode == 0, out.stdout + out.stderr
+    lines = out.stdout.splitlines()
+    assert all(PICK_LINE.match(ln) for ln in lines), lines
+    assert any(ln.startswith(("PICK|", "GAP|")) for ln in lines), lines
+    kind = aos_models.ROLES[role][0]
+    assert all(f"|kind={kind}|" in ln for ln in lines if ln.startswith("PICK|"))
+    if kind == "seat" and t3:
+        assert not any(ln.startswith("PICK|harness|") for ln in lines), lines

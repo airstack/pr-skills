@@ -8,6 +8,10 @@ effort in it (for example `grok-4.7-low`), and it offers fewer models than `grok
 The `Task` tool with the brief as its prompt and the `model` slug, in the background when the tool offers it. It ends
 with this session: say so when you start it.
 
+**From a pick.** One seat per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: `model` = its `slug`.
+`PICK|self`: omit `model`, so the tool uses yours. A `PICK|t3` line needs T3: start nothing and say so.
+Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" and "Gaps", says.
+
 1. The brief's first line: `Use the <role> skill.` (pr-protocol SKILL.md, "Seat briefs").
 2. Its second line: `Your first action: .agents/skills/pr-protocol/scripts/aos-read-protocol.py <role> --launched-by <your role>`.
 3. Record the id it returns in your handoff.

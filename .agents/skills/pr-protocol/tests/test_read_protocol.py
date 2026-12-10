@@ -22,12 +22,23 @@ import aos_protocol  # noqa: E402
 NOT_FLEET = {"pr-session-analyze"}
 
 
-def run(*args: str, state: Path, skills: Path | None = None, harness: str = "claude", t3: str = "0"):
-    env = {k: v for k, v in os.environ.items() if k not in ("AOS_SKILLS_DIR", "CLAUDECODE", "T3CODE_THREAD_ID")}
-    env.update(AOS_DIR=str(state), AOS_RUNTIME=harness, AOS_T3=t3)
+def checkout(state: Path) -> Path:
+    """A fixture checkout beside the state dir: the loader reads its setup files and runs its machine migrations
+    there, never in this repo."""
+    repo = state.parent / f"{state.name}-checkout"
+    (repo / ".git").mkdir(parents=True, exist_ok=True)
+    return repo
+
+
+def run(*args: str, state: Path, skills: Path | None = None, harness: str = "claude", t3: str = "0",
+        cwd: Path | None = None, **extra: str):
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("AOS_SKILLS_DIR", "CLAUDECODE", "T3CODE_THREAD_ID", "AOS_MIGRATIONS_DIR")}
+    env.update(AOS_DIR=str(state), AOS_RUNTIME=harness, AOS_T3=t3, **extra)
     if skills:
         env["AOS_SKILLS_DIR"] = str(skills)
-    return subprocess.run([sys.executable, str(CMD), *args], capture_output=True, text=True, env=env, timeout=30)
+    return subprocess.run([sys.executable, str(CMD), *args], capture_output=True, text=True, env=env, timeout=30,
+                          cwd=cwd or checkout(state))
 
 
 def reads(out) -> list[Path]:
@@ -38,12 +49,12 @@ def test_runtime_comes_first_then_the_files_then_the_runbook(tmp_path):
     out = run("pr-implementer", state=tmp_path)
     assert out.returncode == 0, out.stdout + out.stderr
     lines = out.stdout.splitlines()
-    assert lines[0] == "RUNTIME|harness=claude|t3=no"
+    assert lines[:2] == ["RUNTIME|harness=claude|t3=no", "SETUP|missing-policy|note|run /pr-setup to set models for this repo"]
     assert lines[-1] == "READ|done|files=3"
     paths = reads(out)
     assert [p.relative_to(SKILLS / "pr-protocol").as_posix() for p in paths[:2]] == ["SKILL.md", "references/tags.md"]
     assert all(p.is_absolute() and p.is_file() for p in paths)
-    assert lines[1].endswith(f"|tokens={len((SKILLS / 'pr-protocol' / 'SKILL.md').read_text()) // 4}")
+    assert lines[2].endswith(f"|tokens={len((SKILLS / 'pr-protocol' / 'SKILL.md').read_text()) // 4}")
     runbook = paths[2]
     assert runbook.parent == tmp_path / "runtime"
     assert re.fullmatch(r"claude-pr-implementer-[0-9a-f]{8}\.md", runbook.name), runbook.name
@@ -107,7 +118,8 @@ def test_a_director_without_t3_is_refused_early_and_still_listed(tmp_path):
     out = run("pr-director", state=tmp_path, t3="0")
     lines = out.stdout.splitlines()
     assert out.returncode == 1
-    assert lines[:2] == ["RUNTIME|harness=claude|t3=no", "ROLE|unsupported|pr-director|needs t3"]
+    assert lines[0] == "RUNTIME|harness=claude|t3=no" and lines[1].startswith("SETUP|")
+    assert lines[2] == "ROLE|unsupported|pr-director|needs t3"
     assert lines[-1].startswith("READ|done|")
     with_t3 = run("pr-director", state=tmp_path, t3="1")
     assert with_t3.returncode == 0 and "ROLE|" not in with_t3.stdout
@@ -129,7 +141,7 @@ def test_a_missing_file_exits_2(tmp_path):
     (tmp_path / "pr-protocol" / "SKILL.md").write_text(
         "## Roles\n\n| merger | `pr-merger` | none | `lifecycle.md` |\n\n## Next\n")
     out = run("pr-merger", state=tmp_path / "s", skills=tmp_path)
-    assert out.returncode == 2 and out.stdout.splitlines()[1].startswith("READ|error|")
+    assert out.returncode == 2 and out.stdout.splitlines()[-1].startswith("READ|error|")
 
 
 def test_every_fleet_role_skill_is_in_the_roles_table_and_runs_the_command_first():
@@ -151,3 +163,71 @@ def test_every_role_reads_the_protocol_first():
         assert files[0] == "SKILL.md", name
         for f in files:
             assert (SKILLS / "pr-protocol" / f).is_file(), (name, f)
+
+
+# --- setup lines and machine migrations (#90) ------------------------------------------------------------------
+
+
+def _missing_machine(tmp_path):
+    repo = checkout(tmp_path)
+    (repo / ".aos-pr-skills" / "config").mkdir(parents=True)
+    (repo / ".aos-pr-skills" / "config" / "config.json").write_text('{"schema": 1, "roles": {}}')
+
+
+def test_a_stop_state_stops_only_a_session_the_owner_started(tmp_path):
+    _missing_machine(tmp_path)
+    owner = run("pr-implementer", state=tmp_path)
+    lines = owner.stdout.splitlines()
+    assert owner.returncode == 1
+    assert lines[:2] == ["RUNTIME|harness=claude|t3=no", "SETUP|missing-machine|stop|run /pr-setup-machine"]
+    assert lines[-1] == "READ|done|files=3"  # still listed
+    launched = run("pr-implementer", "--launched-by", "pr-coordinator", state=tmp_path)
+    assert launched.returncode == 0
+    assert launched.stdout.splitlines()[1] == "SETUP|missing-machine|go|launched by pr-coordinator"
+    fixer = run("pr-setup-machine", state=tmp_path)
+    assert fixer.returncode == 0 and fixer.stdout.splitlines()[1] == "SETUP|missing-machine|go|pr-setup-machine goes on"
+
+
+def test_setup_lines_come_before_the_role_line(tmp_path):
+    _missing_machine(tmp_path)
+    lines = run("pr-director", state=tmp_path, t3="0").stdout.splitlines()
+    assert [ln.split("|")[0] for ln in lines[:3]] == ["RUNTIME", "SETUP", "ROLE"]
+
+
+MIGRATION = """
+import aos_migrate
+def machine_needed(primary):
+    return not (primary / "made").exists()
+def machine_apply(primary):
+    {body}
+"""
+
+
+def _migrations(tmp_path, body: str) -> Path:
+    d = tmp_path / "migrations"
+    d.mkdir()
+    (d / "0001-make.py").write_text(MIGRATION.format(body=body))
+    return d
+
+
+def test_the_loader_runs_the_machine_migrations_first(tmp_path):
+    d = _migrations(tmp_path, '(primary / "made").write_text("x"); return "made it"')
+    out = run("pr-merger", state=tmp_path, AOS_MIGRATIONS_DIR=str(d))
+    lines = out.stdout.splitlines()
+    assert out.returncode == 0, out.stdout
+    assert lines[:3] == ["RUNTIME|harness=claude|t3=no", "MIGRATE|applied|0001-make|machine|made it",
+                         "SETUP|missing-policy|note|run /pr-setup to set models for this repo"]
+    assert (checkout(tmp_path) / "made").is_file()
+    again = run("pr-merger", state=tmp_path, AOS_MIGRATIONS_DIR=str(d))
+    assert "MIGRATE|" not in again.stdout  # MIGRATE|none prints nothing: the loader's stdout stays small
+
+
+def test_a_refused_machine_migration_is_setup_broken(tmp_path):
+    d = _migrations(tmp_path, 'raise aos_migrate.Refused("copy it by hand")')
+    out = run("pr-merger", state=tmp_path, AOS_MIGRATIONS_DIR=str(d))
+    lines = out.stdout.splitlines()
+    assert out.returncode == 1
+    assert lines[1] == "MIGRATE|refused|0001-make|machine|copy it by hand"
+    assert lines[2] == "SETUP|broken|stop|machine migration refused: 0001-make machine refused: copy it by hand"
+    launched = run("pr-merger", "--launched-by", "pr-coordinator", state=tmp_path, AOS_MIGRATIONS_DIR=str(d))
+    assert launched.returncode == 0 and "SETUP|broken|go|launched by pr-coordinator" in launched.stdout

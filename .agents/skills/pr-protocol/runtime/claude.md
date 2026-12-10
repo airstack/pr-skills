@@ -8,6 +8,11 @@ compaction keeps it; a fresh session gets a new one. A role skill loads with the
 Without T3, a seat is a background subagent: the `Agent` tool with `run_in_background: true`, `subagent_type:
 "general-purpose"`, `model`, `effort` and a `description`. It ends with this session: say so when you start it.
 
+**From a pick.** One seat per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: `model` = its `slug`,
+`effort` = its `effort`. `PICK|self`: omit `model` (it inherits yours), `effort` = its `effort`. A `PICK|t3` line
+needs T3: start nothing and say so.
+Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" and "Gaps", says.
+
 1. The prompt's first line: `Use the <role> skill.` (pr-protocol SKILL.md, "Seat briefs").
 2. Its second line: `Your first action: .agents/skills/pr-protocol/scripts/aos-read-protocol.py <role> --launched-by <your role>`.
 3. Record the `agentId` it returns in your handoff. You message the seat with `SendMessage` to that id, and stop it

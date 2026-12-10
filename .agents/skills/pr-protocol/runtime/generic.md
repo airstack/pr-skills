@@ -8,9 +8,14 @@ them, or `none`.
 A seat runs a role skill for many turns and posts to the forge. Start it with your harness's subagent tool, in the
 background. It ends with this session: say so when you start it.
 
+**From a pick.** One seat per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: pass its `slug` as the
+tool's model name, and its `effort`. `PICK|self`: your own model, at its `effort`. A `PICK|t3` line needs T3: start
+nothing and say so.
+Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" and "Gaps", says.
+
 1. The brief's first line: `Use the <role> skill.` (pr-protocol SKILL.md, "Seat briefs").
 2. Its second line: `Your first action: .agents/skills/pr-protocol/scripts/aos-read-protocol.py <role> --launched-by <your role>`.
-3. Name the model and effort, when the harness takes them.
+3. Name the model and effort from the pick, when the harness takes them.
 4. Record the id the tool returns in your handoff. You need it to message or stop the seat.
 
 A seat that must outlive this session, or start other seats, needs T3.
