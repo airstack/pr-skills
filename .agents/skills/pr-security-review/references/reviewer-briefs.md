@@ -20,6 +20,7 @@ Every brief starts with:
 
 > You review one slice of a security review (issue #<n>) of <the
 > system, in the words of `docs/agents/pr-security.md`, "The system">.
+> Read-only: change no files, post nothing.
 > Work in the current directory (commit `<sha>`). Do not change branch,
 > edit a file, call a live deployment, run tests, start subagents,
 > or read `<state>/security-review/`. Read first: `AGENTS.md`, the named

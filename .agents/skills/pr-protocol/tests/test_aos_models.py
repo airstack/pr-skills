@@ -104,6 +104,29 @@ def test_the_built_in_council_reads_on_every_top_model_under_t3(no_policy):
     assert "opt.reasoning_effort=high" in picks[2] and not any(ln.startswith("GAP|") for ln in lines)
 
 
+def test_the_built_in_security_slices_read_on_every_top_model(no_policy):
+    # A security review is never one model by default (#91): security-slice is built in like the council.
+    assert pick(no_policy, "security-slice", harness="grok", t3=False) == [
+        "PICK|harness|kind=read|model=example-grok|effort=high|slug=example-grok-high",
+        "PICK|harness|kind=read|model=claude-opus-5-5|effort=high|slug=opus-high",
+    ]
+
+
+def council_members(lines: list[str], gate: int) -> list[str]:
+    """pr-director seats.md, "Designs" step 3: size = max(gate, PICK| lines); members cycle the lines in order."""
+    picks = [ln for ln in lines if ln.startswith("PICK|")]
+    return [picks[i % len(picks)] for i in range(max(gate, len(picks)))]
+
+
+def test_no_config_and_a_security_gate_give_three_council_members(no_policy):
+    # Claude Code under T3: @top on its own instance is one model, so the three members cycle that one line.
+    lines = pick(no_policy, "council")
+    members = council_members(lines, gate=3)
+    assert len(members) == 3 and len(set(members)) == 1 and members[0].startswith("PICK|t3|kind=read|")
+    # Grok Build under T3 offers three top models: three members, one per line.
+    assert len(set(council_members(pick(no_policy, "council", harness="grok"), gate=3))) == 3
+
+
 def test_a_star_entry_still_sets_the_council_and_other_roles_keep_first(fx):
     assert len(pick(fx, "council", harness="grok", t3=False)) == 2  # no "*" in the fixture: the built-in council
     root, _ = fx

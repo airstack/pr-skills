@@ -148,8 +148,8 @@ A designer is your child seat (`OP|start-seat`): no launch template, no
      independent read on that route. A `GAP|` line is held ("Gaps"): the council is done only when it has run, or
      the owner approved a change.
    - Send the draft to each member, a read-only council read (`OP|start-read`), all at once, with exactly its
-     line's fields (the built-in council effort is `high`). Same brief for each: the draft; the gates and contracts
-     it crosses; "grep each new name across the source and the contracts for meanings it already has"; and
+     line's fields (the built-in council effort is `high`). Same brief for each: "Read-only: change no files, post
+     nothing."; the draft; the gates and contracts it crosses; "grep each new name across the source and the contracts for meanings it already has"; and
      "accept, change, or reject the recommendation, and why? Could any name or shape change meaning later?".
      Record `council`.
    - **Vote.** One member: its answer is the review. Three: two that agree are the decision. More than three: a

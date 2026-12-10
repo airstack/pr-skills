@@ -50,7 +50,7 @@ Never choose a model or harness yourself. Several `PICK|` lines: join their answ
 
 Name:
 
-1. The profile, and: "Do not post, label, launch, link or message anyone. Do not edit files."
+1. The profile, and: "Read-only: change no files, post nothing. Do not label, launch, link or message anyone."
 2. What to read: thread ids, `settled-seen:`, the T3 `projectId` from the state file (a subagent's default
    project can differ), issue or PR numbers, the spec path.
 3. What to skip: your own thread id; any child thread (one with a parent thread).

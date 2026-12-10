@@ -34,10 +34,13 @@ The repo's facts (system, contract docs, reports, code search, slices, checklist
 - **Pin** `origin/main`'s SHA after a fetch, in every brief and the report. Findings cite `file:line` at it.
 - **Read only.** No code change, call to a live deployment, or full test gate. One package's suite to prove a
   finding is allowed (`docs/agents/testing.md`, "Which command").
-- **One lead, independent reads** (#91): the director starts one lead seat from `aos-models.py pick security-lead`
-  (`references/reviewer-briefs.md`). The lead runs each slice on every model `pick security-slice` prints. For a
-  two-vendor review the repo's policy lists one model per vendor with `need: all` (`/pr-setup`). The reads never
-  see each other's answers. The lead joins them and posts once.
+- **One lead, independent reads** (#91): one lead seat, started from `aos-models.py pick security-lead` (by the
+  director, `references/reviewer-briefs.md`, or by the owner). The lead runs each slice on every model
+  `pick security-slice` prints: by default every top-tier model the harness can run; for a two-vendor review the
+  repo's policy lists one model per vendor with `need: all` (`/pr-setup`). The reads never see each other's answers.
+  The lead joins them and posts once.
+- **A director only when the brief names one.** Send a director a message (`OP|message-seat`) only when your brief
+  names its thread. Else report to the owner in this chat.
 - **A finding has a path:** attacker, what they send, what they get. No path: "checked and sound", or drop it.
 - **The docs are the contract** (`docs/agents/pr-security.md`, "Contract docs"). A promise the code breaks is a
   finding. An accepted residual written there is not, unless the code is weaker than the text.
@@ -52,9 +55,11 @@ The repo's facts (system, contract docs, reports, code search, slices, checklist
    its sections of "Checklist". Brief: `references/reviewer-briefs.md`. Check "Where this repo breaks" first; add a
    new shape there when you find one. Models: run `../pr-protocol/scripts/aos-models.py pick security-slice`. Start
    one read per slice and `PICK|` line, with exactly its fields. Act on `NOTE|` and `GAP|` lines as the runbook says
-   (`../pr-protocol/references/models.md`). Never choose a model or harness yourself. A `GAP|` line: the owner is
-   not in your chat, so send it to the director (`OP|message-seat`) as `needs-owner`, and go on with the other
-   reads. The fan-out is done only when every read has run, or the owner approved a change for the gap ("Gaps").
+   (`../pr-protocol/references/models.md`). Never choose a model or harness yourself. A `GAP|` line: follow
+   `models.md`, "Gaps", item 1 or 2. The owner is in this chat: ask. Else hold that read, and write the `GAP|` line
+   as `needs-owner` to your handoff (and, when your brief names a director, send it there: `OP|message-seat`). Go
+   on with the other reads. The fan-out is done only when every read has run, or the owner approved a change.
+   Fewer than two `PICK|` lines: the report's Reads row says "one model", and tell the user, as for a `NOTE|`.
    As each answer arrives, write it to `<main checkout>/<state>/security-review/<date>/<slice>-<model>.md` (outside
    git): slice, model, answer. After a compaction, read those files first. Join each slice's answers.
 4. **Read the hottest code yourself,** whole files: the newest security-sensitive code and the lead's list in
@@ -67,18 +72,20 @@ The repo's facts (system, contract docs, reports, code search, slices, checklist
 7. **Merge** into one list, most severe first: severity, service, `file:line`, impact, evidence, fix, and which
    slice and model found it. Settle every duplicate and every disagreement between models in words. Then "checked
    and sound" with `file:line`, then "not reviewed". Write the draft report.
-8. **Check the draft** once, with a second read: one fresh read (`OP|start-read`) on the first `PICK|` line of a new
-   `pick security-slice`. Brief: the draft report, the pinned commit, and "check each finding's path and severity
-   against the code, and name what the draft missed in the code it cites; at most 600 words". Settle each point it
-   raises in the draft, in words.
+8. **Check the draft** once, with a second read: one fresh read (`OP|start-read`) from a new
+   `pick security-slice`, on its first `PICK|` line whose model differs from your own; with none, its first line.
+   Brief: "Read-only: change no files, post nothing."; the draft report; the pinned commit; and "check each
+   finding's path and severity against the code, and name what the draft missed in the code it cites; at most 600
+   words". Settle each point it raises in the draft, in words.
 9. **Compare:** fill "since last review" (`references/report-template.md` § Compare).
 10. **File** per `docs/agents/pr-issues.md`. Search open issues first; add evidence to an existing one instead of a
    twin. High or critical: its own issue, at one of the top two priorities in `AOS_PRIORITIES`. Low findings of one
    area: one batch issue. Info: report only, unless the fix is one line. Put the issue number beside each finding.
    Ids never change (`references/report-template.md`, Ids).
 11. **PR:** one docs-only PR, `Closes #<review issue>`, plus what `docs/DEVELOPMENT.md`, "Versions" asks. Mark it
-    ready; a lane reviews and merges it. Send the director the PR and the counts (c/h/m/l/i) (`OP|message-seat`),
-    as your brief words it. Then stop.
+    ready; a lane reviews and merges it. Report the PR and the counts (c/h/m/l/i): to the director
+    (`OP|message-seat`, as your brief words it) when your brief names one, else to the owner in this chat. Then
+    stop.
 
 ## Severity
 

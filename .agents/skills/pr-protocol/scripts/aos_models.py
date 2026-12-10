@@ -50,9 +50,12 @@ ROLES: dict[str, tuple[str, str]] = {
     "merger": ("seat", "pr-merger"),
 }
 BUILTIN_ENTRY = {"models": ["@top"], "need": "first", "effort": "medium"}
-# A role whose built-in entry differs from "*": the design council reads on every top-tier model the harness can run,
-# so a three-member gate gets independent models by default (#91). Effort high or lower: never xhigh.
-BUILTIN_ROLES = {"council": {"models": ["@top"], "need": "all", "effort": "high"}}
+# Roles whose built-in entry differs from "*": the design council and the security slices read on every top-tier model
+# the harness can run, so their independent reads get more than one model by default (#91). Effort high: never xhigh.
+BUILTIN_ROLES = {
+    "council": {"models": ["@top"], "need": "all", "effort": "high"},
+    "security-slice": {"models": ["@top"], "need": "all", "effort": "high"},
+}
 BUILTIN = {"schema": SCHEMA, "allowProxy": False, "roles": {"*": BUILTIN_ENTRY, **BUILTIN_ROLES}}
 NEEDS = ("first", "all")
 EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max")

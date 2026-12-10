@@ -11,7 +11,7 @@ File: `<YYYY-MM-DD>-<scope>.md` (UTC review day) in the reports directory (`docs
 | --------------- | --------------------------------------------------------------------- |
 | Date            | <YYYY-MM-DD>                                                          |
 | Commit          | `<full sha>` (origin/main)                                            |
-| Reads           | lead `<model id>`; slices on `<model id>`, `<model id>`                |
+| Reads           | lead `<model id>`; slices on `<model id>`, `<model id>` (or "one model") |
 | Scope           | <the modules or packages, by name>                                    |
 | Weighted        | <what landed since the last review>                                   |
 | Method          | <code reading / tests run / live checks>                              |

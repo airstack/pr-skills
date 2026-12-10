@@ -390,6 +390,30 @@ def test_the_gate_sets_the_council_size_and_pick_its_models():
     assert aos_models.role_entry(None, "council") == {"models": ["@top"], "need": "all", "effort": "high"}
 
 
+def test_the_security_lead_needs_no_director_and_flags_one_model():
+    text = " ".join((SKILLS / "pr-security-review" / "SKILL.md").read_text(encoding="utf-8").split())
+    assert "Send a director a message (`OP|message-seat`) only when your brief names its thread" in text
+    assert "follow `models.md`, \"Gaps\", item 1 or 2" in text
+    assert "Fewer than two `PICK|` lines: the report's Reads row says \"one model\", and tell the user" in text
+    assert "first `PICK|` line whose model differs from your own; with none, its first line" in text
+    assert aos_models.role_entry(None, "security-slice") == {"models": ["@top"], "need": "all", "effort": "high"}
+
+
+READ_BRIEFS = ("pr-review-owner/review-subagent-prompt.md", "pr-security-review/references/reviewer-briefs.md",
+               "pr-security-review/SKILL.md", "pr-director/references/readers.md", "pr-director/references/seats.md")
+
+
+@pytest.mark.parametrize("path", READ_BRIEFS)
+def test_every_read_brief_says_read_only(path):
+    # T3's delegate_task has no read-only flag: the brief text carries it (#91).
+    assert "Read-only: change no files, post nothing" in " ".join((SKILLS / path).read_text(encoding="utf-8").split())
+
+
+def test_t3_says_read_only_comes_from_the_brief():
+    _, t3 = aos_protocol.sections(RUNTIME / "t3.md")
+    assert "no read-only flag: read-only comes from the brief text" in " ".join(t3["start-read"].split())
+
+
 def test_each_review_read_has_its_own_tree():
     # Two review reads (need: all) never share a tree, and only the first may fix in-round (#91).
     text = " ".join((SKILLS / "pr-review-owner" / "review-subagent-prompt.md").read_text(encoding="utf-8").split())
