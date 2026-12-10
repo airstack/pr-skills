@@ -59,6 +59,8 @@ def test_the_runbooks_state_each_rule():
         assert rule in wait, rule
     for name in ("generic.md", "claude.md"):
         assert "Never start a command with `sleep`" in _section(name, "wait"), name
+    # #72, #89: every role reads the sleep rule, whatever its runbook holds.
+    assert "Never start a command with `sleep`" in CORE.read_text()
     send = _section("t3.md", "message-seat")
     assert "`mode: steer`" in send and "thread_not_sendable" in send
 

@@ -112,8 +112,8 @@ def runbook(skill: str, harness: str, t3: bool, protocol: Path = PROTOCOL) -> st
         return None
     rt = protocol / "runtime"
     layers = ([sections(rt / "t3.md")] if t3 else []) + [sections(rt / f"{harness}.md"), sections(rt / "generic.md")]
-    # Every intro applies: the base first, then the harness, then T3.
-    intro = [i for i, _ in reversed(layers) if i]
+    # The harness's intro replaces generic.md's; T3's adds to it.
+    intro = [i for i in (layers[-2][0] or layers[-1][0], layers[0][0] if t3 else "") if i]
     body = [
         f"# Runbook: {name} · harness={harness} · t3={'yes' if t3 else 'no'}",
         "",

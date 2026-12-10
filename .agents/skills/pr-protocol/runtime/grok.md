@@ -2,6 +2,8 @@
 
 Grok Build's `Task` tool starts a subagent. It takes a `model` slug with the
 effort in it (for example `grok-4.7-low`), and it offers fewer models than `grok models` lists.
+Your session id and thread id: `.agents/skills/pr-protocol/scripts/aos_runtime.py session` and `… thread` print
+them, or `none`.
 
 ## OP|start-seat
 

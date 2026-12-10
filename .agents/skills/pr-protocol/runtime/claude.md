@@ -70,7 +70,7 @@ Each failed wait costs a turn at full context (#72).
 
 ## OP|compact
 
-A Claude Code session cannot send `/compact` to itself without T3. Write your handoff, end the turn, and go on:
+This session cannot compact itself: a Claude Code session cannot send `/compact` to itself without T3. Write your handoff, end the turn, and go on:
 Claude Code compacts on its own near the context limit. After it, read your handoff first.
 
 ## OP|discover

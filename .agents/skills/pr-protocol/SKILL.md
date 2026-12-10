@@ -35,14 +35,14 @@ signature is the identity.
 
 | role | skill | ops | also read, in `references/` |
 | :--- | :--- | :--- | :--- |
-| director | `pr-director` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|background`, `OP\|compact`, `OP\|settle`, `OP\|schedule` | `active-board.md`, `models.md` |
-| designer | `pr-designer` | `OP\|start-seat`, `OP\|message-seat`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `active-board.md` |
-| coordinator | `pr-coordinator` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|stop-seat`, `OP\|background`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md`, `models.md` |
+| director | `pr-director` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle`, `OP\|schedule` | `active-board.md`, `models.md` |
+| designer | `pr-designer` | `OP\|start-seat`, `OP\|message-seat`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `active-board.md` |
+| coordinator | `pr-coordinator` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|stop-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md`, `models.md` |
 | implementer | `pr-implementer` | `OP\|compact` | `tags.md` |
 | review owner | `pr-review-owner` | `OP\|start-read`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|settle` | `lifecycle.md`, `tags.md` |
 | review subagent | `pr-review-subagent` | none | none |
 | merger | `pr-merger` | `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle` | none |
-| issue seat | `pr-work-on-issue` | `OP\|start-seat`, `OP\|message-seat`, `OP\|background`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md`, `models.md` |
+| issue seat | `pr-work-on-issue` | `OP\|start-seat`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md`, `models.md` |
 | repo setup | `pr-setup` | `OP\|link-pr` | `models.md` |
 | machine setup | `pr-setup-machine` | `OP\|discover`, `OP\|smoke-test` | `models.md` |
 
@@ -70,9 +70,9 @@ list | head -1`). Every seat reads the skills, the scripts and `<state>/` there.
 4. On either line, tell the director once (or the owner, with no director). Never clean it yourself: a file can be
    another seat's work.
 5. With T3's auto-pull on (`defaultAutoPull`), T3 runs `git pull --ff-only` there when the tree is clean, on the
-   default branch and behind its upstream: after each merge. A pull can fail
-   after it writes the files and before it moves `HEAD`: the merge's files then show as uncommitted
-   (`matches=origin/main`), T3 stops its pulls, and seats read old skills and scripts there.
+   default branch and behind its upstream: after each merge. A pull can fail after it writes the files and before it
+   moves `HEAD`: the files then show as uncommitted (`matches=origin/main`), T3 stops its pulls, and seats read old
+   skills and scripts there.
 
 ## Seat briefs
 
@@ -84,6 +84,8 @@ repo policy doc to read first (`docs/agents/testing.md` for a suite run). Your r
 
 ## Script lines
 
+- Never start a command with `sleep` (`sleep 60; gh pr checks`): the harness can block it, and each failed wait costs
+  a turn at full context (#72). To wait for a condition, loop on the check: `until <check>; do sleep 5; done`.
 - Export each role variable (`AOS_AGENT`, `AOS_SKILL`) in every shell call that needs it.
 - A wrapper on `PATH` (a `uv` shim, a spinner) can print a carriage return on stderr ahead of a script's first line.
   Trim each line before you match it, and decide by the exit code where the script gives one.
@@ -91,11 +93,10 @@ repo policy doc to read first (`docs/agents/testing.md` for a suite run). Your r
 
 ## Compaction
 
-A seat compacts at a safe point after a seat notice (the end of a wake, between steps), never mid-merge, mid-dispatch
-or mid-test-run, as your runbook says (#75). Repo rules: `docs/agents/pr-seats.md`, "Compaction". Write your handoff
-first; your skill's "Context" step may say to hand off instead. After a compaction, do not load your skill again: the
-harness keeps its text (#81). Run `scripts/aos-read-protocol.py <role>` again and read what it lists. No seat
-compacts another.
+A seat compacts at a safe point after a seat notice (end of a wake, between steps; never mid-merge, mid-dispatch or
+mid-test-run), as your runbook says (#75). Repo rules: `docs/agents/pr-seats.md`, "Compaction". Write your handoff
+first; your skill's "Context" step may say to hand off instead. After it, do not load your skill again (#81): run
+`scripts/aos-read-protocol.py <role>` and read what it lists. No seat compacts another.
 
 ## The PR plan
 
@@ -123,9 +124,8 @@ Review depth: <the review class, and its row in the depth table>
 e.g. rev-b42[pr-review-owner|opus:medium]@jmac23-3
 ```
 
-Mint it as your role skill says. `<model>` is a model id or catalog alias, with no space or `]` (as `pick` names it,
-`references/models.md`). It records who posted and grants no authority. Export it as `AOS_AGENT`, and the skill
-name as `AOS_SKILL`, in each shell call that posts.
+Mint it as your role skill says; `<model>` is the id `pick` named, never a space or `]` (`references/models.md`). It
+records who posted and grants no authority. Export it as `AOS_AGENT`, and the skill as `AOS_SKILL`, in each shell call.
 
 ## Posting a tag
 

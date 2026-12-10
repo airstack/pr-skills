@@ -46,7 +46,7 @@ read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
      form: return the comment text and post nothing. Then stop. The director sends its review to your thread.
    - **Run by the owner (no director):** hold through an independent review. Spec form: open the spec PR
      (step 4), run `gh pr ready <pr>`, and tell the owner that a review owner must claim it (`pr-review-owner`).
-     Watch it (`OP|watch-pr`). Comment form: show the owner the comment
+     Watch it (`OP|watch-pr`). To wait on a watch that runs in the background: `OP|wait`. Comment form: show the owner the comment
      text; the owner reviews it. When the owner names another reviewer, use that one.
 3. **Fold in the review.** Change the draft for each point you accept. Give each point you reject a reason. Run by
    the owner: push each fix to the spec PR and answer each finding until the reviewer signs off.
