@@ -429,3 +429,13 @@ def test_the_setup_skills_and_reads_never_stop(tmp_path, role):
     setup_state(root, state, "missing-machine")
     out = run(SETUP, root, state, "check", "--role", role)
     assert (out.returncode, out.stdout) == (0, f"SETUP|missing-machine|go|{role} goes on\n")
+
+
+def test_the_defaults_come_from_the_named_env_file(fx, tmp_path):
+    root, state = fx
+    named = tmp_path / "named.env"
+    named.write_text('AOS_QUOTA_RETRY="3h"\nAOS_APPROVAL_UNTIL="5h"\n')
+    run(MODELS, root, state, "mark-failed", "grok", OPUS, "--class", "quota", "--reason", "x",
+        AOS_PR_SKILLS_ENV=str(named))  # fmt: skip
+    rec = json.loads((state / "models" / "working.json").read_text())["failed"][0]
+    assert iso(timedelta(minutes=170)) < rec["until"] < iso(timedelta(minutes=190))
