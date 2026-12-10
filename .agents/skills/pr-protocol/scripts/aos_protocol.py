@@ -36,6 +36,9 @@ OPS = (
 )
 OP_USE = re.compile(r"OP\\?\|([a-z][a-z-]*)")
 SECTION = re.compile(r"^## OP\|([a-z][a-z-]*)[ \t]*$", re.M)
+# A t3.md section that ends with this line adds to the harness's section (or generic.md's) instead of replacing it:
+# the T3 text first, then the harness's (#91).
+THEN_HARNESS = "<!-- then: harness -->"
 # A role a runtime cannot serve, and why: (role skill, needs T3).
 NEEDS_T3 = ("pr-director",)
 # The runtime files write this where the loader puts the role's name.
@@ -123,9 +126,12 @@ def runbook(skill: str, harness: str, t3: bool, protocol: Path = PROTOCOL) -> st
     for part in intro:
         body += ["", part]
     for op in ops:
-        text = next((s[op] for _, s in layers if op in s), None)
-        if text is None:
+        found = [s[op] for _, s in layers if op in s]
+        if not found:
             raise LookupError(f"runtime/generic.md has no section OP|{op}")
+        text = found[0]
+        if text.endswith(THEN_HARNESS):
+            text = "\n\n".join([text.removesuffix(THEN_HARNESS).rstrip(), *found[1:2]])
         body += ["", f"## OP|{op}", "", text.replace(ROLE_SLOT, name)]
     out = "\n".join(body).rstrip() + "\n"
     return f"{out}\nRUNBOOK|end|{name}|{digest(out)}\n"

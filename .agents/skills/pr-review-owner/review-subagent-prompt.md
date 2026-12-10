@@ -8,16 +8,23 @@ Before round 1:
 1. Generate [BRIEF_FILE] and [DIFF_FILE] (pr-review-owner, Stage 2 step 1).
 2. Generate [ISSUE_FILE] with `../pr-protocol/scripts/issue-brief.sh <n>` (`<n>` = the PR's `Closes #N`). Fix rounds
    reuse it.
-3. Make [REVIEWER_WORKTREE]: a detached tree `rev-<pr>-r<n>` at [HEAD_SHA] ({{AOS_DOC_WORKTREES}}).
+3. Make [REVIEWER_WORKTREE], one per read: a detached tree `rev-<pr>-r<n>-<k>` at [HEAD_SHA], where `<k>` is the
+   read's `PICK|` line (1, 2, …) ({{AOS_DOC_WORKTREES}}). Two reads never share a tree.
 4. Fill [SKILL_FILE] with this machine's pr-review-subagent SKILL.md path.
+5. Fill [PICK]: run `../pr-protocol/scripts/aos-models.py pick review-reader --pr [N]`. Start one read per `PICK|`
+   line, with exactly its fields, as your runbook's `OP|start-read` says. Act on `NOTE|` and `GAP|` lines as the
+   runbook says (`../pr-protocol/references/models.md`). Never choose a model or harness yourself. Several `PICK|`
+   lines: each read gets the same block with its own tree. Only the read on the first `PICK|` line may fix the
+   trivial class; every other read's block ends with "Read-only: change no files, post nothing; return a trivial
+   defect as a NON-BLOCKING finding." Join their answers and post once. A `GAP|` line: that read waits ("Gaps"), and the round
+   is not done until it has run or the owner approves a change.
 
 ## Dispatch — round 1
 
 ```
 Start a read (`OP|start-read`):
   description: "Review PR [N] round [R]"
-  model: [MODEL — REQUIRED; an omitted model silently inherits the session's]
-  effort: [EFFORT — REQUIRED: {{AOS_DOC_PR_SEATS}}, "Models and effort"]
+  route: [PICK — REQUIRED: the fields of one `PICK|` line from `pick review-reader --pr [N]`]
   prompt: |
     You are pr-review-subagent. Read your skill first and follow it:
     [SKILL_FILE]. One round, then return.
@@ -50,14 +57,13 @@ Start a read (`OP|start-read`):
 
 ## Cold read — the last round, when the prescope names one
 
-A fresh dispatch, never a resume. [DIFF_FILE] from `review-package.sh <pr>` (no `--since`) at the last fix round's
-head; round-1 [ISSUE_FILE]; its own detached tree `rev-<pr>-cold` at [HEAD_SHA].
+A fresh dispatch from a new `pick`, never a resume. [DIFF_FILE] from `review-package.sh <pr>` (no `--since`) at the
+last fix round's head; round-1 [ISSUE_FILE]; for each read, its own detached tree `rev-<pr>-cold-<k>` at [HEAD_SHA].
 
 ```
 Start a read (`OP|start-read`):
   description: "Cold read PR [N]"
-  model: [MODEL — REQUIRED; an omitted model silently inherits the session's]
-  effort: [EFFORT — REQUIRED: {{AOS_DOC_PR_SEATS}}, "Models and effort"]
+  route: [PICK — REQUIRED: the fields of one `PICK|` line from `pick review-reader --pr [N]`]
   prompt: |
     You are pr-review-subagent. Read your skill first and follow it:
     [SKILL_FILE]. One round, then return.
@@ -77,16 +83,17 @@ Start a read (`OP|start-read`):
     ({{AOS_DOC_TESTING}}, "Scratchpad"). Mutation runs through the
     mutation tool ({{AOS_DOC_TESTING}}, "Coverage").
 
-    Read-only: commit nothing; return a trivial defect as a NON-BLOCKING
-    finding. Do not post to the PR. Before you return, remove your tree
+    Read-only: change no files, post nothing; return a trivial defect as
+    a NON-BLOCKING finding. Do not post to the PR. Before you return, remove your tree
     (your skill, "Remove your tree"). Then stay available: I resume you to
     read the fix of a BLOCKS.
 ```
 
 ## Resume — every round after the first
 
-Resume the id the dispatch returned; never dispatch again (exceptions: pr-review-owner Stage 2 step 3's fresh reader,
-and Cold read). Reply handling: pr-review-owner, Stage 2 step 3.
+Resume each id the dispatch returned (one per `PICK|` line), each in its own tree; never dispatch again
+(exceptions: pr-review-owner Stage 2 step 3's fresh reader, and Cold read). Reply handling: pr-review-owner, Stage 2
+step 3.
 
 ```
 Resume the read (`OP|start-read`, resume):

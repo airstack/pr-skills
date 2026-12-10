@@ -1,14 +1,10 @@
 # Security review policy
 
 This file holds the repo's facts for a security review (pr-security-review).
-The reviewers read it before each review. A rule here replaces the skill's
+The security lead reads it before each review. A rule here replaces the skill's
 default. A section that says "None: skip this step." keeps the skill's default.
 
 ## The system
-
-None: skip this step.
-
-## Reviewers
 
 None: skip this step.
 

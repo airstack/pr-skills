@@ -76,10 +76,11 @@ area, never a signed-off one. When a follow-up joins an open PR, write its plan 
 3. Post `action=assign` naming implementer and review owner.
 4. Dispatch the implementer with `pr-implementer-prompt.md` (beside this skill), placeholders filled:
    `OP|start-seat`, in a worktree of its own, as for review owners and the merger.
-   Model and harness, for every seat you start (role key `implementer`, `review-owner` or `merger`): run
-   `../pr-protocol/scripts/aos-models.py pick <role key> --pr <p>`. Start one agent per `PICK|` line, with exactly
-   its fields. Act on `NOTE|` and `GAP|` lines as the runbook says (`../pr-protocol/references/models.md`). Never
-   choose a model or harness yourself. Fix a weak brief; do not raise the effort.
+   Model and harness, for every seat you start (role key `implementer`, `review-owner` or `merger`) and every
+   reader you start (`review-reader`): run `../pr-protocol/scripts/aos-models.py pick <role key> --pr <p>`. Start one
+   agent per `PICK|` line, with exactly its fields. Act on `NOTE|` and `GAP|` lines as the runbook says
+   (`../pr-protocol/references/models.md`). Never choose a model or harness yourself. Fix a weak brief; do not raise
+   the effort.
 5. Implementers: one per draft PR, with no cap. Two drafts whose intended files overlap (step 2.1) build one after
    the other, or as a stack; once both have commits, `../pr-protocol/scripts/collision-matrix.sh <pr>...` shows
    the real overlap. At the first 429, drop to three building for the rest of the sitting (Setup step 4). While
@@ -102,7 +103,7 @@ Act ONLY on flags.
 | `SPLIT-ASK` | re-triage; close or split the draft. Post the ruling as a tagged act (`aos-tag.sh`): that clears the flag |
 | `QUESTION` | answer the newest comment (`comments \| tail -1`): a ruling (Rulings), or resume the seat that can and name it in one thread line. Stands until a newer comment |
 | `RESOLVED` | a RESOLUTION VERIFY (pr-review-owner: Resolution verify), never a fresh round: resume the PR's last owner with the signoff head and the merged head. A fresh owner only when that seat is gone, briefed for the verify alone, no prescope |
-| `REVIEW` | a fresh review owner for the PR (`OP\|start-seat`; model from `pick review-owner`, Stage 1 step 4), at once (Setup step 4). Brief: the review class from the PR's paths (`gh pr diff <pr> --name-only`; {{AOS_DOC_PR_REVIEW}}, "Review classes"; priority only decides the light row); the PR body's `Review depth:` line (a security PR's per-PR reads and cold read are yours to write there: "Review depth"); "batched PR: one scope per issue" for a batch; and whether it meets the cold-read bar (`../pr-review-owner/references/cold-read.md`, "The bar"). A stack gets ONE owner, at its top PR, briefed with every PR; lower PRs wait. Readers you dispatch yourself (post-landing, whole-series) run on pr-review-subagent (`OP\|start-read`) |
+| `REVIEW` | a fresh review owner for the PR (`OP\|start-seat`; model from `pick review-owner`, Stage 1 step 4), at once (Setup step 4). Brief: the review class from the PR's paths (`gh pr diff <pr> --name-only`; {{AOS_DOC_PR_REVIEW}}, "Review classes"; priority only decides the light row); the PR body's `Review depth:` line (a security PR's per-PR reads and cold read are yours to write there: "Review depth"); "batched PR: one scope per issue" for a batch; and whether it meets the cold-read bar (`../pr-review-owner/references/cold-read.md`, "The bar"). A stack gets ONE owner, at its top PR, briefed with every PR; lower PRs wait. Readers you dispatch yourself (post-landing, whole-series) run on pr-review-subagent (`OP\|start-read`; model from `../pr-protocol/scripts/aos-models.py pick review-reader --pr <p>`, Stage 1 step 4) |
 | `NOSTART` | the draft has only its opener commit after 45 minutes. Read the seat's thread once (`OP\|message-seat`, "Read a seat"). Never started, or dead: stop it, then "Re-dispatch" below. Working unpushed: tell it to push (pr-implementer, Build step 4) |
 | `QUIET` / `WIP` | nothing |
 | `PRIMARY\|DIRTY` or `PRIMARY\|NODE_MODULES` (a line, not a PR flag) | tell the director once (no director: the owner), with the line. Never clean it (pr-protocol, "The primary checkout"). `PRIMARY\|CLEAN` ends it |

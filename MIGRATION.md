@@ -33,6 +33,9 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
   `/pr-setup`. Then delete that section. (#91)
 - manual: a director's `readers:` state line drops its model and effort parts. It keeps purpose and keep/fresh. (#91)
 - manual: for two-vendor security reviews, set `security-slice` to one model per vendor with `need: all`. The
-  pr-security doc "Reviewers" section is no longer read. (#91)
+  pr-security doc "Reviewers" section is no longer read: delete it. (#91)
+- manual: a repo whose `config.json` has no `council` or `security-slice` entry and no `"*"` gets new built-in
+  entries for them. Each machine already set up then shows `SETUP|policy-changed` once: run `/pr-setup-machine`
+  again to clear it. (#91)
 - manual: run `/pr-setup`. After its policy PR merges, run `/pr-setup-machine` on each machine. Until then the loader
   prints `SETUP|missing-policy`, and `pick` uses the built-in policy. (#90)

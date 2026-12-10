@@ -1219,6 +1219,8 @@ def test_title_names_the_role_and_the_subject(world):
         "TITLE|mode=template|PR Coordinator: Lane: Ui-Kit"]
     assert lines(world.run("title", "designer", "--issue", "42"), "TITLE") == [
         "TITLE|mode=template|PR Designer: #42 Design: grant narrowing"]
+    assert lines(world.run("title", "security", "--issue", "42"), "TITLE") == [
+        "TITLE|mode=template|PR Security Review: #42 Design: grant narrowing"]  # the security lead (#91)
     title = lines(world.run("title", "adopter", "--pr", "7"), "TITLE")[0].split("|", 2)[2]
     assert title.startswith("PR Adopter: #7 xxx") and title.endswith("…") and len(title) == 60
 
@@ -1234,6 +1236,8 @@ def test_a_title_with_a_pipe_or_semicolon_stays_one_field(world):
 def test_title_refuses_a_missing_subject(world):
     proc = world.run("title", "designer")
     assert proc.returncode == 1 and lines(proc, "TITLE-REFUSED") == ["TITLE-REFUSED|designer needs --issue"]
+    proc = world.run("title", "security")
+    assert proc.returncode == 1 and lines(proc, "TITLE-REFUSED") == ["TITLE-REFUSED|security needs --issue"]
 
 
 @pytest.mark.parametrize("mode,code", [("generate", 0), ("haiku", 2)])

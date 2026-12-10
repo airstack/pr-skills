@@ -1,7 +1,7 @@
 # Seats, designs, the state file, the watch
 
 Contents: The state file · The watch · The dead-man's switch · A fresh session · Launch templates · Dead
-seats · Designs.
+seats · Designs · Security review.
 
 ## The state file
 
@@ -25,6 +25,7 @@ wakes: <wakes in this session>
 readers: <the profiles: readers.md, "The profiles">
 kept: <profile> <agentId> <ISO time of last use> <uses>; ...
 designers: #<issue> <task id> <thread id> <ISO time> <drafting|council|folding>; ...
+security: #<issue> <task id> <thread id> <ISO time>; ...
 launched: <title> <thread id> <ISO time> [regen] [done]; ...
 woken: <lane or #pr> <ISO time>; ...
 adopted: #<pr> <thread id> <ISO time>; ...
@@ -135,17 +136,25 @@ A designer is your child seat (`OP|start-seat`): no launch template, no
    runbook says), title from `board.py title designer --issue <n>` (everything after the second `|`). Brief: "Use the pr-designer
    skill on issue #<n> as the director's child seat. Board: #<b>. Model: <model>, effort <effort>. Return the draft
    and stop." Record its task id and thread id under `designers:` as `drafting`.
-2. **Council or not.** On the draft, decide the council and its size:
+2. **Council or not.** On the draft, decide the gate size:
    - None: a small change, or one the record already settled. Review the draft yourself.
    - One member: one contract or gate.
    - Three members: a new surface, a contract change, a security gate, or a spec PR.
-3. **Council.** Send the draft to read-only council reads (`OP|start-read`), all at once, each on a
-   different model the harness offers, effort `high` or lower (never `xhigh`). Same brief for each: the
-   draft; the gates and contracts it crosses; "grep each new name across the source and the contracts for
-   meanings it already has"; and "accept, change, or reject the recommendation, and why? Could any name or
-   shape change meaning later?". Record `council`. One member: its answer is the review. Three: two that agree
-   are the decision. No majority: send the designer back to revise once, and rerun. Still none: **For the
-   owner**.
+3. **Council.** Run `../pr-protocol/scripts/aos-models.py pick council`: the policy sets the models, never the size.
+   Act on `NOTE|` and `GAP|` lines as the runbook says (`../pr-protocol/references/models.md`). Never choose a model
+   or harness yourself.
+   - **Size** = the gate size or the number of `PICK|` lines, whichever is larger. Members take the `PICK|` lines in
+     order; with fewer lines than the size, start again at the first line. A line used twice is a second,
+     independent read on that route. A `GAP|` line is held ("Gaps"): the council is done only when it has run, or
+     the owner approved a change.
+   - Send the draft to each member, a read-only council read (`OP|start-read`), all at once, with exactly its
+     line's fields (the built-in council effort is `high`). Same brief for each: "Read-only: change no files, post
+     nothing."; the draft; the gates and contracts it crosses; "grep each new name across the source and the contracts for meanings it already has"; and
+     "accept, change, or reject the recommendation, and why? Could any name or shape change meaning later?".
+     Record `council`.
+   - **Vote.** One member: its answer is the review. Three: two that agree are the decision. More than three: a
+     majority decides. No decision: send the designer back to revise once, and rerun. Still none: **For the
+     owner**.
 4. **Fold in.** Send the votes (or your review) to the designer: "Fold these in, post the decision, and post
    `design-done`." (`OP|message-seat`). Record `folding`, and the new task id when the send returns one (a send to a finished child does).
 5. **Review the record.** On `design-done`, give the record to a `check` reader, or read it yourself when
@@ -166,3 +175,21 @@ Settling seats (`OP|settle`, another seat's thread):
   `yes`: wake the seat to write it, and settle on a later wake.
 - A coordinator stays up while its lane has work; the stop rule clears it.
 - A settle the T3 settings refuse: leave the thread, note it in the Log.
+
+## Security review
+
+A security review issue (the owner asks for one, or it is due) gets one security lead (#91). It is your child
+seat, like a designer: no `launched:` entry, no settle.
+
+1. **Launch** a child seat (`OP|start-seat`): role review, in a worktree of its own, on the route
+   `../pr-protocol/scripts/aos-models.py pick security-lead` prints (the seat on its `PICK|` line; `NOTE|` and
+   `GAP|` as the runbook says), title from `board.py title security --issue <n>` (everything after the second `|`).
+   Brief: `../pr-security-review/references/reviewer-briefs.md`, "The lead". Record its task id and thread id
+   under `security:`.
+2. **Gaps.** The lead sends a `GAP|` line as `needs-owner`: ask the owner when the owner is here
+   (`../pr-protocol/references/models.md`, "Gaps"), and send the lead the answer (`OP|message-seat`).
+3. **Done.** Its answer arrives as a wake: `SECURITY REVIEW DONE: PR #<m>, …`. Drop its `security:` entry. The
+   report PR is a docs PR: label it `lane:<x>` and post a `directive` to land it. Its fix issues wait for you to
+   schedule them.
+
+A dead lead ("Dead seats"): drop the entry and launch a new one on the same issue.

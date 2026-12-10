@@ -77,6 +77,66 @@ def test_a_catalog_alias_names_the_own_model(fx):
     assert lines[0].startswith("PICK|harness|kind=read|model=claude-opus-5-5|")
 
 
+@pytest.fixture
+def no_policy(tmp_path):
+    """No `config.json`: the built-in policy. The machine file holds the catalog layer for the example ids."""
+    root, state = repo(tmp_path / "repo"), tmp_path / "state"
+    m = machine(None)
+    m["catalog"] = POLICY["catalog"]
+    write(root, "config.local.json", m)
+    return root, state
+
+
+def test_the_built_in_council_reads_on_every_top_model_without_t3(no_policy):
+    # Built-in council: @top, need all, effort high (#91). Grok Build's harness runs two top-tier models.
+    assert pick(no_policy, "council", harness="grok", t3=False) == [
+        "PICK|harness|kind=read|model=example-grok|effort=high|slug=example-grok-high",
+        "PICK|harness|kind=read|model=claude-opus-5-5|effort=high|slug=opus-high",
+    ]
+
+
+def test_the_built_in_council_reads_on_every_top_model_under_t3(no_policy):
+    # @top under T3 is the own instance's top-tier models: here the Grok Build instance's three.
+    lines = pick(no_policy, "council", harness="grok")
+    picks = [ln for ln in lines if ln.startswith("PICK|")]
+    assert [ln.split("|model=")[1].split("|")[0] for ln in picks] == ["example-grok", "claude-opus-5-5", "example-gemini"]
+    assert all(ln.startswith("PICK|t3|kind=read|instance=grok|") for ln in picks), picks
+    assert "opt.reasoning_effort=high" in picks[2] and not any(ln.startswith("GAP|") for ln in lines)
+
+
+def test_the_built_in_security_slices_read_on_every_top_model(no_policy):
+    # A security review is never one model by default (#91): security-slice is built in like the council.
+    assert pick(no_policy, "security-slice", harness="grok", t3=False) == [
+        "PICK|harness|kind=read|model=example-grok|effort=high|slug=example-grok-high",
+        "PICK|harness|kind=read|model=claude-opus-5-5|effort=high|slug=opus-high",
+    ]
+
+
+def council_members(lines: list[str], gate: int) -> list[str]:
+    """pr-director seats.md, "Designs" step 3: size = max(gate, PICK| lines); members cycle the lines in order."""
+    picks = [ln for ln in lines if ln.startswith("PICK|")]
+    return [picks[i % len(picks)] for i in range(max(gate, len(picks)))]
+
+
+def test_no_config_and_a_security_gate_give_three_council_members(no_policy):
+    # Claude Code under T3: @top on its own instance is one model, so the three members cycle that one line.
+    lines = pick(no_policy, "council")
+    members = council_members(lines, gate=3)
+    assert len(members) == 3 and len(set(members)) == 1 and members[0].startswith("PICK|t3|kind=read|")
+    # Grok Build under T3 offers three top models: three members, one per line.
+    assert len(set(council_members(pick(no_policy, "council", harness="grok"), gate=3))) == 3
+
+
+def test_a_star_entry_still_sets_the_council_and_other_roles_keep_first(fx):
+    assert len(pick(fx, "council", harness="grok", t3=False)) == 2  # no "*" in the fixture: the built-in council
+    root, _ = fx
+    set_policy(root, lambda p: p["roles"].update({"*": {"models": ["claude-opus-5-5"], "need": "first",
+                                                         "effort": "high"}}))  # fmt: skip
+    assert pick(fx, "council", harness="grok", t3=False) == [
+        "PICK|harness|kind=read|model=claude-opus-5-5|effort=high|slug=opus-high"]
+    assert len([ln for ln in pick(fx, "reader", harness="grok", t3=False) if ln.startswith("PICK|")]) == 1
+
+
 def test_need_all_on_a_seat_is_first_with_a_note(fx):
     root, _ = fx
     p = set_policy(root, lambda p: p["roles"]["merger"].update(models=["claude-sonnet-5-5", OPUS], need="all"))
@@ -259,10 +319,47 @@ def test_no_machine_file_gives_pick_self(fx):
     assert lines[0] == "PICK|self|kind=seat|effort=medium" and "run /pr-setup-machine" in lines[1]
 
 
-def test_no_config_at_all_gives_pick_self_quietly(tmp_path):
+def test_no_config_at_all_on_an_unknown_harness_gives_pick_self_quietly(tmp_path):
     root = repo(tmp_path / "r")
-    out = run(MODELS, root, tmp_path / "s", "pick", "review-reader")
+    out = run(MODELS, root, tmp_path / "s", "pick", "review-reader", harness="unknown")
     assert (out.returncode, out.stdout) == (0, "PICK|self|kind=read|effort=medium\n")
+
+
+# With no machine file, @top is the shipped catalog's top-tier models of the harness's home vendor (#91).
+
+
+@pytest.mark.parametrize("t3", [True, False], ids=["t3", "no-t3"])
+@pytest.mark.parametrize("role", ["security-slice", "council"])
+def test_no_config_at_all_gives_a_need_all_read_every_home_top_model(tmp_path, role, t3):
+    root = repo(tmp_path / "r")
+    out = run(MODELS, root, tmp_path / "s", "pick", role, harness="claude", t3=t3)
+    assert out.returncode == 0 and out.stdout.splitlines() == [
+        "PICK|harness|kind=read|model=claude-fable-5-2|effort=high|slug=claude-fable-5-2",
+        "PICK|harness|kind=read|model=claude-opus-5-5|effort=high|slug=claude-opus-5-5",
+    ]
+    # The own model, when the signature names it, is PICK|self; the others stay on the harness.
+    out = run(MODELS, root, tmp_path / "s", "pick", role, harness="claude", t3=t3, agent=OWN_OPUS)
+    assert out.stdout.splitlines() == ["PICK|self|kind=read|effort=high",
+                                       "PICK|harness|kind=read|model=claude-fable-5-2|effort=high|slug=claude-fable-5-2"]
+
+
+@pytest.mark.parametrize("t3", [True, False], ids=["t3", "no-t3"])
+def test_no_config_at_all_keeps_a_need_first_read_on_the_own_model(tmp_path, t3):
+    # Only need: all fans out over @top. A need-first read stays on the session's model, known or not (cost, cache).
+    root = repo(tmp_path / "r")
+    for agent in (OWN_OPUS, ""):
+        out = run(MODELS, root, tmp_path / "s", "pick", "review-reader", t3=t3, agent=agent)
+        assert out.stdout == "PICK|self|kind=read|effort=medium\n", agent
+
+
+@pytest.mark.parametrize("t3", [True, False], ids=["t3", "no-t3"])
+def test_no_machine_file_keeps_pick_self_for_a_seat_and_a_named_model(tmp_path, t3):
+    root = repo(tmp_path / "r")
+    out = run(MODELS, root, tmp_path / "s", "pick", "review-owner", harness="claude", t3=t3)
+    assert out.stdout == "PICK|self|kind=seat|effort=medium\n"  # a seat never gets PICK|harness here
+    write(root, "config.json", POLICY)  # security-slice names its models: rule 5, PICK|self with a note
+    lines = run(MODELS, root, tmp_path / "s", "pick", "security-slice", harness="claude", t3=t3).stdout.splitlines()
+    assert lines[0] == "PICK|self|kind=read|effort=high" and "run /pr-setup-machine" in lines[1]
 
 
 @pytest.mark.parametrize("text", ["{not json", '{"schema": 9, "roles": {}}', '{"roles": {}}', "[]",

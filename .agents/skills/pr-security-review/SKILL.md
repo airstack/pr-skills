@@ -2,14 +2,22 @@
 name: pr-security-review
 description: >
   Use when asked to run a security review of the repo's code (weekly,
-  end-of-arc, or scheduled): two independent reviewers, one merged report,
-  a compare with the last report, one issue per fix. Not for one PR's
+  end-of-arc, or scheduled): one lead, slice reads on each model the
+  policy lists, one merged report, a compare with the last report, one
+  issue per fix. Not for one PR's
   diff: that is pr-review-subagent or /security-review.
 ---
 
 # Security review
 
 ## Overview
+
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-security-review` and read each file it lists,
+whole: pr-protocol's SKILL.md, `models.md` and your runbook. Scripts: `../pr-protocol/scripts/`.
+
+**Signature:** mint `sec-<YYYY-MM-DD>-<host>[pr-security-review|<model>:<effort>]@<machine>`, with the model and
+effort your brief names. Export it as `AOS_AGENT`, and `AOS_SKILL=pr-security-review`, in each shell call that
+posts or runs `aos-models.py pick`.
 
 A read-only review of the code at one pinned commit. It ends with:
 
@@ -18,7 +26,7 @@ A read-only review of the code at one pinned commit. It ends with:
    label ({{AOS_DOC_PR_SECURITY}}, "Reports"). No `ready` or `lane:*` label: the director schedules.
 3. One docs-only PR with the report (and any change to this skill).
 
-The repo's facts (system, reviewers, contract docs, reports, code search, slices, checklist, usual breaks) are in
+The repo's facts (system, contract docs, reports, code search, slices, checklist, usual breaks) are in
 {{AOS_DOC_PR_SECURITY}}. The newest report is the baseline.
 
 ## Rules
@@ -26,9 +34,13 @@ The repo's facts (system, reviewers, contract docs, reports, code search, slices
 - **Pin** `origin/main`'s SHA after a fetch, in every brief and the report. Findings cite `file:line` at it.
 - **Read only.** No code change, call to a live deployment, or full test gate. One package's suite to prove a
   finding is allowed ({{AOS_DOC_TESTING}}, "Which command").
-- **Two independent reviewers:** two models ({{AOS_DOC_PR_SECURITY}}, "Reviewers"), own thread and worktree,
-  same brief (`references/reviewer-briefs.md`). Each writes to
-  `<main checkout>/<state>/security-review/<date>/<model>.md` and reads the other's only after the director says both are done.
+- **One lead, independent reads** (#91): one lead seat, started from `aos-models.py pick security-lead` (by the
+  director, `references/reviewer-briefs.md`, or by the owner). The lead runs each slice on every model
+  `pick security-slice` prints: by default every top-tier model the harness can run; for a two-vendor review the
+  repo's policy lists one model per vendor with `need: all` (`/pr-setup`). The reads never see each other's answers.
+  The lead joins them and posts once.
+- **A director only when the brief names one.** Send a director a message (`OP|message-seat`) only when your brief
+  names its thread. Else report to the owner in this chat.
 - **A finding has a path:** attacker, what they send, what they get. No path: "checked and sound", or drop it.
 - **The docs are the contract** ({{AOS_DOC_PR_SECURITY}}, "Contract docs"). A promise the code breaks is a
   finding. An accepted residual written there is not, unless the code is weaker than the text.
@@ -39,27 +51,41 @@ The repo's facts (system, reviewers, contract docs, reports, code search, slices
    (`gh issue list --label <the security label> --state open`).
 2. **Find what is new:** `git log --oneline <last report's commit>..HEAD` and the specs it names. Weight it most;
    say what you weighted.
-3. **Fan out:** one read-only subagent per slice ({{AOS_DOC_PR_SECURITY}}, "Slices"), in one message, each on
+3. **Fan out:** one read (`OP|start-read`) per slice ({{AOS_DOC_PR_SECURITY}}, "Slices"), all at once, each on
    its sections of "Checklist". Brief: `references/reviewer-briefs.md`. Check "Where this repo breaks" first; add a
-   new shape there when you find one.
+   new shape there when you find one. Models: run `../pr-protocol/scripts/aos-models.py pick security-slice`. Start
+   one read per slice and `PICK|` line, with exactly its fields. Act on `NOTE|` and `GAP|` lines as the runbook says
+   (`../pr-protocol/references/models.md`). Never choose a model or harness yourself. A `GAP|` line: follow
+   `models.md`, "Gaps", item 1 or 2. The owner is in this chat: ask. Else hold that read, and write the `GAP|` line
+   as `needs-owner` to your handoff (and, when your brief names a director, send it there: `OP|message-seat`). Go
+   on with the other reads. The fan-out is done only when every read has run, or the owner approved a change.
+   Fewer than two `PICK|` lines: the report's Reads row says "one model", and tell the user, as for a `NOTE|`.
+   As each answer arrives, write it to `<main checkout>/<state>/security-review/<date>/<slice>-<model>.md` (outside
+   git): slice, model, answer. After a compaction, read those files first. Join each slice's answers.
 4. **Read the hottest code yourself,** whole files: the newest security-sensitive code and the lead's list in
    "Slices".
-5. **Second wave** for the gaps that matter. Give it the code and the checklist, not your hypothesis.
+5. **Second wave** for the coverage gaps that matter, started as in step 3. Give it the code and the checklist, not
+   your hypothesis.
 6. **Verify and rate.** Re-read the code for every medium-or-higher subagent finding; say which you did not. Rate
-   with "Severity". De-duplicate; two slices finding one defect raises confidence.
-7. **Write your file.** Findings `<letter>-n` ({{AOS_DOC_PR_SECURITY}}, "Reviewers"), most severe first:
-   severity, service, `file:line`, impact, evidence, fix. Then "checked and sound" with `file:line`, then "not
-   reviewed". Send the director the counts. Wait.
-8. **Merge** (one reviewer, after the director's go). One list; mark who found each (`A-3`, `B-7`, or both). Settle
-   every duplicate and disagreement in words. Re-check in the code a finding only one reviewer has.
+   with "Severity". De-duplicate; two slices or two models finding one defect raises confidence. Re-check in the
+   code a finding only one model has.
+7. **Merge** into one list, most severe first: severity, service, `file:line`, impact, evidence, fix, and which
+   slice and model found it. Settle every duplicate and every disagreement between models in words. Then "checked
+   and sound" with `file:line`, then "not reviewed". Write the draft report.
+8. **Check the draft** once, with a second read: one fresh read (`OP|start-read`) from a new
+   `pick security-slice`, on its first `PICK|` line whose model differs from your own; with none, its first line.
+   Brief: "Read-only: change no files, post nothing."; the draft report; the pinned commit; and "check each
+   finding's path and severity against the code, and name what the draft missed in the code it cites; at most 600
+   words". Settle each point it raises in the draft, in words.
 9. **Compare:** fill "since last review" (`references/report-template.md` § Compare).
 10. **File** per {{AOS_DOC_PR_ISSUES}}. Search open issues first; add evidence to an existing one instead of a
-    twin. High or critical: its own issue, at one of the top two priorities in `AOS_PRIORITIES`. Low findings of one
-    area: one batch issue. Info: report
-    only, unless the fix is one line. Put the issue number beside each finding. Ids never change
-    (`references/report-template.md`, Ids).
+   twin. High or critical: its own issue, at one of the top two priorities in `AOS_PRIORITIES`. Low findings of one
+   area: one batch issue. Info: report only, unless the fix is one line. Put the issue number beside each finding.
+   Ids never change (`references/report-template.md`, Ids).
 11. **PR:** one docs-only PR, `Closes #<review issue>`, plus what {{AOS_DOC_VERSIONS}} asks. Mark it
-    ready; a lane reviews and merges it.
+    ready; a lane reviews and merges it. Report the PR and the counts (c/h/m/l/i): to the director
+    (`OP|message-seat`, as your brief words it) when your brief names one, else to the owner in this chat. Then
+    stop.
 
 ## Severity
 

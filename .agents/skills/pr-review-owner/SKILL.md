@@ -27,6 +27,7 @@ you read them whole since your last compaction. Scripts: `../pr-protocol/scripts
    `AOS_SKILL=pr-review-owner`.
 2. No monitor. A child that returns after your turn ends reports to the top-level session, so stay in your turn
    after a dispatch (`OP|wait`): `i=0; until [ $i -ge 24 ]; do sleep 5; i=$((i+1)); done`, repeated until every reader returns.
+   A read whose answer arrives as a wake (your runbook's `OP|start-read` says so): end your turn instead.
    At every wake, check the thread for a standing `hold` or an amended ruling.
 
 ## Stage 1: Read once → prescope → claim
@@ -60,17 +61,21 @@ Per round:
    your claim out mid-read: `../pr-protocol/references/tags.md`, "Rounds"). Generate
    `../pr-protocol/scripts/pr-brief.sh <pr>` and the package: round 1 `../pr-protocol/scripts/review-package.sh <pr>`;
    later rounds `../pr-protocol/scripts/review-package.sh --since <the head your last verdict cited> <pr>`.
-2. Round 1 starts ONE pr-review-subagent read (`OP|start-read`) with the Dispatch block of `review-subagent-prompt.md`, verbatim,
-   placeholders filled. Wait in-turn (Setup step 2). Exception: a diff over about 800 source lines gets one reader
-   per area, all in the same turn ({{AOS_DOC_PR_REVIEW}}, "Review speed").
-3. **Every later round RESUMES the round-1 reader** (Resume block; `OP|start-read` says how), except the cold-read round. With one reader per
-   area, resume each reader on the fixes in its own area. Keep each reader alive until the PR closes.
+2. Round 1 starts the pr-review-subagent read (`OP|start-read`) with the Dispatch block of
+   `review-subagent-prompt.md`, verbatim, placeholders filled. Its model and harness: run
+   `../pr-protocol/scripts/aos-models.py pick review-reader --pr <pr>`. Start one read per `PICK|` line, with exactly
+   its fields. Act on `NOTE|` and `GAP|` lines as the runbook says. Never choose a model or harness yourself. Wait
+   in-turn (Setup step 2). Exception: a diff over about 800 source lines gets one reader per area, all in the same
+   turn ({{AOS_DOC_PR_REVIEW}}, "Review speed").
+3. **Every later round RESUMES each round-1 reader** (Resume block; `OP|start-read` says how), except the cold-read
+   round: one per `PICK|` line, and with one reader per area, each reader on the fixes in its own area. Keep each
+   reader alive until the PR closes.
    - A reply relayed by your dispatcher counts as returned.
    - With several readers, post nothing until all have replied.
-   - **Reader gone.** The round-1 reader cannot be resumed when it belonged to another session (an earlier owner's).
-     Dispatch a FRESH reader at the same tier and model. Use the Dispatch block, with the fix-round package
-     (`--since`) as its diff. Add the prior verdict's comment id and the open finding ids to its brief. Its scope is
-     the fix delta.
+   - **Reader gone.** A round-1 reader cannot be resumed when it belonged to another session (an earlier owner's).
+     Dispatch a FRESH reader at the same tier, from a new `pick review-reader --pr <pr>`. Use the Dispatch block,
+     with the fix-round package (`--since`) as its diff. Add the prior verdict's comment id and the open finding ids
+     to its brief. Its scope is the fix delta.
    - **If the resumed subagent pushed commits, that delta goes to a FRESH reader.**
    - **Head moves mid-round:** resume every reader with `--since` the head it was dispatched at. The verdict cites
      the head every reader reached.

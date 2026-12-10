@@ -492,14 +492,12 @@ token in the skills has a row, that every row has a token, and that every row's 
 | `AOS_DOC_PR_IMPROVE` | Sync | where a pr-\* skill change is synced (another repo's issue), or none |
 | `AOS_DOC_PR_IMPROVE` | Hot fixes | broken steps the improver fixes and merges, not drafts |
 | `AOS_DOC_PR_SEATS` | Compaction | when a seat resets context; when a coordinator starts a fresh implementer |
-| `AOS_DOC_PR_SEATS` | Models and effort | the effort for the reads a review owner starts; seats take theirs from `aos-models.py pick` (#90) |
 | `AOS_DOC_PR_SEATS` | Seats at once | how many implementers may build while suites run on this machine |
 | `AOS_DOC_PR_SECURITY` | — | the repo's facts for a security review (pr-security-review) |
 | `AOS_DOC_PR_SECURITY` | The system | the line every slice brief uses to name the system |
-| `AOS_DOC_PR_SECURITY` | Reviewers | the two models, their finding-id letters, measured cost |
 | `AOS_DOC_PR_SECURITY` | Contract docs | docs whose promises the code must keep, and sections to read |
 | `AOS_DOC_PR_SECURITY` | Reports | report location, naming, index, baseline |
-| `AOS_DOC_PR_SECURITY` | Code search | the code-search command reviewers and slice briefs name |
+| `AOS_DOC_PR_SECURITY` | Code search | the code-search command the lead and slice briefs name |
 | `AOS_DOC_PR_SECURITY` | Slices | slices, the lead's own reads, the apps variant |
 | `AOS_DOC_PR_SECURITY` | Checklist | each slice's questions, by numbered section |
 | `AOS_DOC_PR_SECURITY` | Where this repo breaks | the defect shapes earlier reviews found |

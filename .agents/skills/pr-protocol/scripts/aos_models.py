@@ -50,7 +50,13 @@ ROLES: dict[str, tuple[str, str]] = {
     "merger": ("seat", "pr-merger"),
 }
 BUILTIN_ENTRY = {"models": ["@top"], "need": "first", "effort": "medium"}
-BUILTIN = {"schema": SCHEMA, "allowProxy": False, "roles": {"*": BUILTIN_ENTRY}}
+# Roles whose built-in entry differs from "*": the design council and the security slices read on every top-tier model
+# the harness can run, so their independent reads get more than one model by default (#91). Effort high: never xhigh.
+BUILTIN_ROLES = {
+    "council": {"models": ["@top"], "need": "all", "effort": "high"},
+    "security-slice": {"models": ["@top"], "need": "all", "effort": "high"},
+}
+BUILTIN = {"schema": SCHEMA, "allowProxy": False, "roles": {"*": BUILTIN_ENTRY, **BUILTIN_ROLES}}
 NEEDS = ("first", "all")
 EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max")
 TIERS = ("top", "mid", "fast")
@@ -264,7 +270,7 @@ def role_entry(policy: dict | None, role: str) -> dict:
     roles = (policy or {}).get("roles")
     roles = roles if isinstance(roles, dict) else {}
     entry = roles.get(role, roles.get("*"))
-    return entry if isinstance(entry, dict) else dict(BUILTIN_ENTRY)
+    return entry if isinstance(entry, dict) else dict(BUILTIN_ROLES.get(role, BUILTIN_ENTRY))
 
 
 def role_hash(policy: dict | None, role: str) -> str:
@@ -715,6 +721,29 @@ class Picked:
     self_pick: bool = False
 
 
+def home_top(ctx: Ctx) -> list[str]:
+    """With no machine file: the catalog's top-tier models of the detected harness's home vendor, the own model first.
+    Empty when the harness is unknown or its vendor has no top-tier model in the catalog."""
+    d = HARNESS_DRIVERS.get(ctx.harness)
+    if d is None or not d.vendor:
+        return []
+    out = [m for m, e in ctx.catalog.items() if e.get("vendor") == d.vendor and e.get("tier") == "top"]
+    own = canonical(ctx.self_model, ctx.catalog) if ctx.self_model else ""
+    return sorted(out, key=lambda m: m != own)
+
+
+def home_pick(ctx: Ctx, role: str, kind: str, effort: str, models: list[str], notes: list[str], why: str) -> Picked:
+    """`@top` on a need-all read with no machine file (#91): the own model is PICK|self, each other one PICK|harness with its plain id as
+    the slug. Only reads come here, so a seat under T3 never gets PICK|harness. `pick` cannot tell a delegated child,
+    so this holds in one too."""
+    if why:
+        notes.append(f"NOTE|{role}: {why}; @top from the catalog for {ctx.harness}")
+    own = canonical(ctx.self_model, ctx.catalog) if ctx.self_model else ""
+    out = [f"PICK|self|kind={kind}|effort={effort}" if m == own else harness_line(role, kind, m, effort, {}, notes)
+           for m in models]  # fmt: skip
+    return Picked(out + notes, self_pick=bool(own) and models[0] == own)
+
+
 def pick(ctx: Ctx, role: str, pr: str | None = None, trace: list[str] | None = None) -> Picked:
     notes: list[str] = []
     out: list[str] = []
@@ -769,9 +798,14 @@ def pick(ctx: Ctx, role: str, pr: str | None = None, trace: list[str] | None = N
     if ctx.machine is None:
         if ctx.machine_problem:
             return self_pick(ctx.machine_problem)
-        if ctx.policy is not None:
-            return self_pick("no config.local.json on this machine (run /pr-setup-machine)")
-        return self_pick("")
+        why = "no config.local.json on this machine (run /pr-setup-machine)" if ctx.policy is not None else ""
+        # Only a need-all read fans out over @top. A need-first read keeps the session's own model (cost, cache).
+        listed = entry.get("models")
+        only_top = isinstance(listed, list) and bool(listed) and all(m == "@top" for m in listed)
+        home = home_top(ctx) if kind == "read" and need == "all" and only_top else []
+        if not home:
+            return self_pick(why)
+        return home_pick(ctx, role, kind, effort, home, notes, why)
     if not ctx.t3 and not has_harness(ctx, ctx.harness):
         return self_pick(f"config.local.json has no harnessModels for {ctx.harness}")
     if ctx.t3 and not _instances(ctx):

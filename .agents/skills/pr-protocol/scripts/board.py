@@ -41,7 +41,7 @@
                                    --issue names the red's issue: pr-merge-land.sh
                                    lands a PR that closes it as the fix (#61)
     board.py close [<n>]           report and close a board (stop rule, stray board)
-    board.py title director|coordinator --lane <x>|designer --issue <n>|adopter --pr <p>
+    board.py title director|coordinator --lane <x>|designer --issue <n>|adopter --pr <p>|security --issue <n>
                                    the title of a seat's thread: TITLE|mode=<m>|<title>
     board.py watch [--status|--takeover]
                                    the director's clock: a background poll that
@@ -798,7 +798,13 @@ def cmd_heartbeat(_args) -> int:
 
 
 TITLE_MAX = 60
-ROLES = {"director": "PR Director", "coordinator": "PR Coordinator", "designer": "PR Designer", "adopter": "PR Adopter"}
+ROLES = {
+    "director": "PR Director",
+    "coordinator": "PR Coordinator",
+    "designer": "PR Designer",
+    "adopter": "PR Adopter",
+    "security": "PR Security Review",
+}
 
 
 def cmd_title(args) -> int:
@@ -808,7 +814,7 @@ def cmd_title(args) -> int:
     if THREAD_TITLES not in ("template", "generate"):
         raise Instrument(f"AOS_THREAD_TITLES is {THREAD_TITLES!r}: use template or generate")
     role = ROLES[args.role]
-    need = {"coordinator": "lane", "designer": "issue", "adopter": "pr"}.get(args.role)
+    need = {"coordinator": "lane", "designer": "issue", "adopter": "pr", "security": "issue"}.get(args.role)
     if need and getattr(args, need) is None:
         print(f"TITLE-REFUSED|{args.role} needs --{need}")
         return 1
@@ -818,8 +824,8 @@ def cmd_title(args) -> int:
         lane = "-".join(w.capitalize() for w in args.lane.split("-"))
         title = f"{role}: Lane: {lane}"
     else:
-        n = args.issue if args.role == "designer" else args.pr
-        kind = "issue" if args.role == "designer" else "pr"
+        n = args.issue if need == "issue" else args.pr
+        kind = need
         # `;` separates the director's `launched:` entries, so a title never holds one.
         subject = " ".join(gh_json(kind, "view", str(n), "--json", "title")["title"].split()).replace(";", ",")
         title = f"{role}: #{n} {subject}"

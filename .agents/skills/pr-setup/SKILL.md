@@ -34,10 +34,10 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
     "implementer":    { "models": ["claude-opus-5-5"], "need": "first", "effort": "medium", "via": ["claude"] },
     "review-reader":  { "models": ["claude-opus-5-5"], "need": "first", "effort": "high",
                         "differFrom": "implementer" },
-    "security-slice": { "models": ["claude-opus-5-5", "claude-fable-5-2"], "need": "all", "effort": "high" },
+    "security-slice": { "models": ["claude-opus-5-5", "<other vendor's model id>"], "need": "all", "effort": "high" },
     "merger":         { "models": ["claude-sonnet-5-5"], "need": "first", "effort": "medium" }
   },
-  "catalog": { "<new model id>": { "vendor": "<vendor>", "tier": "top" } }
+  "catalog": { "<other vendor's model id>": { "vendor": "<vendor>", "tier": "top" } }
 }
 ```
 
@@ -51,8 +51,10 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
 - `allowProxy`: `false` drops routes that reuse one vendor's subscription in another vendor's harness.
 - `catalog`: team-wide model entries (`vendor`, `tier` `top`, `mid` or `fast`, `aliases`) for a model the shipped
   catalog does not know yet.
-- No file, or a role with no entry: the built-in policy, `{"*": {"models": ["@top"], "need": "first", "effort":
-  "medium"}}`.
+- No file, or a role with no entry and no `"*"`: the built-in policy. Every role: `{"models": ["@top"], "need":
+  "first", "effort": "medium"}`. `council` and `security-slice`: `{"models": ["@top"], "need": "all", "effort":
+  "high"}`, so their reads run on every top-tier model the harness can run. The council size comes from the design
+  gate, not the policy (pr-director `references/seats.md`, "Designs"); the policy sets its models.
 
 ## Steps
 

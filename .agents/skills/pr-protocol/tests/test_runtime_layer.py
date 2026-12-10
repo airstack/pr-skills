@@ -281,7 +281,9 @@ def test_the_runbook_layers_t3_then_the_harness_then_generic():
     off = aos_protocol.runbook("pr-coordinator", "claude", False)
     plain = aos_protocol.runbook("pr-coordinator", "unknown", False)
     assert t3["message-seat"] in on and claude["message-seat"] in off and generic["message-seat"] in plain
-    assert "start-read" not in t3 and claude["start-read"] in on  # T3 has no section: the harness's applies
+    # start-read: the T3 text, then the harness's (the `then: harness` marker, #91).
+    t3_read = t3["start-read"].removesuffix(aos_protocol.THEN_HARNESS).rstrip()
+    assert f"{t3_read}\n\n{claude['start-read']}" in on and claude["start-read"] in off and generic["start-read"] in plain
     assert generic["link-pr"] in off and t3["link-pr"] in on
     assert "<your role>" not in on and "--launched-by pr-coordinator" in on
 
@@ -324,3 +326,172 @@ def test_pick_matrix(checks, role, harness, t3, check):
     assert all(f"|kind={kind}|" in ln for ln in lines if ln.startswith("PICK|"))
     if kind == "seat" and t3:
         assert not any(ln.startswith("PICK|harness|") for ln in lines), lines
+    # No files at all: @top is the home vendor's catalog top models (#91). On Claude Code a need-all read runs on two
+    # models (the own one as PICK|self); a harness whose vendor has no shipped top model keeps one PICK|self.
+    if check == "missing-policy" and role == "security-slice":
+        picks = [ln for ln in lines if ln.startswith("PICK|")]
+        if harness == "claude":
+            assert picks == ["PICK|self|kind=read|effort=high",
+                             "PICK|harness|kind=read|model=claude-fable-5-2|effort=high|slug=claude-fable-5-2"], picks
+        else:
+            assert picks == ["PICK|self|kind=read|effort=high"], picks
+
+
+# --- reads through `pick` (#91) -------------------------------------------------------------------------------
+
+# Each read role key and the role skills that start its reads (spec part 5, "Role keys"; part 7).
+READ_CALLERS = {
+    "review-reader": ("pr-review-owner", "pr-coordinator"),
+    "security-slice": ("pr-security-review",),
+    "council": ("pr-director",),
+    "reader": ("pr-director",),
+}
+CALLERS = sorted({r for rs in READ_CALLERS.values() for r in rs})
+MODEL_FAMILY = re.compile(r"(?i)\b(haiku|sonnet|opus|fable)\b|claude-[a-z]+-\d")
+
+
+def own_text(role: str) -> str:
+    return "\n".join(_text(p) for p in skill_text_files() if p.relative_to(SKILLS).parts[0] == role)
+
+
+def section(text: str, op: str) -> str:
+    """The op's section, with its line breaks as spaces."""
+    return " ".join(text.split(f"## OP|{op}\n", 1)[1].split("\n## ", 1)[0].split())
+
+
+def test_every_read_role_key_has_a_caller():
+    assert {k for k, (kind, _) in aos_models.ROLES.items() if kind == "read"} == set(READ_CALLERS)
+
+
+@pytest.mark.parametrize("key", sorted(READ_CALLERS))
+def test_a_read_caller_names_pick_with_its_role_key(key):
+    for role in READ_CALLERS[key]:
+        assert re.search(rf"aos-models\.py pick {re.escape(key)}\b", " ".join(own_text(role).split())), (role, key)
+        assert "start-read" in aos_protocol.role_ops(role), role
+
+
+def test_the_security_lead_is_one_seat_from_pick():
+    # Spec part 5: `security-lead` is a seat with need: first; the two-vendor check is `security-slice`, need: all.
+    text = " ".join(own_text("pr-security-review").split())
+    assert "aos-models.py pick security-lead" in text
+    assert not re.search(r"(?i)two (independent )?reviewers|one per model|PHASE 1 DONE|<letter>-n", text)
+    assert '"Reviewers"' not in text
+    # The director's launch, its title, the lead's signature, its message to the director, and the draft check.
+    seats = " ".join((SKILLS / "pr-director" / "references" / "seats.md").read_text(encoding="utf-8").split())
+    assert "aos-models.py pick security-lead" in seats and "board.py title security --issue" in seats
+    assert "sec-<YYYY-MM-DD>-<host>[pr-security-review|<model>:<effort>]@<machine>" in text
+    assert "message-seat" in aos_protocol.role_ops("pr-security-review") and "`OP|message-seat`" in text
+    assert "<state>/security-review/<date>/<slice>-<model>.md" in text and "**Check the draft**" in text
+
+
+def test_the_gate_sets_the_council_size_and_pick_its_models():
+    # #91: the gate sets the size (none, one, three), the policy sets only the models; members cycle the PICK| lines.
+    seats = " ".join((SKILLS / "pr-director" / "references" / "seats.md").read_text(encoding="utf-8").split())
+    designs = seats.split("## Designs", 1)[1].split("## ", 1)[0]
+    for want in ("- One member: one contract or gate.",
+                 "- Three members: a new surface, a contract change, a security gate, or a spec PR.",
+                 "aos-models.py pick council`: the policy sets the models, never the size",
+                 "**Size** = the gate size or the number of `PICK|` lines, whichever is larger",
+                 "start again at the first line", "A line used twice is a second, independent read on that route",
+                 "One member: its answer is the review. Three: two that agree are the decision. More than three: a "
+                 "majority decides."):
+        assert want in designs, want
+    assert aos_models.role_entry(None, "council") == {"models": ["@top"], "need": "all", "effort": "high"}
+
+
+def test_the_security_lead_needs_no_director_and_flags_one_model():
+    text = " ".join((SKILLS / "pr-security-review" / "SKILL.md").read_text(encoding="utf-8").split())
+    assert "Send a director a message (`OP|message-seat`) only when your brief names its thread" in text
+    assert "follow `models.md`, \"Gaps\", item 1 or 2" in text
+    assert "Fewer than two `PICK|` lines: the report's Reads row says \"one model\", and tell the user" in text
+    assert "first `PICK|` line whose model differs from your own; with none, its first line" in text
+    assert aos_models.role_entry(None, "security-slice") == {"models": ["@top"], "need": "all", "effort": "high"}
+
+
+READ_BRIEFS = ("pr-review-owner/review-subagent-prompt.md", "pr-security-review/references/reviewer-briefs.md",
+               "pr-security-review/SKILL.md", "pr-director/references/readers.md", "pr-director/references/seats.md")
+
+
+@pytest.mark.parametrize("path", READ_BRIEFS)
+def test_every_read_brief_says_read_only(path):
+    # T3's delegate_task has no read-only flag: the brief text carries it (#91).
+    assert "Read-only: change no files, post nothing" in " ".join((SKILLS / path).read_text(encoding="utf-8").split())
+
+
+def test_t3_says_read_only_comes_from_the_brief():
+    _, t3 = aos_protocol.sections(RUNTIME / "t3.md")
+    assert "no read-only flag: read-only comes from the brief text" in " ".join(t3["start-read"].split())
+
+
+def test_each_review_read_has_its_own_tree():
+    # Two review reads (need: all) never share a tree, and only the first may fix in-round (#91).
+    text = " ".join((SKILLS / "pr-review-owner" / "review-subagent-prompt.md").read_text(encoding="utf-8").split())
+    assert "`rev-<pr>-r<n>-<k>`" in text and "`rev-<pr>-cold-<k>`" in text
+    assert not re.search(r"`rev-<pr>-(r<n>|cold)`", text)
+    assert "Only the read on the first `PICK|` line may fix the trivial class" in text
+    owner = " ".join((SKILLS / "pr-review-owner" / "SKILL.md").read_text(encoding="utf-8").split())
+    assert "RESUMES each round-1 reader" in owner and "the round-1 reader**" not in owner
+
+
+def test_pick_runs_with_the_signature_exported():
+    # `pick` reads the own model from AOS_AGENT; without it a read under T3 never gets PICK|harness.
+    rule = " ".join((PROTOCOL / "references" / "models.md").read_text(encoding="utf-8").split())
+    assert "Run `pick` with `AOS_AGENT` and `AOS_SKILL` exported" in rule
+    core = (PROTOCOL / "SKILL.md").read_text(encoding="utf-8")
+    assert re.search(r"Export each role variable .*`pick`", core)
+
+
+@pytest.mark.parametrize("role", CALLERS)
+def test_no_read_caller_names_a_model_family(role):
+    hits = MODEL_FAMILY.findall(own_text(role))
+    assert not hits, f"{role}: the model comes only from `pick`: {hits}"
+
+
+def test_the_model_family_guard_is_not_blind():
+    assert MODEL_FAMILY.search("readers: summary=haiku:low:fresh") and MODEL_FAMILY.search("on claude-opus-5-5")
+    assert not MODEL_FAMILY.search("pick reader; the opposite model")
+
+
+@pytest.mark.parametrize("harness", HARNESSES)
+@pytest.mark.parametrize("role", CALLERS)
+def test_a_read_callers_start_read_maps_every_pick_kind(role, harness):
+    # Under T3: a PICK|t3 read is a T3 child with the line's instance, model and options. A read on the own instance
+    # and model gets PICK|harness, so the T3 section maps that too.
+    off = section(aos_protocol.runbook(role, harness, False), "start-read")
+    on = section(aos_protocol.runbook(role, harness, True), "start-read")
+    for want in ("PICK|t3", "`providerInstanceId` = the instance", "`model` = the model", "`options` = each `opt.`",
+                 "PICK|harness", "PICK|self", "references/models.md"):
+        assert want in on, (role, harness, want)
+    # Without T3: the harness's own subagent tool, with the slug as its model name. PICK|t3 starts nothing, and the
+    # user hears of it. Under T3 the harness's part follows the T3 part whole.
+    for want in ("**From a pick.**", "PICK|harness", "PICK|self", "references/models.md",
+                 "Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user"):
+        assert want in off, (role, harness, want)
+    assert "`model` = its `slug`" in off or "`slug` as the tool's model name" in off, (role, harness)
+    assert on.endswith(off) and on.index("PICK|t3|kind=read") < on.index(off), (role, harness)
+
+
+def test_under_t3_claude_keeps_its_read_rules():
+    # The T3 start-read section adds to the harness's (#91): a Claude Code read under T3 still has Plan, the
+    # keep-reader cache rule (pr-director readers.md, "Keep or fresh") and the no-compaction line.
+    on = section(aos_protocol.runbook("pr-director", "claude", True), "start-read")
+    for want in ('`subagent_type: "Plan"`', "`subagentPromptCacheTtl`", "An `Agent` subagent cannot be compacted",
+                 "`delegate_task`"):
+        assert want in on, want
+    assert aos_protocol.THEN_HARNESS not in aos_protocol.runbook("pr-director", "claude", True)
+
+
+def test_then_harness_adds_the_next_layer_only_where_marked(tmp_path):
+    rt = tmp_path / "runtime"
+    rt.mkdir()
+    (tmp_path / "SKILL.md").write_text("## Roles\n\n| r | s | ops | refs |\n| :- | :- | :- | :- |\n"
+                                       "| x | `pr-x` | `OP\\|start-read`, `OP\\|wait` | none |\n\n## Next\n")
+    (rt / "t3.md").write_text(f"# T3\n\n## OP|start-read\n\nT3 READ\n\n{aos_protocol.THEN_HARNESS}\n\n"
+                              "## OP|wait\n\nT3 WAIT\n")
+    (rt / "claude.md").write_text("# C\n\n## OP|start-read\n\nCLAUDE READ\n\n## OP|wait\n\nCLAUDE WAIT\n")
+    (rt / "generic.md").write_text("# G\n\n## OP|start-read\n\nGENERIC READ\n\n## OP|wait\n\nGENERIC WAIT\n")
+    on = aos_protocol.runbook("pr-x", "claude", True, tmp_path)
+    assert "T3 READ\n\nCLAUDE READ" in on and "GENERIC READ" not in on
+    assert "T3 WAIT" in on and "CLAUDE WAIT" not in on  # no marker: T3 replaces
+    assert "T3 READ\n\nGENERIC READ" in aos_protocol.runbook("pr-x", "unknown", True, tmp_path)
+    assert "T3 READ" not in aos_protocol.runbook("pr-x", "claude", False, tmp_path)

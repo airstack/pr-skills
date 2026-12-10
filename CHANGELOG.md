@@ -22,14 +22,23 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 - The skills name no consumer-repo command. `worktree-size.sh` names the repo's `AOS_PRUNE_WORKTREES_CMD` and no
   longer names a repo-specific prune command. (#93)
 - Seats and reads start through `aos-models.py pick`, never by a model or harness the skill text names. With no
-  `config.json`, `pick` uses the built-in policy: `@top`, `need: first`, effort `medium`. (#90, #91)
+  `config.json`, `pick` uses the built-in policy: `@top`, `need: first`, effort `medium`; `council` and
+  `security-slice` get `@top`, `need: all`, effort `high`. (#90, #91)
+- With no `config.local.json`, a `need: all` read on `@top` runs on the catalog's top-tier models of the harness's
+  home vendor (the own model as `PICK|self`, the others as `PICK|harness`). Seats and `need: first` reads stay
+  `PICK|self`. (#91)
 - The read callers no longer name model families: the review owner's readers, the coordinator's readers, the
   security fan-out, the design council and the director's readers. A director's `readers:` profile keeps only its
   purpose and keep/fresh part. (#91)
-- The security review is one lead seat (`pick security-lead`). The lead fans out each slice on every model
-  `pick security-slice` prints, joins the answers and posts once. The two-reviewer launch, the per-reviewer files
-  and the `<letter>-n` ids are gone. The `pr-security.md` "Reviewers" and `pr-seats.md` "Models and effort" sections
-  are no longer read. (#91)
+- The security review is one lead seat (`pick security-lead`), started by the director or the owner. The lead fans
+  out each slice on every model `pick security-slice` prints, keeps each answer in a state file, has one second read
+  check the draft, joins the answers and posts once. The two-reviewer launch, the per-reviewer files and the
+  `<letter>-n` ids are gone. The pr-security "Reviewers" and pr-seats "Models and effort" sections are no longer
+  read. (#91)
+- The design gate sets the council size again (none, one, three); `pick council` sets only its models. Members cycle
+  the `PICK|` lines when there are fewer lines than the size. (#91)
+- Review reads: one tree per read (`rev-<pr>-r<n>-<k>`); with several reads only the first may fix in-round. Every
+  read brief says "Read-only: change no files, post nothing". (#91)
 
 ### Interface
 
@@ -90,7 +99,12 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
   `AOS_QUOTA_RETRY` (default `24h`). (#90)
 - New operations: `OP|discover` and `OP|smoke-test` (#90); `OP|start-read` in `t3.md`, with the `PICK|t3`,
   `PICK|harness` and `PICK|self` mappings (#91).
-- pr-security-review is in the Roles table, with `OP|start-read` and a loader first action. (#91)
+- `OP|start-read` in `t3.md` ends with `<!-- then: harness -->`: the loader adds the harness's own section after the
+  T3 text, so a T3 runbook keeps the harness's read rules. (#91)
+- pr-security-review (the security lead) is in the Roles table, with `OP|start-read`, `OP|message-seat` and a loader
+  first action. `board.py title security --issue <n>` names its thread. (#91)
+- `models.md`: run `pick` with `AOS_AGENT` and `AOS_SKILL` exported, so a read on the own model gets
+  `PICK|harness`. (#91)
 
 ### Fixed
 
