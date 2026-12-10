@@ -1,5 +1,5 @@
 """`pr-merge-land.sh` with no `--bring-forward`: a signed-off PR that GitHub
-reports conflict-free merges as it is (docs/agents/pr-merge.md, "Merge
+reports conflict-free merges as it is (the merge policy, AOS_DOC_PR_MERGE, "Merge
 economy"). No update-branch, no verify, no ci-signoff run; the merge is pinned
 to the signoff head."""
 from __future__ import annotations
@@ -108,9 +108,9 @@ def test_a_gate_runs_on_the_signoff_head_on_the_as_is_path(land, tmp_path, monke
     gate.write_text('#!/usr/bin/env bash\nprintf "gate %s\\n" "$*" >> "$FAKE_LOG"\necho "RESULT: OK"\n')
     gate.chmod(0o755)
     monkeypatch.setenv("PR_MERGE_GATES", str(gate))
-    proc, out, calls, _ = land("--gate", "just x", as_is=True, status=AS_IS)
+    proc, out, calls, _ = land("--gate", "gate-x", as_is=True, status=AS_IS)
     assert proc.returncode == 0, out
-    assert f"gate 7 {H0} just x" in calls, calls
+    assert f"gate 7 {H0} gate-x" in calls, calls
     assert not _writes(calls)
 
 
@@ -145,7 +145,7 @@ def test_a_generated_file_on_a_head_behind_its_base_stops_citing_the_rule(land):
 def test_the_generated_guard_compares_the_prs_own_base_with_the_signoff_head(land):
     # `behind` stops like `diverged`; the appx artifacts count; the compare is
     # <baseRefName>...<signoff head>; an answer it cannot place never merges.
-    for path in ("services/app-host/modules/m.js", "services/app-host/templates/t.html"):
+    for path in ("services/web/modules/m.js", "services/web/templates/t.html"):
         proc, out, calls, _ = land(as_is=True, status=AS_IS, files=[path], compare="behind", pr_base="rel",
                                    main_delta=BASE_GEN)
         assert proc.returncode == 1 and "generated-file rule" in _result(out), (path, out)
@@ -437,3 +437,17 @@ def test_resume_whose_signoff_head_holds_the_base_rechecks_the_merge_head(land):
     assert proc.returncode == 1, out
     assert f"moved past {H1}" in _result(out), out
     assert not [c for c in calls if c.startswith("gh pr merge")], calls
+
+
+def test_the_generated_stop_names_the_merge_policy_the_repo_maps(land, tmp_path, monkeypatch):
+    # #87: a script names a repo doc through its AOS_DOC_* key, as the skills render it; never a fixed path.
+    gen = ["apps/web/src/generated/views.ts"]
+    proc, out, _, _ = land(as_is=True, status=AS_IS, files=gen, compare="diverged", main_delta=BASE_GEN)
+    assert '.aos-pr-skills/policy/pr-merge.md, "Merge economy", generated-file rule' in _result(out), out
+    assert "docs/agents" not in out
+    cfg = tmp_path / "mapped.env"
+    cfg.write_text(Path(os.environ["AOS_PR_SKILLS_ENV"]).read_text() + 'AOS_DOC_PR_MERGE="handbook/merging.md"\n')
+    monkeypatch.setenv("AOS_PR_SKILLS_ENV", str(cfg))
+    proc, out, _, _ = land(as_is=True, status=AS_IS, files=gen, compare="diverged", main_delta=BASE_GEN)
+    assert proc.returncode == 1, out
+    assert 'handbook/merging.md, "Merge economy", generated-file rule' in _result(out), out

@@ -1,6 +1,6 @@
 # The report
 
-File: `<YYYY-MM-DD>-<scope>.md` (UTC review day) in the reports directory (`docs/agents/pr-security.md`, "Reports").
+File: `<YYYY-MM-DD>-<scope>.md` (UTC review day) in the reports directory ({{AOS_DOC_PR_SECURITY}}, "Reports").
 
 ## Template
 

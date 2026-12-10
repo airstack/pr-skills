@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # worktree-size.sh — one WARN line (on stderr) when a worktree root passes its size limit. It never deletes.
 #
-#   usage: worktree-size.sh        (`just status` runs it)
+#   usage: worktree-size.sh        (a repo's status command may run it)
 #
-# `pr-skills.env`: AOS_WORKTREES_WARN_DIR (default: the T3 worktree root from aos_runtime.py, only under T3; else
-# no check) and AOS_WORKTREES_WARN_GIB (default 50;
+# The WARN line names the fix: `$AOS_PRUNE_WORKTREES_CMD --dry-run --root <dir>` when the repo sets that key
+# (install.md, "Give the repo its own scripts"), else "remove unused worktrees under it" and the key to set. It
+# never runs the command (#93).
+#
+# `pr-skills.env`: AOS_WORKTREES_WARN_DIR (default: the T3 worktree root from aos_runtime.py, only under
+# T3; else no check) and AOS_WORKTREES_WARN_GIB (default 50;
 # 0 = off). `du` of a big root takes about 30 s, so the size comes from a cache file ("<epoch> <bytes>",
 # default `<fleet workspace>/worktrees-size`, env AOS_WORKTREES_SIZE_CACHE). A cache older than
 # AOS_WORKTREES_SIZE_MAX_AGE_S (3600) is read again in the background, one `du` at a time (a lock). So a first run
@@ -42,6 +46,12 @@ if (($(date +%s) - at > max_age)); then
   fi
 fi
 if [ -n "$bytes" ] && ((bytes > limit * 1024 ** 3)); then
-  echo "WARN|worktrees|$dir holds $((bytes / 1024 ** 3)) GiB, over the $limit GiB limit (AOS_WORKTREES_WARN_GIB): run \`just prune-worktrees --dry-run --root $dir\`" >&2
+  prune=${AOS_PRUNE_WORKTREES_CMD:-}
+  if [ -n "$prune" ]; then
+    fix="run \`$prune --dry-run --root $dir\`"
+  else
+    fix="remove unused worktrees under it (no AOS_PRUNE_WORKTREES_CMD set)"
+  fi
+  echo "WARN|worktrees|$dir holds $((bytes / 1024 ** 3)) GiB, over the $limit GiB limit (AOS_WORKTREES_WARN_GIB): $fix" >&2
 fi
 exit 0

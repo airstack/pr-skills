@@ -21,9 +21,10 @@ def run(tmp_path: Path):
     (root / "f").write_bytes(b"x" * 8192)
     cache = tmp_path / "size"
 
-    def go(limit: str = "50", **env: str) -> subprocess.CompletedProcess:
+    def go(limit: str = "50", prune: str = "", **env: str) -> subprocess.CompletedProcess:
         cfg = tmp_path / "aos-pr-skills.env"
-        cfg.write_text(f'AOS_WORKTREES_WARN_DIR="{root}"\nAOS_WORKTREES_WARN_GIB="{limit}"\n')
+        cfg.write_text(f'AOS_WORKTREES_WARN_DIR="{root}"\nAOS_WORKTREES_WARN_GIB="{limit}"\n'
+                       f'AOS_PRUNE_WORKTREES_CMD="{prune}"\n')  # fmt: skip
         full = {**os.environ, "AOS_PR_SKILLS_ENV": str(cfg), "AOS_WORKTREES_SIZE_CACHE": str(cache), **env}
         return subprocess.run([str(SCRIPT)], capture_output=True, text=True, cwd=tmp_path, env=full, timeout=30)
 
@@ -32,12 +33,23 @@ def run(tmp_path: Path):
 
 
 def test_a_fresh_cache_over_the_limit_prints_one_warn_line(run):
+    # #93: the fix names the repo's own prune command (AOS_PRUNE_WORKTREES_CMD), never a built-in one.
+    run.cache.write_text(f"{int(time.time())} {60 * GIB}\n")
+    r = run(prune="make prune-trees")
+    assert r.returncode == 0 and r.stdout == ""
+    assert r.stderr.splitlines() == [
+        f"WARN|worktrees|{run.root} holds 60 GiB, over the 50 GiB limit (AOS_WORKTREES_WARN_GIB): "
+        f"run `make prune-trees --dry-run --root {run.root}`"
+    ]
+
+
+def test_with_no_prune_command_the_warn_line_says_so_and_names_no_command(run):
     run.cache.write_text(f"{int(time.time())} {60 * GIB}\n")
     r = run()
     assert r.returncode == 0 and r.stdout == ""
     assert r.stderr.splitlines() == [
         f"WARN|worktrees|{run.root} holds 60 GiB, over the 50 GiB limit (AOS_WORKTREES_WARN_GIB): "
-        f"run `just prune-worktrees --dry-run --root {run.root}`"
+        "remove unused worktrees under it (no AOS_PRUNE_WORKTREES_CMD set)"
     ]
 
 

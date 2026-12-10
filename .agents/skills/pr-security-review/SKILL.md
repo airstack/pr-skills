@@ -23,17 +23,17 @@ A read-only review of the code at one pinned commit. It ends with:
 
 1. One report, `<YYYY-MM-DD>-<scope>.md` in the reports directory, from `references/report-template.md`.
 2. Fix issues, one per fix-worthy finding or batched by service, each with a kind label, a priority and the security
-   label (`docs/agents/pr-security.md`, "Reports"). No `ready` or `lane:*` label: the director schedules.
+   label ({{AOS_DOC_PR_SECURITY}}, "Reports"). No `ready` or `lane:*` label: the director schedules.
 3. One docs-only PR with the report (and any change to this skill).
 
 The repo's facts (system, contract docs, reports, code search, slices, checklist, usual breaks) are in
-`docs/agents/pr-security.md`. The newest report is the baseline.
+{{AOS_DOC_PR_SECURITY}}. The newest report is the baseline.
 
 ## Rules
 
 - **Pin** `origin/main`'s SHA after a fetch, in every brief and the report. Findings cite `file:line` at it.
 - **Read only.** No code change, call to a live deployment, or full test gate. One package's suite to prove a
-  finding is allowed (`docs/agents/testing.md`, "Which command").
+  finding is allowed ({{AOS_DOC_TESTING}}, "Which command").
 - **One lead, independent reads** (#91): one lead seat, started from `aos-models.py pick security-lead` (by the
   director, `references/reviewer-briefs.md`, or by the owner). The lead runs each slice on every model
   `pick security-slice` prints: by default every top-tier model the harness can run; for a two-vendor review the
@@ -42,16 +42,16 @@ The repo's facts (system, contract docs, reports, code search, slices, checklist
 - **A director only when the brief names one.** Send a director a message (`OP|message-seat`) only when your brief
   names its thread. Else report to the owner in this chat.
 - **A finding has a path:** attacker, what they send, what they get. No path: "checked and sound", or drop it.
-- **The docs are the contract** (`docs/agents/pr-security.md`, "Contract docs"). A promise the code breaks is a
+- **The docs are the contract** ({{AOS_DOC_PR_SECURITY}}, "Contract docs"). A promise the code breaks is a
   finding. An accepted residual written there is not, unless the code is weaker than the text.
 
 ## Steps
 
-1. **Read** the review issue, `AGENTS.md`, the contract-doc sections, the last report, and open security issues
+1. **Read** the review issue, {{AOS_DOC_AGENTS}}, the contract-doc sections, the last report, and open security issues
    (`gh issue list --label <the security label> --state open`).
 2. **Find what is new:** `git log --oneline <last report's commit>..HEAD` and the specs it names. Weight it most;
    say what you weighted.
-3. **Fan out:** one read (`OP|start-read`) per slice (`docs/agents/pr-security.md`, "Slices"), all at once, each on
+3. **Fan out:** one read (`OP|start-read`) per slice ({{AOS_DOC_PR_SECURITY}}, "Slices"), all at once, each on
    its sections of "Checklist". Brief: `references/reviewer-briefs.md`. Check "Where this repo breaks" first; add a
    new shape there when you find one. Models: run `../pr-protocol/scripts/aos-models.py pick security-slice`. Start
    one read per slice and `PICK|` line, with exactly its fields. Act on `NOTE|` and `GAP|` lines as the runbook says
@@ -78,18 +78,18 @@ The repo's facts (system, contract docs, reports, code search, slices, checklist
    finding's path and severity against the code, and name what the draft missed in the code it cites; at most 600
    words". Settle each point it raises in the draft, in words.
 9. **Compare:** fill "since last review" (`references/report-template.md` § Compare).
-10. **File** per `docs/agents/pr-issues.md`. Search open issues first; add evidence to an existing one instead of a
+10. **File** per {{AOS_DOC_PR_ISSUES}}. Search open issues first; add evidence to an existing one instead of a
    twin. High or critical: its own issue, at one of the top two priorities in `AOS_PRIORITIES`. Low findings of one
    area: one batch issue. Info: report only, unless the fix is one line. Put the issue number beside each finding.
    Ids never change (`references/report-template.md`, Ids).
-11. **PR:** one docs-only PR, `Closes #<review issue>`, plus what `docs/DEVELOPMENT.md`, "Versions" asks. Mark it
+11. **PR:** one docs-only PR, `Closes #<review issue>`, plus what {{AOS_DOC_VERSIONS}} asks. Mark it
     ready; a lane reviews and merges it. Report the PR and the counts (c/h/m/l/i): to the director
     (`OP|message-seat`, as your brief words it) when your brief names one, else to the owner in this chat. Then
     stop.
 
 ## Severity
 
-A tenant is what `docs/agents/pr-security.md`, "The system", says one is.
+A tenant is what {{AOS_DOC_PR_SECURITY}}, "The system", says one is.
 
 - **critical**: an outsider or a tenant reads or writes another tenant's data, mints a token, or runs code on the
   system. Fix before anything else ships.

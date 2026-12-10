@@ -7,7 +7,7 @@
 #   env:   AOS_AGENT, AOS_SKILL   — the signature aos-tag.sh signs with
 #
 #   By default a signed-off PR that GitHub reports conflict-free merges AS IT
-#   IS: no update-branch, no verify, no ci-signoff run (docs/agents/pr-merge.md,
+#   IS: no update-branch, no verify, no ci-signoff run (the merge policy, AOS_DOC_PR_MERGE,
 #   "Merge economy"). --bring-forward takes the old path for a semantic
 #   dependency the review owner named: merge the base in, verify, one CI run.
 #   With AOS_MERGE_ASIS_CI=yes, as is also needs the review owner's CI run
@@ -179,7 +179,7 @@
 #      The exit alone cannot see the second, which is why the rows are read.
 #   4b. Each `--gate <cmd>` runs through pre-merge-gates.sh on that same head,
 #      in a worktree of its own, before the label: an owner's gate
-#      (docs/agents/testing.md, "Full suite and merge gates"). A red STOPs with no reopen — the
+#      (the testing doc, AOS_DOC_TESTING, "Full suite and merge gates"). A red STOPs with no reopen — the
 #      merger reads the gate's output and decides — and a head that cannot
 #      be checked out is INSTRUMENT. `--known-red <entry>` (#63, repeatable,
 #      only with `--gate`): while main is marked red for two causes, each fix
@@ -275,8 +275,9 @@
 # PR_MERGE_BOARD (board.py: a take with --lane, a show without; with --lane,
 #   `merge-turn beat` too, the heartbeat: PR_MERGE_BEAT_S, default 60 s, #47),
 # PR_MERGE_CLOSING (lib/closing-links.sh, the closing-link read before step 6),
-# PR_MERGE_REAP (`$AOS_MERGE_REAP`: run with the PR number after LANDED, to remove
-#   the worktrees tied to the PR; its failure is one WARN note, never the verdict;
+# PR_MERGE_REAP (`$AOS_MERGE_REAP`, default `$AOS_PRUNE_WORKTREES_CMD --pr`: run with the PR number after LANDED, to remove
+#   the worktrees tied to the PR; its note is the fields of its last `PRUNE-WORKTREES|`
+#   line, the output contract in install.md (#93); its failure is one WARN note, never the verdict;
 #   PR_MERGE_REAP_TIMEOUT, default 180 s, ends a hung reap so RESULT still prints),
 # PR_MERGE_SUITE_STEP_PREFIX (the step-name prefix that means a suite ran),
 # PR_MERGE_HANDOFF (the batch handoff file, default from aos-workspace.sh),
@@ -312,6 +313,8 @@ STATUS="${PR_MERGE_STATUS:-$HERE/aos-status.sh}"
 TAG="${PR_MERGE_TAG:-$HERE/aos-tag.sh}"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/aos-env.sh"
 . "$(aos_env_file "$HERE")" || { echo "$ME: cannot read .aos-pr-skills/config/pr-skills.env" >&2; exit 2; }
+# The repo's merge policy doc, as the skills cite it (AOS_DOC_PR_MERGE, #87).
+MERGE_DOC="$(aos_doc "$HERE" AOS_DOC_PR_MERGE)"
 # Step 5, the ONE CI run: functions only, so sourcing runs nothing (#31).
 . "$HERE/lib/merge-ci-wait.sh" || { echo "$ME: cannot read lib/merge-ci-wait.sh" >&2; exit 2; }
 VERIFY="${PR_MERGE_VERIFY:-$AOS_VERIFY_CMD}"
@@ -319,7 +322,8 @@ SCOPE="${PR_MERGE_SCOPE:-$HERE/resolution-verify.sh}"
 T3_THREAD="${PR_MERGE_T3:-$HERE/t3-thread.py}"
 BOARD="${PR_MERGE_BOARD:-$HERE/board.py}"
 CLOSING="${PR_MERGE_CLOSING:-$HERE/lib/closing-links.sh}"
-REAP="${PR_MERGE_REAP-${AOS_MERGE_REAP:-}}"
+# Unset AOS_MERGE_REAP: the repo's prune command with the contract's `--pr` (install.md, #93). Set empty: none.
+REAP="${PR_MERGE_REAP-${AOS_MERGE_REAP-${AOS_PRUNE_WORKTREES_CMD:+$AOS_PRUNE_WORKTREES_CMD --pr}}}"
 REAP_TIMEOUT="${PR_MERGE_REAP_TIMEOUT:-180}"
 # Empty when the repo names no runner: only a run with `--gate` needs one.
 KNOWN_RED_PY="${PR_MERGE_KNOWN_RED:-$HERE/known-red.py}"
@@ -437,7 +441,7 @@ finish() {  # finish <LANDED|STOP|INSTRUMENT> <why>
   case "$verdict" in LANDED|OK) exit 0 ;; STOP) exit 1 ;; *) exit 2 ;; esac
 }
 reap() {  # remove the worktrees tied to the landed PR: one note line; a failure never changes the verdict
-  local out rc log pid dog why
+  local out rc log pid dog why summary
   # A TIME LIMIT, so a hung `gh` or `git fetch` in the reap cannot keep the
   # RESULT line from printing (#3640). No `timeout(1)`: macOS has none. The
   # reap runs in its own process group (`set -m`), so the limit ends its
@@ -465,11 +469,13 @@ reap() {  # remove the worktrees tied to the landed PR: one note line; a failure
   fi
   rm -f "$log"
   if [ "$rc" -eq 0 ]; then
-    note "reap: $(printf '%s\n' "$out" | grep '^prune-worktrees' | tail -n 1)"
+    summary="$(printf '%s\n' "$out" | grep '^PRUNE-WORKTREES|' | tail -n 1)"
+    summary="${summary#PRUNE-WORKTREES|}"
+    note "reap: ${summary:-done}"
   else
-    # The cause, not the wrapper (#42): a `just` recipe as the reap command
-    # always ends on its own `error: recipe <name> failed` line, so the last
-    # line alone hides the real error. Up to 3 other lines, on one note line.
+    # The cause, not the wrapper (#42): a task runner as the reap command can
+    # end on its own `error: recipe <name> failed` line, so the last line
+    # alone hides the real error. Up to 3 other lines, on one note line.
     why="$(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d' | grep -v '^error: recipe' | tail -n 3 | paste -sd '|' - | sed 's/|/ | /g')"
     note "WARN reap: exit $rc: ${why:-$(printf '%s\n' "$out" | tail -n 1)}"
   fi
@@ -536,7 +542,7 @@ fi
 [ -n "${AOS_SKILL:-}" ] || instrument "AOS_SKILL is not set"
 command -v gh >/dev/null || instrument "gh not on PATH"
 command -v jq >/dev/null || instrument "jq not on PATH"
-# The verify command is read from the environment, so a missing `just` is a
+# The verify command is read from the environment, so a missing runner is a
 # broken instrument, not a PR that failed verification — the difference is
 # invisible once it is an exit code inside step 4.
 command -v "${VERIFY%% *}" >/dev/null || instrument "${VERIFY%% *} not on PATH"
@@ -759,7 +765,7 @@ if [ -z "$RESUMED" ]; then
 fi
 
 # THE GENERATED-PATH SET is the repo's: `AOS_GENERATED_PATHS` in .aos-pr-skills/config/pr-skills.env
-# (docs/agents/pr-merge.md, "Merge economy", the generated-file rule), less `AOS_GENERATED_EXCEPT`.
+# (the merge policy, AOS_DOC_PR_MERGE, "Merge economy", the generated-file rule), less `AOS_GENERATED_EXCEPT`.
 # Both are space-separated shell globs over repo-relative paths, matched by
 # `case`, where `*` also matches `/`. Empty or absent means the repo has none,
 # and the guard never stops. It decides stop-or-merge only; what to regenerate
@@ -911,7 +917,7 @@ generated_guard() {  # STOP unless the PR changes no generated path, its head ho
         return 0
       fi
       gen_ci_or_stop "$GEN_WHY" && return 0
-      stop "PR #$PR changes generated path(s) $GEN and its signoff head $SIGNOFF_HEAD does not contain the tip of $BASE ($cmp): $GEN_WHY — docs/agents/pr-merge.md, \"Merge economy\", generated-file rule: implementer merges $BASE, regenerates, runs that rule's checks; re-signoff, then re-run. No merge, no reopen" ;;
+      stop "PR #$PR changes generated path(s) $GEN and its signoff head $SIGNOFF_HEAD does not contain the tip of $BASE ($cmp): $GEN_WHY — $MERGE_DOC, \"Merge economy\", generated-file rule: implementer merges $BASE, regenerates, runs that rule's checks; re-signoff, then re-run. No merge, no reopen" ;;
     *) instrument "the compare of $BASE with $SIGNOFF_HEAD answered '$cmp' — unplaceable, so no merge" ;;
   esac
 }
@@ -939,7 +945,7 @@ generated_recheck() {  # generated_recheck <head> — just before the merge: the
       fi
       # CI mode: no seat work. The re-run merges the base again, and CI decides again.
       [ -z "$GEN_CI_MODE" ] || stop "PR #$PR changes generated path(s) $GEN and $BASE moved past $1 before the merge ($cmp): $GEN_WHY — nothing merged; no check ran on that merge. AOS_GENERATED_CI=yes: re-run with --resume; it merges $BASE again and CI decides. No reopen"
-      stop "PR #$PR changes generated path(s) $GEN and $BASE moved past $1 before the merge ($cmp): $GEN_WHY — nothing merged; the forge would merge it as text. docs/agents/pr-merge.md, \"Merge economy\", generated-file rule: implementer merges $BASE, regenerates, runs that rule's checks; re-signoff, then re-run. No reopen" ;;
+      stop "PR #$PR changes generated path(s) $GEN and $BASE moved past $1 before the merge ($cmp): $GEN_WHY — nothing merged; the forge would merge it as text. $MERGE_DOC, \"Merge economy\", generated-file rule: implementer merges $BASE, regenerates, runs that rule's checks; re-signoff, then re-run. No reopen" ;;
     *) instrument "the compare of $BASE with $1 before the merge answered '$cmp' — unplaceable, so no merge" ;;
   esac
 }
@@ -1161,7 +1167,7 @@ elif [ -n "$PUSHED" ] && [ -n "$GEN" ]; then
   elif [ -n "$GEN_INPUT" ]; then GEN_WHY="PR #$PR changes generator input(s) $GEN_INPUT"
   elif gen_delta "$SIGNOFF_HEAD" "$H1"; then GEN_WHY=""
   fi
-  [ -z "$GEN_WHY" ] || stop "PR #$PR changes generated path(s) $GEN and update-branch merged $BASE into it as text (head now $H1): $GEN_WHY — docs/agents/pr-merge.md, \"Merge economy\", generated-file rule: implementer regenerates on $H1, runs that rule's checks; re-signoff, then re-run. No reopen"
+  [ -z "$GEN_WHY" ] || stop "PR #$PR changes generated path(s) $GEN and update-branch merged $BASE into it as text (head now $H1): $GEN_WHY — $MERGE_DOC, \"Merge economy\", generated-file rule: implementer regenerates on $H1, runs that rule's checks; re-signoff, then re-run. No reopen"
   note "generated path(s) $GEN; update-branch brought in no generated path or generator input (#52)"
 fi
 

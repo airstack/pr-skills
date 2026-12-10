@@ -49,14 +49,14 @@ Ready (the `ready` label), Backlog (a priority label), Inbox.
 
 1. Run `status`. The `QUEUE` lines are already scheduled.
 2. Run `../pr-protocol/scripts/board.py candidates` for triaged work no lane holds yet.
-3. Read the backlog files (`docs/agents/issue-tracker.md`, "Backlog files") only when the user asks for ideas
+3. Read the backlog files ({{AOS_DOC_ISSUE_TRACKER}}, "Backlog files") only when the user asks for ideas
    beyond the issues.
 4. Suggest an order. The director schedules (pr-director).
 
 ## Brainstorm
 
 1. Ask the owner before you file anything.
-2. With the owner's OK, file one issue (`docs/agents/issue-tracker.md`) with no priority label, so it lands in
+2. With the owner's OK, file one issue ({{AOS_DOC_ISSUE_TRACKER}}) with no priority label, so it lands in
    Inbox. Add `design-wanted` when it needs a design first.
 
 ## Never

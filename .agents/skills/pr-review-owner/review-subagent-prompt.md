@@ -9,7 +9,7 @@ Before round 1:
 2. Generate [ISSUE_FILE] with `../pr-protocol/scripts/issue-brief.sh <n>` (`<n>` = the PR's `Closes #N`). Fix rounds
    reuse it.
 3. Make [REVIEWER_WORKTREE], one per read: a detached tree `rev-<pr>-r<n>-<k>` at [HEAD_SHA], where `<k>` is the
-   read's `PICK|` line (1, 2, …) (`docs/DEVELOPMENT.md`, "Worktrees"). Two reads never share a tree.
+   read's `PICK|` line (1, 2, …) ({{AOS_DOC_WORKTREES}}). Two reads never share a tree.
 4. Fill [SKILL_FILE] with this machine's pr-review-subagent SKILL.md path.
 5. Fill [PICK]: run `../pr-protocol/scripts/aos-models.py pick review-reader --pr [N]`. Start one read per `PICK|`
    line, with exactly its fields, as your runbook's `OP|start-read` says. Act on `NOTE|` and `GAP|` lines as the
@@ -40,7 +40,7 @@ Start a read (`OP|start-read`):
     Diff:  [DIFF_FILE]           ← commits + stat + full diff, your view of the change
 
     Scratch: a scratchpad subdirectory named after your agent id
-    (`docs/agents/testing.md`, "Scratchpad").
+    ({{AOS_DOC_TESTING}}, "Scratchpad").
 
     Read the diff file once; its context lines ARE the changed files. Do not
     re-pull it or crawl the codebase. Look outside it only for a concrete
@@ -48,7 +48,7 @@ Start a read (`OP|start-read`):
     named in your report.
 
     Fix the trivial class in-round (your Minor fixes section). Mutation runs
-    through the mutation tool (`docs/agents/testing.md`, "Coverage").
+    through the mutation tool ({{AOS_DOC_TESTING}}, "Coverage").
 
     Do not post to the PR: return your findings (your Return format); I post
     the verdict. Before you return, remove your tree (your skill, "Remove
@@ -80,8 +80,8 @@ Start a read (`OP|start-read`):
     Judge correctness, simplicity and elegance as if no one had reviewed it.
 
     Scratch: a scratchpad subdirectory named after your agent id
-    (`docs/agents/testing.md`, "Scratchpad"). Mutation runs through the
-    mutation tool (`docs/agents/testing.md`, "Coverage").
+    ({{AOS_DOC_TESTING}}, "Scratchpad"). Mutation runs through the
+    mutation tool ({{AOS_DOC_TESTING}}, "Coverage").
 
     Read-only: change no files, post nothing; return a trivial defect as
     a NON-BLOCKING finding. Do not post to the PR. Before you return, remove your tree

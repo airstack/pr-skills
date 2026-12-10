@@ -19,13 +19,13 @@ It never chooses a model. The brief:
 Every brief starts with:
 
 > You review one slice of a security review (issue #<n>) of <the
-> system, in the words of `docs/agents/pr-security.md`, "The system">.
+> system, in the words of {{AOS_DOC_PR_SECURITY}}, "The system">.
 > Read-only: change no files, post nothing.
 > Work in the current directory (commit `<sha>`). Do not change branch,
 > edit a file, call a live deployment, run tests, start subagents,
-> or read `<state>/security-review/`. Read first: `AGENTS.md`, the named
+> or read `<state>/security-review/`. Read first: {{AOS_DOC_AGENTS}}, the named
 > contract-doc sections, the named specs. Code search: <the line from
-> `docs/agents/pr-security.md`, "Code search">. Every finding needs a
+> {{AOS_DOC_PR_SECURITY}}, "Code search">. Every finding needs a
 > concrete path (who, what they send, what they get) and code you read
 > end to end; drop or mark "unconfirmed" the rest. An accepted residual
 > in the contract docs is not a finding unless the code is weaker; a doc
@@ -34,7 +34,7 @@ Every brief starts with:
 > confidence), then "checked and sound" with file:line, then what you did
 > not reach.
 
-Then the slice and its checklist sections (`docs/agents/pr-security.md`, "Slices" and "Checklist").
+Then the slice and its checklist sections ({{AOS_DOC_PR_SECURITY}}, "Slices" and "Checklist").
 
 ## Cost
 

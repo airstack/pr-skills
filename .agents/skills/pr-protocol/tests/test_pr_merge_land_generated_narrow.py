@@ -40,10 +40,10 @@ def test_a_base_that_moved_only_on_other_paths_lands_with_no_re_signoff(land):
 def test_a_base_change_to_any_generated_path_stops_naming_it(land):
     # Not one of the PR's own paths: two outputs can share their sources.
     proc, out, calls, _ = land(as_is=True, status=AS_IS, files=GEN_FILES, compare="diverged",
-                               main_delta=["README.md", "services/app-host/templates/t.html"])  # fmt: skip
+                               main_delta=["README.md", "services/web/templates/t.html"])  # fmt: skip
     assert proc.returncode == 1, out
     res = _result(out)
-    assert "generated-file rule" in res and "main changed services/app-host/templates/t.html" in res, res
+    assert "generated-file rule" in res and "main changed services/web/templates/t.html" in res, res
     assert "README.md" not in res, res
     assert not _merged(calls), calls
 

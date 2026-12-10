@@ -196,16 +196,43 @@ def test_unpinned_takes_a_real_t3_thread_id(t3, tid):
 def test_done_runs_the_prune_after_done_and_prints_its_summary(t3, tmp_path):
     t3.thread("t-main")
     cmd = tmp_path / "prune"
-    cmd.write_text("#!/bin/sh\necho keep x\necho 'prune-worktrees: 2 trees pruned, 5 kept'\necho kept by reason: dirty 5\n")
+    # #93: the summary is the last PRUNE-WORKTREES| line (install.md), whatever the command is called.
+    cmd.write_text("#!/bin/sh\necho keep x\necho 'PRUNE-WORKTREES|pruned=1|kept=9'\n"
+                   "echo 'PRUNE-WORKTREES|pruned=2|kept=5|dirty=5'\necho 'prune-worktrees: 7 trees pruned'\n")
     cmd.chmod(0o755)
     r = t3.run("done", "merged", AOS_DONE_PRUNE=f"{cmd} --idle 1h", AOS_DONE_SETTLE="yes")
     assert r.returncode == 0, r.stderr
     assert r.stdout.splitlines() == [
         "DONE|merged",
-        "PRUNE|prune-worktrees: 2 trees pruned, 5 kept",
+        "PRUNE|pruned=2|kept=5|dirty=5",
         "T3|rename|t-main|✅ Fix the thing",
         "T3|settle|t-main",
     ]
+
+
+def test_with_only_the_prune_command_set_done_runs_it(t3, tmp_path):
+    # #93: AOS_DONE_PRUNE unset: `done` runs AOS_PRUNE_WORKTREES_CMD; set empty, nothing; set, it wins.
+    t3.thread("t-main")
+    cmd = tmp_path / "prune"
+    cmd.write_text(f"#!/bin/sh\necho \"$*\" >> {tmp_path}/args\necho 'PRUNE-WORKTREES|pruned=3|kept=1'\n")
+    cmd.chmod(0o755)
+    r = t3.run("done", "merged", AOS_PRUNE_WORKTREES_CMD=str(cmd))
+    assert r.stdout.splitlines()[:2] == ["DONE|merged", "PRUNE|pruned=3|kept=1"], r.stdout
+    r = t3.run("done", "merged", AOS_PRUNE_WORKTREES_CMD=str(cmd), AOS_DONE_PRUNE="")
+    assert not any(ln.startswith(("PRUNE|", "WARN|prune")) for ln in r.stdout.splitlines()), r.stdout
+    r = t3.run("done", "merged", AOS_PRUNE_WORKTREES_CMD="/nonexistent/prune", AOS_DONE_PRUNE=f"{cmd} --idle 1h")
+    assert r.stdout.splitlines()[1] == "PRUNE|pruned=3|kept=1", r.stdout
+    assert (tmp_path / "args").read_text() == "\n--idle 1h\n"
+
+
+def test_a_prune_with_no_contract_line_prints_prune_done(t3, tmp_path):
+    t3.thread("t-main")
+    cmd = tmp_path / "prune"
+    cmd.write_text("#!/bin/sh\necho 'prune-worktrees: 2 trees pruned, 5 kept'\n")
+    cmd.chmod(0o755)
+    r = t3.run("done", "merged", AOS_DONE_PRUNE=str(cmd))
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines()[:2] == ["DONE|merged", "PRUNE|done"]
 
 
 @pytest.mark.parametrize("body", ["echo oops >&2; exit 3", None])

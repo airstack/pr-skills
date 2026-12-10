@@ -27,7 +27,7 @@ you read them whole since your last compaction. Scripts: `../pr-protocol/scripts
    - "land", "merge", "ship" or "through review": **Land**.
    - "stop at the PR", "build only", "just implement", or a dispatched seat: **Build**.
    - Neither: ask once, first, and wait: "Build only (stop at a ready PR), or land it (review and merge)?"
-2. No issue? File one (`docs/agents/issue-tracker.md`) with the user's words as its body.
+2. No issue? File one ({{AOS_DOC_ISSUE_TRACKER}}) with the user's words as its body.
 
 ## Land
 
@@ -64,7 +64,7 @@ you read them whole since your last compaction. Scripts: `../pr-protocol/scripts
 5. Claim: `../pr-protocol/scripts/aos-claim-issue.py <n> --branch issue/<n>-<slug>` (`--refs` if the issue outlives
    the PR). Non-zero exit: `../pr-protocol/references/tags.md`, "Issue claims". Link the `LINK|` URL to this
    thread: `OP|link-pr` (UNSUPPORTED: skip it).
-6. Cut your worktree on `issue/<n>-<slug>` with no `--base` (`docs/DEVELOPMENT.md`, "Worktrees").
+6. Cut your worktree on `issue/<n>-<slug>` with no `--base` ({{AOS_DOC_WORKTREES}}).
 7. Load `pr-implementer`. Follow its Build steps 2 to 4, its Handoff after every push, and its Never list. First
    push: `git push -u origin issue/<n>-<slug>`.
 8. Write the PR body under the claim's `Closes #<n>` (or `Refs`) line: every changed file, what you verified and

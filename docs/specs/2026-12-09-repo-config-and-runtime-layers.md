@@ -140,8 +140,9 @@ token by hand, for example to hand-merge an upstream change.
 
 1. A token stands alone. Never put it in backticks. The renderer writes the backticks. For a `path#Section` value it
    writes `` `path`, "Section" ``.
-2. Tokens appear only in Markdown: skills, references and templates. Never in scripts or code blocks. Scripts read the
-   env file at run time.
+2. Tokens appear only in Markdown: skills, references and templates. Never in scripts. In Markdown: never in a code
+   block with a language (shell, Python, JSON…); a plain fence that holds a prose template may hold tokens. Scripts
+   read the env file at run time.
 3. A section name after a whole-file token stays literal: `{{AOS_DOC_TESTING}}, "Which command"`. The repo keeps that
    section name.
 4. A key that the skills follow with a literal section name is a **file key**. Its value must be a file, with no
@@ -219,7 +220,7 @@ rendered <blob> .agents/skills/pr-protocol/SKILL.md
 
 ### Commands
 
-`aos-skills-update.py` stays the one entry point. Its old flags (`--tag`, `--base`, `--check`) go away. `MIGRATION.md`
+`aos-skills-update.py` stays the one entry point. Its old flags (`--tag`, `--base`, `--check`, `--render`, `--unrender`) go away. `MIGRATION.md`
 lists the change, because repo wrappers call them.
 
 ```
@@ -247,6 +248,11 @@ RUN|verify|<cmd>
 
 `run` prints `STEP|<name>|ok|…` per step, then `RESULT|ok` or `RESULT|stopped|<step>|<what to do>`. Exit codes keep
 the repo contract: 0 goes on, 1 is a stop, 2 is a broken read.
+
+The built-in preview and merge are two more commands, `aos-skills-update.py preview [TAG]` and `merge [TAG]` (#88).
+`RUN|preview` and `RUN|update` name them, and a repo wrapper calls them. A wrapper must not call `run`: `run` would
+call the wrapper again. `check` prints the newer tag as `BEHIND|tag=<locked> newest=<tag>`. It does not change the exit
+code.
 
 ### Who runs an update
 

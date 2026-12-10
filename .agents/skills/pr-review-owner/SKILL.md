@@ -34,13 +34,13 @@ you read them whole since your last compaction. Scripts: `../pr-protocol/scripts
 
 1. Read the PR thread ONCE.
 2. Class and tier it from the file list (`gh api --paginate .../pulls/<n>/files`; `--json files` caps at 100):
-   `docs/agents/pr-review.md`, "Review classes" and "Review depth". Each brief names the class and the read.
+   {{AOS_DOC_PR_REVIEW}}, "Review classes" and "Review depth". Each brief names the class and the read.
    - The PR body's `Review depth:` line (`../pr-protocol/SKILL.md`, "The PR plan") sets the rounds, the reads and
      the cold read. You need no other instruction for them.
    - The file list or an issue's priority shows a higher class than the line: use the higher row, and say why in
      the claim body.
    Defaults when the doc says "None":
-   - Reports-only (`docs/DEVELOPMENT.md`, "Docs-only PRs"): sign off now, no rounds, no verdict.
+   - Reports-only ({{AOS_DOC_DOCS_ONLY_PRS}}): sign off now, no rounds, no verdict.
    - Docs/prose-only: 1 round, 1 subagent, no cold read; what may BLOCK: pr-review-subagent, "Review".
    - Load-bearing code: N rounds, full rigor.
 
@@ -66,7 +66,7 @@ Per round:
    `../pr-protocol/scripts/aos-models.py pick review-reader --pr <pr>`. Start one read per `PICK|` line, with exactly
    its fields. Act on `NOTE|` and `GAP|` lines as the runbook says. Never choose a model or harness yourself. Wait
    in-turn (Setup step 2). Exception: a diff over about 800 source lines gets one reader per area, all in the same
-   turn (`docs/agents/pr-review.md`, "Review speed").
+   turn ({{AOS_DOC_PR_REVIEW}}, "Review speed").
 3. **Every later round RESUMES each round-1 reader** (Resume block; `OP|start-read` says how), except the cold-read
    round: one per `PICK|` line, and with one reader per area, each reader on the fixes in its own area. Keep each
    reader alive until the PR closes.
@@ -124,7 +124,7 @@ review of a review. Never accept a reviewer commit under a standing `hold`, or a
 When landable (LGTM/NON-BLOCKING, findings acked, holds cleared), post `action=signoff` with `head=`. The PR then
 goes silent, queued for a batch.
 
-The `ci-signoff` label: when `docs/agents/pr-merge.md`, "Merge economy", says the review owner adds it, add it
+The `ci-signoff` label: when {{AOS_DOC_PR_MERGE}}, "Merge economy", says the review owner adds it, add it
 right after the signoff tag (`gh pr edit <pr> --add-label ci-signoff`). CI then runs on the signoff head while the
 PR waits. Wait for it in-turn (`gh pr checks <pr>`, polled).
 - Green: report signed off.
@@ -156,7 +156,7 @@ No prescope, tier or budget.
    ```
    A push since signoff shows as `RESULT: STOP` (a fix round).
 3. Run the int suites of the packages both sides changed, on the merged head, when the repo's merge policy names a
-   check for them (`docs/agents/pr-merge.md`, "Merge economy"). A red: post `action=verdict` BLOCK with its result
+   check for them ({{AOS_DOC_PR_MERGE}}, "Merge economy"). A red: post `action=verdict` BLOCK with its result
    line, and stop.
 4. Act on step 2's last line:
    - `RESULT: CLEAN`: post `action=verdict` (LGTM, naming the `CONFLICTS:` paths, quoting the RESULT line and each

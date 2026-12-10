@@ -3,7 +3,7 @@
 Contents: Tools · The .aos-pr-skills directory · Install the skills · Update the skills · Run the migrations ·
 Make local edits · Write pr-skills.env · Give the repo its own scripts · Set up CI and labels · Set up the project
 board (optional) · Set up T3 watching · Set up T3 worktrees (optional) · Set up the seat hook (optional) · Write the
-policy docs · Write the docs the skills cite · Point AGENTS.md at them.
+policy docs · Map the doc tokens · Write the docs the skills cite · Point AGENTS.md at them.
 
 Skills and scripts are the same in every repo. Repo facts go in `.aos-pr-skills/config/pr-skills.env` (scripts) and
 the dev docs (agents).
@@ -40,13 +40,14 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
 1. From the target repo's root, run the update tool from a clone of the tag:
    ```sh
    git clone -q --depth 1 --branch <tag> https://github.com/airstack/pr-skills.git /tmp/pr-skills
-   uv run --script /tmp/pr-skills/.agents/skills/pr-protocol/scripts/aos-skills-update.py --tag <tag>
+   uv run --script /tmp/pr-skills/.agents/skills/pr-protocol/scripts/aos-skills-update.py run <tag>
    ```
-   It copies every file under `.agents/skills/` at the tag and writes `.aos-pr-skills/config/pr-skills.lock`.
-   Other repos' skills go in the same directory and stay untouched. A repo whose copy equals a tag byte for byte passes
-   `--base <that tag>` once instead. Any other copy: delete `.agents/skills/pr-*` first and install with `--tag`.
-   `--base` prints `WARN|base-mismatch|files=<n>` when the copy differs from the tag: each such file then reads as
-   a local edit.
+   It copies every file under `.agents/skills/` at the tag, writes `.aos-pr-skills/config/pr-skills.lock`, and runs
+   the migrations ("Run the migrations"). On a fresh install they write `.aos-pr-skills/.gitignore`. Other repos'
+   skills go in the same directory and stay untouched. A copy of the skills with no lock is refused: delete
+   `.agents/skills/pr-*` first.
+   - Its last step, `verify`, runs `check`. On a fresh install it stops on `REF|missing|` lines until the docs exist
+     ("Write the docs the skills cite"). Write them, then run `aos-skills-update.py check` until it exits 0.
 2. Point each harness the repo uses at `.agents/skills` (remove a real directory first):
 
    | harness | where it finds skills | setup |
@@ -56,41 +57,138 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
 
    A harness with no row (Grok Build, Antigravity, Pi, OpenCode): point it at `.agents/skills` by hand, as its docs
    say. Add no second link to the same skills: Grok Build, for one, may also read Claude Code's skill directory, and
-   would then load each skill twice. The
-   runbook for a harness the loader does not know uses `runtime/generic.md`.
+   would then load each skill twice. The runbook for a harness the loader does not know uses `runtime/generic.md`.
 3. Add `.agents/skills/pr-*/tests` to pytest, never also via the symlink. No pytest setup:
    `uv run --no-project --with pytest python -m pytest .agents/skills/pr-*/tests`. Tests marked `consumer` check
    the target's own docs; the rest use `tests/fixture.pr-skills.env`.
 4. Add `__pycache__/` and `.pytest_cache/` to `.gitignore`.
-5. Run `.agents/skills/pr-protocol/scripts/aos-skills-migrate.py` ("Run the migrations"). On a fresh install it
-   writes `.aos-pr-skills/.gitignore`.
-6. Commit `.aos-pr-skills/.gitignore`, `config/pr-skills.env` and `config/pr-skills.lock`. Ignoring the env file or
+5. Commit `.aos-pr-skills/.gitignore`, `config/pr-skills.env` and `config/pr-skills.lock`. Ignoring the env file or
    the lock works on one machine only: scripts read the primary checkout's copy from a worktree, but CI and other
    clones have none.
-7. Fleet hooks are optional, Claude Code only, and go in `.claude/settings.json`, never in skill frontmatter. The
+6. Fleet hooks are optional, Claude Code only, and go in `.claude/settings.json`, never in skill frontmatter. The
    one hook: "Set up the seat hook (optional)". Other harnesses run without it.
-8. Session analysis (pr-session-analyze) reads Claude Code transcripts only. In another harness it prints
+7. Session analysis (pr-session-analyze) reads Claude Code transcripts only. In another harness it prints
    `ANALYZE|unsupported|<harness>`.
-9. Set the models: run `/pr-setup` (the repo policy, `config/config.json`, by a PR), then `/pr-setup-machine` on each
-   machine (`config/config.local.json`, gitignored). Until then the loader prints `SETUP|missing-policy` and every
+8. Set the models: run `/pr-setup` (the repo policy, `.aos-pr-skills/config/config.json`, by a PR), then
+   `/pr-setup-machine` on each machine (`.aos-pr-skills/config/config.local.json`, gitignored). Until then the loader prints `SETUP|missing-policy` and every
    role uses the built-in policy (`references/models.md`).
 
 ## Update the skills
 
-1. `.agents/skills/pr-protocol/scripts/aos-skills-update.py` updates to the newest tag; `--tag <tag>` picks one.
-2. Read each line:
-   - `UPDATED|`, `REMOVED|`: the file now matches the tag.
-   - `LOCAL|`: a local edit stays. `state=merged` means it was merged with an upstream change.
-   - `CONFLICT|`: resolve the markers by hand. `reason=upstream-deleted`: keep the file or delete it.
-   - `PATCH|... state=expired`: the tool dropped that patch line. Check that the upstream fix landed.
-3. Exit 1 means a conflict. Resolve each one, then run the tests.
-4. Run `scripts/aos-skills-migrate.py` ("Run the migrations").
-5. Commit the files, the lock and the migrations' changes in one commit.
+This section is the one place an agent reads for an update (#88). Work in an update worktree.
 
-`--check` writes nothing. It prints `LOCAL|` per edited or deleted file, `PATCH|` per allowed edit, and `BEHIND|`
-when a newer tag exists. Under `AOS_SKILLS_LOCAL_EDITS="no"` it exits 1 on a `LOCAL|` line: run it in CI. It also
-prints `MIGRATE|pending|<id>|repo|run aos-skills-migrate.py` for each repo migration not yet run, and then exits 1
-(#86). It does not judge machine parts: CI has no primary checkout of a teammate.
+1. Run `.agents/skills/pr-protocol/scripts/aos-skills-update.py run [<tag>]`. With no tag it takes the newest.
+2. Put its plan lines (`FROM|`, `TO|`, `CHANGELOG|`, `MIGRATION|`, `RUN|`) in the PR body. After a stop, keep
+   the plan lines of the first run.
+3. Follow the repo's "Sync" section in {{AOS_DOC_PR_IMPROVE}}.
+
+The first update from v0.1.x is different: see "Bootstrap from v0.1.x" below.
+
+`run` prints the plan first. `aos-skills-update.py plan [<tag>]` prints the same lines and writes nothing:
+
+| line | meaning |
+| :--- | :--- |
+| `FROM\|<tag>` | the tag of the lock at HEAD, else of the working lock; `none` with no lock |
+| `TO\|<tag>` | the tag of the update |
+| `CHANGELOG\|<tag>\|<line>` | a line of the new tag's `CHANGELOG.md`, from each section after `FROM`, up to `TO` |
+| `MIGRATION\|<tag>\|<line>` | the same from `MIGRATION.md`: what the update does, and what to do by hand |
+| `CHANGELOG\|none\|<why>`, `MIGRATION\|none\|<why>` | the tag has no such file, or no section in the range |
+| `RUN\|<step>\|<cmd>` | a step, in order: `preview`, `update`, `migrate`, `verify` |
+
+Then `run` runs each step in the repo root. It prints `STEP|<step>|ok|<cmd>` after each one. The last line is
+`RESULT|ok`, or `RESULT|stopped|<step>|<what to do>` at the first step that fails. Exit 0 means done. Exit 1 is a
+stop: do what the line says, then run it again. Exit 2 is a broken read. A second `run` finds nothing left to merge
+and goes on from where it stopped. Its `FROM|` still comes from the lock at HEAD, so commit nothing between runs.
+
+- `preview`: the merge, but it writes nothing. It prints each line the merge would print as `PREVIEW|<line>`. It
+  stops on a refused token value.
+- `update`: the merge. It renders the doc tokens, merges each file three ways, and writes the lock. Read each line:
+  - `UPDATED|`, `REMOVED|`: the file now matches the tag.
+  - `LOCAL|`: a local edit stays. `state=merged` means it was merged with an upstream change.
+  - `CONFLICT|`: resolve the markers by hand. `reason=upstream-deleted`: keep the file or delete it. A conflict
+    stops `run` (exit 1). The lock already names the new tag, so a second merge never merges a marker file again.
+    A second `run` with the markers left in stops at `verify`: `check` prints `CONFLICT|path=<path> state=markers`.
+  - `PATCH|... state=expired`: the tool dropped that patch line. Check that the upstream fix landed.
+- `migrate`: the **new** tree's `aos-skills-migrate.py`, both parts ("Run the migrations"). So this machine is done.
+- `verify`: `aos-skills-update.py check` of the new tree ("Check").
+
+Commit the files, the lock and the migrations' changes in one PR.
+
+### Repo overrides
+
+A repo with its own update wrapper sets its commands in `pr-skills.env`. Each one is optional. A command runs with
+`sh -c` in the repo root, and `{tag}` in it becomes the tag:
+
+```sh
+AOS_SKILLS_PREVIEW_CMD="./scripts/update-skills.sh --dry-run {tag}"
+AOS_SKILLS_UPDATE_CMD="./scripts/update-skills.sh {tag}"
+AOS_SKILLS_VERIFY_CMD="./scripts/check-skills.sh"
+```
+
+The defaults are `aos-skills-update.py preview <tag>`, `aos-skills-update.py merge <tag>` and the new tree's
+`aos-skills-update.py check`. A wrapper calls `preview`, `merge` or `check`, never `run`. The `migrate` step has no
+override. A step that exits 1 stops `run` with exit 1. Any other failure stops it with exit 2. A wrapper that calls
+the old flags (`--tag`, `--base`, `--check`, `--render`, `--unrender`) changes in the same PR as the update.
+
+### Bootstrap from v0.1.x
+
+The installed v0.1.x updater copies raw files. It cannot render tokens or run migrations. So the first update uses
+the **new** tag's tool from a clone, in an update worktree of the target repo:
+
+```sh
+git clone -q --depth 1 --branch <tag> https://github.com/airstack/pr-skills.git /tmp/pr-skills
+uv run --script /tmp/pr-skills/.agents/skills/pr-protocol/scripts/aos-skills-update.py bootstrap
+```
+
+`bootstrap` prints the plan lines, then runs these steps. It takes the clone's tag. A TAG that is not the clone's, or no TAG from a clone that is not on a tag, is
+exit 2. It finds the old lock and env
+file at their v0.1.x root paths. It uses no repo override.
+
+1. `migrate-clone`: the clone's `aos-skills-migrate.py`. `0001-config-dir` moves the config and pins `AOS_DIR`.
+   `0002-doc-tokens` pins the doc paths.
+2. `update`: the merge. It renders the v0.1.x base and the new tag with the pinned values, then merges three ways. A
+   local edit near a citation then merges instead of conflicting. It writes the new lock, with `token` and
+   `rendered` lines.
+3. `migrate`: the new tree's `aos-skills-migrate.py`.
+4. `verify`: `check`. It must exit 0.
+
+A stop prints `RESULT|stopped|<step>|<what to do>`, as for `run`. Run `bootstrap` again after the fix. With a
+gitignored env file, `0002-doc-tokens` refuses and names the `AOS_DOC_*` lines: add them to the env file on each
+machine (or commit the env file), then run `bootstrap` again. Then commit
+everything in one PR (with any wrapper change), merge it, and run `/pr-setup` and `/pr-setup-machine`. Every later
+update is `run`.
+
+### Check
+
+`aos-skills-update.py check` writes nothing. It prints `LOCAL|` per edited or deleted file, `PATCH|` per allowed
+edit, and `BEHIND|tag=<locked> newest=<tag>` when a newer tag exists. `BEHIND|` does not change the exit code. Under
+`AOS_SKILLS_LOCAL_EDITS="no"` it exits 1 on a `LOCAL|` line: run it in CI. It also prints
+`MIGRATE|pending|<id>|repo|run aos-skills-migrate.py` for each repo migration not yet run, and then exits 1 (#86).
+It does not judge machine parts: CI has no primary checkout of a teammate.
+
+Doc tokens (#87, "Map the doc tokens"). The update renders each `{{AOS_DOC_<NAME>}}` in a Markdown file to its key's
+path, then merges. It renders both the locked tag (with the locked values) and the new tag (with the current values),
+so a rendered cite never reads as a local edit. The lock gets a `token <KEY> <value>` line per key the skills use and
+a `rendered <blob> <path>` line per file a token changed. `check` compares each file with its `rendered` blob. It
+needs no fetch, so it works in a worktree and in CI. It exits 1 on any of these lines:
+
+| line | meaning |
+| :--- | :--- |
+| `REF\|missing\|<key>\|<path>` | the file the key names does not exist |
+| `REF\|missing\|<key>\|<path>#<section>` | the file has no heading with that name |
+| `TOKEN\|unrendered\|<path>:<line>` | an installed file still holds a token |
+| `CONFLICT\|path=<path> state=markers line=<n>` | an installed file still holds conflict markers from an update or `render` |
+| `TOKEN\|stale\|<key>\|run aos-skills-update.py render` | the key changed since the last render |
+| `TOKEN\|refused\|<key>\|<value>\|<reason>` | a `#Section` on a file key, or a value that is not a path |
+
+- `render` re-renders the skills after a key changed. It merges like an update: the base is the old values, the new
+  side is the current values. It prints `RENDERED|path=<path>` per file and `CONFLICT|path=<path>` per conflict.
+- `render --file <upstream file>` prints that file rendered with this repo's values, and writes nothing. Use it to
+  merge an upstream file by hand.
+- `unrender <file>` prints an installed file with its tokens put back, for an upstream PR. It writes nothing. It
+  works line by line from the locked upstream file, so two keys with the same path stay apart. A line it cannot map
+  goes to stderr as `UNRENDER|refused|<file>:<line>|upstream line changed` (exit 1): edit that line by hand. A file
+  with conflict markers is refused whole (`UNRENDER|refused|<file>:<line>|conflict markers: resolve them first`).
 
 ## Run the migrations
 
@@ -141,9 +239,10 @@ A glob, a comment after the name, or a line in another ignore file does not coun
   against the locked tag. A file you add under `.agents/skills/` is yours: the tool never reads or touches it.
 - **Strict (`"no"`):** every change goes upstream first, and so does a new file inside an upstream skill's
   directory (`LOCAL|... state=added`). Your own skills go in their own directories. For an urgent fix, edit or add
-  the file and add `patch <path> <upstream PR or issue url>` to the lock. `--check` allows it until the next update
+  the file and add `patch <path> <upstream PR or issue url>` to the lock. `check` allows it until the next update
   drops the line.
-- To offer a change upstream, open an issue on the upstream repo.
+- To offer a change upstream, open an issue on the upstream repo. `aos-skills-update.py unrender <file>` gives the
+  file in upstream form, with its doc tokens back.
 
 ## Write pr-skills.env
 
@@ -155,7 +254,9 @@ primary checkout's file. List values split on spaces: check and label names must
 | :--- | :--- |
 | `AOS_SKILLS_UPSTREAM` | optional: `aos-skills-update.py` source, `owner/repo` on GitHub or a git URL or path; default `airstack/pr-skills` |
 | `AOS_SKILLS_LOCK` | optional: the lock file, relative to the repo root; default `.aos-pr-skills/config/pr-skills.lock` |
-| `AOS_SKILLS_LOCAL_EDITS` | optional: `yes` (default) or `no`; `no` makes `aos-skills-update.py --check` exit 1 on an edit or an added file with no patch line, and refuses an ignored env file or lock |
+| `AOS_SKILLS_LOCAL_EDITS` | optional: `yes` (default) or `no`; `no` makes `aos-skills-update.py check` exit 1 on an edit or an added file with no patch line, and refuses an ignored env file or lock |
+| `AOS_SKILLS_PREVIEW_CMD`, `AOS_SKILLS_UPDATE_CMD`, `AOS_SKILLS_VERIFY_CMD` | optional: the repo's own commands for the `preview`, `update` and `verify` steps of `aos-skills-update.py run` ("Repo overrides"); `{tag}` becomes the tag |
+| `AOS_DOC_*` | optional: the path of each repo doc the skills cite ("Map the doc tokens"). `aos-skills-update.py` reads them when it installs, updates or runs `render`, and `check` checks them |
 | `AOS_DIR` | optional: the machine-local state dir (workspaces, board, seats, reports, upstream cache), relative to the primary checkout or absolute; default `.aos-pr-skills/state`. Change it only while no watch runs |
 | `AOS_CI_CHECKS_DEFAULT` | checks `ci-signoff` starts; `--bring-forward` waits on them; `aos-status.sh` reads red or running as not ready (absent passes). Never required in branch protection (a default landing runs no CI) |
 | `AOS_VERIFY_CMD` | `--bring-forward` pre-merge verify, called with `<pr> <head>`; not on PATH = every landing refused |
@@ -177,15 +278,17 @@ primary checkout's file. List values split on spaces: check and label names must
 | `AOS_SETTLE_GUARD` | optional: `t3-thread.py guard` when T3 settles threads on merge: `pin` (until `done`) or `none` (default: stop) |
 | `AOS_DONE_SETTLE` | optional: `yes` makes `t3-thread.py done` settle the thread; `no` is the default |
 | `AOS_DONE_PREFIX` | optional: title mark `done` adds and `start` removes; default `✅ ` |
-| `AOS_DONE_PRUNE` | optional: a worktree prune command `done` runs; a failure prints one `WARN\|` line; empty = none |
-| `AOS_MERGE_REAP` | optional: a command `pr-merge-land.sh` runs with the PR number after it lands it (remove that PR's worktrees); a failure is one `WARN reap:` note; empty = none |
+| `AOS_PRUNE_WORKTREES_CMD` | optional: the repo's worktree prune command (contract in "Give the repo its own scripts"). `worktree-size.sh` names it in its `WARN\|worktrees\|` line. Empty: the line says to remove unused worktrees, and names no command |
+| `AOS_DONE_PRUNE` | optional: a worktree prune command `done` runs; unset = `AOS_PRUNE_WORKTREES_CMD`; set empty = none; it prints `PRUNE\|<fields>` from the contract line; a failure prints one `WARN\|` line |
+| `AOS_MERGE_REAP` | optional: a command `pr-merge-land.sh` runs with the PR number after it lands it (remove that PR's worktrees); unset = `AOS_PRUNE_WORKTREES_CMD --pr`; set empty = none; its note is `reap: <fields>` from the contract line; a failure is one `WARN reap:` note |
 | `AOS_WORKTREES_WARN_DIR` | optional: the worktree root `worktree-size.sh` measures; default under T3 `~/.t3/worktrees` (`scripts/aos_runtime.py`), else none: no check |
 | `AOS_WORKTREES_WARN_GIB` | optional: its size limit in GiB; over it, one `WARN\|worktrees\|` line on stderr; `0` = off; default `50` |
 | `AOS_THREAD_TITLES` | optional: `template` (default, from `board.py title`) or `generate` (T3 regenerates after the first answer) |
 | `AOS_REPORTS_DIR` | optional: the report store of `aos-reports.py` and pr-report (its `pr-reports/` folder); default `$AOS_DIR/reports` (machine-local) |
 | `AOS_PRUNE_DAYS` | optional: `aos-prune.py` deletes a closed PR's workspace and an issue brief this many days after their newest file; default 7 |
 | `AOS_SESSION_REPORTS` | optional: roles owing a session report, e.g. `pr-director pr-coordinator`; `t3-thread.py done` refuses them until it exists |
-| `AOS_HEAVY_RECIPES` | optional: whole-suite `just` recipes pr-session-analyze counts; default `test test-all` |
+| `AOS_HEAVY_RECIPES` | optional: the repo's test commands that run a whole suite, comma-separated, each as its leading words (`make test, npm run test:all`). pr-session-analyze counts each as a test run, and as a whole-suite run when it has no path argument. Empty (default): pytest is the only test run it knows, and it reports no whole-suite runs. A value with spaces and no comma (the old space-separated recipe list) prints one `WARN\|heavy\|` line; end a single command with a comma (`make test,`) |
+| `AOS_TEST_USAGE_CMD` | optional: a command that reports the repo's test runs as JSON (contract in "Give the repo its own scripts"); pr-session-analyze adds a usage section from it. For test-broker: `.agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs --format aos-test-usage`. Empty: no section, and nothing runs |
 | `AOS_PROJECT` | optional: project board `<owner>/<number>`; `aos-project.py status` works without |
 | `AOS_EXPECT_CACHE_TTL` | optional: expected cache TTL, e.g. `main=1h sub=5m`; pr-session-analyze flags others |
 | `AOS_AUTO_COMPACT` | optional: `on` = seat hook queues `/compact` past `aos-compact-max`; default off |
@@ -209,8 +312,23 @@ primary checkout's file. List values split on spaces: check and label names must
   `<name>` is the `[name] ` prefix of that part's output lines, or `-` for output with no prefix. Lines printed
   before a part's output ends do not count, so a test cannot speak for a part. Without these lines,
   `--known-red` accepts no red.
-- **Optional:** `prune-worktrees` (calls `sweep-test-homes.sh` if present), `mutate.py`, the `AOS_WORKTREE_HOOK`
-  script. Absent: write "None: skip this step." under the doc section that names it.
+- **Worktree prune** (`AOS_PRUNE_WORKTREES_CMD`, optional, #93): removes worktrees that are clean, idle and merged.
+  It keeps a dirty or busy tree. Flags: `--dry-run` lists and removes nothing; `--root <dir>` works only under
+  `<dir>`; `--pr <n>` removes only the trees of PR `<n>` (its head branch). Exit 0 on success; any other exit is a
+  failure. Set only this key and `done` runs it as is, and a landing runs it with `--pr <n>`. Its last summary line on stdout is
+  `PRUNE-WORKTREES|pruned=<n>|kept=<n>`, optionally with more `|<key>=<value>` fields. `t3-thread.py done`
+  (`AOS_DONE_PRUNE`) and `pr-merge-land.sh` (`AOS_MERGE_REAP`) read the last such line and print its fields. With
+  no such line they print `PRUNE|done` and `reap: done`.
+- **Test-run usage** (`AOS_TEST_USAGE_CMD`, optional, #93): called as `<cmd> --days <n> --repo <owner/repo>`;
+  exit 0 and one JSON object on stdout, the contract in `pr-session-analyze/scripts/run_usage.py`: `today`
+  (`day`, `remoteHours`, `targetHours`) and `runs` (`startedAt`, no offset = UTC; `suite`, `shape`, `where`,
+  `hosts`, `localReason`, `exitCode`, `cpuMin`, `planHours`, `secs`, `worktree`, `heavy`, `checks[{name, mode}]`).
+  `where` is the real place a run went, a free string; known values are `boat`, `ssh`, `local` (with
+  `localReason`) and `advised` (not run). `exitCode` 3 means the remote runner did not start. Every field is
+  optional. A repo that uses test-broker sets the shipped adapter:
+  `AOS_TEST_USAGE_CMD=".agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs --format aos-test-usage"`.
+- **Optional:** the `AOS_WORKTREE_HOOK` script, and any other script a doc section names. Absent: write "None: skip
+  this step." under the doc section that names it.
 
 ## Set up CI and labels
 
@@ -277,74 +395,116 @@ backstop in `env`, above every `aos-compact-max`: `"CLAUDE_CODE_AUTO_COMPACT_WIN
 
 Policy docs hold the repo's choices; a policy rule replaces the skill default; a script refusal still wins.
 
-1. Copy `references/templates/*.md` (six files) to `docs/agents/`.
+1. Copy `references/templates/*.md` to `.aos-pr-skills/policy/`. A repo that keeps its docs elsewhere copies each
+   template to the path its key names ("Map the doc tokens").
 2. Keep every heading. Replace "None: skip this step." with numbered rules where the repo has some; cite, never copy.
-3. Give `docs/agents/testing.md` a "Test economy" section. To make some PRs lighter, map each review class and
-   priority to a test plan there, and to a row in `pr-review.md`, "Review depth" (SKILL.md, "The PR plan").
-4. Point the issue doc at `pr-issues.md` and the testing doc at `pr-merge.md`, "Merge economy".
+3. Give {{AOS_DOC_TESTING}} a "Test economy" section. To make some PRs lighter, map each review class and
+   priority to a test plan there, and to a row in {{AOS_DOC_PR_REVIEW}}, "Review depth" (SKILL.md, "The PR plan").
+4. Point the issue doc at {{AOS_DOC_PR_ISSUES}} and the testing doc at {{AOS_DOC_PR_MERGE}}, "Merge economy".
+
+## Map the doc tokens
+
+The upstream skills cite a repo doc as a token, `{{AOS_DOC_<NAME>}}`, which is the exact key in
+`.aos-pr-skills/config/pr-skills.env` (#87). `aos-skills-update.py` renders each token to the key's path when it
+installs or updates the skills. So the installed skills name real paths, and an agent does no lookup.
+
+- Set `AOS_DOC_<NAME>="<path>"` in `pr-skills.env`, relative to the repo root. A **section key** may name a section:
+  `AOS_DOC_WORKTREES="docs/DEVELOPMENT.md#Worktrees"` renders as the path in backticks, a comma, and the section
+  in quotes.
+- A **file key** must name a file. The skills write its section names after it. `check` refuses a `#Section` on it.
+- A key that is not set uses its default: `.aos-pr-skills/policy/<name>.md`, the key's suffix in lower case with
+  dashes. `AOS_DOC_AGENTS` defaults to `AGENTS.md`. A key added upstream renders by this rule and never stops an
+  update.
+- Migration `0002-doc-tokens` pins the old paths of a repo that has them, so the repo keeps its layout. It pins
+  each section key (`docs/DEVELOPMENT.md#Worktrees` and the others) when `docs/DEVELOPMENT.md` exists, with or
+  without that heading. A missing heading then makes `check` print `REF|missing|<key>|<path>#<section>` right
+  after the upgrade: add the heading (with "None: skip this step."), or point the key at another file.
+
+| key | kind | default | the old path that `0002-doc-tokens` pins |
+| :--- | :--- | :--- | :--- |
+| `AOS_DOC_TESTING` | file | `.aos-pr-skills/policy/testing.md` | `docs/agents/testing.md` |
+| `AOS_DOC_ISSUE_TRACKER` | file | `.aos-pr-skills/policy/issue-tracker.md` | `docs/agents/issue-tracker.md` |
+| `AOS_DOC_PR_IMPROVE` | file | `.aos-pr-skills/policy/pr-improve.md` | `docs/agents/pr-improve.md` |
+| `AOS_DOC_PR_ISSUES` | file | `.aos-pr-skills/policy/pr-issues.md` | `docs/agents/pr-issues.md` |
+| `AOS_DOC_PR_MERGE` | file | `.aos-pr-skills/policy/pr-merge.md` | `docs/agents/pr-merge.md` |
+| `AOS_DOC_PR_REVIEW` | file | `.aos-pr-skills/policy/pr-review.md` | `docs/agents/pr-review.md` |
+| `AOS_DOC_PR_SEATS` | file | `.aos-pr-skills/policy/pr-seats.md` | `docs/agents/pr-seats.md` |
+| `AOS_DOC_PR_SECURITY` | file | `.aos-pr-skills/policy/pr-security.md` | `docs/agents/pr-security.md` |
+| `AOS_DOC_DOMAIN` | file | `.aos-pr-skills/policy/domain.md` | `docs/agents/domain.md` |
+| `AOS_DOC_AGENTS` | file | `AGENTS.md` | `AGENTS.md`: the default, so `0002-doc-tokens` writes no pin |
+| `AOS_DOC_DEVELOPMENT` | file | `.aos-pr-skills/policy/development.md` | `docs/DEVELOPMENT.md` |
+| `AOS_DOC_WORKTREES` | section | `.aos-pr-skills/policy/worktrees.md` | `docs/DEVELOPMENT.md#Worktrees` |
+| `AOS_DOC_TREES` | section | `.aos-pr-skills/policy/trees.md` | `docs/DEVELOPMENT.md#Trees` |
+| `AOS_DOC_REVIEW_FOCUS` | section | `.aos-pr-skills/policy/review-focus.md` | `docs/DEVELOPMENT.md#Review focus` |
+| `AOS_DOC_VERSIONS` | section | `.aos-pr-skills/policy/versions.md` | `docs/DEVELOPMENT.md#Versions` |
+| `AOS_DOC_DOCS_ONLY_PRS` | section | `.aos-pr-skills/policy/docs-only-prs.md` | `docs/DEVELOPMENT.md#Docs-only PRs` |
+
+After a change to a key, run `aos-skills-update.py render`. It merges the new paths into the installed skills, as an
+update does. `check` prints `TOKEN|stale|<key>|run aos-skills-update.py render` until then.
 
 ## Write the docs the skills cite
 
-Give each file the headings below (`—` = whole file). With nothing to say, keep the heading and write "None: skip
-this step." `test_pr_protocol_core.py` checks every cite has a row and every row's heading exists.
+Give the file each key names the headings below (`—` = the whole file, or the section a section key names).
+With nothing to say, keep the heading and write "None: skip this step." `test_pr_protocol_core.py` checks that every
+token in the skills has a row, that every row has a token, and that every row's heading exists.
 
-| file | section | what it holds |
+| key | section | what it holds |
 | :--- | :--- | :--- |
-| `AGENTS.md` | — | the rules every role needs; the council models for a name |
-| `docs/DEVELOPMENT.md` | — | the repo's policies; the entry after AGENTS.md |
-| `docs/DEVELOPMENT.md` | Worktrees | cutting a tree, a detached reviewer's tree, reaping |
-| `docs/DEVELOPMENT.md` | Trees | the top-level trees a sweep covers |
-| `docs/DEVELOPMENT.md` | Docs-only PRs | PRs that land with no suite, or sign off with no rounds |
-| `docs/DEVELOPMENT.md` | Versions | how the merger reports and bumps versions, and any checks before the bump |
-| `docs/DEVELOPMENT.md` | Review focus | what counts as a defect, and what is left to the operator |
-| `docs/agents/testing.md` | — | every test command and rule |
-| `docs/agents/testing.md` | Which command | which command runs which suite |
-| `docs/agents/testing.md` | Running a suite | running a suite, worker count, watching a live run |
-| `docs/agents/testing.md` | Checks before a push | a seat's checks before each push |
-| `docs/agents/testing.md` | Full suite and merge gates | the full suite, and the gates a signoff may require |
-| `docs/agents/testing.md` | Reporting a run | quoting a run; finding a red run's failing tests |
-| `docs/agents/testing.md` | Test tiers | which tier a new test goes in |
-| `docs/agents/testing.md` | Coverage | proving a test fails; the mutation tool |
-| `docs/agents/testing.md` | Move and rename PRs | proving a test-moving PR conserves the collection |
-| `docs/agents/testing.md` | Scratchpad | how seats name their scratch files |
-| `docs/agents/testing.md` | Test economy | targeted checks per push; each PR's test plan by class and priority |
-| `docs/agents/issue-tracker.md` | — | how to file and read issues |
-| `docs/agents/issue-tracker.md` | Labels | what each `.aos-pr-skills/config/pr-skills.env` label set means |
-| `docs/agents/issue-tracker.md` | The issue skills | the triage, design-sweep and spec skills |
-| `docs/agents/issue-tracker.md` | Backlog files | files of deferred ideas, promoted to an issue when scheduled |
-| `docs/agents/pr-issues.md` | — | the repo's issue policy: filing, superseding, PR cuts |
-| `docs/agents/pr-issues.md` | Who files | who may file, and how a filer tells a live director |
-| `docs/agents/pr-issues.md` | Parent issues | how a build issue names its design or umbrella parent, and who closes the parent |
-| `docs/agents/pr-issues.md` | Superseding issues | a director replacing small issues with one batch issue |
-| `docs/agents/pr-issues.md` | Batching and PR cuts | issues per PR, size target, large waves, cut order, when a ready PR lands |
-| `docs/agents/pr-review.md` | — | how deep the repo reviews each PR |
-| `docs/agents/pr-review.md` | Review classes | which changed files make a PR security, performance, standard or docs |
-| `docs/agents/pr-review.md` | Review depth | rounds, reads and cold read per review class (and priority) |
-| `docs/agents/pr-review.md` | Review speed | when a round gets one reader per area |
-| `docs/agents/pr-review.md` | Arc security round | the security round over all an arc landed, run by the coordinator |
-| `docs/agents/pr-merge.md` | — | the repo's merge policy |
-| `docs/agents/pr-merge.md` | Merge economy | when a signed-off PR merges as is; wave size; gating main; a red gate |
-| `docs/agents/pr-merge.md` | Merge turn | the merge turn: who takes it, who orders, when it frees |
-| `docs/agents/pr-seats.md` | — | the repo's rules for the long-running seats |
-| `docs/agents/pr-improve.md` | — | what pr-skills-improve reads and may change |
-| `docs/agents/pr-improve.md` | Reports to read | reports read beyond the session and analyze reports |
-| `docs/agents/pr-improve.md` | Scope | files the improver may change; the rest becomes an issue |
-| `docs/agents/pr-improve.md` | Sync | where a pr-\* skill change is synced (another repo's issue), or none |
-| `docs/agents/pr-improve.md` | Hot fixes | broken steps the improver fixes and merges, not drafts |
-| `docs/agents/pr-seats.md` | Compaction | when a seat resets context; when a coordinator starts a fresh implementer |
-| `docs/agents/pr-seats.md` | Seats at once | how many implementers may build while suites run on this machine |
-| `docs/agents/pr-security.md` | — | the repo's facts for a security review (pr-security-review) |
-| `docs/agents/pr-security.md` | The system | the line every slice brief uses to name the system |
-| `docs/agents/pr-security.md` | Contract docs | docs whose promises the code must keep, and sections to read |
-| `docs/agents/pr-security.md` | Reports | report location, naming, index, baseline |
-| `docs/agents/pr-security.md` | Code search | the code-search command the lead and slice briefs name |
-| `docs/agents/pr-security.md` | Slices | slices, the lead's own reads, the apps variant |
-| `docs/agents/pr-security.md` | Checklist | each slice's questions, by numbered section |
-| `docs/agents/pr-security.md` | Where this repo breaks | the defect shapes earlier reviews found |
-| `docs/agents/domain.md` | The design record | where specs, contracts, gates and rejected alternatives live |
+| `AOS_DOC_AGENTS` | — | the rules every role needs; the council models for a name |
+| `AOS_DOC_DEVELOPMENT` | — | the repo's policies; the entry after AGENTS.md |
+| `AOS_DOC_WORKTREES` | — | cutting a tree, a detached reviewer's tree, reaping |
+| `AOS_DOC_TREES` | — | the top-level trees a sweep covers |
+| `AOS_DOC_DOCS_ONLY_PRS` | — | PRs that land with no suite, or sign off with no rounds |
+| `AOS_DOC_VERSIONS` | — | how the merger reports and bumps versions, and any checks before the bump |
+| `AOS_DOC_REVIEW_FOCUS` | — | what counts as a defect, and what is left to the operator |
+| `AOS_DOC_TESTING` | — | every test command and rule |
+| `AOS_DOC_TESTING` | Which command | which command runs which suite |
+| `AOS_DOC_TESTING` | Running a suite | running a suite, worker count, watching a live run |
+| `AOS_DOC_TESTING` | Checks before a push | a seat's checks before each push |
+| `AOS_DOC_TESTING` | Full suite and merge gates | the full suite, and the gates a signoff may require |
+| `AOS_DOC_TESTING` | Reporting a run | quoting a run; finding a red run's failing tests |
+| `AOS_DOC_TESTING` | Test tiers | which tier a new test goes in |
+| `AOS_DOC_TESTING` | Coverage | proving a test fails; the mutation tool |
+| `AOS_DOC_TESTING` | Move and rename PRs | proving a test-moving PR conserves the collection |
+| `AOS_DOC_TESTING` | Scratchpad | how seats name their scratch files |
+| `AOS_DOC_TESTING` | Test economy | targeted checks per push; each PR's test plan by class and priority |
+| `AOS_DOC_ISSUE_TRACKER` | — | how to file and read issues |
+| `AOS_DOC_ISSUE_TRACKER` | Labels | what each `.aos-pr-skills/config/pr-skills.env` label set means |
+| `AOS_DOC_ISSUE_TRACKER` | The issue skills | the triage, design-sweep and spec skills |
+| `AOS_DOC_ISSUE_TRACKER` | Backlog files | files of deferred ideas, promoted to an issue when scheduled |
+| `AOS_DOC_PR_ISSUES` | — | the repo's issue policy: filing, superseding, PR cuts |
+| `AOS_DOC_PR_ISSUES` | Who files | who may file, and how a filer tells a live director |
+| `AOS_DOC_PR_ISSUES` | Parent issues | how a build issue names its design or umbrella parent, and who closes the parent |
+| `AOS_DOC_PR_ISSUES` | Superseding issues | a director replacing small issues with one batch issue |
+| `AOS_DOC_PR_ISSUES` | Batching and PR cuts | issues per PR, size target, large waves, cut order, when a ready PR lands |
+| `AOS_DOC_PR_REVIEW` | — | how deep the repo reviews each PR |
+| `AOS_DOC_PR_REVIEW` | Review classes | which changed files make a PR security, performance, standard or docs |
+| `AOS_DOC_PR_REVIEW` | Review depth | rounds, reads and cold read per review class (and priority) |
+| `AOS_DOC_PR_REVIEW` | Review speed | when a round gets one reader per area |
+| `AOS_DOC_PR_REVIEW` | Arc security round | the security round over all an arc landed, run by the coordinator |
+| `AOS_DOC_PR_MERGE` | — | the repo's merge policy |
+| `AOS_DOC_PR_MERGE` | Merge economy | when a signed-off PR merges as is; wave size; gating main; a red gate |
+| `AOS_DOC_PR_MERGE` | Merge turn | the merge turn: who takes it, who orders, when it frees |
+| `AOS_DOC_PR_SEATS` | — | the repo's rules for the long-running seats |
+| `AOS_DOC_PR_IMPROVE` | — | what pr-skills-improve reads and may change |
+| `AOS_DOC_PR_IMPROVE` | Reports to read | reports read beyond the session and analyze reports |
+| `AOS_DOC_PR_IMPROVE` | Scope | files the improver may change; the rest becomes an issue |
+| `AOS_DOC_PR_IMPROVE` | Sync | where a pr-\* skill change is synced (another repo's issue), or none |
+| `AOS_DOC_PR_IMPROVE` | Hot fixes | broken steps the improver fixes and merges, not drafts |
+| `AOS_DOC_PR_SEATS` | Compaction | when a seat resets context; when a coordinator starts a fresh implementer |
+| `AOS_DOC_PR_SEATS` | Seats at once | how many implementers may build while suites run on this machine |
+| `AOS_DOC_PR_SECURITY` | — | the repo's facts for a security review (pr-security-review) |
+| `AOS_DOC_PR_SECURITY` | The system | the line every slice brief uses to name the system |
+| `AOS_DOC_PR_SECURITY` | Contract docs | docs whose promises the code must keep, and sections to read |
+| `AOS_DOC_PR_SECURITY` | Reports | report location, naming, index, baseline |
+| `AOS_DOC_PR_SECURITY` | Code search | the code-search command the lead and slice briefs name |
+| `AOS_DOC_PR_SECURITY` | Slices | slices, the lead's own reads, the apps variant |
+| `AOS_DOC_PR_SECURITY` | Checklist | each slice's questions, by numbered section |
+| `AOS_DOC_PR_SECURITY` | Where this repo breaks | the defect shapes earlier reviews found |
+| `AOS_DOC_DOMAIN` | The design record | where specs, contracts, gates and rejected alternatives live |
 
 ## Point AGENTS.md at them
 
-1. Read order: AGENTS.md, the machine's local notes, `docs/DEVELOPMENT.md`, the skill.
+1. Read order: {{AOS_DOC_AGENTS}}, the machine's local notes, {{AOS_DOC_DEVELOPMENT}}, the skill.
 2. For every session that opens or merges a PR: run `scripts/aos-read-protocol.py <role>` and read what it
    lists, the runbook last.

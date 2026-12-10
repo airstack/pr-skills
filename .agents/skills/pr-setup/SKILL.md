@@ -64,7 +64,7 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
    - **One vendor:** every role on that vendor's top model; the merger on its mid model.
    - **Mixed:** seats on one vendor; `review-reader` on another vendor first, with `differFrom: "implementer"`.
    - **Two vendors for security:** `security-slice` with one model per vendor and `need: all`.
-3. Make a worktree (`docs/DEVELOPMENT.md`, "Worktrees"). Never edit the primary checkout. Write the draft there at
+3. Make a worktree ({{AOS_DOC_WORKTREES}}). Never edit the primary checkout. Write the draft there at
    `.aos-pr-skills/config/config.json`.
 4. Run `../pr-protocol/scripts/aos-models.py lint <the draft path>`. Fix each `LINT|error|` line with the owner and
    run it again (exit 1 until all are fixed). `need: all` on a seat role is an error. `LINT|unknown-model|` names a

@@ -60,7 +60,7 @@ a line that stays.
 | `EVENT lane-report` naming a red gate, or a red CI run on main | `board.py main-red set --note "<run or gate commit>" [--issue <n>]` (`--issue`: the issue that tracks the red; a land run of a PR that closes it goes on as the fix, #61) (`../pr-protocol/references/active-board.md`, "Main is red"). Only you set and clear it. Then as for `MAIN-RED\|set` |
 | `EVENT design-done` | review the design (Designs, `references/seats.md`) |
 | `EVENT stand-down` | none; the next sweep shows the lane |
-| `NEW` | triage now (`docs/agents/issue-tracker.md`), then schedule or leave it. Owner keeps it off the board: `board.py offboard <n>` |
+| `NEW` | triage now ({{AOS_DOC_ISSUE_TRACKER}}), then schedule or leave it. Owner keeps it off the board: `board.py offboard <n>` |
 | `UNLANED` | add the `lane:<x>` label of its area |
 | `LANE … IDLE` | schedule work for the lane, if any serves the goal |
 | `LANE … WAITING` | thread settled, failed or cancelled: post `stand-down --lane <x>`, launch a new coordinator. Idle and no wake in `woken:` in the last hour: wake it. Running: none |
@@ -102,7 +102,7 @@ own thread id, and this list:
 
 On the answer:
 
-- Follow-ups: find or file each issue (`docs/agents/issue-tracker.md`), and triage it. Then group and queue
+- Follow-ups: find or file each issue ({{AOS_DOC_ISSUE_TRACKER}}), and triage it. Then group and queue
   them as batches (SKILL.md, "Scheduling", step 4). Post them once:
   `lane-report --lane director`, with the thread's link and a last line `followups: #n, #m`.
 - A question: answer in a `directive`, or under **For the owner**.

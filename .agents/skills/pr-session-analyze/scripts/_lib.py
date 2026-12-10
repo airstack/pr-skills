@@ -11,11 +11,49 @@ touching the others.
 import json
 import os
 import re
+import sys
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 PROJECTS_DIR = Path(os.environ.get("CLAUDE_PROJECTS_DIR") or Path.home() / ".claude" / "projects")
+
+
+def heavy_runs(value: str | None) -> list[str]:
+    """The repo's whole-suite commands from `AOS_HEAVY_RECIPES` (#93): a comma-separated list, each entry the leading
+    words of one command (`make test, npm run test:all`). Empty or unset: none, so no run counts as heavy. The
+    skills name no repo's commands: only this key does.
+
+    A value with spaces and no comma may be the old format (a space-separated `just` recipe list): it prints one
+    `WARN|heavy|` line on stderr and is read as one command. End one command with a comma to say so."""
+    value = value or ""
+    if "," not in value and len(value.split()) > 1:
+        print(f"WARN|heavy|AOS_HEAVY_RECIPES={value.strip()!r} has no comma: read as one command. Separate "
+              "commands with commas; end a single command with one", file=sys.stderr)  # fmt: skip
+    return [" ".join(part.split()) for part in value.split(",") if part.strip()]
+
+
+def config_heavy_runs() -> list[str]:
+    """`heavy_runs` of `AOS_HEAVY_RECIPES` in the fleet config (`aos_env.config`)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pr-protocol" / "scripts"))
+    import aos_env
+
+    return heavy_runs(aos_env.config(Path(__file__).resolve().parent).get("AOS_HEAVY_RECIPES"))
+
+
+def heavy_match(segment: str, runs: list[str]) -> tuple[str, str] | None:
+    """(entry, rest) when one simple command starts with a heavy-run entry, the longest entry first."""
+    for entry in sorted(runs, key=len, reverse=True):
+        words = r"\s+".join(re.escape(w) for w in entry.split())
+        if m := re.match(rf"{words}(?=[\s<>]|$)(.*)$", segment, re.S):
+            return entry, m.group(1)
+    return None
+
+
+def names_heavy_run(command: str, runs: list[str]) -> bool:
+    """A heavy-run entry appears anywhere in `command` as whole words."""
+    return any(re.search(r"(?<![\w-])" + r"\s+".join(re.escape(w) for w in e.split()) + r"(?![\w-])", command)
+               for e in runs)  # fmt: skip
 
 
 def locate(session: str, project_dir: Path | None) -> tuple[Path, str]:

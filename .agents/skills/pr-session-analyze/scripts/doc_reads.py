@@ -3,8 +3,9 @@
 
   doc_reads.py <digest.json> [--repo .] [--top 25]
 
-Every Read or Bash call in the digest's sessions and subagents that names a skill file,
-`docs/agents/*.md`, `docs/dev/*.md`, `docs/DEVELOPMENT.md` or `AGENTS.md` counts as one of:
+Every Read or Bash call in the digest's sessions and subagents that names a skill file or a
+repo doc the skills cite counts as one of (a repo doc is the path each `AOS_DOC_*` key of the
+`--repo` checkout's config names, or its default, as the skills render it: #87):
 whole (Read with no offset/limit, `cat`), section (Read with offset/limit, `sed -n` by
 pattern or line range, head/tail), grep (grep, wc, ls), or copy (`cat` into a file, which
 puts nothing in context). A whole read is "own" when the file is the seat's own skill or
@@ -33,12 +34,12 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pr-protocol" / "scripts"))
+import aos_env  # noqa: E402
 import aos_protocol  # noqa: E402
+import aos_tokens  # noqa: E402
 
-DOC = re.compile(
-    r"((?:\.agents|\.claude)/skills/[A-Za-z0-9_./-]+\.md|docs/agents/[A-Za-z0-9_.-]+\.md"
-    r"|docs/DEVELOPMENT\.md|docs/dev/[A-Za-z0-9_.-]+\.md|AGENTS\.md)"
-)
+SKILL_DOC = re.compile(r"((?:\.agents|\.claude)/skills/[A-Za-z0-9_./-]+\.md)")
+_DOCS: tuple[str, ...] | None = None  # the repo docs of the --repo checkout; main sets it
 COVER = 0.8
 PROTOCOL_DIR = ".agents/skills/pr-protocol/"
 READ_CMD = "aos-read-protocol.py"
@@ -51,11 +52,26 @@ EVERY_SEAT = (".agents/skills/pr-protocol/SKILL.md",)
 RUNBOOK = re.compile(r"/runtime/[a-z]+(?:-t3)?-(pr-[a-z-]+)-[0-9a-f]{8}\.md")
 
 
-def docs_in(text: str) -> set[str]:
-    out = {f"runbook:{m}" for m in RUNBOOK.findall(text or "")}
-    for m in DOC.findall(text or ""):
-        m = re.sub(r"^.*?((?:\.agents|\.claude)/skills/|docs/|AGENTS)", r"\1", m)
+def repo_docs(repo: str | Path) -> tuple[str, ...]:
+    """The repo docs the skills cite, as the checkout `repo` maps them: one path per `AOS_DOC_*` key (#87)."""
+    cfg = aos_env.config(Path(repo))
+    return tuple(sorted({aos_tokens.split(aos_env.doc(Path(repo), k, cfg))[0] for k in aos_tokens.KEYS}))
+
+
+def docs_in(text: str, docs: tuple[str, ...] | None = None) -> set[str]:
+    global _DOCS
+    if docs is None:
+        if _DOCS is None:
+            _DOCS = repo_docs(".")
+        docs = _DOCS
+    text = text or ""
+    out = {f"runbook:{m}" for m in RUNBOOK.findall(text)}
+    for m in SKILL_DOC.findall(text):
+        m = re.sub(r"^.*?((?:\.agents|\.claude)/skills/)", r"\1", m)
         out.add(m.replace(".claude/skills/", ".agents/skills/"))
+    for d in docs:
+        if re.search(rf"(?:^|[\s'\"=(/]){re.escape(d)}(?![\w./-])", text):
+            out.add(d)
     return out
 
 
@@ -185,6 +201,8 @@ def main(argv=None) -> int:
     p.add_argument("--repo", default=".")
     p.add_argument("--top", type=int, default=25)
     a = p.parse_args(argv)
+    global _DOCS
+    _DOCS = repo_docs(a.repo)
 
     def file_tokens(doc):
         try:
