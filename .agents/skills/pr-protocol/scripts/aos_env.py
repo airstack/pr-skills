@@ -1,10 +1,18 @@
-"""aos_env.py — find and read the fleet config, `.aos-pr-skills.env`, and the fleet dir it names.
+"""aos_env.py — find and read the fleet config, `.aos-pr-skills/config/pr-skills.env`, and the dirs it names.
 
-The config file is the first of:
+All pr-skills files in a repo sit under `.aos-pr-skills/` (#86):
+  config/pr-skills.env    the fleet settings, `KEY="value"` lines (committed)
+  config/pr-skills.lock   what aos-skills-update.py installed (committed)
+  config/*.local.*        this machine's files (ignored)
+  state/                  what the fleet writes at run time (ignored); `AOS_DIR` moves it
+`.aos-pr-skills/.gitignore` ignores `state/` and `config/*.local.*`.
+
+The env file is the first of:
   1. the file `AOS_PR_SKILLS_ENV` names;
-  2. `.aos-pr-skills.env` at the root of the checkout the caller sits in;
-  3. `.aos-pr-skills.env` at the primary checkout's root, so a gitignored config reaches every worktree.
-With none present, the path of (2), which reads as empty.
+  2. `.aos-pr-skills/config/pr-skills.env` in the checkout the caller sits in;
+  3. the same path in the primary checkout, so a file that only the primary has reaches every worktree.
+With none present, the path of (2), which reads as empty. The lock is found the same way (`lock_file`), with
+`AOS_SKILLS_LOCK` as its override. A gitignored file is read from the primary checkout only (`primary_file`).
 
 `lib/aos-env.sh` is the bash twin. Change both.
 """
@@ -15,8 +23,13 @@ import os
 import re
 from pathlib import Path
 
-ENV_NAME = ".aos-pr-skills.env"
-LINE = re.compile(r'^(AOS_[A-Z_]+)="([^"]*)"$', re.M)
+HOME = ".aos-pr-skills"
+ENV_REL = f"{HOME}/config/pr-skills.env"
+LOCK_REL = f"{HOME}/config/pr-skills.lock"
+STATE_REL = f"{HOME}/state"
+GITIGNORE_REL = f"{HOME}/.gitignore"
+KEY = r"AOS_[A-Z_]+"
+LINE = re.compile(rf'^({KEY})="([^"]*)"$', re.M)
 
 
 def checkout_root(here: Path) -> Path | None:
@@ -44,16 +57,28 @@ def primary_root(here: Path) -> Path | None:
     return (gitdir / common.read_text(encoding="utf-8").strip()).resolve().parent
 
 
+def committed_file(here: Path, rel: str) -> Path:
+    """A committed file: `rel` in the caller's checkout, else in the primary checkout; with neither, the caller's
+    path. Outside a checkout: `rel` as it is."""
+    root = checkout_root(here)
+    if root is None:
+        return Path(rel)
+    own = root / rel
+    if not own.is_file() and (primary := primary_root(here)) is not None and (primary / rel).is_file():
+        return primary / rel
+    return own
+
+
+def primary_file(here: Path, rel: str) -> Path | None:
+    """A gitignored file: `rel` in the primary checkout only (a worktree has none). None outside a checkout."""
+    primary = primary_root(here)
+    return None if primary is None else primary / rel
+
+
 def env_file(here: Path) -> Path:
     if named := os.environ.get("AOS_PR_SKILLS_ENV"):
         return Path(named)
-    root = checkout_root(here)
-    if root is None:
-        return Path(ENV_NAME)
-    own = root / ENV_NAME
-    if not own.is_file() and (primary := primary_root(here)) is not None and (primary / ENV_NAME).is_file():
-        return primary / ENV_NAME
-    return own
+    return committed_file(here, ENV_REL)
 
 
 def read_env(path: Path) -> dict[str, str]:
@@ -67,11 +92,21 @@ def config(here: Path) -> dict[str, str]:
     return read_env(env_file(here))
 
 
-def aos_dir(here: Path, cfg: dict[str, str] | None = None) -> Path:
-    """The fleet's machine-local dir: `AOS_DIR` (environment, then config), relative to the primary checkout or
-    absolute; default `.aos`."""
+def lock_file(here: Path, cfg: dict[str, str] | None = None) -> Path:
+    """The skills lock: `AOS_SKILLS_LOCK` (environment, then config), relative to the caller's checkout or absolute;
+    else `committed_file(here, LOCK_REL)`."""
     cfg = config(here) if cfg is None else cfg
-    raw = os.environ.get("AOS_DIR") or cfg.get("AOS_DIR") or ".aos"
+    if raw := os.environ.get("AOS_SKILLS_LOCK") or cfg.get("AOS_SKILLS_LOCK"):
+        p = Path(raw).expanduser()
+        return p if p.is_absolute() else (checkout_root(here) or Path.cwd()) / p
+    return committed_file(here, LOCK_REL)
+
+
+def aos_dir(here: Path, cfg: dict[str, str] | None = None) -> Path:
+    """The fleet's machine-local state dir: `AOS_DIR` (environment, then config), relative to the primary checkout or
+    absolute; default `.aos-pr-skills/state`. Build every path into state from this, never literally."""
+    cfg = config(here) if cfg is None else cfg
+    raw = os.environ.get("AOS_DIR") or cfg.get("AOS_DIR") or STATE_REL
     p = Path(raw).expanduser()
     if p.is_absolute():
         return p

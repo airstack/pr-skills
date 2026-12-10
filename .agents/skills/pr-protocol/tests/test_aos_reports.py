@@ -19,7 +19,7 @@ def env(tmp_path: Path):
     repo.mkdir()
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     cfg = tmp_path / "aos-pr-skills.env"
-    cfg.write_text('AOS_REPORTS_DIR=".aos/reports"\nAOS_SESSION_REPORTS="pr-director pr-coordinator"\n')
+    cfg.write_text('AOS_REPORTS_DIR=".aos-pr-skills/state/reports"\nAOS_SESSION_REPORTS="pr-director pr-coordinator"\n')
     projects = tmp_path / "projects"
     e = {k: v for k, v in os.environ.items() if not k.startswith(("AOS_", "CLAUDE_CODE_SESSION", "T3CODE_THREAD"))}
     e |= {"AOS_PR_SKILLS_ENV": str(cfg), "CLAUDE_PROJECTS_DIR": str(projects)}
@@ -58,10 +58,10 @@ def test_new_fills_ids_and_transcript_numbers_once_per_message(env):
             CLAUDE_CODE_SESSION_ID="sess-abcdef12", T3CODE_THREAD_ID="thr-1", AOS_AGENT="c1[pr-coordinator]")  # fmt: skip
     path = Path(r.stdout.strip())
     text = path.read_text()
-    assert path.is_relative_to(env.repo / ".aos" / "reports" / "sessions") and "-dev-tools-sess-abc" in path.name
+    assert path.is_relative_to(env.repo / ".aos-pr-skills" / "state" / "reports" / "sessions") and "-dev-tools-sess-abc" in path.name
     for line in ("session: sess-abcdef12", "thread: thr-1", "turns: 2", "tokens_output: 14", "cache_hit: 0.890"):
         assert f"\n{line}\n" in text, line
-    assert (env.repo / ".aos" / ".gitignore").read_text() == "*\n"
+    assert (env.repo / ".aos-pr-skills" / "state" / ".gitignore").read_text() == "*\n"
 
 
 def test_check_wants_a_summary_and_tagged_bullets(env):

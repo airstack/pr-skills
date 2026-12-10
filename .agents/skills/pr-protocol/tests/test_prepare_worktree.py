@@ -10,7 +10,7 @@ import pytest
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 PREPARE = SCRIPTS / "prepare-worktree.sh"
 CREATE = SCRIPTS / "create-worktree.sh"
-FIXTURE_CONFIG = Path(__file__).with_name("fixture.aos-pr-skills.env")
+FIXTURE_CONFIG = Path(__file__).with_name("fixture.pr-skills.env")
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -43,7 +43,7 @@ def _prepare(*args: str, cwd: Path, env: dict[str, str] | None = None) -> subpro
 
 
 def _hook_env(tmp_path: Path, hook: str) -> dict[str, str]:
-    config = tmp_path / "hook.aos-pr-skills.env"
+    config = tmp_path / "hook.pr-skills.env"
     config.write_text(FIXTURE_CONFIG.read_text() + f'AOS_WORKTREE_HOOK="{hook}"\n')
     return {**os.environ, "AOS_PR_SKILLS_ENV": str(config)}
 

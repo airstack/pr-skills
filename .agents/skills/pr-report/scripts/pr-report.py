@@ -26,7 +26,7 @@ Sunday), and the rest by day. Each report compares with the window of the same l
 Tokens come from transcripts Claude Code keeps for `cleanupPeriodDays` (its settings.json; default 30). A window
 that starts before that marks its tokens incomplete (`tokPartial`, `priorTokPartial` in the JSON).
 
-Store: `<AOS_REPORTS_DIR>/pr-reports/` (default `.aos/reports/pr-reports/`, machine-local and gitignored):
+Store: `<AOS_REPORTS_DIR>/pr-reports/` (default `<AOS_DIR>/reports/pr-reports/`, machine-local and gitignored):
 
     <YYYY-MM-DDTHHMM>.html and .json   one report (the id is the generation time)
     manifest.js                        every report, newest first; each page reads it for its report picker

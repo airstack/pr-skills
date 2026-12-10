@@ -164,7 +164,7 @@ def test_a_file_renamed_out_of_a_generated_path_stops_like_a_change_to_it(land, 
     assert proc.returncode == 1, out
     assert "generated-file rule" in _result(out) and "apps/web/src/generated/views.ts" in _result(out), out
     assert not [c for c in calls if c.startswith(("tag ", "gh pr merge"))], calls
-    # A repo whose .aos-pr-skills.env names no generated path never stops on one.
+    # A repo whose pr-skills.env names no generated path never stops on one.
     fixture = Path(os.environ["AOS_PR_SKILLS_ENV"]).read_text()
     bare = tmp_path / "bare.env"
     bare.write_text("".join(ln for ln in fixture.splitlines(True) if not ln.startswith("AOS_GENERATED_")))

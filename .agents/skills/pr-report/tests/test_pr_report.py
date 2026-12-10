@@ -131,7 +131,7 @@ def env(tmp_path: Path):
     repo.mkdir()
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     cfg = tmp_path / "aos-pr-skills.env"
-    cfg.write_text('AOS_REPORTS_DIR=".aos/reports"\nAOS_PARKED="operator"\n')
+    cfg.write_text('AOS_REPORTS_DIR=".aos-pr-skills/state/reports"\nAOS_PARKED="operator"\n')
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "gh").write_text(FAKE_GH)
@@ -151,7 +151,7 @@ def env(tmp_path: Path):
                               cwd=repo, env={**e, **extra}, capture_output=True, text=True, timeout=120)  # fmt: skip
 
     run.repo, run.log, run.projects = repo, log, projects
-    run.store = repo / ".aos" / "reports" / "pr-reports"
+    run.store = repo / ".aos-pr-skills" / "state" / "reports" / "pr-reports"
     return run
 
 
@@ -200,7 +200,7 @@ def test_generate_counts_the_window_and_the_one_before(env):
     assert "__DATA__" not in page and "</script><b>" not in page and "<\\/script><b>x<\\/b>" in page
     assert (env.store / "index.html").read_text() == page
     assert "2026-12-05T1200" in (env.store / "manifest.js").read_text()
-    assert (env.repo / ".aos" / ".gitignore").read_text() == "*\n"
+    assert (env.repo / ".aos-pr-skills" / "state" / ".gitignore").read_text() == "*\n"
 
 
 def test_plan_defaults_since_the_last_report_or_to_7d(env):

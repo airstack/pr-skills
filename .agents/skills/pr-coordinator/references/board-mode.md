@@ -141,7 +141,7 @@ Body: three lines or fewer; the last is `followups: #n, #m` or `followups: none`
 The launch says "Adopt PR #<p>": that PR, and only it, is yours.
 
 1. Do not register. Ignore `SEAT` and `QUEUE` lines, and every `DIRECTIVE` that does not name PR #<p>.
-2. Read its handoff files under `.aos/pr-<p>/`, run `aos-status.sh <p>`, and link it: `OP|link-pr` (UNSUPPORTED:
+2. Read its handoff files under `<state>/pr-<p>/`, run `aos-status.sh <p>`, and link it: `OP|link-pr` (UNSUPPORTED:
    skip it).
 3. Arm the monitor (Setup, step 2). Act only on PR #<p>'s line, routed by Stage 2.
 4. Before you dispatch the merger, post your `lane-report` and write your session report: the merge can

@@ -61,7 +61,7 @@ def test_the_base_is_the_configured_base_branch_as_fetched_now(primary, env, tmp
     _git(tmp_path, "clone", "-q", "-b", "main", _git(primary, "remote", "get-url", "origin"), str(other))
     _git(other, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "trunk only")
     _git(other, "push", "-q", "origin", "HEAD:trunk")
-    config = tmp_path / "trunk.aos-pr-skills.env"
+    config = tmp_path / "trunk.pr-skills.env"
     config.write_text(Path(env["AOS_PR_SKILLS_ENV"]).read_text() + 'AOS_BASE_BRANCH="trunk"\n')
     r = _run(primary, {**env, "AOS_PR_SKILLS_ENV": str(config)}, "on-trunk")
     assert r.returncode == 0, r.stderr
@@ -169,7 +169,7 @@ def test_failed_fetch_warns_and_still_creates(primary, env):
 
 
 def test_a_failing_worktree_hook_exits_1_and_keeps_the_tree(primary, env, tmp_path):
-    config = tmp_path / "hook.aos-pr-skills.env"
+    config = tmp_path / "hook.pr-skills.env"
     config.write_text(Path(env["AOS_PR_SKILLS_ENV"]).read_text() + 'AOS_WORKTREE_HOOK="exit 1"\n')
     r = _run(primary, {**env, "AOS_PR_SKILLS_ENV": str(config)}, "badhook")
     dest = primary / ".claude" / "worktrees" / "badhook"

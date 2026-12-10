@@ -48,18 +48,18 @@ signature is the identity.
 
 ## Repo docs
 
-A repo describes itself in `docs/DEVELOPMENT.md`, `docs/agents/` and `.aos-pr-skills.env`. `main` means
-`AOS_BASE_BRANCH`. A cite reads `<file>`, "<heading>". Skip a step whose section says "None: skip this
-step." `references/install.md` lists every cite.
+A repo describes itself in `docs/DEVELOPMENT.md`, `docs/agents/` and `.aos-pr-skills/config/pr-skills.env`. `main`
+means `AOS_BASE_BRANCH`. `<state>/` is the state dir `AOS_DIR` (default `.aos-pr-skills/state/`, #86). A cite reads
+`<file>`, "<heading>". Skip a step whose section says "None: skip this step." `references/install.md` lists every cite.
 
 ## The primary checkout
 
 **No session writes to the primary checkout; work goes in a worktree.** It owns the repo's `.git` (`git worktree
-list | head -1`). Every seat reads the skills, the scripts and `.aos/` there.
+list | head -1`). Every seat reads the skills, the scripts and `<state>/` there.
 
 1. There, never edit or add a file, never check out a branch or a commit, and never run `git checkout`, `restore`,
    `reset`, `merge`, `pull`, `stash` or `apply`. Work goes in a worktree (`docs/DEVELOPMENT.md`, "Worktrees").
-2. Allowed there: reads, `git fetch`, `git worktree add|remove`, and gitignored files (`.aos/`, `CLAUDE.local.md`).
+2. Allowed there: reads, `git fetch`, `git worktree add|remove`, and gitignored files (`<state>/`, `CLAUDE.local.md`).
    To read a file at another commit, use `git show <sha>:<path>`, never `git checkout <sha> -- <path>`.
 3. `scripts/primary-dirty.sh` names each uncommitted file there, or a branch other than `main`. `pr-sweep.sh` prints
    its `PRIMARY|DIRTY|` line before the PR lines. `matches=origin/main` means the files are already on main. With

@@ -28,7 +28,7 @@ def repo(tmp_path):
     root = tmp_path / "repo"
     root.mkdir()
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
-    (root / ".aos-pr-skills.env").write_text('AOS_BASE_BRANCH="main"\n')
+    (root / "pr-skills.env").write_text('AOS_BASE_BRANCH="main"\n')
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     gh = bin_dir / "gh"
@@ -38,7 +38,7 @@ def repo(tmp_path):
 
 
 def _file(root: Path, rel: str, age_days: float, size: int = 10) -> Path:
-    p = root / ".aos" / rel
+    p = root / ".aos-pr-skills/state" / rel
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_bytes(b"x" * size)
     t = time.time() - age_days * DAY
@@ -54,7 +54,7 @@ def _run(repo, *args, prs="", issues="", fail="", config=None):
         "FAKE_GH_PRS": prs,
         "FAKE_GH_ISSUES": issues,
         "FAKE_GH_FAIL": fail,
-        "AOS_PR_SKILLS_ENV": str(config or root / ".aos-pr-skills.env"),
+        "AOS_PR_SKILLS_ENV": str(config or root / "pr-skills.env"),
     }
     env.pop("AOS_PRUNE_DAYS", None)
     return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=root, env=env, capture_output=True, text=True)
@@ -72,8 +72,8 @@ def test_a_closed_pr_dir_past_the_age_goes_and_an_open_one_stays(repo):
     r = _run(repo, prs="11")
     assert r.returncode == 0, r.stderr
     assert _lines(r, "delete") == ["PRUNE|delete|pr-10|closed,age=9d"]
-    assert not (root / ".aos/pr-10").exists()
-    assert (root / ".aos/pr-11").exists() and (root / ".aos/pr-12").exists()
+    assert not (root / ".aos-pr-skills/state/pr-10").exists()
+    assert (root / ".aos-pr-skills/state/pr-11").exists() and (root / ".aos-pr-skills/state/pr-12").exists()
 
 
 def test_the_newest_file_sets_a_dirs_age(repo):
@@ -83,7 +83,7 @@ def test_the_newest_file_sets_a_dirs_age(repo):
     r = _run(repo)
     assert r.returncode == 0, r.stderr
     assert _lines(r, "delete") == []
-    assert (root / ".aos/pr-10").exists()
+    assert (root / ".aos-pr-skills/state/pr-10").exists()
 
 
 def test_a_pr_dir_named_for_an_open_issue_stays(repo):
@@ -128,8 +128,8 @@ def test_tmp_and_scratch_lose_old_files_and_empty_dirs_but_keep_themselves(repo)
         "PRUNE|delete|scratch/old.log|age=9d",
         "PRUNE|delete|tmp/a/old.txt|age=9d",
     ]
-    assert (root / ".aos/tmp/new.txt").exists() and not (root / ".aos/tmp/a").exists()
-    assert (root / ".aos/scratch").is_dir()
+    assert (root / ".aos-pr-skills/state/tmp/new.txt").exists() and not (root / ".aos-pr-skills/state/tmp/a").exists()
+    assert (root / ".aos-pr-skills/state/scratch").is_dir()
 
 
 def test_it_never_touches_reports_or_unknown_names(repo):
@@ -149,7 +149,7 @@ def test_dry_run_deletes_nothing_and_says_so(repo):
     r = _run(repo, "--dry-run")
     assert r.returncode == 0, r.stderr
     assert _lines(r, "would-delete") == ["PRUNE|would-delete|pr-10|closed,age=9d"]
-    assert (root / ".aos/pr-10/a.diff").exists()
+    assert (root / ".aos-pr-skills/state/pr-10/a.diff").exists()
     assert r.stdout.splitlines()[-1] == "PRUNE|summary|dry_run=yes|deleted=1|kept_open=0|freed_mb=2.0|days=7"
 
 
@@ -169,7 +169,7 @@ def test_a_failed_read_deletes_nothing(repo, fail):
     r = _run(repo, fail=fail)
     assert r.returncode == 2 and r.stdout == ""
     assert r.stderr.startswith("PRUNE-ERROR|gh-read-failed")
-    assert (root / ".aos/pr-10").exists()
+    assert (root / ".aos-pr-skills/state/pr-10").exists()
 
 
 def test_empty_open_lists_with_a_pr_dir_written_today_refuse(repo):
@@ -179,7 +179,7 @@ def test_empty_open_lists_with_a_pr_dir_written_today_refuse(repo):
     r = _run(repo)
     assert r.returncode == 2 and r.stdout == ""
     assert r.stderr.startswith("PRUNE-ERROR|open-lists-empty")
-    assert (root / ".aos/pr-10").exists()
+    assert (root / ".aos-pr-skills/state/pr-10").exists()
 
 
 def test_bad_days_refuse(repo):

@@ -536,9 +536,9 @@ def test_the_auto_named_package_lands_in_the_prs_workspace(pr_repo):
     assert proc.returncode == 0, proc.stderr
     base = git("rev-parse", "--short", git("merge-base", "origin/main", heads[-1]))
     head = git("rev-parse", "--short", heads[-1])
-    out = repo / ".aos" / f"pr-{PR}" / f"review-{base}..{head}.diff"
+    out = repo / ".aos-pr-skills/state" / f"pr-{PR}" / f"review-{base}..{head}.diff"
     assert str(out) in proc.stdout, proc.stdout
-    assert out.exists(), sorted((repo / ".aos").rglob("*"))
+    assert out.exists(), sorted((repo / ".aos-pr-skills/state").rglob("*"))
     assert "round 0" in out.read_text()
 
 

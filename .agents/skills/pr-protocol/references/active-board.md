@@ -7,7 +7,7 @@ The board is the director's channel to the lanes: one open issue labeled
 `active-board`, a new one each day. A closed board's last comment is that
 day's report.
 
-**Find it** with `scripts/board.py show` (pointer `.aos/active-board` in
+**Find it** with `scripts/board.py show` (pointer `<state>/active-board` in
 the primary checkout, else the open `active-board` issue). It prints:
 
 ```

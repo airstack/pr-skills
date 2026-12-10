@@ -11,9 +11,9 @@
     aos-reports.py digest [--since S]               session reports grouped by target, one line each
     aos-reports.py last [--kind K] [--field F]      print the newest report's path, or one of its keys
 
-The store is `AOS_REPORTS_DIR` in `.aos-pr-skills.env`, relative to the primary
-checkout (or absolute). It is machine-local by default (`.aos/reports`, which
-`.aos/.gitignore` keeps out of git):
+The store is `AOS_REPORTS_DIR` in `.aos-pr-skills/config/pr-skills.env`, relative to the primary
+checkout (or absolute). It is machine-local by default (`<AOS_DIR>/reports`, which
+`<AOS_DIR>/.gitignore` keeps out of git):
 
     sessions/<YYYY-MM-DD>/<HHMMSS>-<role>[-<lane>]-<session8>.md
     analyze/<YYYY-MM-DDTHHMM>.md and .json  (pr-session-analyze; `until` is the window's end)
@@ -73,7 +73,7 @@ def primary_root() -> Path:
 
 
 def config() -> dict[str, str]:
-    """The `.aos-pr-skills.env` of the checkout this script sits in, as t3-thread.py and board_core.py read it."""
+    """The `.aos-pr-skills/config/pr-skills.env` of the checkout this script sits in, as t3-thread.py and board_core.py read it."""
     return aos_env.config(HERE)
 
 

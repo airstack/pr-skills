@@ -6,11 +6,11 @@
     aos-project.py sync      write each issue's state to the board, only the fields that changed
 
 `status` needs no board. It reads the forge in one GraphQL call and keeps the
-answer in `<primary checkout>/.aos/status.json` for AOS_STATUS_MAX_AGE_S
+answer in `<AOS_DIR>/status.json` for AOS_STATUS_MAX_AGE_S
 seconds (120), so a second question costs no call. `--fresh` reads again.
 `sync` always reads fresh, and leaves its read in the same cache.
 
-The board is the project `AOS_PROJECT` names in .aos-pr-skills.env
+The board is the project `AOS_PROJECT` names in .aos-pr-skills/config/pr-skills.env
 (`<owner>/<number>`; empty = no board, and `sync` does nothing). Data flows one
 way: forge → board. Neither command writes to an issue or a PR.
 
