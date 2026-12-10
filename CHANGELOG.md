@@ -118,6 +118,11 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
   `t3-thread.py done` deletes the record past its report check, only when it is this session's and names that role;
   else it prints `WARN|identity record kept: <why>`. Without T3, nothing changes. (#103)
 - `compact_payback.py`: `TOTAL|…|no_data=<n>` counts the compactions with no turn after them in the window. (#103)
+- pr-report: eight role buckets, in order: Planner, Implementer, Reviewer, Merger, Researcher, Coordinator,
+  Director, Other. The JSON `roles` and each `tok` row have eight entries (were five). New JSON key `roleCost`: cost
+  per role per column. Fleet overhead is Coordinator + Director. The page has a **By role** view. (#98)
+- New: `aos_transcripts.pick_role()`: one pinned role per transcript (first role skill, launch prompt, title; a
+  subagent's from its parent). pr-report and pr-session-analyze both use it. Utility skills never set a role. (#98)
 
 ### Fixed
 
@@ -128,3 +133,6 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
   before the session's first compaction. (#103)
 - Child seats no longer send their run-end report twice; the coordinator and the director end a turn with no tool
   call on a child notice that needs no decision. (#103)
+- pr-report and pr-session-analyze: a director that runs `pr-session-report` stays a director (the role no longer
+  comes from `attributionSkill` turn counts). `pr-status` no longer counts as a coordinator. Seats launched with
+  their role in the prompt, and subagents of a role seat, no longer fall to Other. (#98)

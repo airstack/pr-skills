@@ -75,22 +75,28 @@ from cost_whatif import PRICES, model_key  # noqa: E402
 TEMPLATE = HERE.parent / "assets" / "report.html"
 KIND = "pr-reports"
 ROUND_START = re.compile(r"@aos action=round-start\b")
+# The chart's buckets, by the role aos_transcripts.pick_role gives each transcript (#98). Other: everything else
+# (triage, release and load-test seats, unknown).
 ROLES = (
-    ("Implementer", {"pr-implementer", "pr-work-on-issue", "pr-designer"}),
+    ("Planner", {"pr-designer", tx.PLAN}),
+    ("Implementer", {"pr-implementer", "pr-work-on-issue"}),
     ("Reviewer", {"pr-review-owner", "pr-review-subagent", "pr-security-review"}),
     ("Merger", {"pr-merger"}),
-    ("Coordinator", {"pr-coordinator", "pr-director", "pr-status"}),
+    ("Researcher", {tx.RESEARCH}),
+    ("Coordinator", {"pr-coordinator"}),
+    ("Director", {"pr-director"}),
     ("Other", set()),
 )
 ROLE_NAMES = [r for r, _ in ROLES]
-OVERHEAD = ROLES[3][1]  # the Coordinator group: work across many PRs, never linked to one
+# Fleet overhead: work across many PRs, never linked to one. By bucket name, not by position.
+OVERHEAD = set().union(*(names for r, names in ROLES if r in ("Coordinator", "Director")))
 
 # Command linking ("Tokens per PR"). The branch rules link a message by its head branch, or a number in its branch,
 # worktree or a `#N` in its session title. With COMMAND_LINKING on, a message they leave unlinked is linked, in order,
 # by: any 3-6 digit number in the session title (`rev-5518`); the PR the session's own commands named last
 # (PR_MENTIONS; before the first one, the PR it names most); and, for a subagent, its parent session's PR at that time.
-# Coordinator-group sessions skip these rules: their tokens stay fleet overhead. `generate --command-linking off`
-# overrides it for one run. The `TIME|` line shows its cost.
+# Fleet overhead sessions (OVERHEAD: coordinator, director) skip these rules: their tokens stay fleet overhead.
+# `generate --command-linking off` overrides it for one run. The `TIME|` line shows its cost.
 COMMAND_LINKING = True
 HOUR_MAX = 72  # hours: a window this long or shorter is grouped by hour
 WEEK_MIN_DAYS = 45  # days: a window longer than this is grouped by week
@@ -418,8 +424,9 @@ def mentions_in(name: str, inp: dict) -> list[int]:
 
 
 def scan_file(args: tuple[str, float, float, bool]) -> dict:
-    """One transcript: its role; per message in [start, end), (epoch, tokens, cache read, cost, branch, cwd); and,
-    with `mentions`, every (epoch, PR number) its tool calls name, in or before the window."""
+    """One transcript: its role (a subagent's waits for its parent's: `sub_role`); per message in [start, end),
+    (epoch, tokens, cache read, cost, branch, cwd); and, with `mentions`, every (epoch, PR number) its tool calls
+    name, in or before the window."""
     path, start, end, mentions = args
     p = Path(path)
     st = tx.Stats(path=path, session=p.stem)
@@ -427,6 +434,7 @@ def scan_file(args: tuple[str, float, float, bool]) -> dict:
         meta = tx.read_meta(p)
         st.agent_type = str(meta.get("agentType") or "subagent")
         st.description = str(meta.get("description") or "")
+    sub = p.parent.name == "subagents"
     seen, msgs, named = set(), [], []
     branch = ""
     with p.open(errors="replace") as f:
@@ -434,6 +442,12 @@ def scan_file(args: tuple[str, float, float, bool]) -> dict:
             if '"custom-title"' in line and '"customTitle"' in line:
                 try:
                     st.title = json.loads(line).get("customTitle") or st.title
+                except ValueError:
+                    pass
+                continue
+            if not st.prompt and not sub and '"type":"user"' in line:
+                try:
+                    tx.note_role_input(st, json.loads(line))
                 except ValueError:
                     pass
                 continue
@@ -454,7 +468,7 @@ def scan_file(args: tuple[str, float, float, bool]) -> dict:
                 if not isinstance(blk, dict) or blk.get("type") != "tool_use":
                     continue
                 if blk.get("name") == "Skill":
-                    st.skills_loaded.append(str((blk.get("input") or {}).get("skill") or "?"))
+                    st.all_skills.append(str((blk.get("input") or {}).get("skill") or "?"))
                 elif mentions and ts is not None and ts.timestamp() < end:
                     named += [(ts.timestamp(), n) for n in mentions_in(str(blk.get("name")), blk.get("input") or {})]
             mid = msg.get("id") or e.get("uuid")
@@ -462,10 +476,6 @@ def scan_file(args: tuple[str, float, float, bool]) -> dict:
                 continue
             seen.add(mid)
             u = msg.get("usage") or {}
-            skill = e.get("attributionSkill")
-            if skill:
-                st.skill_usage[skill]["turns"] += 1
-                st.skill_usage[skill]["output_tokens"] += u.get("output_tokens") or 0
             if ts is None or not (start <= ts.timestamp() < end):
                 continue
             tok = sum(u.get(k) or 0 for k in tx.USAGE)
@@ -473,9 +483,15 @@ def scan_file(args: tuple[str, float, float, bool]) -> dict:
                 msgs.append((ts.timestamp(), tok, u.get("cache_read_input_tokens") or 0,
                              msg_cost(msg.get("model") or "", u), b if b and b != "HEAD" else branch,
                              Path(e.get("cwd") or "").name))  # fmt: skip
-    sub = p.parent.name == "subagents"
-    return {"path": path, "role": st.role(), "title": st.title, "msgs": msgs, "named": named,
-            "session": p.parent.parent.name if sub else p.stem, "subagent": sub}  # fmt: skip
+    return {"path": path, "role": None if sub else st.role(), "title": st.title, "msgs": msgs, "named": named,
+            "session": p.parent.parent.name if sub else p.stem, "subagent": sub,
+            "sub_role": (st.all_skills, st.agent_type, st.description) if sub else None}  # fmt: skip
+
+
+def sub_role(res: dict, parent: str | None) -> str:
+    """A subagent's role: pick_role with its parent's (None when the parent is not in the scan)."""
+    skills, agent_type, description = res["sub_role"]
+    return tx.pick_role(skills, agent_type=agent_type, description=description, parent=parent)
 
 
 def role_group(role: str) -> int:
@@ -644,13 +660,19 @@ def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int
         t2 = clock.monotonic()
         link = Linker(prs_all)
         tok = [[0.0] * len(ROLES) for _ in range(n_b)]
+        role_cost = [[0.0] * len(ROLES) for _ in range(n_b)]
         cost_b = [0.0] * n_b
+        session_role: dict[str, str] = {}
         pr_tok: dict[int, list[float]] = defaultdict(lambda: [0.0] * n_b)
         pr_cost: dict[int, float] = defaultdict(float)
         prior = {"tok": 0.0, "cost": 0.0, "pr_tok": defaultdict(float)}
         cache_read = total = linked = overhead = 0.0
         timeline: dict[str, list[tuple[float, int]]] = {}
         for res in sorted(results, key=lambda r: r["subagent"]):  # each parent session before its subagents
+            if res["subagent"]:
+                res["role"] = sub_role(res, session_role.get(res["session"]))
+            else:
+                session_role[res["session"]] = res["role"]
             prs_of = link_session(res, link, timeline.get(res["session"]) if res["subagent"] else None, extended)
             if not res["subagent"]:
                 timeline[res["session"]] = sorted((m[0], pr) for m, pr in zip(res["msgs"], prs_of) if pr)
@@ -664,6 +686,7 @@ def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int
                     continue
                 i = bisect_right(starts, t) - 1
                 tok[i][g] += n
+                role_cost[i][g] += c
                 cost_b[i] += c
                 total += n
                 cache_read += cr
@@ -752,6 +775,7 @@ def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int
         "roles": ROLE_NAMES,
         "tok": [[round(v / 1e6, 4) for v in row] for row in tok],
         "cost": [round(c, 2) for c in cost_b],
+        "roleCost": [[round(c, 2) for c in row] for row in role_cost],
         "cacheShare": round(cache_read / total, 3) if total else 0,
         "linkedShare": round(linked / total, 3) if total else 0,
         "overheadShare": round(overhead / total, 3) if total else 0,

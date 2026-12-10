@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -26,14 +27,88 @@ def _turn(mid: str, ts: str, skill: str | None = None, tool: dict | None = None,
     return e
 
 
-def test_role_reads_a_subagents_own_dispatch_before_its_parents_skill_and_counts_dispatches():
-    sub = tx.Stats(agent_type="general-purpose", description="review round 2", title="PR Coordinator: Lane: Dev")
-    sub.skill_usage["pr-coordinator"]["turns"] = 9  # attributionSkill is the parent's
-    assert sub.role() == "pr-review-subagent"
-    for n, role in ((3, "pr-coordinator"), (2, "other")):
-        st = tx.Stats()
-        st.tools["mcp__t3-code__delegate_task"] = n
-        assert st.role() == role, n
+def _skill(mid: str, ts: str, name: str, attribution: str | None = None) -> dict:
+    return _turn(mid, ts, attribution, {"type": "tool_use", "id": f"t-{mid}", "name": "Skill", "input": {"skill": name}})
+
+
+def test_a_director_that_runs_a_utility_skill_later_stays_director_in_any_window(tmp_path: Path):
+    # #98: Claude Code tags the turns after a skill loads. A daily pr-session-report gave more tagged turns than
+    # pr-director, so the old count made the director a pr-session-report session.
+    f = tmp_path / "d.jsonl"
+    turns = [_skill("a", "2026-11-18T01:00:00Z", "pr-director"), _turn("b", "2026-11-18T01:01:00Z", "pr-director")]
+    turns += [_skill("c", "2026-11-19T01:00:00Z", "pr-session-report", "pr-session-report")]
+    turns += [_turn(f"r{n}", f"2026-11-19T02:{n:02d}:00Z", "pr-session-report") for n in range(40)]
+    _write(f, turns)
+    assert tx.read_stats(f).role() == "pr-director"
+    # A window after the director load: the role is pinned to the whole transcript.
+    since = datetime(2026, 11, 19, tzinfo=timezone.utc)
+    st = tx.read_stats(f, since=since)
+    assert st.skills_loaded == ["pr-session-report"] and st.role() == "pr-director"
+
+
+def test_a_launch_prompt_names_the_role_when_no_skill_loads(tmp_path: Path):
+    # #98: a delegate_task seat gets its role in its launch prompt. No title rule matches `x7`.
+    f = tmp_path / "m.jsonl"
+    _write(f, [{"type": "custom-title", "customTitle": "x7"},
+               {"type": "user", "isMeta": True, "message": {"content": "caveat"}},
+               {"type": "user", "timestamp": "2026-11-18T01:00:00Z",
+                "message": {"content": [{"type": "text", "text": "Run with AOS_SKILL=pr-merger set. Land PR 12."}]}},
+               _turn("a", "2026-11-18T01:01:00Z")])  # fmt: skip
+    assert tx.read_stats(f).role() == "pr-merger"
+    for prompt, role in (("You are rev-12[pr-review-owner|opus].", "pr-review-owner"),
+                         ("Act as the implementer (pr-implementer skill).", "pr-implementer"),
+                         ("Read `/tmp/briefs/brief-pr-designer-40.md` and follow it.", "pr-designer"),
+                         ("p1[probe|sonnet]: find why CI fails", tx.RESEARCH),
+                         ("Run (pr-status skill), then report.", tx.OTHER),  # a utility skill sets no role
+                         ("read brief-reprobe-fix.md and follow it", tx.OTHER)):  # fmt: skip
+        assert tx.pick_role(prompt=prompt) == role, prompt
+    # A seat brief opens with `Use the <role> skill.` (pr-protocol SKILL.md, "Seat briefs").
+    brief = ("Use the pr-merger skill.\nYour first action: .agents/skills/pr-protocol/scripts/aos-read-protocol.py "
+             "pr-merger --launched-by pr-director")  # fmt: skip
+    assert tx.pick_role(prompt=brief, title="x7") == "pr-merger"
+    # A role named past the head of the prompt is someone else's: never a Director by a mention.
+    later = "Land PR 12.\nCheck CI.\nReport back.\nYour director is d1[pr-director|opus:high]@m (pr-director skill)."
+    assert tx.pick_role(prompt=later) == tx.OTHER
+    assert tx.pick_role(prompt="Use the pr-implementer skill. Your director is d1[pr-director|opus].") == "pr-implementer"
+
+
+def test_titles_are_the_last_fallback_and_never_make_a_director():
+    for title, role in (("des-auth", "pr-designer"), ("fix-flaky", "pr-implementer"), ("i336", "pr-implementer"),
+                        ("merger-2", "pr-merger"), ("m343", "pr-merger"), ("ro12", "pr-review-owner"),
+                        ("secrev 5", "pr-security-review"), ("PR 9 security round", "pr-security-review"),
+                        ("probe ci", tx.RESEARCH), ("dbg-x", tx.RESEARCH), ("check-docs", tx.RESEARCH),
+                        ("PR Coordinator: Lane: Dev", "pr-coordinator"), ("PR Director", tx.OTHER),
+                        ("cG1 cause", tx.OTHER), ("diagram fixes", tx.OTHER), ("m1-mac setup", tx.OTHER),
+                        ("i12-notes", tx.OTHER)):  # fmt: skip
+        assert tx.pick_role(title=title) == role, title
+    # A skill load or the prompt goes before the title.
+    assert tx.pick_role(["pr-status", "pr-merger"], prompt="AOS_SKILL=pr-implementer", title="rev 1") == "pr-merger"
+    assert tx.pick_role(prompt="AOS_SKILL=pr-implementer", title="rev 1") == "pr-implementer"
+
+
+def test_a_subagent_takes_its_parents_role_unless_the_parent_does_fleet_work():
+    # A review owner's subagent with no skill and a description no rule knows: Reviewer.
+    assert tx.pick_role(agent_type="general-purpose", description="Map the call sites",
+                        parent="pr-review-owner") == "pr-review-owner"  # fmt: skip
+    # An implementer's "review round" helper is still implementer work.
+    assert tx.pick_role(agent_type="general-purpose", description="review round 2",
+                        parent="pr-implementer") == "pr-implementer"  # fmt: skip
+    # A coordinator's subagents: the description, then the type, then the coordinator's own role.
+    assert tx.pick_role(agent_type="Explore", description="Survey the lane", parent="pr-coordinator") == tx.RESEARCH
+    assert tx.pick_role(agent_type="Plan", description="Plan it", parent="pr-director") == tx.PLAN
+    assert tx.pick_role(agent_type="general-purpose", description="review round 1",
+                        parent="pr-coordinator") == "pr-review-subagent"  # fmt: skip
+    assert tx.pick_role(agent_type="general-purpose", description="tidy", parent="pr-coordinator") == "pr-coordinator"
+    # A parent with no role, or none known.
+    assert tx.pick_role(agent_type="Explore", parent=tx.OTHER) == tx.RESEARCH
+    assert tx.pick_role(agent_type="general-purpose") == tx.OTHER
+    # Its own role skill goes first; a utility skill never counts.
+    assert tx.pick_role(["pr-protocol", "pr-security-review"], agent_type="general-purpose",
+                        parent="pr-implementer") == "pr-security-review"  # fmt: skip
+    # attributionSkill is the parent's skill: it never sets the role.
+    sub = tx.Stats(agent_type="general-purpose", description="look around")
+    sub.skill_usage["pr-coordinator"]["turns"] = 9
+    assert sub.role("pr-merger") == "pr-merger"
 
 
 def test_a_cache_write_after_a_gap_is_a_rebuild_only_past_the_ttl_it_asked_for(tmp_path: Path):

@@ -40,20 +40,95 @@ IDLE_GAP_S = 300
 COMPACT_CMD = "<command-name>/compact</command-name>"
 HOOK_COMPACT = "<command-args>aos-seat-hook:"
 
-TITLE_ROLES = (
-    (re.compile(r"\bPR Director\b", re.I), "pr-director"),
-    (re.compile(r"\bPR Coordinator\b|\bLane\b", re.I), "pr-coordinator"),
-    (re.compile(r"\bPR Designer\b|^design\b", re.I), "pr-designer"),
-    (re.compile(r"^impl\b", re.I), "pr-implementer"),
-    (re.compile(r"^rev\b", re.I), "pr-review-owner"),
-    (re.compile(r"^merge\b", re.I), "pr-merger"),
+# Roles (#98). One role per transcript, pinned: pick_role() reads the whole transcript, never one window of it.
+# A skill that loads but sets no role: a seat runs these on the side of its own role.
+UTILITY_SKILLS = frozenset({"pr-session-report", "pr-status", "pr-protocol", "pr-session-analyze", "pr-skills-improve",
+                            "pr-report"})  # fmt: skip
+# The roles that are not skills: a read-only research seat, and a `Plan` subagent.
+RESEARCH, PLAN = "probe", "plan"
+# A parent with one of these roles (or none) does fleet work: its subagents get a role by their own dispatch.
+FLEET_ROLES = frozenset({"pr-coordinator", "pr-director"})
+OTHER = "other"
+# A top-level session's launch prompt names its role in its first lines (PROMPT_HEAD_LINES): a seat brief opens with
+# `Use the <role> skill.` (pr-protocol SKILL.md, "Seat briefs"). Only the head: a role named further down (the
+# seat's director, a lane's coordinator) is someone else's, and a Director must never come from a mention (#98).
+PROMPT_HEAD_LINES = 3
+PROMPT_ROLES = (
+    re.compile(r"^\s*Use the (pr-[a-z][a-z-]*|probe) skill\b", re.M),
+    re.compile(r"aos-read-protocol\.py\s+(pr-[a-z][a-z-]*)"),
+    re.compile(r"\bAOS_SKILL=[\"']?(pr-[a-z][a-z-]*)"),
+    re.compile(r"[\w.-]\[(pr-[a-z][a-z-]*|probe)\|"),  # an agent signature: `name[pr-x|model]`
+    re.compile(r"\((pr-[a-z][a-z-]*) skill\)"),
 )
+BRIEF = re.compile(r"\bread\s+[`'\"]?([^\s`'\"]+)[`'\"]?\s+and\s+follow\b", re.I)
+# A brief file's name names a fleet role, longest name first: `brief-pr-review-owner-12.md`.
+FLEET_SKILLS = ("pr-work-on-issue", "pr-review-subagent", "pr-security-review", "pr-review-owner", "pr-coordinator",
+                "pr-implementer", "pr-designer", "pr-director", "pr-merger")  # fmt: skip
+BRIEF_ROLE = re.compile(r"(?<![a-z])(?:" + "|".join([*FLEET_SKILLS, RESEARCH]) + r")(?![a-z])")
+# The last fallback for a top-level session: its title. Never a director: a repo without one must not get one by a
+# guess. First match wins.
+TITLE_ROLES = (
+    (re.compile(r"\bPR Designer\b|^(?:des|design)\b", re.I), "pr-designer"),
+    (re.compile(r"^(?:impl\b|fix-|i\d+(?:\s|$))", re.I), "pr-implementer"),
+    (re.compile(r"^(?:merger?\b|m\d+(?:\s|$))", re.I), "pr-merger"),
+    (re.compile(r"\bsecurity round\b|^secrev", re.I), "pr-security-review"),
+    (re.compile(r"^(?:rev\b|ro\d+(?:\s|$))", re.I), "pr-review-owner"),
+    (re.compile(r"^(?:probe|dbg|diag)\b|^(?:read|res|check)-", re.I), RESEARCH),
+    (re.compile(r"\bPR Coordinator\b|\bLane\b", re.I), "pr-coordinator"),
+)
+# A subagent of a fleet parent: its dispatch description, then its agentType.
 DESC_ROLES = (
     (re.compile(r"\breview\b.*\bround\b|\bround \d|\bcold read", re.I), "pr-review-subagent"),
     (re.compile(r"\bmerge", re.I), "pr-merger"),
     (re.compile(r"\bimplement|\bimpl\b|\bbuild\b", re.I), "pr-implementer"),
     (re.compile(r"\breview owner|\bown(s|ing)? (the )?review", re.I), "pr-review-owner"),
 )
+TYPE_ROLES = {"Explore": RESEARCH, "Plan": PLAN}
+
+
+def is_role_skill(name: str) -> bool:
+    return name.startswith("pr-") and name not in UTILITY_SKILLS
+
+
+def prompt_role(prompt: str) -> str:
+    """The role the head of a launch prompt names (PROMPT_ROLES, then a brief file's name), or ""."""
+    head = "\n".join([ln for ln in (prompt or "").splitlines() if ln.strip()][:PROMPT_HEAD_LINES])
+    for rx in PROMPT_ROLES:
+        for m in rx.finditer(head):
+            if m.group(1) == RESEARCH or is_role_skill(m.group(1)):
+                return m.group(1)
+    for m in BRIEF.finditer(head):
+        if r := BRIEF_ROLE.search(Path(m.group(1)).name):
+            return r.group(0)
+    return ""
+
+
+def pick_role(skills=(), prompt: str = "", title: str = "", agent_type: str = "", description: str = "",
+              parent: str | None = None) -> str:  # fmt: skip
+    """One transcript's role (#98). `skills`: every skill it loaded, in order. `parent`: a subagent's parent's role.
+
+    A top-level session: its first role skill, the role its launch prompt names, its title, else OTHER.
+    A subagent: its first role skill; for a fleet parent (or one with no role) its description, then its agentType;
+    else its parent's role.
+    """
+    for s in skills:
+        if is_role_skill(s):
+            return s
+    if not agent_type:
+        if r := prompt_role(prompt):
+            return r
+        for rx, role in TITLE_ROLES:
+            if rx.search(title or ""):
+                return role
+        return OTHER
+    parent = parent or OTHER
+    if parent in FLEET_ROLES or parent == OTHER:
+        for rx, role in DESC_ROLES:
+            if rx.search(description or ""):
+                return role
+        if agent_type in TYPE_ROLES:
+            return TYPE_ROLES[agent_type]
+    return parent
 
 
 def projects_dir() -> Path:
@@ -227,6 +302,9 @@ class Stats:
     agent_type: str = ""
     description: str = ""
     cwd: str = ""
+    # Role inputs, from the whole transcript whatever the window (pick_role): every skill loaded, the launch prompt.
+    all_skills: list = field(default_factory=list)
+    prompt: str = ""
 
     @property
     def wall_s(self) -> float:
@@ -237,33 +315,23 @@ class Stats:
         total = sum(self.usage[k] for k in USAGE[:3])
         return self.usage["cache_read_input_tokens"] / total if total else 0.0
 
-    def role(self) -> str:
-        if self.agent_type:
-            # A subagent's attributionSkill is its parent's active skill: read
-            # what it loaded, then its dispatch description, first.
-            for s in self.skills_loaded:
-                if s.startswith("pr-") and s != "pr-protocol":
-                    return s
-            for rx, role in DESC_ROLES:
-                if rx.search(self.description or ""):
-                    return role
-        if self.skill_usage:
-            top = max(self.skill_usage.items(), key=lambda kv: kv[1]["output_tokens"] + kv[1]["turns"])[0]
-            if top.startswith("pr-"):
-                return top
-        for s in self.skills_loaded:
-            if s.startswith("pr-") and s != "pr-protocol":
-                return s
-        for rx, role in TITLE_ROLES:
-            if rx.search(self.title or ""):
-                return role
-        dispatches = sum(n for k, n in self.tools.items() if k.endswith(("delegate_task", "t3_thread_launch")))
-        if dispatches >= 3:
-            return "pr-coordinator"
-        for rx, role in DESC_ROLES:
-            if rx.search(self.description or ""):
-                return role
-        return self.skills_loaded[0] if self.skills_loaded else "other"
+    def role(self, parent: str | None = None) -> str:
+        """This transcript's pinned role (pick_role). `parent`: a subagent's parent's role."""
+        return pick_role(self.all_skills, self.prompt, self.title, self.agent_type, self.description, parent)
+
+
+PROMPT_CHARS = 20_000
+
+
+def note_role_input(st: Stats, e: dict) -> None:
+    """Keep what pick_role reads from one entry, in or out of the window: a Skill call, the first user text."""
+    msg = e.get("message") or {}
+    if e.get("type") == "assistant":
+        for b in msg.get("content") or []:
+            if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "Skill":
+                st.all_skills.append(str((b.get("input") or {}).get("skill") or "?"))
+    elif e.get("type") == "user" and not st.prompt and not e.get("isMeta"):
+        st.prompt = text_of(msg.get("content"))[:PROMPT_CHARS]
 
 
 def read_stats(path: Path, since: datetime | None = None, until: datetime | None = None) -> Stats:
@@ -280,6 +348,7 @@ def read_stats(path: Path, since: datetime | None = None, until: datetime | None
             continue
         if not st.cwd and e.get("cwd"):
             st.cwd = str(e["cwd"])
+        note_role_input(st, e)
         ts = parse_ts(e.get("timestamp"))
         if ts is not None and ((since and ts < since) or (until and ts >= until)):
             continue

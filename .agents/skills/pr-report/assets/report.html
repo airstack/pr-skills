@@ -10,7 +10,7 @@
   --page:#f9f9f9; --surface-1:#ffffff; --text-primary:#191919; --text-secondary:#666666;
   --grid:#e7e7e7; --axis:#c2c2c2; --border:rgba(11,11,11,.10); --wash:rgba(11,11,11,.05); --sel:rgba(37,125,224,.10);
   --shadow:0 6px 24px rgba(0,0,0,.14);
-  --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac;
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac; --s6:#008a17; --s7:#6a4ce2; --s8:#ec4647;
   --good:#0aac23; --warning:#fbb315; --critical:#dc3c3d; --warning-wash:rgba(251,179,21,.18);
   --up-good:#006c10; --down-bad:#b4282a;
 }
@@ -20,7 +20,7 @@
     --page:#0b0b0b; --surface-1:#191919; --text-primary:#efefef; --text-secondary:#9c9c9c;
     --grid:#303030; --axis:#474747; --border:rgba(255,255,255,.12); --wash:rgba(255,255,255,.06); --sel:rgba(51,140,237,.16);
     --shadow:0 6px 24px rgba(0,0,0,.6);
-    --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b;
+    --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b; --s6:#0aac23; --s7:#9887ef; --s8:#eb6263;
     --up-good:#53c556; --down-bad:#eb6263;
   }
 }
@@ -29,7 +29,7 @@
   --page:#0b0b0b; --surface-1:#191919; --text-primary:#efefef; --text-secondary:#9c9c9c;
   --grid:#303030; --axis:#474747; --border:rgba(255,255,255,.12); --wash:rgba(255,255,255,.06); --sel:rgba(51,140,237,.16);
   --shadow:0 6px 24px rgba(0,0,0,.6);
-  --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b;
+  --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b; --s6:#0aac23; --s7:#9887ef; --s8:#eb6263;
   --up-good:#53c556; --down-bad:#eb6263;
 }
 *{box-sizing:border-box}
@@ -94,6 +94,7 @@ svg .lbl{fill:var(--text-primary)}
 svg .seltxt{fill:var(--text-primary);font-weight:600}
 .hit{fill:transparent;cursor:pointer}
 .hit:hover{fill:var(--wash)}
+.hit.role{cursor:default}
 .dim{opacity:.28;transition:opacity .15s}
 .empty{font-size:13px;color:var(--text-secondary);padding:30px 0;text-align:center}
 
@@ -113,7 +114,7 @@ tr:hover td{background:var(--wash)}
 .pill .dot{width:7px;height:7px;border-radius:50%}
 .ev{font-size:11px;color:var(--text-secondary);white-space:nowrap}
 .inbar{height:8px;border-radius:0 4px 4px 0;background:var(--s1);display:inline-block;vertical-align:middle;margin-right:8px}
-.tbl-toggle{font-size:12px;padding:3px 8px;float:right;margin-top:-4px}
+.tbl-toggle{font-size:12px;padding:3px 8px;float:right;margin-top:-4px;margin-left:6px}
 .datatable{display:none;margin-top:10px}
 .datatable.on{display:table}
 a{color:var(--s1)}
@@ -176,8 +177,8 @@ code{font-size:12px}
     <table class="datatable" id="t-iss"></table>
   </div>
   <div class="card">
-    <h2>Tokens per <span class="u">day</span>, by role <button class="tbl-toggle" data-t="t-tok">Table</button></h2>
-    <p class="note">Millions of tokens (input + output + cache).</p>
+    <h2>Tokens per role <button class="tbl-toggle" data-t="t-tok">Table</button><button class="tbl-toggle" id="tok-view" aria-pressed="false">By role</button></h2>
+    <p class="note" id="tok-note">Millions of tokens (input + output + cache).</p>
     <div class="legend" id="lg-tok"></div>
     <div id="c-tok"></div>
     <table class="datatable" id="t-tok"></table>
@@ -213,7 +214,7 @@ code{font-size:12px}
 <script>
 const D = __DATA__;
 const BK = D.buckets, N = BK.length, U = D.unit;
-const S = ["var(--s1)","var(--s2)","var(--s3)","var(--s4)","var(--s5)"];
+const S = ["var(--s1)","var(--s2)","var(--s3)","var(--s4)","var(--s5)","var(--s6)","var(--s7)","var(--s8)"];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const short = i => BK[i].short, long = i => BK[i].long;
 const ON = U==='day' ? 'on this day' : `in this ${U}`;
@@ -223,7 +224,7 @@ const pct = (a,p) => { if(!a.length) return null; const s=[...a].sort((x,y)=>x-y
 const fM = v => v == null ? '—' : v >= 1000 ? (v/1000).toFixed(v >= 10000 ? 1 : 2)+' B' : v >= 100 ? Math.round(v)+' M' : v >= 1 ? v.toFixed(1)+' M' : v >= 0.001 ? Math.round(v*1000)+' K' : '0';
 const fH = v => v == null ? '—' : v < 10 ? v.toFixed(1)+' h' : Math.round(v)+' h';
 const fUsd = v => v == null ? '—' : v >= 100 ? '$'+Math.round(v).toLocaleString('en-US') : '$'+v.toFixed(v >= 10 ? 0 : 2);
-const SPLIT = (() => { const l=Math.round(D.linkedShare*100), o=Math.round((D.overheadShare||0)*100); return `${l} % linked to a PR, ${o} % fleet overhead (coordinator), ${Math.max(0,100-l-o)} % not linked`; })();
+const SPLIT = (() => { const l=Math.round(D.linkedShare*100), o=Math.round((D.overheadShare||0)*100); return `${l} % linked to a PR, ${o} % fleet overhead (coordinator, director), ${Math.max(0,100-l-o)} % not linked`; })();
 const RANGE = D.rangeText;
 const PRIOR = `prior ${D.rangeLabel}`;
 const TOKS_OK = !D.priorTokPartial;
@@ -261,6 +262,7 @@ function metrics(sel){
     tok: sum(days.map(i=>tokDay[i])),
     cost: sum(days.map(i=>D.cost[i])),
     roleTok: D.roles.map((_,j)=>sum(days.map(i=>D.tok[i][j]))),
+    roleCost: D.roles.map((_,j)=>sum(days.map(i=>(D.roleCost?.[i]?.[j])||0))),
     tokPerPr: touched.length ? prT/touched.length : null,
     touched: touched.length,
   };
@@ -320,7 +322,7 @@ const aIssue = n => `<a href="${esc(issueUrl(n))}" target="_blank" rel="noopener
 function list(nums, cap=8, link=aPr){ const s=nums.slice(0,cap).map(link).join(', '); return nums.length>cap ? `${s} and ${nums.length-cap} more` : s; }
 
 /* ---------- state ---------- */
-const state = { sel:null, allPrs:false };
+const state = { sel:null, allPrs:false, roleView:false };
 function select(i){
   state.sel = i; state.allPrs = false;
   history.replaceState(null,'', i==null ? location.pathname : '#at='+BK[i].start.slice(0,16));
@@ -363,7 +365,7 @@ const INFO = {
   ttm: `<p>For each PR that merged in this range: the time from when the PR was opened to when it merged.</p><p>The big number is the median: half of the PRs merged faster than this. The small number is p90: 9 of 10 PRs merged faster than this.</p><p>Draft time counts. The clock does not stop at night.</p>`,
   ipr: `<p>The average number of issues that each merged PR closed.</p><p>A PR closes an issue when its body says <code>Closes #N</code> and it merges. A value above 1 means some PRs closed more than one issue.</p>`,
   newi: `<p><b>Big number:</b> issues filed in this range.</p><p><b>Small number:</b> all open issues in the repo at the end of the range (or of the column you picked).</p>`,
-  tok: `<p><b>Big number:</b> all tokens that Claude Code sessions on <b>${esc(D.machine)}</b> used in this repo: input, output, cache writes and cache reads. Other machines, and other agents (not Claude Code), are not counted.</p><p><b>Small number:</b> tokens linked to PRs, divided by the PRs that used tokens.</p><p>A message is linked to a PR by its branch, a number in its branch, worktree or title${D.commandLinking?', the PR its session\'s commands named last (<code>gh pr view N</code>, <code>pr-merge-land.sh N</code>), or, for a subagent, its parent session\'s PR':''}. Coordinator sessions are fleet overhead and are not linked.</p>`,
+  tok: `<p><b>Big number:</b> all tokens that Claude Code sessions on <b>${esc(D.machine)}</b> used in this repo: input, output, cache writes and cache reads. Other machines, and other agents (not Claude Code), are not counted.</p><p><b>Small number:</b> tokens linked to PRs, divided by the PRs that used tokens.</p><p>A message is linked to a PR by its branch, a number in its branch, worktree or title${D.commandLinking?', the PR its session\'s commands named last (<code>gh pr view N</code>, <code>pr-merge-land.sh N</code>), or, for a subagent, its parent session\'s PR':''}. Coordinator and director sessions are fleet overhead and are not linked.</p>`,
   cost: `<p>Claude Code on <b>${esc(D.machine)}</b> only. The list price of those tokens, per model (the price table in pr-session-analyze's <code>cost_whatif.py</code>).</p><p>A subscription does not bill per token, so this is what the same work would cost through the API.</p>`,
 };
 function renderKpis(){
@@ -392,7 +394,7 @@ function renderSummary(){
   const cnm = D.prs.filter(p=>p.state==='closed'&&has(p.end)).map(p=>p.n);
   const endMs = Date.parse(sel==null ? D.until : BK[sel].end);
   const stale = D.prs.filter(p=>p.state==='open' && !p.draft && endMs-Date.parse(p.openedAt) >= 2*86400000).map(p=>p.n);
-  const share = j => m.tok ? Math.round(m.roleTok[j]/m.tok*100) : 0;
+  const share = name => { const j=D.roles.indexOf(name); return j<0||!m.tok ? 0 : Math.round(m.roleTok[j]/m.tok*100); };
   const where = sel==null ? 'in this range' : ON;
   document.getElementById('sum-title').textContent = sel==null ? 'Summary' : `Summary · ${long(sel)}`;
   const prog = [];
@@ -408,7 +410,7 @@ function renderSummary(){
   if(stale.length) att.push(`<li><b>${stale.length} PR${stale.length>1?'s':''}</b> (not draft) open for 2 days or more: ${list(stale,6)}.</li>`);
   if(sel==null && D.parked.length) att.push(`<li><b>${D.parked.length} issue${D.parked.length>1?'s':''}</b> wait on you (label <code>${esc(D.parkedLabels.join(', '))}</code>): ${D.parked.slice(0,6).map(i=>`${aIssue(i[0])} (${i[2]} d)`).join(', ')}${D.parked.length>6?' …':''}.</li>`);
   const cost = [`<li>On ${esc(D.machine)}: ${fM(m.tok)} tokens, about ${fUsd(m.cost)} at list price.${sel==null?` ${Math.round(D.cacheShare*100)} % were cache reads.`:''}</li>`,
-    `<li>Implementers used ${share(0)} % of tokens. Reviewers used ${share(1)} %. Coordinators used ${share(3)} %.</li>`];
+    `<li>Implementers used ${share('Implementer')} % of tokens. Reviewers used ${share('Reviewer')} %. Coordinators used ${share('Coordinator')} %.${share('Director')?` Directors used ${share('Director')} %.`:''}</li>`];
   if(sel==null) cost.push(`<li>Tokens: ${SPLIT}.</li>`);
   if(sel==null && (D.tokPartial||D.priorTokPartial)) cost.push(`<li><b>Incomplete:</b> ${esc(D.machine)} keeps transcripts ${D.keepDays} days, so tokens before ${esc(D.tokensFrom.slice(0,10))} are missing${D.tokPartial?' from this range':' from the '+PRIOR}.</li>`);
   document.getElementById('summary').innerHTML = `<h3>Progress</h3><ul>${prog.join('')}</ul><h3>Needs attention</h3><ul>${att.join('')||'<li>Nothing.</li>'}</ul><h3>Cost</h3><ul>${cost.join('')}</ul>`;
@@ -477,6 +479,10 @@ function renderIssues(){
   table('t-iss',[U[0].toUpperCase()+U.slice(1),"Open","Created","Closed"],BK.map((b,i)=>[short(i),D.openEnd[i],D.filed[i],D.issClosed[i]]));
 }
 function renderTokens(){
+  const vb=document.getElementById('tok-view');
+  vb.textContent = state.roleView ? `By ${U}` : 'By role'; vb.setAttribute('aria-pressed', state.roleView);
+  if(state.roleView) return renderRoleBars();
+  document.getElementById('tok-note').textContent = 'Millions of tokens (input + output + cache).';
   const sel=state.sel, W=520,H=280,m={l:34,r:8,t:8,b:24},iw=W-m.l-m.r,ih=H-m.t-m.b;
   legend('lg-tok',D.roles.map((r,i)=>[r,S[i]]));
   const tk=ticks(Math.max(...tokDay)),max=tk.at(-1),gw=iw/N,bw=Math.max(3,Math.min(30,gw*.55)),g=[];
@@ -495,6 +501,27 @@ function renderTokens(){
   const el=document.getElementById('c-tok');el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Tokens per ${U} by role">${g.join('')}</svg>`;
   wireHits(el,(e,i)=>showTip(e,`${long(i)} · ${fM(tokDay[i])} · ${fUsd(D.cost[i])}`,D.roles.map((n,j)=>[n,fM(D.tok[i][j]),S[j]]).reverse()));
   table('t-tok',[U[0].toUpperCase()+U.slice(1),...D.roles,"Total","Est. cost"],BK.map((b,i)=>[short(i),...D.tok[i].map(v=>v.toFixed(2)),tokDay[i].toFixed(2),fUsd(D.cost[i])]));
+}
+/* One bar per role, totalled over the window or the picked column. A click here selects no column. */
+function renderRoleBars(){
+  const sel=state.sel, m=metrics(sel), where = sel==null ? RANGE : long(sel);
+  document.getElementById('tok-note').textContent = `Millions of tokens (input + output + cache) per role, ${sel==null?'in':'for'} ${where}.`;
+  document.getElementById('lg-tok').innerHTML = '';
+  const rows=D.roles.map((r,j)=>({r,j,t:m.roleTok[j],c:m.roleCost[j]}));
+  const W=520,rh=28,m0={l:92,r:110,t:4},H=m0.t+rows.length*rh,iw=W-m0.l-m0.r,max=Math.max(...rows.map(x=>x.t),.001),g=[];
+  const sh = t => m.tok ? Math.round(t/m.tok*100)+' %' : '—';
+  rows.forEach((x,i)=>{const y=m0.t+i*rh,w=x.t>0?Math.max(3,x.t/max*iw):0;
+    g.push(`<text x="${m0.l-8}" y="${y+18}" text-anchor="end" class="lbl">${esc(x.r)}</text>`);
+    if(w) g.push(`<path d="M${m0.l},${y+7}H${m0.l+w-4}Q${m0.l+w},${y+7} ${m0.l+w},${y+11}V${y+19}Q${m0.l+w},${y+23} ${m0.l+w-4},${y+23}H${m0.l}Z" fill="${S[x.j]}"/>`);
+    g.push(`<text x="${m0.l+w+6}" y="${y+18}">${fM(x.t)} · ${sh(x.t)}</text>`);
+    g.push(`<rect class="hit role" data-j="${x.j}" x="0" y="${y}" width="${W}" height="${rh}"/>`);
+  });
+  g.push(`<line x1="${m0.l}" x2="${m0.l}" y1="${m0.t}" y2="${H}" stroke="var(--axis)"/>`);
+  const el=document.getElementById('c-tok');
+  el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Tokens per role">${g.join('')}</svg>`;
+  el.querySelectorAll('.hit').forEach(h=>{const x=rows[+h.dataset.j];
+    h.onmousemove=e=>showTip(e,`${x.r} · ${where}`,[["Tokens",fM(x.t),S[x.j]],["Share",sh(x.t)],["Est. cost",D.roleCost?fUsd(x.c):'—']]); h.onmouseleave=hideTip;});
+  table('t-tok',["Role","Tokens","Share","Est. cost"],rows.map(x=>[x.r,x.t.toFixed(2),sh(x.t),D.roleCost?fUsd(x.c):'—']));
 }
 function renderPerPr(){
   const sel=state.sel;
@@ -577,7 +604,8 @@ document.addEventListener('keydown',e=>{
   if(e.key==='ArrowRight'){e.preventDefault();document.getElementById('next').click();}
   if(e.key==='Escape') select(null);
 });
-document.querySelectorAll('.tbl-toggle').forEach(b=>b.onclick=()=>document.getElementById(b.dataset.t).classList.toggle('on'));
+document.querySelectorAll('.tbl-toggle[data-t]').forEach(b=>b.onclick=()=>document.getElementById(b.dataset.t).classList.toggle('on'));
+document.getElementById('tok-view').onclick=()=>{ state.roleView=!state.roleView; hideTip(); renderTokens(); };
 const modes=["Auto","Light","Dark"];let mi=0;
 document.getElementById('theme').onclick=e=>{mi=(mi+1)%3;e.target.textContent=modes[mi];
   if(mi===0) document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme=modes[mi].toLowerCase();};

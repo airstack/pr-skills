@@ -7,8 +7,9 @@ Reads every transcript that ran in the repo's checkouts (the primary
 checkout, its worktrees, its T3 worktrees; aos_transcripts.py says how they
 are found), with each session's subagents, and prints a Markdown digest:
 
-- totals, and per role (pr-director, pr-coordinator, ..., from the skill each
-  session ran; aos_transcripts.Stats.role);
+- totals, and per role (pr-director, pr-coordinator, ...: one pinned role per
+  transcript, from its first role skill, launch prompt or title, and a
+  subagent's from its parent's; aos_transcripts.pick_role, #98);
 - per skill (`attributionSkill`: the tokens spent while each skill was
   active);
 - cache: hit rate, cache rebuilds (a full re-send after the cache TTL), peak
@@ -150,22 +151,24 @@ def weighted(usage: Counter, w: dict[str, float]) -> float:
 def scan(args) -> dict | None:
     path, since, until, root, heavy, wt = args
     st = tx.read_stats(Path(path), since, until)
+    role = st.role()
     subs = []
     for sp in tx.subagent_paths(Path(path)):
         s = tx.read_stats(sp, since, until)
         if not s.turns:
             continue
         meta = tx.read_meta(sp)
-        s.agent_type, s.description = meta.get("agentType", ""), meta.get("description", "")
-        subs.append(pack(s, root, heavy, wt))
+        # A subagent with no meta is still a subagent (pr-report reads it the same way).
+        s.agent_type, s.description = meta.get("agentType") or "subagent", meta.get("description", "")
+        subs.append(pack(s, root, heavy, wt, s.role(role)))
     if not st.turns and not subs:
         return None
-    rec = pack(st, root, heavy, wt)
+    rec = pack(st, root, heavy, wt, role)
     rec["subagents"] = subs
     return rec
 
 
-def pack(st: tx.Stats, root: Path, heavy: list[str], wt: str = ".claude/worktrees") -> dict:
+def pack(st: tx.Stats, root: Path, heavy: list[str], wt: str = ".claude/worktrees", role: str = "") -> dict:
     reads = Counter()
     for p, n in st.reads.items():
         reads[tx.repo_rel(p, root, wt)] += n
@@ -174,7 +177,7 @@ def pack(st: tx.Stats, root: Path, heavy: list[str], wt: str = ".claude/worktree
         "path": st.path,
         "title": st.title,
         "cwd": st.cwd,
-        "role": st.role(),
+        "role": role or st.role(),
         "agent_type": st.agent_type,
         "description": st.description,
         "first": st.first.isoformat() if st.first else None,
