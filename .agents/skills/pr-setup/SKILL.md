@@ -1,0 +1,81 @@
+---
+name: pr-setup
+description: >
+  Use when the owner wants to set which models fill which pr-* fleet roles in
+  this repo (/pr-setup), or a setup line says to run it: writes the committed
+  repo policy, .aos-pr-skills/config/config.json, and opens a docs-only PR.
+  For what this machine can run, use pr-setup-machine.
+---
+
+# PR Setup (repo policy)
+
+## Overview
+
+You write the repo's model policy with the owner, and ship it by PR. It says which models fill each role, in order,
+for the whole team (#90). It never says what one machine can run: that is `/pr-setup-machine`.
+
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-setup` and read each file it lists, whole, with
+your Read tool: pr-protocol's SKILL.md, your role's references and your runbook. A `SETUP|` line never stops this
+skill. Scripts: `../pr-protocol/scripts/`.
+
+**Announce at start:** "I'm using the pr-setup skill."
+
+This skill asks the owner questions. Only the owner runs it. A seat never runs it for the owner.
+
+## The policy file
+
+`.aos-pr-skills/config/config.json`, committed, schema 1:
+
+```jsonc
+{
+  "schema": 1,
+  "allowProxy": false,
+  "roles": {
+    "implementer":    { "models": ["claude-opus-5-5"], "need": "first", "effort": "medium", "via": ["claude"] },
+    "review-reader":  { "models": ["claude-opus-5-5"], "need": "first", "effort": "high",
+                        "differFrom": "implementer" },
+    "security-slice": { "models": ["claude-opus-5-5", "claude-fable-5-2"], "need": "all", "effort": "high" },
+    "merger":         { "models": ["claude-sonnet-5-5"], "need": "first", "effort": "medium" }
+  },
+  "catalog": { "<new model id>": { "vendor": "<vendor>", "tier": "top" } }
+}
+```
+
+- Role keys: `coordinator`, `designer`, `implementer`, `review-owner`, `security-lead`, `merger` (seats);
+  `review-reader`, `security-slice`, `council`, `reader` (reads). `"*"` sets every role with no entry.
+- `models`: the models the team accepts, in order. `@top` is the top-tier models the seat's own harness can run.
+- `need`: `first` (the first model this machine can run) or `all` (every model runs; reads only).
+- `effort`: `minimal`, `low`, `medium`, `high`, `xhigh` or `max`.
+- `via`: a preference for a harness (billing, quota). It never makes a gap.
+- `differFrom`: prefer a vendor other than the one that filled the named role on the same PR.
+- `allowProxy`: `false` drops routes that reuse one vendor's subscription in another vendor's harness.
+- `catalog`: team-wide model entries (`vendor`, `tier` `top`, `mid` or `fast`, `aliases`) for a model the shipped
+  catalog does not know yet.
+- No file, or a role with no entry: the built-in policy, `{"*": {"models": ["@top"], "need": "first", "effort":
+  "medium"}}`.
+
+## Steps
+
+1. Show the owner the current `config.json` from `main`, or the built-in policy when there is none.
+2. Offer a preset, then edit role by role with the owner: models in order, `need`, `effort`, `via`, `differFrom`,
+   and `allowProxy`. Presets:
+   - **One vendor:** every role on that vendor's top model; the merger on its mid model.
+   - **Mixed:** seats on one vendor; `review-reader` on another vendor first, with `differFrom: "implementer"`.
+   - **Two vendors for security:** `security-slice` with one model per vendor and `need: all`.
+3. Make a worktree ({{AOS_DOC_WORKTREES}}). Never edit the primary checkout. Write the draft there at
+   `.aos-pr-skills/config/config.json`.
+4. Run `../pr-protocol/scripts/aos-models.py lint <the draft path>`. Fix each `LINT|error|` line with the owner and
+   run it again (exit 1 until all are fixed). `need: all` on a seat role is an error. `LINT|unknown-model|` names a
+   model in no catalog and on no instance here: add a `catalog` entry with the owner, or fix the name.
+5. `LINT|unmet|<role>|GAP|…` lines name roles this machine cannot meet. Show them to the owner. They inform only:
+   another machine may meet them.
+6. Commit the file alone, push, and open a docs-only PR. Link it: `OP|link-pr` (UNSUPPORTED: skip it). The policy
+   is live only once the PR merges: tools read `config.json` from the primary checkout.
+7. Wait for the PR to merge. Before that, `/pr-setup-machine` would stamp the role hashes from the old `config.json`,
+   and the next check would drop its approvals. Once it merges, run `../pr-protocol/scripts/aos-setup.py check`. If
+   it prints `missing-machine`, `stale` or `policy-changed`, go on into `/pr-setup-machine`.
+
+## Never
+
+- Write `config.local.json`, or approve a model: those are `/pr-setup-machine` and the owner's answer to a gap.
+- Ship a policy that `lint` refuses.

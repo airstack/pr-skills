@@ -67,7 +67,14 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
     `PICK|self|kind=<seat|read>|effort=<effort>`,
     `NOTE|<role>: <text>` and `GAP|<role>|wanted=<model>|candidates=<a,b|none>|ask=owner`. Start one agent per `PICK|`
     line, with exactly its fields. `pick` always exits 0; exit 2 is a usage error only.
-  - The other commands exit 1 on a refusal (`<CMD>|refused|<why>`), for example `APPROVE|refused|…`.
+  - A value of the wrong type (`via` not a list, an unknown `effort` or `need`, a `differFrom` that names no role key,
+    a harness entry's `efforts` or `slug`) gives a `NOTE|` that names the field; `pick` ignores it, or uses `first`
+    and `medium`. A machine-file shape error gives `PICK|self` with a note, and `SETUP|broken` in `check`.
+  - The other commands exit 1 on a refusal (`<CMD>|refused|<why>`). `approve` refuses a model that is not reachable
+    or has no usable route here, and a role whose `pick` has no gap (`APPROVE|refused|no gap to approve: …`).
+    `approve`, `avoid` and `mark-failed` refuse a `--until` that is not in the future (`…|refused|time <t> is in the
+    past`). `save-machine` refuses an `unusable` class outside `quota`, `not-in-plan`, `bad-id`, `disabled`, and
+    stamps `until` on a `quota` entry with none.
 - New: `aos-setup.py check [--role <skill>] [--launched-by <role>]`. It prints one `SETUP|<state>|stop|go|note|<detail>`
   line per true state, stop states first: `ok`, `missing-machine`, `broken`, `missing-policy`, `policy-changed`,
   `stale`, `degraded`, `unknown-model`. A stop state exits 1 only in a session the owner started. (#90)

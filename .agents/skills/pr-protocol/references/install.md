@@ -22,6 +22,8 @@ Every pr-skills file in the target repo sits under one directory (#86):
   config/
     pr-skills.env     the fleet settings ("Write pr-skills.env"); committed
     pr-skills.lock    what aos-skills-update.py installed; committed
+    config.json       the repo's model policy (/pr-setup); committed; read from the primary checkout only
+    config.local.json what this machine can run (/pr-setup-machine); ignored
   state/              what the fleet writes at run time (AOS_DIR); ignored
 ```
 
@@ -67,6 +69,9 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
    one hook: "Set up the seat hook (optional)". Other harnesses run without it.
 7. Session analysis (pr-session-analyze) reads Claude Code transcripts only. In another harness it prints
    `ANALYZE|unsupported|<harness>`.
+8. Set the models: run `/pr-setup` (the repo policy, `.aos-pr-skills/config/config.json`, by a PR), then
+   `/pr-setup-machine` on each machine (`.aos-pr-skills/config/config.local.json`, gitignored). Until then the loader prints `SETUP|missing-policy` and every
+   role uses the built-in policy (`references/models.md`).
 
 ## Update the skills
 
@@ -287,9 +292,9 @@ primary checkout's file. List values split on spaces: check and label names must
 | `AOS_PROJECT` | optional: project board `<owner>/<number>`; `aos-project.py status` works without |
 | `AOS_EXPECT_CACHE_TTL` | optional: expected cache TTL, e.g. `main=1h sub=5m`; pr-session-analyze flags others |
 | `AOS_AUTO_COMPACT` | optional: `on` = seat hook queues `/compact` past `aos-compact-max`; default off |
-| `AOS_APPROVAL_UNTIL` | optional, for `aos-models.py` (#90; no script reads it yet): how long an `approve --until` lasts when no time is given; default `24h` |
-| `AOS_MACHINE_STALE_DAYS` | optional, for `aos-setup.py check` (#90; no script reads it yet): the age in days after which `config.local.json` is stale; default `14` |
-| `AOS_QUOTA_RETRY` | optional, for `aos-models.py pick` (#90; no script reads it yet): when a route that failed on quota is offered again; default `24h` |
+| `AOS_APPROVAL_UNTIL` | optional, for `aos-models.py` (#90): how long an `approve --until` lasts when no time is given; default `24h` |
+| `AOS_MACHINE_STALE_DAYS` | optional, for `aos-setup.py check` (#90): the age in days after which `config.local.json` is stale; default `14` |
+| `AOS_QUOTA_RETRY` | optional, for `aos-models.py pick` (#90): when a route that failed on quota is offered again; default `24h` |
 | `AOS_SKILL_NAME_CHECK`, `AOS_SKILL_NAME_ALLOW` | optional, read by `tests/test_pr_protocol_core.py`: `off` stops its check that no file under `pr-*/` names the repo (default `on`). The allow list holds words that contain a common-word repo name and may stay, e.g. `docs/agents` for a repo named `docs` |
 
 ## Give the repo its own scripts
@@ -487,7 +492,7 @@ token in the skills has a row, that every row has a token, and that every row's 
 | `AOS_DOC_PR_IMPROVE` | Sync | where a pr-\* skill change is synced (another repo's issue), or none |
 | `AOS_DOC_PR_IMPROVE` | Hot fixes | broken steps the improver fixes and merges, not drafts |
 | `AOS_DOC_PR_SEATS` | Compaction | when a seat resets context; when a coordinator starts a fresh implementer |
-| `AOS_DOC_PR_SEATS` | Models and effort | the model and effort the coordinator names for each seat it starts |
+| `AOS_DOC_PR_SEATS` | Models and effort | the effort for the reads a review owner starts; seats take theirs from `aos-models.py pick` (#90) |
 | `AOS_DOC_PR_SEATS` | Seats at once | how many implementers may build while suites run on this machine |
 | `AOS_DOC_PR_SECURITY` | — | the repo's facts for a security review (pr-security-review) |
 | `AOS_DOC_PR_SECURITY` | The system | the line every slice brief uses to name the system |

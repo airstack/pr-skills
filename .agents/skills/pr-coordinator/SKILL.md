@@ -76,8 +76,10 @@ area, never a signed-off one. When a follow-up joins an open PR, write its plan 
 3. Post `action=assign` naming implementer and review owner.
 4. Dispatch the implementer with `pr-implementer-prompt.md` (beside this skill), placeholders filled:
    `OP|start-seat`, in a worktree of its own, as for review owners and the merger.
-   Model and effort: {{AOS_DOC_PR_SEATS}}, "Models and effort". If the doc has no rule, use the cheaper
-   model for a merger and medium effort for an implementer. Fix a weak brief; do not raise the effort.
+   Model and harness, for every seat you start (role key `implementer`, `review-owner` or `merger`): run
+   `../pr-protocol/scripts/aos-models.py pick <role key> --pr <p>`. Start one agent per `PICK|` line, with exactly
+   its fields. Act on `NOTE|` and `GAP|` lines as the runbook says (`../pr-protocol/references/models.md`). Never
+   choose a model or harness yourself. Fix a weak brief; do not raise the effort.
 5. Implementers: one per draft PR, with no cap. Two drafts whose intended files overlap (step 2.1) build one after
    the other, or as a stack; once both have commits, `../pr-protocol/scripts/collision-matrix.sh <pr>...` shows
    the real overlap. At the first 429, drop to three building for the rest of the sitting (Setup step 4). While
@@ -100,7 +102,7 @@ Act ONLY on flags.
 | `SPLIT-ASK` | re-triage; close or split the draft. Post the ruling as a tagged act (`aos-tag.sh`): that clears the flag |
 | `QUESTION` | answer the newest comment (`comments \| tail -1`): a ruling (Rulings), or resume the seat that can and name it in one thread line. Stands until a newer comment |
 | `RESOLVED` | a RESOLUTION VERIFY (pr-review-owner: Resolution verify), never a fresh round: resume the PR's last owner with the signoff head and the merged head. A fresh owner only when that seat is gone, briefed for the verify alone, no prescope |
-| `REVIEW` | a fresh review owner for the PR (`OP\|start-seat`), at once (Setup step 4). Brief: the review class from the PR's paths (`gh pr diff <pr> --name-only`; {{AOS_DOC_PR_REVIEW}}, "Review classes"; priority only decides the light row); the PR body's `Review depth:` line (a security PR's per-PR reads and cold read are yours to write there: "Review depth"); "batched PR: one scope per issue" for a batch; and whether it meets the cold-read bar (`../pr-review-owner/references/cold-read.md`, "The bar"). A stack gets ONE owner, at its top PR, briefed with every PR; lower PRs wait. Readers you dispatch yourself (post-landing, whole-series) run on pr-review-subagent (`OP\|start-read`) |
+| `REVIEW` | a fresh review owner for the PR (`OP\|start-seat`; model from `pick review-owner`, Stage 1 step 4), at once (Setup step 4). Brief: the review class from the PR's paths (`gh pr diff <pr> --name-only`; {{AOS_DOC_PR_REVIEW}}, "Review classes"; priority only decides the light row); the PR body's `Review depth:` line (a security PR's per-PR reads and cold read are yours to write there: "Review depth"); "batched PR: one scope per issue" for a batch; and whether it meets the cold-read bar (`../pr-review-owner/references/cold-read.md`, "The bar"). A stack gets ONE owner, at its top PR, briefed with every PR; lower PRs wait. Readers you dispatch yourself (post-landing, whole-series) run on pr-review-subagent (`OP\|start-read`) |
 | `NOSTART` | the draft has only its opener commit after 45 minutes. Read the seat's thread once (`OP\|message-seat`, "Read a seat"). Never started, or dead: stop it, then "Re-dispatch" below. Working unpushed: tell it to push (pr-implementer, Build step 4) |
 | `QUIET` / `WIP` | nothing |
 | `PRIMARY\|DIRTY` or `PRIMARY\|NODE_MODULES` (a line, not a PR flag) | tell the director once (no director: the owner), with the line. Never clean it (pr-protocol, "The primary checkout"). `PRIMARY\|CLEAN` ends it |
@@ -132,8 +134,8 @@ Act ONLY on flags.
   compaction. A stop with `context=<n>k not-compacted` queued nothing: resume it with a plain send, and wait for no
   compaction.
 - The fix round goes to a fresh seat only when: the stop was `context=<n>k over-compact-at` (its compaction failed;
-  {{AOS_DOC_PR_SEATS}}, "Compaction"), the seat's thread ended, or it is round 2+ on security work. Use the
-  owner's named model, else the implementer's. Brief it with the finding ids, the PR head and the implementer's
+  {{AOS_DOC_PR_SEATS}}, "Compaction"), the seat's thread ended, or it is round 2+ on security work. Its model:
+  `pick implementer --pr <p>`, as at dispatch. Brief it with the finding ids, the PR head and the implementer's
   handoff.
 - A round that is only a `finding-ack` of a reviewer commit posts no `hold-clear`: on the implementer's stop line,
   resume the review owner with the head, as for a fix-round report.
@@ -173,7 +175,8 @@ Land when the READY set is worth it (2+ PRs, or one aging). Rules: {{AOS_DOC_PR_
 2. Order: widest colliding PR first; disjoint PRs in any order. A stack lands bottom-up, back to back in one batch.
 3. Tell the merger to run each `T3|` line and answer a settle-guard stop (`OP|settle`, a merge can settle a
    thread). A `--settle-ok` dispatch comes after your session report, if owed.
-4. Dispatch ONE pr-merger seat with the ordered list (`OP|start-seat`). Never two. Name each PR whose review owner named a semantic dependency on a just-merged PR; the merger runs those, and any
+4. Dispatch ONE pr-merger seat with the ordered list (`OP|start-seat`; model from `pick merger`, Stage 1 step 4).
+   Never two. Name each PR whose review owner named a semantic dependency on a just-merged PR; the merger runs those, and any
    PR the merge economy names, with `--bring-forward`. In board mode, every merge dispatch carries `--lane <x>`
    (`references/board-mode.md`); with no lane, the script STOPs while another lane holds the merge turn.
 5. On its report, verify with `gh pr view <n> --json state`. Run the checkpoint "Merge economy" names, if it names
@@ -224,7 +227,7 @@ At stand-down:
 - Review, implement, or merge anything yourself. Except: pr-work-on-issue's Build, then land builds its own PR.
 - Trust a subagent's "done": verify the forge state it claims.
 - Resume a dead subagent: re-dispatch fresh from the handoff file.
-- Dispatch without naming model + effort ({{AOS_DOC_PR_SEATS}}, "Models and effort").
+- Choose a seat's model, effort or harness yourself: `aos-models.py pick` does (`../pr-protocol/references/models.md`).
 - Fold a signed-off PR's nits back into it. It lands; the nits go to a follow-up.
 - Dispatch a PR's cold read yourself: it is the review owner's (pr-review-owner, Stages 2 and 3). The arc security
   round is yours.

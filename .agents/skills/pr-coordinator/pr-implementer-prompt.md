@@ -5,7 +5,7 @@ One per draft PR. Placeholders in [CAPS].
 ```
 Start as a seat (`OP|start-seat`), in its own worktree:
   description: "Implement PR [N]: [title]"
-  model: [MODEL — REQUIRED; omitted, it inherits the session's]
+  model: [PICK — REQUIRED: the fields of one `PICK|` line from `pick implementer --pr N`]
   prompt: |
     Use the pr-implementer skill. Load it through the harness's skill tool;
     read [SKILL_FILE] in full only when the harness has none. Follow it
@@ -51,6 +51,8 @@ Start as a seat (`OP|start-seat`), in its own worktree:
     Report one line: PR, head oid, state, each check's result line verbatim.
 ```
 
+- [PICK]: `../pr-protocol/scripts/aos-models.py pick implementer --pr <pr>`; start it as the runbook's
+  `OP|start-seat` says for that line. A `GAP|` line: hold this dispatch (`../pr-protocol/references/models.md`, "Gaps").
 - [BRIEF_FILE]: `../pr-protocol/scripts/pr-brief.sh <pr>`.
 - [WORKERS]: lower while other seats run suites.
 - [RESET_TIME]: the reset fixed at Setup, unchanged until a 429 moves it.

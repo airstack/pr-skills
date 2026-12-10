@@ -88,8 +88,10 @@ At a rotation, start a new session in your own thread. Between rotations, compac
 
 ## Launch templates
 
-Launch every thread seat as a top-level seat (`OP|start-seat`): the model (yours unless the Plan names another)
-and its effort, named in the message too. Record it under `launched:`.
+Launch every thread seat as a top-level seat (`OP|start-seat`). Its model: run
+`../pr-protocol/scripts/aos-models.py pick coordinator` (an adopter too). Start one agent per `PICK|` line, with
+exactly its fields. Act on `NOTE|` and `GAP|` lines as the runbook says (`../pr-protocol/references/models.md`).
+Never choose a model or harness yourself. Name the model and effort in the message too. Record it under `launched:`.
 
 Take each title from `board.py title` (`TITLE|mode=<m>|<title>`: everything after the second `|`). With
 `mode=generate`, add `regen` to the entry; once that seat has answered, regenerate its title (`OP|start-seat`,
@@ -128,9 +130,10 @@ A designer is your child seat (`OP|start-seat`): no launch template, no
 `launched:` entry, no settle. The budget counts each `designers:` entry. Each answer arrives as a wake. It posts
 `design-done` on the board and also returns it: act on the first, and ignore the second.
 
-1. **Launch** a child seat (`OP|start-seat`): role design, in a worktree of its own, Opus at effort `medium`,
-   title from `board.py title designer --issue <n>` (everything after the second `|`). Brief: "Use the pr-designer
-   skill on issue #<n> as the director's child seat. Board: #<b>. Model: opus, effort medium. Return the draft
+1. **Launch** a child seat (`OP|start-seat`): role design, in a worktree of its own, on the route
+   `../pr-protocol/scripts/aos-models.py pick designer` prints (one seat per `PICK|` line; `NOTE|` and `GAP|` as the
+   runbook says), title from `board.py title designer --issue <n>` (everything after the second `|`). Brief: "Use the pr-designer
+   skill on issue #<n> as the director's child seat. Board: #<b>. Model: <model>, effort <effort>. Return the draft
    and stop." Record its task id and thread id under `designers:` as `drafting`.
 2. **Council or not.** On the draft, decide the council and its size:
    - None: a small change, or one the record already settled. Review the draft yourself.

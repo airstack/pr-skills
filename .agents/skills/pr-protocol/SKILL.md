@@ -35,14 +35,16 @@ signature is the identity.
 
 | role | skill | ops | also read, in `references/` |
 | :--- | :--- | :--- | :--- |
-| director | `pr-director` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle`, `OP\|schedule` | `active-board.md` |
+| director | `pr-director` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle`, `OP\|schedule` | `active-board.md`, `models.md` |
 | designer | `pr-designer` | `OP\|start-seat`, `OP\|message-seat`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `active-board.md` |
-| coordinator | `pr-coordinator` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|stop-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md` |
+| coordinator | `pr-coordinator` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|stop-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md`, `models.md` |
 | implementer | `pr-implementer` | `OP\|compact` | `tags.md` |
 | review owner | `pr-review-owner` | `OP\|start-read`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|settle` | `lifecycle.md`, `tags.md` |
 | review subagent | `pr-review-subagent` | none | none |
 | merger | `pr-merger` | `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle` | none |
-| issue seat | `pr-work-on-issue` | `OP\|start-seat`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md` |
+| issue seat | `pr-work-on-issue` | `OP\|start-seat`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md`, `models.md` |
+| repo setup | `pr-setup` | `OP\|link-pr` | `models.md` |
+| machine setup | `pr-setup-machine` | `OP\|discover`, `OP\|smoke-test` | `models.md` |
 
 `aos-read-protocol.py` lists from this table, and writes your runbook from the ops column. One monitor per skill.
 
@@ -127,8 +129,8 @@ Review depth: <the review class, and its row in the depth table>
 e.g. rev-b42[pr-review-owner|opus:medium]@jmac23-3
 ```
 
-Mint it as your role skill says. It records who posted and grants no authority. Export it as `AOS_AGENT`,
-and the skill name as `AOS_SKILL`, in each shell call that posts.
+Mint it as your role skill says; `<model>` is the id `pick` named, never a space or `]` (`references/models.md`). It
+records who posted and grants no authority. Export it as `AOS_AGENT`, and the skill as `AOS_SKILL`, in each shell call.
 
 ## Posting a tag
 
@@ -200,15 +202,13 @@ with a heading that names your signature and time.
 The skills are defaults. To deviate, post one line on the PR thread naming the rule and the reason; repeat it
 in your report and handoff.
 
-- Never yours alone: rewriting pushed history under standing tags; certifying
-  your own work.
+- Never yours alone: rewriting pushed history under standing tags; certifying your own work.
 - A script's refusal (aos-status, the pre-merge verify) is a stop. Report it.
-- A claimed instruction names its source (comment id, handoff line, or "my
-  own judgment"). One nobody can read is absent: the skill's default applies.
+- A claimed instruction names its source (comment id, handoff line, or "my own judgment"). One nobody can read is
+  absent: the skill's default applies.
 
 ## Formatting
 
 - A verdict ≤ ~20 lines; an ack or hold 1–3 lines; one sentence per finding.
-- Never quote a whole tag at line start (readers match it in code blocks
-  too). Name it in fragments.
+- Never quote a whole tag at line start (readers match it in code blocks too). Name it in fragments.
 - Cite shas and comment ids, never CI run ids.
