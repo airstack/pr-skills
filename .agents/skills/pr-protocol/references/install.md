@@ -112,7 +112,7 @@ check and label names must have none.
 | `AOS_PRUNE_DAYS` | optional: `aos-prune.py` deletes a closed PR's workspace and an issue brief this many days after their newest file; default 7 |
 | `AOS_SESSION_REPORTS` | optional: roles owing a session report, e.g. `pr-director pr-coordinator`; `t3-thread.py done` refuses them until it exists |
 | `AOS_HEAVY_RECIPES` | optional: the repo's test commands that run a whole suite, comma-separated, each as its leading words (`make test, npm run test:all`). pr-session-analyze counts each as a test run, and as a whole-suite run when it has no path argument. Empty (default): pytest is the only test run it knows, and it reports no whole-suite runs. A value with spaces and no comma (the old space-separated recipe list) prints one `WARN\|heavy\|` line; end a single command with a comma (`make test,`) |
-| `AOS_TEST_USAGE_CMD` | optional: a command that reports the repo's test runs as JSON (contract in "Give the repo its own scripts"); pr-session-analyze adds a usage section from it. Empty: no section, and nothing runs |
+| `AOS_TEST_USAGE_CMD` | optional: a command that reports the repo's test runs as JSON (contract in "Give the repo its own scripts"); pr-session-analyze adds a usage section from it. For test-broker: `.agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs --format aos-test-usage`. Empty: no section, and nothing runs |
 | `AOS_PROJECT` | optional: project board `<owner>/<number>`; `aos-project.py status` works without |
 | `AOS_EXPECT_CACHE_TTL` | optional: expected cache TTL, e.g. `main=1h sub=5m`; pr-session-analyze flags others |
 | `AOS_AUTO_COMPACT` | optional: `on` = seat hook queues `/compact` past `aos-compact-max`; default off |
@@ -142,9 +142,12 @@ check and label names must have none.
   no such line they print `PRUNE|done` and `reap: done`.
 - **Test-run usage** (`AOS_TEST_USAGE_CMD`, optional, #93): called as `<cmd> --days <n> --repo <owner/repo>`;
   exit 0 and one JSON object on stdout, the contract in `pr-session-analyze/scripts/run_usage.py`: `today`
-  (`day`, `remoteHours`, `targetHours`) and `runs` (`startedAt`, `suite`, `shape`, `where` = `remote`, `local` or
-  `advised`, `localReason`, `exitCode`, `cpuMin`, `planHours`, `secs`, `worktree`, `heavy`, `checks`). Every field
-  is optional.
+  (`day`, `remoteHours`, `targetHours`) and `runs` (`startedAt`, no offset = UTC; `suite`, `shape`, `where`,
+  `hosts`, `localReason`, `exitCode`, `cpuMin`, `planHours`, `secs`, `worktree`, `heavy`, `checks[{name, mode}]`).
+  `where` is the real place a run went, a free string; known values are `boat`, `ssh`, `local` (with
+  `localReason`) and `advised` (not run). `exitCode` 3 means the remote runner did not start. Every field is
+  optional. A repo that uses test-broker sets the shipped adapter:
+  `AOS_TEST_USAGE_CMD=".agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs --format aos-test-usage"`.
 - **Optional:** the `AOS_WORKTREE_HOOK` script, and any other script a doc section names. Absent: write "None: skip
   this step." under the doc section that names it.
 

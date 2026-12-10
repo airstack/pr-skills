@@ -180,7 +180,11 @@ def test_the_usage_section_reads_the_cmds_json_and_names_local_runs(tmp_path: Pa
         {"startedAt": "2026-11-18T10:00:00Z", "suite": "unit", "shape": "whole", "where": "local",
          "localReason": "remote runner busy", "exitCode": 0, "cpuMin": 30, "secs": 600, "worktree": wt,
          "checks": [{"name": "sameTree", "mode": "log"}, {"name": "budget", "mode": "advise"}]},
-        {"startedAt": "2026-11-17T10:00:00Z", "suite": "old", "shape": "whole", "where": "remote"}]}  # fmt: skip
+        {"startedAt": "2026-11-18T11:00:00", "suite": "unit", "shape": "part", "where": "boat", "exitCode": 3,
+         "hosts": ["box-1", "box-2"]},
+        {"startedAt": "2026-11-18T12:00:00+00:00", "suite": "e2e", "where": "ssh", "hosts": ["box-1"]},
+        {"startedAt": "2026-11-18T13:00:00Z", "suite": "e2e", "where": "cloud"},
+        {"startedAt": "2026-11-17T10:00:00Z", "suite": "old", "shape": "whole", "where": "boat"}]}  # fmt: skip
     tool = tmp_path / "usage-tool"
     tool.write_text(f"#!/bin/sh\n[ \"$1 $2 $4 $5\" = '--json --days --repo me/r' ] || exit 9\ncat <<'J'\n"
                     f"{json.dumps(usage)}\nJ\n")  # fmt: skip
@@ -193,7 +197,9 @@ def test_the_usage_section_reads_the_cmds_json_and_names_local_runs(tmp_path: Pa
     conf = {"AOS_TEST_USAGE_CMD": f"{tool} --json"}
     out = "\n".join(run_usage.section(conf, repo, since, until, recs, 10, _whole().table))
     assert "## Test runs (AOS_TEST_USAGE_CMD)" in out, out
-    assert "Runs: 1 (remote 0, local 1, advised 0)" in out, out
+    # `where` is the real place, counted per value; a time with no offset is UTC; exit 3 is a runner that did not start.
+    assert "Runs: 4 (boat 1, ssh 1, local 1, advised 0, cloud 1); failed 1; remote runner did not start (exit 3) 1;" in out, out
+    assert "Runs by host: box-1 2, box-2 1" in out, out
     assert "Today (2026-11-18): 5 remote hours against a target of 4." in out
     assert "remote runner busy 1" in out and "sameTree 1" in out and "budget" not in out
     assert "| wt | 1 | pr-implementer: impl #1 |" in out
@@ -210,6 +216,26 @@ def test_with_no_usage_cmd_there_is_no_section(tmp_path: Path):
     broken = run_usage.section({"AOS_TEST_USAGE_CMD": str(tmp_path / "missing")}, _usage_repo(tmp_path), since,
                                until, [], 10, _whole().table)  # fmt: skip
     assert broken[-1].startswith("No data: AOS_TEST_USAGE_CMD"), broken
+
+
+@pytest.mark.parametrize(("reply", "why"), [
+    ([], "printed JSON that is not an object"),
+    ({"runs": [1, {"where": "local"}]}, "printed a run that is not an object"),
+    ({"runs": {"a": 1}}, "printed a run that is not an object"),
+    ({"runs": [{"startedAt": "2026-11-18T10:00:00Z", "cpuMin": "lots"}]}, "printed a field of the wrong type"),
+])  # fmt: skip
+def test_a_bad_usage_reply_is_no_data_for_the_section_never_a_crash(tmp_path: Path, reply, why):
+    sys.path.insert(0, str(SCRIPT.parent))
+    import run_usage
+    from datetime import datetime, timezone
+
+    tool = tmp_path / "usage-tool"
+    tool.write_text(f"#!/bin/sh\ncat <<'J'\n{json.dumps(reply)}\nJ\n")
+    tool.chmod(0o755)
+    since, until = datetime(2026, 11, 18, tzinfo=timezone.utc), datetime(2026, 11, 19, tzinfo=timezone.utc)
+    out = run_usage.section({"AOS_TEST_USAGE_CMD": str(tool)}, _usage_repo(tmp_path), since, until, [], 10,
+                            _whole().table)  # fmt: skip
+    assert out[-1] == f"No data: AOS_TEST_USAGE_CMD {why}." or out[-1].startswith(f"No data: AOS_TEST_USAGE_CMD {why}"), out
 
 def test_whole_suites_reads_a_quoted_path_a_variable_or_k_as_narrowed():
     af = _whole()
