@@ -439,8 +439,8 @@ def test_pick_runs_with_the_signature_exported():
     rule = " ".join((PROTOCOL / "references" / "models.md").read_text(encoding="utf-8").split())
     assert "else run `pick` with `AOS_AGENT` and `AOS_SKILL` exported" in rule
     core = " ".join((PROTOCOL / "SKILL.md").read_text(encoding="utf-8").split())
-    assert ("Else (`t3=no`), export each role variable (`AOS_AGENT`, `AOS_SKILL`) in every shell call that needs it: "
-            "a post, `board.py`, `pick`.") in core  # fmt: skip
+    assert ("Else (`t3=no`), export `AOS_AGENT` and `AOS_SKILL` in every shell call that needs them: a post, "
+            "`board.py`, `pick`.") in core  # fmt: skip
 
 
 @pytest.mark.parametrize("role", CALLERS)

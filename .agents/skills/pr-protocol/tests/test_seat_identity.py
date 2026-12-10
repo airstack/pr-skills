@@ -55,7 +55,7 @@ def test_without_t3_there_is_no_record():
 
 
 @pytest.mark.parametrize("agent,skill", [("co-1", "pr-coordinator"), (AGENT, "pr coordinator"),
-                                          ("co-1[x]@b-->", "pr-coordinator")])
+                                          ("co-1[x]@b-->", "pr-coordinator"), (AGENT, "pr-director")])
 def test_a_bad_signature_or_skill_is_refused(agent, skill):
     out = seats("identity", "set", agent, skill)
     assert out.returncode == 1 and out.stdout.startswith("IDENTITY|refused|")
@@ -66,11 +66,23 @@ def test_a_read_in_its_parents_thread_cannot_take_the_parents_identity():
     assert seats("identity", "set", AGENT, "pr-coordinator").returncode == 0
     out = seats("identity", "set", "rs-1[pr-review-subagent|opus:low]@box", "pr-review-subagent")
     assert out.returncode == 1 and "IDENTITY|refused|" in out.stdout
+    assert "a subagent must export instead" in out.stdout and "--replace" not in out.stdout
     assert seats("identity").stdout.strip() == f"IDENTITY|skill=pr-coordinator|agent={AGENT}"
     # The same role may record a new signature; --replace changes the role.
     assert seats("identity", "set", "co-2[pr-coordinator|opus:high]@box", "pr-coordinator").returncode == 0
-    assert seats("identity", "set", AGENT, "pr-director", "--replace").returncode == 0
-    assert seats("identity").stdout.strip() == f"IDENTITY|skill=pr-director|agent={AGENT}"
+    director = "dir-1[pr-director|opus:high]@box"
+    assert seats("identity", "set", director, "pr-director", "--replace").returncode == 0
+    assert seats("identity").stdout.strip() == f"IDENTITY|skill=pr-director|agent={director}"
+
+
+def test_a_record_whose_signature_names_another_role_is_no_identity():
+    assert seats("identity", "set", AGENT, "pr-coordinator").returncode == 0
+    path = aos_seats.identity_path(CHILD)
+    path.write_text(path.read_text().replace('"skill": "pr-coordinator"', '"skill": "pr-director"'))
+    assert seats("identity").returncode == 1
+    env = env_of(CHILD)
+    aos_seats.fill_identity(env)
+    assert "AOS_AGENT" not in env and "AOS_SKILL" not in env
 
 
 def test_a_broken_record_is_an_instrument_read_and_fill_fails_open(monkeypatch):
@@ -87,14 +99,19 @@ def test_usage_is_exit_2():
     assert seats("whoami").returncode == 2
 
 
-def test_fill_sets_only_what_is_unset_and_only_under_t3():
+def test_fill_is_all_or_nothing_and_only_under_t3():
     assert seats("identity", "set", AGENT, "pr-coordinator").returncode == 0
     env = env_of(CHILD)
     aos_seats.fill_identity(env)
     assert (env["AOS_AGENT"], env["AOS_SKILL"]) == (AGENT, "pr-coordinator")
-    env = env_of(CHILD, AOS_AGENT="mine[r|m:e]@b")  # an export wins
+    # One exported, one not: no fill, so a subagent's own signature never mixes with its parent's skill.
+    mine = "rs-1[pr-review-subagent|opus:low]@box"
+    env = env_of(CHILD, AOS_AGENT=mine)
     aos_seats.fill_identity(env)
-    assert (env["AOS_AGENT"], env["AOS_SKILL"]) == ("mine[r|m:e]@b", "pr-coordinator")
+    assert env["AOS_AGENT"] == mine and "AOS_SKILL" not in env
+    env = env_of(CHILD, AOS_SKILL="pr-review-subagent")
+    aos_seats.fill_identity(env)
+    assert env["AOS_SKILL"] == "pr-review-subagent" and "AOS_AGENT" not in env
     env = env_of(CHILD, AOS_T3="0")  # T3 off: no record is read, whatever the thread id says
     aos_seats.fill_identity(env)
     assert "AOS_AGENT" not in env
@@ -103,8 +120,12 @@ def test_fill_sets_only_what_is_unset_and_only_under_t3():
 def test_pick_reads_its_own_model_from_the_record(monkeypatch):
     assert seats("identity", "set", AGENT, "pr-coordinator").returncode == 0
     monkeypatch.delenv("AOS_AGENT", raising=False)
+    monkeypatch.delenv("AOS_SKILL", raising=False)
     monkeypatch.setenv("T3CODE_THREAD_ID", CHILD)
     assert aos_models.self_model_from_env() == "opus"
+    monkeypatch.setenv("AOS_SKILL", "pr-review-subagent")  # one exported: the record is not read
+    assert aos_models.self_model_from_env() == ""
+    monkeypatch.delenv("AOS_SKILL")
     monkeypatch.setenv("AOS_T3", "0")
     assert aos_models.self_model_from_env() == ""
 
@@ -126,6 +147,22 @@ def test_aos_tag_signs_from_the_record_under_t3(tmp_path):
     proc = _tag(tmp_path, CHILD)
     assert proc.returncode == 0, proc.stderr
     assert f"skill=pr-coordinator agent={AGENT}" in (tmp_path / "posted").read_text().splitlines()[0]
+
+
+def test_aos_tag_with_one_var_exported_reads_no_record(tmp_path):
+    assert seats("identity", "set", AGENT, "pr-coordinator").returncode == 0
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gh").write_text(_FAKE_GH)
+    (bin_dir / "gh").chmod(0o755)
+    body = tmp_path / "body.txt"
+    body.write_text("a hold\n")
+    env = env_of(CHILD, PATH=f"{bin_dir}:{os.environ['PATH']}", FAKE_GH_STORE=str(tmp_path / "posted"),
+                 AOS_AGENT="rs-1[pr-review-subagent|opus:low]@box")  # fmt: skip
+    proc = subprocess.run(["bash", str(SCRIPTS / "aos-tag.sh"), "1", "hold", "--body-file", str(body)],
+                          env=env, capture_output=True, text=True, cwd=tmp_path)  # fmt: skip
+    assert proc.returncode == 2 and "AOS_SKILL unset" in proc.stderr
+    assert not (tmp_path / "posted").exists()
 
 
 @pytest.mark.parametrize("thread", [None, "no-record"], ids=["no-t3", "t3-no-record"])

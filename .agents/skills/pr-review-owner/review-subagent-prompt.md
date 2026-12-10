@@ -53,6 +53,10 @@ Start a read (`OP|start-read`):
     Do not post to the PR: return your findings (your Return format); I post
     the verdict. Before you return, remove your tree (your skill, "Remove
     your tree"). Then stay available: I resume you for the fix round.
+
+    You may run in my thread. Never run `identity set`: the record there is
+    mine. A script you run with nothing exported signs as me, so export your
+    own `AOS_AGENT` and `AOS_SKILL` on every call that posts.
 ```
 
 ## Cold read — the last round, when the prescope names one

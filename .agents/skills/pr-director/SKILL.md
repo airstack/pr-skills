@@ -51,6 +51,10 @@ subagents) and `references/seats.md` (state file, watch, dead-man's switch, laun
 - Anything else (a watch exit, a seat's message, a reader's answer, the dead-man's switch): **Wake**
   (`references/wake.md`).
 
+**Time** (#103). Do not call `date` for the time: read the newest `TIME|<UTC time>` line (`board.py sweep`). If it is
+older than the decision needs (the watch can be silent a long time), run `board.py sweep` again, still without
+`date`.
+
 ## Setup (first start only)
 
 1. Run `board.py show --plan`. Director live with a `thread=` that is not your thread id: stop, and

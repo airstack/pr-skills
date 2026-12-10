@@ -7,6 +7,7 @@ ends the turn. 4. Under T3 the scripts read the identity record. 5. The time com
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -42,8 +43,17 @@ def test_tools_stay_loaded_after_a_compaction():
 def test_a_child_sends_no_second_run_end_report(role):
     text = flat(SKILLS / role / "SKILL.md")
     assert ("When the runtime gives your last message to your parent (a run-end notice or a subagent result), do "
-            "not also send it with `OP|message-seat`. Send during a run only for a question or a blocker that "
-            "cannot wait.") in text  # fmt: skip
+            "not also send it to your parent as a message. Send a message during a run only for a question or a "
+            "blocker that cannot wait.") in text  # fmt: skip
+
+
+def test_the_run_end_rule_loads_no_send_text_into_a_role_that_does_not_message():
+    # The runbook's send section is about 280 words: a role that sends nothing else does not load it.
+    sys.path.insert(0, str(SCRIPTS))
+    import aos_protocol
+
+    for role in ("pr-implementer", "pr-review-owner", "pr-merger", "pr-review-subagent"):
+        assert "message-seat" not in aos_protocol.role_ops(role), role
 
 
 def test_the_runbooks_say_the_run_end_already_carries_the_last_message():
@@ -59,24 +69,39 @@ def test_a_notice_with_no_decision_ends_the_turn(role):
 
 def test_under_t3_the_skills_drop_the_per_call_export():
     core = flat(CORE)
-    assert "Under T3 (`t3=yes`), the scripts read your identity from the seat record." in core
-    assert "`scripts/aos_seats.py identity set '<signature>' <skill>`. Do not export it in each call." in core
+    assert ("Under T3 (`t3=yes`), a seat in its own thread (started as a seat) records its identity once, after it "
+            "mints: `scripts/aos_seats.py identity set '<signature>' <skill>`. Scripts read it there: do not "
+            "export.") in core  # fmt: skip
+    # The exceptions: a subagent or read shares its parent's thread; the issue seat posts under two roles.
+    assert ("A subagent or read (in its parent's thread) and the issue seat (two roles) never run it: they export "
+            "both, each post.") in core  # fmt: skip
+    issue = flat(SKILLS / "pr-work-on-issue" / "SKILL.md")
+    assert "Never run `identity set`, under T3 too" in issue and "Export both `AOS_AGENT` and `AOS_SKILL` on every" in issue
+    sub = flat(SKILLS / "pr-review-subagent" / "SKILL.md")
+    assert "Never run `identity set`: the record there is your parent's." in sub
+    prompt = flat(SKILLS / "pr-review-owner" / "review-subagent-prompt.md")
+    assert "Never run `identity set`" in prompt and "export your own `AOS_AGENT` and `AOS_SKILL`" in prompt
     assert "Under T3 the scripts read your identity from the seat record; else export" in flat(
         SKILLS / "pr-coordinator" / "references" / "board-mode.md")
-    # No skill says to export in every call with no T3 exception. The review subagent and the issue seat export on
-    # purpose (another seat's thread, two roles): the core rule names both.
+    # No skill says to export in every call with no T3 exception, other than the exceptions the core rule names:
+    # the review subagent (its parent's thread) and the issue seat (two roles).
     plain = re.compile(r"(?<!else )[Ee]xport (it|`AOS_AGENT`)[^.]*in (every|each) shell call")
     hits = [str(p.relative_to(SKILLS)) for p in SKILLS.glob("pr-*/**/*.md")
             if "tests" not in p.parts and RUNTIME not in p.parents and plain.search(flat(p))
-            and p.parent.name != "pr-review-subagent"]  # fmt: skip
+            and p != CORE and p.parent.name not in ("pr-review-subagent", "pr-work-on-issue")]  # fmt: skip
     assert hits == []
-    assert "under T3 too: you may run in your parent's thread" in flat(SKILLS / "pr-review-subagent" / "SKILL.md")
 
 
-def test_the_skills_read_the_time_from_a_script_line():
-    core = flat(CORE)
-    assert ("Do not call `date` for the time; read it from the script's line. `pr-sweep.sh`, `board.py sweep` and "
-            "`board.py inbox` print `TIME|<UTC time>` first in each tick (#103).") in core  # fmt: skip
+@pytest.mark.parametrize("role", ["pr-coordinator", "pr-director", "pr-work-on-issue"])
+def test_the_seats_that_run_a_tick_read_the_time_from_it(role):
+    text = flat(SKILLS / role / "SKILL.md")
+    assert "Do not call `date` for the time: read the newest `TIME|<UTC time>` line" in text
+    assert "If it is older than the decision needs" in text and "still without `date`." in text
+    # The rule left the generic Handoff section: a seat that runs no tick has no TIME line to read.
+    assert "Do not call `date`" not in flat(CORE)
+
+
+def test_the_scripts_print_the_time_line():
     # Each script the rule names prints the line: test_pr_sweep.py and test_board.py run them.
     assert "TIME|%s" in (SCRIPTS / "pr-sweep.sh").read_text(encoding="utf-8")
     board = (SCRIPTS / "board.py").read_text(encoding="utf-8")

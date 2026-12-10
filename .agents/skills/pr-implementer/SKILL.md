@@ -114,8 +114,8 @@ Stop at ready and at the end of every fix round, with nothing running. After the
 result line; plus one line per deviation (pr-protocol, Deviation).
 
 **Run end** (#103). When the runtime gives your last message to your parent (a run-end notice or a subagent
-result), do not also send it with `OP|message-seat`. Send during a run only for a question or a blocker that cannot
-wait.
+result), do not also send it to your parent as a message. Send a message during a run only for a question or a
+blocker that cannot wait.
 
 Never end a turn on a plan or a "next:" line (#84). Nobody reads it as a wake: no PR or push shows on the sweep,
 so the seat sits idle. End a turn only on one of these: a push, an opened or ready PR, a reported blocker

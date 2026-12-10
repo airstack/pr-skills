@@ -106,15 +106,16 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 - `models.md`: run `pick` with `AOS_AGENT` and `AOS_SKILL` exported, so a read on the own model gets
   `PICK|harness`. (#91)
 - `pr-sweep.sh` prints `TIME|<YYYY-MM-DDTHH:MM:SSZ>` first in each tick. A `--poll` tick prints it only with a line
-  after it. `board.py sweep` and `board.py inbox` print it first. The skills say: read the time there, do not call
-  `date`. (#103)
+  after it. `board.py sweep` and `board.py inbox` print it first. The coordinator, director and issue seat read the
+  newest `TIME|` line, and do not call `date`. (#103)
 - New: `aos_seats.py identity` and `aos_seats.py identity set <signature> <skill> [--replace]`, with `IDENTITY|set|`,
   `IDENTITY|skill=<s>|agent=<a>`, `IDENTITY|none`, `IDENTITY|refused|` and `IDENTITY|error|` lines (exit 0, 1, 2).
-  Under T3, `aos-tag.sh`, `pr-merge-land.sh`, `aos-claim-issue.py`, `board.py`, `t3-thread.py`, `aos-reports.py` and
-  `aos-models.py pick` read an unset `AOS_AGENT` or `AOS_SKILL` from this thread's record. Without T3, nothing
-  changes. The skills write the record once under T3, and drop the export in each call. (#103)
-- The implementer, review owner, merger and review subagent rows of the Roles table add `OP|message-seat`: each child
-  role says not to send its last message again when the runtime gives it to the parent. (#103)
+  Under T3, with both `AOS_AGENT` and `AOS_SKILL` unset, `aos-tag.sh`, `pr-merge-land.sh`, `aos-claim-issue.py`,
+  `board.py`, `t3-thread.py` and `aos-reports.py` read both from this thread's record; `aos-models.py pick` reads
+  only `AOS_AGENT` from it. All or nothing: with one set, nothing is read. A record whose signature names another
+  role is no identity, and `identity set` refuses it. `t3-thread.py done` deletes the record past its report check.
+  Without T3, nothing changes. A seat in its own thread writes the record once and drops the export in each call;
+  a subagent, a read and the issue seat never write it and always export. (#103)
 - `compact_payback.py`: `TOTAL|…|no_data=<n>` counts the compactions with no turn after them in the window. (#103)
 
 ### Fixed

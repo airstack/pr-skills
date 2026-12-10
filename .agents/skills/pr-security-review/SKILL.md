@@ -43,8 +43,8 @@ The repo's facts (system, contract docs, reports, code search, slices, checklist
 - **A director only when the brief names one.** Send a director a message (`OP|message-seat`) only when your brief
   names its thread. Else report to the owner in this chat.
 - **Run end** (#103). When the runtime gives your last message to your parent (a run-end notice or a subagent
-  result), do not also send it with `OP|message-seat`. Send during a run only for a question or a blocker that
-  cannot wait.
+  result), do not also send it to your parent as a message. Send a message during a run only for a question or a
+  blocker that cannot wait.
 - **A finding has a path:** attacker, what they send, what they get. No path: "checked and sound", or drop it.
 - **The docs are the contract** ({{AOS_DOC_PR_SECURITY}}, "Contract docs"). A promise the code breaks is a
   finding. An accepted residual written there is not, unless the code is weaker than the text.

@@ -96,6 +96,11 @@ Act ONLY on flags.
 A child notice that needs no decision (a compaction, an empty result, a status already in the sweep): end the turn
 with no tool call (#103).
 
+**Time** (#103). Do not call `date` for the time: read the newest `TIME|<UTC time>` line (`pr-sweep.sh`, or
+`board.py inbox` on a board). If it is older than the decision needs (a `--poll` tick with no change prints
+nothing), run `board.py inbox` again, or with no board `pr-sweep.sh` with its own `AOS_SWEEP_STATE` file (one
+state file per monitor), still without `date`.
+
 | flag | action |
 | :--- | :--- |
 | `CONFLICT` | signed off, but it conflicts with its base: act before the merge turn. Skip a PR in the current merge turn: the merger posts its own reopen. Post `action=reopen` naming `conflicts with main` (the wire token) and the real base (`baseRefName`, per pr-protocol), and remove `ci-signoff` if present. Resume the implementer as in Stage 3 step 6, with the signoff head; the implementer finds the conflicted paths in its merge. Until its `hold-clear` raises `RESOLVED`, a `REOPENED` or `REVIEW` on this PR needs nothing |

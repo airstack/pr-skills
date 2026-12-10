@@ -18,6 +18,14 @@ The entry seat for one issue: pick a mode, then run `pr-coordinator` (Land) or `
 with your Read tool: pr-protocol's SKILL.md, your role's references and your runbook (#75). Skip it only when
 you read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
+**Identity** (#103). This seat posts under two roles in one thread. Never run `identity set`, under T3 too, and
+even when a role skill you load says to. Export both `AOS_AGENT` and `AOS_SKILL` on every call that posts or runs
+`board.py` or `pick`.
+
+**Time** (#103). Do not call `date` for the time: read the newest `TIME|<UTC time>` line of your `pr-sweep.sh`
+monitor. If it is older than the decision needs (a `--poll` tick with no change prints nothing), run `pr-sweep.sh
+--pr <pr>` again with its own `AOS_SWEEP_STATE` file, still without `date`.
+
 **Announce at start:** "I'm using the pr-work-on-issue skill."
 
 ## Ask first

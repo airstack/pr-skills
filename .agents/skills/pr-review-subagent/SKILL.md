@@ -28,8 +28,9 @@ do not re-pull body or diff.
    ({{AOS_DOC_WORKTREES}}). A sha mismatch is a stop. Re-run this at the new head on every resume. Tree
    gone on a resume: make it again at the new head.
 2. If posting, mint `<id>[pr-review-subagent|<model>:<effort>]@<machine>`. Export `AOS_AGENT`, and
-   `AOS_SKILL=pr-review-subagent`, in each shell call that posts, under T3 too: you may run in your parent's thread,
-   and its record names your parent (pr-protocol, "Script lines", "Identity").
+   `AOS_SKILL=pr-review-subagent`, in each shell call that posts, under T3 too. You may run in your parent's thread.
+   Never run `identity set`: the record there is your parent's. A script you run with nothing exported signs as your
+   parent (pr-protocol, "Script lines", "Identity").
 
 ## Review
 
@@ -111,8 +112,8 @@ block a merge over; else NON-BLOCKING or not a finding.
 - Head reviewed.
 
 **Run end** (#103). When the runtime gives your last message to your parent (a run-end notice or a subagent
-result), do not also send it with `OP|message-seat`. Send during a run only for a question or a blocker that cannot
-wait.
+result), do not also send it to your parent as a message. Send a message during a run only for a question or a
+blocker that cannot wait.
 
 ## Never
 

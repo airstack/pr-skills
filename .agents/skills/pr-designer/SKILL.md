@@ -87,5 +87,5 @@ Under a director: stop after each answer to the director, and when it accepts th
 at the reviewer's signoff, after you stop the watch (`OP|watch-pr`). Then do `OP|settle` on your own thread.
 
 **Run end** (#103). When the runtime gives your last message to your parent (a run-end notice or a subagent
-result), do not also send it with `OP|message-seat`. Send during a run only for a question or a blocker that cannot
-wait.
+result), do not also send it to your parent as a message. Send a message during a run only for a question or a
+blocker that cannot wait.

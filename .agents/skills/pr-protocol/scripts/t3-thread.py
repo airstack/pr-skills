@@ -34,9 +34,11 @@ finished session report names this session or thread (aos-reports.py has),
 it prints `REPORT|missing`, or `REPORT|unfinished` with the path and its
 problems for a report that `check` refuses, and exits 1 with nothing else
 printed: a settled thread cannot write its report. `--no-report` skips that check, for one case only:
-the owner said to skip this report. An unset `AOS_SKILL` comes from the
-thread's identity record (aos_seats.py, #103). With neither, there is no role
-to check: spell it on the call (`AOS_SKILL=pr-coordinator t3-thread.py done`). Then it prints
+the owner said to skip this report. With neither `AOS_AGENT` nor `AOS_SKILL`
+set, both come from the thread's identity record (aos_seats.py, #103). With
+no role at all, there is no role to check: spell it on the call
+(`AOS_SKILL=pr-coordinator t3-thread.py done`). Past the check, done deletes
+the thread's identity record (a `REPORT|` stop keeps it). Then it prints
 `DONE|<status>`, then runs the `AOS_DONE_PRUNE` command (unset: `AOS_PRUNE_WORKTREES_CMD`) when set (one
 `PRUNE|<fields>` line: the fields of its last `PRUNE-WORKTREES|` line, the
 output contract in install.md, else `PRUNE|done`; a failure prints one
@@ -232,6 +234,9 @@ def done(cfg: dict[str, str], thread: dict, status: str, check_report: bool = Tr
         print("\n".join(owed))
         return 1
     prefix = cfg.get("AOS_DONE_PREFIX", DONE_PREFIX)
+    # The arc is over: delete this thread's identity record (#103). After the report check, which read the role
+    # from it: a `REPORT|` stop keeps it for the next `done`.
+    aos_seats.drop_identity()
     print(f"DONE|{status}")
     if command := done_prune(cfg):
         print(prune(command), flush=True)
@@ -287,7 +292,7 @@ def main() -> int:
     own = aos_runtime.thread_id()
     if not own:
         return 0
-    aos_seats.fill_identity()  # an unset AOS_SKILL comes from the thread's identity record (#103)
+    aos_seats.fill_identity()  # with neither exported, the thread's identity record names the role (#103)
     cfg = config()
     try:
         if args.cmd == "unpinned":

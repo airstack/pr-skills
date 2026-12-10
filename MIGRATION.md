@@ -39,5 +39,8 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
   again to clear it. (#91)
 - manual: a repo script or doc that reads `pr-sweep.sh`, `board.py sweep` or `board.py inbox` output by line
   position skips the new first line, `TIME|<UTC time>`. One that matches lines by kind needs no change. (#103)
+- manual: a repo policy doc (for example the doc `AOS_DOC_PR_SEATS` names) that tells seats to export `AOS_AGENT` and
+  `AOS_SKILL` in every call says instead: under T3, a seat in its own thread records them once with
+  `aos_seats.py identity set`; subagents, reads and the issue seat still export on every call. (#103)
 - manual: run `/pr-setup`. After its policy PR merges, run `/pr-setup-machine` on each machine. Until then the loader
   prints `SETUP|missing-policy`, and `pick` uses the built-in policy. (#90)

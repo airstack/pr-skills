@@ -38,11 +38,11 @@ signature is the identity.
 | director | `pr-director` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle`, `OP\|schedule` | `active-board.md`, `models.md` |
 | designer | `pr-designer` | `OP\|start-seat`, `OP\|message-seat`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `active-board.md` |
 | coordinator | `pr-coordinator` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|stop-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md`, `models.md` |
-| implementer | `pr-implementer` | `OP\|message-seat`, `OP\|compact` | `tags.md` |
-| review owner | `pr-review-owner` | `OP\|start-read`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|settle` | `lifecycle.md`, `tags.md`, `models.md` |
+| implementer | `pr-implementer` | `OP\|compact` | `tags.md` |
+| review owner | `pr-review-owner` | `OP\|start-read`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|settle` | `lifecycle.md`, `tags.md`, `models.md` |
 | security lead | `pr-security-review` | `OP\|start-read`, `OP\|message-seat` | `models.md` |
-| review subagent | `pr-review-subagent` | `OP\|message-seat` | none |
-| merger | `pr-merger` | `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle` | none |
+| review subagent | `pr-review-subagent` | none | none |
+| merger | `pr-merger` | `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle` | none |
 | issue seat | `pr-work-on-issue` | `OP\|start-seat`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md`, `models.md` |
 | repo setup | `pr-setup` | `OP\|link-pr` | `models.md` |
 | machine setup | `pr-setup-machine` | `OP\|discover`, `OP\|smoke-test` | `models.md` |
@@ -92,9 +92,10 @@ repo policy doc to read first ({{AOS_DOC_TESTING}} for a suite run). Your runboo
 
 - Never start a command with `sleep` (`sleep 60; gh pr checks`): the harness can block it, and each failed wait costs
   a turn at full context (#72). To wait for a condition, loop on the check: `until <check>; do sleep 5; done`.
-- **Identity** (#103). Under T3 (`t3=yes`), the scripts read your identity from the seat record. Write it once, after
-  you mint: `scripts/aos_seats.py identity set '<signature>' <skill>`. Do not export it in each call. Else (`t3=no`),
-  export each role variable (`AOS_AGENT`, `AOS_SKILL`) in every shell call that needs it: a post, `board.py`, `pick`.
+- **Identity** (#103). Under T3 (`t3=yes`), a seat in its own thread (started as a seat) records its identity once,
+  after it mints: `scripts/aos_seats.py identity set '<signature>' <skill>`. Scripts read it there: do not export. A
+  subagent or read (in its parent's thread) and the issue seat (two roles) never run it: they export both, each post.
+  Else (`t3=no`), export `AOS_AGENT` and `AOS_SKILL` in every shell call that needs them: a post, `board.py`, `pick`.
 - A wrapper on `PATH` (a `uv` shim, a spinner) can print a carriage return on stderr ahead of a script's first line.
   Trim each line before you match it, and decide by the exit code where the script gives one.
 - `T3|…` lines print only under T3: do each, in order, as your runbook's opening part says.
@@ -194,8 +195,7 @@ Board actions: `references/active-board.md`.
 Append to the handoff file your role skill names: done, head, next step, open questions. A replacement seat
 reads the PR thread once and this file, then continues. One writer per file: only the seat holding its unit
 (a PR, a lane, an issue) writes to it, and no seat makes a file its skill does not name. Start each entry
-with a heading that names your signature and time. Do not call `date` for the time; read it from the script's
-line. `pr-sweep.sh`, `board.py sweep` and `board.py inbox` print `TIME|<UTC time>` first in each tick (#103).
+with a heading that names your signature and time.
 
 ## Deviation
 

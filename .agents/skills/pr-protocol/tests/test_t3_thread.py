@@ -329,6 +329,15 @@ def test_done_reads_the_role_from_the_identity_record(t3, tmp_path, monkeypatch)
     r = t3.run("done", "merged", AOS_SESSION_REPORTS="pr-coordinator", AOS_DONE_SETTLE="yes")
     assert r.returncode == 1, r.stdout + r.stderr
     assert r.stdout.startswith("REPORT|missing|pr-coordinator|")
+    # A REPORT| stop keeps the record for the next done; done past the check deletes it.
+    sys.path.insert(0, str(scripts))
+    import aos_seats
+
+    record = aos_seats.identity_path("t-main")
+    assert record.exists()
+    r = t3.run("done", "--no-report", "merged")
+    assert r.returncode == 0 and r.stdout.startswith("DONE|merged"), r.stdout + r.stderr
+    assert not record.exists()
 
 
 def test_done_names_an_unfinished_report_and_what_it_lacks(t3, tmp_path, monkeypatch):
