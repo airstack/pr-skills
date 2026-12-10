@@ -547,8 +547,14 @@ the session that started it. A read answers once.
 
 ```jsonc
 { "schema": 1, "allowProxy": false,
-  "roles": { "*": { "models": ["@top"], "need": "first", "effort": "medium" } } }
+  "roles": { "*": { "models": ["@top"], "need": "first", "effort": "medium" },
+             "council":        { "models": ["@top"], "need": "all", "effort": "high" },
+             "security-slice": { "models": ["@top"], "need": "all", "effort": "high" } } }
 ```
+
+  The council and the security slices read on every top-tier model the harness can run, so their independent reads
+  are not one model by default (#91). A `"*"` entry in `config.json` sets them too. The design gate, not the policy,
+  sets the council's size (pr-director `references/seats.md`, "Designs").
 
 `@top` means the top-tier models in the catalog (see "The model catalog") that the seat's own harness can run.
 
