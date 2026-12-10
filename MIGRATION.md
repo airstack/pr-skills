@@ -29,6 +29,14 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
   `AOS_TEST_USAGE_CMD` (unset: no section). A repo that uses test-broker sets the shipped adapter:
   `AOS_TEST_USAGE_CMD=".agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs --format aos-test-usage"`.
   Another tool prints the JSON contract in `pr-session-analyze/scripts/run_usage.py`. (#93)
+- manual: update to this tag only after test-broker v2 (`test-broker-usage/2`) is installed on each machine that
+  runs pr-session-analyze. With the v1 test-broker, the usage section prints `No data: … printed schema …`. (#110)
+- manual, optional: the adapter line may drop `--format aos-test-usage`:
+  `AOS_TEST_USAGE_CMD=".agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs"`. The adapter now
+  passes test-broker's v2 output through, and it accepts and ignores `--format aos-test-usage`, so the old line
+  keeps working. (#110)
+- manual: a tool other than test-broker behind `AOS_TEST_USAGE_CMD` prints `schema: "test-broker-usage/2"` and the
+  v2 fields that `run_usage.py` lists (install.md, "Give the repo its own scripts"). (#110)
 - manual: move any read model or effort from the pr-seats doc, "Models and effort", into `config.json` with
   `/pr-setup`. Then delete that section. (#91)
 - manual: a director's `readers:` state line drops its model and effort parts. It keeps purpose and keep/fresh. (#91)

@@ -39,6 +39,12 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
   the `PICK|` lines when there are fewer lines than the size. (#91)
 - Review reads: one tree per read (`rev-<pr>-r<n>-<k>`); with several reads only the first may fix in-round. Every
   read brief says "Read-only: change no files, post nothing". (#91)
+- The `AOS_TEST_USAGE_CMD` contract is now the subset of test-broker's `test-broker-usage/2` schema
+  (airstack/test-broker#60) that `run_usage.py` reads. It replaces the #93 contract (`today`, `hosts`,
+  `localReason`, `planHours`). A reply with another `schema` gives `No data: AOS_TEST_USAGE_CMD printed schema
+  <name>; this digest reads test-broker-usage/2 only.` There is no v1 fallback. Needs test-broker v2. (#110)
+- `test-broker-usage.py` is a passthrough: it prints `test-broker usage --runs --json` as is, with no field mapping.
+  Its CLI, errors and exit codes stay. `--format aos-test-usage` is accepted and ignored. (#110)
 
 ### Interface
 
@@ -123,6 +129,16 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
   per role per column. Fleet overhead is Coordinator + Director. The page has a **By role** view. (#98)
 - New: `aos_transcripts.pick_role()`: one pinned role per transcript (first role skill, launch prompt, title; a
   subagent's from its parent). pr-report and pr-session-analyze both use it. Utility skills never set a role. (#98)
+- pr-session-analyze digest, test-run usage section: `Runs: N (remote X, local Y, advised Z[, <other where> n]); by
+  provider: <id> n, …; failed …; remote runner did not start (exit 3) …; … CPU-min; … busy hours; billed: <id> <n>
+  <unit>, ….` Billed units stay per provider. New "Today, by provider (machine day meters):" lines, one per
+  provider: `- <id>: <n> <unit> billed of a <n> target today; <n> h busy`. "Runs by host" reads `shards[].host`.
+  Local runs group by `whereReason`, with a `whereMessage` example. The "By suite" table adds `busy h` and `billed`
+  columns. The digest never prints `providers[].account`, `providers[].details` or `machine.id`. (#110)
+- pr-session-analyze digest: after "Whole-suite runs", the line `Sessions with no role skill that ran a whole
+  suite: N, with X of the Y whole-suite runs (role other: Z).`, and a table of those top-level sessions (session,
+  id, role, whole-suite runs, weighted). "No role skill" means the transcript loaded no role skill; the role column
+  is the pinned role. Its JSON adds `role_skill` per session. (#77)
 
 ### Fixed
 

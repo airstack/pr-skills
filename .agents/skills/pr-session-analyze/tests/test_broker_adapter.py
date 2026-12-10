@@ -1,4 +1,4 @@
-"""test-broker-usage.py: test-broker's usage JSON in the AOS_TEST_USAGE_CMD contract (#93), with a fake test-broker."""
+"""test-broker-usage.py passes test-broker's `test-broker-usage/2` reply through (#93, #110), with a fake test-broker."""
 
 from __future__ import annotations
 
@@ -6,24 +6,17 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 ADAPTER = SCRIPTS / "test-broker-usage.py"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from usage_v2_fixture import SECRETS, sample  # noqa: E402
 
-BROKER = {
-    "today": {"day": "2026-11-18", "boxHours": 5, "target": 4},
-    "runs": [
-        {"startedAt": "2026-11-18T10:00:00", "suite": "unit", "shape": "whole", "where": "local",
-         "boatWhy": "boat did not start", "exitCode": 3, "cpuMin": 30, "secs": 600, "worktree": "/w/a",
-         "steer": {"checks": [{"check": "sameTree", "mode": "log"}, {"check": "budget", "mode": "advise"}]}},
-        {"startedAt": "2026-11-18T11:00:00Z", "suite": "e2e", "where": "boat",
-         "shards": [{"box": "box-1"}, {"box": "box-2"}, {"box": "box-1"}, {"name": "s3"}]},
-        {"startedAt": "2026-11-18T12:00:00+02:00", "suite": "e2e", "where": "ssh", "planHours": 0.5},
-    ],
-}  # fmt: skip
+BROKER = sample()
 
 
 def _run(tmp_path: Path, *args: str, broker: str | None = None, rc: int = 0) -> subprocess.CompletedProcess:
@@ -38,26 +31,18 @@ def _run(tmp_path: Path, *args: str, broker: str | None = None, rc: int = 0) -> 
     return subprocess.run([sys.executable, str(ADAPTER), *args], capture_output=True, text=True, env=env)
 
 
-def test_the_adapter_maps_test_brokers_runs_to_the_contract(tmp_path: Path):
-    r = _run(tmp_path, "--runs", "--format", "aos-test-usage", "--days", "2", "--repo", "me/r",
-             broker=json.dumps(BROKER))  # fmt: skip
+@pytest.mark.parametrize("fmt", [(), ("--format", "aos-test-usage")])
+def test_the_adapter_passes_the_v2_reply_through_unchanged(tmp_path: Path, fmt):
+    # #110: no field mapping; `--format aos-test-usage` is accepted and ignored, so a #93 config line still works.
+    r = _run(tmp_path, "--runs", *fmt, "--days", "2", "--repo", "me/r", broker=json.dumps(BROKER))
     assert r.returncode == 0, r.stderr
     assert (tmp_path / "broker.args").read_text() == "usage --runs --json --days 2 --repo me/r\n"
-    out = json.loads(r.stdout)
-    assert out["today"] == {"day": "2026-11-18", "remoteHours": 5, "targetHours": 4}
-    local, boat, ssh = out["runs"]
-    assert local["where"] == "local" and local["localReason"] == "boat did not start" and local["exitCode"] == 3
-    assert local["startedAt"] == "2026-11-18T10:00:00+00:00"  # no offset: UTC
-    assert local["checks"] == [{"name": "sameTree", "mode": "log"}, {"name": "budget", "mode": "advise"}]
-    assert not {"boatWhy", "steer", "shards"} & (set(local) | set(boat))
-    assert boat["where"] == "boat" and boat["hosts"] == ["box-1", "box-2"]
-    assert ssh["where"] == "ssh" and ssh["planHours"] == 0.5 and ssh["startedAt"] == "2026-11-18T12:00:00+02:00"
+    assert json.loads(r.stdout) == BROKER
 
 
-def test_the_digest_reads_the_adapters_output(tmp_path: Path):
+def test_the_digest_reads_the_adapters_output_and_never_prints_an_account(tmp_path: Path):
     sys.path.insert(0, str(SCRIPTS))
     import run_usage
-    from datetime import datetime, timezone
 
     r = _run(tmp_path, "--days", "1", "--repo", "me/r", broker=json.dumps(BROKER))
     assert r.returncode == 0, r.stderr
@@ -70,8 +55,12 @@ def test_the_digest_reads_the_adapters_output(tmp_path: Path):
     since, until = datetime(2026, 11, 18, tzinfo=timezone.utc), datetime(2026, 11, 19, tzinfo=timezone.utc)
     out = "\n".join(run_usage.section({"AOS_TEST_USAGE_CMD": str(tool)}, repo, since, until, [], 10,
                                       lambda h, rows, a="": [str(h), *map(str, rows)]))  # fmt: skip
-    assert "Runs: 3 (boat 1, ssh 1, local 1, advised 0); failed 1; remote runner did not start (exit 3) 1;" in out, out
-    assert "Runs by host: box-1 1, box-2 1" in out and "boat did not start 1" in out and "sameTree 1" in out
+    assert "Runs: 5 (remote 3, local 1, advised 1); by provider: boat 2, provider-b 2; failed 2;" in out, out
+    assert "remote runner did not start (exit 3) 1;" in out and "billed: boat 3.0 planHour." in out, out
+    assert "Runs by host: host-1 2" in out and "remoteNotStarted 1" in out and "sameTree 1" in out, out
+    # #110: an account label, a details value or the machine id never reaches the digest.
+    for secret in SECRETS:
+        assert secret not in out, secret
 
 
 @pytest.mark.parametrize(

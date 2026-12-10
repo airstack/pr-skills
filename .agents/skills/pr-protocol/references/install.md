@@ -288,7 +288,7 @@ primary checkout's file. List values split on spaces: check and label names must
 | `AOS_PRUNE_DAYS` | optional: `aos-prune.py` deletes a closed PR's workspace and an issue brief this many days after their newest file; default 7 |
 | `AOS_SESSION_REPORTS` | optional: roles owing a session report, e.g. `pr-director pr-coordinator`; `t3-thread.py done` refuses them until it exists |
 | `AOS_HEAVY_RECIPES` | optional: the repo's test commands that run a whole suite, comma-separated, each as its leading words (`make test, npm run test:all`). pr-session-analyze counts each as a test run, and as a whole-suite run when it has no path argument. Empty (default): pytest is the only test run it knows, and it reports no whole-suite runs. A value with spaces and no comma (the old space-separated recipe list) prints one `WARN\|heavy\|` line; end a single command with a comma (`make test,`) |
-| `AOS_TEST_USAGE_CMD` | optional: a command that reports the repo's test runs as JSON (contract in "Give the repo its own scripts"); pr-session-analyze adds a usage section from it. For test-broker: `.agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs --format aos-test-usage`. Empty: no section, and nothing runs |
+| `AOS_TEST_USAGE_CMD` | optional: a command that reports the repo's test runs as `test-broker-usage/2` JSON (contract in "Give the repo its own scripts", #110); pr-session-analyze adds a usage section from it. For test-broker: `.agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs` (an old line with `--format aos-test-usage` still works). Empty: no section, and nothing runs |
 | `AOS_PROJECT` | optional: project board `<owner>/<number>`; `aos-project.py status` works without |
 | `AOS_EXPECT_CACHE_TTL` | optional: expected cache TTL, e.g. `main=1h sub=5m`; pr-session-analyze flags others |
 | `AOS_AUTO_COMPACT` | optional: `on` = seat hook queues `/compact` past `aos-compact-max`; default off |
@@ -319,14 +319,25 @@ primary checkout's file. List values split on spaces: check and label names must
   `PRUNE-WORKTREES|pruned=<n>|kept=<n>`, optionally with more `|<key>=<value>` fields. `t3-thread.py done`
   (`AOS_DONE_PRUNE`) and `pr-merge-land.sh` (`AOS_MERGE_REAP`) read the last such line and print its fields. With
   no such line they print `PRUNE|done` and `reap: done`.
-- **Test-run usage** (`AOS_TEST_USAGE_CMD`, optional, #93): called as `<cmd> --days <n> --repo <owner/repo>`;
-  exit 0 and one JSON object on stdout, the contract in `pr-session-analyze/scripts/run_usage.py`: `today`
-  (`day`, `remoteHours`, `targetHours`) and `runs` (`startedAt`, no offset = UTC; `suite`, `shape`, `where`,
-  `hosts`, `localReason`, `exitCode`, `cpuMin`, `planHours`, `secs`, `worktree`, `heavy`, `checks[{name, mode}]`).
-  `where` is the real place a run went, a free string; known values are `boat`, `ssh`, `local` (with
-  `localReason`) and `advised` (not run). `exitCode` 3 means the remote runner did not start. Every field is
-  optional. A repo that uses test-broker sets the shipped adapter:
-  `AOS_TEST_USAGE_CMD=".agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs --format aos-test-usage"`.
+- **Test-run usage** (`AOS_TEST_USAGE_CMD`, optional, #93, #110): called as `<cmd> --days <n> --repo
+  <owner/repo>`; exit 0 and one JSON object on stdout. The contract is the fields pr-skills reads from test-broker's
+  schema `test-broker-usage/2` (airstack/test-broker#60), listed in full in
+  `pr-session-analyze/scripts/run_usage.py`. Another test runner may print only these fields:
+  - `schema`: `test-broker-usage/2` (or `test-broker-usage/2.<x>`). Any other value gives `No data: …` with the
+    schema name. There is no v1 fallback.
+  - `providers[]`: `id`, `billing.unit`, and `meters[]` (`metric`, `scope`, `window.size`, `window.rolling`,
+    `unit`, `used`, `policy.target`). The digest's "Today" lines read each provider's `scope: machine` day meters
+    `billedUnits` and `busyHours`.
+  - `runs[]`: `startedAt` (no offset = UTC), `suite`, `shape`, `where`, `whereReason`, `whereMessage`, `exitCode`,
+    `cpuMin`, `secs`, `worktree`, `heavy`, `checks[{name, mode}]`, `providers[{id, billedUnits, busyHours}]` and
+    `shards[{host}]`.
+
+  `where` is `remote`, `local` or `advised`. `exitCode` 3 means the remote runner did not start. Unknown fields are
+  ignored. Every enum is open: a new value counts under its own name. A missing field reads as null. The digest never
+  prints `providers[].account`, `providers[].details` or `machine.id`. A repo that uses test-broker sets the shipped
+  adapter, which passes `test-broker usage --runs --json` through:
+  `AOS_TEST_USAGE_CMD=".agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs"`. The adapter accepts
+  and ignores `--format aos-test-usage`, so a line written for the #93 adapter keeps working.
 - **Optional:** the `AOS_WORKTREE_HOOK` script, and any other script a doc section names. Absent: write "None: skip
   this step." under the doc section that names it.
 
