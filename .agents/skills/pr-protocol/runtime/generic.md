@@ -64,7 +64,8 @@ Stop the watch before you hand the work back.
 
 ## OP|compact
 
-Use your harness's command that compacts this session, if it has one. If not: write your handoff, end the turn, and
+Use your harness's command that compacts this session, if it has one. If not, this session cannot compact
+itself: write your handoff, end the turn, and
 go on. The harness compacts on its own when the context fills. Either way, read your handoff first after it.
 
 ## OP|link-pr

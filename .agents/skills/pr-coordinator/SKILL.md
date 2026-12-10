@@ -33,7 +33,7 @@ this session. Say so at start. Start implementers as background subagents, at mo
 1. Mint signature `<id>[pr-coordinator|<model>:<effort>]@<machine>`. Export it as `AOS_AGENT`, and
    `AOS_SKILL=pr-coordinator`.
 2. Arm ONE monitor: `../pr-protocol/scripts/pr-sweep.sh --poll 300`, with `OP|background`, armed and re-armed as
-   that section says. Read its output file on every wake. When it ended on
+   that section says. Read its output file on every wake. To wait on it, or on any background task: `OP|wait`. When it ended on
    a `WATCH-ERROR` line, fix the cause first, then arm it.
 3. Timeouts are yours: `AOS_TIMEOUT_CLAIM`, `AOS_TIMEOUT_HOLD` (minutes). Defaults are in the script.
 4. Before the first dispatch, write your concurrency budget into the handoff, and the last rate-limit reset you
@@ -129,6 +129,7 @@ Act ONLY on flags.
   and release after it.
 - An implementer that stopped with `context=<n>k compacted` queued `/compact` on its own thread (#71). Resume that
   seat for the next round (a fix round, or one `finding-ack`) with `OP|message-seat`, in the form that waits for the
+  compaction. A stop with `context=<n>k not-compacted` queued nothing: resume it with a plain send, and wait for no
   compaction.
 - The fix round goes to a fresh seat only when: the stop was `context=<n>k over-compact-at` (its compaction failed;
   `docs/agents/pr-seats.md`, "Compaction"), the seat's thread ended, or it is round 2+ on security work. Use the

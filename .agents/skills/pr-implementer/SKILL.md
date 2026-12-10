@@ -99,6 +99,7 @@ After a seat notice (past `aos-compact-at`), compact in place (#71). The same se
 - At ready or the end of a fix round: finish "Stop" first (push, `git switch --detach`). Append to your handoff, do
   `OP|compact` (pr-protocol SKILL.md, "Compaction"), and add `context=<n>k compacted` to your stop line.
   When the hook says it queued `/compact` itself, do not queue a second: append and stop with the same line.
+  When the section says this session cannot compact itself, add `context=<n>k not-compacted` instead.
 - The compaction could not be queued: add `context=<n>k over-compact-at` instead. A fresh implementer takes the next round.
 - Mid-build: push what passes, append to your handoff, then compact.
 - A resumed turn after a compaction: read your handoff first, then do what the resume asks. The harness keeps the

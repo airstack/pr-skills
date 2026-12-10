@@ -190,6 +190,11 @@ def test_matrix(tmp_path, role, harness, t3, check):
     column = aos_protocol.role_ops(role)
     sections = [h.removeprefix("OP|") for h in re.findall(r"^## (OP\|.*)$", text, re.M)]
     assert column == uses(role_text(role)) == sections, (column, uses(role_text(role)), sections)
+    # A role that runs background tasks has the wait rules (#72): under T3, the taskIds rule of t3_background_wait.
+    if "background" in column:
+        assert "wait" in column, role
+        if t3:
+            assert 'taskIds: ["<id>"]' in text and "None of these IDs is running" in text, role
     # Reading a seat is part of OP|message-seat in every runbook, apart from sending to it: a send wakes the seat.
     if "message-seat" in sections:
         body = text.split("## OP|message-seat\n", 1)[1].split("\n## ", 1)[0]
@@ -203,6 +208,18 @@ def test_matrix(tmp_path, role, harness, t3, check):
     # A no-T3 Claude Code runbook names no other vendor's model.
     if harness == "claude" and not t3:
         assert not re.search(r"(?i)\b(gpt|gemini|grok|composer|codex)\b|\bo[134]-", text), role
+
+
+def test_a_harness_intro_replaces_the_generic_one_and_t3_adds_to_it():
+    intro = {n: aos_protocol.sections(RUNTIME / f"{n}.md")[0] for n in ("generic", "claude", "t3")}
+    off = aos_protocol.runbook("pr-implementer", "claude", False)
+    assert intro["claude"] in off and intro["generic"] not in off
+    assert off.count("session id") == intro["claude"].count("session id")
+    on = aos_protocol.runbook("pr-implementer", "claude", True)
+    assert intro["claude"] in on and intro["t3"] in on and "`T3|pin`" in on
+    assert intro["generic"] in aos_protocol.runbook("pr-implementer", "unknown", False)
+    for name in ("codex", "grok", "antigravity"):  # a harness intro keeps the ids line generic.md had
+        assert "aos_runtime.py session" in aos_protocol.runbook("pr-implementer", name, False), name
 
 
 def test_the_runbook_layers_t3_then_the_harness_then_generic():
