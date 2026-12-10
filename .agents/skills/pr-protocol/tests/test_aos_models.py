@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from models_fixture import MODELS, POLICY, SETUP, iso, machine, repo, run, setup_state, write, write_working
+from models_fixture import LOADER, MODELS, POLICY, SETUP, iso, machine, repo, run, setup_state, write, write_working
 
 OPUS = "claude-opus-5-5"
 OWN_OPUS = "x[pr-review-owner|claude-opus-5-5:high]@m"
@@ -439,3 +439,104 @@ def test_the_defaults_come_from_the_named_env_file(fx, tmp_path):
         AOS_PR_SKILLS_ENV=str(named))  # fmt: skip
     rec = json.loads((state / "models" / "working.json").read_text())["failed"][0]
     assert iso(timedelta(minutes=170)) < rec["until"] < iso(timedelta(minutes=190))
+
+
+# --- review fixes: bad files never crash, need, quota until, approve, degraded, stale --------------------------------
+
+JUNK_WORKING = [{"failed": 5}, {"avoid": "x", "approvals": {"a": 1}}, [], "junk", 7,
+                {"failed": [5, "x", {"until": "9999-12-31T23:59:59+99:00"}, {"until": "99999999999d"}]}]  # fmt: skip
+JUNK_MACHINE = [{"schema": 1, "instances": {"grok": {"models": 5}}}, {"schema": 1, "instances": 5},
+                {"schema": 1, "harnessModels": {"claude": [5]}}, {"schema": 1, "instances": {"grok": "x"}},
+                {"schema": 1, "discoveredAt": "9999-12-31T23:59:59Z"}]  # fmt: skip
+
+
+def _no_crash(root, state, **kw):
+    for script, args in ((SETUP, ["check"]), (LOADER, ["pr-implementer"]), (MODELS, ["pick", "implementer"]),
+                         (MODELS, ["pick", "review-reader"]), (MODELS, ["explain", "security-slice"])):  # fmt: skip
+        out = run(script, root, state, *args, **kw)
+        assert "Traceback" not in out.stderr, (script.name, out.stderr)
+        assert out.returncode in ((0,) if script == MODELS else (0, 1)), (script.name, out.stdout, out.stderr)
+        if script == MODELS and args[0] == "pick":
+            assert any(ln.startswith(("PICK|", "GAP|")) for ln in out.stdout.splitlines()), out.stdout
+
+
+@pytest.mark.parametrize("junk", JUNK_WORKING, ids=range(len(JUNK_WORKING)))
+def test_a_bad_working_file_never_crashes(fx, junk):
+    root, state = fx
+    (state / "models").mkdir(parents=True, exist_ok=True)
+    (state / "models" / "working.json").write_text(json.dumps(junk))
+    (state / "models" / "filled.json").write_text(json.dumps(junk))
+    _no_crash(root, state)
+    _no_crash(root, state, t3=False)
+
+
+@pytest.mark.parametrize("junk", JUNK_MACHINE, ids=range(len(JUNK_MACHINE)))
+def test_a_bad_machine_file_never_crashes(fx, junk):
+    root, state = fx
+    write(root, "config.local.json", junk)
+    _no_crash(root, state)
+
+
+@pytest.mark.parametrize("days", ["1e12", "inf", "nan", "-5", "x"])
+def test_a_bad_stale_days_never_crashes(fx, days):
+    root, state = fx
+    _no_crash(root, state, AOS_MACHINE_STALE_DAYS=days)
+
+
+def test_a_shape_error_is_broken_in_check_and_self_in_pick(fx):
+    root, state = fx
+    set_machine(root, lambda m: m["instances"]["grok"].update(models=5))
+    out = run(SETUP, root, state, "check")
+    assert out.returncode == 1 and out.stdout == "SETUP|broken|stop|config.local.json: instances.grok.models: not a list of model ids\n"
+    lines = pick(fx, "implementer")
+    assert lines[0] == "PICK|self|kind=seat|effort=medium" and "instances.grok.models" in lines[1]
+
+
+def test_an_unknown_need_is_first_with_a_note(fx):
+    root, _ = fx
+    p = set_policy(root, lambda p: p["roles"]["implementer"].update(models=[OPUS, "claude-sonnet-5-5"], need="both"))
+    set_machine(root, lambda m: None, p)
+    lines = pick(fx, "implementer")
+    assert [ln for ln in lines if ln.startswith("PICK|")] == [
+        "PICK|t3|kind=seat|instance=grok|model=claude-opus-5-5|opt.effort=medium"]
+    assert "NOTE|implementer: unknown need 'both'; used first" in lines
+
+
+def test_save_machine_stamps_a_quota_until_and_refuses_an_unknown_class(fx, tmp_path):
+    root, state = fx
+    draft = machine()
+    draft["instances"]["grok"]["unusable"] = {OPUS: {"class": "quota", "reason": "weekly usage"}}
+    draft["harnessModels"]["claude"][0]["unusable"] = {"class": "quota", "reason": "weekly usage"}
+    path = tmp_path / "draft.json"
+    path.write_text(json.dumps(draft))
+    assert run(MODELS, root, state, "save-machine", str(path), AOS_QUOTA_RETRY="2h").returncode == 0
+    local = json.loads((root / ".aos-pr-skills/config/config.local.json").read_text())
+    for u in (local["instances"]["grok"]["unusable"][OPUS], local["harnessModels"]["claude"][0]["unusable"]):
+        assert iso(timedelta(minutes=110)) < u["until"] < iso(timedelta(minutes=130)) and u["at"]
+    draft["instances"]["grok"]["unusable"] = {OPUS: {"class": "tired"}}
+    path.write_text(json.dumps(draft))
+    out = run(MODELS, root, state, "save-machine", str(path))
+    assert out.returncode == 1 and out.stdout.startswith("SAVE|refused|instances.grok.unusable.claude-opus-5-5: class")
+
+
+def test_approve_refuses_a_listed_model_with_no_usable_route(fx):
+    root, state = fx
+    out = run(MODELS, root, state, "approve", "merger", "example-gpt", "--quote", "use gpt")
+    assert out.returncode == 1
+    assert out.stdout == "APPROVE|refused|example-gpt has no usable route here: codex: proxy route; allowProxy is false\n"
+
+
+def test_degraded_sees_a_disabled_instance_behind_top_and_an_alias(tmp_path):
+    root, state = repo(tmp_path / "repo"), tmp_path / "state"
+    write(root, "config.json", {"schema": 1, "roles": {}})
+    m = machine({"schema": 1, "roles": {}})
+    m["instances"]["claudeAgent"].update(enabled=False, models=["opus"])
+    write(root, "config.local.json", m)
+    assert run(SETUP, root, state, "check").stdout == "SETUP|degraded|note|claudeAgent disabled\n"
+
+
+def test_an_unknown_field_makes_the_machine_file_stale(fx):
+    root, state = fx
+    set_machine(root, lambda m: m.update(newThing={"x": 1}))
+    out = run(SETUP, root, state, "check")
+    assert out.stdout == "SETUP|stale|note|unknown field newThing: run /pr-setup-machine\n"

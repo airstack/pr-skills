@@ -83,6 +83,11 @@ def cmd_approve(a: argparse.Namespace) -> int:
         out(f"APPROVE|refused|{use} is not reachable on this machine")
         return 1
     entry = M.role_entry(ctx.policy, a.role)
+    trace: list[str] = []
+    if not M.routes(ctx, use, [v for v in entry.get("via") or [] if isinstance(v, str)], trace):
+        why = "; ".join(": ".join(t.split("|", 4)[3:]) for t in trace) or "not on a route this runtime can start"
+        out(f"APPROVE|refused|{use} has no usable route here: {why}")
+        return 1
     models = M.expand(ctx, [m for m in entry.get("models") or [] if isinstance(m, str)])
     if a.wanted:
         wanted = M.canonical(a.wanted, cat)
@@ -202,6 +207,17 @@ def cmd_lint(a: argparse.Namespace) -> int:
     return 1 if errs else 0
 
 
+def stamp_quota(draft: dict, base: Path) -> None:
+    """A quota entry with no `until` would never expire: give it now + AOS_QUOTA_RETRY."""
+    until = M.fmt(M.parse_until(M.setting("AOS_QUOTA_RETRY", "24h", base)) or M.now() + M.timedelta(hours=24))
+    entries = [u for inst in (draft.get("instances") or {}).values() for u in (inst.get("unusable") or {}).values()]
+    entries += [e["unusable"] for es in (draft.get("harnessModels") or {}).values() for e in es if e.get("unusable")]
+    for u in entries:
+        if u.get("class") == "quota" and not u.get("until"):
+            u["until"] = until
+        u.setdefault("at", M.fmt(M.now()))
+
+
 def cmd_save_machine(a: argparse.Namespace) -> int:
     """Write config.local.json from a draft: stamp `discoveredAt`, the pr-skills tag and the role hashes."""
     try:
@@ -221,7 +237,11 @@ def cmd_save_machine(a: argparse.Namespace) -> int:
         if not isinstance(e, dict) or e.get("tier") not in M.TIERS:
             out(f"SAVE|refused|catalog {cid}: tier must be one of {', '.join(M.TIERS)}")
             return 1
+    if errs := M.machine_shape_errors(draft) or M.unusable_errors(draft):
+        out(f"SAVE|refused|{errs[0]}")
+        return 1
     base = M.here()
+    stamp_quota(draft, base)
     policy = None
     try:
         policy = M.read_json(M.config_path(base))

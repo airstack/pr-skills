@@ -71,7 +71,12 @@ def setup_lines(role: str, launched_by: str | None) -> tuple[list[str], bool]:
     if aos_env.checkout_root(base) is None:
         return [], False
     lines, refused = migrate_machine(base)
-    setup, stop = aos_models.setup_lines(role, launched_by, base, refused)
+    try:
+        setup, stop = aos_models.setup_lines(role, launched_by, base, refused)
+    except Exception as e:  # noqa: BLE001 - the loader never crashes on a setup file: it says broken
+        owner = not launched_by and role not in aos_models.NEVER_STOP
+        setup = [f"SETUP|broken|{'stop' if owner else 'go'}|setup check failed: {type(e).__name__}"]
+        stop = owner
     return lines + setup, stop
 
 
