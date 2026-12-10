@@ -6,6 +6,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import aos_transcripts as tx  # noqa: E402
 
@@ -44,7 +46,9 @@ def test_a_cache_write_after_a_gap_is_a_rebuild_only_past_the_ttl_it_asked_for(t
         assert len(tx.read_stats(f).rebuilds) == rebuilds, ttl
 
 
-def test_repo_rel_names_a_file_the_same_from_any_checkout(tmp_path: Path):
+def test_repo_rel_names_a_file_the_same_from_any_checkout(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("AOS_T3", "1")
+    monkeypatch.setenv("T3CODE_HOME", "/home/u/.t3")
     root = tmp_path / "myrepo"
     for read in (f"{root.resolve()}/docs/a.md", f"{root.resolve()}/.claude/worktrees/x/docs/a.md",
                  "/home/u/.t3/worktrees/myrepo/abc/docs/a.md"):  # fmt: skip
@@ -61,7 +65,24 @@ def test_repo_rel_anchors_the_worktree_root_at_the_checkout(tmp_path: Path):
     assert tx.repo_rel("/elsewhere/trees/x/docs/a.md", root, "trees") == "/elsewhere/trees/x/docs/a.md"
 
 
+@pytest.mark.parametrize("t3", ["0", "1"])
+def test_a_t3_tree_is_the_repos_in_or_out_of_t3(tmp_path: Path, monkeypatch, t3):
+    # #89: the T3 worktree root comes from aos_runtime.py. Transcripts are history, so an analysis that runs outside
+    # T3 still finds the sessions T3 ran.
+    monkeypatch.setenv("AOS_T3", t3)
+    monkeypatch.setenv("T3CODE_HOME", "/home/u/.t3")
+    root = tmp_path / "myrepo"
+    assert tx.repo_rel("/home/u/.t3/worktrees/myrepo/abc/docs/a.md", root) == "docs/a.md"
+    assert tx.repo_rel("/elsewhere/.t3/worktrees/myrepo/abc/docs/a.md", root).startswith("/elsewhere/")
+    projects = tmp_path / "p"
+    (projects / "-home-u--t3-worktrees-myrepo-abc").mkdir(parents=True)
+    monkeypatch.setenv("CLAUDE_PROJECTS_DIR", str(projects))
+    assert [d.name for d in tx.repo_project_dirs(root)] == ["-home-u--t3-worktrees-myrepo-abc"]
+
+
 def test_repo_dirs_skip_a_sibling_and_bash_reads_skip_writes(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("AOS_T3", "1")
+    monkeypatch.setenv("T3CODE_HOME", "/home/.t3")
     projects = tmp_path / "p"
     root = tmp_path / "w" / "repo"
     own = tx.slug(str(root.resolve()))

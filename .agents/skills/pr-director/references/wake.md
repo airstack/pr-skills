@@ -9,7 +9,7 @@ Every wake: at most one sweep and one round of acts, never a foreground wait.
 1. Read what "What woke you" (below) names. Most wakes then run `board.py sweep`. Add one to `wakes:`.
    `settled-checked:` 45+ minutes old: also ask a `summary` reader for Settled threads.
 2. Read the sweep's BOARD line:
-   - A newer claim than yours, from a thread that is not `$T3CODE_THREAD_ID`: post `stand-down`, stop the
+   - A newer claim than yours, from a thread that is not yours: post `stand-down`, stop the
      watch, disable the dead-man's switch, tell the owner, stop.
    - No claim from you on the board: post your `director-claim`.
    - `rotate=due`: do steps 3 to 5 on this board first, then queue hygiene (SKILL.md, "Scheduling", step 7).
@@ -49,8 +49,7 @@ two wakes in a row, put it under **For the owner**.
 fewest minutes left on any such rule (`--takeover` to change it). The watch wakes on a line change, not on
 a line that stays.
 
-**A seat's liveness** without a fresh reader answer: `t3_thread_read` on its thread, `limit: 1`,
-`maxCharsPerItem: 200`; read `status` and `settled`.
+**A seat's liveness** without a fresh reader answer: read its thread (`OP|message-seat`, "Read a seat").
 
 ## The sweep table
 
@@ -84,7 +83,7 @@ a line that stays.
 | `ORPHAN … age_m≥30` | label it `lane:<x>` for its area and launch an adopter. Owner keeps it off: `board.py offboard <p>`. Otherwise **For the owner** once, recorded in the state file |
 | `INSTRUMENT` | run the sweep again once. Still failing: tell the owner |
 
-"Wake" = `t3_thread_send` to the lane's `thread=` with `mode: auto`, never `mode: queue`. Name the board and
+"Wake" = `OP|message-seat` to the lane's `thread=`, in its default form. Name the board and
 what changed. Post the act it announces on the board too, and follow every `directive` with a wake of its lane.
 
 Post a directive with `aos-tag.sh <board> directive --lane <x> --body-file <f>`, or `--lane all`.
@@ -94,17 +93,12 @@ Post a directive with `aos-tag.sh <board> directive --lane <x> --body-file <f>`,
 On a `WATCH-HEARTBEAT` wake and at Resume, brief a `summary` reader (`references/readers.md`) with `settled-seen:`, your
 own thread id, and this list:
 
-1. `t3_thread_list` with `settled: true`, limit 50, three pages (`cursor`); it is not in `settledAt` order
-   and covers this project only. Filter each saved page file, never read it whole:
-   `jq -r '.threads[] | select(.parentThreadId == null and .settledAt >
-   "<settled-seen>") | "\(.settledAt) \(.threadId) \(.itemCount) \(.title)"'`.
-   Skip the director's own thread.
-2. Per thread: `t3_thread_read`, `afterPosition: max(0, itemCount - 8)`, limit 8, `maxCharsPerItem` 8000.
-   Read the last `assistant_message` (if `textTruncated`, again with its `itemId` and `nextTextOffset`).
-3. Answer one line per thread: `<threadId> <settledAt> done` or
+1. The steps from your runbook's `OP|settle`, "Settled threads", copied: list each thread settled after
+   `settled-seen:`, and read its last answer.
+2. Answer one line per thread: `<threadId> <settledAt> done` or
    `<threadId> <settledAt> followups: <one line each>`, or `question: <the priority or scheduling question>`.
    Then the newest `settledAt` read.
-4. Liveness: the status of each `thread=` you name (live `launched:` seats and LANE lines).
+3. Liveness: the status of each `thread=` you name (live `launched:` seats and LANE lines).
 
 On the answer:
 

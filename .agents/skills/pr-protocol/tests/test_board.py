@@ -1264,7 +1264,7 @@ def test_the_director_regenerates_its_own_title_once_per_thread():
     `generate` mode from renaming the director's thread twice."""
     skills = Path(__file__).resolve().parents[2]
     setup = (skills / "pr-director" / "SKILL.md").read_text(encoding="utf-8").split("## Setup", 1)[1].split("\n## ", 1)[0]
-    step = " ".join(next(s for s in re.split(r"\n(?=\d+\. )", setup) if "regenerate_title" in s).split())
+    step = " ".join(next(s for s in re.split(r"\n(?=\d+\. )", setup) if "regenerate your own thread's title" in s).split())
     assert step.startswith("5. Once per thread") and "titled: yes" in step and "skips" in step, step
     assert "\ntitled: " in (skills / "pr-director" / "references" / "seats.md").read_text(encoding="utf-8")
 
@@ -1411,8 +1411,8 @@ def test_the_seats_read_a_take_by_its_exit_code():
     assert "`--lane <x>`" in merger and "decides by its exit code" in merger and '"turn INSTRUMENT"' in merger
     board_mode = (SKILL.parent / "pr-coordinator" / "references" / "board-mode.md").read_text(encoding="utf-8")
     assert "Decide by its exit code" in board_mode and "2 (`REFUSED` or `INSTRUMENT`)" in board_mode
-    harness = (SKILL / "references" / "harness.md").read_text(encoding="utf-8")
-    assert "Trim each line before you match it" in harness
+    core = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    assert "Trim each line before you match it" in core
 
 
 def queued_lanes(world):

@@ -619,7 +619,7 @@ else
   [ -z "$RED" ] || stop "main is marked red (${RED}); this run made no write; only a lane whose turn was taken with --main-red-fix lands now"
 fi
 
-if [ -n "${T3CODE_THREAD_ID:-}" ] && [ -z "$SETTLE_OK" ] && [ -z "$PREFLIGHT" ]; then
+if [ -z "$SETTLE_OK" ] && [ -z "$PREFLIGHT" ] && "$HERE/aos_runtime.py" t3; then
   step 0 "t3-thread.py guard"
   "$T3_THREAD" guard >"$TD/guard.out" 2>"$TD/guard.err"; gd=$?
   cat "$TD/guard.out"

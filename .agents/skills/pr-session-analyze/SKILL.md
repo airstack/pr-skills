@@ -14,6 +14,9 @@ description: >
 `scripts/analyze_fleet.py` digests every transcript from this repo's checkouts; you add the findings. Deliverable:
 `<reports>/analyze/<YYYY-MM-DDTHHMM>.md`, read by pr-skills-improve. Change no other file.
 
+It reads Claude Code transcripts only. In another harness, `scripts/analyze_fleet.py` prints
+`ANALYZE|unsupported|<harness>` and exits 1: tell the owner, and stop.
+
 ## Before you start
 
 Paths are from this skill's directory. The window starts at the last digest's end:
@@ -73,8 +76,9 @@ Exit 1, or a time older than 7 days: use `24h`.
 
 ## Scheduling
 
-The owner sets it. Under T3: `schedule_task` with `{type: "fixed_time", timeOfDay}` and the prompt
-`Use the pr-session-analyze skill.`, before the pr-skills-improve run (pr-skills-improve, "Scheduling").
+The owner sets it: a daily task at a fixed time (`OP|schedule`, `../pr-protocol/runtime/t3.md`; UNSUPPORTED: the
+owner runs it by hand) with the prompt `Use the pr-session-analyze skill.`, before the pr-skills-improve run
+(pr-skills-improve, "Scheduling").
 
 ## Then stop
 

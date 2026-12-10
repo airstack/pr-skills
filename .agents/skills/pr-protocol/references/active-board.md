@@ -50,8 +50,8 @@ that id as the tick's last step. The watch never acks.
 **The merge turn.** `board.py merge-turn`: one turn per machine. Take it, naming the batch's PRs, before dispatching a
 merger; release it when the merger reports. A `take` from the holder's lane renews it (any signature: the merger renews
 between PRs) and adds its `--prs`; a merger never releases it. The merger renews with `take --renew`, which never takes
-a turn its lane lost (`MERGE-TURN|lost`). A `take` or `wait` from another lane joins a FIFO queue, once per lane; a
-freed turn passes to the queue's head. A `take` or `wait` with `--main-red-fix` (the batch fixes a red main) joins
+a turn its lane lost (`MERGE-TURN|lost`). A `take` or `merge-turn wait` from another lane joins a FIFO queue, once per lane; a
+freed turn passes to the queue's head. A `take` or `merge-turn wait` with `--main-red-fix` (the batch fixes a red main) joins
 ahead of every request without the flag, and `show` marks it `|p0=main-red-fix`. It never takes a held turn. The turn frees itself 15 minutes (`AOS_MERGE_TURN_GRACE_M`) after the last named
 PR merged or closed, when no renewal came in those 15 minutes either. A turn passed to the queue's head frees 10 minutes
 (`AOS_MERGE_TURN_TAKE_M`) after the pass when the head never takes it. Older than 120 minutes is stale, and so is a
@@ -59,7 +59,7 @@ queued request; the director releases a dead holder's turn with `--force`. Short
 run is live never frees, and a `release` under a live run is refused with
 `MERGE-TURN|land-live|lane=<x>|pr=<p>|step=<s>|beat_m=<m>|retry when it ends` (exit 1, #58). A dead run frees the turn
 by itself. A stale turn frees even under a live run (a hung run), and `--force` then releases it. `release` takes no `--to` (`REFUSED`, exit 2): reorder with `yield` first.
-A land run that ends LANDED (`beat --done 0`) records its PR for the lane. A later `take` or `wait` whose `--prs` all
+A land run that ends LANDED (`beat --done 0`) records its PR for the lane. A later `take` or `merge-turn wait` whose `--prs` all
 landed in that lane reads `MERGE-TURN|landed|lane=<x>|prs=<p>|…` (exit 2) and never takes the turn or joins the queue
 (#67): it is a loop left running after its land. Wait with `merge-turn wait`, never a shell loop around `take`.
 
@@ -77,10 +77,10 @@ pr=<p>|step=<s>|idle_m=<m>` when the turn is held, no run is live, and nothing b
 queue after, and never pass the turn:
 
 - `board.py merge-turn yield --lane <x> --to <y>`: moves lane x to just after lane y. Use it when the director asks
-  a lane to let a more urgent batch land first. The lane's running `wait` keeps its new place. A `--main-red-fix`
+  a lane to let a more urgent batch land first. The lane's running `merge-turn wait` keeps its new place. A `--main-red-fix`
   request never goes behind one without the flag (exit 1, `refused`). Exit 0 `yielded`; exit 1 `holding`,
   `not-queued` or `refused`.
-- `board.py merge-turn leave --lane <x>`: takes the lane out of the queue. Stop the lane's `wait` first: its next
+- `board.py merge-turn leave --lane <x>`: takes the lane out of the queue. Stop the lane's `merge-turn wait` first: its next
   poll queues it again, at the back. Exit 0 `left`, or `not-queued` (nothing to do); exit 1 `holding`.
 - A lane that holds the turn (or was passed it) gets `MERGE-TURN|holding|lane=<x>|release first` (exit 1). Release
   the turn instead: the release passes it to the queue's head.
@@ -89,7 +89,7 @@ queue after, and never pass the turn:
 no two seats make conflicting calls). Set and clear need `AOS_SKILL=pr-director`. While it is set:
 
 - A freed turn passes only to a `--main-red-fix` request. With none in the queue, the turn stays free.
-- An unflagged `take` or `wait` reads `busy` or `queued` with `|main=red` (exit 1) and joins the queue.
+- An unflagged `take` or `merge-turn wait` reads `busy` or `queued` with `|main=red` (exit 1) and joins the queue.
 - A renewal of a turn taken without the flag reads `MERGE-TURN|queued|head=<fix lane or none>|queued=<n>|main=red`
   (exit 1), so the merger stops before its next PR. The turn does not wait out its grace: the lane goes back into
   the queue at the front of the lanes without the flag, and the turn passes to a flagged head, or frees. A flagged turn keeps its flag while the mark is set; with no mark, the
@@ -132,11 +132,13 @@ A coordinator or designer checks at setup, unless a director launched it.
 Subagents never check. `pr-work-on-issue` runs steps 1 and 2 only.
 
 1. Run `board.py show`.
-2. `live=yes`: under T3, send urgent news to its `thread=` with
-   `t3_thread_send`, `mode: auto`. Post it on the board too.
-3. `live=no` or `BOARD|none`, under T3: ask the user once, "No live
-   director on the active board. Start one?" On yes, `t3_thread_launch` a
-   thread titled with the text after `TITLE|mode=<m>|` from
-   `scripts/board.py title director`, message `Use the pr-director skill.`
+2. `live=yes`: send urgent news to its `thread=` (`OP|message-seat`).
+   Post it on the board too.
+3. `live=no` or `BOARD|none`, and the loader's `RUNTIME|` line says
+   `t3=yes`: ask the user once, "No live director on the active board.
+   Start one?" On yes, start it as a top-level seat (`OP|start-seat`),
+   titled with the text after `TITLE|mode=<m>|` from
+   `scripts/board.py title director`, brief `Use the pr-director skill.`
    Never start one without asking.
-4. `live=no`, no T3: say so in your report and continue.
+4. `live=no`, and `t3=no`: say so in your report and continue. A director
+   needs T3.

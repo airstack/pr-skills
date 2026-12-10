@@ -14,11 +14,11 @@ metadata:
 One `design-wanted` issue in, one design record out: a spec PR, or a decision comment on the issue. Hand it
 back to the director and stop.
 
-Under a director you are its child seat (T3: a `delegate_task` thread). You draft, return the draft, and hold.
+Under a director you are its child seat (its `OP|start-seat`). You draft, return the draft, and hold.
 The director decides the review, runs any council, and sends you the result. You run no council yourself.
 
 **First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-designer` and read each file it lists, whole, with
-your Read tool: pr-protocol's SKILL.md, its harness reference and your role's references (#75). Skip it only when you
+your Read tool: pr-protocol's SKILL.md, your role's references and your runbook (#75). Skip it only when you
 read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-designer skill."
@@ -33,7 +33,7 @@ read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 4. **REQUIRED SUB-SKILL:** sweep the record with the design-sweep skill ({{AOS_DOC_ISSUE_TRACKER}}, "The
    issue skills"). A decision the record already settled is your answer: say `settled by <source>` in the
    draft.
-5. Cut your worktree `design-<n>` ({{AOS_DOC_WORKTREES}}). Under a director, the tree `delegate_task` made
+5. Cut your worktree `design-<n>` ({{AOS_DOC_WORKTREES}}). Under a director, the tree your launch made
    is your worktree: skip this step. Write nothing in the primary checkout.
 
 ## Procedure
@@ -46,14 +46,14 @@ read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
      form: return the comment text and post nothing. Then stop. The director sends its review to your thread.
    - **Run by the owner (no director):** hold through an independent review. Spec form: open the spec PR
      (step 4), run `gh pr ready <pr>`, and tell the owner that a review owner must claim it (`pr-review-owner`).
-     Watch it (`../pr-protocol/references/lifecycle.md`, "Watching"). Comment form: show the owner the comment
+     Watch it (`OP|watch-pr`). To wait on a watch that runs in the background: `OP|wait`. Comment form: show the owner the comment
      text; the owner reviews it. When the owner names another reviewer, use that one.
 3. **Fold in the review.** Change the draft for each point you accept. Give each point you reject a reason. Run by
    the owner: push each fix to the spec PR and answer each finding until the reviewer signs off.
 4. **Record**, in the form step 1 chose:
    - **Spec PR:** the design adds a surface, changes a contract, or needs more than one PR. Use the spec
      skill ({{AOS_DOC_ISSUE_TRACKER}}, "The issue skills"). Open it in step 2, docs only: a **draft** under a
-     director. Body says `Refs #<n>`, never `Closes`. Link it to your thread with `link_pull_request`.
+     director. Body says `Refs #<n>`, never `Closes`. Link it to your thread: `OP|link-pr` (UNSUPPORTED: skip it).
    - **Decision comment:** the design fits in one PR a coordinator can scope. Post it on the issue.
 
    Either form carries the decision, the rejected options with a reason each, the review (the council's vote
@@ -71,8 +71,8 @@ read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 ## Context
 
 Your handoff is `handoff-designer.md` in `../pr-protocol/scripts/aos-workspace.sh <n>` (the issue number). Append
-the draft's state after each step. On a large-context seat notice: append to it, then compact (pr-protocol
-`references/harness.md`, "Compaction"). After a compaction, do not load this skill again: its text is still in
+the draft's state after each step. On a large-context seat notice: append to it, then do `OP|compact`
+(pr-protocol SKILL.md, "Compaction"). After a compaction, do not load this skill again: its text is still in
 context (#81).
 
 ## Never
@@ -84,4 +84,4 @@ context (#81).
 ## Then stop
 
 Under a director: stop after each answer to the director, and when it accepts the record. Run by the owner: stop
-at the reviewer's signoff, after `unwatch_pull_request`.
+at the reviewer's signoff, after you stop the watch (`OP|watch-pr`). Then do `OP|settle` on your own thread.

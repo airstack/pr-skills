@@ -16,21 +16,24 @@ You route on script output and one-line reports. You never read threads or diffs
 content is a dispatch.
 
 **First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-coordinator` and read each file it lists, whole,
-with your Read tool: pr-protocol's SKILL.md, its harness reference and your role's references (#75). Skip it only when
-you read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
+with your Read tool: pr-protocol's SKILL.md, your role's references and your runbook (#75). Skip it only when you
+read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-coordinator skill."
 
 **Board mode.** Your launch names a lane and a board, or `board.py show` reports `live=yes`: **REQUIRED:**
-read `references/board-mode.md` before Setup, and follow it with this skill. No live director, under T3:
-follow "Finding the director" (`../pr-protocol/references/active-board.md`).
+read `references/board-mode.md` before Setup, and follow it with this skill. No live director: follow "Finding the
+director" (`../pr-protocol/references/active-board.md`).
+
+**Without T3** (the loader's `RUNTIME|` line says `t3=no`): your seats are background subagents, and they end with
+this session. Say so at start. Start implementers as background subagents, at most two at once.
 
 ## Setup
 
 1. Mint signature `<id>[pr-coordinator|<model>:<effort>]@<machine>`. Export it as `AOS_AGENT`, and
    `AOS_SKILL=pr-coordinator`.
-2. Arm ONE monitor: `../pr-protocol/scripts/pr-sweep.sh --poll 300`, in the background, armed and re-armed as
-   pr-protocol `references/harness.md`, "Long watches", says. Read its output file on every wake. When it ended on
+2. Arm ONE monitor: `../pr-protocol/scripts/pr-sweep.sh --poll 300`, with `OP|background`, armed and re-armed as
+   that section says. Read its output file on every wake. To wait on it, or on any background task: `OP|wait`. When it ended on
    a `WATCH-ERROR` line, fix the cause first, then arm it.
 3. Timeouts are yours: `AOS_TIMEOUT_CLAIM`, `AOS_TIMEOUT_HOLD` (minutes). Defaults are in the script.
 4. Before the first dispatch, write your concurrency budget into the handoff, and the last rate-limit reset you
@@ -66,22 +69,21 @@ area, never a signed-off one. When a follow-up joins an open PR, write its plan 
       `--refs`, and the body names those lines; never `Closes`. `--refs` sets every issue in the run (a mixed
       batch: step 3). An issue that another seat's open PR links needs `--takeover` (step 3, `TAKEN`).
    3. Act on its exit per `../pr-protocol/references/tags.md`, "Issue claims".
-   4. Under T3, link the `LINK|` URL to this thread now (pr-protocol `references/harness.md`).
+   4. Link the `LINK|` URL to your thread now: `OP|link-pr` (UNSUPPORTED: skip this step).
    5. A batch with ordered parts is a **stack**: open drafts lowest first, each one above with
       `--base <the lower PR's branch>`. Its implementer still merges that base first. Record the stack, bottom to
       top, in your handoff.
 3. Post `action=assign` naming implementer and review owner.
-4. Dispatch the implementer with `pr-implementer-prompt.md` (beside this skill), placeholders filled. Under
-   T3: a `delegate_task` thread with `isolation: worktree`, as for review owners and the merger (pr-protocol
-   `references/harness.md`, "Seats and reads").
+4. Dispatch the implementer with `pr-implementer-prompt.md` (beside this skill), placeholders filled:
+   `OP|start-seat`, in a worktree of its own, as for review owners and the merger.
    Model and effort: {{AOS_DOC_PR_SEATS}}, "Models and effort". If the doc has no rule, use the cheaper
    model for a merger and medium effort for an implementer. Fix a weak brief; do not raise the effort.
 5. Implementers: one per draft PR, with no cap. Two drafts whose intended files overlap (step 2.1) build one after
    the other, or as a stack; once both have commits, `../pr-protocol/scripts/collision-matrix.sh <pr>...` shows
    the real overlap. At the first 429, drop to three building for the rest of the sitting (Setup step 4). While
    suites run on this machine, hold at most the number {{AOS_DOC_PR_SEATS}}, "Seats at once", names.
-6. About 5 minutes after each dispatch, read the child once (T3: `t3_thread_read`, `limit: 1`). No
-   `startedAt`, or still preparing its tree: cancel and dispatch again once. A second stuck child goes in your
+6. About 5 minutes after each dispatch, read the seat's thread once (`OP|message-seat`, "Read a seat"; never a send). Not started, or still
+   preparing its tree: stop it (`OP|stop-seat`) and dispatch again once. A second stuck child goes in your
    handoff and, in board mode, your next `lane-report`.
 
 ## Stage 2: Route on sweep flags
@@ -98,8 +100,8 @@ Act ONLY on flags.
 | `SPLIT-ASK` | re-triage; close or split the draft. Post the ruling as a tagged act (`aos-tag.sh`): that clears the flag |
 | `QUESTION` | answer the newest comment (`comments \| tail -1`): a ruling (Rulings), or resume the seat that can and name it in one thread line. Stands until a newer comment |
 | `RESOLVED` | a RESOLUTION VERIFY (pr-review-owner: Resolution verify), never a fresh round: resume the PR's last owner with the signoff head and the merged head. A fresh owner only when that seat is gone, briefed for the verify alone, no prescope |
-| `REVIEW` | a fresh review owner for the PR, at once (Setup step 4). Brief: the review class from the PR's paths (`gh pr diff <pr> --name-only`; {{AOS_DOC_PR_REVIEW}}, "Review classes"; priority only decides the light row); the PR body's `Review depth:` line (a security PR's per-PR reads and cold read are yours to write there: "Review depth"); "batched PR: one scope per issue" for a batch; and whether it meets the cold-read bar (`../pr-review-owner/references/cold-read.md`, "The bar"). A stack gets ONE owner, at its top PR, briefed with every PR; lower PRs wait. Readers you dispatch yourself (post-landing, whole-series) run on pr-review-subagent |
-| `NOSTART` | the draft has only its opener commit after 45 minutes. Read the child's thread once. Never started, or dead: cancel, then "Re-dispatch" below. Working unpushed: tell it to push (pr-implementer, Build step 4) |
+| `REVIEW` | a fresh review owner for the PR (`OP\|start-seat`), at once (Setup step 4). Brief: the review class from the PR's paths (`gh pr diff <pr> --name-only`; {{AOS_DOC_PR_REVIEW}}, "Review classes"; priority only decides the light row); the PR body's `Review depth:` line (a security PR's per-PR reads and cold read are yours to write there: "Review depth"); "batched PR: one scope per issue" for a batch; and whether it meets the cold-read bar (`../pr-review-owner/references/cold-read.md`, "The bar"). A stack gets ONE owner, at its top PR, briefed with every PR; lower PRs wait. Readers you dispatch yourself (post-landing, whole-series) run on pr-review-subagent (`OP\|start-read`) |
+| `NOSTART` | the draft has only its opener commit after 45 minutes. Read the seat's thread once (`OP\|message-seat`, "Read a seat"). Never started, or dead: stop it, then "Re-dispatch" below. Working unpushed: tell it to push (pr-implementer, Build step 4) |
 | `QUIET` / `WIP` | nothing |
 | `PRIMARY\|DIRTY` or `PRIMARY\|NODE_MODULES` (a line, not a PR flag) | tell the director once (no director: the owner), with the line. Never clean it (pr-protocol, "The primary checkout"). `PRIMARY\|CLEAN` ends it |
 | `WATCH-ERROR primary-dirty-failed` (a line; the sweep runs on) | the primary checkout's read failed. Run `../pr-protocol/scripts/primary-dirty.sh` once by hand. It answers (`PRIMARY\|DIRTY` or `PRIMARY\|NODE_MODULES` lines, or none): carry on. Still failing: say so, with its exit code and output, in your next `lane-report` (no board: tell the owner once) |
@@ -126,8 +128,9 @@ Act ONLY on flags.
   activity since signoff (#45). An ack at another head, or a new finding, is activity: resume the owner to re-sign
   and release after it.
 - An implementer that stopped with `context=<n>k compacted` queued `/compact` on its own thread (#71). Resume that
-  seat for the next round (a fix round, or one `finding-ack`) with `t3_thread_send`, `mode: queue`: the send waits
-  for the compaction. Never `auto` here: it would steer into the compaction turn.
+  seat for the next round (a fix round, or one `finding-ack`) with `OP|message-seat`, in the form that waits for the
+  compaction. A stop with `context=<n>k not-compacted` queued nothing: resume it with a plain send, and wait for no
+  compaction.
 - The fix round goes to a fresh seat only when: the stop was `context=<n>k over-compact-at` (its compaction failed;
   {{AOS_DOC_PR_SEATS}}, "Compaction"), the seat's thread ended, or it is round 2+ on security work. Use the
   owner's named model, else the implementer's. Brief it with the finding ids, the PR head and the implementer's
@@ -135,7 +138,7 @@ Act ONLY on flags.
 - A round that is only a `finding-ack` of a reviewer commit posts no `hold-clear`: on the implementer's stop line,
   resume the review owner with the head, as for a fix-round report.
 - **Re-dispatch** over a dead, stuck or stopped implementer: push its branch as-is (when it has local commits), stop
-  the seat, run `git -C <its tree> switch --detach` (when the tree exists), then dispatch fresh.
+  the seat (`OP|stop-seat`), run `git -C <its tree> switch --detach` (when the tree exists), then dispatch fresh.
 
 **Rulings.** A ruling that adds or moves work posts as `action=finding` with `head=`, quoting the property
 it rules on. It states the property, a brake ("if the code disagrees, stop and say so on the issue"), and
@@ -168,10 +171,9 @@ Land when the READY set is worth it (2+ PRs, or one aging). Rules: {{AOS_DOC_PR_
 1. Run `../pr-protocol/scripts/collision-matrix.sh` over READY ∪ every PR under a live review claim (from
    your handoff; the forge copy is each PR's `action=review-claim`).
 2. Order: widest colliding PR first; disjoint PRs in any order. A stack lands bottom-up, back to back in one batch.
-3. Under T3, tell the merger to run each `T3|` line and answer a guard stop (pr-protocol
-   `references/harness.md`, "Settling"). A `--settle-ok` dispatch comes after your session report, if owed.
-4. Dispatch ONE pr-merger seat with the ordered list (pr-protocol `references/harness.md`, "Seats and reads"). Never
-   two. Name each PR whose review owner named a semantic dependency on a just-merged PR; the merger runs those, and any
+3. Tell the merger to run each `T3|` line and answer a settle-guard stop (`OP|settle`, a merge can settle a
+   thread). A `--settle-ok` dispatch comes after your session report, if owed.
+4. Dispatch ONE pr-merger seat with the ordered list (`OP|start-seat`). Never two. Name each PR whose review owner named a semantic dependency on a just-merged PR; the merger runs those, and any
    PR the merge economy names, with `--bring-forward`. In board mode, every merge dispatch carries `--lane <x>`
    (`references/board-mode.md`); with no lane, the script STOPs while another lane holds the merge turn.
 5. On its report, verify with `gh pr view <n> --json state`. Run the checkpoint "Merge economy" names, if it names
@@ -199,8 +201,8 @@ is in `../pr-protocol/scripts/aos-workspace.sh fleet`, named by your mode:
 - An issue queue (pr-work-on-issue): `handoff-coordinator-issue-<n>.md`.
 - Otherwise: `handoff-coordinator.md`. Run only one such coordinator per checkout at a time.
 
-**Context.** On a large-context seat notice, at the end of a tick: append to this handoff, then send
-yourself `/compact` (pr-protocol `references/harness.md`, "Compaction"). After a compaction, do not load this
+**Context.** On a large-context seat notice, at the end of a tick: append to this handoff, then do `OP|compact`
+(pr-protocol SKILL.md, "Compaction"). After a compaction, do not load this
 skill again: its text is still in context (#81).
 
 At stand-down:
@@ -212,8 +214,7 @@ At stand-down:
    one slug or glob per tree. Read every line, then run it for real.
 4. Write your session report (pr-session-report, with `references/session-report.md`) when
    `aos-reports.py required --role pr-coordinator` says `yes`.
-5. Under T3, run `AOS_SKILL=pr-coordinator ../pr-protocol/scripts/t3-thread.py done "<status>"`
-   (pr-protocol `references/harness.md`, "Done").
+5. Do `OP|settle` on your own thread.
 
 ## Never
 

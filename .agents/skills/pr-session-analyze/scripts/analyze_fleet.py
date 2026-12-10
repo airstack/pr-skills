@@ -30,6 +30,9 @@ Token weights: `--weights` sets the relative price of each usage field for the
 "weighted" column (input-token equivalents). The default reads a cache read
 as 0.1 of an input token, a cache write as 2 (the one-hour cache), and an
 output token as 5. Change them when the price card changes.
+
+In a harness other than Claude Code (aos_runtime.py), it prints `ANALYZE|unsupported|<harness>` and
+exits 1.
 """
 
 from __future__ import annotations
@@ -51,6 +54,7 @@ sys.path.insert(0, str(PROTOCOL))
 import aos_seats as seats  # noqa: E402
 import aos_env  # noqa: E402
 import aos_transcripts as tx  # noqa: E402
+import aos_runtime  # noqa: E402
 
 sys.path.insert(0, str(HERE))
 import broker_usage  # noqa: E402
@@ -430,6 +434,11 @@ def main() -> int:
     ap.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 2))
     ap.add_argument("--heavy", help="the just recipes that run a whole suite with no path (default: AOS_HEAVY_RECIPES)")
     a = ap.parse_args()
+    harness = aos_runtime.harness()
+    if harness not in ("claude", aos_runtime.UNKNOWN):
+        # It reads Claude Code transcripts only (#89).
+        print(f"ANALYZE|unsupported|{harness}")
+        return 1
     now = datetime.now(timezone.utc)
     m = re.fullmatch(r"(\d+)([dh])", a.since)
     since = (

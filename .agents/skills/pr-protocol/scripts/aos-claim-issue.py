@@ -61,6 +61,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import aos_runtime
 from board_core import _FACTS, Instrument, claimant, gh, gh_json, open_prs, refs, run
 
 HERE = Path(__file__).resolve().parent
@@ -342,7 +343,7 @@ def main(argv: list[str]) -> int:
             ap.error(f"{var} unset: mint your signature first (pr-protocol, Signatures)")
     try:
         rc = claim(args)
-        if rc == 0 and os.environ.get("T3CODE_THREAD_ID"):
+        if rc == 0 and aos_runtime.t3_on():
             # Best effort: a title mark that cannot be read never fails a claim.
             out = subprocess.run([str(Path(__file__).resolve().parent / "t3-thread.py"), "start"],
                                  capture_output=True, text=True)  # fmt: skip

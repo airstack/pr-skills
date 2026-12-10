@@ -9,7 +9,7 @@
 
 A script cannot change a T3 thread; it can only read one (`t3 thread show`).
 So each command prints action lines, and the agent runs each one, in order,
-through its MCP tool (pr-protocol references/harness.md):
+through its T3 tool (pr-protocol runtime/t3.md):
 
     T3|pin|<thread>            t3_thread_organize, action pin
     T3|unpin|<thread>          t3_thread_organize, action unpin
@@ -49,7 +49,8 @@ start: prints a rename that takes `AOS_DONE_PREFIX` off the title.
 
 unpinned: deletes the pin record guard wrote for <thread>. It prints nothing.
 
-Outside T3 (`T3CODE_THREAD_ID` unset) every command prints nothing and exits 0.
+Outside T3 (aos_runtime.py: `T3CODE_THREAD_ID` unset, or `AOS_T3=0`) every command prints nothing and
+exits 0.
 Exit 0: clear, or done. Exit 1: guard stopped, or done found no session
 report. Exit 2: usage, T3 or the report store could not be read, or a crash.
 """
@@ -68,6 +69,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import aos_env  # noqa: E402
+import aos_runtime  # noqa: E402
 
 DONE_PREFIX = "✅ "
 
@@ -111,7 +113,7 @@ def top(thread: dict) -> dict:
 
 
 def settles_on_merge(project: str) -> bool:
-    home = Path(os.environ.get("T3CODE_HOME") or Path.home() / ".t3")
+    home = aos_runtime.t3_home()
     path = home / "userdata" / "settings.json"
     try:
         settings = json.loads(path.read_text(encoding="utf-8"))
@@ -271,7 +273,7 @@ def main() -> int:
     u = sub.add_parser("unpinned")
     u.add_argument("thread")
     args = ap.parse_args()
-    own = os.environ.get("T3CODE_THREAD_ID")
+    own = aos_runtime.thread_id()
     if not own:
         return 0
     cfg = config()

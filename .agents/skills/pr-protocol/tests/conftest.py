@@ -46,6 +46,9 @@ def _the_fixture_env(monkeypatch):
     monkeypatch.setenv("AOS_PR_SKILLS_ENV", str(Path(__file__).with_name("fixture.pr-skills.env")))
     # A test run inside a T3 thread would read and mark that thread.
     monkeypatch.delenv("T3CODE_THREAD_ID", raising=False)
+    # The runtime overrides (aos_runtime.py, #89) are for tests to set, never to inherit.
+    for var in ("AOS_T3", "AOS_RUNTIME"):
+        monkeypatch.delenv(var, raising=False)
     # A shell that exports a reap would run a real `--pr` reap in a merge test that lands (#3640).
     for reap in ("AOS_MERGE_REAP", "PR_MERGE_REAP", "PR_MERGE_REAP_TIMEOUT"):
         monkeypatch.delenv(reap, raising=False)

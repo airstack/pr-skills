@@ -31,13 +31,11 @@ You may add a profile in the same `name=model:effort:keep|fresh` shape. Models: 
 
 ## Keep or fresh
 
-- **Fresh** (default): the `Agent` tool with `subagent_type: "general-purpose"`, the profile's `model` and
-  `effort`, and `run_in_background: false`.
-- **Keep**: the first use is a fresh call. Record `kept: <profile> <agentId> <ISO time of last use> <uses>;
-  …`. A later use is `SendMessage` to that `agentId`; its answer arrives as a new wake.
+- **Fresh** (default): a read (`OP|start-read`) with the profile's model and effort, in the foreground.
+- **Keep**: the first use is a fresh read. Record `kept: <profile> <id> <ISO time of last use> <uses>; …`. A later
+  use resumes that read, as `OP|start-read` says; its answer arrives as a new wake.
 - Keep a reader only when all hold:
-  - `subagentPromptCacheTtl` is `"1h"` in `~/.claude/settings.json`, or
-    `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL=1h` (on the 5-minute default a kept reader costs more);
+  - `OP|start-read` says this runtime can keep one, and its cache lasts an hour;
   - its last use was under 50 minutes ago;
   - its work builds on what it read before;
   - it is not a review.
@@ -50,7 +48,7 @@ Name:
 1. The profile, and: "Do not post, label, launch, link or message anyone. Do not edit files."
 2. What to read: thread ids, `settled-seen:`, the T3 `projectId` from the state file (a subagent's default
    project can differ), issue or PR numbers, the spec path.
-3. What to skip: your own thread id; any `t3_thread_list` row with a `parentThreadId`.
+3. What to skip: your own thread id; any child thread (one with a parent thread).
 4. The answer's shape, line by line, and its length limit.
 
 ## Changing them

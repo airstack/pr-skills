@@ -89,7 +89,7 @@ def test_required_reads_count_whole_reads_and_the_read_command(tmp_path):
     p = ".agents/skills/pr-protocol/"
     digest = {"sessions": [
         # read all three merger files whole
-        {"path": _transcript(tmp_path / "a.jsonl", [("Bash", {"command": f"cat /r/{p}SKILL.md /r/{p}references/harness.md"}),
+        {"path": _transcript(tmp_path / "a.jsonl", [("Bash", {"command": f"cat /r/{p}SKILL.md /r/.aos/runtime/claude-t3-pr-merger-0123abcd.md"}),
                                                      ("Read", {"file_path": f"/r/{p}references/lifecycle.md"})]),
          "role": "pr-merger", "models": {"claude-sonnet-5-5": 9}},
         # only grepped the protocol: reads nothing required

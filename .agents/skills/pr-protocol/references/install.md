@@ -46,7 +46,16 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
    `.agents/skills/pr-*` first.
    - Its last step, `verify`, runs `check`. On a fresh install it stops on `REF|missing|` lines until the docs exist
      ("Write the docs the skills cite"). Write them, then run `aos-skills-update.py check` until it exits 0.
-2. Harness skills dir: `mkdir -p .claude && ln -s ../.agents/skills .claude/skills` (remove a real one first).
+2. Point each harness the repo uses at `.agents/skills` (remove a real directory first):
+
+   | harness | where it finds skills | setup |
+   | :--- | :--- | :--- |
+   | Claude Code | `.claude/skills` | `mkdir -p .claude && ln -s ../.agents/skills .claude/skills` |
+   | Codex | `.agents/skills` | none: it reads them in place |
+
+   A harness with no row (Grok Build, Antigravity, Pi, OpenCode): point it at `.agents/skills` by hand, as its docs
+   say. Add no second link to the same skills: Grok Build, for one, may also read Claude Code's skill directory, and
+   would then load each skill twice. The runbook for a harness the loader does not know uses `runtime/generic.md`.
 3. Add `.agents/skills/pr-*/tests` to pytest, never also via the symlink. No pytest setup:
    `uv run --no-project --with pytest python -m pytest .agents/skills/pr-*/tests`. Tests marked `consumer` check
    the target's own docs; the rest use `tests/fixture.pr-skills.env`.
@@ -54,8 +63,10 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
 5. Commit `.aos-pr-skills/.gitignore`, `config/pr-skills.env` and `config/pr-skills.lock`. Ignoring the env file or
    the lock works on one machine only: scripts read the primary checkout's copy from a worktree, but CI and other
    clones have none.
-6. Fleet hooks are optional and go in `.claude/settings.json`, never in skill frontmatter. The one hook: "Set up the
-   seat hook (optional)".
+6. Fleet hooks are optional, Claude Code only, and go in `.claude/settings.json`, never in skill frontmatter. The
+   one hook: "Set up the seat hook (optional)". Other harnesses run without it.
+7. Session analysis (pr-session-analyze) reads Claude Code transcripts only. In another harness it prints
+   `ANALYZE|unsupported|<harness>`.
 
 ## Update the skills
 
@@ -262,10 +273,10 @@ primary checkout's file. List values split on spaces: check and label names must
 | `AOS_SETTLE_GUARD` | optional: `t3-thread.py guard` when T3 settles threads on merge: `pin` (until `done`) or `none` (default: stop) |
 | `AOS_DONE_SETTLE` | optional: `yes` makes `t3-thread.py done` settle the thread; `no` is the default |
 | `AOS_DONE_PREFIX` | optional: title mark `done` adds and `start` removes; default `✅ ` |
-| `AOS_DONE_PRUNE` | optional: a worktree prune command `done` runs; a failure prints one `WARN|` line; empty = none |
+| `AOS_DONE_PRUNE` | optional: a worktree prune command `done` runs; a failure prints one `WARN\|` line; empty = none |
 | `AOS_MERGE_REAP` | optional: a command `pr-merge-land.sh` runs with the PR number after it lands it (remove that PR's worktrees); a failure is one `WARN reap:` note; empty = none |
-| `AOS_WORKTREES_WARN_DIR` | optional: the worktree root `worktree-size.sh` measures; default `~/.t3/worktrees` |
-| `AOS_WORKTREES_WARN_GIB` | optional: its size limit in GiB; over it, one `WARN|worktrees|` line on stderr; `0` = off; default `50` |
+| `AOS_WORKTREES_WARN_DIR` | optional: the worktree root `worktree-size.sh` measures; default under T3 `~/.t3/worktrees` (`scripts/aos_runtime.py`), else none: no check |
+| `AOS_WORKTREES_WARN_GIB` | optional: its size limit in GiB; over it, one `WARN\|worktrees\|` line on stderr; `0` = off; default `50` |
 | `AOS_THREAD_TITLES` | optional: `template` (default, from `board.py title`) or `generate` (T3 regenerates after the first answer) |
 | `AOS_REPORTS_DIR` | optional: the report store of `aos-reports.py` and pr-report (its `pr-reports/` folder); default `$AOS_DIR/reports` (machine-local) |
 | `AOS_PRUNE_DAYS` | optional: `aos-prune.py` deletes a closed PR's workspace and an issue brief this many days after their newest file; default 7 |
@@ -319,7 +330,7 @@ View only (forge → board).
 A T3 watch wakes only on comments from accounts other than T3's own forge account.
 
 1. Make a second forge account that can read the repos; give T3 its token. Never log the seats' `gh` in with it.
-2. Write both account names in the machine's local notes (`references/harness.md`, "Watching under T3").
+2. Write both account names in the machine's local notes (`runtime/t3.md`, `OP|watch-pr`).
 
 ## Set up T3 worktrees (optional)
 
@@ -337,10 +348,11 @@ machine, pull, choose "Import from t3.json", and remove other run-on-create acti
 
 ## Set up the seat hook (optional)
 
-Per-role compaction for Claude Code under T3 (no-op without T3). Limits are role-skill frontmatter `metadata`:
+Per-role compaction for Claude Code under T3 (no-op without T3, and Claude Code only: in another harness, its
+runbook's `OP|compact` section says how to compact). Limits are role-skill frontmatter `metadata`:
 `aos-compact-at` (notice at end of turn; repeats every 50k more) and `aos-compact-max` (default 1.5×; notice at every
 stop). `AOS_AUTO_COMPACT="on"` queues `/compact aos-seat-hook: …` once per crossing of the max. When a fleet role
-skill loads through the Skill tool, the hook also names `scripts/aos-read-protocol.py <role>` once per session, and
+skill loads through Claude Code's skill loader, the hook also names `scripts/aos-read-protocol.py <role>` once per session, and
 again after each compaction (#75).
 
 Add to `.claude/settings.json` `hooks`, each running
@@ -352,7 +364,7 @@ Add to `.claude/settings.json` `hooks`, each running
 | `UserPromptExpansion` | — | `expansion` | 5 |
 | `Stop` | — | `stop` | 15 |
 | `PreCompact` | — | `pre-compact` | 5 |
-| `SessionStart` | `compact` | `session-compact` | 5 |
+| `SessionStart` | `"compact"` | `session-compact` | 5 |
 
 Records go under `<state>/fleet/seats/`. Remove older `prompt`, `record`, `subagent-stop` entries. Optional
 backstop in `env`, above every `aos-compact-max`: `"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000"`.
@@ -474,4 +486,5 @@ token in the skills has a row, that every row has a token, and that every row's 
 ## Point AGENTS.md at them
 
 1. Read order: {{AOS_DOC_AGENTS}}, the machine's local notes, {{AOS_DOC_DEVELOPMENT}}, the skill.
-2. Under T3: `references/harness.md` for every session that opens or merges a PR.
+2. For every session that opens or merges a PR: run `scripts/aos-read-protocol.py <role>` and read what it
+   lists, the runbook last.
