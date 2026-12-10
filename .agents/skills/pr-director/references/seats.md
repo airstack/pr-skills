@@ -117,7 +117,7 @@ briefs").
 
 ## Dead seats
 
-Dead = its thread is settled, failed or cancelled (`OP|message-seat`, read a seat's thread). Clear it: `aos-tag.sh <board> stand-down --lane <x> --body-file <f>` under your own
+Dead = its thread is settled, failed or cancelled (`OP|message-seat`, "Read a seat"). Clear it: `aos-tag.sh <board> stand-down --lane <x> --body-file <f>` under your own
 signature, naming the dead thread.
 
 ## Designs

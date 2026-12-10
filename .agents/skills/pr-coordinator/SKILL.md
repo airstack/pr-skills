@@ -82,7 +82,7 @@ area, never a signed-off one. When a follow-up joins an open PR, write its plan 
    the other, or as a stack; once both have commits, `../pr-protocol/scripts/collision-matrix.sh <pr>...` shows
    the real overlap. At the first 429, drop to three building for the rest of the sitting (Setup step 4). While
    suites run on this machine, hold at most the number `docs/agents/pr-seats.md`, "Seats at once", names.
-6. About 5 minutes after each dispatch, read the seat's thread once (`OP|message-seat`). Not started, or still
+6. About 5 minutes after each dispatch, read the seat's thread once (`OP|message-seat`, "Read a seat"; never a send). Not started, or still
    preparing its tree: stop it (`OP|stop-seat`) and dispatch again once. A second stuck child goes in your
    handoff and, in board mode, your next `lane-report`.
 
@@ -101,7 +101,7 @@ Act ONLY on flags.
 | `QUESTION` | answer the newest comment (`comments \| tail -1`): a ruling (Rulings), or resume the seat that can and name it in one thread line. Stands until a newer comment |
 | `RESOLVED` | a RESOLUTION VERIFY (pr-review-owner: Resolution verify), never a fresh round: resume the PR's last owner with the signoff head and the merged head. A fresh owner only when that seat is gone, briefed for the verify alone, no prescope |
 | `REVIEW` | a fresh review owner for the PR (`OP\|start-seat`), at once (Setup step 4). Brief: the review class from the PR's paths (`gh pr diff <pr> --name-only`; `docs/agents/pr-review.md`, "Review classes"; priority only decides the light row); the PR body's `Review depth:` line (a security PR's per-PR reads and cold read are yours to write there: "Review depth"); "batched PR: one scope per issue" for a batch; and whether it meets the cold-read bar (`../pr-review-owner/references/cold-read.md`, "The bar"). A stack gets ONE owner, at its top PR, briefed with every PR; lower PRs wait. Readers you dispatch yourself (post-landing, whole-series) run on pr-review-subagent (`OP\|start-read`) |
-| `NOSTART` | the draft has only its opener commit after 45 minutes. Read the seat's thread once (`OP\|message-seat`). Never started, or dead: stop it, then "Re-dispatch" below. Working unpushed: tell it to push (pr-implementer, Build step 4) |
+| `NOSTART` | the draft has only its opener commit after 45 minutes. Read the seat's thread once (`OP\|message-seat`, "Read a seat"). Never started, or dead: stop it, then "Re-dispatch" below. Working unpushed: tell it to push (pr-implementer, Build step 4) |
 | `QUIET` / `WIP` | nothing |
 | `PRIMARY\|DIRTY` or `PRIMARY\|NODE_MODULES` (a line, not a PR flag) | tell the director once (no director: the owner), with the line. Never clean it (pr-protocol, "The primary checkout"). `PRIMARY\|CLEAN` ends it |
 | `WATCH-ERROR primary-dirty-failed` (a line; the sweep runs on) | the primary checkout's read failed. Run `../pr-protocol/scripts/primary-dirty.sh` once by hand. It answers (`PRIMARY\|DIRTY` or `PRIMARY\|NODE_MODULES` lines, or none): carry on. Still failing: say so, with its exit code and output, in your next `lane-report` (no board: tell the owner once) |

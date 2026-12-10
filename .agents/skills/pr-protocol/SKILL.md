@@ -67,7 +67,8 @@ list | head -1`). Every seat reads the skills, the scripts and `.aos/` there.
    into a worktree, which `git status` does not show; the links break when that tree goes. Its `fix=` names the repair.
 4. On either line, tell the director once (or the owner, with no director). Never clean it yourself: a file can be
    another seat's work.
-5. With T3's auto-pull on (`defaultAutoPull`), T3 runs `git pull --ff-only` there after each merge. A pull can fail
+5. With T3's auto-pull on (`defaultAutoPull`), T3 runs `git pull --ff-only` there when the tree is clean, on the
+   default branch and behind its upstream: after each merge. A pull can fail
    after it writes the files and before it moves `HEAD`: the merge's files then show as uncommitted
    (`matches=origin/main`), T3 stops its pulls, and seats read old skills and scripts there.
 

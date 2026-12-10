@@ -33,7 +33,7 @@ LOADER_MAX_BYTES = 4096
 TOOLS = re.compile(
     r"delegate_task|\bt3_|TaskStop|\bMonitor\b|T3CODE|CLAUDE_CODE_SESSION_ID|`Agent`|\bAgent tool\b|SendMessage"
     r"|(?:un)?watch_pull_request|(?:un)?link_pull_request|schedule_task|list_scheduled_tasks|task_cancel"
-    r"|orchestrator_capabilities|run_in_background|subagent_type"
+    r"|orchestrator_capabilities|run_in_background|subagent_type|\bSkill tool\b"
 )
 SPAN = re.compile(r"`[^`\n]*`")
 
@@ -88,6 +88,7 @@ def test_the_guard_is_not_blind():
         assert TOOLS.search(name), name
         assert name in pieces, name
     assert not TOOLS.search("An agent reads it. The agent tools differ.")  # a bare "agent" is prose
+    assert TOOLS.search("call the Skill tool again") and not TOOLS.search("your skill loader")
 
 
 # --- 2. the operation form -----------------------------------------------------------------------------------
@@ -135,17 +136,21 @@ def test_no_skill_text_writes_an_operation_name_bare_in_a_code_span():
 
 
 def raw_pipes_in_table_cells(text: str) -> list[str]:
-    """Code spans in a table row with a raw `|`: GitHub ends the cell there, even inside backticks."""
+    """Code spans in a table row with a raw `|`, and an operation written `OP|x` outside one: GitHub ends the cell
+    at a raw `|`, even inside backticks."""
     out = []
     for line in text.splitlines():
         if line.lstrip().startswith("|"):
             out += [s for s in SPAN.findall(line) if re.search(r"(?<!\\)\|", s)]
+            out += re.findall(r"\bOP\|[a-z][a-z-]*", SPAN.sub("", line))
     return out
 
 
 def test_a_table_cell_escapes_its_pipes():
     assert raw_pipes_in_table_cells("| `WARN|x` | y |") == ["`WARN|x`"]
     assert raw_pipes_in_table_cells("| `OP\\|watch-pr` | y |\nprose `OP|watch-pr`") == []
+    assert raw_pipes_in_table_cells("| do OP|watch-pr | y |") == ["OP|watch-pr"]
+    assert raw_pipes_in_table_cells("| do OP\\|watch-pr | y |") == []
     assert aos_protocol.OP_USE.findall("| `OP\\|watch-pr` |") == aos_protocol.OP_USE.findall("`OP|watch-pr`")
     hits = []
     for md in skill_text_files() + sorted(RUNTIME.glob("*.md")):
@@ -185,6 +190,10 @@ def test_matrix(tmp_path, role, harness, t3, check):
     column = aos_protocol.role_ops(role)
     sections = [h.removeprefix("OP|") for h in re.findall(r"^## (OP\|.*)$", text, re.M)]
     assert column == uses(role_text(role)) == sections, (column, uses(role_text(role)), sections)
+    # Reading a seat is part of OP|message-seat in every runbook, apart from sending to it: a send wakes the seat.
+    if "message-seat" in sections:
+        body = text.split("## OP|message-seat\n", 1)[1].split("\n## ", 1)[0]
+        assert "**Read a seat**" in body and "Never" in body.split("**Read a seat**", 1)[1], (role, harness, t3)
     # No operation without a section or a named fallback.
     flat = " ".join(role_text(role).split())
     for op in column:

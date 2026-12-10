@@ -8,7 +8,7 @@ from pathlib import Path
 SKILLS = Path(__file__).resolve().parents[2]
 PR_SKILLS = sorted(p for p in SKILLS.glob("pr-*") if p.is_dir())
 SPAN = re.compile(r"`([^`]+)`")
-# A cite into another skill names it first: pr-protocol `references/harness.md`.
+# A cite into another skill names it first: pr-protocol `references/install.md`.
 CITE = re.compile(r"\b(pr-[a-z-]+)(?:'s)?\s*$")
 RELATIVE = ("../", "scripts/", "references/", "tests/", "SKILL.md")
 

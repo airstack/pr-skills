@@ -24,9 +24,12 @@ such tool, start a fresh read and brief it with what the first one was told and 
 
 ## OP|message-seat
 
-Send the message with your harness's tool that messages a subagent, to the id you recorded at start. To read a seat's
-last answer, use the same tool's read, or the answer it returned. A harness with no such tool cannot resume a seat:
-start a fresh seat with the same brief and its handoff file.
+This section covers two acts: send a message to a seat, and read a seat.
+
+- **Send:** use your harness's tool that messages a subagent, to the id you recorded at start. A harness with no
+  such tool cannot resume a seat: start a fresh seat with the same brief and its handoff file.
+- **Read a seat** (is it alive, what did it last say): use the harness's status or output view of the subagent, or
+  the answer it returned. Never send a message to read a seat: a send wakes or resumes it.
 
 ## OP|stop-seat
 

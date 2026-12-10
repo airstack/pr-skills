@@ -102,7 +102,7 @@ After a seat notice (past `aos-compact-at`), compact in place (#71). The same se
 - The compaction could not be queued: add `context=<n>k over-compact-at` instead. A fresh implementer takes the next round.
 - Mid-build: push what passes, append to your handoff, then compact.
 - A resumed turn after a compaction: read your handoff first, then do what the resume asks. The harness keeps the
-  skill text in context: do not call the Skill tool again; work from the text you have. A fresh session
+  skill text in context: do not load the skill again with your skill loader; work from the text you have. A fresh session
   (`freshSession: true`, or a new session) still loads the skill once.
 
 ## Stop

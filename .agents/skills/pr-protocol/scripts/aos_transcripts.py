@@ -6,8 +6,8 @@ analyze_fleet.py (the fleet digest). Read-only: it changes no transcript.
 Claude Code keeps one project directory per working directory under
 `~/.claude/projects/` (`CLAUDE_PROJECTS_DIR` overrides it), named by the cwd
 with each `/` and `.` turned into `-`. One repo spans several: the primary
-checkout, each `AOS_WORKTREE_ROOT` tree under it, and, under T3, each T3 worktree
-(`<T3 worktree root>/<repo name>/<id>`, from aos_runtime.py). A session is `<session-id>.jsonl`; its
+checkout, each `AOS_WORKTREE_ROOT` tree under it, and each T3 worktree
+(`<T3 worktree root>/<repo name>/<id>`, from aos_runtime.py, in or out of T3). A session is `<session-id>.jsonl`; its
 dispatched subagents are `<session-id>/subagents/agent-<id>.jsonl`, each with
 a `.meta.json` beside it (agentType, description, model).
 
@@ -75,9 +75,8 @@ def parse_ts(value) -> datetime | None:
 
 
 def _t3_prefix(root: Path) -> str:
-    """`<T3 worktree root>/<repo name>/` under T3, else "": T3 trees exist only when T3 runs (aos_runtime.py)."""
-    t3 = aos_runtime.t3_worktree_root()
-    return f"{t3}/{root.resolve().name}/" if t3 else ""
+    """`<T3 worktree root>/<repo name>/`. Transcripts are history: T3 made those trees whether or not it runs now."""
+    return f"{aos_runtime.t3_worktree_root(require_on=False)}/{root.resolve().name}/"
 
 
 def repo_project_dirs(root: Path, worktree_root: str = ".claude/worktrees") -> list[Path]:

@@ -1,6 +1,6 @@
 # Runtime: Grok Build
 
-Grok Build reads skills from `.grok/skills`. Its `Task` tool starts a subagent. It takes a `model` slug with the
+Grok Build's `Task` tool starts a subagent. It takes a `model` slug with the
 effort in it (for example `grok-4.7-low`), and it offers fewer models than `grok models` lists.
 
 ## OP|start-seat

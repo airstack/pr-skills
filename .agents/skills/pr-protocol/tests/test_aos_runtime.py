@@ -48,6 +48,8 @@ def test_the_t3_worktree_root_exists_only_under_t3():
     assert rt.t3_worktree_root({"HOME": "/h"}) is None
     assert rt.t3_worktree_root({"HOME": "/h", "AOS_T3": "1"}) == Path("/h/.t3/worktrees")
     assert rt.t3_worktree_root({"T3CODE_HOME": "/x/t3", "T3CODE_THREAD_ID": "t"}) == Path("/x/t3/worktrees")
+    # A reader of past sessions gets it in or out of T3.
+    assert rt.t3_worktree_root({"HOME": "/h"}, require_on=False) == Path("/h/.t3/worktrees")
 
 
 def _cli(*args: str, **env: str) -> subprocess.CompletedProcess:

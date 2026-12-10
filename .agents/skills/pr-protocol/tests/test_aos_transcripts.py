@@ -6,6 +6,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import aos_transcripts as tx  # noqa: E402
 
@@ -63,18 +65,18 @@ def test_repo_rel_anchors_the_worktree_root_at_the_checkout(tmp_path: Path):
     assert tx.repo_rel("/elsewhere/trees/x/docs/a.md", root, "trees") == "/elsewhere/trees/x/docs/a.md"
 
 
-def test_without_t3_a_t3_tree_is_not_the_repos(tmp_path: Path, monkeypatch):
-    # #89: the T3 worktree root comes from aos_runtime.py, and only when T3 is on.
-    monkeypatch.setenv("AOS_T3", "0")
+@pytest.mark.parametrize("t3", ["0", "1"])
+def test_a_t3_tree_is_the_repos_in_or_out_of_t3(tmp_path: Path, monkeypatch, t3):
+    # #89: the T3 worktree root comes from aos_runtime.py. Transcripts are history, so an analysis that runs outside
+    # T3 still finds the sessions T3 ran.
+    monkeypatch.setenv("AOS_T3", t3)
     monkeypatch.setenv("T3CODE_HOME", "/home/u/.t3")
     root = tmp_path / "myrepo"
-    read = "/home/u/.t3/worktrees/myrepo/abc/docs/a.md"
-    assert tx.repo_rel(read, root) == read
+    assert tx.repo_rel("/home/u/.t3/worktrees/myrepo/abc/docs/a.md", root) == "docs/a.md"
+    assert tx.repo_rel("/elsewhere/.t3/worktrees/myrepo/abc/docs/a.md", root).startswith("/elsewhere/")
     projects = tmp_path / "p"
     (projects / "-home-u--t3-worktrees-myrepo-abc").mkdir(parents=True)
     monkeypatch.setenv("CLAUDE_PROJECTS_DIR", str(projects))
-    assert tx.repo_project_dirs(root) == []
-    monkeypatch.setenv("AOS_T3", "1")
     assert [d.name for d in tx.repo_project_dirs(root)] == ["-home-u--t3-worktrees-myrepo-abc"]
 
 

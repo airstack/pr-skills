@@ -48,7 +48,7 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
    and a line in your next `lane-report`.
 3. Label each PR you open with your lane. A draft: pass `--lane <x>` to `aos-claim-issue.py` (Stage 1 step 2.2).
    Any other PR: `gh pr edit <p> --add-label lane:<x>`.
-4. Read the thread of each seat you launched that has no PR yet (`OP|message-seat`). The sweep
+4. Read the thread of each seat you launched that has no PR yet (`OP|message-seat`, "Read a seat"). The sweep
    cannot see it (#84). A result that names a next step with no push, PR or blocker: resume the seat with that
    step (SKILL.md, "Reports that are dispatches").
 

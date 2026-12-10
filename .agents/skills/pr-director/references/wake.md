@@ -49,7 +49,7 @@ two wakes in a row, put it under **For the owner**.
 fewest minutes left on any such rule (`--takeover` to change it). The watch wakes on a line change, not on
 a line that stays.
 
-**A seat's liveness** without a fresh reader answer: read its thread (`OP|message-seat`).
+**A seat's liveness** without a fresh reader answer: read its thread (`OP|message-seat`, "Read a seat").
 
 ## The sweep table
 

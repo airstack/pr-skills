@@ -7,8 +7,8 @@ One source of truth for the loader and every script (#89).
 - The harness comes from its own marker: `CLAUDECODE` for Claude Code. No marker: `unknown`, and the
   runbook uses `runtime/generic.md`.
 - `AOS_RUNTIME=<harness>` and `AOS_T3=0|1` override detection (tests, or a harness with no marker yet).
-- Runtime defaults live here: the T3 worktree root (`$T3CODE_HOME/worktrees`, default `~/.t3/worktrees`) exists
-  only when T3 is on.
+- Runtime defaults live here: the T3 worktree root (`$T3CODE_HOME/worktrees`, default `~/.t3/worktrees`) is a
+  default only when T3 is on. A reader of past sessions asks for it with `require_on=False`.
 
 CLI, for shell scripts (exit 0 = yes, 1 = no, 2 = usage):
 
@@ -73,10 +73,11 @@ def t3_home(env: Mapping[str, str] | None = None) -> Path:
     return Path(e.get("T3CODE_HOME") or Path(e.get("HOME") or Path.home()) / ".t3").expanduser()
 
 
-def t3_worktree_root(env: Mapping[str, str] | None = None) -> Path | None:
-    """The root T3 cuts its worktrees under; None when T3 is off."""
+def t3_worktree_root(env: Mapping[str, str] | None = None, require_on: bool = True) -> Path | None:
+    """The root T3 cuts its worktrees under; None when T3 is off. `require_on=False` gives it whatever runs now: a
+    reader of past sessions (transcripts) needs the trees T3 made before, in or out of T3."""
     e = _env(env)
-    return t3_home(e) / "worktrees" if t3_on(e) else None
+    return t3_home(e) / "worktrees" if t3_on(e) or not require_on else None
 
 
 def runtime_line(env: Mapping[str, str] | None = None) -> str:

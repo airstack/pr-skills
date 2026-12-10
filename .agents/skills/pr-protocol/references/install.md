@@ -30,9 +30,10 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
    | :--- | :--- | :--- |
    | Claude Code | `.claude/skills` | `mkdir -p .claude && ln -s ../.agents/skills .claude/skills` |
    | Codex | `.agents/skills` | none: it reads them in place |
-   | Grok Build | `.grok/skills` | `mkdir -p .grok && ln -s ../.agents/skills .grok/skills` |
 
-   A harness with no row (Antigravity, Pi, OpenCode): point it at `.agents/skills` by hand, as its docs say. The
+   A harness with no row (Grok Build, Antigravity, Pi, OpenCode): point it at `.agents/skills` by hand, as its docs
+   say. Add no second link to the same skills: Grok Build, for one, may also read Claude Code's skill directory, and
+   would then load each skill twice. The
    runbook for a harness the loader does not know uses `runtime/generic.md`.
 3. Add `.agents/skills/pr-*/tests` to pytest, never also via the symlink. No pytest setup:
    `uv run --no-project --with pytest python -m pytest .agents/skills/pr-*/tests`. Tests marked `consumer` check
@@ -177,7 +178,7 @@ Per-role compaction for Claude Code under T3 (no-op without T3, and Claude Code 
 runbook's `OP|compact` section says how to compact). Limits are role-skill frontmatter `metadata`:
 `aos-compact-at` (notice at end of turn; repeats every 50k more) and `aos-compact-max` (default 1.5×; notice at every
 stop). `AOS_AUTO_COMPACT="on"` queues `/compact aos-seat-hook: …` once per crossing of the max. When a fleet role
-skill loads through the Skill tool, the hook also names `scripts/aos-read-protocol.py <role>` once per session, and
+skill loads through Claude Code's skill loader, the hook also names `scripts/aos-read-protocol.py <role>` once per session, and
 again after each compaction (#75).
 
 Add to `.claude/settings.json` `hooks`, each running

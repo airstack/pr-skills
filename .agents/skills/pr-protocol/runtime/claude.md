@@ -1,7 +1,7 @@
 # Runtime: Claude Code
 
 Your session id is `$CLAUDE_CODE_SESSION_ID` (`.agents/skills/pr-protocol/scripts/aos_runtime.py session`). A
-compaction keeps it; a fresh session gets a new one. A role skill loads with the Skill tool.
+compaction keeps it; a fresh session gets a new one. A role skill loads with the Skill tool (your skill loader).
 
 ## OP|start-seat
 
@@ -32,8 +32,12 @@ Start parallel reads in one message.
 
 ## OP|message-seat
 
-`SendMessage` to the seat's `agentId` from your handoff. A seat that finished resumes with the message. Its answer
-arrives as a new turn.
+This section covers two acts: send a message to a seat, and read a seat.
+
+- **Send:** `SendMessage` to the seat's `agentId` from your handoff. A seat that finished resumes with the message.
+  Its answer arrives as a new turn.
+- **Read a seat** (is it alive, what did it last say): read the background agent's task notices and the result it
+  returned. A seat with no done notice still runs. Never `SendMessage` to read a seat: a send wakes or resumes it.
 
 ## OP|stop-seat
 
