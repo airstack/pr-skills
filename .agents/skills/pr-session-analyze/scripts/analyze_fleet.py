@@ -17,14 +17,16 @@ are found), with each session's subagents, and prints a Markdown digest:
 - the most expensive sessions;
 - tools by calls and by result size, Bash families by output size, test
   runs (pytest and the repo's `AOS_HEAVY_RECIPES` commands), whole-suite
-  runs (a heavy command with no path; none when the key is empty), and
-  every failing tool call grouped by command;
+  runs (a heavy command with no path; none when the key is empty), the
+  top-level sessions with no role skill that ran one (#77), and every
+  failing tool call grouped by command;
 - the repo files read most (docs, skills, references), and re-reads;
 - T3 messages by mode;
-- with `AOS_TEST_USAGE_CMD` set, the repo's test-run usage: remote or this
-  machine, CPU minutes, remote hours against the day's target, the runs it
-  would steer off, and the session behind each worktree's heavy runs
-  (run_usage.py). Unset: no such section.
+- with `AOS_TEST_USAGE_CMD` set, the repo's test-run usage
+  (`test-broker-usage/2`, #110): remote, this machine or advised, runs per
+  provider, CPU minutes, busy hours, billed units against each provider's
+  day target, the runs it would steer off, and the session behind each
+  worktree's heavy runs (run_usage.py). Unset: no such section.
 
 `--write` also saves `<reports>/analyze/<YYYY-MM-DDTHHMM>.md` and `.json` (aos-reports.py
 dir analyze), and prints the paths. The JSON keeps every session's numbers
@@ -178,6 +180,8 @@ def pack(st: tx.Stats, root: Path, heavy: list[str], wt: str = ".claude/worktree
         "title": st.title,
         "cwd": st.cwd,
         "role": role or st.role(),
+        # The first role skill the whole transcript loaded; "" for none (#77).
+        "role_skill": next((s for s in st.all_skills if tx.is_role_skill(s)), ""),
         "agent_type": st.agent_type,
         "description": st.description,
         "first": st.first.isoformat() if st.first else None,
@@ -260,6 +264,23 @@ def table(head: list[str], rows: list[list], align: str | None = None) -> list[s
     align = align or ":" + "-" * 3 + ("|" + "---:") * (len(head) - 1)
     out = ["| " + " | ".join(head) + " |", "| " + " | ".join(align.split("|")) + " |"]
     out += ["| " + " | ".join(str(c) for c in r) + " |" for r in rows]
+    return out
+
+
+def skillless_suites(recs: list[dict], total: int, w: dict[str, float], top: int) -> list[str]:
+    """Top-level sessions that loaded no role skill and ran a whole suite (#77): each one skipped the repo's test
+    economy. Counts each session's own runs and tokens, not its subagents'. The role column is the pinned role
+    (#98): `other` when neither the launch prompt nor the title named one either."""
+    bare = sorted((r for r in recs if r["whole_suites"] and not r.get("role_skill")),
+                  key=lambda r: (-len(r["whole_suites"]), -weighted(Counter(r["usage"]), w)))  # fmt: skip
+    runs = sum(len(r["whole_suites"]) for r in bare)
+    other = sum(len(r["whole_suites"]) for r in recs if r["role"] == tx.OTHER)
+    out = ["", f"Sessions with no role skill that ran a whole suite: {len(bare)}, with {runs} of the {total} "
+           f"whole-suite runs (role {tx.OTHER}: {other})."]  # fmt: skip
+    if bare:
+        rows = [[(r["title"] or "")[:48].replace("|", "/") or "-", r["session"][:8], r["role"], len(r["whole_suites"]),
+                 fmt_n(weighted(Counter(r["usage"]), w))] for r in bare[:top]]  # fmt: skip
+        out += [""] + table(["session", "id", "role", "whole-suite runs", "weighted"], rows, ":---|:---|:---|---:|---:")
     return out
 
 
@@ -376,6 +397,7 @@ def digest(recs: list[dict], since, until, root: Path, w: dict[str, float], top:
         rows = [[k, sum(v.values()), ", ".join(f"{role} {n}" for role, n in v.most_common()), f"{whole_s[k] / 60:.0f}m"]
                 for k, v in sorted(whole.items(), key=lambda kv: -sum(kv[1].values()))]  # fmt: skip
         lines += table(["command", "runs", "by role", "foreground wait"], rows, ":---|---:|:---|---:")
+        lines += skillless_suites(recs, sum(sum(v.values()) for v in whole.values()), w, top)
 
     errs = Counter()
     sample = {}

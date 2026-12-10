@@ -190,6 +190,55 @@ def test_the_digest_counts_test_and_whole_suite_runs_from_aos_heavy_recipes(tmp_
     assert "Test runs: 0," in off and "Whole-suite runs" not in off, off
 
 
+def test_the_digest_lists_sessions_with_no_role_skill_that_ran_a_whole_suite(tmp_path: Path):
+    # #77: a seat with no role skill misses the test economy. The table names each one that ran a whole suite.
+    repo, projects, own = _repo(tmp_path)
+    cfg = tmp_path / "cfg.env"
+    cfg.write_text('AOS_HEAVY_RECIPES="make check-all,"\n')
+
+    def session(name: str, head: list[dict], suites: int, out: int) -> None:
+        entries = list(head)
+        for n in range(suites):
+            run = {"type": "tool_use", "id": f"{name}{n}", "name": "Bash", "input": {"command": "make check-all"}}
+            entries += [_turn(f"{name}m{n}", f"2026-11-18T01:0{n}:00Z", None, run, output_tokens=out),
+                        {"type": "user", "timestamp": f"2026-11-18T01:0{n}:30Z", "message": {"content": [
+                            {"type": "tool_result", "tool_use_id": f"{name}{n}", "content": "ok"}]}}]  # fmt: skip
+        entries.append(_turn(f"{name}end", "2026-11-18T02:00:00Z", None, output_tokens=out))
+        _write(projects / own / f"{name}.jsonl", entries)
+
+    # A seat that loaded its role skill: not listed.
+    session("seat-ok", [_load("k1", "2026-11-18T00:30:00Z", "pr-implementer")], 1, 1)
+    # No skill, no role in its prompt or title: role other, two runs.
+    session("bare-one", [{"type": "custom-title", "customTitle": "scratch | notes"}], 2, 100)
+    # Its brief names a role, but it never loaded the skill: still listed, with its pinned role.
+    session("brief-two", [{"type": "user", "timestamp": "2026-11-18T00:59:00Z",
+                           "message": {"content": "Use the pr-merger skill.\nMerge PR 5."}}], 1, 10)  # fmt: skip
+    # No skill and no whole-suite run: not listed.
+    session("idle-three", [], 0, 1)
+    env = {**os.environ, "CLAUDE_PROJECTS_DIR": str(projects), "AOS_PR_SKILLS_ENV": str(cfg), "AOS_RUNTIME": "claude"}
+    r = subprocess.run([sys.executable, str(SCRIPT), "--repo", str(repo), "--since", "2026-11-18T00:00Z",
+                        "--until", "2026-11-19T00:00Z", "--jobs", "1"], env=env, capture_output=True, text=True)  # fmt: skip
+    assert r.returncode == 0, r.stderr
+    out = r.stdout
+    assert "| make check-all | 4 |" in out, out
+    head = "Sessions with no role skill that ran a whole suite: 2, with 3 of the 4 whole-suite runs (role other: 2)."
+    table = out.split(head, 1)[1].split("\n\n", 2)[1]
+    assert table.splitlines() == [
+        "| session | id | role | whole-suite runs | weighted |",
+        "| :--- | :--- | :--- | ---: | ---: |",
+        "| scratch / notes | bare-one | other | 2 | 1.5k |",
+        "| - | brief-tw | pr-merger | 1 | 100 |",
+    ], table
+
+
+def test_with_no_skill_less_whole_suite_run_the_count_is_zero():
+    af = _whole()
+    recs = [{"role": "pr-implementer", "role_skill": "pr-implementer", "whole_suites": [("make t", 1)],
+             "usage": {}, "title": "x", "session": "s"}]  # fmt: skip
+    assert af.skillless_suites(recs, 1, {"output": 5}, 10) == [
+        "", "Sessions with no role skill that ran a whole suite: 0, with 0 of the 1 whole-suite runs (role other: 0)."]
+
+
 def _usage_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "r"
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
@@ -197,41 +246,102 @@ def _usage_repo(tmp_path: Path) -> Path:
     return repo
 
 
-def test_the_usage_section_reads_the_cmds_json_and_names_local_runs(tmp_path: Path):
-    # #93: the repo's own tool behind AOS_TEST_USAGE_CMD, with the generic JSON contract (run_usage.py).
+def _usage_section(tmp_path: Path, reply, recs: list[dict] = (), check_argv: bool = False) -> list[str]:
+    """run_usage.section() over 2026-11-18 with a fake AOS_TEST_USAGE_CMD that prints `reply`."""
     sys.path.insert(0, str(SCRIPT.parent))
     import run_usage
     from datetime import datetime, timezone
 
-    repo = _usage_repo(tmp_path)
-    wt = str(tmp_path / "wt")
-    usage = {"today": {"day": "2026-11-18", "remoteHours": 5, "targetHours": 4}, "runs": [
-        {"startedAt": "2026-11-18T10:00:00Z", "suite": "unit", "shape": "whole", "where": "local",
-         "localReason": "remote runner busy", "exitCode": 0, "cpuMin": 30, "secs": 600, "worktree": wt,
-         "checks": [{"name": "sameTree", "mode": "log"}, {"name": "budget", "mode": "advise"}]},
-        {"startedAt": "2026-11-18T11:00:00", "suite": "unit", "shape": "part", "where": "boat", "exitCode": 3,
-         "hosts": ["box-1", "box-2"]},
-        {"startedAt": "2026-11-18T12:00:00+00:00", "suite": "e2e", "where": "ssh", "hosts": ["box-1"]},
-        {"startedAt": "2026-11-18T13:00:00Z", "suite": "e2e", "where": "cloud"},
-        {"startedAt": "2026-11-17T10:00:00Z", "suite": "old", "shape": "whole", "where": "boat"}]}  # fmt: skip
     tool = tmp_path / "usage-tool"
-    tool.write_text(f"#!/bin/sh\n[ \"$1 $2 $4 $5\" = '--json --days --repo me/r' ] || exit 9\ncat <<'J'\n"
-                    f"{json.dumps(usage)}\nJ\n")  # fmt: skip
+    guard = "[ \"$1 $2 $4 $5\" = '--json --days --repo me/r' ] || exit 9\n" if check_argv else ""
+    tool.write_text(f"#!/bin/sh\n{guard}cat <<'J'\n{json.dumps(reply)}\nJ\n")
     tool.chmod(0o755)
+    since, until = datetime(2026, 11, 18, tzinfo=timezone.utc), datetime(2026, 11, 19, tzinfo=timezone.utc)
+    conf = {"AOS_TEST_USAGE_CMD": f"{tool} --json" if check_argv else str(tool)}
+    return run_usage.section(conf, _usage_repo(tmp_path), since, until, list(recs), 10, _whole().table)
+
+
+def _v2(wt: str = "/w/a") -> dict:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from usage_v2_fixture import sample
+
+    return sample(wt)
+
+
+def test_the_usage_section_reads_test_broker_usage_v2(tmp_path: Path):
+    # #110: the AOS_TEST_USAGE_CMD contract is the subset of test-broker-usage/2 that run_usage.py reads.
+    wt = str(tmp_path / "wt")
     recs = [{"cwd": wt + "/sub", "turns": 5, "role": "pr-implementer", "title": "impl #1", "description": "",
              "session": "s", "subagents": []},
             {"cwd": wt + "0", "turns": 50, "role": "other", "title": "a sibling tree", "description": "",
              "session": "t", "subagents": []}]  # fmt: skip
-    since, until = datetime(2026, 11, 18, tzinfo=timezone.utc), datetime(2026, 11, 19, tzinfo=timezone.utc)
-    conf = {"AOS_TEST_USAGE_CMD": f"{tool} --json"}
-    out = "\n".join(run_usage.section(conf, repo, since, until, recs, 10, _whole().table))
+    out = "\n".join(_usage_section(tmp_path, _v2(wt), recs, check_argv=True))
     assert "## Test runs (AOS_TEST_USAGE_CMD)" in out, out
-    # `where` is the real place, counted per value; a time with no offset is UTC; exit 3 is a runner that did not start.
-    assert "Runs: 4 (boat 1, ssh 1, local 1, advised 0, cloud 1); failed 1; remote runner did not start (exit 3) 1;" in out, out
-    assert "Runs by host: box-1 2, box-2 1" in out, out
-    assert "Today (2026-11-18): 5 remote hours against a target of 4." in out
-    assert "remote runner busy 1" in out and "sameTree 1" in out and "budget" not in out
+    # Runs by `where`, and by provider: a split run counts for each. Billed units stay per provider.
+    assert ("Runs: 5 (remote 3, local 1, advised 1); by provider: boat 2, provider-b 2; failed 2; remote runner did "
+            "not start (exit 3) 1; 50 CPU-min; 1.5 busy hours; billed: boat 3.0 planHour.") in out, out  # fmt: skip
+    # Today: one line per provider from its machine day meters; a provider with none is skipped.
+    assert "- boat: 3.2 planHour billed of a 4.0 target today; 2.6 h busy\n- provider-b: 5.1 h busy\n" in out, out
+    assert "provider-c" not in out
+    # Hosts come from shards[].host, once per run; a Boat shard with no host adds none.
+    assert "Runs by host: host-1 2" in out, out
+    assert "| e2e | part | 2 | remote 2 | 20 | 1.0 | boat 2.0 |" in out, out
+    assert "| unit | part | 2 | remote 1, advised 1 | 20 | 0.5 | boat 1.0 |" in out, out
+    # Local runs by whereReason, with the first whereMessage as the example, on one line.
+    assert 'Ran on this machine, by reason: remoteNotStarted 1 ("the remote box did not start")' in out, out
+    assert "steered" not in out  # an advised run is not a local one
+    assert "sameTree 1" in out and "budget" not in out
     assert "| wt | 1 | pr-implementer: impl #1 |" in out
+
+
+def test_the_usage_section_never_prints_an_account_details_or_the_machine_id(tmp_path: Path):
+    # #110: account labels stay out of committed reports.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from usage_v2_fixture import SECRETS
+
+    out = "\n".join(_usage_section(tmp_path, _v2()))
+    assert "Runs: 5 (" in out, out
+    for secret in SECRETS:
+        assert secret not in out, secret
+
+
+def test_unknown_fields_and_enum_values_pass_through(tmp_path: Path):
+    # #110 (test-broker#60 rules 2 and 3): ignore unknown fields; every enum is open.
+    reply = _v2()
+    reply["newTopLevel"] = {"x": [1, 2]}
+    reply["providers"].append({"id": "provider-d", "kind": "hourlyVps", "account": "acct-x", "billing": {"unit": "vpsHour"},
+                               "meters": [{"metric": "billedUnits", "unit": "vpsHour", "scope": "machine",
+                                           "window": {"size": "day", "rolling": None}, "used": 1.5, "policy": None,
+                                           "newMeterField": True},
+                                          {"metric": "carbon", "scope": "machine", "window": {"size": "week"},
+                                           "used": 9}]})  # fmt: skip
+    r = reply["runs"][1]
+    r |= {"where": "cloud", "whereReason": "quotaOut", "newRunField": [None]}
+    r["providers"] = [{"id": "provider-d", "busyHours": 0.5, "billedUnits": 0.75, "region": "r-1"}]
+    r["shards"][0]["newShardField"] = 1
+    reply["runs"][3]["whereReason"] = "brandNewReason"
+    out = "\n".join(_usage_section(tmp_path, reply))
+    assert "Runs: 5 (remote 2, local 1, advised 1, cloud 1); by provider: boat 2, provider-d 1, provider-b 1;" in out, out
+    assert "billed: boat 3.0 planHour, provider-d 0.8 vpsHour." in out, out
+    assert "- provider-d: 1.5 vpsHour billed today" in out and "carbon" not in out, out
+    assert "brandNewReason 1" in out, out
+    assert "acct-x" not in out
+
+
+@pytest.mark.parametrize(("schema", "shown"), [
+    (None, "null"), ("test-broker-usage/1", '"test-broker-usage/1"'), ("test-broker-usage/20", '"test-broker-usage/20"'),
+    ("other-tool/2", '"other-tool/2"'),
+])  # fmt: skip
+def test_a_schema_other_than_v2_is_no_data_with_its_name(tmp_path: Path, schema, shown):
+    # #110: no v1 fallback.
+    reply = {k: v for k, v in _v2().items() if k != "schema"} | ({"schema": schema} if schema else {})
+    out = _usage_section(tmp_path, reply)
+    assert out[-1] == f"No data: AOS_TEST_USAGE_CMD printed schema {shown}; this digest reads test-broker-usage/2 only.", out
+
+
+def test_a_later_minor_of_v2_is_read(tmp_path: Path):
+    out = "\n".join(_usage_section(tmp_path, _v2() | {"schema": "test-broker-usage/2.1"}))
+    assert "Runs: 5 (" in out, out
 
 
 def test_with_no_usage_cmd_there_is_no_section(tmp_path: Path):
@@ -247,23 +357,21 @@ def test_with_no_usage_cmd_there_is_no_section(tmp_path: Path):
     assert broken[-1].startswith("No data: AOS_TEST_USAGE_CMD"), broken
 
 
+V2 = {"schema": "test-broker-usage/2"}
+RUN = {"startedAt": "2026-11-18T10:00:00Z"}
+
+
 @pytest.mark.parametrize(("reply", "why"), [
     ([], "printed JSON that is not an object"),
-    ({"runs": [1, {"where": "local"}]}, "printed a run that is not an object"),
-    ({"runs": {"a": 1}}, "printed a run that is not an object"),
-    ({"runs": [{"startedAt": "2026-11-18T10:00:00Z", "cpuMin": "lots"}]}, "printed a field of the wrong type"),
+    (V2 | {"runs": [1, {"where": "local"}]}, "printed a run that is not an object"),
+    (V2 | {"runs": {"a": 1}}, "printed a run that is not an object"),
+    (V2 | {"runs": [RUN | {"cpuMin": "lots"}]}, "printed a field of the wrong type"),
+    (V2 | {"runs": [RUN | {"providers": [{"id": "p", "busyHours": "x"}]}]}, "printed a field of the wrong type"),
+    (V2 | {"runs": [RUN | {"shards": ["host-1"]}]}, "printed a field of the wrong type"),
+    (V2 | {"providers": [{"id": "p", "meters": ["m"]}]}, "printed a field of the wrong type"),
 ])  # fmt: skip
 def test_a_bad_usage_reply_is_no_data_for_the_section_never_a_crash(tmp_path: Path, reply, why):
-    sys.path.insert(0, str(SCRIPT.parent))
-    import run_usage
-    from datetime import datetime, timezone
-
-    tool = tmp_path / "usage-tool"
-    tool.write_text(f"#!/bin/sh\ncat <<'J'\n{json.dumps(reply)}\nJ\n")
-    tool.chmod(0o755)
-    since, until = datetime(2026, 11, 18, tzinfo=timezone.utc), datetime(2026, 11, 19, tzinfo=timezone.utc)
-    out = run_usage.section({"AOS_TEST_USAGE_CMD": str(tool)}, _usage_repo(tmp_path), since, until, [], 10,
-                            _whole().table)  # fmt: skip
+    out = _usage_section(tmp_path, reply)
     assert out[-1] == f"No data: AOS_TEST_USAGE_CMD {why}." or out[-1].startswith(f"No data: AOS_TEST_USAGE_CMD {why}"), out
 
 def test_whole_suites_reads_a_quoted_path_a_variable_or_k_as_narrowed():

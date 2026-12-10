@@ -39,6 +39,9 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
   the `PICK|` lines when there are fewer lines than the size. (#91)
 - Review reads: one tree per read (`rev-<pr>-r<n>-<k>`); with several reads only the first may fix in-round. Every
   read brief says "Read-only: change no files, post nothing". (#91)
+- The test-run usage section reads only test-broker's `test-broker-usage/2` schema. It needs test-broker v2. With
+  v1, it prints `No data: AOS_TEST_USAGE_CMD printed schema <name>; this digest reads test-broker-usage/2 only.`
+  (#110)
 
 ### Interface
 
@@ -61,14 +64,12 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 - `AOS_MERGE_REAP` (`pr-merge-land.sh`): unset now means `AOS_PRUNE_WORKTREES_CMD --pr <n>`; set empty means none.
   Its note is `reap: <fields>`, else `reap: done`. (#93)
 - New optional key `AOS_TEST_USAGE_CMD`: the pr-session-analyze test-run usage section runs it as
-  `<cmd> --days <n> --repo <owner/repo>` and reads one JSON object (contract in `run_usage.py`). `where` is a free
-  string, the real place a run went (known: `boat`, `ssh`, `local` with `localReason`, `advised`); `hosts` is
-  optional. The summary counts runs per place, `Runs: N (boat X, ssh Y, local Z, advised W)`, and exit code 3 as
-  "remote runner did not start". Unset: no section; a bad reply: `No data: …`. The section no longer calls
-  `test-broker` from the PATH. (#93)
-- New: `pr-session-analyze/scripts/test-broker-usage.py`, the test-broker adapter for that key:
-  `AOS_TEST_USAGE_CMD=".agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs --format aos-test-usage"`.
-  (#93)
+  `<cmd> --days <n> --repo <owner/repo>` and reads one JSON object: the fields of `test-broker-usage/2` listed in
+  `run_usage.py` (#110). Unset: no section; a bad reply or another schema: `No data: …`. The section no longer calls
+  `test-broker` from the PATH. (#93, #110)
+- New: `pr-session-analyze/scripts/test-broker-usage.py`, the test-broker adapter for that key. It passes
+  `test-broker usage --runs --json` through:
+  `AOS_TEST_USAGE_CMD=".agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs"`. (#93, #110)
 - New: `aos-models.py pick <role> [--pr N]`, `explain`, `approve`, `avoid`, `mark-failed`, `catalog`, `lint <draft>`
   and `save-machine <draft>`. (#90)
   - `pick` prints `PICK|t3|kind=<seat|read>|instance=<id>|model=<id>|opt.<key>=<value>…`,
@@ -123,6 +124,16 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
   per role per column. Fleet overhead is Coordinator + Director. The page has a **By role** view. (#98)
 - New: `aos_transcripts.pick_role()`: one pinned role per transcript (first role skill, launch prompt, title; a
   subagent's from its parent). pr-report and pr-session-analyze both use it. Utility skills never set a role. (#98)
+- pr-session-analyze digest, test-run usage section: `Runs: N (remote X, local Y, advised Z[, <other where> n]); by
+  provider: <id> n, …; failed …; remote runner did not start (exit 3) …; … CPU-min; … busy hours; billed: <id> <n>
+  <unit>, ….` Billed units stay per provider. New "Today, by provider (machine day meters):" lines, one per
+  provider: `- <id>: <n> <unit> billed of a <n> target today; <n> h busy`. "Runs by host" reads `shards[].host`.
+  Local runs group by `whereReason`, with a `whereMessage` example. The "By suite" table adds `busy h` and `billed`
+  columns. The digest never prints `providers[].account`, `providers[].details` or `machine.id`. (#110)
+- pr-session-analyze digest: after "Whole-suite runs", the line `Sessions with no role skill that ran a whole
+  suite: N, with X of the Y whole-suite runs (role other: Z).`, and a table of those top-level sessions (session,
+  id, role, whole-suite runs, weighted). "No role skill" means the transcript loaded no role skill; the role column
+  is the pinned role. Its JSON adds `role_skill` per session. (#77)
 
 ### Fixed
 

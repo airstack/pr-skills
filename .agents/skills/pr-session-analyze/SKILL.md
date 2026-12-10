@@ -59,8 +59,11 @@ Exit 1, or a time older than 7 days: use `24h`.
    - whole-suite runs (the `AOS_HEAVY_RECIPES` commands with no path; none when that key is empty) by implementers
      or reviewers (Whole-suite runs) against {{AOS_DOC_TESTING}}, "Test economy": find the brief or doc line that
      asked for them;
-   - when the digest has a test-run usage section (the repo sets `AOS_TEST_USAGE_CMD`): test runs that fell back
-     to this machine, remote hours over target, or long test waits.
+   - a session with no role skill that ran whole suites ("Sessions with no role skill that ran a whole suite"; #77).
+     Find the brief that started it. Check that the brief opened with `Use the <role> skill.`;
+   - when the digest has a test-run usage section (the repo sets `AOS_TEST_USAGE_CMD`; test-broker's
+     `test-broker-usage/2`, #110): test runs that fell back to this machine (by `whereReason`), a provider's billed
+     units over its day target ("Today, by provider"), or long test waits.
 
 ## Other questions
 
