@@ -50,7 +50,10 @@ ROLES: dict[str, tuple[str, str]] = {
     "merger": ("seat", "pr-merger"),
 }
 BUILTIN_ENTRY = {"models": ["@top"], "need": "first", "effort": "medium"}
-BUILTIN = {"schema": SCHEMA, "allowProxy": False, "roles": {"*": BUILTIN_ENTRY}}
+# A role whose built-in entry differs from "*": the design council reads on every top-tier model the harness can run,
+# so a three-member gate gets independent models by default (#91). Effort high or lower: never xhigh.
+BUILTIN_ROLES = {"council": {"models": ["@top"], "need": "all", "effort": "high"}}
+BUILTIN = {"schema": SCHEMA, "allowProxy": False, "roles": {"*": BUILTIN_ENTRY, **BUILTIN_ROLES}}
 NEEDS = ("first", "all")
 EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max")
 TIERS = ("top", "mid", "fast")
@@ -264,7 +267,7 @@ def role_entry(policy: dict | None, role: str) -> dict:
     roles = (policy or {}).get("roles")
     roles = roles if isinstance(roles, dict) else {}
     entry = roles.get(role, roles.get("*"))
-    return entry if isinstance(entry, dict) else dict(BUILTIN_ENTRY)
+    return entry if isinstance(entry, dict) else dict(BUILTIN_ROLES.get(role, BUILTIN_ENTRY))
 
 
 def role_hash(policy: dict | None, role: str) -> str:

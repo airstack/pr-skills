@@ -136,18 +136,25 @@ A designer is your child seat (`OP|start-seat`): no launch template, no
    runbook says), title from `board.py title designer --issue <n>` (everything after the second `|`). Brief: "Use the pr-designer
    skill on issue #<n> as the director's child seat. Board: #<b>. Model: <model>, effort <effort>. Return the draft
    and stop." Record its task id and thread id under `designers:` as `drafting`.
-2. **Council or not.** On the draft, decide whether it needs a council:
+2. **Council or not.** On the draft, decide the gate size:
    - None: a small change, or one the record already settled. Review the draft yourself.
-   - A council: one contract or gate, a new surface, a contract change, a security gate, or a spec PR.
-3. **Council.** Run `../pr-protocol/scripts/aos-models.py pick council`. Send the draft to one read-only council
-   read (`OP|start-read`) per `PICK|` line, all at once, with exactly its fields. Act on `NOTE|` and `GAP|` lines as
-   the runbook says (`../pr-protocol/references/models.md`). Never choose a model or harness yourself. Same brief
-   for each: the draft; the gates and contracts it crosses; "grep each new name across the source and the contracts
-   for meanings it already has"; and "accept, change, or reject the recommendation, and why? Could any name or shape
-   change meaning later?". Record `council`. The council is done only when every member has answered, or the owner
-   approved a change for a `GAP|` line ("Gaps"). Join the answers, and decide once. One member: its answer is the
-   review. More: a majority of the members is the decision. No majority: send the designer back to revise once,
-   and rerun. Still none: **For the owner**.
+   - One member: one contract or gate.
+   - Three members: a new surface, a contract change, a security gate, or a spec PR.
+3. **Council.** Run `../pr-protocol/scripts/aos-models.py pick council`: the policy sets the models, never the size.
+   Act on `NOTE|` and `GAP|` lines as the runbook says (`../pr-protocol/references/models.md`). Never choose a model
+   or harness yourself.
+   - **Size** = the gate size or the number of `PICK|` lines, whichever is larger. Members take the `PICK|` lines in
+     order; with fewer lines than the size, start again at the first line. A line used twice is a second,
+     independent read on that route. A `GAP|` line is held ("Gaps"): the council is done only when it has run, or
+     the owner approved a change.
+   - Send the draft to each member, a read-only council read (`OP|start-read`), all at once, with exactly its
+     line's fields (the built-in council effort is `high`). Same brief for each: the draft; the gates and contracts
+     it crosses; "grep each new name across the source and the contracts for meanings it already has"; and
+     "accept, change, or reject the recommendation, and why? Could any name or shape change meaning later?".
+     Record `council`.
+   - **Vote.** One member: its answer is the review. Three: two that agree are the decision. More than three: a
+     majority decides. No decision: send the designer back to revise once, and rerun. Still none: **For the
+     owner**.
 4. **Fold in.** Send the votes (or your review) to the designer: "Fold these in, post the decision, and post
    `design-done`." (`OP|message-seat`). Record `folding`, and the new task id when the send returns one (a send to a finished child does).
 5. **Review the record.** On `design-done`, give the record to a `check` reader, or read it yourself when

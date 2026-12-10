@@ -375,6 +375,21 @@ def test_the_security_lead_is_one_seat_from_pick():
     assert "<state>/security-review/<date>/<slice>-<model>.md" in text and "**Check the draft**" in text
 
 
+def test_the_gate_sets_the_council_size_and_pick_its_models():
+    # #91: the gate sets the size (none, one, three), the policy sets only the models; members cycle the PICK| lines.
+    seats = " ".join((SKILLS / "pr-director" / "references" / "seats.md").read_text(encoding="utf-8").split())
+    designs = seats.split("## Designs", 1)[1].split("## ", 1)[0]
+    for want in ("- One member: one contract or gate.",
+                 "- Three members: a new surface, a contract change, a security gate, or a spec PR.",
+                 "aos-models.py pick council`: the policy sets the models, never the size",
+                 "**Size** = the gate size or the number of `PICK|` lines, whichever is larger",
+                 "start again at the first line", "A line used twice is a second, independent read on that route",
+                 "One member: its answer is the review. Three: two that agree are the decision. More than three: a "
+                 "majority decides."):
+        assert want in designs, want
+    assert aos_models.role_entry(None, "council") == {"models": ["@top"], "need": "all", "effort": "high"}
+
+
 def test_each_review_read_has_its_own_tree():
     # Two review reads (need: all) never share a tree, and only the first may fix in-round (#91).
     text = " ".join((SKILLS / "pr-review-owner" / "review-subagent-prompt.md").read_text(encoding="utf-8").split())

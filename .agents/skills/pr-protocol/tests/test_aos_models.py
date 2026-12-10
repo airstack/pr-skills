@@ -77,6 +77,43 @@ def test_a_catalog_alias_names_the_own_model(fx):
     assert lines[0].startswith("PICK|harness|kind=read|model=claude-opus-5-5|")
 
 
+@pytest.fixture
+def no_policy(tmp_path):
+    """No `config.json`: the built-in policy. The machine file holds the catalog layer for the example ids."""
+    root, state = repo(tmp_path / "repo"), tmp_path / "state"
+    m = machine(None)
+    m["catalog"] = POLICY["catalog"]
+    write(root, "config.local.json", m)
+    return root, state
+
+
+def test_the_built_in_council_reads_on_every_top_model_without_t3(no_policy):
+    # Built-in council: @top, need all, effort high (#91). Grok Build's harness runs two top-tier models.
+    assert pick(no_policy, "council", harness="grok", t3=False) == [
+        "PICK|harness|kind=read|model=example-grok|effort=high|slug=example-grok-high",
+        "PICK|harness|kind=read|model=claude-opus-5-5|effort=high|slug=opus-high",
+    ]
+
+
+def test_the_built_in_council_reads_on_every_top_model_under_t3(no_policy):
+    # @top under T3 is the own instance's top-tier models: here the Grok Build instance's three.
+    lines = pick(no_policy, "council", harness="grok")
+    picks = [ln for ln in lines if ln.startswith("PICK|")]
+    assert [ln.split("|model=")[1].split("|")[0] for ln in picks] == ["example-grok", "claude-opus-5-5", "example-gemini"]
+    assert all(ln.startswith("PICK|t3|kind=read|instance=grok|") for ln in picks), picks
+    assert "opt.reasoning_effort=high" in picks[2] and not any(ln.startswith("GAP|") for ln in lines)
+
+
+def test_a_star_entry_still_sets_the_council_and_other_roles_keep_first(fx):
+    assert len(pick(fx, "council", harness="grok", t3=False)) == 2  # no "*" in the fixture: the built-in council
+    root, _ = fx
+    set_policy(root, lambda p: p["roles"].update({"*": {"models": ["claude-opus-5-5"], "need": "first",
+                                                         "effort": "high"}}))  # fmt: skip
+    assert pick(fx, "council", harness="grok", t3=False) == [
+        "PICK|harness|kind=read|model=claude-opus-5-5|effort=high|slug=opus-high"]
+    assert len([ln for ln in pick(fx, "reader", harness="grok", t3=False) if ln.startswith("PICK|")]) == 1
+
+
 def test_need_all_on_a_seat_is_first_with_a_note(fx):
     root, _ = fx
     p = set_policy(root, lambda p: p["roles"]["merger"].update(models=["claude-sonnet-5-5", OPUS], need="all"))

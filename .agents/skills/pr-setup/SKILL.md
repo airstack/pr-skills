@@ -51,8 +51,9 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
 - `allowProxy`: `false` drops routes that reuse one vendor's subscription in another vendor's harness.
 - `catalog`: team-wide model entries (`vendor`, `tier` `top`, `mid` or `fast`, `aliases`) for a model the shipped
   catalog does not know yet.
-- No file, or a role with no entry: the built-in policy, `{"*": {"models": ["@top"], "need": "first", "effort":
-  "medium"}}`.
+- No file, or a role with no entry and no `"*"`: the built-in policy, `{"*": {"models": ["@top"], "need": "first",
+  "effort": "medium"}, "council": {"models": ["@top"], "need": "all", "effort": "high"}}`. The council size comes
+  from the design gate, not the policy (pr-director `references/seats.md`, "Designs"); the policy sets its models.
 
 ## Steps
 
