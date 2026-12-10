@@ -303,18 +303,23 @@ Repo part. `repo_needed()`: a committed root env or lock file exists, or `.aos-p
 
 1. Resolve the env and lock paths as `settings()` does today, with `AOS_PR_SKILLS_ENV` and `AOS_SKILLS_LOCK`.
 2. A committed env or lock file: `git mv` it to `.aos-pr-skills/config/pr-skills.env` or `pr-skills.lock`.
-3. Write `.aos-pr-skills/.gitignore`.
-4. Pin the state directory: if `.aos/` is in the root `.gitignore` and the env file has no `AOS_DIR` line, add
-   `AOS_DIR=".aos"`. The check uses the committed `.gitignore`, so the result is the same on every machine. Running
-   seats keep their state.
+3. Write `.aos-pr-skills/.gitignore`. When the root `.gitignore` ignores the old env or lock file, the new file
+   ignores it at its new path too. So the machine part's copy is not an untracked file in the primary checkout.
+4. Pin the state directory: if the repo has the old layout (a root env or lock file in the index or in `HEAD`) and
+   the env file has no `AOS_DIR` line, add `AOS_DIR=".aos"`. Not the root `.gitignore`: a v0.1.x install often has
+   no `.aos/` line, because the scripts write `*` to `.aos/.gitignore`. The check reads committed files only, so the
+   result is the same on every machine. Running seats keep their state. A fresh install has no old file, so it gets
+   no pin.
 5. Leave the root `.gitignore` as it is. Its old lines keep `.aos/` (and any gitignored root env file) ignored on
    every machine. `MIGRATION.md` lists their removal as a manual step for when `AOS_DIR` points inside
    `.aos-pr-skills/` and no old file is left.
 
-Machine part. `machine_needed()`: the primary checkout has a gitignored root env file and no
-`.aos-pr-skills/config/pr-skills.env`.
+Machine part. `machine_needed()`: the primary checkout has a gitignored root env or lock file, and no file at its
+new path.
 
-1. **Copy** the old file to the new path. Leave the old file. Seats on old branches still read it.
+1. **Copy** each such file to its new path. Leave the old file. Seats on old branches still read it.
+2. If the env copy has no `AOS_DIR` line, add `AOS_DIR=".aos"`. An old root file means the old layout (repo step 4).
+   The repo part cannot pin a gitignored env file: the update worktree has none.
 
 Never move `.aos/` itself. The repo moves it later, by changing `AOS_DIR` while no watch runs.
 
@@ -342,7 +347,7 @@ Both live in this repo's root and are written for agents. One section per tag:
 
 ```md
 ## v0.2.0
-- auto: 0001-config-dir — moves env and lock, writes .aos-pr-skills/.gitignore, pins AOS_DIR when .aos/ is ignored.
+- auto: 0001-config-dir — moves env and lock, writes .aos-pr-skills/.gitignore, pins AOS_DIR=".aos" (old layout).
   Each machine copies a gitignored root env file at its first seat on the new code (machine part).
 - manual, later: remove the old root .gitignore lines once AOS_DIR points inside .aos-pr-skills/.
 - auto: 0002-doc-tokens — pins the current doc paths as AOS_DOC_* lines.
