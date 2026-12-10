@@ -28,12 +28,8 @@ SKILLS = Path(__file__).resolve().parents[2]
 
 # Each entry: (path relative to .agents/skills, the command it may name, why). Keep a reason on every entry.
 ALLOW: list[tuple[str, str, str]] = [
-    ("pr-protocol/scripts/aos-read-protocol.py", r"^aos-setup\.py\b",
-     "a skills script, not a repo's: part 5 (#90) adds aos-setup.py, and the loader names its check already"),
     ("pr-protocol/references/install.md", r"^\./scripts/(?:update|check)-skills\.sh\b",
      "example values of AOS_SKILLS_*_CMD: the AOS_*_CMD keys carry a repo's own commands"),
-    ("pr-protocol/references/install.md", r"^aos-(?:models|setup)\.py\b",
-     "skills scripts, not a repo's: part 5 (#90) adds them, and install.md names the keys they will read"),
     # Example values of AOS_HEAVY_RECIPES (#93): they show the key's format; nothing runs them.
     ("pr-protocol/references/install.md", r"^make test,(?: npm run test:all)?$", "example values of AOS_HEAVY_RECIPES"),
     ("pr-session-analyze/scripts/_lib.py", r"^make test, npm run test:all$", "an example value of AOS_HEAVY_RECIPES"),
