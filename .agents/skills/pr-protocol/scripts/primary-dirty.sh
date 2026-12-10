@@ -2,7 +2,7 @@
 # primary-dirty.sh — name what is wrong with the primary checkout: uncommitted files, a branch other than main, or
 # node_modules links into a worktree.
 #
-#   usage: primary-dirty.sh [--max <n>]      (pr-sweep.sh and `just status` run it)
+#   usage: primary-dirty.sh [--max <n>]      (pr-sweep.sh runs it; so may a repo's status command)
 #
 # The primary checkout never holds work (pr-protocol SKILL.md, "The primary checkout"). This script only reads.
 #

@@ -56,8 +56,9 @@ Exit 1, or a time older than 7 days: use `24h`.
      them by starter: harness, seat, or seat hook (`AOS_AUTO_COMPACT`). `compact_payback.py` gives their net cost;
    - cache TTL drift: a group's TTL differs from `AOS_EXPECT_CACHE_TTL`;
    - a role or skill whose weighted tokens grew since the last digest;
-   - whole-suite runs by implementers or reviewers (Whole-suite runs) against `docs/agents/testing.md`, "Test
-     economy": find the brief or doc line that asked for them;
+   - whole-suite runs (the `AOS_HEAVY_RECIPES` commands with no path; none when that key is empty) by implementers
+     or reviewers (Whole-suite runs) against `docs/agents/testing.md`, "Test economy": find the brief or doc line
+     that asked for them;
    - when the digest has a test-broker section (a repo whose test runner is `test-broker`): test runs that fell
      back to this machine, remote hours over target, or long test waits (`test-broker usage --help`).
 

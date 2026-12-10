@@ -877,13 +877,25 @@ def test_settle_ok_skips_the_guard(land):
 
 def test_a_landing_runs_the_reap_with_the_pr_number_and_notes_its_summary(land, tmp_path, monkeypatch):
     reap = tmp_path / "reap"
-    reap.write_text(f"#!/bin/sh\necho \"reap $*\" >> {tmp_path}/reap.log\necho keep x\necho 'prune-worktrees: 2 trees pruned, 1 kept'\n")
+    # #93: the note is the last PRUNE-WORKTREES| line (install.md), whatever the command is called.
+    reap.write_text(f"#!/bin/sh\necho \"reap $*\" >> {tmp_path}/reap.log\necho keep x\n"
+                    "echo 'PRUNE-WORKTREES|pruned=2|kept=1'\necho 'prune-worktrees: 9 trees pruned'\n")
     reap.chmod(0o755)
     monkeypatch.setenv("PR_MERGE_REAP", f"{reap} --pr")
     proc, out, _, _ = land()
     assert proc.returncode == 0 and _result(out).startswith("RESULT: LANDED"), out
     assert (tmp_path / "reap.log").read_text() == "reap --pr 7\n"
-    assert "reap: prune-worktrees: 2 trees pruned, 1 kept" in out
+    assert "reap: pruned=2|kept=1" in out and "9 trees" not in out
+
+
+def test_a_reap_with_no_contract_line_notes_done(land, tmp_path, monkeypatch):
+    reap = tmp_path / "reap"
+    reap.write_text("#!/bin/sh\necho 'prune-worktrees: 2 trees pruned, 1 kept'\n")
+    reap.chmod(0o755)
+    monkeypatch.setenv("PR_MERGE_REAP", str(reap))
+    proc, out, _, _ = land()
+    assert proc.returncode == 0 and _result(out).startswith("RESULT: LANDED"), out
+    assert "reap: done" in out and "trees pruned" not in out
 
 
 def test_a_reap_failure_is_one_warn_note_and_the_landing_stands(land, tmp_path, monkeypatch):

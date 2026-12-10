@@ -15,7 +15,9 @@ are found), with each session's subagents, and prints a Markdown digest:
   context and compactions;
 - the most expensive sessions;
 - tools by calls and by result size, Bash families by output size, test
-  runs, and every failing tool call grouped by command;
+  runs (pytest and the repo's `AOS_HEAVY_RECIPES` commands), whole-suite
+  runs (a heavy command with no path; none when the key is empty), and
+  every failing tool call grouped by command;
 - the repo files read most (docs, skills, references), and re-reads;
 - T3 messages by mode;
 - with `test-broker` on the PATH, its runs: remote runner or this machine,
@@ -58,6 +60,7 @@ import aos_runtime  # noqa: E402
 
 sys.path.insert(0, str(HERE))
 import broker_usage  # noqa: E402
+from _lib import heavy_match, heavy_runs, names_heavy_run  # noqa: E402
 
 # Relative to input, at opus-5-5 and sonnet-5-5 list price (cost_whatif.py PRICES): a cache read is 0.05x.
 DEFAULT_WEIGHTS = "input=1,cache_write=2,cache_read=0.05,output=5"
@@ -67,7 +70,7 @@ FIELD_OF = {
     "cache_read": "cache_read_input_tokens",
     "output": "output_tokens",
 }
-TEST_RX = re.compile(r"\bjust (test|dev-check|verify)|\bpytest\b|\bvitest\b")
+PYTEST_RX = re.compile(r"\bpytest\b")
 # A non-zero exit that answers a question, not a failure: grep found nothing, diff found a difference.
 EXPECTED_EXIT1 = {"grep", "rg", "egrep", "diff", "cmp", "test", "[", "git diff", "pgrep"}
 SCRIPT_RX = re.compile(r"([\w.-]+\.(?:sh|py))\b")
@@ -92,18 +95,22 @@ def family(command: str) -> str:
     return words[0]
 
 
-HEAVY_RECIPES = "test test-all"  # the default; AOS_HEAVY_RECIPES in .aos-pr-skills.env names the repo's
 HEREDOC_RX = re.compile(r"<<-?\s*'?(\w+)'?.*?\n\1\n", re.S)
 TIMEOUT = r"timeout(?:\s+-[ks]\s*\S+|\s+--?[\w-]+(?:=\S+)?)*\s+\d+[smhd]?\s+"
 LEAD_RX = re.compile(rf"^[({{]?\s*(?:{TIMEOUT}|env\s+|[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*")
 ADDOPTS_K_RX = re.compile(r"PYTEST_ADDOPTS=(?:\"[^\"]*|'[^']*|\S*)(?:^|[\s\"'=])-k\b")
 
 
-def whole_suites(command: str, recipes: set[str]) -> list[str]:
-    """Each recipe a command runs over a whole suite (`just test-runtime`, no paths)."""
+def is_test_run(command: str, runs: list[str]) -> bool:
+    """A command that runs tests: pytest, or one of the repo's heavy runs (`AOS_HEAVY_RECIPES`)."""
+    return bool(PYTEST_RX.search(command)) or names_heavy_run(command, runs)
+
+
+def whole_suites(command: str, runs: list[str]) -> list[str]:
+    """Each heavy run (`AOS_HEAVY_RECIPES`, e.g. `make test`) a command starts over a whole suite: no path."""
     out = []
     text = HEREDOC_RX.sub("", command)
-    # `-k` inside PYTEST_ADDOPTS narrows every recipe the command runs.
+    # `-k` inside PYTEST_ADDOPTS narrows every heavy run in the command.
     if ADDOPTS_K_RX.search(text):
         return []
 
@@ -118,15 +125,14 @@ def whole_suites(command: str, recipes: set[str]) -> list[str]:
     bare = re.sub(r"'[^']*'|\"[^\"]*\"", quoted, text)
     for raw in re.split(r"&&|\|\||;|\n|\|", bare):
         seg = LEAD_RX.sub("", raw.strip())
-        m = re.match(r"just\s+([\w-]+)(.*)$", seg)
-        if not m or m.group(1) not in recipes:
+        if not (hit := heavy_match(seg, runs)):
             continue
-        rest = re.sub(r"\d*>>?&?\s*\S+|<\s*\S+", " ", m.group(2))
+        rest = re.sub(r"\d*>>?&?\s*\S+|<\s*\S+", " ", hit[1])
         if any(a.startswith("-k") for a in rest.split()):
-            continue  # pytest's -k on the recipe narrows it to some tests
+            continue  # pytest's -k on the run narrows it to some tests
         args = [a for a in rest.split() if not a.startswith("-")]
         if not any("/" in a or a.startswith("$") or a.endswith((".py", ".ts")) for a in args):
-            out.append(m.group(1) + (" (nightly=all)" if "NIGHTLY_ONLY=all" in raw else ""))
+            out.append(hit[0])
     return out
 
 
@@ -158,7 +164,7 @@ def scan(args) -> dict | None:
     return rec
 
 
-def pack(st: tx.Stats, root: Path, heavy: set[str], wt: str = ".claude/worktrees") -> dict:
+def pack(st: tx.Stats, root: Path, heavy: list[str], wt: str = ".claude/worktrees") -> dict:
     reads = Counter()
     for p, n in st.reads.items():
         reads[tx.repo_rel(p, root, wt)] += n
@@ -186,6 +192,7 @@ def pack(st: tx.Stats, root: Path, heavy: set[str], wt: str = ".claude/worktrees
         "errors": st.errors,
         "bash": [(family(c), n, s, e, c[:200]) for c, n, s, e in st.bash],
         "whole_suites": [(r, s) for c, _, s, _ in st.bash for r in whole_suites(c, heavy)],
+        "test_runs": [(s, e, c[:200]) for c, _, s, e in st.bash if is_test_run(c, heavy)],
         "reads": dict(reads),
         "compactions": st.compactions,
         "compact_by": dict(st.compact_by),
@@ -346,8 +353,7 @@ def digest(recs: list[dict], since, until, root: Path, w: dict[str, float], top:
             fam_n[fam] += 1
             fam_c[fam] += n
             fam_err[fam] += err
-            if TEST_RX.search(cmd):
-                tests.append((secs or 0, err, cmd))
+        tests += [(secs or 0, err, cmd) for secs, err, cmd in r.get("test_runs", [])]
     lines += ["", "Bash families by output:", ""]
     rows = [[k, fam_n[k], fmt_n(c / 4), fam_err[k]] for k, c in fam_c.most_common(top)]
     lines += table(["family", "calls", "output tokens", "errors"], rows)
@@ -362,10 +368,10 @@ def digest(recs: list[dict], since, until, root: Path, w: dict[str, float], top:
                 whole[recipe][role] += 1
                 whole_s[recipe] += secs or 0
     if whole:
-        lines += ["", "Whole-suite runs (a heavy recipe with no path; the test economy says who may run one):", ""]
+        lines += ["", "Whole-suite runs (a heavy run with no path; the test economy says who may run one):", ""]
         rows = [[k, sum(v.values()), ", ".join(f"{role} {n}" for role, n in v.most_common()), f"{whole_s[k] / 60:.0f}m"]
                 for k, v in sorted(whole.items(), key=lambda kv: -sum(kv[1].values()))]  # fmt: skip
-        lines += table(["recipe", "runs", "by role", "foreground wait"], rows, ":---|---:|:---|---:")
+        lines += table(["command", "runs", "by role", "foreground wait"], rows, ":---|---:|:---|---:")
 
     errs = Counter()
     sample = {}
@@ -432,7 +438,7 @@ def main() -> int:
     ap.add_argument("--top", type=int, default=15)
     ap.add_argument("--weights", default=DEFAULT_WEIGHTS)
     ap.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 2))
-    ap.add_argument("--heavy", help="the just recipes that run a whole suite with no path (default: AOS_HEAVY_RECIPES)")
+    ap.add_argument("--heavy", help="the whole-suite commands, comma-separated (default: AOS_HEAVY_RECIPES; none: off)")
     a = ap.parse_args()
     harness = aos_runtime.harness()
     if harness not in ("claude", aos_runtime.UNKNOWN):
@@ -453,7 +459,7 @@ def main() -> int:
         print(f"analyze_fleet.py: --weights keys are {', '.join(FIELD_OF)}", file=sys.stderr)
         return 2
     root, conf, dirs = repo_dirs(Path(a.repo))
-    heavy = set((a.heavy or conf.get("AOS_HEAVY_RECIPES") or HEAVY_RECIPES).split())
+    heavy = heavy_runs(a.heavy if a.heavy is not None else conf.get("AOS_HEAVY_RECIPES"))
     wt = conf.get("AOS_WORKTREE_ROOT") or ".claude/worktrees"
     if not dirs:
         print(f"analyze_fleet.py: no transcript directory for {root} under {tx.projects_dir()}", file=sys.stderr)

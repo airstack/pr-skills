@@ -98,15 +98,53 @@ def _whole():
     return mod
 
 
-def test_whole_suites_counts_each_bare_heavy_recipe_and_nothing_quoted():
+def test_whole_suites_counts_each_bare_heavy_run_and_nothing_quoted():
     af = _whole()
-    heavy = {"test", "test-runtime", "test-gates", "test-related"}
-    chained = "(just test-runtime > /tmp/rt.log 2>&1; TEST_NIGHTLY_ONLY=all just test-gates > /tmp/g.log 2>&1)"
-    assert af.whole_suites(chained, heavy) == ["test-runtime", "test-gates (nightly=all)"]
-    assert af.whole_suites("timeout 590 just test-related > /tmp/x.log 2>&1", heavy) == ["test-related"]
-    for targeted in ("just test-runtime tests/ops/x.py", 'just test-gates "$T"/a.py', "just test-runtime $F",
-                     "pgrep -fa 'just test-runtime|just test-gates'", "cat > b.md <<'EOF'\njust test\nEOF\n"):  # fmt: skip
+    heavy = ["make test", "make test-runtime", "make test-gates", "npm run test:all"]
+    chained = "(make test-runtime > /tmp/rt.log 2>&1; WORKERS=4 make  test-gates > /tmp/g.log 2>&1)"
+    assert af.whole_suites(chained, heavy) == ["make test-runtime", "make test-gates"]
+    assert af.whole_suites("timeout 590 npm run test:all > /tmp/x.log 2>&1", heavy) == ["npm run test:all"]
+    assert af.whole_suites("make test>/tmp/x.log", heavy) == ["make test"]
+    for targeted in ("make test-runtime tests/ops/x.py", 'make test-gates "$T"/a.py', "make test-runtime $F",
+                     "pgrep -fa 'make test-runtime|make test-gates'", "cat > b.md <<'EOF'\nmake test\nEOF\n",
+                     "make test-other", "make lint"):  # fmt: skip
         assert af.whole_suites(targeted, heavy) == [], targeted
+
+
+def test_heavy_runs_come_from_the_key_and_an_empty_key_detects_none():
+    # #93: the skills name no repo's test commands; AOS_HEAVY_RECIPES carries them, comma-separated.
+    af = _whole()
+    assert af.heavy_runs(None) == [] and af.heavy_runs("  ") == []
+    assert af.heavy_runs("make test, npm  run test:all ,") == ["make test", "npm run test:all"]
+    for cmd in ("just test", "pnpm test", "vitest run", "make test"):
+        assert af.whole_suites(cmd, []) == [] and not af.is_test_run(cmd, []), cmd
+    assert af.is_test_run("uv run pytest -q", [])
+    assert af.is_test_run("cd x && make test 2>&1 | tail", ["make test"])
+    assert not af.is_test_run("make test-other", ["make test"])
+
+
+def test_the_digest_counts_test_and_whole_suite_runs_from_aos_heavy_recipes(tmp_path: Path):
+    repo, projects, own = _repo(tmp_path)
+    cfg = tmp_path / "cfg.env"
+    run = {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "make check-all > /tmp/x.log 2>&1"}}
+    _write(projects / own / "s1.jsonl", [
+        _turn("m1", "2026-11-18T01:00:00Z", "pr-implementer", run, output_tokens=1),
+        {"type": "user", "timestamp": "2026-11-18T01:10:00Z", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "b1", "content": "ok"}]}},
+    ])  # fmt: skip
+
+    def digest(value: str) -> str:
+        cfg.write_text(f'AOS_HEAVY_RECIPES="{value}"\n')
+        env = {**os.environ, "CLAUDE_PROJECTS_DIR": str(projects), "AOS_PR_SKILLS_ENV": str(cfg), "AOS_RUNTIME": "claude"}
+        r = subprocess.run([sys.executable, str(SCRIPT), "--repo", str(repo), "--since", "2026-11-18T00:00Z",
+                            "--until", "2026-11-19T00:00Z", "--jobs", "1"], env=env, capture_output=True, text=True)  # fmt: skip
+        assert r.returncode == 0, r.stderr
+        return r.stdout
+
+    on = digest("make check-all")
+    assert "Test runs: 1," in on and "| make check-all | 1 | pr-implementer 1 |" in on, on
+    off = digest("")
+    assert "Test runs: 0," in off and "Whole-suite runs" not in off, off
 
 
 def test_broker_section_reads_usage_json_and_names_local_runs(tmp_path: Path, monkeypatch):
@@ -142,16 +180,16 @@ def test_broker_section_reads_usage_json_and_names_local_runs(tmp_path: Path, mo
 
 def test_whole_suites_reads_a_quoted_path_a_variable_or_k_as_narrowed():
     af = _whole()
-    heavy = {"test-runtime", "test-gates"}
-    for cmd in ('just test-runtime "tests/x.py::test_y"', 'just test-runtime "$F"', "just test-runtime -k name",
-                'PYTEST_ADDOPTS="-k job" just test-runtime', 'just test-runtime "-k foo"', "just test-runtime '-kfoo'",
-                "just test-runtime -kfoo", 'just test-runtime "-x -k foo"'):  # fmt: skip
+    heavy = ["make test-runtime", "make test-gates"]
+    for cmd in ('make test-runtime "tests/x.py::test_y"', 'make test-runtime "$F"', "make test-runtime -k name",
+                'PYTEST_ADDOPTS="-k job" make test-runtime', 'make test-runtime "-k foo"', "make test-runtime '-kfoo'",
+                "make test-runtime -kfoo", 'make test-runtime "-x -k foo"'):  # fmt: skip
         assert af.whole_suites(cmd, heavy) == [], cmd
-    assert af.whole_suites('just test-runtime 2>&1 | grep -E "PASS|FAIL"', heavy) == ["test-runtime"]
+    assert af.whole_suites('make test-runtime 2>&1 | grep -E "PASS|FAIL"', heavy) == ["make test-runtime"]
     # A -k that belongs to another command narrows nothing.
-    assert af.whole_suites("timeout -k 5 600 just test-runtime", heavy) == ["test-runtime"]
-    assert af.whole_suites("just test-gates 2>&1 | sort -k 2", heavy) == ["test-gates"]
-    assert af.whole_suites("timeout --signal=KILL 10m just test-gates", heavy) == ["test-gates"]
+    assert af.whole_suites("timeout -k 5 600 make test-runtime", heavy) == ["make test-runtime"]
+    assert af.whole_suites("make test-gates 2>&1 | sort -k 2", heavy) == ["make test-gates"]
+    assert af.whole_suites("timeout --signal=KILL 10m make test-gates", heavy) == ["make test-gates"]
 
 
 def test_analyze_transcripts_counts_a_message_once(tmp_path: Path):
