@@ -92,10 +92,10 @@ repo policy doc to read first ({{AOS_DOC_TESTING}} for a suite run). Your runboo
 
 - Never start a command with `sleep` (`sleep 60; gh pr checks`): the harness can block it, and each failed wait costs
   a turn at full context (#72). To wait for a condition, loop on the check: `until <check>; do sleep 5; done`.
-- **Identity** (#103). Under T3 (`t3=yes`), a seat in its own thread (started as a seat) records its identity once,
-  after it mints: `scripts/aos_seats.py identity set '<signature>' <skill>`. Scripts read it there: do not export. A
-  subagent or read (in its parent's thread) and the issue seat (two roles) never run it: they export both, each post.
-  Else (`t3=no`), export `AOS_AGENT` and `AOS_SKILL` in every shell call that needs them: a post, `board.py`, `pick`.
+- **Identity** (#103). Export `AOS_AGENT` and `AOS_SKILL` in every shell call that posts or writes, under T3 too.
+  Under T3, a seat in its own thread may also record them once, for reads only: `scripts/aos_seats.py identity set
+  '<signature>' <skill>`. Then `board.py sweep|inbox|show`, `pick` and `aos-reports.py` need no export. A subagent,
+  a read (both share their parent's thread) and the issue seat (two roles) never record.
 - A wrapper on `PATH` (a `uv` shim, a spinner) can print a carriage return on stderr ahead of a script's first line.
   Trim each line before you match it, and decide by the exit code where the script gives one.
 - `T3|…` lines print only under T3: do each, in order, as your runbook's opening part says.

@@ -4,7 +4,7 @@
     aos-claim-issue.py <issue>... --branch <name> [--base <branch>] [--title <t>]
                        [--body-file <f>] [--refs] [--lane <x>] [--takeover]
     aos-claim-issue.py <issue>... --pr <n> [--closes] [--takeover]
-    env: AOS_AGENT, AOS_SKILL (as aos-tag.sh; under T3, from the identity record when unset)
+    env: AOS_AGENT, AOS_SKILL (as aos-tag.sh)
 
 With --branch it pushes one empty commit on the base branch to <name>, or
 reuses the empty branch a failed create left. Then it opens a draft PR
@@ -62,7 +62,6 @@ import tempfile
 from pathlib import Path
 
 import aos_runtime
-import aos_seats
 from board_core import _FACTS, Instrument, claimant, gh, gh_json, open_prs, refs, run
 
 HERE = Path(__file__).resolve().parent
@@ -339,7 +338,6 @@ def main(argv: list[str]) -> int:
     args.base = args.base or BASE
     if args.branch and args.closes:
         ap.error("--closes goes with --pr; a new draft says Closes unless --refs")
-    aos_seats.fill_identity()  # under T3, an unset one comes from the thread's identity record (#103)
     for var in ("AOS_AGENT", "AOS_SKILL"):
         if not os.environ.get(var):
             ap.error(f"{var} unset: mint your signature first (pr-protocol, Signatures)")

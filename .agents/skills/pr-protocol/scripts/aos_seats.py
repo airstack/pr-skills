@@ -14,22 +14,27 @@ pr-session-analyze, and by each fleet script that reads the seat identity.
 - The context size is the last main-thread assistant turn's input +
   cache-read + cache-write tokens, read from the end of the transcript.
 - The identity record (#103): under T3, one JSON file per T3 thread in the same
-  dir, `thread-<hash>.json`, with the seat's signature and role skill. A seat
-  started in its own thread writes it once with `identity set`. A fleet script
-  that finds BOTH `AOS_AGENT` and `AOS_SKILL` unset reads them from there
-  (`fill_identity`; `aos_identity` in lib/aos-env.sh for shell): all or nothing,
-  so one export never mixes with the record. The role in the signature
-  (`[<role>|`) must be the skill. Without T3 there is no record: the seat
-  exports both in each shell call. `t3-thread.py done` deletes the record.
+  dir, `thread-<hash>.json`, with the seat's signature, role skill and harness
+  session id. A seat started in its own thread writes it once with `identity
+  set`. The record serves READS only: `board.py sweep|inbox|show`, `pick`,
+  `aos-reports.py` and the role check of `t3-thread.py done` call
+  `fill_identity`, which fills both `AOS_AGENT` and `AOS_SKILL` only when both
+  are unset. A post or write never reads it: a subagent shares its parent's
+  thread id, session id and parent process, so a script cannot tell them apart.
+  A record whose session id is not this session's, or with no session id here,
+  is ignored. The role in the signature (`[<role>|`) must be the skill.
+  `t3-thread.py done` deletes the record only when it is this session's and
+  names the role done checked.
 
 CLI (exit 0 = done, 1 = no record or refused, 2 = usage or a broken read):
 
     aos_seats.py identity                          IDENTITY|skill=<skill>|agent=<signature>
     aos_seats.py identity set <signature> <skill> [--replace]
-                                                   write this thread's record. A record for
-                                                   another skill is refused: a subagent in its
-                                                   parent's thread exports instead. --replace
-                                                   only when this thread's own role changed.
+                                                   write this thread's record. This session's
+                                                   record for another skill is refused: a
+                                                   subagent in its parent's thread exports
+                                                   instead. --replace only when this thread's
+                                                   own role changed.
 """
 
 from __future__ import annotations
@@ -308,22 +313,28 @@ def identity_path(thread: str, d: Path | None = None) -> Path:
     return (d or _seats_dir_read()) / f"thread-{hashlib.sha256(thread.encode()).hexdigest()[:32]}.json"
 
 
-def identity(env=None) -> dict[str, str]:
-    """This thread's identity, {"agent", "skill"}; {} when T3 is off or no record names this thread.
-
-    A record that is not JSON raises ValueError: the caller decides."""
-    thread = aos_runtime.thread_id(env)
-    if not thread:
-        return {}
+def _record(env=None) -> tuple[Path | None, dict]:
+    """This thread's record when it is this session's: (path, record). (None, {}) with no T3, no session id, no
+    record, or a record of another thread or session (a stale one, left by a crash). Not JSON: ValueError."""
+    thread, session = aos_runtime.thread_id(env), aos_runtime.session_id(env)
+    if not (thread and session):
+        return None, {}
     path = identity_path(thread)
     if not path.exists():
-        return {}
+        return None, {}
     rec = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(rec, dict) or rec.get("thread") != thread:
-        return {}
+    if not isinstance(rec, dict) or rec.get("thread") != thread or rec.get("session") != session:
+        return None, {}
+    return path, rec
+
+
+def identity(env=None) -> dict[str, str]:
+    """This session's identity from the thread's record, {"agent", "skill"}; {} when there is none (`_record`), or
+    when its signature names another role. For reads only."""
+    path, rec = _record(env)
     agent, skill = str(rec.get("agent") or ""), str(rec.get("skill") or "")
-    if not (agent and skill and role_matches(agent, skill)):
-        return {}  # a record whose signature names another role is no identity
+    if path is None or not (agent and skill and role_matches(agent, skill)):
+        return {}
     try:
         os.utime(path)  # a live seat's record never ages out (prune)
     except OSError:
@@ -331,25 +342,34 @@ def identity(env=None) -> dict[str, str]:
     return {"agent": agent, "skill": skill}
 
 
-def drop_identity(env=None) -> None:
-    """Delete this thread's record (`t3-thread.py done`): the arc is over."""
+def drop_identity(role: str, env=None) -> str:
+    """Delete this thread's record (`t3-thread.py done`). Only this session's record that names `role`: a subagent
+    that runs done in its parent's thread deletes nothing. Returns "" when deleted or when there is no record, else
+    why it was kept."""
     thread = aos_runtime.thread_id(env)
     if not thread:
-        return
+        return ""
     try:
         path = identity_path(thread)
+        if not path.exists():
+            return ""
+        rec = identity(env)
+        if not rec:
+            return "the record is another session's"
+        if rec["skill"] != role:
+            return f"the record names {rec['skill']}, not {role or 'no role'}"
         path.unlink(missing_ok=True)
         path.with_suffix(".lock").unlink(missing_ok=True)
-    except OSError:
-        pass  # a record left behind ages out (prune)
+    except (OSError, ValueError) as exc:
+        return f"{type(exc).__name__}: {exc}"  # a record left behind ages out (prune)
+    return ""
 
 
 def fill_identity(env=None) -> None:
-    """Set `AOS_AGENT` and `AOS_SKILL` from the identity record, only when both are unset: all or nothing.
+    """For a READ only: set `AOS_AGENT` and `AOS_SKILL` from this session's record, when both are unset.
 
-    One set and one unset: no fill, so the script gives its error for the unset one, as before, and a subagent's
-    own export never mixes with its parent's record. Fails open: with no record, or a broken one, the
-    environment stays as it was."""
+    One set and one unset: no fill. Fails open: with no record, or a broken one, the environment stays as it
+    was. A post or write never calls this (#103)."""
     e = os.environ if env is None else env
     if e.get("AOS_AGENT") or e.get("AOS_SKILL"):
         return
@@ -363,9 +383,11 @@ def fill_identity(env=None) -> None:
 
 def set_identity(agent: str, skill: str, replace: bool = False) -> tuple[int, str]:
     """Write this thread's identity record. Returns (exit code, line)."""
-    thread = aos_runtime.thread_id()
+    thread, session = aos_runtime.thread_id(), aos_runtime.session_id()
     if not thread:
         return 1, "IDENTITY|refused|t3=no|export AOS_AGENT and AOS_SKILL in each shell call"
+    if not session:
+        return 1, "IDENTITY|refused|no session id here|export AOS_AGENT and AOS_SKILL in each shell call"
     if not SIGNATURE.fullmatch(agent) or "-->" in agent:
         return 1, f"IDENTITY|refused|not a full signature '<id>[<role>|<model>:<effort>]@<machine>': {agent}"
     if not SKILL_NAME.fullmatch(skill):
@@ -375,11 +397,12 @@ def set_identity(agent: str, skill: str, replace: bool = False) -> tuple[int, st
     path = identity_path(thread, seats_dir())
     with locked(path):
         rec = load(path)
-        if rec.get("skill") and rec["skill"] != skill and not replace:
+        mine = rec.get("session") == session  # another session's record is stale: it is replaced
+        if mine and rec.get("skill") and rec["skill"] != skill and not replace:
             # A subagent or read in its parent's thread must never take the parent's record.
             return 1, (f"IDENTITY|refused|this thread's record is {rec['skill']}: a subagent must export instead, "
                        "and never runs identity set")  # fmt: skip
-        save(path, {"thread": thread, "agent": agent, "skill": skill})
+        save(path, {"thread": thread, "session": session, "agent": agent, "skill": skill})
     return 0, f"IDENTITY|set|skill={skill}|agent={agent}"
 
 

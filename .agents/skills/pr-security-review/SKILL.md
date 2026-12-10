@@ -16,9 +16,8 @@ description: >
 whole: pr-protocol's SKILL.md, `models.md` and your runbook. Scripts: `../pr-protocol/scripts/`.
 
 **Signature:** mint `sec-<YYYY-MM-DD>-<host>[pr-security-review|<model>:<effort>]@<machine>`, with the model and
-effort your brief names. It is your `AOS_AGENT`, with `AOS_SKILL=pr-security-review`, for each shell call that
-posts or runs `aos-models.py pick` (pr-protocol, "Script lines", "Identity": under T3 record both once, else
-export both).
+effort your brief names. Export it as `AOS_AGENT`, and `AOS_SKILL=pr-security-review`, in each shell call that
+posts or runs `aos-models.py pick`.
 
 A read-only review of the code at one pinned commit. It ends with:
 

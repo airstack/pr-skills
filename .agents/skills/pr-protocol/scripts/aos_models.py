@@ -403,13 +403,13 @@ class Ctx:
 def self_model_from_env() -> str:
     """The caller's own model, from its signature `<id>[<role>|<model>:<effort>]@<machine>` in `AOS_AGENT`.
 
-    Under T3, with neither `AOS_AGENT` nor `AOS_SKILL` set, it comes from the thread's identity record
-    (aos_seats.fill_identity, #103)."""
+    `pick` is a read: under T3, with neither `AOS_AGENT` nor `AOS_SKILL` set, it comes from this session's
+    identity record (aos_seats.fill_identity, #103)."""
     import aos_seats  # here, not at the top: only `pick` needs it
 
-    env = {k: os.environ.get(k, "") for k in ("AOS_AGENT", "AOS_SKILL", "AOS_T3", "T3CODE_THREAD_ID")}
+    env = dict(os.environ)
     aos_seats.fill_identity(env)
-    agent = env["AOS_AGENT"]
+    agent = env.get("AOS_AGENT", "")
     m = re.search(r"\[[^|\]]+\|([^:\]]+)(?::[^\]]*)?\]", agent)
     return m.group(1) if m else ""
 

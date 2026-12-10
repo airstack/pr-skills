@@ -7,8 +7,6 @@
 #          sha that git resolves to one commit is expanded.
 #   env:   AOS_AGENT  full signature `<id>[<role>|<model>:<effort>]@<machine>`
 #          AOS_SKILL  the skill generating the comment
-#          Under T3, either one unset comes from the thread's identity record
-#          (aos_seats.py identity, #103).
 #
 #   exit 0  posted and verified; the forge comment id is on stdout
 #   exit 1  the post failed, or the round-trip did not match
@@ -76,8 +74,6 @@ case "$ACTIONS" in *" $ACTION "*) : ;; *) die "unknown action: $ACTION (see pr-p
 [ -f "$BODY_FILE" ] || die "no such body file: $BODY_FILE"
 [ -s "$BODY_FILE" ] || die "body file is empty: $BODY_FILE"
 
-. "$(dirname "${BASH_SOURCE[0]}")/lib/aos-env.sh"
-aos_identity
 [ -n "${AOS_AGENT:-}" ] || die "AOS_AGENT unset — mint your signature first"
 [ -n "${AOS_SKILL:-}" ] || die "AOS_SKILL unset"
 # The signature must survive as ONE token inside the tag and as the visible

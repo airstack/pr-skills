@@ -110,12 +110,13 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
   newest `TIME|` line, and do not call `date`. (#103)
 - New: `aos_seats.py identity` and `aos_seats.py identity set <signature> <skill> [--replace]`, with `IDENTITY|set|`,
   `IDENTITY|skill=<s>|agent=<a>`, `IDENTITY|none`, `IDENTITY|refused|` and `IDENTITY|error|` lines (exit 0, 1, 2).
-  Under T3, with both `AOS_AGENT` and `AOS_SKILL` unset, `aos-tag.sh`, `pr-merge-land.sh`, `aos-claim-issue.py`,
-  `board.py`, `t3-thread.py` and `aos-reports.py` read both from this thread's record; `aos-models.py pick` reads
-  only `AOS_AGENT` from it. All or nothing: with one set, nothing is read. A record whose signature names another
-  role is no identity, and `identity set` refuses it. `t3-thread.py done` deletes the record past its report check.
-  Without T3, nothing changes. A seat in its own thread writes the record once and drops the export in each call;
-  a subagent, a read and the issue seat never write it and always export. (#103)
+  The record serves reads only. Under T3, with both `AOS_AGENT` and `AOS_SKILL` unset, `board.py sweep|inbox|show`
+  and `aos-reports.py` read both from it, `aos-models.py pick` reads only `AOS_AGENT`, and `t3-thread.py done` reads
+  the role for its report check. Every post or write (`aos-tag.sh`, `aos-claim-issue.py`, `pr-merge-land.sh`, the
+  other `board.py` commands) still needs both exported, as before. The record holds the harness session id: a record
+  of another session, or with no session id here, is ignored. The role in the signature must be the skill.
+  `t3-thread.py done` deletes the record past its report check, only when it is this session's and names that role;
+  else it prints `WARN|identity record kept: <why>`. Without T3, nothing changes. (#103)
 - `compact_payback.py`: `TOTAL|…|no_data=<n>` counts the compactions with no turn after them in the window. (#103)
 
 ### Fixed

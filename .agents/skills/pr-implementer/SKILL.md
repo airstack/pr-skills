@@ -23,8 +23,7 @@ you read them whole since your last compaction. Scripts: `../pr-protocol/scripts
 
 ## Setup
 
-1. Mint `<id>[pr-implementer|<model>:<effort>]@<machine>` as `AOS_AGENT`, with `AOS_SKILL=pr-implementer`
-   (pr-protocol, "Script lines", "Identity": under T3 record both once, else export both).
+1. Mint `<id>[pr-implementer|<model>:<effort>]@<machine>` as `AOS_AGENT`; export `AOS_SKILL=pr-implementer`.
 2. Arm no monitor: a monitor holds your hand-back until it ends.
 3. One PR at a time.
 

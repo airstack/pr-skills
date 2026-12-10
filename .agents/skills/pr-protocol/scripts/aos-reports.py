@@ -345,7 +345,7 @@ def main() -> int:
     la.add_argument("--kind", choices=KINDS, default="improve")
     la.add_argument("--field", help="print this front-matter key of the newest report, not its path")
     a = ap.parse_args()
-    aos_seats.fill_identity()  # under T3, an unset AOS_AGENT or AOS_SKILL comes from the identity record (#103)
+    aos_seats.fill_identity()  # reports are reads: with neither exported, this session's identity record (#103)
     cfg = config()
     if a.cmd == "dir":
         print(kind_dir(cfg, a.kind) if a.kind else store(cfg))

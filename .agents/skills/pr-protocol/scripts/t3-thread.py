@@ -35,10 +35,12 @@ it prints `REPORT|missing`, or `REPORT|unfinished` with the path and its
 problems for a report that `check` refuses, and exits 1 with nothing else
 printed: a settled thread cannot write its report. `--no-report` skips that check, for one case only:
 the owner said to skip this report. With neither `AOS_AGENT` nor `AOS_SKILL`
-set, both come from the thread's identity record (aos_seats.py, #103). With
-no role at all, there is no role to check: spell it on the call
-(`AOS_SKILL=pr-coordinator t3-thread.py done`). Past the check, done deletes
-the thread's identity record (a `REPORT|` stop keeps it). Then it prints
+exported, the role comes from this session's identity record (aos_seats.py,
+#103); done posts nothing with it. With no role at all, there is no role to
+check: spell it on the call (`AOS_SKILL=pr-coordinator t3-thread.py done`).
+Past the check, done deletes the record when it is this session's and names
+that role; else `WARN|identity record kept: <why>` after the DONE line (a
+`REPORT|` stop keeps it too). Then it prints
 `DONE|<status>`, then runs the `AOS_DONE_PRUNE` command (unset: `AOS_PRUNE_WORKTREES_CMD`) when set (one
 `PRUNE|<fields>` line: the fields of its last `PRUNE-WORKTREES|` line, the
 output contract in install.md, else `PRUNE|done`; a failure prints one
@@ -181,9 +183,20 @@ def director(own: str) -> str | None:
     return None
 
 
+def own_role() -> str:
+    """`AOS_SKILL`; with neither it nor `AOS_AGENT` exported, the role in this session's identity record (#103).
+    A read check: done posts nothing with it."""
+    if os.environ.get("AOS_SKILL") or os.environ.get("AOS_AGENT"):
+        return os.environ.get("AOS_SKILL", "")
+    try:
+        return aos_seats.identity().get("skill", "")
+    except Exception:  # noqa: BLE001 — no record is no role, as before
+        return ""
+
+
 def report_owed(cfg: dict[str, str], tid: str) -> list[str]:
     """The `REPORT|` lines when this role owes a session report, else none."""
-    role = os.environ.get("AOS_SKILL", "")
+    role = own_role()
     if not role or role not in cfg.get("AOS_SESSION_REPORTS", "").split():
         return []
     # This session's report, when the session is known: a report an earlier
@@ -235,9 +248,11 @@ def done(cfg: dict[str, str], thread: dict, status: str, check_report: bool = Tr
         return 1
     prefix = cfg.get("AOS_DONE_PREFIX", DONE_PREFIX)
     # The arc is over: delete this thread's identity record (#103). After the report check, which read the role
-    # from it: a `REPORT|` stop keeps it for the next `done`.
-    aos_seats.drop_identity()
+    # from it: a `REPORT|` stop keeps it for the next `done`. Only this session's record for this role.
+    kept = aos_seats.drop_identity(own_role())
     print(f"DONE|{status}")
+    if kept:
+        print(f"WARN|identity record kept: {kept}")
     if command := done_prune(cfg):
         print(prune(command), flush=True)
     if prefix and not title.startswith(prefix):
@@ -292,7 +307,6 @@ def main() -> int:
     own = aos_runtime.thread_id()
     if not own:
         return 0
-    aos_seats.fill_identity()  # with neither exported, the thread's identity record names the role (#103)
     cfg = config()
     try:
         if args.cmd == "unpinned":

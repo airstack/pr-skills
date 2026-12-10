@@ -60,9 +60,9 @@ older than the decision needs (the watch can be silent a long time), run `board.
 1. Run `board.py show --plan`. Director live with a `thread=` that is not your thread id: stop, and
    tell the owner which thread directs the board. Otherwise disable each `Board tick` task bound to this
    thread (`references/seats.md`, "The dead-man's switch", step 1).
-2. Mint the signature `<id>[pr-director|<model>:<effort>]@<machine>`. Record it once:
-   `../pr-protocol/scripts/aos_seats.py identity set '<signature>' pr-director`. Every script that posts or runs
-   `board.py` then reads it (pr-protocol, "Script lines", "Identity"). Write the state file with
+2. Mint the signature `<id>[pr-director|<model>:<effort>]@<machine>`. Export `AOS_AGENT` and
+   `AOS_SKILL=pr-director` in every shell call that posts or writes (`board.py` too, but for `sweep` and `show`
+   once recorded: pr-protocol, "Script lines", "Identity"). Write the state file with
    `settled-seen:` = start of today, `owner-seen:` = the owner's first message position, and `project:` =
    your thread's `projectId`.
 3. Run `board.py candidates` and count the area labels on CANDIDATE lines. Tell the owner, in one message

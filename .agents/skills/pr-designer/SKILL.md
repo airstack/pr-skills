@@ -25,8 +25,8 @@ read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 ## Before designing
 
-1. Mint the signature `<id>[pr-designer|<model>:<effort>]@<machine>`. It is your `AOS_AGENT`, with
-   `AOS_SKILL=pr-designer` (pr-protocol, "Script lines", "Identity": under T3 record both once, else export both).
+1. Mint the signature `<id>[pr-designer|<model>:<effort>]@<machine>`. Export it as `AOS_AGENT`, and
+   `AOS_SKILL=pr-designer`.
 2. Run `../pr-protocol/scripts/board.py show`. Note the board number and the director's `thread=`. Launched
    by a user with no director: `../pr-protocol/references/active-board.md`, "Finding the director".
 3. Run `../pr-protocol/scripts/issue-brief.sh <n>`. Read the body and every comment.

@@ -55,8 +55,8 @@ Start a read (`OP|start-read`):
     your tree"). Then stay available: I resume you for the fix round.
 
     You may run in my thread. Never run `identity set`: the record there is
-    mine. A script you run with nothing exported signs as me, so export your
-    own `AOS_AGENT` and `AOS_SKILL` on every call that posts.
+    mine. Export your own `AOS_AGENT` and `AOS_SKILL` on every call that
+    posts.
 ```
 
 ## Cold read — the last round, when the prescope names one

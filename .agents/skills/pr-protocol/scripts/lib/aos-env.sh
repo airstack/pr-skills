@@ -41,20 +41,6 @@ aos_dir() {
   esac
 }
 
-# aos_identity: when BOTH AOS_AGENT and AOS_SKILL are unset, export them from this T3 thread's identity record
-# (aos_seats.py identity, #103). All or nothing: with one set, or no T3, no record or a broken read, both stay
-# as they were, so the caller's own check for an unset one runs as before.
-aos_identity() {
-  [ -z "${AOS_AGENT:-}" ] && [ -z "${AOS_SKILL:-}" ] || return 0
-  local line
-  line=$(python3 "$(dirname "${BASH_SOURCE[0]}")/../aos_seats.py" identity 2>/dev/null) || return 0
-  case "$line" in "IDENTITY|skill="*"|agent="*) ;; *) return 0 ;; esac
-  AOS_SKILL=${line#IDENTITY|skill=}
-  AOS_SKILL=${AOS_SKILL%%|agent=*}
-  AOS_AGENT=${line#*|agent=}
-  export AOS_AGENT AOS_SKILL
-}
-
 aos_doc() {
   local v
   v=$(sed -n "s/^$2=\"\(.*\)\"\$/\1/p" "$(aos_env_file "$1")" 2>/dev/null | tail -n 1)

@@ -53,12 +53,14 @@ def test_required_names_only_the_configured_roles(env):
 
 
 def test_required_reads_the_role_from_the_identity_record_under_t3(env, tmp_path):
-    # #103: no AOS_SKILL exported under T3: the thread's identity record names the role.
-    assert env("required", T3CODE_THREAD_ID="thr-1").returncode == 1
+    # #103: a read. With nothing exported under T3, this session's identity record names the role.
+    seat = {"T3CODE_THREAD_ID": "thr-1", "AOS_RUNTIME": "claude", "CLAUDE_CODE_SESSION_ID": "sess-1"}
+    assert env("required", **seat).returncode == 1
     seats = SCRIPT.parent / "aos_seats.py"
     subprocess.run([sys.executable, str(seats), "identity", "set", "c1[pr-coordinator|m:e]@b", "pr-coordinator"],
-                   check=True, env={**os.environ, "T3CODE_THREAD_ID": "thr-1", "AOS_SEATS_DIR": str(tmp_path / "seats")})
-    assert env("required", T3CODE_THREAD_ID="thr-1").returncode == 0
+                   check=True, env={**os.environ, **seat, "AOS_SEATS_DIR": str(tmp_path / "seats")})
+    assert env("required", **seat).returncode == 0
+    assert env("required", **{**seat, "CLAUDE_CODE_SESSION_ID": "sess-2"}).returncode == 1  # another session's
     assert env("required").returncode == 1  # no T3: no record is read
 
 

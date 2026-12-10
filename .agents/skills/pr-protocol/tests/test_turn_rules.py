@@ -67,29 +67,25 @@ def test_a_notice_with_no_decision_ends_the_turn(role):
             "end the turn with no tool call (#103).") in flat(SKILLS / role / "SKILL.md")  # fmt: skip
 
 
-def test_under_t3_the_skills_drop_the_per_call_export():
+def test_t3_seats_export_on_every_post_and_record_for_reads_only():
     core = flat(CORE)
-    assert ("Under T3 (`t3=yes`), a seat in its own thread (started as a seat) records its identity once, after it "
-            "mints: `scripts/aos_seats.py identity set '<signature>' <skill>`. Scripts read it there: do not "
-            "export.") in core  # fmt: skip
+    rule = ("Export `AOS_AGENT` and `AOS_SKILL` in every shell call that posts or writes, under T3 too. Under T3, a "
+            "seat in its own thread may also record them once, for reads only: `scripts/aos_seats.py identity set "
+            "'<signature>' <skill>`. Then `board.py sweep|inbox|show`, `pick` and `aos-reports.py` need no export.")
+    assert rule in core
     # The exceptions: a subagent or read shares its parent's thread; the issue seat posts under two roles.
-    assert ("A subagent or read (in its parent's thread) and the issue seat (two roles) never run it: they export "
-            "both, each post.") in core  # fmt: skip
+    assert "A subagent, a read (both share their parent's thread) and the issue seat (two roles) never record." in core
+    # Each role skill still says to export its signature, as on main: the record only saves exports on reads.
+    for role in ("pr-coordinator", "pr-implementer", "pr-review-owner", "pr-merger", "pr-designer"):
+        assert re.search(r"[Ee]xport (it as )?`AOS_(AGENT|SKILL)", flat(SKILLS / role / "SKILL.md")), role
     issue = flat(SKILLS / "pr-work-on-issue" / "SKILL.md")
-    assert "Never run `identity set`, under T3 too" in issue and "Export both `AOS_AGENT` and `AOS_SKILL` on every" in issue
+    assert "Never run `identity set`." in issue and "Export both `AOS_AGENT` and `AOS_SKILL` on every call" in issue
     sub = flat(SKILLS / "pr-review-subagent" / "SKILL.md")
-    assert "Never run `identity set`: the record there is your parent's." in sub
+    assert "Never run `identity set`: the record there is your parent's" in sub
     prompt = flat(SKILLS / "pr-review-owner" / "review-subagent-prompt.md")
-    assert "Never run `identity set`" in prompt and "export your own `AOS_AGENT` and `AOS_SKILL`" in prompt
-    assert "Under T3 the scripts read your identity from the seat record; else export" in flat(
+    assert "Never run `identity set`" in prompt and "Export your own `AOS_AGENT` and `AOS_SKILL`" in prompt
+    assert "Export `AOS_AGENT` and `AOS_SKILL` in every shell call that posts or writes." in flat(
         SKILLS / "pr-coordinator" / "references" / "board-mode.md")
-    # No skill says to export in every call with no T3 exception, other than the exceptions the core rule names:
-    # the review subagent (its parent's thread) and the issue seat (two roles).
-    plain = re.compile(r"(?<!else )[Ee]xport (it|`AOS_AGENT`)[^.]*in (every|each) shell call")
-    hits = [str(p.relative_to(SKILLS)) for p in SKILLS.glob("pr-*/**/*.md")
-            if "tests" not in p.parts and RUNTIME not in p.parents and plain.search(flat(p))
-            and p != CORE and p.parent.name not in ("pr-review-subagent", "pr-work-on-issue")]  # fmt: skip
-    assert hits == []
 
 
 @pytest.mark.parametrize("role", ["pr-coordinator", "pr-director", "pr-work-on-issue"])

@@ -29,8 +29,7 @@ do not re-pull body or diff.
    gone on a resume: make it again at the new head.
 2. If posting, mint `<id>[pr-review-subagent|<model>:<effort>]@<machine>`. Export `AOS_AGENT`, and
    `AOS_SKILL=pr-review-subagent`, in each shell call that posts, under T3 too. You may run in your parent's thread.
-   Never run `identity set`: the record there is your parent's. A script you run with nothing exported signs as your
-   parent (pr-protocol, "Script lines", "Identity").
+   Never run `identity set`: the record there is your parent's (pr-protocol, "Script lines", "Identity").
 
 ## Review
 

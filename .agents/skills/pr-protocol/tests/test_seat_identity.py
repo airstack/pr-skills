@@ -1,10 +1,13 @@
-"""The seat identity record (#103): under T3, scripts read `AOS_AGENT` and `AOS_SKILL` from it when they are unset.
+"""The seat identity record (#103): under T3, a READ reads `AOS_AGENT` and `AOS_SKILL` from it when both are unset.
 
-Without T3 there is no record, and a script with no exported identity fails as it did before.
+A post or write never reads it: in Claude Code a subagent has its parent's thread id, session id and parent process,
+so a subagent that exported nothing would act as its parent. Writes need both exported, as before. The record holds
+the harness session id: another session's record (a crash left it) is ignored.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -20,32 +23,67 @@ import aos_models  # noqa: E402
 import aos_seats  # noqa: E402
 from merge_land_harness import _result  # noqa: E402
 from test_aos_tag_usage import _FAKE_GH  # noqa: E402
+from test_board import World, act  # noqa: E402
 
 AGENT = "co-1[pr-coordinator|opus:high]@box"
 # A child's thread id, in the form T3 gives it: `:` and `%` in it.
 CHILD = "thread:delegated-task:command%3Amcp%3Ax%3Adelegate-task%3A1234"
+SESSION = "sess-1"
+IDENTITY_VARS = ("AOS_AGENT", "AOS_SKILL", "T3CODE_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "AOS_RUNTIME")
 
 
-def env_of(thread: str | None, **extra: str) -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if k not in ("AOS_AGENT", "AOS_SKILL", "T3CODE_THREAD_ID")}
+def env_of(thread: str | None, session: str | None = SESSION, **extra: str) -> dict[str, str]:
+    """The environment of a Claude Code shell: this thread and session, nothing exported."""
+    env = {k: v for k, v in os.environ.items() if k not in IDENTITY_VARS}
+    env["AOS_RUNTIME"] = "claude"
     if thread:
         env["T3CODE_THREAD_ID"] = thread
+    if session:
+        env["CLAUDE_CODE_SESSION_ID"] = session
     env.update(extra)
     return env
 
 
-def seats(*args: str, thread: str | None = CHILD, **extra: str) -> subprocess.CompletedProcess:
-    return subprocess.run([str(SEATS), *args], capture_output=True, text=True, env=env_of(thread, **extra))
+def seats(*args: str, thread: str | None = CHILD, session: str | None = SESSION, **extra) -> subprocess.CompletedProcess:
+    return subprocess.run([str(SEATS), *args], capture_output=True, text=True, env=env_of(thread, session, **extra))
+
+
+def record(agent: str = AGENT, skill: str = "pr-coordinator", thread: str = CHILD, session: str = SESSION) -> None:
+    out = seats("identity", "set", agent, skill, thread=thread, session=session)
+    assert out.returncode == 0, out.stdout + out.stderr
+
+
+# --- the record ------------------------------------------------------------------------------------------------
 
 
 def test_a_seat_records_its_identity_once_and_reads_it_back():
     assert seats("identity").returncode == 1  # no record yet
     out = seats("identity", "set", AGENT, "pr-coordinator")
     assert (out.returncode, out.stdout.strip()) == (0, f"IDENTITY|set|skill=pr-coordinator|agent={AGENT}")
+    assert json.loads(aos_seats.identity_path(CHILD).read_text())["session"] == SESSION
     out = seats("identity")
     assert (out.returncode, out.stdout.strip()) == (0, f"IDENTITY|skill=pr-coordinator|agent={AGENT}")
-    # Another thread has no record: the record is per thread.
-    assert seats("identity", thread="other").returncode == 1
+    assert seats("identity", thread="other").returncode == 1  # the record is per thread
+
+
+def test_another_sessions_record_is_ignored_and_replaced():
+    # A crash left the record: a later session in the same thread must not inherit its role.
+    record()
+    assert seats("identity", session="sess-2").returncode == 1
+    env = env_of(CHILD, session="sess-2")
+    aos_seats.fill_identity(env)
+    assert "AOS_AGENT" not in env
+    # The new session records its own role over the stale one, with no --replace.
+    record("dir-1[pr-director|opus:high]@box", "pr-director", session="sess-2")
+    assert seats("identity", session="sess-2").stdout.strip() == (
+        "IDENTITY|skill=pr-director|agent=dir-1[pr-director|opus:high]@box")
+
+
+def test_with_no_session_id_there_is_no_record():
+    out = seats("identity", "set", AGENT, "pr-coordinator", session=None)
+    assert out.returncode == 1 and "no session id" in out.stdout
+    record()
+    assert seats("identity", session=None).returncode == 1
 
 
 def test_without_t3_there_is_no_record():
@@ -62,31 +100,27 @@ def test_a_bad_signature_or_skill_is_refused(agent, skill):
     assert seats("identity").returncode == 1
 
 
-def test_a_read_in_its_parents_thread_cannot_take_the_parents_identity():
-    assert seats("identity", "set", AGENT, "pr-coordinator").returncode == 0
+def test_a_read_in_its_parents_thread_cannot_take_the_parents_record():
+    record()
     out = seats("identity", "set", "rs-1[pr-review-subagent|opus:low]@box", "pr-review-subagent")
     assert out.returncode == 1 and "IDENTITY|refused|" in out.stdout
     assert "a subagent must export instead" in out.stdout and "--replace" not in out.stdout
     assert seats("identity").stdout.strip() == f"IDENTITY|skill=pr-coordinator|agent={AGENT}"
-    # The same role may record a new signature; --replace changes the role.
-    assert seats("identity", "set", "co-2[pr-coordinator|opus:high]@box", "pr-coordinator").returncode == 0
+    record("co-2[pr-coordinator|opus:high]@box")  # the same role may record a new signature
     director = "dir-1[pr-director|opus:high]@box"
     assert seats("identity", "set", director, "pr-director", "--replace").returncode == 0
     assert seats("identity").stdout.strip() == f"IDENTITY|skill=pr-director|agent={director}"
 
 
 def test_a_record_whose_signature_names_another_role_is_no_identity():
-    assert seats("identity", "set", AGENT, "pr-coordinator").returncode == 0
+    record()
     path = aos_seats.identity_path(CHILD)
     path.write_text(path.read_text().replace('"skill": "pr-coordinator"', '"skill": "pr-director"'))
     assert seats("identity").returncode == 1
-    env = env_of(CHILD)
-    aos_seats.fill_identity(env)
-    assert "AOS_AGENT" not in env and "AOS_SKILL" not in env
 
 
-def test_a_broken_record_is_an_instrument_read_and_fill_fails_open(monkeypatch):
-    assert seats("identity", "set", AGENT, "pr-coordinator").returncode == 0
+def test_a_broken_record_is_an_instrument_read_and_fill_fails_open():
+    record()
     aos_seats.identity_path(CHILD).write_text("{not json")
     assert seats("identity").returncode == 2
     env = env_of(CHILD)
@@ -100,7 +134,7 @@ def test_usage_is_exit_2():
 
 
 def test_fill_is_all_or_nothing_and_only_under_t3():
-    assert seats("identity", "set", AGENT, "pr-coordinator").returncode == 0
+    record()
     env = env_of(CHILD)
     aos_seats.fill_identity(env)
     assert (env["AOS_AGENT"], env["AOS_SKILL"]) == (AGENT, "pr-coordinator")
@@ -109,89 +143,103 @@ def test_fill_is_all_or_nothing_and_only_under_t3():
     env = env_of(CHILD, AOS_AGENT=mine)
     aos_seats.fill_identity(env)
     assert env["AOS_AGENT"] == mine and "AOS_SKILL" not in env
-    env = env_of(CHILD, AOS_SKILL="pr-review-subagent")
-    aos_seats.fill_identity(env)
-    assert env["AOS_SKILL"] == "pr-review-subagent" and "AOS_AGENT" not in env
     env = env_of(CHILD, AOS_T3="0")  # T3 off: no record is read, whatever the thread id says
     aos_seats.fill_identity(env)
     assert "AOS_AGENT" not in env
 
 
+# --- reads use the record ----------------------------------------------------------------------------------
+
+
 def test_pick_reads_its_own_model_from_the_record(monkeypatch):
-    assert seats("identity", "set", AGENT, "pr-coordinator").returncode == 0
-    monkeypatch.delenv("AOS_AGENT", raising=False)
-    monkeypatch.delenv("AOS_SKILL", raising=False)
-    monkeypatch.setenv("T3CODE_THREAD_ID", CHILD)
+    record()
+    for k, v in env_of(CHILD).items():
+        monkeypatch.setenv(k, v)
+    for k in ("AOS_AGENT", "AOS_SKILL"):
+        monkeypatch.delenv(k, raising=False)
     assert aos_models.self_model_from_env() == "opus"
     monkeypatch.setenv("AOS_SKILL", "pr-review-subagent")  # one exported: the record is not read
     assert aos_models.self_model_from_env() == ""
     monkeypatch.delenv("AOS_SKILL")
-    monkeypatch.setenv("AOS_T3", "0")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-2")  # another session's record
     assert aos_models.self_model_from_env() == ""
 
 
-def _tag(tmp_path: Path, thread: str | None) -> subprocess.CompletedProcess:
+# For World.run, which builds the rest of the environment: this thread and session, nothing exported.
+SEAT = {"AOS_RUNTIME": "claude", "T3CODE_THREAD_ID": CHILD, "CLAUDE_CODE_SESSION_ID": SESSION, "AOS_AGENT": "",
+        "AOS_SKILL": ""}
+
+
+@pytest.fixture
+def world(tmp_path):
+    w = World(tmp_path)
+    w.data["comments"]["500"] = [act(2, "register", agent="co-a", lane="a")]
+    return w
+
+
+def test_board_inbox_keys_its_cursor_by_the_recorded_signature(world):
+    record("co-a[pr-coordinator|m:e]@box", "pr-coordinator")
+    proc = world.run("inbox", "--lane", "a", env=SEAT)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert (world.home / "board" / "state-lane-a-co-a.json").exists()
+
+
+# --- writes never do ---------------------------------------------------------------------------------------
+
+
+def _tag(tmp_path: Path, action: str = "hold", **extra: str) -> subprocess.CompletedProcess:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     (bin_dir / "gh").write_text(_FAKE_GH)
     (bin_dir / "gh").chmod(0o755)
     body = tmp_path / "body.txt"
-    body.write_text("a hold\n")
-    env = env_of(thread, PATH=f"{bin_dir}:{os.environ['PATH']}", FAKE_GH_STORE=str(tmp_path / "posted"))
-    return subprocess.run(["bash", str(SCRIPTS / "aos-tag.sh"), "1", "hold", "--body-file", str(body)],
-                          env=env, capture_output=True, text=True, cwd=tmp_path)
-
-
-def test_aos_tag_signs_from_the_record_under_t3(tmp_path):
-    assert seats("identity", "set", AGENT, "pr-coordinator").returncode == 0
-    proc = _tag(tmp_path, CHILD)
-    assert proc.returncode == 0, proc.stderr
-    assert f"skill=pr-coordinator agent={AGENT}" in (tmp_path / "posted").read_text().splitlines()[0]
-
-
-def test_aos_tag_with_one_var_exported_reads_no_record(tmp_path):
-    assert seats("identity", "set", AGENT, "pr-coordinator").returncode == 0
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "gh").write_text(_FAKE_GH)
-    (bin_dir / "gh").chmod(0o755)
-    body = tmp_path / "body.txt"
-    body.write_text("a hold\n")
-    env = env_of(CHILD, PATH=f"{bin_dir}:{os.environ['PATH']}", FAKE_GH_STORE=str(tmp_path / "posted"),
-                 AOS_AGENT="rs-1[pr-review-subagent|opus:low]@box")  # fmt: skip
-    proc = subprocess.run(["bash", str(SCRIPTS / "aos-tag.sh"), "1", "hold", "--body-file", str(body)],
+    body.write_text("an act\n")
+    env = env_of(CHILD, PATH=f"{bin_dir}:{os.environ['PATH']}", FAKE_GH_STORE=str(tmp_path / "posted"), **extra)
+    lane = ["--lane", "a"] if action == "directive" else []
+    return subprocess.run(["bash", str(SCRIPTS / "aos-tag.sh"), "1", action, *lane, "--body-file", str(body)],
                           env=env, capture_output=True, text=True, cwd=tmp_path)  # fmt: skip
-    assert proc.returncode == 2 and "AOS_SKILL unset" in proc.stderr
-    assert not (tmp_path / "posted").exists()
 
 
-@pytest.mark.parametrize("thread", [None, "no-record"], ids=["no-t3", "t3-no-record"])
-def test_aos_tag_with_no_identity_fails_as_before(tmp_path, thread):
-    assert seats("identity", "set", AGENT, "pr-coordinator").returncode == 0  # another thread's record
-    proc = _tag(tmp_path, thread)
+@pytest.mark.parametrize("action", ["hold", "directive"])
+def test_aos_tag_refuses_with_no_export_even_with_a_record(tmp_path, action):
+    record()
+    proc = _tag(tmp_path, action)
     assert proc.returncode == 2 and "AOS_AGENT unset" in proc.stderr
     assert not (tmp_path / "posted").exists()
+    proc = _tag(tmp_path, action, AOS_AGENT=AGENT, AOS_SKILL="pr-coordinator")  # exported: it posts
+    assert proc.returncode == 0, proc.stderr
 
 
-def test_merge_land_reads_the_record_under_t3(land):
+def test_merge_land_refuses_with_no_export_even_with_a_record(land, monkeypatch):
+    monkeypatch.setenv("AOS_RUNTIME", "claude")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", SESSION)
+    record("m-1[pr-merger|test:x]@h", "pr-merger", thread="t-main")
     clear = (0, "GUARD|clear|T3 does not settle this project's threads on merge")
     proc, out, _, _ = land(t3=clear, identity_env=False)
     assert proc.returncode == 2 and "AOS_AGENT is not set" in _result(out), out
-    assert seats("identity", "set", "m-1[pr-merger|test:x]@h", "pr-merger", thread="t-main").returncode == 0
-    proc, out, _, handoff = land(t3=clear, identity_env=False)
-    assert proc.returncode == 0, out
-    assert "m-1[pr-merger|test:x]@h" in handoff.read_text()
 
 
-def _board(tmp_path: Path, thread: str | None) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, str(SCRIPTS / "board.py"), "main-red", "set", "--note", "x"],
-                          env=env_of(thread, AOS_BOARD_HOME=str(tmp_path), GH_REPO="acme/w"),
-                          capture_output=True, text=True, cwd=tmp_path)
+def test_board_writes_read_only_what_is_exported(world):
+    record("co-a[pr-coordinator|m:e]@box", "pr-coordinator")
+    bare = SEAT
+    # ack: the cursor of the exported signature, as before; none exported keys "anon", never the record's.
+    assert world.run("ack", "5", "--lane", "a", env=bare).stdout.strip() == "ACK|5"
+    assert not (world.home / "board" / "state-lane-a-co-a.json").exists()
+    assert (world.home / "board" / "state-lane-a-anon.json").exists()
+    # merge-turn: a subagent with no export cannot release its parent's turn.
+    holder = dict(bare, AOS_AGENT="co-a[pr-coordinator|m:e]@box", AOS_SKILL="pr-coordinator")
+    assert world.run("merge-turn", "take", "--lane", "a", "--prs", "20", env=holder).returncode == 0
+    proc = world.run("merge-turn", "release", "--lane", "a", env=bare)
+    assert proc.returncode == 1 and proc.stdout.startswith("MERGE-TURN|not-yours"), proc.stdout
+    # A take with no export is not the record's agent.
+    world.run("merge-turn", "release", "--lane", "a", env=holder)
+    assert world.run("merge-turn", "take", "--lane", "b", env=bare).returncode == 0
+    assert "agent=co-a" not in world.run("merge-turn", "show").stdout
 
 
-def test_board_reads_the_role_from_the_record_under_t3(tmp_path):
-    # `main-red set` is the director's alone: it reads AOS_SKILL.
-    assert seats("identity", "set", "dir-1[pr-director|opus:high]@box", "pr-director").returncode == 0
-    assert _board(tmp_path, None).stdout.startswith("REFUSED|")
-    proc = _board(tmp_path, CHILD)
-    assert proc.returncode == 0 and proc.stdout.startswith("MAIN-RED|set|agent=dir-1[pr-director"), proc.stdout
+def test_main_red_set_is_a_write_and_reads_no_record(tmp_path):
+    record("dir-1[pr-director|opus:high]@box", "pr-director")
+    proc = subprocess.run([sys.executable, str(SCRIPTS / "board.py"), "main-red", "set", "--note", "x"],
+                          env=env_of(CHILD, AOS_BOARD_HOME=str(tmp_path), GH_REPO="acme/w"),
+                          capture_output=True, text=True, cwd=tmp_path)  # fmt: skip
+    assert proc.stdout.startswith("REFUSED|"), proc.stdout

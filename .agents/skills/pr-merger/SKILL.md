@@ -22,8 +22,7 @@ read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 ## Setup
 
-1. Mint `<id>[pr-merger|<model>:<effort>]@<machine>` as `AOS_AGENT`, with `AOS_SKILL=pr-merger`
-   (pr-protocol, "Script lines", "Identity": under T3 record both once, else export both).
+1. Mint `<id>[pr-merger|<model>:<effort>]@<machine>` as `AOS_AGENT`; export `AOS_SKILL=pr-merger`.
 2. No monitor. One dispatch per batch, one return at the end.
 3. `git worktree list | head -1` must show `[main]`: the primary checkout stays on `main`, never a PR head. You write
    nothing there (pr-protocol, "The primary checkout"). Each tree you make, the version PR's too, is a worktree.

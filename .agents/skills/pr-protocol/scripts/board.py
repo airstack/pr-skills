@@ -66,8 +66,10 @@ is not "none". A command that refuses exits 1.
 `sweep` and `inbox` print `TIME|<UTC time>` first (#103): a seat reads the
 time there, and runs no `date`.
 
-Env: GH_REPO; AOS_AGENT (keys a coordinator's inbox state; under T3, AOS_AGENT
-and AOS_SKILL come from the thread's identity record when unset, #103); AOS_BOARD_HOME
+Env: GH_REPO; AOS_AGENT (keys a coordinator's inbox state). Under T3, `sweep`,
+`inbox` and `show` (reads) take both AOS_AGENT and AOS_SKILL from this session's
+identity record when both are unset (#103); every write (`ack`, `merge-turn`,
+`main-red`, ...) reads only what is exported; AOS_BOARD_HOME
 (the state directory; tests); AOS_PR_SWEEP_SH, AOS_COLLISION_SH (stubs);
 AOS_DIRECTOR_STALE_M (30), AOS_STALL_REVIEW_M (30), AOS_STALL_FLAG_M (45),
 AOS_QUEUE_LOW (2), AOS_MERGE_TURN_M (120), AOS_MERGE_TURN_GRACE_M (15),
@@ -464,6 +466,10 @@ def collision_matrix(busy_prs: list[dict], st: dict) -> str:
 def stamp_director() -> None:
     """The director touched the board: the watch may beat for it a while."""
     write_atomic(home() / "board" / "director-alive", iso(now()) + "\n")
+
+
+# The commands that write nothing to the forge or to shared seat state: only these read the identity record (#103).
+READS = {"sweep", "inbox", "show"}
 
 
 def time_line() -> None:
@@ -958,7 +964,8 @@ def main(argv: list[str]) -> int:
         "title": cmd_title,
         "watch": cmd_watch,
     }[args.cmd]
-    aos_seats.fill_identity()  # under T3, an unset AOS_AGENT or AOS_SKILL comes from the identity record (#103)
+    if args.cmd in READS:
+        aos_seats.fill_identity()  # a read may use this session's identity record; a write never does (#103)
     try:
         return fn(args)
     except Instrument as exc:
