@@ -19,7 +19,8 @@ dispositions and the log: `references/run.md`; {{AOS_DOC_PR_IMPROVE}} overrides.
 
 ## Before you start
 
-1. Mint your signature (pr-protocol, "Signatures"). Export `AOS_AGENT`, and `AOS_SKILL=pr-skills-improve`.
+1. Mint your signature (pr-protocol, "Signatures"). It is your `AOS_AGENT`, with `AOS_SKILL=pr-skills-improve`
+   (pr-protocol, "Script lines", "Identity": under T3 record both once, else export both).
 2. Read {{AOS_DOC_PR_IMPROVE}}, then `references/run.md`.
 3. `../pr-protocol/scripts/aos-reports.py last --kind improve`. A path: read it; the window starts at its `until`;
    skip its Declined targets unless new evidence came in. No path: the last 7 days.

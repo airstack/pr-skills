@@ -105,7 +105,24 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
   first action. `board.py title security --issue <n>` names its thread. (#91)
 - `models.md`: run `pick` with `AOS_AGENT` and `AOS_SKILL` exported, so a read on the own model gets
   `PICK|harness`. (#91)
+- `pr-sweep.sh` prints `TIME|<YYYY-MM-DDTHH:MM:SSZ>` first in each tick. A `--poll` tick prints it only with a line
+  after it. `board.py sweep` and `board.py inbox` print it first. The skills say: read the time there, do not call
+  `date`. (#103)
+- New: `aos_seats.py identity` and `aos_seats.py identity set <signature> <skill> [--replace]`, with `IDENTITY|set|`,
+  `IDENTITY|skill=<s>|agent=<a>`, `IDENTITY|none`, `IDENTITY|refused|` and `IDENTITY|error|` lines (exit 0, 1, 2).
+  Under T3, `aos-tag.sh`, `pr-merge-land.sh`, `aos-claim-issue.py`, `board.py`, `t3-thread.py`, `aos-reports.py` and
+  `aos-models.py pick` read an unset `AOS_AGENT` or `AOS_SKILL` from this thread's record. Without T3, nothing
+  changes. The skills write the record once under T3, and drop the export in each call. (#103)
+- The implementer, review owner, merger and review subagent rows of the Roles table add `OP|message-seat`: each child
+  role says not to send its last message again when the runtime gives it to the parent. (#103)
+- `compact_payback.py`: `TOTAL|…|no_data=<n>` counts the compactions with no turn after them in the window. (#103)
 
 ### Fixed
 
-- None in this tag.
+- `compact_payback.py` no longer stops with `IndexError` on a compaction with no turn after it (two compactions in a
+  row). A turn after `--until` no longer counts. (#103)
+- Seats no longer reload tools after a compaction: the compaction rule, the `OP|compact` runbook sections and the
+  seat hook's notice after a compaction say tools stay loaded. The hook's compact notice names the tool load only
+  before the session's first compaction. (#103)
+- Child seats no longer send their run-end report twice; the coordinator and the director end a turn with no tool
+  call on a child notice that needs no decision. (#103)

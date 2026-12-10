@@ -46,6 +46,9 @@ This section covers two acts: send a message to a seat, and read a seat.
 
 - **Send:** `SendMessage` to the seat's `agentId` from your handoff. A seat that finished resumes with the message.
   Its answer arrives as a new turn.
+- **A run end** (#103). When a subagent ends, its result reaches its parent. The result already carries its last
+  message. A subagent does not also send it with `SendMessage`: that wakes the parent twice for one event. It sends
+  during a run only for a question or a blocker that cannot wait.
 - **Read a seat** (is it alive, what did it last say): read the background agent's task notices and the result it
   returned. A seat with no done notice still runs. Never `SendMessage` to read a seat: a send wakes or resumes it.
 
@@ -77,6 +80,9 @@ Each failed wait costs a turn at full context (#72).
 
 This session cannot compact itself: a Claude Code session cannot send `/compact` to itself without T3. Write your handoff, end the turn, and go on:
 Claude Code compacts on its own near the context limit. After it, read your handoff first.
+
+Tools stay loaded after a compaction. Do not search for or load them again: no `ToolSearch` for a tool you loaded
+before it (#103).
 
 ## OP|discover
 

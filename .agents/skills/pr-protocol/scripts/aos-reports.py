@@ -51,6 +51,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import aos_env  # noqa: E402
+import aos_seats  # noqa: E402
 import aos_transcripts as tx  # noqa: E402
 
 KINDS = ("sessions", "analyze", "improve")
@@ -344,6 +345,7 @@ def main() -> int:
     la.add_argument("--kind", choices=KINDS, default="improve")
     la.add_argument("--field", help="print this front-matter key of the newest report, not its path")
     a = ap.parse_args()
+    aos_seats.fill_identity()  # under T3, an unset AOS_AGENT or AOS_SKILL comes from the identity record (#103)
     cfg = config()
     if a.cmd == "dir":
         print(kind_dir(cfg, a.kind) if a.kind else store(cfg))

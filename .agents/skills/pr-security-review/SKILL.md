@@ -16,8 +16,9 @@ description: >
 whole: pr-protocol's SKILL.md, `models.md` and your runbook. Scripts: `../pr-protocol/scripts/`.
 
 **Signature:** mint `sec-<YYYY-MM-DD>-<host>[pr-security-review|<model>:<effort>]@<machine>`, with the model and
-effort your brief names. Export it as `AOS_AGENT`, and `AOS_SKILL=pr-security-review`, in each shell call that
-posts or runs `aos-models.py pick`.
+effort your brief names. It is your `AOS_AGENT`, with `AOS_SKILL=pr-security-review`, for each shell call that
+posts or runs `aos-models.py pick` (pr-protocol, "Script lines", "Identity": under T3 record both once, else
+export both).
 
 A read-only review of the code at one pinned commit. It ends with:
 
@@ -41,6 +42,9 @@ The repo's facts (system, contract docs, reports, code search, slices, checklist
   The lead joins them and posts once.
 - **A director only when the brief names one.** Send a director a message (`OP|message-seat`) only when your brief
   names its thread. Else report to the owner in this chat.
+- **Run end** (#103). When the runtime gives your last message to your parent (a run-end notice or a subagent
+  result), do not also send it with `OP|message-seat`. Send during a run only for a question or a blocker that
+  cannot wait.
 - **A finding has a path:** attacker, what they send, what they get. No path: "checked and sound", or drop it.
 - **The docs are the contract** ({{AOS_DOC_PR_SECURITY}}, "Contract docs"). A promise the code breaks is a
   finding. An accepted residual written there is not, unless the code is weaker than the text.

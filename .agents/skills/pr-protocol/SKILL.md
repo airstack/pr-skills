@@ -38,11 +38,11 @@ signature is the identity.
 | director | `pr-director` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle`, `OP\|schedule` | `active-board.md`, `models.md` |
 | designer | `pr-designer` | `OP\|start-seat`, `OP\|message-seat`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `active-board.md` |
 | coordinator | `pr-coordinator` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|stop-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md`, `models.md` |
-| implementer | `pr-implementer` | `OP\|compact` | `tags.md` |
-| review owner | `pr-review-owner` | `OP\|start-read`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|settle` | `lifecycle.md`, `tags.md`, `models.md` |
+| implementer | `pr-implementer` | `OP\|message-seat`, `OP\|compact` | `tags.md` |
+| review owner | `pr-review-owner` | `OP\|start-read`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|settle` | `lifecycle.md`, `tags.md`, `models.md` |
 | security lead | `pr-security-review` | `OP\|start-read`, `OP\|message-seat` | `models.md` |
-| review subagent | `pr-review-subagent` | none | none |
-| merger | `pr-merger` | `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle` | none |
+| review subagent | `pr-review-subagent` | `OP\|message-seat` | none |
+| merger | `pr-merger` | `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle` | none |
 | issue seat | `pr-work-on-issue` | `OP\|start-seat`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md`, `models.md` |
 | repo setup | `pr-setup` | `OP\|link-pr` | `models.md` |
 | machine setup | `pr-setup-machine` | `OP\|discover`, `OP\|smoke-test` | `models.md` |
@@ -92,7 +92,9 @@ repo policy doc to read first ({{AOS_DOC_TESTING}} for a suite run). Your runboo
 
 - Never start a command with `sleep` (`sleep 60; gh pr checks`): the harness can block it, and each failed wait costs
   a turn at full context (#72). To wait for a condition, loop on the check: `until <check>; do sleep 5; done`.
-- Export each role variable (`AOS_AGENT`, `AOS_SKILL`) in every shell call that needs it: a post, `board.py`, `pick`.
+- **Identity** (#103). Under T3 (`t3=yes`), the scripts read your identity from the seat record. Write it once, after
+  you mint: `scripts/aos_seats.py identity set '<signature>' <skill>`. Do not export it in each call. Else (`t3=no`),
+  export each role variable (`AOS_AGENT`, `AOS_SKILL`) in every shell call that needs it: a post, `board.py`, `pick`.
 - A wrapper on `PATH` (a `uv` shim, a spinner) can print a carriage return on stderr ahead of a script's first line.
   Trim each line before you match it, and decide by the exit code where the script gives one.
 - `T3|…` lines print only under T3: do each, in order, as your runbook's opening part says.
@@ -102,7 +104,8 @@ repo policy doc to read first ({{AOS_DOC_TESTING}} for a suite run). Your runboo
 A seat compacts at a safe point after a seat notice (end of a wake, between steps; never mid-merge, mid-dispatch or
 mid-test-run), as your runbook says (#75). Repo rules: {{AOS_DOC_PR_SEATS}}, "Compaction". Write your handoff
 first; your skill's "Context" step may say to hand off instead. After it, do not load your skill again (#81): run
-`scripts/aos-read-protocol.py <role>` and read what it lists. No seat compacts another.
+`scripts/aos-read-protocol.py <role>` and read what it lists. Tools stay loaded after a compaction. Do not search for
+or load them again (#103). No seat compacts another.
 
 ## The PR plan
 
@@ -114,8 +117,7 @@ Review depth: <the review class, and its row in the depth table>
 ```
 
 1. The coordinator sets both from the batch's review class and the highest priority of its issues.
-   {{AOS_DOC_TESTING}}, "Test economy", gives the test plan. {{AOS_DOC_PR_REVIEW}}, "Review depth",
-   gives the row.
+   {{AOS_DOC_TESTING}}, "Test economy", gives the test plan. {{AOS_DOC_PR_REVIEW}}, "Review depth", gives the row.
 2. The implementer runs the test plan. The review owner reviews to the depth. Neither needs a per-PR instruction.
 3. When the batch changes (an issue added, a new class of file), the coordinator writes the lines again.
 4. A higher class or priority in the PR always wins over the lines. The seat that finds it says so on the
@@ -130,7 +132,7 @@ e.g. rev-b42[pr-review-owner|opus:medium]@jmac23-3
 ```
 
 Mint it as your role skill says; `<model>` is the id `pick` named, never a space or `]` (`references/models.md`). It
-records who posted and grants no authority. Export it as `AOS_AGENT`, and the skill as `AOS_SKILL`, in each shell call.
+records who posted and grants no authority. It is your `AOS_AGENT`, your skill your `AOS_SKILL` ("Script lines").
 
 ## Posting a tag
 
@@ -141,9 +143,8 @@ start (scripts miss body edits and review-thread replies).
 <!-- @aos action=<action> skill=<skill> agent=<signature> [head=<sha>] [ids=<id>,<id>] -->
 ```
 
-1. Post with `scripts/aos-tag.sh <pr> <action> --body-file <f>` (plus
-   `--head`, `--ids`, `--for`, `--lane`), never by hand. One action per
-   comment. The script appends your signature: do not write it in the body.
+1. Post with `scripts/aos-tag.sh <pr> <action> --body-file <f>` (plus `--head`, `--ids`, `--for`, `--lane`),
+   never by hand. One action per comment. The script appends your signature: do not write it in the body.
 2. Read the raw body back by comment id.
 3. Use `--body-file` for any comment with backticks or a tag.
 
@@ -174,13 +175,11 @@ Board actions: `references/active-board.md`.
 - **A BLOCKS verdict needs a `finding` tag** (on it or a sibling comment).
 - **`ids` are REST numeric ids** (`gh api .../issues/<n>/comments --jq
   '.[].id'`, or a thread watch's `id=`), never GraphQL node ids.
-- **Silence after signoff:** a tagged act after a live signoff refuses the
-  merge. `review-release` is exempt; `round-start` is not. The merger judges
-  untagged comments as notes.
+- **Silence after signoff:** a tagged act after a live signoff refuses the merge. `review-release` is exempt;
+  `round-start` is not. The merger judges untagged comments as notes.
 - **A conflict reopen says `conflicts with main`** verbatim, whatever the
   base (a wire token the sweep reads). Name the real base in another sentence.
-- **`<base>` is the PR's own `baseRefName`**, read per PR, never `main` from
-  memory.
+- **`<base>` is the PR's own `baseRefName`**, read per PR, never `main` from memory.
 
 ## Labels
 
@@ -195,7 +194,8 @@ Board actions: `references/active-board.md`.
 Append to the handoff file your role skill names: done, head, next step, open questions. A replacement seat
 reads the PR thread once and this file, then continues. One writer per file: only the seat holding its unit
 (a PR, a lane, an issue) writes to it, and no seat makes a file its skill does not name. Start each entry
-with a heading that names your signature and time.
+with a heading that names your signature and time. Do not call `date` for the time; read it from the script's
+line. `pr-sweep.sh`, `board.py sweep` and `board.py inbox` print `TIME|<UTC time>` first in each tick (#103).
 
 ## Deviation
 

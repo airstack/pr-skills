@@ -5,6 +5,10 @@
 # One line per open PR, pipe-delimited, stable field order:
 #   PR|<n>|<FLAG>|head_age_m=..|ready=..|signoff=..|suites=..|last_comment_m=..|hold=..|findings=..
 #
+# TIME|<YYYY-MM-DDTHH:MM:SSZ> comes first in each tick's output (#103): the
+# tick's UTC time, so a seat runs no `date`. A --poll tick that prints no
+# other line prints no TIME line either.
+#
 # `findings=` is the open finding ids, comma-joined, or `none` — so a BLOCKS
 # verdict is visible on the tick that carries it rather than on whatever flag
 # happens to make the seat run aos-status by hand. Whether a finding is still
@@ -129,7 +133,12 @@ MAX_PRS="${AOS_SWEEP_MAX_PRS:-50}"
 # makes the sweep ask the predicate instead of answering from the screen.
 COMMENT_WINDOW=40
 
-err() { echo "WATCH-ERROR $*"; }
+# The tick's UTC time (#103): one `TIME|<UTC time>` line before the tick's first line, so a seat reads the time
+# here and runs no `date`. A one-shot tick always prints it; a --poll tick only with a line after it.
+TIMED=""
+out_time() { [ -n "$TIMED" ] || { printf 'TIME|%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; TIMED=1; }; }
+out() { out_time; printf '%s\n' "$1"; }
+err() { out "WATCH-ERROR $*"; }
 
 REPO="${GH_REPO:-}"
 if [ -z "$REPO" ]; then
@@ -306,17 +315,19 @@ primary_tick() {
     *) line="WATCH-ERROR primary-dirty-failed rc=$rc ${line:-}" ;;
   esac
   if [ "$POLL" -eq 0 ]; then
-    [ -z "$line" ] || printf '%s\n' "$line"
+    [ -z "$line" ] || out "$line"
     return 0
   fi
   [ -r "$STATE.primary" ] && prev="$(cat "$STATE.primary")"
   [ "$line" = "$prev" ] && return 0
-  if [ -n "$line" ]; then printf '%s\n' "$line"; else printf 'PRIMARY|CLEAN\n'; fi
+  if [ -n "$line" ]; then out "$line"; else out 'PRIMARY|CLEAN'; fi
   printf '%s' "$line" > "$STATE.primary"
 }
 
 tick() {
   local raw rc=0
+  TIMED=""
+  [ "$POLL" -ne 0 ] || out_time
   primary_tick
   # gh's stderr stays out of the JSON: a gh can print a hint there on success. It is read only on a failure.
   raw="$(gh api graphql -F "owner=$OWNER" -F "repo=$NAME" -F "n=$MAX_PRS" \
@@ -432,7 +443,7 @@ tick() {
     local sig="$flag;$ready;$findings;$signoff;$suites;$oid;$lastc;$([ "$holdage" -ge 0 ] && echo h || echo -);$([ "$claimage" -ge 0 ] && echo c || echo -);$split"
 
     if [ "$POLL" -eq 0 ] || [ "$sig" != "$prev_sig" ]; then
-      printf '%s\n' "$line"
+      out "$line"
     fi
     newstate="$newstate$n	$signoff	$sig
 "

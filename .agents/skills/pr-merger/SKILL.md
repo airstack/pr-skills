@@ -22,7 +22,8 @@ read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 ## Setup
 
-1. Mint `<id>[pr-merger|<model>:<effort>]@<machine>` as `AOS_AGENT`; export `AOS_SKILL=pr-merger`.
+1. Mint `<id>[pr-merger|<model>:<effort>]@<machine>` as `AOS_AGENT`, with `AOS_SKILL=pr-merger`
+   (pr-protocol, "Script lines", "Identity": under T3 record both once, else export both).
 2. No monitor. One dispatch per batch, one return at the end.
 3. `git worktree list | head -1` must show `[main]`: the primary checkout stays on `main`, never a PR head. You write
    nothing there (pr-protocol, "The primary checkout"). Each tree you make, the version PR's too, is a worktree.
@@ -176,6 +177,10 @@ name it. A landed PR that changed `.agents/skills/pr-*`: follow the repo's sync 
 "Sync"). A tag bump (the lock's `tag` line moved, no `patch` line added) needs no sync issue. A STOP on a red gate:
 quote each failing test id from the gate output. Do `OP|settle` on your own thread last. End with nothing
 running.
+
+**Run end** (#103). When the runtime gives your last message to your parent (a run-end notice or a subagent
+result), do not also send it with `OP|message-seat`. Send during a run only for a question or a blocker that cannot
+wait.
 
 ## Context
 

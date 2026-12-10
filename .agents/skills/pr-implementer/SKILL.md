@@ -23,7 +23,8 @@ you read them whole since your last compaction. Scripts: `../pr-protocol/scripts
 
 ## Setup
 
-1. Mint `<id>[pr-implementer|<model>:<effort>]@<machine>` as `AOS_AGENT`; export `AOS_SKILL=pr-implementer`.
+1. Mint `<id>[pr-implementer|<model>:<effort>]@<machine>` as `AOS_AGENT`, with `AOS_SKILL=pr-implementer`
+   (pr-protocol, "Script lines", "Identity": under T3 record both once, else export both).
 2. Arm no monitor: a monitor holds your hand-back until it ends.
 3. One PR at a time.
 
@@ -111,6 +112,10 @@ After a seat notice (past `aos-compact-at`), compact in place (#71). The same se
 Stop at ready and at the end of every fix round, with nothing running. After the last push of every turn, run
 `git switch --detach`, so the next seat can check out the branch. Report one line: PR, head oid, state, each check's
 result line; plus one line per deviation (pr-protocol, Deviation).
+
+**Run end** (#103). When the runtime gives your last message to your parent (a run-end notice or a subagent
+result), do not also send it with `OP|message-seat`. Send during a run only for a question or a blocker that cannot
+wait.
 
 Never end a turn on a plan or a "next:" line (#84). Nobody reads it as a wake: no PR or push shows on the sweep,
 so the seat sits idle. End a turn only on one of these: a push, an opened or ready PR, a reported blocker

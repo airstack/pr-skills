@@ -22,7 +22,7 @@ def env(tmp_path: Path):
     cfg.write_text('AOS_REPORTS_DIR=".aos-pr-skills/state/reports"\nAOS_SESSION_REPORTS="pr-director pr-coordinator"\n')
     projects = tmp_path / "projects"
     e = {k: v for k, v in os.environ.items() if not k.startswith(("AOS_", "CLAUDE_CODE_SESSION", "T3CODE_THREAD"))}
-    e |= {"AOS_PR_SKILLS_ENV": str(cfg), "CLAUDE_PROJECTS_DIR": str(projects)}
+    e |= {"AOS_PR_SKILLS_ENV": str(cfg), "CLAUDE_PROJECTS_DIR": str(projects), "AOS_SEATS_DIR": str(tmp_path / "seats")}
 
     def run(*args: str, **extra: str) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=repo, env={**e, **extra},
@@ -50,6 +50,16 @@ def test_required_names_only_the_configured_roles(env):
     assert env("required", "--role", "pr-coordinator").returncode == 0
     assert env("required", "--role", "pr-implementer").returncode == 1
     assert env("required", AOS_SKILL="pr-director").returncode == 0
+
+
+def test_required_reads_the_role_from_the_identity_record_under_t3(env, tmp_path):
+    # #103: no AOS_SKILL exported under T3: the thread's identity record names the role.
+    assert env("required", T3CODE_THREAD_ID="thr-1").returncode == 1
+    seats = SCRIPT.parent / "aos_seats.py"
+    subprocess.run([sys.executable, str(seats), "identity", "set", "c1[pr-coordinator|m:e]@b", "pr-coordinator"],
+                   check=True, env={**os.environ, "T3CODE_THREAD_ID": "thr-1", "AOS_SEATS_DIR": str(tmp_path / "seats")})
+    assert env("required", T3CODE_THREAD_ID="thr-1").returncode == 0
+    assert env("required").returncode == 1  # no T3: no record is read
 
 
 def test_new_fills_ids_and_transcript_numbers_once_per_message(env):

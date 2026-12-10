@@ -85,6 +85,7 @@ def test_normalize_strips_clocks_and_counts():
     assert n("COLLIDE|20|21|x|lanes=a,b|files=3,4") == "COLLIDE|20|21"
     assert n("FLAG|20|READY|lane=a|flag_age_m=3") is None
     assert n("MARK|9") is None
+    assert n("TIME|2026-11-13T22:00:00Z") is None  # the sweep's clock (#103) never wakes the watch
     assert n("  body text") is None
 
 

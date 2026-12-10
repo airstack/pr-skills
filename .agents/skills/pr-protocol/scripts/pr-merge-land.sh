@@ -538,6 +538,7 @@ if [ -n "$PREFLIGHT" ]; then
 fi
 # A known red is read from the gate log (#63): with no gate there is nothing to read.
 [ "${#KNOWN[@]}" -eq 0 ] || [ "${#GATES[@]}" -gt 0 ] || misinvoked "--known-red needs --gate: it reads the gate's log"
+aos_identity  # under T3, an unset AOS_AGENT or AOS_SKILL comes from the thread's identity record (#103)
 [ -n "${AOS_AGENT:-}" ] || misinvoked "AOS_AGENT is not set"
 [ -n "${AOS_SKILL:-}" ] || instrument "AOS_SKILL is not set"
 command -v gh >/dev/null || instrument "gh not on PATH"

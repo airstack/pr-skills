@@ -315,6 +315,22 @@ def test_done_refuses_a_reporting_role_with_no_session_report(t3, tmp_path, monk
     assert r.stdout.startswith("REPORT|missing|pr-coordinator|") and "T3|" not in r.stdout
 
 
+def test_done_reads_the_role_from_the_identity_record(t3, tmp_path, monkeypatch):
+    # #103: with no AOS_SKILL exported, done reads the role from the thread's identity record.
+    t3.thread("t-main")
+    monkeypatch.delenv("AOS_SKILL", raising=False)
+    monkeypatch.delenv("AOS_AGENT", raising=False)
+    monkeypatch.setenv("AOS_REPORTS_DIR", str(tmp_path / "reports"))
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    monkeypatch.setenv("T3CODE_THREAD_ID", "t-main")
+    scripts = SCRIPT.parent
+    assert subprocess.run([sys.executable, str(scripts / "aos_seats.py"), "identity", "set",
+                           "co-1[pr-coordinator|opus:high]@box", "pr-coordinator"]).returncode == 0
+    r = t3.run("done", "merged", AOS_SESSION_REPORTS="pr-coordinator", AOS_DONE_SETTLE="yes")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert r.stdout.startswith("REPORT|missing|pr-coordinator|")
+
+
 def test_done_names_an_unfinished_report_and_what_it_lacks(t3, tmp_path, monkeypatch):
     t3.thread("t-main")
     monkeypatch.setenv("AOS_SKILL", "pr-coordinator")

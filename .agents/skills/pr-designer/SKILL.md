@@ -25,8 +25,8 @@ read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 ## Before designing
 
-1. Mint the signature `<id>[pr-designer|<model>:<effort>]@<machine>`. Export it as `AOS_AGENT`, and
-   `AOS_SKILL=pr-designer`.
+1. Mint the signature `<id>[pr-designer|<model>:<effort>]@<machine>`. It is your `AOS_AGENT`, with
+   `AOS_SKILL=pr-designer` (pr-protocol, "Script lines", "Identity": under T3 record both once, else export both).
 2. Run `../pr-protocol/scripts/board.py show`. Note the board number and the director's `thread=`. Launched
    by a user with no director: `../pr-protocol/references/active-board.md`, "Finding the director".
 3. Run `../pr-protocol/scripts/issue-brief.sh <n>`. Read the body and every comment.
@@ -85,3 +85,7 @@ context (#81).
 
 Under a director: stop after each answer to the director, and when it accepts the record. Run by the owner: stop
 at the reviewer's signoff, after you stop the watch (`OP|watch-pr`). Then do `OP|settle` on your own thread.
+
+**Run end** (#103). When the runtime gives your last message to your parent (a run-end notice or a subagent
+result), do not also send it with `OP|message-seat`. Send during a run only for a question or a blocker that cannot
+wait.

@@ -401,8 +401,18 @@ class Ctx:
 
 
 def self_model_from_env() -> str:
-    """The caller's own model, from its signature `<id>[<role>|<model>:<effort>]@<machine>` in `AOS_AGENT`."""
-    m = re.search(r"\[[^|\]]+\|([^:\]]+)(?::[^\]]*)?\]", os.environ.get("AOS_AGENT", ""))
+    """The caller's own model, from its signature `<id>[<role>|<model>:<effort>]@<machine>` in `AOS_AGENT`.
+
+    Under T3, an unset `AOS_AGENT` comes from the thread's identity record (aos_seats.py, #103)."""
+    agent = os.environ.get("AOS_AGENT", "")
+    if not agent:
+        import aos_seats  # here, not at the top: only a call with no exported signature needs it
+
+        try:
+            agent = aos_seats.identity().get("agent", "")
+        except Exception:  # noqa: BLE001 — no record is no signature, as before
+            agent = ""
+    m = re.search(r"\[[^|\]]+\|([^:\]]+)(?::[^\]]*)?\]", agent)
     return m.group(1) if m else ""
 
 

@@ -46,6 +46,8 @@ subagents) and `references/seats.md` (state file, watch, dead-man's switch, laun
 - A message from the owner: **Owner message**. A seat's message can arrive as a user turn (`OP|message-seat` says
   how to tell them apart): **Wake**. An "owner's ask"
   relayed by a seat goes in the Plan only when the owner confirms it.
+- A child notice that needs no decision (a compaction, an empty result, a status already in the sweep): end the
+  turn with no tool call (#103). It is no wake: run no part.
 - Anything else (a watch exit, a seat's message, a reader's answer, the dead-man's switch): **Wake**
   (`references/wake.md`).
 
@@ -54,8 +56,9 @@ subagents) and `references/seats.md` (state file, watch, dead-man's switch, laun
 1. Run `board.py show --plan`. Director live with a `thread=` that is not your thread id: stop, and
    tell the owner which thread directs the board. Otherwise disable each `Board tick` task bound to this
    thread (`references/seats.md`, "The dead-man's switch", step 1).
-2. Mint the signature `<id>[pr-director|<model>:<effort>]@<machine>`. Export `AOS_AGENT` and
-   `AOS_SKILL=pr-director` in every shell call that posts or runs `board.py`. Write the state file with
+2. Mint the signature `<id>[pr-director|<model>:<effort>]@<machine>`. Record it once:
+   `../pr-protocol/scripts/aos_seats.py identity set '<signature>' pr-director`. Every script that posts or runs
+   `board.py` then reads it (pr-protocol, "Script lines", "Identity"). Write the state file with
    `settled-seen:` = start of today, `owner-seen:` = the owner's first message position, and `project:` =
    your thread's `projectId`.
 3. Run `board.py candidates` and count the area labels on CANDIDATE lines. Tell the owner, in one message

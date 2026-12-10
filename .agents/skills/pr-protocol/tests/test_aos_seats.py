@@ -326,6 +326,19 @@ def test_session_compact_says_not_to_load_the_skill_again(env, role):
     assert "Do not load your skill again" in notice(hook("session-compact", seat(env, 10, role)))
 
 
+def test_after_a_compaction_no_notice_says_to_load_a_tool(env):
+    # #103: tools stay loaded after a compaction. The first compact notice may name the tool load; the
+    # compaction's own notice, and every compact notice after it, do not.
+    base = seat(env, 1200)
+    assert "ToolSearch" in notice(hook("stop", base))
+    write_lines(Path(base["transcript_path"]), [compact(300)], mode="a")
+    text = notice(hook("session-compact", base))
+    assert "Tools stay loaded after a compaction: do not search for or load them again." in text
+    write_lines(Path(base["transcript_path"]), [turn("b", 1200)], mode="a")
+    text = notice(hook("stop", base))
+    assert "compact point" in text and "ToolSearch" not in text and "t3_thread_send" in text
+
+
 def test_after_a_compaction_the_notice_starts_over(env):
     base = seat(env, 1600)
     assert hook("stop", {**base, "stop_hook_active": True}).stdout == ""  # the loop guard: a max notice repeats

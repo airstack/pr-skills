@@ -23,8 +23,8 @@ you read them whole since your last compaction. Scripts: `../pr-protocol/scripts
 
 ## Setup
 
-1. Mint `rev-<pr>-<host>[pr-review-owner|<model>:<effort>]@<machine>` as `AOS_AGENT`; export
-   `AOS_SKILL=pr-review-owner`.
+1. Mint `rev-<pr>-<host>[pr-review-owner|<model>:<effort>]@<machine>` as `AOS_AGENT`, with
+   `AOS_SKILL=pr-review-owner` (pr-protocol, "Script lines", "Identity": under T3 record both once, else export both).
 2. No monitor. A child that returns after your turn ends reports to the top-level session, so stay in your turn
    after a dispatch (`OP|wait`): `i=0; until [ $i -ge 24 ]; do sleep 5; i=$((i+1)); done`, repeated until every reader returns.
    A read whose answer arrives as a wake (your runbook's `OP|start-read` says so): end your turn instead.
@@ -173,6 +173,10 @@ the primary checkout, never `--force`. A dirty tree or unpushed commits: keep it
 
 Report ONE line to your dispatcher: PR, verdict, head, rounds used vs prescoped; plus one line per deviation,
 roadblock and held issue candidate. Do `OP|settle` on your own thread last.
+
+**Run end** (#103). When the runtime gives your last message to your parent (a run-end notice or a subagent
+result), do not also send it with `OP|message-seat`. Send during a run only for a question or a blocker that cannot
+wait.
 
 ## Handoff
 

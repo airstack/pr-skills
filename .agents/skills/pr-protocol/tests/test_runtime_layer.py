@@ -435,10 +435,12 @@ def test_each_review_read_has_its_own_tree():
 
 def test_pick_runs_with_the_signature_exported():
     # `pick` reads the own model from AOS_AGENT; without it a read under T3 never gets PICK|harness.
+    # #103: under T3, `pick` reads the identity record instead (test_seat_identity.py).
     rule = " ".join((PROTOCOL / "references" / "models.md").read_text(encoding="utf-8").split())
-    assert "Run `pick` with `AOS_AGENT` and `AOS_SKILL` exported" in rule
-    core = (PROTOCOL / "SKILL.md").read_text(encoding="utf-8")
-    assert re.search(r"Export each role variable .*`pick`", core)
+    assert "else run `pick` with `AOS_AGENT` and `AOS_SKILL` exported" in rule
+    core = " ".join((PROTOCOL / "SKILL.md").read_text(encoding="utf-8").split())
+    assert ("Else (`t3=no`), export each role variable (`AOS_AGENT`, `AOS_SKILL`) in every shell call that needs it: "
+            "a post, `board.py`, `pick`.") in core  # fmt: skip
 
 
 @pytest.mark.parametrize("role", CALLERS)

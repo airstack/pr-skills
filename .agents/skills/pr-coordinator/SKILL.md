@@ -30,8 +30,8 @@ this session. Say so at start. Start implementers as background subagents, at mo
 
 ## Setup
 
-1. Mint signature `<id>[pr-coordinator|<model>:<effort>]@<machine>`. Export it as `AOS_AGENT`, and
-   `AOS_SKILL=pr-coordinator`.
+1. Mint signature `<id>[pr-coordinator|<model>:<effort>]@<machine>`. It is your `AOS_AGENT`, with
+   `AOS_SKILL=pr-coordinator` (pr-protocol, "Script lines", "Identity": under T3 record both once, else export both).
 2. Arm ONE monitor: `../pr-protocol/scripts/pr-sweep.sh --poll 300`, with `OP|background`, armed and re-armed as
    that section says. Read its output file on every wake. To wait on it, or on any background task: `OP|wait`. When it ended on
    a `WATCH-ERROR` line, fix the cause first, then arm it.
@@ -92,6 +92,9 @@ area, never a signed-off one. When a follow-up joins an open PR, write its plan 
 ## Stage 2: Route on sweep flags
 
 Act ONLY on flags.
+
+A child notice that needs no decision (a compaction, an empty result, a status already in the sweep): end the turn
+with no tool call (#103).
 
 | flag | action |
 | :--- | :--- |

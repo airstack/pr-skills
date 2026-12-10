@@ -34,7 +34,8 @@ finished session report names this session or thread (aos-reports.py has),
 it prints `REPORT|missing`, or `REPORT|unfinished` with the path and its
 problems for a report that `check` refuses, and exits 1 with nothing else
 printed: a settled thread cannot write its report. `--no-report` skips that check, for one case only:
-the owner said to skip this report. With no `AOS_SKILL`, there is no role
+the owner said to skip this report. An unset `AOS_SKILL` comes from the
+thread's identity record (aos_seats.py, #103). With neither, there is no role
 to check: spell it on the call (`AOS_SKILL=pr-coordinator t3-thread.py done`). Then it prints
 `DONE|<status>`, then runs the `AOS_DONE_PRUNE` command (unset: `AOS_PRUNE_WORKTREES_CMD`) when set (one
 `PRUNE|<fields>` line: the fields of its last `PRUNE-WORKTREES|` line, the
@@ -71,6 +72,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import aos_env  # noqa: E402
 import aos_runtime  # noqa: E402
+import aos_seats  # noqa: E402
 
 DONE_PREFIX = "✅ "
 
@@ -285,6 +287,7 @@ def main() -> int:
     own = aos_runtime.thread_id()
     if not own:
         return 0
+    aos_seats.fill_identity()  # an unset AOS_SKILL comes from the thread's identity record (#103)
     cfg = config()
     try:
         if args.cmd == "unpinned":
