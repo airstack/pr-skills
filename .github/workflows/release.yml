@@ -1,7 +1,8 @@
 name: release
 
-# A pushed v* tag gets a GitHub release page. The tag message is the release
-# note (AGENTS.md); the page adds the commits since the previous v* tag.
+# A pushed v* tag gets a GitHub release page. The tag's CHANGELOG.md section is the
+# release note (AGENTS.md, #88); the page adds the commits since the previous v* tag.
+# The job fails when the tag has no CHANGELOG.md section.
 on:
   push:
     tags: ['v*']
@@ -19,7 +20,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Fetch the annotated tags
-        # checkout can leave the pushed tag lightweight; the notes need its message.
+        # checkout can leave the pushed tag lightweight; the notes check it is annotated.
         run: git fetch --force --tags origin
       - name: Create the release
         env:
