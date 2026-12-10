@@ -319,10 +319,46 @@ def test_no_machine_file_gives_pick_self(fx):
     assert lines[0] == "PICK|self|kind=seat|effort=medium" and "run /pr-setup-machine" in lines[1]
 
 
-def test_no_config_at_all_gives_pick_self_quietly(tmp_path):
+def test_no_config_at_all_on_an_unknown_harness_gives_pick_self_quietly(tmp_path):
     root = repo(tmp_path / "r")
-    out = run(MODELS, root, tmp_path / "s", "pick", "review-reader")
+    out = run(MODELS, root, tmp_path / "s", "pick", "review-reader", harness="unknown")
     assert (out.returncode, out.stdout) == (0, "PICK|self|kind=read|effort=medium\n")
+
+
+# With no machine file, @top is the shipped catalog's top-tier models of the harness's home vendor (#91).
+
+
+@pytest.mark.parametrize("t3", [True, False], ids=["t3", "no-t3"])
+@pytest.mark.parametrize("role", ["security-slice", "council"])
+def test_no_config_at_all_gives_a_need_all_read_every_home_top_model(tmp_path, role, t3):
+    root = repo(tmp_path / "r")
+    out = run(MODELS, root, tmp_path / "s", "pick", role, harness="claude", t3=t3)
+    assert out.returncode == 0 and out.stdout.splitlines() == [
+        "PICK|harness|kind=read|model=claude-fable-5-2|effort=high|slug=claude-fable-5-2",
+        "PICK|harness|kind=read|model=claude-opus-5-5|effort=high|slug=claude-opus-5-5",
+    ]
+    # The own model, when the signature names it, is PICK|self; the others stay on the harness.
+    out = run(MODELS, root, tmp_path / "s", "pick", role, harness="claude", t3=t3, agent=OWN_OPUS)
+    assert out.stdout.splitlines() == ["PICK|self|kind=read|effort=high",
+                                       "PICK|harness|kind=read|model=claude-fable-5-2|effort=high|slug=claude-fable-5-2"]
+
+
+def test_no_config_at_all_gives_a_need_first_read_the_own_model_first(tmp_path):
+    root = repo(tmp_path / "r")
+    out = run(MODELS, root, tmp_path / "s", "pick", "review-reader", agent=OWN_OPUS)
+    assert out.stdout == "PICK|self|kind=read|effort=medium\n"
+    out = run(MODELS, root, tmp_path / "s", "pick", "review-reader")
+    assert out.stdout == "PICK|harness|kind=read|model=claude-fable-5-2|effort=medium|slug=claude-fable-5-2\n"
+
+
+@pytest.mark.parametrize("t3", [True, False], ids=["t3", "no-t3"])
+def test_no_machine_file_keeps_pick_self_for_a_seat_and_a_named_model(tmp_path, t3):
+    root = repo(tmp_path / "r")
+    out = run(MODELS, root, tmp_path / "s", "pick", "review-owner", harness="claude", t3=t3)
+    assert out.stdout == "PICK|self|kind=seat|effort=medium\n"  # a seat never gets PICK|harness here
+    write(root, "config.json", POLICY)  # security-slice names its models: rule 5, PICK|self with a note
+    lines = run(MODELS, root, tmp_path / "s", "pick", "security-slice", harness="claude", t3=t3).stdout.splitlines()
+    assert lines[0] == "PICK|self|kind=read|effort=high" and "run /pr-setup-machine" in lines[1]
 
 
 @pytest.mark.parametrize("text", ["{not json", '{"schema": 9, "roles": {}}', '{"roles": {}}', "[]",

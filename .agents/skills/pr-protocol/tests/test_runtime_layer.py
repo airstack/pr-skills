@@ -326,6 +326,15 @@ def test_pick_matrix(checks, role, harness, t3, check):
     assert all(f"|kind={kind}|" in ln for ln in lines if ln.startswith("PICK|"))
     if kind == "seat" and t3:
         assert not any(ln.startswith("PICK|harness|") for ln in lines), lines
+    # No files at all: @top is the home vendor's catalog top models (#91). On Claude Code a need-all read runs on two
+    # models (the own one as PICK|self); a harness whose vendor has no shipped top model keeps one PICK|self.
+    if check == "missing-policy" and role == "security-slice":
+        picks = [ln for ln in lines if ln.startswith("PICK|")]
+        if harness == "claude":
+            assert picks == ["PICK|self|kind=read|effort=high",
+                             "PICK|harness|kind=read|model=claude-fable-5-2|effort=high|slug=claude-fable-5-2"], picks
+        else:
+            assert picks == ["PICK|self|kind=read|effort=high"], picks
 
 
 # --- reads through `pick` (#91) -------------------------------------------------------------------------------
