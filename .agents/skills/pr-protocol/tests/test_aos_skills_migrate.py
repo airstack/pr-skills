@@ -129,14 +129,44 @@ def test_a_repo_with_its_own_aos_dir_line_is_not_pinned(origin, tmp_path):
     assert aos_env.aos_dir(wt) == a.resolve() / "var" / "fleet"
 
 
-def test_a_repo_that_does_not_ignore_aos_is_not_pinned(origin, tmp_path):
-    old_layout(origin, tmp_path, env_committed=True)
+def self_ignoring_state(a: Path) -> None:
+    """A normal v0.1.x install: no `.aos/` line in the root `.gitignore`. The scripts wrote `*` to `.aos/.gitignore`."""
+    put(a / ".aos" / ".gitignore", "*\n")
+    put(a / ".aos" / "fleet" / "seats" / "s1.json", "{}\n")
+
+
+def test_an_old_layout_with_a_self_ignoring_aos_is_pinned(origin, tmp_path):
+    # Review of #94 (blocker): the pin follows the old layout, not a root .gitignore line.
+    a = clone(origin, tmp_path / "a")
+    put(a / ".gitignore", "__pycache__/\n")
+    put(a / OLD_ENV, 'AOS_BASE_BRANCH="main"\n')
+    put(a / OLD_LOCK, LOCK_TEXT)
+    git(a, "add", "-A")
+    git(a, "commit", "-q", "-m", "v0.1.x layout, no .aos line")
+    self_ignoring_state(a)
+    git(a, "worktree", "add", "-q", "-b", "update", str(tmp_path / "a-update"))
     wt = tmp_path / "a-update"
-    put(wt / ".gitignore", "__pycache__/\n")
-    git(wt, "commit", "-q", "-am", "no .aos line")
-    p = migrate(wt, "--repo")
-    assert p.returncode == 0 and "pinned" not in p.stdout, p.stdout
-    assert "AOS_DIR" not in (wt / ENV).read_text()
+    before = ignored(a)
+    p = migrate(wt)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert lines(p) == [f"MIGRATE|applied|{ID}|repo|moved {OLD_ENV} to {ENV}; moved {OLD_LOCK} to {LOCK}; "
+                        f'wrote {GITIGNORE}; pinned AOS_DIR=".aos"']  # fmt: skip
+    assert aos_env.aos_dir(wt) == a.resolve() / ".aos"
+    assert ignored(a) == before and git(a, "status", "--porcelain") == ""
+    assert migrate(wt).stdout.strip() == "MIGRATE|none"
+
+
+def test_a_gitignored_env_with_a_self_ignoring_aos_is_pinned_in_the_copy(origin, tmp_path):
+    a = clone(origin, tmp_path / "a")
+    put(a / ".gitignore", f"{OLD_ENV}\n")
+    put(a / OLD_LOCK, LOCK_TEXT)
+    git(a, "add", "-A")
+    git(a, "commit", "-q", "-m", "v0.1.x layout, env ignored, no .aos line")
+    put(a / OLD_ENV, 'AOS_BASE_BRANCH="main"\n')
+    self_ignoring_state(a)
+    p = migrate(a, "--machine")
+    assert lines(p) == [f'MIGRATE|applied|{ID}|machine|copied {OLD_ENV} to {ENV}; pinned AOS_DIR=".aos"'], p.stdout
+    assert aos_env.aos_dir(a) == a.resolve() / ".aos"
 
 
 def test_a_fresh_install_only_gets_the_gitignore(origin, tmp_path):

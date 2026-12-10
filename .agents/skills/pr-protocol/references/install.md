@@ -103,19 +103,20 @@ After a teammate pulls an update, they run `aos-skills-migrate.py --machine` onc
 
 1. Repo part: it moves each committed root file to `.aos-pr-skills/config/` (`git mv`) and writes
    `.aos-pr-skills/.gitignore`. When the root `.gitignore` ignores the old env or lock file, the new `.gitignore`
-   ignores it at its new path too. When the root `.gitignore` names `.aos/` and the committed env file has no
-   `AOS_DIR` line, it adds `AOS_DIR=".aos"`. Running seats keep their state. A file that `AOS_PR_SKILLS_ENV` or
+   ignores it at its new path too. When the repo has the old layout (a root env or lock file in the index or in
+   `HEAD`) and the committed env file has no `AOS_DIR` line, it adds `AOS_DIR=".aos"`. Running seats keep their
+   state. A fresh install gets no pin. A file that `AOS_PR_SKILLS_ENV` or
    `AOS_SKILLS_LOCK` names stays where it is, unless the setting names the old default path: then the file moves
    and an `AOS_SKILLS_LOCK` line goes.
 2. Machine part: when the primary checkout has a root env or lock file that git does not track, it copies that file
-   to `.aos-pr-skills/config/`. The env copy gets the same `AOS_DIR` pin. The old file stays: seats on old branches
+   to `.aos-pr-skills/config/`. If the env copy has no `AOS_DIR` line, it adds `AOS_DIR=".aos"`. The old file stays: seats on old branches
    still read it.
 3. It leaves the root `.gitignore` as it is, and it never moves `.aos/`. Later, by hand: move the state by a change
    to `AOS_DIR` while no watch runs. Then remove the old root `.gitignore` lines once no old file is left.
 
-"Names" means a whole line of the root `.gitignore`, with or without a leading `/` or a trailing `/`: `.aos`,
-`/.aos`, `.aos/`, `/.aos/` (the same for the env and lock file names). A glob, a comment after the name, or a line
-in another ignore file does not count.
+For the `.gitignore` addition in step 1, the root `.gitignore` ignores an old file when it has a whole line with
+the file name, with or without a leading `/`: `.aos-pr-skills.env`, `/.aos-pr-skills.env` (the same for the lock).
+A glob, a comment after the name, or a line in another ignore file does not count.
 
 ## Make local edits
 
