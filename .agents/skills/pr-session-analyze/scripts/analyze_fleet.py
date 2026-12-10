@@ -158,7 +158,8 @@ def scan(args) -> dict | None:
         if not s.turns:
             continue
         meta = tx.read_meta(sp)
-        s.agent_type, s.description = meta.get("agentType", ""), meta.get("description", "")
+        # A subagent with no meta is still a subagent (pr-report reads it the same way).
+        s.agent_type, s.description = meta.get("agentType") or "subagent", meta.get("description", "")
         subs.append(pack(s, root, heavy, wt, s.role(role)))
     if not st.turns and not subs:
         return None

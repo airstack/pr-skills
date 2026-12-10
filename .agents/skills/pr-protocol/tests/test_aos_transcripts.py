@@ -59,8 +59,17 @@ def test_a_launch_prompt_names_the_role_when_no_skill_loads(tmp_path: Path):
                          ("Act as the implementer (pr-implementer skill).", "pr-implementer"),
                          ("Read `/tmp/briefs/brief-pr-designer-40.md` and follow it.", "pr-designer"),
                          ("p1[probe|sonnet]: find why CI fails", tx.RESEARCH),
-                         ("Run (pr-status skill), then report.", tx.OTHER)):  # a utility skill sets no role
+                         ("Run (pr-status skill), then report.", tx.OTHER),  # a utility skill sets no role
+                         ("read brief-reprobe-fix.md and follow it", tx.OTHER)):  # fmt: skip
         assert tx.pick_role(prompt=prompt) == role, prompt
+    # A seat brief opens with `Use the <role> skill.` (pr-protocol SKILL.md, "Seat briefs").
+    brief = ("Use the pr-merger skill.\nYour first action: .agents/skills/pr-protocol/scripts/aos-read-protocol.py "
+             "pr-merger --launched-by pr-director")  # fmt: skip
+    assert tx.pick_role(prompt=brief, title="x7") == "pr-merger"
+    # A role named past the head of the prompt is someone else's: never a Director by a mention.
+    later = "Land PR 12.\nCheck CI.\nReport back.\nYour director is d1[pr-director|opus:high]@m (pr-director skill)."
+    assert tx.pick_role(prompt=later) == tx.OTHER
+    assert tx.pick_role(prompt="Use the pr-implementer skill. Your director is d1[pr-director|opus].") == "pr-implementer"
 
 
 def test_titles_are_the_last_fallback_and_never_make_a_director():
@@ -69,7 +78,8 @@ def test_titles_are_the_last_fallback_and_never_make_a_director():
                         ("secrev 5", "pr-security-review"), ("PR 9 security round", "pr-security-review"),
                         ("probe ci", tx.RESEARCH), ("dbg-x", tx.RESEARCH), ("check-docs", tx.RESEARCH),
                         ("PR Coordinator: Lane: Dev", "pr-coordinator"), ("PR Director", tx.OTHER),
-                        ("cG1 cause", tx.OTHER)):  # fmt: skip
+                        ("cG1 cause", tx.OTHER), ("diagram fixes", tx.OTHER), ("m1-mac setup", tx.OTHER),
+                        ("i12-notes", tx.OTHER)):  # fmt: skip
         assert tx.pick_role(title=title) == role, title
     # A skill load or the prompt goes before the title.
     assert tx.pick_role(["pr-status", "pr-merger"], prompt="AOS_SKILL=pr-implementer", title="rev 1") == "pr-merger"

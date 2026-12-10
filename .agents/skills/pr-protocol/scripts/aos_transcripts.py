@@ -49,8 +49,13 @@ RESEARCH, PLAN = "probe", "plan"
 # A parent with one of these roles (or none) does fleet work: its subagents get a role by their own dispatch.
 FLEET_ROLES = frozenset({"pr-coordinator", "pr-director"})
 OTHER = "other"
-# A top-level session's launch prompt names its role (pr-protocol launch recipes; delegate_task briefs).
+# A top-level session's launch prompt names its role in its first lines (PROMPT_HEAD_LINES): a seat brief opens with
+# `Use the <role> skill.` (pr-protocol SKILL.md, "Seat briefs"). Only the head: a role named further down (the
+# seat's director, a lane's coordinator) is someone else's, and a Director must never come from a mention (#98).
+PROMPT_HEAD_LINES = 3
 PROMPT_ROLES = (
+    re.compile(r"^\s*Use the (pr-[a-z][a-z-]*|probe) skill\b", re.M),
+    re.compile(r"aos-read-protocol\.py\s+(pr-[a-z][a-z-]*)"),
     re.compile(r"\bAOS_SKILL=[\"']?(pr-[a-z][a-z-]*)"),
     re.compile(r"[\w.-]\[(pr-[a-z][a-z-]*|probe)\|"),  # an agent signature: `name[pr-x|model]`
     re.compile(r"\((pr-[a-z][a-z-]*) skill\)"),
@@ -59,16 +64,16 @@ BRIEF = re.compile(r"\bread\s+[`'\"]?([^\s`'\"]+)[`'\"]?\s+and\s+follow\b", re.I
 # A brief file's name names a fleet role, longest name first: `brief-pr-review-owner-12.md`.
 FLEET_SKILLS = ("pr-work-on-issue", "pr-review-subagent", "pr-security-review", "pr-review-owner", "pr-coordinator",
                 "pr-implementer", "pr-designer", "pr-director", "pr-merger")  # fmt: skip
-BRIEF_ROLE = re.compile("|".join([*FLEET_SKILLS, RESEARCH]))
+BRIEF_ROLE = re.compile(r"(?<![a-z])(?:" + "|".join([*FLEET_SKILLS, RESEARCH]) + r")(?![a-z])")
 # The last fallback for a top-level session: its title. Never a director: a repo without one must not get one by a
 # guess. First match wins.
 TITLE_ROLES = (
     (re.compile(r"\bPR Designer\b|^(?:des|design)\b", re.I), "pr-designer"),
-    (re.compile(r"^(?:impl\b|fix-|i\d+\b)", re.I), "pr-implementer"),
-    (re.compile(r"^(?:merger?\b|m\d+\b)", re.I), "pr-merger"),
+    (re.compile(r"^(?:impl\b|fix-|i\d+(?:\s|$))", re.I), "pr-implementer"),
+    (re.compile(r"^(?:merger?\b|m\d+(?:\s|$))", re.I), "pr-merger"),
     (re.compile(r"\bsecurity round\b|^secrev", re.I), "pr-security-review"),
-    (re.compile(r"^(?:rev\b|ro\d+\b)", re.I), "pr-review-owner"),
-    (re.compile(r"^(?:probe|dbg|diag)|^(?:read|res|check)-", re.I), RESEARCH),
+    (re.compile(r"^(?:rev\b|ro\d+(?:\s|$))", re.I), "pr-review-owner"),
+    (re.compile(r"^(?:probe|dbg|diag)\b|^(?:read|res|check)-", re.I), RESEARCH),
     (re.compile(r"\bPR Coordinator\b|\bLane\b", re.I), "pr-coordinator"),
 )
 # A subagent of a fleet parent: its dispatch description, then its agentType.
@@ -86,12 +91,13 @@ def is_role_skill(name: str) -> bool:
 
 
 def prompt_role(prompt: str) -> str:
-    """The role a launch prompt names (PROMPT_ROLES, then a brief file's name), or ""."""
+    """The role the head of a launch prompt names (PROMPT_ROLES, then a brief file's name), or ""."""
+    head = "\n".join([ln for ln in (prompt or "").splitlines() if ln.strip()][:PROMPT_HEAD_LINES])
     for rx in PROMPT_ROLES:
-        for m in rx.finditer(prompt or ""):
+        for m in rx.finditer(head):
             if m.group(1) == RESEARCH or is_role_skill(m.group(1)):
                 return m.group(1)
-    for m in BRIEF.finditer(prompt or ""):
+    for m in BRIEF.finditer(head):
         if r := BRIEF_ROLE.search(Path(m.group(1)).name):
             return r.group(0)
     return ""

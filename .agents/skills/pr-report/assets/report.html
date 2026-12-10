@@ -410,7 +410,7 @@ function renderSummary(){
   if(stale.length) att.push(`<li><b>${stale.length} PR${stale.length>1?'s':''}</b> (not draft) open for 2 days or more: ${list(stale,6)}.</li>`);
   if(sel==null && D.parked.length) att.push(`<li><b>${D.parked.length} issue${D.parked.length>1?'s':''}</b> wait on you (label <code>${esc(D.parkedLabels.join(', '))}</code>): ${D.parked.slice(0,6).map(i=>`${aIssue(i[0])} (${i[2]} d)`).join(', ')}${D.parked.length>6?' …':''}.</li>`);
   const cost = [`<li>On ${esc(D.machine)}: ${fM(m.tok)} tokens, about ${fUsd(m.cost)} at list price.${sel==null?` ${Math.round(D.cacheShare*100)} % were cache reads.`:''}</li>`,
-    `<li>Implementers used ${share('Implementer')} % of tokens. Reviewers used ${share('Reviewer')} %. Coordinators used ${share('Coordinator')} %. Directors used ${share('Director')} %.</li>`];
+    `<li>Implementers used ${share('Implementer')} % of tokens. Reviewers used ${share('Reviewer')} %. Coordinators used ${share('Coordinator')} %.${share('Director')?` Directors used ${share('Director')} %.`:''}</li>`];
   if(sel==null) cost.push(`<li>Tokens: ${SPLIT}.</li>`);
   if(sel==null && (D.tokPartial||D.priorTokPartial)) cost.push(`<li><b>Incomplete:</b> ${esc(D.machine)} keeps transcripts ${D.keepDays} days, so tokens before ${esc(D.tokensFrom.slice(0,10))} are missing${D.tokPartial?' from this range':' from the '+PRIOR}.</li>`);
   document.getElementById('summary').innerHTML = `<h3>Progress</h3><ul>${prog.join('')}</ul><h3>Needs attention</h3><ul>${att.join('')||'<li>Nothing.</li>'}</ul><h3>Cost</h3><ul>${cost.join('')}</ul>`;
@@ -520,7 +520,7 @@ function renderRoleBars(){
   const el=document.getElementById('c-tok');
   el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Tokens per role">${g.join('')}</svg>`;
   el.querySelectorAll('.hit').forEach(h=>{const x=rows[+h.dataset.j];
-    h.onmousemove=e=>showTip(e,`${x.r} · ${where}`,[["Tokens",fM(x.t),S[x.j]],["Share",sh(x.t)],["Est. cost",fUsd(x.c)]]); h.onmouseleave=hideTip;});
+    h.onmousemove=e=>showTip(e,`${x.r} · ${where}`,[["Tokens",fM(x.t),S[x.j]],["Share",sh(x.t)],["Est. cost",D.roleCost?fUsd(x.c):'—']]); h.onmouseleave=hideTip;});
   table('t-tok',["Role","Tokens","Share","Est. cost"],rows.map(x=>[x.r,x.t.toFixed(2),sh(x.t),D.roleCost?fUsd(x.c):'—']));
 }
 function renderPerPr(){

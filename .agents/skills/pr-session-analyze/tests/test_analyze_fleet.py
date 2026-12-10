@@ -105,11 +105,14 @@ def test_by_role_pins_one_role_per_transcript_and_a_subagent_takes_its_parents(t
     sub = owner.with_suffix("") / "subagents" / "agent-a1.jsonl"
     _write(sub, [_turn("r2", "2026-11-18T01:05:00Z", "pr-review-owner", output_tokens=3)])
     sub.with_suffix(".meta.json").write_text(json.dumps({"agentType": "general-purpose", "description": "Map callers"}))
+    # One with no .meta.json is still a subagent: its parent's role, not a top-level guess from its title.
+    _write(sub.with_name("agent-a2.jsonl"), [{"type": "custom-title", "customTitle": "m12"},
+                                             _turn("r3", "2026-11-18T01:06:00Z", output_tokens=2)])  # fmt: skip
     r = _run(repo, projects)
     assert r.returncode == 0, r.stderr
     by_role = r.stdout.split("## By role", 1)[1].split("\n## ", 1)[0]
     assert "| pr-director | 1 |" in by_role and "pr-session-report" not in by_role, by_role
-    assert "| sub:pr-review-owner | 1 |" in by_role, by_role
+    assert "| sub:pr-review-owner | 2 |" in by_role, by_role
 
 
 def _whole():
