@@ -105,6 +105,19 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
   first action. `board.py title security --issue <n>` names its thread. (#91)
 - `models.md`: run `pick` with `AOS_AGENT` and `AOS_SKILL` exported, so a read on the own model gets
   `PICK|harness`. (#91)
+- `pr-sweep.sh` prints `TIME|<YYYY-MM-DDTHH:MM:SSZ>` first in each tick. A `--poll` tick prints it only with a line
+  after it. `board.py sweep` and `board.py inbox` print it first. The coordinator, director and issue seat read the
+  newest `TIME|` line, and do not call `date`. (#103)
+- New: `aos_seats.py identity` and `aos_seats.py identity set <signature> <skill> [--replace]`, with `IDENTITY|set|`,
+  `IDENTITY|skill=<s>|agent=<a>`, `IDENTITY|none`, `IDENTITY|refused|` and `IDENTITY|error|` lines (exit 0, 1, 2).
+  The record serves reads only. Under T3, with both `AOS_AGENT` and `AOS_SKILL` unset, `board.py sweep|inbox|show`
+  and `aos-reports.py` read both from it, `aos-models.py pick` reads only `AOS_AGENT`, and `t3-thread.py done` reads
+  the role for its report check. Every post or write (`aos-tag.sh`, `aos-claim-issue.py`, `pr-merge-land.sh`, the
+  other `board.py` commands) still needs both exported, as before. The record holds the harness session id: a record
+  of another session, or with no session id here, is ignored. The role in the signature must be the skill.
+  `t3-thread.py done` deletes the record past its report check, only when it is this session's and names that role;
+  else it prints `WARN|identity record kept: <why>`. Without T3, nothing changes. (#103)
+- `compact_payback.py`: `TOTAL|…|no_data=<n>` counts the compactions with no turn after them in the window. (#103)
 - pr-report: eight role buckets, in order: Planner, Implementer, Reviewer, Merger, Researcher, Coordinator,
   Director, Other. The JSON `roles` and each `tok` row have eight entries (were five). New JSON key `roleCost`: cost
   per role per column. Fleet overhead is Coordinator + Director. The page has a **By role** view. (#98)
@@ -113,6 +126,13 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 
 ### Fixed
 
+- `compact_payback.py` no longer stops with `IndexError` on a compaction with no turn after it (two compactions in a
+  row). A turn after `--until` no longer counts. (#103)
+- Seats no longer reload tools after a compaction: the compaction rule, the `OP|compact` runbook sections and the
+  seat hook's notice after a compaction say tools stay loaded. The hook's compact notice names the tool load only
+  before the session's first compaction. (#103)
+- Child seats no longer send their run-end report twice; the coordinator and the director end a turn with no tool
+  call on a child notice that needs no decision. (#103)
 - pr-report and pr-session-analyze: a director that runs `pr-session-report` stays a director (the role no longer
   comes from `attributionSkill` turn counts). `pr-status` no longer counts as a coordinator. Seats launched with
   their role in the prompt, and subagents of a role seat, no longer fall to Other. (#98)

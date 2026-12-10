@@ -396,6 +396,15 @@ def test_inbox_shows_this_lanes_directives_and_queue(world):
     assert lines(world.run("inbox", "--lane", "a"), "DIRECTIVE") == []
 
 
+def test_sweep_and_inbox_open_with_the_utc_time(world):
+    # #103: a seat reads the time from its tick, never from a `date` call of its own.
+    world.data["comments"]["500"] = [act(2, "register", agent="co-a", lane="a")]
+    for args in (("sweep",), ("inbox", "--lane", "a")):
+        proc = world.run(*args)
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert proc.stdout.splitlines()[0] == f"TIME|{NOW}", (args, proc.stdout)
+
+
 def rotated(world):
     world.data["issues"]["500"]["state"] = "CLOSED"
     world.data["issues"]["501"] = board_issue(501)

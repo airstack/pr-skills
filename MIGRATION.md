@@ -37,5 +37,10 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
 - manual: a repo whose `config.json` has no `council` or `security-slice` entry and no `"*"` gets new built-in
   entries for them. Each machine already set up then shows `SETUP|policy-changed` once: run `/pr-setup-machine`
   again to clear it. (#91)
+- manual: a repo script or doc that reads `pr-sweep.sh`, `board.py sweep` or `board.py inbox` output by line
+  position skips the new first line, `TIME|<UTC time>`. One that matches lines by kind needs no change. (#103)
+- manual, optional: a repo policy doc (for example the doc `AOS_DOC_PR_SEATS` names) that says to export `AOS_AGENT`
+  and `AOS_SKILL` on every call stays right for posts and writes. It may add: under T3, a seat in its own thread
+  can record them once (`aos_seats.py identity set`) for reads only. (#103)
 - manual: run `/pr-setup`. After its policy PR merges, run `/pr-setup-machine` on each machine. Until then the loader
   prints `SETUP|missing-policy`, and `pick` uses the built-in policy. (#90)

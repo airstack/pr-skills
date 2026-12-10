@@ -164,7 +164,8 @@ class World:
         e = os.environ.copy()
         e.update(PATH=f"{self.bin}:{e['PATH']}", FAKE_WORLD=str(self.path), FAKE_LOG=str(self.log),
                  FAKE_TAGS=str(self.tags), GH_REPO="acme/w", AOS_TAG_SH=str(self.tmp / "aos-tag.sh"),
-                 AOS_AGENT=AGENT, AOS_SKILL="pr-coordinator", **(env or {}))
+                 AOS_AGENT=AGENT, AOS_SKILL="pr-coordinator")
+        e.update(env or {})
         proc = subprocess.run([str(SCRIPTS / script), *map(str, args)], env=e, capture_output=True, text=True,
                               cwd=self.checkout)
         self.data = json.loads(self.path.read_text())
@@ -231,6 +232,18 @@ def test_claim_opens_a_draft_from_an_empty_commit_and_tags_each_issue(world):
     assert show("rev-parse", "pr/thing^{tree}") == show("rev-parse", "main^{tree}")
     assert "Closes" not in show("log", "-1", "--format=%B", "pr/thing")
     assert world.tag_calls()[0].startswith("10 issue-claim --pr 900 --body-file ")
+
+
+def test_claim_is_a_write_and_never_reads_the_identity_record(world):
+    # #103: a claim posts. With nothing exported it stops at usage, as on main, even when this session's identity
+    # record names a seat: a subagent shares its parent's thread and session.
+    world.data["issues"] = [issue(10, "P2")]
+    seat = {"T3CODE_THREAD_ID": "t-claim", "AOS_RUNTIME": "claude", "CLAUDE_CODE_SESSION_ID": "sess-1"}
+    subprocess.run([str(SCRIPTS / "aos_seats.py"), "identity", "set", AGENT, "pr-coordinator"], check=True,
+                   env={**os.environ, **seat})  # fmt: skip
+    proc = world.run("aos-claim-issue.py", 10, "--branch", "pr/thing", env={"AOS_AGENT": "", "AOS_SKILL": "", **seat})
+    assert proc.returncode == 2 and "AOS_AGENT unset" in proc.stderr
+    assert world.logged() == []
 
 
 def test_a_refs_draft_refers_to_each_issue(world):

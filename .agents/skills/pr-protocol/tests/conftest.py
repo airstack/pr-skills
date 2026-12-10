@@ -40,12 +40,14 @@ def _no_git_hooks_in_fixture_repos():
 
 
 @pytest.fixture(autouse=True)
-def _the_fixture_env(monkeypatch):
+def _the_fixture_env(monkeypatch, tmp_path_factory):
     # The fixtures name these checks and labels, and a repo's own
     # .aos-pr-skills/config/pr-skills.env names its own.
     monkeypatch.setenv("AOS_PR_SKILLS_ENV", str(Path(__file__).with_name("fixture.pr-skills.env")))
     # A test run inside a T3 thread would read and mark that thread.
     monkeypatch.delenv("T3CODE_THREAD_ID", raising=False)
+    # A test that sets a thread id reads identity records (#103): never the machine's own.
+    monkeypatch.setenv("AOS_SEATS_DIR", str(tmp_path_factory.mktemp("seats")))
     # The runtime overrides (aos_runtime.py, #89) are for tests to set, never to inherit.
     for var in ("AOS_T3", "AOS_RUNTIME"):
         monkeypatch.delenv(var, raising=False)

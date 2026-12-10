@@ -28,7 +28,7 @@ something worth saying. Never a dispatched subagent. Scripts are in `../pr-proto
 1. Make the file (it fills ids and token, cache and compaction counts, and prints its path):
 
    ```sh
-   ../pr-protocol/scripts/aos-reports.py new --role "$AOS_SKILL" [--lane <x>] --title "<what this sitting did>"
+   ../pr-protocol/scripts/aos-reports.py new --role <your role skill> [--lane <x>] --title "<what this sitting did>"
    ```
 
 2. Read your role's guide, if any: `../<your skill>/references/session-report.md` (Numbers, and what else to

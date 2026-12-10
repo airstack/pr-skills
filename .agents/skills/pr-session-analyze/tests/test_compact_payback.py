@@ -72,6 +72,36 @@ def test_no_turn_after_a_compaction_yields_no_row():
     assert cp.payback([turn("a", 0, 100_000), boundary(1, 200_000, 10_000)], W) == []
 
 
+def test_a_compaction_with_no_turn_after_it_in_the_window_is_no_data():
+    # #103: two compactions in a row raised IndexError at the first one's first turn.
+    entries = [turn("a", 0, 100_000), boundary(1, 200_000, 10_000), boundary(2, 30_000, 8_000, "auto"),
+               turn("b", 3, 20_000, write=30_000), turn("c", 4, 25_000)]  # fmt: skip
+    no_data: list = []
+    [r] = cp.payback(entries, W, no_data=no_data)
+    assert r["trigger"] == "auto" and len(no_data) == 1
+    # A window that ends right after a compaction: its turns are after the window.
+    until = datetime.fromtimestamp(T0.timestamp() + 90, timezone.utc)
+    no_data = []
+    assert cp.payback(entries[:2] + entries[3:], W, until=until, no_data=no_data) == []
+    assert len(no_data) == 1
+
+
+def test_cli_counts_no_data(tmp_path: Path):
+    repo = tmp_path / "work" / "myrepo"
+    repo.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    proj = tmp_path / "projects" / str(repo.resolve()).replace("/", "-").replace(".", "-")
+    proj.mkdir(parents=True)
+    entries = [{"type": "user", "cwd": str(repo), "timestamp": T0.isoformat()}, boundary(1, 200_000, 10_000),
+               boundary(2, 30_000, 8_000), turn("b", 3, 20_000, write=30_000), turn("c", 4, 25_000)]
+    (proj / "s1.jsonl").write_text("\n".join(json.dumps(e) for e in entries) + "\n")
+    env = {**os.environ, "CLAUDE_PROJECTS_DIR": str(tmp_path / "projects")}
+    out = subprocess.run([sys.executable, str(SCRIPTS / "compact_payback.py"), "--repo", str(repo),
+                          "--since", "2026-11-17T00:00Z"], env=env, capture_output=True, text=True)  # fmt: skip
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.startswith("TOTAL|compactions=1|") and "|no_data=1\n" in out.stdout
+
+
 def test_cli_prints_the_totals(tmp_path: Path):
     repo = tmp_path / "work" / "myrepo"
     repo.mkdir(parents=True)

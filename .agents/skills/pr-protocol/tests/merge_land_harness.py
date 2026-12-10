@@ -305,7 +305,7 @@ def land(tmp_path):
             failed_steps=None, red_run="123", base=None, pr_base="main",
             unfinished=None, log_failed="", t3=None, as_is=False, mergeable=None,
             files=None, main_delta=None, board=(0, "MERGE-TURN|free"), board_late=None, arrived=None, red=None,
-            body="Closes #41", links=None, links_after_resave=None, prs=None):
+            body="Closes #41", links=None, links_after_resave=None, prs=None, identity_env=True):
         # The suites written before the as-is default drive the bring-forward
         # path, so the flag is on unless a test asks for the default (as_is).
         state = {
@@ -383,6 +383,10 @@ def land(tmp_path):
         if t3 is not None:
             env.update(T3CODE_THREAD_ID="t-main", PR_MERGE_T3=str(bindir / "t3"),
                        FAKE_T3_RC=str(t3[0]), FAKE_T3_OUT=t3[1])
+        # identity_env=False: no AOS_AGENT or AOS_SKILL, so the script reads the identity record (#103).
+        if not identity_env:
+            env.pop("AOS_AGENT", None)
+            env.pop("AOS_SKILL", None)
         if handoff_env:
             env["PR_MERGE_HANDOFF"] = str(handoff)
         else:

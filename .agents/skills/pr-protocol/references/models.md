@@ -10,7 +10,8 @@ lines as the runbook says. Never choose a model or harness yourself.
 
 `<role>` is a role key: `coordinator`, `designer`, `implementer`, `review-owner`, `review-reader`, `security-lead`,
 `security-slice`, `council`, `reader`, `merger`. Add `--pr <n>` when the agent works on one PR. Run `pick` with
-`AOS_AGENT` and `AOS_SKILL` exported, as for a post: it reads your own model from your signature. Without it,
+`AOS_AGENT` and `AOS_SKILL` exported, or under T3 with them recorded (SKILL.md, "Script lines", "Identity"): it reads
+your own model from your signature. Without it,
 under T3 a read never runs on your own harness (`PICK|harness`), only as a T3 child (#91). The repo's policy is
 `.aos-pr-skills/config/config.json` (`/pr-setup`); what this machine can run is `config.local.json`
 (`/pr-setup-machine`).
