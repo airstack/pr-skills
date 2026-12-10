@@ -20,9 +20,10 @@ are found), with each session's subagents, and prints a Markdown digest:
   every failing tool call grouped by command;
 - the repo files read most (docs, skills, references), and re-reads;
 - T3 messages by mode;
-- with `test-broker` on the PATH, its runs: remote runner or this machine,
-  CPU minutes, remote-runner hours against the day's target, the runs it would steer off,
-  and the session behind each worktree's heavy runs (broker_usage.py).
+- with `AOS_TEST_USAGE_CMD` set, the repo's test-run usage: remote or this
+  machine, CPU minutes, remote hours against the day's target, the runs it
+  would steer off, and the session behind each worktree's heavy runs
+  (run_usage.py). Unset: no such section.
 
 `--write` also saves `<reports>/analyze/<YYYY-MM-DDTHHMM>.md` and `.json` (aos-reports.py
 dir analyze), and prints the paths. The JSON keeps every session's numbers
@@ -59,7 +60,7 @@ import aos_transcripts as tx  # noqa: E402
 import aos_runtime  # noqa: E402
 
 sys.path.insert(0, str(HERE))
-import broker_usage  # noqa: E402
+import run_usage  # noqa: E402
 from _lib import heavy_match, heavy_runs, names_heavy_run  # noqa: E402
 
 # Relative to input, at opus-5-5 and sonnet-5-5 list price (cost_whatif.py PRICES): a cache read is 0.05x.
@@ -131,7 +132,7 @@ def whole_suites(command: str, runs: list[str]) -> list[str]:
         if any(a.startswith("-k") for a in rest.split()):
             continue  # pytest's -k on the run narrows it to some tests
         args = [a for a in rest.split() if not a.startswith("-")]
-        if not any("/" in a or a.startswith("$") or a.endswith((".py", ".ts")) for a in args):
+        if not any("/" in a or a.startswith("$") or re.search(r"\.\w+$", a) for a in args):
             out.append(hit[0])
     return out
 
@@ -472,8 +473,8 @@ def main() -> int:
         return 1
     meta = f"---\nkind: analyze\nrepo: {root.name}\nsince: {since:%Y-%m-%dT%H:%MZ}\nuntil: {until:%Y-%m-%dT%H:%MZ}\n---\n\n"
     expect = seats.expected_ttl(conf)
-    body = digest(recs, since, until, root, w, a.top, expect) + broker_usage.section(
-        root, since, until, recs, a.top, table
+    body = digest(recs, since, until, root, w, a.top, expect) + run_usage.section(
+        conf, root, since, until, recs, a.top, table
     )
     text = meta + "\n".join(body) + "\n"
     print(text, end="")

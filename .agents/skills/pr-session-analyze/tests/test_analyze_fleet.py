@@ -107,7 +107,7 @@ def test_whole_suites_counts_each_bare_heavy_run_and_nothing_quoted():
     assert af.whole_suites("make test>/tmp/x.log", heavy) == ["make test"]
     for targeted in ("make test-runtime tests/ops/x.py", 'make test-gates "$T"/a.py', "make test-runtime $F",
                      "pgrep -fa 'make test-runtime|make test-gates'", "cat > b.md <<'EOF'\nmake test\nEOF\n",
-                     "make test-other", "make lint"):  # fmt: skip
+                     "make test-other", "make lint", "make test a_test.go", "make test spec.rb"):  # fmt: skip
         assert af.whole_suites(targeted, heavy) == [], targeted
 
 
@@ -116,6 +116,20 @@ def test_heavy_runs_come_from_the_key_and_an_empty_key_detects_none():
     af = _whole()
     assert af.heavy_runs(None) == [] and af.heavy_runs("  ") == []
     assert af.heavy_runs("make test, npm  run test:all ,") == ["make test", "npm run test:all"]
+
+
+def test_an_old_space_separated_heavy_value_warns_once(capsys):
+    af = _whole()
+    assert af.heavy_runs("test test-all") == ["test test-all"]
+    err = capsys.readouterr().err.splitlines()
+    assert len(err) == 1 and err[0].startswith("WARN|heavy|AOS_HEAVY_RECIPES='test test-all' has no comma"), err
+    for quiet in ("make check,", "pytest", "a b, c"):
+        af.heavy_runs(quiet)
+        assert capsys.readouterr().err == "", quiet
+
+
+def test_an_empty_heavy_list_detects_no_run_but_pytest():
+    af = _whole()
     for cmd in ("just test", "pnpm test", "vitest run", "make test"):
         assert af.whole_suites(cmd, []) == [] and not af.is_test_run(cmd, []), cmd
     assert af.is_test_run("uv run pytest -q", [])
@@ -141,42 +155,61 @@ def test_the_digest_counts_test_and_whole_suite_runs_from_aos_heavy_recipes(tmp_
         assert r.returncode == 0, r.stderr
         return r.stdout
 
-    on = digest("make check-all")
+    on = digest("make check-all,")
     assert "Test runs: 1," in on and "| make check-all | 1 | pr-implementer 1 |" in on, on
     off = digest("")
     assert "Test runs: 0," in off and "Whole-suite runs" not in off, off
 
 
-def test_broker_section_reads_usage_json_and_names_local_runs(tmp_path: Path, monkeypatch):
-    sys.path.insert(0, str(SCRIPT.parent))
-    import broker_usage
-    from datetime import datetime, timezone
-
+def _usage_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "r"
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", "git@github.com:me/r.git"], check=True)
+    return repo
+
+
+def test_the_usage_section_reads_the_cmds_json_and_names_local_runs(tmp_path: Path):
+    # #93: the repo's own tool behind AOS_TEST_USAGE_CMD, with the generic JSON contract (run_usage.py).
+    sys.path.insert(0, str(SCRIPT.parent))
+    import run_usage
+    from datetime import datetime, timezone
+
+    repo = _usage_repo(tmp_path)
     wt = str(tmp_path / "wt")
-    usage = {"today": {"day": "2026-11-18", "boxHours": 5, "target": 4}, "runs": [
-        {"startedAt": "2026-11-18T10:00:00Z", "suite": "test-runtime", "shape": "whole", "where": "local",
-         "boatWhy": "boat did not start", "exitCode": 0, "cpuMin": 30, "secs": 600, "worktree": wt,
-         "steer": {"checks": [{"check": "sameTree", "mode": "log"}, {"check": "budget", "mode": "advise"}]}},
-        {"startedAt": "2026-11-17T10:00:00Z", "suite": "old", "shape": "whole", "where": "boat"}]}  # fmt: skip
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    (bindir / "test-broker").write_text(f"#!/bin/sh\n[ \"$6 $7\" = '--repo me/r' ] || exit 9\ncat <<'J'\n{json.dumps(usage)}\nJ\n")
-    (bindir / "test-broker").chmod(0o755)
-    monkeypatch.setenv("PATH", f"{bindir}:{os.environ['PATH']}")
+    usage = {"today": {"day": "2026-11-18", "remoteHours": 5, "targetHours": 4}, "runs": [
+        {"startedAt": "2026-11-18T10:00:00Z", "suite": "unit", "shape": "whole", "where": "local",
+         "localReason": "remote runner busy", "exitCode": 0, "cpuMin": 30, "secs": 600, "worktree": wt,
+         "checks": [{"name": "sameTree", "mode": "log"}, {"name": "budget", "mode": "advise"}]},
+        {"startedAt": "2026-11-17T10:00:00Z", "suite": "old", "shape": "whole", "where": "remote"}]}  # fmt: skip
+    tool = tmp_path / "usage-tool"
+    tool.write_text(f"#!/bin/sh\n[ \"$1 $2 $4 $5\" = '--json --days --repo me/r' ] || exit 9\ncat <<'J'\n"
+                    f"{json.dumps(usage)}\nJ\n")  # fmt: skip
+    tool.chmod(0o755)
     recs = [{"cwd": wt + "/sub", "turns": 5, "role": "pr-implementer", "title": "impl #1", "description": "",
              "session": "s", "subagents": []},
             {"cwd": wt + "0", "turns": 50, "role": "other", "title": "a sibling tree", "description": "",
              "session": "t", "subagents": []}]  # fmt: skip
-    since = datetime(2026, 11, 18, tzinfo=timezone.utc)
-    out = "\n".join(broker_usage.section(repo, since, datetime(2026, 11, 19, tzinfo=timezone.utc), recs, 10,
-                                         _whole().table))  # fmt: skip
+    since, until = datetime(2026, 11, 18, tzinfo=timezone.utc), datetime(2026, 11, 19, tzinfo=timezone.utc)
+    conf = {"AOS_TEST_USAGE_CMD": f"{tool} --json"}
+    out = "\n".join(run_usage.section(conf, repo, since, until, recs, 10, _whole().table))
+    assert "## Test runs (AOS_TEST_USAGE_CMD)" in out, out
     assert "Runs: 1 (remote 0, local 1, advised 0)" in out, out
-    assert "boat did not start 1" in out and "sameTree 1" in out and "budget" not in out
+    assert "Today (2026-11-18): 5 remote hours against a target of 4." in out
+    assert "remote runner busy 1" in out and "sameTree 1" in out and "budget" not in out
     assert "| wt | 1 | pr-implementer: impl #1 |" in out
 
+
+def test_with_no_usage_cmd_there_is_no_section(tmp_path: Path):
+    sys.path.insert(0, str(SCRIPT.parent))
+    import run_usage
+    from datetime import datetime, timezone
+
+    since, until = datetime(2026, 11, 18, tzinfo=timezone.utc), datetime(2026, 11, 19, tzinfo=timezone.utc)
+    for conf in ({}, {"AOS_TEST_USAGE_CMD": " "}):  # tmp_path is no git repo: a run would fail, not return []
+        assert run_usage.section(conf, tmp_path, since, until, [], 10, _whole().table) == []
+    broken = run_usage.section({"AOS_TEST_USAGE_CMD": str(tmp_path / "missing")}, _usage_repo(tmp_path), since,
+                               until, [], 10, _whole().table)  # fmt: skip
+    assert broken[-1].startswith("No data: AOS_TEST_USAGE_CMD"), broken
 
 def test_whole_suites_reads_a_quoted_path_a_variable_or_k_as_narrowed():
     af = _whole()

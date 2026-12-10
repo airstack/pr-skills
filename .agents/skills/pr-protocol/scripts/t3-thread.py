@@ -36,7 +36,7 @@ problems for a report that `check` refuses, and exits 1 with nothing else
 printed: a settled thread cannot write its report. `--no-report` skips that check, for one case only:
 the owner said to skip this report. With no `AOS_SKILL`, there is no role
 to check: spell it on the call (`AOS_SKILL=pr-coordinator t3-thread.py done`). Then it prints
-`DONE|<status>`, then runs the `AOS_DONE_PRUNE` command when set (one
+`DONE|<status>`, then runs the `AOS_DONE_PRUNE` command (unset: `AOS_PRUNE_WORKTREES_CMD`) when set (one
 `PRUNE|<fields>` line: the fields of its last `PRUNE-WORKTREES|` line, the
 output contract in install.md, else `PRUNE|done`; a failure prints one
 `WARN|` line and never fails done), then a rename that adds `AOS_DONE_PREFIX`, an
@@ -203,6 +203,13 @@ PRUNE_TIMEOUT = 600
 PRUNE_LINE = "PRUNE-WORKTREES|"  # the prune command's summary line (install.md, `AOS_PRUNE_WORKTREES_CMD`, #93)
 
 
+def done_prune(cfg: dict[str, str]) -> str:
+    """`AOS_DONE_PRUNE`; unset, the repo's prune command `AOS_PRUNE_WORKTREES_CMD` (install.md, #93). Set empty: none."""
+    if "AOS_DONE_PRUNE" in cfg:
+        return cfg["AOS_DONE_PRUNE"].strip()
+    return cfg.get("AOS_PRUNE_WORKTREES_CMD", "").strip()
+
+
 def prune(command: str) -> str:
     """Run the worktree prune; one `PRUNE|` or `WARN|` line. A failure never fails done."""
     try:
@@ -224,7 +231,7 @@ def done(cfg: dict[str, str], thread: dict, status: str, check_report: bool = Tr
         return 1
     prefix = cfg.get("AOS_DONE_PREFIX", DONE_PREFIX)
     print(f"DONE|{status}")
-    if command := cfg.get("AOS_DONE_PRUNE", "").strip():
+    if command := done_prune(cfg):
         print(prune(command), flush=True)
     if prefix and not title.startswith(prefix):
         print(f"T3|rename|{tid}|{prefix}{title}")

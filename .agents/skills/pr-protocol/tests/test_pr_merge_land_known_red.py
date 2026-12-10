@@ -142,7 +142,7 @@ def test_two_gates_each_only_the_known_red_land(land, gate):
 
 def test_a_gate_that_did_not_run_is_never_a_known_red(land, gate):
     # Review of #66, item 1: a RESULT: FAILED line that also says a gate was not run.
-    gate(LOG.replace("RESULT: FAILED — 1 of 1 gate(s) red", "RESULT: FAILED — 1 of 1 gate(s) red; 1 not run (test-broker busy)"))
+    gate(LOG.replace("RESULT: FAILED — 1 of 1 gate(s) red", "RESULT: FAILED — 1 of 1 gate(s) red; 1 not run (runner busy)"))
     proc, out, calls, _ = land("--gate", "just t", "--known-red", ENTRY, as_is=True, status=AS_IS, red=(0, RED))
     assert proc.returncode == 1 and "never covers a gate that did not run" in _result(out), out
     assert "board main-red show" not in calls and not _merged(calls), calls

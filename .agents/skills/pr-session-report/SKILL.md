@@ -53,6 +53,6 @@ something worth saying. Never a dispatched subagent. Scripts are in `../pr-proto
 
 ## Then stop
 
-Go back to the step that sent you here. Under T3 that is `t3-thread.py done`: it also runs the worktree prune
-when `AOS_DONE_PRUNE` is set in `.aos-pr-skills.env` (the key is optional). Outside T3, when it is set, run that command
-once yourself. A prune failure is one WARN line in your report, never a stop.
+Go back to the step that sent you here. Under T3 that is `t3-thread.py done`: it also runs the worktree prune,
+`AOS_DONE_PRUNE` in `.aos-pr-skills.env`, else `AOS_PRUNE_WORKTREES_CMD` (both keys are optional). Outside T3, when
+one is set, run that command once yourself. A prune failure is one WARN line in your report, never a stop.

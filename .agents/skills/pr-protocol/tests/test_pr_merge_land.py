@@ -888,6 +888,32 @@ def test_a_landing_runs_the_reap_with_the_pr_number_and_notes_its_summary(land, 
     assert "reap: pruned=2|kept=1" in out and "9 trees" not in out
 
 
+def test_with_only_the_prune_command_set_the_reap_runs_it_with_pr(land, tmp_path, monkeypatch):
+    # #93: AOS_MERGE_REAP unset: the reap is `$AOS_PRUNE_WORKTREES_CMD --pr <n>`; set empty, there is no reap.
+    reap = tmp_path / "prune"
+    reap.write_text(f"#!/bin/sh\necho \"prune $*\" >> {tmp_path}/reap.log\necho 'PRUNE-WORKTREES|pruned=1|kept=0'\n")
+    reap.chmod(0o755)
+    monkeypatch.setenv("AOS_PRUNE_WORKTREES_CMD", str(reap))
+    proc, out, _, _ = land()
+    assert proc.returncode == 0 and _result(out).startswith("RESULT: LANDED"), out
+    assert (tmp_path / "reap.log").read_text() == "prune --pr 7\n" and "reap: pruned=1|kept=0" in out
+    monkeypatch.setenv("AOS_MERGE_REAP", "")
+    proc, out, _, _ = land()
+    assert proc.returncode == 0 and "reap:" not in out
+    assert (tmp_path / "reap.log").read_text() == "prune --pr 7\n"
+
+
+def test_an_explicit_merge_reap_wins_over_the_prune_command(land, tmp_path, monkeypatch):
+    reap = tmp_path / "reap"
+    reap.write_text(f"#!/bin/sh\necho \"reap $*\" >> {tmp_path}/reap.log\n")
+    reap.chmod(0o755)
+    monkeypatch.setenv("AOS_PRUNE_WORKTREES_CMD", "/nonexistent/prune")
+    monkeypatch.setenv("AOS_MERGE_REAP", f"{reap} --only")
+    proc, out, _, _ = land()
+    assert proc.returncode == 0, out
+    assert (tmp_path / "reap.log").read_text() == "reap --only 7\n" and "reap: done" in out
+
+
 def test_a_reap_with_no_contract_line_notes_done(land, tmp_path, monkeypatch):
     reap = tmp_path / "reap"
     reap.write_text("#!/bin/sh\necho 'prune-worktrees: 2 trees pruned, 1 kept'\n")

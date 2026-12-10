@@ -167,7 +167,7 @@ def test_a_gate_part_line_inside_a_part_does_not_count(tmp_path):
 def test_console_lines_from_tools_and_tests_are_not_read_as_parts(tmp_path):
     # Review of #66, item 10, and pnpm's own line when a test script fails: no part, so no red to read.
     extra = "[svc] token verify failed: bad sig\n[ELIFECYCLE] Test failed. See above for more details.\n"
-    extra += "[test-broker] 4 CPU(s) granted: vitest --maxWorkers=4\nshard s9 timed out after 1800s\n"
+    extra += "[test-runner] 4 CPU(s) granted: vitest --maxWorkers=4\nshard s9 timed out after 1800s\n"
     assert run(tmp_path, vt(extra), VITEST_ENTRY).returncode == 0
 
 

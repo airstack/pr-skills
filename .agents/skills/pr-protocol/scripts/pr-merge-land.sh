@@ -275,7 +275,7 @@
 # PR_MERGE_BOARD (board.py: a take with --lane, a show without; with --lane,
 #   `merge-turn beat` too, the heartbeat: PR_MERGE_BEAT_S, default 60 s, #47),
 # PR_MERGE_CLOSING (lib/closing-links.sh, the closing-link read before step 6),
-# PR_MERGE_REAP (`$AOS_MERGE_REAP`: run with the PR number after LANDED, to remove
+# PR_MERGE_REAP (`$AOS_MERGE_REAP`, default `$AOS_PRUNE_WORKTREES_CMD --pr`: run with the PR number after LANDED, to remove
 #   the worktrees tied to the PR; its note is the fields of its last `PRUNE-WORKTREES|`
 #   line, the output contract in install.md (#93); its failure is one WARN note, never the verdict;
 #   PR_MERGE_REAP_TIMEOUT, default 180 s, ends a hung reap so RESULT still prints),
@@ -320,7 +320,8 @@ SCOPE="${PR_MERGE_SCOPE:-$HERE/resolution-verify.sh}"
 T3_THREAD="${PR_MERGE_T3:-$HERE/t3-thread.py}"
 BOARD="${PR_MERGE_BOARD:-$HERE/board.py}"
 CLOSING="${PR_MERGE_CLOSING:-$HERE/lib/closing-links.sh}"
-REAP="${PR_MERGE_REAP-${AOS_MERGE_REAP:-}}"
+# Unset AOS_MERGE_REAP: the repo's prune command with the contract's `--pr` (install.md, #93). Set empty: none.
+REAP="${PR_MERGE_REAP-${AOS_MERGE_REAP-${AOS_PRUNE_WORKTREES_CMD:+$AOS_PRUNE_WORKTREES_CMD --pr}}}"
 REAP_TIMEOUT="${PR_MERGE_REAP_TIMEOUT:-180}"
 # Empty when the repo names no runner: only a run with `--gate` needs one.
 KNOWN_RED_PY="${PR_MERGE_KNOWN_RED:-$HERE/known-red.py}"

@@ -22,8 +22,15 @@ PROJECTS_DIR = Path(os.environ.get("CLAUDE_PROJECTS_DIR") or Path.home() / ".cla
 def heavy_runs(value: str | None) -> list[str]:
     """The repo's whole-suite commands from `AOS_HEAVY_RECIPES` (#93): a comma-separated list, each entry the leading
     words of one command (`make test, npm run test:all`). Empty or unset: none, so no run counts as heavy. The
-    skills name no repo's commands: only this key does."""
-    return [" ".join(part.split()) for part in (value or "").split(",") if part.strip()]
+    skills name no repo's commands: only this key does.
+
+    A value with spaces and no comma may be the old format (a space-separated `just` recipe list): it prints one
+    `WARN|heavy|` line on stderr and is read as one command. End one command with a comma to say so."""
+    value = value or ""
+    if "," not in value and len(value.split()) > 1:
+        print(f"WARN|heavy|AOS_HEAVY_RECIPES={value.strip()!r} has no comma: read as one command. Separate "
+              "commands with commas; end a single command with one", file=sys.stderr)  # fmt: skip
+    return [" ".join(part.split()) for part in value.split(",") if part.strip()]
 
 
 def config_heavy_runs() -> list[str]:

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import ast
 import re
+import shlex
 from pathlib import Path
 
 import pytest
@@ -29,6 +30,10 @@ SKILLS = Path(__file__).resolve().parents[2]
 ALLOW: list[tuple[str, str, str]] = [
     ("pr-protocol/scripts/aos-read-protocol.py", r"^aos-setup\.py\b",
      "a skills script, not a repo's: part 5 (#90) adds aos-setup.py, and the loader names its check already"),
+    # Example values of AOS_HEAVY_RECIPES (#93): they show the key's format; nothing runs them.
+    ("pr-protocol/references/install.md", r"^make test,(?: npm run test:all)?$", "example values of AOS_HEAVY_RECIPES"),
+    ("pr-session-analyze/scripts/_lib.py", r"^make test, npm run test:all$", "an example value of AOS_HEAVY_RECIPES"),
+    ("pr-session-analyze/scripts/analyze_fleet.py", r"^make test$", "an example value of AOS_HEAVY_RECIPES"),
     # Output parsers read a test runner's OUTPUT; they never run it. None of them names a command to run today, so
     # they need no entry: known-red.py (vitest and pytest output), the test-run patterns in pr-session-analyze
     # (they come from AOS_HEAVY_RECIPES), and the vitest output format in pr-merger/SKILL.md. Add an entry here if
@@ -37,16 +42,19 @@ ALLOW: list[tuple[str, str, str]] = [
     # one goes here, with the key.
 ]
 
-TOOL_CMD = re.compile(r"(?:just|pnpm|vitest|npx\s+vitest)\s+\S")
+TOOL_CMD = re.compile(r"(?:just|pnpm|vitest|yarn|npx|make|npm\s+run)\s+[^\s)]")
+# An interpreter word: the script or command it runs comes after it (and after its options).
+INTERP = re.compile(r"^(?:bash|sh|zsh|python3?(?:\.\d+)?|node|uv\s+run)(?=\s|$)\s*(.*)$", re.S)
+DASH_C = re.compile(r"(?:^|[\s(;&|])(?:bash|sh|zsh)\s+(?:-\w+\s+)*-c\s+(?:'([^']*)'|\"([^\"]*)\"|(\S+))")
 SCRIPT_EXT = re.compile(r"\.(?:sh|py|mjs|cjs|js|ts|rb|pl)$")
 # What may come before the command word on a command line.
 LEAD = re.compile(
     r"^(?:\$\s+|[A-Za-z_][A-Za-z0-9_]*=(?:\"[^\"]*\"|'[^']*'|\S*)\s+|env\s+|exec\s+|command\s+|time\s+|sudo\s+|!\s*"
     r"|timeout(?:\s+-\S+)*\s+\d+[smhd]?\s+|(?:if|then|do|else|elif|while|until)\s+|\{\s+)+"
 )
-SPLIT = re.compile(r"&&|\|\||;|\||\$\(|\(|\n")
+SPLIT = re.compile(r"&&|\|\||;|\||\$\(|\(|`|\n")
 SPAN = re.compile(r"`([^`\n]+)`")
-FENCE = re.compile(r"^```[^\n]*\n(.*?)^```", re.M | re.S)
+FENCE = re.compile(r"^[ \t]*(```|~~~)[^\n]*\n(.*?)^[ \t]*\1", re.M | re.S)
 SUBPROCESS = {"run", "call", "check_call", "check_output", "Popen", "system"}
 
 
@@ -58,26 +66,49 @@ def skill_files() -> set[str]:
 OWN = skill_files()
 
 
+def repo_script(word: str) -> bool:
+    """A path to a script the skills do not ship (`./scripts/x.sh`, `tools/y.py`)."""
+    word = word.strip("\"'")
+    name = word.rsplit("/", 1)[-1]
+    if re.search(r"[<>${}*]", word) or word in (".", "./"):
+        return False
+    return bool(SCRIPT_EXT.search(name) or word.startswith("./")) and name not in OWN
+
+
 def repo_command(line: str) -> str | None:
-    """The repo command a command line runs, in any of its `&&`/`;`/`|` parts, or None."""
+    """The repo command a command line runs, in any of its `&&`/`;`/`|` parts, or None.
+
+    A `-c '<string>'` is a command line of its own. A single-quoted string is an argument, never a command. A
+    double-quoted one is read through: a `$(…)` inside it runs."""
+    for m in DASH_C.finditer(line):
+        if cmd := repo_command(next(g for g in m.groups() if g is not None)):
+            return cmd
+    line = re.sub(r"'[^']*'", "''", line).replace('"', " ")
     for part in SPLIT.split(line):
         part = LEAD.sub("", part.strip())
         if not part:
             continue
         if TOOL_CMD.match(part):
             return part
-        word = part.split()[0].strip("\"'")
-        name = word.rsplit("/", 1)[-1]
-        if (SCRIPT_EXT.search(name) or word.startswith("./")) and not re.search(r"[<>${}*]", word):
-            if name not in OWN and word not in (".", "./"):
+        if m := INTERP.match(part):
+            # `bash x.sh`, `uv run --script tools/y.py`, `uv run just test`: the first word that is not an option.
+            rest = [w for w in m.group(1).split()]
+            while rest and rest[0].startswith("-"):
+                rest.pop(0)
+            if rest and (repo_script(rest[0]) or repo_command(" ".join(rest))):
                 return part
+            if any(repo_script(w) for w in rest):
+                return part
+            continue
+        if repo_script(part.split()[0]):
+            return part
     return None
 
 
 def markdown_commands(text: str) -> list[tuple[int, str]]:
     """(line, command) for each code span and code-block line that runs a repo's command."""
     hits = []
-    blocks = [(text[: m.start(1)].count("\n") + 1, m.group(1)) for m in FENCE.finditer(text)]
+    blocks = [(text[: m.start(2)].count("\n") + 1, m.group(2)) for m in FENCE.finditer(text)]
     in_block = set()
     for start, body in blocks:
         for i, line in enumerate(body.splitlines()):
@@ -105,8 +136,12 @@ def python_commands(text: str) -> list[tuple[int, str]]:
             continue
         arg = node.args[0]
         if isinstance(arg, (ast.List, ast.Tuple)):
-            words = [e.value for e in arg.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
-            line = " ".join(words) if len(words) == len(arg.elts) else (words[:1] and words[0]) or ""
+            words = []
+            for e in arg.elts:  # the literal words up to the first computed one
+                if not (isinstance(e, ast.Constant) and isinstance(e.value, str)):
+                    break
+                words.append(e.value)
+            line = shlex.join(words)
         elif isinstance(arg, ast.Constant) and isinstance(arg.value, str):
             line = arg.value
         else:
@@ -125,7 +160,6 @@ def shell_commands(text: str) -> list[tuple[int, str]]:
         if code.startswith("#"):
             continue
         code = re.sub(r"\s#.*$", "", code)
-        code = re.sub(r"\"[^\"]*\"|'[^']*'", "''", code)  # a quoted string is an argument, not a command
         if cmd := repo_command(code):
             hits.append((n, cmd))
     return hits
@@ -163,10 +197,12 @@ def test_no_skill_text_or_script_runs_a_repos_command():
     )
 
 
-def test_every_allow_entry_has_a_reason_and_a_real_file():
+def test_every_allow_entry_has_a_reason_and_still_matches_a_command():
     for path, pattern, why in ALLOW:
         assert (SKILLS / path).is_file(), path
-        assert why.strip() and re.compile(pattern), path
+        assert why.strip(), path
+        hits = [cmd for _, cmd in commands_in(SKILLS / path) if re.search(pattern, cmd)]
+        assert hits, f"stale ALLOW entry: {path} names no command that matches {pattern}; remove it"
 
 
 # The guard is not blind: each planted line is a violation, each control line is not.
@@ -181,6 +217,19 @@ PLANTED = [
     ("pr-x/scripts/a.sh", "#!/usr/bin/env bash\nset -e\nif just verify-pr 7; then echo ok; fi\n"),
     ("pr-x/scripts/a.py", 'import subprocess\nsubprocess.run(["just", "prune-worktrees"], check=False)\n'),
     ("pr-x/scripts/a.py", 'import os\nos.system("pnpm test --run")\n'),
+    ("pr-x/SKILL.md", "1. Check it:\n\n   ```sh\n   git status\n   just verify-pr 7\n   ```\n"),
+    ("pr-x/SKILL.md", "- Then:\n  ~~~\n  ./scripts/sweep-test-homes.sh\n  ~~~\n"),
+    ("pr-x/SKILL.md", "Run `bash scripts/x.sh` once.\n"),
+    ("pr-x/SKILL.md", "Run `uv run tools/mutate.py --pr 7`.\n"),
+    ("pr-x/SKILL.md", "Run `uv run --script tools/mutate.py`.\n"),
+    ("pr-x/SKILL.md", "Run `python3 scripts/x.sh`.\n"),
+    ("pr-x/SKILL.md", "Run `npm run test:all`, then `yarn test`.\n"),
+    ("pr-x/SKILL.md", "Run `make prune-trees` here.\n"),
+    ("pr-x/SKILL.md", "Run `npx playwright test` here.\n"),
+    ("pr-x/scripts/a.py", 'import subprocess\nsubprocess.run(["uv", "run", "tools/mutate.py"])\n'),
+    ("pr-x/scripts/a.py", 'import subprocess\nsubprocess.run(["bash", "-c", "just test"])\n'),
+    ("pr-x/scripts/a.sh", '#!/usr/bin/env bash\nout="$(just prune-worktrees --idle 1h)"\n'),
+    ("pr-x/scripts/a.sh", "#!/usr/bin/env bash\nbash -c 'cd x && pnpm test'\n"),
 ]
 CONTROL = [
     ("pr-x/SKILL.md", "A `just` recipe, a `pnpm` workspace and `vitest` output are names, not commands.\n"),
@@ -189,6 +238,9 @@ CONTROL = [
     ("pr-x/SKILL.md", "The whole vitest `a > b > c` chain names one test.\n"),
     ("pr-x/scripts/a.sh", '#!/usr/bin/env bash\n# a `just` recipe as the reap command\n$REAP "$PR"\n'),
     ("pr-x/scripts/a.py", 'import subprocess\nsubprocess.run([cmd, "--dry-run"])\nx = "just test"\n'),
+    ("pr-x/scripts/a.sh", "#!/usr/bin/env bash\necho 'a; just test' | grep -c 'make x'\n"),
+    ("pr-x/SKILL.md", "Run `uv run --script ../pr-protocol/scripts/aos-skills-update.py plan`.\n"),
+    ("pr-x/SKILL.md", "1. Run:\n\n   ```sh\n   python3 -m pytest -q\n   ```\n"),
 ]
 
 
