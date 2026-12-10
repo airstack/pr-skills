@@ -1,0 +1,24 @@
+# Migration
+
+What a target repo must do for each tag, for the agent that updates it. One section per tag, newest first. Each
+line is `auto:` (a migration or the update tool does it) or `manual:` (the repo does it). `aos-skills-update.py
+plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
+
+## v0.2.0
+- bootstrap, from v0.1.x only: the installed v0.1.x tool cannot do this update. Run `aos-skills-update.py bootstrap`
+  from a clone of the new tag (pr-protocol `references/install.md`, "Bootstrap from v0.1.x").
+- auto: 0001-config-dir — moves the env and lock files to `.aos-pr-skills/config/`, writes `.aos-pr-skills/.gitignore`,
+  and pins `AOS_DIR=".aos"` when the root `.gitignore` names `.aos/`. Each machine copies a gitignored root env file
+  at its first seat on the new code (machine part).
+- manual, later: remove the old root `.gitignore` lines once `AOS_DIR` points inside `.aos-pr-skills/`.
+- auto: 0002-doc-tokens — pins the current doc paths as `AOS_DOC_*` lines.
+- manual: a repo wrapper that calls `--tag`, `--base` or `--check` changes to `plan`, `run` or `check`, in the same
+  PR as the update. A wrapper that runs as an `AOS_SKILLS_*_CMD` step calls `preview`, `merge` or `check`.
+- manual: a script or doc of the repo that names `references/harness.md` names pr-protocol `SKILL.md` or
+  `runtime/` instead.
+- manual: rewrite `AOS_HEAVY_RECIPES` as full commands, comma-separated (end a single command with a comma). An old
+  space-separated list reads as one command and prints one `WARN|heavy|` line.
+- manual: set `AOS_PRUNE_WORKTREES_CMD`, and make the prune command print the `PRUNE-WORKTREES|` line. Until then
+  `done` and the reap print `PRUNE|done` and `reap: done`.
+- manual: set `AOS_TEST_USAGE_CMD` to keep the test-run usage section of pr-session-analyze.
+- manual: run `/pr-setup`, then `/pr-setup-machine` (#90, not yet built).

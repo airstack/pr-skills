@@ -38,50 +38,117 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
 1. From the target repo's root, run the update tool from a clone of the tag:
    ```sh
    git clone -q --depth 1 --branch <tag> https://github.com/airstack/pr-skills.git /tmp/pr-skills
-   uv run --script /tmp/pr-skills/.agents/skills/pr-protocol/scripts/aos-skills-update.py --tag <tag>
+   uv run --script /tmp/pr-skills/.agents/skills/pr-protocol/scripts/aos-skills-update.py run <tag>
    ```
-   It copies every file under `.agents/skills/` at the tag and writes `.aos-pr-skills/config/pr-skills.lock`.
-   Other repos' skills go in the same directory and stay untouched. A repo whose copy equals a tag byte for byte passes
-   `--base <that tag>` once instead. Any other copy: delete `.agents/skills/pr-*` first and install with `--tag`.
-   `--base` prints `WARN|base-mismatch|files=<n>` when the copy differs from the tag: each such file then reads as
-   a local edit.
+   It copies every file under `.agents/skills/` at the tag, writes `.aos-pr-skills/config/pr-skills.lock`, and runs
+   the migrations ("Run the migrations"). On a fresh install they write `.aos-pr-skills/.gitignore`. Other repos'
+   skills go in the same directory and stay untouched. A copy of the skills with no lock is refused: delete
+   `.agents/skills/pr-*` first.
+   - Its last step, `verify`, runs `check`. On a fresh install it stops on `REF|missing|` lines until the docs exist
+     ("Write the docs the skills cite"). Write them, then run `aos-skills-update.py check` until it exits 0.
 2. Harness skills dir: `mkdir -p .claude && ln -s ../.agents/skills .claude/skills` (remove a real one first).
 3. Add `.agents/skills/pr-*/tests` to pytest, never also via the symlink. No pytest setup:
    `uv run --no-project --with pytest python -m pytest .agents/skills/pr-*/tests`. Tests marked `consumer` check
    the target's own docs; the rest use `tests/fixture.pr-skills.env`.
 4. Add `__pycache__/` and `.pytest_cache/` to `.gitignore`.
-5. Run `.agents/skills/pr-protocol/scripts/aos-skills-migrate.py` ("Run the migrations"). On a fresh install it
-   writes `.aos-pr-skills/.gitignore`.
-6. Commit `.aos-pr-skills/.gitignore`, `config/pr-skills.env` and `config/pr-skills.lock`. Ignoring the env file or
+5. Commit `.aos-pr-skills/.gitignore`, `config/pr-skills.env` and `config/pr-skills.lock`. Ignoring the env file or
    the lock works on one machine only: scripts read the primary checkout's copy from a worktree, but CI and other
    clones have none.
-7. Fleet hooks are optional and go in `.claude/settings.json`, never in skill frontmatter. The one hook: "Set up the
+6. Fleet hooks are optional and go in `.claude/settings.json`, never in skill frontmatter. The one hook: "Set up the
    seat hook (optional)".
 
 ## Update the skills
 
-1. `.agents/skills/pr-protocol/scripts/aos-skills-update.py` updates to the newest tag; `--tag <tag>` picks one.
-2. Read each line:
-   - `UPDATED|`, `REMOVED|`: the file now matches the tag.
-   - `LOCAL|`: a local edit stays. `state=merged` means it was merged with an upstream change.
-   - `CONFLICT|`: resolve the markers by hand. `reason=upstream-deleted`: keep the file or delete it.
-   - `PATCH|... state=expired`: the tool dropped that patch line. Check that the upstream fix landed.
-3. Exit 1 means a conflict. Resolve each one, then run the tests.
-4. Run `scripts/aos-skills-migrate.py` ("Run the migrations").
-   - Until `aos-skills-update.py` has a bootstrap step (#88): when a migration pinned `AOS_DOC_*` lines (the first
-     update from v0.1.x: `0002-doc-tokens`), run `aos-skills-update.py --render` now. The update rendered the cites
-     before the pins existed, to the `.aos-pr-skills/policy/` defaults. `--check` prints `TOKEN|stale|` until then.
-5. Commit the files, the lock and the migrations' changes in one commit.
+This section is the one place an agent reads for an update (#88). Work in an update worktree.
 
-`--check` writes nothing. It prints `LOCAL|` per edited or deleted file, `PATCH|` per allowed edit, and `BEHIND|`
-when a newer tag exists. Under `AOS_SKILLS_LOCAL_EDITS="no"` it exits 1 on a `LOCAL|` line: run it in CI. It also
-prints `MIGRATE|pending|<id>|repo|run aos-skills-migrate.py` for each repo migration not yet run, and then exits 1
-(#86). It does not judge machine parts: CI has no primary checkout of a teammate.
+1. Run `.agents/skills/pr-protocol/scripts/aos-skills-update.py run [<tag>]`. With no tag it takes the newest.
+2. Put its plan lines (`FROM|`, `TO|`, `CHANGELOG|`, `MIGRATION|`, `RUN|`) in the PR body.
+3. Follow the repo's "Sync" section in {{AOS_DOC_PR_IMPROVE}}.
+
+The first update from v0.1.x is different: see "Bootstrap from v0.1.x" below.
+
+`run` prints the plan first. `aos-skills-update.py plan [<tag>]` prints the same lines and writes nothing:
+
+| line | meaning |
+| :--- | :--- |
+| `FROM\|<tag>` | the locked tag; `none` with no lock |
+| `TO\|<tag>` | the tag of the update |
+| `CHANGELOG\|<tag>\|<line>` | a line of the new tag's `CHANGELOG.md`, from each section after `FROM`, up to `TO` |
+| `MIGRATION\|<tag>\|<line>` | the same from `MIGRATION.md`: what the update does, and what to do by hand |
+| `CHANGELOG\|none\|<why>`, `MIGRATION\|none\|<why>` | the tag has no such file, or no section in the range |
+| `RUN\|<step>\|<cmd>` | a step, in order: `preview`, `update`, `migrate`, `verify` |
+
+Then `run` runs each step in the repo root. It prints `STEP|<step>|ok|<cmd>` after each one. The last line is
+`RESULT|ok`, or `RESULT|stopped|<step>|<what to do>` at the first step that fails. Exit 0 means done. Exit 1 is a
+stop: do what the line says, then run it again. Exit 2 is a broken read. A second `run` finds nothing left to merge
+and goes on from where it stopped.
+
+- `preview`: the merge, but it writes nothing. It prints each line the merge would print as `PREVIEW|<line>`. It
+  stops on a refused token value.
+- `update`: the merge. It renders the doc tokens, merges each file three ways, and writes the lock. Read each line:
+  - `UPDATED|`, `REMOVED|`: the file now matches the tag.
+  - `LOCAL|`: a local edit stays. `state=merged` means it was merged with an upstream change.
+  - `CONFLICT|`: resolve the markers by hand. `reason=upstream-deleted`: keep the file or delete it. A conflict
+    stops `run` (exit 1). The lock already names the new tag.
+  - `PATCH|... state=expired`: the tool dropped that patch line. Check that the upstream fix landed.
+- `migrate`: the **new** tree's `aos-skills-migrate.py`, both parts ("Run the migrations"). So this machine is done.
+- `verify`: `aos-skills-update.py check` of the new tree ("Check").
+
+Commit the files, the lock and the migrations' changes in one PR.
+
+### Repo overrides
+
+A repo with its own update wrapper sets its commands in `pr-skills.env`. Each one is optional. A command runs with
+`sh -c` in the repo root, and `{tag}` in it becomes the tag:
+
+```sh
+AOS_SKILLS_PREVIEW_CMD="./scripts/update-skills.sh --dry-run {tag}"
+AOS_SKILLS_UPDATE_CMD="./scripts/update-skills.sh {tag}"
+AOS_SKILLS_VERIFY_CMD="./scripts/check-skills.sh"
+```
+
+The defaults are `aos-skills-update.py preview <tag>`, `aos-skills-update.py merge <tag>` and the new tree's
+`aos-skills-update.py check`. A wrapper calls `preview`, `merge` or `check`, never `run`. The `migrate` step has no
+override. A step that exits 1 stops `run` with exit 1. Any other failure stops it with exit 2. A wrapper that calls
+the old flags (`--tag`, `--base`, `--check`, `--render`, `--unrender`) changes in the same PR as the update.
+
+### Bootstrap from v0.1.x
+
+The installed v0.1.x updater copies raw files. It cannot render tokens or run migrations. So the first update uses
+the **new** tag's tool from a clone, in an update worktree of the target repo:
+
+```sh
+git clone -q --depth 1 --branch <tag> https://github.com/airstack/pr-skills.git /tmp/pr-skills
+uv run --script /tmp/pr-skills/.agents/skills/pr-protocol/scripts/aos-skills-update.py bootstrap
+```
+
+`bootstrap` prints the plan lines, then runs these steps. It takes the clone's tag. It finds the old lock and env
+file at their v0.1.x root paths. It uses no repo override.
+
+1. `migrate-clone`: the clone's `aos-skills-migrate.py`. `0001-config-dir` moves the config and pins `AOS_DIR`.
+   `0002-doc-tokens` pins the doc paths.
+2. `update`: the merge. It renders the v0.1.x base and the new tag with the pinned values, then merges three ways. A
+   local edit near a citation then merges instead of conflicting. It writes the new lock, with `token` and
+   `rendered` lines.
+3. `migrate`: the new tree's `aos-skills-migrate.py`.
+4. `verify`: `check`. It must exit 0.
+
+A stop prints `RESULT|stopped|<step>|<what to do>`, as for `run`. Run `bootstrap` again after the fix. Then commit
+everything in one PR (with any wrapper change), merge it, and run `/pr-setup` and `/pr-setup-machine`. Every later
+update is `run`.
+
+### Check
+
+`aos-skills-update.py check` writes nothing. It prints `LOCAL|` per edited or deleted file, `PATCH|` per allowed
+edit, and `BEHIND|tag=<locked> newest=<tag>` when a newer tag exists. `BEHIND|` does not change the exit code. Under
+`AOS_SKILLS_LOCAL_EDITS="no"` it exits 1 on a `LOCAL|` line: run it in CI. It also prints
+`MIGRATE|pending|<id>|repo|run aos-skills-migrate.py` for each repo migration not yet run, and then exits 1 (#86).
+It does not judge machine parts: CI has no primary checkout of a teammate.
 
 Doc tokens (#87, "Map the doc tokens"). The update renders each `{{AOS_DOC_<NAME>}}` in a Markdown file to its key's
 path, then merges. It renders both the locked tag (with the locked values) and the new tag (with the current values),
 so a rendered cite never reads as a local edit. The lock gets a `token <KEY> <value>` line per key the skills use and
-a `rendered <blob> <path>` line per file a token changed. `--check` compares each file with its `rendered` blob. It
+a `rendered <blob> <path>` line per file a token changed. `check` compares each file with its `rendered` blob. It
 needs no fetch, so it works in a worktree and in CI. It exits 1 on any of these lines:
 
 | line | meaning |
@@ -89,15 +156,15 @@ needs no fetch, so it works in a worktree and in CI. It exits 1 on any of these 
 | `REF\|missing\|<key>\|<path>` | the file the key names does not exist |
 | `REF\|missing\|<key>\|<path>#<section>` | the file has no heading with that name |
 | `TOKEN\|unrendered\|<path>:<line>` | an installed file still holds a token |
-| `CONFLICT\|path=<path> state=markers line=<n>` | an installed file still holds conflict markers from an update or `--render` |
-| `TOKEN\|stale\|<key>\|run aos-skills-update.py --render` | the key changed since the last render |
+| `CONFLICT\|path=<path> state=markers line=<n>` | an installed file still holds conflict markers from an update or `render` |
+| `TOKEN\|stale\|<key>\|run aos-skills-update.py render` | the key changed since the last render |
 | `TOKEN\|refused\|<key>\|<value>\|<reason>` | a `#Section` on a file key, or a value that is not a path |
 
-- `--render` re-renders the skills after a key changed. It merges like an update: the base is the old values, the new
+- `render` re-renders the skills after a key changed. It merges like an update: the base is the old values, the new
   side is the current values. It prints `RENDERED|path=<path>` per file and `CONFLICT|path=<path>` per conflict.
-- `--render --file <upstream file>` prints that file rendered with this repo's values, and writes nothing. Use it to
+- `render --file <upstream file>` prints that file rendered with this repo's values, and writes nothing. Use it to
   merge an upstream file by hand.
-- `--unrender <file>` prints an installed file with its tokens put back, for an upstream PR. It writes nothing. It
+- `unrender <file>` prints an installed file with its tokens put back, for an upstream PR. It writes nothing. It
   works line by line from the locked upstream file, so two keys with the same path stay apart. A line it cannot map
   goes to stderr as `UNRENDER|refused|<file>:<line>|upstream line changed` (exit 1): edit that line by hand. A file
   with conflict markers is refused whole (`UNRENDER|refused|<file>:<line>|conflict markers: resolve them first`).
@@ -151,9 +218,9 @@ A glob, a comment after the name, or a line in another ignore file does not coun
   against the locked tag. A file you add under `.agents/skills/` is yours: the tool never reads or touches it.
 - **Strict (`"no"`):** every change goes upstream first, and so does a new file inside an upstream skill's
   directory (`LOCAL|... state=added`). Your own skills go in their own directories. For an urgent fix, edit or add
-  the file and add `patch <path> <upstream PR or issue url>` to the lock. `--check` allows it until the next update
+  the file and add `patch <path> <upstream PR or issue url>` to the lock. `check` allows it until the next update
   drops the line.
-- To offer a change upstream, open an issue on the upstream repo. `aos-skills-update.py --unrender <file>` gives the
+- To offer a change upstream, open an issue on the upstream repo. `aos-skills-update.py unrender <file>` gives the
   file in upstream form, with its doc tokens back.
 
 ## Write pr-skills.env
@@ -166,8 +233,9 @@ primary checkout's file. List values split on spaces: check and label names must
 | :--- | :--- |
 | `AOS_SKILLS_UPSTREAM` | optional: `aos-skills-update.py` source, `owner/repo` on GitHub or a git URL or path; default `airstack/pr-skills` |
 | `AOS_SKILLS_LOCK` | optional: the lock file, relative to the repo root; default `.aos-pr-skills/config/pr-skills.lock` |
-| `AOS_SKILLS_LOCAL_EDITS` | optional: `yes` (default) or `no`; `no` makes `aos-skills-update.py --check` exit 1 on an edit or an added file with no patch line, and refuses an ignored env file or lock |
-| `AOS_DOC_*` | optional: the path of each repo doc the skills cite ("Map the doc tokens"). `aos-skills-update.py` reads them when it installs, updates or runs `--render`, and `--check` checks them |
+| `AOS_SKILLS_LOCAL_EDITS` | optional: `yes` (default) or `no`; `no` makes `aos-skills-update.py check` exit 1 on an edit or an added file with no patch line, and refuses an ignored env file or lock |
+| `AOS_SKILLS_PREVIEW_CMD`, `AOS_SKILLS_UPDATE_CMD`, `AOS_SKILLS_VERIFY_CMD` | optional: the repo's own commands for the `preview`, `update` and `verify` steps of `aos-skills-update.py run` ("Repo overrides"); `{tag}` becomes the tag |
+| `AOS_DOC_*` | optional: the path of each repo doc the skills cite ("Map the doc tokens"). `aos-skills-update.py` reads them when it installs, updates or runs `render`, and `check` checks them |
 | `AOS_DIR` | optional: the machine-local state dir (workspaces, board, seats, reports, upstream cache), relative to the primary checkout or absolute; default `.aos-pr-skills/state`. Change it only while no watch runs |
 | `AOS_CI_CHECKS_DEFAULT` | checks `ci-signoff` starts; `--bring-forward` waits on them; `aos-status.sh` reads red or running as not ready (absent passes). Never required in branch protection (a default landing runs no CI) |
 | `AOS_VERIFY_CMD` | `--bring-forward` pre-merge verify, called with `<pr> <head>`; not on PATH = every landing refused |
@@ -304,13 +372,13 @@ installs or updates the skills. So the installed skills name real paths, and an 
 - Set `AOS_DOC_<NAME>="<path>"` in `pr-skills.env`, relative to the repo root. A **section key** may name a section:
   `AOS_DOC_WORKTREES="docs/DEVELOPMENT.md#Worktrees"` renders as the path in backticks, a comma, and the section
   in quotes.
-- A **file key** must name a file. The skills write its section names after it. `--check` refuses a `#Section` on it.
+- A **file key** must name a file. The skills write its section names after it. `check` refuses a `#Section` on it.
 - A key that is not set uses its default: `.aos-pr-skills/policy/<name>.md`, the key's suffix in lower case with
   dashes. `AOS_DOC_AGENTS` defaults to `AGENTS.md`. A key added upstream renders by this rule and never stops an
   update.
 - Migration `0002-doc-tokens` pins the old paths of a repo that has them, so the repo keeps its layout. It pins
   each section key (`docs/DEVELOPMENT.md#Worktrees` and the others) when `docs/DEVELOPMENT.md` exists, with or
-  without that heading. A missing heading then makes `--check` print `REF|missing|<key>|<path>#<section>` right
+  without that heading. A missing heading then makes `check` print `REF|missing|<key>|<path>#<section>` right
   after the upgrade: add the heading (with "None: skip this step."), or point the key at another file.
 
 | key | kind | default | the old path that `0002-doc-tokens` pins |
@@ -332,8 +400,8 @@ installs or updates the skills. So the installed skills name real paths, and an 
 | `AOS_DOC_VERSIONS` | section | `.aos-pr-skills/policy/versions.md` | `docs/DEVELOPMENT.md#Versions` |
 | `AOS_DOC_DOCS_ONLY_PRS` | section | `.aos-pr-skills/policy/docs-only-prs.md` | `docs/DEVELOPMENT.md#Docs-only PRs` |
 
-After a change to a key, run `aos-skills-update.py --render`. It merges the new paths into the installed skills, as an
-update does. `--check` prints `TOKEN|stale|<key>|run aos-skills-update.py --render` until then.
+After a change to a key, run `aos-skills-update.py render`. It merges the new paths into the installed skills, as an
+update does. `check` prints `TOKEN|stale|<key>|run aos-skills-update.py render` until then.
 
 ## Write the docs the skills cite
 

@@ -249,6 +249,11 @@ RUN|verify|<cmd>
 `run` prints `STEP|<name>|ok|…` per step, then `RESULT|ok` or `RESULT|stopped|<step>|<what to do>`. Exit codes keep
 the repo contract: 0 goes on, 1 is a stop, 2 is a broken read.
 
+The built-in preview and merge are two more commands, `aos-skills-update.py preview [TAG]` and `merge [TAG]` (#88).
+`RUN|preview` and `RUN|update` name them, and a repo wrapper calls them. A wrapper must not call `run`: `run` would
+call the wrapper again. `check` prints the newer tag as `BEHIND|tag=<locked> newest=<tag>`. It does not change the exit
+code.
+
 ### Who runs an update
 
 pr-protocol `references/install.md`, "Update the skills", is the one place an agent reads:
