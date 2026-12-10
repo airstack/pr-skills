@@ -49,7 +49,7 @@ nothing for that model.
    Add `--until <time>` for a time limit (default `AOS_APPROVAL_UNTIL`, 24h), or `--machine` to keep it in
    `config.local.json`. "Hold" is no approval: keep holding.
 4. **Never** run `approve` without an owner answer in this chat. The `--quote` is the proof. `approve` refuses a
-   model this machine cannot reach (exit 1).
+   model this machine cannot reach or has no usable route to, a role with no gap, and a past `--until` (exit 1).
 5. With `need: all`, the reads that have a `PICK|` line run; the gap ones wait. The work is done only when all have
    run, or the owner approves a change.
 

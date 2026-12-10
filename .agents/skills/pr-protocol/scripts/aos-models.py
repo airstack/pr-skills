@@ -61,9 +61,15 @@ def cmd_pick(a: argparse.Namespace, explain: bool = False) -> int:
     return 0
 
 
-def until_arg(raw: str | None, key: str, default: str) -> str | None:
-    t = M.parse_until(raw or M.setting(key, default))
-    return M.fmt(t) if t else None
+def until_arg(raw: str | None, key: str, default: str) -> tuple[str | None, str]:
+    """(the expiry, "") or (None, why): a bad time, or one that is not in the future."""
+    text = raw or M.setting(key, default)
+    t = M.parse_until(text)
+    if t is None:
+        return None, f"bad time {text}"
+    if t <= M.now():
+        return None, f"time {text} is in the past"
+    return M.fmt(t), ""
 
 
 def cmd_approve(a: argparse.Namespace) -> int:
@@ -88,14 +94,14 @@ def cmd_approve(a: argparse.Namespace) -> int:
         why = "; ".join(": ".join(t.split("|", 4)[3:]) for t in trace) or "not on a route this runtime can start"
         out(f"APPROVE|refused|{use} has no usable route here: {why}")
         return 1
-    models = M.expand(ctx, [m for m in entry.get("models") or [] if isinstance(m, str)])
-    if a.wanted:
-        wanted = M.canonical(a.wanted, cat)
-    else:
-        via = [v for v in entry.get("via") or [] if isinstance(v, str)]
-        wanted = next((m for m in models if not M.routes(ctx, m, via)), models[0] if models else "")
-    if not wanted:
-        out(f"APPROVE|refused|{a.role} names no model to replace")
+    # An approval answers a gap: with none, `pick` would never use it.
+    gaps = [ln.split("|")[2].removeprefix("wanted=") for ln in M.pick(ctx, a.role).lines if ln.startswith("GAP|")]
+    if not gaps:
+        out(f"APPROVE|refused|no gap to approve: pick {a.role} has a route here")
+        return 1
+    wanted = M.canonical(a.wanted, cat) if a.wanted else gaps[0]
+    if wanted not in gaps:
+        out(f"APPROVE|refused|no gap for {wanted}: the gaps are {','.join(gaps)}")
         return 1
     rec = {"role": a.role, "wanted": wanted, "use": use, "roleHash": M.role_hash(ctx.policy, a.role),
            "quote": a.quote, "at": M.fmt(M.now())}  # fmt: skip
@@ -110,9 +116,9 @@ def cmd_approve(a: argparse.Namespace) -> int:
         M.locked_update(path, change, read=lambda p: M.read_json(p) or {})
         out(f"APPROVE|{a.role}|wanted={wanted}|use={use}|until=machine|file={path}")
         return 0
-    until = until_arg(a.until, "AOS_APPROVAL_UNTIL", "24h")
+    until, why = until_arg(a.until, "AOS_APPROVAL_UNTIL", "24h")
     if until is None:
-        out(f"APPROVE|refused|bad time {a.until}")
+        out(f"APPROVE|refused|{why}")
         return 1
     rec["until"] = until
     path = M.state_path("working.json", ctx.base)
@@ -131,10 +137,9 @@ def cmd_avoid(a: argparse.Namespace) -> int:
     if not a.quote.strip():
         out("AVOID|refused|no quote: avoid only on the owner's words in this chat")
         return 1
-    t = M.parse_until(a.until)
-    until = M.fmt(t) if t else None
+    until, why = until_arg(a.until, "", a.until)
     if until is None:
-        out(f"AVOID|refused|bad time {a.until}")
+        out(f"AVOID|refused|{why}")
         return 1
     rec = {"harness": a.harness, "until": until, "quote": a.quote, "at": M.fmt(M.now())}
     path = M.state_path("working.json")
@@ -149,9 +154,9 @@ def cmd_avoid(a: argparse.Namespace) -> int:
 
 
 def cmd_mark_failed(a: argparse.Namespace) -> int:
-    until = until_arg(a.until, "AOS_QUOTA_RETRY", "24h")
+    until, why = until_arg(a.until, "AOS_QUOTA_RETRY", "24h")
     if until is None:
-        out(f"FAILED|refused|bad time {a.until}")
+        out(f"FAILED|refused|{why}")
         return 1
     rec = {"instance": a.instance, "model": a.model, "class": a.cls, "reason": " ".join(a.reason.split())[:300],
            "at": M.fmt(M.now()), "until": until}  # fmt: skip
