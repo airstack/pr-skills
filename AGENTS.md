@@ -43,10 +43,20 @@ the target repo, and the `AGENTS.md` the skills cite (`{{AOS_DOC_AGENTS}}`) is t
 
 ## Release
 
-1. Merge the PR to `main` after its CI passes.
-2. On `main`, tag with an annotated tag: `git tag -a vX.Y.Z -m "vX.Y.Z: <one-line summary> (#<issues>)"`, and
-   push the tag. There is no version file and no changelog: the tag message is the release note.
-   `.github/workflows/release.yml` then makes the GitHub release page: the tag message, the commits since the
-   previous `v*` tag (`.github/scripts/release-notes.sh`), and a compare link. Check that the page exists.
-3. Tags never move. A fix after a tag is a new patch version.
-4. A target repo moves to the new tag with `aos-skills-update.py --tag vX.Y.Z`.
+1. A release PR adds the tag's sections to `CHANGELOG.md` and `MIGRATION.md` (#88). Both are written for agents. A
+   change that lands before the release adds its lines under `## vX.Y.Z — unreleased` (CHANGELOG) and `## vX.Y.Z`
+   (MIGRATION). The release PR writes the tag date in place of `unreleased`. `release-notes.sh` fails on a heading
+   that still says `unreleased`.
+   - `CHANGELOG.md`: `### Breaking`, `### Interface` (new commands, flags, keys, output lines) and `### Fixed`, with
+     the issue of each line.
+   - `MIGRATION.md`: one line per action, `auto:` (a migration does it) or `manual:` (the repo does it).
+   - `aos-skills-update.py plan` and `run` print the sections between the repo's tag and the new one.
+2. Merge the PR to `main` after its CI passes.
+3. On `main`, tag with an annotated tag: `git tag -a vX.Y.Z -m "vX.Y.Z: <one-line summary> (#<issues>)"`, and
+   push the tag. The tag message stays one line. There is no version file.
+   `.github/workflows/release.yml` then makes the GitHub release page: the tag's `CHANGELOG.md` section, the
+   commits since the previous `v*` tag (`.github/scripts/release-notes.sh`), and a compare link. It fails when the
+   tag has no `CHANGELOG.md` section. Check that the page exists.
+4. Tags never move. A fix after a tag is a new patch version.
+5. A target repo moves to the new tag with `aos-skills-update.py run vX.Y.Z` (`install.md`, "Update the skills").
+   The first update from v0.1.x uses `bootstrap` (same section).

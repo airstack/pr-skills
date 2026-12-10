@@ -14,7 +14,7 @@ None: skip this step.
 
 ## Sync
 
-None: skip this step.
+None: skip this step. A pr-skills update (a tag bump in `.aos-pr-skills/config/pr-skills.lock`) needs no sync issue.
 
 ## Hot fixes
 
