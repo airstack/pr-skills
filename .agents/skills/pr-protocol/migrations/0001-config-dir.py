@@ -16,13 +16,16 @@ still has an `AOS_SKILLS_LOCK` line that names the old default lock path.
   3. Write `.aos-pr-skills/.gitignore`. When the root `.gitignore` ignores the old env or lock file, the new one
      ignores the file at its new path too. The repo keeps its choice, and the machine part's copy does not show as an
      untracked file in the primary checkout.
-  4. If the root `.gitignore` names `.aos/` and the committed env file has no `AOS_DIR` line, add `AOS_DIR=".aos"`.
-     The committed `.gitignore` decides, so the result is the same on every machine. Running seats keep their state.
+  4. If the repo has the old layout (a root env or lock file in the index or in HEAD) and the committed env file has
+     no `AOS_DIR` line, add `AOS_DIR=".aos"`. Not the root `.gitignore`: a v0.1.x install often has no `.aos/` line
+     there, because the scripts write `*` to `.aos/.gitignore`. Committed files decide, so the result is the same on
+     every machine. Running seats keep their state. A fresh install has no old file, so it gets no pin.
   5. Leave the root `.gitignore` as it is. Its old lines keep `.aos/` and a gitignored root env file ignored.
 Machine part. Needed: the primary checkout has a root env or lock file that git does not track, and no file at its new
 path.
   1. Copy each such file to its new path. Leave the old file: seats on old branches still read it.
-  2. Pin the state dir in the env copy, by the rule of repo step 4. Only this machine has that env file.
+  2. When the env copy has no `AOS_DIR` line, add `AOS_DIR=".aos"`: an old root file means the old layout (repo
+     step 4). Only this machine has that env file.
 Never move `.aos/` itself. The repo moves it later, by a change to `AOS_DIR` while no watch runs.
 """
 
@@ -30,6 +33,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -108,8 +112,14 @@ def _root_ignores(root: Path, name: str) -> bool:
     return bool(lines & {name, f"/{name}", f"{name}/", f"/{name}/"})
 
 
-def _ignores_old_state(root: Path) -> bool:
-    return _root_ignores(root, ".aos")
+def _old_layout(root: Path) -> bool:
+    """Whether the repo has the v0.1.x layout: a root env or lock file in the index or in HEAD. HEAD counts too, so a
+    second run after a first run moved the files still finds it."""
+    if any(aos_migrate.tracked(root, old) for old in (OLD_ENV, OLD_LOCK)):
+        return True
+    p = subprocess.run(["git", "ls-tree", "--name-only", "HEAD", "--", OLD_ENV, OLD_LOCK],
+                       cwd=root, capture_output=True, text=True)  # fmt: skip
+    return p.returncode == 0 and bool(p.stdout.strip())  # no HEAD yet: a fresh repo
 
 
 def _gitignore(root: Path) -> str:
@@ -119,10 +129,10 @@ def _gitignore(root: Path) -> str:
     return GITIGNORE + (KEPT_IGNORED + "".join(f"{k}\n" for k in kept) if kept else "")
 
 
-def _pin(env: Path, root: Path) -> bool:
-    """Add `AOS_DIR=".aos"` to `env` when the root `.gitignore` names `.aos/` and `env` has no `AOS_DIR` line."""
+def _pin(env: Path) -> bool:
+    """Add `AOS_DIR=".aos"` to `env` when it has no `AOS_DIR` line. The caller has found the old layout."""
     text = env.read_text(encoding="utf-8")
-    if not _ignores_old_state(root) or HAS_AOS_DIR.search(text):
+    if HAS_AOS_DIR.search(text):
         return False
     env.write_text(text + ("" if text.endswith("\n") or not text else "\n") + PIN, encoding="utf-8")
     return True
@@ -138,6 +148,7 @@ def repo_needed(root: Path) -> bool:
 
 def repo_apply(root: Path) -> str:
     done = []
+    legacy = _old_layout(root)
     for old, new in _committed_root_files(root):
         if (root / new).exists():
             raise aos_migrate.Refused(f"both {old} and {new} exist: keep one, git rm the other, then run it again")
@@ -155,7 +166,7 @@ def repo_apply(root: Path) -> str:
         gi.write_text(_gitignore(root), encoding="utf-8")
         done.append(f"wrote {aos_env.GITIGNORE_REL}")
     env = root / aos_env.ENV_REL
-    if env.is_file() and aos_migrate.tracked(root, aos_env.ENV_REL) and _pin(env, root):
+    if legacy and env.is_file() and aos_migrate.tracked(root, aos_env.ENV_REL) and _pin(env):
         done.append('pinned AOS_DIR=".aos"')
     return "; ".join(done) or "nothing to change"
 
@@ -185,6 +196,6 @@ def machine_apply(primary: Path) -> str:
         except FileExistsError:
             continue
         done.append(f"copied {old} to {new}")
-        if new == aos_env.ENV_REL and _pin(path, primary):
+        if new == aos_env.ENV_REL and _pin(path):
             done.append('pinned AOS_DIR=".aos"')
     return "; ".join(done) or "nothing to copy"
