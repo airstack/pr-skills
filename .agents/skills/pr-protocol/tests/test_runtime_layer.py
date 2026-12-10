@@ -253,7 +253,7 @@ def test_the_runbook_layers_t3_then_the_harness_then_generic():
     off = aos_protocol.runbook("pr-coordinator", "claude", False)
     plain = aos_protocol.runbook("pr-coordinator", "unknown", False)
     assert t3["message-seat"] in on and claude["message-seat"] in off and generic["message-seat"] in plain
-    assert "start-read" not in t3 and claude["start-read"] in on  # T3 has no section: the harness's applies
+    assert t3["start-read"] in on and claude["start-read"] in off and generic["start-read"] in plain
     assert generic["link-pr"] in off and t3["link-pr"] in on
     assert "<your role>" not in on and "--launched-by pr-coordinator" in on
 
@@ -281,3 +281,63 @@ def test_pick_matrix(checks, role, harness, t3, check):
     assert all(f"|kind={kind}|" in ln for ln in lines if ln.startswith("PICK|"))
     if kind == "seat" and t3:
         assert not any(ln.startswith("PICK|harness|") for ln in lines), lines
+
+
+# --- reads through `pick` (#91) -------------------------------------------------------------------------------
+
+# Each read role key and the role skills that start its reads (spec part 5, "Role keys"; part 7).
+READ_CALLERS = {
+    "review-reader": ("pr-review-owner", "pr-coordinator"),
+    "security-slice": ("pr-security-review",),
+    "council": ("pr-director",),
+    "reader": ("pr-director",),
+}
+CALLERS = sorted({r for rs in READ_CALLERS.values() for r in rs})
+MODEL_FAMILY = re.compile(r"(?i)\b(haiku|sonnet|opus|fable)\b|claude-[a-z]+-\d")
+
+
+def own_text(role: str) -> str:
+    return "\n".join(_text(p) for p in skill_text_files() if p.relative_to(SKILLS).parts[0] == role)
+
+
+def section(text: str, op: str) -> str:
+    """The op's section, with its line breaks as spaces."""
+    return " ".join(text.split(f"## OP|{op}\n", 1)[1].split("\n## ", 1)[0].split())
+
+
+def test_every_read_role_key_has_a_caller():
+    assert {k for k, (kind, _) in aos_models.ROLES.items() if kind == "read"} == set(READ_CALLERS)
+
+
+@pytest.mark.parametrize("key", sorted(READ_CALLERS))
+def test_a_read_caller_names_pick_with_its_role_key(key):
+    for role in READ_CALLERS[key]:
+        assert re.search(rf"aos-models\.py pick {re.escape(key)}\b", " ".join(own_text(role).split())), (role, key)
+        assert "start-read" in aos_protocol.role_ops(role), role
+
+
+@pytest.mark.parametrize("role", CALLERS)
+def test_no_read_caller_names_a_model_family(role):
+    hits = MODEL_FAMILY.findall(own_text(role))
+    assert not hits, f"{role}: the model comes only from `pick`: {hits}"
+
+
+def test_the_model_family_guard_is_not_blind():
+    assert MODEL_FAMILY.search("readers: summary=haiku:low:fresh") and MODEL_FAMILY.search("on claude-opus-5-5")
+    assert not MODEL_FAMILY.search("pick reader; the opposite model")
+
+
+@pytest.mark.parametrize("harness", HARNESSES)
+@pytest.mark.parametrize("role", CALLERS)
+def test_a_read_callers_start_read_maps_every_pick_kind(role, harness):
+    # Under T3: a PICK|t3 read is a T3 child with the line's instance, model and options. A read on the own instance
+    # and model gets PICK|harness, so the T3 section maps that too.
+    on = section(aos_protocol.runbook(role, harness, True), "start-read")
+    for want in ("PICK|t3", "`providerInstanceId` = the instance", "`model` = the model", "`options` = each `opt.`",
+                 "PICK|harness", "`slug` as its model name", "PICK|self", "references/models.md"):
+        assert want in on, (role, harness, want)
+    # Without T3: the harness's own subagent tool, with the slug as its model name. PICK|t3 starts nothing.
+    off = section(aos_protocol.runbook(role, harness, False), "start-read")
+    for want in ("**From a pick.**", "PICK|harness", "PICK|self", "A `PICK|t3` line needs T3", "references/models.md"):
+        assert want in off, (role, harness, want)
+    assert "`model` = its `slug`" in off or "`slug` as the tool's model name" in off, (role, harness)

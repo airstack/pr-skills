@@ -39,7 +39,8 @@ signature is the identity.
 | designer | `pr-designer` | `OP\|start-seat`, `OP\|message-seat`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `active-board.md` |
 | coordinator | `pr-coordinator` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|stop-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md`, `models.md` |
 | implementer | `pr-implementer` | `OP\|compact` | `tags.md` |
-| review owner | `pr-review-owner` | `OP\|start-read`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|settle` | `lifecycle.md`, `tags.md` |
+| review owner | `pr-review-owner` | `OP\|start-read`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|settle` | `lifecycle.md`, `tags.md`, `models.md` |
+| security reviewer | `pr-security-review` | `OP\|start-read` | `models.md` |
 | review subagent | `pr-review-subagent` | none | none |
 | merger | `pr-merger` | `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle` | none |
 | issue seat | `pr-work-on-issue` | `OP\|start-seat`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md`, `models.md` |
@@ -110,8 +111,7 @@ Review depth: <the review class, and its row in the depth table>
 1. The coordinator sets both from the batch's review class and the highest priority of its issues.
    `docs/agents/testing.md`, "Test economy", gives the test plan. `docs/agents/pr-review.md`, "Review depth",
    gives the row.
-2. The implementer runs the test plan. The review owner reviews to the depth. Neither needs a per-PR
-   instruction.
+2. The implementer runs the test plan. The review owner reviews to the depth. Neither needs a per-PR instruction.
 3. When the batch changes (an issue added, a new class of file), the coordinator writes the lines again.
 4. A higher class or priority in the PR always wins over the lines. The seat that finds it says so on the
    PR, and uses the higher plan.

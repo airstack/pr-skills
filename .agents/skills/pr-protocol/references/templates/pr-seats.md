@@ -8,10 +8,6 @@ step." keeps the skill's default.
 
 None: skip this step.
 
-## Models and effort
-
-None: skip this step.
-
 ## Seats at once
 
 None: skip this step.

@@ -11,6 +11,9 @@ description: >
 
 ## Overview
 
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-security-review` and read each file it lists,
+whole: pr-protocol's SKILL.md, `models.md` and your runbook. Scripts: `../pr-protocol/scripts/`.
+
 A read-only review of the code at one pinned commit. It ends with:
 
 1. One report, `<YYYY-MM-DD>-<scope>.md` in the reports directory, from `references/report-template.md`.
@@ -39,12 +42,16 @@ The repo's facts (system, reviewers, contract docs, reports, code search, slices
    (`gh issue list --label <the security label> --state open`).
 2. **Find what is new:** `git log --oneline <last report's commit>..HEAD` and the specs it names. Weight it most;
    say what you weighted.
-3. **Fan out:** one read-only subagent per slice (`docs/agents/pr-security.md`, "Slices"), in one message, each on
+3. **Fan out:** one read (`OP|start-read`) per slice (`docs/agents/pr-security.md`, "Slices"), all at once, each on
    its sections of "Checklist". Brief: `references/reviewer-briefs.md`. Check "Where this repo breaks" first; add a
-   new shape there when you find one.
+   new shape there when you find one. Models: run `../pr-protocol/scripts/aos-models.py pick security-slice`. Start
+   one read per slice and `PICK|` line, with exactly its fields. Act on `NOTE|` and `GAP|` lines as the runbook says
+   (`../pr-protocol/references/models.md`). Never choose a model or harness yourself. Join each slice's answers. The
+   fan-out is done only when every read has run, or the owner approved a change for a `GAP|` line ("Gaps").
 4. **Read the hottest code yourself,** whole files: the newest security-sensitive code and the lead's list in
    "Slices".
-5. **Second wave** for the gaps that matter. Give it the code and the checklist, not your hypothesis.
+5. **Second wave** for the coverage gaps that matter, started as in step 3. Give it the code and the checklist, not
+   your hypothesis.
 6. **Verify and rate.** Re-read the code for every medium-or-higher subagent finding; say which you did not. Rate
    with "Severity". De-duplicate; two slices finding one defect raises confidence.
 7. **Write your file.** Findings `<letter>-n` (`docs/agents/pr-security.md`, "Reviewers"), most severe first:

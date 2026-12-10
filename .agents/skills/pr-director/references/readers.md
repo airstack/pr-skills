@@ -14,10 +14,11 @@ Do routine acts yourself (labels, directives, wakes, launches). Use a subagent o
 
 ## The profiles
 
-The state file's `readers:` line holds the current choice. Defaults:
+A profile says what a reader is for, and whether you keep it. The state file's `readers:` line holds the current
+choice. Defaults:
 
 ```
-readers: summary=haiku:low:fresh; check=sonnet:medium:fresh; design=opus:high:fresh
+readers: summary=fresh; check=fresh; design=fresh
 ```
 
 | profile | for | answers |
@@ -26,12 +27,16 @@ readers: summary=haiku:low:fresh; check=sonnet:medium:fresh; design=opus:high:fr
 | `check` | a design record against `references/seats.md`, "Designs"; a lane report's follow-ups against the open issues | pass, or what is missing, in five lines or fewer |
 | `design` | a second opinion on a judgment you are unsure of | a recommendation and its reason |
 
-You may add a profile in the same `name=model:effort:keep|fresh` shape. Models: `haiku`, `sonnet`, `opus`,
-`fable`. Efforts: `low`, `medium`, `high`. Use Sonnet or above where the answer needs judgment.
+You may add a profile in the same `name=keep|fresh` shape. An older line names a model and effort
+(`summary=<model>:<effort>:fresh`): keep only the `keep|fresh` part (#91).
+
+**Model and harness.** Run `../pr-protocol/scripts/aos-models.py pick reader`. Start one read per `PICK|` line,
+with exactly its fields. Act on `NOTE|` and `GAP|` lines as the runbook says (`../pr-protocol/references/models.md`).
+Never choose a model or harness yourself. Several `PICK|` lines: join their answers, and act once.
 
 ## Keep or fresh
 
-- **Fresh** (default): a read (`OP|start-read`) with the profile's model and effort, in the foreground.
+- **Fresh** (default): a read (`OP|start-read`) on the route `pick reader` prints.
 - **Keep**: the first use is a fresh read. Record `kept: <profile> <id> <ISO time of last use> <uses>; …`. A later
   use resumes that read, as `OP|start-read` says; its answer arrives as a new wake.
 - Keep a reader only when all hold:
@@ -55,3 +60,4 @@ Name:
 
 The owner can change a profile by chat: quote it under **Owner instructions**, then rewrite `readers:`. You
 may change one yourself when answers are poor or cost too much; log the change and its reason.
+A reader's model is the repo's policy (`/pr-setup`, role key `reader`), not a profile: never change it here.

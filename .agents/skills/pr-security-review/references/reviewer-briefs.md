@@ -15,7 +15,7 @@ The director launches two threads at one commit, one per model, each in its own 
 The reviewer the issue names merges after the director's GO. The other answers questions about its own findings and
 reads the draft report once.
 
-## Slices (one subagent each, read-only, one message)
+## Slices (one read per slice and `PICK|` line, read-only, all at once)
 
 Every brief starts with:
 

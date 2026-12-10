@@ -27,6 +27,11 @@ subagent tool, read-only, in the foreground. Start parallel reads in one message
 harness takes them. Record its id: a later round resumes it with the harness's message tool, when it has one. With no
 such tool, start a fresh read and brief it with what the first one was told and found.
 
+**From a pick.** One read per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: pass its `slug` as the
+tool's model name, and its `effort`. `PICK|self`: your own model, at its `effort`. A `PICK|t3` line needs T3: start
+nothing and say so.
+Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" and "Gaps", says.
+
 ## OP|message-seat
 
 This section covers two acts: send a message to a seat, and read a seat.

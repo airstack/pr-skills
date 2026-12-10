@@ -10,14 +10,18 @@ Before round 1:
    reuse it.
 3. Make [REVIEWER_WORKTREE]: a detached tree `rev-<pr>-r<n>` at [HEAD_SHA] (`docs/DEVELOPMENT.md`, "Worktrees").
 4. Fill [SKILL_FILE] with this machine's pr-review-subagent SKILL.md path.
+5. Fill [PICK]: run `../pr-protocol/scripts/aos-models.py pick review-reader --pr [N]`. Start one read per `PICK|`
+   line, with exactly its fields, as your runbook's `OP|start-read` says. Act on `NOTE|` and `GAP|` lines as the
+   runbook says (`../pr-protocol/references/models.md`). Never choose a model or harness yourself. Several `PICK|`
+   lines: each read gets the same block; join their answers and post once. A `GAP|` line: that read waits
+   ("Gaps"), and the round is not done until it has run or the owner approves a change.
 
 ## Dispatch — round 1
 
 ```
 Start a read (`OP|start-read`):
   description: "Review PR [N] round [R]"
-  model: [MODEL — REQUIRED; an omitted model silently inherits the session's]
-  effort: [EFFORT — REQUIRED: docs/agents/pr-seats.md, "Models and effort"]
+  route: [PICK — REQUIRED: the fields of one `PICK|` line from `pick review-reader --pr [N]`]
   prompt: |
     You are pr-review-subagent. Read your skill first and follow it:
     [SKILL_FILE]. One round, then return.
@@ -50,14 +54,13 @@ Start a read (`OP|start-read`):
 
 ## Cold read — the last round, when the prescope names one
 
-A fresh dispatch, never a resume. [DIFF_FILE] from `review-package.sh <pr>` (no `--since`) at the last fix round's
-head; round-1 [ISSUE_FILE]; its own detached tree `rev-<pr>-cold` at [HEAD_SHA].
+A fresh dispatch from a new `pick`, never a resume. [DIFF_FILE] from `review-package.sh <pr>` (no `--since`) at the
+last fix round's head; round-1 [ISSUE_FILE]; its own detached tree `rev-<pr>-cold` at [HEAD_SHA].
 
 ```
 Start a read (`OP|start-read`):
   description: "Cold read PR [N]"
-  model: [MODEL — REQUIRED; an omitted model silently inherits the session's]
-  effort: [EFFORT — REQUIRED: docs/agents/pr-seats.md, "Models and effort"]
+  route: [PICK — REQUIRED: the fields of one `PICK|` line from `pick review-reader --pr [N]`]
   prompt: |
     You are pr-review-subagent. Read your skill first and follow it:
     [SKILL_FILE]. One round, then return.

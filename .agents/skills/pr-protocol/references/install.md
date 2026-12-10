@@ -332,7 +332,6 @@ this step." `test_pr_protocol_core.py` checks every cite has a row and every row
 | `docs/agents/pr-improve.md` | Sync | where a pr-\* skill change is synced (another repo's issue), or none |
 | `docs/agents/pr-improve.md` | Hot fixes | broken steps the improver fixes and merges, not drafts |
 | `docs/agents/pr-seats.md` | Compaction | when a seat resets context; when a coordinator starts a fresh implementer |
-| `docs/agents/pr-seats.md` | Models and effort | the effort for the reads a review owner starts; seats take theirs from `aos-models.py pick` (#90) |
 | `docs/agents/pr-seats.md` | Seats at once | how many implementers may build while suites run on this machine |
 | `docs/agents/pr-security.md` | — | the repo's facts for a security review (pr-security-review) |
 | `docs/agents/pr-security.md` | The system | the line every slice brief uses to name the system |

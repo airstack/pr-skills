@@ -25,6 +25,11 @@ A background subagent cannot start seats of its own that outlive it, and cannot 
 The `Agent` tool in the foreground (`run_in_background: false`), with `model` and `effort`.
 Start parallel reads in one message.
 
+**From a pick.** One read per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: `model` = its `slug`,
+`effort` = its `effort`. `PICK|self`: omit `model` (it inherits yours), `effort` = its `effort`.
+A `PICK|t3` line needs T3: start nothing and say so.
+Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" and "Gaps", says.
+
 - A reader or a review subagent: `subagent_type: "general-purpose"`.
 - A council member, or a research read: `subagent_type: "Plan"` (read-only). A quick code search: `"Explore"`.
 - Never `fork`: a fork inherits your whole context and brief.

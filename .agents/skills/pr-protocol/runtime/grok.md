@@ -22,6 +22,10 @@ Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" a
 
 The `Task` tool in the foreground, with the brief and the `model` slug. Start parallel reads in one message.
 
+**From a pick.** One read per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: `model` = its `slug`.
+`PICK|self`: omit `model`, so the tool uses yours. A `PICK|t3` line needs T3: start nothing and say so.
+Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" and "Gaps", says.
+
 ## OP|discover
 
 Run `grok models`. The `Task` tool may refuse a listed model, and the plan may not cover one: only the smoke test
