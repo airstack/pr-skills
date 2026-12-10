@@ -69,8 +69,8 @@ def main(argv: list[str] | None = None) -> int:
             except aos_migrate.Refused as e:
                 out(f"MIGRATE|refused|{m.id}|{part}|{e}")
                 return 1
-            except (aos_migrate.Broken, OSError) as e:
-                out(f"MIGRATE|error|{m.id}|{part}|{e}")
+            except Exception as e:  # noqa: BLE001 - any other error is a broken read: exit 2, never a traceback
+                out(f"MIGRATE|error|{m.id}|{part}|{type(e).__name__}: {e}")
                 return 2
             out(f"MIGRATE|applied|{m.id}|{part}|{detail}")
             applied += 1

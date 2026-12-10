@@ -105,12 +105,17 @@ After a teammate pulls an update, they run `aos-skills-migrate.py --machine` onc
    `.aos-pr-skills/.gitignore`. When the root `.gitignore` ignores the old env or lock file, the new `.gitignore`
    ignores it at its new path too. When the root `.gitignore` names `.aos/` and the committed env file has no
    `AOS_DIR` line, it adds `AOS_DIR=".aos"`. Running seats keep their state. A file that `AOS_PR_SKILLS_ENV` or
-   `AOS_SKILLS_LOCK` names stays where it is.
-2. Machine part: when the primary checkout has a root env file that git does not track, it copies that file to
-   `.aos-pr-skills/config/pr-skills.env`, with the same `AOS_DIR` pin. The old file stays: seats on old branches
+   `AOS_SKILLS_LOCK` names stays where it is, unless the setting names the old default path: then the file moves
+   and an `AOS_SKILLS_LOCK` line goes.
+2. Machine part: when the primary checkout has a root env or lock file that git does not track, it copies that file
+   to `.aos-pr-skills/config/`. The env copy gets the same `AOS_DIR` pin. The old file stays: seats on old branches
    still read it.
 3. It leaves the root `.gitignore` as it is, and it never moves `.aos/`. Later, by hand: move the state by a change
    to `AOS_DIR` while no watch runs. Then remove the old root `.gitignore` lines once no old file is left.
+
+"Names" means a whole line of the root `.gitignore`, with or without a leading `/` or a trailing `/`: `.aos`,
+`/.aos`, `.aos/`, `/.aos/` (the same for the env and lock file names). A glob, a comment after the name, or a line
+in another ignore file does not count.
 
 ## Make local edits
 

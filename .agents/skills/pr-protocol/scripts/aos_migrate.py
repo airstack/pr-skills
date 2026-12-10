@@ -8,12 +8,15 @@ is a state check and an action that is safe to run twice:
                 Gitignored files in the primary checkout. It runs on every machine. It may only create or copy:
                 never delete, move or overwrite a file.
 An action returns a short detail for its `MIGRATE|applied|` line. It raises `Refused` to refuse; any other error
-(`OSError`, a failed git command, `Broken`) is a broken read.
+(`OSError`, a failed git command, `Broken`, a bug) is a broken read.
+
+`AOS_MIGRATIONS_DIR` names another migrations dir. Only tests set it.
 """
 
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
 import subprocess
 from dataclasses import dataclass
@@ -48,8 +51,9 @@ class Migration:
         return str(getattr(self.module, f"{part}_apply")(base))
 
 
-def load(directory: Path = MIGRATIONS) -> list[Migration]:
-    """Every migration in `directory`, in id order."""
+def load(directory: Path | None = None) -> list[Migration]:
+    """Every migration in `directory` (default: `AOS_MIGRATIONS_DIR`, else `MIGRATIONS`), in id order."""
+    directory = directory or Path(os.environ.get("AOS_MIGRATIONS_DIR") or MIGRATIONS)
     found = []
     for path in sorted(directory.glob("*.py")):
         if not NAME.match(path.name):

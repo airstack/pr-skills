@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -35,8 +36,10 @@ def put(path: Path, text: str) -> Path:
     return path
 
 
-def migrate(cwd: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, str(TOOL), *args], cwd=cwd, capture_output=True, text=True, timeout=60)
+def migrate(cwd: Path, *args: str, migrations: Path | None = None) -> subprocess.CompletedProcess:
+    env = {**os.environ, **({"AOS_MIGRATIONS_DIR": str(migrations)} if migrations else {})}
+    return subprocess.run([sys.executable, str(TOOL), *args], cwd=cwd, env=env, capture_output=True, text=True,
+                          timeout=60)  # fmt: skip
 
 
 def lines(p: subprocess.CompletedProcess) -> list[str]:
@@ -51,7 +54,7 @@ def ignored(root: Path) -> set[str]:
 
 @pytest.fixture(autouse=True)
 def _no_settings(monkeypatch):
-    for k in ("AOS_PR_SKILLS_ENV", "AOS_DIR", "AOS_SKILLS_LOCK"):
+    for k in ("AOS_PR_SKILLS_ENV", "AOS_DIR", "AOS_SKILLS_LOCK", "AOS_MIGRATIONS_DIR"):
         monkeypatch.delenv(k, raising=False)
 
 
@@ -234,3 +237,100 @@ def test_the_framework_runs_parts_in_id_order_and_stops_at_a_refusal(tmp_path):
     assert [m.has("repo") for m in found] == [False, True]
     assert aos_migrate.pending(tmp_path, "machine", found) == ["0001-a"]
     assert aos_migrate.pending(tmp_path, "repo", found) == ["0002-b"]
+
+
+def test_a_lock_setting_that_names_the_old_default_path_moves_in_one_run(origin, tmp_path):
+    # Review of #94: the env wrote out the old default. Both files move in one run, and the stale line goes.
+    old_layout(origin, tmp_path, env_committed=True)
+    wt = tmp_path / "a-update"
+    put(wt / OLD_ENV, f'AOS_BASE_BRANCH="main"\nAOS_SKILLS_LOCK="{OLD_LOCK}"\n')
+    git(wt, "commit", "-q", "-am", "lock path written out")
+    p = migrate(wt, "--repo")
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert f"moved {OLD_LOCK} to {LOCK}" in p.stdout and "dropped AOS_SKILLS_LOCK" in p.stdout
+    assert not (wt / OLD_LOCK).exists() and (wt / LOCK).read_text() == LOCK_TEXT
+    assert "AOS_SKILLS_LOCK" not in (wt / ENV).read_text()
+    assert aos_env.lock_file(wt) == wt.resolve() / LOCK
+    assert migrate(wt, "--repo").stdout.strip() == "MIGRATE|none"
+
+
+def test_the_machine_part_copies_a_gitignored_root_lock(origin, tmp_path):
+    # Review of #94: a gitignored root lock must reach its new path, or lock_file() names a missing file.
+    a = clone(origin, tmp_path / "a")
+    put(a / ".gitignore", f".aos/\n{OLD_ENV}\n{OLD_LOCK}\n")
+    put(a / "README.md", "repo\n")
+    git(a, "add", "-A")
+    git(a, "commit", "-q", "-m", "v0.1.x layout, all ignored")
+    put(a / OLD_ENV, 'AOS_BASE_BRANCH="main"\n')
+    put(a / OLD_LOCK, LOCK_TEXT)
+    git(a, "worktree", "add", "-q", "-b", "update", str(tmp_path / "a-update"))
+    wt = tmp_path / "a-update"
+    p = migrate(wt)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert lines(p) == [
+        f"MIGRATE|applied|{ID}|repo|wrote {GITIGNORE}",
+        f"MIGRATE|applied|{ID}|machine|copied {OLD_ENV} to {ENV}; pinned AOS_DIR=\".aos\"; "
+        f"copied {OLD_LOCK} to {LOCK}",
+    ]
+    assert (a / LOCK).read_text() == LOCK_TEXT and (a / OLD_LOCK).read_text() == LOCK_TEXT
+    assert aos_env.lock_file(wt) == a.resolve() / LOCK
+    assert (wt / GITIGNORE).read_text().splitlines()[-2:] == ["config/pr-skills.env", "config/pr-skills.lock"]
+    assert migrate(wt).stdout.strip() == "MIGRATE|none"
+
+
+def test_a_non_utf8_root_gitignore_is_a_broken_read_not_a_traceback(origin, tmp_path):
+    old_layout(origin, tmp_path, env_committed=True)
+    wt = tmp_path / "a-update"
+    (wt / ".gitignore").write_bytes(b".aos/\n\xff\n")
+    p = migrate(wt, "--repo")
+    assert p.returncode == 2, p.stdout + p.stderr
+    assert lines(p)[-1].startswith(f"MIGRATE|error|{ID}|repo|UnicodeDecodeError: "), p.stdout
+    assert "Traceback" not in p.stderr
+
+
+def fake_migrations(tmp_path: Path, files: dict[str, str]) -> Path:
+    d = tmp_path / "migrations"
+    for name, text in files.items():
+        put(d / name, text)
+    return d
+
+
+def test_the_script_stops_at_a_refusal(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    d = fake_migrations(tmp_path, {
+        "0001-a.py": "import aos_migrate\ndef repo_needed(root): return True\n"
+                     "def repo_apply(root): raise aos_migrate.Refused('fix it by hand')\n",
+        "0002-b.py": "from pathlib import Path\ndef repo_needed(root): return not (root / 'b').exists()\n"
+                     "def repo_apply(root):\n    (root / 'b').write_text('x')\n    return 'wrote b'\n",
+    })  # fmt: skip
+    p = migrate(repo, migrations=d)
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert lines(p) == ["MIGRATE|refused|0001-a|repo|fix it by hand"]
+    assert not (repo / "b").exists()
+
+
+def test_a_part_still_needed_after_it_ran_is_a_refusal(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    d = fake_migrations(tmp_path, {"0001-a.py": "def machine_needed(p): return True\ndef machine_apply(p): return 'x'\n"})
+    p = migrate(repo, "--machine", migrations=d)
+    assert p.returncode == 1, p.stdout
+    assert lines(p) == ["MIGRATE|refused|0001-a|machine|still needed after it ran: fix the state by hand, then run "
+                        "it again"]  # fmt: skip
+
+
+def test_a_bug_in_a_migration_is_a_broken_read(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    d = fake_migrations(tmp_path, {"0001-a.py": "def repo_needed(root): return True\n"
+                                                "def repo_apply(root): raise ValueError('oops')\n"})  # fmt: skip
+    p = migrate(repo, migrations=d)
+    assert p.returncode == 2, p.stdout + p.stderr
+    assert lines(p) == ["MIGRATE|error|0001-a|repo|ValueError: oops"]
+    bad = fake_migrations(tmp_path / "x", {"0001-a.py": "import no_such_module\n"})
+    p = migrate(repo, migrations=bad)
+    assert p.returncode == 2 and lines(p)[0].startswith("MIGRATE|error|-|-|ModuleNotFoundError"), p.stdout

@@ -169,6 +169,17 @@ def test_check_exits_1_while_a_repo_migration_is_pending(env):
     assert lines(p, "MIGRATE|") == ["MIGRATE|pending|0001-config-dir|repo|run aos-skills-migrate.py"]
 
 
+def test_check_turns_a_failing_migration_check_into_a_broken_read(env, tmp_path):
+    up, repo = env
+    run(repo, "--tag", "v0.2.0")
+    d = tmp_path / "migrations"
+    write(d, "0001-a.py", "def repo_needed(root): raise ValueError('oops')\ndef repo_apply(root): return ''\n")
+    p = subprocess.run([sys.executable, str(TOOL), "--check"], cwd=repo, capture_output=True, text=True, timeout=60,
+                       env={**os.environ, "AOS_MIGRATIONS_DIR": str(d)})  # fmt: skip
+    assert p.returncode == 2, p.stdout + p.stderr
+    assert "ERROR|migrate-check|ValueError: oops" in p.stdout and "Traceback" not in p.stderr
+
+
 def test_check_names_the_pending_migration_when_the_lock_is_still_at_the_old_path(env):
     # An old-layout repo: the lock is not at the new path yet. The fix is the migration, not a broken read.
     up, repo = env

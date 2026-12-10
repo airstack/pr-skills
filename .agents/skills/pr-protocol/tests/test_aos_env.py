@@ -141,6 +141,9 @@ def test_a_gitignored_file_is_read_from_the_primary_checkout_only(repo):
     put(wt / rel, "{}\n")
     assert aos_env.primary_file(wt, rel) == main.resolve() / rel
     assert aos_env.primary_file(main / "sub", rel) == main.resolve() / rel
+    outside = main.parent / "outside"
+    outside.mkdir()
+    assert aos_env.primary_file(outside, rel) is None
 
 
 def test_env_keys_match_aos_capitals_and_underscores_only():

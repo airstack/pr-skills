@@ -254,8 +254,8 @@ def added_files(root: Path, lk: Lock) -> list[str]:
 def check(root: Path, upstream: str, lock_path: Path, strict: bool, up: Upstream) -> int:
     try:
         pending = aos_migrate.pending(root, "repo")
-    except (aos_migrate.Broken, OSError) as e:
-        raise Fail(f"migrate-check|{e}") from e
+    except Exception as e:  # noqa: BLE001 - a migration's state check that fails is a broken read
+        raise Fail(f"migrate-check|{type(e).__name__}: {e}") from e
     for mid in pending:
         # A missed repo migration must not merge. Machine parts are not judged: CI has no primary of a teammate.
         out(f"MIGRATE|pending|{mid}|repo|run aos-skills-migrate.py")
