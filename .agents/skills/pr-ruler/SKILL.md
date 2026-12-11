@@ -25,8 +25,10 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 
 ## Before the first ask
 
-1. Mint the signature `<id>[pr-ruler|<model>:<effort>]@<machine>`. Export it as `AOS_AGENT`, and
-   `AOS_SKILL=pr-ruler` (pr-protocol SKILL.md, "Script lines").
+1. Mint the signature `<id>[pr-ruler|<model>:<effort>]@<machine>`. Export `AOS_AGENT` and `AOS_SKILL=pr-ruler` only in a
+   shell call that posts or writes. Under T3, record them once now (`../pr-protocol/scripts/aos_seats.py identity set
+   '<signature>' pr-ruler`) and leave them out of reads; with no T3, export them in every fleet command (pr-protocol
+   SKILL.md, "Script lines", "Identity", #118).
 2. From your brief, note: what you rule on, the pass history file (its path), where a ruling is posted, the seat
    that started you and its thread id.
 3. A brief that names no pass history file: make `ruler-passes.md` in the dir that

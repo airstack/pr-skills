@@ -53,6 +53,9 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
   binary file. Exit 0 printed (a cut too), 1 a spec failed, 2 usage. (#117)
 - Every role skill has a **Turns** rule: batch independent reads in one turn; do not read a file again when it has
   not changed since the last compaction; use a TOOLS tool for a repeated task. (#117)
+- pr-coordinator and pr-director get a **Messages** rule: a standing rule goes in the launch brief once, and is
+  repeated only when it changes; a handoff line goes in the same tool call as the action it records (or a parallel
+  call in the same turn), never in its own turn. (#118)
 
 ### Fixed
 
@@ -60,6 +63,11 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
   after "You are", "I am" or "Sign as", or the same name and role as the first `AOS_AGENT=` in the seat's own shell
   calls. A parent's signature in a brief no longer makes the seat a coordinator. Fixed phrases ("Act as the
   implementation sub-agent", "You are pr-x") rank above signatures. pr-report and the digest use the fix. (#121)
+- Identity export (#118): the mint step of each seat in its own thread said "Export it as `AOS_AGENT`" with no
+  "when", and no role skill told the seat to record its identity, so seats kept an `export AOS_…` in front of every
+  fleet command after #103. Each such skill now says: export only in a call that posts or writes; under T3, run
+  `aos_seats.py identity set` once and leave the export out of reads; with no T3, export in every fleet command.
+  Posts and writes still export under T3 (#103). No brief template carries an export line.
 
 ## v0.2.0 — 2026-12-09
 

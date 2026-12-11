@@ -16,8 +16,9 @@ description: >
 whole: pr-protocol's SKILL.md, `models.md` and your runbook. Scripts: `../pr-protocol/scripts/`.
 
 **Signature:** mint `sec-<YYYY-MM-DD>-<host>[pr-security-review|<model>:<effort>]@<machine>`, with the model and
-effort your brief names. Export it as `AOS_AGENT`, and `AOS_SKILL=pr-security-review`, in each shell call that
-posts or runs `aos-models.py pick`.
+effort your brief names. Export `AOS_AGENT` and `AOS_SKILL=pr-security-review` only in a shell call that posts or
+writes. Under T3, record them once (`../pr-protocol/scripts/aos_seats.py identity set '<signature>' pr-security-review`)
+and leave them out of reads, `aos-models.py pick` too; with no T3, export them for `pick` as well (#118).
 
 **Turns** (#117). Batch independent reads in one turn: parallel tool calls, or one call that reads several files
 or ranges. Do not read a file again when it has not changed since your last compaction: keep what you need, or

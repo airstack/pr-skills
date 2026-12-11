@@ -25,7 +25,10 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 
 ## Setup
 
-1. Mint `<id>[pr-implementer|<model>:<effort>]@<machine>` as `AOS_AGENT`; export `AOS_SKILL=pr-implementer`.
+1. Mint the signature `<id>[pr-implementer|<model>:<effort>]@<machine>`. Export `AOS_AGENT` and
+   `AOS_SKILL=pr-implementer` only in a shell call that posts or writes. Under T3, record them once now
+   (`../pr-protocol/scripts/aos_seats.py identity set '<signature>' pr-implementer`) and leave them out of reads; with
+   no T3, export them in every fleet command (pr-protocol SKILL.md, "Script lines", "Identity", #118).
 2. Arm no monitor: a monitor holds your hand-back until it ends.
 3. One PR at a time.
 

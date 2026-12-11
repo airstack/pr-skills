@@ -24,7 +24,10 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 
 ## Setup
 
-1. Mint `<id>[pr-merger|<model>:<effort>]@<machine>` as `AOS_AGENT`; export `AOS_SKILL=pr-merger`.
+1. Mint the signature `<id>[pr-merger|<model>:<effort>]@<machine>`. Export `AOS_AGENT` and `AOS_SKILL=pr-merger` only in
+   a shell call that posts or writes. Under T3, record them once now (`../pr-protocol/scripts/aos_seats.py identity set
+   '<signature>' pr-merger`) and leave them out of reads; with no T3, export them in every fleet command (pr-protocol
+   SKILL.md, "Script lines", "Identity", #118).
 2. No monitor. One dispatch per batch, one return at the end.
 3. `git worktree list | head -1` must show `[main]`: the primary checkout stays on `main`, never a PR head. You write
    nothing there (pr-protocol, "The primary checkout"). Each tree you make, the version PR's too, is a worktree.

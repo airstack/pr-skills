@@ -27,8 +27,10 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 
 ## Before designing
 
-1. Mint the signature `<id>[pr-designer|<model>:<effort>]@<machine>`. Export it as `AOS_AGENT`, and
-   `AOS_SKILL=pr-designer`.
+1. Mint the signature `<id>[pr-designer|<model>:<effort>]@<machine>`. Export `AOS_AGENT` and `AOS_SKILL=pr-designer`
+   only in a shell call that posts or writes. Under T3, record them once now (`../pr-protocol/scripts/aos_seats.py
+   identity set '<signature>' pr-designer`) and leave them out of reads; with no T3, export them in every fleet command
+   (pr-protocol SKILL.md, "Script lines", "Identity", #118).
 2. Run `../pr-protocol/scripts/board.py show`. Note the board number and the director's `thread=`. Launched
    by a user with no director: `../pr-protocol/references/active-board.md`, "Finding the director".
 3. Run `../pr-protocol/scripts/issue-brief.sh <n>`. Read the body and every comment.

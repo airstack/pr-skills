@@ -25,8 +25,10 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 
 ## Setup
 
-1. Mint `rev-<pr>-<host>[pr-review-owner|<model>:<effort>]@<machine>` as `AOS_AGENT`; export
-   `AOS_SKILL=pr-review-owner`.
+1. Mint the signature `rev-<pr>-<host>[pr-review-owner|<model>:<effort>]@<machine>`. Export `AOS_AGENT` and
+   `AOS_SKILL=pr-review-owner` only in a shell call that posts or writes. Under T3, record them once now
+   (`../pr-protocol/scripts/aos_seats.py identity set '<signature>' pr-review-owner`) and leave them out of reads; with
+   no T3, export them in every fleet command (pr-protocol SKILL.md, "Script lines", "Identity", #118).
 2. No monitor. A child that returns after your turn ends reports to the top-level session, so stay in your turn
    after a dispatch (`OP|wait`): `i=0; until [ $i -ge 24 ]; do sleep 5; i=$((i+1)); done`, repeated until every reader returns.
    A read whose answer arrives as a wake (your runbook's `OP|start-read` says so): end your turn instead.

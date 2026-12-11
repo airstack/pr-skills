@@ -460,7 +460,7 @@ def test_pick_runs_with_the_signature_exported():
     rule = " ".join((PROTOCOL / "references" / "models.md").read_text(encoding="utf-8").split())
     assert "Run `pick` with `AOS_AGENT` and `AOS_SKILL` exported, or under T3 with them recorded" in rule
     core = " ".join((PROTOCOL / "SKILL.md").read_text(encoding="utf-8").split())
-    assert "Then `board.py sweep|inbox|show`, `pick` and `aos-reports.py` need no export." in core
+    assert "Then `board.py sweep|inbox|show`, `pick` and `aos-reports.py` get no export." in core
 
 
 @pytest.mark.parametrize("role", CALLERS)
