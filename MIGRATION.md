@@ -4,6 +4,10 @@ What a target repo must do for each tag, for the agent that updates it. One sect
 line is `auto:` (a migration or the update tool does it) or `manual:` (the repo does it). `aos-skills-update.py
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
+## v0.4.0
+- manual: none for #143. A digest made before this tag may show false unrecorded rows for review reads, and window
+  times from a local zone. To compare a window across the update, make its digest again on the new tag.
+
 ## v0.3.0
 - manual: a repo with no `council` or `security-slice` entry (and no `"*"` entry) that wants the old effort adds
   `"council": { "models": ["@top"], "need": "all", "effort": "high" }` (and the same for `security-slice`) to

@@ -323,16 +323,52 @@ def at_of(rec: dict):
     return M.parse_time(rec.get("at"))
 
 
-def pick_for(records: list[dict], skill: str, first) -> dict | None:
-    """The newest pick record for a role on `skill` made in the MATCH_S before a session's first turn."""
-    best = None
-    for rec in records:
-        t = at_of(rec)
-        if t is None or REPORT_SKILL.get(str(rec.get("role"))) != skill:
+def candidates(records: list[dict], skill: str, first) -> list[dict]:
+    """The pick records for a role on `skill` made in the MATCH_S before a session's first turn, oldest first."""
+    low = first - M.timedelta(seconds=MATCH_S)
+    found = [r for r in records if REPORT_SKILL.get(str(r.get("role"))) == skill and (t := at_of(r)) is not None
+             and low <= t <= first]  # fmt: skip
+    return sorted(found, key=at_of)
+
+
+def route_of(rec: dict) -> tuple[list[str], str]:
+    """The models and the effort a record names. A deviation record names its `used` route (`<model>:<effort>`, `+`
+    between models); a record without one falls back to its `PICK|` lines."""
+    used = str(rec.get("used") or "") if rec.get("kind") == "deviation" else ""
+    if used and used != "-":
+        parts = [p.rsplit(":", 1) for p in used.split("+")]
+        models = [p[0] for p in parts if p[0] not in ("", "-")]
+        effort = next((p[1] for p in parts if len(p) == 2 and p[1] not in ("", "-")), "")
+        return models, effort
+    return printed(rec)
+
+
+def fits(rec: dict, model: str, effort: str) -> bool:
+    """The session ran the model and the effort the record names. A side the record or the session leaves blank
+    fits anything."""
+    models, want = route_of(rec)
+    if models and not any(same_model(m, model) for m in models):
+        return False
+    return not (want and effort and want != effort)
+
+
+def match_picks(records: list[dict], sessions: list[tuple]) -> dict:
+    """Pair each session with the pick record that started it (#143). `sessions` holds `(key, skill, first, model,
+    effort)`. In order of first turn, a session takes the newest record that fits it and that no earlier session
+    took, else the newest record that fits it. With no record that fits, it takes the newest record: the caller
+    reports that pair as unrecorded. Returns `{key: record}`; a session with no record in its window is absent."""
+    taken: set[int] = set()
+    out = {}
+    for key, skill, first, model, effort in sorted(sessions, key=lambda s: s[2]):
+        found = candidates(records, skill, first)
+        if not found:
             continue
-        if first - M.timedelta(seconds=MATCH_S) <= t <= first and (best is None or t >= at_of(best)):
-            best = rec
-    return best
+        fitting = [r for r in found if fits(r, model, effort)]
+        free = [r for r in fitting if id(r) not in taken]
+        rec = (free or fitting or found)[-1]
+        taken.add(id(rec))
+        out[key] = rec
+    return out
 
 
 def same_model(wanted: str, ran: str) -> bool:

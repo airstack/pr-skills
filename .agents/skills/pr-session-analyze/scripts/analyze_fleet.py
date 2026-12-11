@@ -434,21 +434,20 @@ def deviations(recs: list[dict], root: Path, since, until) -> list[str]:
 
     matched: dict[int, dict] = {}
     unrecorded = []
-    for s in everyone:
-        f = first(s)
-        if f is None:
-            continue
-        rec = aos_picks.pick_for(log, s["role"], f)
+    sessions = [(i, s["role"], first(s), main_model(s), main_effort(s)) for i, s in enumerate(everyone) if first(s)]
+    pairs = aos_picks.match_picks(log, sessions)
+    for i, _, f, ran, ran_e in sorted(sessions, key=lambda x: x[2]):
+        rec = pairs.get(i)
         if rec is None:
             continue
-        if rec.get("kind") == "deviation":
-            matched.setdefault(id(rec), s)
+        s = everyone[i]
+        if aos_picks.fits(rec, ran, ran_e):
+            if rec.get("kind") == "deviation":
+                matched.setdefault(id(rec), s)
             continue
-        models, effort = aos_picks.printed(rec)
-        ran, ran_e = main_model(s), main_effort(s)
-        if (models and not any(aos_picks.same_model(m, ran) for m in models)) or (effort and ran_e and effort != ran_e):
-            unrecorded.append([s["role"], rec.get("pr") or "-", f"{'+'.join(models) or '-'}:{effort or '-'}",
-                               f"{ran or '-'}:{ran_e or '-'}", s["session"][:8], fmt_n(tokens(s))])  # fmt: skip
+        models, effort = aos_picks.route_of(rec)
+        unrecorded.append([s["role"], rec.get("pr") or "-", f"{'+'.join(models) or '-'}:{effort or '-'}",
+                           f"{ran or '-'}:{ran_e or '-'}", s["session"][:8], fmt_n(tokens(s))])  # fmt: skip
     out = ["", "## Deviations (#125)", ""]
     devs = [r for r in log if r.get("kind") == "deviation"]
     rows = []
@@ -702,6 +701,8 @@ def main() -> int:
     if since is None or until is None:
         print("analyze_fleet.py: --since/--until want <n>d, <n>h or an ISO time", file=sys.stderr)
         return 2
+    # The header, the front matter and the file stem print a `Z`: a time given in another zone is converted (#143).
+    since, until = since.astimezone(timezone.utc), until.astimezone(timezone.utc)
     w = {k: float(v) for k, v in (kv.split("=") for kv in a.weights.split(","))}
     if set(w) - set(FIELD_OF):
         print(f"analyze_fleet.py: --weights keys are {', '.join(FIELD_OF)}", file=sys.stderr)
