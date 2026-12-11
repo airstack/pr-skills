@@ -1,0 +1,81 @@
+"""This repo runs its own tests through test-broker: `.test-broker.json` names the suites, and `scripts/test.sh`
+goes through `test-broker run` or runs pytest directly. Upstream only: a target repo installs `.agents/skills/`
+without them, so these tests skip there."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[4]
+WRAPPER = ROOT / "scripts" / "test.sh"
+CONFIG = ROOT / ".test-broker.json"
+pytestmark = pytest.mark.skipif(not WRAPPER.is_file(), reason="upstream only: no scripts/test.sh")
+
+LEASE = ("TEST_BROKER_CPUS", "TEST_BROKER_LEASE", "TEST_BROKER_RESULT_FILE")
+
+
+def test_the_config_has_a_heavy_full_suite_and_a_light_file_suite():
+    cfg = json.loads(CONFIG.read_text())
+    assert set(cfg) <= {"advice", "remote", "suites"}
+    assert list(cfg["suites"]) == ["test", "test-file"]
+    test, one = cfg["suites"]["test"], cfg["suites"]["test-file"]
+    assert test["heavy"] is True and one["heavy"] is False
+    for s in (test, one):
+        local = s["local"]
+        assert 1 <= local["minCpus"] <= local["cpus"] and local["memGb"] > 0
+    # the advice must not send a refused `test` run round again; it names the light suite instead
+    assert "scripts/test.sh test-file" in cfg["advice"] and "`scripts/test.sh test`" not in cfg["advice"]
+
+
+def _fakes(tmp_path: Path) -> tuple[Path, Path]:
+    """A `test-broker` and a `uv` that log their args and the lease's variables, then exit 0."""
+    bin_dir, log = tmp_path / "bin", tmp_path / "log"
+    bin_dir.mkdir()
+    show = " ".join(f"{v}=${{{v}-unset}}" for v in LEASE)
+    for name in ("test-broker", "uv"):
+        (bin_dir / name).write_text(f'#!/usr/bin/env bash\necho "{name} $* | {show}" >> "{log}"\n')
+        (bin_dir / name).chmod(0o755)
+    return bin_dir, log
+
+
+def _run(tmp_path, *args, **env):
+    bin_dir, log = _fakes(tmp_path)
+    base = {k: v for k, v in os.environ.items() if k not in ("CI", "TEST_BROKER_OFF", *LEASE)}
+    base["PATH"] = f"{bin_dir}{os.pathsep}{base['PATH']}"
+    p = subprocess.run(["bash", str(WRAPPER), *args], cwd=tmp_path, env={**base, **env}, capture_output=True,
+                       text=True, timeout=30)  # fmt: skip
+    return p, (log.read_text() if log.exists() else "")
+
+
+def test_with_test_broker_on_the_path_the_wrapper_goes_through_it(tmp_path):
+    p, log = _run(tmp_path, "test")
+    assert p.returncode == 0, p.stderr
+    assert log.startswith(f"test-broker run test -- {WRAPPER} --direct test |")
+
+
+def test_the_direct_command_takes_the_lease_cpus_and_drops_the_lease_vars(tmp_path):
+    p, log = _run(tmp_path, "--direct", "test", TEST_BROKER_CPUS="3", TEST_BROKER_LEASE="l1",
+                  TEST_BROKER_RESULT_FILE="/x")  # fmt: skip
+    assert p.returncode == 0, p.stderr
+    assert log.startswith("uv run --no-project --python 3.13 ")
+    assert " -n 3 " in log and '-m not consumer' in log and ".agents/skills/pr-protocol/tests" in log
+    assert log.rstrip().endswith("| " + " ".join(f"{v}=unset" for v in LEASE))
+
+
+@pytest.mark.parametrize("env", [{"CI": "1"}, {"TEST_BROKER_OFF": "1"}])
+def test_ci_or_test_broker_off_runs_pytest_directly_with_n_auto(tmp_path, env):
+    p, log = _run(tmp_path, "test-file", ".agents/skills/pr-protocol/tests/test_test_broker.py", "-k", "x", **env)
+    assert p.returncode == 0, p.stderr
+    assert log.startswith("uv run ") and "test-broker" not in log
+    assert " -n auto " in log and log.split(" | ")[0].endswith("test_test_broker.py -k x")
+
+
+@pytest.mark.parametrize("args", [["test-file"], ["test-file", "-k", "x"], ["test", "extra"], ["nope"], []])
+def test_a_bad_call_exits_2_and_runs_nothing(tmp_path, args):
+    p, log = _run(tmp_path, *args)
+    assert p.returncode == 2 and log == ""

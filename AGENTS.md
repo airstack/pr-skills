@@ -16,9 +16,24 @@ the target repo, and the `AGENTS.md` the skills cite (`{{AOS_DOC_AGENTS}}`) is t
 - **Do not run the fleet here.** This repo has no `.aos-pr-skills/` directory, no policy docs and no fleet labels.
   Do not run `pr-work-on-issue`, the board, or `pr-merge-land.sh` against this repo. Fix bugs as ordinary code
   changes on a branch.
-- **Tests** (as CI runs them):
-  `uv run --no-project --python 3.13 --with pytest --with pytest-xdist python -m pytest -q -n auto -p no:cacheprovider -m "not consumer" .agents/skills/pr-*/tests`.
-  Tests marked `consumer` check a target repo's docs, so they are skipped here.
+- **Tests.** Run them through `scripts/test.sh`. It sends the run through test-broker, which admits a run by the dev
+  box's load. The dev box is shared: parallel `-n auto` runs from agents overload it.
+  - `scripts/test.sh test`: the full suite, as CI runs it. It is heavy: run it once, when the change is done.
+  - `scripts/test.sh test-file <path>... [pytest args]`: one or more test files or dirs, paths from the repo root.
+    For example `scripts/test.sh test-file .agents/skills/pr-protocol/tests/test_board.py -k watch`.
+  - **Exit 75** means busy: nothing ran. Do other work, then try again later (the message says when).
+  - **Exit 76** means advised against: nothing ran. Read the advice it prints. It usually names an earlier pass of
+    the same code, or tells you to run only the files your change touches.
+  - Never pass `--here` to get past a busy or advised answer. Never set `TEST_BROKER_OFF` for it either.
+  - Any other code is pytest's own: 0 passed.
+  - `scripts/test.sh` runs the direct command by itself when `test-broker` is not on the `PATH`, or when `CI` or
+    `TEST_BROKER_OFF` is set. CI runs the direct command (`.github/workflows/ci.yml`):
+    `uv run --no-project --python 3.13 --with pytest --with pytest-xdist python -m pytest -q -n auto -p no:cacheprovider -m "not consumer" .agents/skills/pr-*/tests`.
+    Run it by hand only when the broker is down.
+  - `.test-broker.json` has two suites, both run here (on the dev box) with a CPU lease: `test` (heavy, 4 CPUs) and
+    `test-file` (2 CPUs). pytest gets `-n $TEST_BROKER_CPUS` in place of `-n auto`. No remote shards yet.
+    `tests/test_test_broker.py` checks the config and the wrapper.
+  - Tests marked `consumer` check a target repo's docs, so they are skipped here.
 - **Lint:** `uvx ruff check .agents && uvx ruff format --check .agents` (`ruff.toml`: 120 columns, quotes kept).
 - **Every behavior change gets a test** that fails without the change. Script tests drive the real script with
   fakes for `gh` and its helpers (for example `tests/merge_land_harness.py`). Extend those fakes; do not mock

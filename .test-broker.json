@@ -1,0 +1,13 @@
+{
+  "advice": "Nothing ran. Do not loop, and never use --here (or TEST_BROKER_OFF) to get past this. When the message names an earlier pass of this suite on the same code, cite that pass (its run id and commit) as the result. Else run only the test files your change touches: `scripts/test.sh test-file <files>`. Set TEST_BROKER_CONFIRM only for a real need (a flaky test, a release check). Policy: AGENTS.md, \"Develop in this repo\", Tests.",
+  "suites": {
+    "test": {
+      "heavy": true,
+      "local": { "cpus": 4, "minCpus": 2, "memGb": 4 }
+    },
+    "test-file": {
+      "heavy": false,
+      "local": { "cpus": 2, "minCpus": 1, "memGb": 2 }
+    }
+  }
+}
