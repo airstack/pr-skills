@@ -99,7 +99,7 @@ and the hook's read of the seat records. In detail:
 
 **Existing code this release only patches** keeps its present platform needs: `board_watch.py` and `board_core.py`
 (`fcntl`, `os.kill`), `aos-project.py`, the `fcntl` use in `aos_models.py`, and the 18 Bash scripts in
-`pr-protocol/scripts/`. A new issue lists them for a port. New code added to them in this release (for example the
+`pr-protocol/scripts/`. Issue #153 lists them for a port. New code added to them in this release (for example the
 `SKILLS|stale` check, §5) goes in a Python function that the script calls, not in Bash.
 
 **CI.** A new CI job runs the tests of the modules above on `windows-latest` and `macos-latest` (the hook, the seat
