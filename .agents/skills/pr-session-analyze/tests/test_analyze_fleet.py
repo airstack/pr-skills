@@ -613,3 +613,54 @@ def test_the_digest_lists_recorded_and_unrecorded_deviations(tmp_path: Path):
                                        "owner-relayed from d1[pr-director/o:h]@m | owner: sonnet today | 1.0k |") in dev
     # The merger ran on another model and effort than its policy pick printed, and nothing recorded it.
     assert "Unrecorded: 1 (" in dev and "| pr-merger | - | claude-opus-5-5:medium | claude-haiku-5-5:low | m1 |" in dev
+
+
+def _review_reads(tmp_path: Path, efforts: list[str], picks: list[tuple[str, str]],
+                  extra: list[str] | None = None) -> str:  # fmt: skip
+    """Picks for one PR (role, effort), then one review read per entry of `efforts`; returns the Deviations section."""
+    repo, projects, own = _repo(tmp_path)
+    state = tmp_path / "state"
+    (state / "models").mkdir(parents=True)
+    log = [{"at": f"2026-11-18T01:00:0{i}Z", "role": role, "pr": "9", "lane": "dev", "seat": "r1[pr-review-owner|o:h]@m",
+            "lines": [f"PICK|t3|kind=read|instance=a|model=claude-opus-5-5|opt.effort={effort}"], "kind": "policy"}
+           for i, (role, effort) in enumerate(picks)]  # fmt: skip
+    (state / "models" / "picks.jsonl").write_text("".join(json.dumps(x) + "\n" for x in log))
+    skill = {"type": "tool_use", "id": "s", "name": "Skill", "input": {"skill": "pr-review-subagent"}}
+    for i, effort in enumerate(efforts):
+        _write(projects / own / f"rd{i}.jsonl", [*_calls(f"k{i}", f"2026-11-18T01:0{i + 1}:00Z", [skill], 1000,
+                                                         "claude-opus-5-5", effort)])  # fmt: skip
+    env = {**os.environ, "CLAUDE_PROJECTS_DIR": str(projects), "AOS_DIR": str(state), **T3_ON}
+    r = subprocess.run([sys.executable, str(SCRIPT), "--repo", str(repo), "--since", "2026-11-18T00:00Z",
+                        "--until", "2026-11-19T00:00Z", "--jobs", "1", *(extra or [])], env=env, capture_output=True,
+                       text=True)  # fmt: skip
+    assert r.returncode == 0, r.stderr
+    return r.stdout.split("## Deviations (#125)", 1)[1].split("\n## ", 1)[0]
+
+
+def test_each_review_read_matches_the_pick_that_fits_it(tmp_path: Path):
+    # #143: a review owner picks review-reader (medium) and security-reader (high) at once. The normal read is not
+    # compared with the newer security pick.
+    dev = _review_reads(tmp_path, ["medium", "high"], [("review-reader", "medium"), ("security-reader", "high")])
+    assert "Unrecorded: 0 (" in dev, dev
+
+
+def test_a_read_that_fits_no_pick_is_one_unrecorded_row(tmp_path: Path):
+    dev = _review_reads(tmp_path, ["low", "high"], [("review-reader", "medium"), ("security-reader", "high")])
+    assert "Unrecorded: 1 (" in dev, dev
+    assert "| claude-opus-5-5:high | claude-opus-5-5:low | rd0 |" in dev, dev
+
+
+def test_two_reads_that_fit_one_pick_share_it(tmp_path: Path):
+    dev = _review_reads(tmp_path, ["high", "high"], [("security-reader", "high")])
+    assert "Unrecorded: 0 (" in dev, dev
+
+
+def test_a_window_in_another_zone_prints_utc(tmp_path: Path):
+    repo, projects, own = _repo(tmp_path)
+    _write(projects / own / "s1.jsonl", [_turn("m1", "2026-11-18T01:00:00Z", None, cache_read_input_tokens=10)])
+    env = {**os.environ, "CLAUDE_PROJECTS_DIR": str(projects), **T3_ON}
+    r = subprocess.run([sys.executable, str(SCRIPT), "--repo", str(repo), "--since", "2026-11-18T02:00+02:00",
+                        "--until", "2026-11-18T22:30-01:30", "--jobs", "1"], env=env, capture_output=True, text=True)  # fmt: skip
+    assert r.returncode == 0, r.stderr
+    assert "since: 2026-11-18T00:00Z\nuntil: 2026-11-19T00:00Z\n" in r.stdout, r.stdout
+    assert "Window: 2026-11-18T00:00Z to 2026-11-19T00:00Z." in r.stdout, r.stdout
