@@ -133,8 +133,10 @@ Body: three lines or fewer; the last is `followups: #n, #m` or `followups: none`
 - **Before the merge that can settle your thread** (your last open linked PR): post the `lane-report`, and
   write your session report (pr-session-report, with `references/session-report.md`) when owed
   (`OP|settle`: a merge can settle your thread).
-- **Urgent** (cross-lane collision, a decision you need now, a question for the owner): post it, then wake
-  the director (`OP|message-seat`).
+- **One channel** (#141). The `lane-report` is the record. A message to the director only wakes it. Send one
+  only for urgent news (cross-lane collision, a decision you need now, a question for the owner), after you post
+  the report, as one line: `lane-report <comment id>: <the urgent point>` (`OP|message-seat`). `aos-tag.sh`
+  prints the comment id. Never repeat the report's text in a message.
 - **Queue empty, no PR open:** post it and end the turn. Re-arm your monitor when work arrives.
 - **A directive says stand down:** post `stand-down --lane <x>` (body says why), reap the trees you cut,
   write your session report, and stop as SKILL.md, "Handoff", says.

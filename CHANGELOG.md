@@ -8,6 +8,7 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 
 ### Breaking
 
+- The built-in `ruler` compact point is the `"*"` one, `150k` (was `100k`). (#119)
 - New hook entry for the read nudge: `PostToolBatch` → `aos-seat-hook.py --harness claude tool-batch` (`install.md`,
   "Set up the seat hook"). A repo that leaves it out gets no nudge. Claude Code 2.1.328 or later. (#148)
 - `aos-read-protocol.py` prints the required reads in full, from `config.json`. It no longer prints a `READ|<path>`
@@ -34,6 +35,8 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 
 ### Interface
 
+- `board.py watch`: `WATCH-EXIT|instrument|<command> not found` (exit 3); `last_error=<UTC time> <what>` (a failed
+  board read) and `last_sync_error=<UTC time> <what>` (a failed sync or heartbeat) on the `--status` line. (#142)
 - `config.json`: a top-level `nudges` section, `read-batch` (`off`, `after`, `gapMinutes`, `reads.kinds`,
   `reads.shell`, `text`). The seat hook's `tool-batch` event counts single read-only batches and adds the text once
   past `after`, at most once per `gapMinutes`. It needs no T3. Seat records: `readNudge`, `readRun`, `lastNudge`.
@@ -64,6 +67,13 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 
 - With no T3, `aos-read-protocol.py` on Claude Code registers no seat (`SEAT|none|no t3: …`): a seat there may be a
   subagent that shares its parent's session id, and the parent's session would get the seat's nudges. (#148)
+- `board.py watch` never runs blind. A command not found ends the watch at once, at the arm or in a poll, with exit
+  3. The arm checks that `gh` and `git` resolve. A failed board read shows in `--status` until a clean poll, and the
+  director's dead-man's switch treats one less than 10 minutes old as a fault. A failed sync or heartbeat shows as
+  `last_sync_error`, which is no fault. Exit 3 means an instrument failed. (#142)
+- A coordinator's `lane-report` is the record. A message to the director only wakes it, as one line:
+  `lane-report <comment id>: <the urgent point>`. The director asks for reports on the board, not by message.
+  (#141, point 1)
 - The seat hook no longer gives a second `/compact` while its own waits in the thread, and no longer starts
   `aos-workspace.sh` on each event. `pre-compact` takes about half the time it took. (#150)
 - A worktree runs the newer of its own and the primary checkout's copy of the hook. Notices name the worktree's own
