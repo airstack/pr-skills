@@ -11,7 +11,9 @@ Before round 1:
 3. Make [REVIEWER_WORKTREE], one per read: a detached tree `rev-<pr>-r<n>-<k>` at [HEAD_SHA], where `<k>` is the
    read's `PICK|` line (1, 2, …) ({{AOS_DOC_WORKTREES}}). Two reads never share a tree.
 4. Fill [SKILL_FILE] with this machine's pr-review-subagent SKILL.md path.
-5. Fill [PICK]: run `../pr-protocol/scripts/aos-models.py pick review-reader --pr [N]`. Start one read per `PICK|`
+5. Fill [PICK]: run `../pr-protocol/scripts/aos-models.py pick review-reader --pr [N]`; for a security read (one
+   the PR's `Review depth:` line or {{AOS_DOC_PR_REVIEW}} names a security read), `pick security-reader --pr [N]`
+   instead (#113). Start one read per `PICK|`
    line, with exactly its fields, as your runbook's `OP|start-read` says. Act on `NOTE|` and `GAP|` lines as the
    runbook says (`../pr-protocol/references/models.md`). Never choose a model or harness yourself. Several `PICK|`
    lines: each read gets the same block with its own tree. Only the read on the first `PICK|` line may fix the
@@ -24,7 +26,7 @@ Before round 1:
 ```
 Start a read (`OP|start-read`):
   description: "Review PR [N] round [R]"
-  route: [PICK — REQUIRED: the fields of one `PICK|` line from `pick review-reader --pr [N]`]
+  route: [PICK — REQUIRED: the fields of one `PICK|` line from step 5's `pick`]
   prompt: |
     Use the pr-review-subagent skill: load it as a skill (if you cannot,
     read [SKILL_FILE]), and follow it. One round, then return.
@@ -67,7 +69,7 @@ last fix round's head; round-1 [ISSUE_FILE]; for each read, its own detached tre
 ```
 Start a read (`OP|start-read`):
   description: "Cold read PR [N]"
-  route: [PICK — REQUIRED: the fields of one `PICK|` line from `pick review-reader --pr [N]`]
+  route: [PICK — REQUIRED: the fields of one `PICK|` line from step 5's `pick`]
   prompt: |
     Use the pr-review-subagent skill: load it as a skill (if you cannot,
     read [SKILL_FILE]), and follow it. One round, then return.

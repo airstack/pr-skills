@@ -155,6 +155,7 @@ def test_the_built_in_compaction_defaults(env):
         assert (c(skill)["compactAt"], c(skill)["compactMax"], c(skill)["autoCompact"]) == (150_000, 180_000, False)
     assert (c("pr-review-owner")["compactAt"], c("pr-review-owner")["compactMax"]) == (250_000, 300_000)
     assert c("pr-review-subagent")["compactAt"] == 150_000 and c("pr-review-subagent")["roleKey"] == "review-reader"
+    assert (c("pr-ruler")["compactAt"], c("pr-ruler")["compactMax"]) == (100_000, 120_000)  # #119
     (env["repo"] / ".aos-pr-skills" / "config" / "config.json").unlink()  # no config.json at all: the same
     assert c("pr-coordinator")["compactAt"] == 150_000
 
@@ -296,7 +297,8 @@ def test_a_support_skill_or_another_skill_does_not_replace_the_role(env):
 
 
 @pytest.mark.parametrize("skill,key", [("pr-director", "director"), ("pr-work-on-issue", "work-on-issue"),
-                                       ("pr-review-subagent", "review-reader"), ("pr-security-review", "security-lead")])
+                                       ("pr-review-subagent", "review-reader"), ("pr-security-review", "security-lead"),
+                                       ("pr-ruler", "ruler")])
 def test_the_hook_finds_the_role_key_from_the_roles_table(env, skill, key):
     # #115: no frontmatter. The director and work-on-issue are role keys now; a threaded review read that loads
     # pr-review-subagent gets the review-reader values.

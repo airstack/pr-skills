@@ -77,7 +77,7 @@ SKILL_NAMED = re.compile(r"\((pr-[a-z][a-z-]*) skill\)")
 BRIEF = re.compile(r"\bread\s+[`'\"]?([^\s`'\"]+)[`'\"]?\s+and\s+follow\b", re.I)
 # A brief file's name names a fleet role, longest name first: `brief-pr-review-owner-12.md`.
 FLEET_SKILLS = ("pr-work-on-issue", "pr-review-subagent", "pr-security-review", "pr-review-owner", "pr-coordinator",
-                "pr-implementer", "pr-designer", "pr-director", "pr-merger")  # fmt: skip
+                "pr-implementer", "pr-designer", "pr-director", "pr-merger", "pr-ruler")  # fmt: skip
 BRIEF_ROLE = re.compile(r"(?<![a-z])(?:" + "|".join([*FLEET_SKILLS, RESEARCH]) + r")(?![a-z])")
 # The last fallback for a top-level session: its title. Never a director: a repo without one must not get one by a
 # guess. First match wins.

@@ -51,6 +51,10 @@ ROLES: dict[str, tuple[str, str]] = {
     "merger": ("seat", "pr-merger"),
     "director": ("seat", "pr-director"),
     "work-on-issue": ("seat", "pr-work-on-issue"),
+    # A security review read (per-PR security reads, the arc security round, #113). It runs pr-review-subagent, but
+    # the hook maps that skill to review-reader: no skill here.
+    "security-reader": ("read", ""),
+    "ruler": ("seat", "pr-ruler"),  # a seat that rules on asks from other seats (#119)
 }
 SKILL_ROLES = {skill: role for role, (_, skill) in ROLES.items() if skill}  # a role skill -> its role key
 BUILTIN_ENTRY = {"models": ["@top"], "need": "first", "effort": "medium"}
@@ -72,6 +76,7 @@ BUILTIN_COMPACTION = {
     "*": {"compactAt": "150k", "autoCompact": False},
     "review-owner": {"compactAt": "250k"},
     "review-reader": {"compactAt": "150k"},
+    "ruler": {"compactAt": "100k"},
 }
 COMPACT_KEYS = ("compactAt", "compactMax", "autoCompact")
 COMPACT_MAX_FACTOR = 1.2

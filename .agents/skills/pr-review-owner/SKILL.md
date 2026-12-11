@@ -61,10 +61,11 @@ Per round:
    later rounds `../pr-protocol/scripts/review-package.sh --since <the head your last verdict cited> <pr>`.
 2. Round 1 starts the pr-review-subagent read (`OP|start-read`) with the Dispatch block of
    `review-subagent-prompt.md`, verbatim, placeholders filled. Its model and harness: run
-   `../pr-protocol/scripts/aos-models.py pick review-reader --pr <pr>`. Start one read per `PICK|` line, with exactly
-   its fields. Act on `NOTE|` and `GAP|` lines as the runbook says. Never choose a model or harness yourself. Wait
-   in-turn (Setup step 2). Exception: a diff over about 800 source lines gets one reader per area, all in the same
-   turn ({{AOS_DOC_PR_REVIEW}}, "Review speed").
+   `../pr-protocol/scripts/aos-models.py pick review-reader --pr <pr>` (a security read:
+   `../pr-protocol/scripts/aos-models.py pick security-reader --pr <pr>`, #113). Start one read per `PICK|` line,
+   with exactly its fields. Act on `NOTE|` and `GAP|` lines as the runbook says. Never choose a model or harness
+   yourself. Wait in-turn (Setup step 2). Exception: a diff over about 800 source lines gets one reader per area,
+   all in the same turn ({{AOS_DOC_PR_REVIEW}}, "Review speed").
 3. **Every later round RESUMES each round-1 reader** (Resume block; `OP|start-read` says how), except the cold-read
    round: one per `PICK|` line, and with one reader per area, each reader on the fixes in its own area. Keep each
    reader alive until the PR closes.

@@ -31,6 +31,16 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 - A catalog entry may carry `contextWindow`. A compact point at or above a role model's window is a `LINT|error|`
   and a new `SETUP|compaction|note|<role>: <what>: fix config.json` line from `aos-setup.py check`. (#115)
 - `AOS_AUTO_COMPACT` is deprecated: it is the `"*"` default of `autoCompact` for this release only. (#115)
+- Role key `security-reader` (a read) for security review reads: per-PR security reads and the arc security round.
+  A repo gives it a higher effort than `review-reader` in `config.json`. The review owner and the coordinator run
+  `pick security-reader` for those reads. With no entry it takes `"*"`, not `review-reader`. (#113)
+- Role key `ruler` (a seat) and a small `pr-ruler` skill, for a seat that rules on asks from other seats. It has its
+  own models and effort in `roles` and its own compact point in `compaction` (built-in `100k`). The director and the
+  coordinator start a ruling seat on it (`Use the pr-ruler skill.`, `pick ruler`). pr-report counts it with the
+  coordinators. (#119)
+- An older checkout's `lint` refuses a `config.json` that names `security-reader`, `ruler`, `director` or
+  `work-on-issue`, and an older `pick` prints a note for them. Expected while worktrees update; update a worktree
+  before you lint in it. (#113, #119)
 
 ### Fixed
 

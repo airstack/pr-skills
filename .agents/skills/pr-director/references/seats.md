@@ -120,6 +120,13 @@ briefs").
   > and write your session report, before you dispatch the merger: the
   > merge can settle your thread.
 
+- **Ruling seat** (#119): a seat that only rules on asks from other seats, for example security passes on a large
+  change. Model from `pick ruler`, never `pick coordinator`: the `ruler` role has its own effort and compact point.
+  Title: your own, naming the lane and what it rules on.
+
+  > Use the pr-ruler skill. Rule on: <what>. Pass history file: <path>.
+  > Post each ruling: <where>. Started by: <your thread id>. Model: <model>, effort <effort>.
+
 ## Dead seats
 
 Dead = its thread is settled, failed or cancelled (`OP|message-seat`, "Read a seat"). Clear it: `aos-tag.sh <board> stand-down --lane <x> --body-file <f>` under your own
