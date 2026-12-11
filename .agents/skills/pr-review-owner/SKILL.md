@@ -29,8 +29,8 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
    `AOS_SKILL=pr-review-owner` only in a shell call that posts or writes. Under T3, record them once now
    (`../pr-protocol/scripts/aos_seats.py identity set '<signature>' pr-review-owner`) and leave them out of reads; with
    no T3, export them in every fleet command (pr-protocol SKILL.md, "Script lines", "Identity", #118).
-2. Arm no monitor. Your reads answer in your turn, or as a wake: your runtime says which (`OP|start-read`,
-   `OP|wait`). At every wake, check the thread for a standing `hold` or an amended ruling.
+2. Arm no monitor. Your reads answer in your turn, or as a wake: your harness says which. To wait on a task, see
+   `OP|wait`. At every wake, check the thread for a standing `hold` or an amended ruling.
 
 ## Stage 1: Read once → prescope → claim
 

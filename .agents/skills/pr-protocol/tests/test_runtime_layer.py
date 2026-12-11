@@ -573,5 +573,5 @@ def test_the_review_owner_has_no_sleep_loop():
     assert not re.search(r"\bsleep\b", text)
     assert not re.search(r"\buntil\b[^\n]*;\s*do\b", text)
     flat = " ".join(text.split())
-    assert "Your reads answer in your turn, or as a wake: your runtime says which" in flat
+    assert "Your reads answer in your turn, or as a wake: your harness says which" in flat
     assert "Watch it (`OP|watch-pr`)." in flat

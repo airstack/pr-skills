@@ -425,7 +425,9 @@ Add to `.claude/settings.json` `hooks`, each running
 | `SessionStart` | `"compact"` | `post-compact` | 5 |
 
 `--harness` names the harness adapter (`aos_hook_<name>.py`); the default is `claude`, so an entry without it
-works. `session-compact` is the old name of `post-compact` and still works. Records go under
+works. `session-compact` is the old name of `post-compact` and still works. Run the hook directly, as above, or
+through a shell: a wrapper process between Claude Code and the hook (`uv run`, `timeout`) hides the harness's
+process id, so the record never reads as live (#140). Records go under
 `<state>/fleet/seats/`. Remove older `prompt`, `record`, `subagent-stop` entries. Optional backstop in `env`, above
 every `compactMax`: `"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000"`.
 
@@ -447,7 +449,8 @@ it per machine in `.aos-pr-skills/config/config.local.json` (primary checkout):
 "seatHook": { "run": "newest" }
 ```
 
-`run` is `newest` (default), `primary`, `tree`, or a path to a `pr-protocol/scripts` directory.
+`run` is `newest` (default), `primary`, `tree`, or a path to a `pr-protocol/scripts` directory (a relative path
+is from the primary checkout).
 `AOS_SEAT_HOOK_LOCAL=1` in a session's environment forces the worktree's copy. A worktree whose copy is too old to
 switch (v0.3.0 or older) shows in `pr-sweep.sh` as `SKILLS|stale|<tree>|tree=<tag>|primary=<tag>`: merge main in
 that tree.
