@@ -34,7 +34,8 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 
 **Messages** (#118). Put a standing rule in the launch brief, once. Do not repeat it in each message; repeat it only
 when it changes. Write a handoff line in the same tool call as the action it records (one shell command that runs
-the action and appends the line), or as a parallel call in the same turn. Never in its own turn.
+the action and appends the line), or as a parallel call in the same turn. Never in its own turn. Ask seats for
+reports on the board, not by message. A standing report order goes on the board too (#141).
 
 ## Which part to run
 

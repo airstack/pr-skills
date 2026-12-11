@@ -6,7 +6,24 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 
 ## v0.4.0 — unreleased
 
+### Breaking
+
+- The built-in `ruler` compact point is the `"*"` one, `150k` (was `100k`). (#119)
+
+### Interface
+
+- `board.py watch`: `WATCH-EXIT|instrument|<command> not found` (exit 3); `last_error=<UTC time> <what>` on the
+  `--status` line. (#142)
+
 ### Fixed
+
+- `board.py watch` never runs blind. A command not found ends the watch at once, at the arm or in a poll, with exit
+  3. The arm checks that `gh` and `git` resolve. Each `WATCH-ERROR` (a read, a board sync, a heartbeat) shows on
+  `--status` until a clean poll, and the director's dead-man's switch treats one less than 10 minutes old as a
+  fault. Exit 3 means an instrument failed. (#142)
+- A coordinator's `lane-report` is the record. A message to the director only wakes it, as one line:
+  `lane-report <comment id>: <the urgent point>`. The director asks for reports on the board, not by message.
+  (#141, point 1)
 
 - Digest Deviations table: each session is paired with the pick record that fits the model and effort it ran, not
   with the newest pick for its skill. A review owner's `review-reader` and `security-reader` picks no longer give a

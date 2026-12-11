@@ -5,7 +5,7 @@ The director arms it as a background command. It polls the same reads as
 on, so the exit wakes the director. A quiet board costs no model tokens.
 
     board.py watch [--poll S] [--max-m M] [--settle S] [--thread ID]
-    board.py watch --status          WATCH-RUNNING|… or WATCH-NONE
+    board.py watch --status          WATCH-RUNNING|…[|last_error=<UTC time> <what>] or WATCH-NONE
     board.py watch --takeover        stop the running watch, then watch
     board.py watch --rebase          the running watch takes a new baseline
                                      within seconds (WATCH-REBASED), or WATCH-NONE
@@ -17,13 +17,25 @@ Lines (stdout is the only channel a background command's caller hears):
                                                     per new act, `-<line>` per line gone
     WATCH-HEARTBEAT|<minutes>                       no change for --max-m minutes
     WATCH-ERROR|<what>                              a failed read (the watch carries on)
+    WATCH-EXIT|instrument|<command> not found       a command is not on the PATH, at the arm or
+                                                    in a poll: no retry fixes it (exit 3)
     WATCH-CLAIM|<thread>                            a newer director claim stands: stop
     WATCH-BUSY|pid=<p>|session=<s>                  another watch runs (exit 4)
     WATCH-STOPPED|signal=<n>                        killed (a takeover, a timeout)
     WATCH-REBASED / WATCH-NONE                      --rebase: done, or no watch runs
 
-Exit 0: a change or a heartbeat. 3: two failed polls in a row. 4: busy.
-5: claim lost. 6: stopped by a signal.
+Exit 0: a change or a heartbeat. 3: an instrument failed: two failed polls in
+a row, or a command not found (#142). 4: busy. 5: claim lost. 6: stopped by a
+signal.
+
+Before the first poll, the watch checks that `gh` and `git` resolve. One does
+not: `WATCH-EXIT|instrument|…`, exit 3, and no WATCH-ARMED. So an arm in a
+broken PATH fails where the director sees it (#142).
+
+Each WATCH-ERROR (a failed read, a board sync, a heartbeat) writes
+`last_error` and `last_error_at` into `watch.json`, so `--status` shows it. A
+clean poll clears it. A failed sync or heartbeat never counts toward exit 3:
+the board reads still run.
 
 What counts as a change (the fingerprint). An act newer than the director's
 last `ack`, other than its own and other than `register`, `directive` and
@@ -64,6 +76,7 @@ import argparse
 import fcntl
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -71,9 +84,10 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from board_core import HERE, PROJECT, home, iso, load_state, minutes_since, now, parse_iso, save_state
+from board_core import HERE, PROJECT, Missing, home, iso, load_state, minutes_since, now, parse_iso, save_state
 
 QUIET_ACTS = {"register", "directive", "director-claim"}
+NEEDED = ("gh", "git")  # checked at the arm (#142)
 ORPHAN_DUE_M = 30
 REVIEW_LONG_M = 90
 
@@ -169,7 +183,42 @@ def _holder() -> dict:
 
 
 def _holder_line(prefix: str, h: dict) -> str:
-    return f"{prefix}|pid={h.get('pid', '?')}|session={h.get('session', '?')}|thread={h.get('thread', '?')}|started={h.get('started', '?')}"
+    line = f"{prefix}|pid={h.get('pid', '?')}|session={h.get('session', '?')}|thread={h.get('thread', '?')}|started={h.get('started', '?')}"
+    if h.get("last_error"):
+        # The free text last: a `|` in it stays in the field.
+        line += f"|last_error={h.get('last_error_at', '?')} {h['last_error']}"
+    return line
+
+
+def _note_error(what: str | None) -> None:
+    """Record the last WATCH-ERROR in watch.json (None clears it), so
+    `--status` and the dead-man's switch see a watch that fails (#142)."""
+    _, info = _lock_paths()
+    h = _holder()
+    if h.get("pid") != os.getpid():
+        return
+    if what is None:
+        if "last_error" not in h:
+            return
+        h.pop("last_error", None)
+        h.pop("last_error_at", None)
+    else:
+        h["last_error"] = " ".join(what.split())[:300]
+        h["last_error_at"] = iso(now())
+    try:
+        info.write_text(json.dumps(h))
+    except OSError:
+        pass
+
+
+def _error(what: str) -> None:
+    print(f"WATCH-ERROR|{what}", flush=True)
+    _note_error(what)
+
+
+def _missing(command: str) -> int:
+    print(f"WATCH-EXIT|instrument|{command} not found", flush=True)
+    return 3
 
 
 def _rebase_path() -> Path:
@@ -260,12 +309,14 @@ def board_sync() -> None:
     script = os.environ.get("AOS_PROJECT_PY") or str(HERE / "aos-project.py")
     try:
         proc = subprocess.run([script, "sync"], capture_output=True, text=True, timeout=300)
+    except FileNotFoundError as exc:
+        raise Missing(script) from exc
     except (OSError, subprocess.TimeoutExpired) as exc:
-        print(f"WATCH-ERROR|board-sync|{type(exc).__name__}: {exc}", flush=True)
+        _error(f"board-sync|{type(exc).__name__}: {exc}")
         return
     if proc.returncode != 0:
         said = (proc.stdout.strip().splitlines() or proc.stderr.strip().splitlines() or ["no output"])[-1]
-        print(f"WATCH-ERROR|board-sync|exit {proc.returncode}|{said[:200]}", flush=True)
+        _error(f"board-sync|exit {proc.returncode}|{said[:200]}")
 
 
 def director_fresh(max_m: float) -> bool:
@@ -316,6 +367,9 @@ def watch(
         return status()
     if args.rebase:
         return rebase()
+    for command in NEEDED:
+        if shutil.which(command) is None:
+            return _missing(command)
     lock = _take(args.takeover)
     if lock is None:
         print(_holder_line("WATCH-BUSY", _holder()))
@@ -336,6 +390,8 @@ def watch(
     signal.signal(signal.SIGHUP, _stopped)
     try:
         return _loop(args, collect, beat, thread)
+    except Missing as exc:
+        return _missing(exc.command)
     finally:
         _forget()
 
@@ -360,6 +416,8 @@ def _loop(args, collect, beat, thread: str) -> int:
         cst = {"last_id": load_state("director").get("last_id", 0), "collision_cache": wst.get("collision_cache")}
         try:
             lines, problems, _b = collect("watch", cst, sweep_state, collisions_seen=False)
+        except Missing:
+            raise
         except Exception as exc:  # noqa: BLE001 — a dead instrument is news, never a crash
             lines, problems = [], [f"{type(exc).__name__}: {exc}"]
         if cst.get("collision_cache") != wst.get("collision_cache"):
@@ -368,13 +426,14 @@ def _loop(args, collect, beat, thread: str) -> int:
         if problems:
             errors += 1
             for p in problems:
-                print(f"WATCH-ERROR|{p}", flush=True)
+                _error(p)
             if pending:
                 return report(*pending)
             if errors >= 2:
                 return 3
         else:
             errors = 0
+            _note_error(None)
             fields = board_fields(lines)
             claim = fields.get("thread", "none")
             if thread and claim not in ("none", thread):
@@ -384,8 +443,10 @@ def _loop(args, collect, beat, thread: str) -> int:
             if thread and claim == thread and director_fresh(args.max_m) and (hb == "none" or int(hb) >= args.beat_m):
                 try:
                     beat()
+                except Missing:
+                    raise
                 except Exception as exc:  # noqa: BLE001
-                    print(f"WATCH-ERROR|heartbeat|{exc}", flush=True)
+                    _error(f"heartbeat|{exc}")
             board_sync()
             persistent, events = fingerprint(lines, own)
             if baseline is None:

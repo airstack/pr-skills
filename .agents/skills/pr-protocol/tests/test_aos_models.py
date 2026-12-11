@@ -101,7 +101,10 @@ def test_the_ruler_is_a_seat_role_key_with_its_own_entry(fx):
     (line,) = pick(fx, "ruler")
     assert line.startswith("PICK|t3|kind=seat|") and "model=claude-sonnet-5-5" in line and "effort=low" in line
     assert aos_models.ROLES["ruler"] == ("seat", "pr-ruler") and aos_models.ROLES["security-reader"][0] == "read"
-    assert aos_models.compaction(None, "ruler")["compactAt"] == 100_000  # the built-in ruler compact point
+    # #119: no built-in ruler point; the ruler takes the "*" one. A repo `ruler` entry still wins.
+    assert aos_models.compaction(None, "ruler")["compactAt"] == aos_models.compaction(None, "*")["compactAt"] == 150_000
+    own = {"compaction": {"ruler": {"compactAt": "100k"}}}
+    assert aos_models.compaction(own, "ruler")["compactAt"] == 100_000
     policy["roles"]["security-reader"] = {"models": ["@top"], "effort": "high"}
     assert aos_models.lint_policy(policy) == []
 

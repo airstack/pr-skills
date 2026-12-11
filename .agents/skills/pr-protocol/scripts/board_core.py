@@ -66,6 +66,14 @@ class Instrument(Exception):
     pass
 
 
+class Missing(Instrument):
+    """A command is not on the PATH: no retry fixes it (#142)."""
+
+    def __init__(self, command: str):
+        super().__init__(f"{command} not found")
+        self.command = command
+
+
 def now() -> datetime:
     override = os.environ.get("AOS_BOARD_NOW")
     if override:
@@ -93,7 +101,7 @@ def run(cmd: list[str], stdin: str | None = None, env: dict | None = None) -> st
     try:
         proc = subprocess.run(cmd, input=stdin, capture_output=True, text=True, env=env)
     except FileNotFoundError as exc:
-        raise Instrument(f"{cmd[0]} not found") from exc
+        raise Missing(cmd[0]) from exc
     if proc.returncode != 0:
         raise Instrument(f"{' '.join(cmd[:3])} exit {proc.returncode}: {proc.stderr.strip()[:200]}")
     return proc.stdout

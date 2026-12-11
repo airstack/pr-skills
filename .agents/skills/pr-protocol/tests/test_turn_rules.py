@@ -156,3 +156,16 @@ def test_a_thread_seat_records_its_identity_under_t3_and_exports_only_to_post():
     for brief in ("pr-coordinator/pr-implementer-prompt.md", "pr-review-owner/review-subagent-prompt.md",
                   "pr-director/references/seats.md"):  # fmt: skip
         assert "export AOS_" not in (SKILLS / brief).read_text(encoding="utf-8"), brief
+
+
+def test_a_report_goes_on_one_channel_and_a_wake_message_is_one_line():
+    # #141, point 1: the lane-report is the record; a message to the director only wakes it.
+    reports = flat(SKILLS / "pr-coordinator" / "references" / "board-mode.md").split("## Reports", 1)[1]
+    reports = reports.split(" ## ", 1)[0]
+    assert "as one line: `lane-report <comment id>: <the urgent point>`" in reports
+    assert "Never repeat the report's text in a message." in reports
+    assert "`aos-tag.sh` prints the comment id." in reports
+    messages = flat(SKILLS / "pr-director" / "SKILL.md").split("**Messages**", 1)[1].split(" ## ", 1)[0]
+    assert "Ask seats for reports on the board, not by message. A standing report order goes on the board too" in (
+        messages
+    )

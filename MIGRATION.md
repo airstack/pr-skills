@@ -5,6 +5,12 @@ line is `auto:` (a migration or the update tool does it) or `manual:` (the repo 
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
 ## v0.4.0
+- manual: a repo that wants the old ruler point sets it in the top-level form, `"compaction": { "ruler": {
+  "compactAt": "100k" } }`, not in the role entry: a tree on v0.3.0 or older would take a `ruler` entry with no
+  `models` as its whole route (#119).
+- manual: a running director's `Director switch` task keeps its old prompt. To get the `last_error` check (#142),
+  set its prompt to the new text (`pr-director/references/seats.md`, "The dead-man's switch"), or delete the task so
+  the next Resume creates it.
 - manual: none for #143. A digest made before this tag may show false unrecorded rows for review reads, and window
   times from a local zone. To compare a window across the update, make its digest again on the new tag.
 
