@@ -4,7 +4,7 @@ What each tag changes, for the agent that updates a target repo. One section per
 `aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
 what the repo must do. The release page of a tag is its section here (AGENTS.md, "Release").
 
-## v0.4.0 — unreleased
+## v0.4.0 — 2026-12-11
 
 ### Breaking
 
@@ -54,7 +54,7 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 - The seat hook registers a seat from its identity record at `stop` when it has no seat record. (#145)
 - `aos-seat-hook.py [--harness <h>] <event>`: the core is `aos_hook.py`, the Claude Code adapter is
   `aos_hook_claude.py`, and the seat record code is `aos_seatrec.py` (standard library only). New events
-  `post-compact` (`session-compact` stays as its alias), `tool-batch` and `tool` (they do nothing until #148). (#150)
+  `post-compact` (`session-compact` stays as its alias), `tool-batch` (the read nudge, #148) and `tool`. (#150)
 - Seat records: `pid` and `pidStart` (the harness process; Linux only for now, #153), `lastCompactAt`,
   `autoQueuedAt`. (#140, #150)
 - `config.local.json`: `seatHook` (`{"run": "newest"|"primary"|"tree"|<path>}`) picks which copy of the hook runs.
@@ -65,8 +65,9 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 
 ### Fixed
 
-- With no T3, `aos-read-protocol.py` on Claude Code registers no seat (`SEAT|none|no t3: …`): a seat there may be a
-  subagent that shares its parent's session id, and the parent's session would get the seat's nudges. (#148)
+- With no T3, `aos-read-protocol.py` on Claude Code registers no seat (`SEAT|none|no t3: …`), and `--preview` says
+  the same: a seat there may be a subagent that shares its parent's session id, and the parent's session would get
+  the seat's nudges. (#148)
 - `board.py watch` never runs blind. A command not found ends the watch at once, at the arm or in a poll, with exit
   3. The arm checks that `gh` and `git` resolve. A failed board read shows in `--status` until a clean poll, and the
   director's dead-man's switch treats one less than 10 minutes old as a fault. A failed sync or heartbeat shows as

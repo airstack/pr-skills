@@ -233,10 +233,8 @@ def register(skill: str, pol: dict | None, launched_by: str | None, harness: str
     key = aos_models.SKILL_ROLES.get(name, "")
     if not key or aos_models.ROLES[key][0] != "seat" or name in aos_seats.NOT_ROLES:
         return "SEAT|none|read role"
-    if harness == "claude" and not t3:
-        # With no T3, a seat may run as a subagent, which shares its parent's session id: a record here could make
-        # the parent's session the seat, and give it the seat's nudges and notices (#160 review).
-        return "SEAT|none|no t3: a subagent shares its parent's session id"
+    if no_record := unregistered(harness, t3):
+        return no_record
     session = aos_runtime.session_id()
     if not session:
         return "SEAT|none|no session id"
@@ -260,13 +258,23 @@ def seat_line(kind: str, name: str, c: dict) -> str:
             f"compactMax={k(c['compactMax'])}|autoCompact={'true' if c['autoCompact'] else 'false'}")  # fmt: skip
 
 
-def preview_seat(skill: str) -> str:
+def unregistered(harness: str, t3: bool) -> str:
+    """The SEAT line of a runtime where a seat must not register, else "". With no T3, Claude Code may run a seat as
+    a subagent, which shares its parent's session id: a record would make the parent's session the seat, and give
+    it the seat's nudges and notices (#160 review)."""
+    return "SEAT|none|no t3: a subagent shares its parent's session id" if harness == "claude" and not t3 else ""
+
+
+def preview_seat(skill: str, harness: str = "", t3: bool = True) -> str:
+    """What a real run would print, with no write (#161 review: the same rules as register)."""
     import aos_seats
 
     name = skill.split(":")[-1].strip().lstrip("/")
     key = aos_models.SKILL_ROLES.get(name, "")
     if not key or aos_models.ROLES[key][0] != "seat" or name in aos_seats.NOT_ROLES:
         return "SEAT|none|read role"
+    if no_record := unregistered(harness, t3):
+        return no_record
     return seat_line("preview", name, aos_seats.compaction_for(name, Path.cwd()))
 
 
@@ -341,7 +349,7 @@ def main(argv: list[str]) -> int:
     pol = policy()
     if first:
         try:
-            print(preview_seat(name) if a.preview else register(name, pol, a.launched_by, harness, t3))
+            print(preview_seat(name, harness, t3) if a.preview else register(name, pol, a.launched_by, harness, t3))
         except Exception as e:  # noqa: BLE001 - registration never stops the reads
             print(f"SEAT|none|{type(e).__name__}: {e}")
         if a.as_sig and not a.preview:

@@ -133,7 +133,7 @@ def test_long_output_pages_and_only_page_one_registers(tmp_path):
 
 def test_preview_writes_nothing(tmp_path):
     seats, state = tmp_path / "seats", tmp_path / "state"
-    out = run("pr-implementer", "--preview", state=state, CLAUDE_CODE_SESSION_ID="p1", AOS_SEATS_DIR=str(seats))
+    out = run("pr-implementer", "--preview", state=state, t3="1", CLAUDE_CODE_SESSION_ID="p1", AOS_SEATS_DIR=str(seats))
     assert "SEAT|preview|role=pr-implementer|roleKey=implementer|compactAt=150k|compactMax=180k|autoCompact=false" in (
         out.stdout)
     assert not seats.exists() and not (state / "runtime").exists()
@@ -234,3 +234,11 @@ def test_claude_code_with_no_t3_registers_nothing(tmp_path):
     assert not (seats / "n1.json").exists()
     out = run("pr-merger", state=tmp_path, harness="codex", t3="0", AOS_SEATS_DIR=str(seats))
     assert "SEAT|none|no t3" not in out.stdout  # another harness: as before
+
+
+def test_preview_shows_the_no_t3_line_a_real_run_prints(tmp_path):
+    # #161 review: --preview shows what the agent would see, so it applies the same rule as a real run.
+    real = run("pr-merger", state=tmp_path, t3="0", CLAUDE_CODE_SESSION_ID="v1", AOS_SEATS_DIR=str(tmp_path / "s"))
+    preview = run("pr-merger", "--preview", state=tmp_path, t3="0", CLAUDE_CODE_SESSION_ID="v1")
+    line = "SEAT|none|no t3: a subagent shares its parent's session id"
+    assert line in real.stdout.splitlines() and line in preview.stdout.splitlines()
