@@ -2,7 +2,9 @@
 """board.py — the active board: the director's channel to the lanes.
 
     board.py show [--plan]         BOARD line (and the Plan text)
-    board.py sweep                 the director's tick table; ends MARK|<id>
+    board.py sweep                 the director's tick table; ends MARK|<id>. Before MARK:
+                                   SEAT|duplicate|thread=<id>|role=<r>|sessions=<a>,<b>[|unverified]
+                                   when two sessions are live in one thread (#140)
     board.py candidates            triaged issues not yet scheduled, designs,
                                    BATCH hints and the OPEN issue count
     board.py offboard <n>...       keep issues or PRs off the board (the
@@ -477,6 +479,16 @@ def time_line() -> None:
     print(f"TIME|{iso(now())}")
 
 
+def seat_duplicates() -> list[str]:
+    """`SEAT|duplicate|…` lines: two sessions live in one thread (#140). Fails open: a broken read prints none."""
+    try:
+        import aos_seatrec
+
+        return aos_seatrec.duplicates(aos_seatrec.seats_dir(make=False))
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def cmd_sweep(_args) -> int:
     time_line()
     st = load_state("director")
@@ -485,6 +497,8 @@ def cmd_sweep(_args) -> int:
         if line.startswith("MARK|"):
             for p in problems:
                 print(f"INSTRUMENT|{p}")
+            for dup in seat_duplicates():
+                print(dup)
         print(line)
     if b is None:
         return 0

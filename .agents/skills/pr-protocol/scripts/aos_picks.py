@@ -366,7 +366,8 @@ def match_picks(records: list[dict], sessions: list[tuple]) -> dict:
         fitting = [r for r in found if fits(r, model, effort)]
         free = [r for r in fitting if id(r) not in taken]
         rec = (free or fitting or found)[-1]
-        taken.add(id(rec))
+        if fitting:  # a fallback pair did not start the session: a later session that fits the record may take it
+            taken.add(id(rec))
         out[key] = rec
     return out
 
