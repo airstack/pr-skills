@@ -12,9 +12,9 @@ description: >
 
 The entry seat for one issue: pick a mode, then run `pr-coordinator` (Land) or `pr-implementer` (Build).
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-work-on-issue` and read each file it lists, whole,
-with your Read tool: pr-protocol's SKILL.md, your role's references and your runbook (#75). Skip it only when
-you read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-work-on-issue` and read its output: your
+required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
+when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **Identity** (#103). This seat posts under two roles in one thread. Never run `identity set`. Export both
 `AOS_AGENT` and `AOS_SKILL` on every call that posts, writes, or runs `board.py` or `pick`.

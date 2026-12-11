@@ -1,36 +1,53 @@
 #!/usr/bin/env python3
-"""aos-read-protocol.py — list the shared files a fleet role reads before it acts, and write its runbook.
+"""aos-read-protocol.py — print a fleet role's required reads, and register the seat.
 
-Usage: aos-read-protocol.py <role skill> [--launched-by <role>]     (for example: aos-read-protocol.py pr-merger)
+Usage: aos-read-protocol.py <role skill> [--launched-by <role>] [--harness <h>] [--t3 yes|no]
+                            [--list] [--page N] [--max-chars N] [--as <signature>] [--preview]
 
-Prints, in this order, so the first lines survive a cut:
-  RUNTIME|harness=<h>|t3=yes|no          (aos_runtime.py)
-  MIGRATE|applied|<id>|machine|<what>    a machine migration it ran first (`aos-skills-migrate.py --machine`)
-  MIGRATE|refused|...                    one that refused (then `SETUP|broken`)
-  SETUP|<state>[|stop|go|note|<detail>]  `aos-setup.py check`, one line per true state
-  ROLE|unsupported|<role>|needs t3       a role this runtime cannot serve
-  READ|<absolute path>|tokens=<n>        pr-protocol's SKILL.md, the role's references, then its runbook
-  READ|done|files=<n>
-Tokens are chars/4. The seat reads each file whole with its Read tool. It prints an index, not the text: the text of
-several files passes the harness's Bash output limit (30k chars in Claude Code), and the seat would see only a preview.
+  <role skill>        a skill in pr-protocol's Roles table, for example pr-implementer
+  --launched-by <r>   this seat was started by role <r> (its brief says so): a setup stop does not stop it
+  --harness <h>       the harness to print for: claude, codex, grok or antigravity (default: detected)
+  --t3 yes|no         under T3 or not (default: detected)
+  --list              print the resolved entries and where each comes from, with no text
+  --page N            print page N (default 1)
+  --max-chars N       the page size in characters (default 25000, under Claude Code's 30k Bash output limit)
+  --as <signature>    also write this thread's identity record (aos_seats.py identity set)
+  --preview           read-only: show what the agent would see; write no file, run no migration, register nothing
 
-The runbook is `<aos dir>/runtime/<harness>[-t3]-<role>-<hash8>.md`: the role's operations from `runtime/`
-(aos_protocol.runbook), then its `## TOOLS` section (#117): `TOOLS|Run `<command> --help` once before the first use
-of a tool.` and one `TOOL|<name>|<use>|<command>` line per tool, from the built-in tools and the repo's `tools` in
-config.json. Its name ends in a hash of its text, so equal text is one file, and two checkouts with other
-pieces write other files. Written atomically (a temp file, then a rename); runbooks not written for 7 days are
-deleted. `--launched-by <role>`: a seat another role started (its brief says so); a setup stop state does not stop
-it. It grants nothing.
+What it prints, in order:
+  RUNTIME|harness=<h>|t3=yes|no
+  MIGRATE|applied|<id>|machine|<what>     a machine migration it ran first (MIGRATE|due|… with --preview)
+  SETUP|<state>[|stop|go|note|<detail>]   `aos-setup.py check`, one line per true state
+  ROLE|unsupported|<role>|needs t3        a role this runtime cannot serve
+  SEAT|registered|role=…|roleKey=…|compactAt=…|compactMax=…|autoCompact=…   this session's seat record
+  SEAT|kept|role=<other>                  the record holds another role: nothing changed
+  SEAT|none|read role / SEAT|none|no session id / SEAT|preview|…
+  ==> <path>[#<heading>] (lines a-b of n)  then the numbered lines, for each entry
+  READ|missing|<entry>|<why>              an entry whose file or heading is not there (the run goes on)
+  PAGE|<n>/<m>|next=<command> --page <n+1>   the text goes on: run the next command
+  READ|done|files=<n>|chars=<n>           the last page
+Page 2 and later print no MIGRATE, SETUP or SEAT line and write nothing.
 
-Exit 0: listed. 1: not a fleet role (`READ|unknown-role|<skill>`), the role is unsupported here (`ROLE|` line), or a
-`SETUP|<state>|stop|` line: the owner started this session and the setup must be fixed first (the files are still
-listed). 2: usage, a file is missing, or the runbook could not be written.
+The reads come from config.json (`requiredReads` in the role entry, else "*", else the built-in list; #145). An entry
+is a path from the repo root, `<path>#<heading>` (one Markdown section), or `@runbook`: the role's runbook, written to
+`<aos dir>/runtime/<harness>[-t3]-<role>-<hash8>.md` (its operations from `runtime/`, then `## TOOLS`, #117).
+
+Reads env:  AOS_RUNTIME, AOS_T3 (detection), T3CODE_THREAD_ID, CLAUDE_CODE_SESSION_ID (thread and session ids),
+            AOS_PR_SKILLS_ENV, AOS_SKILLS_DIR, AOS_SEATS_DIR, AOS_DIR (paths)
+Writes (not with --preview):
+            ignored setup files in the primary checkout, when a pr-skills update needs them changed
+              (aos-skills-migrate.py --machine; it only creates or copies files, and prints MIGRATE| lines)
+            <aos dir>/runtime/<harness>[-t3]-<role>-<hash8>.md       the runbook
+            <aos dir>/fleet/seats/<session>.json                     the seat record
+            <aos dir>/fleet/seats/thread-<hash>.json                 the identity record (--as only)
+Exit: 0 printed; 1 unknown role, unsupported role, or a setup stop; 2 usage or a broken read.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -44,9 +61,12 @@ import aos_protocol  # noqa: E402
 import aos_runtime  # noqa: E402
 
 KEEP_DAYS = 7
-
-
+MAX_CHARS = 25_000
 MIGRATE = Path(__file__).resolve().parent / "aos-skills-migrate.py"
+
+
+class Usage(Exception):
+    pass
 
 
 def migrate_machine(base: Path) -> tuple[list[str], str]:
@@ -67,12 +87,23 @@ def migrate_machine(base: Path) -> tuple[list[str], str]:
     return lines, refused
 
 
-def setup_lines(role: str, launched_by: str | None) -> tuple[list[str], bool]:
+def due_migrations(base: Path) -> list[str]:
+    """`MIGRATE|due|<id>|machine|would run` for each machine migration a real run would apply (--preview)."""
+    try:
+        import aos_migrate
+
+        primary = aos_env.primary_root(base) or base
+        return [f"MIGRATE|due|{mid}|machine|would run" for mid in aos_migrate.pending(primary, "machine")]
+    except Exception as e:  # noqa: BLE001 - a preview never fails on this
+        return [f"MIGRATE|due|-|machine|could not check: {type(e).__name__}"]
+
+
+def setup_lines(role: str, launched_by: str | None, preview: bool) -> tuple[list[str], bool]:
     """`MIGRATE|` lines, then `SETUP|` lines from `aos-setup.py check` (#90), and whether this session stops."""
     base = aos_models.here()
     if aos_env.checkout_root(base) is None:
         return [], False
-    lines, refused = migrate_machine(base)
+    lines, refused = (due_migrations(base), "") if preview else migrate_machine(base)
     try:
         setup, stop = aos_models.setup_lines(role, launched_by, base, refused)
     except Exception as e:  # noqa: BLE001 - the loader never crashes on a setup file: it says broken
@@ -82,13 +113,17 @@ def setup_lines(role: str, launched_by: str | None) -> tuple[list[str], bool]:
     return lines + setup, stop
 
 
-def tool_lines() -> list[str]:
-    """The TOOLS lines (#117): the merged `tools` of config.json. A broken config.json gives the built-in ones."""
+def policy() -> dict | None:
     try:
-        policy = aos_models.read_json(aos_models.config_path(aos_models.here()))
+        data = aos_models.read_json(aos_models.config_path(aos_models.here()))
     except aos_models.Bad:
-        policy = None
-    found = aos_models.tools(policy if isinstance(policy, dict) else None)
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def tool_lines(pol: dict | None) -> list[str]:
+    """The TOOLS lines (#117): the merged `tools` of config.json. A broken config.json gives the built-in ones."""
+    found = aos_models.tools(pol)
     if not found:
         return []
     return ["TOOLS|Run `<command> --help` once before the first use of a tool."] + [
@@ -96,17 +131,20 @@ def tool_lines() -> list[str]:
     ]
 
 
-def write_runbook(text: str, name: str) -> Path:
-    """Write `text` to the runtime dir under `name`, atomically; prune runbooks not written for KEEP_DAYS."""
-    d = aos_env.aos_dir(Path(__file__).resolve().parent) / "runtime"
+def runbook_dir() -> Path:
+    return aos_env.aos_dir(Path(__file__).resolve().parent) / "runtime"
+
+
+def write_runbook(text: str, path: Path) -> None:
+    """Write `text` to `path`, atomically; prune runbooks not written for KEEP_DAYS."""
+    d = path.parent
     d.mkdir(parents=True, exist_ok=True)
-    path = d / name
     if path.is_file() and path.read_text(encoding="utf-8") == text:
         os.utime(path)  # "written" again: the prune keeps it
     else:
-        fd, tmp = tempfile.mkstemp(dir=d, prefix=f".{name}.", suffix=".tmp")
+        fd, tmp = tempfile.mkstemp(dir=d, prefix=f".{path.name}.", suffix=".tmp")
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
                 fh.write(text)
             os.replace(tmp, path)
         except BaseException:
@@ -119,47 +157,216 @@ def write_runbook(text: str, name: str) -> Path:
                 old.unlink()
         except OSError:
             pass
-    return path
 
 
-def main(argv: list[str]) -> int:
+def shown(path: Path, root: Path) -> str:
+    """A path as the output names it: from the repo root when it is under it, with `/` on every platform."""
+    try:
+        return path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+def numbered(lines: list[str], first: int) -> list[str]:
+    return [f"{n:>6}\t{line}" for n, line in enumerate(lines, first)]
+
+
+def blocks(entries: list[tuple[str, str]], name: str, harness: str, t3: bool, pol: dict | None, root: Path,
+           write: bool) -> tuple[list[str], int, list[str]]:  # fmt: skip
+    """(the output lines of every entry, the number of entries printed, the READ|missing lines)."""
+    out: list[str] = []
+    missing: list[str] = []
+    files = 0
+    for entry, _src in entries:
+        if entry == "@runbook":
+            text = aos_protocol.runbook(name, harness, t3, tools=tool_lines(pol))
+            tag = f"{harness}-t3" if t3 else harness
+            path = runbook_dir() / f"{tag}-{name}-{text.rstrip().rsplit('|', 1)[1]}.md"
+            if write:
+                write_runbook(text, path)
+            lines = text.splitlines()
+            out += [f"==> {path.as_posix()} ({len(lines)} lines)", *numbered(lines, 1)]
+            files += 1
+            continue
+        path = aos_protocol.entry_path(entry, root)
+        try:
+            with open(path, encoding="utf-8", newline="") as fh:
+                lines = fh.read().splitlines()
+        except OSError as e:
+            missing.append(f"READ|missing|{entry}|{type(e).__name__}: no file {shown(path, root)}")
+            continue
+        label = shown(path, root)
+        if "#" in entry:
+            heading = entry.split("#", 1)[1]
+            try:
+                a, b = aos_protocol.cut(lines, heading)
+            except LookupError as e:
+                missing.append(f"READ|missing|{entry}|{e}")
+                continue
+            out += [f"==> {label}#{heading} (lines {a}-{b} of {len(lines)})", *numbered(lines[a - 1 : b], a)]
+        else:
+            out += [f"==> {label} ({len(lines)} lines)", *numbered(lines, 1)]
+        files += 1
+    return out, files, missing
+
+
+def pages(lines: list[str], cap: int) -> list[list[str]]:
+    """Split at line boundaries so each page holds at most `cap` characters; a longer line is a page alone."""
+    found: list[list[str]] = [[]]
+    size = 0
+    for line in lines:
+        n = len(line) + 1
+        if found[-1] and size + n > cap:
+            found.append([])
+            size = 0
+        found[-1].append(line)
+        size += n
+    return found
+
+
+def register(skill: str, pol: dict | None, launched_by: str | None) -> str:
+    """Write this session's seat record (#145): the role, its compaction values, its thread. Returns the SEAT line."""
+    import aos_seats
+    import aos_seatrec
+
+    name = skill.split(":")[-1].strip().lstrip("/")
+    key = aos_models.SKILL_ROLES.get(name, "")
+    if not key or aos_models.ROLES[key][0] != "seat" or name in aos_seats.NOT_ROLES:
+        return "SEAT|none|read role"
+    session = aos_runtime.session_id()
+    if not session:
+        return "SEAT|none|no session id"
+    c = aos_seats.compaction_for(name, Path.cwd())
+    path = aos_seatrec.record_path(session)
+    with aos_seatrec.locked(path):
+        rec = aos_seatrec.load(path)
+        if rec.get("role") and rec["role"] != name:
+            return f"SEAT|kept|role={rec['role']}"
+        rec.update(session=session, thread=aos_runtime.thread_id(), role=name, roleKey=c["roleKey"],
+                   compactAt=c["compactAt"], maxAt=c["compactMax"], autoCompact=c["autoCompact"],
+                   cwd=str(Path.cwd()), source="read-protocol")  # fmt: skip
+        aos_seatrec.save(path, rec)
+    return seat_line("registered", name, c)
+
+
+def seat_line(kind: str, name: str, c: dict) -> str:
+    k = aos_models.ktok
+    return (f"SEAT|{kind}|role={name}|roleKey={c['roleKey']}|compactAt={k(c['compactAt'])}|"
+            f"compactMax={k(c['compactMax'])}|autoCompact={'true' if c['autoCompact'] else 'false'}")  # fmt: skip
+
+
+def preview_seat(skill: str) -> str:
+    import aos_seats
+
+    name = skill.split(":")[-1].strip().lstrip("/")
+    key = aos_models.SKILL_ROLES.get(name, "")
+    if not key or aos_models.ROLES[key][0] != "seat" or name in aos_seats.NOT_ROLES:
+        return "SEAT|none|read role"
+    return seat_line("preview", name, aos_seats.compaction_for(name, Path.cwd()))
+
+
+def next_command(argv: list[str], page: int) -> str:
+    rest, skip = [], False
+    for a in argv:
+        if skip:
+            skip = False
+        elif a == "--page":
+            skip = True
+        elif not a.startswith("--page="):
+            rest.append(a)
+    cmd = Path(sys.argv[0]).as_posix() if sys.argv and sys.argv[0] else "aos-read-protocol.py"
+    return " ".join([cmd, *(shlex.quote(a) for a in rest), "--page", str(page)])
+
+
+def parse(argv: list[str]) -> argparse.Namespace:
     ap = argparse.ArgumentParser(add_help=False)
     ap.add_argument("role")
     ap.add_argument("--launched-by", default=None)
+    ap.add_argument("--harness", default=None)
+    ap.add_argument("--t3", choices=("yes", "no"), default=None)
+    ap.add_argument("--list", action="store_true")
+    ap.add_argument("--page", type=int, default=1)
+    ap.add_argument("--max-chars", type=int, default=MAX_CHARS)
+    ap.add_argument("--as", dest="as_sig", default=None)
+    ap.add_argument("--preview", action="store_true")
     try:
-        args = ap.parse_args(argv)
+        a = ap.parse_args(argv)
     except SystemExit:
-        print(__doc__.strip().splitlines()[2], file=sys.stderr)
-        return 2
-    harness, t3 = aos_runtime.harness(), aos_runtime.t3_on()
-    print(aos_runtime.runtime_line())
+        raise Usage("") from None
+    if a.harness is not None and a.harness not in aos_runtime.HARNESSES:
+        raise Usage(f"unknown harness {a.harness}: one of {', '.join(aos_runtime.HARNESSES)}")
+    if a.page < 1 or a.max_chars < 1000:
+        raise Usage("--page is 1 or more; --max-chars is 1000 or more")
+    return a
+
+
+def main(argv: list[str]) -> int:
+    if any(x in ("-h", "--help") for x in argv):
+        print(__doc__.strip())
+        return 0
     try:
-        files = aos_protocol.required(args.role)
+        a = parse(argv)
+    except Usage as e:
+        print(__doc__.strip().split("\n\n", 2)[1], file=sys.stderr)
+        if str(e):
+            print(f"aos-read-protocol.py: {e}", file=sys.stderr)
+        return 2
+    harness = a.harness or aos_runtime.harness()
+    t3 = a.t3 == "yes" if a.t3 else aos_runtime.t3_on()
+    print(f"RUNTIME|harness={harness}|t3={'yes' if t3 else 'no'}")
+    name = a.role.split(":")[-1].strip().lstrip("/")
+    try:
+        known = aos_protocol.is_role(name)
     except OSError as e:
         print(f"READ|error|{e}")
         return 2
-    if files is None:
-        print(f"READ|unknown-role|{args.role}")
+    if not known:
+        print(f"READ|unknown-role|{a.role}")
         return 1
-    setup, stop = setup_lines(args.role, args.launched_by)
-    for line in setup:
-        print(line)
-    name = args.role.split(":")[-1].strip().lstrip("/")
+    first = a.page == 1
+    write = first and not a.preview
+    stop = False
+    if first:
+        setup, stop = setup_lines(name, a.launched_by, a.preview)
+        for line in setup:
+            print(line)
     refused = name in aos_protocol.NEEDS_T3 and not t3
     if refused:
         print(f"ROLE|unsupported|{name}|needs t3")
-    base = aos_protocol.PROTOCOL.resolve()
+    pol = policy()
+    if first:
+        try:
+            print(preview_seat(name) if a.preview else register(name, pol, a.launched_by))
+        except Exception as e:  # noqa: BLE001 - registration never stops the reads
+            print(f"SEAT|none|{type(e).__name__}: {e}")
+        if a.as_sig and not a.preview:
+            import aos_seats
+
+            print(aos_seats.set_identity(a.as_sig, name)[1])
+    entries = aos_models.required_reads(pol, name)
+    root = aos_env.checkout_root(Path.cwd()) or aos_env.checkout_root(Path(__file__).resolve().parent) or Path.cwd()
+    if a.list:
+        for entry, src in entries:
+            print(f"LIST|{entry}|{src}")
+        print(f"READ|done|files={len(entries)}|chars=0")
+        return 1 if refused or stop else 0
     try:
-        sizes = [(base / f, len((base / f).read_text(encoding="utf-8"))) for f in files]
-        text = aos_protocol.runbook(name, harness, t3, tools=tool_lines())
-        tag = f"{harness}-t3" if t3 else harness
-        path = write_runbook(text, f"{tag}-{name}-{text.rstrip().rsplit('|', 1)[1]}.md")
+        lines, files, missing = blocks(entries, name, harness, t3, pol, root, write)
     except (OSError, LookupError) as e:
         print(f"READ|error|{e}")
         return 2
-    for p, chars in [*sizes, (path, len(text))]:
-        print(f"READ|{p}|tokens={chars // 4}")
-    print(f"READ|done|files={len(sizes) + 1}")
+    paged = pages(lines, a.max_chars)
+    if a.page > len(paged):
+        print(f"READ|error|page {a.page} of {len(paged)}")
+        return 2
+    for line in missing if first else []:
+        print(line)
+    for line in paged[a.page - 1]:
+        print(line)
+    if a.page < len(paged):
+        print(f"PAGE|{a.page}/{len(paged)}|next={next_command(argv, a.page + 1)}")
+    else:
+        print(f"READ|done|files={files}|chars={sum(len(ln) + 1 for ln in lines)}")
     return 1 if refused or stop else 0
 
 

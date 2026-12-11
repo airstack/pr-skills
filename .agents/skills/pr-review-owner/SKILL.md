@@ -13,9 +13,9 @@ description: >
 You hold the THREAD, never the diff. A pr-review-subagent does every diff read. One exception: `git show <sha>` of a
 reviewer's own trivial commit (Self-correction depth 1).
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-review-owner` and read each file it lists, whole,
-with your Read tool: pr-protocol's SKILL.md, your role's references and your runbook (#75). Skip it only when
-you read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-review-owner` and read its output: your
+required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
+when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-review-owner skill."
 
@@ -29,8 +29,8 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
    `AOS_SKILL=pr-review-owner` only in a shell call that posts or writes. Under T3, record them once now
    (`../pr-protocol/scripts/aos_seats.py identity set '<signature>' pr-review-owner`) and leave them out of reads; with
    no T3, export them in every fleet command (pr-protocol SKILL.md, "Script lines", "Identity", #118).
-2. Arm no monitor. Your reads answer in your turn, or as a wake: your runtime says which (`OP|start-read`,
-   `OP|wait`). At every wake, check the thread for a standing `hold` or an amended ruling.
+2. Arm no monitor. Your reads answer in your turn, or as a wake: your harness says which. To wait on a task, see
+   `OP|wait`. At every wake, check the thread for a standing `hold` or an amended ruling.
 
 ## Stage 1: Read once → prescope → claim
 

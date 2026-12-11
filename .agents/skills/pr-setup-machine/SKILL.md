@@ -15,9 +15,9 @@ You find which models this machine can run, and how, with the owner. You test ea
 `.aos-pr-skills/config/config.local.json` in the primary checkout (gitignored, never committed, #90). `pick` reads it
 to start agents. Only this skill calls the runtime's tools for config, through its runbook. Normal runs never do.
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-setup-machine` and read each file it lists,
-whole, with your Read tool: pr-protocol's SKILL.md, your role's references and your runbook. A `SETUP|` line never
-stops this skill. Scripts: `../pr-protocol/scripts/`.
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-setup-machine` and read its output: your
+required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
+when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-setup-machine skill."
 

@@ -256,6 +256,9 @@ def cmd_lint(a: argparse.Namespace) -> int:
     for e in errs:
         role, _, what = e.partition(": ")
         out(f"LINT|error|{role}|{what}")
+    for n in M.lint_notes(draft):
+        role, _, what = n.partition(": ")
+        out(f"LINT|note|{role}|{what}")
     ctx = M.load()
     ctx.policy, ctx.policy_problem = draft, ""
     cat = ctx.catalog

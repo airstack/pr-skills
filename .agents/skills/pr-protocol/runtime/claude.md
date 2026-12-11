@@ -13,7 +13,7 @@ Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user, as 
 Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" and "Gaps", says.
 
 1. The prompt's first line: `Use the <role> skill.` (pr-protocol SKILL.md, "Seat briefs").
-2. Its second line: `Your first action: .agents/skills/pr-protocol/scripts/aos-read-protocol.py <role> --launched-by <your role>`.
+2. Its second line: `Your first action: run .agents/skills/pr-protocol/scripts/aos-read-protocol.py <role> --launched-by <your role>, and read its output.`
 3. Record the id it returns in your handoff: you message and stop the seat by that id.
 
 A background subagent cannot start seats of its own that outlive it, and cannot watch PRs with T3.

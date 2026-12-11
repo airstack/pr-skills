@@ -14,9 +14,9 @@ description: >
 You write the repo's model policy with the owner, and ship it by PR. It says which models fill each role, in order,
 for the whole team (#90). It never says what one machine can run: that is `/pr-setup-machine`.
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-setup` and read each file it lists, whole, with
-your Read tool: pr-protocol's SKILL.md, your role's references and your runbook. A `SETUP|` line never stops this
-skill. Scripts: `../pr-protocol/scripts/`.
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-setup` and read its output: your
+required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
+when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-setup skill."
 
