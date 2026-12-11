@@ -58,7 +58,8 @@ def test_a_launch_prompt_names_the_role_when_no_skill_loads(tmp_path: Path):
     for prompt, role in (("You are rev-12[pr-review-owner|opus].", "pr-review-owner"),
                          ("Act as the implementer (pr-implementer skill).", "pr-implementer"),
                          ("Read `/tmp/briefs/brief-pr-designer-40.md` and follow it.", "pr-designer"),
-                         ("p1[probe|sonnet]: find why CI fails", tx.RESEARCH),
+                         ("You are p1[probe|sonnet]: find why CI fails", tx.RESEARCH),
+                         ("p1[probe|sonnet]: find why CI fails", tx.OTHER),  # not the seat's own (#121)
                          ("Run (pr-status skill), then report.", tx.OTHER),  # a utility skill sets no role
                          ("read brief-reprobe-fix.md and follow it", tx.OTHER)):  # fmt: skip
         assert tx.pick_role(prompt=prompt) == role, prompt
@@ -70,6 +71,45 @@ def test_a_launch_prompt_names_the_role_when_no_skill_loads(tmp_path: Path):
     later = "Land PR 12.\nCheck CI.\nReport back.\nYour director is d1[pr-director|opus:high]@m (pr-director skill)."
     assert tx.pick_role(prompt=later) == tx.OTHER
     assert tx.pick_role(prompt="Use the pr-implementer skill. Your director is d1[pr-director|opus].") == "pr-implementer"
+
+
+PARENT = "c1[pr-coordinator|opus-5-5:high]@m"
+
+
+def test_a_parents_signature_in_a_brief_never_gives_the_seat_the_parents_role():
+    # #121: a brief names its parent's signature. Three implementer seats counted as coordinators.
+    brief = f"A class seat for c1 ({PARENT}). Fix issue 12 in its worktree."
+    assert tx.pick_role(prompt=brief) == tx.OTHER
+    assert tx.pick_role(prompt=brief, title="i12") == "pr-implementer"
+    # A fixed phrase ranks above any signature.
+    assert tx.pick_role(prompt=f"Act as the implementation sub-agent for c1 ({PARENT}).") == "pr-implementer"
+    assert tx.pick_role(prompt=f"Act as a review owner for {PARENT}.") == "pr-review-owner"
+    assert tx.pick_role(prompt="You are pr-review-subagent. Read your skill first.") == "pr-review-subagent"
+    # The seat's own signature: right after "You are", "I am" or "Sign as".
+    for own in ("You are i4[pr-implementer|sonnet-5-5:medium]@m.", "Sign as `i4[pr-implementer|sonnet]@m`.",
+                "I am i4[pr-implementer|sonnet]."):  # fmt: skip
+        assert tx.pick_role(prompt=own) == "pr-implementer", own
+    # Both: the seat's own wins, before or after the parent's, on the same line or not.
+    assert tx.pick_role(prompt=f"Your coordinator is {PARENT}.\nSign as i4[pr-implementer|sonnet].") == "pr-implementer"
+    assert tx.pick_role(prompt=f"You are i4[pr-implementer|sonnet], for {PARENT}.") == "pr-implementer"
+    # "You are" must lead the signature: a "You are" line that names the parent is not the seat's own.
+    assert tx.pick_role(prompt=f"You are a class seat for {PARENT}.") == tx.OTHER
+    # The same name and role as the seat's first AOS_AGENT= counts; another seat's never does.
+    assert tx.pick_role(prompt="Seat i4[pr-implementer|sonnet] for #12.", own_agent="i4[pr-implementer|") == (
+        "pr-implementer")  # fmt: skip
+    assert tx.pick_role(prompt=brief, own_agent="i4[pr-implementer|") == tx.OTHER
+
+
+def test_the_seats_own_aos_agent_comes_from_its_first_shell_call(tmp_path: Path):
+    f = tmp_path / "i.jsonl"
+    bash = {"type": "tool_use", "id": "b1", "name": "Bash",
+            "input": {"command": "AOS_AGENT='i4[pr-implementer|sonnet]@m' aos-tag.sh 12 status"}}  # fmt: skip
+    later = {"type": "tool_use", "id": "b2", "name": "Bash", "input": {"command": f"AOS_AGENT='{PARENT}' true"}}
+    _write(f, [{"type": "user", "timestamp": "2026-11-18T01:00:00Z",
+                "message": {"content": "Seat i4[pr-implementer|sonnet], under c1[pr-coordinator|opus]. Fix #12."}},
+               _turn("a", "2026-11-18T01:01:00Z", tool=bash), _turn("b", "2026-11-18T01:02:00Z", tool=later)])  # fmt: skip
+    st = tx.read_stats(f, since=datetime(2026, 11, 19, tzinfo=timezone.utc))  # a window after the call: still pinned
+    assert (st.own_agent, st.role()) == ("i4[pr-implementer|", "pr-implementer")
 
 
 def test_titles_are_the_last_fallback_and_never_make_a_director():
