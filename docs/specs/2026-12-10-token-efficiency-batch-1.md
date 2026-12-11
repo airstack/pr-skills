@@ -394,6 +394,17 @@ pick <role> [--pr N] --use model=<id>,effort=<e>,harness=<h> --why "<words>"
   it to the role in every lane. An owner who tells one coordinator "Sonnet for the implementers today" changes that
   lane only, unless the owner says the whole fleet.
 
+### Who is asking
+
+`pick` finds the asking seat the same way it finds its own model today: under T3, from the seat record for this
+session; without T3, from `AOS_AGENT`. The signature comes from there. The lane comes from the seat record's lane
+(the build adds the field where the record lacks it), or from `AOS_LANE` when set.
+
+- No lane: a kept override (`--for sitting` or `until=`) with `--scope lane` is refused (exit 1). A `dispatch`
+  override still works. The log writes `lane=-`.
+- No signature: the log writes `seat=-`, and `--source seat` is refused (exit 1), because the digest could not tie
+  the raise to a seat.
+
 ### Source and limits
 
 | `--source` | Meaning | Allowed |
