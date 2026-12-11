@@ -14,6 +14,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[4]
 WRAPPER = ROOT / "scripts" / "test.sh"
 CONFIG = ROOT / ".test-broker.json"
+REMOTE = ROOT / ".test-broker" / "remote.sh"
 pytestmark = pytest.mark.skipif(not WRAPPER.is_file(), reason="upstream only: no scripts/test.sh")
 
 LEASE = ("TEST_BROKER_CPUS", "TEST_BROKER_LEASE", "TEST_BROKER_RESULT_FILE")
@@ -30,6 +31,50 @@ def test_the_config_has_a_heavy_full_suite_and_a_light_file_suite():
         assert 1 <= local["minCpus"] <= local["cpus"] and local["memGb"] > 0
     # the advice must not send a refused `test` run round again; it names the light suite instead
     assert "scripts/test.sh test-file" in cfg["advice"] and "`scripts/test.sh test`" not in cfg["advice"]
+
+
+def test_the_full_suite_runs_on_remote_shards_that_cover_every_skill_test_dir_once():
+    cfg = json.loads(CONFIG.read_text())
+    top = cfg["remote"]
+    assert top["remoteScript"] == ".test-broker/remote.sh"
+    # the script's own faults (89 no uv or git, 96 disk, …): never a code pytest or test-broker gives
+    assert {89, 96} <= set(top["infraExitCodes"]) and not {0, 1, 2, 97, 98, 255} & set(top["infraExitCodes"])
+    assert "remote" not in cfg["suites"]["test-file"]  # one file runs here
+    shards = cfg["suites"]["test"]["remote"]["shards"]
+    paths = []
+    for shard in shards:
+        assert 1 <= shard["units"] <= 4 and shard["args"][0] == "pytest"
+        paths += shard["args"][1:]
+    dirs = sorted(str(d.relative_to(ROOT)) for d in ROOT.glob(".agents/skills/pr-*/tests") if d.is_dir())
+    assert dirs and sorted(paths) == dirs  # each dir once: no dir left out, none run twice
+
+
+def test_the_remote_script_is_executable_bash_that_parses():
+    assert os.access(REMOTE, os.X_OK)
+    p = subprocess.run(["bash", "-n", str(REMOTE)], capture_output=True, text=True, timeout=30)
+    assert p.returncode == 0, p.stderr
+
+
+def test_the_remote_script_frees_disk_from_other_repos_before_it_gives_up(tmp_path):
+    """Below the free-disk floor, remote.sh removes OTHER repos' clones and prunes uv's cache, then exits 96."""
+    home, bin_dir, log = tmp_path / "home", tmp_path / "bin", tmp_path / "log"
+    repos = home / "cib" / "repos"
+    for name in ("me__app", "other__old"):
+        (repos / name / ".git").mkdir(parents=True)
+        (home / "cib" / "0" / name).mkdir(parents=True)
+    bin_dir.mkdir()
+    for name, body in {
+        "df": 'echo "Filesystem 1K-blocks Used Available Use% Mounted"; echo "fake 100 100 0 100% /"',
+        "uv": f'echo "uv $*" >> {log}',
+    }.items():
+        (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n")
+        (bin_dir / name).chmod(0o755)
+    env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(home), "CIB_REPO": "me/app", "CIB_SLOT": "1"}
+    p = subprocess.run(["bash", str(REMOTE), "abc123", "setup"], env=env, capture_output=True, text=True, timeout=30)
+    assert p.returncode == 96, p.stdout + p.stderr
+    assert not (repos / "other__old").exists() and not (home / "cib" / "0" / "other__old").exists()
+    assert (repos / "me__app").is_dir() and (home / "cib" / "0" / "me__app").is_dir()  # its own repo stays
+    assert "uv cache prune" in log.read_text()
 
 
 def _fakes(tmp_path: Path) -> tuple[Path, Path]:

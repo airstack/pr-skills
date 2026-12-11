@@ -278,6 +278,12 @@ def _minimal_path(tmp_path, *, omit, extra=()):
     for name in ("bash", "dirname", "git", "mktemp", "date", "mkdir", "gh", "jq", *extra):
         if name == omit:
             continue
+        if name == "gh":
+            # pre-flight only asks that `gh` is there; a stub, so a box with no `gh` (a test-broker host) runs this
+            # and no test reaches the real GitHub CLI
+            (bindir / "gh").write_text('#!/bin/sh\necho "gh stub: not for use" >&2\nexit 1\n')
+            (bindir / "gh").chmod(0o755)
+            continue
         real = shutil.which(name)
         assert real, f"{name} not found on this machine's PATH"
         (bindir / name).symlink_to(real)
