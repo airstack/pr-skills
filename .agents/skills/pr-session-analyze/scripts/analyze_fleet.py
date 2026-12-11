@@ -69,6 +69,8 @@ import aos_transcripts as tx  # noqa: E402
 import aos_runtime  # noqa: E402
 import aos_models  # noqa: E402
 import aos_picks  # noqa: E402
+import aos_hook  # noqa: E402
+import aos_hook_claude  # noqa: E402
 
 sys.path.insert(0, str(HERE))
 import run_usage  # noqa: E402
@@ -223,6 +225,7 @@ def pack(st: tx.Stats, root: Path, heavy: list[str], wt: str = ".claude/worktree
         # Turn waste (#120).
         "calls_per_turn": dict(calls),  # "0", "1", "2", "3" (3 or more)
         "turn_ctx": [[ctx, tok] for _, ctx, tok, _, _ in st.turn_log],
+        "read_chain": read_chain(st.turn_calls),
         "wakes": dict(st.wakes),
         "wake_turns": dict(wake_turns),
         "sent": len(st.sent),
@@ -294,6 +297,25 @@ def seat_limits(r: dict, root: Path, seats_dir: Path | None) -> tuple[int, int, 
     return (got[0], got[1], "config") if got else None
 
 
+CHAIN = 3  # a run of this many single read-only turns in a row is a read chain (#148)
+
+
+def read_chain(turn_calls: list) -> list[int]:
+    """[turns in read chains, turns] (#148): a turn is a single read when it holds one call and the seat hook's rule
+    calls it a read (the built-in `read-batch` settings). A chain is CHAIN or more such turns in a row."""
+    cfg = aos_models.BUILTIN_NUDGES["read-batch"]
+    flags = [len(calls) == 1 and aos_hook.is_read({"kind": aos_hook_claude.READ_TOOLS.get(calls[0][0], "other"),
+                                                   "command": calls[0][1]}, cfg) for calls in turn_calls]  # fmt: skip
+    in_chain = run = 0
+    for f in [*flags, False]:
+        if f:
+            run += 1
+            continue
+        in_chain += run if run >= CHAIN else 0
+        run = 0
+    return [in_chain, len(flags)]
+
+
 def turn_waste(recs: list[dict], root: Path, w: dict[str, float], top: int, standing: str,
                seats_dir: Path | None = None) -> list[str]:  # fmt: skip
     """The turn waste batch 1 targets (#120), per role and per seat: calls per turn, turns past the compact point,
@@ -321,6 +343,14 @@ def turn_waste(recs: list[dict], root: Path, w: dict[str, float], top: int, stan
     out += ["Calls per turn, and wakes:", ""]
     out += table(["role", "seats", "turns", "0 calls", "1 call", "2 calls", "3+ calls", "wakes/seat-h",
                   "turns/wake"], rows)  # fmt: skip
+
+    rows = []
+    for k in order:
+        chain = [sum((r.get("read_chain") or [0, 0])[i] for r in by[k]) for i in (0, 1)]
+        rows.append([k, chain[1], chain[0], pct(chain[0], chain[1])])
+    out += ["", f"Read chains (#148): turns in runs of {CHAIN} or more single read-only turns (one call, a read):",
+            ""]  # fmt: skip
+    out += table(["role", "turns", "in read chains", "share"], rows)
 
     rows = []
     for k in order:

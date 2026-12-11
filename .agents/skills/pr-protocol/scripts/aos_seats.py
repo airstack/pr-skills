@@ -132,6 +132,14 @@ def compaction_for(skill: str, base: Path | None = None) -> dict | None:
     return {"roleKey": key, **aos_models.compaction(policy(base), key, auto_compact(config()))}
 
 
+def read_nudge(base: Path | None = None) -> dict | None:
+    """The merged `read-batch` nudge (#148), or None when it is off. The hook copies it into the seat record, so the
+    `tool-batch` event reads one small file and never config.json."""
+    import aos_models
+
+    return aos_models.nudges(policy(base)).get("read-batch")
+
+
 def compact_points(skill: str, base: Path | None = None) -> tuple[int, int] | None:
     """A role skill's (compactAt, compactMax) from config.json (#115); None when the skill is no role."""
     c = compaction_for(skill, base)

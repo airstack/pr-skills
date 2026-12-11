@@ -5,6 +5,10 @@ line is `auto:` (a migration or the update tool does it) or `manual:` (the repo 
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
 ## v0.4.0
+- manual: add the `PostToolBatch` hook entry to `.claude/settings.json` (`install.md`, "Set up the seat hook"), on
+  Claude Code 2.1.328 or later (#148).
+- manual: if the owner wants it, add the read-batching line to the agent instructions file (`pr-setup` proposes it,
+  #148).
 - manual: a repo may set `requiredReads` per role in `config.json` (#145, `install.md`, "Set the required reads").
   Do it once every worktree runs v0.4.0 or later: an older checkout takes an entry with no `models` as its route.
 - manual: a repo may move its top-level `compaction` into the role entries, with the same care. The next tag ships

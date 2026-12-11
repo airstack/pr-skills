@@ -341,6 +341,8 @@ class Stats:
     # Turn waste (#120), in the window: one [ts, context, tokens, tool calls, wake source] per turn; the wakes by
     # source; the text of each message sent to another seat.
     turn_log: list = field(default_factory=list)
+    # The calls of each turn in turn_log, at the same index: [(tool name, shell command)] (#148, read chains).
+    turn_calls: list = field(default_factory=list)
     wakes: Counter = field(default_factory=Counter)
     sent: list = field(default_factory=list)
     exports: int = 0  # shell commands that start with `export AOS_` (#118, #120)
@@ -465,6 +467,7 @@ def read_stats(path: Path, since: datetime | None = None, until: datetime | None
                 st.turn_log.append(
                     [ts.isoformat() if ts else "", ctx, ctx + (usage.get("output_tokens") or 0), 0, wake]
                 )
+                st.turn_calls.append([])
                 written = usage.get("cache_creation_input_tokens") or 0
                 if prev_turn_ts and ts and written >= REBUILD_MIN_TOKENS:
                     gap = (ts - prev_turn_ts).total_seconds()
@@ -479,6 +482,7 @@ def read_stats(path: Path, since: datetime | None = None, until: datetime | None
                 st.tools[name] += 1
                 if mid in turn_at:
                     st.turn_log[turn_at[mid]][3] += 1
+                    st.turn_calls[turn_at[mid]].append((name, str(inp.get("command") or "")))
                 pending[b.get("id")] = (name, inp, ts)
                 if name == "Skill":
                     st.skills_loaded.append(str(inp.get("skill") or "?"))
