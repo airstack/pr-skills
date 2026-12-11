@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -26,9 +27,11 @@ def test_the_ruler_skill_says_one_ask_one_ruling_and_reads_the_pass_file():
     assert aos_protocol.role_ops("pr-ruler") == ["message-seat", "compact", "settle"]
 
 
-def test_the_loader_knows_the_ruler():
+def test_the_loader_knows_the_ruler(tmp_path):
+    # The runbook goes to a temp state dir, never into this checkout.
+    env = {**os.environ, "AOS_DIR": str(tmp_path / "state")}
     out = subprocess.run([sys.executable, str(SCRIPTS / "aos-read-protocol.py"), "pr-ruler"], capture_output=True,
-                         text=True, timeout=60)  # fmt: skip
+                         text=True, timeout=60, env=env, cwd=tmp_path)  # fmt: skip
     assert out.returncode in (0, 1), out.stderr
     assert "references/tags.md" in out.stdout
 
