@@ -70,8 +70,8 @@ def test_a_notice_with_no_decision_ends_the_turn(role):
 def test_t3_seats_export_on_every_post_and_record_for_reads_only():
     core = flat(CORE)
     rule = ("Export `AOS_AGENT` and `AOS_SKILL` in every shell call that posts or writes, under T3 too. Under T3, a "
-            "seat in its own thread may also record them once, for reads only: `scripts/aos_seats.py identity set "
-            "'<signature>' <skill>`. Then `board.py sweep|inbox|show`, `pick` and `aos-reports.py` need no export.")
+            "seat in its own thread records them once, for reads (#118): `scripts/aos_seats.py identity set "
+            "'<signature>' <skill>`. Then `board.py sweep|inbox|show`, `pick` and `aos-reports.py` get no export.")
     assert rule in core
     # The exceptions: a subagent or read shares its parent's thread; the issue seat posts under two roles.
     assert "A subagent, a read (both share their parent's thread) and the issue seat (two roles) never record." in core
@@ -123,3 +123,36 @@ def test_every_role_skill_has_the_batching_rule_and_it_names_no_tool_or_path():
     for skill in sorted(skills):
         assert BATCH_RULE in flat(SKILLS / skill / "SKILL.md"), skill
     assert "read-files" not in BATCH_RULE and "/" not in BATCH_RULE
+
+
+# --- #118: message hygiene -----------------------------------------------------------------------------------------
+
+STANDING = ("Put a standing rule in the launch brief, once. Do not repeat it in each message; repeat it only when it "
+            "changes.")  # fmt: skip
+HANDOFF = ("Write a handoff line in the same tool call as the action it records (one shell command that runs the "
+           "action and appends the line), or as a parallel call in the same turn. Never in its own turn.")  # fmt: skip
+OWN_THREAD = ("pr-coordinator", "pr-designer", "pr-implementer", "pr-review-owner", "pr-merger", "pr-director",
+              "pr-ruler", "pr-security-review")  # fmt: skip
+
+
+def test_the_coordinator_and_director_send_standing_rules_once_and_write_handoff_lines_with_their_action():
+    for skill in ("pr-coordinator", "pr-director"):
+        text = flat(SKILLS / skill / "SKILL.md")
+        assert STANDING in text and HANDOFF in text, skill
+
+
+def test_a_thread_seat_records_its_identity_under_t3_and_exports_only_to_post():
+    # #118: seats exported AOS_AGENT in front of every fleet command after #103: the mint step said "Export it" with
+    # no "when". A seat in its own thread records it once under T3; a post or write still exports (#103).
+    for skill in OWN_THREAD:
+        text = flat(SKILLS / skill / "SKILL.md")
+        assert f"identity set '<signature>' {skill}`) and leave them out of" in text, skill
+        assert f"Export `AOS_AGENT` and `AOS_SKILL={skill}` only in a shell call that posts or writes." in text, skill
+        assert "Export it as `AOS_AGENT`" not in text, skill
+    # The seats that share a thread never record.
+    for skill in ("pr-review-subagent", "pr-work-on-issue"):
+        assert "Never run `identity set`" in flat(SKILLS / skill / "SKILL.md"), skill
+    # No brief template carries an export line.
+    for brief in ("pr-coordinator/pr-implementer-prompt.md", "pr-review-owner/review-subagent-prompt.md",
+                  "pr-director/references/seats.md"):  # fmt: skip
+        assert "export AOS_" not in (SKILLS / brief).read_text(encoding="utf-8"), brief

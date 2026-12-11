@@ -30,6 +30,9 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
 - manual: run `lint` only in a worktree on the new tag once `config.json` names a new role key (#113, #119).
 - manual: add the repo's own tools for repeated multi-turn tasks under `tools` in `config.json` (`run`, `use`), and
   give each a `--help` (#117).
+- manual: a repo brief template or policy doc that repeats a standing rule in every message, or tells seats to
+  `export AOS_AGENT` before every command, drops it: the launch brief carries the rule once; a seat in its own T3
+  thread records its identity once (#118).
 
 ## v0.2.0
 - bootstrap, from v0.1.x only: the installed v0.1.x tool cannot do this update. Run `aos-skills-update.py bootstrap`

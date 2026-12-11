@@ -23,6 +23,10 @@ read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 or ranges. Do not read a file again when it has not changed since your last compaction: keep what you need, or
 grep the one line. When a task repeats, use a tool from your runbook's TOOLS list.
 
+**Messages** (#118). Put a standing rule in the launch brief, once. Do not repeat it in each message; repeat it only
+when it changes. Write a handoff line in the same tool call as the action it records (one shell command that runs
+the action and appends the line), or as a parallel call in the same turn. Never in its own turn.
+
 **Board mode.** Your launch names a lane and a board, or `board.py show` reports `live=yes`: **REQUIRED:**
 read `references/board-mode.md` before Setup, and follow it with this skill. No live director: follow "Finding the
 director" (`../pr-protocol/references/active-board.md`).
@@ -32,8 +36,10 @@ this session. Say so at start. Start implementers as background subagents, at mo
 
 ## Setup
 
-1. Mint signature `<id>[pr-coordinator|<model>:<effort>]@<machine>`. Export it as `AOS_AGENT`, and
-   `AOS_SKILL=pr-coordinator`.
+1. Mint signature `<id>[pr-coordinator|<model>:<effort>]@<machine>`. Export `AOS_AGENT` and `AOS_SKILL=pr-coordinator`
+   only in a shell call that posts or writes. Under T3, record them once now (`../pr-protocol/scripts/aos_seats.py
+   identity set '<signature>' pr-coordinator`) and leave them out of reads; with no T3, export them in every fleet
+   command (pr-protocol SKILL.md, "Script lines", "Identity", #118).
 2. Arm ONE monitor: `../pr-protocol/scripts/pr-sweep.sh --poll 300`, with `OP|background`, armed and re-armed as
    that section says. Read its output file on every wake. To wait on it, or on any background task: `OP|wait`. When it ended on
    a `WATCH-ERROR` line, fix the cause first, then arm it.

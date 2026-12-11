@@ -32,6 +32,10 @@ subagents) and `references/seats.md` (state file, watch, dead-man's switch, laun
 or ranges. Do not read a file again when it has not changed since your last compaction: keep what you need, or
 grep the one line. When a task repeats, use a tool from your runbook's TOOLS list.
 
+**Messages** (#118). Put a standing rule in the launch brief, once. Do not repeat it in each message; repeat it only
+when it changes. Write a handoff line in the same tool call as the action it records (one shell command that runs
+the action and appends the line), or as a parallel call in the same turn. Never in its own turn.
+
 ## Which part to run
 
 - **After a compaction, run Resume before you act.** Your context opens with a compaction summary, or a
@@ -62,11 +66,11 @@ older than the decision needs (the watch can be silent a long time), run `board.
 1. Run `board.py show --plan`. Director live with a `thread=` that is not your thread id: stop, and
    tell the owner which thread directs the board. Otherwise disable each `Board tick` task bound to this
    thread (`references/seats.md`, "The dead-man's switch", step 1).
-2. Mint the signature `<id>[pr-director|<model>:<effort>]@<machine>`. Export `AOS_AGENT` and
-   `AOS_SKILL=pr-director` in every shell call that posts or writes (`board.py` too, but for `sweep` and `show`
-   once recorded: pr-protocol, "Script lines", "Identity"). Write the state file with
-   `settled-seen:` = start of today, `owner-seen:` = the owner's first message position, and `project:` =
-   your thread's `projectId`.
+2. Mint the signature `<id>[pr-director|<model>:<effort>]@<machine>`. Export `AOS_AGENT` and `AOS_SKILL=pr-director`
+   only in a shell call that posts or writes. Under T3, record them once now (`../pr-protocol/scripts/aos_seats.py
+   identity set '<signature>' pr-director`) and leave them out of reads; with no T3, export them in every fleet command
+   (pr-protocol SKILL.md, "Script lines", "Identity", #118). Write the state file with `settled-seen:` = start of today,
+   `owner-seen:` = the owner's first message position, and `project:` = your thread's `projectId`.
 3. Run `board.py candidates` and count the area labels on CANDIDATE lines. Tell the owner, in one message
    without waiting: the goal (their words); the lanes and their areas (areas that share files share a lane;
    default three); the budget (default one coordinator per lane, one designer, one adopter); the readers.
