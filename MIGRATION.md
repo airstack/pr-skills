@@ -5,6 +5,11 @@ line is `auto:` (a migration or the update tool does it) or `manual:` (the repo 
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
 ## v0.4.0
+- manual: in `.claude/settings.json`, the `SessionStart` (`compact`) hook entry may call `post-compact` in place of
+  `session-compact`, and each entry may pass `--harness claude` (optional: the old form works) (#150).
+- manual: end any second director session in a thread by hand (`SEAT|duplicate`, #140). A director with a scheduled
+  `Director resume` run in a fresh session: delete that task.
+- manual: tell each seat in a worktree on an older tag to merge main (`SKILLS|stale`, #149).
 - manual: none for #143. A digest made before this tag may show false unrecorded rows for review reads, and window
   times from a local zone. To compare a window across the update, make its digest again on the new tag.
 
