@@ -460,9 +460,9 @@ the references it needs, then `@runbook`. A repo sets its own list in a role ent
 
 ```json
 "roles": {
-  "*":           { "requiredReads": ["@builtin", "docs/fleet.md#Lanes"] },
+  "*":           { "requiredReads": ["@builtin", "<repo doc path>#<heading>"] },
   "implementer": { "requiredReads": [".agents/skills/pr-protocol/SKILL.md#Operations", "@runbook",
-                                     "docs/testing.md#Checks before a push"] }
+                                     "<repo doc path>#<heading>"] }
 }
 ```
 

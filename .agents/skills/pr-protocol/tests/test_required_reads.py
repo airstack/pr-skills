@@ -179,7 +179,8 @@ def test_a_seat_that_only_ran_the_command_gets_its_notice(env, tmp_path):
     t = write_lines(env["projects"] / "c1.jsonl", [turn("a", 1200)])
     out = subprocess.run([sys.executable, str(CMD), "pr-coordinator", "--launched-by", "pr-director"],
                          capture_output=True, text=True, cwd=env["repo"],
-                         env={**os.environ, "CLAUDE_CODE_SESSION_ID": "c1", "AOS_DIR": str(tmp_path / "st")})  # fmt: skip
+                         env={**os.environ, "CLAUDE_CODE_SESSION_ID": "c1", "AOS_RUNTIME": "claude",
+                              "AOS_DIR": str(tmp_path / "st")})  # fmt: skip
     assert "SEAT|registered|role=pr-coordinator|roleKey=coordinator|compactAt=1k|" in out.stdout, out.stdout
     assert record(env, "c1")["source"] == "read-protocol" and record(env, "c1")["thread"] == "kid"
     text = notice(hook("stop", {"session_id": "c1", "transcript_path": str(t), "cwd": str(env["repo"])}))
