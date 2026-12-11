@@ -210,3 +210,16 @@ def test_setup_check_notes_a_cut_list_and_the_agent_file(tmp_path):
     assert "pr-coordinator: AGENTS.md is loaded by the harness in every session; leave it out" in notes
     assert "pr-coordinator: docs/gone.md: no file" in notes
     assert M.reads_notes({"roles": {}}, root) == []
+
+
+def test_registration_stamps_the_harness_process(tmp_path):
+    # #159 review: a record the command writes carries pid and pidStart, as a hook write does. The command runs under
+    # this test process (python, not a shell), so the walk stops at it.
+    if not sys.platform.startswith("linux"):
+        return
+    import aos_seatrec
+
+    seats = tmp_path / "seats"
+    run("pr-merger", state=tmp_path, CLAUDE_CODE_SESSION_ID="st1", AOS_SEATS_DIR=str(seats))
+    rec = json.loads((seats / "st1.json").read_text())
+    assert (rec["pid"], rec["pidStart"]) == (os.getpid(), aos_seatrec._proc_stat(os.getpid())[2])
