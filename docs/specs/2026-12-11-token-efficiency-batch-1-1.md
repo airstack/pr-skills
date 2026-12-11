@@ -400,7 +400,7 @@ the built-in list whole, for a repo with its own protocol. `"@builtin"` inside a
   must have `models`, as today. An entry with only `compaction` or `requiredReads` is valid.
 - **The top-level `compaction` section** still works in v0.4.0. Its values come between the built-in layers and the
   role entry's (built-in `"*"`, built-in role, top-level `"*"`, `roles."*".compaction`, top-level role, the role
-  entry's). `lint` gives a note for it. Migration `0004-roles-compaction` moves it into the role entries in v0.4.1 (§13).
+  entry's). `lint` gives a note for it. Migration `0004-roles-compaction` moves it into the role entries in the next tag after v0.4.0 (§13).
 - `SCHEMA` stays 1. Every new key is inside a role entry or at the top level, and the old-checkout effects below are
   the cost.
 
@@ -950,7 +950,7 @@ the `"*"` value. A repo `ruler` entry, top-level or in the role entry, still win
 - manual: a repo that wants the old ruler point sets it in the top-level form, `"compaction": { "ruler": {
   "compactAt": "100k" } }`, not in the role entry: a tree on v0.3.0 or older would take a `ruler` entry with no
   `models` as its whole route (§6, "Older checkouts") (#119).
-- manual: a repo may move its top-level `compaction` into the role entries once its trees run v0.4.0. v0.4.1 ships
+- manual: a repo may move its top-level `compaction` into the role entries once its trees run v0.4.0. The next tag ships
   migration `0004-roles-compaction` (`auto:`) for this (#145).
 - manual: a repo may set `requiredReads` per role (#145).
 - manual: tell each seat in a worktree on an older tag to merge main (`SKILLS|stale`, #149).
