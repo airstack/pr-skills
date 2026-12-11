@@ -366,25 +366,69 @@ It reads Claude Code transcripts through `aos_transcripts.py`, as today. Batch 2
 Owners often tell the director or a coordinator to use another model or effort. Today every skill says to start an
 agent "with exactly its fields". So a seat that follows the owner breaks the rule, and nothing records it.
 
-- **One rule, in `models.md`:** `pick` gives the default. Start the agent with its fields, unless the owner asked for
-  another model, effort or harness (directly, or relayed with the owner's words), or you have a reason you can state
-  in one line. The other copies of the rule (about ten) point to this section. "Do not raise the effort" goes.
-- **`pick <role> --use model=…,effort=…[,harness=…] --why "<words>" [--source owner|seat]
-  [--for dispatch|sitting|until=<time>]`:**
-  - it resolves the route as usual, so a model this machine cannot run still gives a `GAP|`;
-  - it prints the `PICK|` line with the override, plus `NOTE|deviation|role=…|default=…|used=…|source=…`;
-  - it appends a record to a gitignored log.
-- **The signature stays true:** a seat mints it with the model and effort it really runs. So the digest can find a
-  deviation with no record.
-- **Reports:**
-  - the digest gets a "Deviations" table: recorded ones (role, PR, default → used, source, why, the seat's tokens)
-    and unrecorded ones (signature or transcript model and effort differ from the default, with no record);
-  - pr-report counts deviated seats and their tokens per role.
-- `approve` stays for `GAP|`. The build decides whether `approve --until` and `--use --for until=` become one
-  mechanism.
+### The rule
 
-This also covers a temporary effort raise: the coordinator or the owner raises it for one dispatch, and the digest
-shows how often and at what cost.
+One rule, in `models.md`: `pick` gives the default. Start the agent with its fields, unless the owner asked for
+another model, effort or harness, or you have a reason you can state in one line (within the limits below). Every
+other copy of the old rule points to this section. On `main` that is 18 lines; the "done when" test finds them with
+`grep`, so no list is kept by hand. "Do not raise the effort" goes. "Fix a weak brief first" stays as advice.
+
+### The command
+
+```
+pick <role> [--pr N] --use model=<id>,effort=<e>,harness=<h> --why "<words>"
+     --source owner|owner-relayed|seat [--from <signature>] [--for dispatch|sitting|until=<time>] [--scope lane|fleet]
+```
+
+- **Fields:** give one or more. A field not given keeps the default from the line `pick` would print. An unknown field
+  is a usage error (exit 2).
+- **Route:** `pick` resolves the requested model as usual (instance, options, slug). A model this machine cannot run
+  still gives a `GAP|`.
+- **Output:** the `PICK|` line with the override, plus
+  `NOTE|deviation|role=…|default=<model>:<effort>|used=<model>:<effort>|source=…`.
+- **`filled.json`:** `pick --pr N --use …` records the **used** route, so a later `differFrom` check compares with the
+  model that really ran.
+- **`--for`:** `dispatch` (default) is this one pick. `sitting` and `until=<time>` keep the override for later picks.
+  A kept override is bound to `role_hash()`, as `approve` is: a policy change for the role ends it.
+- **`--scope`:** a kept override applies to the role in the asking seat's lane (`lane`, the default). `fleet` applies
+  it to the role in every lane. An owner who tells one coordinator "Sonnet for the implementers today" changes that
+  lane only, unless the owner says the whole fleet.
+
+### Source and limits
+
+| `--source` | Meaning | Allowed |
+| :--- | :--- | :--- |
+| `owner` | The owner asked this seat in its own chat. | Any change, any `--for` and `--scope`. |
+| `owner-relayed` | Another seat passed on the owner's words. `--from <signature>` names that seat (required). | Same as `owner`. The digest shows it apart from `owner`. |
+| `seat` | The seat's own reason. | Lower anything, for one dispatch. Raise effort by one step, for one dispatch. A model or harness change, a raise of more than one step, `sitting`, `until=` or `fleet` is refused (exit 1). |
+
+A seat-sourced raise is the temporary higher effort a coordinator sometimes wants. It is limited because this batch is
+about cost. The digest shows how often it happens and what it costs.
+
+### Roles with `need: all` and `differFrom`
+
+- **`need: all`** (`council`, `security-slice`): an effort-only `--use` applies to every line. A model change must name
+  the line it replaces (`replace=<model>` in `--use`), and changes only that line. A `--use` that would leave fewer
+  distinct models than the policy lines is refused for `source=seat`, and gives a `NOTE|` for `owner`, because the
+  independent reads are what `need: all` is for (#91).
+- **`differFrom`:** a `--use` that breaks the role's own `differFrom` (for example, a review read on the implementer's
+  model) is refused for `seat`. For `owner` and `owner-relayed` it is allowed, with a `NOTE|differ-broken|…` line and
+  the record.
+
+### The record and the reports
+
+- **One log of picks,** gitignored, under the pr-skills directory. Every `pick` appends what it printed: role, PR, lane,
+  the asking seat's signature, each `PICK|` line, and why (`policy`, `fallback`, `approval`, `deviation`). A deviation
+  adds `default`, `used`, `source`, `from` and `why`. A `GAP|` approval stays its own kind.
+- **The default for a dispatch** is the line `pick` printed then, not the first model in `config.json`. A `need: first`
+  fallback (an `avoid`, a failed mark, a route that does not resolve) is not a deviation.
+- **Digest:** a "Deviations" table.
+  - Recorded: role, PR, default → used, source (`owner`, `owner-relayed` with `from`, `seat`), why, the seat's tokens.
+  - Unrecorded: a seat whose signature, or whose model and effort in the transcript, differ from the line `pick`
+    printed for it, with no deviation record.
+- **pr-report:** per role, the count of deviated seats and their tokens.
+- `approve` stays for `GAP|`. The build decides whether `approve --until` and `--use --for until=` share code. If they
+  do, the log still tells the two kinds apart.
 
 ## Rollout
 
@@ -392,7 +436,10 @@ shows how often and at what cost.
    changes, and `CHANGELOG.md` lists each under `### Breaking`:
    - the compact-point defaults and the 1.2 × max (§1, "Defaults and what changes");
    - for a repo with `AOS_AUTO_COMPACT="on"`, an earlier `/compact`;
-   - the effort default for `council` and `security-slice` (#114).
+   - the effort default for `council` and `security-slice` (#114);
+   - the `pick` rule (#125): seats may now start an agent with another model or effort, within §8's limits.
+   `### Interface` lists `pick --use`, `--why`, `--source`, `--from`, `--for`, `--scope`, the `NOTE|deviation` and
+   `NOTE|differ-broken` lines, the pick log, and the `compaction` and `tools` keys.
 2. `MIGRATION.md`: `auto:` the compact-point migration; `manual:` keep the old compact points if wanted, pick
    `autoCompact` per role, start ruling seats under `pr-ruler`, add repo tools under `tools`.
 3. After a repo adopts the tag, a one-day digest (§6) is compared with the repo's own baseline.
@@ -406,6 +453,7 @@ shows how often and at what cost.
 | Ruler role | The ruling seat | about −50 % per ruling |
 | Message hygiene | Coordinators | about −10 % of coordinator turns |
 | Effort defaults | Council and security reads | about −10 % of their cost |
+| `pick` deviations (§8) | Any role | Can **raise** cost. Seat-sourced raises are limited to one effort step for one dispatch. The digest shows the count and the tokens |
 
 Together: about −20–25 % of fleet tokens at the measured work mix. These overlap and are estimates. §6 measures them.
 
@@ -425,4 +473,10 @@ Settled in the spec review:
 - The compact-point defaults change and are listed as breaking.
 - #113 is a `security-reader` role key.
 - The batching rule says "since your last compaction".
-- After review: `pick` gives a default, not an absolute rule (#125, §8). Added at the owner's request.
+- After review: `pick` gives a default, not an absolute rule (#125, §8). Added at the owner's request, then reviewed:
+  - `filled.json` records the used route; breaking `differFrom` is allowed only for an owner source, with a `NOTE|`;
+  - `need: all` roles: effort applies to every line, a model change names the line it replaces;
+  - a kept override is scoped to the lane by default and bound to `role_hash()`;
+  - the default for a dispatch is what `pick` printed, so fallbacks are not deviations;
+  - a seat's own reason may lower anything, or raise effort one step for one dispatch; the rest needs the owner;
+  - `owner-relayed` needs `--from`, and the digest shows it apart from `owner`.
