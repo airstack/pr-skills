@@ -74,11 +74,15 @@ area, never a signed-off one. When a follow-up joins an open PR, write its plan 
 3. Post `action=assign` naming implementer and review owner.
 4. Dispatch the implementer with `pr-implementer-prompt.md` (beside this skill), placeholders filled:
    `OP|start-seat`, in a worktree of its own, as for review owners and the merger.
-   Model and harness, for every seat you start (role key `implementer`, `review-owner` or `merger`) and every
-   reader you start (`review-reader`): run `../pr-protocol/scripts/aos-models.py pick <role key> --pr <p>`. Start one
-   agent per `PICK|` line, with exactly its fields. Act on `NOTE|` and `GAP|` lines as the runbook says
-   (`../pr-protocol/references/models.md`). Never choose a model or harness yourself. Fix a weak brief; do not raise
-   the effort.
+   Model and harness, for every seat you start (role key `implementer`, `review-owner`, `merger` or `ruler`) and
+   every reader you start (`review-reader`; `security-reader` for a security read, #113): run
+   `../pr-protocol/scripts/aos-models.py pick <role key> --pr <p>`. Start one agent per `PICK|` line, with exactly
+   its fields. Act on `NOTE|` and `GAP|` lines as the runbook says (`../pr-protocol/references/models.md`). Never
+   choose a model or harness yourself. Fix a weak brief; do not raise the effort.
+   A seat that only rules on asks from other seats (for example security passes on a large change) is a ruling
+   seat: start it on pr-ruler (`Use the pr-ruler skill.`, model from `pick ruler`), never as a coordinator, so it
+   gets the `ruler` settings (#119). Its brief names what it rules on, the pass history file and where a ruling is
+   posted.
 5. Implementers: one per draft PR, with no cap. Two drafts whose intended files overlap (step 2.1) build one after
    the other, or as a stack; once both have commits, `../pr-protocol/scripts/collision-matrix.sh <pr>...` shows
    the real overlap. At the first 429, drop to three building for the rest of the sitting (Setup step 4). While
@@ -194,7 +198,8 @@ Land when the READY set is worth it (2+ PRs, or one aging). Rules: {{AOS_DOC_PR_
    those paths only, `hold-clear` naming them (pr-implementer: Fix rounds). That raises `RESOLVED`, not
    `REVIEW`.
 7. When the last PR of an arc that changed a security-class file lands, run the arc security round
-   ({{AOS_DOC_PR_REVIEW}}, "Arc security round"). Before you stand down, run it for each arc still open.
+   ({{AOS_DOC_PR_REVIEW}}, "Arc security round"). Its reads take their model from
+   `../pr-protocol/scripts/aos-models.py pick security-reader` (#113). Before you stand down, run it for each arc still open.
 8. A STOP whose RESULT line names `generated path(s)` (the generated-file guard) posts no reopen; the PR still
    reads READY. Post `action=reopen` yourself naming the generated paths and the repo's generated-file rule, with
    `conflicts with main` (the wire token). Resume the implementer as in step 6, citing {{AOS_DOC_PR_MERGE}},

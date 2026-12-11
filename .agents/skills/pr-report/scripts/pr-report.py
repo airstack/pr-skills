@@ -83,7 +83,7 @@ ROLES = (
     ("Reviewer", {"pr-review-owner", "pr-review-subagent", "pr-security-review"}),
     ("Merger", {"pr-merger"}),
     ("Researcher", {tx.RESEARCH}),
-    ("Coordinator", {"pr-coordinator"}),
+    ("Coordinator", {"pr-coordinator", "pr-ruler"}),  # a ruling seat ran as a coordinator before #119
     ("Director", {"pr-director"}),
     ("Other", set()),
 )

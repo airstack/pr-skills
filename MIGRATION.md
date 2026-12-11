@@ -22,6 +22,12 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
   release only (#115).
 - manual: if a catalog entry gets a `contextWindow`, run `aos-setup.py check`: a `SETUP|compaction|note|` line names a
   compact point at or above that window (#115).
+- manual: add a `security-reader` entry to `config.json` before the first security read on the new tag. With none,
+  security reads use the `"*"` entry (or the built-in one), not `review-reader`: copy the `review-reader` entry
+  (models, `differFrom`) and raise its effort if wanted (#113).
+- manual: start each ruling seat under `pr-ruler` (`Use the pr-ruler skill.`, model from `pick ruler`), not
+  `pr-coordinator`. Add a `ruler` entry in `roles` and, if wanted, in `compaction` (#119).
+- manual: run `lint` only in a worktree on the new tag once `config.json` names a new role key (#113, #119).
 
 ## v0.2.0
 - bootstrap, from v0.1.x only: the installed v0.1.x tool cannot do this update. Run `aos-skills-update.py bootstrap`

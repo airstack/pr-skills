@@ -342,6 +342,7 @@ def test_pick_matrix(checks, role, harness, t3, check):
 # Each read role key and the role skills that start its reads (spec part 5, "Role keys"; part 7).
 READ_CALLERS = {
     "review-reader": ("pr-review-owner", "pr-coordinator"),
+    "security-reader": ("pr-review-owner", "pr-coordinator"),  # #113
     "security-slice": ("pr-security-review",),
     "council": ("pr-director",),
     "reader": ("pr-director",),

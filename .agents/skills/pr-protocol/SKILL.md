@@ -27,9 +27,8 @@ The loader's first line, `RUNTIME|harness=<h>|t3=yes|no`, names the harness and 
 
 ## The channel
 
-The forge (PR comments, labels, commits, the active board) is the record. A peer message to a seat only
-wakes or steers a seat: post the act it announces on the forge too. Seats can share one forge account, so the
-signature is the identity.
+The forge (PR comments, labels, commits, the active board) is the record. A peer message only wakes or steers a
+seat: post the act it announces on the forge too. Seats may share one forge account: the signature is the identity.
 
 ## Roles
 
@@ -42,6 +41,7 @@ signature is the identity.
 | review owner | `pr-review-owner` | `OP\|start-read`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|settle` | `lifecycle.md`, `tags.md`, `models.md` |
 | security lead | `pr-security-review` | `OP\|start-read`, `OP\|message-seat` | `models.md` |
 | review subagent | `pr-review-subagent` | none | none |
+| ruler | `pr-ruler` | `OP\|message-seat`, `OP\|compact`, `OP\|settle` | `tags.md` |
 | merger | `pr-merger` | `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle` | none |
 | issue seat | `pr-work-on-issue` | `OP\|start-seat`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md`, `models.md` |
 | repo setup | `pr-setup` | `OP\|link-pr` | `models.md` |

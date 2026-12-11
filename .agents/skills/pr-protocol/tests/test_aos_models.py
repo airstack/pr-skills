@@ -72,6 +72,35 @@ def test_a_read_on_another_model_gets_pick_t3_with_its_options(fx):
         "PICK|t3|kind=read|instance=grok|model=example-gemini|opt.reasoning_effort=high"]
 
 
+def test_a_security_read_has_its_own_role_key_and_effort(fx):
+    # #113: a repo sets a higher effort for security reads than for normal review reads, in config.json alone.
+    root, _ = fx
+    set_policy(root, lambda p: p["roles"].update({
+        "review-reader": {"models": ["example-gemini"], "need": "first", "effort": "medium"},
+        "security-reader": {"models": ["example-gemini"], "need": "first", "effort": "high",
+                            "differFrom": "implementer"}}))  # fmt: skip
+    assert pick(fx, "review-reader", agent=OWN_OPUS) == [
+        "PICK|t3|kind=read|instance=grok|model=example-gemini|opt.reasoning_effort=medium"]
+    assert pick(fx, "security-reader", agent=OWN_OPUS) == [
+        "PICK|t3|kind=read|instance=grok|model=example-gemini|opt.reasoning_effort=high"]
+    # With no entry: the "*" entry, as for any role key (here none: the built-in one), never review-reader's.
+    set_policy(root, lambda p: None)
+    assert pick(fx, "security-reader", agent=OWN_OPUS) == pick(fx, "reader", agent=OWN_OPUS)  # both on the built-in
+
+
+def test_the_ruler_is_a_seat_role_key_with_its_own_entry(fx):
+    # #119: its own models and effort in roles; lint takes both new keys.
+    root, state = fx
+    policy = set_policy(root, lambda p: p["roles"].update({"ruler": {"models": ["claude-sonnet-5-5"], "need": "first",
+                                                                       "effort": "low"}}))  # fmt: skip
+    (line,) = pick(fx, "ruler")
+    assert line.startswith("PICK|t3|kind=seat|") and "model=claude-sonnet-5-5" in line and "effort=low" in line
+    assert aos_models.ROLES["ruler"] == ("seat", "pr-ruler") and aos_models.ROLES["security-reader"][0] == "read"
+    assert aos_models.compaction(None, "ruler")["compactAt"] == 100_000  # the built-in ruler compact point
+    policy["roles"]["security-reader"] = {"models": ["@top"], "effort": "high"}
+    assert aos_models.lint_policy(policy) == []
+
+
 def test_a_catalog_alias_names_the_own_model(fx):
     lines = pick(fx, "security-slice", agent="x[pr-review-owner|opus:high]@m")
     assert lines[0].startswith("PICK|harness|kind=read|model=claude-opus-5-5|")
