@@ -423,6 +423,7 @@ Add to `.claude/settings.json` `hooks`, each running
 | `Stop` | — | `stop` | 15 |
 | `PreCompact` | — | `pre-compact` | 5 |
 | `SessionStart` | `"compact"` | `post-compact` | 5 |
+| `PostToolBatch` | — | `tool-batch` | 5 |
 
 `--harness` names the harness adapter (`aos_hook_<name>.py`); the default is `claude`, so an entry without it
 works. `session-compact` is the old name of `post-compact` and still works. Run the hook directly, as above, or
@@ -440,6 +441,24 @@ What the hook does besides the notices (#150, #140):
 - **One session per thread.** Each record holds the harness's process id and start time (Linux; on other platforms
   the record is "unverified"). When another live session names the same thread, the hook queues no `/compact`, and
   `board.py sweep` prints `SEAT|duplicate`.
+
+**The read nudge (#148).** `PostToolBatch` gives the hook each batch of tool calls. After three single read-only
+batches in a row (one call each: a `Read`, `Grep`, `Glob`, or a shell read such as `cat` or `sed -n`), the hook adds
+one line: batch the reads. At most once per 20 minutes per seat. It needs a seat record, not T3. `PostToolBatch` is in
+Claude Code 2.1.328 and later. An older Claude Code may refuse a settings file with an event it does not know: update
+Claude Code before you add the entry. Tune it in `config.json`:
+
+```json
+"nudges": {
+  "read-batch": { "after": 3, "gapMinutes": 20,
+                  "reads": { "kinds": ["read", "search"], "shell": "^\\s*(cat|sed -n|head|tail|grep|rg)\\b" },
+                  "text": "Batch independent reads in one call." }
+}
+```
+
+A repo entry replaces the built-in one key by key. `"read-batch": null` or `"off": true` turns it off. A shell command
+is matched after its no-write redirections (`2>/dev/null`, `2>&1`, `>nul`) and one leading `cd <dir> &&` are
+removed; a command that writes (`>`, `>>`, `tee`) is no read. A compound command is matched on its first part only.
 
 **Which copy of the hook runs (#149).** A worktree may hold an older or newer copy of the scripts than the primary
 checkout. The hook runs the copy with the newer tag in its skills lock; equal tags run the worktree's own copy. Set

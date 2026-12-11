@@ -244,7 +244,8 @@ def register(skill: str, pol: dict | None, launched_by: str | None) -> str:
             return f"SEAT|kept|role={rec['role']}"
         rec.update(session=session, thread=aos_runtime.thread_id(), role=name, roleKey=c["roleKey"],
                    compactAt=c["compactAt"], maxAt=c["compactMax"], autoCompact=c["autoCompact"],
-                   cwd=str(Path.cwd()), source="read-protocol")  # fmt: skip
+                   cwd=str(Path.cwd()), source="read-protocol", readNudge=aos_seats.read_nudge(Path.cwd()))  # fmt: skip
+        aos_seatrec.stamp(rec)  # the harness process, as the hook writes it (#140): a fresh record is not "unverified"
         aos_seatrec.save(path, rec)
     return seat_line("registered", name, c)
 

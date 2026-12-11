@@ -15,7 +15,9 @@ Events: skill, expansion, stop, pre-compact, post-compact (alias session-compact
 - pre-compact: summary instructions. A manual compaction less than GUARD_S after the last one, with the context below
   the compact point, is blocked (#150). `AOS_COMPACT_GUARD=off` turns the guard off.
 - post-compact: record the time, clear the notice, point at the handoff.
-- tool-batch / tool: nothing yet (#148 adds the read nudge). They load the standard library and aos_seatrec only.
+- tool-batch: the read nudge (#148): after `after` single read-only batches in a row, the nudge text, at most once
+  per `gapMinutes`. It needs no T3. `tool` (one call, no batch) never nudges. Both load the standard library and
+  aos_seatrec only, and wait at most TOOL_LOCK_S for the record's lock.
 
 Speed: every event blocks the agent. Only the standard library and aos_seatrec load at the top; an event loads what
 it needs. No event starts a process, except the `stop` that queues `/compact`. Fail open: any error, no output.
@@ -110,6 +112,7 @@ def set_role(ev: Event, path: Path, notice: bool = False) -> bool:
             due = True
         rec.update(session=ev.session, thread=aos_runtime.thread_id(),
                    role=ev.skill.split(":")[-1].strip().lstrip("/"), **limits(c))  # fmt: skip
+        rec["readNudge"] = aos_seats.read_nudge(base_of(ev))
         if ev.cwd:
             rec["cwd"] = ev.cwd
         rec_mod.stamp(rec)
@@ -207,6 +210,7 @@ def on_stop(ev: Event, path: Path, cx: Ctx) -> Result:
         # The config as it is now: a change to config.json applies at the next stop, with no skill load.
         if c := aos_seats.compaction_for(str(rec.get("role") or ""), base_of(ev, rec)):
             rec.update(limits(c))
+            rec["readNudge"] = aos_seats.read_nudge(base_of(ev, rec))
         rec["context"] = ctx
         if rec.get("postCompact") == "next-stop":
             rec["postCompact"] = ctx  # the first stop after a compaction: the size the summary left
@@ -303,8 +307,53 @@ def on_post_compact(ev: Event, path: Path, cx: Ctx) -> Result:
     return Result(text)
 
 
+# The read nudge (#148). Before a shell command is matched: redirections that write nothing, and one leading `cd x &&`.
+NO_WRITE = re.compile(r"\s*(?:&>|\d?>)\s*(?:/dev/null|nul)\b|\s*\d>&\d", re.I)
+LEADING_CD = re.compile(r"^\s*cd\s+\S+\s*&&\s*")
+WRITES = re.compile(r">|\btee\b")
+TOOL_LOCK_S = 0.05  # the fast events wait this long for the record's lock, then skip: a missed nudge is the worst case
+
+
+def is_read(call: dict, cfg: dict) -> bool:
+    """A call that only reads: a `reads.kinds` kind, or a shell command that matches `reads.shell` and writes no file.
+    Known limit: a compound command (`a | b`, `a; b`) is matched on its first command only."""
+    reads = cfg.get("reads") or {}
+    if call.get("kind") in (reads.get("kinds") or []):
+        return True
+    if call.get("kind") != "shell" or not reads.get("shell"):
+        return False
+    cmd = LEADING_CD.sub("", NO_WRITE.sub("", str(call.get("command") or "")), count=1)
+    if WRITES.search(cmd):
+        return False
+    try:
+        return re.search(reads["shell"], cmd) is not None
+    except re.error:
+        return False
+
+
 def on_tool(ev: Event, path: Path, cx: Ctx) -> Result:
-    return Result()  # #148 adds the read nudge here
+    """Count single read-only batches; past `after` in a row, nudge once per `gapMinutes` (#148). A `tool` event (one
+    call, no batch) never nudges: the core cannot tell a parallel call from a single one."""
+    if ev.name != "tool-batch" or not path.exists():
+        return Result()
+    try:
+        with rec_mod.locked(path, timeout=TOOL_LOCK_S):
+            rec = rec_mod.load(path)
+            cfg = rec.get("readNudge")
+            if not isinstance(cfg, dict) or cfg.get("off") is True:
+                return Result()
+            single = len(ev.tool_calls) == 1 and is_read(ev.tool_calls[0], cfg)
+            rec["readRun"] = rec.get("readRun", 0) + 1 if single else 0
+            age = rec_mod.age_s(rec.get("lastNudge"))
+            due = single and rec["readRun"] >= cfg.get("after", 3) and (
+                age is None or age >= float(cfg.get("gapMinutes", 20)) * 60)  # fmt: skip
+            if due:
+                rec["lastNudge"] = rec_mod.now_iso()
+                rec["readRun"] = 0
+            rec_mod.save(path, rec)
+    except TimeoutError:
+        return Result()
+    return Result(str(cfg.get("text") or "")) if due else Result()
 
 
 HANDLERS = {
@@ -349,8 +398,8 @@ def run(harness: str, event: str, stdin, own_scripts: Path | str | None = None, 
     except ImportError:
         print(f"{usage()}\naos-seat-hook.py: no adapter for harness {harness}", file=sys.stderr)
         return 2
-    if not aos_runtime.t3_on():
-        return 0  # not a T3 session: no way to compact, so no notice
+    if name not in ("tool-batch", "tool") and not aos_runtime.t3_on():
+        return 0  # not a T3 session: no way to compact, so no notice. The read nudge needs no T3 (#148).
     try:
         ev = adapter.parse(name, json.load(stdin))
         if ev is None or not ev.session:

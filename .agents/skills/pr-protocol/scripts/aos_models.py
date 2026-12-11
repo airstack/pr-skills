@@ -119,6 +119,25 @@ BUILTIN_TOOLS = {
                    "use": "Read several files or line ranges in one call, with line numbers"},
 }  # fmt: skip
 TOOL_KEYS = ("run", "use")
+# Nudges (#148): a top-level `nudges` section of config.json. `read-batch`: after `after` single read-only batches in a
+# row, the seat hook adds `text` once, at most once per `gapMinutes`. `reads.kinds` are the neutral call kinds that
+# count (an adapter maps its tools: read, search, shell, edit, other); `reads.shell` is a regex on a shell command.
+# A repo entry replaces the built-in one key by key; `null` or `"off": true` turns it off.
+BUILTIN_NUDGES = {
+    "read-batch": {
+        "off": False,
+        "after": 3,
+        "gapMinutes": 20,
+        "reads": {
+            "kinds": ["read", "search"],
+            "shell": r"^\s*(cat|sed -n|head|tail|grep|rg|ls|wc|git (show|diff|log|blame)|type|findstr|Get-Content"
+            r"|Select-String)\b",
+        },
+        "text": "Batch independent reads in one call: `read-files a.ts:10-80 b.ts`, or parallel tool calls.",
+    }
+}
+NUDGE_KEYS = ("off", "after", "gapMinutes", "reads", "text")
+CALL_KINDS = ("read", "search", "shell", "edit", "other")
 COMPACT_MAX_FACTOR = 1.2
 NEEDS = ("first", "all")
 EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max")
@@ -533,6 +552,73 @@ def tools(policy: dict | None) -> dict[str, dict[str, str]]:
     return out
 
 
+def nudges(policy: dict | None) -> dict[str, dict | None]:
+    """The merged nudges (#148): {name: settings, or None when off}. A repo entry replaces the built-in one key by
+    key (`reads` too); `null` or `"off": true` turns it off. A value of the wrong type is skipped (`lint` says so)."""
+    repo = (policy or {}).get("nudges")
+    repo = repo if isinstance(repo, dict) else {}
+    out: dict[str, dict | None] = {}
+    for name, base in BUILTIN_NUDGES.items():
+        if name in repo and repo[name] is None:
+            out[name] = None
+            continue
+        e = json.loads(json.dumps(base))
+        mine = repo.get(name) if isinstance(repo.get(name), dict) else {}
+        for k, v in mine.items():
+            if k == "reads" and isinstance(v, dict):
+                e["reads"].update({kk: vv for kk, vv in v.items() if kk in ("kinds", "shell")})
+            elif k in NUDGE_KEYS and k != "reads" and not nudge_value_errors(name, k, v):
+                e[k] = v
+        out[name] = None if e.get("off") is True else e
+    return out
+
+
+def nudge_value_errors(name: str, k: str, v: Any) -> list[str]:
+    if k == "off" and not isinstance(v, bool):
+        return [f"nudges.{name}: off must be true or false"]
+    if k in ("after", "gapMinutes") and (isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0):
+        return [f"nudges.{name}: {k} must be a number, 0 or more"]
+    if k == "text" and (not isinstance(v, str) or not v.strip()):
+        return [f"nudges.{name}: text must be text"]
+    return []
+
+
+def nudges_errors(policy: dict) -> list[str]:
+    sec = policy.get("nudges")
+    if sec is None:
+        return []
+    if not isinstance(sec, dict):
+        return ["nudges: not an object"]
+    errs = []
+    for name, e in sec.items():
+        if name not in BUILTIN_NUDGES:
+            errs.append(f"nudges: unknown nudge {name} (known: {', '.join(BUILTIN_NUDGES)})")
+            continue
+        if e is None:
+            continue
+        if not isinstance(e, dict):
+            errs.append(f"nudges.{name}: not an object or null")
+            continue
+        for k, v in e.items():
+            if k not in NUDGE_KEYS:
+                errs.append(f"nudges.{name}: unknown key {k} (known: {', '.join(NUDGE_KEYS)})")
+            elif k == "reads":
+                if not isinstance(v, dict):
+                    errs.append(f"nudges.{name}: reads must be an object")
+                    continue
+                kinds = v.get("kinds", [])
+                if not isinstance(kinds, list) or not all(x in CALL_KINDS for x in kinds):
+                    errs.append(f"nudges.{name}: reads.kinds must name kinds from {', '.join(CALL_KINDS)}")
+                if "shell" in v:
+                    try:
+                        re.compile(v["shell"])
+                    except (re.error, TypeError) as exc:
+                        errs.append(f"nudges.{name}: reads.shell is not a regex: {exc}")
+            else:
+                errs += nudge_value_errors(name, k, v)
+    return errs
+
+
 def tools_errors(policy: dict) -> list[str]:
     """The `tools` section's errors, `<tool>: <what>` each (`lint` refuses each)."""
     sec = policy.get("tools")
@@ -669,7 +755,7 @@ def lint_policy(policy: dict) -> list[str]:
         diff = e.get("differFrom")
         if diff is not None and diff not in ROLES:
             errs.append(f"{role}: differFrom names no role key")
-    errs += compaction_errors(policy) + reads_errors(policy) + tools_errors(policy)
+    errs += compaction_errors(policy) + reads_errors(policy) + tools_errors(policy) + nudges_errors(policy)
     if not any(e.startswith("compaction:") for e in errs):
         errs += window_errors(policy)
     return errs

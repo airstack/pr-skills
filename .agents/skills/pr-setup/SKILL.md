@@ -82,8 +82,12 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
 
 1. Show the owner the current `config.json` from `main`, or the built-in policy when there is none.
 2. Offer a preset, then edit role by role with the owner: models in order, `need`, `effort`, `via`, `differFrom`,
-   and `allowProxy`. Then the `compaction` section: the compact point and `autoCompact` per role. Then `tools`:
-   ask the owner which repeated tasks take seats several turns, and add a tool for each the repo has a script for. Presets:
+   and `allowProxy`. Then each role entry's `compaction` (the compact point and `autoCompact`) and `requiredReads`
+   (`../pr-protocol/references/install.md`, "Set the required reads"). Then `tools`: ask the owner which repeated
+   tasks take seats several turns, and add a tool for each the repo has a script for. Then `nudges`: keep the
+   built-in `read-batch` nudge, tune it, or turn it off (#148). Propose one line for {{AOS_DOC_AGENTS}}; the owner
+   picks the wording: "Batch independent reads: one call for several files or ranges (`read-files`), or parallel
+   tool calls. Do not read one file per turn." Presets:
    - **One vendor:** every role on that vendor's top model; the merger on its mid model.
    - **Mixed:** seats on one vendor; `review-reader` on another vendor first, with `differFrom: "implementer"`.
    - **Two vendors for security:** `security-slice` with one model per vendor and `need: all`.
@@ -94,7 +98,7 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
    model in no catalog and on no instance here: add a `catalog` entry with the owner, or fix the name.
 5. `LINT|unmet|<role>|GAP|…` lines name roles this machine cannot meet. Show them to the owner. They inform only:
    another machine may meet them.
-6. Commit the file alone, push, and open a docs-only PR. Link it: `OP|link-pr` (UNSUPPORTED: skip it). The policy
+6. Commit the file (and the instructions line, if the owner wants it), push, and open a docs-only PR. Link it: `OP|link-pr` (UNSUPPORTED: skip it). The policy
    is live only once the PR merges: tools read `config.json` from the primary checkout.
 7. Wait for the PR to merge. Before that, `/pr-setup-machine` would stamp the role hashes from the old `config.json`,
    and the next check would drop its approvals. Once it merges, run `../pr-protocol/scripts/aos-setup.py check`. If

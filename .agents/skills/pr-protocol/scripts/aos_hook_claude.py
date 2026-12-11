@@ -22,7 +22,9 @@ EVENT_NAMES = {
     "tool-batch": "PostToolBatch",
     "tool": "PostToolUse",
 }
-READ_TOOLS = {"Read": "read", "Grep": "search", "Glob": "search", "Bash": "shell"}
+# Claude Code's tools as neutral call kinds (#148): read, search, shell, edit, other.
+READ_TOOLS = {"Read": "read", "Grep": "search", "Glob": "search", "Bash": "shell", "Edit": "edit", "Write": "edit",
+              "MultiEdit": "edit", "NotebookEdit": "edit"}  # fmt: skip
 
 
 def _call(c: dict) -> dict:
