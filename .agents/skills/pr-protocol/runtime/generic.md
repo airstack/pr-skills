@@ -5,8 +5,8 @@ them, or `none`.
 
 ## OP|start-seat
 
-A seat runs a role skill for many turns and posts to the forge. Start it with your harness's subagent tool, in the
-background. It ends with this session: say so when you start it.
+A seat runs a role skill for many turns and posts to the forge. It ends with this session: say so when you start
+it.
 
 **From a pick.** One seat per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: pass its `slug` as the
 tool's model name, and its `effort`. `PICK|self`: your own model, at its `effort`.
@@ -22,10 +22,10 @@ A seat that must outlive this session, or start other seats, needs T3.
 
 ## OP|start-read
 
-A read answers once and posts nothing (a reader, a review subagent, a council member). Start it with your harness's
-subagent tool, read-only, in the foreground. Start parallel reads in one message. Name the model and effort, when the
-harness takes them. Record its id: a later round resumes it with the harness's message tool, when it has one. With no
-such tool, start a fresh read and brief it with what the first one was told and found.
+A read answers once and posts nothing (a reader, a review subagent, a council member). Its brief says it is
+read-only. Start parallel reads at once. Name the model and effort, when the harness takes them. Record its id: a
+later round resumes it when your runtime can. Else start a fresh read and brief it with what the first one was told
+and found.
 
 **From a pick.** One read per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: pass its `slug` as the
 tool's model name, and its `effort`. `PICK|self`: your own model, at its `effort`.

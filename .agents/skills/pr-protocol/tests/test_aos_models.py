@@ -72,6 +72,43 @@ def test_a_read_on_another_model_gets_pick_t3_with_its_options(fx):
         "PICK|t3|kind=read|instance=grok|model=example-gemini|opt.reasoning_effort=high"]
 
 
+def reader(models: list[str], **extra) -> callable:
+    return lambda p: p["roles"].update({"review-reader": {"models": models, "need": "first", "effort": "high", **extra}})
+
+
+def test_the_read_pick_matrix_under_t3(fx):
+    # #144: a read on the caller's own instance gets PICK|harness for its own model, or for another model in
+    # harnessModels for its harness whose T3 options hold only effort. The runtime picks the tool for either line.
+    root, _ = fx
+    set_policy(root, reader([OPUS]))
+    assert pick(fx, "review-reader", agent=OWN_OPUS) == [f"PICK|harness|kind=read|model={OPUS}|effort=high|slug={OPUS}"]
+    set_policy(root, reader(["claude-sonnet-5-5"]))
+    assert pick(fx, "review-reader", agent=OWN_OPUS) == [
+        "PICK|harness|kind=read|model=claude-sonnet-5-5|effort=high|slug=claude-sonnet-5-5"]
+    # The same model with an option other than effort: the native tool cannot set it.
+    set_machine(root, lambda m: m["options"].update({"claudeAgent/claude-sonnet-5-5": {"effort": "{effort}",
+                                                                                        "fastMode": True}}))  # fmt: skip
+    assert pick(fx, "review-reader", agent=OWN_OPUS) == [
+        "PICK|t3|kind=read|instance=claudeAgent|model=claude-sonnet-5-5|opt.effort=high|opt.fastMode=true"]
+    # The same model, not in harnessModels for the caller's harness.
+    set_machine(root, lambda m: m["harnessModels"].update({"claude": [{"model": OPUS}]}))
+    assert pick(fx, "review-reader", agent=OWN_OPUS) == [
+        "PICK|t3|kind=read|instance=claudeAgent|model=claude-sonnet-5-5|opt.effort=high"]
+    # Another instance.
+    set_machine(root, lambda m: None)
+    set_policy(root, reader([OPUS], via=["grok"]))
+    assert pick(fx, "review-reader", agent=OWN_OPUS) == [f"PICK|t3|kind=read|instance=grok|model={OPUS}|opt.effort=high"]
+    # Another provider.
+    set_policy(root, reader(["example-gemini"]))
+    assert pick(fx, "review-reader", agent=OWN_OPUS) == [
+        "PICK|t3|kind=read|instance=grok|model=example-gemini|opt.reasoning_effort=high"]
+    # A seat on the same instance and a harnessModels model still gets PICK|t3.
+    set_policy(root, lambda p: p["roles"].update({"merger": {"models": ["claude-sonnet-5-5"], "need": "first",
+                                                             "effort": "medium", "via": ["claude"]}}))  # fmt: skip
+    assert pick(fx, "merger", agent=OWN_OPUS) == [
+        "PICK|t3|kind=seat|instance=claudeAgent|model=claude-sonnet-5-5|opt.effort=medium"]
+
+
 def test_a_security_read_has_its_own_role_key_and_effort(fx):
     # #113: a repo sets a higher effort for security reads than for normal review reads, in config.json alone.
     root, _ = fx
@@ -139,7 +176,9 @@ def test_the_built_in_council_reads_on_every_top_model_under_t3(no_policy):
     lines = pick(no_policy, "council", harness="grok")
     picks = [ln for ln in lines if ln.startswith("PICK|")]
     assert [ln.split("|model=")[1].split("|")[0] for ln in picks] == ["example-grok", "claude-opus-5-5", "example-gemini"]
-    assert all(ln.startswith("PICK|t3|kind=read|instance=grok|") for ln in picks), picks
+    # #144: the two in harnessModels for grok, with effort-only options, run natively; the third is a T3 child.
+    assert [ln.split("|kind=")[0] for ln in picks] == ["PICK|harness", "PICK|harness", "PICK|t3"], picks
+    assert picks[2].startswith("PICK|t3|kind=read|instance=grok|")
     assert "opt.reasoning_effort=medium" in picks[2] and not any(ln.startswith("GAP|") for ln in lines)
 
 

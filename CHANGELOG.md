@@ -9,6 +9,13 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 ### Breaking
 
 - The built-in `ruler` compact point is the `"*"` one, `150k` (was `100k`). (#119)
+- Under T3, a read on the caller's own instance with a model the native tool can run gets `PICK|harness`: the
+  caller's own model, or one in `harnessModels` for its harness whose T3 options hold only `effort`. The runtime parts
+  no longer say which tool starts an agent: the runtime picks it. The review owner keeps no `sleep` loop and resumes
+  a reader only when its runtime can. (#144)
+- `pr-implementer` no longer has the spec sweep or the build steering: no `grep -rl` over the specs, no
+  domain-doc pointer, no test-tier line, no claim-check subagent, no "Turns" paragraph. The PR and its brief
+  name the design. The coordinator's implementer brief gets a `Design:` line. (#147)
 - The director no longer starts a fresh session at rotation: it compacts (`pr-director/references/seats.md`,
   "Rotation"). T3 sends thread messages only to the thread's own session, so a second session got none. (#140)
 - A manual `/compact` less than 10 minutes after a compaction, on a context below `compactAt`, is blocked by the

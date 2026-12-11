@@ -829,13 +829,19 @@ def harness_line(role: str, kind: str, model: str, effort: str, entry: dict, not
     return f"PICK|harness|kind={kind}|model={model}|effort={used}|slug={slug}"
 
 
-def t3_line(ctx: Ctx, kind: str, r: Route, effort: str) -> str:
+def t3_options(ctx: Ctx, r: Route) -> dict:
+    """The machine file's T3 options for this route; `{"effort": "{effort}"}` when it sets none."""
     opts = (ctx.machine or {}).get("options")
     opts = opts if isinstance(opts, dict) else {}
     o = opts.get(f"{r.where}/{r.model}")
     if not isinstance(o, dict):
         o = next((v for k, v in opts.items() if k.split("/", 1)[0] == r.where and canonical(k.split("/", 1)[-1],
                   ctx.catalog) == r.model and isinstance(v, dict)), {"effort": "{effort}"})  # fmt: skip
+    return o
+
+
+def t3_line(ctx: Ctx, kind: str, r: Route, effort: str) -> str:
+    o = t3_options(ctx, r)
 
     def val(v: Any) -> str:
         if isinstance(v, bool):
@@ -847,15 +853,17 @@ def t3_line(ctx: Ctx, kind: str, r: Route, effort: str) -> str:
 
 
 def route_line(ctx: Ctx, role: str, kind: str, r: Route, effort: str, notes: list[str]) -> str:
-    """A seat under T3 always gets PICK|t3. A read whose route is the caller's own instance and model gets
-    PICK|harness (cheaper; keeps the cache)."""
+    """A seat under T3 always gets PICK|t3. A read on the caller's own T3 instance gets PICK|harness when the model
+    can run there natively: the caller's own model, or one in `harnessModels` for its harness whose T3 options hold
+    only `effort` (#144). The line names where the model runs; the runtime picks the tool."""
     if r.kind == "harness":
         return harness_line(role, kind, r.model, effort, r.entry, notes)
-    own = canonical(ctx.self_model, ctx.catalog) if ctx.self_model else ""
-    if kind == "read" and r.where == own_instance(ctx) and own and r.model == own:
+    if kind == "read" and r.where and r.where == own_instance(ctx):
+        own = canonical(ctx.self_model, ctx.catalog) if ctx.self_model else ""
         entry = next((e for e in _harness_models(ctx, ctx.harness) if canonical(e["model"], ctx.catalog) == r.model),
-                     {})  # fmt: skip
-        return harness_line(role, kind, r.model, effort, entry, notes)
+                     None)  # fmt: skip
+        if (own and r.model == own) or (entry is not None and set(t3_options(ctx, r)) <= {"effort"}):
+            return harness_line(role, kind, r.model, effort, entry or {}, notes)
     return t3_line(ctx, kind, r, effort)
 
 
