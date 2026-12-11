@@ -97,6 +97,7 @@ from board_core import (  # noqa: E402 — after the path insert: -I and -P drop
     FOLLOWUPS,
     HEARTBEAT,
     Instrument,
+    Missing,
     KINDS,
     LABEL,
     NOT_AREA,
@@ -181,6 +182,8 @@ def run_pr_sweep(
     try:
         env = dict(os.environ, AOS_SWEEP_STATE=sweep_state)
         out = run(["bash", PR_SWEEP], env=env)
+    except Missing:
+        raise
     except Instrument as exc:
         problems.append(f"pr-sweep|{exc}")
         return dict(st.get("flags", {})), {}, False
@@ -410,6 +413,8 @@ def collect(
                 )
             if collisions_seen:
                 st["collisions"] = sorted(seen)
+        except Missing:
+            raise
         except Instrument as exc:
             problems.append(f"collision-matrix|{exc}")
 

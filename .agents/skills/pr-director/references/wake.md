@@ -28,21 +28,23 @@ Every wake: at most one sweep and one round of acts, never a foreground wait.
 
 ## What woke you
 
-Key on the watch's exit code and its last `WATCH-` header line. A `WATCH-ERROR` above a `WATCH-CHANGE` is a read
+Key on the watch's exit code and its last `WATCH-` header line. Exit 3 means an instrument failed: two failed polls
+in a row, or a command not found (`WATCH-EXIT|instrument`). A `WATCH-ERROR` above a `WATCH-CHANGE` is a read
 that failed once, then held. `WATCH-ERROR|board-sync` (the project board's sync, `AOS_PROJECT`) never wakes you; seen at
-two wakes in a row, put it under **For the owner**.
+two wakes in a row, put it under **For the owner**. `--status` shows it as `last_sync_error=`, which is no fault.
 
 | wake | read | then |
 | :--- | :--- | :--- |
 | `WATCH-CHANGE` | its lines: `EVENT` acts, `+` new lines, `-` lines gone | the loop |
 | `WATCH-HEARTBEAT` | nothing | `board.py heartbeat`, then the loop |
 | `WATCH-ERROR`, exit 3 | its lines | `board.py sweep` once. Fails too: **For the owner**, re-arm. Two such wakes in a row: tell the owner |
+| `WATCH-EXIT\|instrument`, exit 3 | the command it names | a command is not on the watch's `PATH` (#142). A re-arm in the same `PATH` fails at once. Fix the `PATH`, then arm. You cannot: tell the owner |
 | `WATCH-CLAIM` | the thread it names | as for a newer claim (the loop, step 2) |
 | `WATCH-BUSY`, exit 4 | its `session=` | yours: nothing. Not yours: arm with `--takeover` |
 | `WATCH-STOPPED` | nothing | `paused: yes`: nothing. Else `board.py watch --status`: `WATCH-NONE`, arm it; `WATCH-RUNNING` (any session), nothing. No `--takeover` here: Resume takes a watch back |
 | a seat's message | the message | act on it (`design-done`: Designs, `references/seats.md`), then the loop |
 | a kept reader's answer, or a designer's answer | the answer | act on it (designer: Designs, `references/seats.md`), then the loop |
-| the dead-man's switch | nothing | `paused: yes`: end. Else `board.py watch --status`: `WATCH-RUNNING` of any session (also another session of this thread), end, with no takeover; `WATCH-NONE`, arm it, then the loop. Its prompt runs these two checks before it loads the skill (`references/seats.md`, "The dead-man's switch", step 3) |
+| the dead-man's switch | nothing | `paused: yes`: end. Else `board.py watch --status`: `WATCH-RUNNING` of any session (also another session of this thread) with no `last_error=` less than 10 minutes old, end, with no takeover; `WATCH-NONE`, arm it, then the loop. A `last_error=` less than 10 minutes old is a fault (#142): the watch runs, but its reads fail. `board.py sweep` once. Fails too: **For the owner**. Then arm with `--takeover`, and the loop. Its prompt runs these checks before it loads the skill (`references/seats.md`, "The dead-man's switch", step 3) |
 | the owner | the message | SKILL.md, "Owner message" |
 
 **A rule with a time in it** (a STALL wake 20 minutes ago): arm with `--max-m` = the smaller of 45 and the

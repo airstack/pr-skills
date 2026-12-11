@@ -4,6 +4,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -412,3 +413,128 @@ def test_a_merge_turn_stall_wakes_once_not_each_minute():
         n("STALL|merge-turn|LAND-NONE|lane=a|pr=none|step=none|idle_m=31")
     )
     assert n("STALL|merge-turn|LAND-DONE|lane=a|pr=20|step=7|idle_m=20") == "STALL|merge-turn|LAND-DONE|lane=a|pr=20|step=7"
+
+
+# ── no blind watch (#142) ────────────────────────────────────────────────────
+
+
+def _bare_path(world: World, *tools: str, with_gh: bool = True) -> str:
+    """A PATH with only the tools named (and the fake gh, if asked): no gh of the host."""
+    tools_dir = world.tmp / "tools"
+    tools_dir.mkdir(exist_ok=True)
+    for name in tools:
+        found = shutil.which(name)
+        assert found, name
+        link = tools_dir / name
+        if not link.exists():
+            link.symlink_to(found)
+    return f"{world.bin}:{tools_dir}" if with_gh else str(tools_dir)
+
+
+@pytest.mark.parametrize("gone", ["gh", "git"])
+def test_an_arm_with_a_command_off_the_path_exits_3_at_once(world, gone):
+    if gone == "gh":
+        path = _bare_path(world, "bash", "cat", "cp", "git", with_gh=False)
+    else:
+        path = _bare_path(world, "bash", "cat", "cp")
+    proc = watch(world, "--max-polls", "5", env={"PATH": path, "AOS_PR_SWEEP_SH": sweep_script(world, "")})
+    assert proc.returncode == 3, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines() == [f"WATCH-EXIT|instrument|{gone} not found"]
+    assert not (world.tmp / "sweep-calls").exists(), "no poll ran"
+
+
+def test_a_command_lost_in_a_poll_ends_the_watch_after_that_poll(world):
+    script = sweep_script(world, "")
+    # The first pr-sweep call takes gh away: the next poll's first read finds no gh.
+    text = Path(script).read_text().replace("cat <<'EOF'", f'mv "{world.bin}/gh" "{world.tmp}/gh.gone"\ncat <<\'EOF\'')
+    Path(script).write_text(text)
+    path = _bare_path(world, "bash", "cat", "cp", "mv", "git")
+    proc = watch(world, "--max-polls", "5", env={"PATH": path, "AOS_PR_SWEEP_SH": script})
+    assert proc.returncode == 3, proc.stdout + proc.stderr
+    assert lines(proc, "WATCH-ARMED")
+    assert lines(proc, "WATCH-EXIT") == ["WATCH-EXIT|instrument|gh not found"]
+    assert not lines(proc, "WATCH-ERROR"), "a missing command is no retry"
+    assert (world.tmp / "sweep-calls").read_text().strip() == "1"
+
+
+def test_a_sync_script_not_found_ends_the_watch(world):
+    env = {**_board_config(world), "AOS_PROJECT_PY": str(world.tmp / "no-such-project.py")}
+    proc = watch(world, "--max-polls", "3", env=env)
+    assert proc.returncode == 3, proc.stdout + proc.stderr
+    assert lines(proc, "WATCH-EXIT") == [f"WATCH-EXIT|instrument|{world.tmp / 'no-such-project.py'} not found"]
+
+
+def _gated_sweep(world: World, errors_at: set[int], gate_from: int) -> str:
+    """A pr-sweep.sh stub that fails at the calls in `errors_at`, and from call
+    `gate_from` on says `ready` on one FIFO, then waits for `go` on another."""
+    for name in ("ready", "go"):
+        os.mkfifo(world.tmp / name)
+    fail = " ".join(str(n) for n in sorted(errors_at)) or "0"
+    p = world.tmp / "sweep-gated.sh"
+    p.write_text(
+        "#!/usr/bin/env bash\n"
+        f'n=$(( $(cat "{world.tmp}/sweep-calls" 2>/dev/null || echo 0) + 1 )); echo "$n" > "{world.tmp}/sweep-calls"\n'
+        f'if [ "$n" -ge {gate_from} ]; then echo ready > "{world.tmp}/ready"; read -r _ < "{world.tmp}/go"; fi\n'
+        f'for f in {fail}; do [ "$n" = "$f" ] && echo "WATCH-ERROR jq-failed"; done\n'
+        "exit 0\n"
+    )
+    return str(p)
+
+
+def _at_gate(world: World, proc: subprocess.Popen) -> str:
+    """Wait (on the FIFO, no sleep) until the watch sits in a pr-sweep call; return `--status`."""
+    done = threading.Event()
+
+    def wait() -> None:
+        with open(world.tmp / "ready") as f:
+            f.read()
+        done.set()
+
+    threading.Thread(target=wait, daemon=True).start()
+    if not done.wait(20):
+        proc.kill()
+        raise AssertionError("the watch never reached the gate")
+    return world.run("watch", "--status").stdout.strip()
+
+
+def _go(world: World) -> None:
+    with open(world.tmp / "go", "w") as f:
+        f.write("go\n")
+
+
+def test_status_shows_the_last_error_until_a_clean_poll(world):
+    proc = start_watch(world, _gated_sweep(world, errors_at={2}, gate_from=3), "--poll", "0", "--settle", "0",
+                       "--max-polls", "4")
+    held = _at_gate(world, proc)  # poll 3: poll 2 failed
+    assert held.startswith("WATCH-RUNNING|pid="), held
+    assert held.endswith("|last_error=2026-11-13T22:00:00Z pr-sweep|WATCH-ERROR jq-failed"), held
+    _go(world)
+    clean = _at_gate(world, proc)  # poll 4: poll 3 was clean
+    assert clean.startswith("WATCH-RUNNING|pid=") and "last_error" not in clean, clean
+    _go(world)
+    out, _ = proc.communicate(timeout=20)
+    assert proc.returncode == 0 and "WATCH-HEARTBEAT" in out, out
+
+
+def test_a_failed_sync_shows_in_status_but_never_counts(world):
+    # #156: a sync that fails at every poll, with clean board reads, is no fault: the dead-man's switch reads only
+    # `last_error`, so the sync error has its own field and a clean poll does not set it back.
+    env = {**_board_config(world), "FAIL_SYNC": "1", "AOS_BOARD_SYNC_M": "0"}
+    (world.tmp / "world.json").write_text(json.dumps(world.data))
+    world.stub("collide.sh", "")
+    full = os.environ.copy()
+    full.update(PATH=f"{world.bin}:{full['PATH']}", FAKE_WORLD=str(world.tmp / "world.json"),
+                FAKE_LOG=str(world.log), AOS_BOARD_HOME=str(world.home), AOS_BOARD_NOW="2026-11-13T22:00:00Z",
+                GH_REPO="acme/w", TZ="UTC", AOS_COLLISION_SH=str(world.tmp / "collide.sh"),
+                T3CODE_THREAD_ID="T-dir", AOS_AGENT=DIR, **env)
+    full["AOS_PR_SWEEP_SH"] = _gated_sweep(world, errors_at=set(), gate_from=2)
+    proc = subprocess.Popen([sys.executable, str(Path(__file__).resolve().parents[1] / "scripts" / "board.py"),
+                             "watch", "--poll", "0", "--settle", "0", "--max-polls", "2"],
+                            env=full, stdout=subprocess.PIPE, text=True, cwd=world.tmp)
+    held = _at_gate(world, proc)
+    assert held.endswith("|last_sync_error=2026-11-13T22:00:00Z board-sync exit 2 INSTRUMENT graphql: rate limited"), (
+        held)
+    assert "|last_error=" not in held, held
+    _go(world)
+    out, _ = proc.communicate(timeout=20)
+    assert proc.returncode == 0 and "WATCH-HEARTBEAT" in out, out

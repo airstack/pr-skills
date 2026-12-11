@@ -108,8 +108,7 @@ BUILTIN_COMPACTION = {
     "*": {"compactAt": "150k", "autoCompact": False},
     "review-owner": {"compactAt": "250k"},
     "review-reader": {"compactAt": "150k"},
-    "ruler": {"compactAt": "100k"},
-}
+}  # No ruler entry: it takes the "*" point, near its measured best (#119).
 COMPACT_KEYS = ("compactAt", "compactMax", "autoCompact")
 # Tools (#117): a top-level `tools` section of config.json, {name: {"run": <command>, "use": <one line>}}. The runbook's
 # TOOLS lines list them (aos-read-protocol.py). A repo entry replaces the built-in one whole; `null` turns one off.
