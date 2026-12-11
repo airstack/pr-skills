@@ -2,7 +2,7 @@
 
 **Status:** Draft
 
-**Issues:** #122 (tracking), #115, #113, #114, #117, #118, #119, #120, #121. Deferred: #116. Batch 2: #123.
+**Issues:** #122 (tracking), #115, #113, #114, #117, #118, #119, #120, #121, #125. Deferred: #116. Batch 2: #123.
 
 ## Summary
 
@@ -22,6 +22,8 @@ that need no new transcript reader and are safe to ship in one tag:
    settings.
 6. **Digest metrics** (#120): the digest shows the waste this batch targets, so each change can be checked.
 7. **Role attribution fix** (#121): a parent's signature in a launch brief no longer gives a seat the parent's role.
+8. **`pick` gives a default** (#125): an owner's request or a stated reason can change a seat's model, effort or
+   harness. `pick --use` records the deviation, and the reports show it.
 
 Batch 2 (#123, its own spec) adds the larger parts: a telemetry reader for every harness, the event log with direct
 asks and rulings, seat stats, nudges and a watcher.
@@ -359,6 +361,31 @@ It reads Claude Code transcripts through `aos_transcripts.py`, as today. Batch 2
 - Fixed phrases such as "Act as the implementation sub-agent" rank above signatures.
 - A first role skill still wins over everything.
 
+## 8. `pick` gives a default (#125)
+
+Owners often tell the director or a coordinator to use another model or effort. Today every skill says to start an
+agent "with exactly its fields". So a seat that follows the owner breaks the rule, and nothing records it.
+
+- **One rule, in `models.md`:** `pick` gives the default. Start the agent with its fields, unless the owner asked for
+  another model, effort or harness (directly, or relayed with the owner's words), or you have a reason you can state
+  in one line. The other copies of the rule (about ten) point to this section. "Do not raise the effort" goes.
+- **`pick <role> --use model=…,effort=…[,harness=…] --why "<words>" [--source owner|seat]
+  [--for dispatch|sitting|until=<time>]`:**
+  - it resolves the route as usual, so a model this machine cannot run still gives a `GAP|`;
+  - it prints the `PICK|` line with the override, plus `NOTE|deviation|role=…|default=…|used=…|source=…`;
+  - it appends a record to a gitignored log.
+- **The signature stays true:** a seat mints it with the model and effort it really runs. So the digest can find a
+  deviation with no record.
+- **Reports:**
+  - the digest gets a "Deviations" table: recorded ones (role, PR, default → used, source, why, the seat's tokens)
+    and unrecorded ones (signature or transcript model and effort differ from the default, with no record);
+  - pr-report counts deviated seats and their tokens per role.
+- `approve` stays for `GAP|`. The build decides whether `approve --until` and `--use --for until=` become one
+  mechanism.
+
+This also covers a temporary effort raise: the coordinator or the owner raises it for one dispatch, and the digest
+shows how often and at what cost.
+
 ## Rollout
 
 1. All items ship in one tag. `autoCompact` is `false` by default. A repo that sets nothing still gets these
@@ -398,3 +425,4 @@ Settled in the spec review:
 - The compact-point defaults change and are listed as breaking.
 - #113 is a `security-reader` role key.
 - The batching rule says "since your last compaction".
+- After review: `pick` gives a default, not an absolute rule (#125, §8). Added at the owner's request.
