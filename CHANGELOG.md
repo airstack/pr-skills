@@ -38,7 +38,7 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 - `AOS_AUTO_COMPACT` is deprecated: it is the `"*"` default of `autoCompact` for this release only. (#115)
 - Role key `security-reader` (a read) for security review reads: per-PR security reads and the arc security round.
   A repo gives it a higher effort than `review-reader` in `config.json`. The review owner and the coordinator run
-  `pick security-reader` for those reads. With no entry it takes `"*"`, not `review-reader`. (#113)
+  `pick security-reader` for those reads. With no entry it takes `review-reader`'s entry (models, `differFrom`), else `"*"`. (#113)
 - Role key `ruler` (a seat) and a small `pr-ruler` skill, for a seat that rules on asks from other seats. It has its
   own models and effort in `roles` and its own compact point in `compaction` (built-in `100k`). The director and the
   coordinator start a ruling seat on it (`Use the pr-ruler skill.`, `pick ruler`). pr-report counts it with the

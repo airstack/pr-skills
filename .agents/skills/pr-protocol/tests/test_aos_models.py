@@ -83,9 +83,14 @@ def test_a_security_read_has_its_own_role_key_and_effort(fx):
         "PICK|t3|kind=read|instance=grok|model=example-gemini|opt.reasoning_effort=medium"]
     assert pick(fx, "security-reader", agent=OWN_OPUS) == [
         "PICK|t3|kind=read|instance=grok|model=example-gemini|opt.reasoning_effort=high"]
-    # With no entry: the "*" entry, as for any role key (here none: the built-in one), never review-reader's.
+    # With no entry: review-reader's (its models and differFrom), not "*" (#113, decided on #122).
     set_policy(root, lambda p: None)
-    assert pick(fx, "security-reader", agent=OWN_OPUS) == pick(fx, "reader", agent=OWN_OPUS)  # both on the built-in
+    assert pick(fx, "security-reader", agent=OWN_OPUS) == pick(fx, "review-reader", agent=OWN_OPUS)
+    assert aos_models.role_entry(POLICY, "security-reader") == POLICY["roles"]["review-reader"]
+    # No review-reader entry either: "*", then the built-in.
+    star = {"models": ["claude-opus-5-5"], "need": "first", "effort": "low"}
+    assert aos_models.role_entry({"roles": {"*": star}}, "security-reader") == star
+    assert aos_models.role_entry(None, "security-reader") == aos_models.BUILTIN_ENTRY
 
 
 def test_the_ruler_is_a_seat_role_key_with_its_own_entry(fx):

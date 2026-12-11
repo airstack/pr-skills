@@ -300,7 +300,10 @@ def tier(model: str, catalog: dict[str, dict[str, Any]]) -> str:
 def role_entry(policy: dict | None, role: str) -> dict:
     roles = (policy or {}).get("roles")
     roles = roles if isinstance(roles, dict) else {}
-    entry = roles.get(role, roles.get("*"))
+    # A security read is a review read: with no entry of its own it takes review-reader's (models, differFrom), so a
+    # repo that set its review readers apart keeps that for security reads (#113, decided on #122).
+    fallback = roles.get("review-reader", roles.get("*")) if role == "security-reader" else roles.get("*")
+    entry = roles.get(role, fallback)
     return entry if isinstance(entry, dict) else dict(BUILTIN_ROLES.get(role, BUILTIN_ENTRY))
 
 
