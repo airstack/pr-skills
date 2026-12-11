@@ -47,8 +47,7 @@ seat: post the act it announces on the forge too. Seats may share one forge acco
 | repo setup | `pr-setup` | `OP\|link-pr` |
 | machine setup | `pr-setup-machine` | `OP\|discover`, `OP\|smoke-test` |
 
-`aos-read-protocol.py` writes your runbook from the ops column. What each role reads is in `config.json`
-(`requiredReads`, `references/install.md`). One monitor per skill.
+`aos-read-protocol.py` writes your runbook from the ops column; `config.json` sets what you read. One monitor per skill.
 
 ## Repo docs
 
