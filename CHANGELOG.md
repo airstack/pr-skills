@@ -6,6 +6,11 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 
 ## v0.3.0 — unreleased
 
+### Breaking
+
+- The built-in effort for `council` and `security-slice` is `medium` (was `high`), as for every other role. A repo
+  that wants `high` sets it in the role's `config.json` entry. (#114)
+
 ### Fixed
 
 - Role attribution: a signature in a launch prompt's head sets the seat's role only when it is the seat's own: right

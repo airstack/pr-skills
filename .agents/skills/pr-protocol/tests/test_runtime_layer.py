@@ -331,10 +331,10 @@ def test_pick_matrix(checks, role, harness, t3, check):
     if check == "missing-policy" and role == "security-slice":
         picks = [ln for ln in lines if ln.startswith("PICK|")]
         if harness == "claude":
-            assert picks == ["PICK|self|kind=read|effort=high",
-                             "PICK|harness|kind=read|model=claude-fable-5-2|effort=high|slug=claude-fable-5-2"], picks
+            assert picks == ["PICK|self|kind=read|effort=medium",
+                             "PICK|harness|kind=read|model=claude-fable-5-2|effort=medium|slug=claude-fable-5-2"], picks
         else:
-            assert picks == ["PICK|self|kind=read|effort=high"], picks
+            assert picks == ["PICK|self|kind=read|effort=medium"], picks
 
 
 # --- reads through `pick` (#91) -------------------------------------------------------------------------------
@@ -396,7 +396,9 @@ def test_the_gate_sets_the_council_size_and_pick_its_models():
                  "One member: its answer is the review. Three: two that agree are the decision. More than three: a "
                  "majority decides."):
         assert want in designs, want
-    assert aos_models.role_entry(None, "council") == {"models": ["@top"], "need": "all", "effort": "high"}
+    # #114: the built-in council effort is medium; a repo raises it in config.json.
+    assert aos_models.role_entry(None, "council") == {"models": ["@top"], "need": "all", "effort": "medium"}
+    assert "(the built-in council effort is `medium`; a repo raises it in its `config.json`)" in designs
 
 
 def test_the_security_lead_needs_no_director_and_flags_one_model():
@@ -405,7 +407,7 @@ def test_the_security_lead_needs_no_director_and_flags_one_model():
     assert "follow `models.md`, \"Gaps\", item 1 or 2" in text
     assert "Fewer than two `PICK|` lines: the report's Reads row says \"one model\", and tell the user" in text
     assert "first `PICK|` line whose model differs from your own; with none, its first line" in text
-    assert aos_models.role_entry(None, "security-slice") == {"models": ["@top"], "need": "all", "effort": "high"}
+    assert aos_models.role_entry(None, "security-slice") == {"models": ["@top"], "need": "all", "effort": "medium"}
 
 
 READ_BRIEFS = ("pr-review-owner/review-subagent-prompt.md", "pr-security-review/references/reviewer-briefs.md",

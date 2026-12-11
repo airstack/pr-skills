@@ -51,10 +51,11 @@ ROLES: dict[str, tuple[str, str]] = {
 }
 BUILTIN_ENTRY = {"models": ["@top"], "need": "first", "effort": "medium"}
 # Roles whose built-in entry differs from "*": the design council and the security slices read on every top-tier model
-# the harness can run, so their independent reads get more than one model by default (#91). Effort high: never xhigh.
+# the harness can run, so their independent reads get more than one model by default (#91). Effort medium, as for
+# every role (#114): a repo raises a role to high in config.json.
 BUILTIN_ROLES = {
-    "council": {"models": ["@top"], "need": "all", "effort": "high"},
-    "security-slice": {"models": ["@top"], "need": "all", "effort": "high"},
+    "council": {"models": ["@top"], "need": "all", "effort": "medium"},
+    "security-slice": {"models": ["@top"], "need": "all", "effort": "medium"},
 }
 BUILTIN = {"schema": SCHEMA, "allowProxy": False, "roles": {"*": BUILTIN_ENTRY, **BUILTIN_ROLES}}
 NEEDS = ("first", "all")

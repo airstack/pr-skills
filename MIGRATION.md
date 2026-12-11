@@ -5,6 +5,9 @@ line is `auto:` (a migration or the update tool does it) or `manual:` (the repo 
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
 ## v0.3.0
+- manual: a repo with no `council` or `security-slice` entry (and no `"*"` entry) that wants the old effort adds
+  `"council": { "models": ["@top"], "need": "all", "effort": "high" }` (and the same for `security-slice`) to
+  `config.json` (#114).
 - manual: none for #121. A pr-report or digest made before this tag may put some seats under the wrong role. To
   compare a window across the update, make its report again on the new tag.
 
