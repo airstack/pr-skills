@@ -57,9 +57,23 @@ PROMPT_ROLES = (
     re.compile(r"^\s*Use the (pr-[a-z][a-z-]*|probe) skill\b", re.M),
     re.compile(r"aos-read-protocol\.py\s+(pr-[a-z][a-z-]*)"),
     re.compile(r"\bAOS_SKILL=[\"']?(pr-[a-z][a-z-]*)"),
-    re.compile(r"[\w.-]\[(pr-[a-z][a-z-]*|probe)\|"),  # an agent signature: `name[pr-x|model]`
-    re.compile(r"\((pr-[a-z][a-z-]*) skill\)"),
 )
+# Fixed phrases rank above a signature (#121): `Act as the implementation sub-agent for <parent signature>`.
+PHRASE_ROLES = (
+    (re.compile(r"^\s*You are (pr-[a-z][a-z-]*)\b", re.M), None),  # the role is the match
+    (re.compile(r"\bAct as (?:the|an?) implement(?:er|ation)\b", re.I), "pr-implementer"),
+    (re.compile(r"\bAct as (?:the|an?) review owner\b", re.I), "pr-review-owner"),
+    (re.compile(r"\bAct as (?:the|an?) review(?:er)? (?:sub-?agent|reader)\b", re.I), "pr-review-subagent"),
+    (re.compile(r"\bAct as (?:the|an?) merger\b", re.I), "pr-merger"),
+    (re.compile(r"\bAct as (?:the|an?) designer\b", re.I), "pr-designer"),
+)
+# An agent signature: `name[pr-x|model]`. It counts only when it is the seat's own (#121): right after "You are",
+# "I am" or "Sign as" on its line, or the same name and role as the first AOS_AGENT= in the seat's own tool calls. A
+# brief often names its parent's signature ("a class seat for c1[pr-coordinator|…]"): that is not the seat's role.
+SIGNATURE = re.compile(r"([\w.-]+)\[(pr-[a-z][a-z-]*|probe)\|")
+OWN_LEAD = re.compile(r"\b(?:You are|I am|Sign as)\s*[`*\"']*$", re.I)
+OWN_AGENT = re.compile(r"\bAOS_AGENT=[\"']?([\w.-]+\[(?:pr-[a-z][a-z-]*|probe)\|)")
+SKILL_NAMED = re.compile(r"\((pr-[a-z][a-z-]*) skill\)")
 BRIEF = re.compile(r"\bread\s+[`'\"]?([^\s`'\"]+)[`'\"]?\s+and\s+follow\b", re.I)
 # A brief file's name names a fleet role, longest name first: `brief-pr-review-owner-12.md`.
 FLEET_SKILLS = ("pr-work-on-issue", "pr-review-subagent", "pr-security-review", "pr-review-owner", "pr-coordinator",
@@ -90,13 +104,31 @@ def is_role_skill(name: str) -> bool:
     return name.startswith("pr-") and name not in UTILITY_SKILLS
 
 
-def prompt_role(prompt: str) -> str:
-    """The role the head of a launch prompt names (PROMPT_ROLES, then a brief file's name), or ""."""
+def _known(role: str) -> bool:
+    return role == RESEARCH or is_role_skill(role)
+
+
+def prompt_role(prompt: str, own_agent: str = "") -> str:
+    """The role the head of a launch prompt names, or "". In order: PROMPT_ROLES, PHRASE_ROLES, the seat's own
+    signature, a `(pr-x skill)`, then a brief file's name. `own_agent`: `name[role|` from the seat's first AOS_AGENT=.
+    """
     head = "\n".join([ln for ln in (prompt or "").splitlines() if ln.strip()][:PROMPT_HEAD_LINES])
     for rx in PROMPT_ROLES:
         for m in rx.finditer(head):
-            if m.group(1) == RESEARCH or is_role_skill(m.group(1)):
+            if _known(m.group(1)):
                 return m.group(1)
+    for rx, role in PHRASE_ROLES:
+        for m in rx.finditer(head):
+            if role or _known(m.group(1)):
+                return role or m.group(1)
+    for m in SIGNATURE.finditer(head):
+        line_start = head.rfind("\n", 0, m.start()) + 1
+        own = OWN_LEAD.search(head[line_start : m.start()]) or m.group(0) == own_agent
+        if own and _known(m.group(2)):
+            return m.group(2)
+    for m in SKILL_NAMED.finditer(head):
+        if _known(m.group(1)):
+            return m.group(1)
     for m in BRIEF.finditer(head):
         if r := BRIEF_ROLE.search(Path(m.group(1)).name):
             return r.group(0)
@@ -104,8 +136,9 @@ def prompt_role(prompt: str) -> str:
 
 
 def pick_role(skills=(), prompt: str = "", title: str = "", agent_type: str = "", description: str = "",
-              parent: str | None = None) -> str:  # fmt: skip
+              parent: str | None = None, own_agent: str = "") -> str:  # fmt: skip
     """One transcript's role (#98). `skills`: every skill it loaded, in order. `parent`: a subagent's parent's role.
+    `own_agent`: the seat's own signature head (`name[role|`) from its first AOS_AGENT= (#121).
 
     A top-level session: its first role skill, the role its launch prompt names, its title, else OTHER.
     A subagent: its first role skill; for a fleet parent (or one with no role) its description, then its agentType;
@@ -115,7 +148,7 @@ def pick_role(skills=(), prompt: str = "", title: str = "", agent_type: str = ""
         if is_role_skill(s):
             return s
     if not agent_type:
-        if r := prompt_role(prompt):
+        if r := prompt_role(prompt, own_agent):
             return r
         for rx, role in TITLE_ROLES:
             if rx.search(title or ""):
@@ -305,6 +338,7 @@ class Stats:
     # Role inputs, from the whole transcript whatever the window (pick_role): every skill loaded, the launch prompt.
     all_skills: list = field(default_factory=list)
     prompt: str = ""
+    own_agent: str = ""  # `name[role|` from the first AOS_AGENT= in the seat's own tool calls (#121)
 
     @property
     def wall_s(self) -> float:
@@ -317,19 +351,28 @@ class Stats:
 
     def role(self, parent: str | None = None) -> str:
         """This transcript's pinned role (pick_role). `parent`: a subagent's parent's role."""
-        return pick_role(self.all_skills, self.prompt, self.title, self.agent_type, self.description, parent)
+        return pick_role(self.all_skills, self.prompt, self.title, self.agent_type, self.description, parent,
+                         self.own_agent)  # fmt: skip
 
 
 PROMPT_CHARS = 20_000
 
 
+def note_tool_role(st: Stats, name: str, inp: dict) -> None:
+    """Keep what pick_role reads from one tool call: a Skill load, the first AOS_AGENT= in a shell command."""
+    if name == "Skill":
+        st.all_skills.append(str(inp.get("skill") or "?"))
+    elif name == "Bash" and not st.own_agent and (m := OWN_AGENT.search(str(inp.get("command") or ""))):
+        st.own_agent = m.group(1)
+
+
 def note_role_input(st: Stats, e: dict) -> None:
-    """Keep what pick_role reads from one entry, in or out of the window: a Skill call, the first user text."""
+    """Keep what pick_role reads from one entry, in or out of the window: its tool calls, the first user text."""
     msg = e.get("message") or {}
     if e.get("type") == "assistant":
         for b in msg.get("content") or []:
-            if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "Skill":
-                st.all_skills.append(str((b.get("input") or {}).get("skill") or "?"))
+            if isinstance(b, dict) and b.get("type") == "tool_use":
+                note_tool_role(st, str(b.get("name") or ""), b.get("input") or {})
     elif e.get("type") == "user" and not st.prompt and not e.get("isMeta"):
         st.prompt = text_of(msg.get("content"))[:PROMPT_CHARS]
 

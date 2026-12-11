@@ -226,14 +226,22 @@ def test_roles_pin_per_transcript_and_the_director_is_fleet_overhead(env):
     sub.with_suffix(".meta.json").write_text(json.dumps({"agentType": "Explore", "description": "Survey lane docs"}))
     # A designer: Planner.
     _write(d / "s9.jsonl", [_msg("2026-12-02T12:00:00Z", "p1", M, skill="pr-designer")])
+    # #121: a brief that names the parent coordinator's signature; the seat's own AOS_AGENT says implementer.
+    own = _msg("2026-12-02T13:00:00Z", "k1", M)
+    own["message"]["content"].append({"type": "tool_use", "id": "t-k1", "name": "Bash",
+                                      "input": {"command": "AOS_AGENT='k4[pr-implementer|sonnet]@m' true"}})  # fmt: skip
+    _write(d / "s10.jsonl", [{"type": "custom-title", "customTitle": "x8"},
+                             {"type": "user", "message": {"content": "For c1 (c1[pr-coordinator|opus]@m): "
+                                                                     "seat k4[pr-implementer|sonnet]. Fix #12."}},
+                             own])  # fmt: skip
     r = env("generate", "--since", "7d", "--command-linking", "off")
     assert r.returncode == 0, r.stderr
     data = json.loads(Path(_lines(r.stdout, "REPORT")[0].split("|", 1)[1]).with_suffix(".json").read_text())
     day = dict(zip(data["roles"], data["tok"][4]))  # Dec 2
-    assert day == {"Planner": 10, "Implementer": 10, "Reviewer": 0, "Merger": 10, "Researcher": 20,
+    assert day == {"Planner": 10, "Implementer": 20, "Reviewer": 0, "Merger": 10, "Researcher": 20,
                    "Coordinator": 0, "Director": 20, "Other": 0}  # fmt: skip
-    # Overhead: the director's 20, out of 48 + 60. (The coordinator's 5 links to #10 by its branch.)
-    assert data["overheadShare"] == round(20 / 108, 3)
+    # Overhead: the director's 20, out of 48 + 70. (The coordinator's 5 links to #10 by its branch.)
+    assert data["overheadShare"] == round(20 / 118, 3)
     page = Path(_lines(r.stdout, "REPORT")[0].split("|", 1)[1]).read_text()
     assert 'id="tok-view"' in page and "Tokens per role" in page and "fleet overhead (coordinator, director)" in page
     assert "--s8:" in page and "share(3)" not in page

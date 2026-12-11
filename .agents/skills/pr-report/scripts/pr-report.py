@@ -467,9 +467,8 @@ def scan_file(args: tuple[str, float, float, bool]) -> dict:
             for blk in msg.get("content") or []:
                 if not isinstance(blk, dict) or blk.get("type") != "tool_use":
                     continue
-                if blk.get("name") == "Skill":
-                    st.all_skills.append(str((blk.get("input") or {}).get("skill") or "?"))
-                elif mentions and ts is not None and ts.timestamp() < end:
+                tx.note_tool_role(st, str(blk.get("name") or ""), blk.get("input") or {})
+                if blk.get("name") != "Skill" and mentions and ts is not None and ts.timestamp() < end:
                     named += [(ts.timestamp(), n) for n in mentions_in(str(blk.get("name")), blk.get("input") or {})]
             mid = msg.get("id") or e.get("uuid")
             if mid in seen:

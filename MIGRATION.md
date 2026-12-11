@@ -4,6 +4,10 @@ What a target repo must do for each tag, for the agent that updates it. One sect
 line is `auto:` (a migration or the update tool does it) or `manual:` (the repo does it). `aos-skills-update.py
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
+## v0.3.0
+- manual: none for #121. A pr-report or digest made before this tag may put some seats under the wrong role. To
+  compare a window across the update, make its report again on the new tag.
+
 ## v0.2.0
 - bootstrap, from v0.1.x only: the installed v0.1.x tool cannot do this update. Run `aos-skills-update.py bootstrap`
   from a clone of the new tag (pr-protocol `references/install.md`, "Bootstrap from v0.1.x").

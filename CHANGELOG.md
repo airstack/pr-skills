@@ -4,6 +4,15 @@ What each tag changes, for the agent that updates a target repo. One section per
 `aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
 what the repo must do. The release page of a tag is its section here (AGENTS.md, "Release").
 
+## v0.3.0 — unreleased
+
+### Fixed
+
+- Role attribution: a signature in a launch prompt's head sets the seat's role only when it is the seat's own: right
+  after "You are", "I am" or "Sign as", or the same name and role as the first `AOS_AGENT=` in the seat's own shell
+  calls. A parent's signature in a brief no longer makes the seat a coordinator. Fixed phrases ("Act as the
+  implementation sub-agent", "You are pr-x") rank above signatures. pr-report and the digest use the fix. (#121)
+
 ## v0.2.0 — 2026-12-09
 
 ### Breaking
