@@ -75,6 +75,8 @@ the target repo, and the `AGENTS.md` the skills cite (`{{AOS_DOC_AGENTS}}`) is t
    `.github/workflows/release.yml` then makes the GitHub release page: the tag's `CHANGELOG.md` section, the
    commits since the previous `v*` tag (`.github/scripts/release-notes.sh`), and a compare link. It fails when the
    tag has no `CHANGELOG.md` section. Check that the page exists.
-4. Tags never move. A fix after a tag is a new patch version.
+4. Tags never move. A fix after a tag is a new patch version. Pick the version from the CHANGELOG section: a tag
+   with a `### Breaking` section, or with new config keys, is a minor bump (`v0.3.0` → `v0.4.0`). A tag with only
+   `### Fixed` lines is a patch (`v0.4.0` → `v0.4.1`).
 5. A target repo moves to the new tag with `aos-skills-update.py run vX.Y.Z` (`install.md`, "Update the skills").
    The first update from v0.1.x uses `bootstrap` (same section).
