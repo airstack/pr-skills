@@ -1,7 +1,6 @@
 # Runtime: Codex
 
-Codex reads skills from `.agents/skills`. Its subagent tool names are not confirmed here, so the seat and read
-operations use their generic sections: where a section says "your harness's tool", use the one your tool list shows.
+Codex reads skills from `.agents/skills`. The seat and read operations use their generic sections.
 Your session id and thread id: `.agents/skills/pr-protocol/scripts/aos_runtime.py session` and `… thread` print
 them, or `none`.
 

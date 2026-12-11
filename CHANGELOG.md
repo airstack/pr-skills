@@ -6,6 +6,16 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 
 ## v0.4.0 — unreleased
 
+### Breaking
+
+- Under T3, a read on the caller's own instance with a model the native tool can run gets `PICK|harness`: the
+  caller's own model, or one in `harnessModels` for its harness whose T3 options hold only `effort`. The runtime parts
+  no longer say which tool starts an agent: the runtime picks it. The review owner keeps no `sleep` loop and resumes
+  a reader only when its runtime can. (#144)
+- `pr-implementer` no longer has the spec sweep or the build steering: no `grep -rl` over the specs, no
+  domain-doc pointer, no test-tier line, no claim-check subagent, no "Turns" paragraph. The PR and its brief
+  name the design. The coordinator's implementer brief gets a `Design:` line. (#147)
+
 ### Fixed
 
 - Digest Deviations table: each session is paired with the pick record that fits the model and effort it ran, not
