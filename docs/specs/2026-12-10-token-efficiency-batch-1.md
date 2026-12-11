@@ -151,13 +151,20 @@ per-machine override in this batch: `config.local.json` has no `compaction` key 
 
 `SCHEMA` stays 1. Every tool reads `config.json` from the primary checkout (`primary_file`), so a worktree with older
 scripts can read a newer file. A new top-level key is safe there: `shape_errors()` and `lint_policy()` check only
-`allowProxy` and `roles`, and ignore other top-level keys. The same holds for `tools` (§3). Nothing new goes inside
+`allowProxy` and `roles`, and ignore other top-level keys. The same holds for `tools` (§3). No new keys go inside
 role entries.
+
+Two new role keys do go in `roles`: `ruler` (§5) and `security-reader` (§2). An older `lint_policy()` refuses an
+unknown role key, and an older `pick` prints a note for it. So `lint` in a worktree with older scripts fails on a
+`config.json` that names either role, until that worktree updates. This is expected during an update.
 
 ### Which seats it covers
 
 - A seat with its own thread that loaded a role skill. The hook maps skill → role key through the `ROLES` table.
-- A review read with its own thread (`PICK|t3`, or a read started as a thread) gets the `review-reader` values.
+- A review read with its own thread (`PICK|t3`, or a read started as a thread) gets the `review-reader` values, but
+  only when it loads `pr-review-subagent` with the Skill tool: the hook sets the role on a skill load. So the brief
+  for a threaded review read or a long-lived review seat must load the skill. The 412 M case in the evidence was
+  started with a brief that said "Use the pr-review-subagent skill"; the build checks that such seats load it.
 - **Not covered:** a read started with the harness `Agent` tool. The hook returns at once for a subagent
   (`agent_id`), and a subagent has no thread to send `/compact` to. For those reads, the levers are the brief and the
   read scope, not compaction.
@@ -267,16 +274,21 @@ read-files [-C N] [--max-chars N] [--] SPEC...
         path:/regex/     each match, with -C N lines of context (default 3)
 ```
 
-Parsing a SPEC: the suffix after the **last** `:` is a range when it matches `N-M` or `N-`, and a regex when it
-starts with `/` and ends with `/`. Otherwise the whole SPEC is a path, so a path that contains `:` works. A `/` inside
-a regex needs no escape: the regex runs from the first `/` after that `:` to the last `/`. `--help` states these rules
-with examples.
+Parsing a SPEC, in this order:
+
+1. **Regex:** the SPEC ends with `/` and contains `:/`. The path is the text before the **first** `:/`. The regex
+   runs from there to the final `/`. So `a.md:/foo:bar/` is path `a.md` and regex `foo:bar`, and `a.md:/x:/y/` is
+   regex `x:/y`. A `:` or `/` inside a regex needs no escape. A path that itself contains `:/` cannot use this form.
+2. **Range:** the SPEC ends with `:N-M` or `:N-`.
+3. **Path:** anything else, so a path that contains `:` works.
+
+`--help` states these rules with examples.
 
 - Output: one header per file or range, then lines numbered in the same form as the harness Read tool.
 - A total cap per call (`--max-chars`, default 25 K characters). The cap must stay under the smallest harness limit
   on tool output: Claude Code's Bash tool cuts at about 30 K characters by default (`BASH_MAX_OUTPUT_LENGTH`) and
-  writes the rest to a file. A repo can change the default in the tool's `run` command. When it cuts, the last line names the next
-  range, so output never spills to a file:
+  writes the rest to a file. A repo can change the default in the tool's `run` command. When it cuts, the last line
+  names the next range, so output never spills to a file:
   ```
   ==> b.md:200-240 (of 612)
   ...
