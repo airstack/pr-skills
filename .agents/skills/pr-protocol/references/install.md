@@ -458,7 +458,10 @@ Claude Code before you add the entry. Tune it in `config.json`:
 
 A repo entry replaces the built-in one key by key. `"read-batch": null` or `"off": true` turns it off. A shell command
 is matched after its no-write redirections (`2>/dev/null`, `2>&1`, `>nul`) and one leading `cd <dir> &&` are
-removed; a command that writes (`>`, `>>`, `tee`) is no read. A compound command is matched on its first part only.
+removed; a command that writes (`>`, `>>`, `tee`) is no read. A `>` anywhere counts as a write, even inside quotes
+(`grep '->' f`): such a command breaks a run, so the nudge comes later, never wrongly. A compound command is matched
+on its first part only. With no T3, Claude Code seats do not register through `aos-read-protocol.py` (a subagent
+shares its parent's session id), so they get no nudge.
 
 **Which copy of the hook runs (#149).** A worktree may hold an older or newer copy of the scripts than the primary
 checkout. The hook runs the copy with the newer tag in its skills lock; equal tags run the worktree's own copy. Set

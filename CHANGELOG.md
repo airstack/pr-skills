@@ -62,6 +62,8 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 
 ### Fixed
 
+- With no T3, `aos-read-protocol.py` on Claude Code registers no seat (`SEAT|none|no t3: …`): a seat there may be a
+  subagent that shares its parent's session id, and the parent's session would get the seat's nudges. (#148)
 - The seat hook no longer gives a second `/compact` while its own waits in the thread, and no longer starts
   `aos-workspace.sh` on each event. `pre-compact` takes about half the time it took. (#150)
 - A worktree runs the newer of its own and the primary checkout's copy of the hook. Notices name the worktree's own
