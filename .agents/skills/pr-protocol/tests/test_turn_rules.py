@@ -118,10 +118,12 @@ def test_every_role_skill_has_the_batching_rule_and_it_names_no_tool_or_path():
     sys.path.insert(0, str(SCRIPTS))
     import aos_models
 
-    skills = set(aos_models.SKILL_ROLES) | {"pr-review-subagent"}
-    assert len(skills) >= 10
+    # #147: pr-implementer drops the paragraph; #148 moves the rule to the seat hook and the repo instructions.
+    skills = (set(aos_models.SKILL_ROLES) | {"pr-review-subagent"}) - {"pr-implementer"}
+    assert len(skills) >= 9
     for skill in sorted(skills):
         assert BATCH_RULE in flat(SKILLS / skill / "SKILL.md"), skill
+    assert BATCH_RULE not in flat(SKILLS / "pr-implementer" / "SKILL.md")
     assert "read-files" not in BATCH_RULE and "/" not in BATCH_RULE
 
 

@@ -29,10 +29,8 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
    `AOS_SKILL=pr-review-owner` only in a shell call that posts or writes. Under T3, record them once now
    (`../pr-protocol/scripts/aos_seats.py identity set '<signature>' pr-review-owner`) and leave them out of reads; with
    no T3, export them in every fleet command (pr-protocol SKILL.md, "Script lines", "Identity", #118).
-2. No monitor. A child that returns after your turn ends reports to the top-level session, so stay in your turn
-   after a dispatch (`OP|wait`): `i=0; until [ $i -ge 24 ]; do sleep 5; i=$((i+1)); done`, repeated until every reader returns.
-   A read whose answer arrives as a wake (your runbook's `OP|start-read` says so): end your turn instead.
-   At every wake, check the thread for a standing `hold` or an amended ruling.
+2. Arm no monitor. Your reads answer in your turn, or as a wake: your runtime says which (`OP|start-read`,
+   `OP|wait`). At every wake, check the thread for a standing `hold` or an amended ruling.
 
 ## Stage 1: Read once → prescope → claim
 
@@ -69,11 +67,11 @@ Per round:
    `review-subagent-prompt.md`, verbatim, placeholders filled. Its model and harness: run
    `../pr-protocol/scripts/aos-models.py pick review-reader --pr <pr>` (a security read:
    `../pr-protocol/scripts/aos-models.py pick security-reader --pr <pr>`, #113). Start one read per `PICK|` line,
-   with its fields: `pick` gives the default (`../pr-protocol/references/models.md`, "The one rule"). Wait in-turn (Setup step 2). Exception: a diff over about 800 source lines gets one reader per area,
+   with its fields: `pick` gives the default (`../pr-protocol/references/models.md`, "The one rule"). Wait for every read (Setup step 2). Exception: a diff over about 800 source lines gets one reader per area,
    all in the same turn ({{AOS_DOC_PR_REVIEW}}, "Review speed").
-3. **Every later round RESUMES each round-1 reader** (Resume block; `OP|start-read` says how), except the cold-read
-   round: one per `PICK|` line, and with one reader per area, each reader on the fixes in its own area. Keep each
-   reader alive until the PR closes.
+3. **A later round resumes each round-1 reader when your runtime can** (Resume block), else starts a fresh one
+   ("Reader gone", below). The cold-read round is the exception: one per `PICK|` line. With one reader per area,
+   each reader takes the fixes in its own area. Keep each reader alive until the PR closes.
    - A reply relayed by your dispatcher counts as returned.
    - With several readers, post nothing until all have replied.
    - **Reader gone.** A round-1 reader cannot be resumed when it belonged to another session (an earlier owner's).
@@ -130,7 +128,7 @@ goes silent, queued for a batch.
 
 The `ci-signoff` label: when {{AOS_DOC_PR_MERGE}}, "Merge economy", says the review owner adds it, add it
 right after the signoff tag (`gh pr edit <pr> --add-label ci-signoff`). CI then runs on the signoff head while the
-PR waits. Wait for it in-turn (`gh pr checks <pr>`, polled).
+PR waits. Watch it (`OP|watch-pr`).
 - Green: report signed off.
 - A red on a step that ran a suite is a finding: post `action=reopen` naming the failing test, and route a fix
   round.
