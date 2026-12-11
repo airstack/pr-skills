@@ -16,6 +16,13 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
   pr-protocol `SKILL.md` lost its references column. (#145)
 - The seat hook's notices (on a skill load and after a compaction) say "read its output", not "read each file it
   lists". (#145)
+- Under T3, a read on the caller's own instance with a model the native tool can run gets `PICK|harness`: the
+  caller's own model, or one in `harnessModels` for its harness whose T3 options hold only `effort`. The runtime parts
+  no longer say which tool starts an agent: the runtime picks it. The review owner keeps no `sleep` loop and resumes
+  a reader only when its runtime can. (#144)
+- `pr-implementer` no longer has the spec sweep or the build steering: no `grep -rl` over the specs, no
+  domain-doc pointer, no test-tier line, no claim-check subagent, no "Turns" paragraph. The PR and its brief
+  name the design. The coordinator's implementer brief gets a `Design:` line. (#147)
 - The director no longer starts a fresh session at rotation: it compacts (`pr-director/references/seats.md`,
   "Rotation"). T3 sends thread messages only to the thread's own session, so a second session got none. (#140)
 - A manual `/compact` less than 10 minutes after a compaction, on a context below `compactAt`, is blocked by the
@@ -54,7 +61,6 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 - The hook queues no `/compact` when another live session names the same thread. (#140)
 - The seat record lock works on Windows (`msvcrt`); it was POSIX-only. (#150)
 - Digest: a session that fits no pick record no longer takes that record from a later session that fits it. (#143)
-
 - Digest Deviations table: each session is paired with the pick record that fits the model and effort it ran, not
   with the newest pick for its skill. A review owner's `review-reader` and `security-reader` picks no longer give a
   false unrecorded row. A deviation record fits on its `used` route. (#143)

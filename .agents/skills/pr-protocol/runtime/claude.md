@@ -5,36 +5,31 @@ compaction keeps it; a fresh session gets a new one. A role skill loads with the
 
 ## OP|start-seat
 
-Without T3, a seat is a background subagent: the `Agent` tool with `run_in_background: true`, `subagent_type:
-"general-purpose"`, `model`, `effort` and a `description`. It ends with this session: say so when you start it.
+Without T3, a seat is a background subagent. It ends with this session: say so when you start it.
 
 **From a pick.** One seat per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: `model` = its `slug`,
-`effort` = its `effort`. `PICK|self`: omit `model` (it inherits yours), `effort` = its `effort`.
+`effort` = its `effort`. `PICK|self`: your own model, `effort` = its `effort`.
 Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user, as for a `NOTE|`.
 Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" and "Gaps", says.
 
 1. The prompt's first line: `Use the <role> skill.` (pr-protocol SKILL.md, "Seat briefs").
 2. Its second line: `Your first action: run .agents/skills/pr-protocol/scripts/aos-read-protocol.py <role> --launched-by <your role>, and read its output.`
-3. Record the `agentId` it returns in your handoff. You message the seat with `SendMessage` to that id, and stop it
-   with `TaskStop`.
+3. Record the id it returns in your handoff: you message and stop the seat by that id.
 
 A background subagent cannot start seats of its own that outlive it, and cannot watch PRs with T3.
 
 ## OP|start-read
 
-The `Agent` tool in the foreground (`run_in_background: false`), with `model` and `effort`.
-Start parallel reads in one message.
+Start parallel reads at once.
 
 **From a pick.** One read per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: `model` = its `slug`,
-`effort` = its `effort`. `PICK|self`: omit `model` (it inherits yours), `effort` = its `effort`.
+`effort` = its `effort`. `PICK|self`: your own model, `effort` = its `effort`.
 Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user, as for a `NOTE|`.
 Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" and "Gaps", says.
 
-- A reader or a review subagent: `subagent_type: "general-purpose"`.
-- A council member, or a research read: `subagent_type: "Plan"` (read-only). A quick code search: `"Explore"`.
-- Never `fork`: a fork inherits your whole context and brief.
-- **Resume a read** (the next review round): `SendMessage` to its `agentId`. Its answer arrives as a new turn. A read
-  that belonged to another session cannot be resumed: start a fresh one.
+- Never `fork`: a fork carries your whole context and brief.
+- Record the id each read returns, so a later round can resume it. A read that belonged to another session cannot be
+  resumed: start a fresh one.
 - **Keep a reader** between wakes only when `subagentPromptCacheTtl` is `"1h"` in `~/.claude/settings.json`, or
   `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL=1h` is set. On the 5-minute default a kept reader costs more than a fresh
   one.

@@ -15,18 +15,21 @@ result: fix the brief first.
 `security-lead`, `security-slice`, `council`, `reader`, `merger`, `ruler`, `director`, `work-on-issue`. Add `--pr <n>`
 when the agent works on one PR. Run `pick` with
 `AOS_AGENT` and `AOS_SKILL` exported, or under T3 with them recorded (SKILL.md, "Script lines", "Identity"): it reads
-your own model from your signature. Without it,
-under T3 a read never runs on your own harness (`PICK|harness`), only as a T3 child (#91). The repo's policy is
+your own model from your signature (#91). The repo's policy is
 `.aos-pr-skills/config/config.json` (`/pr-setup`); what this machine can run is `config.local.json`
 (`/pr-setup-machine`).
 
 ## Picks
 
-| line | what to start |
+| line | what it names |
 | :--- | :--- |
-| `PICK\|t3\|kind=…\|instance=<id>\|model=<id>\|opt.<key>=<value>…` | a T3 agent on that instance and model, with each `opt.` field as an option |
-| `PICK\|harness\|kind=…\|model=<id>\|effort=<e>\|slug=<name>` | your harness's own subagent, with `slug` as its model name, at that effort |
+| `PICK\|t3\|kind=…\|instance=<id>\|model=<id>\|opt.<key>=<value>…` | that T3 instance and model, with each `opt.` field as an option |
+| `PICK\|harness\|kind=…\|model=<id>\|effort=<e>\|slug=<name>` | a model your own harness runs, with `slug` as its model name, at that effort |
 | `PICK\|self\|kind=…\|effort=<e>` | your own model and harness, at that effort |
+
+A line names where the model runs. Your runtime picks the tool that starts it (#144). Under T3, a seat always gets
+`PICK|t3`. A read on your own T3 instance gets `PICK|harness` when its model is your own, or is in `harnessModels`
+for your harness with no T3 option but `effort`.
 
 - `kind=seat` or `kind=read` says which runbook section starts it: a seat or a read.
 - `pick` exits 0 in every state. Exit 2 is a usage error: fix the command. Never retry `pick` to get another answer.

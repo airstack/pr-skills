@@ -19,26 +19,21 @@ when you read them since your last compaction. Scripts: `../pr-protocol/scripts/
 
 **Announce at start:** "I'm using the pr-implementer skill."
 
-**Turns** (#117). Batch independent reads in one turn: parallel tool calls, or one call that reads several files
-or ranges. Do not read a file again when it has not changed since your last compaction: keep what you need, or
-grep the one line. When a task repeats, use a tool from your runbook's TOOLS list.
-
 ## Setup
 
 1. Mint the signature `<id>[pr-implementer|<model>:<effort>]@<machine>`. Export `AOS_AGENT` and
    `AOS_SKILL=pr-implementer` only in a shell call that posts or writes. Under T3, record them once now
    (`../pr-protocol/scripts/aos_seats.py identity set '<signature>' pr-implementer`) and leave them out of reads; with
-   no T3, export them in every fleet command (pr-protocol SKILL.md, "Script lines", "Identity", #118).
+   no T3, export them in every fleet command (pr-protocol SKILL.md, "Script lines", #118).
 2. Arm no monitor: a monitor holds your hand-back until it ends.
 3. One PR at a time.
 
 ## Build
 
 1. Read the draft PR's body and thread once.
-2. Check every claim in the body against the code. Also `grep -rl <term>` ALL the specs ({{AOS_DOC_DOMAIN}},
-   "The design record") for one the change would contradict.
-3. Build on the PR's branch. Put a new test in the cheapest tier that catches the bug ({{AOS_DOC_TESTING}},
-   "Test tiers"). When a linked issue has a `From: <file>` line ({{AOS_DOC_ISSUE_TRACKER}}, "Backlog
+2. Check the PR body's claims against the code. The PR and its brief name the design to build. Do not search other
+   specs.
+3. Build on the PR's branch. When a linked issue has a `From: <file>` line ({{AOS_DOC_ISSUE_TRACKER}}, "Backlog
    files"), delete the quoted line from that file in this PR.
 4. Run the checks in {{AOS_DOC_TESTING}}, "Checks before a push", in the foreground. Quote each result line.
    Run no more than that section and "Test economy" allow: a whole suite on a push loads every other seat.
@@ -88,10 +83,7 @@ git merge "origin/$B"
 3. In the `hold-clear`, paste every path `git diff-tree --cc --name-only <merge>` prints, marked resolution or
    carried.
 
-## Self-review
-
-Self-review is running the checks; never a review subagent. A subagent may check the PR body's claims before you
-build.
+Self-review is running the checks; never a review subagent.
 
 ## Handoff
 
@@ -105,11 +97,11 @@ After a seat notice (past your role's `compactAt`), compact in place (#71). The 
   `OP|compact` (pr-protocol SKILL.md, "Compaction"), and add `context=<n>k compacted` to your stop line.
   When the hook says it queued `/compact` itself, do not queue a second: append and stop with the same line.
   When the section says this session cannot compact itself, add `context=<n>k not-compacted` instead.
-- The compaction could not be queued: add `context=<n>k over-compact-at` instead. A fresh implementer takes the next round.
+- The compaction could not be queued: add `context=<n>k over-compact-at` instead. A fresh implementer takes the next
+  round.
 - Mid-build: push what passes, append to your handoff, then compact.
 - A resumed turn after a compaction: read your handoff first, then do what the resume asks. The harness keeps the
-  skill text in context: do not load the skill again with your skill loader; work from the text you have. A fresh session
-  (`freshSession: true`, or a new session) still loads the skill once.
+  skill text in context: do not load the skill again with your skill loader; work from the text you have.
 
 ## Stop
 

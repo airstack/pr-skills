@@ -14,6 +14,8 @@ Start as a seat (`OP|start-seat`), in its own worktree:
 
     Brief: [BRIEF_FILE]   ← the draft PR's scope. Its claims are UNVERIFIED:
     check each against the code (one command per claim).
+    Design: [DESIGN — the spec file and the sections this PR builds, or
+    "none"]. Do not search other specs.
 
     Worktree: [DIR]  Branch: [BRANCH]  (exists; push to it, never force)
     Scratch files: a subdirectory named after your agent id in the shared
@@ -54,6 +56,7 @@ Start as a seat (`OP|start-seat`), in its own worktree:
 - [PICK]: `../pr-protocol/scripts/aos-models.py pick implementer --pr <pr>`; start it as the runbook's
   `OP|start-seat` says for that line. A `GAP|` line: hold this dispatch (`../pr-protocol/references/models.md`, "Gaps").
 - [BRIEF_FILE]: `../pr-protocol/scripts/pr-brief.sh <pr>`.
+- [DESIGN]: the spec the PR body or its issue names, with its sections (#147).
 - [WORKERS]: lower while other seats run suites.
 - [RESET_TIME]: the reset fixed at Setup, unchanged until a 429 moves it.
 - [SKILL_FILE]: the pr-implementer SKILL.md path on this machine.

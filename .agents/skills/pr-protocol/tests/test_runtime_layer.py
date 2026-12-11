@@ -461,7 +461,8 @@ def test_each_review_read_has_its_own_tree():
     assert not re.search(r"`rev-<pr>-(r<n>|cold)`", text)
     assert "Only the read on the first `PICK|` line may fix the trivial class" in text
     owner = " ".join((SKILLS / "pr-review-owner" / "SKILL.md").read_text(encoding="utf-8").split())
-    assert "RESUMES each round-1 reader" in owner and "the round-1 reader**" not in owner
+    assert "A later round resumes each round-1 reader when your runtime can" in owner
+    assert "the round-1 reader**" not in owner
 
 
 def test_pick_runs_with_the_signature_exported():
@@ -487,12 +488,12 @@ def test_the_model_family_guard_is_not_blind():
 @pytest.mark.parametrize("harness", HARNESSES)
 @pytest.mark.parametrize("role", CALLERS)
 def test_a_read_callers_start_read_maps_every_pick_kind(role, harness):
-    # Under T3: a PICK|t3 read is a T3 child with the line's instance, model and options. A read on the own instance
-    # and model gets PICK|harness, so the T3 section maps that too.
+    # Under T3: a PICK|t3 read starts on the line's instance, model and options; the runtime picks the tool (#144).
+    # A read on the own instance can get PICK|harness, so the T3 section maps that too.
     off = section(aos_protocol.runbook(role, harness, False), "start-read")
     on = section(aos_protocol.runbook(role, harness, True), "start-read")
-    for want in ("PICK|t3", "`providerInstanceId` = the instance", "`model` = the model", "`options` = each `opt.`",
-                 "PICK|harness", "PICK|self", "references/models.md"):
+    for want in ("PICK|t3", "that instance and model, with each `opt.` field as an option", "PICK|harness", "PICK|self",
+                 "references/models.md"):
         assert want in on, (role, harness, want)
     # Without T3: the harness's own subagent tool, with the slug as its model name. PICK|t3 starts nothing, and the
     # user hears of it. Under T3 the harness's part follows the T3 part whole.
@@ -504,12 +505,14 @@ def test_a_read_callers_start_read_maps_every_pick_kind(role, harness):
 
 
 def test_under_t3_claude_keeps_its_read_rules():
-    # The T3 start-read section adds to the harness's (#91): a Claude Code read under T3 still has Plan, the
-    # keep-reader cache rule (pr-director readers.md, "Keep or fresh") and the no-compaction line.
+    # The T3 start-read section adds to the harness's (#91): a Claude Code read under T3 still has the no-fork rule,
+    # the keep-reader cache rule (pr-director readers.md, "Keep or fresh") and the no-compaction line. #144: no
+    # subagent type and no T3 tool: the runtime picks the tool.
     on = section(aos_protocol.runbook("pr-director", "claude", True), "start-read")
-    for want in ('`subagent_type: "Plan"`', "`subagentPromptCacheTtl`", "An `Agent` subagent cannot be compacted",
-                 "`delegate_task`"):
+    for want in ("Never `fork`", "`subagentPromptCacheTtl`", "An `Agent` subagent cannot be compacted"):
         assert want in on, want
+    for gone in ("subagent_type", "`delegate_task`", "task_status", "t3_thread_send"):
+        assert gone not in on, gone
     assert aos_protocol.THEN_HARNESS not in aos_protocol.runbook("pr-director", "claude", True)
 
 
@@ -527,3 +530,48 @@ def test_then_harness_adds_the_next_layer_only_where_marked(tmp_path):
     assert "T3 WAIT" in on and "CLAUDE WAIT" not in on  # no marker: T3 replaces
     assert "T3 READ\n\nGENERIC READ" in aos_protocol.runbook("pr-x", "unknown", True, tmp_path)
     assert "T3 READ" not in aos_protocol.runbook("pr-x", "claude", False, tmp_path)
+
+
+# --- #144: the runtime decides the tool --------------------------------------------------------------------------
+
+SUBAGENT_TOOLS = re.compile(r"delegate_task|`Agent`|\bAgent tool\b|spawn_agent|SendMessage|task_status|t3_thread_send"
+                            r"|\bTask\b tool|`Task`")  # fmt: skip
+
+
+@pytest.mark.parametrize("piece", sorted(p.name for p in RUNTIME.glob("*.md")))
+def test_no_pick_line_in_a_start_section_names_a_subagent_tool(piece):
+    # A PICK| line names where a model runs; the runtime's own rules pick the tool that starts it (#144).
+    _, ops = aos_protocol.sections(RUNTIME / piece)
+    hits = []
+    for op in ("start-seat", "start-read"):
+        for line in ops.get(op, "").splitlines():
+            if "PICK|" in line and SUBAGENT_TOOLS.search(line):
+                hits.append(f"{op}: {line.strip()}")
+    assert not hits, "\n".join(hits)
+
+
+def test_the_start_sections_map_no_pick_kind_to_a_tool():
+    # The old text mapped PICK|t3 to delegate_task and its fields, and named the Agent tool's subagent types (#144).
+    for piece in sorted(RUNTIME.glob("*.md")):
+        _, ops = aos_protocol.sections(piece)
+        for op in ("start-seat", "start-read"):
+            text = ops.get(op, "")
+            for gone in ("delegate_task", "providerInstanceId", "subagent_type", "task_status", "t3_thread_send",
+                         "`Agent` tool", "`Task` tool", "run_in_background"):
+                assert gone not in text, (piece.name, op, gone)
+
+
+def test_the_tool_guard_is_not_blind():
+    assert SUBAGENT_TOOLS.search("`PICK|t3`: `delegate_task` with the brief")
+    assert SUBAGENT_TOOLS.search("`PICK|harness`: the `Agent` tool with `model` = its `slug`")
+    assert not SUBAGENT_TOOLS.search("`PICK|harness`: `model` = its `slug`, `effort` = its `effort`.")
+
+
+def test_the_review_owner_has_no_sleep_loop():
+    # #144: the runtime says whether reads answer in the turn or as a wake; the skill keeps no poll loop of its own.
+    text = (SKILLS / "pr-review-owner" / "SKILL.md").read_text(encoding="utf-8")
+    assert not re.search(r"\bsleep\b", text)
+    assert not re.search(r"\buntil\b[^\n]*;\s*do\b", text)
+    flat = " ".join(text.split())
+    assert "Your reads answer in your turn, or as a wake: your runtime says which" in flat
+    assert "Watch it (`OP|watch-pr`)." in flat
