@@ -1,7 +1,8 @@
 """aos_models.py — repo model policy, machine capabilities, and the route each role gets (#90).
 
 Two files, both under `.aos-pr-skills/config/`, both read from the primary checkout only:
-  config.json        committed, by `/pr-setup` in a PR: the models, `need`, effort, `via` and `differFrom` per role
+  config.json        committed, by `/pr-setup` in a PR: the models, `need`, effort, `via` and `differFrom` per role;
+                     the `compaction` section (compact points per role, #115)
   config.local.json  gitignored, by `/pr-setup-machine`: this machine's T3 instances, harness models, options,
                      unusable routes, catalog entries and approvals
 And two state files under `<state>/models/` (`aos_env.aos_dir`), each entry with an expiry:
@@ -48,7 +49,10 @@ ROLES: dict[str, tuple[str, str]] = {
     "council": ("read", ""),
     "reader": ("read", ""),
     "merger": ("seat", "pr-merger"),
+    "director": ("seat", "pr-director"),
+    "work-on-issue": ("seat", "pr-work-on-issue"),
 }
+SKILL_ROLES = {skill: role for role, (_, skill) in ROLES.items() if skill}  # a role skill -> its role key
 BUILTIN_ENTRY = {"models": ["@top"], "need": "first", "effort": "medium"}
 # Roles whose built-in entry differs from "*": the design council and the security slices read on every top-tier model
 # the harness can run, so their independent reads get more than one model by default (#91). Effort medium, as for
@@ -58,6 +62,19 @@ BUILTIN_ROLES = {
     "security-slice": {"models": ["@top"], "need": "all", "effort": "medium"},
 }
 BUILTIN = {"schema": SCHEMA, "allowProxy": False, "roles": {"*": BUILTIN_ENTRY, **BUILTIN_ROLES}}
+# Compaction (#115): a top-level `compaction` section of config.json, keyed by role key with "*" as the fallback. Not
+# in the role entries (a role entry is taken whole) and not in role_hash(): it changes no route. It merges key by key:
+# built-in "*", built-in role, the repo's "*", the repo's role. No config.local.json layer.
+#   compactAt    the seat hook's notice, at the end of a turn past it
+#   compactMax   past it the notice comes at every stop, and autoCompact acts; default COMPACT_MAX_FACTOR x compactAt
+#   autoCompact  true: the hook queues `/compact` past compactMax; false: notice only
+BUILTIN_COMPACTION = {
+    "*": {"compactAt": "150k", "autoCompact": False},
+    "review-owner": {"compactAt": "250k"},
+    "review-reader": {"compactAt": "150k"},
+}
+COMPACT_KEYS = ("compactAt", "compactMax", "autoCompact")
+COMPACT_MAX_FACTOR = 1.2
 NEEDS = ("first", "all")
 EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max")
 TIERS = ("top", "mid", "fast")
@@ -279,6 +296,94 @@ def role_hash(policy: dict | None, role: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
+def tokens(value: Any) -> int | None:
+    """`200000`, `200k`, `1M` or `1.5M` (or a whole number) as tokens; None when it is not one."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value if value > 0 else None
+    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([kKmM]?)\s*", value if isinstance(value, str) else "")
+    if not m:
+        return None
+    n = int(float(m.group(1)) * {"": 1, "k": 1_000, "m": 1_000_000}[m.group(2).lower()])
+    return n or None
+
+
+def ktok(n: int) -> str:
+    """Tokens as written in config.json: `150k`, `1M`, else the number."""
+    return f"{n // 1_000_000}M" if n % 1_000_000 == 0 else f"{n // 1000}k" if n % 1000 == 0 else str(n)
+
+
+def compaction(policy: dict | None, role: str, auto_default: bool | None = None) -> dict:
+    """A role's merged compaction values (#115): {"compactAt": int, "compactMax": int, "autoCompact": bool}.
+
+    Key by key: built-in "*", built-in role, the repo's "*", then the repo's role. `auto_default` (the old
+    `AOS_AUTO_COMPACT`, kept one release) takes the place of the built-in "*" autoCompact. A value that does not parse
+    is skipped (`lint` reports it). A compactMax at or under compactAt is ignored: COMPACT_MAX_FACTOR x compactAt."""
+    repo = (policy or {}).get("compaction")
+    repo = repo if isinstance(repo, dict) else {}
+    builtin_star = dict(BUILTIN_COMPACTION["*"])
+    if auto_default is not None:
+        builtin_star["autoCompact"] = auto_default
+    at = mx = None
+    auto = False
+    for layer in (builtin_star, BUILTIN_COMPACTION.get(role), repo.get("*"), repo.get(role) if role != "*" else None):
+        if not isinstance(layer, dict):
+            continue
+        at = tokens(layer["compactAt"]) or at if "compactAt" in layer else at
+        mx = tokens(layer["compactMax"]) or mx if "compactMax" in layer else mx
+        if isinstance(layer.get("autoCompact"), bool):
+            auto = layer["autoCompact"]
+    at = at or tokens(BUILTIN_COMPACTION["*"]["compactAt"])
+    return {"compactAt": at, "compactMax": mx if mx and mx > at else int(at * COMPACT_MAX_FACTOR), "autoCompact": auto}
+
+
+def compaction_errors(policy: dict) -> list[str]:
+    """The `compaction` section's errors, `<role>: <what>` each (`lint` refuses each)."""
+    sec = policy.get("compaction")
+    if sec is None:
+        return []
+    if not isinstance(sec, dict):
+        return ["compaction: not an object"]
+    errs = []
+    for role, e in sec.items():
+        if role != "*" and role not in ROLES:
+            errs.append(f"{role}: unknown role key in compaction (known: {', '.join(ROLES)})")
+            continue
+        if not isinstance(e, dict):
+            errs.append(f"{role}: compaction entry is not an object")
+            continue
+        for k, v in e.items():
+            if k not in COMPACT_KEYS:
+                errs.append(f"{role}: unknown compaction key {k} (known: {', '.join(COMPACT_KEYS)})")
+            elif k == "autoCompact" and not isinstance(v, bool):
+                errs.append(f"{role}: autoCompact must be true or false")
+            elif k != "autoCompact" and tokens(v) is None:
+                errs.append(f"{role}: {k} must be tokens: 150000, 150k or 1M")
+        at, mx = tokens(e.get("compactAt")), tokens(e.get("compactMax"))
+        if at and mx and mx <= at:
+            errs.append(f"{role}: compactMax must be above compactAt")
+    return errs
+
+
+def window_errors(policy: dict | None, machine: dict | None = None) -> list[str]:
+    """A compact point at or above the context window of a model the role can run (#115): `<role>: <what>` each.
+    A catalog entry's `contextWindow` gives the window; a model with none is not checked."""
+    cat = merged_catalog(policy, machine)
+    top = [k for k, v in cat.items() if v.get("tier") == "top"]
+    errs = []
+    for role in ROLES:
+        at = compaction(policy, role)["compactAt"]
+        models = role_entry(policy, role).get("models") or []
+        seen = []
+        for m in models:
+            if isinstance(m, str):
+                seen += top if m == "@top" else [canonical(m, cat)]
+        for m in dict.fromkeys(seen):
+            window = tokens(cat.get(m, {}).get("contextWindow"))
+            if window and at >= window:
+                errs.append(f"{role}: compactAt {ktok(at)} is at or above the context window of {m} ({ktok(window)})")
+    return errs
+
+
 def shape_errors(policy: dict) -> list[str]:
     """The errors that make a `config.json` broken: a shape no tool can read. A new optional field, an unknown role
     key, or `need: all` on a seat is not one: `pick` notes those (and `lint` refuses them)."""
@@ -372,6 +477,9 @@ def lint_policy(policy: dict) -> list[str]:
         diff = e.get("differFrom")
         if diff is not None and diff not in ROLES:
             errs.append(f"{role}: differFrom names no role key")
+    errs += compaction_errors(policy)
+    if not any(e.startswith("compaction:") for e in errs):
+        errs += window_errors(policy)
     return errs
 
 
@@ -902,7 +1010,8 @@ def record_fill(ctx: Ctx, role: str, pr: str, picked: Picked) -> None:
 # Roles whose session never stops at a setup state: the setup skills fix it, and a review read is always started by
 # a seat (its loader line has no `--launched-by`).
 NEVER_STOP = ("pr-setup", "pr-setup-machine", "pr-review-subagent")
-STATE_ORDER = ("missing-machine", "broken", "missing-policy", "policy-changed", "stale", "degraded", "unknown-model")
+STATE_ORDER = ("missing-machine", "broken", "missing-policy", "policy-changed", "stale", "degraded", "unknown-model",
+               "compaction")  # fmt: skip
 STOP_STATES = ("missing-machine", "broken")
 
 
@@ -1001,6 +1110,11 @@ def check(base: Path | None = None, migrate_refused: str = "") -> list[tuple[str
                           and canonical(m, cat) not in cat and not listed_anywhere(ctx, m)})  # fmt: skip
         if unknown:
             found["unknown-model"] = ",".join(unknown) + ": add it to a catalog layer"
+        # #115: a compaction value that does not parse, or a compact point at or above a model's context window.
+        if bad := compaction_errors(policy) or window_errors(policy, machine):
+            found["compaction"] = (
+                "; ".join(bad[:3]) + (f" (+{len(bad) - 3})" if len(bad) > 3 else "") + ": fix config.json"
+            )
     return [(s, found[s]) for s in STATE_ORDER if s in found] or [("ok", "")]
 
 

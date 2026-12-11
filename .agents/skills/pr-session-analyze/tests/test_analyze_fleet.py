@@ -449,7 +449,8 @@ def test_seat_bars_counts_peaks_past_each_role_skills_compact_point_and_ttl_drif
     recs = [rec("pr-coordinator", 150_000, {"1h": 9}), rec("pr-coordinator", 250_000, {"1h": 9}),
             rec("pr-coordinator", 450_000, {"5m": 3, "1h": 1}, {"1h": 2}), rec("other", 900_000, {})]  # fmt: skip
     out = "\n".join(analyze_fleet.seat_bars(recs, {"main": "1h", "sub": "5m"}))
-    assert "| pr-coordinator | 200.0k | 3 | 2 | 1 | 250.0k | 450.0k |" in out
+    # #115: the built-in compact point (no config.json here): 150k, max 1.2 x = 180k.
+    assert "| pr-coordinator | 150.0k | 3 | 3 | 2 | 250.0k | 450.0k |" in out
     assert "other" not in out.split("Cache TTL")[0]
     assert "main=5m in 1 session(s), sub=1h in 1 session(s)." in out
     assert analyze_fleet.seat_bars([], {})[-1].endswith("(unset): none.")

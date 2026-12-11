@@ -3,8 +3,6 @@ name: pr-designer
 description: >
   Use when a director or the owner hands you a design-wanted issue to settle before anyone builds it — the
   shape is unsettled, you draft it, hold for review, then record the decision for the director to schedule.
-metadata:
-  aos-compact-at: "200k"
 ---
 
 # PR Designer

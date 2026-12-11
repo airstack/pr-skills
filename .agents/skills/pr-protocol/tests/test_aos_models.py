@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from models_fixture import LOADER, MODELS, POLICY, SETUP, iso, machine, repo, run, setup_state, write, write_working
+from models_fixture import LOADER, MODELS, POLICY, SETUP, aos_models, iso, machine, repo, run, setup_state, write, write_working
 
 OPUS = "claude-opus-5-5"
 OWN_OPUS = "x[pr-review-owner|claude-opus-5-5:high]@m"
@@ -434,6 +434,40 @@ def test_lint_refuses_need_all_on_a_seat_and_names_unknown_models(fx, tmp_path):
     assert out.returncode == 0 and out.stdout.splitlines()[-1] == "LINT|ok"
 
 
+def test_lint_checks_the_compaction_section_and_the_context_window(fx, tmp_path):
+    # #115: its own top-level section, keyed by role key; a compact point under each role model's window.
+    root, state = fx
+    draft = json.loads(json.dumps(POLICY))
+    draft["compaction"] = {"*": {"compactAt": "120k", "autoCompact": True}, "ruler-x": {"compactAt": "1k"},
+                           "implementer": {"compactAt": "soon", "compactMax": "100k", "hold": 1},
+                           "coordinator": {"autoCompact": "yes"}, "merger": {"compactAt": "90k"}}  # fmt: skip
+    draft["catalog"]["claude-sonnet-5-5"] = {"contextWindow": "80k"}
+    path = tmp_path / "draft.json"
+    path.write_text(json.dumps(draft))
+    out = run(MODELS, root, state, "lint", str(path))
+    errs = [ln for ln in out.stdout.splitlines() if ln.startswith("LINT|error|")]
+    assert out.returncode == 1 and errs == [
+        "LINT|error|ruler-x|unknown role key in compaction (known: " + ", ".join(aos_models.ROLES) + ")",
+        "LINT|error|implementer|compactAt must be tokens: 150000, 150k or 1M",
+        "LINT|error|implementer|unknown compaction key hold (known: compactAt, compactMax, autoCompact)",
+        "LINT|error|coordinator|autoCompact must be true or false",
+        "LINT|error|merger|compactAt 90k is at or above the context window of claude-sonnet-5-5 (80k)",
+    ]
+    draft["compaction"] = {"*": {"compactAt": "120k", "compactMax": "100k"}}
+    path.write_text(json.dumps(draft))
+    out = run(MODELS, root, state, "lint", str(path))
+    assert "LINT|error|*|compactMax must be above compactAt" in out.stdout
+    draft["compaction"] = {"*": {"compactAt": "70k"}, "review-owner": {"compactAt": "70k"}}
+    path.write_text(json.dumps(draft))
+    assert run(MODELS, root, state, "lint", str(path)).stdout.splitlines()[-1] == "LINT|ok"
+
+
+def test_compaction_is_not_in_the_role_hash():
+    # #115: a compaction change gives no SETUP|policy-changed.
+    with_section = {**POLICY, "compaction": {"*": {"compactAt": "100k", "autoCompact": True}}}
+    assert all(aos_models.role_hash(POLICY, r) == aos_models.role_hash(with_section, r) for r in aos_models.ROLES)
+
+
 def test_lint_names_the_roles_this_machine_cannot_meet(fx, tmp_path):
     root, state = fx
     draft = json.loads(json.dumps(POLICY))
@@ -477,6 +511,8 @@ EXPECT = {
     "stale": ["SETUP|stale|note|discovery older than 14 days: run /pr-setup-machine"],
     "degraded": [],
     "unknown-model": ["SETUP|unknown-model|note|nonesuch-model: add it to a catalog layer"],
+    "compaction": ["SETUP|compaction|note|merger: compactAt 150k is at or above the context window of "
+                   "claude-sonnet-5-5 (100k): fix config.json"],
 }
 
 

@@ -4,8 +4,6 @@ description: >
   Use when you are the implementer for an assigned PR in the PR fleet —
   building to its draft scope, pushing commits, marking it ready for review,
   or answering review findings on your own PR thread.
-metadata:
-  aos-compact-at: "200k"
 ---
 
 # PR Implementer
@@ -95,7 +93,7 @@ done, head, next step, open questions.
 
 ## Context
 
-After a seat notice (past `aos-compact-at`), compact in place (#71). The same seat takes the next round.
+After a seat notice (past your role's `compactAt`), compact in place (#71). The same seat takes the next round.
 - At ready or the end of a fix round: finish "Stop" first (push, `git switch --detach`). Append to your handoff, do
   `OP|compact` (pr-protocol SKILL.md, "Compaction"), and add `context=<n>k compacted` to your stop line.
   When the hook says it queued `/compact` itself, do not queue a second: append and stop with the same line.

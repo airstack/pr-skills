@@ -4,8 +4,6 @@ description: >
   Use when directing the PR fleet from the active board — the owner's one chat seat for the day's work:
   deciding priority across lanes, scheduling issues for coordinators, launching coordinator threads or
   designer seats, catching settled threads' follow-ups, or when the board watch, a lane or the owner wakes you.
-metadata:
-  aos-compact-at: "200k"
 ---
 
 # PR Director

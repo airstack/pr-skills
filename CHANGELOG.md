@@ -10,6 +10,27 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 
 - The built-in effort for `council` and `security-slice` is `medium` (was `high`), as for every other role. A repo
   that wants `high` sets it in the role's `config.json` entry. (#114)
+- Compaction moved from skill frontmatter to a top-level `compaction` section of `config.json`, per role key with
+  `"*"` as the fallback (`compactAt`, `compactMax`, `autoCompact`). The role skills no longer carry
+  `aos-compact-at` or `aos-compact-max`. Migration `0003-compaction-config` keeps a value a repo had changed. (#115)
+- The built-in compact point is `150k` for every seat role (was `200k`); `review-owner` stays `250k`. Seats act on
+  the notice, so they compact earlier. (#115)
+- The default max is 1.2 × the compact point (was 1.5 ×): `180k` at the new default (was `300k`). (#115)
+- A repo with `AOS_AUTO_COMPACT="on"` gets `"*": { "autoCompact": true }`. With the lower point and max, the hook
+  queues `/compact` much earlier than before (at `180k`, was `300k`). (#115)
+- New compact notices: a review read in its own thread that loads `pr-review-subagent` gets the `review-reader`
+  point (`150k`; it had none), and the security lead (`pr-security-review`) gets the `"*"` point. The review-read
+  brief now says to load the skill. (#115)
+
+### Interface
+
+- `config.json` `compaction` section (#115): keyed by role key, `"*"` fallback; keys `compactAt`, `compactMax`,
+  `autoCompact`. It merges key by key: built-in `"*"`, built-in role, repo `"*"`, repo role. No `config.local.json`
+  layer, not in the role hashes, `SCHEMA` stays 1 (an older tool ignores the key). The hook reads it at every stop.
+- Role keys `director` and `work-on-issue` (seats, #115). An older `lint` refuses a `config.json` that names them.
+- A catalog entry may carry `contextWindow`. A compact point at or above a role model's window is a `LINT|error|`
+  and a new `SETUP|compaction|note|<role>: <what>: fix config.json` line from `aos-setup.py check`. (#115)
+- `AOS_AUTO_COMPACT` is deprecated: it is the `"*"` default of `autoCompact` for this release only. (#115)
 
 ### Fixed
 

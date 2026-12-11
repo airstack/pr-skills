@@ -291,7 +291,7 @@ primary checkout's file. List values split on spaces: check and label names must
 | `AOS_TEST_USAGE_CMD` | optional: a command that reports the repo's test runs as `test-broker-usage/2` JSON (contract in "Give the repo its own scripts", #110); pr-session-analyze adds a usage section from it. For test-broker: `.agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs` (an old line with `--format aos-test-usage` still works). Empty: no section, and nothing runs |
 | `AOS_PROJECT` | optional: project board `<owner>/<number>`; `aos-project.py status` works without |
 | `AOS_EXPECT_CACHE_TTL` | optional: expected cache TTL, e.g. `main=1h sub=5m`; pr-session-analyze flags others |
-| `AOS_AUTO_COMPACT` | optional: `on` = seat hook queues `/compact` past `aos-compact-max`; default off |
+| `AOS_AUTO_COMPACT` | deprecated (#115), kept for one release: `on` or `off` is the `"*"` default of `autoCompact` in `config.json`'s `compaction` section. Set `autoCompact` per role there instead |
 | `AOS_APPROVAL_UNTIL` | optional, for `aos-models.py` (#90): how long an `approve --until` lasts when no time is given; default `24h` |
 | `AOS_MACHINE_STALE_DAYS` | optional, for `aos-setup.py check` (#90): the age in days after which `config.local.json` is stale; default `14` |
 | `AOS_QUOTA_RETRY` | optional, for `aos-models.py pick` (#90): when a route that failed on quota is offered again; default `24h` |
@@ -382,11 +382,31 @@ machine, pull, choose "Import from t3.json", and remove other run-on-create acti
 ## Set up the seat hook (optional)
 
 Per-role compaction for Claude Code under T3 (no-op without T3, and Claude Code only: in another harness, its
-runbook's `OP|compact` section says how to compact). Limits are role-skill frontmatter `metadata`:
-`aos-compact-at` (notice at end of turn; repeats every 50k more) and `aos-compact-max` (default 1.5×; notice at every
-stop). `AOS_AUTO_COMPACT="on"` queues `/compact aos-seat-hook: …` once per crossing of the max. When a fleet role
-skill loads through Claude Code's skill loader, the hook also names `scripts/aos-read-protocol.py <role>` once per session, and
-again after each compaction (#75).
+runbook's `OP|compact` section says how to compact). The limits are in the `compaction` section of
+`.aos-pr-skills/config/config.json` (#115), keyed by role key, with `"*"` as the fallback:
+
+```json
+"compaction": {
+  "*":           { "compactAt": "150k", "autoCompact": false },
+  "coordinator": { "autoCompact": true },
+  "implementer": { "autoCompact": true }
+}
+```
+
+- `compactAt`: a notice at the end of a turn past it. It repeats after min(50k, `compactMax` − `compactAt`) more.
+- `compactMax`: past it, a notice at every stop. Default 1.2 × `compactAt`.
+- `autoCompact`: `true` queues `/compact aos-seat-hook: …` once per crossing of the max. Default `false`.
+- Merge, key by key: built-in `"*"`, built-in role, the repo's `"*"`, the repo's role. Built-in: `"*"` `150k`,
+  `review-owner` `250k`, `review-reader` `150k`. There is no `config.local.json` layer. The section is not in the
+  role hashes, so a change needs no `/pr-setup-machine`. The hook reads it at every stop.
+- The hook finds a seat's role key from the role skill it loaded (`aos_models.py` `ROLES`). A review read in its own
+  thread gets the `review-reader` values only when it loads `pr-review-subagent` as a skill. A read started as a
+  harness subagent has no thread of its own: the hook skips it.
+- A catalog entry may carry `contextWindow`. A compact point at or above the window of a role's model is an error in
+  `aos-models.py lint` and a `SETUP|compaction|note|` line in `aos-setup.py check`.
+
+When a fleet role skill loads through Claude Code's skill loader, the hook also names
+`scripts/aos-read-protocol.py <role>` once per session, and again after each compaction (#75).
 
 Add to `.claude/settings.json` `hooks`, each running
 `"${CLAUDE_PROJECT_DIR:-.}/.agents/skills/pr-protocol/scripts/aos-seat-hook.py" <arg>`:
@@ -400,7 +420,7 @@ Add to `.claude/settings.json` `hooks`, each running
 | `SessionStart` | `"compact"` | `session-compact` | 5 |
 
 Records go under `<state>/fleet/seats/`. Remove older `prompt`, `record`, `subagent-stop` entries. Optional
-backstop in `env`, above every `aos-compact-max`: `"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000"`.
+backstop in `env`, above every `compactMax`: `"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000"`.
 
 ## Write the policy docs
 

@@ -16,6 +16,8 @@ first:
                                                          schema, or pr-skills newer than the file
   SETUP|degraded|note|<instance>/<model> <class> until <time>   mark-failed, or a disabled instance in use
   SETUP|unknown-model|note|<models>: ...                 config.json names a model in no catalog and on no instance
+  SETUP|compaction|note|<role>: <what>: fix config.json  a `compaction` value that does not parse, or a compact point
+                                                         at or above a role model's catalog `contextWindow` (#115)
 A stop state stops only a session the owner started: no `--launched-by`, and not a setup skill.
 Exit 0: go on. 1: stop (tell the owner what the line says). 2: usage.
 """

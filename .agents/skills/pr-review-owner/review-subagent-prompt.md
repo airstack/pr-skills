@@ -26,8 +26,8 @@ Start a read (`OP|start-read`):
   description: "Review PR [N] round [R]"
   route: [PICK — REQUIRED: the fields of one `PICK|` line from `pick review-reader --pr [N]`]
   prompt: |
-    You are pr-review-subagent. Read your skill first and follow it:
-    [SKILL_FILE]. One round, then return.
+    Use the pr-review-subagent skill: load it as a skill (if you cannot,
+    read [SKILL_FILE]), and follow it. One round, then return.
 
     BIND YOUR WORKTREE FIRST: `cd [REVIEWER_WORKTREE] && git fetch -q origin
     +pull/[N]/head && git checkout -q --detach [HEAD_SHA] && git rev-parse
@@ -69,8 +69,8 @@ Start a read (`OP|start-read`):
   description: "Cold read PR [N]"
   route: [PICK — REQUIRED: the fields of one `PICK|` line from `pick review-reader --pr [N]`]
   prompt: |
-    You are pr-review-subagent. Read your skill first and follow it:
-    [SKILL_FILE]. One round, then return.
+    Use the pr-review-subagent skill: load it as a skill (if you cannot,
+    read [SKILL_FILE]), and follow it. One round, then return.
 
     BIND YOUR WORKTREE FIRST: `cd [REVIEWER_WORKTREE] && git fetch -q origin
     +pull/[N]/head && git checkout -q --detach [HEAD_SHA] && git rev-parse
