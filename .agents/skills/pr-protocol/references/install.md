@@ -422,6 +422,25 @@ Add to `.claude/settings.json` `hooks`, each running
 Records go under `<state>/fleet/seats/`. Remove older `prompt`, `record`, `subagent-stop` entries. Optional
 backstop in `env`, above every `compactMax`: `"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000"`.
 
+## Give seats tools (optional)
+
+The runbook's `## TOOLS` section lists the tools seats use for a repeated task, so a task that takes several turns
+takes one call (#117). Each line: `TOOL|<name>|<use>|<command>`. The built-in tool is `read-files`
+(`.agents/skills/pr-protocol/tools/read-files.py`): several files, line ranges or regex matches in one call, with
+line numbers, under a 25k-character cap. Add the repo's own tools in `config.json`:
+
+```json
+"tools": {
+  "read-files": { "run": ".agents/skills/pr-protocol/tools/read-files.py --max-chars 20000",
+                  "use": "Read several files or line ranges in one call, with line numbers" },
+  "test-reds":  { "run": "scripts/fleet/test-reds.sh", "use": "List failing tests by class" }
+}
+```
+
+A repo entry replaces a built-in one whole; `null` turns one off. `run` is a command from the repo root, and a tool
+prints its full usage with `--help`. `aos-setup.py check` notes a repo tool whose `run` names no file. The key is
+top-level: an older checkout ignores it.
+
 ## Write the policy docs
 
 Policy docs hold the repo's choices; a policy rule replaces the skill default; a script refusal still wins.

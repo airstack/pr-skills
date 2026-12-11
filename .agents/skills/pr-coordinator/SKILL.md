@@ -19,6 +19,10 @@ read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-coordinator skill."
 
+**Turns** (#117). Batch independent reads in one turn: parallel tool calls, or one call that reads several files
+or ranges. Do not read a file again when it has not changed since your last compaction: keep what you need, or
+grep the one line. When a task repeats, use a tool from your runbook's TOOLS list.
+
 **Board mode.** Your launch names a lane and a board, or `board.py show` reports `live=yes`: **REQUIRED:**
 read `references/board-mode.md` before Setup, and follow it with this skill. No live director: follow "Finding the
 director" (`../pr-protocol/references/active-board.md`).

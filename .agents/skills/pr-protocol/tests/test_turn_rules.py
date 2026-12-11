@@ -103,3 +103,23 @@ def test_the_scripts_print_the_time_line():
     board = (SCRIPTS / "board.py").read_text(encoding="utf-8")
     for cmd in ("cmd_sweep", "cmd_inbox"):
         assert "time_line()" in board.split(f"def {cmd}(", 1)[1].split("\ndef ", 1)[0], cmd
+
+
+# --- #117: batch reads ---------------------------------------------------------------------------------------------
+
+BATCH_RULE = (
+    "Batch independent reads in one turn: parallel tool calls, or one call that reads several files or ranges. Do not "
+    "read a file again when it has not changed since your last compaction: keep what you need, or grep the one line. "
+    "When a task repeats, use a tool from your runbook's TOOLS list."
+)
+
+
+def test_every_role_skill_has_the_batching_rule_and_it_names_no_tool_or_path():
+    sys.path.insert(0, str(SCRIPTS))
+    import aos_models
+
+    skills = set(aos_models.SKILL_ROLES) | {"pr-review-subagent"}
+    assert len(skills) >= 10
+    for skill in sorted(skills):
+        assert BATCH_RULE in flat(SKILLS / skill / "SKILL.md"), skill
+    assert "read-files" not in BATCH_RULE and "/" not in BATCH_RULE

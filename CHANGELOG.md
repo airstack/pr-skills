@@ -41,6 +41,18 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 - An older checkout's `lint` refuses a `config.json` that names `security-reader`, `ruler`, `director` or
   `work-on-issue`, and an older `pick` prints a note for them. Expected while worktrees update; update a worktree
   before you lint in it. (#113, #119)
+- `config.json` `tools` section (#117): `{ <name>: { "run": <command from the repo root>, "use": <one line> } }`. A
+  repo entry replaces a built-in one; `null` turns one off. Top-level: an older checkout ignores it. Not in the role
+  hashes. `lint` checks its shape; `aos-setup.py check` gives `SETUP|tools|note|<tool>: no file <path>: …` for a
+  repo tool whose `run` names no file.
+- The runbook ends in a `## TOOLS` section: `TOOLS|Run `<command> --help` once before the first use of a tool.`, then
+  one `TOOL|<name>|<use>|<command>` line per tool. (#117)
+- `pr-protocol/tools/read-files.py` (built-in tool `read-files`): several files, line ranges (`path:N-M`, `path:N-`)
+  or regex matches (`path:/re/`, `-C N`) in one call, numbered as the Read tool numbers lines. A 25k-character cap
+  (`--max-chars`); a cut ends in `TRUNCATED|<path>|next=<spec>[|then=<specs>]`. `ERROR|<path>|…` for a missing or
+  binary file. Exit 0 printed (a cut too), 1 a spec failed, 2 usage. (#117)
+- Every role skill has a **Turns** rule: batch independent reads in one turn; do not read a file again when it has
+  not changed since the last compaction; use a TOOLS tool for a repeated task. (#117)
 
 ### Fixed
 

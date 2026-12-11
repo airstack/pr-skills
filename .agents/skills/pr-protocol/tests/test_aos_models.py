@@ -491,6 +491,28 @@ def test_lint_checks_the_compaction_section_and_the_context_window(fx, tmp_path)
     assert run(MODELS, root, state, "lint", str(path)).stdout.splitlines()[-1] == "LINT|ok"
 
 
+def test_lint_checks_the_tools_section(fx, tmp_path):
+    # #117: a top-level key; a repo entry replaces a built-in one, null turns it off.
+    root, state = fx
+    draft = json.loads(json.dumps(POLICY))
+    draft["tools"] = {"read-files": None, "Bad_Name": {"run": "x", "use": "y"}, "t2": {"run": "", "use": "a|b"},
+                      "t3": {"run": "x", "use": "y", "env": 1}, "t4": "x"}  # fmt: skip
+    path = tmp_path / "draft.json"
+    path.write_text(json.dumps(draft))
+    out = run(MODELS, root, state, "lint", str(path))
+    assert out.returncode == 1 and [ln for ln in out.stdout.splitlines() if ln.startswith("LINT|error|")] == [
+        "LINT|error|Bad_Name|a tool name is lower case letters, digits and dashes",
+        "LINT|error|t2|run must be a command",
+        "LINT|error|t2|use must be one line with no `|`",
+        "LINT|error|t3|unknown tool key env (known: run, use)",
+        "LINT|error|t4|a tool is an object, or null to turn a built-in one off",
+    ]
+    assert aos_models.tools(draft) == {"Bad_Name": {"run": "x", "use": "y"}, "t3": {"run": "x", "use": "y"}}
+    assert set(aos_models.tools(None)) == {"read-files"}
+    # tools is not in the role hash either.
+    assert all(aos_models.role_hash(POLICY, r) == aos_models.role_hash(draft, r) for r in aos_models.ROLES)
+
+
 def test_compaction_is_not_in_the_role_hash():
     # #115: a compaction change gives no SETUP|policy-changed.
     with_section = {**POLICY, "compaction": {"*": {"compactAt": "100k", "autoCompact": True}}}
@@ -540,6 +562,7 @@ EXPECT = {
     "stale": ["SETUP|stale|note|discovery older than 14 days: run /pr-setup-machine"],
     "degraded": [],
     "unknown-model": ["SETUP|unknown-model|note|nonesuch-model: add it to a catalog layer"],
+    "tools": ["SETUP|tools|note|test-reds: no file scripts/nope.sh: fix config.json tools"],
     "compaction": ["SETUP|compaction|note|merger: compactAt 150k is at or above the context window of "
                    "claude-sonnet-5-5 (100k): fix config.json"],
 }

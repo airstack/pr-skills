@@ -25,6 +25,10 @@ monitor. If it is older than the decision needs (a `--poll` tick with no change 
 
 **Announce at start:** "I'm using the pr-work-on-issue skill."
 
+**Turns** (#117). Batch independent reads in one turn: parallel tool calls, or one call that reads several files
+or ranges. Do not read a file again when it has not changed since your last compaction: keep what you need, or
+grep the one line. When a task repeats, use a tool from your runbook's TOOLS list.
+
 ## Ask first
 
 1. Pick the mode:

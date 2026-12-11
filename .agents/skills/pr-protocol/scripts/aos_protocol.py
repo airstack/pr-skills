@@ -105,8 +105,11 @@ def unsupported(section: str) -> bool:
     return section.lstrip().startswith("UNSUPPORTED")
 
 
-def runbook(skill: str, harness: str, t3: bool, protocol: Path = PROTOCOL) -> str | None:
+def runbook(
+    skill: str, harness: str, t3: bool, protocol: Path = PROTOCOL, tools: list[str] | None = None
+) -> str | None:
     """The runbook text for the role, ending in `RUNBOOK|end|<role>|<hash8>`; None when it is not a fleet role.
+    `tools`: the `TOOLS|` and `TOOL|` lines of the `## TOOLS` section, last (#117). The hash covers them.
 
     Stable bytes: the same pieces give the same text, with no time, session id or path in it."""
     name = _name(skill)
@@ -133,6 +136,8 @@ def runbook(skill: str, harness: str, t3: bool, protocol: Path = PROTOCOL) -> st
         if text.endswith(THEN_HARNESS):
             text = "\n\n".join([text.removesuffix(THEN_HARNESS).rstrip(), *found[1:2]])
         body += ["", f"## OP|{op}", "", text.replace(ROLE_SLOT, name)]
+    if tools:
+        body += ["", "## TOOLS", "", *tools]
     out = "\n".join(body).rstrip() + "\n"
     return f"{out}\nRUNBOOK|end|{name}|{digest(out)}\n"
 

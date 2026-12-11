@@ -21,6 +21,10 @@ read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-designer skill."
 
+**Turns** (#117). Batch independent reads in one turn: parallel tool calls, or one call that reads several files
+or ranges. Do not read a file again when it has not changed since your last compaction: keep what you need, or
+grep the one line. When a task repeats, use a tool from your runbook's TOOLS list.
+
 ## Before designing
 
 1. Mint the signature `<id>[pr-designer|<model>:<effort>]@<machine>`. Export it as `AOS_AGENT`, and
