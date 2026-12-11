@@ -55,6 +55,28 @@ def test_the_remote_script_is_executable_bash_that_parses():
     assert p.returncode == 0, p.stderr
 
 
+def test_the_remote_script_frees_disk_from_other_repos_before_it_gives_up(tmp_path):
+    """Below the free-disk floor, remote.sh removes OTHER repos' clones and prunes uv's cache, then exits 96."""
+    home, bin_dir, log = tmp_path / "home", tmp_path / "bin", tmp_path / "log"
+    repos = home / "cib" / "repos"
+    for name in ("me__app", "other__old"):
+        (repos / name / ".git").mkdir(parents=True)
+        (home / "cib" / "0" / name).mkdir(parents=True)
+    bin_dir.mkdir()
+    for name, body in {
+        "df": 'echo "Filesystem 1K-blocks Used Available Use% Mounted"; echo "fake 100 100 0 100% /"',
+        "uv": f'echo "uv $*" >> {log}',
+    }.items():
+        (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n")
+        (bin_dir / name).chmod(0o755)
+    env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(home), "CIB_REPO": "me/app", "CIB_SLOT": "1"}
+    p = subprocess.run(["bash", str(REMOTE), "abc123", "setup"], env=env, capture_output=True, text=True, timeout=30)
+    assert p.returncode == 96, p.stdout + p.stderr
+    assert not (repos / "other__old").exists() and not (home / "cib" / "0" / "other__old").exists()
+    assert (repos / "me__app").is_dir() and (home / "cib" / "0" / "me__app").is_dir()  # its own repo stays
+    assert "uv cache prune" in log.read_text()
+
+
 def _fakes(tmp_path: Path) -> tuple[Path, Path]:
     """A `test-broker` and a `uv` that log their args and the lease's variables, then exit 0."""
     bin_dir, log = tmp_path / "bin", tmp_path / "log"

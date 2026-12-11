@@ -38,9 +38,32 @@ phase() { echo "=== [$(($(date +%s) - T0))s] $*"; }
 mkdir -p "$CIB/repos" "$CIB/$SLOT"
 echo "$NAME" > "$CIB/$SLOT/current"
 
-# --- disk: the checkout is small, but uv's cache and the tests' temp repos need room
+# --- disk: the checkout is small, but uv's cache and the tests' temp repos need room. The box is shared with other
+# repos: below MIN_FREE_GB, remove the least recently used OTHER repos (not one a slot runs now), then prune uv's cache
+# (test-broker's contract and its example remote.sh)
 free_gb() { df -Pk "$HOME" | awk 'NR == 2 { print int($4 / 1048576) }'; }
-[ "$(free_gb)" -ge "$MIN_FREE_GB" ] || { echo "not enough disk: $(free_gb) GB free, $MIN_FREE_GB GB needed"; exit 96; }
+repo_busy() {
+  local d pg
+  for d in "$CIB"/[0-9]*; do
+    [ "$d" = "$CIB/$SLOT" ] && continue
+    [ "$(cat "$d/current" 2>/dev/null)" = "$1" ] || continue
+    pg=$(cat "$d/run.pid" 2>/dev/null)
+    [ -n "$pg" ] && kill -0 -- -"$pg" 2>/dev/null && return 0
+  done
+  return 1
+}
+if [ "$(free_gb)" -lt "$MIN_FREE_GB" ]; then
+  phase "disk: $(free_gb) GB free, below $MIN_FREE_GB GB: removing other repos"
+  for r in $(for d in "$CIB/repos"/*/; do [ -d "$d" ] || continue; r=$(basename "$d"); echo "$(stat -c %Y "$CIB/repos/$r.used" 2>/dev/null || echo 0) $r"; done | sort -n | awk '{ print $2 }'); do
+    [ "$r" = "$NAME" ] && continue
+    repo_busy "$r" && continue
+    echo "remove $r"
+    rm -rf "$CIB"/[0-9]*/"$r" "${CIB:?}/repos/$r" "$CIB/repos/$r.used"
+    [ "$(free_gb)" -ge "$MIN_FREE_GB" ] && break
+  done
+  [ "$(free_gb)" -ge "$MIN_FREE_GB" ] || uv cache prune >/dev/null 2>&1
+  [ "$(free_gb)" -ge "$MIN_FREE_GB" ] || { echo "not enough disk: $(free_gb) GB free, $MIN_FREE_GB GB needed"; exit 96; }
+fi
 
 # --- tools: git and uv; the box brings them (on the login shell's PATH)
 command -v git >/dev/null || { echo "git must be on the PATH"; exit 89; }
