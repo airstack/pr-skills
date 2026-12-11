@@ -88,10 +88,12 @@ def no_policy(tmp_path):
 
 
 def test_the_built_in_council_reads_on_every_top_model_without_t3(no_policy):
-    # Built-in council: @top, need all, effort high (#91). Grok Build's harness runs two top-tier models.
+    # Built-in council: @top, need all, effort medium (#91, #114). Grok Build's harness runs two top-tier models.
+    # Its Opus offers low and high only: the nearest effort, a tie to the higher, with a note.
     assert pick(no_policy, "council", harness="grok", t3=False) == [
-        "PICK|harness|kind=read|model=example-grok|effort=high|slug=example-grok-high",
+        "PICK|harness|kind=read|model=example-grok|effort=medium|slug=example-grok-medium",
         "PICK|harness|kind=read|model=claude-opus-5-5|effort=high|slug=opus-high",
+        "NOTE|council: effort medium → high on claude-opus-5-5",
     ]
 
 
@@ -101,14 +103,15 @@ def test_the_built_in_council_reads_on_every_top_model_under_t3(no_policy):
     picks = [ln for ln in lines if ln.startswith("PICK|")]
     assert [ln.split("|model=")[1].split("|")[0] for ln in picks] == ["example-grok", "claude-opus-5-5", "example-gemini"]
     assert all(ln.startswith("PICK|t3|kind=read|instance=grok|") for ln in picks), picks
-    assert "opt.reasoning_effort=high" in picks[2] and not any(ln.startswith("GAP|") for ln in lines)
+    assert "opt.reasoning_effort=medium" in picks[2] and not any(ln.startswith("GAP|") for ln in lines)
 
 
 def test_the_built_in_security_slices_read_on_every_top_model(no_policy):
     # A security review is never one model by default (#91): security-slice is built in like the council.
     assert pick(no_policy, "security-slice", harness="grok", t3=False) == [
-        "PICK|harness|kind=read|model=example-grok|effort=high|slug=example-grok-high",
+        "PICK|harness|kind=read|model=example-grok|effort=medium|slug=example-grok-medium",
         "PICK|harness|kind=read|model=claude-opus-5-5|effort=high|slug=opus-high",
+        "NOTE|security-slice: effort medium → high on claude-opus-5-5",
     ]
 
 
@@ -128,7 +131,8 @@ def test_no_config_and_a_security_gate_give_three_council_members(no_policy):
 
 
 def test_a_star_entry_still_sets_the_council_and_other_roles_keep_first(fx):
-    assert len(pick(fx, "council", harness="grok", t3=False)) == 2  # no "*" in the fixture: the built-in council
+    # No "*" in the fixture: the built-in council, two lines and the note for the Opus effort.
+    assert len([ln for ln in pick(fx, "council", harness="grok", t3=False) if ln.startswith("PICK|")]) == 2
     root, _ = fx
     set_policy(root, lambda p: p["roles"].update({"*": {"models": ["claude-opus-5-5"], "need": "first",
                                                          "effort": "high"}}))  # fmt: skip
@@ -334,13 +338,13 @@ def test_no_config_at_all_gives_a_need_all_read_every_home_top_model(tmp_path, r
     root = repo(tmp_path / "r")
     out = run(MODELS, root, tmp_path / "s", "pick", role, harness="claude", t3=t3)
     assert out.returncode == 0 and out.stdout.splitlines() == [
-        "PICK|harness|kind=read|model=claude-fable-5-2|effort=high|slug=claude-fable-5-2",
-        "PICK|harness|kind=read|model=claude-opus-5-5|effort=high|slug=claude-opus-5-5",
+        "PICK|harness|kind=read|model=claude-fable-5-2|effort=medium|slug=claude-fable-5-2",
+        "PICK|harness|kind=read|model=claude-opus-5-5|effort=medium|slug=claude-opus-5-5",
     ]
     # The own model, when the signature names it, is PICK|self; the others stay on the harness.
     out = run(MODELS, root, tmp_path / "s", "pick", role, harness="claude", t3=t3, agent=OWN_OPUS)
-    assert out.stdout.splitlines() == ["PICK|self|kind=read|effort=high",
-                                       "PICK|harness|kind=read|model=claude-fable-5-2|effort=high|slug=claude-fable-5-2"]
+    assert out.stdout.splitlines() == ["PICK|self|kind=read|effort=medium",
+                                       "PICK|harness|kind=read|model=claude-fable-5-2|effort=medium|slug=claude-fable-5-2"]
 
 
 @pytest.mark.parametrize("t3", [True, False], ids=["t3", "no-t3"])
