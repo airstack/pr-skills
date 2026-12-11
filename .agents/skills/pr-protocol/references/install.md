@@ -291,6 +291,7 @@ primary checkout's file. List values split on spaces: check and label names must
 | `AOS_TEST_USAGE_CMD` | optional: a command that reports the repo's test runs as `test-broker-usage/2` JSON (contract in "Give the repo its own scripts", #110); pr-session-analyze adds a usage section from it. For test-broker: `.agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs` (an old line with `--format aos-test-usage` still works). Empty: no section, and nothing runs |
 | `AOS_PROJECT` | optional: project board `<owner>/<number>`; `aos-project.py status` works without |
 | `AOS_EXPECT_CACHE_TTL` | optional: expected cache TTL, e.g. `main=1h sub=5m`; pr-session-analyze flags others |
+| `AOS_DIGEST_STANDING_RULE` | optional: a regex for the repo's standing rule paragraph; pr-session-analyze shows the share of sent messages that repeat it (#120). Empty: `unset` |
 | `AOS_AUTO_COMPACT` | deprecated (#115), kept for one release: `on` or `off` is the `"*"` default of `autoCompact` in `config.json`'s `compaction` section. Set `autoCompact` per role there instead |
 | `AOS_APPROVAL_UNTIL` | optional, for `aos-models.py` (#90): how long an `approve --until` lasts when no time is given; default `24h` |
 | `AOS_MACHINE_STALE_DAYS` | optional, for `aos-setup.py check` (#90): the age in days after which `config.local.json` is stale; default `14` |

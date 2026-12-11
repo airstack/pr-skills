@@ -22,6 +22,12 @@ are found), with each session's subagents, and prints a Markdown digest:
   failing tool call grouped by command;
 - the repo files read most (docs, skills, references), and re-reads;
 - T3 messages by mode;
+- turn waste (#120), per role and per seat: tool calls per turn, turns and tokens past the compact point (the seat
+  record's values, else the current config), repeated reads, messages per seat-hour and the share that repeat
+  `AOS_DIGEST_STANDING_RULE`, shell commands that start with `export AOS_`, wakes per seat-hour and turns per wake
+  by source (message, child notice, background task, other), and the cost split;
+- deviations (#125): `pick --use` records from the pick log, and seats whose model or effort differ from the line
+  `pick` printed for them with no record;
 - with `AOS_TEST_USAGE_CMD` set, the repo's test-run usage
   (`test-broker-usage/2`, #110): remote, this machine or advised, runs per
   provider, CPU minutes, busy hours, billed units against each provider's
@@ -61,6 +67,8 @@ import aos_seats as seats  # noqa: E402
 import aos_env  # noqa: E402
 import aos_transcripts as tx  # noqa: E402
 import aos_runtime  # noqa: E402
+import aos_models  # noqa: E402
+import aos_picks  # noqa: E402
 
 sys.path.insert(0, str(HERE))
 import run_usage  # noqa: E402
@@ -151,7 +159,7 @@ def weighted(usage: Counter, w: dict[str, float]) -> float:
 
 
 def scan(args) -> dict | None:
-    path, since, until, root, heavy, wt = args
+    path, since, until, root, heavy, wt, standing = args
     st = tx.read_stats(Path(path), since, until)
     role = st.role()
     subs = []
@@ -162,18 +170,22 @@ def scan(args) -> dict | None:
         meta = tx.read_meta(sp)
         # A subagent with no meta is still a subagent (pr-report reads it the same way).
         s.agent_type, s.description = meta.get("agentType") or "subagent", meta.get("description", "")
-        subs.append(pack(s, root, heavy, wt, s.role(role)))
+        subs.append(pack(s, root, heavy, wt, s.role(role), standing))
     if not st.turns and not subs:
         return None
-    rec = pack(st, root, heavy, wt, role)
+    rec = pack(st, root, heavy, wt, role, standing)
     rec["subagents"] = subs
     return rec
 
 
-def pack(st: tx.Stats, root: Path, heavy: list[str], wt: str = ".claude/worktrees", role: str = "") -> dict:
+def pack(st: tx.Stats, root: Path, heavy: list[str], wt: str = ".claude/worktrees", role: str = "",
+         standing: str = "") -> dict:  # fmt: skip
     reads = Counter()
     for p, n in st.reads.items():
         reads[tx.repo_rel(p, root, wt)] += n
+    calls = Counter(str(min(c, 3)) for _, _, _, c, _ in st.turn_log)
+    wake_turns = Counter(src for *_, src in st.turn_log)
+    rx = re.compile(standing) if standing else None
     return {
         "session": st.session,
         "path": st.path,
@@ -208,6 +220,16 @@ def pack(st: tx.Stats, root: Path, heavy: list[str], wt: str = ".claude/worktree
         "peak_context": st.peak_context,
         "t3_sends": dict(st.t3_sends),
         "ttl": dict(st.ttl),
+        # Turn waste (#120).
+        "calls_per_turn": dict(calls),  # "0", "1", "2", "3" (3 or more)
+        "turn_ctx": [[ctx, tok] for _, ctx, tok, _, _ in st.turn_log],
+        "wakes": dict(st.wakes),
+        "wake_turns": dict(wake_turns),
+        "sent": len(st.sent),
+        "standing": sum(1 for m in st.sent if rx and rx.search(m)),
+        "exports": st.exports,
+        "bash_calls": st.tools.get("Bash", 0),
+        "repeat_reads": {p: n - 2 for p, n in reads.items() if n >= 3},
     }
 
 
@@ -253,6 +275,199 @@ def seat_bars(recs: list[dict], expect: dict[str, str]) -> list[str]:
     return out
 
 
+def pct(n: float, d: float) -> str:
+    return f"{n / d:.0%}" if d else "-"
+
+
+def seat_limits(r: dict, root: Path, seats_dir: Path | None) -> tuple[int, int, str] | None:
+    """(compactAt, compactMax, source) for a session (#120): its seat record when the record has them (the values at
+    that time), else the current config ("config"); None for a session with no role key."""
+    if seats_dir is not None:
+        try:
+            rec = json.loads((seats_dir / f"{r['session']}.json").read_text(encoding="utf-8"))
+            if rec.get("compactAt"):
+                at = int(rec["compactAt"])
+                return at, int(rec.get("maxAt") or at * aos_models.COMPACT_MAX_FACTOR), "record"
+        except (OSError, ValueError, TypeError):
+            pass
+    got = seats.compact_points(r["role"], root)
+    return (got[0], got[1], "config") if got else None
+
+
+def turn_waste(recs: list[dict], root: Path, w: dict[str, float], top: int, standing: str,
+               seats_dir: Path | None = None) -> list[str]:  # fmt: skip
+    """The turn waste batch 1 targets (#120), per role and per seat: calls per turn, turns past the compact point,
+    repeated reads, messages, exports, wakes and the cost split. Top-level sessions only: a subagent has no wake,
+    and the seat hook skips it."""
+    by: dict[str, list[dict]] = defaultdict(list)
+    for r in recs:
+        by[r["role"]].append(r)
+    order = sorted(by, key=lambda k: -sum(weighted(Counter(r["usage"]), w) for r in by[k]))
+    out = ["", "## Turn waste (#120)", "",
+           "Top-level sessions. A turn is one model reply; its calls are the tool calls in it. A wake is the run of "
+           "turns after a message, a child's or a background task's notice, or another start.", ""]  # fmt: skip
+    rows = []
+    for k in order:
+        rs = by[k]
+        calls = Counter()
+        for r in rs:
+            calls.update(r.get("calls_per_turn") or {})
+        turns = sum(calls.values())
+        wakes = sum(sum((r.get("wakes") or {}).values()) for r in rs)
+        hrs = sum(r["wall_s"] for r in rs) / 3600
+        rows.append([k, len(rs), turns, pct(calls["0"], turns), pct(calls["1"], turns), pct(calls["2"], turns),
+                     pct(calls["3"], turns), f"{wakes / hrs:.1f}" if hrs else "-",
+                     f"{turns / wakes:.1f}" if wakes else "-"])  # fmt: skip
+    out += ["Calls per turn, and wakes:", ""]
+    out += table(["role", "seats", "turns", "0 calls", "1 call", "2 calls", "3+ calls", "wakes/seat-h",
+                  "turns/wake"], rows)  # fmt: skip
+
+    rows = []
+    for k in order:
+        src = Counter()
+        n_t = n_tok = at_t = at_tok = mx_t = mx_tok = 0
+        ats = set()
+        for r in by[k]:
+            lim = seat_limits(r, root, seats_dir)
+            if not lim:
+                continue
+            at, mx, s = lim
+            src[s] += 1
+            ats.add((at, mx))
+            for ctx, tok in r.get("turn_ctx") or []:
+                n_t, n_tok = n_t + 1, n_tok + tok
+                if ctx >= at:
+                    at_t, at_tok = at_t + 1, at_tok + tok
+                if ctx >= mx:
+                    mx_t, mx_tok = mx_t + 1, mx_tok + tok
+        if not n_t:
+            continue
+        point = ", ".join(f"{fmt_n(a)}/{fmt_n(m)}" for a, m in sorted(ats)) if len(ats) <= 2 else "several"
+        rows.append([k, point, "+".join(f"{s} {n}" for s, n in src.most_common()), pct(at_t, n_t), pct(at_tok, n_tok),
+                     pct(mx_t, n_t), pct(mx_tok, n_tok)])  # fmt: skip
+    out += ["", "Past the compact point (each seat's record, when it has the values it ran with; else the current "
+            "config.json `compaction`, marked config):", ""]  # fmt: skip
+    out += table(["role", "compactAt/Max", "source", "turns past at", "tokens past at", "turns past max",
+                  "tokens past max"], rows) if rows else ["none"]  # fmt: skip
+
+    rows = []
+    rep_paths = Counter()
+    for k in order:
+        rs = by[k]
+        sent = sum(r.get("sent", 0) for r in rs)
+        stand = sum(r.get("standing", 0) for r in rs)
+        bash = sum(r.get("bash_calls", 0) for r in rs)
+        exports = sum(r.get("exports", 0) for r in rs)
+        reads = sum(sum(r["reads"].values()) for r in rs)
+        rep = sum(sum((r.get("repeat_reads") or {}).values()) for r in rs)
+        for r in rs:
+            rep_paths.update(r.get("repeat_reads") or {})
+        hrs = sum(r["wall_s"] for r in rs) / 3600
+        rows.append([k, sent, f"{sent / hrs:.1f}" if hrs else "-", pct(stand, sent) if standing else "unset",
+                     pct(exports, bash), rep, pct(rep, reads)])  # fmt: skip
+    out += ["", "Messages, commands and reads (repeated: the 3rd and later read of a path by one seat; standing rule: "
+            "`AOS_DIGEST_STANDING_RULE`):", ""]  # fmt: skip
+    out += table(["role", "sent", "sent/seat-h", "standing rule", "export AOS_", "repeated reads", "of reads"], rows)
+    if rep_paths:
+        out += ["", "Repeated reads, top paths: "
+                + "; ".join(f"{p} {n}" for p, n in rep_paths.most_common(min(top, 10)))]  # fmt: skip
+
+    rows = []
+    for k in order:
+        wk, wt = Counter(), Counter()
+        for r in by[k]:
+            wk.update(r.get("wakes") or {})
+            wt.update(r.get("wake_turns") or {})
+        if not wk:
+            continue
+        rows.append([k] + [f"{wk[s]} ({wt[s] / wk[s]:.1f})" if wk[s] else "0"
+                           for s in ("message", "child", "background", "other")])  # fmt: skip
+    out += ["", "Wakes by source (turns per wake):", ""]
+    out += table(["role", "message", "child notice", "background task", "other"], rows) if rows else ["none"]
+
+    rows = []
+    for k in order:
+        u = Counter()
+        for r in by[k]:
+            u.update(r["usage"])
+        tot = weighted(u, w)
+        part = {f: u[FIELD_OF[f]] * w.get(f, 0) for f in FIELD_OF}
+        rows.append([k] + [pct(part[f], tot) for f in ("cache_read", "cache_write", "output", "input")])
+    out += ["", "Cost split (weighted):", ""]
+    out += table(["role", "cache read", "cache write", "output", "input"], rows)
+
+    seats_rows = []
+    for r in sorted(recs, key=lambda r: -weighted(Counter(r["usage"]), w))[:top]:
+        calls = Counter(r.get("calls_per_turn") or {})
+        turns = sum(calls.values())
+        lim = seat_limits(r, root, seats_dir)
+        tok = sum(t for _, t in r.get("turn_ctx") or [])
+        past = sum(t for c, t in r.get("turn_ctx") or [] if lim and c >= lim[0])
+        wakes = sum((r.get("wakes") or {}).values())
+        seats_rows.append([(r["title"] or "")[:40].replace("|", "/") or "-", r["session"][:8], r["role"], turns,
+                           pct(calls["1"], turns), pct(past, tok) if lim else "-",
+                           sum((r.get("repeat_reads") or {}).values()), r.get("sent", 0), r.get("exports", 0),
+                           f"{turns / wakes:.1f}" if wakes else "-"])  # fmt: skip
+    out += ["", "Per seat (the most expensive):", ""]
+    out += table(["session", "id", "role", "turns", "1 call", "tokens past at", "repeated reads", "sent",
+                  "export AOS_", "turns/wake"], seats_rows, ":---|:---|:---|---:|---:|---:|---:|---:|---:|---:")  # fmt: skip
+    return out
+
+
+def deviations(recs: list[dict], root: Path, since, until) -> list[str]:
+    """The Deviations table (#125): recorded deviations from the pick log, and seats whose model or effort differ from
+    the line `pick` printed for them with no record."""
+    log = [r for r in aos_picks.read_log(root) if aos_picks.at_of(r) and since <= aos_picks.at_of(r) < until]
+    everyone = [r for r in recs] + [s for r in recs for s in r["subagents"]]
+
+    def first(r):
+        return tx.parse_ts(r["first"]) if r.get("first") else None
+
+    def main_model(r):
+        return max(r["models"], key=r["models"].get) if r["models"] else ""
+
+    def main_effort(r):
+        return max(r["efforts"], key=r["efforts"].get) if r["efforts"] else ""
+
+    def tokens(r):
+        return sum(r["usage"].get(k, 0) for k in tx.USAGE)
+
+    matched: dict[int, dict] = {}
+    unrecorded = []
+    for s in everyone:
+        f = first(s)
+        if f is None:
+            continue
+        rec = aos_picks.pick_for(log, s["role"], f)
+        if rec is None:
+            continue
+        if rec.get("kind") == "deviation":
+            matched.setdefault(id(rec), s)
+            continue
+        models, effort = aos_picks.printed(rec)
+        ran, ran_e = main_model(s), main_effort(s)
+        if (models and not any(aos_picks.same_model(m, ran) for m in models)) or (effort and ran_e and effort != ran_e):
+            unrecorded.append([s["role"], rec.get("pr") or "-", f"{'+'.join(models) or '-'}:{effort or '-'}",
+                               f"{ran or '-'}:{ran_e or '-'}", s["session"][:8], fmt_n(tokens(s))])  # fmt: skip
+    out = ["", "## Deviations (#125)", ""]
+    devs = [r for r in log if r.get("kind") == "deviation"]
+    rows = []
+    for rec in devs:
+        s = matched.get(id(rec))
+        src = rec.get("source", "?") + (f" from {rec['from']}" if rec.get("from") not in (None, "", "-") else "")
+        src = src.replace("|", "/")
+        rows.append([rec.get("role"), rec.get("pr") or "-", f"{rec.get('default')} → {rec.get('used')}", src,
+                     str(rec.get("why") or "")[:60].replace("|", "/"), fmt_n(tokens(s)) if s else "-"])  # fmt: skip
+    out += [f"Recorded: {len(devs)} (`pick --use`, the pick log):", ""]
+    out += table(["role", "PR", "default → used", "source", "why", "seat tokens"], rows,
+                 ":---|:---|:---|:---|:---|---:") if rows else ["none"]  # fmt: skip
+    out += ["", f"Unrecorded: {len(unrecorded)} (a seat whose model or effort differs from the line `pick` printed "
+            "for it, with no deviation record):", ""]  # fmt: skip
+    out += table(["role", "PR", "pick printed", "ran", "id", "tokens"], unrecorded,
+                 ":---|:---|:---|:---|:---|---:") if unrecorded else ["none"]  # fmt: skip
+    return out
+
+
 def fmt_n(n: float) -> str:
     n = float(n)
     for unit, size in (("G", 1e9), ("M", 1e6), ("k", 1e3)):
@@ -290,7 +505,7 @@ def skillless_suites(recs: list[dict], total: int, w: dict[str, float], top: int
 
 
 def digest(recs: list[dict], since, until, root: Path, w: dict[str, float], top: int,
-           expect: dict[str, str] | None = None) -> list[str]:  # fmt: skip
+           expect: dict[str, str] | None = None, standing: str = "", seats_dir: Path | None = None) -> list[str]:  # fmt: skip
     everyone = [r for r in recs] + [s for r in recs for s in r["subagents"]]
     tot = Counter()
     for r in everyone:
@@ -356,6 +571,8 @@ def digest(recs: list[dict], since, until, root: Path, w: dict[str, float], top:
                      len(r["compactions"]), len(r["rebuilds"]), f"{r['cache_hit']:.0%}"])  # fmt: skip
     lines += [""] + table(["session", "role", "id", "peak ctx", "compactions", "rebuilds", "cache hit"], rows)
     lines += seat_bars(recs, expect or {})
+    lines += turn_waste(recs, root, w, top, standing, seats_dir)
+    lines += deviations(recs, root, since, until)
 
     lines += ["", "## Most expensive sessions", ""]
     rows = []
@@ -495,15 +712,23 @@ def main() -> int:
     if not dirs:
         print(f"analyze_fleet.py: no transcript directory for {root} under {tx.projects_dir()}", file=sys.stderr)
         return 1
+    standing = conf.get("AOS_DIGEST_STANDING_RULE", "")
+    try:
+        re.compile(standing)
+    except re.error as e:
+        print(f"analyze_fleet.py: AOS_DIGEST_STANDING_RULE is not a regex: {e}", file=sys.stderr)
+        return 2
     files = [str(f) for d in dirs for f in d.glob("*.jsonl") if fresh(f, since.timestamp())]
     with ProcessPoolExecutor(max_workers=a.jobs) as pool:
-        recs = [r for r in pool.map(scan, [(f, since, until, root, heavy, wt) for f in files], chunksize=4) if r]
+        recs = [r for r in pool.map(scan, [(f, since, until, root, heavy, wt, standing) for f in files], chunksize=4)
+                if r]  # fmt: skip
     if not recs:
         print(f"analyze_fleet.py: {len(files)} transcript(s) in {len(dirs)} dir(s), none with a turn in the window")
         return 1
     meta = f"---\nkind: analyze\nrepo: {root.name}\nsince: {since:%Y-%m-%dT%H:%MZ}\nuntil: {until:%Y-%m-%dT%H:%MZ}\n---\n\n"
     expect = seats.expected_ttl(conf)
-    body = digest(recs, since, until, root, w, a.top, expect) + run_usage.section(
+    seats_dir = aos_env.aos_dir(root) / "fleet" / "seats"
+    body = digest(recs, since, until, root, w, a.top, expect, standing, seats_dir) + run_usage.section(
         conf, root, since, until, recs, a.top, table
     )
     text = meta + "\n".join(body) + "\n"
