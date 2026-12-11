@@ -53,7 +53,7 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
   `work-on-issue`, `ruler` (seats);
   `review-reader`, `security-reader`, `security-slice`, `council`, `reader` (reads). `"*"` sets every role with no
   entry. `security-reader` is a security review read (per-PR security reads, the arc security round), so a repo can
-  give it a higher effort than `review-reader` (#113); with no entry it takes `"*"`, not `review-reader`. `ruler` is
+  give it a higher effort than `review-reader` (#113); with no entry it takes `review-reader`'s entry, else `"*"`. `ruler` is
   a seat that rules on asks from other seats (#119).
 - `models`: the models the team accepts, in order. `@top` is the top-tier models the seat's own harness can run.
 - `need`: `first` (the first model this machine can run) or `all` (every model runs; reads only).
