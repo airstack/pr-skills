@@ -127,6 +127,7 @@ state file per monitor), still without `date`.
 | `NOSTART` | the draft has only its opener commit after 45 minutes. Read the seat's thread once (`OP\|message-seat`, "Read a seat"). Never started, or dead: stop it, then "Re-dispatch" below. Working unpushed: tell it to push (pr-implementer, Build step 4) |
 | `QUIET` / `WIP` | nothing |
 | `PRIMARY\|DIRTY` or `PRIMARY\|NODE_MODULES` (a line, not a PR flag) | tell the director once (no director: the owner), with the line. Never clean it (pr-protocol, "The primary checkout"). `PRIMARY\|CLEAN` ends it |
+| `SKILLS\|stale\|<tree>` (a line) | the seat in that worktree runs an old seat hook (#149). Tell it to merge main. No seat there: none |
 | `WATCH-ERROR primary-dirty-failed` (a line; the sweep runs on) | the primary checkout's read failed. Run `../pr-protocol/scripts/primary-dirty.sh` once by hand. It answers (`PRIMARY\|DIRTY` or `PRIMARY\|NODE_MODULES` lines, or none): carry on. Still failing: say so, with its exit code and output, in your next `lane-report` (no board: tell the owner once) |
 
 **Reports that are dispatches.**

@@ -15,9 +15,35 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 - `pr-implementer` no longer has the spec sweep or the build steering: no `grep -rl` over the specs, no
   domain-doc pointer, no test-tier line, no claim-check subagent, no "Turns" paragraph. The PR and its brief
   name the design. The coordinator's implementer brief gets a `Design:` line. (#147)
+- The director no longer starts a fresh session at rotation: it compacts (`pr-director/references/seats.md`,
+  "Rotation"). T3 sends thread messages only to the thread's own session, so a second session got none. (#140)
+- A manual `/compact` less than 10 minutes after a compaction, on a context below `compactAt`, is blocked by the
+  `PreCompact` hook. `AOS_COMPACT_GUARD=off` turns the block off. An automatic compaction is never blocked. (#150)
+- While the hook's own `/compact` waits (up to 15 minutes), a stop past the max gets "still queued … Do not send
+  another" in place of "Compact now". (#150)
+
+### Interface
+
+- `aos-seat-hook.py [--harness <h>] <event>`: the core is `aos_hook.py`, the Claude Code adapter is
+  `aos_hook_claude.py`, and the seat record code is `aos_seatrec.py` (standard library only). New events
+  `post-compact` (`session-compact` stays as its alias), `tool-batch` and `tool` (they do nothing until #148). (#150)
+- Seat records: `pid` and `pidStart` (the harness process; Linux only for now, #153), `lastCompactAt`,
+  `autoQueuedAt`. (#140, #150)
+- `config.local.json`: `seatHook` (`{"run": "newest"|"primary"|"tree"|<path>}`) picks which copy of the hook runs.
+  Env: `AOS_SEAT_HOOK_LOCAL`, `AOS_COMPACT_GUARD`. (#149, #150)
+- `board.py sweep`: `SEAT|duplicate|thread=…|role=…|sessions=a,b[|unverified]`. `pr-sweep.sh`:
+  `SKILLS|stale|<tree>|tree=<tag>|primary=<tag>`. `aos_seatrec.py stale-trees`. (#140, #149)
+- `scripts/hook-bench.py` (this repo only): the median time of each hook event. (#150)
 
 ### Fixed
 
+- The seat hook no longer gives a second `/compact` while its own waits in the thread, and no longer starts
+  `aos-workspace.sh` on each event. `pre-compact` takes about half the time it took. (#150)
+- A worktree runs the newer of its own and the primary checkout's copy of the hook. Notices name the worktree's own
+  `aos-read-protocol.py`. (#149)
+- The hook queues no `/compact` when another live session names the same thread. (#140)
+- The seat record lock works on Windows (`msvcrt`); it was POSIX-only. (#150)
+- Digest: a session that fits no pick record no longer takes that record from a later session that fits it. (#143)
 - Digest Deviations table: each session is paired with the pick record that fits the model and effort it ran, not
   with the newest pick for its skill. A review owner's `review-reader` and `security-reader` picks no longer give a
   false unrecorded row. A deviation record fits on its `used` route. (#143)

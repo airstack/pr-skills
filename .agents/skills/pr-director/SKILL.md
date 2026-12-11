@@ -42,7 +42,7 @@ the action and appends the line), or as a parallel call in the same turn. Never 
   state file's `thread:` is your thread id and you cannot see your own Setup or Resume output: run
   **Resume**. A compaction keeps the session id, so the `session:` check below misses it. After a compaction
   the harness keeps the skill text in context: do not load the skill again with your skill loader; run Resume from the text you
-  have. A fresh session (`freshSession: true`, or a new session) still loads the skill once.
+  have. A new session still loads the skill once.
 - No state file, and no claim from this thread on the board: **Setup**.
 - No state file, but a claim from this thread stands: rebuild the state file with a new signature and run
   **Resume** from step 2.
@@ -117,7 +117,10 @@ the owner says so.
 2. Run `board.py show --plan`. Keep its Plan text to edit.
 3. Read your own thread's messages after `owner-seen:` (`OP|message-seat`). Act on each owner message the Plan
    does not quote yet (Owner message).
-4. Write `session:` = your session id in the state file.
+4. `session:` names another session: run `board.py sweep` and look for a `SEAT|duplicate` line with your thread
+   (#140). With no `|unverified`: tell the owner which sessions share the thread, and stop here: arm nothing until
+   one remains. With `|unverified`: tell the owner, and go on. Then write `session:` = your session id in the
+   state file.
 5. No `switch:`, or a `Board tick` task still on: run `references/seats.md`, "The dead-man's switch", steps
    1 to 3.
 6. `paused: yes`: stop, and tell the owner you are paused.
@@ -128,10 +131,10 @@ the owner says so.
 
 - A wake reads no file whole. A read of more than a few thousand tokens goes to a reader.
 - On a large-context seat notice, at the end of a wake: write the state file, then do `OP|compact` (pr-protocol
-  SKILL.md, "Compaction"). At the daily rotation, start a fresh session instead
-  (`references/seats.md`, "A fresh session"). You never compact a seat.
+  SKILL.md, "Compaction"). At the daily rotation, do `references/seats.md`, "Rotation", which ends with
+  `OP|compact`. You keep one session (#140). You never compact a seat.
 - **Subagents first.** Do not compact or rotate while a reader or council subagent runs. A subagent belongs to
-  your session: a compaction loses its context, and a rotation loses the subagent. Wait for each to answer and
+  your session: a compaction loses its context. Wait for each to answer and
   act on its answer, then write the state file, then compact or rotate. A designer is a thread of its own: it
   survives both, and the state file keeps its ids.
 

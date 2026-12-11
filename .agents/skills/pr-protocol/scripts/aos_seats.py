@@ -43,29 +43,37 @@ CLI (exit 0 = done, 1 = no record or refused, 2 = usage or a broken read):
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
-import time
-from contextlib import contextmanager
-from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import aos_env  # noqa: E402
-import aos_models  # noqa: E402
 import aos_runtime  # noqa: E402
+import aos_seatrec  # noqa: E402
 
-VERSION = 1
-TAIL_BYTES = 256 * 1024
+# The record code lives in aos_seatrec (standard library only, #150); these names stay aos_seats' own. aos_models
+# loads inside the functions that need it, so the hook's fast events never load it.
+from aos_seatrec import (  # noqa: E402, F401
+    MAX_FACTOR,
+    PRUNE_DAYS,
+    TAIL_BYTES,
+    VERSION,
+    _ctx,
+    context_size,
+    load,
+    locked,
+    prune,
+    record_path,
+    save,
+)
+
 RENUDGE_TOKENS = 50_000
-MAX_FACTOR = aos_models.COMPACT_MAX_FACTOR  # a record from an older hook with no max
-PRUNE_DAYS = 7
 # Skills that a role seat loads beside its role: never a role themselves.
 NOT_ROLES = {"pr-protocol", "pr-session-report", "pr-status"}
 
@@ -83,7 +91,10 @@ def expected_ttl(cfg: dict[str, str]) -> dict[str, str]:
     return dict(kv.split("=", 1) for kv in cfg.get("AOS_EXPECT_CACHE_TTL", "").split() if "=" in kv)
 
 
-tokens = aos_models.tokens
+def tokens(value):
+    import aos_models
+
+    return aos_models.tokens(value)
 
 
 def auto_compact(cfg: dict[str, str]) -> bool | None:
@@ -94,12 +105,16 @@ def auto_compact(cfg: dict[str, str]) -> bool | None:
 
 def role_key(skill: str) -> str:
     """The role key of a role skill (`pr-coordinator`, `/pr-coordinator`, `plugin:pr-coordinator`); "" for any other."""
+    import aos_models
+
     name = skill.split(":")[-1].strip().lstrip("/")
     return "" if name in NOT_ROLES else aos_models.SKILL_ROLES.get(name, "")
 
 
 def policy(base: Path | None = None) -> dict | None:
     """config.json of the primary checkout of `base`; None when missing or broken (the built-in values apply)."""
+    import aos_models
+
     try:
         data = aos_models.read_json(aos_models.config_path(base))
     except aos_models.Bad:
@@ -109,6 +124,8 @@ def policy(base: Path | None = None) -> dict | None:
 
 def compaction_for(skill: str, base: Path | None = None) -> dict | None:
     """A role skill's merged compaction values (aos_models.compaction); None when the skill is no role."""
+    import aos_models
+
     key = role_key(skill)
     if not key:
         return None
@@ -121,48 +138,7 @@ def compact_points(skill: str, base: Path | None = None) -> tuple[int, int] | No
     return (c["compactAt"], c["compactMax"]) if c else None
 
 
-# --- transcripts ----------------------------------------------------------
-
-
-def _ctx(usage: dict) -> int:
-    return sum(usage.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
-
-
-def context_size(transcript: Path, tail: int = TAIL_BYTES) -> int | None:
-    """The context size at the session's last main-thread turn; None when the tail holds no turn.
-
-    A compaction after the last turn resets it to the compaction's postTokens.
-    """
-    try:
-        with transcript.open("rb") as f:
-            f.seek(0, os.SEEK_END)
-            size = f.tell()
-            f.seek(max(0, size - tail))
-            data = f.read()
-    except OSError:
-        return None
-    lines = data.split(b"\n")
-    if size > tail:
-        lines = lines[1:]  # the first line is cut
-    for raw in reversed(lines):
-        if not raw.strip():
-            continue
-        try:
-            e = json.loads(raw)
-        except ValueError:
-            continue
-        if e.get("type") == "system" and e.get("subtype") == "compact_boundary":
-            return (e.get("compactMetadata") or {}).get("postTokens") or 0
-        if e.get("type") == "assistant" and not e.get("isSidechain"):
-            msg = e.get("message") or {}
-            # An interrupt or an API error writes a `<synthetic>` turn with all-zero usage: not a size.
-            size = _ctx(msg.get("usage") or {})
-            if size and msg.get("model") != "<synthetic>":
-                return size
-    return None
-
-
-# --- records --------------------------------------------------------------
+# --- records (aos_seatrec has the rest) ------------------------------------
 
 
 def seats_dir() -> Path:
@@ -176,48 +152,6 @@ def seats_dir() -> Path:
         d = Path(fleet.stdout.strip()) / "seats"
     d.mkdir(parents=True, exist_ok=True)
     return d
-
-
-def record_path(session: str, d: Path | None = None) -> Path:
-    if not re.fullmatch(r"[\w-]+", session):
-        raise ValueError(f"not a session id: {session!r}")
-    return (d or seats_dir()) / f"{session}.json"
-
-
-def load(path: Path) -> dict:
-    try:
-        rec = json.loads(path.read_text(encoding="utf-8"))
-        return rec if isinstance(rec, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def save(path: Path, rec: dict) -> None:
-    rec["v"] = VERSION
-    rec["updated"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    tmp = path.with_suffix(f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(rec, sort_keys=True), encoding="utf-8")
-    tmp.replace(path)
-
-
-@contextmanager
-def locked(path: Path, timeout: float = 2.0):
-    """Hold the record's lock for one read-modify-write. Gives up after `timeout` (the hook fails open)."""
-    lock = path.with_suffix(".lock")
-    fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o644)
-    try:
-        deadline = time.monotonic() + timeout
-        while True:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if time.monotonic() > deadline:
-                    raise TimeoutError(f"lock busy: {lock}") from None
-                time.sleep(0.02)
-        yield
-    finally:
-        os.close(fd)
 
 
 # --- the nudge ------------------------------------------------------------
@@ -253,11 +187,15 @@ def compact_command(rec: dict, ctx: int) -> str:
             "Keep the role, every PR, issue and T3 thread id, the handoff path and the next step.")  # fmt: skip
 
 
-def nudge_text(rec: dict, ctx: int, level: str, queued: bool = False) -> str:
-    """The notice. It carries the whole method: the skill's own steps may be gone from the context."""
+def nudge_text(rec: dict, ctx: int, level: str, queued: bool = False, waiting: bool = False) -> str:
+    """The notice. It carries the whole method: the skill's own steps may be gone from the context. `waiting`: the
+    hook's own `/compact` is still queued (#150), so the seat must not send a second one."""
     role, thread = rec.get("role") or "this seat", rec["thread"]
     first = (rec.get("nudged") or {}).get("count", 1) <= 1
     head = f"Seat notice ({AUTO_TAG}): your context is {kt(ctx)}."
+    if waiting:
+        return (f"{head} The hook's `/compact` is still queued: it runs when the thread is free. Do not send "
+                "another. Write your handoff, then end your turn.")  # fmt: skip
     if queued:
         return (f"{head} It passed the max for {role} ({kt(rec['maxAt'])}). The hook queued `/compact`; it runs "
                 "when this turn ends. Write your handoff or state file now, then end your turn. "
@@ -280,18 +218,6 @@ def nudge_text(rec: dict, ctx: int, level: str, queued: bool = False) -> str:
             "3. End your turn. After the compaction, read your handoff and go on.")  # fmt: skip
 
 
-def prune(d: Path, now: float | None = None) -> None:
-    """Delete seat records not written for PRUNE_DAYS."""
-    cutoff = (now or time.time()) - PRUNE_DAYS * 86400
-    for p in d.glob("*.json"):
-        try:
-            if p.stat().st_mtime < cutoff:
-                p.unlink(missing_ok=True)
-                p.with_suffix(".lock").unlink(missing_ok=True)
-        except OSError:
-            pass
-
-
 # --- the identity record (#103) ---------------------------------------------
 
 SIGNATURE = re.compile(r"[^\s]+\[[^\]]+\]@[^\s]+")  # as aos-tag.sh checks it
@@ -307,8 +233,7 @@ def role_matches(agent: str, skill: str) -> bool:
 
 def _seats_dir_read() -> Path:
     """The seats dir for a read: no subprocess, and nothing made."""
-    override = os.environ.get("AOS_SEATS_DIR")
-    return Path(override) if override else aos_env.aos_dir(HERE) / "fleet" / "seats"
+    return aos_seatrec.seats_dir(make=False)
 
 
 def identity_path(thread: str, d: Path | None = None) -> Path:

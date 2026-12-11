@@ -410,7 +410,7 @@ When a fleet role skill loads through Claude Code's skill loader, the hook also 
 `scripts/aos-read-protocol.py <role>` once per session, and again after each compaction (#75).
 
 Add to `.claude/settings.json` `hooks`, each running
-`"${CLAUDE_PROJECT_DIR:-.}/.agents/skills/pr-protocol/scripts/aos-seat-hook.py" <arg>`:
+`"${CLAUDE_PROJECT_DIR:-.}/.agents/skills/pr-protocol/scripts/aos-seat-hook.py" --harness claude <arg>`:
 
 | event | matcher | arg | timeout |
 | :--- | :--- | :--- | :--- |
@@ -418,10 +418,35 @@ Add to `.claude/settings.json` `hooks`, each running
 | `UserPromptExpansion` | — | `expansion` | 5 |
 | `Stop` | — | `stop` | 15 |
 | `PreCompact` | — | `pre-compact` | 5 |
-| `SessionStart` | `"compact"` | `session-compact` | 5 |
+| `SessionStart` | `"compact"` | `post-compact` | 5 |
 
-Records go under `<state>/fleet/seats/`. Remove older `prompt`, `record`, `subagent-stop` entries. Optional
-backstop in `env`, above every `compactMax`: `"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000"`.
+`--harness` names the harness adapter (`aos_hook_<name>.py`); the default is `claude`, so an entry without it
+works. `session-compact` is the old name of `post-compact` and still works. Records go under
+`<state>/fleet/seats/`. Remove older `prompt`, `record`, `subagent-stop` entries. Optional backstop in `env`, above
+every `compactMax`: `"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000"`.
+
+What the hook does besides the notices (#150, #140):
+
+- **One `/compact` at a time.** While the hook's own `/compact` waits in the thread (up to 15 minutes), the notice
+  says it is queued and asks for no second one. A manual `/compact` less than 10 minutes after the last compaction,
+  with the context below the compact point, is blocked (`PreCompact`). `AOS_COMPACT_GUARD=off` in the environment
+  turns the block off. An automatic compaction is never blocked.
+- **One session per thread.** Each record holds the harness's process id and start time (Linux; on other platforms
+  the record is "unverified"). When another live session names the same thread, the hook queues no `/compact`, and
+  `board.py sweep` prints `SEAT|duplicate`.
+
+**Which copy of the hook runs (#149).** A worktree may hold an older or newer copy of the scripts than the primary
+checkout. The hook runs the copy with the newer tag in its skills lock; equal tags run the worktree's own copy. Set
+it per machine in `.aos-pr-skills/config/config.local.json` (primary checkout):
+
+```json
+"seatHook": { "run": "newest" }
+```
+
+`run` is `newest` (default), `primary`, `tree`, or a path to a `pr-protocol/scripts` directory.
+`AOS_SEAT_HOOK_LOCAL=1` in a session's environment forces the worktree's copy. A worktree whose copy is too old to
+switch (v0.3.0 or older) shows in `pr-sweep.sh` as `SKILLS|stale|<tree>|tree=<tag>|primary=<tag>`: merge main in
+that tree.
 
 ## Give seats tools (optional)
 
