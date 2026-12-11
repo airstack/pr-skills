@@ -86,9 +86,9 @@ area, never a signed-off one. When a follow-up joins an open PR, write its plan 
    `OP|start-seat`, in a worktree of its own, as for review owners and the merger.
    Model and harness, for every seat you start (role key `implementer`, `review-owner`, `merger` or `ruler`) and
    every reader you start (`review-reader`; `security-reader` for a security read, #113): run
-   `../pr-protocol/scripts/aos-models.py pick <role key> --pr <p>`. Start one agent per `PICK|` line, with exactly
-   its fields. Act on `NOTE|` and `GAP|` lines as the runbook says (`../pr-protocol/references/models.md`). Never
-   choose a model or harness yourself. Fix a weak brief; do not raise the effort.
+   `../pr-protocol/scripts/aos-models.py pick <role key> --pr <p>`. Start one agent per `PICK|` line, with its
+   fields: `pick` gives the default (`../pr-protocol/references/models.md`, "The one rule"). A weak result: fix the
+   brief first.
    A seat that only rules on asks from other seats (for example security passes on a large change) is a ruling
    seat: start it on pr-ruler (`Use the pr-ruler skill.`, model from `pick ruler`), never as a coordinator, so it
    gets the `ruler` settings (#119). Its brief names what it rules on, the pass history file and where a ruling is

@@ -4,8 +4,8 @@
 
 The director starts one lead seat (pr-director `references/seats.md`, "Security review"): a child seat in a
 worktree of its own, on the seat on the `PICK|` line that `../pr-protocol/scripts/aos-models.py pick security-lead`
-prints, with exactly its fields. `NOTE|` and `GAP|` go as the runbook says (`../pr-protocol/references/models.md`).
-It never chooses a model. The brief:
+prints, with its fields: `pick` gives the default (`../pr-protocol/references/models.md`, "The one rule").
+The brief:
 
 > Use the pr-security-review skill as the security lead for issue #<n>.
 > Director thread: <the director's thread id>. Review <scope> at

@@ -62,8 +62,7 @@ The repo's facts (system, contract docs, reports, code search, slices, checklist
 3. **Fan out:** one read (`OP|start-read`) per slice ({{AOS_DOC_PR_SECURITY}}, "Slices"), all at once, each on
    its sections of "Checklist". Brief: `references/reviewer-briefs.md`. Check "Where this repo breaks" first; add a
    new shape there when you find one. Models: run `../pr-protocol/scripts/aos-models.py pick security-slice`. Start
-   one read per slice and `PICK|` line, with exactly its fields. Act on `NOTE|` and `GAP|` lines as the runbook says
-   (`../pr-protocol/references/models.md`). Never choose a model or harness yourself. A `GAP|` line: follow
+   one read per slice and `PICK|` line, with its fields: `pick` gives the default (`../pr-protocol/references/models.md`, "The one rule"). A `GAP|` line: follow
    `models.md`, "Gaps", item 1 or 2. The owner is in this chat: ask. Else hold that read, and write the `GAP|` line
    as `needs-owner` to your handoff (and, when your brief names a director, send it there: `OP|message-seat`). Go
    on with the other reads. The fan-out is done only when every read has run, or the owner approved a change.

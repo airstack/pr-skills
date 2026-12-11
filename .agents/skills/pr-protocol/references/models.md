@@ -1,15 +1,19 @@
 # Models: pick, gaps and quota
 
-Contents: The one rule · Picks · Notes · Gaps · Quota · Setup lines. Core rules: `SKILL.md`. The script:
+Contents: The one rule · Picks · Deviations · Notes · Gaps · Quota · Setup lines. Core rules: `SKILL.md`. The script:
 `scripts/aos-models.py` (#90).
 
 ## The one rule
 
-Run `aos-models.py pick <role>`. Start one agent per `PICK|` line, with exactly its fields. Act on `NOTE|` and `GAP|`
-lines as the runbook says. Never choose a model or harness yourself.
+`pick` gives the default (#125). Run `aos-models.py pick <role>`, and start one agent per `PICK|` line with its
+fields, unless the owner asked for another model, effort or harness (in this chat, or relayed with the owner's words),
+or you have a reason you can state in one line, within the limits in "Deviations". For a deviation, run `pick` again
+with `--use`, and start the agent from the line it prints. Act on `NOTE|` and `GAP|` lines as this file says. A weak
+result: fix the brief first.
 
-`<role>` is a role key: `coordinator`, `designer`, `implementer`, `review-owner`, `review-reader`, `security-lead`,
-`security-slice`, `council`, `reader`, `merger`. Add `--pr <n>` when the agent works on one PR. Run `pick` with
+`<role>` is a role key: `coordinator`, `designer`, `implementer`, `review-owner`, `review-reader`, `security-reader`,
+`security-lead`, `security-slice`, `council`, `reader`, `merger`, `ruler`, `director`, `work-on-issue`. Add `--pr <n>`
+when the agent works on one PR. Run `pick` with
 `AOS_AGENT` and `AOS_SKILL` exported, or under T3 with them recorded (SKILL.md, "Script lines", "Identity"): it reads
 your own model from your signature. Without it,
 under T3 a read never runs on your own harness (`PICK|harness`), only as a T3 child (#91). The repo's policy is
@@ -29,6 +33,36 @@ under T3 a read never runs on your own harness (`PICK|harness`), only as a T3 ch
 - Name the model and effort in the brief, and mint the seat's signature with them.
 - `aos-models.py explain <role>` shows why: the routes found, the routes dropped, avoids and approvals. Use it to
   answer the owner, never to choose.
+
+## Deviations
+
+```
+aos-models.py pick <role> [--pr N] --use model=<id>,effort=<e>,harness=<h> --why "<the owner's words or your reason>"
+    --source owner|owner-relayed|seat [--from <signature>] [--for dispatch|sitting|until=<time>] [--scope lane|fleet]
+```
+
+- `--use`: one or more fields. A field you leave out keeps the default. `pick` resolves the route as usual: a model
+  this machine cannot run still gives a `GAP|`. It prints the `PICK|` lines and
+  `NOTE|deviation|role=…|default=<model>:<effort>|used=<model>:<effort>|source=…`. Start the agent from those lines.
+- `--source owner`: the owner asked you, in this chat. `owner-relayed`: another seat passed on the owner's words;
+  `--from` names that seat. `seat`: your own reason.
+- **Limits for `--source seat`:** lower the effort, or raise it one step, for one dispatch. A model or harness change,
+  a larger raise, `--for sitting`, `until=` or `--scope fleet` needs the owner: `pick` refuses it (`PICK|refused|…`,
+  exit 1).
+- `--for dispatch` (default) is this one pick. `sitting` (24 h, `AOS_APPROVAL_UNTIL`) and `until=<time>` keep the
+  override for later picks of the role, in your lane (`--scope lane`, default) or every lane (`--scope fleet`). A
+  policy change for the role ends it. Later picks print the same `NOTE|deviation|` line.
+- **`need: all`** (`council`, `security-slice`): an effort-only change applies to every line. A model change names
+  the line it replaces: `--use model=<new>,replace=<old>`. Fewer distinct models than the policy lines gives a
+  `NOTE|`: the independent reads are the point of `need: all` (#91).
+- **`differFrom`:** an owner's change that puts a read on the vendor the role must differ from gives
+  `NOTE|differ-broken|…`. `pick --pr N` records the used route, so the next `differFrom` compares with the model
+  that ran.
+- Every `pick` appends to the pick log, `<state>/models/picks.jsonl`: `kind=policy`, `fallback`, `approval` or
+  `deviation`. A fallback (`need: first` took a later model) is not a deviation. The digest and pr-report show the
+  deviations.
+- Your lane: `aos_seats.py identity set … --lane <x>`, or `AOS_LANE`. Your signature: the identity record or
+  `AOS_AGENT`. With none, `--source seat` is refused.
 
 ## Notes
 

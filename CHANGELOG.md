@@ -21,6 +21,11 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 - New compact notices: a review read in its own thread that loads `pr-review-subagent` gets the `review-reader`
   point (`150k`; it had none), and the security lead (`pr-security-review`) gets the `"*"` point. The review-read
   brief now says to load the skill. (#115)
+- `pick` gives the default, not an absolute rule (#125). A seat may start an agent on another model, effort or
+  harness when the owner asked (directly, or relayed with the owner's words), or for a one-line reason of its own
+  within the limits: lower the effort, or raise it one step, for one dispatch. It runs `pick --use` and starts the
+  agent from the line it prints. The rule lives in pr-protocol `references/models.md`, "The one rule"; every other
+  copy points there. "Do not raise the effort" is gone.
 
 ### Interface
 
@@ -56,6 +61,18 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 - pr-coordinator and pr-director get a **Messages** rule: a standing rule goes in the launch brief once, and is
   repeated only when it changes; a handoff line goes in the same tool call as the action it records (or a parallel
   call in the same turn), never in its own turn. (#118)
+- `aos-models.py pick <role> --use model=<id>,effort=<e>,harness=<h>[,replace=<model>] --why "<words>"
+  --source owner|owner-relayed|seat [--from <signature>] [--for dispatch|sitting|until=<time>] [--scope lane|fleet]`
+  (#125). Output adds `NOTE|deviation|role=…|default=<model>:<effort>|used=<model>:<effort>|source=…[|from=…]
+  [|for=…|scope=…]`, `NOTE|differ-broken|role=…|differFrom=…|pr=…|vendor=…`, and `PICK|refused|<why>` (exit 1).
+  A harness with no route gives `GAP|…|ask=owner|harness=<h>`. Usage errors exit 2.
+- Kept overrides (`--for sitting|until=`) live in `working.json` `overrides`, bound to `role_hash()`, per lane or
+  fleet. `pick --pr N --use …` records the used route in `filled.json`. (#125)
+- The pick log, `<state>/models/picks.jsonl` (gitignored): one JSON line per `pick` with `kind` `policy`,
+  `fallback`, `approval` or `deviation`; a deviation adds `default`, `used`, `source`, `from`, `why`, `for`, `scope`.
+  `approve` stays for `GAP|` and shares no code with `--use`. (#125)
+- `aos_seats.py identity set … [--lane <lane>]`; the `IDENTITY|` lines gain `lane=<lane or ->` before `agent=`.
+  `pick` finds the asking seat's lane there, else in `AOS_LANE`. (#125)
 
 ### Fixed
 

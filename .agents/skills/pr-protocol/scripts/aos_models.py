@@ -902,6 +902,9 @@ class Picked:
     lines: list[str]
     first: Route | None = None
     self_pick: bool = False
+    fallback: bool = False  # need first took a later model, or PICK|self for a reason (#125: not a deviation)
+    effort: str = ""
+    models: list = field(default_factory=list)  # the models the lines are for, in order (need all: each line's)
 
 
 def home_top(ctx: Ctx) -> list[str]:
@@ -976,7 +979,9 @@ def pick(ctx: Ctx, role: str, pr: str | None = None, trace: list[str] | None = N
     def self_pick(why: str) -> Picked:
         if why:
             notes.append(f"NOTE|{role}: {why}; PICK|self")
-        return Picked([f"PICK|self|kind={kind}|effort={effort}", *notes], self_pick=True)
+        own = canonical(ctx.self_model, ctx.catalog) if ctx.self_model else ""
+        return Picked([f"PICK|self|kind={kind}|effort={effort}", *notes], self_pick=True, fallback=bool(why),
+                      effort=effort, models=[own or "self"])  # fmt: skip
 
     if ctx.machine is None:
         if ctx.machine_problem:
@@ -988,7 +993,9 @@ def pick(ctx: Ctx, role: str, pr: str | None = None, trace: list[str] | None = N
         home = home_top(ctx) if kind == "read" and need == "all" and only_top else []
         if not home:
             return self_pick(why)
-        return home_pick(ctx, role, kind, effort, home, notes, why)
+        got = home_pick(ctx, role, kind, effort, home, notes, why)
+        got.effort, got.models = effort, list(home)
+        return got
     if not ctx.t3 and not has_harness(ctx, ctx.harness):
         return self_pick(f"config.local.json has no harnessModels for {ctx.harness}")
     if ctx.t3 and not _instances(ctx):
@@ -1019,6 +1026,8 @@ def pick(ctx: Ctx, role: str, pr: str | None = None, trace: list[str] | None = N
         return None
 
     first: Route | None = None
+    fallback = False
+    used: list[str] = []
     if need == "first":
         with_route = [m for m in models if found[m]]
         diff = entry.get("differFrom")
@@ -1034,11 +1043,13 @@ def pick(ctx: Ctx, role: str, pr: str | None = None, trace: list[str] | None = N
         if with_route:
             first = found[with_route[0]][0]
             out.append(route_line(ctx, role, kind, first, effort, notes))
+            fallback = with_route[0] != models[0] and not (diff and pr)
         else:
             for m in models:
                 if got := approved(m):
                     first, a = got
                     out.append(route_line(ctx, role, kind, first, effort, notes))
+                    fallback = True
                     notes.append(f"NOTE|{role}: {m} → {first.model} (approved {a.get('at')})")
                     break
             else:
@@ -1054,8 +1065,11 @@ def pick(ctx: Ctx, role: str, pr: str | None = None, trace: list[str] | None = N
                 out.append(f"GAP|{role}|wanted={m}|candidates={candidates(ctx, m, models)}|ask=owner")
                 continue
             first = first or r
+            used.append(r.model)
             out.append(route_line(ctx, role, kind, r, effort, notes))
-    return Picked(out + notes, first)
+    if need == "first" and first is not None:
+        used = [first.model]
+    return Picked(out + notes, first, fallback=fallback, effort=effort, models=used)
 
 
 def record_fill(ctx: Ctx, role: str, pr: str, picked: Picked) -> None:
