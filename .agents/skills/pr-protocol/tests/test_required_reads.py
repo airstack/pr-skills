@@ -119,13 +119,13 @@ def test_list_names_each_entry_and_its_source(tmp_path):
 
 def test_long_output_pages_and_only_page_one_registers(tmp_path):
     seats = tmp_path / "seats"
-    first = run("pr-coordinator", state=tmp_path, one_page=False, CLAUDE_CODE_SESSION_ID="p1", AOS_SEATS_DIR=str(seats))
+    first = run("pr-coordinator", state=tmp_path, one_page=False, t3="1", CLAUDE_CODE_SESSION_ID="p1", AOS_SEATS_DIR=str(seats))
     lines = first.stdout.splitlines()
     m = re.fullmatch(r"PAGE\|1/(\d+)\|next=(.+) --page 2", lines[-1])
     assert m and int(m.group(1)) >= 2 and m.group(2).endswith("aos-read-protocol.py pr-coordinator"), lines[-1]
     assert len(first.stdout) < 30_000 and "SEAT|registered|role=pr-coordinator|" in first.stdout
     (seats / "p1.json").unlink()
-    second = run("pr-coordinator", "--page", "2", state=tmp_path, CLAUDE_CODE_SESSION_ID="p1",
+    second = run("pr-coordinator", "--page", "2", state=tmp_path, t3="1", CLAUDE_CODE_SESSION_ID="p1",
                  AOS_SEATS_DIR=str(seats))  # fmt: skip
     assert not any(ln.startswith(("SEAT|", "SETUP|", "MIGRATE|")) for ln in second.stdout.splitlines())
     assert not (seats / "p1.json").exists()
@@ -150,7 +150,7 @@ def test_a_record_with_another_role_is_kept(tmp_path):
     seats = tmp_path / "seats"
     seats.mkdir()
     (seats / "k1.json").write_text(json.dumps({"session": "k1", "role": "pr-coordinator", "compactAt": 9}))
-    out = run("pr-implementer", state=tmp_path, CLAUDE_CODE_SESSION_ID="k1", AOS_SEATS_DIR=str(seats))
+    out = run("pr-implementer", state=tmp_path, t3="1", CLAUDE_CODE_SESSION_ID="k1", AOS_SEATS_DIR=str(seats))
     assert "SEAT|kept|role=pr-coordinator" in out.stdout.splitlines()
     assert json.loads((seats / "k1.json").read_text())["compactAt"] == 9
 
@@ -220,6 +220,17 @@ def test_registration_stamps_the_harness_process(tmp_path):
     import aos_seatrec
 
     seats = tmp_path / "seats"
-    run("pr-merger", state=tmp_path, CLAUDE_CODE_SESSION_ID="st1", AOS_SEATS_DIR=str(seats))
+    run("pr-merger", state=tmp_path, t3="1", CLAUDE_CODE_SESSION_ID="st1", AOS_SEATS_DIR=str(seats))
     rec = json.loads((seats / "st1.json").read_text())
     assert (rec["pid"], rec["pidStart"]) == (os.getpid(), aos_seatrec._proc_stat(os.getpid())[2])
+
+
+def test_claude_code_with_no_t3_registers_nothing(tmp_path):
+    # #160 review: with no T3, a seat may be a subagent that shares its parent's session id. It must not make the
+    # parent's session a seat.
+    seats = tmp_path / "seats"
+    out = run("pr-merger", state=tmp_path, t3="0", CLAUDE_CODE_SESSION_ID="n1", AOS_SEATS_DIR=str(seats))
+    assert "SEAT|none|no t3: a subagent shares its parent's session id" in out.stdout.splitlines()
+    assert not (seats / "n1.json").exists()
+    out = run("pr-merger", state=tmp_path, harness="codex", t3="0", AOS_SEATS_DIR=str(seats))
+    assert "SEAT|none|no t3" not in out.stdout  # another harness: as before

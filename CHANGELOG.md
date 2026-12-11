@@ -65,6 +65,8 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 
 ### Fixed
 
+- With no T3, `aos-read-protocol.py` on Claude Code registers no seat (`SEAT|none|no t3: …`): a seat there may be a
+  subagent that shares its parent's session id, and the parent's session would get the seat's nudges. (#148)
 - `board.py watch` never runs blind. A command not found ends the watch at once, at the arm or in a poll, with exit
   3. The arm checks that `gh` and `git` resolve. A failed board read shows in `--status` until a clean poll, and the
   director's dead-man's switch treats one less than 10 minutes old as a fault. A failed sync or heartbeat shows as

@@ -21,7 +21,7 @@ What it prints, in order:
   ROLE|unsupported|<role>|needs t3        a role this runtime cannot serve
   SEAT|registered|role=…|roleKey=…|compactAt=…|compactMax=…|autoCompact=…   this session's seat record
   SEAT|kept|role=<other>                  the record holds another role: nothing changed
-  SEAT|none|read role / SEAT|none|no session id / SEAT|preview|…
+  SEAT|none|read role / SEAT|none|no session id / SEAT|none|no t3: … (Claude Code with no T3) / SEAT|preview|…
   ==> <path>[#<heading>] (lines a-b of n)  then the numbered lines, for each entry
   READ|missing|<entry>|<why>              an entry whose file or heading is not there (the run goes on)
   PAGE|<n>/<m>|next=<command> --page <n+1>   the text goes on: run the next command
@@ -224,7 +224,7 @@ def pages(lines: list[str], cap: int) -> list[list[str]]:
     return found
 
 
-def register(skill: str, pol: dict | None, launched_by: str | None) -> str:
+def register(skill: str, pol: dict | None, launched_by: str | None, harness: str = "", t3: bool = True) -> str:
     """Write this session's seat record (#145): the role, its compaction values, its thread. Returns the SEAT line."""
     import aos_seats
     import aos_seatrec
@@ -233,6 +233,10 @@ def register(skill: str, pol: dict | None, launched_by: str | None) -> str:
     key = aos_models.SKILL_ROLES.get(name, "")
     if not key or aos_models.ROLES[key][0] != "seat" or name in aos_seats.NOT_ROLES:
         return "SEAT|none|read role"
+    if harness == "claude" and not t3:
+        # With no T3, a seat may run as a subagent, which shares its parent's session id: a record here could make
+        # the parent's session the seat, and give it the seat's nudges and notices (#160 review).
+        return "SEAT|none|no t3: a subagent shares its parent's session id"
     session = aos_runtime.session_id()
     if not session:
         return "SEAT|none|no session id"
@@ -337,7 +341,7 @@ def main(argv: list[str]) -> int:
     pol = policy()
     if first:
         try:
-            print(preview_seat(name) if a.preview else register(name, pol, a.launched_by))
+            print(preview_seat(name) if a.preview else register(name, pol, a.launched_by, harness, t3))
         except Exception as e:  # noqa: BLE001 - registration never stops the reads
             print(f"SEAT|none|{type(e).__name__}: {e}")
         if a.as_sig and not a.preview:

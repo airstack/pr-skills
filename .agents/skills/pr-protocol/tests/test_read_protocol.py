@@ -58,7 +58,7 @@ def test_runtime_comes_first_then_the_files_then_the_runbook(tmp_path):
     assert out.returncode == 0, out.stdout + out.stderr
     lines = out.stdout.splitlines()
     assert lines[:3] == ["RUNTIME|harness=claude|t3=no", "SETUP|missing-policy|note|run /pr-setup to set models for this repo",
-                         "SEAT|none|no session id"]  # fmt: skip
+                         "SEAT|none|no t3: a subagent shares its parent's session id"]  # fmt: skip
     assert re.fullmatch(r"READ\|done\|files=9\|chars=\d+", lines[-1]), lines[-1]
     # #145: the implementer's built-in reads: eight pr-protocol SKILL.md sections, then the runbook. No tags.md.
     heads = [ln for ln in lines if ln.startswith("==> ")]
