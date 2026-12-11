@@ -253,21 +253,37 @@ first session does not move the messages to the second one, so there is no sure 
    compaction at rotation".
 3. **What "live" means.** Each hook write puts the harness's process id and its start time in the seat record
    (`pid`, `pidStart`). The hook's own parent is a shell (`/bin/sh -c <command>`) that ends with the hook, so the
-   harness is the parent's parent. Tested on Claude Code 2.1.339: hook → `/bin/sh -c …` → `claude`. The hook reads
-   both from `/proc/<pid>/stat` (no process start). A record is live when:
-   - it has `pid` and `pidStart`, and a process with that id and that start time runs on this machine; or
-   - it has no `pid` (no `/proc`, or an older hook), and it was written in the last 30 minutes.
+   harness is the parent's parent. Tested on Claude Code 2.1.339: hook → `/bin/sh -c …` → `claude`. No process
+   starts for the read:
+   - **Linux:** `/proc/<pid>/stat` (parent id and start time).
+   - **macOS:** `ctypes` and `libproc`'s `proc_pidinfo` with `PROC_PIDTBSDINFO` (`pbi_ppid`, `pbi_start_tvsec`).
+     Standard library only.
+   - **Anywhere else, or a read that fails:** the record gets no `pid`.
+
+   Each state has its own effect:
+
+   | Record | State | `SEAT\|duplicate` | Resume | Hook at `stop` |
+   | :--- | :--- | :--- | :--- | :--- |
+   | `pid` and `pidStart` match a running process | live | printed | tells the owner, arms nothing | no `/compact`, the notice |
+   | `pid` set, the process is gone or its start time differs | not live | not printed | arms the watch | compacts |
+   | no `pid`, written in the last 30 minutes | unverified | printed with `\|unverified` | tells the owner, **arms the watch** | compacts, and the notice names the other session |
+   | no `pid`, older | not live | not printed | arms the watch | compacts |
 
    A crash or a restart leaves a record whose process is gone, so it is not live, however new it is. The start time
-   stops a reused process id from counting.
-4. **A duplicate-session line.** `board.py sweep` reads the seat records. When two live records name the same thread,
-   it prints `SEAT|duplicate|thread=<id>|role=<role>|sessions=<a>,<b>`. `wake.md` gets one row: tell the owner which
-   sessions share the thread, and arm nothing until one remains.
+   stops a reused process id from counting. An unverified record never blocks anything: it can be a restart, so
+   Resume arms the watch and the owner ends the other session if there is one.
+4. **A duplicate-session line.** `board.py sweep` reads the seat records. When two records name the same thread and
+   both are live (or one is unverified), it prints `SEAT|duplicate|thread=<id>|role=<role>|sessions=<a>,<b>`, with
+   `|unverified` when either one is. `wake.md` gets one row: tell the owner which sessions share the thread. For a
+   verified duplicate, arm nothing until one remains.
 5. **Resume checks `session:`.** When the state file's `session:` is another session and that session's record is
-   live, Resume says so to the owner and does not arm the watch.
+   live, Resume says so to the owner and does not arm the watch. When the record is unverified, Resume says so to the
+   owner and arms the watch.
 6. **The hook checks before it compacts.** At `stop`, when another session's live record names the same thread, the
    hook does not queue `/compact`. Its notice says: "Another session (<id>) is live in this thread. A `/compact` you
-   send may run there. Tell the owner, and do not compact."
+   send may run there. Tell the owner, and do not compact." With an unverified record, the hook compacts as usual and
+   adds: "Another session (<id>) wrote a record for this thread in the last 30 minutes. If it still runs, tell the
+   owner."
 
 The owner ends an extra session by hand. The spec gives no kill step: the skills cannot tell which session T3 routes
 to.
@@ -281,7 +297,10 @@ to.
 - Two live records for one thread: `sweep` prints `SEAT|duplicate`.
 - A fresh record whose `pid` is dead: no `SEAT|duplicate`, Resume arms the watch, and the hook compacts.
 - A record with a live `pid` but another `pidStart` (a reused id): not live.
-- A record with no `pid`: the 30-minute rule (29 minutes: live; 31: not).
+- A record with no `pid`, 29 minutes old: `SEAT|duplicate|…|unverified`, Resume tells the owner and arms the watch,
+  and the hook compacts. 31 minutes old: no line.
+- The macOS reader, with a fake `libproc` (`ctypes` stand-in) that gives a parent id and a start time: the record
+  gets `pid` and `pidStart`. A fake that fails: no `pid`. On Linux, the `/proc` reader.
 - The hook with a live second record: no send, the notice.
 - A text test: no `freshSession` in `pr-director/`.
 
@@ -382,9 +401,11 @@ This example shows the form, not values for any repo.
 1. the repo's entry for the role;
 2. for `security-reader` only: the repo's `review-reader` entry (#113, as today);
 3. the repo's `"*"` entry;
-4. the built-in entry for the role.
+4. the built-in entry for the role;
+5. the built-in `"*"` entry (`BUILTIN_ENTRY` today). It always has `models`, so the order always ends in a route.
 
-The first of these that has `models` gives the whole route. So `"ruler": { "compaction": {…} }` has the same route as
+Most built-in role entries hold `requiredReads` and no `models`, so step 4 is often skipped and step 5 gives the
+route, as `BUILTIN_ENTRY` does today. The first of these that has `models` gives the whole route. So `"ruler": { "compaction": {…} }` has the same route as
 a repo with no `ruler` entry. `"security-reader": { "requiredReads": […] }` still takes `review-reader`'s route.
 
 **Adding to the built-in reads.** A repo that wants to add one section for every role, and keep each role's own list,
@@ -576,6 +597,8 @@ skill's First action,
   built-in one.
 - `"*": { "requiredReads": ["@builtin", "<section>"] }`: the implementer and the director each print their own
   built-in list, their own runbook, then the section. With no `"@builtin"`, both print only the section.
+- A repo with no `roles`: the implementer's route is the built-in `"*"` route. A built-in role entry with `models`
+  (a role whose route differs from `"*"` today, such as `council`) keeps its own route.
 - An entry with no `models` takes its route from `"*"`. `"security-reader"` with only `requiredReads` takes
   `review-reader`'s route. A `compaction`-only change keeps `role_hash()`. A route change in `"*"` changes the hash
   of a role whose entry has no `models`.
@@ -1015,3 +1038,10 @@ Settled in review round 1 (#152):
   the next entry in the fallback order (§6).
 - The `PreCompact` block was tested on Claude Code 2.1.339 with no T3. The build repeats it with a `/compact` that T3
   queued (§2).
+
+Settled in review round 2 (#152):
+
+- The route's fallback order ends in the built-in `"*"` entry, so a built-in role entry with only `requiredReads`
+  still resolves a route (§6).
+- macOS reads the harness process with `libproc` through `ctypes`. A record with no `pid` is "unverified": it is
+  reported, but it never stops Resume or a compaction (§4).
