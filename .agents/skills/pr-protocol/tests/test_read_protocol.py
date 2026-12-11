@@ -57,7 +57,36 @@ def test_runtime_comes_first_then_the_files_then_the_runbook(tmp_path):
     assert lines[2].endswith(f"|tokens={len((SKILLS / 'pr-protocol' / 'SKILL.md').read_text()) // 4}")
     runbook = paths[2]
     assert runbook.parent == tmp_path / "runtime"
+    # #117: the runbook's TOOLS section, last before its end line: the built-in read-files, and how to learn a tool.
+    tail = runbook.read_text().split("\n## TOOLS\n\n", 1)[1].splitlines()
+    assert tail[:2] == ["TOOLS|Run `<command> --help` once before the first use of a tool.",
+                        "TOOL|read-files|Read several files or line ranges in one call, with line numbers|"
+                        ".agents/skills/pr-protocol/tools/read-files.py"]  # fmt: skip
+    assert tail[-1].startswith("RUNBOOK|end|pr-implementer|")
     assert re.fullmatch(r"claude-pr-implementer-[0-9a-f]{8}\.md", runbook.name), runbook.name
+
+
+def test_the_tools_lines_follow_the_repos_tools_section(tmp_path):
+    # #117: a repo points a shipped tool at its own command, turns one off, or adds its own.
+    import json
+
+    repo = checkout(tmp_path)
+    cfg = repo / ".aos-pr-skills" / "config" / "config.json"
+    cfg.parent.mkdir(parents=True)
+    tools = {"read-files": {"run": ".agents/skills/pr-protocol/tools/read-files.py --max-chars 12000",
+                            "use": "Read files, ranges or matches"},
+             "test-reds": {"run": "scripts/fleet/test-reds.sh", "use": "List failing tests by class"}}  # fmt: skip
+    cfg.write_text(json.dumps({"schema": 1, "roles": {}, "tools": tools}))
+    def tool_lines() -> list[str]:
+        book = reads(run("pr-merger", state=tmp_path))[-1].read_text()
+        return [ln for ln in book.splitlines() if ln.startswith("TOOL")]
+
+    lines = tool_lines()
+    assert lines[1:] == ["TOOL|read-files|Read files, ranges or matches|"
+                         ".agents/skills/pr-protocol/tools/read-files.py --max-chars 12000",
+                         "TOOL|test-reds|List failing tests by class|scripts/fleet/test-reds.sh"]  # fmt: skip
+    cfg.write_text(json.dumps({"schema": 1, "roles": {}, "tools": {"read-files": None}}))
+    assert tool_lines() == []
 
 
 def test_the_runbook_ends_in_its_marker_and_its_name_carries_the_hash(tmp_path):
@@ -65,7 +94,7 @@ def test_the_runbook_ends_in_its_marker_and_its_name_carries_the_hash(tmp_path):
     assert runbook.name.startswith("claude-t3-pr-merger-")
     last = runbook.read_text().splitlines()[-1]
     assert last == f"RUNBOOK|end|pr-merger|{runbook.stem.rsplit('-', 1)[1]}"
-    assert [s for s in re.findall(r"^## (.*)$", runbook.read_text(), re.M)] == [
+    assert [s for s in re.findall(r"^## (OP\|.*)$", runbook.read_text(), re.M)] == [
         f"OP|{op}" for op in aos_protocol.role_ops("pr-merger")]  # fmt: skip
 
 

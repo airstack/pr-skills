@@ -2,7 +2,7 @@
 
 Two files, both under `.aos-pr-skills/config/`, both read from the primary checkout only:
   config.json        committed, by `/pr-setup` in a PR: the models, `need`, effort, `via` and `differFrom` per role;
-                     the `compaction` section (compact points per role, #115)
+                     the `compaction` section (compact points per role, #115); the `tools` section (#117)
   config.local.json  gitignored, by `/pr-setup-machine`: this machine's T3 instances, harness models, options,
                      unusable routes, catalog entries and approvals
 And two state files under `<state>/models/` (`aos_env.aos_dir`), each entry with an expiry:
@@ -79,6 +79,14 @@ BUILTIN_COMPACTION = {
     "ruler": {"compactAt": "100k"},
 }
 COMPACT_KEYS = ("compactAt", "compactMax", "autoCompact")
+# Tools (#117): a top-level `tools` section of config.json, {name: {"run": <command>, "use": <one line>}}. The runbook's
+# TOOLS lines list them (aos-read-protocol.py). A repo entry replaces the built-in one whole; `null` turns one off.
+# `run` is a command from the repo root: its first word is a path that `check` looks for.
+BUILTIN_TOOLS = {
+    "read-files": {"run": ".agents/skills/pr-protocol/tools/read-files.py",
+                   "use": "Read several files or line ranges in one call, with line numbers"},
+}  # fmt: skip
+TOOL_KEYS = ("run", "use")
 COMPACT_MAX_FACTOR = 1.2
 NEEDS = ("first", "all")
 EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max")
@@ -389,6 +397,59 @@ def window_errors(policy: dict | None, machine: dict | None = None) -> list[str]
     return errs
 
 
+def tools(policy: dict | None) -> dict[str, dict[str, str]]:
+    """The merged tools (#117): built-in, then the repo's `tools`; a repo `null` drops one. An entry that is not an
+    object with a string `run` is skipped (`lint` reports it)."""
+    out = {k: dict(v) for k, v in BUILTIN_TOOLS.items()}
+    repo = (policy or {}).get("tools")
+    for name, e in (repo if isinstance(repo, dict) else {}).items():
+        if e is None:
+            out.pop(name, None)
+        elif isinstance(e, dict) and isinstance(e.get("run"), str) and e["run"].strip():
+            out[name] = {"run": e["run"].strip(), "use": str(e.get("use") or "").strip()}
+    return out
+
+
+def tools_errors(policy: dict) -> list[str]:
+    """The `tools` section's errors, `<tool>: <what>` each (`lint` refuses each)."""
+    sec = policy.get("tools")
+    if sec is None:
+        return []
+    if not isinstance(sec, dict):
+        return ["tools: not an object"]
+    errs = []
+    for name, e in sec.items():
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", str(name)):
+            errs.append(f"{name}: a tool name is lower case letters, digits and dashes")
+        if e is None:
+            continue
+        if not isinstance(e, dict):
+            errs.append(f"{name}: a tool is an object, or null to turn a built-in one off")
+            continue
+        errs += [f"{name}: unknown tool key {k} (known: {', '.join(TOOL_KEYS)})" for k in e if k not in TOOL_KEYS]
+        if not isinstance(e.get("run"), str) or not e["run"].strip():
+            errs.append(f"{name}: run must be a command")
+        if not isinstance(e.get("use"), str) or not e["use"].strip() or "|" in e.get("use", "") or "\n" in e["use"]:
+            errs.append(f"{name}: use must be one line with no `|`")
+    return errs
+
+
+def missing_tools(policy: dict | None, base: Path) -> list[str]:
+    """The repo's tools whose `run` names a file that does not exist in the checkout `base` (`check`, #117). The
+    built-in ones ship beside this script."""
+    root = aos_env.checkout_root(base) or base
+    repo = (policy or {}).get("tools")
+    mine = set(repo) if isinstance(repo, dict) else set()
+    out = []
+    for name, e in tools(policy).items():
+        if name not in mine:
+            continue
+        first = e["run"].split()[0]
+        if not (root / first).exists():
+            out.append(f"{name}: no file {first}")
+    return out
+
+
 def shape_errors(policy: dict) -> list[str]:
     """The errors that make a `config.json` broken: a shape no tool can read. A new optional field, an unknown role
     key, or `need: all` on a seat is not one: `pick` notes those (and `lint` refuses them)."""
@@ -482,7 +543,7 @@ def lint_policy(policy: dict) -> list[str]:
         diff = e.get("differFrom")
         if diff is not None and diff not in ROLES:
             errs.append(f"{role}: differFrom names no role key")
-    errs += compaction_errors(policy)
+    errs += compaction_errors(policy) + tools_errors(policy)
     if not any(e.startswith("compaction:") for e in errs):
         errs += window_errors(policy)
     return errs
@@ -1016,7 +1077,7 @@ def record_fill(ctx: Ctx, role: str, pr: str, picked: Picked) -> None:
 # a seat (its loader line has no `--launched-by`).
 NEVER_STOP = ("pr-setup", "pr-setup-machine", "pr-review-subagent")
 STATE_ORDER = ("missing-machine", "broken", "missing-policy", "policy-changed", "stale", "degraded", "unknown-model",
-               "compaction")  # fmt: skip
+               "compaction", "tools")  # fmt: skip
 STOP_STATES = ("missing-machine", "broken")
 
 
@@ -1120,6 +1181,11 @@ def check(base: Path | None = None, migrate_refused: str = "") -> list[tuple[str
             found["compaction"] = (
                 "; ".join(bad[:3]) + (f" (+{len(bad) - 3})" if len(bad) > 3 else "") + ": fix config.json"
             )
+    # #117: a repo tool whose `run` names no file here.
+    if gone := missing_tools(policy, base):
+        found["tools"] = (
+            "; ".join(gone[:3]) + (f" (+{len(gone) - 3})" if len(gone) > 3 else "") + ": fix config.json tools"
+        )
     return [(s, found[s]) for s in STATE_ORDER if s in found] or [("ok", "")]
 
 

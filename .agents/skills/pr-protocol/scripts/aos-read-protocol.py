@@ -15,7 +15,9 @@ Tokens are chars/4. The seat reads each file whole with its Read tool. It prints
 several files passes the harness's Bash output limit (30k chars in Claude Code), and the seat would see only a preview.
 
 The runbook is `<aos dir>/runtime/<harness>[-t3]-<role>-<hash8>.md`: the role's operations from `runtime/`
-(aos_protocol.runbook). Its name ends in a hash of its text, so equal text is one file, and two checkouts with other
+(aos_protocol.runbook), then its `## TOOLS` section (#117): `TOOLS|Run `<command> --help` once before the first use
+of a tool.` and one `TOOL|<name>|<use>|<command>` line per tool, from the built-in tools and the repo's `tools` in
+config.json. Its name ends in a hash of its text, so equal text is one file, and two checkouts with other
 pieces write other files. Written atomically (a temp file, then a rename); runbooks not written for 7 days are
 deleted. `--launched-by <role>`: a seat another role started (its brief says so); a setup stop state does not stop
 it. It grants nothing.
@@ -80,6 +82,20 @@ def setup_lines(role: str, launched_by: str | None) -> tuple[list[str], bool]:
     return lines + setup, stop
 
 
+def tool_lines() -> list[str]:
+    """The TOOLS lines (#117): the merged `tools` of config.json. A broken config.json gives the built-in ones."""
+    try:
+        policy = aos_models.read_json(aos_models.config_path(aos_models.here()))
+    except aos_models.Bad:
+        policy = None
+    found = aos_models.tools(policy if isinstance(policy, dict) else None)
+    if not found:
+        return []
+    return ["TOOLS|Run `<command> --help` once before the first use of a tool."] + [
+        f"TOOL|{name}|{e['use']}|{e['run']}" for name, e in found.items()
+    ]
+
+
 def write_runbook(text: str, name: str) -> Path:
     """Write `text` to the runtime dir under `name`, atomically; prune runbooks not written for KEEP_DAYS."""
     d = aos_env.aos_dir(Path(__file__).resolve().parent) / "runtime"
@@ -135,7 +151,7 @@ def main(argv: list[str]) -> int:
     base = aos_protocol.PROTOCOL.resolve()
     try:
         sizes = [(base / f, len((base / f).read_text(encoding="utf-8"))) for f in files]
-        text = aos_protocol.runbook(name, harness, t3)
+        text = aos_protocol.runbook(name, harness, t3, tools=tool_lines())
         tag = f"{harness}-t3" if t3 else harness
         path = write_runbook(text, f"{tag}-{name}-{text.rstrip().rsplit('|', 1)[1]}.md")
     except (OSError, LookupError) as e:

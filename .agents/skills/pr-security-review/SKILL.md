@@ -19,6 +19,10 @@ whole: pr-protocol's SKILL.md, `models.md` and your runbook. Scripts: `../pr-pro
 effort your brief names. Export it as `AOS_AGENT`, and `AOS_SKILL=pr-security-review`, in each shell call that
 posts or runs `aos-models.py pick`.
 
+**Turns** (#117). Batch independent reads in one turn: parallel tool calls, or one call that reads several files
+or ranges. Do not read a file again when it has not changed since your last compaction: keep what you need, or
+grep the one line. When a task repeats, use a tool from your runbook's TOOLS list.
+
 A read-only review of the code at one pinned commit. It ends with:
 
 1. One report, `<YYYY-MM-DD>-<scope>.md` in the reports directory, from `references/report-template.md`.

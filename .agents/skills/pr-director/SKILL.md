@@ -28,6 +28,10 @@ subagents) and `references/seats.md` (state file, watch, dead-man's switch, laun
 
 **Announce at start:** "I'm using the pr-director skill."
 
+**Turns** (#117). Batch independent reads in one turn: parallel tool calls, or one call that reads several files
+or ranges. Do not read a file again when it has not changed since your last compaction: keep what you need, or
+grep the one line. When a task repeats, use a tool from your runbook's TOOLS list.
+
 ## Which part to run
 
 - **After a compaction, run Resume before you act.** Your context opens with a compaction summary, or a

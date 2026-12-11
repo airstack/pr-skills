@@ -18,6 +18,10 @@ read them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-merger skill."
 
+**Turns** (#117). Batch independent reads in one turn: parallel tool calls, or one call that reads several files
+or ranges. Do not read a file again when it has not changed since your last compaction: keep what you need, or
+grep the one line. When a task repeats, use a tool from your runbook's TOOLS list.
+
 ## Setup
 
 1. Mint `<id>[pr-merger|<model>:<effort>]@<machine>` as `AOS_AGENT`; export `AOS_SKILL=pr-merger`.

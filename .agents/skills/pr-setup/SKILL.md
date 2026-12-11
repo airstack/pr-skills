@@ -42,6 +42,9 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
     "*":           { "compactAt": "150k", "autoCompact": false },
     "coordinator": { "autoCompact": true },
     "implementer": { "autoCompact": true }
+  },
+  "tools": {
+    "test-reds": { "run": "scripts/fleet/test-reds.sh", "use": "List failing tests by class" }
   }
 }
 ```
@@ -65,6 +68,10 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
   queue `/compact` past the max (default `false`). It merges key by key over the built-in values (`"*"` `150k`,
   `review-owner` `250k`, `review-reader` `150k`). It is not in the role hashes. A compact point at or above a
   role model's `contextWindow` is a lint error.
+- `tools` (#117): tools the seats use for repeated multi-turn tasks, `{ "run": <command from the repo root>, "use":
+  <one line> }` each. The runbook's TOOLS section lists them, with the built-in `read-files`. An entry with a built-in
+  name replaces it (another command, or the same one with other flags); `null` turns it off. Not in the role hashes.
+  `aos-setup.py check` notes a repo tool whose `run` names no file.
 - No file, or a role with no entry and no `"*"`: the built-in policy. Every role: `{"models": ["@top"], "need":
   "first", "effort": "medium"}`. `council` and `security-slice`: `{"models": ["@top"], "need": "all", "effort":
   "medium"}`, so their reads run on every top-tier model the harness can run. To raise one to `high`, give it an
@@ -75,7 +82,8 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
 
 1. Show the owner the current `config.json` from `main`, or the built-in policy when there is none.
 2. Offer a preset, then edit role by role with the owner: models in order, `need`, `effort`, `via`, `differFrom`,
-   and `allowProxy`. Then the `compaction` section: the compact point and `autoCompact` per role. Presets:
+   and `allowProxy`. Then the `compaction` section: the compact point and `autoCompact` per role. Then `tools`:
+   ask the owner which repeated tasks take seats several turns, and add a tool for each the repo has a script for. Presets:
    - **One vendor:** every role on that vendor's top model; the merger on its mid model.
    - **Mixed:** seats on one vendor; `review-reader` on another vendor first, with `differFrom: "implementer"`.
    - **Two vendors for security:** `security-slice` with one model per vendor and `need: all`.
