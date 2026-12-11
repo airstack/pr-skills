@@ -66,6 +66,38 @@ BUILTIN_ROLES = {
     "security-slice": {"models": ["@top"], "need": "all", "effort": "medium"},
 }
 BUILTIN = {"schema": SCHEMA, "allowProxy": False, "roles": {"*": BUILTIN_ENTRY, **BUILTIN_ROLES}}
+# Required reads (#145): what `aos-read-protocol.py <role skill>` prints, in order. An entry is a path from the repo
+# root (the whole file), `<path>#<heading>` (one Markdown section), or `@runbook` (the role's runbook). The built-in
+# list of a role: the pr-protocol SKILL.md sections its skill cites (or the whole file), the references it needs, then
+# the runbook. A repo sets `requiredReads` in a role entry (or "*") of config.json; the list replaces the built-in
+# one whole, and `@builtin` in it stands for the built-in list (`required_reads`). Never the agent instructions file:
+# the harness loads it in every session.
+_PROTOCOL_REL = ".agents/skills/pr-protocol"
+_SKILL = f"{_PROTOCOL_REL}/SKILL.md"
+
+
+def _refs(*names: str) -> list[str]:
+    return [f"{_PROTOCOL_REL}/references/{n}" for n in names]
+
+
+BUILTIN_READS: dict[str, list[str]] = {
+    "*": [_SKILL, "@runbook"],
+    "director": [_SKILL, *_refs("active-board.md", "models.md"), "@runbook"],
+    "designer": [_SKILL, *_refs("active-board.md"), "@runbook"],
+    "coordinator": [_SKILL, *_refs("lifecycle.md", "tags.md", "active-board.md", "models.md"), "@runbook"],
+    # The implementer posts only `hold`, `finding-ack` and `hold-clear`, through aos-tag.sh: no tags.md (#145).
+    "implementer": [f"{_SKILL}#{h}" for h in ("Operations", "Script lines", "Signatures", "Posting a tag",
+                                              "The PR plan", "Compaction", "Deviation", "Formatting")] + ["@runbook"],
+    "review-owner": [_SKILL, *_refs("lifecycle.md", "tags.md", "models.md"), "@runbook"],
+    "security-lead": [_SKILL, *_refs("models.md"), "@runbook"],
+    "ruler": [_SKILL, *_refs("tags.md"), "@runbook"],
+    "work-on-issue": [_SKILL, *_refs("lifecycle.md", "tags.md", "active-board.md", "models.md"), "@runbook"],
+    # Not role keys (no route): the setup skills, by skill name.
+    "pr-setup": [_SKILL, *_refs("models.md"), "@runbook"],
+    "pr-setup-machine": [_SKILL, *_refs("models.md"), "@runbook"],
+}  # fmt: skip
+READ_KEYS = ("compaction", "requiredReads")  # the per-role settings a role entry may hold beside its route (#145)
+AGENT_FILES = ("AGENTS.md", "CLAUDE.md")  # loaded by the harness in every session: never a required read
 # Compaction (#115): a top-level `compaction` section of config.json, keyed by role key with "*" as the fallback. Not
 # in the role entries (a role entry is taken whole) and not in role_hash(): it changes no route. It merges key by key:
 # built-in "*", built-in role, the repo's "*", the repo's role. No config.local.json layer.
@@ -297,14 +329,54 @@ def tier(model: str, catalog: dict[str, dict[str, Any]]) -> str:
 # --- policy -----------------------------------------------------------------------------------------------------
 
 
-def role_entry(policy: dict | None, role: str) -> dict:
+def _roles(policy: dict | None) -> dict:
     roles = (policy or {}).get("roles")
-    roles = roles if isinstance(roles, dict) else {}
+    return roles if isinstance(roles, dict) else {}
+
+
+def role_entry(policy: dict | None, role: str) -> dict:
+    """A role's route: the route keys of the first entry with `models` (#145): the repo's role, (security-reader
+    only) the repo's review-reader, the repo's "*", the built-in role, the built-in "*". An entry with only
+    `compaction` or `requiredReads` is no entry for the route."""
+    roles = _roles(policy)
     # A security read is a review read: with no entry of its own it takes review-reader's (models, differFrom), so a
     # repo that set its review readers apart keeps that for security reads (#113, decided on #122).
-    fallback = roles.get("review-reader", roles.get("*")) if role == "security-reader" else roles.get("*")
-    entry = roles.get(role, fallback)
-    return entry if isinstance(entry, dict) else dict(BUILTIN_ROLES.get(role, BUILTIN_ENTRY))
+    chain = [roles.get(role), roles.get("review-reader") if role == "security-reader" else None, roles.get("*"),
+             BUILTIN_ROLES.get(role), BUILTIN_ENTRY]  # fmt: skip
+    entry = next(e for e in chain if isinstance(e, dict) and "models" in e)
+    return {k: entry[k] for k in ROLE_KEYS if k in entry}
+
+
+def reads_key(skill: str) -> str:
+    """The key of a role skill's required reads: its role key, else the skill name (the setup skills)."""
+    name = skill.split(":")[-1].strip().lstrip("/")
+    return "review-reader" if name == "pr-review-subagent" else SKILL_ROLES.get(name, name)
+
+
+def builtin_reads(key: str) -> list[str]:
+    return list(BUILTIN_READS.get(key) or BUILTIN_READS["*"])
+
+
+def required_reads(policy: dict | None, skill: str) -> list[tuple[str, str]]:
+    """[(entry, source)] for a role skill (#145). The whole list of the repo's role entry, else the repo's "*",
+    else the built-in role, else the built-in "*". `@builtin` stands for the built-in list at its place. A repeated
+    entry is kept once, at its first place."""
+    key = reads_key(skill)
+    roles = _roles(policy)
+    found: list[tuple[str, str]] = [(e, "built-in") for e in builtin_reads(key)]
+    for k in (key, "*"):
+        entry = roles.get(k)
+        reads = entry.get("requiredReads") if isinstance(entry, dict) else None
+        if isinstance(reads, list):
+            found = []
+            for r in reads:
+                if r == "@builtin":
+                    found += [(e, "built-in") for e in builtin_reads(key)]
+                elif isinstance(r, str) and r:
+                    found.append((r, f"config.json {k}"))
+            break
+    seen: set[str] = set()
+    return [(e, src) for e, src in found if not (e in seen or seen.add(e))]
 
 
 def role_hash(policy: dict | None, role: str) -> str:
@@ -331,17 +403,25 @@ def ktok(n: int) -> str:
 def compaction(policy: dict | None, role: str, auto_default: bool | None = None) -> dict:
     """A role's merged compaction values (#115): {"compactAt": int, "compactMax": int, "autoCompact": bool}.
 
-    Key by key: built-in "*", built-in role, the repo's "*", then the repo's role. `auto_default` (the old
-    `AOS_AUTO_COMPACT`, kept one release) takes the place of the built-in "*" autoCompact. A value that does not parse
-    is skipped (`lint` reports it). A compactMax at or under compactAt is ignored: COMPACT_MAX_FACTOR x compactAt."""
+    Key by key: built-in "*", built-in role, the top-level `compaction` "*", `roles."*".compaction`, the top-level
+    role, the role entry's `compaction` (#145). `auto_default` (the old `AOS_AUTO_COMPACT`, kept one release) takes
+    the place of the built-in "*" autoCompact. A value that does not parse is skipped (`lint` reports it). A
+    compactMax at or under compactAt is ignored: COMPACT_MAX_FACTOR x compactAt."""
     repo = (policy or {}).get("compaction")
     repo = repo if isinstance(repo, dict) else {}
+    roles = _roles(policy)
+
+    def entry_part(key: str):
+        e = roles.get(key)
+        return e.get("compaction") if isinstance(e, dict) else None
+
     builtin_star = dict(BUILTIN_COMPACTION["*"])
     if auto_default is not None:
         builtin_star["autoCompact"] = auto_default
     at = mx = None
     auto = False
-    for layer in (builtin_star, BUILTIN_COMPACTION.get(role), repo.get("*"), repo.get(role) if role != "*" else None):
+    own = (repo.get(role), entry_part(role)) if role != "*" else (None, None)
+    for layer in (builtin_star, BUILTIN_COMPACTION.get(role), repo.get("*"), entry_part("*"), *own):
         if not isinstance(layer, dict):
             continue
         at = tokens(layer["compactAt"]) or at if "compactAt" in layer else at
@@ -352,32 +432,72 @@ def compaction(policy: dict | None, role: str, auto_default: bool | None = None)
     return {"compactAt": at, "compactMax": mx if mx and mx > at else int(at * COMPACT_MAX_FACTOR), "autoCompact": auto}
 
 
+def _compaction_entry_errors(role: str, e: Any) -> list[str]:
+    if not isinstance(e, dict):
+        return [f"{role}: compaction entry is not an object"]
+    errs = []
+    for k, v in e.items():
+        if k not in COMPACT_KEYS:
+            errs.append(f"{role}: unknown compaction key {k} (known: {', '.join(COMPACT_KEYS)})")
+        elif k == "autoCompact" and not isinstance(v, bool):
+            errs.append(f"{role}: autoCompact must be true or false")
+        elif k != "autoCompact" and tokens(v) is None:
+            errs.append(f"{role}: {k} must be tokens: 150000, 150k or 1M")
+    at, mx = tokens(e.get("compactAt")), tokens(e.get("compactMax"))
+    if at and mx and mx <= at:
+        errs.append(f"{role}: compactMax must be above compactAt")
+    return errs
+
+
 def compaction_errors(policy: dict) -> list[str]:
-    """The `compaction` section's errors, `<role>: <what>` each (`lint` refuses each)."""
+    """The compaction values' errors, top-level section and role entries, `<role>: <what>` each (`lint` refuses
+    each)."""
+    errs = []
+    for role, e in _roles(policy).items():
+        if isinstance(e, dict) and "compaction" in e:
+            errs += _compaction_entry_errors(role, e["compaction"])
     sec = policy.get("compaction")
     if sec is None:
-        return []
+        return errs
     if not isinstance(sec, dict):
-        return ["compaction: not an object"]
-    errs = []
+        return errs + ["compaction: not an object"]
     for role, e in sec.items():
         if role != "*" and role not in ROLES:
             errs.append(f"{role}: unknown role key in compaction (known: {', '.join(ROLES)})")
             continue
-        if not isinstance(e, dict):
-            errs.append(f"{role}: compaction entry is not an object")
-            continue
-        for k, v in e.items():
-            if k not in COMPACT_KEYS:
-                errs.append(f"{role}: unknown compaction key {k} (known: {', '.join(COMPACT_KEYS)})")
-            elif k == "autoCompact" and not isinstance(v, bool):
-                errs.append(f"{role}: autoCompact must be true or false")
-            elif k != "autoCompact" and tokens(v) is None:
-                errs.append(f"{role}: {k} must be tokens: 150000, 150k or 1M")
-        at, mx = tokens(e.get("compactAt")), tokens(e.get("compactMax"))
-        if at and mx and mx <= at:
-            errs.append(f"{role}: compactMax must be above compactAt")
+        errs += _compaction_entry_errors(role, e)
     return errs
+
+
+def reads_errors(policy: dict) -> list[str]:
+    """`requiredReads` errors in role entries (#145): a list of non-empty strings."""
+    errs = []
+    for role, e in _roles(policy).items():
+        if not isinstance(e, dict) or "requiredReads" not in e:
+            continue
+        reads = e["requiredReads"]
+        if not isinstance(reads, list) or not all(isinstance(r, str) and r.strip() for r in reads):
+            errs.append(f"{role}: requiredReads must be a list of paths, `path#heading`, `@runbook` or `@builtin`")
+    return errs
+
+
+def is_agent_file(entry: str) -> bool:
+    return entry.split("#", 1)[0].rsplit("/", 1)[-1] in AGENT_FILES
+
+
+def lint_notes(policy: dict) -> list[str]:
+    """Not errors: what a repo may want to change (`lint` prints each as `LINT|note|`)."""
+    notes = []
+    if isinstance(policy.get("compaction"), dict):
+        notes.append("compaction: the top-level section still works; move it into the role entries once every "
+                     "worktree runs v0.4.0 or later (#145)")  # fmt: skip
+    for role, e in _roles(policy).items():
+        reads = e.get("requiredReads") if isinstance(e, dict) else None
+        for r in reads if isinstance(reads, list) else []:
+            if isinstance(r, str) and is_agent_file(r):
+                notes.append(f"{role}: requiredReads names {r}: the harness loads it in every session; leave it "
+                             "out, and the files it imports")  # fmt: skip
+    return notes
 
 
 def window_errors(policy: dict | None, machine: dict | None = None) -> list[str]:
@@ -530,8 +650,10 @@ def lint_policy(policy: dict) -> list[str]:
             errs.append(f"{role}: not an object")
             continue
         for k in e:
-            if k not in ROLE_KEYS:
+            if k not in ROLE_KEYS + READ_KEYS:
                 errs.append(f"{role}: unknown key {k}")
+        if not any(k in e for k in ROLE_KEYS):
+            continue  # only `compaction` or `requiredReads`: the route comes from the next entry (#145)
         models = e.get("models")
         if not isinstance(models, list) or not models or not all(isinstance(m, str) and m for m in models):
             errs.append(f"{role}: models must be a list of model ids")
@@ -547,7 +669,7 @@ def lint_policy(policy: dict) -> list[str]:
         diff = e.get("differFrom")
         if diff is not None and diff not in ROLES:
             errs.append(f"{role}: differFrom names no role key")
-    errs += compaction_errors(policy) + tools_errors(policy)
+    errs += compaction_errors(policy) + reads_errors(policy) + tools_errors(policy)
     if not any(e.startswith("compaction:") for e in errs):
         errs += window_errors(policy)
     return errs
@@ -1095,7 +1217,7 @@ def record_fill(ctx: Ctx, role: str, pr: str, picked: Picked) -> None:
 # a seat (its loader line has no `--launched-by`).
 NEVER_STOP = ("pr-setup", "pr-setup-machine", "pr-review-subagent")
 STATE_ORDER = ("missing-machine", "broken", "missing-policy", "policy-changed", "stale", "degraded", "unknown-model",
-               "compaction", "tools")  # fmt: skip
+               "compaction", "tools", "reads")  # fmt: skip
 STOP_STATES = ("missing-machine", "broken")
 
 
@@ -1204,7 +1326,44 @@ def check(base: Path | None = None, migrate_refused: str = "") -> list[tuple[str
         found["tools"] = (
             "; ".join(gone[:3]) + (f" (+{len(gone) - 3})" if len(gone) > 3 else "") + ": fix config.json tools"
         )
+    # #145: a repo's required reads that leave out a cited section, name a missing file, or the agent file.
+    if notes := reads_notes(policy, base):
+        found["reads"] = "; ".join(notes[:3]) + (f" (+{len(notes) - 3})" if len(notes) > 3 else "")
     return [(s, found[s]) for s in STATE_ORDER if s in found] or [("ok", "")]
+
+
+def reads_notes(policy: dict | None, base: Path) -> list[str]:
+    """For each role skill whose required reads come from config.json: the cited sections they leave out, the
+    entries whose file or heading is missing, and the agent instructions file."""
+    import aos_protocol
+
+    if not any(isinstance(e, dict) and "requiredReads" in e for e in _roles(policy).values()):
+        return []
+    root = aos_env.checkout_root(base) or base
+    notes: list[str] = []
+    for skill in aos_protocol.roles():
+        found = required_reads(policy, skill)
+        if all(src == "built-in" for _, src in found):
+            continue
+        entries = [e for e, _ in found]
+        notes += [
+            f'{skill} cites "{x}"; its requiredReads leave it out' for x in aos_protocol.cite_gaps(skill, entries)
+        ]
+        for e in entries:
+            if e == "@runbook":
+                continue
+            if is_agent_file(e):
+                notes.append(f"{skill}: {e} is loaded by the harness in every session; leave it out")
+                continue
+            path = aos_protocol.entry_path(e, root)
+            try:
+                lines = path.read_text(encoding="utf-8").splitlines()
+                if "#" in e:
+                    aos_protocol.cut(lines, e.split("#", 1)[1])
+            except (OSError, LookupError) as err:
+                why = str(err) if isinstance(err, LookupError) else "no file"
+                notes.append(f"{skill}: {e}: {why}")
+    return list(dict.fromkeys(notes))
 
 
 def setup_lines(

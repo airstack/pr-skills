@@ -18,9 +18,10 @@ A file with many cross reads and many lines is the one to split: move the cited 
 its own reference file and cite that. Tokens are chars/4 of the tool result.
 
 "Required reads" (#75): for each fleet role and model, how many seats read every file
-pr-protocol's Roles table gives the role, and its runbook, whole or in slices. A low share means seats act
-without the shared rules. "by the command" counts seats whose `aos-read-protocol.py` run
-listed its files (`READ|done|`); the command only lists them, so a run is not a read.
+its built-in required reads name in pr-protocol, and its runbook, whole or in slices. A low share
+means seats act without the shared rules. "by the command" counts seats whose
+`aos-read-protocol.py` run printed the reads (`READ|done|`): since #145 the command prints the
+text, so a run is a read.
 """
 
 from __future__ import annotations
@@ -169,13 +170,29 @@ def scan(digest: dict, file_tokens=lambda doc: 0, seat_reads: list | None = None
     return stats
 
 
+def required(role: str, protocol: Path | None = None) -> list[str] | None:
+    """The pr-protocol files in a role's built-in required reads (#145), relative to pr-protocol; None when it is not a
+    fleet role. A section entry counts as its file."""
+    import aos_models
+
+    if not aos_protocol.is_role(role, protocol or aos_protocol.PROTOCOL):
+        return None
+    prefix = ".agents/skills/pr-protocol/"
+    files: list[str] = []
+    for e in aos_models.builtin_reads(aos_models.reads_key(role)):
+        f = e.split("#", 1)[0]
+        if f.startswith(prefix) and f[len(prefix) :] not in files:
+            files.append(f[len(prefix) :])
+    return files
+
+
 def required_rows(seat_reads: list, protocol: Path | None = None) -> list[list]:
     """[role, model, seats, read all, protocol SKILL.md, runbook, role refs, by READ_CMD] per fleet role and model."""
     groups: dict = defaultdict(lambda: [0] * 6)
     for role, model, whole, listed in seat_reads:
         if role.startswith("sub:") and role not in SUB_ROLES:
             continue
-        files = aos_protocol.required(role.removeprefix("sub:"), protocol or aos_protocol.PROTOCOL)
+        files = required(role.removeprefix("sub:"), protocol)
         if files is None:
             continue
         runbook = "runbook:" + role.removeprefix("sub:")
@@ -189,9 +206,7 @@ def required_rows(seat_reads: list, protocol: Path | None = None) -> list[list]:
         refs = set(need[1:-1])
         g[4] = g[4] + (refs <= have) if refs else "-"  # a role with no refs of its own
         # a run for another role counts when it listed every file this role needs
-        g[5] += any(
-            set(files) <= set(aos_protocol.required(r, protocol or aos_protocol.PROTOCOL) or []) for r in listed
-        )
+        g[5] += any(set(files) <= set(required(r, protocol) or []) for r in listed)
     return [[r, m, *g] for (r, m), g in sorted(groups.items())]
 
 
@@ -235,8 +250,8 @@ def main(argv=None) -> int:
             f"{v['section'][0]} | {v['chunked'][0]} | {v['grep'][0]} |"
         )
     print("\n## Required reads (#75)\n")
-    print("Seats that read each file pr-protocol's Roles table gives their role, whole or in slices. \"by the "
-          f"command\": seats whose `{READ_CMD}` run listed the files (a run is not a read).\n")  # fmt: skip
+    print("Seats that read each pr-protocol file of their built-in required reads, whole or in slices. \"by the "
+          f"command\": seats whose `{READ_CMD}` run printed the reads (since #145 a run is a read).\n")  # fmt: skip
     print("| role | model | seats | read all | protocol SKILL.md | runbook | role refs | by the command |")
     print("| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |")
     for r in required_rows(seat_reads):

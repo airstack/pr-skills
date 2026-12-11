@@ -13,9 +13,9 @@ One ask in, one ruling out (#119). Other seats send you asks; you rule on each o
 answer the seat that asked, and stop. Your state lives in the pass history file and the forge comments, not in your
 context: you do not need a long context between rulings.
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-ruler` and read each file it lists, whole, with
-your Read tool: pr-protocol's SKILL.md, your role's references and your runbook (#75). Skip it only when you read
-them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-ruler` and read its output: your
+required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
+when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **Announce at start:** "I'm using the pr-ruler skill."
 

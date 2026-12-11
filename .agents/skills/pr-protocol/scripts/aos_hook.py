@@ -105,7 +105,7 @@ def set_role(ev: Event, path: Path, notice: bool = False) -> bool:
     due = False
     with rec_mod.locked(path):
         rec = rec_mod.load(path)
-        if notice and not rec.get("protocolNotice") and aos_protocol.required(ev.skill) is not None:
+        if notice and not rec.get("protocolNotice") and aos_protocol.is_role(ev.skill):
             rec["protocolNotice"] = True
             due = True
         rec.update(session=ev.session, thread=aos_runtime.thread_id(),
@@ -120,13 +120,10 @@ def set_role(ev: Event, path: Path, notice: bool = False) -> bool:
 
 def read_notice(skill: str, cx: Ctx) -> str:
     """Seats often skip the protocol read their role skill asks for (#75): name it once, as a command."""
-    import aos_protocol
-
     name = skill.split(":")[-1].strip().lstrip("/")
-    files = ", ".join(aos_protocol.required(name) or [])
-    return (f"Seat notice ({AUTO_TAG}): before your next step, run `{read_cmd(cx)} {name}` and read each file it "
-            f"lists, whole, with your Read tool: the pr-protocol files {name} reads first ({files}), then its runbook. "
-            "Skip it only when you read each of them whole since your last compaction.")  # fmt: skip
+    return (f"Seat notice ({AUTO_TAG}): before your next step, run `{read_cmd(cx)} {name}` and read its output: "
+            "your required reads and your runbook. On a `PAGE|…|next=` line, run the next command. Skip it only when "
+            "you read them since your last compaction.")  # fmt: skip
 
 
 def on_skill(ev: Event, path: Path, cx: Ctx) -> Result:
@@ -136,6 +133,24 @@ def on_skill(ev: Event, path: Path, cx: Ctx) -> Result:
 def on_expansion(ev: Event, path: Path, cx: Ctx) -> Result:
     set_role(ev, path)
     return Result()
+
+
+def from_identity(ev: Event, path: Path) -> bool:
+    """A seat that set its identity (`aos_seats.py identity set`) but loaded no role skill and ran no
+    `aos-read-protocol.py`: register it from this thread's identity record, when the record names this session
+    (#145). True when it registered."""
+    import aos_seats
+
+    thread = aos_runtime.thread_id()
+    if not thread:
+        return False
+    rec = rec_mod.load(aos_seats.identity_path(thread, path.parent))
+    skill = str(rec.get("skill") or "")
+    if rec.get("session") != ev.session or not skill or not aos_seats.role_matches(str(rec.get("agent") or ""), skill):
+        return False
+    ev.skill = skill
+    set_role(ev, path)
+    return path.exists()
 
 
 def read_size(transcript: Path | None) -> int | None:
@@ -179,8 +194,8 @@ def on_stop(ev: Event, path: Path, cx: Ctx) -> Result:
 
     if ev.stop_active:
         return Result()  # this stop follows our own notice: let the turn end
-    if not path.exists():
-        return Result()  # no role skill loaded in this session
+    if not path.exists() and not from_identity(ev, path):
+        return Result()  # no role skill loaded in this session, and no identity record names it
     # Stop can fire before the turn's last line is written, and a first turn has no earlier one.
     ctx = read_size(ev.transcript)
     if ctx is None:
@@ -281,10 +296,10 @@ def on_post_compact(ev: Event, path: Path, cx: Ctx) -> Result:
         "Tools stay loaded after a compaction: do not search for or load them again. "
         "Read your handoff or state file first, then go on from its next step."
     )
-    if aos_protocol.required(rec["role"]) is not None:
+    if aos_protocol.is_role(rec["role"]):
         # The summary keeps no rule text, so the role reads its protocol files again (about 4-9k tokens). This notice
         # does it, not the Skill-load one: `protocolNotice` stays set, so a reloaded skill gets no second notice.
-        text += f" Before that step, run `{read_cmd(cx)} {rec['role']}` and read each file it lists, whole."
+        text += f" Before that step, run `{read_cmd(cx)} {rec['role']}` and read its output."
     return Result(text)
 
 

@@ -12,8 +12,8 @@ disable-model-invocation: true
 
 Contents: Operations · The channel · Roles · Repo docs · The primary checkout · Seat briefs · Script lines ·
 Compaction · The PR plan · Signatures · Posting a tag · Actions · Rules that stop a merge · Labels · Handoff ·
-Deviation · Formatting. Read all of this file, then each file `scripts/aos-read-protocol.py <your role skill>` lists:
-your role's references, and last your runbook.
+Deviation · Formatting. Your required reads come from `scripts/aos-read-protocol.py <your role skill>`: it prints
+the sections of this file and the references your role needs, then your runbook (#145).
 
 ## Operations
 
@@ -32,22 +32,23 @@ seat: post the act it announces on the forge too. Seats may share one forge acco
 
 ## Roles
 
-| role | skill | ops | also read, in `references/` |
-| :--- | :--- | :--- | :--- |
-| director | `pr-director` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle`, `OP\|schedule` | `active-board.md`, `models.md` |
-| designer | `pr-designer` | `OP\|start-seat`, `OP\|message-seat`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `active-board.md` |
-| coordinator | `pr-coordinator` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|stop-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md`, `models.md` |
-| implementer | `pr-implementer` | `OP\|compact` | `tags.md` |
-| review owner | `pr-review-owner` | `OP\|start-read`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|settle` | `lifecycle.md`, `tags.md`, `models.md` |
-| security lead | `pr-security-review` | `OP\|start-read`, `OP\|message-seat` | `models.md` |
-| review subagent | `pr-review-subagent` | none | none |
-| ruler | `pr-ruler` | `OP\|message-seat`, `OP\|compact`, `OP\|settle` | `tags.md` |
-| merger | `pr-merger` | `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle` | none |
-| issue seat | `pr-work-on-issue` | `OP\|start-seat`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` | `lifecycle.md`, `tags.md`, `active-board.md`, `models.md` |
-| repo setup | `pr-setup` | `OP\|link-pr` | `models.md` |
-| machine setup | `pr-setup-machine` | `OP\|discover`, `OP\|smoke-test` | `models.md` |
+| role | skill | ops |
+| :--- | :--- | :--- |
+| director | `pr-director` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle`, `OP\|schedule` |
+| designer | `pr-designer` | `OP\|start-seat`, `OP\|message-seat`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` |
+| coordinator | `pr-coordinator` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|stop-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` |
+| implementer | `pr-implementer` | `OP\|compact` |
+| review owner | `pr-review-owner` | `OP\|start-read`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|settle` |
+| security lead | `pr-security-review` | `OP\|start-read`, `OP\|message-seat` |
+| review subagent | `pr-review-subagent` | none |
+| ruler | `pr-ruler` | `OP\|message-seat`, `OP\|compact`, `OP\|settle` |
+| merger | `pr-merger` | `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle` |
+| issue seat | `pr-work-on-issue` | `OP\|start-seat`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` |
+| repo setup | `pr-setup` | `OP\|link-pr` |
+| machine setup | `pr-setup-machine` | `OP\|discover`, `OP\|smoke-test` |
 
-`aos-read-protocol.py` lists from this table, and writes your runbook from the ops column. One monitor per skill.
+`aos-read-protocol.py` writes your runbook from the ops column. What each role reads is in `config.json`
+(`requiredReads`, `references/install.md`). One monitor per skill.
 
 ## Repo docs
 
@@ -84,9 +85,9 @@ list | head -1`). Every seat reads the skills, the scripts and `<state>/` there.
 
 Every seat brief, and every brief file it points to, opens with `Use the <role> skill.` (for example `Use the
 pr-merger skill.`), a probe or one-off seat too (#72). The seat loads it with the harness's skill loader, not by
-reading `SKILL.md` as a file: only a loaded skill sets the seat's role for the seat hook. Read the file only where the
-harness has no skill loader. A seat with no role skill (a probe, a one-off run, a release): its first line names the
-repo policy doc to read first ({{AOS_DOC_TESTING}} for a suite run). Your runbook's section for starting a seat adds the loader line.
+reading `SKILL.md` as a file. Read the file only where the harness has no skill loader. A seat with no role skill (a
+probe, a one-off run, a release): its first line names the repo policy doc to read first ({{AOS_DOC_TESTING}} for a
+suite run). Your runbook's section for starting a seat adds the loader line.
 
 ## Script lines
 
@@ -105,7 +106,7 @@ repo policy doc to read first ({{AOS_DOC_TESTING}} for a suite run). Your runboo
 A seat compacts at a safe point after a seat notice (end of a wake, between steps; never mid-merge, mid-dispatch or
 mid-test-run), as your runbook says (#75). Repo rules: {{AOS_DOC_PR_SEATS}}, "Compaction". Write your handoff
 first; your skill's "Context" step may say to hand off instead. After it, do not load your skill again (#81): run
-`scripts/aos-read-protocol.py <role>` and read what it lists. Tools stay loaded after a compaction. Do not search for
+`scripts/aos-read-protocol.py <role>` and read its output. Tools stay loaded after a compaction. Do not search for
 or load them again (#103). No seat compacts another.
 
 ## The PR plan

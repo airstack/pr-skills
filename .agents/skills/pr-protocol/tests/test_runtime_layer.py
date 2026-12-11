@@ -26,7 +26,7 @@ from models_fixture import CHECK_STATES, MODELS, setup_state  # noqa: E402
 HARNESSES = ("claude", "codex", "grok", "antigravity", "unknown")
 # Read limits: Claude Code's Read tool reads 2000 lines by default and refuses a file of about 25k tokens.
 READ_MAX_LINES, READ_MAX_CHARS = 2000, 25_000 * 4
-LOADER_MAX_BYTES = 4096
+LOADER_MAX_BYTES = 30_000  # Claude Code's Bash output limit: one page fits (#145)
 
 # The tool names only runtime/*.md may write (spec item 1, and the T3 and Claude Code tools the skills named before).
 TOOLS = re.compile(
@@ -56,8 +56,18 @@ def _text(path: Path) -> str:
 def role_text(role: str) -> str:
     """The text a role reads: its own skill directory, and the pr-protocol files the loader lists for it."""
     own = [p for p in skill_text_files() if p.relative_to(SKILLS).parts[0] == role]
-    shared = [PROTOCOL / f for f in aos_protocol.required(role) or []]
-    return "\n".join(_text(p) for p in own + shared)
+    text = [_text(p) for p in own]
+    for entry in aos_models.builtin_reads(aos_models.reads_key(role)):  # the built-in required reads (#145)
+        if entry == "@runbook":
+            continue
+        path = aos_protocol.entry_path(entry, SKILLS.parents[1])
+        if "#" in entry:
+            lines = path.read_text(encoding="utf-8").splitlines()
+            a, b = aos_protocol.cut(lines, entry.split("#", 1)[1])
+            text.append("\n".join(lines[a - 1 : b]))
+        else:
+            text.append(_text(path))
+    return "\n".join(text)
 
 
 def uses(text: str) -> list[str]:
@@ -179,8 +189,8 @@ def _env(harness: str, t3: bool, state: Path) -> dict[str, str]:
     return env
 
 
-def load(role: str, harness: str, t3: bool, state: Path, cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, str(LOADER), role], capture_output=True, text=True,
+def load(role: str, harness: str, t3: bool, state: Path, cwd: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(LOADER), role, *args], capture_output=True, text=True,
                           env=_env(harness, t3, state), cwd=cwd, timeout=30)
 
 
@@ -191,16 +201,16 @@ def load(role: str, harness: str, t3: bool, state: Path, cwd: Path) -> subproces
 @pytest.mark.parametrize("role", ROLES)
 def test_matrix(checks, role, harness, t3):
     repo, state = checks["ok"]
-    out = load(role, harness, t3, state, repo)
+    out = load(role, harness, t3, state, repo, "--max-chars", "10000000")  # one page: every entry
     refused = role in aos_protocol.NEEDS_T3 and not t3
     assert out.returncode == (1 if refused else 0), out.stdout + out.stderr
-    assert len(out.stdout.encode()) < LOADER_MAX_BYTES
     lines = out.stdout.splitlines()
     assert lines[0] == f"RUNTIME|harness={harness}|t3={'yes' if t3 else 'no'}"
     assert lines[1] == "SETUP|ok"
     if refused:
         assert lines[2] == f"ROLE|unsupported|{role}|needs t3"
-    runbook = Path(lines[-2].split("|")[1])
+    assert lines[-1].startswith("READ|done|") and not any(ln.startswith("READ|missing|") for ln in lines)
+    runbook = Path(next(m.group(1) for ln in lines if (m := re.match(r"==> (\S+/runtime/\S+\.md) \(", ln))))
     text = runbook.read_text(encoding="utf-8")
     # The runbook is within Read limits and ends in its marker.
     assert len(text.splitlines()) < READ_MAX_LINES and len(text) < READ_MAX_CHARS
@@ -258,7 +268,7 @@ def test_setup_matrix(checks, role, t3, check):
         assert f"|{'stop' if stop else 'go'}|" in setup[0]
     if refused:
         assert lines[1 + len(setup)] == f"ROLE|unsupported|{role}|needs t3"
-    assert lines[-1].startswith("READ|done|")
+    assert lines[-1].startswith(("READ|done|", "PAGE|1/")), lines[-1]  # a long list pages (#145)
 
 
 def test_a_harness_intro_replaces_the_generic_one_and_t3_adds_to_it():

@@ -383,23 +383,27 @@ machine, pull, choose "Import from t3.json", and remove other run-on-create acti
 ## Set up the seat hook (optional)
 
 Per-role compaction for Claude Code under T3 (no-op without T3, and Claude Code only: in another harness, its
-runbook's `OP|compact` section says how to compact). The limits are in the `compaction` section of
-`.aos-pr-skills/config/config.json` (#115), keyed by role key, with `"*"` as the fallback:
+runbook's `OP|compact` section says how to compact). The limits are in `.aos-pr-skills/config/config.json`, in
+each role entry's `compaction` (#145), with `"*"` as the fallback:
 
 ```json
-"compaction": {
-  "*":           { "compactAt": "150k", "autoCompact": false },
-  "coordinator": { "autoCompact": true },
-  "implementer": { "autoCompact": true }
+"roles": {
+  "*":           { "compaction": { "compactAt": "150k", "autoCompact": false } },
+  "coordinator": { "compaction": { "autoCompact": true } },
+  "implementer": { "compaction": { "autoCompact": true } }
 }
 ```
+
+The top-level `compaction` section of v0.3.0 (#115), keyed the same way, still works. Move it into the role entries
+once every worktree runs v0.4.0 or later: an older checkout does not read a role entry with no `models`.
 
 - `compactAt`: a notice at the end of a turn past it. It repeats after min(50k, `compactMax` − `compactAt`) more.
 - `compactMax`: past it, a notice at every stop. Default 1.2 × `compactAt`.
 - `autoCompact`: `true` queues `/compact aos-seat-hook: …` once per crossing of the max. Default `false`.
-- Merge, key by key: built-in `"*"`, built-in role, the repo's `"*"`, the repo's role. Built-in: `"*"` `150k`,
-  `review-owner` `250k`, `review-reader` `150k`. There is no `config.local.json` layer. The section is not in the
-  role hashes, so a change needs no `/pr-setup-machine`. The hook reads it at every stop.
+- Merge, key by key: built-in `"*"`, built-in role, the top-level `"*"`, `roles."*".compaction`, the top-level role,
+  the role entry's. Built-in: `"*"` `150k`, `review-owner` `250k`, `review-reader` `150k`. There is no
+  `config.local.json` layer. The section is not in the role hashes, so a change needs no `/pr-setup-machine`. The hook
+  reads it at every stop.
 - The hook finds a seat's role key from the role skill it loaded (`aos_models.py` `ROLES`). A review read in its own
   thread gets the `review-reader` values only when it loads `pr-review-subagent` as a skill. A read started as a
   harness subagent has no thread of its own: the hook skips it.
@@ -447,6 +451,36 @@ it per machine in `.aos-pr-skills/config/config.local.json` (primary checkout):
 `AOS_SEAT_HOOK_LOCAL=1` in a session's environment forces the worktree's copy. A worktree whose copy is too old to
 switch (v0.3.0 or older) shows in `pr-sweep.sh` as `SKILLS|stale|<tree>|tree=<tag>|primary=<tag>`: merge main in
 that tree.
+
+## Set the required reads (optional)
+
+`scripts/aos-read-protocol.py <role skill>` prints what a role reads before it acts, in full, and registers the
+seat (#145). The built-in lists hold the pr-protocol `SKILL.md` sections the role's skill cites (or the whole file),
+the references it needs, then `@runbook`. A repo sets its own list in a role entry of `config.json`:
+
+```json
+"roles": {
+  "*":           { "requiredReads": ["@builtin", "docs/fleet.md#Lanes"] },
+  "implementer": { "requiredReads": [".agents/skills/pr-protocol/SKILL.md#Operations", "@runbook",
+                                     "docs/testing.md#Checks before a push"] }
+}
+```
+
+- An entry is a path from the repo root (the whole file), `<path>#<heading>` (the Markdown section with that heading,
+  to the next heading of the same or a higher level), or `@runbook`.
+- The list is taken whole: the role's entry, else `"*"`, else the built-in list. `@builtin` stands for the role's
+  built-in list at its place, so `["@builtin", "<more>"]` adds to it.
+- Do not list the agent instructions file ({{AOS_DOC_AGENTS}}, `CLAUDE.md`) or the files it imports: the harness
+  loads them in every session. `lint` gives a note.
+- A role entry with only `requiredReads` or `compaction` takes its route (models, effort) from `"*"`, then the
+  built-in entry, so it needs no `models`. Neither key is in the role hash: a change needs no `/pr-setup-machine`.
+- A role skill that cites a pr-protocol `SKILL.md` section needs that section (or the whole file) in its list:
+  `aos-setup.py check` prints `SETUP|reads|note|<role> cites "<X>"; its requiredReads leave it out`. A missing
+  file or heading prints `READ|missing|<entry>|<why>` in the output and a `SETUP|reads|note` line.
+- To see what a role gets: `aos-read-protocol.py <role skill> --preview [--harness <h>] [--t3 yes|no]`, or `--list`
+  for the entries and where each comes from.
+- A worktree on v0.3.0 or older reads the same `config.json` with old scripts: its `lint` refuses these keys, and its
+  `pick` takes an entry with no `models` as its whole route. Add them once every worktree runs v0.4.0 or later.
 
 ## Give seats tools (optional)
 
@@ -582,5 +616,5 @@ token in the skills has a row, that every row has a token, and that every row's 
 ## Point AGENTS.md at them
 
 1. Read order: {{AOS_DOC_AGENTS}}, the machine's local notes, {{AOS_DOC_DEVELOPMENT}}, the skill.
-2. For every session that opens or merges a PR: run `scripts/aos-read-protocol.py <role>` and read what it
-   lists, the runbook last.
+2. For every session that opens or merges a PR: run `scripts/aos-read-protocol.py <role>` and read its output:
+   the required reads, the runbook last.
