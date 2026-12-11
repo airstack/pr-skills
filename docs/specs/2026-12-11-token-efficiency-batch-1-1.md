@@ -63,6 +63,47 @@ Found while writing this spec:
 - Cutting re-reads after a compaction (#146).
 - The event log, telemetry reader, seat stats and watcher (batch 2, #123).
 - A per-role cut of pr-protocol `SKILL.md` into files. Section entries (§7) give the same cut.
+- Porting the existing Bash scripts and the existing POSIX-only modules (see "Platforms").
+
+## Platforms
+
+The tools must not depend on one platform. They may have a faster path for one platform, but only with a
+standard-library Python path that works everywhere.
+
+**The rule for this release.** Every module this release creates or rewrites runs on Linux, macOS and Windows:
+`aos_seatrec.py`, `aos_hook.py`, `aos_hook_claude.py`, `aos-seat-hook.py`, `aos-read-protocol.py`, `aos_protocol.py`,
+and the hook's read of the seat records. In detail:
+
+- **Locks.** `aos_seatrec.locked()` uses `fcntl.flock` on POSIX and `msvcrt.locking` on Windows, with the same timeout
+  and give-up behavior. Today `aos_seats.locked()` uses `fcntl` only, so the hook cannot run on Windows.
+- **Process checks (§4).** Never `os.kill(pid, 0)`: on Windows, `os.kill` ends the process. Each platform reads the
+  parent id and start time through the standard library, with no process start:
+  - Linux: `/proc/<pid>/stat`;
+  - macOS: `libproc` `proc_pidinfo` through `ctypes`;
+  - Windows: `kernel32` through `ctypes` (`CreateToolhelp32Snapshot` for the parent id, `OpenProcess` and
+    `GetProcessTimes` for the start time);
+  - any other system, or a read that fails: no `pid`, so the record is "unverified" (§4).
+- **The harness process.** The hook does not assume the parent's parent. It walks up from its own parent and skips
+  shell processes (`sh`, `bash`, `dash`, `zsh`, `cmd.exe`, `powershell.exe`, `pwsh`), at most 4 steps. The first
+  other process is the harness. On Linux with Claude Code 2.1.339 this is the parent's parent (§4). The build checks
+  the chain on Windows.
+- **Paths.** `pathlib` everywhere. Output paths (`==>` headers, `SEAT|`, `READ|`) use `/`, so the output is the same
+  on every platform, and tests can compare it.
+- **Files.** Atomic writes use `os.replace`, which works on Windows. Text files are read and written as UTF-8, with
+  `newline=""` where line ends matter for the line numbers.
+- **The hook command.** `install.md` gives the settings entry for POSIX shells (as today), and the Windows form the
+  build confirms (Claude Code on Windows runs hook commands through a shell; the build records which one, and the
+  form that starts `aos-seat-hook.py` with Python there).
+- **The read nudge (§10).** The built-in `shell` pattern also counts Windows reads (`type`, `findstr`,
+  `Get-Content`, `Select-String`), and the strip list also removes `2>nul` and `>nul`.
+
+**Existing code this release only patches** keeps its present platform needs: `board_watch.py` and `board_core.py`
+(`fcntl`, `os.kill`), `aos-project.py`, the `fcntl` use in `aos_models.py`, and the 18 Bash scripts in
+`pr-protocol/scripts/`. A new issue lists them for a port. New code added to them in this release (for example the
+`SKILLS|stale` check, §5) goes in a Python function that the script calls, not in Bash.
+
+**CI.** A new CI job runs the tests of the modules above on `windows-latest` and `macos-latest` (the hook, the seat
+records, `aos-read-protocol.py`, `read-files`). The full suite stays on Linux.
 
 ## 1. Digest: match a read to the pick that fits it (#143)
 
@@ -253,11 +294,12 @@ first session does not move the messages to the second one, so there is no sure 
    compaction at rotation".
 3. **What "live" means.** Each hook write puts the harness's process id and its start time in the seat record
    (`pid`, `pidStart`). The hook's own parent is a shell (`/bin/sh -c <command>`) that ends with the hook, so the
-   harness is the parent's parent. Tested on Claude Code 2.1.339: hook → `/bin/sh -c …` → `claude`. No process
-   starts for the read:
+   harness is the first process above the hook that is not a shell ("Platforms"). Tested on Claude Code 2.1.339 on
+   Linux: hook → `/bin/sh -c …` → `claude`, so the parent's parent. No process starts for the read:
    - **Linux:** `/proc/<pid>/stat` (parent id and start time).
    - **macOS:** `ctypes` and `libproc`'s `proc_pidinfo` with `PROC_PIDTBSDINFO` (`pbi_ppid`, `pbi_start_tvsec`).
      Standard library only.
+   - **Windows:** `kernel32` through `ctypes` ("Platforms").
    - **Anywhere else, or a read that fails:** the record gets no `pid`.
 
    Each state has its own effect:
@@ -351,8 +393,8 @@ No second process starts. The cost is under 1 ms.
 - Only the hook switches. The tree's scripts and skill text stay the tree's: they must match each other.
 
 **Trees on v0.3.0 or older** have the old entry, so they cannot switch. For them, `pr-sweep.sh` (it runs in the
-primary checkout) reads each worktree's lock and prints `SKILLS|stale|<tree>|tree=<tag>|primary=<tag>` when the
-tree's tag is older. pr-coordinator: on that line, tell the seat in that tree to merge main.
+primary checkout) calls a Python check (`aos_seatrec.py stale-trees`, standard library only) that reads each
+worktree's lock and prints `SKILLS|stale|<tree>|tree=<tag>|primary=<tag>` when the tree's tag is older. pr-coordinator: on that line, tell the seat in that tree to merge main.
 
 **Files:** `aos-seat-hook.py`, `aos_models.py` (`MACHINE_KEYS` gets `seatHook`; `pr-setup-machine` keeps the key
 when it writes the file), `pr-protocol/scripts/pr-sweep.sh`, `pr-coordinator/SKILL.md` (one table row),
@@ -831,7 +873,7 @@ it ignores an unknown top-level key. The nudge applies to every seat, so it repe
     "after": 3,
     "gapMinutes": 20,
     "reads": { "kinds": ["read", "search"],
-               "shell": "^\\s*(cat|sed -n|head|tail|grep|rg|ls|wc|git (show|diff|log|blame))\\b" },
+               "shell": "^\\s*(cat|sed -n|head|tail|grep|rg|ls|wc|git (show|diff|log|blame)|type|findstr|Get-Content|Select-String)\\b" },
     "text": "Batch independent reads in one call: `read-files a.ts:10-80 b.ts`, or parallel tool calls."
   }
 }
@@ -842,7 +884,7 @@ it ignores an unknown top-level key. The nudge applies to every seat, so it repe
 - `reads` uses neutral kinds, not tool names: each adapter maps its tools to `read`, `search`, `shell`, `edit` or
   `other`. Claude Code: `Read` → `read`; `Grep`, `Glob` → `search`; `Bash` → `shell`.
 - `shell` is a regex on the command. Before the match, the core removes:
-  - redirections that write nothing: `2>/dev/null`, `>/dev/null`, `&>/dev/null`, `2>&1`, `1>&2`;
+  - redirections that write nothing: `2>/dev/null`, `>/dev/null`, `&>/dev/null`, `2>nul`, `>nul`, `2>&1`, `1>&2`;
   - one leading `cd <path> &&`.
 
   After that, a command with a write (`>`, `>>`, `tee`) never counts. So `cat f 2>/dev/null`, `grep x f 2>&1` and
@@ -1038,6 +1080,11 @@ Settled in review round 1 (#152):
   the next entry in the fallback order (§6).
 - The `PreCompact` block was tested on Claude Code 2.1.339 with no T3. The build repeats it with a `/compact` that T3
   queued (§2).
+
+Settled with the owner after review round 2:
+
+- Every module this release creates or rewrites runs on Linux, macOS and Windows. A faster path for one platform
+  needs a standard-library fallback. Existing POSIX-only code goes to a separate issue ("Platforms").
 
 Settled in review round 2 (#152):
 
