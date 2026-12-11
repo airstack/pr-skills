@@ -9,6 +9,8 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 ### Breaking
 
 - The built-in `ruler` compact point is the `"*"` one, `150k` (was `100k`). (#119)
+- New hook entry for the read nudge: `PostToolBatch` → `aos-seat-hook.py --harness claude tool-batch` (`install.md`,
+  "Set up the seat hook"). A repo that leaves it out gets no nudge. Claude Code 2.1.328 or later. (#148)
 - `aos-read-protocol.py` prints the required reads in full, from `config.json`. It no longer prints a `READ|<path>`
   index. Every role skill's First action and every seat brief's second line changed: "read its output", and run the
   `PAGE|…|next=` command when one prints. (#145)
@@ -35,6 +37,12 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 
 - `board.py watch`: `WATCH-EXIT|instrument|<command> not found` (exit 3); `last_error=<UTC time> <what>` (a failed
   board read) and `last_sync_error=<UTC time> <what>` (a failed sync or heartbeat) on the `--status` line. (#142)
+- `config.json`: a top-level `nudges` section, `read-batch` (`off`, `after`, `gapMinutes`, `reads.kinds`,
+  `reads.shell`, `text`). The seat hook's `tool-batch` event counts single read-only batches and adds the text once
+  past `after`, at most once per `gapMinutes`. It needs no T3. Seat records: `readNudge`, `readRun`, `lastNudge`.
+  `lint` checks the section. (#148)
+- The digest's Turn waste section adds "Read chains": the share of turns in runs of 3 or more single read-only turns,
+  per role. (#148)
 - `aos-read-protocol.py`: `--harness`, `--t3`, `--list`, `--page`, `--max-chars`, `--as`, `--preview`, `--help`;
   the lines `SEAT|registered`, `SEAT|kept`, `SEAT|preview`, `SEAT|none`, `PAGE|`, `READ|missing`, `LIST|`,
   `MIGRATE|due`, and `READ|done|files=|chars=`. A run registers the seat (only a seat role). (#145)
