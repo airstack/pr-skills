@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -446,3 +447,66 @@ def test_0002_refuses_a_gitignored_env_file_and_names_the_lines(origin, tmp_path
     assert refused.startswith(f"MIGRATE|refused|{DOCS}|repo|"), p.stdout
     assert 'AOS_DOC_TESTING="docs/agents/testing.md"' in refused
     assert not (wt / ENV).exists()  # the update PR cannot carry it, so nothing is written there
+
+
+# --- 0003-compaction-config (#115) ------------------------------------------------------------------------------------
+
+COMPACT = "0003-compaction-config"
+CONFIG = ".aos-pr-skills/config/config.json"
+
+
+def skill_md(name: str, front: str = "") -> str:
+    return f"---\nname: {name}\ndescription: x\n{front}---\n\n# {name}\n"
+
+
+def compaction_repo(tmp_path: Path, fronts: dict[str, str], config: dict | None) -> Path:
+    """A repo whose HEAD has the old skills; the work tree has the new ones (no frontmatter), as after the merge."""
+    root = tmp_path / "r"
+    root.mkdir(parents=True)
+    git(root, "init", "-q", "-b", "main")
+    for name, front in fronts.items():
+        put(root / ".agents" / "skills" / name / "SKILL.md", skill_md(name, front))
+    if config is not None:
+        put(root / CONFIG, json.dumps(config, indent=2) + "\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "v0.2.0 skills")
+    for name in fronts:
+        put(root / ".agents" / "skills" / name / "SKILL.md", skill_md(name))  # the update merged the new skill
+    return root
+
+
+def compaction_part():
+    return next(m for m in aos_migrate.load() if m.id == COMPACT)
+
+
+def test_0003_keeps_a_changed_compact_point_once(tmp_path):
+    root = compaction_repo(tmp_path, {
+        "pr-coordinator": 'metadata:\n  aos-compact-at: "120k"\n',  # changed
+        "pr-implementer": 'metadata:\n  aos-compact-at: "200k"\n  aos-compact-max: 260k # own\n',  # a max
+        "pr-review-owner": 'metadata:\n  aos-compact-at: "250k"\n',  # the shipped value
+        "pr-merger": 'metadata:\n  aos-compact-at: "200k"\n',  # the shipped value
+    }, {"schema": 1, "roles": {}, "compaction": {"implementer": {"compactMax": "280k"}}})  # fmt: skip
+    m = compaction_part()
+    assert m.needed("repo", root)
+    detail = m.apply("repo", root)
+    assert detail == "kept coordinator.compactAt=120k implementer.compactAt=200k"
+    data = json.loads((root / CONFIG).read_text())
+    # The repo's own config.json value wins over the old frontmatter one; the roles stay.
+    assert data["compaction"] == {"implementer": {"compactMax": "280k", "compactAt": "200k"},
+                                  "coordinator": {"compactAt": "120k"}}  # fmt: skip
+    assert data["roles"] == {} and not m.needed("repo", root)
+
+
+def test_0003_is_not_needed_for_shipped_values_or_new_skills(tmp_path):
+    root = compaction_repo(tmp_path, {"pr-coordinator": 'metadata:\n  aos-compact-at: "200k"\n',
+                                      "pr-review-owner": 'metadata:\n  aos-compact-at: 250k\n'},
+                           {"schema": 1, "roles": {}})  # fmt: skip
+    assert not compaction_part().needed("repo", root)
+    fresh = compaction_repo(tmp_path / "f", {"pr-coordinator": ""}, None)  # no frontmatter at HEAD: a new install
+    assert not compaction_part().needed("repo", fresh)
+
+
+def test_0003_refuses_without_a_config_json_and_names_the_entries(tmp_path):
+    root = compaction_repo(tmp_path, {"pr-director": 'metadata:\n  aos-compact-at: "300k"\n'}, None)
+    with pytest.raises(aos_migrate.Refused, match=r'run /pr-setup, then add .*"director": \{"compactAt": "300k"\}'):
+        compaction_part().apply("repo", root)

@@ -4,8 +4,6 @@ description: >
   Use when owning the review of one PR through its whole arc — claiming it,
   prescoping rounds by tier, dispatching review subagents per round, judging
   fresh-read need after fix commits, and signing off.
-metadata:
-  aos-compact-at: "250k"
 ---
 
 # PR Review Owner

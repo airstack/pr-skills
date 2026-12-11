@@ -427,6 +427,22 @@ def test_t3_says_read_only_comes_from_the_brief():
     assert "no read-only flag: read-only comes from the brief text" in " ".join(t3["start-read"].split())
 
 
+def test_a_threaded_review_read_loads_its_skill_so_the_hook_gives_it_a_compact_point():
+    # #115: the seat hook sets a role only on a skill load. A review read in its own T3 thread loads
+    # pr-review-subagent, and so gets the review-reader compact point.
+    raw = (SKILLS / "pr-review-owner" / "review-subagent-prompt.md").read_text(encoding="utf-8")
+    text = " ".join(raw.split())
+    assert text.count("Use the pr-review-subagent skill: load it as a skill (if you cannot, read [SKILL_FILE])") == 2
+    sys.path.insert(0, str(PROTOCOL / "scripts"))
+    import aos_transcripts
+
+    brief = raw.split("prompt: |\n", 1)[1]
+    assert aos_transcripts.prompt_role(brief) == "pr-review-subagent"
+    _, t3 = aos_protocol.sections(RUNTIME / "t3.md")
+    assert ("A review read's brief opens with `Use the pr-review-subagent skill.`: the read loads it with its Skill "
+            "tool, so the seat hook gives it the `review-reader` compact point (#115)") in " ".join(t3["start-read"].split())
+
+
 def test_each_review_read_has_its_own_tree():
     # Two review reads (need: all) never share a tree, and only the first may fix in-round (#91).
     text = " ".join((SKILLS / "pr-review-owner" / "review-subagent-prompt.md").read_text(encoding="utf-8").split())

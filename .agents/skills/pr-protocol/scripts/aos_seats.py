@@ -4,10 +4,12 @@
 Used by aos-seat-hook.py (the optional Claude Code hook, T3 only), by
 pr-session-analyze, and by each fleet script that reads the seat identity.
 
-- A role skill carries its limits in its frontmatter `metadata`:
-  `aos-compact-at` (the hook steers the seat to compact) and optional
-  `aos-compact-max` (default 1.5 x it; with AOS_AUTO_COMPACT="on" the hook
-  queues `/compact` there). A value is tokens: `200000`, `200k` or `1M`.
+- A seat's limits come from the `compaction` section of config.json, per role
+  key (#115, aos_models.compaction): `compactAt` (the hook steers the seat to
+  compact), `compactMax` (default 1.2 x it) and `autoCompact` (the hook queues
+  `/compact` past the max). A role skill maps to its role key through
+  aos_models.ROLES. `AOS_AUTO_COMPACT="on"` in the fleet config is the "*"
+  default of `autoCompact` for one release.
 - A seat record is one JSON file per session under the primary checkout's
   `<AOS_DIR>/fleet/seats/`: the role, its limits, the last size and the last
   notice. Every write holds a lock and goes through a temp file and a rename.
@@ -54,13 +56,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import aos_env  # noqa: E402
+import aos_models  # noqa: E402
 import aos_runtime  # noqa: E402
 
-SKILLS = Path(os.environ.get("AOS_SKILLS_DIR") or HERE.parents[1])
 VERSION = 1
 TAIL_BYTES = 256 * 1024
 RENUDGE_TOKENS = 50_000
-MAX_FACTOR = 1.5
+MAX_FACTOR = aos_models.COMPACT_MAX_FACTOR  # a record from an older hook with no max
 PRUNE_DAYS = 7
 # Skills that a role seat loads beside its role: never a role themselves.
 NOT_ROLES = {"pr-protocol", "pr-session-report", "pr-status"}
@@ -79,43 +81,42 @@ def expected_ttl(cfg: dict[str, str]) -> dict[str, str]:
     return dict(kv.split("=", 1) for kv in cfg.get("AOS_EXPECT_CACHE_TTL", "").split() if "=" in kv)
 
 
-def tokens(value: str) -> int | None:
-    """`200000`, `200k`, `1M` or `1.5M` as tokens; None when it is not one."""
-    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([kKmM]?)\s*", value or "")
-    if not m:
-        return None
-    return int(float(m.group(1)) * {"": 1, "k": 1_000, "m": 1_000_000}[m.group(2).lower()])
+tokens = aos_models.tokens
 
 
-def auto_compact(cfg: dict[str, str]) -> bool:
-    """`AOS_AUTO_COMPACT="on"`: the hook queues `/compact` at a seat's max. Off by default."""
-    return cfg.get("AOS_AUTO_COMPACT", "").strip().lower() in {"on", "1", "true", "yes"}
+def auto_compact(cfg: dict[str, str]) -> bool | None:
+    """`AOS_AUTO_COMPACT` (kept one release, #115): True for on, False for off, None when unset."""
+    v = cfg.get("AOS_AUTO_COMPACT", "").strip().lower()
+    return True if v in {"on", "1", "true", "yes"} else False if v else None
 
 
-def compact_points(skill: str, skills_dir: Path | None = None) -> tuple[int, int] | None:
-    """A skill's (compact at, max) from its frontmatter metadata; None when it declares none."""
+def role_key(skill: str) -> str:
+    """The role key of a role skill (`pr-coordinator`, `/pr-coordinator`, `plugin:pr-coordinator`); "" for any other."""
     name = skill.split(":")[-1].strip().lstrip("/")
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name) or name in NOT_ROLES:
-        return None
+    return "" if name in NOT_ROLES else aos_models.SKILL_ROLES.get(name, "")
+
+
+def policy(base: Path | None = None) -> dict | None:
+    """config.json of the primary checkout of `base`; None when missing or broken (the built-in values apply)."""
     try:
-        text = ((skills_dir or SKILLS) / name / "SKILL.md").read_text(encoding="utf-8")
-    except OSError:
+        data = aos_models.read_json(aos_models.config_path(base))
+    except aos_models.Bad:
         return None
-    m = re.match(r"---\n(.*?)\n---", text, re.S)
-    if not m:
-        return None
-    front = m.group(1)
+    return data if isinstance(data, dict) else None
 
-    def key(k: str) -> int | None:
-        # A trailing `# comment` is YAML, and the spec's own example has one.
-        hit = re.search(rf"^\s+{k}:\s*[\"']?([^\"'#\n]*?)[\"']?\s*(?:#.*)?$", front, re.M)
-        return tokens(hit.group(1)) if hit else None
 
-    at = key("aos-compact-at")
-    if not at:
+def compaction_for(skill: str, base: Path | None = None) -> dict | None:
+    """A role skill's merged compaction values (aos_models.compaction); None when the skill is no role."""
+    key = role_key(skill)
+    if not key:
         return None
-    mx = key("aos-compact-max")
-    return at, mx if mx and mx > at else int(at * MAX_FACTOR)  # a max at or under the compact point is ignored
+    return {"roleKey": key, **aos_models.compaction(policy(base), key, auto_compact(config()))}
+
+
+def compact_points(skill: str, base: Path | None = None) -> tuple[int, int] | None:
+    """A role skill's (compactAt, compactMax) from config.json (#115); None when the skill is no role."""
+    c = compaction_for(skill, base)
+    return (c["compactAt"], c["compactMax"]) if c else None
 
 
 # --- transcripts ----------------------------------------------------------

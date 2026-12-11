@@ -11,12 +11,13 @@ own auto-compaction does the work. It also skips subagents. It fails open: on an
 error it prints nothing and exits 0.
 
 - skill (PostToolUse, matcher Skill) / expansion (UserPromptExpansion, a typed
-  `/pr-x`): a role skill (one with `aos-compact-at`) sets the seat's role and limits.
+  `/pr-x`): a role skill (a skill in aos_models.ROLES) sets the seat's role and limits.
   On the Skill tool, the first fleet role skill of a session (pr-protocol's Roles table)
   also gets a notice: run `aos-read-protocol.py <role>` before the next step.
-- stop: read the context size. Past `aos-compact-at`: a notice that says how to
-  compact (again after 50k more). Past `aos-compact-max`: a notice at every stop;
-  with AOS_AUTO_COMPACT="on" in the fleet config, the hook queues `/compact` itself, once.
+- stop: read the context size and the role's `compaction` values in config.json (#115).
+  Past `compactAt`: a notice that says how to compact (again after
+  min(50k, compactMax - compactAt) more). Past `compactMax`: a notice at every stop;
+  with `autoCompact` on for the role, the hook queues `/compact` itself, once.
 - pre-compact: summary instructions. session-compact: clear the notice, point at the handoff.
 """
 
@@ -37,7 +38,7 @@ import aos_seats as seats  # noqa: E402
 # Wired by an older settings file: accepted, and do nothing.
 RETIRED = {"prompt", "record", "subagent-stop"}
 STOP_RETRIES = 5
-# The implementer's stop line past `aos-compact-at` (pr-implementer, "Context"): it compacted in place, or its
+# The implementer's stop line past its compact point (pr-implementer, "Context"): it compacted in place, or its
 # compaction failed and a fresh seat takes the next round (#71).
 HANDOFF_MARK = re.compile(r"context=\d+k (compacted|over-compact-at)\b")
 
@@ -46,10 +47,25 @@ def emit(event: str, text: str) -> None:
     print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}))
 
 
+def base_of(inp: dict, rec: dict | None = None) -> Path | None:
+    """The checkout whose config.json applies: the session's cwd, else the hook's own checkout."""
+    cwd = inp.get("cwd") or (rec or {}).get("cwd")
+    return Path(cwd) if cwd and Path(cwd).is_dir() else None
+
+
+def limits(c: dict) -> dict:
+    return {
+        "roleKey": c["roleKey"],
+        "compactAt": c["compactAt"],
+        "maxAt": c["compactMax"],
+        "autoCompact": c["autoCompact"],
+    }
+
+
 def set_role(inp: dict, path: Path, skill: str, notice: bool = False) -> bool:
     """Set the seat's role. With `notice`: True the first time in a session that a fleet role loads."""
-    points = seats.compact_points(skill)
-    if not points:
+    c = seats.compaction_for(skill, base_of(inp))
+    if not c:
         return False  # a support skill (pr-protocol, pr-status) or any other skill: the role stays
     due = False
     with seats.locked(path):
@@ -58,7 +74,7 @@ def set_role(inp: dict, path: Path, skill: str, notice: bool = False) -> bool:
             rec["protocolNotice"] = True
             due = True
         rec.update(session=inp.get("session_id"), thread=aos_runtime.thread_id(),
-                   role=skill.split(":")[-1].strip().lstrip("/"), compactAt=points[0], maxAt=points[1])  # fmt: skip
+                   role=skill.split(":")[-1].strip().lstrip("/"), **limits(c))  # fmt: skip
         if inp.get("cwd"):
             rec["cwd"] = inp["cwd"]
         seats.save(path, rec)
@@ -119,6 +135,9 @@ def on_stop(inp: dict, path: Path) -> None:
         rec = seats.load(path)
         if not rec.get("compactAt"):
             return
+        # The config as it is now: a change to config.json applies at the next stop, with no skill load.
+        if c := seats.compaction_for(str(rec.get("role") or ""), base_of(inp, rec)):
+            rec.update(limits(c))
         rec["context"] = ctx
         if rec.get("postCompact") == "next-stop":
             rec["postCompact"] = ctx  # the first stop after a compaction: the size the summary left
@@ -134,8 +153,9 @@ def on_stop(inp: dict, path: Path) -> None:
         handed_off = rec.get("role") == "pr-implementer" and bool(
             HANDOFF_MARK.search(str(inp.get("last_assistant_message") or ""))
         )
-        send = (level == "max" and grown and not handed_off and not rec.get("autoQueued")
-                and seats.auto_compact(seats.config()))  # fmt: skip
+        send = (
+            level == "max" and grown and not handed_off and not rec.get("autoQueued") and rec.get("autoCompact") is True
+        )
         if send:
             rec["autoQueued"] = ctx  # once per crossing: session-compact clears it
         seats.save(path, rec)

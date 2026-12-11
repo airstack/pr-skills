@@ -4,8 +4,6 @@ description: >
   Use when dispatched as the merger for a batch of PRs — landing an ordered
   list one PR at a time until it is done or one stops the batch. One merger
   per fleet; one dispatch, one report.
-metadata:
-  aos-compact-at: "200k"
 ---
 
 # PR Merger

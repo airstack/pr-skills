@@ -37,11 +37,17 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
     "security-slice": { "models": ["claude-opus-5-5", "<other vendor's model id>"], "need": "all", "effort": "high" },
     "merger":         { "models": ["claude-sonnet-5-5"], "need": "first", "effort": "medium" }
   },
-  "catalog": { "<other vendor's model id>": { "vendor": "<vendor>", "tier": "top" } }
+  "catalog": { "<other vendor's model id>": { "vendor": "<vendor>", "tier": "top", "contextWindow": "1M" } },
+  "compaction": {
+    "*":           { "compactAt": "150k", "autoCompact": false },
+    "coordinator": { "autoCompact": true },
+    "implementer": { "autoCompact": true }
+  }
 }
 ```
 
-- Role keys: `coordinator`, `designer`, `implementer`, `review-owner`, `security-lead`, `merger` (seats);
+- Role keys: `coordinator`, `designer`, `implementer`, `review-owner`, `security-lead`, `merger`, `director`,
+  `work-on-issue` (seats);
   `review-reader`, `security-slice`, `council`, `reader` (reads). `"*"` sets every role with no entry.
 - `models`: the models the team accepts, in order. `@top` is the top-tier models the seat's own harness can run.
 - `need`: `first` (the first model this machine can run) or `all` (every model runs; reads only).
@@ -49,8 +55,13 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
 - `via`: a preference for a harness (billing, quota). It never makes a gap.
 - `differFrom`: prefer a vendor other than the one that filled the named role on the same PR.
 - `allowProxy`: `false` drops routes that reuse one vendor's subscription in another vendor's harness.
-- `catalog`: team-wide model entries (`vendor`, `tier` `top`, `mid` or `fast`, `aliases`) for a model the shipped
-  catalog does not know yet.
+- `catalog`: team-wide model entries (`vendor`, `tier` `top`, `mid` or `fast`, `aliases`, `contextWindow`) for a
+  model the shipped catalog does not know yet, or to give a model its context window.
+- `compaction` (#115): the seat hook's limits per role key, with `"*"` as the fallback. `compactAt`: the notice;
+  `compactMax`: past it, a notice at every stop (default 1.2 × `compactAt`); `autoCompact`: `true` makes the hook
+  queue `/compact` past the max (default `false`). It merges key by key over the built-in values (`"*"` `150k`,
+  `review-owner` `250k`, `review-reader` `150k`). It is not in the role hashes. A compact point at or above a
+  role model's `contextWindow` is a lint error.
 - No file, or a role with no entry and no `"*"`: the built-in policy. Every role: `{"models": ["@top"], "need":
   "first", "effort": "medium"}`. `council` and `security-slice`: `{"models": ["@top"], "need": "all", "effort":
   "medium"}`, so their reads run on every top-tier model the harness can run. To raise one to `high`, give it an
@@ -61,7 +72,7 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
 
 1. Show the owner the current `config.json` from `main`, or the built-in policy when there is none.
 2. Offer a preset, then edit role by role with the owner: models in order, `need`, `effort`, `via`, `differFrom`,
-   and `allowProxy`. Presets:
+   and `allowProxy`. Then the `compaction` section: the compact point and `autoCompact` per role. Presets:
    - **One vendor:** every role on that vendor's top model; the merger on its mid model.
    - **Mixed:** seats on one vendor; `review-reader` on another vendor first, with `differFrom: "implementer"`.
    - **Two vendors for security:** `security-slice` with one model per vendor and `need: all`.

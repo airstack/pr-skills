@@ -4,8 +4,6 @@ description: >
   Use when told to work on, fix, implement or pick up a GitHub issue, to
   take an issue through review and merge, or to fix a bug or build a
   feature that has no issue yet.
-metadata:
-  aos-compact-at: "200k"
 ---
 
 # PR Work on Issue

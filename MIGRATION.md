@@ -10,6 +10,18 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
   `config.json` (#114).
 - manual: none for #121. A pr-report or digest made before this tag may put some seats under the wrong role. To
   compare a window across the update, make its report again on the new tag.
+- auto: 0003-compaction-config — when a role skill's `aos-compact-at` or `aos-compact-max` (as the repo had it before
+  the update, read from `HEAD`) differs from the shipped value, writes it into `config.json`'s `compaction` section
+  once. With no `config.json`, it refuses and names the entries to add. It rewrites `config.json` with 2-space
+  indent. If the repo had edited that frontmatter line, the update gives a conflict on it: drop the line, keep the
+  rest, then run again (the migration still reads the value from `HEAD`).
+- manual: to keep the old compact points, add `"compaction": { "*": { "compactAt": "200k", "compactMax": "300k" } }`
+  to `config.json` (#115).
+- manual: pick `autoCompact` per role in `config.json`'s `compaction` section (for example on for `coordinator` and
+  `implementer`, off for reviewers), then remove `AOS_AUTO_COMPACT` from `pr-skills.env`. It is read for this
+  release only (#115).
+- manual: if a catalog entry gets a `contextWindow`, run `aos-setup.py check`: a `SETUP|compaction|note|` line names a
+  compact point at or above that window (#115).
 
 ## v0.2.0
 - bootstrap, from v0.1.x only: the installed v0.1.x tool cannot do this update. Run `aos-skills-update.py bootstrap`

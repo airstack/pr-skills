@@ -212,7 +212,8 @@ def pack(st: tx.Stats, root: Path, heavy: list[str], wt: str = ".claude/worktree
 
 
 def seat_bars(recs: list[dict], expect: dict[str, str]) -> list[str]:
-    """Peak context against each role skill's `aos-compact-at`, and cache TTL drift against AOS_EXPECT_CACHE_TTL."""
+    """Peak context against each role's `compactAt` (config.json `compaction`, #115), and cache TTL drift against
+    AOS_EXPECT_CACHE_TTL."""
     by_role: dict[str, list[dict]] = defaultdict(list)
     for r in recs:
         by_role[r["role"]].append(r)
@@ -224,7 +225,11 @@ def seat_bars(recs: list[dict], expect: dict[str, str]) -> list[str]:
         peaks = sorted(r["peak_context"] for r in rs)
         rows.append([role, fmt_n(bar[0]), len(rs), sum(p >= bar[0] for p in peaks), sum(p >= bar[1] for p in peaks),
                      fmt_n(peaks[len(peaks) // 2]), fmt_n(peaks[-1])])  # fmt: skip
-    out = ["", "Compaction points (role skill `aos-compact-at`; max = `aos-compact-max`, else 1.5 x):", ""]
+    out = [
+        "",
+        "Compaction points (config.json `compaction`, current values: `compactAt`; max = `compactMax`, else 1.2 x):",
+        "",
+    ]
     out += (
         table(["role", "compact at", "sessions", "past it", "past max", "median peak", "max peak"], rows)
         if rows
@@ -234,7 +239,7 @@ def seat_bars(recs: list[dict], expect: dict[str, str]) -> list[str]:
     for r in recs:
         by.update(r.get("compact_by") or {})
     out += ["", f"Compactions: {by['auto']} by the harness (its window), {by['manual'] - by['hook']} by a seat or the "
-            f"director, {by['hook']} queued by the seat hook (AOS_AUTO_COMPACT)."]  # fmt: skip
+            f"director, {by['hook']} queued by the seat hook (autoCompact)."]  # fmt: skip
     drift = Counter()
     for r in recs:
         groups = [("main", r.get("ttl") or {})] + [("sub", s.get("ttl") or {}) for s in r["subagents"]]

@@ -21,7 +21,7 @@ MODELS = SCRIPTS / "aos-models.py"
 SETUP = SCRIPTS / "aos-setup.py"
 LOADER = SCRIPTS / "aos-read-protocol.py"
 CHECK_STATES = ("ok", "missing-machine", "broken", "missing-policy", "policy-changed", "stale", "degraded",
-                "unknown-model")  # fmt: skip
+                "unknown-model", "compaction")  # fmt: skip
 
 
 def iso(delta: timedelta = timedelta()) -> str:
@@ -107,6 +107,10 @@ def setup_state(root: Path, state: Path, check: str) -> None:
         policy["roles"]["merger"]["models"] = ["nonesuch-model"]
         write(root, "config.json", policy)
         m["roleHashes"] = {r: aos_models.role_hash(policy, r) for r in aos_models.ROLES}
+    if check == "compaction":  # #115: the merger's model has a smaller window than the built-in compact point
+        policy = json.loads(json.dumps(POLICY))
+        policy["catalog"]["claude-sonnet-5-5"] = {"contextWindow": "100k"}
+        write(root, "config.json", policy)
     if check == "degraded":
         write_working(state, {"failed": [{"instance": "grok", "model": "example-gemini", "class": "quota",
                                           "reason": "not included", "at": iso(), "until": iso(timedelta(hours=2))}]})

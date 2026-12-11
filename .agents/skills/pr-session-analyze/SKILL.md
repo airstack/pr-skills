@@ -52,8 +52,8 @@ Exit 1, or a time older than 7 days: use `24h`.
    - a doc many sessions read whole (Files read most); a command many seats failed (Failing tool calls);
    - a role or model whose seats skip their required reads (`doc_reads.py`, "Required reads");
    - a role with low cache hit, many rebuilds or a high peak context. "Compaction points" counts sessions past their
-     skill's `aos-compact-at`; many past max means seats ignore notices or the hook is off. "Compactions" splits
-     them by starter: harness, seat, or seat hook (`AOS_AUTO_COMPACT`). `compact_payback.py` gives their net cost;
+     role's `compactAt` (`config.json`, `compaction`, current values); many past max means seats ignore notices or
+     the hook is off. "Compactions" splits them by starter: harness, seat, or seat hook (`autoCompact`). `compact_payback.py` gives their net cost;
    - cache TTL drift: a group's TTL differs from `AOS_EXPECT_CACHE_TTL`;
    - a role or skill whose weighted tokens grew since the last digest;
    - whole-suite runs (the `AOS_HEAVY_RECIPES` commands with no path; none when that key is empty) by implementers

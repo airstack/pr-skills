@@ -4,8 +4,6 @@ description: >
   Use when running the PR fleet — triaging issues into draft PRs, assigning
   implementers and review owners, routing on PR state changes, and ordering
   merges. The single routing seat; one per fleet, or one per lane under a director.
-metadata:
-  aos-compact-at: "200k"
 ---
 
 # PR Coordinator

@@ -46,19 +46,27 @@ def write_lines(path: Path, entries: list[dict], *, mode: str = "w") -> Path:
     return path
 
 
+# The fixture repo's `compaction` section (#115): small limits, so a test turn can pass them.
+COMPACTION = {"*": {"compactAt": "1000", "compactMax": "1500"}, "review-owner": {"compactAt": "2k", "compactMax": "2.5k"}}
+
+
+def set_compaction(env: dict, section: dict | None) -> None:
+    cfg = env["repo"] / ".aos-pr-skills" / "config" / "config.json"
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    doc = {"schema": 1, "roles": {}}
+    if section is not None:
+        doc["compaction"] = section
+    cfg.write_text(json.dumps(doc))
+
+
 @pytest.fixture
 def env(tmp_path: Path, monkeypatch):
-    """Fixture skills with limits, a seats dir, a projects dir, a stub `t3`, a fixture config, a T3 thread."""
+    """Fixture skills, a fixture repo with a config.json, a seats dir, a projects dir, a stub `t3`, a fixture config,
+    a T3 thread."""
     skills = tmp_path / "skills"
-    for name, front in {
-        "pr-coordinator": 'metadata:\n  aos-compact-at: "1000"\n',
-        "pr-implementer": 'metadata:\n  aos-compact-at: "1000"\n',
-        "pr-review-owner": 'metadata:\n  aos-compact-at: "2k"\n  aos-compact-max: 2.5k\n',
-        "pr-review-subagent": "",
-        "pr-protocol": 'metadata:\n  aos-compact-at: "5"\n',
-    }.items():
+    for name in ("pr-coordinator", "pr-implementer", "pr-review-owner", "pr-review-subagent", "pr-protocol"):
         (skills / name).mkdir(parents=True)
-        (skills / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: x\n{front}---\n\n# {name}\n")
+        (skills / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: x\n---\n\n# {name}\n")
     (skills / "pr-protocol" / "SKILL.md").write_text(  # a Roles table: the read notice's source
         "---\nname: pr-protocol\n---\n\n## Roles\n\n| role | skill | also read |\n| :--- | :--- | :--- |\n"
         "| coordinator | `pr-coordinator` | `lifecycle.md`, `tags.md` |\n| implementer | `pr-implementer` | `tags.md` |\n"
@@ -79,8 +87,11 @@ def env(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("CLAUDE_PROJECTS_DIR", str(tmp_path / "projects"))
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("T3CODE_THREAD_ID", "kid")
-    monkeypatch.setattr(seats, "SKILLS", skills)
-    return {"tmp": tmp_path, "sends": sends, "config": config, "projects": projects, "seats": tmp_path / "seats"}
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)  # a fixture checkout: the scripts find its config.json with no git call
+    e = {"tmp": tmp_path, "sends": sends, "config": config, "projects": projects, "seats": tmp_path / "seats", "repo": repo}
+    set_compaction(e, COMPACTION)
+    return e
 
 
 def hook(event: str, payload: dict | str, **env_over: str | None) -> subprocess.CompletedProcess:
@@ -98,7 +109,7 @@ def sent(env: dict) -> list[str]:
 def seat(env: dict, ctx: int, role: str = "pr-coordinator") -> dict:
     """A session s1 at `ctx` that loaded `role` through the Skill tool; returns the hook input base."""
     t = write_lines(env["projects"] / "s1.jsonl", [turn("a", ctx)])
-    base = {"session_id": "s1", "transcript_path": str(t), "cwd": str(env["tmp"])}
+    base = {"session_id": "s1", "transcript_path": str(t), "cwd": str(env["repo"])}
     assert hook("skill", {**base, "tool_input": {"skill": role}}).returncode == 0
     return base
 
@@ -111,34 +122,79 @@ def record(env: dict, session: str = "s1") -> dict:
     return json.loads((env["seats"] / f"{session}.json").read_text())
 
 
-# --- the bar lives in the skill -------------------------------------------
+# --- the bar lives in config.json (#115) ----------------------------------
+
+SKILLS_DIR = SCRIPTS.parents[1]
 
 
-def test_a_skills_compact_point_comes_from_its_frontmatter_metadata(env):
-    assert seats.compact_points("pr-coordinator") == (1000, 1500)
-    assert seats.compact_points("pr-review-owner") == (2000, 2500)
-    assert seats.compact_points("/pr-coordinator") == (1000, 1500)
-    assert seats.compact_points("plugin:pr-coordinator") == (1000, 1500)
+def test_a_role_skills_compact_point_comes_from_the_compaction_section(env):
+    repo = env["repo"]
+    assert seats.compact_points("pr-coordinator", repo) == (1000, 1500)
+    assert seats.compact_points("pr-review-owner", repo) == (2000, 2500)
+    assert seats.compact_points("/pr-coordinator", repo) == (1000, 1500)
+    assert seats.compact_points("plugin:pr-coordinator", repo) == (1000, 1500)
+
+
+def test_the_compaction_section_merges_key_by_key(env):
+    # Built-in "*", built-in role, the repo's "*", the repo's role.
+    set_compaction(env, {"*": {"compactAt": "120k"}, "implementer": {"autoCompact": True},
+                         "review-owner": {"compactMax": "400k"}})  # fmt: skip
+    c = lambda skill: seats.compaction_for(skill, env["repo"])  # noqa: E731
+    assert c("pr-coordinator") == {"roleKey": "coordinator", "compactAt": 120_000, "compactMax": 144_000,
+                                   "autoCompact": False}  # fmt: skip
+    assert c("pr-implementer")["autoCompact"] is True and c("pr-implementer")["compactAt"] == 120_000
+    # The repo's "*" compactAt overrides the built-in review-owner one: the repo layers come after the built-ins.
+    assert (c("pr-review-owner")["compactAt"], c("pr-review-owner")["compactMax"]) == (120_000, 400_000)
+
+
+def test_the_built_in_compaction_defaults(env):
+    set_compaction(env, None)  # a config.json with no compaction section
+    c = lambda skill: seats.compaction_for(skill, env["repo"])  # noqa: E731
+    for skill in ("pr-coordinator", "pr-implementer", "pr-director", "pr-designer", "pr-merger", "pr-work-on-issue",
+                  "pr-security-review"):  # fmt: skip
+        assert (c(skill)["compactAt"], c(skill)["compactMax"], c(skill)["autoCompact"]) == (150_000, 180_000, False)
+    assert (c("pr-review-owner")["compactAt"], c("pr-review-owner")["compactMax"]) == (250_000, 300_000)
+    assert c("pr-review-subagent")["compactAt"] == 150_000 and c("pr-review-subagent")["roleKey"] == "review-reader"
+    (env["repo"] / ".aos-pr-skills" / "config" / "config.json").unlink()  # no config.json at all: the same
+    assert c("pr-coordinator")["compactAt"] == 150_000
+
+
+def test_aos_auto_compact_is_the_star_default_for_one_release(env):
+    set_compaction(env, {"coordinator": {"autoCompact": False}})
+    env["config"].write_text('AOS_AUTO_COMPACT="on"\n')
+    assert seats.compaction_for("pr-implementer", env["repo"])["autoCompact"] is True
+    assert seats.compaction_for("pr-coordinator", env["repo"])["autoCompact"] is False  # the repo's role wins
+    set_compaction(env, {"*": {"autoCompact": False}})
+    assert seats.compaction_for("pr-implementer", env["repo"])["autoCompact"] is False  # and the repo's "*"
 
 
 def test_a_compact_point_reads_tokens_with_a_unit():
     assert [seats.tokens(v) for v in ("200000", "200k", "200K", "1M", "1.5M", " 250k ")] == [
         200_000, 200_000, 200_000, 1_000_000, 1_500_000, 250_000]
-    assert [seats.tokens(v) for v in ("", "k", "200 tokens", "-5")] == [None] * 4
+    assert [seats.tokens(v) for v in ("", "k", "200 tokens", "-5", "0")] == [None] * 5
+    assert seats.tokens(150_000) == 150_000 and seats.tokens(True) is None
 
 
-def test_a_skill_with_no_compact_point_or_a_support_skill_is_no_role(env):
-    assert seats.compact_points("pr-review-subagent") is None
-    assert seats.compact_points("pr-protocol") is None  # never a role, whatever it declares
-    assert seats.compact_points("pr-nonesuch") is None
-    assert seats.compact_points("../etc") is None
+def test_a_support_skill_or_a_skill_outside_roles_is_no_role(env):
+    assert seats.compact_points("pr-protocol", env["repo"]) is None  # never a role
+    assert seats.compact_points("pr-status", env["repo"]) is None
+    assert seats.compact_points("pr-nonesuch", env["repo"]) is None
+    assert seats.compact_points("../etc", env["repo"]) is None
 
 
-def test_every_seat_skill_in_the_bundle_declares_a_compact_point():
-    for name in ("pr-director", "pr-coordinator", "pr-implementer", "pr-work-on-issue", "pr-merger", "pr-designer",
-                 "pr-review-owner"):  # fmt: skip
-        assert seats.compact_points(name, SCRIPTS.parents[1]), name
-    assert seats.compact_points("pr-review-subagent", SCRIPTS.parents[1]) is None
+def test_no_role_skill_carries_a_compact_point_in_its_frontmatter():
+    # #115: the frontmatter keys are gone; every role skill in ROLES exists in the bundle.
+    for path in SKILLS_DIR.glob("pr-*/SKILL.md"):
+        front = path.read_text(encoding="utf-8").split("---", 2)[1]
+        assert "aos-compact" not in front, path
+    for skill in seats.aos_models.SKILL_ROLES:
+        assert (SKILLS_DIR / skill / "SKILL.md").is_file(), skill
+
+
+def test_a_max_at_or_under_the_compact_point_is_ignored(env):
+    for mx in ("200k", "150k"):
+        set_compaction(env, {"*": {"compactAt": "200k", "compactMax": mx}})
+        assert seats.compact_points("pr-coordinator", env["repo"]) == (200_000, 240_000)
 
 
 # --- reading the transcript -----------------------------------------------
@@ -167,18 +223,10 @@ def test_a_synthetic_or_empty_turn_is_not_a_size(tmp_path):
     assert seats.context_size(t) == 700
 
 
-def test_a_trailing_comment_does_not_hide_the_compact_point(tmp_path):
-    d = tmp_path / "pr-x"
-    d.mkdir()
-    (d / "SKILL.md").write_text("---\nname: pr-x\nmetadata:\n  aos-compact-at: '200k' # the seat's\n"
-                                "  aos-compact-max: 320k  # optional\n---\n")  # fmt: skip
-    assert seats.compact_points("pr-x", tmp_path) == (200_000, 320_000)
-
-
-def test_auto_compact_is_off_unless_the_config_turns_it_on():
-    assert not seats.auto_compact({})
-    assert not seats.auto_compact({"AOS_AUTO_COMPACT": "off"})
-    assert seats.auto_compact({"AOS_AUTO_COMPACT": "on"})
+def test_auto_compact_is_unset_unless_the_config_names_it():
+    assert seats.auto_compact({}) is None
+    assert seats.auto_compact({"AOS_AUTO_COMPACT": "off"}) is False
+    assert seats.auto_compact({"AOS_AUTO_COMPACT": "on"}) is True
 
 
 # --- the notice -----------------------------------------------------------
@@ -223,14 +271,14 @@ def test_a_role_skill_sets_the_role_and_the_stop_hook_gives_the_notice(env):
 
 def test_a_typed_slash_command_sets_the_role_through_the_expansion_event(env):
     t = write_lines(env["projects"] / "s1.jsonl", [turn("a", 10)])
-    base = {"session_id": "s1", "transcript_path": str(t)}
+    base = {"session_id": "s1", "transcript_path": str(t), "cwd": str(env["repo"])}
     hook("expansion", {**base, "expansion_type": "slash_command", "command_name": "pr-review-owner", "prompt": "/pr-review-owner"})
     assert (record(env)["role"], record(env)["maxAt"]) == ("pr-review-owner", 2500)
 
 
 def test_only_a_slash_command_expansion_sets_the_role(env):
     t = write_lines(env["projects"] / "s1.jsonl", [turn("a", 10)])
-    base = {"session_id": "s1", "transcript_path": str(t)}
+    base = {"session_id": "s1", "transcript_path": str(t), "cwd": str(env["repo"])}
     hook("expansion", {**base, "expansion_type": "other", "command_name": "pr-coordinator"})
     assert not (env["seats"] / "s1.json").exists()
     hook("expansion", {**base, "expansion_type": "slash_command", "command_name": "pr-coordinator"})
@@ -239,7 +287,7 @@ def test_only_a_slash_command_expansion_sets_the_role(env):
 
 def test_a_support_skill_or_another_skill_does_not_replace_the_role(env):
     base = seat(env, 10, "pr-review-owner")
-    for other in ("pr-protocol", "pr-review-subagent", "pr-nonesuch"):
+    for other in ("pr-protocol", "pr-nonesuch"):
         hook("skill", {**base, "tool_input": {"skill": other}})
     hook("expansion", {**base, "command_name": "pr-status"})
     assert record(env)["role"] == "pr-review-owner"
@@ -247,9 +295,36 @@ def test_a_support_skill_or_another_skill_does_not_replace_the_role(env):
     assert record(env)["role"] == "pr-coordinator"
 
 
+@pytest.mark.parametrize("skill,key", [("pr-director", "director"), ("pr-work-on-issue", "work-on-issue"),
+                                       ("pr-review-subagent", "review-reader"), ("pr-security-review", "security-lead")])
+def test_the_hook_finds_the_role_key_from_the_roles_table(env, skill, key):
+    # #115: no frontmatter. The director and work-on-issue are role keys now; a threaded review read that loads
+    # pr-review-subagent gets the review-reader values.
+    set_compaction(env, {"*": {"compactAt": "1000"}, key: {"compactAt": "800", "autoCompact": True}})
+    base = seat(env, 900, skill)
+    assert (record(env)["role"], record(env)["roleKey"], record(env)["compactAt"]) == (skill, key, 800)
+    assert record(env)["maxAt"] == 960 and record(env)["autoCompact"] is True  # 1.2 x
+    assert "compact point for " + skill in notice(hook("stop", base))
+
+
+def test_auto_compact_per_role_and_a_config_change_applies_at_the_next_stop(env):
+    # Auto compaction on for coordinators, off for review owners: no AOS_AUTO_COMPACT at all.
+    set_compaction(env, {"*": {"compactAt": "1000", "compactMax": "1500"}, "coordinator": {"autoCompact": True}})
+    base = seat(env, 1600)
+    assert "queued `/compact`" in notice(hook("stop", base)) and len(sent(env)) == 1
+    t = write_lines(env["projects"] / "s2.jsonl", [turn("a", 9000)])
+    owner = {"session_id": "s2", "transcript_path": str(t), "cwd": str(env["repo"])}
+    hook("skill", {**owner, "tool_input": {"skill": "pr-review-owner"}})
+    assert "queued" not in notice(hook("stop", owner)) and len(sent(env)) == 1
+    # The repo turns it on for review owners and lowers the max: the next stop uses it, with no skill load.
+    set_compaction(env, {"*": {"compactAt": "1000"}, "review-owner": {"autoCompact": True}})
+    assert "queued `/compact`" in notice(hook("stop", owner)) and len(sent(env)) == 2
+    assert (record(env, "s2")["compactAt"], record(env, "s2")["maxAt"]) == (1000, 1200)
+
+
 def test_without_t3_or_in_a_subagent_the_hook_does_nothing(env):
     t = write_lines(env["projects"] / "s1.jsonl", [turn("a", 1200)])
-    base = {"session_id": "s1", "transcript_path": str(t)}
+    base = {"session_id": "s1", "transcript_path": str(t), "cwd": str(env["repo"])}
     assert hook("skill", {**base, "tool_input": {"skill": "pr-coordinator"}}, T3CODE_THREAD_ID=None).stdout == ""
     # #89: aos_runtime.py decides; AOS_T3=0 is outside T3 even with a thread id set.
     assert hook("skill", {**base, "tool_input": {"skill": "pr-coordinator"}}, AOS_T3="0").stdout == ""
@@ -304,7 +379,7 @@ def test_a_failed_send_falls_back_to_the_notice_and_tries_again(env):
 
 def test_pre_compact_and_session_compact_speak_only_for_a_role(env):
     t = write_lines(env["projects"] / "s1.jsonl", [turn("a", 10)])
-    base = {"session_id": "s1", "transcript_path": str(t)}
+    base = {"session_id": "s1", "transcript_path": str(t), "cwd": str(env["repo"])}
     assert hook("pre-compact", base).stdout == "" and hook("session-compact", base).stdout == ""
     seat(env, 10)
     assert "your role (pr-coordinator)" in hook("pre-compact", base).stdout
@@ -438,20 +513,12 @@ def test_another_role_that_quotes_the_compacted_line_still_gets_its_auto_compact
     assert len(sent(env)) == 1
 
 
-def test_a_max_at_or_under_the_compact_point_is_ignored(tmp_path):
-    for i, mx in enumerate(("200k", "150k")):
-        d = tmp_path / f"pr-x{i}"
-        d.mkdir()
-        (d / "SKILL.md").write_text(f"---\nname: pr-x{i}\nmetadata:\n  aos-compact-at: 200k\n  aos-compact-max: {mx}\n---\n")
-        assert seats.compact_points(f"pr-x{i}", tmp_path) == (200_000, 300_000)
-
-
 # --- the protocol read notice (#75) ---------------------------------------
 
 
 def test_a_fleet_role_gets_the_read_notice_once(env):
     t = write_lines(env["projects"] / "s1.jsonl", [turn("a", 100)])
-    base = {"session_id": "s1", "transcript_path": str(t)}
+    base = {"session_id": "s1", "transcript_path": str(t), "cwd": str(env["repo"])}
     text = notice(hook("skill", {**base, "tool_input": {"skill": "pr-implementer"}}))
     assert "aos-read-protocol.py pr-implementer`" in text
     assert "(SKILL.md, references/tags.md), then its runbook" in text
@@ -461,7 +528,7 @@ def test_a_fleet_role_gets_the_read_notice_once(env):
 
 def test_no_read_notice_outside_the_roles_table(env):
     t = write_lines(env["projects"] / "s1.jsonl", [turn("a", 100)])
-    base = {"session_id": "s1", "transcript_path": str(t)}
+    base = {"session_id": "s1", "transcript_path": str(t), "cwd": str(env["repo"])}
     out = hook("skill", {**base, "tool_input": {"skill": "pr-review-owner"}})  # a role skill, not in the fixture table
     assert out.returncode == 0 and out.stdout == ""
     assert record(env)["role"] == "pr-review-owner"
@@ -469,6 +536,16 @@ def test_no_read_notice_outside_the_roles_table(env):
 
 def test_a_typed_role_skill_leaves_the_notice_for_the_skill_tool(env):
     t = write_lines(env["projects"] / "s1.jsonl", [turn("a", 100)])
-    base = {"session_id": "s1", "transcript_path": str(t)}
+    base = {"session_id": "s1", "transcript_path": str(t), "cwd": str(env["repo"])}
     assert hook("expansion", {**base, "expansion_type": "slash_command", "command_name": "/pr-implementer"}).stdout == ""
     assert "aos-read-protocol.py" in notice(hook("skill", {**base, "tool_input": {"skill": "pr-implementer"}}))
+
+
+def test_the_0003_migration_knows_each_role_skill_that_shipped_a_compact_point():
+    # The migration is frozen and imports no aos_models: its role keys must match ROLES.
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("m0003", SKILLS_DIR / "pr-protocol/migrations/0003-compaction-config.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert all(seats.aos_models.SKILL_ROLES[skill] == role for skill, (role, _) in mod.SHIPPED.items())
