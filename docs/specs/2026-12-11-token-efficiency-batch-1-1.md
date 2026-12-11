@@ -1,6 +1,6 @@
 # Token efficiency, batch 1.1 (v0.4.0)
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #151 (tracking), #143, #150, #142, #140, #149, #145, #147, #144, #148, #141 (point 1 only), #119 (the
 ruler entry). Not here: #146, #141 points 2–4, batch 2 (#123).
