@@ -12,7 +12,9 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
    run `board.py show` and ask the director (`OP|message-seat`), naming any issue the owner
    gave you. No live director: "Finding the director" in the protocol.
 2. Export `AOS_AGENT` and `AOS_SKILL` in every shell call that posts or writes. `board.py inbox` and
-   `aos-models.py pick` need them too, unless you recorded them (pr-protocol, "Script lines", "Identity").
+   `aos-models.py pick` need them too, unless you recorded them (pr-protocol, "Script lines", "Identity"). Under T3,
+   record your lane with them: `aos_seats.py identity set '<signature>' pr-coordinator --replace --lane <x>`. With no
+   T3, export `AOS_LANE=<x>` for `pick` too: a kept `pick --use` override is per lane (#125).
    Arm one monitor on your lane only, with its own state file (an adopter names it `sweep-adopt-<p>.state`):
 
    ```sh

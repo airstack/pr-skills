@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """aos-models.py — which model and harness fill a role on this machine (#90). Policy and files: aos_models.py.
 
-    aos-models.py pick <role> [--pr N]        the agents to start for the role
+    aos-models.py pick <role> [--pr N]        the agents to start for the role (the default)
+    aos-models.py pick <role> [--pr N] --use model=<id>,effort=<e>,harness=<h>[,replace=<model>] --why "<words>"
+                  --source owner|owner-relayed|seat [--from <signature>] [--for dispatch|sitting|until=<time>]
+                  [--scope lane|fleet]          a recorded deviation (#125; aos_picks.py has the limits)
     aos-models.py explain <role> [--pr N]     the chain behind the pick
     aos-models.py approve <role> <model> --quote "<owner's words>" [--until <time> | --machine] [--wanted <model>]
     aos-models.py avoid <harness> --until <time> --quote "<owner's words>"
@@ -10,14 +13,20 @@
     aos-models.py lint <config.json>          check a policy draft (/pr-setup)
     aos-models.py save-machine <draft.json>   write config.local.json from a draft (/pr-setup-machine)
 
-`pick` prints, and the caller starts one agent per `PICK|` line, with exactly its fields:
+`pick` prints the default, and the caller starts one agent per `PICK|` line, with its fields (#125: the owner, or a
+reason within the limits, may change it with `--use`; pr-protocol `references/models.md`, "The one rule"):
   PICK|t3|kind=<seat|read>|instance=<id>|model=<id>|opt.<key>=<value>...
   PICK|harness|kind=<seat|read>|model=<id>|effort=<effort>|slug=<the harness tool's model name>
   PICK|self|kind=<seat|read>|effort=<effort>
   NOTE|<role>: <text>                                      tell the user; start nothing
   GAP|<role>|wanted=<model>|candidates=<a,b|none>|ask=owner  start nothing for that model
+  NOTE|deviation|role=<r>|default=<model>:<effort>|used=<model>:<effort>|source=<s>[|from=<sig>][|for=…|scope=…]
+                                                           `--use`, or a kept override for this role and lane
+  NOTE|differ-broken|role=<r>|differFrom=<d>|pr=<n>|vendor=<v>   an owner's `--use` broke the role's differFrom
+  PICK|refused|<why>                                       `--use` the source may not make (exit 1)
 `pick` exits 0 in every config state: a broken or missing file gives the built-in policy or `PICK|self` with a NOTE.
-Exit 2 is a usage error only. `pick --pr N` records its first route in `<state>/models/filled.json`.
+Exit 2 is a usage error only; with `--use`, 1 is a refusal. `pick --pr N` records its first route (the used one, with
+`--use`) in `<state>/models/filled.json`. Every `pick` appends to the pick log, `<state>/models/picks.jsonl`.
 
 A time is `24h`, `90m`, `2d`, or an ISO time. `approve --until` defaults to `AOS_APPROVAL_UNTIL` (24h);
 `mark-failed` to `AOS_QUOTA_RETRY` (24h). Classes: quota, not-in-plan, bad-id, disabled.
@@ -33,17 +42,58 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aos_models as M  # noqa: E402
+import aos_picks as P  # noqa: E402
 
 
 def out(line: str) -> None:
     print(line, flush=True)
 
 
+def use_arg(a: argparse.Namespace) -> P.Use | None:
+    """The `--use` request, or None. Raises P.Usage."""
+    extra = [f for f in ("why", "source", "frm", "keep", "scope") if getattr(a, f, None) is not None]
+    if getattr(a, "use", None) is None:
+        if extra:
+            raise P.Usage("--why, --source, --from, --for and --scope go with --use")
+        return None
+    if not (a.why or "").strip():
+        raise P.Usage("--use needs --why \"<the owner's words or your reason>\"")
+    if a.source not in P.SOURCES:
+        raise P.Usage(f"--use needs --source {'|'.join(P.SOURCES)}")
+    if a.source == "owner-relayed" and not (a.frm or "").strip():
+        raise P.Usage("--source owner-relayed needs --from <the signature of the seat that relayed it>")
+    if a.scope not in (None, "lane", "fleet"):
+        raise P.Usage("--scope is lane or fleet")
+    return P.Use(P.parse_use(a.use), a.why.strip(), a.source, (a.frm or "").strip(), P.parse_keep(a.keep or "dispatch"),
+                 a.scope or "lane")  # fmt: skip
+
+
 def cmd_pick(a: argparse.Namespace, explain: bool = False) -> int:
     trace: list[str] | None = [] if explain else None
     try:
+        use = use_arg(a)
+    except P.Usage as e:
+        print(f"aos-models.py pick: {e}", file=sys.stderr)
+        return 2
+    asked = use is not None
+    dev = None
+    try:
         ctx = M.load()
-        picked = M.pick(ctx, a.role, a.pr, trace)
+        seat, lane = P.asker()
+        if use is None and not explain:
+            use = P.kept(ctx, a.role, lane)
+        if use is not None:
+            default, picked = P.deviate(ctx, a.role, a.pr, use, seat, lane)
+            picked.lines.append(P.deviation_line(a.role, default, picked, use))
+            dev = (default, use)
+        else:
+            picked = M.pick(ctx, a.role, a.pr, trace)
+    except P.Usage as e:
+        print(f"aos-models.py pick: {e}", file=sys.stderr)
+        return 2
+    except P.Refused as e:
+        out(f"PICK|refused|{e}")
+        return 1
     except Exception as e:  # noqa: BLE001 - pick never stops a seat: any failure is PICK|self with a note
         kind = M.ROLES.get(a.role, ("seat", ""))[0]
         out(f"PICK|self|kind={kind}|effort=medium")
@@ -53,11 +103,22 @@ def cmd_pick(a: argparse.Namespace, explain: bool = False) -> int:
         out(line)
     for line in picked.lines:
         out(line)
-    if a.pr and not explain:
+    if explain:
+        return 0
+    if asked and use.keep != "dispatch":
+        try:
+            P.keep(ctx, a.role, use, seat, lane)
+        except OSError as e:
+            out(f"NOTE|{a.role}: could not keep the override ({e}); it covers this dispatch only")
+    if a.pr:
         try:
             M.record_fill(ctx, a.role, a.pr, picked)
         except OSError as e:
             out(f"NOTE|{a.role}: could not record the route for PR {a.pr} ({e})")
+    try:
+        P.log(ctx, a.role, a.pr, seat, lane, picked, dev)
+    except OSError as e:
+        out(f"NOTE|{a.role}: could not write the pick log ({e})")
     return 0
 
 
@@ -273,6 +334,13 @@ def main(argv: list[str]) -> int:
         p = sub.add_parser(name)
         p.add_argument("role")
         p.add_argument("--pr", default=None)
+        if name == "pick":
+            p.add_argument("--use", default=None)
+            p.add_argument("--why", default=None)
+            p.add_argument("--source", default=None)
+            p.add_argument("--from", dest="frm", default=None)
+            p.add_argument("--for", dest="keep", default=None)
+            p.add_argument("--scope", default=None)
     p = sub.add_parser("approve")
     p.add_argument("role")
     p.add_argument("model")

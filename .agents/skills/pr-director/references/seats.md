@@ -91,8 +91,8 @@ At a rotation, start a new session in your own thread. Between rotations, compac
 
 Launch every thread seat as a top-level seat (`OP|start-seat`). Its model: run
 `../pr-protocol/scripts/aos-models.py pick coordinator` (an adopter too). Start one agent per `PICK|` line, with
-exactly its fields. Act on `NOTE|` and `GAP|` lines as the runbook says (`../pr-protocol/references/models.md`).
-Never choose a model or harness yourself. Name the model and effort in the message too. Record it under `launched:`.
+its fields: `pick` gives the default (`../pr-protocol/references/models.md`, "The one rule"). Name the model and
+effort in the message too. Record it under `launched:`.
 
 Take each title from `board.py title` (`TITLE|mode=<m>|<title>`: everything after the second `|`). With
 `mode=generate`, add `regen` to the entry; once that seat has answered, regenerate its title (`OP|start-seat`,
@@ -148,13 +148,12 @@ A designer is your child seat (`OP|start-seat`): no launch template, no
    - One member: one contract or gate.
    - Three members: a new surface, a contract change, a security gate, or a spec PR.
 3. **Council.** Run `../pr-protocol/scripts/aos-models.py pick council`: the policy sets the models, never the size.
-   Act on `NOTE|` and `GAP|` lines as the runbook says (`../pr-protocol/references/models.md`). Never choose a model
-   or harness yourself.
+   `pick` gives the default (`../pr-protocol/references/models.md`, "The one rule").
    - **Size** = the gate size or the number of `PICK|` lines, whichever is larger. Members take the `PICK|` lines in
      order; with fewer lines than the size, start again at the first line. A line used twice is a second,
      independent read on that route. A `GAP|` line is held ("Gaps"): the council is done only when it has run, or
      the owner approved a change.
-   - Send the draft to each member, a read-only council read (`OP|start-read`), all at once, with exactly its
+   - Send the draft to each member, a read-only council read (`OP|start-read`), all at once, with its
      line's fields (the built-in council effort is `medium`; a repo raises it in its `config.json`). Same brief
      for each: "Read-only: change no files, post
      nothing."; the draft; the gates and contracts it crosses; "grep each new name across the source and the contracts for meanings it already has"; and

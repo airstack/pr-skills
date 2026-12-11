@@ -30,13 +30,15 @@ pr-session-analyze, and by each fleet script that reads the seat identity.
 
 CLI (exit 0 = done, 1 = no record or refused, 2 = usage or a broken read):
 
-    aos_seats.py identity                          IDENTITY|skill=<skill>|agent=<signature>
-    aos_seats.py identity set <signature> <skill> [--replace]
+    aos_seats.py identity                          IDENTITY|skill=<skill>|lane=<lane or ->|agent=<signature>
+    aos_seats.py identity set <signature> <skill> [--replace] [--lane <lane>]
                                                    write this thread's record. This session's
                                                    record for another skill is refused: a
                                                    subagent in its parent's thread exports
                                                    instead. --replace only when this thread's
-                                                   own role changed.
+                                                   own role changed. --lane: the seat's lane
+                                                   (a coordinator in board mode), for `pick --use`
+                                                   (#125).
 """
 
 from __future__ import annotations
@@ -330,8 +332,8 @@ def _record(env=None) -> tuple[Path | None, dict]:
 
 
 def identity(env=None) -> dict[str, str]:
-    """This session's identity from the thread's record, {"agent", "skill"}; {} when there is none (`_record`), or
-    when its signature names another role. For reads only."""
+    """This session's identity from the thread's record, {"agent", "skill", "lane"}; {} when there is none
+    (`_record`), or when its signature names another role. For reads only. "lane" is "" when the record has none."""
     path, rec = _record(env)
     agent, skill = str(rec.get("agent") or ""), str(rec.get("skill") or "")
     if path is None or not (agent and skill and role_matches(agent, skill)):
@@ -340,7 +342,7 @@ def identity(env=None) -> dict[str, str]:
         os.utime(path)  # a live seat's record never ages out (prune)
     except OSError:
         pass
-    return {"agent": agent, "skill": skill}
+    return {"agent": agent, "skill": skill, "lane": str(rec.get("lane") or "")}
 
 
 def drop_identity(role: str, env=None) -> str:
@@ -382,7 +384,7 @@ def fill_identity(env=None) -> None:
         e["AOS_AGENT"], e["AOS_SKILL"] = rec["agent"], rec["skill"]
 
 
-def set_identity(agent: str, skill: str, replace: bool = False) -> tuple[int, str]:
+def set_identity(agent: str, skill: str, replace: bool = False, lane: str = "") -> tuple[int, str]:
     """Write this thread's identity record. Returns (exit code, line)."""
     thread, session = aos_runtime.thread_id(), aos_runtime.session_id()
     if not thread:
@@ -403,8 +405,11 @@ def set_identity(agent: str, skill: str, replace: bool = False) -> tuple[int, st
             # A subagent or read in its parent's thread must never take the parent's record.
             return 1, (f"IDENTITY|refused|this thread's record is {rec['skill']}: a subagent must export instead, "
                        "and never runs identity set")  # fmt: skip
-        save(path, {"thread": thread, "session": session, "agent": agent, "skill": skill})
-    return 0, f"IDENTITY|set|skill={skill}|agent={agent}"
+        rec = {"thread": thread, "session": session, "agent": agent, "skill": skill}
+        if lane:
+            rec["lane"] = lane
+        save(path, rec)
+    return 0, f"IDENTITY|set|skill={skill}|lane={lane or '-'}|agent={agent}"
 
 
 def main(argv: list[str]) -> int:
@@ -417,11 +422,19 @@ def main(argv: list[str]) -> int:
         if not (rec.get("agent") and rec.get("skill")):
             print("IDENTITY|none")
             return 1
-        print(f"IDENTITY|skill={rec['skill']}|agent={rec['agent']}")  # the signature last: it holds `|`
+        print(f"IDENTITY|skill={rec['skill']}|lane={rec.get('lane') or '-'}|agent={rec['agent']}")  # signature last
         return 0
-    if argv[:2] == ["identity", "set"] and len(argv) in (4, 5) and argv[4:] in ([], ["--replace"]):
+    rest = argv[4:]
+    lane = ""
+    if "--lane" in rest:
+        i = rest.index("--lane")
+        lane = rest[i + 1] if i + 1 < len(rest) else ""
+        rest = rest[:i] + rest[i + 2 :]
+        if not SKILL_NAME.fullmatch(lane):
+            rest = ["--bad"]
+    if argv[:2] == ["identity", "set"] and len(argv) >= 4 and rest in ([], ["--replace"]):
         try:
-            rc, line = set_identity(argv[2], argv[3], replace=argv[4:] == ["--replace"])
+            rc, line = set_identity(argv[2], argv[3], replace=rest == ["--replace"], lane=lane)
         except (OSError, TimeoutError, subprocess.CalledProcessError) as exc:
             rc, line = 2, f"IDENTITY|error|{type(exc).__name__}: {exc}"
         print(line)

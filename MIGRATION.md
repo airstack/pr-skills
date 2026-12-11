@@ -33,6 +33,12 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
 - manual: a repo brief template or policy doc that repeats a standing rule in every message, or tells seats to
   `export AOS_AGENT` before every command, drops it: the launch brief carries the rule once; a seat in its own T3
   thread records its identity once (#118).
+- manual: a repo doc or brief that says to start an agent "with exactly its fields", or "never choose a model", or
+  "do not raise the effort", points to pr-protocol `references/models.md`, "The one rule" instead (#125).
+- manual: a script that parses `IDENTITY|` lines reads `agent=` as the last field (a new `lane=` field comes before
+  it) (#125).
+- manual: board-mode coordinators record their lane (`identity set … --lane <x>`) or export `AOS_LANE`, so a kept
+  `pick --use` override stays in their lane (#125).
 
 ## v0.2.0
 - bootstrap, from v0.1.x only: the installed v0.1.x tool cannot do this update. Run `aos-skills-update.py bootstrap`

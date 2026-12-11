@@ -59,11 +59,17 @@ def record(agent: str = AGENT, skill: str = "pr-coordinator", thread: str = CHIL
 def test_a_seat_records_its_identity_once_and_reads_it_back():
     assert seats("identity").returncode == 1  # no record yet
     out = seats("identity", "set", AGENT, "pr-coordinator")
-    assert (out.returncode, out.stdout.strip()) == (0, f"IDENTITY|set|skill=pr-coordinator|agent={AGENT}")
+    assert (out.returncode, out.stdout.strip()) == (0, f"IDENTITY|set|skill=pr-coordinator|lane=-|agent={AGENT}")
     assert json.loads(aos_seats.identity_path(CHILD).read_text())["session"] == SESSION
     out = seats("identity")
-    assert (out.returncode, out.stdout.strip()) == (0, f"IDENTITY|skill=pr-coordinator|agent={AGENT}")
+    assert (out.returncode, out.stdout.strip()) == (0, f"IDENTITY|skill=pr-coordinator|lane=-|agent={AGENT}")
     assert seats("identity", thread="other").returncode == 1  # the record is per thread
+    # #125: a coordinator records its lane too, for `pick --use`; a bad lane is a usage error.
+    out = seats("identity", "set", AGENT, "pr-coordinator", "--replace", "--lane", "dev")
+    assert out.stdout.strip() == f"IDENTITY|set|skill=pr-coordinator|lane=dev|agent={AGENT}"
+    assert seats("identity").stdout.strip() == f"IDENTITY|skill=pr-coordinator|lane=dev|agent={AGENT}"
+    assert seats("identity", "set", AGENT, "pr-coordinator", "--lane", "Bad Lane").returncode == 2
+    assert seats("identity", "set", AGENT, "pr-coordinator", "--lane").returncode == 2
 
 
 def test_another_sessions_record_is_ignored_and_replaced():
@@ -76,7 +82,7 @@ def test_another_sessions_record_is_ignored_and_replaced():
     # The new session records its own role over the stale one, with no --replace.
     record("dir-1[pr-director|opus:high]@box", "pr-director", session="sess-2")
     assert seats("identity", session="sess-2").stdout.strip() == (
-        "IDENTITY|skill=pr-director|agent=dir-1[pr-director|opus:high]@box")
+        "IDENTITY|skill=pr-director|lane=-|agent=dir-1[pr-director|opus:high]@box")
 
 
 def test_with_no_session_id_there_is_no_record():
@@ -105,11 +111,11 @@ def test_a_read_in_its_parents_thread_cannot_take_the_parents_record():
     out = seats("identity", "set", "rs-1[pr-review-subagent|opus:low]@box", "pr-review-subagent")
     assert out.returncode == 1 and "IDENTITY|refused|" in out.stdout
     assert "a subagent must export instead" in out.stdout and "--replace" not in out.stdout
-    assert seats("identity").stdout.strip() == f"IDENTITY|skill=pr-coordinator|agent={AGENT}"
+    assert seats("identity").stdout.strip() == f"IDENTITY|skill=pr-coordinator|lane=-|agent={AGENT}"
     record("co-2[pr-coordinator|opus:high]@box")  # the same role may record a new signature
     director = "dir-1[pr-director|opus:high]@box"
     assert seats("identity", "set", director, "pr-director", "--replace").returncode == 0
-    assert seats("identity").stdout.strip() == f"IDENTITY|skill=pr-director|agent={director}"
+    assert seats("identity").stdout.strip() == f"IDENTITY|skill=pr-director|lane=-|agent={director}"
 
 
 def test_a_record_whose_signature_names_another_role_is_no_identity():

@@ -31,8 +31,8 @@ You may add a profile in the same `name=keep|fresh` shape. An older line names a
 (`summary=<model>:<effort>:fresh`): keep only the `keep|fresh` part (#91).
 
 **Model and harness.** Run `../pr-protocol/scripts/aos-models.py pick reader`. Start one read per `PICK|` line,
-with exactly its fields. Act on `NOTE|` and `GAP|` lines as the runbook says (`../pr-protocol/references/models.md`).
-Never choose a model or harness yourself. Several `PICK|` lines: join their answers, and act once.
+with its fields: `pick` gives the default (`../pr-protocol/references/models.md`, "The one rule"). Several `PICK|`
+lines: join their answers, and act once.
 
 ## Keep or fresh
 

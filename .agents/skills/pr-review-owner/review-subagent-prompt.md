@@ -14,8 +14,7 @@ Before round 1:
 5. Fill [PICK]: run `../pr-protocol/scripts/aos-models.py pick review-reader --pr [N]`; for a security read (one
    the PR's `Review depth:` line or {{AOS_DOC_PR_REVIEW}} names a security read), `pick security-reader --pr [N]`
    instead (#113). Start one read per `PICK|`
-   line, with exactly its fields, as your runbook's `OP|start-read` says. Act on `NOTE|` and `GAP|` lines as the
-   runbook says (`../pr-protocol/references/models.md`). Never choose a model or harness yourself. Several `PICK|`
+   line, with its fields, as your runbook's `OP|start-read` says: `pick` gives the default (`../pr-protocol/references/models.md`, "The one rule"). Several `PICK|`
    lines: each read gets the same block with its own tree. Only the read on the first `PICK|` line may fix the
    trivial class; every other read's block ends with "Read-only: change no files, post nothing; return a trivial
    defect as a NON-BLOCKING finding." Join their answers and post once. A `GAP|` line: that read waits ("Gaps"), and the round
