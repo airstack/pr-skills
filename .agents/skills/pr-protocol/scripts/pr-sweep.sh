@@ -62,6 +62,9 @@
 # the PR lines. Report them; never clean them (pr-protocol SKILL.md, "The
 # primary checkout"). --poll prints them when they change, and `PRIMARY|CLEAN`
 # once the primary is clean again.
+# SKILLS|stale|<tree>|tree=<tag>|primary=<tag> : a worktree's skills lock has
+# an older tag than the primary's, so its seat runs an old hook (#149). Tell
+# the seat in that tree to merge main. --poll prints it with the PRIMARY lines.
 #
 # --label <name>: only PRs carrying that label — a board lane's coordinator
 # passes `lane:<x>` so it never routes another lane's PRs. Pair it with its
@@ -314,6 +317,12 @@ primary_tick() {
     1) ;;
     *) line="WATCH-ERROR primary-dirty-failed rc=$rc ${line:-}" ;;
   esac
+  # #149: a worktree whose skills lock is older than the primary's runs an old hook. The check is Python (one file
+  # read per tree, no git process). It fails open: no line.
+  local stale
+  stale="$("${AOS_PYTHON:-python3}" "$SCRIPT_DIR/aos_seatrec.py" stale-trees 2>/dev/null)" || stale=""
+  [ -z "$stale" ] || line="${line:+$line
+}$stale"
   if [ "$POLL" -eq 0 ]; then
     [ -z "$line" ] || out "$line"
     return 0

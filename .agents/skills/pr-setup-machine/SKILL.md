@@ -54,6 +54,8 @@ This skill asks the owner questions. Only the owner runs it.
   usage or plan-limit message; `until` = now + `AOS_QUOTA_RETRY`, default 24h), `not-in-plan` (the owner says the
   plan never covers it), `bad-id` (the id or slug was refused), `disabled` (the instance is off or gone). Only
   `quota` has an `until`.
+- `seatHook` (optional, #149): which copy of the seat hook runs (`../pr-protocol/references/install.md`, "Set up
+  the seat hook"). Keep it as it is when you write the file.
 - `save-machine` stamps `schema`, `discoveredAt`, the pr-skills tag and `roleHashes`. Do not write them yourself.
 
 ## Steps

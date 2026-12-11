@@ -11,6 +11,11 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
 - manual: a running director's `Director switch` task keeps its old prompt. To get the `last_error` check (#142),
   set its prompt to the new text (`pr-director/references/seats.md`, "The dead-man's switch"), or delete the task so
   the next Resume creates it.
+- manual: in `.claude/settings.json`, the `SessionStart` (`compact`) hook entry may call `post-compact` in place of
+  `session-compact`, and each entry may pass `--harness claude` (optional: the old form works) (#150).
+- manual: end any second director session in a thread by hand (`SEAT|duplicate`, #140). A director with a scheduled
+  `Director resume` run in a fresh session: delete that task.
+- manual: tell each seat in a worktree on an older tag to merge main (`SKILLS|stale`, #149).
 - manual: none for #143. A digest made before this tag may show false unrecorded rows for review reads, and window
   times from a local zone. To compare a window across the update, make its digest again on the new tag.
 

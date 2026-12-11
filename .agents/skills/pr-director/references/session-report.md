@@ -5,7 +5,7 @@ a line per lane.
 
 ## When
 
-- At each daily rotation, before the fresh session (`references/seats.md`, "A fresh session").
+- At each daily rotation, before the compaction (`references/seats.md`, "Rotation").
 - At the stop rule, before `board.py close`.
 - When the owner says Pause.
 

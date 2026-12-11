@@ -664,3 +664,27 @@ def test_a_window_in_another_zone_prints_utc(tmp_path: Path):
     assert r.returncode == 0, r.stderr
     assert "since: 2026-11-18T00:00Z\nuntil: 2026-11-19T00:00Z\n" in r.stdout, r.stdout
     assert "Window: 2026-11-18T00:00Z to 2026-11-19T00:00Z." in r.stdout, r.stdout
+
+
+def test_a_read_that_did_not_run_the_deviation_route_is_unrecorded(tmp_path: Path):
+    # A deviation record fits on its `used` route only. A read at another effort is an unrecorded row (#143), and the
+    # record does not count that read's tokens.
+    repo, projects, own = _repo(tmp_path)
+    state = tmp_path / "state"
+    (state / "models").mkdir(parents=True)
+    rec = {"at": "2026-11-18T01:00:00Z", "role": "review-reader", "pr": "9", "lane": "dev",
+           "seat": "r1[pr-review-owner|o:h]@m", "kind": "deviation",
+           "lines": ["PICK|t3|kind=read|instance=a|model=claude-opus-5-5|opt.effort=high"],
+           "default": "claude-opus-5-5:medium", "used": "claude-opus-5-5:high", "source": "seat", "from": "-",
+           "why": "hard diff", "for": "dispatch", "scope": "lane"}  # fmt: skip
+    (state / "models" / "picks.jsonl").write_text(json.dumps(rec) + "\n")
+    skill = {"type": "tool_use", "id": "s", "name": "Skill", "input": {"skill": "pr-review-subagent"}}
+    _write(projects / own / "rd0.jsonl", [*_calls("k0", "2026-11-18T01:01:00Z", [skill], 1000, "claude-opus-5-5",
+                                                  "medium")])  # fmt: skip
+    env = {**os.environ, "CLAUDE_PROJECTS_DIR": str(projects), "AOS_DIR": str(state), **T3_ON}
+    r = subprocess.run([sys.executable, str(SCRIPT), "--repo", str(repo), "--since", "2026-11-18T00:00Z",
+                        "--until", "2026-11-19T00:00Z", "--jobs", "1"], env=env, capture_output=True, text=True)  # fmt: skip
+    assert r.returncode == 0, r.stderr
+    dev = r.stdout.split("## Deviations (#125)", 1)[1].split("\n## ", 1)[0]
+    assert "Unrecorded: 1 (" in dev and "| claude-opus-5-5:high | claude-opus-5-5:medium | rd0 |" in dev, dev
+    assert "| hard diff | - |" in dev, dev

@@ -12,6 +12,7 @@ import pytest
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 HOOK = SCRIPTS / "aos-seat-hook.py"
 sys.path.insert(0, str(SCRIPTS))
+import aos_models  # noqa: E402
 import aos_seats as seats  # noqa: E402
 
 
@@ -188,7 +189,7 @@ def test_no_role_skill_carries_a_compact_point_in_its_frontmatter():
     for path in SKILLS_DIR.glob("pr-*/SKILL.md"):
         front = path.read_text(encoding="utf-8").split("---", 2)[1]
         assert "aos-compact" not in front, path
-    for skill in seats.aos_models.SKILL_ROLES:
+    for skill in aos_models.SKILL_ROLES:
         assert (SKILLS_DIR / skill / "SKILL.md").is_file(), skill
 
 
@@ -316,11 +317,12 @@ def test_auto_compact_per_role_and_a_config_change_applies_at_the_next_stop(env)
     assert "queued `/compact`" in notice(hook("stop", base)) and len(sent(env)) == 1
     t = write_lines(env["projects"] / "s2.jsonl", [turn("a", 9000)])
     owner = {"session_id": "s2", "transcript_path": str(t), "cwd": str(env["repo"])}
-    hook("skill", {**owner, "tool_input": {"skill": "pr-review-owner"}})
-    assert "queued" not in notice(hook("stop", owner)) and len(sent(env)) == 1
+    # Its own thread: a second live session in the coordinator's thread gets no `/compact` (#140).
+    hook("skill", {**owner, "tool_input": {"skill": "pr-review-owner"}}, T3CODE_THREAD_ID="kid2")
+    assert "queued" not in notice(hook("stop", owner, T3CODE_THREAD_ID="kid2")) and len(sent(env)) == 1
     # The repo turns it on for review owners and lowers the max: the next stop uses it, with no skill load.
     set_compaction(env, {"*": {"compactAt": "1000"}, "review-owner": {"autoCompact": True}})
-    assert "queued `/compact`" in notice(hook("stop", owner)) and len(sent(env)) == 2
+    assert "queued `/compact`" in notice(hook("stop", owner, T3CODE_THREAD_ID="kid2")) and len(sent(env)) == 2
     assert (record(env, "s2")["compactAt"], record(env, "s2")["maxAt"]) == (1000, 1200)
 
 
@@ -357,7 +359,9 @@ def test_past_the_max_with_auto_compact_on_the_hook_queues_compact_once(env):
     assert line.startswith("kid|/compact aos-seat-hook: context 2k passed pr-coordinator's max 2k.")
     assert record(env)["autoCompacts"] == 1
     write_lines(Path(base["transcript_path"]), [turn("c", 1700)], mode="a")
-    assert "queued" not in notice(hook("stop", base))  # once per crossing: the plain max notice
+    # Once per crossing. While the hook's own `/compact` waits, the notice asks for no second one (#150).
+    text = notice(hook("stop", base))
+    assert "still queued" in text and "Do not send another" in text and "Compact now" not in text
     assert len(sent(env)) == 1
     write_lines(Path(base["transcript_path"]), [compact(300)], mode="a")
     hook("session-compact", base)
@@ -443,19 +447,16 @@ def test_old_records_are_pruned_when_a_role_loads(env):
     assert not old.exists() and (env["seats"] / "s1.json").exists()
 
 
-def test_the_stop_hook_waits_briefly_for_a_first_turn_to_be_written(env, monkeypatch, capsys):
-    import importlib.util
+def test_the_stop_hook_waits_briefly_for_a_first_turn_to_be_written(env, monkeypatch):
+    import aos_hook
 
-    spec = importlib.util.spec_from_file_location("aos_seat_hook", HOOK)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
     base = seat(env, 1200)
     reads = iter([None, None, 1200])  # the turn's line lands on the third read
-    monkeypatch.setattr(mod.seats, "context_size", lambda _t: next(reads))
-    monkeypatch.setattr(mod.time, "sleep", lambda _s: None)  # no real wait in a test
-    mod.on_stop(base, env["seats"] / "s1.json")
-    out = json.loads(capsys.readouterr().out)
-    assert "compact point for pr-coordinator" in out["hookSpecificOutput"]["additionalContext"]
+    monkeypatch.setattr(aos_hook.rec_mod, "context_size", lambda _t: next(reads))
+    monkeypatch.setattr(aos_hook.time, "sleep", lambda _s: None)  # no real wait in a test
+    ev = aos_hook.Event("stop", "s1", Path(base["transcript_path"]), base["cwd"])
+    res = aos_hook.on_stop(ev, env["seats"] / "s1.json", aos_hook.Ctx(SCRIPTS))
+    assert "compact point for pr-coordinator" in res.text
 
 
 def test_a_summary_past_the_max_does_not_start_a_loop_of_compactions(env, monkeypatch):
@@ -550,4 +551,4 @@ def test_the_0003_migration_knows_each_role_skill_that_shipped_a_compact_point()
     spec = importlib.util.spec_from_file_location("m0003", SKILLS_DIR / "pr-protocol/migrations/0003-compaction-config.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    assert all(seats.aos_models.SKILL_ROLES[skill] == role for skill, (role, _) in mod.SHIPPED.items())
+    assert all(aos_models.SKILL_ROLES[skill] == role for skill, (role, _) in mod.SHIPPED.items())

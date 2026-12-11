@@ -466,8 +466,9 @@ def shape_errors(policy: dict) -> list[str]:
     return errs
 
 
+# `seatHook` (#149): which copy of the seat hook runs; aos-seat-hook.py reads it, /pr-setup-machine keeps it.
 MACHINE_KEYS = ("schema", "discoveredAt", "roleHashes", "instances", "options", "harnessModels", "catalog",
-                "approvals", "skills")  # fmt: skip
+                "approvals", "skills", "seatHook")  # fmt: skip
 
 
 def machine_shape_errors(machine: dict) -> list[str]:

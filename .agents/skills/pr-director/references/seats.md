@@ -1,6 +1,6 @@
 # Seats, designs, the state file, the watch
 
-Contents: The state file · The watch · The dead-man's switch · A fresh session · Launch templates · Dead
+Contents: The state file · The watch · The dead-man's switch · Rotation · Launch templates · Dead
 seats · Designs · Security review.
 
 ## The state file
@@ -73,19 +73,18 @@ One scheduled task checks that the watch still runs (`OP|schedule`):
 
 To disable it, disable the task whose id is in `switch:`. Never create a second one.
 
-## A fresh session
+## Rotation
 
-At a rotation, start a new session in your own thread. Between rotations, compact instead (SKILL.md,
-"Context"). First wait for each running reader or council subagent to answer, and act on its answer (SKILL.md,
-"Context").
+You keep one session (#140). T3 sends each thread message to the thread's own session, so a second session gets
+no messages, and a `/compact` it sends runs in the first one. First wait for each running reader or council
+subagent to answer, and act on its answer (SKILL.md, "Context").
 
 1. Write the state file and the Log, with `wakes: 0`.
 2. Run `../pr-protocol/scripts/aos-prune.py` and put its `PRUNE|summary` line in the Log. Exit 2: put the
    `PRUNE-ERROR` line there and go on.
-3. Write your session report (pr-session-report, with `references/session-report.md`).
-4. Schedule one run (`OP|schedule`) at now + 2 minutes, bound to this thread, in a fresh session, title
-   `Director resume`, prompt `Use the pr-director skill. Resume.`
-5. End the wake.
+3. Write your session report (pr-session-report, with `references/session-report.md`). It covers the time since
+   the last rotation.
+4. Do `OP|compact`.
 
 ## Launch templates
 

@@ -14,7 +14,7 @@ Every wake: at most one sweep and one round of acts, never a foreground wait.
    - No claim from you on the board: post your `director-claim`.
    - `rotate=due`: do steps 3 to 5 on this board first, then queue hygiene (SKILL.md, "Scheduling", step 7).
      Then run `board.py open`, post your claim on the new board, set `board:`, and move the Log
-     (`references/seats.md`). Wake each lane: "Board rotated to #<new>." Start a fresh session (SKILL.md, "Context").
+     (`references/seats.md`). Wake each lane: "Board rotated to #<new>." Then rotate (`references/seats.md`, "Rotation").
    - `open_boards=` lists more than one board: `board.py close <n>` each one that is not current.
 3. Act on each sweep line (The sweep table). Exit 2: act on the lines that printed only.
 4. Seats and designs (below). Regenerate the title of each `regen` seat that has answered once
@@ -68,6 +68,7 @@ a line that stays.
 | `LANE … WAITING` | thread settled, failed or cancelled: post `stand-down --lane <x>`, launch a new coordinator. Idle and no wake in `woken:` in the last hour: wake it. Running: none |
 | `LANE … UNSEATED` | launch a coordinator (`references/seats.md`, "Launch templates") |
 | `LANE … BUSY` | none, unless its thread is dead: as for WAITING |
+| `SEAT\|duplicate` | tell the owner which sessions share the thread; the owner ends the extra one. With no `\|unverified`: arm nothing until one remains (#140) |
 | `QUEUE-LOW` | queue the lane's next items (SKILL.md, "Scheduling", step 5), if any serves the goal |
 | `FLAG … SPLIT-ASK` | none: the coordinator rules. A ruling that files or frees an issue: triage and schedule it |
 | `STALL … SPLIT-ASK` | as for other `STALL`. Only a tagged ruling clears it: ask the lane to post it tagged |
