@@ -53,7 +53,8 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
   catalog does not know yet.
 - No file, or a role with no entry and no `"*"`: the built-in policy. Every role: `{"models": ["@top"], "need":
   "first", "effort": "medium"}`. `council` and `security-slice`: `{"models": ["@top"], "need": "all", "effort":
-  "high"}`, so their reads run on every top-tier model the harness can run. The council size comes from the design
+  "medium"}`, so their reads run on every top-tier model the harness can run. To raise one to `high`, give it an
+  entry (#114). The council size comes from the design
   gate, not the policy (pr-director `references/seats.md`, "Designs"); the policy sets its models.
 
 ## Steps

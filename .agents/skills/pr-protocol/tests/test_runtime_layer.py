@@ -408,6 +408,8 @@ def test_the_security_lead_needs_no_director_and_flags_one_model():
     assert "Fewer than two `PICK|` lines: the report's Reads row says \"one model\", and tell the user" in text
     assert "first `PICK|` line whose model differs from your own; with none, its first line" in text
     assert aos_models.role_entry(None, "security-slice") == {"models": ["@top"], "need": "all", "effort": "medium"}
+    setup = " ".join((SKILLS / "pr-setup" / "SKILL.md").read_text(encoding="utf-8").split())
+    assert '`council` and `security-slice`: `{"models": ["@top"], "need": "all", "effort": "medium"}`' in setup
 
 
 READ_BRIEFS = ("pr-review-owner/review-subagent-prompt.md", "pr-security-review/references/reviewer-briefs.md",
