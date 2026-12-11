@@ -1,9 +1,23 @@
 {
   "advice": "Nothing ran. Do not loop, and never use --here (or TEST_BROKER_OFF) to get past this. When the message names an earlier pass of this suite on the same code, cite that pass (its run id and commit) as the result. Else run only the test files your change touches: `scripts/test.sh test-file <files>`. Set TEST_BROKER_CONFIRM only for a real need (a flaky test, a release check). Policy: AGENTS.md, \"Develop in this repo\", Tests.",
+  "remote": {
+    "remoteScript": ".test-broker/remote.sh",
+    "infraExitCodes": [89, 90, 91, 92, 96]
+  },
   "suites": {
     "test": {
       "heavy": true,
-      "local": { "cpus": 4, "minCpus": 2, "memGb": 4 }
+      "local": { "cpus": 4, "minCpus": 2, "memGb": 4 },
+      "remote": {
+        "shards": [
+          {
+            "name": "all",
+            "units": 2,
+            "args": ["pytest", ".agents/skills/pr-protocol/tests", ".agents/skills/pr-report/tests", ".agents/skills/pr-session-analyze/tests"]
+          }
+        ],
+        "maxSec": 900
+      }
     },
     "test-file": {
       "heavy": false,
