@@ -392,9 +392,10 @@ No second process starts. The cost is under 1 ms.
   session uses its own copy."
 - Only the hook switches. The tree's scripts and skill text stay the tree's: they must match each other.
 
-**Trees on v0.3.0 or older** have the old entry, so they cannot switch. For them, `pr-sweep.sh` (it runs in the
-primary checkout) calls a Python check (`aos_seatrec.py stale-trees`, standard library only) that reads each
-worktree's lock and prints `SKILLS|stale|<tree>|tree=<tag>|primary=<tag>` when the tree's tag is older. pr-coordinator: on that line, tell the seat in that tree to merge main.
+**Trees on v0.3.0 or older** have the old entry, so they cannot switch. For them, `pr-sweep.sh` (it runs in the primary
+checkout) calls a Python check (`aos_seatrec.py stale-trees`, standard library only) that reads each worktree's lock and
+prints `SKILLS|stale|<tree>|tree=<tag>|primary=<tag>` when the tree's tag is older. pr-coordinator: on that line, tell
+the seat in that tree to merge main.
 
 **Files:** `aos-seat-hook.py`, `aos_models.py` (`MACHINE_KEYS` gets `seatHook`; `pr-setup-machine` keeps the key
 when it writes the file), `pr-protocol/scripts/pr-sweep.sh`, `pr-coordinator/SKILL.md` (one table row),
@@ -446,9 +447,10 @@ This example shows the form, not values for any repo.
 4. the built-in entry for the role;
 5. the built-in `"*"` entry (`BUILTIN_ENTRY` today). It always has `models`, so the order always ends in a route.
 
-Most built-in role entries hold `requiredReads` and no `models`, so step 4 is often skipped and step 5 gives the
-route, as `BUILTIN_ENTRY` does today. The first of these that has `models` gives the whole route. So `"ruler": { "compaction": {…} }` has the same route as
-a repo with no `ruler` entry. `"security-reader": { "requiredReads": […] }` still takes `review-reader`'s route.
+Most built-in role entries hold `requiredReads` and no `models`, so step 4 is often skipped and step 5 gives the route,
+as `BUILTIN_ENTRY` does today. The first of these that has `models` gives the whole route. So `"ruler": { "compaction":
+{…} }` has the same route as a repo with no `ruler` entry. `"security-reader": { "requiredReads": […] }` still takes
+`review-reader`'s route.
 
 **Adding to the built-in reads.** A repo that wants to add one section for every role, and keep each role's own list,
 writes `"*": { "requiredReads": ["@builtin", "docs/fleet.md#Lanes"] }`. `"@builtin"` expands to the role's built-in
@@ -463,7 +465,8 @@ the built-in list whole, for a repo with its own protocol. `"@builtin"` inside a
   must have `models`, as today. An entry with only `compaction` or `requiredReads` is valid.
 - **The top-level `compaction` section** still works in v0.4.0. Its values come between the built-in layers and the
   role entry's (built-in `"*"`, built-in role, top-level `"*"`, `roles."*".compaction`, top-level role, the role
-  entry's). `lint` gives a note for it. Migration `0004-roles-compaction` moves it into the role entries in the next tag after v0.4.0 (§13).
+  entry's). `lint` gives a note for it. Migration `0004-roles-compaction` moves it into the role entries in the next tag
+  after v0.4.0 (§13).
 - `SCHEMA` stays 1. Every new key is inside a role entry or at the top level, and the old-checkout effects below are
   the cost.
 
