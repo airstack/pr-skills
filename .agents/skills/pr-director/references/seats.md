@@ -66,7 +66,7 @@ One scheduled task checks that the watch still runs (`OP|schedule`):
    placeholders. The prompt loads no skill unless the watch is dead:
 
    ```text
-   Director dead-man's switch. Do not load a skill first. Run: `grep '^paused:' <state file>; python3 <pr-protocol scripts>/board.py watch --status; date -u +%FT%TZ`. If paused is yes, reply in one line and stop. If the status is WATCH-RUNNING (any session) with no last_error= field, or with a last_error= time 10 minutes or more before the date line, reply in one line and stop. A WATCH-RUNNING line with a last_error= time less than 10 minutes old is a fault: load the pr-director skill and follow references/wake.md, the dead-man's switch row. Only if the status is WATCH-NONE and the fleet is not paused: load the pr-director skill and follow references/wake.md, the dead-man's switch row. Any other output: load the pr-director skill and follow wake.md.
+   Director dead-man's switch. Do not load a skill first. Run: `grep '^paused:' <state file>; python3 <pr-protocol scripts>/board.py watch --status; date -u +%FT%TZ`. If paused is yes, reply in one line and stop. If the status is WATCH-RUNNING (any session) with no last_error= field, or with a last_error= time 10 minutes or more before the date line, reply in one line and stop. A WATCH-RUNNING line with a last_error= time less than 10 minutes old is a fault: load the pr-director skill and follow references/wake.md, the dead-man's switch row. A last_sync_error= field is no fault. Only if the status is WATCH-NONE and the fleet is not paused: load the pr-director skill and follow references/wake.md, the dead-man's switch row. Any other output: load the pr-director skill and follow wake.md.
    ```
 
    Write the returned id as `switch:`.

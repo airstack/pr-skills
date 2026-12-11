@@ -31,7 +31,7 @@ Every wake: at most one sweep and one round of acts, never a foreground wait.
 Key on the watch's exit code and its last `WATCH-` header line. Exit 3 means an instrument failed: two failed polls
 in a row, or a command not found (`WATCH-EXIT|instrument`). A `WATCH-ERROR` above a `WATCH-CHANGE` is a read
 that failed once, then held. `WATCH-ERROR|board-sync` (the project board's sync, `AOS_PROJECT`) never wakes you; seen at
-two wakes in a row, put it under **For the owner**.
+two wakes in a row, put it under **For the owner**. `--status` shows it as `last_sync_error=`, which is no fault.
 
 | wake | read | then |
 | :--- | :--- | :--- |

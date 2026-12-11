@@ -5,7 +5,8 @@ The director arms it as a background command. It polls the same reads as
 on, so the exit wakes the director. A quiet board costs no model tokens.
 
     board.py watch [--poll S] [--max-m M] [--settle S] [--thread ID]
-    board.py watch --status          WATCH-RUNNING|…[|last_error=<UTC time> <what>] or WATCH-NONE
+    board.py watch --status          WATCH-RUNNING|…[|last_sync_error=<UTC time> <what>][|last_error=<UTC time> <what>]
+                                     or WATCH-NONE
     board.py watch --takeover        stop the running watch, then watch
     board.py watch --rebase          the running watch takes a new baseline
                                      within seconds (WATCH-REBASED), or WATCH-NONE
@@ -32,10 +33,12 @@ Before the first poll, the watch checks that `gh` and `git` resolve. One does
 not: `WATCH-EXIT|instrument|…`, exit 3, and no WATCH-ARMED. So an arm in a
 broken PATH fails where the director sees it (#142).
 
-Each WATCH-ERROR (a failed read, a board sync, a heartbeat) writes
-`last_error` and `last_error_at` into `watch.json`, so `--status` shows it. A
-clean poll clears it. A failed sync or heartbeat never counts toward exit 3:
-the board reads still run.
+A failed board read writes `last_error` and `last_error_at` into `watch.json`,
+so `--status` shows it and the dead-man's switch treats it as a fault. A clean
+poll clears it. A failed sync or heartbeat writes `last_sync_error` (and
+`last_sync_error_at`) in its place: `--status` shows it, but it is no fault and
+never counts toward exit 3, because the board reads still run. The next sync
+or heartbeat that works clears it.
 
 What counts as a change (the fingerprint). An act newer than the director's
 last `ack`, other than its own and other than `register`, `directive` and
@@ -184,36 +187,45 @@ def _holder() -> dict:
 
 def _holder_line(prefix: str, h: dict) -> str:
     line = f"{prefix}|pid={h.get('pid', '?')}|session={h.get('session', '?')}|thread={h.get('thread', '?')}|started={h.get('started', '?')}"
+    if h.get("last_sync_error"):
+        # A failed sync or heartbeat: shown, never a fault (#156). Before last_error, which stays the last field.
+        line += f"|last_sync_error={h.get('last_sync_error_at', '?')} {' '.join(h['last_sync_error'].split('|'))}"
     if h.get("last_error"):
         # The free text last: a `|` in it stays in the field.
         line += f"|last_error={h.get('last_error_at', '?')} {h['last_error']}"
     return line
 
 
-def _note_error(what: str | None) -> None:
+SYNC_KEY = "last_sync_error"  # a failed sync or heartbeat: shown on --status, never a fault (#156)
+
+
+def _note_error(what: str | None, key: str = "last_error", only: str = "") -> None:
     """Record the last WATCH-ERROR in watch.json (None clears it), so
-    `--status` and the dead-man's switch see a watch that fails (#142)."""
+    `--status` and the dead-man's switch see a watch that fails (#142). `key`
+    "last_sync_error": a failed sync or heartbeat, which is no fault (#156).
+    `only`: clear the field only when its text starts with this (a sync that
+    works clears a sync error, not a heartbeat error)."""
     _, info = _lock_paths()
     h = _holder()
     if h.get("pid") != os.getpid():
         return
     if what is None:
-        if "last_error" not in h:
+        if key not in h or not str(h[key]).startswith(only):
             return
-        h.pop("last_error", None)
-        h.pop("last_error_at", None)
+        h.pop(key, None)
+        h.pop(f"{key}_at", None)
     else:
-        h["last_error"] = " ".join(what.split())[:300]
-        h["last_error_at"] = iso(now())
+        h[key] = " ".join(what.split())[:300]
+        h[f"{key}_at"] = iso(now())
     try:
         info.write_text(json.dumps(h))
     except OSError:
         pass
 
 
-def _error(what: str) -> None:
+def _error(what: str, key: str = "last_error") -> None:
     print(f"WATCH-ERROR|{what}", flush=True)
-    _note_error(what)
+    _note_error(what, key)
 
 
 def _missing(command: str) -> int:
@@ -312,11 +324,13 @@ def board_sync() -> None:
     except FileNotFoundError as exc:
         raise Missing(script) from exc
     except (OSError, subprocess.TimeoutExpired) as exc:
-        _error(f"board-sync|{type(exc).__name__}: {exc}")
+        _error(f"board-sync|{type(exc).__name__}: {exc}", SYNC_KEY)
         return
     if proc.returncode != 0:
         said = (proc.stdout.strip().splitlines() or proc.stderr.strip().splitlines() or ["no output"])[-1]
-        _error(f"board-sync|exit {proc.returncode}|{said[:200]}")
+        _error(f"board-sync|exit {proc.returncode}|{said[:200]}", SYNC_KEY)
+        return
+    _note_error(None, SYNC_KEY, only="board-sync|")
 
 
 def director_fresh(max_m: float) -> bool:
@@ -446,7 +460,9 @@ def _loop(args, collect, beat, thread: str) -> int:
                 except Missing:
                     raise
                 except Exception as exc:  # noqa: BLE001
-                    _error(f"heartbeat|{exc}")
+                    _error(f"heartbeat|{exc}", SYNC_KEY)
+                else:
+                    _note_error(None, SYNC_KEY, only="heartbeat|")
             board_sync()
             persistent, events = fingerprint(lines, own)
             if baseline is None:

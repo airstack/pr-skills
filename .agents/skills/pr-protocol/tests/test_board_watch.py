@@ -517,7 +517,9 @@ def test_status_shows_the_last_error_until_a_clean_poll(world):
 
 
 def test_a_failed_sync_shows_in_status_but_never_counts(world):
-    env = {**_board_config(world), "FAIL_SYNC": "1"}
+    # #156: a sync that fails at every poll, with clean board reads, is no fault: the dead-man's switch reads only
+    # `last_error`, so the sync error has its own field and a clean poll does not set it back.
+    env = {**_board_config(world), "FAIL_SYNC": "1", "AOS_BOARD_SYNC_M": "0"}
     (world.tmp / "world.json").write_text(json.dumps(world.data))
     world.stub("collide.sh", "")
     full = os.environ.copy()
@@ -530,7 +532,9 @@ def test_a_failed_sync_shows_in_status_but_never_counts(world):
                              "watch", "--poll", "0", "--settle", "0", "--max-polls", "2"],
                             env=full, stdout=subprocess.PIPE, text=True, cwd=world.tmp)
     held = _at_gate(world, proc)
-    assert held.endswith("|last_error=2026-11-13T22:00:00Z board-sync|exit 2|INSTRUMENT|graphql: rate limited"), held
+    assert held.endswith("|last_sync_error=2026-11-13T22:00:00Z board-sync exit 2 INSTRUMENT graphql: rate limited"), (
+        held)
+    assert "|last_error=" not in held, held
     _go(world)
     out, _ = proc.communicate(timeout=20)
     assert proc.returncode == 0 and "WATCH-HEARTBEAT" in out, out
