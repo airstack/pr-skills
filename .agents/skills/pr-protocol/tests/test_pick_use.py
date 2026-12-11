@@ -213,3 +213,24 @@ def test_kept_overrides_survive_the_prune_of_other_entries(fx):
     run(MODELS, root, state, "avoid", "grok", "--until", "1h", "--quote", "grok is low")
     assert json.loads((state / "models" / "working.json").read_text())["overrides"]
     assert aos_models.ROLES  # the module loads beside the fixture
+
+
+def test_a_fallback_pair_does_not_take_the_record(monkeypatch):
+    # #143: a session that fits no record pairs with the newest one, but that record did not start it. A later session
+    # that fits the record still takes it.
+    import sys
+    from datetime import datetime, timezone
+
+    sys.path.insert(0, str(MODELS.parent))
+    import aos_picks
+
+    def rec(at: str) -> dict:
+        return {"at": at, "role": "review-reader", "kind": "policy",
+                "lines": ["PICK|t3|kind=read|instance=a|model=claude-opus-5-5|opt.effort=high"]}  # fmt: skip
+
+    old, new = rec("2026-11-18T01:00:00Z"), rec("2026-11-18T01:00:05Z")
+    t = datetime(2026, 11, 18, 1, 1, tzinfo=timezone.utc)
+    pairs = aos_picks.match_picks([old, new], [("a", "pr-review-subagent", t, "claude-opus-5-5", "low"),
+                                               ("b", "pr-review-subagent", t.replace(minute=2), "claude-opus-5-5",
+                                                "high")])  # fmt: skip
+    assert pairs["a"] is new and pairs["b"] is new
