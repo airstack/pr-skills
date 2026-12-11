@@ -521,7 +521,8 @@ function renderRoleBars(){
   el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Tokens per role">${g.join('')}</svg>`;
   el.querySelectorAll('.hit').forEach(h=>{const x=rows[+h.dataset.j];
     h.onmousemove=e=>showTip(e,`${x.r} · ${where}`,[["Tokens",fM(x.t),S[x.j]],["Share",sh(x.t)],["Est. cost",D.roleCost?fUsd(x.c):'—']]); h.onmouseleave=hideTip;});
-  table('t-tok',["Role","Tokens","Share","Est. cost"],rows.map(x=>[x.r,x.t.toFixed(2),sh(x.t),D.roleCost?fUsd(x.c):'—']));
+  const dv = j => D.deviations && D.deviations[j] && D.deviations[j][0] ? `${D.deviations[j][0]} · ${fM(D.deviations[j][1])}` : '—';
+  table('t-tok',["Role","Tokens","Share","Est. cost","Deviated seats · tokens"],rows.map(x=>[x.r,x.t.toFixed(2),sh(x.t),D.roleCost?fUsd(x.c):'—',dv(x.j)]));
 }
 function renderPerPr(){
   const sel=state.sel;

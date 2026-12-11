@@ -73,6 +73,18 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
   `approve` stays for `GAP|` and shares no code with `--use`. (#125)
 - `aos_seats.py identity set … [--lane <lane>]`; the `IDENTITY|` lines gain `lane=<lane or ->` before `agent=`.
   `pick` finds the asking seat's lane there, else in `AOS_LANE`. (#125)
+- pr-session-analyze digest, "Turn waste" (#120), per role and per seat: tool calls per turn (0, 1, 2, 3+); turns
+  and tokens past `compactAt` and `compactMax` (each seat's record when it has the values it ran with, else the
+  current config, and the table says which); repeated reads (the 3rd and later read of a path by one seat) and their
+  top paths; messages sent per seat-hour and the share that match `AOS_DIGEST_STANDING_RULE`; the share of shell
+  commands that start with `export AOS_` (#118); wakes per seat-hour and turns per wake by source (message, child
+  notice, background task, other); the cost split. New optional env key `AOS_DIGEST_STANDING_RULE` (a regex).
+- pr-session-analyze digest, "Deviations" (#125): recorded `pick --use` deviations from the pick log (role, PR,
+  default → used, source and `from`, why, the seat's tokens), and unrecorded ones (a seat whose model or effort in
+  its transcript differs from the line `pick` printed for it). The digest JSON adds `calls_per_turn`, `turn_ctx`,
+  `wakes`, `wake_turns`, `sent`, `standing`, `exports`, `bash_calls` and `repeat_reads` per session.
+- pr-report: the role table adds "Deviated seats · tokens"; the report JSON adds `deviations` (per role:
+  `[seats, millions of tokens]`). (#125)
 
 ### Fixed
 

@@ -375,3 +375,25 @@ def test_command_linking_follows_titles_commands_and_parents(env):
     assert by[12][5:7] == [10, 40]  # the title (Dec 3); the merger before and after its first call (Dec 4)
     assert by[11][6] == 10  # the merger after `gh pr view 11`
     assert by[10][5] == 3  # the subagent of s1: its parent's PR at that time
+
+
+def test_the_role_table_counts_deviated_seats_and_their_tokens(env):
+    # #125: each `pick --use` record in the window, and the tokens of the seat it started.
+    d = env.projects / re.sub(r"[/.]", "-", str(env.repo.resolve()))
+    _write(d / "s20.jsonl", [_msg("2026-12-03T10:05:00Z", "v1", M, skill="pr-implementer"),
+                             _msg("2026-12-03T10:06:00Z", "v2", M)])  # fmt: skip
+    log = env.repo / ".aos-pr-skills" / "state" / "models" / "picks.jsonl"
+    log.parent.mkdir(parents=True)
+    recs = [{"at": "2026-12-03T10:00:00Z", "role": "implementer", "kind": "deviation", "default": "a:medium",
+             "used": "b:medium", "source": "owner"},
+            {"at": "2026-12-03T10:00:00Z", "role": "merger", "kind": "policy"},
+            {"at": "2026-12-03T11:00:00Z", "role": "council", "kind": "deviation", "source": "owner"}]  # fmt: skip
+    log.write_text("".join(json.dumps(x) + "\n" for x in recs))
+    r = env("generate", "--since", "7d", "--command-linking", "off")
+    assert r.returncode == 0, r.stderr
+    data = json.loads(Path(_lines(r.stdout, "REPORT")[0].split("|", 1)[1]).with_suffix(".json").read_text())
+    dev = dict(zip(data["roles"], data["deviations"]))
+    assert dev["Implementer"] == [1, 20.0] and dev["Merger"] == [0, 0.0]
+    assert dev["Other"] == [1, 0.0]  # a read role with no skill: counted, no seat to match
+    page = Path(_lines(r.stdout, "REPORT")[0].split("|", 1)[1]).read_text()
+    assert "Deviated seats · tokens" in page

@@ -39,6 +39,9 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
   it) (#125).
 - manual: board-mode coordinators record their lane (`identity set … --lane <x>`) or export `AOS_LANE`, so a kept
   `pick --use` override stays in their lane (#125).
+- manual: optional: set `AOS_DIGEST_STANDING_RULE` in `pr-skills.env` to a regex for the repo's standing rule
+  paragraph, so the digest shows how often messages repeat it (#120).
+- manual: after the update, run a one-day digest and compare it with the repo's own baseline (spec rollout step 3).
 
 ## v0.2.0
 - bootstrap, from v0.1.x only: the installed v0.1.x tool cannot do this update. Run `aos-skills-update.py bootstrap`

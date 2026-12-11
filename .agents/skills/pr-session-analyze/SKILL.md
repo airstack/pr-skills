@@ -54,6 +54,12 @@ Exit 1, or a time older than 7 days: use `24h`.
    - a role with low cache hit, many rebuilds or a high peak context. "Compaction points" counts sessions past their
      role's `compactAt` (`config.json`, `compaction`, current values); many past max means seats ignore notices or
      the hook is off. "Compactions" splits them by starter: harness, seat, or seat hook (`autoCompact`). `compact_payback.py` gives their net cost;
+   - turn waste ("Turn waste", #120): a role with most turns at one tool call (reads not batched); turns and tokens
+     past its compact point (from each seat's record, else the current config); repeated reads and their top paths;
+     messages per seat-hour and the share that repeat the standing rule (`AOS_DIGEST_STANDING_RULE`); shell commands
+     that start with `export AOS_`; wakes per seat-hour and turns per wake by source; the cost split;
+   - deviations ("Deviations", #125): recorded `pick --use` deviations and their source, and seats that ran another
+     model or effort than `pick` printed with no record;
    - cache TTL drift: a group's TTL differs from `AOS_EXPECT_CACHE_TTL`;
    - a role or skill whose weighted tokens grew since the last digest;
    - whole-suite runs (the `AOS_HEAVY_RECIPES` commands with no path; none when that key is empty) by implementers

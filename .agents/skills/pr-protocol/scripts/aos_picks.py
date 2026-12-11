@@ -292,3 +292,52 @@ def read_log(base: Path | None = None) -> list[dict]:
         if isinstance(rec, dict):
             out.append(rec)
     return out
+
+
+# --- the reports: which session a pick started (#120, #125) ------------------------------------------------------
+
+MATCH_S = 900  # a seat or read starts within 15 minutes of the pick that named it
+# The role key's skill, as pick_role names a transcript; a read on pr-review-subagent is review-reader or
+# security-reader. A role with no skill (council, security-slice, reader) cannot be matched to a session.
+REPORT_SKILL = {**{r: s for r, (_, s) in M.ROLES.items() if s}, "security-reader": "pr-review-subagent"}
+
+
+def printed(rec: dict) -> tuple[list[str], str]:
+    """The models and the effort of the `PICK|` lines a log record holds. A `PICK|self` line is the asking seat's
+    own model (from its signature), or "self"."""
+    import re
+
+    models, effort = [], ""
+    for ln in rec.get("lines") or []:
+        if not ln.startswith("PICK|") or ln.startswith("PICK|refused"):
+            continue
+        m = re.search(r"\|model=([^|]+)", ln)
+        own = re.search(r"\[[^|\]]+\|([^:\]]+)", str(rec.get("seat") or ""))
+        models.append(m.group(1) if m else (own.group(1) if own else "self"))
+        e = re.search(r"\|(?:effort|opt\.effort|opt\.reasoning_effort)=([a-z]+)", ln)
+        effort = effort or (e.group(1) if e else "")
+    return models, effort
+
+
+def at_of(rec: dict):
+    return M.parse_time(rec.get("at"))
+
+
+def pick_for(records: list[dict], skill: str, first) -> dict | None:
+    """The newest pick record for a role on `skill` made in the MATCH_S before a session's first turn."""
+    best = None
+    for rec in records:
+        t = at_of(rec)
+        if t is None or REPORT_SKILL.get(str(rec.get("role"))) != skill:
+            continue
+        if first - M.timedelta(seconds=MATCH_S) <= t <= first and (best is None or t >= at_of(best)):
+            best = rec
+    return best
+
+
+def same_model(wanted: str, ran: str) -> bool:
+    """A model id from a pick and the model a transcript names: one holds the other (`claude-opus-5-5`,
+    `claude-opus-5-5[1m]`). "self" matches anything."""
+    if wanted in ("", "self", "-") or not ran:
+        return True
+    return wanted in ran or ran in wanted

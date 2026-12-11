@@ -516,3 +516,100 @@ def test_another_harness_gets_one_unsupported_line(tmp_path: Path, harness):
                        env={**os.environ, "CLAUDE_PROJECTS_DIR": str(projects), "AOS_RUNTIME": harness},
                        capture_output=True, text=True)  # fmt: skip
     assert (r.returncode, r.stdout) == (1, f"ANALYZE|unsupported|{harness}\n")
+
+
+# --- turn waste and deviations (#120, #125) -----------------------------------------------------------------------
+
+
+def _user(ts: str, text: str) -> dict:
+    return {"type": "user", "timestamp": ts, "message": {"content": [{"type": "text", "text": text}]}}
+
+
+def _calls(mid: str, ts: str, tools: list[dict], ctx: int, model: str = "claude-x", effort: str = "") -> list[dict]:
+    """One turn split over several entries with one message id, as Claude Code writes a turn with several calls."""
+    out = []
+    for t in tools or [None]:
+        e = _turn(mid, ts, None, t, cache_read_input_tokens=ctx, output_tokens=10)
+        e["message"]["model"] = model
+        if effort:
+            e["effort"] = effort
+        out.append(e)
+    return out
+
+
+def _bash(i: str, cmd: str) -> dict:
+    return {"type": "tool_use", "id": i, "name": "Bash", "input": {"command": cmd}}
+
+
+def test_the_digest_counts_turn_waste_per_role_and_seat(tmp_path: Path):
+    repo, projects, own = _repo(tmp_path)
+    state = tmp_path / "state"
+    send = {"type": "tool_use", "id": "s1", "name": "mcp__t3-code__t3_thread_send",
+            "input": {"threadId": "t", "message": "Next: PR 5. A GO binds to its head.", "mode": "auto"}}  # fmt: skip
+    _write(projects / own / "c1.jsonl", [
+        {"type": "custom-title", "customTitle": "PR Coordinator: Lane: Dev"},
+        _user("2026-11-18T01:00:00Z", "Owner: take PR 5."),  # a message
+        *_calls("m1", "2026-11-18T01:00:10Z", [_bash("b1", "export AOS_AGENT=x; cat docs/A.md"),
+                                               _bash("b2", "cat docs/A.md")], 10_000),
+        *_calls("m2", "2026-11-18T01:00:20Z", [send], 50_000),
+        _user("2026-11-18T01:10:00Z", "<task-notification> <task-id>a1b2</task-id> <status>completed</status>"),
+        *_calls("m3", "2026-11-18T01:10:10Z", [], 160_000),  # no call: text only
+        _user("2026-11-18T01:20:00Z", "This session is being continued from a previous conversation"),  # no wake
+        _user("2026-11-18T01:30:00Z", '[T3 Code: the agent in T3 thread "x" sent this message, not the user.] ready'),
+        *_calls("m4", "2026-11-18T01:30:10Z", [_bash("b3", "cat docs/A.md"), _bash("b4", "cat docs/B.md"),
+                                               _bash("b5", "git status")], 200_000),
+    ])  # fmt: skip
+    seats_dir = state / "fleet" / "seats"
+    seats_dir.mkdir(parents=True)
+    (seats_dir / "c1.json").write_text(json.dumps({"compactAt": 40_000, "maxAt": 100_000, "role": "pr-coordinator"}))
+    env_file = tmp_path / "fleet.env"
+    env_file.write_text('AOS_DIGEST_STANDING_RULE="A GO binds to its head"\n')
+    env = {**os.environ, "CLAUDE_PROJECTS_DIR": str(projects), "AOS_DIR": str(state), "AOS_PR_SKILLS_ENV": str(env_file),
+           **T3_ON}  # fmt: skip
+    r = subprocess.run([sys.executable, str(SCRIPT), "--repo", str(repo), "--since", "2026-11-18T00:00Z",
+                        "--until", "2026-11-19T00:00Z", "--jobs", "1"], env=env, capture_output=True, text=True)  # fmt: skip
+    assert r.returncode == 0, r.stderr
+    out = r.stdout
+    # 4 turns: 0, 1, 2 and 3 calls; 3 wakes (a message, a child notice, a message); 4 turns over 3 wakes.
+    assert "| pr-coordinator | 1 | 4 | 25% | 25% | 25% | 25% |" in out, out
+    assert out.split("| pr-coordinator | 1 | 4 |", 1)[1].split("\n", 1)[0].endswith("| 1.3 |")
+    # The seat's record: 40k/100k. Past 40k: 3 of 4 turns; past 100k: 2.
+    row = next(ln for ln in out.splitlines() if ln.startswith("| pr-coordinator | 40.0k/100.0k |"))
+    assert row.split(" | ")[2:5] == ["record 1", "75%", f"{(50_010 + 160_010 + 200_010) / 420_040:.0%}"], row
+    # One send, with the standing rule; 1 of 5 shell commands starts with `export AOS_`; docs/A.md read 3 times: 1.
+    row = next(ln for ln in out.splitlines() if ln.startswith("| pr-coordinator | 1 |") and "sent" not in ln
+               and "%" in ln and "record" not in ln and ln.count("|") == 8)  # fmt: skip
+    assert row.split(" | ")[3:7] == ["100%", "20%", "1", "25% |"], row  # 1 of 4 path reads repeats
+    assert "Repeated reads, top paths: docs/A.md 1" in out
+    assert "| pr-coordinator | 2 (1.5) | 1 (1.0) | 0 | 0 |" in out
+
+
+def test_the_digest_lists_recorded_and_unrecorded_deviations(tmp_path: Path):
+    repo, projects, own = _repo(tmp_path)
+    state = tmp_path / "state"
+    (state / "models").mkdir(parents=True)
+    log = [
+        {"at": "2026-11-18T01:00:00Z", "role": "implementer", "pr": "7", "lane": "dev", "seat": "c1[pr-coordinator|o:h]@m",
+         "lines": ["PICK|t3|kind=seat|instance=a|model=claude-sonnet-5-5|opt.effort=medium"], "kind": "deviation",
+         "default": "claude-opus-5-5:medium", "used": "claude-sonnet-5-5:medium", "source": "owner-relayed",
+         "from": "d1[pr-director|o:h]@m", "why": "owner: sonnet today", "for": "dispatch", "scope": "lane"},
+        {"at": "2026-11-18T02:00:00Z", "role": "merger", "pr": "-", "lane": "dev", "seat": "c1[pr-coordinator|o:h]@m",
+         "lines": ["PICK|t3|kind=seat|instance=a|model=claude-opus-5-5|opt.effort=medium"], "kind": "policy"},
+    ]  # fmt: skip
+    (state / "models" / "picks.jsonl").write_text("".join(json.dumps(x) + "\n" for x in log))
+    def skill(name: str) -> dict:
+        return {"type": "tool_use", "id": name, "name": "Skill", "input": {"skill": name}}
+
+    _write(projects / own / "i7.jsonl", [*_calls("k0", "2026-11-18T01:05:00Z", [skill("pr-implementer")], 1000,
+                                                 "claude-sonnet-5-5", "medium")])  # fmt: skip
+    _write(projects / own / "m1.jsonl", [*_calls("g0", "2026-11-18T02:01:00Z", [skill("pr-merger")], 1000,
+                                                 "claude-haiku-5-5", "low")])  # fmt: skip
+    env = {**os.environ, "CLAUDE_PROJECTS_DIR": str(projects), "AOS_DIR": str(state), **T3_ON}
+    r = subprocess.run([sys.executable, str(SCRIPT), "--repo", str(repo), "--since", "2026-11-18T00:00Z",
+                        "--until", "2026-11-19T00:00Z", "--jobs", "1"], env=env, capture_output=True, text=True)  # fmt: skip
+    assert r.returncode == 0, r.stderr
+    dev = r.stdout.split("## Deviations (#125)", 1)[1].split("\n## ", 1)[0]
+    assert "Recorded: 1 (" in dev and ("| implementer | 7 | claude-opus-5-5:medium → claude-sonnet-5-5:medium | "
+                                       "owner-relayed from d1[pr-director/o:h]@m | owner: sonnet today | 1.0k |") in dev
+    # The merger ran on another model and effort than its policy pick printed, and nothing recorded it.
+    assert "Unrecorded: 1 (" in dev and "| pr-merger | - | claude-opus-5-5:medium | claude-haiku-5-5:low | m1 |" in dev

@@ -338,6 +338,12 @@ class Stats:
     # Role inputs, from the whole transcript whatever the window (pick_role): every skill loaded, the launch prompt.
     all_skills: list = field(default_factory=list)
     prompt: str = ""
+    # Turn waste (#120), in the window: one [ts, context, tokens, tool calls, wake source] per turn; the wakes by
+    # source; the text of each message sent to another seat.
+    turn_log: list = field(default_factory=list)
+    wakes: Counter = field(default_factory=Counter)
+    sent: list = field(default_factory=list)
+    exports: int = 0  # shell commands that start with `export AOS_` (#118, #120)
     own_agent: str = ""  # `name[role|` from the first AOS_AGENT= in the seat's own tool calls (#121)
 
     @property
@@ -356,6 +362,28 @@ class Stats:
 
 
 PROMPT_CHARS = 20_000
+
+
+# What woke a seat (#120): the user line that starts a wake, by its head. Order matters: first match wins. A line that
+# is none of these (the owner typing) is a message.
+WAKE_SOURCES = (
+    ("child", re.compile(r"^(?:Delegated task node:|<task-notification>\s*<task-id>a)")),  # a child or subagent ended
+    ("background", re.compile(r"^(?:<task-notification>|Update on pull request )")),  # a background task, a watch
+    ("other", re.compile(r"^\[T3 Code: scheduled task ")),
+    ("message", re.compile(r"^\[T3 Code: (?:the agent in T3 thread|this message came)")),
+)
+EXPORT_RX = re.compile(r"^\s*export\s+AOS_")
+# Not a wake: the lines a compaction writes.
+NOT_WAKE = re.compile(r"^(?:This session is being continued|<command-name>/compact|<local-command-stdout>|"
+                      r"<command-message>|Caveat: )")  # fmt: skip
+
+
+def wake_source(text: str) -> str | None:
+    """The source of a wake from a user line's text; None for a line that wakes nothing (a compaction's)."""
+    t = (text or "").lstrip()
+    if not t or NOT_WAKE.match(t):
+        return None
+    return next((src for src, rx in WAKE_SOURCES if rx.match(t)), "message")
 
 
 def note_tool_role(st: Stats, name: str, inp: dict) -> None:
@@ -384,6 +412,8 @@ def read_stats(path: Path, since: datetime | None = None, until: datetime | None
     prev_turn_ts = None
     prev_ts = None
     manual_open = False  # a manual compaction seen, its /compact command line not yet
+    turn_at: dict[str, int] = {}  # message id -> its index in st.turn_log
+    wake = "other"  # the window may start inside a wake
     for e in iter_entries(path):
         etype = e.get("type")
         if etype == "custom-title":
@@ -431,6 +461,10 @@ def read_stats(path: Path, since: datetime | None = None, until: datetime | None
                         su[k] += usage.get(k) or 0
                 ctx = sum(usage.get(k) or 0 for k in USAGE[:3])
                 st.peak_context = max(st.peak_context, ctx)
+                turn_at[mid] = len(st.turn_log)
+                st.turn_log.append(
+                    [ts.isoformat() if ts else "", ctx, ctx + (usage.get("output_tokens") or 0), 0, wake]
+                )
                 written = usage.get("cache_creation_input_tokens") or 0
                 if prev_turn_ts and ts and written >= REBUILD_MIN_TOKENS:
                     gap = (ts - prev_turn_ts).total_seconds()
@@ -443,6 +477,8 @@ def read_stats(path: Path, since: datetime | None = None, until: datetime | None
                     continue
                 name, inp = b.get("name") or "?", b.get("input") or {}
                 st.tools[name] += 1
+                if mid in turn_at:
+                    st.turn_log[turn_at[mid]][3] += 1
                 pending[b.get("id")] = (name, inp, ts)
                 if name == "Skill":
                     st.skills_loaded.append(str(inp.get("skill") or "?"))
@@ -451,8 +487,10 @@ def read_stats(path: Path, since: datetime | None = None, until: datetime | None
                 elif name == "Bash":
                     for f in bash_reads(str(inp.get("command") or "")):
                         st.reads[f] += 1
+                    st.exports += bool(EXPORT_RX.match(str(inp.get("command") or "")))
                 elif name.endswith("t3_thread_send"):
                     st.t3_sends[str(inp.get("mode") or "default")] += 1
+                    st.sent.append(str(inp.get("message") or "")[:4000])
         elif etype == "user":
             content = (e.get("message") or {}).get("content")
             if isinstance(content, str) and COMPACT_CMD in content:
@@ -461,6 +499,11 @@ def read_stats(path: Path, since: datetime | None = None, until: datetime | None
                 if manual_open and HOOK_COMPACT in content:
                     st.compact_by["hook"] += 1
                 manual_open = False
+            if not e.get("isMeta") and not (isinstance(content, list) and any(
+                    isinstance(b, dict) and b.get("type") == "tool_result" for b in content)):  # fmt: skip
+                if (src := wake_source(text_of(content))) is not None:
+                    wake = src
+                    st.wakes[src] += 1
             if not isinstance(content, list):
                 continue
             for b in content:
