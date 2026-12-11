@@ -70,40 +70,34 @@ Found while writing this spec:
 The tools must not depend on one platform. They may have a faster path for one platform, but only with a
 standard-library Python path that works everywhere.
 
-**The rule for this release.** Every module this release creates or rewrites runs on Linux, macOS and Windows:
-`aos_seatrec.py`, `aos_hook.py`, `aos_hook_claude.py`, `aos-seat-hook.py`, `aos-read-protocol.py`, `aos_protocol.py`,
-and the hook's read of the seat records. In detail:
+**The rule for this release.** New code is not tied to one platform in its design. Every module this release creates
+or rewrites (`aos_seatrec.py`, `aos_hook.py`, `aos_hook_claude.py`, `aos-seat-hook.py`, `aos-read-protocol.py`,
+`aos_protocol.py`) follows these points. Each one is small:
 
-- **Locks.** `aos_seatrec.locked()` uses `fcntl.flock` on POSIX and `msvcrt.locking` on Windows, with the same timeout
-  and give-up behavior. Today `aos_seats.locked()` uses `fcntl` only, so the hook cannot run on Windows.
-- **Process checks (§4).** Never `os.kill(pid, 0)`: on Windows, `os.kill` ends the process. Each platform reads the
-  parent id and start time through the standard library, with no process start:
-  - Linux: `/proc/<pid>/stat`;
-  - macOS: `libproc` `proc_pidinfo` through `ctypes`;
-  - Windows: `kernel32` through `ctypes` (`CreateToolhelp32Snapshot` for the parent id, `OpenProcess` and
-    `GetProcessTimes` for the start time);
-  - any other system, or a read that fails: no `pid`, so the record is "unverified" (§4).
+- **No Linux-only call without a fallback.** A platform branch (for example `/proc`) always has a path for every
+  other platform, even if that path only does less (no `pid`, so "unverified", §4).
+- **Never `os.kill(pid, 0)`** to check a process: on Windows, `os.kill` ends the process.
+- **Locks.** `aos_seatrec.locked()` uses `fcntl.flock` on POSIX and `msvcrt.locking` on Windows, with the same
+  timeout and give-up behavior. Today `aos_seats.locked()` uses `fcntl` only, so the hook fails (open) on Windows.
 - **The harness process.** The hook does not assume the parent's parent. It walks up from its own parent and skips
   shell processes (`sh`, `bash`, `dash`, `zsh`, `cmd.exe`, `powershell.exe`, `pwsh`), at most 4 steps. The first
-  other process is the harness. On Linux with Claude Code 2.1.339 this is the parent's parent (§4). The build checks
-  the chain on Windows.
+  other process is the harness.
 - **Paths.** `pathlib` everywhere. Output paths (`==>` headers, `SEAT|`, `READ|`) use `/`, so the output is the same
-  on every platform, and tests can compare it.
-- **Files.** Atomic writes use `os.replace`, which works on Windows. Text files are read and written as UTF-8, with
-  `newline=""` where line ends matter for the line numbers.
-- **The hook command.** `install.md` gives the settings entry for POSIX shells (as today), and the Windows form the
-  build confirms (Claude Code on Windows runs hook commands through a shell; the build records which one, and the
-  form that starts `aos-seat-hook.py` with Python there).
+  on every platform.
+- **Files.** Atomic writes use `os.replace`. Text is read and written as UTF-8, with `newline=""` where line ends
+  matter for the line numbers.
 - **The read nudge (§10).** The built-in `shell` pattern also counts Windows reads (`type`, `findstr`,
   `Get-Content`, `Select-String`), and the strip list also removes `2>nul` and `>nul`.
+- **New logic in Bash scripts** goes in a Python function that the script calls (for example the `SKILLS|stale`
+  check, §5).
 
-**Existing code this release only patches** keeps its present platform needs: `board_watch.py` and `board_core.py`
-(`fcntl`, `os.kill`), `aos-project.py`, the `fcntl` use in `aos_models.py`, and the 18 Bash scripts in
-`pr-protocol/scripts/`. Issue #153 lists them for a port. New code added to them in this release (for example the
-`SKILLS|stale` check, §5) goes in a Python function that the script calls, not in Bash.
+**Later, in #153** (it can be a later tag, as each part is its own work):
 
-**CI.** A new CI job runs the tests of the modules above on `windows-latest` and `macos-latest` (the hook, the seat
-records, `aos-read-protocol.py`, `read-files`). The full suite stays on Linux.
+- the macOS and Windows process readers for §4 (until then, records there are "unverified");
+- the Windows form of the hook command in `install.md`, after a check of which shell Claude Code on Windows uses;
+- a CI job on `windows-latest` and `macos-latest`;
+- the port of existing POSIX-only code: `board_watch.py` and `board_core.py` (`fcntl`, `os.kill`), `aos-project.py`,
+  the `fcntl` use in `aos_models.py`, and the Bash scripts in `pr-protocol/scripts/`.
 
 ## 1. Digest: match a read to the pick that fits it (#143)
 
@@ -297,10 +291,9 @@ first session does not move the messages to the second one, so there is no sure 
    harness is the first process above the hook that is not a shell ("Platforms"). Tested on Claude Code 2.1.339 on
    Linux: hook → `/bin/sh -c …` → `claude`, so the parent's parent. No process starts for the read:
    - **Linux:** `/proc/<pid>/stat` (parent id and start time).
-   - **macOS:** `ctypes` and `libproc`'s `proc_pidinfo` with `PROC_PIDTBSDINFO` (`pbi_ppid`, `pbi_start_tvsec`).
-     Standard library only.
-   - **Windows:** `kernel32` through `ctypes` ("Platforms").
-   - **Anywhere else, or a read that fails:** the record gets no `pid`.
+   - **Anywhere else, or a read that fails:** the record gets no `pid`, so it is "unverified" (the table below).
+   - **Later (#153):** a macOS reader (`libproc` `proc_pidinfo` through `ctypes`) and a Windows reader (`kernel32`
+     through `ctypes`). The reader is one function with a branch per platform, so each can be added alone.
 
    Each state has its own effect:
 
@@ -341,8 +334,8 @@ to.
 - A record with a live `pid` but another `pidStart` (a reused id): not live.
 - A record with no `pid`, 29 minutes old: `SEAT|duplicate|…|unverified`, Resume tells the owner and arms the watch,
   and the hook compacts. 31 minutes old: no line.
-- The macOS reader, with a fake `libproc` (`ctypes` stand-in) that gives a parent id and a start time: the record
-  gets `pid` and `pidStart`. A fake that fails: no `pid`. On Linux, the `/proc` reader.
+- The `/proc` reader on Linux. With the reader forced to fail (a fake that raises): the record gets no `pid`, and the
+  hook goes on.
 - The hook with a live second record: no send, the notice.
 - A text test: no `freshSession` in `pr-director/`.
 
@@ -1086,12 +1079,14 @@ Settled in review round 1 (#152):
 
 Settled with the owner after review round 2:
 
-- Every module this release creates or rewrites runs on Linux, macOS and Windows. A faster path for one platform
-  needs a standard-library fallback. Existing POSIX-only code goes to a separate issue ("Platforms").
+- New code in this release is not tied to one platform in its design: no Linux-only call without a fallback, no
+  `os.kill` check, portable locks and paths. A faster path for one platform needs a standard-library fallback. The
+  macOS and Windows process readers, Windows hook docs, CI on those platforms and the port of existing POSIX-only code
+  go to #153, in a later tag ("Platforms").
 
 Settled in review round 2 (#152):
 
 - The route's fallback order ends in the built-in `"*"` entry, so a built-in role entry with only `requiredReads`
   still resolves a route (§6).
-- macOS reads the harness process with `libproc` through `ctypes`. A record with no `pid` is "unverified": it is
-  reported, but it never stops Resume or a compaction (§4).
+- A record with no `pid` is "unverified": it is reported, but it never stops Resume or a compaction (§4). The macOS
+  and Windows process readers move to #153 (see "Settled with the owner after review round 2").
