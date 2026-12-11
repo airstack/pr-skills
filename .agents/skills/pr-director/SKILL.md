@@ -15,9 +15,9 @@ director per repo, in one long session in your own thread, steered by the owner'
 exits to wake you. Readers (subagents) do your bulk reads. Designers are your child seats, and design councils
 are subagents (`references/seats.md`, "Designs").
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-director` and read each file it lists, whole, with
-your Read tool: pr-protocol's SKILL.md, your role's references and your runbook (#75). Skip it only when you read
-them whole since your last compaction. Scripts: `../pr-protocol/scripts/`.
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-director` and read its output: your
+required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
+when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **A director needs T3** (top-level threads). The loader's `ROLE|unsupported|pr-director|needs t3` line (exit 1): tell
 the user that this runtime cannot run a director, and that they can run one coordinator in board mode instead (the

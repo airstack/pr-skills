@@ -12,8 +12,9 @@ description: >
 
 ## Overview
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-security-review` and read each file it lists,
-whole: pr-protocol's SKILL.md, `models.md` and your runbook. Scripts: `../pr-protocol/scripts/`.
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-security-review` and read its output: your
+required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
+when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
 **Signature:** mint `sec-<YYYY-MM-DD>-<host>[pr-security-review|<model>:<effort>]@<machine>`, with the model and
 effort your brief names. Export `AOS_AGENT` and `AOS_SKILL=pr-security-review` only in a shell call that posts or

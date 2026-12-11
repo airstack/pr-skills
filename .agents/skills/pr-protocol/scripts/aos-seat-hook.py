@@ -17,7 +17,7 @@ entry picks one copy, then imports the core from it. The setting is `seatHook.ru
   newest (default)  the copy whose skills lock has the newer tag; equal tags, or a tag that does not parse: this tree's
   primary           the primary checkout's copy
   tree              this tree's own copy
-  <path>            a fixed pr-protocol/scripts directory
+  <path>            a fixed pr-protocol/scripts directory (a relative path is from the primary checkout)
 `AOS_SEAT_HOOK_LOCAL=1` in the environment forces this tree's copy. A chosen copy that cannot run (no aos_hook.py, a
 missing path, an import error): this tree's copy runs, with one notice per session. Notices always name this tree's
 commands. No process starts for the choice.
@@ -72,9 +72,11 @@ def choose() -> tuple[Path, str]:
         pass
     if run == "tree":
         return OWN, run
-    if run not in ("newest", "primary"):
-        return Path(run).expanduser(), run
     tree, primary = env.checkout_root(OWN), env.primary_root(OWN)
+    if run not in ("newest", "primary"):
+        # A path: a relative one is from the primary checkout, so every tree names the same directory.
+        p = Path(run).expanduser()
+        return (p if p.is_absolute() or primary is None else primary / p), run
     if tree is None or primary is None or tree == primary:
         return OWN, run
     other = primary / OWN.relative_to(tree)

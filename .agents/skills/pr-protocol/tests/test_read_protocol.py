@@ -31,31 +31,42 @@ def checkout(state: Path) -> Path:
 
 
 def run(*args: str, state: Path, skills: Path | None = None, harness: str = "claude", t3: str = "0",
-        cwd: Path | None = None, **extra: str):
+        cwd: Path | None = None, one_page: bool = True, **extra: str):
+    """The command in a fixture checkout, with no session id (no seat record) unless `extra` sets one. `one_page`:
+    a page cap large enough for every entry, so the runbook's header is on the page."""
     env = {k: v for k, v in os.environ.items()
-           if k not in ("AOS_SKILLS_DIR", "CLAUDECODE", "T3CODE_THREAD_ID", "AOS_MIGRATIONS_DIR")}
+           if k not in ("AOS_SKILLS_DIR", "CLAUDECODE", "T3CODE_THREAD_ID", "AOS_MIGRATIONS_DIR",
+                        "CLAUDE_CODE_SESSION_ID")}  # fmt: skip
     env.update(AOS_DIR=str(state), AOS_RUNTIME=harness, AOS_T3=t3, **extra)
     if skills:
         env["AOS_SKILLS_DIR"] = str(skills)
-    return subprocess.run([sys.executable, str(CMD), *args], capture_output=True, text=True, env=env, timeout=30,
-                          cwd=cwd or checkout(state))
+    cap = ["--max-chars", "10000000"] if one_page and "--page" not in args and "--max-chars" not in args else []
+    return subprocess.run([sys.executable, str(CMD), *args, *cap], capture_output=True, text=True, env=env,
+                          timeout=30, cwd=cwd or checkout(state))  # fmt: skip
+
+
+HEADER = re.compile(r"^==> (.+?) \((?:lines \d+-\d+ of \d+|\d+ lines)\)$")
 
 
 def reads(out) -> list[Path]:
-    return [Path(ln.split("|")[1]) for ln in out.stdout.splitlines() if ln.startswith("READ|/")]
+    """The file of each `==>` header, in order (a section header names its file)."""
+    return [Path(m.group(1).split("#", 1)[0]) for ln in out.stdout.splitlines() if (m := HEADER.match(ln))]
 
 
 def test_runtime_comes_first_then_the_files_then_the_runbook(tmp_path):
     out = run("pr-implementer", state=tmp_path)
     assert out.returncode == 0, out.stdout + out.stderr
     lines = out.stdout.splitlines()
-    assert lines[:2] == ["RUNTIME|harness=claude|t3=no", "SETUP|missing-policy|note|run /pr-setup to set models for this repo"]
-    assert lines[-1] == "READ|done|files=3"
-    paths = reads(out)
-    assert [p.relative_to(SKILLS / "pr-protocol").as_posix() for p in paths[:2]] == ["SKILL.md", "references/tags.md"]
-    assert all(p.is_absolute() and p.is_file() for p in paths)
-    assert lines[2].endswith(f"|tokens={len((SKILLS / 'pr-protocol' / 'SKILL.md').read_text()) // 4}")
-    runbook = paths[2]
+    assert lines[:3] == ["RUNTIME|harness=claude|t3=no", "SETUP|missing-policy|note|run /pr-setup to set models for this repo",
+                         "SEAT|none|no session id"]  # fmt: skip
+    assert re.fullmatch(r"READ\|done\|files=9\|chars=\d+", lines[-1]), lines[-1]
+    # #145: the implementer's built-in reads: eight pr-protocol SKILL.md sections, then the runbook. No tags.md.
+    heads = [ln for ln in lines if ln.startswith("==> ")]
+    assert [h.split("#", 1)[1].split(" (")[0] for h in heads[:8]] == [
+        "Operations", "Script lines", "Signatures", "Posting a tag", "The PR plan", "Compaction", "Deviation",
+        "Formatting"]  # fmt: skip
+    assert "## Compaction" in out.stdout and "## Roles" not in out.stdout and "tags.md (" not in out.stdout
+    runbook = reads(out)[8]
     assert runbook.parent == tmp_path / "runtime"
     # #117: the runbook's TOOLS section, last before its end line: the built-in read-files, and how to learn a tool.
     tail = runbook.read_text().split("\n## TOOLS\n\n", 1)[1].splitlines()
@@ -149,7 +160,7 @@ def test_a_director_without_t3_is_refused_early_and_still_listed(tmp_path):
     assert out.returncode == 1
     assert lines[0] == "RUNTIME|harness=claude|t3=no" and lines[1].startswith("SETUP|")
     assert lines[2] == "ROLE|unsupported|pr-director|needs t3"
-    assert lines[-1].startswith("READ|done|")
+    assert lines[-1].startswith("READ|done|")  # still printed
     with_t3 = run("pr-director", state=tmp_path, t3="1")
     assert with_t3.returncode == 0 and "ROLE|" not in with_t3.stdout
 
@@ -165,12 +176,19 @@ def test_an_unknown_role_exits_1(tmp_path):
     assert (out.returncode, out.stdout.splitlines()) == (1, ["RUNTIME|harness=claude|t3=no", "READ|unknown-role|pr-status"])
 
 
-def test_a_missing_file_exits_2(tmp_path):
-    (tmp_path / "pr-protocol").mkdir()
-    (tmp_path / "pr-protocol" / "SKILL.md").write_text(
-        "## Roles\n\n| merger | `pr-merger` | none | `lifecycle.md` |\n\n## Next\n")
-    out = run("pr-merger", state=tmp_path / "s", skills=tmp_path)
-    assert out.returncode == 2 and out.stdout.splitlines()[-1].startswith("READ|error|")
+def test_a_missing_file_or_heading_is_named_and_the_run_goes_on(tmp_path):
+    import json
+
+    repo = checkout(tmp_path)
+    cfg = repo / ".aos-pr-skills" / "config" / "config.json"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(json.dumps({"schema": 1, "roles": {"merger": {"requiredReads": [
+        "docs/none.md", ".agents/skills/pr-protocol/SKILL.md#No such heading", "@runbook"]}}}))
+    out = run("pr-merger", "--launched-by", "pr-coordinator", state=tmp_path)  # no machine file: a launched seat
+    assert out.returncode == 0, out.stdout
+    assert "READ|missing|docs/none.md|FileNotFoundError: no file docs/none.md" in out.stdout.splitlines()
+    assert "READ|missing|.agents/skills/pr-protocol/SKILL.md#No such heading|no heading 'No such heading'" in out.stdout
+    assert out.stdout.splitlines()[-1].startswith("READ|done|files=1|")
 
 
 def test_every_fleet_role_skill_is_in_the_roles_table_and_runs_the_command_first():
@@ -187,11 +205,27 @@ def test_every_fleet_role_skill_is_in_the_roles_table_and_runs_the_command_first
             assert not re.search(r"Read `\.\./pr-protocol/SKILL\.md`", text), f"{name} still says it in prose"
 
 
-def test_every_role_reads_the_protocol_first():
-    for name, files in aos_protocol.roles(SKILLS / "pr-protocol").items():
-        assert files[0] == "SKILL.md", name
-        for f in files:
-            assert (SKILLS / "pr-protocol" / f).is_file(), (name, f)
+def test_every_built_in_list_resolves_and_ends_in_the_runbook():
+    import aos_models
+
+    for name in aos_protocol.roles(SKILLS / "pr-protocol"):
+        entries = aos_models.builtin_reads(aos_models.reads_key(name))
+        assert entries[-1] == "@runbook" and entries.count("@runbook") == 1, name
+        for e in entries[:-1]:
+            path = aos_protocol.entry_path(e, SKILLS.parents[1])
+            lines = path.read_text(encoding="utf-8").splitlines()
+            if "#" in e:
+                aos_protocol.cut(lines, e.split("#", 1)[1])  # raises when the heading is gone
+            assert not aos_models.is_agent_file(e), (name, e)
+
+
+def test_every_built_in_list_holds_the_sections_its_skill_cites():
+    # The cite guard (#145): a cut list must not leave out a section the role's own skill points to.
+    import aos_models
+
+    for name in aos_protocol.roles(SKILLS / "pr-protocol"):
+        entries = aos_models.builtin_reads(aos_models.reads_key(name))
+        assert aos_protocol.cite_gaps(name, entries) == [], name
 
 
 # --- setup lines and machine migrations (#90) ------------------------------------------------------------------
@@ -209,7 +243,7 @@ def test_a_stop_state_stops_only_a_session_the_owner_started(tmp_path):
     lines = owner.stdout.splitlines()
     assert owner.returncode == 1
     assert lines[:2] == ["RUNTIME|harness=claude|t3=no", "SETUP|missing-machine|stop|run /pr-setup-machine"]
-    assert lines[-1] == "READ|done|files=3"  # still listed
+    assert lines[-1].startswith("READ|done|files=9|")  # still printed
     launched = run("pr-implementer", "--launched-by", "pr-coordinator", state=tmp_path)
     assert launched.returncode == 0
     assert launched.stdout.splitlines()[1] == "SETUP|missing-machine|go|launched by pr-coordinator"

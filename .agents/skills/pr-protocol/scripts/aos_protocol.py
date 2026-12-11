@@ -1,11 +1,10 @@
-"""aos_protocol.py — the files each fleet role reads before it acts, and its runbook.
+"""aos_protocol.py — the fleet roles, their runbooks, and the text of a required read. Standard library only.
 
-The source is the Roles table in pr-protocol's SKILL.md: every role reads that SKILL.md, then the references its
-row names, then its runbook. The runbook holds one `## OP|<name>` section for each operation in the row's ops
-column, taken from `runtime/`: the `t3.md` section when T3 is on and the file has one, else the harness's own
-file's section, else the `generic.md` section (#89). `aos-read-protocol.py` writes the runbook and lists the
-files; the seat hook names that command when a role skill loads; pr-session-analyze's `doc_reads.py` checks the
-reads.
+The Roles table in pr-protocol's SKILL.md names each fleet role skill and its operations. The runbook holds one
+`## OP|<name>` section for each operation in the row's ops column, taken from `runtime/`: the `t3.md` section when T3
+is on and the file has one, else the harness's own file's section, else the `generic.md` section (#89). What a role
+reads comes from config.json (`aos_models.required_reads`, #145); this module finds an entry's file and cuts its
+section. `aos-read-protocol.py` prints the reads; the seat hook names that command when a role skill loads.
 """
 
 from __future__ import annotations
@@ -17,7 +16,8 @@ from pathlib import Path
 
 # .agents/skills/pr-protocol; AOS_SKILLS_DIR moves the skills dir, as for aos_seats.py
 PROTOCOL = Path(os.environ.get("AOS_SKILLS_DIR") or Path(__file__).resolve().parents[2]) / "pr-protocol"
-EVERY_ROLE = ("SKILL.md",)
+SKILLS_DIR = PROTOCOL.parent
+SKILLS_REL = ".agents/skills/"  # an entry under it resolves in SKILLS_DIR (AOS_SKILLS_DIR moves it)
 # Every operation, in runbook order. Skill text writes each as `OP|<name>` (`OP\|<name>` in a table cell).
 OPS = (
     "start-seat",
@@ -50,11 +50,11 @@ def _cells(line: str) -> list[str]:
     return [c.strip() for c in re.split(r"(?<!\\)\|", line.strip())[1:-1]]
 
 
-def _rows(protocol: Path) -> dict[str, tuple[list[str], list[str]]]:
-    """{role skill: (ops, references)} from the Roles table."""
+def _rows(protocol: Path) -> dict[str, list[str]]:
+    """{role skill: ops} from the Roles table (role, skill, ops)."""
     text = (protocol / "SKILL.md").read_text(encoding="utf-8")
     section = re.search(r"^## Roles\n(.*?)(?=^## )", text, re.M | re.S)
-    out: dict[str, tuple[list[str], list[str]]] = {}
+    out: dict[str, list[str]] = {}
     for line in (section.group(1) if section else "").splitlines():
         if not line.startswith("|"):
             continue
@@ -62,9 +62,7 @@ def _rows(protocol: Path) -> dict[str, tuple[list[str], list[str]]]:
         m = re.fullmatch(r"`(pr-[a-z-]+)`", cells[1]) if len(cells) >= 3 else None
         if not m:
             continue
-        ops = OP_USE.findall(cells[2]) if len(cells) >= 4 else []
-        refs = [f"references/{r}" for r in re.findall(r"`([\w.-]+\.md)`", cells[-1])]
-        out[m.group(1)] = (ops, refs)
+        out[m.group(1)] = OP_USE.findall(cells[2])
     return out
 
 
@@ -72,21 +70,82 @@ def _name(skill: str) -> str:
     return skill.split(":")[-1].strip().lstrip("/")
 
 
-def roles(protocol: Path = PROTOCOL) -> dict[str, list[str]]:
-    """{role skill: [its files, relative to pr-protocol]}, from the Roles table. The runbook is not listed: it is
-    written per runtime (`runbook`)."""
-    return {name: list(EVERY_ROLE) + refs for name, (_, refs) in _rows(protocol).items()}
+def roles(protocol: Path = PROTOCOL) -> list[str]:
+    """The fleet role skills, from the Roles table."""
+    return list(_rows(protocol))
 
 
-def required(skill: str, protocol: Path = PROTOCOL) -> list[str] | None:
-    """The files `skill` reads first, relative to pr-protocol; None when it is not a fleet role."""
-    return roles(protocol).get(_name(skill))
+def is_role(skill: str, protocol: Path = PROTOCOL) -> bool:
+    return _name(skill) in _rows(protocol)
 
 
 def role_ops(skill: str, protocol: Path = PROTOCOL) -> list[str] | None:
     """The operations in the role's ops column, in `OPS` order; None when it is not a fleet role."""
     row = _rows(protocol).get(_name(skill))
-    return None if row is None else [op for op in OPS if op in row[0]]
+    return None if row is None else [op for op in OPS if op in row]
+
+
+# --- a required read: its file and its section (#145) ---------------------------------------------------------
+
+HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
+FENCE = re.compile(r"^[ \t]*(```|~~~)")
+
+
+def entry_path(entry: str, root: Path) -> Path:
+    """The file of an entry (`<path>` or `<path>#<heading>`), from the repo root. A path under `.agents/skills/`
+    resolves in SKILLS_DIR, so a test or a moved skills dir reads its own copy."""
+    path = entry.split("#", 1)[0]
+    if path.startswith(SKILLS_REL):
+        return SKILLS_DIR / path[len(SKILLS_REL) :]
+    return root / path
+
+
+def cut(lines: list[str], heading: str) -> tuple[int, int]:
+    """(first, last) line numbers, from 1, of the Markdown section with that exact heading text (any level): the
+    heading line to the line before the next heading of the same or a higher level. Fenced code is not read for
+    headings. LookupError when no heading has that text."""
+    start = level = 0
+    fenced = False
+    for i, line in enumerate(lines, 1):
+        if FENCE.match(line):
+            fenced = not fenced
+            continue
+        m = None if fenced else HEADING.match(line)
+        if not m:
+            continue
+        if start and len(m.group(1)) <= level:
+            return start, i - 1
+        if not start and m.group(2) == heading:
+            start, level = i, len(m.group(1))
+    if not start:
+        raise LookupError(f"no heading {heading!r}")
+    return start, len(lines)
+
+
+def cited_sections(skill_dir: Path) -> set[str]:
+    """The pr-protocol SKILL.md sections a role skill cites (`pr-protocol SKILL.md, "X"` and the like), in its
+    SKILL.md and its references. The cite guard (#145): its required reads must hold each one, or the whole file."""
+    heads = {m.group(2) for m in map(HEADING.match, (PROTOCOL / "SKILL.md").read_text(encoding="utf-8").splitlines())
+             if m and len(m.group(1)) == 2}  # fmt: skip
+    found: set[str] = set()
+    for p in [skill_dir / "SKILL.md", *sorted((skill_dir / "references").glob("*.md"))]:
+        try:
+            text = p.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        for m in re.finditer(r'pr-protocol[^\n"]{0,40}?"([^"]+)"', text):
+            if m.group(1) in heads:
+                found.add(m.group(1))
+    return found
+
+
+def cite_gaps(skill: str, entries: list[str], protocol: Path = PROTOCOL) -> list[str]:
+    """The sections `skill` cites that `entries` leave out (neither the section nor the whole SKILL.md)."""
+    whole = f"{SKILLS_REL}pr-protocol/SKILL.md"
+    if whole in entries:
+        return []
+    have = {e.split("#", 1)[1] for e in entries if e.startswith(whole + "#")}
+    return sorted(cited_sections(protocol.parent / _name(skill)) - have)
 
 
 def sections(path: Path) -> tuple[str, dict[str, str]]:

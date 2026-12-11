@@ -524,7 +524,7 @@ def test_a_fleet_role_gets_the_read_notice_once(env):
     base = {"session_id": "s1", "transcript_path": str(t), "cwd": str(env["repo"])}
     text = notice(hook("skill", {**base, "tool_input": {"skill": "pr-implementer"}}))
     assert "aos-read-protocol.py pr-implementer`" in text
-    assert "(SKILL.md, references/tags.md), then its runbook" in text
+    assert "read its output: your required reads and your runbook" in text and "PAGE|" in text
     assert notice(hook("skill", {**base, "tool_input": {"skill": "pr-implementer"}})) == ""  # once per session
     assert notice(hook("skill", {**base, "tool_input": {"skill": "pr-coordinator"}})) == ""
 

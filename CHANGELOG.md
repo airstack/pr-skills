@@ -9,6 +9,14 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 ### Breaking
 
 - The built-in `ruler` compact point is the `"*"` one, `150k` (was `100k`). (#119)
+- `aos-read-protocol.py` prints the required reads in full, from `config.json`. It no longer prints a `READ|<path>`
+  index. Every role skill's First action and every seat brief's second line changed: "read its output", and run the
+  `PAGE|…|next=` command when one prints. (#145)
+- The implementer's built-in required reads are eight sections of pr-protocol `SKILL.md` and the runbook (about 8.6k
+  characters), not all of `SKILL.md` and `tags.md` (about 19.5k). Other roles keep their files. The Roles table in
+  pr-protocol `SKILL.md` lost its references column. (#145)
+- The seat hook's notices (on a skill load and after a compaction) say "read its output", not "read each file it
+  lists". (#145)
 - Under T3, a read on the caller's own instance with a model the native tool can run gets `PICK|harness`: the
   caller's own model, or one in `harnessModels` for its harness whose T3 options hold only `effort`. The runtime parts
   no longer say which tool starts an agent: the runtime picks it. The review owner keeps no `sleep` loop and resumes
@@ -27,6 +35,15 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 
 - `board.py watch`: `WATCH-EXIT|instrument|<command> not found` (exit 3); `last_error=<UTC time> <what>` (a failed
   board read) and `last_sync_error=<UTC time> <what>` (a failed sync or heartbeat) on the `--status` line. (#142)
+- `aos-read-protocol.py`: `--harness`, `--t3`, `--list`, `--page`, `--max-chars`, `--as`, `--preview`, `--help`;
+  the lines `SEAT|registered`, `SEAT|kept`, `SEAT|preview`, `SEAT|none`, `PAGE|`, `READ|missing`, `LIST|`,
+  `MIGRATE|due`, and `READ|done|files=|chars=`. A run registers the seat (only a seat role). (#145)
+- `config.json`: `requiredReads` (with `@runbook` and `@builtin`) and `compaction` in role entries. A role entry with
+  no `models` takes its route from `"*"`, then the built-in entry. `role_hash()` covers the route only. The
+  top-level `compaction` still works; `lint` notes it. `LINT|note|` lines. (#145)
+- `aos-setup.py check`: `SETUP|reads|note|…` for a repo list that leaves out a cited section, names a missing file or
+  heading, or names the agent instructions file. (#145)
+- The seat hook registers a seat from its identity record at `stop` when it has no seat record. (#145)
 - `aos-seat-hook.py [--harness <h>] <event>`: the core is `aos_hook.py`, the Claude Code adapter is
   `aos_hook_claude.py`, and the seat record code is `aos_seatrec.py` (standard library only). New events
   `post-compact` (`session-compact` stays as its alias), `tool-batch` and `tool` (they do nothing until #148). (#150)

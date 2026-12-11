@@ -474,3 +474,9 @@ def test_pr_sweep_prints_the_stale_tree_line(copies, tmp_path):
     r = subprocess.run([str(SCRIPTS / "pr-sweep.sh")], cwd=copies["primary"], capture_output=True, text=True, env=e)
     assert f"SKILLS|stale|{copies['tree'].as_posix()}|tree=v0.3.0|primary=v0.4.0" in r.stdout.splitlines(), r.stdout
 
+
+
+def test_a_relative_path_setting_is_from_the_primary_checkout(copies):
+    # #157 review: the hook's cwd is the session's, so a relative path must not resolve there.
+    copies["setting"]("s/scripts")
+    assert copies["go"]().startswith("RAN=primary|")

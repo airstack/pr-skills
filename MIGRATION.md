@@ -11,6 +11,10 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
 - manual: a running director's `Director switch` task keeps its old prompt. To get the `last_error` check (#142),
   set its prompt to the new text (`pr-director/references/seats.md`, "The dead-man's switch"), or delete the task so
   the next Resume creates it.
+- manual: a repo may set `requiredReads` per role in `config.json` (#145, `install.md`, "Set the required reads").
+  Do it once every worktree runs v0.4.0 or later: an older checkout takes an entry with no `models` as its route.
+- manual: a repo may move its top-level `compaction` into the role entries, with the same care. The next tag ships
+  migration `0004-roles-compaction` (`auto:`) for this (#145).
 - manual: in `.claude/settings.json`, the `SessionStart` (`compact`) hook entry may call `post-compact` in place of
   `session-compact`, and each entry may pass `--harness claude` (optional: the old form works) (#150).
 - manual: end any second director session in a thread by hand (`SEAT|duplicate`, #140). A director with a scheduled

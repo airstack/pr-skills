@@ -39,10 +39,15 @@ def test_the_core_stays_small_with_its_contents_first():
     assert any(ln.startswith("Contents:") for ln in body[:CONTENTS_WITHIN]), "the contents line left the top"
 
 
-def test_every_reference_the_roles_table_names_exists():
-    roles = CORE.read_text(encoding="utf-8").split("## Roles", 1)[1].split("\n## ", 1)[0]
-    named = set(re.findall(r"`([a-z-]+\.md)`", roles))
-    assert named, "the Roles table names no reference; this test has gone blind"
+def test_every_reference_the_built_in_reads_name_exists():
+    # #145: the references a role reads are in aos_models.BUILTIN_READS, not in the Roles table.
+    import sys
+
+    sys.path.insert(0, str(CORE.parent / "scripts"))
+    import aos_models
+
+    named = {e.rsplit("/", 1)[1] for lst in aos_models.BUILTIN_READS.values() for e in lst if "/references/" in e}
+    assert named, "the built-in reads name no reference; this test has gone blind"
     missing = sorted(n for n in named if not (CORE.parent / "references" / n).is_file())
     assert not missing, missing
 
