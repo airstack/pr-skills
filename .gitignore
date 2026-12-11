@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 .ruff_cache/
 .aos/
+.aos-pr-skills/
 .claude/worktrees/
 .claude/settings.local.json
 .DS_Store
