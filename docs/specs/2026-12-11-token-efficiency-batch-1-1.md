@@ -1,16 +1,16 @@
-# Token efficiency, batch 1.1 (patch)
+# Token efficiency, batch 1.1 (v0.4.0)
 
 **Status:** Draft
 
 **Issues:** #151 (tracking), #143, #150, #142, #140, #149, #145, #147, #144, #148, #141 (point 1 only), #119 (the
 ruler entry). Not here: #146, #141 points 2–4, batch 2 (#123).
 
-**Tag:** v0.3.1.
+**Tag:** v0.4.0. It is a minor tag, not a patch: it has breaking changes and new config keys (AGENTS.md, "Release").
 
 ## Summary
 
 Batch 1 (v0.3.0) cut fleet tokens by about half per merged PR. The first digest on it found the parts that did not
-reach their seats, and some bugs. This patch fixes them:
+reach their seats, and some bugs. This release fixes them:
 
 1. **Bugs:** a digest false alarm (#143), a second `/compact` on a fresh summary (#150), a watch that runs blind
    (#142), a second director session in one thread (#140), and seats in stale worktrees that run an old hook (#149).
@@ -24,7 +24,7 @@ reach their seats, and some bugs. This patch fixes them:
 
 ## Evidence
 
-The v0.3.0 numbers are in #151 (one fleet, 13.5 hours, against the same span on v0.2.0). The parts this patch acts on:
+The v0.3.0 numbers are in #151 (one fleet, 13.5 hours, against the same span on v0.2.0). The parts this release acts on:
 
 - Seats with no skill load got no role, so no compaction: 11 % of fleet tokens, 68 % of them past the max (#145).
 - Seats in worktrees on an older tag ran the v0.2.0 hook: 23 % of fleet tokens (#149).
@@ -127,9 +127,18 @@ aos-seat-hook.py [--harness claude] <event>
 Every hook blocks the agent until it ends. Rules:
 
 1. **Lazy imports.** The event decides what loads. `tool-batch` and `tool` load only the standard library and the
-   seat record code. They never load `aos_models`.
-2. **No process starts on any hook path.** The seats directory is found from files (`aos_seats._seats_dir_read()`
-   does this already), not with `aos-workspace.sh fleet`. This also takes about 50 ms off every `stop`.
+   seat record module. They never load `aos_models`. Today `aos_seats` imports `aos_models` at load time
+   (`MAX_FACTOR = aos_models.COMPACT_MAX_FACTOR`), so the record code moves out:
+   - a new module, `aos_seatrec.py`, holds only the standard library: `record_path`, `load`, `save`, `locked`,
+     `prune`, the seats directory from files, and the PID check (§4);
+   - `aos_seats` imports `aos_seatrec` and keeps its public names (`aos_seats.load` and the rest still work);
+   - `aos_seats` imports `aos_models` inside the functions that need it (`compaction_for`, `policy`), not at load
+     time. `MAX_FACTOR` becomes a constant in `aos_seatrec` (1.2), and a test checks that it equals
+     `aos_models.COMPACT_MAX_FACTOR`.
+2. **No process starts on any hook path.** The seats directory is found from files, as `aos_seats._seats_dir_read()`
+   does it today, not with `aos-workspace.sh fleet`. `aos_seatrec.record_path()` defaults to that file-only directory,
+   and makes it when it is missing. `aos_seats.seats_dir()` (the one that starts `aos-workspace.sh`) is no longer used
+   on a hook path. This also takes about 50 ms off every `stop`.
 3. **Settings travel in the seat record.** The registration (§7) and each `stop` copy the role's compaction values
    and nudge settings into the record. `tool-batch` reads one small JSON file and writes it back. It does not parse
    `config.json`.
@@ -163,6 +172,11 @@ Two changes, one for each path to a second `/compact`:
 
    > aos-seat-hook: /compact dropped: this session compacted <m> min ago, and its context (<n>k) is below the compact
    > point for <role> (<at>k).
+
+   Tested on Claude Code 2.1.339 with no T3: a `PreCompact` hook that exits 2 on `/compact keep it short`
+   (`trigger: manual`, `custom_instructions: "keep it short"`) stopped the compaction. No compaction was written,
+   and Claude Code printed `Compaction blocked by PreCompact hook: [<command>]: <stderr>`. The build repeats this
+   with a `/compact` that T3 queued, and records what T3 shows.
 
    This covers both observed paths: the hook's late `/compact` and the seat's own second one, and a send that T3
    delivers twice. An automatic compaction is never blocked. A session with no record is never blocked. To turn the
@@ -208,6 +222,11 @@ first reproduces the report with `gh` off the `PATH` and records what happens. T
 Exit 3 now means "an instrument failed": two failed polls in a row, or a command not found. The header of
 `board_watch.py` and `wake.md` say so.
 
+**The other two error paths.** `board_sync()` (`WATCH-ERROR|board-sync|…`) and `beat()` (`WATCH-ERROR|heartbeat|…`)
+print an error and go on. They never count toward exit 3, and that stays: a failed project sync or heartbeat does not
+make the watch blind, because the board reads still run. Their errors do go into `last_error` (point 3), so `--status`
+and the dead-man's switch see them. A "not found" from either path ends the watch, as in point 1.
+
 **Files:** `pr-protocol/scripts/board_watch.py`, `pr-director/references/seats.md`, `pr-director/references/wake.md`.
 
 **Tests** (`pr-protocol/tests/test_board.py`, `-k watch`): `gh` not on the `PATH` at arm time: the exit line and
@@ -228,26 +247,43 @@ first session does not move the messages to the second one, so there is no sure 
    2. Run `aos-prune.py`, and put its `PRUNE|summary` line in the Log.
    3. Write the session report. It covers the time since the last rotation.
    4. Do `OP|compact`.
-2. `pr-director/SKILL.md`: the lines that name a fresh session at rotation say "compact" instead. "Which part to run"
-   keeps the `session:` check, now for a second session left from before this tag.
-3. **A duplicate-session line.** `board.py sweep` reads the seat records. When two records name the same thread and
-   both were written in the last 30 minutes, it prints
-   `SEAT|duplicate|thread=<id>|role=<role>|sessions=<a>,<b>`. `wake.md` gets one row: tell the owner which sessions
-   share the thread, and arm nothing until one remains.
-4. **Resume checks `session:`.** When the state file's `session:` is another session and that session's record was
-   written in the last 30 minutes, Resume says so to the owner and does not arm the watch.
-5. **The hook checks before it compacts.** At `stop`, when another session's record names the same thread and was
-   written in the last 30 minutes, the hook does not queue `/compact`. Its notice says: "Another session (<id>) is live
-   in this thread. A `/compact` you send may run there. Tell the owner, and do not compact."
+2. `pr-director/SKILL.md`: the lines that name a fresh session at rotation say "compact" instead (the Context step,
+   and "Which part to run", line 45). "Which part to run" keeps the `session:` check, now for a second session left
+   from before this tag. `pr-director/references/session-report.md` ("before the fresh session") says "before the
+   compaction at rotation".
+3. **What "live" means.** Each hook write puts the harness's process id and its start time in the seat record
+   (`pid`, `pidStart`). The hook's own parent is a shell (`/bin/sh -c <command>`) that ends with the hook, so the
+   harness is the parent's parent. Tested on Claude Code 2.1.339: hook → `/bin/sh -c …` → `claude`. The hook reads
+   both from `/proc/<pid>/stat` (no process start). A record is live when:
+   - it has `pid` and `pidStart`, and a process with that id and that start time runs on this machine; or
+   - it has no `pid` (no `/proc`, or an older hook), and it was written in the last 30 minutes.
+
+   A crash or a restart leaves a record whose process is gone, so it is not live, however new it is. The start time
+   stops a reused process id from counting.
+4. **A duplicate-session line.** `board.py sweep` reads the seat records. When two live records name the same thread,
+   it prints `SEAT|duplicate|thread=<id>|role=<role>|sessions=<a>,<b>`. `wake.md` gets one row: tell the owner which
+   sessions share the thread, and arm nothing until one remains.
+5. **Resume checks `session:`.** When the state file's `session:` is another session and that session's record is
+   live, Resume says so to the owner and does not arm the watch.
+6. **The hook checks before it compacts.** At `stop`, when another session's live record names the same thread, the
+   hook does not queue `/compact`. Its notice says: "Another session (<id>) is live in this thread. A `/compact` you
+   send may run there. Tell the owner, and do not compact."
 
 The owner ends an extra session by hand. The spec gives no kill step: the skills cannot tell which session T3 routes
 to.
 
 **Files:** `pr-director/SKILL.md`, `pr-director/references/seats.md`, `pr-director/references/wake.md`,
-`pr-protocol/scripts/board.py`, `aos_seats.py`, `aos_hook.py`.
+`pr-director/references/session-report.md`, `pr-protocol/scripts/board.py`, `aos_seatrec.py`, `aos_seats.py`,
+`aos_hook.py`.
 
-**Tests:** two fresh records for one thread: `sweep` prints `SEAT|duplicate`; one of them 31 minutes old: no line.
-The hook with a fresh second record: no send, the notice. A text test: no `freshSession` in `pr-director/`.
+**Tests:**
+
+- Two live records for one thread: `sweep` prints `SEAT|duplicate`.
+- A fresh record whose `pid` is dead: no `SEAT|duplicate`, Resume arms the watch, and the hook compacts.
+- A record with a live `pid` but another `pidStart` (a reused id): not live.
+- A record with no `pid`: the 30-minute rule (29 minutes: live; 31: not).
+- The hook with a live second record: no send, the notice.
+- A text test: no `freshSession` in `pr-director/`.
 
 ## 5. Which copy of the hook runs (#149)
 
@@ -256,9 +292,10 @@ updates. A tree can also be newer than main, when it updated pr-skills before ma
 
 **The rule:** the entry (`aos-seat-hook.py`) picks one copy of the scripts, then imports the core from that copy.
 
-- **`newest` (the default):** read the tag in the tree's lock and in the primary checkout's lock
-  (`.aos-pr-skills/config/pr-skills.lock`, `tag vX.Y.Z`). Run the copy with the newer tag. Equal tags, or a tag that
-  will not parse: the tree's copy. So a branch that changes the hook tests its own copy.
+- **`newest` (the default):** read the tag (`tag vX.Y.Z`) in the tree's lock and in the primary checkout's lock. Run
+  the copy with the newer tag. Equal tags, or a tag that will not parse: the tree's copy. So a branch that changes the
+  hook tests its own copy. Each lock is found by the same rule as everywhere else (`aos_env.lock_file`):
+  `AOS_SKILLS_LOCK` from the environment, then from the fleet config, else `.aos-pr-skills/config/pr-skills.lock`.
 - **`primary`:** always the primary checkout's copy.
 - **`tree`:** always the tree's own copy.
 - **A path:** a fixed `pr-protocol/scripts` directory.
@@ -271,13 +308,24 @@ The setting is per machine, in `config.local.json` (gitignored, in the primary c
 
 `AOS_SEAT_HOOK_LOCAL=1` in a session's environment forces the tree's copy for that session.
 
-**How it switches, fast.** The entry reads the two lock files and `config.local.json` with the standard library only,
-before any fleet module loads. It puts the chosen copy's directory first on `sys.path` and imports `aos_hook` from
-there. No second process starts. The cost is under 1 ms.
+**How it switches, fast.** Before any fleet module loads, the entry:
+
+1. loads the tree's `aos_env.py` (standard library only) under a private module name
+   (`importlib.util.spec_from_file_location("_aos_seat_hook_env", …)`), so no module named `aos_env` is in
+   `sys.modules` after this step;
+2. finds both locks with its `lock_file()`, and reads `config.local.json`;
+3. puts the chosen copy's directory first on `sys.path`, and imports `aos_hook` from there;
+4. passes its own directory (the tree's `pr-protocol/scripts`) to the core as `own_scripts`.
+
+No second process starts. The cost is under 1 ms.
 
 **Safety:**
 
-- The chosen copy imports only from its own directory. The entry has imported no fleet module before the switch.
+- The chosen copy imports only from its own directory. Before the switch, the entry puts no fleet module in
+  `sys.modules` under its usual name.
+- **A notice names the tree's commands.** A notice that names a script (`aos-read-protocol.py` after a skill load or
+  a compaction) builds the path from `own_scripts`, never from the core's `__file__`. So a seat in a stale tree runs
+  the tree's `aos-read-protocol.py`, and reads the tree's required reads and runbook.
 - A chosen copy with no `aos_hook` module (an older tag), a missing path, or an import error: the tree's own copy
   runs, and the hook adds one notice per session: "aos-seat-hook: the <run> copy of the hook could not run; this
   session uses its own copy."
@@ -294,15 +342,17 @@ when it writes the file), `pr-protocol/scripts/pr-sweep.sh`, `pr-coordinator/SKI
 **Older checkouts:** an older `aos-setup.py check` reports an unknown machine field as `stale`. This happens only on a
 machine that sets `seatHook`. The default needs no key.
 
-**Tests:** a fake primary and tree with locks `v0.3.1` and `v0.3.2`: `newest` runs the newer copy each way round
+**Tests:** a fake primary and tree with locks `v0.4.0` and `v0.4.1`: `newest` runs the newer copy each way round
 (each copy's core writes its own marker). Equal tags: the tree's copy. `primary`, `tree`, a path, and
 `AOS_SEAT_HOOK_LOCAL=1`. A chosen copy with no `aos_hook`: the tree's copy and the notice. `pr-sweep.sh` with a stale
-tree prints the `SKILLS|stale` line.
+tree prints the `SKILLS|stale` line. After a switch to the primary's copy, the skill-load and post-compact notices
+name the tree's `aos-read-protocol.py`. `AOS_SKILLS_LOCK` set to another lock file changes the tag the entry reads.
+After the switch, `sys.modules["aos_env"]`, if loaded, comes from the chosen copy.
 
 ## 6. Per-role settings live in the role entry
 
 `compaction` (v0.3.0) and `requiredReads` (§7) are per role. Batch 1 kept compaction in its own top-level section,
-because a role entry is taken whole and every role key would then repeat. This patch moves both into the role entry,
+because a role entry is taken whole and every role key would then repeat. This release moves both into the role entry,
 with their own merge rules, so a role key is written once.
 
 ```json
@@ -323,17 +373,34 @@ This example shows the form, not values for any repo.
 
 | Part | Keys | Merge |
 | :--- | :--- | :--- |
-| Route | `models`, `need`, `effort`, `via`, `differFrom` | Whole, as today. New: an entry with no `models` takes its whole route from `"*"` (then the built-in). |
+| Route | `models`, `need`, `effort`, `via`, `differFrom` | Whole, as today. New: an entry with no `models` counts as no entry for the route (see below). |
 | Compaction | `compaction`: `compactAt`, `compactMax`, `autoCompact` | Key by key: built-in `"*"`, built-in role, the repo's `"*"`, the repo's role. |
-| Required reads | `requiredReads` | Whole list: the repo's role, else the repo's `"*"`, else the built-in role, else the built-in `"*"`. |
+| Required reads | `requiredReads` | Whole list: the repo's role, else the repo's `"*"`, else the built-in role, else the built-in `"*"`. An `"@builtin"` entry inserts the role's built-in list at that place. |
 
-- **`role_hash()`** hashes only the route keys. A change to `compaction` or `requiredReads` gives no
-  `SETUP|policy-changed`, and approvals stand. An entry with only route keys hashes as before.
+**The route, resolved.** `role_entry()` keeps its fallback order, and skips any entry with no `models`:
+
+1. the repo's entry for the role;
+2. for `security-reader` only: the repo's `review-reader` entry (#113, as today);
+3. the repo's `"*"` entry;
+4. the built-in entry for the role.
+
+The first of these that has `models` gives the whole route. So `"ruler": { "compaction": {…} }` has the same route as
+a repo with no `ruler` entry. `"security-reader": { "requiredReads": […] }` still takes `review-reader`'s route.
+
+**Adding to the built-in reads.** A repo that wants to add one section for every role, and keep each role's own list,
+writes `"*": { "requiredReads": ["@builtin", "docs/fleet.md#Lanes"] }`. `"@builtin"` expands to the role's built-in
+list (the built-in role entry, else the built-in `"*"`), which ends in `@runbook`. A list with no `"@builtin"` replaces
+the built-in list whole, for a repo with its own protocol. `"@builtin"` inside a built-in list is an error.
+
+- **`role_hash()`** hashes the resolved route: the route keys of the entry that the steps above chose. A change to
+  `compaction` or `requiredReads` gives no `SETUP|policy-changed`, and approvals stand. A change to `"*"`'s route
+  changes the hash of every role that takes its route from `"*"`, as today. An entry with only route keys hashes as
+  before.
 - **`lint`:** a role entry may hold the route keys, `compaction` and `requiredReads`. An entry with any route key
   must have `models`, as today. An entry with only `compaction` or `requiredReads` is valid.
-- **The top-level `compaction` section** still works in v0.3.1. Its values come between the built-in layers and the
+- **The top-level `compaction` section** still works in v0.4.0. Its values come between the built-in layers and the
   role entry's (built-in `"*"`, built-in role, top-level `"*"`, `roles."*".compaction`, top-level role, the role
-  entry's). `lint` gives a note for it. Migration `0004-roles-compaction` moves it into the role entries in v0.3.2 (§13).
+  entry's). `lint` gives a note for it. Migration `0004-roles-compaction` moves it into the role entries in v0.4.1 (§13).
 - `SCHEMA` stays 1. Every new key is inside a role entry or at the top level, and the old-checkout effects below are
   the cost.
 
@@ -347,8 +414,8 @@ old scripts:
 - its `pick` takes an entry with no `models` as the whole entry, so the route breaks for that role there.
 
 Seats in those trees are launched seats (`--launched-by`): a setup error gives `SETUP|broken|go`, and they go on.
-To keep this small, a repo moves its values into the role entries only once its trees run v0.3.1 or later (the
-migration is `manual:` in v0.3.1, §13).
+To keep this small, a repo moves its values into the role entries only once its trees run v0.4.0 or later (the
+migration is `manual:` in v0.4.0, §13).
 
 ## 7. Required reads from config (#145)
 
@@ -453,8 +520,13 @@ that section, or the whole file. A test checks the built-in lists. `aos-setup.py
 A run that is not a preview writes this session's seat record (the record the hook reads): `role`, `roleKey`, the
 compaction values, the nudge settings (§10), `thread`, `session`, `cwd`, and `source: "read-protocol"`.
 
-- When the record already holds another role, the run changes nothing and prints `SEAT|kept|role=<that role>`. An
-  `Agent` subagent shares its parent's session id: it must not take the parent's role.
+- **Only seat roles register.** A role of kind `read` in `ROLES` (`review-reader`, `security-reader`, `council`,
+  `reader`, `security-slice`) prints `SEAT|none|read role` and writes nothing. An `Agent` subagent shares its parent's
+  session id. Its parent may have no record yet (the owner's own session, or a seat with no role skill). If the read
+  registered, the parent's session would become a review reader, and the hook would send it compaction notices or
+  queue `/compact` there. A read in its own thread still registers as today: it loads `pr-review-subagent` with the
+  Skill tool, and the hook (which skips subagent events by `agent_id`) sets its role.
+- When the record already holds another role, the run changes nothing and prints `SEAT|kept|role=<that role>`.
 - A role skill loaded with the Skill tool still registers through the hook, as today.
 
 **The hook falls back to the identity record.** At `stop` with no seat record, the hook reads this thread's identity
@@ -490,7 +562,10 @@ Exit: 0 printed; 1 unknown role, unsupported role, or a setup stop; 2 usage or a
 The build takes the env list from the code. A test checks that each env var the script reads is in the help.
 
 **Files:** `aos-read-protocol.py`, `aos_protocol.py`, `aos_models.py` (built-in role entries, merge, lint, hash),
-`aos_seats.py`, `aos_hook.py`, `pr-protocol/SKILL.md` (Roles table), each role skill's First action,
+`aos_seats.py`, `aos_hook.py`, `pr-protocol/SKILL.md` (the Roles table; the opening "Read all of this file, then each
+file … lists" becomes "Your required reads come from `scripts/aos-read-protocol.py <your role skill>`"; "Seat briefs"
+drops "only a loaded skill sets the seat's role for the seat hook", because the command also sets it), each role
+skill's First action,
 `runtime/*.md` (`OP|start-seat` brief line), `references/install.md` ("requiredReads"), `aos-setup.py`.
 
 **Tests:**
@@ -499,9 +574,14 @@ The build takes the env list from the code. A test checks that each env var the 
 - Output over the cap pages with `next=`. Page 2 has no `SEAT|` line.
 - A repo entry (`path#Heading`) in `config.json` appears in the output with its line range. A repo list replaces the
   built-in one.
-- An entry with no `models` takes its route from `"*"`. A `compaction`-only change keeps `role_hash()`.
+- `"*": { "requiredReads": ["@builtin", "<section>"] }`: the implementer and the director each print their own
+  built-in list, their own runbook, then the section. With no `"@builtin"`, both print only the section.
+- An entry with no `models` takes its route from `"*"`. `"security-reader"` with only `requiredReads` takes
+  `review-reader`'s route. A `compaction`-only change keeps `role_hash()`. A route change in `"*"` changes the hash
+  of a role whose entry has no `models`.
 - `--preview` leaves the fleet and runtime dirs unchanged.
 - One test per harness, with `--t3` yes and no, checks the list and the runbook sections.
+- `aos-read-protocol.py pr-review-subagent` in a session with no record: `SEAT|none|read role`, no record written.
 - A record with another role: `SEAT|kept`, no change.
 - The hook registers from the identity record.
 - The cite guard on every built-in list.
@@ -738,7 +818,15 @@ it ignores an unknown top-level key. The nudge applies to every seat, so it repe
   turns it off.
 - `reads` uses neutral kinds, not tool names: each adapter maps its tools to `read`, `search`, `shell`, `edit` or
   `other`. Claude Code: `Read` → `read`; `Grep`, `Glob` → `search`; `Bash` → `shell`.
-- `shell` is a regex on the command. A command with a write (`>`, `>>`, `tee`) never counts.
+- `shell` is a regex on the command. Before the match, the core removes:
+  - redirections that write nothing: `2>/dev/null`, `>/dev/null`, `&>/dev/null`, `2>&1`, `1>&2`;
+  - one leading `cd <path> &&`.
+
+  After that, a command with a write (`>`, `>>`, `tee`) never counts. So `cat f 2>/dev/null`, `grep x f 2>&1` and
+  `cd d && cat f` count as reads, and `cat f > g` does not.
+- **Known limit:** other compound commands (`a; b`, `a | b`, `a && b` with no `cd`) are matched on their first
+  command only. A chain such as `cat f | head` counts as a read, and `echo x && cat f` does not. The nudge only gives a
+  hint, so a wrong count costs at most one extra or one missed hint. The digest metric uses the same rule.
 - `lint` checks the types, and that `shell` compiles.
 
 ### The count
@@ -812,14 +900,18 @@ form.
 ## 12. The ruler takes the `"*"` compact point (#119)
 
 The built-in role entries (§6) give `ruler` no `compaction`. The ruler takes the `"*"` default (150 K), close to its
-measured best point (about 140 K). A repo can still set its own. `pr-ruler/SKILL.md` and `install.md` drop the 100 K
-suggestion.
+measured best point (about 140 K). A repo can still set its own.
 
-**Tests:** the `ruler` compaction is the `"*"` one. A repo `ruler` entry still wins.
+`pr-director/references/seats.md` (the ruling-seat launch: "the `ruler` role has its own effort and compact point")
+becomes "the `ruler` role has its own effort; its compact point is the `"*"` one unless the repo sets one".
+`pr-ruler/SKILL.md` and `install.md` name no 100 K value, so they do not change.
+
+**Tests:** `test_aos_models.py`'s ruler test (it asserts `compaction(None, "ruler")["compactAt"] == 100_000`) asserts
+the `"*"` value. A repo `ruler` entry, top-level or in the role entry, still wins.
 
 ## 13. Release notes
 
-### `CHANGELOG.md`, `## v0.3.1`
+### `CHANGELOG.md`, `## v0.4.0`
 
 **Breaking:**
 
@@ -840,8 +932,9 @@ suggestion.
 
 - `aos-read-protocol.py`: `--harness`, `--t3`, `--list`, `--page`, `--max-chars`, `--as`, `--preview`; the lines
   `SEAT|registered`, `SEAT|kept`, `SEAT|preview`, `SEAT|none`, `PAGE|`, `READ|missing`, `MIGRATE|due`. (#145)
-- `config.json`: `requiredReads` and `compaction` in role entries; a role entry with no `models`; top-level
-  `nudges`. (#145, #148)
+- `config.json`: `requiredReads` (with `@runbook` and `@builtin`) and `compaction` in role entries; a role entry with
+  no `models`; top-level `nudges`. (#145, #148)
+- Seat records: `pid` and `pidStart`, `lastCompactAt`, `autoQueuedAt`, `readRun`, `lastNudge`. (#140, #150, #148)
 - `config.local.json`: `seatHook`. Env: `AOS_SEAT_HOOK_LOCAL`, `AOS_COMPACT_GUARD`. (#149, #150)
 - `aos-seat-hook.py --harness <h>`; events `tool-batch`, `tool`, `post-compact`. (#148, #150)
 - `board.py watch`: `WATCH-EXIT|instrument|…`, `last_error=` on `--status`. `board.py sweep`: `SEAT|duplicate`.
@@ -849,13 +942,15 @@ suggestion.
 
 **Fixed:** #143 (deviation matching, UTC header), #150, #142, #140, #149.
 
-### `MIGRATION.md`, `## v0.3.1`
+### `MIGRATION.md`, `## v0.4.0`
 
 - manual: add the `PostToolBatch` hook entry to `.claude/settings.json` (#148), and pass `--harness claude` in the
   other entries (optional).
 - manual: add the read-batching line to the agent instructions file, if wanted (#148).
-- manual: a repo that wants the old ruler point sets `"ruler": { "compaction": { "compactAt": "100k" } }` (#119).
-- manual: a repo may move its top-level `compaction` into the role entries once its trees run v0.3.1. v0.3.2 ships
+- manual: a repo that wants the old ruler point sets it in the top-level form, `"compaction": { "ruler": {
+  "compactAt": "100k" } }`, not in the role entry: a tree on v0.3.0 or older would take a `ruler` entry with no
+  `models` as its whole route (§6, "Older checkouts") (#119).
+- manual: a repo may move its top-level `compaction` into the role entries once its trees run v0.4.0. v0.4.1 ships
   migration `0004-roles-compaction` (`auto:`) for this (#145).
 - manual: a repo may set `requiredReads` per role (#145).
 - manual: tell each seat in a worktree on an older tag to merge main (`SKILLS|stale`, #149).
@@ -876,7 +971,7 @@ checkboxes follow the merges.
 8. #144.
 9. #148.
 10. #141 point 1 and the ruler change (§12).
-11. The release PR: `CHANGELOG.md`, `MIGRATION.md`, then the tag `v0.3.1`.
+11. The release PR: `CHANGELOG.md`, `MIGRATION.md`, then the tag `v0.4.0`.
 
 ## Open points
 
@@ -893,9 +988,30 @@ Settled with the owner before this draft:
   config. `--preview` is the only read-only switch, and `--harness` and `--t3` replace detection.
 - The key is `requiredReads`. It never lists the agent instructions file.
 - `compaction` and `requiredReads` live in the role entries. `"*"` is the default; there is no separate default key.
-  `role_hash()` covers only the route keys.
-- A repo's `requiredReads` replaces the built-in list. `@runbook` stands for the runbook.
+  `role_hash()` covers only the resolved route.
+- A repo's `requiredReads` replaces the built-in list. `@runbook` stands for the runbook, and `@builtin` for the
+  role's built-in list.
 - #148 uses `PostToolBatch` and a top-level `nudges` key. The hook has a harness adapter layer and a neutral core.
 - The director's fresh session goes (#140).
 - The hook runs the newest copy by default, set per machine in `config.local.json` (#149).
 - The hook takes no process and no heavy import on the per-batch path.
+- The release is v0.4.0, a minor tag: it has breaking changes and new config keys.
+
+Settled in review round 1 (#152):
+
+- Only seat roles register through `aos-read-protocol.py`. A read role prints `SEAT|none|read role` (§7).
+- "Live" means the harness process (the hook's parent's parent) still runs, with the same start time. The
+  30-minute rule applies only to a record with no `pid` (§4).
+- After the hook switches copies, its notices name the tree's `aos-read-protocol.py`. The entry finds each lock with
+  `aos_env.lock_file`, loaded under a private module name (§5).
+- The seat record code moves to `aos_seatrec.py` (standard library only), and `aos_seats` imports `aos_models` lazily
+  (§2).
+- The ruler line in `MIGRATION.md` uses the top-level `compaction` form (§13).
+- `@builtin` adds to a role's built-in reads, so a repo's `"*"` list need not replace every role's list (§6).
+- `board_sync()` and `beat()` errors go into `last_error` but do not count toward exit 3 (§3).
+- The read check ignores redirections that write nothing and one leading `cd <path> &&`. Other compound commands are a
+  known limit (§10).
+- `role_hash()` hashes the resolved route, and an entry with no `models` (`security-reader` too) takes its route from
+  the next entry in the fallback order (§6).
+- The `PreCompact` block was tested on Claude Code 2.1.339 with no T3. The build repeats it with a `/compact` that T3
+  queued (§2).
