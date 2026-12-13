@@ -1,6 +1,9 @@
 # Seat identity before Batch 2 (proposed v0.5.0)
 
-**Status** — Draft for review. No runtime changes in this spec. New configuration and the tag change warrant a minor release.
+**Status:** Draft for review. New configuration and the tag change warrant a minor release.
+
+**Issues:** #163 (live checks), #166 (duplicate sessions), #167 (upgrade handoff only).
+Prepare the identity contract for #123, #164 and #165.
 
 ## Release goal
 
@@ -18,8 +21,10 @@ retried assignments a caller-supplied request ID. Repeating a request returns th
 arguments for the same ID. Keep existing merge-turn semantics and lock order. Put board state access behind
 this boundary. Keep GitHub reads and worktree operations outside the lock when they do not need it.
 
-Ship the local implementation only. Accept an absolute AOS_DIR shared by clones of one repository.
-Keep the existing default for a single checkout. Reject unsupported remote locations explicitly. Read the
+Support only a local filesystem on one host in v0.5.0. Clones of one repository on that host may share
+an absolute AOS_DIR. Keep the single-checkout default. Reject remote URI syntax before resolving paths.
+Network mounts are unsupported even when they look like local paths. Setup must document this constraint.
+The operator verifies the mount type. File locks alone cannot establish it. Read the
 ignored pr-skills.local.env in the primary checkout's config directory for machine settings. Process environment
 wins, then local settings, then shared defaults. Use the same resolution in Python and shell. Keep process IDs,
 hooks, monitor files, temporary packages and caches local. Keep ownership, board cursors, handoffs, seat history
@@ -69,17 +74,38 @@ fields on update. Batch 2 can add separate tables or files keyed by fleet, seat 
 that join with a fixture before release. No caller should depend on the private file layout. Keep T3 addresses,
 links, native session IDs and paths out of public protocol output.
 
+### Mapping from v0.4.0
+
+Extend the existing `aos_seats.py` CLI. Keep one spelling in scripts, runbooks and tests.
+
+| Existing interface | v0.5.0 behavior |
+| --- | --- |
+| Session files under `<AOS_DIR>/fleet/seats/` | Keep for local hooks, compaction and duplicate diagnostics. Store assignments separately, keyed by seat ID. |
+| `thread-<hash>.json` | Import verified legacy bindings. Keep as a disposable read cache only. Validate session and execution on lookup. |
+| `identity` and `identity set` | Retain as compatibility wrappers for lookup and binding of an existing assignment. Resolve exact aliases. Refuse ambiguous or conflicting bindings, including with `--replace`. |
+| `fill_identity` | Fill missing identity for unambiguous reads only. Never authorize a write from the thread cache. |
+| `AOS_AGENT`, `AOS_SKILL` | Keep both. Use the canonical seat ID and assigned skill. Require the active execution ID in `AOS_EXECUTION` for writes. Validate all three together. |
+| Loader `SEAT\|registered`, `kept`, `none`, `preview` | Keep these hook diagnostics and their existing fields. Add a separate `BINDING` line for successful operational loads. A reader can have a binding without a hook record. |
+
+Update all output examples, consumers and tests in the same change. Clearing a cache or hook record must
+never delete the assignment or its execution history.
+
 ## 3. Loader and dispatch
 
 Keep the requested skill first. Emit it even on failed resolution.
-Emit one compact line with the seat, execution, skill, mode, lane and parent on every operational load.
+Emit this additional line on each successful operational load, including recovery.
+
+```text
+BINDING|seat=s-7f21|execution=e-912a|skill=pr-coordinator|mode=board|lane=platform|parent=s-1000
+```
+
 This puts the join keys in the transcript without dumping the registry. Separate assignment, binding and whoami
 from rendering instructions. The loader composes binding and rendering for a dispatched seat.
 
 ```text
-aos-seats.py assign pr-coordinator --parent <director> --lane platform --board 6929 --request <id>
+aos_seats.py assign pr-coordinator --parent <director> --lane platform --board 6929 --request <id>
 aos-read-protocol.py pr-coordinator --seat <id>
-aos-seats.py whoami --seat <id>
+aos_seats.py whoami --seat <id>
 ```
 
 - Parents assign before dispatch. Include the ID in every launch, down to review and security readers.
@@ -101,18 +127,27 @@ aos-seats.py whoami --seat <id>
 ## 4. Public protocol and human text
 
 ```html
-<!-- @aos action=directive skill=pr-director agent=dir-ee2 lane=platform schema=1 -->
+<!-- @aos action=directive skill=pr-director agent=dir-ee2 lane=platform v=2 -->
 
 Finish the current round.
 
-<!-- @aos-ignore -->dir-ee2 pr-director | opus:medium @devops1<!-- @aos-end -->
+<!-- @aos-sig -->dir-ee2 pr-director | opus:medium @devops1<!-- @aos-sig-end -->
 ```
 
-Keep action first. Agent is the stable seat ID. Include skill and lane when assigned. Preserve action fields
-such as head, ids, for and pr. Keep the target lane of a directive distinct from the director's own scope.
-Do not add a lane where its presence changes the action (for example a director's own stand-down).
-For PR actions, schema 1 adds lane from the seat record as attribution only. Keep rejecting a caller's
---lane on PR actions. Test that adding lane cannot change a merge gate, claim, hold or verdict.
+Follow the version rule in pr-protocol/references/tags.md. An absent v means version 1. Write v=2 for
+seat IDs. This field versions the action grammar. The board header has its own schema. Keep action first.
+Include skill and the canonical agent ID. Preserve head, ids, for and pr where applicable.
+
+- Reserve `lane=` for board addressing. Keep the existing rules for register, directive, lane-report
+  and stand-down. Only a directive can target all. A director's own stand-down has no lane.
+- On a PR action from a seat with a lane, publish `seat-lane=` from the assignment for human attribution.
+  Continue to refuse --lane on PR actions. Parse exact field names, never a substring match on `lane=`.
+  No gate or routing decision reads seat-lane. Test that including or omitting it leaves claims, holds,
+  merge eligibility and verdicts unchanged.
+- On review-release, hold-clear and issue-claim, accept --for with a seat ID or an exact legacy signature.
+  Resolve to one target or refuse. Always write the canonical ID in `for=` on v2. Never downgrade an
+  unresolved target to an untargeted action.
+
 Keep the release, model, effort and machine out of the action tag. Resolve new director and coordinator
 registrations privately by seat. Keep parsing historical thread references without echoing them publicly.
 
@@ -131,14 +166,14 @@ empty templates, CRLF, nested examples, missing end markers and a directive afte
 ## 5. Codex and Astra readiness (#163, #166, #167)
 
 Airship plans to resume mostly on Astra via Codex under T3. Treat Codex as the harness and Astra as
-a model selected by repository policy. Keep Claude working for the remaining seats. As of this draft the
-checked-in Airship policy still requests Claude for most roles. The local Codex CLI (0.177.3) lists hooks as
+a model selected by repository policy. Keep Claude working for the remaining seats. On 2026-12-13 the
+checked-in Airship policy requested Claude for most roles. The local Codex CLI (0.177.3) listed hooks as
 enabled. This does not establish delivery inside T3 or in another checkout.
 
 ### Required even with hooks off
 
-- Fix aos_runtime.py. v0.4.0 recognizes only CLAUDECODE and CLAUDE_CODE_SESSION_ID. This T3 Codex shell
-  exposes CODEX_SESSION_ID and CODEX_THREAD_ID with equal values. Record each independently when present.
+- Fix aos_runtime.py. v0.4.0 recognizes only CLAUDECODE and CLAUDE_CODE_SESSION_ID. On 2026-12-13 the T3 Codex
+  shell exposed CODEX_SESSION_ID and CODEX_THREAD_ID with equal values. Record each independently when present.
   Do not assume equality across versions. Keep the T3 thread separate. Test conflicting inherited markers,
   explicit overrides, missing native IDs, CLI without T3, delegated tasks and shared-session readers.
 - Use the runtime resolver for loader registration, identity recovery, board watch diagnostics, reports and
@@ -197,17 +232,25 @@ thread IDs remain in history. New posts omit them. Version the board and action 
 2. Run a read-only migration plan against the current and previous boards, open PRs and local state. The
    Airship fixture needs #6929 plus #6912 for platform. Include director and lane claims, holds, targeted
    releases, review owners, handoffs, pending directives, merge ownership and acknowledgements.
-3. Read unversioned composite tags as schema 0. Resolve exact legacy signatures through persisted aliases.
+   Include two v1 claimants and two v1 hold owners on one PR. Continue one under its v2 ID. Its untargeted
+   review-release and hold-clear must leave the other owner's claim and hold intact.
+3. Read unversioned composite tags as v1. Resolve exact legacy signatures through persisted aliases.
    Reuse unique short IDs when safe. Never merge two identities solely by prefix. Report ambiguous continuity
    for explicit resolution. Preserve unknown historical agents as distinct keys. Normalize both agent and for
-   in every comparison, including shell and jq consumers. Unknown ownership schemas stop with exit 2.
+   in every comparison, including shell and jq consumers. Resolve aliases before deciding whether a poster
+   never claimed or held this PR. Only a genuine nonparticipant gets the existing clear-all behavior for
+   the corresponding action without for. Stop on unresolved continuity. Unknown ownership versions exit 2.
 4. Apply through the tagged update workflow. Import once under lock, checkpoint each phase, then publish the
    validated header on the existing board. Retry after interruption without duplicating seats or losing pause.
    Compare normalized ownership, pending directives, holds and turns before and after. Re-run plan for no drift.
    Before new writes, rollback can restore the saved state, header and old writers. After new writes, keep
    paused and repair forward. An old reader cannot safely consume all new actions.
 5. Cover #166 and the upgrade subset of #167. Write a handoff at a role-safe point. Stop owned watches.
-   Verify the outgoing execution can no longer act before transferring ownership. Never use a scheduled
+   Pause writes. Before closing the old execution, verify which process receives a normal T3 message on
+   the intended thread. The active execution must belong to that receiver. If routing still selects the old
+   process, keep its binding paused and block the transfer. Never infer routing from process age. Verify the
+   outgoing execution can no longer act before activating the recipient. Test the old receiver after a
+   server restart and require an owner alert when routing cannot be verified. Never use a scheduled
    fresh session as a restart. Settlement alone does not prove process exit. Document a verified manual
    restart path. Do not assume T3 configuration changes reload hooks. Check on every wake, including server
    restart. A stale execution cannot rearm or write. An ambiguous duplicate blocks takeover and alerts the
@@ -223,7 +266,9 @@ Land in order. Keep new writes disabled until readers, migration and the restart
 1. State boundary, machine setup, assignment and execution records. Test concurrent binds, retries,
    independent clones, subagents sharing a session, missing runtime IDs and provider changes.
 2. Dual readers and shadow migration. Replay a sanitized two-board fixture and mixed PR history. Include
-   conflicting short IDs, targeted releases, interrupted import, rotation and state mismatch.
+   conflicting short IDs, targeted releases, interrupted import, rotation and state mismatch. Exercise
+   untargeted v2 release and hold-clear by a continuing v1 owner and by a true nonparticipant. Check the
+   surviving sets in the board, sweep, status and merge readers.
 3. Dispatch, loader, Codex runtime and opt-in adapter, tags and fenced output. Test all four coordinator modes and every dispatch edge.
    Verify no model-facing footer and no private identifiers in newly generated public metadata.
 4. Exercise the paused cutover on a disposable fixture and verify duplicate wake handling. Test each behavior
