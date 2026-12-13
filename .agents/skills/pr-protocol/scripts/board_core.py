@@ -240,8 +240,14 @@ def comments(n: int) -> list[dict]:
 
 def acts(rows: list[dict]) -> list[dict]:
     """Tagged comments, oldest first, each with its fields and visible body."""
+    import aos_tags, aos_state
+    data=aos_state.read() if aos_state.managed() else None
     found = []
     for c in sorted(rows, key=lambda r: r["id"]):
+        try:
+            c=dict(c,body=aos_tags.normalize(c["body"],data))
+        except ValueError as exc:
+            raise Instrument(str(exc)) from exc
         m = TAG.search(c["body"])
         if not m:
             continue
@@ -441,6 +447,10 @@ def roster(all_acts: list[dict]) -> dict[str, dict]:
 
 
 def t3_thread(a: dict) -> str:
+    if a["fields"].get("v")=="2":
+        import aos_state, aos_binding
+        seat=aos_state.read()["seats"].get(a["agent"])
+        return (aos_binding.active(seat) or {}).get("thread") or "none" if seat else "none"
     m = T3_LINE.search("\n".join(a["lines"]))
     return m.group(1) if m else "none"
 

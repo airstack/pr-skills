@@ -90,7 +90,11 @@ def read_env(path: Path) -> dict[str, str]:
 
 
 def config(here: Path) -> dict[str, str]:
-    return read_env(env_file(here))
+    cfg = read_env(env_file(here))
+    local = primary_file(here, HOME + "/config/pr-skills.local.env")
+    if local:
+        cfg.update(read_env(local))
+    return cfg
 
 
 def lock_file(here: Path, cfg: dict[str, str] | None = None) -> Path:
@@ -98,7 +102,9 @@ def lock_file(here: Path, cfg: dict[str, str] | None = None) -> Path:
     else `committed_file(here, LOCK_REL)`."""
     cfg = config(here) if cfg is None else cfg
     if raw := os.environ.get("AOS_SKILLS_LOCK") or cfg.get("AOS_SKILLS_LOCK"):
-        p = Path(raw).expanduser()
+        if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]+:", raw):
+        raise ValueError("AOS_DIR requires a local filesystem")
+    p = Path(raw).expanduser()
         return p if p.is_absolute() else (checkout_root(here) or Path.cwd()) / p
     return committed_file(here, LOCK_REL)
 
@@ -119,6 +125,8 @@ def aos_dir(here: Path, cfg: dict[str, str] | None = None) -> Path:
     absolute; default `.aos-pr-skills/state`. Build every path into state from this, never literally."""
     cfg = config(here) if cfg is None else cfg
     raw = os.environ.get("AOS_DIR") or cfg.get("AOS_DIR") or STATE_REL
+    if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]+:", raw):
+        raise ValueError("AOS_DIR requires a local filesystem")
     p = Path(raw).expanduser()
     if p.is_absolute():
         return p

@@ -387,6 +387,13 @@ def usage() -> str:
 
 def run(harness: str, event: str, stdin, own_scripts: Path | str | None = None, notice: str = "") -> int:
     """Handle one event; returns the exit code. Writes the harness's output through its adapter."""
+    if harness=="codex":
+        try:
+            import aos_hook_codex
+            aos_hook_codex.handle(event,json.load(stdin))
+        except Exception:
+            pass
+        return 0
     name = ALIASES.get(event, event)
     if name in RETIRED:
         return 0

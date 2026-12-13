@@ -48,7 +48,8 @@ from __future__ import annotations
 import argparse
 import os
 import shlex
-import subprocess
+import aos_binding
+import aos_state
 import sys
 import tempfile
 import time
@@ -62,40 +63,8 @@ import aos_runtime  # noqa: E402
 
 KEEP_DAYS = 7
 MAX_CHARS = 25_000
-MIGRATE = Path(__file__).resolve().parent / "aos-skills-migrate.py"
-
-
 class Usage(Exception):
     pass
-
-
-def migrate_machine(base: Path) -> tuple[list[str], str]:
-    """Run the machine parts of the migrations (they only create or copy). Its `MIGRATE|applied|` lines, and the
-    refusal or error line when one stopped it ("" when none)."""
-    try:
-        run = subprocess.run([sys.executable, str(MIGRATE), "--machine"], cwd=base, capture_output=True, text=True,
-                             timeout=60)  # fmt: skip
-    except (OSError, subprocess.SubprocessError) as e:
-        return [], f"aos-skills-migrate.py did not run: {type(e).__name__}"
-    lines = [ln for ln in run.stdout.splitlines() if ln.startswith("MIGRATE|") and ln != "MIGRATE|none"]
-    refused = next((ln for ln in lines if ln.startswith(("MIGRATE|refused|", "MIGRATE|error|"))), "")
-    if run.returncode != 0 and not refused:
-        refused = f"aos-skills-migrate.py exit {run.returncode}"
-    if refused.startswith("MIGRATE|"):
-        _, verdict, mid, part, why = (refused.split("|", 4) + ["", "", ""])[:5]
-        refused = f"{mid} {part} {verdict}: {why}"
-    return lines, refused
-
-
-def due_migrations(base: Path) -> list[str]:
-    """`MIGRATE|due|<id>|machine|would run` for each machine migration a real run would apply (--preview)."""
-    try:
-        import aos_migrate
-
-        primary = aos_env.primary_root(base) or base
-        return [f"MIGRATE|due|{mid}|machine|would run" for mid in aos_migrate.pending(primary, "machine")]
-    except Exception as e:  # noqa: BLE001 - a preview never fails on this
-        return [f"MIGRATE|due|-|machine|could not check: {type(e).__name__}"]
 
 
 def setup_lines(role: str, launched_by: str | None, preview: bool) -> tuple[list[str], bool]:
@@ -103,7 +72,7 @@ def setup_lines(role: str, launched_by: str | None, preview: bool) -> tuple[list
     base = aos_models.here()
     if aos_env.checkout_root(base) is None:
         return [], False
-    lines, refused = (due_migrations(base), "") if preview else migrate_machine(base)
+    lines, refused = [], ""
     try:
         setup, stop = aos_models.setup_lines(role, launched_by, base, refused)
     except Exception as e:  # noqa: BLE001 - the loader never crashes on a setup file: it says broken
@@ -300,7 +269,11 @@ def parse(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--page", type=int, default=1)
     ap.add_argument("--max-chars", type=int, default=MAX_CHARS)
-    ap.add_argument("--as", dest="as_sig", default=None)
+    group=ap.add_mutually_exclusive_group()
+    group.add_argument("--seat")
+    group.add_argument("--new",action="store_true")
+    ap.add_argument("--recover",action="store_true")
+    aos_binding.options(ap)
     ap.add_argument("--preview", action="store_true")
     try:
         a = ap.parse_args(argv)
@@ -311,6 +284,15 @@ def parse(argv: list[str]) -> argparse.Namespace:
     if a.page < 1 or a.max_chars < 1000:
         raise Usage("--page is 1 or more; --max-chars is 1000 or more")
     return a
+
+
+def rules_digest(name):
+    import hashlib
+    h=hashlib.sha256()
+    for f in sorted(Path(__file__).resolve().parents[2].glob("pr-*/**/*.md")):
+        h.update(f.read_bytes())
+    h.update(str(policy()).encode())
+    return h.hexdigest()
 
 
 def main(argv: list[str]) -> int:
@@ -336,6 +318,8 @@ def main(argv: list[str]) -> int:
     if not known:
         print(f"READ|unknown-role|{a.role}")
         return 1
+    print(f"SKILL|{name}")
+    seat=run=None
     first = a.page == 1
     write = first and not a.preview
     stop = False
@@ -346,16 +330,30 @@ def main(argv: list[str]) -> int:
     refused = name in aos_protocol.NEEDS_T3 and not t3
     if refused:
         print(f"ROLE|unsupported|{name}|needs t3")
+    if name in aos_models.SKILL_ROLES and not (a.preview or a.list or refused or stop) and (
+        a.new or a.seat or a.recover or aos_state.managed()
+    ):
+        try:
+            seat,run=aos_binding.bind(a,name)
+            print(aos_binding.line(seat,run))
+            argv=[arg for arg in argv if arg!="--new"]
+            if not a.seat:
+                argv+=["--seat",seat["id"]]
+            if a.recover and run.get("version")==aos_binding.version() and run.get("rules")==rules_digest(name):
+                print(f"RECOVER|{seat['mode']}|scope={seat['scope']}|read the role handoff and resume its next step")
+                return 0
+        except aos_state.Refused as exc:
+            print(f"REFUSED|{exc}")
+            return 1
+        except (OSError,TimeoutError,ValueError,KeyError) as exc:
+            print(f"INSTRUMENT|{exc}")
+            return 2
     pol = policy()
     if first:
         try:
             print(preview_seat(name, harness, t3) if a.preview else register(name, pol, a.launched_by, harness, t3))
         except Exception as e:  # noqa: BLE001 - registration never stops the reads
             print(f"SEAT|none|{type(e).__name__}: {e}")
-        if a.as_sig and not a.preview:
-            import aos_seats
-
-            print(aos_seats.set_identity(a.as_sig, name)[1])
     entries = aos_models.required_reads(pol, name)
     root = aos_env.checkout_root(Path.cwd()) or aos_env.checkout_root(Path(__file__).resolve().parent) or Path.cwd()
     if a.list:
@@ -368,6 +366,17 @@ def main(argv: list[str]) -> int:
     except (OSError, LookupError) as e:
         print(f"READ|error|{e}")
         return 2
+    if seat and name=="pr-coordinator":
+        mode=seat["mode"]
+        lines.insert(0,f"MODE|{mode}|scope={seat['scope']}")
+        if mode in ("board","adopt"):
+            rules=Path(__file__).resolve().parents[2]/"pr-coordinator/references/board-mode.md"
+            body=rules.read_text()
+            if mode=="board":
+                body=body.split("## Adopting a PR")[0]
+            lines+=body.splitlines()
+        elif mode=="issue":
+            lines.append("Monitor only the assigned issue PRs. Follow pr-work-on-issue Land.")
     paged = pages(lines, a.max_chars)
     if a.page > len(paged):
         print(f"READ|error|page {a.page} of {len(paged)}")
@@ -379,6 +388,11 @@ def main(argv: list[str]) -> int:
     if a.page < len(paged):
         print(f"PAGE|{a.page}/{len(paged)}|next={next_command(argv, a.page + 1)}")
     else:
+        if run and not missing:
+            with aos_state.transaction() as d:
+                latest=aos_binding.active(d["seats"][seat["id"]])
+                if latest and latest["id"]==run["id"]:
+                    latest["rules"]=rules_digest(name)
         print(f"READ|done|files={files}|chars={sum(len(ln) + 1 for ln in lines)}")
     return 1 if refused or stop else 0
 

@@ -15,30 +15,7 @@ pr-session-analyze, and by each fleet script that reads the seat identity.
   notice. Every write holds a lock and goes through a temp file and a rename.
 - The context size is the last main-thread assistant turn's input +
   cache-read + cache-write tokens, read from the end of the transcript.
-- The identity record (#103): under T3, one JSON file per T3 thread in the same
-  dir, `thread-<hash>.json`, with the seat's signature, role skill and harness
-  session id. A seat started in its own thread writes it once with `identity
-  set`. The record serves READS only: `board.py sweep|inbox|show`, `pick`,
-  `aos-reports.py` and the role check of `t3-thread.py done` call
-  `fill_identity`, which fills both `AOS_AGENT` and `AOS_SKILL` only when both
-  are unset. A post or write never reads it: a subagent shares its parent's
-  thread id, session id and parent process, so a script cannot tell them apart.
-  A record whose session id is not this session's, or with no session id here,
-  is ignored. The role in the signature (`[<role>|`) must be the skill.
-  `t3-thread.py done` deletes the record only when it is this session's and
-  names the role done checked.
-
-CLI (exit 0 = done, 1 = no record or refused, 2 = usage or a broken read):
-
-    aos_seats.py identity                          IDENTITY|skill=<skill>|lane=<lane or ->|agent=<signature>
-    aos_seats.py identity set <signature> <skill> [--replace] [--lane <lane>]
-                                                   write this thread's record. This session's
-                                                   record for another skill is refused: a
-                                                   subagent in its parent's thread exports
-                                                   instead. --replace only when this thread's
-                                                   own role changed. --lane: the seat's lane
-                                                   (a coordinator in board mode), for `pick --use`
-                                                   (#125).
+- Fleet assignments use aos_binding and aos_state. See aos_seats.py --help.
 """
 
 from __future__ import annotations
@@ -267,6 +244,13 @@ def _record(env=None) -> tuple[Path | None, dict]:
 def identity(env=None) -> dict[str, str]:
     """This session's identity from the thread's record, {"agent", "skill", "lane"}; {} when there is none
     (`_record`), or when its signature names another role. For reads only. "lane" is "" when the record has none."""
+    import aos_binding, aos_state
+    if aos_state.managed():
+        try:
+            seat,_=aos_binding.resolve(aos_state.read(),os.environ if env is None else env)
+            return dict(agent=seat["id"],skill=seat["skill"],lane=seat["lane"] or "")
+        except aos_state.Refused:
+            return {}
     path, rec = _record(env)
     agent, skill = str(rec.get("agent") or ""), str(rec.get("skill") or "")
     if path is None or not (agent and skill and role_matches(agent, skill)):
@@ -282,6 +266,9 @@ def drop_identity(role: str, env=None) -> str:
     """Delete this thread's record (`t3-thread.py done`). Only this session's record that names `role`: a subagent
     that runs done in its parent's thread deletes nothing. Returns "" when deleted or when there is no record, else
     why it was kept."""
+    import aos_state
+    if aos_state.managed():
+        return ""
     thread = aos_runtime.thread_id(env)
     if not thread:
         return ""
@@ -346,6 +333,16 @@ def set_identity(agent: str, skill: str, replace: bool = False, lane: str = "") 
 
 
 def main(argv: list[str]) -> int:
+    import aos_binding, aos_state
+    try:
+        if argv[:1]!=["identity"] or aos_state.managed():
+            return aos_binding.cli(argv)
+    except aos_state.Refused as exc:
+        print(f"REFUSED|{exc}")
+        return 1
+    except (ValueError,OSError,TimeoutError,KeyError) as exc:
+        print(f"INSTRUMENT|{exc}")
+        return 2
     if argv == ["identity"]:
         try:
             rec = identity()

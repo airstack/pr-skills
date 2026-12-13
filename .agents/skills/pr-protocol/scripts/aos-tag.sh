@@ -2,10 +2,10 @@
 # Post one @aos protocol comment and PROVE it landed intact.
 #
 #   usage: aos-tag.sh <number> <action> --body-file <f> [--head <sha>] [--ids <i,j>]
-#                     [--for <signature>] [--lane <name>] [--pr <n>]
+#                     [--for <owner-id>] [--lane <name>] [--pr <n>]
 #          <number> is the PR, issue or board issue number. A short --head
 #          sha that git resolves to one commit is expanded.
-#   env:   AOS_AGENT  full signature `<id>[<role>|<model>:<effort>]@<machine>`
+#   env:   AOS_AGENT  canonical seat ID plus AOS_EXECUTION
 #          AOS_SKILL  the skill generating the comment
 #
 #   exit 0  posted and verified; the forge comment id is on stdout
@@ -30,7 +30,7 @@ set -euo pipefail
 ME="aos-tag.sh"
 die() { printf '%s: %s\n' "$ME" "$*" >&2; exit 2; }
 fail() { printf '%s: %s\n' "$ME" "$*" >&2; exit 1; }
-USAGE="usage: $ME <number> <action> --body-file <f> [--head <sha>] [--ids <i,j>] [--for <signature>] [--lane <name>] [--pr <n>]
+USAGE="usage: $ME <number> <action> --body-file <f> [--head <sha>] [--ids <i,j>] [--for <owner-id>] [--lane <name>] [--pr <n>]
   <number>: the PR, issue or board issue number"
 
 # ── the vocabulary ───────────────────────────────────────────────────────────
@@ -76,15 +76,7 @@ case "$ACTIONS" in *" $ACTION "*) : ;; *) die "unknown action: $ACTION (see pr-p
 
 [ -n "${AOS_AGENT:-}" ] || die "AOS_AGENT unset — mint your signature first"
 [ -n "${AOS_SKILL:-}" ] || die "AOS_SKILL unset"
-# The signature must survive as ONE token inside the tag and as the visible
-# last line. A bare id ("rev-b42") parses fine and is wrong; the shape check is
-# what catches it. `-->` anywhere would truncate the tag.
-case "$AOS_AGENT" in
-  *" "*|*"	"*) die "AOS_AGENT must not contain whitespace: $AOS_AGENT" ;;
-  *"-->"*) die "AOS_AGENT must not contain '-->': $AOS_AGENT" ;;
-esac
-printf '%s' "$AOS_AGENT" | grep -Eq '^[^[:space:]]+\[[^]]+\]@[^[:space:]]+$' \
-  || die "AOS_AGENT is not a full signature '<id>[<role>|<model>:<effort>]@<machine>': $AOS_AGENT"
+[[ "$AOS_AGENT" =~ ^[a-zA-Z0-9_-]+$ ]] || die "expected a canonical seat ID"
 case "$AOS_SKILL" in
   *" "*|*"-->"*) die "AOS_SKILL must be a bare skill name: $AOS_SKILL" ;;
 esac
@@ -106,9 +98,7 @@ if [ -n "$FOR" ]; then
     review-release|hold-clear|issue-claim) : ;;
     *) die "--for is review-release, hold-clear and issue-claim's only (pr-protocol); got action=$ACTION" ;;
   esac
-  case "$FOR" in *"-->"*) die "--for must not contain '-->': $FOR" ;; esac
-  printf '%s' "$FOR" | grep -Eq '^[^[:space:]]+\[[^]]+\]@[^[:space:]]+$' \
-    || die "--for must be a full signature '<id>[<role>|<model>:<effort>]@<machine>': $FOR"
+  [[ "$FOR" =~ ^[a-zA-Z0-9_-]+$ ]] || die "--for requires a canonical owner ID"
 fi
 
 # lane= is the board's address field (pr-protocol/references/active-board.md): required
@@ -166,7 +156,10 @@ if [ -n "$HEAD" ]; then TAG="$TAG head=$HEAD"; fi
 if [ -n "$IDS" ]; then TAG="$TAG ids=$IDS"; fi
 if [ -n "$FOR_PR" ]; then TAG="$TAG pr=$FOR_PR"; fi
 if [ -n "$FOR" ]; then TAG="$TAG for=$FOR"; fi
-TAG="$TAG -->"
+META=$(python3 "$(dirname "$0")/aos_tags.py" write "$TAG" "$FOR" "$REPO") || exit $?
+TAG="${META%%$'\n'*}"
+FOOTER=""
+if [[ "$META" == *$'\n'* ]]; then FOOTER="${META#*$'\n'}"; fi
 
 TMP="$(mktemp "${TMPDIR:-/tmp}/aos-tag.XXXXXX")" || die "mktemp failed"
 RAW="$(mktemp "${TMPDIR:-/tmp}/aos-raw.XXXXXX")" || die "mktemp failed"
@@ -178,26 +171,8 @@ trap 'rm -f "$TMP" "$RAW" "$ERR"' EXIT
 # was written.
 BODY="$(cat "$BODY_FILE")"
 
-# The script owns the one true signature line, appended below — an author
-# who also closed the body with it (pr-protocol/SKILL.md says the signature is the
-# last visible line, which reads as an instruction to write it) would
-# otherwise get it twice. Strip a trailing self-signature and any blank
-# lines around it; loop so two self-signatures collapse to none, not one.
-while :; do
-  case "$BODY" in
-    *$'\n') BODY="${BODY%$'\n'}"; continue ;;
-  esac
-  LASTLINE="${BODY##*$'\n'}"
-  [ "$LASTLINE" = "$AOS_AGENT" ] || break
-  if [ "$LASTLINE" = "$BODY" ]; then
-    BODY=""
-  else
-    BODY="${BODY%"$LASTLINE"}"
-    BODY="${BODY%$'\n'}"
-  fi
-done
-
-printf '%s\n%s\n\n%s\n' "$TAG" "$BODY" "$AOS_AGENT" > "$TMP"
+printf '%s\n%s\n' "$TAG" "$BODY" > "$TMP"
+if [ -n "$FOOTER" ]; then printf '\n%s\n' "$FOOTER" >> "$TMP"; fi
 
 # gh's stderr stays out of the id: a gh can print a hint there on success.
 ID="$(gh api "repos/$REPO/issues/$PR/comments" -F body=@- --jq .id < "$TMP" 2>"$ERR")" || fail "post failed: $(cat "$ERR")"

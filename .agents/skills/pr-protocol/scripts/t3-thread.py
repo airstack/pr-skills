@@ -201,7 +201,7 @@ def report_owed(cfg: dict[str, str], tid: str) -> list[str]:
         return []
     # This session's report, when the session is known: a report an earlier
     # sitting of the same thread wrote does not cover this one.
-    sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    sid = aos_runtime.session_id()
     ask = [sys.executable, str(HERE / "aos-reports.py"), "has", *(["--session", sid] if sid else ["--thread", tid])]
     found = subprocess.run(ask, capture_output=True, text=True, timeout=60)
     if found.returncode not in (0, 1) or found.stderr.strip():

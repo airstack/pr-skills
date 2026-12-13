@@ -1,0 +1,109 @@
+"""Public action codec shared by board, briefs and shell consumers."""
+import json
+import re
+import sys
+
+import aos_binding
+import aos_state
+import aos_tags_v1
+
+TAG=re.compile(r"^[ \t]*<!-- @aos action=(\S+) ([^\r\n]*?)-->",re.M)
+SIG=re.compile(r"(?:\r?\n)+<!-- @aos-sig -->(?:(?!<!--)[^\r\n])*<!-- @aos-sig-end -->[ \t\r\n]*\Z")
+DEFAULT="{AGENT_ID} {SKILL} | {MODEL}:{EFFORT} @{MACHINE}"
+
+
+def clean(body):
+    m=TAG.search(body)
+    if not m:
+        return body
+    fields=dict(x.split("=",1) for x in m[2].split() if "=" in x)
+    if fields.get("v","1")=="1":
+        lines=body.rstrip().splitlines()
+        if lines and lines[-1]==fields.get("agent"):
+            return "\n".join(lines[:-1]).rstrip()
+        return body
+    return SIG.sub("",body)
+
+
+def normalize(body,data):
+    def decode(m):
+        pairs=[x.split("=",1) for x in m[2].split() if "=" in x]
+        fields=dict(pairs)
+        if len(fields)!=len(pairs):
+            raise ValueError("duplicate action field")
+        v=fields.get("v","1")
+        if v not in ("1","2"):
+            raise ValueError("unknown action version")
+        if v=="1" and data is not None:
+            for k in ("agent","for"):
+                if k in fields:
+                    fields[k]=aos_tags_v1.owner(fields[k],data)
+        if v=="2" and fields.get("agent","").startswith("hist-"):
+            raise ValueError("historical key cannot post")
+        return "<!-- @aos action="+m[1]+" "+" ".join(f"{k}={val}" for k,val in fields.items())+" -->"
+    return TAG.sub(decode,clean(body))
+
+
+def transform(obj,data):
+    if isinstance(obj,list):
+        for item in obj:
+            transform(item,data)
+    elif isinstance(obj,dict):
+        for k,value in obj.items():
+            if k=="body" and isinstance(value,str):
+                obj[k]=normalize(value,data)
+            elif isinstance(value,(dict,list)):
+                transform(value,data)
+    return obj
+
+
+def footer(seat,run,template):
+    values=dict(AGENT_ID=seat["id"],SKILL=seat["skill"],MODEL=run["model"],EFFORT=run["effort"],
+                MACHINE=run["alias"],LANE=seat["lane"],HARNESS=run["harness"],VERSION=run["version"])
+    value=re.sub(r"\{([^{}]*)\}",lambda m:values[m[1]] or "-",template)
+    if any(token in value for token in ("{","}","\n","\r","<!--","-->")):
+        raise aos_state.Refused("invalid AOS_SIGNATURE")
+    return "<!-- @aos-sig -->"+value+"<!-- @aos-sig-end -->" if value else ""
+
+
+def write(tag,target,repo):
+    data=aos_state.read()
+    s,e=aos_binding.resolve(data,write=True)
+    if data["repository"].lower()!=repo.lower():
+        raise aos_state.Refused("wrong repository")
+    if target and target not in data["seats"] and target not in data["history"]:
+        raise aos_state.Refused("unknown --for owner")
+    if s["lane"] and not re.search(" action=(register|stand-down|lane-report|directive|director-claim|design-done) ",tag):
+        tag+=" seat-lane="+s["lane"]
+    template=aos_state.setting("AOS_SIGNATURE",DEFAULT)
+    print(tag+" v=2 -->")
+    print(footer(s,e,template))
+
+
+def main(argv):
+    if argv[0]=="write":
+        write(*argv[1:])
+    elif argv[0]=="brief":
+        issue=json.load(sys.stdin)
+        print(f"# Issue #{issue['number']}: {issue['title']} ({issue['state']})")
+        print("labels: "+" ".join(x["name"] for x in issue["labels"]))
+        print("\n## Body\n\n"+issue["body"])
+        print(f"\n## Comments ({len(issue['comments'])})")
+        for c in issue["comments"]:
+            print("\n--- "+c["author"]["login"]+" ---\n"+clean(c["body"]))
+    else:
+        data=aos_state.read() if aos_state.managed() else None
+        for raw in sys.stdin:
+            if raw.strip():
+                print(json.dumps(transform(json.loads(raw),data)))
+
+
+if __name__=="__main__":
+    try:
+        main(sys.argv[1:])
+    except aos_state.Refused as exc:
+        print(f"REFUSED|{exc}",file=sys.stderr)
+        sys.exit(1)
+    except (KeyError,ValueError,OSError,TimeoutError) as exc:
+        print(f"INSTRUMENT|{exc}",file=sys.stderr)
+        sys.exit(2)

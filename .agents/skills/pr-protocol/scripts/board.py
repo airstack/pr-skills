@@ -90,6 +90,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import aos_state, aos_binding  # noqa: E402
 import aos_seats  # noqa: E402 — after the path insert
 from board_core import (  # noqa: E402 — after the path insert: -I and -P drop the script directory
     COLLISION,
@@ -617,6 +618,7 @@ def cmd_ack(args) -> int:
 def body_template(day: str, previous: int | None, plan: str) -> str:
     return (
         f"<!-- board heartbeat={iso(now())} -->\n"
+        f"{aos_state.header(aos_state.read()) + chr(10) if aos_state.managed() else ''}"
         f"# Active board {day}\n\n"
         f"Previous board: {('#' + str(previous)) if previous else 'none'}\n\n"
         f'The protocol is pr-protocol/references/active-board.md. The report for this board '
@@ -986,7 +988,14 @@ def main(argv: list[str]) -> int:
     if args.cmd in READS:
         aos_seats.fill_identity()  # a read may use this session's identity record; a write never does (#103)
     try:
+        if aos_state.managed() and args.cmd not in ("title","show","candidates","report"):
+            data=aos_state.read()
+            aos_binding.resolve(data,write=True)
+            aos_state.validate_board(find_board(),data)
         return fn(args)
+    except aos_state.Refused as exc:
+        print(f"REFUSED|{exc}")
+        return 1
     except Instrument as exc:
         print(f"INSTRUMENT|{exc}")
         return 2

@@ -4,7 +4,7 @@
 One source of truth for the loader and every script (#89).
 
 - T3 is on when `T3CODE_THREAD_ID` is set.
-- The harness comes from its own marker: `CLAUDECODE` for Claude Code. No marker: `unknown`, and the
+- The harness comes from its own marker: `CLAUDECODE` for Claude Code. Codex sets CODEX_SESSION_ID or CODEX_THREAD_ID. No marker: `unknown`, and the
   runbook uses `runtime/generic.md`.
 - `AOS_RUNTIME=<harness>` and `AOS_T3=0|1` override detection (tests, or a harness with no marker yet).
 - Runtime defaults live here: the T3 worktree root (`$T3CODE_HOME/worktrees`, default `~/.t3/worktrees`) is a
@@ -33,7 +33,7 @@ UNKNOWN = "unknown"
 # A harness's own env marker, set in every shell it starts. Only confirmed markers go here.
 MARKERS = {"claude": "CLAUDECODE"}
 # The env var that holds the harness's session id.
-SESSION_VARS = {"claude": "CLAUDE_CODE_SESSION_ID"}
+SESSION_VARS = {"claude": "CLAUDE_CODE_SESSION_ID", "codex": "CODEX_SESSION_ID"}
 
 
 def _env(env: Mapping[str, str] | None) -> Mapping[str, str]:
@@ -45,6 +45,8 @@ def harness(env: Mapping[str, str] | None = None) -> str:
     forced = (e.get("AOS_RUNTIME") or "").strip()
     if forced:
         return forced if forced in HARNESSES else UNKNOWN
+    if not e.get("CLAUDECODE") and (e.get("CODEX_SESSION_ID") or e.get("CODEX_THREAD_ID")):
+        return "codex"
     return next((h for h, var in MARKERS.items() if e.get(var)), UNKNOWN)
 
 

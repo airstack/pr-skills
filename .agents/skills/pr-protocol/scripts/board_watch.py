@@ -79,6 +79,7 @@ import argparse
 import fcntl
 import json
 import os
+import aos_runtime
 import shutil
 import signal
 import subprocess
@@ -394,7 +395,7 @@ def watch(
         json.dumps(
             {
                 "pid": os.getpid(),
-                "session": os.environ.get("CLAUDE_CODE_SESSION_ID", "none"),
+                "session": aos_runtime.session_id() or "none",
                 "thread": thread or "none",
                 "started": iso(now()),
             }

@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import aos_runtime
 import re
 import subprocess
 import sys
@@ -184,9 +185,9 @@ def cmd_required(cfg, role: str | None) -> int:
 
 def cmd_new(cfg, role: str, lane: str, title: str) -> int:
     now = datetime.now(timezone.utc)
-    sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    sid = aos_runtime.session_id()
     nums: dict = {}
-    path = tx.find_session(sid) if sid else None
+    path = tx.find_session(sid) if sid and aos_runtime.harness()!="codex" else None
     if path:
         nums = tx.session_summary(path)
     name = f"{now:%H%M%S}-{role}" + (f"-{re.sub(r'[^a-z0-9]+', '-', lane.lower())}" if lane else "")
@@ -200,6 +201,7 @@ def cmd_new(cfg, role: str, lane: str, title: str) -> int:
         "title": title,
         "agent": os.environ.get("AOS_AGENT", ""),
         "session": sid,
+        "execution": os.environ.get("AOS_EXECUTION",""),
         "thread": os.environ.get("T3CODE_THREAD_ID", ""),
         "repo": primary_root().name,
         "started": nums.pop("started", ""),

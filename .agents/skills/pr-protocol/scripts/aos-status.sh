@@ -80,6 +80,8 @@ jq -s '[ .[] | {id: .id, ts: (.submitted_at // .created_at // ""), ch: "review",
 jq -s 'add' "$TD/c.json" "$TD/r.json" > "$TD/ev.json" 2>"$TD/err" \
   || instrument "event merge failed: $(head -n 1 "$TD/err")"
 
+python3 "$(dirname "$0")/aos_tags.py" normalize < "$TD/ev.json" > "$TD/normalized" || instrument "action decoding failed"
+mv "$TD/normalized" "$TD/ev.json"
 HEAD="$(jq -r '.headRefOid // ""' "$TD/pr.json")" || instrument "head parse failed"
 [ -n "$HEAD" ] || instrument "PR $PR has no head oid"
 STATE="$(jq -r '.state // "?"' "$TD/pr.json")"
