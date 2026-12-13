@@ -144,9 +144,10 @@ Include skill and the canonical agent ID. Preserve head, ids, for and pr where a
   Continue to refuse --lane on PR actions. Parse exact field names, never a substring match on `lane=`.
   No gate or routing decision reads seat-lane. Test that including or omitting it leaves claims, holds,
   merge eligibility and verdicts unchanged.
-- On review-release, hold-clear and issue-claim, accept only a canonical seat ID for --for.
-  Reject a composite signature or ambiguous target. Always write the canonical ID in `for=` on v2. Never downgrade an
-  unresolved target to an untargeted action.
+- On review-release, hold-clear and issue-claim, accept a canonical seat ID or a historical owner key
+  (§6) for --for. Reject raw signatures, unknown keys and ambiguous targets. Emit the resolved key in
+  `for=` on v2. Never downgrade an unresolved target to an untargeted action. Issue takeover passes the
+  same canonical key from claimant lookup through aos-claim-issue.py to the writer.
 
 Keep the release, model, effort and machine out of the action tag. Resolve new director and coordinator
 registrations privately by seat. Keep parsing historical thread references without echoing them publicly.
@@ -271,22 +272,48 @@ gets a new tag and an updated index entry. Never move a tag.
 
 ### Bridge from v0.4.0
 
-Bring earlier installations to v0.4.0 using the previous tagged instructions first. Finish pending repo
-and machine steps there. Move the promised role compaction conversion (#145) into the v0.5.0 instructions.
+Require v0.4.0 before v0.5.0 and v0.5.0 before later tags for older clients. Document both stops in
+the index. Finish pending repo and machine steps on v0.4.0. The v0.5.0 MIGRATION.md entry must explicitly
+supersede the promised automatic `0004-roles-compaction` (#145) with a manual or scripted step from the tag.
 Retire installed migrations 0001–0003, their discovery module and the loader's machine migration call.
-The v0.4.0 updater writes the lock and then invokes the new tree's `aos-skills-migrate.py`. For v0.5.0
-only, keep this entry point as a validation shim. It must refuse incomplete preparation and point to the
-tagged instructions. It contains no conversion code. The new updater drops this invocation. Allow the old updater's
-final check to verify installed files while staged state awaits verification. Keep operational access
-blocked until the upstream verification step completes. Test the
-v0.4.0 to v0.5.0 boundary with the original updater. Require v0.5.0 as a stop for older clients before
-removing the shim in the next release. Document the stop in the index.
+
+The v0.4.0 updater writes the lock and then invokes the new tree's `aos-skills-migrate.py`. Keep that
+entry point for v0.5.0 only as a validation shim. It contains no conversion code. The new updater drops
+this invocation. Require a clean, committed starting tree and keep HEAD unchanged until verification.
+
+1. Read the **source** tag with `git show HEAD:<lock-path>` using the configured or historical lock path.
+   The working lock already names the target. Cross-check the source against the preparation record.
+   Refuse missing evidence, a skipped prerequisite or incomplete preparation. Point to the tagged instructions.
+2. If an older client jumped directly to v0.5.0, keep writers paused. Save the failed update diff. Restore
+   the previous lock and managed skills tree from HEAD in the index and working tree. Remove only files
+   introduced by that update. Verify both paths match HEAD. If the source is uncertain, recover from the
+   pre-update backup. Follow the tagged upgrade path to v0.4.0, finish its migrations and commit that
+   baseline. Then prepare and retry v0.5.0.
+3. The original updater runs the **new tree's** `aos-skills-update.py check` unless AOS_SKILLS_VERIFY_CMD
+   overrides it. For prepared state awaiting verification, check validates the installed files and exits 0
+   if those checks pass. Read the pending transition record directly and print
+   `MIGRATE|pending|v0.5.0|fleet|verify` until the upstream verifier records completion. An override must
+   preserve this check and signal. Operational access stays blocked even when the file check succeeds.
+4. Test the original v0.4.0 updater, including the pending line before verification and its absence after.
+   Exercise an earlier updater jumping to v0.5.0 after the lock moves, refusal, scoped restoration and
+   successful retry through v0.4.0. Keep unrelated files intact.
 
 ### Historical GitHub actions
 
 Use one `aos_tags.py` reader for Python and shell callers. Isolate composite signature parsing in
 `aos_tags_v1.py`. Keep exact legacy aliases in a private ingestion map produced by the migration, separate
 from live assignments. Normalize agent and for before returning a canonical action to any consumer.
+
+- Map verified continuations to their seat IDs. Give every other distinct historical owner a stable,
+  opaque key in a reserved namespace such as `hist-7f21`. Persist the exact signature-to-key mapping
+  and its reverse. Reuse it across retries and checkouts. Include the map in fleet backups.
+- For newly encountered history on a reopened PR, extend the map under the state lock before recovery.
+  Block recovery on conflicting mappings. Never guess from a short ID or treat a missing lookup as proof
+  that the poster never participated.
+- Return the same owner key for the v1 claim or hold and the v2 action targeting it. Show the key in
+  ownership diagnostics so a coordinator can supply it to --for. A historical key has no execution.
+  Reject it for binding, authentication or the writer's agent field. It can only identify a prior owner.
+
 No board, gate, sweep or jq caller branches on version. Keep this decoder while supported history can
 contain v1 actions, including reopened PRs. Its lifetime is independent of the migration scripts.
 
@@ -340,9 +367,13 @@ Land in order. Keep new writes disabled until readers, migration and the restart
 2. Canonical action reader and upstream migration. Replay a sanitized two-board fixture and mixed PR history. Include
    conflicting short IDs, targeted releases, interrupted import, rotation and state mismatch. Exercise
    untargeted v2 release and hold-clear by a continuing v1 owner and by a true nonparticipant. Check the
-   surviving sets in the board, sweep, status and merge readers. Test fresh install, a skipped release,
+   surviving sets in the board, sweep, status and merge readers. Also target a v1-only owner with no seat
+   by `for=` on review-release and hold-clear. All other owners must survive. Test issue-claim takeover
+   with the historical key, rejection of unknown keys and refusal to bind a historical key.
+   Test fresh install, a skipped release,
    a customized manual step, retry after lock advancement, rejection of composite --for and absence of
-   migration code in the installed tree. Include the upstream tests in the broker and CI suites.
+   migration code in the installed tree. Add migrations/ to Ruff check and format checks locally and in CI. Include its tests in
+   the CI pytest paths, .test-broker.json shard arguments and tests/test_test_broker.py coverage.
 3. Dispatch, loader, Codex runtime and opt-in adapter, tags and fenced output. Test all four coordinator modes and every dispatch edge.
    Verify no model-facing footer and no private identifiers in newly generated public metadata.
 4. Exercise the paused cutover on a disposable fixture and verify duplicate wake handling. Test each behavior
