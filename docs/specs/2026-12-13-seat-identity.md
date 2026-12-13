@@ -43,7 +43,7 @@ Keep the heartbeat as the first line. Add this second line above the plan. Examp
 
 Preserve it on plan edits, heartbeats and rotation. Validate the repository and fleet against trusted local
 configuration and state. For an active managed board, refuse conflicting authority, duplicate active boards or
-missing identity before a mutation. Provide explicit bootstrap and legacy import paths. Allow standalone work
+missing identity before a mutation. Bootstrap fresh state explicitly. Import old state only during upgrade (§6). Allow standalone work
 when no board exists. A failed board read is not evidence of absence. Never derive a connection target from GitHub.
 
 Later, the same operation can run over SSH at the primary. Transfer or restore increments the epoch and must
@@ -59,7 +59,7 @@ following private records. Field names describe the contract. Physical storage m
 | Record | Required information |
 | --- | --- |
 | Fleet | Schema, repository, fleet ID, primary alias, epoch, machine registrations |
-| Seat | Seat ID, fleet ID, parent seat ID or null, skill, mode, lane or null, work scope, status, timestamps, exact legacy aliases |
+| Seat | Seat ID, fleet ID, parent seat ID or null, skill, mode, lane or null, work scope, status, timestamps |
 | Execution history per seat | Execution ID, machine ID, alias at start, harness, model, effort, installed skills tag, repository and worktree, start and end times, reason for ending |
 | Runtime binding per execution | Native session and subagent IDs where available, T3 environment, project and thread IDs when known |
 
@@ -81,9 +81,9 @@ Extend the existing `aos_seats.py` CLI. Keep one spelling in scripts, runbooks a
 | Existing interface | v0.5.0 behavior |
 | --- | --- |
 | Session files under `<AOS_DIR>/fleet/seats/` | Keep for local hooks, compaction and duplicate diagnostics. Store assignments separately, keyed by seat ID. |
-| `thread-<hash>.json` | Import verified legacy bindings. Keep as a disposable read cache only. Validate session and execution on lookup. |
-| `identity` and `identity set` | Retain as compatibility wrappers for lookup and binding of an existing assignment. Resolve exact aliases. Refuse ambiguous or conflicting bindings, including with `--replace`. |
-| `fill_identity` | Fill missing identity for unambiguous reads only. Never authorize a write from the thread cache. |
+| `thread-<hash>.json` | Import verified bindings once. Retire the old files. Rebuild any read cache from current executions. |
+| `identity` and `identity set` | Remove both. Use `whoami` for lookup and the loader for binding. Retire the old `--as` signature path. |
+| `fill_identity` | Replace with canonical seat resolution for unambiguous reads. Require an explicit execution for writes. |
 | `AOS_AGENT`, `AOS_SKILL` | Keep both. Use the canonical seat ID and assigned skill. Require the active execution ID in `AOS_EXECUTION` for writes. Validate all three together. |
 | Loader `SEAT\|registered`, `kept`, `none`, `preview` | Keep these hook diagnostics and their existing fields. Add a separate `BINDING` line for successful operational loads. A reader can have a binding without a hook record. |
 
@@ -144,8 +144,8 @@ Include skill and the canonical agent ID. Preserve head, ids, for and pr where a
   Continue to refuse --lane on PR actions. Parse exact field names, never a substring match on `lane=`.
   No gate or routing decision reads seat-lane. Test that including or omitting it leaves claims, holds,
   merge eligibility and verdicts unchanged.
-- On review-release, hold-clear and issue-claim, accept --for with a seat ID or an exact legacy signature.
-  Resolve to one target or refuse. Always write the canonical ID in `for=` on v2. Never downgrade an
+- On review-release, hold-clear and issue-claim, accept only a canonical seat ID for --for.
+  Reject a composite signature or ambiguous target. Always write the canonical ID in `for=` on v2. Never downgrade an
   unresolved target to an untargeted action.
 
 Keep the release, model, effort and machine out of the action tag. Resolve new director and coordinator
@@ -221,7 +221,76 @@ and hook trust for the actual host. Merge with existing configuration. Never sil
    Count extra tool calls and wakes. Require zero added model turns for hooks. Keep transcript parsing and
    fleet-wide performance tuning with the pilot (#165).
 
-## 6. Upgrade and resume on Airship
+## 6. Incremental migrations in the upstream repository
+
+### One transition per target tag
+
+Keep migrations outside the installed `.agents/skills/` tree. Add the policy to the upstream contributor
+instructions. Publish a tagged directory only when an upgrade requires action.
+
+```text
+migrations/
+  README.md
+  v0.5.0/
+    README.md
+    migrate.py
+    verify.py
+    tests/
+```
+
+The versioned README is the contract. State the input and output schemas, affected installations, pause
+requirements and order relative to installing the skills. Separate committed repo changes, per-machine
+changes and work done once per fleet. Include an inspection procedure, backup, verification, retry and
+recovery steps. Allow a repo to adapt the scripts or meet the same postconditions by hand. Scripts are
+optional. When supplied, keep them self-contained, prefer the standard library and test them upstream.
+Provide a read-only plan and a safe retry after each write. Do not import code from a moving checkout.
+
+Keep MIGRATION.md as the index. Link to the instructions at each immutable target tag. A later release can
+remove a directory and its tests from the development tree once the tagged copy is available. A correction
+gets a new tag and an updated index entry. Never move a tag.
+
+### Updater and runtime
+
+- Plan lists the required transitions in numeric release order, with tagged links and the installation
+  boundary for each. Retrieve tools in a temporary upstream checkout. Never install them into a consumer.
+  The operator reviews and runs each step. The updater never executes downloaded migration code by default.
+  Stop before an unmet prerequisite. After installing, surface pending verification before reporting success.
+- For example, from v0.5.0 to v0.8.0 apply the v0.6.0 transition, skip v0.7.0 if it has no migration, then
+  apply v0.8.0. Verify each result before proceeding. Install only the final skills unless a step requires
+  an intermediate install. The v0.8.0 step assumes the preceding work is complete.
+- Track the state schema and completed transitions separately from the installed skills lock. Record target
+  tag, scope, output schema and completion time after verification. Keep an interrupted step pending with
+  its source and target versions. Plan must still show it if the lock already advanced. Recheck actual
+  postconditions on retry. A change to the lock alone never completes a migration.
+- Check the current state schema before operational reads or writes. Refuse older, newer or incomplete
+  state with recovery instructions. A broken read exits 2. Leave diagnostics and upgrade verification
+  available. The loader never migrates. A fresh installation initializes current state directly. Missing
+  state in an existing installation requires recovery or explicit import, never automatic bootstrap.
+- Keep the mutable state schema independent of action versions, the board header schema, the release tag
+  and the authority epoch. A schema upgrade alone leaves the epoch unchanged.
+
+### Bridge from v0.4.0
+
+Bring earlier installations to v0.4.0 using the previous tagged instructions first. Finish pending repo
+and machine steps there. Move the promised role compaction conversion (#145) into the v0.5.0 instructions.
+Retire installed migrations 0001–0003, their discovery module and the loader's machine migration call.
+The v0.4.0 updater writes the lock and then invokes the new tree's `aos-skills-migrate.py`. For v0.5.0
+only, keep this entry point as a validation shim. It must refuse incomplete preparation and point to the
+tagged instructions. It contains no conversion code. The new updater drops this invocation. Allow the old updater's
+final check to verify installed files while staged state awaits verification. Keep operational access
+blocked until the upstream verification step completes. Test the
+v0.4.0 to v0.5.0 boundary with the original updater. Require v0.5.0 as a stop for older clients before
+removing the shim in the next release. Document the stop in the index.
+
+### Historical GitHub actions
+
+Use one `aos_tags.py` reader for Python and shell callers. Isolate composite signature parsing in
+`aos_tags_v1.py`. Keep exact legacy aliases in a private ingestion map produced by the migration, separate
+from live assignments. Normalize agent and for before returning a canonical action to any consumer.
+No board, gate, sweep or jq caller branches on version. Keep this decoder while supported history can
+contain v1 actions, including reopened PRs. Its lifetime is independent of the migration scripts.
+
+## 7. Upgrade and resume on Airship
 
 Support mixed history and one writer version after cutover. No edits to historical comments. Existing public
 thread IDs remain in history. New posts omit them. Version the board and action schemas independently.
@@ -240,8 +309,11 @@ thread IDs remain in history. New posts omit them. Version the board and action 
    in every comparison, including shell and jq consumers. Resolve aliases before deciding whether a poster
    never claimed or held this PR. Only a genuine nonparticipant gets the existing clear-all behavior for
    the corresponding action without for. Stop on unresolved continuity. Unknown ownership versions exit 2.
-4. Apply through the tagged update workflow. Import once under lock, checkpoint each phase, then publish the
-   validated header on the existing board. Retry after interruption without duplicating seats or losing pause.
+4. Follow the upstream v0.5.0 instructions. Before installing, import under lock, convert local ownership
+   keys to seat IDs, save the ingestion map and verify staged state. Checkpoint each phase. Install the
+   tagged skills while paused. The bridge checks preparation only. Publish the validated header on the
+   existing board. Verify the result before marking the transition complete. Retry after interruption
+   without duplicating seats or losing pause.
    Compare normalized ownership, pending directives, holds and turns before and after. Re-run plan for no drift.
    Before new writes, rollback can restore the saved state, header and old writers. After new writes, keep
    paused and repair forward. An old reader cannot safely consume all new actions.
@@ -265,10 +337,12 @@ Land in order. Keep new writes disabled until readers, migration and the restart
 
 1. State boundary, machine setup, assignment and execution records. Test concurrent binds, retries,
    independent clones, subagents sharing a session, missing runtime IDs and provider changes.
-2. Dual readers and shadow migration. Replay a sanitized two-board fixture and mixed PR history. Include
+2. Canonical action reader and upstream migration. Replay a sanitized two-board fixture and mixed PR history. Include
    conflicting short IDs, targeted releases, interrupted import, rotation and state mismatch. Exercise
    untargeted v2 release and hold-clear by a continuing v1 owner and by a true nonparticipant. Check the
-   surviving sets in the board, sweep, status and merge readers.
+   surviving sets in the board, sweep, status and merge readers. Test fresh install, a skipped release,
+   a customized manual step, retry after lock advancement, rejection of composite --for and absence of
+   migration code in the installed tree. Include the upstream tests in the broker and CI suites.
 3. Dispatch, loader, Codex runtime and opt-in adapter, tags and fenced output. Test all four coordinator modes and every dispatch edge.
    Verify no model-facing footer and no private identifiers in newly generated public metadata.
 4. Exercise the paused cutover on a disposable fixture and verify duplicate wake handling. Test each behavior
