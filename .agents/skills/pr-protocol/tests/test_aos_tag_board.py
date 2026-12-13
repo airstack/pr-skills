@@ -41,7 +41,7 @@ def _run(tmp_path, *args):
     env.update(PATH=f"{bin_dir}:{env['PATH']}", FAKE_GH_STORE=str(tmp_path / "posted"),
                AOS_AGENT=AGENT, AOS_SKILL="pr-coordinator")
     from seat_fixture import bind
-    bind(env,tmp_path)
+    bind(env,tmp_path,"a" if args[0] in ("register","lane-report") else None)
     return subprocess.run(["bash", str(SCRIPT), "7", *args, "--body-file", str(body)],
                           env=env, capture_output=True, text=True, cwd=tmp_path)
 

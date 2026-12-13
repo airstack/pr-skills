@@ -10,7 +10,7 @@ append to the Log.
 
 ```md
 ## State
-signature: <your signature>
+seat: <your seat ID>
 thread: <your thread id>
 session: <your session id>
 project: <the T3 projectId of your thread>

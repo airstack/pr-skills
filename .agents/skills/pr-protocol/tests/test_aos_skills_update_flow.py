@@ -349,4 +349,3 @@ def test_a_section_heading_is_its_whole_version():
     text = "## v0.2.10 — d\n- ten\n## v0.2.0-rc1\n- rc\n## v0.2.1\n- one\n"
     assert mod.sections(text) == [("v0.2.10", ["- ten"]), ("v0.2.1", ["- one"])]
     assert mod.version("v0.2.10") > mod.version("v0.2.1")
-

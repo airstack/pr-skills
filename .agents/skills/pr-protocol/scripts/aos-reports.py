@@ -201,6 +201,7 @@ def cmd_new(cfg, role: str, lane: str, title: str) -> int:
         "title": title,
         "agent": os.environ.get("AOS_AGENT", ""),
         "session": sid,
+        "usage": "known" if nums else "unknown",
         "execution": os.environ.get("AOS_EXECUTION", ""),
         "thread": os.environ.get("T3CODE_THREAD_ID", ""),
         "repo": primary_root().name,
@@ -263,7 +264,7 @@ def cmd_check(path: str) -> int:
 
 def cmd_has(cfg, session, thread, execution=None) -> int:
     if not session and not thread and not execution:
-        print("aos-reports.py has: give --session or --thread", file=sys.stderr)
+        print("aos-reports.py has: give --session, --thread or --execution", file=sys.stderr)
         return 2
     unfinished = []
     for _, p, meta, _ in load(cfg, "sessions"):

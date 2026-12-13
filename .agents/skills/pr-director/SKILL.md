@@ -48,7 +48,7 @@ reports on the board, not by message. A standing report order goes on the board 
   the harness keeps the skill text in context: do not load the skill again with your skill loader; run Resume from the text you
   have. A new session still loads the skill once.
 - No state file, and no claim from this thread on the board: **Setup**.
-- No state file, but a claim from this thread stands: rebuild the state file with a new signature and run
+- No state file, but a claim from this thread stands: rebuild the state file with the verified seat ID and run
   **Resume** from step 2.
 - State file `thread:` is your thread id, but no open board: **Setup** from step 3, keeping the signature.
 - State file `thread:` is your thread id, and `session:` is missing or not your session id: **Resume**. Your
@@ -114,7 +114,7 @@ the owner says so.
 
 ## Resume
 
-1. Read `director.md`, export its signature, and read the references (Overview).
+1. Read `director.md`, verify the seat and export the active binding, and read the references (Overview).
 2. Run `board.py show --plan`. Keep its Plan text to edit.
 3. Read your own thread's messages after `owner-seen:` (`OP|message-seat`). Act on each owner message the Plan
    does not quote yet (Owner message).

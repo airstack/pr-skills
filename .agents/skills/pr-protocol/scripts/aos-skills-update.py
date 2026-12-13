@@ -8,10 +8,10 @@
     aos-skills-update.py render [--file F]   re-render the doc tokens after a change to an AOS_DOC_* key; with
                                              --file, print the upstream file F rendered with this repo's values
     aos-skills-update.py unrender F          print the installed file F with its doc tokens put back, for an upstream PR
-    aos-skills-update.py bootstrap [TAG]     the first update from v0.1.x; run it from a clone of the new tag
+    aos-skills-update.py bootstrap [TAG]     retired here. Use the v0.4.0 tagged bootstrap
     aos-skills-update.py preview [TAG]       the built-in preview step of run: the merge, but it writes nothing
     aos-skills-update.py merge [TAG]         the built-in update step of run: render, merge, write the lock
-TAG defaults to the newest v* tag (bootstrap: the tag of the clone it runs from).
+TAG defaults to the newest v* tag.
 
 Run it from the consumer repo. It reads `.aos-pr-skills/config/pr-skills.env` (aos_env.py says which one):
   AOS_SKILLS_UPSTREAM     `owner/repo` on GitHub, or a git URL or path; default airstack/pr-skills
@@ -788,7 +788,7 @@ def main(argv: list[str] | None = None) -> int:
     for name, what in (
         ("plan", "write nothing: what an update to TAG means for this repo"),
         ("run", "print the plan, then run its steps; stop at the first failure"),
-        ("bootstrap", "the first update from v0.1.x, from a clone of the new tag"),
+        ("bootstrap", "the first update from v0.1.x, from the v0.4.0 tag"),
         ("preview", "the built-in preview step: the merge, writing nothing"),
         ("merge", "the built-in update step: render, merge, write the lock"),
     ):
@@ -826,7 +826,7 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "unrender":
             return unrender_file(root, lock_path, up, a.file)
         if Lock.read(lock_path) is None and (root / OLD_LOCK).is_file():
-            raise Fail(f"old-layout|path={OLD_LOCK} fix=run aos-skills-update.py bootstrap from a clone of the new tag")
+            raise Fail(f"old-layout|path={OLD_LOCK} fix=run aos-skills-update.py bootstrap from the v0.4.0 tag")
         if a.cmd == "merge":
             up.fetch()
             blocked = transition_blocked(root, up, locked_tag(root, lock_path), tag or up.newest())

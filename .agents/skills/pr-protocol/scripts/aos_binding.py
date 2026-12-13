@@ -84,6 +84,8 @@ def assign(data, skill, parent, request, **scope):
         actor, _ = resolve(data, write=True)
         if actor["id"] != parent:
             raise Refused("wrong launcher")
+        if not request.strip():
+            raise Refused("missing request ID")
         if actor["lane"]:
             if scope.get("lane") and scope["lane"] != actor["lane"]:
                 raise Refused("lane mismatch")
@@ -134,7 +136,16 @@ def scope(a):
     }
 
 
+def track(seat, issues, prs):
+    for key, items in (("issue", issues), ("pr", prs)):
+        refs = set(seat.get(key + "s", []))
+        if initial := seat["scope"].get(key):
+            refs.add(initial)
+        seat[key + "s"] = sorted(refs.union(items))
+
+
 def start(d, seat, rt, location):
+    track(seat, [], [])
     run = dict(
         **rt,
         id=state.key("e"),
@@ -155,7 +166,8 @@ def start(d, seat, rt, location):
 
 def bind(a, skill):
     rt = runtime(os.environ)
-    location = address(rt["thread"])
+    known = state.read()["seats"].get(a.seat)
+    location = address(rt["thread"]) if a.new or (known and not active(known)) else {}
     with state.transaction() as d:
         if a.new:
             seat = assign(d, skill, None, None, **scope(a))
@@ -163,11 +175,22 @@ def bind(a, skill):
             seat = d["seats"].get(a.seat)
         else:
             seat, _ = resolve(d)
-        if not seat or seat["skill"] != skill or seat["status"] not in ("assigned", "active"):
+        if (
+            not seat
+            or seat.get("fleet") != d["fleet"]
+            or seat["skill"] != skill
+            or seat["status"] not in ("assigned", "active")
+        ):
             raise Refused("wrong or stale seat: request the correct --seat, or use --new for a root")
         if not a.new and any(seat["scope"].get(k) != v for k, v in scope(a).items()):
             raise Refused("dispatch scope mismatch")
         run = active(seat)
+        if (
+            run
+            and os.environ.get("AOS_AGENT") == seat["id"]
+            and os.environ.get("AOS_EXECUTION", run["id"]) != run["id"]
+        ):
+            raise Refused("stale execution")
         if run:
             if any(run.get(k) != v for k, v in rt.items()):
                 raise Refused("duplicate execution: verify message routing before takeover")
@@ -194,6 +217,10 @@ def cli(argv):
     child.add_argument("--parent", required=True)
     child.add_argument("--request", required=True)
     options(child)
+    add = commands.add_parser("track")
+    add.add_argument("--issue", type=int, action="append", default=[])
+    add.add_argument("--pr", type=int, action="append", default=[])
+    commands.add_parser("guard")
     for name in ("whoami", "show", "end", "continue"):
         q = commands.add_parser(name)
         if name == "show":
@@ -209,6 +236,20 @@ def cli(argv):
     a = p.parse_args(argv)
     if a.cmd == "init":
         print("FLEET|" + state.init(a.repository, a.alias))
+    elif a.cmd == "guard":
+        from board_core import guard, Instrument
+
+        try:
+            guard()
+        except Instrument as exc:
+            raise ValueError(str(exc)) from exc
+    elif a.cmd == "track":
+        if not (a.issue or a.pr) or min(a.issue + a.pr) <= 0:
+            raise Refused("supply positive issue or PR numbers")
+        with state.transaction() as d:
+            seat, _ = resolve(d, write=True)
+            track(seat, a.issue, a.pr)
+        print("TRACKED|" + seat["id"])
     elif a.cmd == "assign":
         with state.transaction() as d:
             seat = assign(d, a.skill, a.parent, a.request, **scope(a))
@@ -238,6 +279,8 @@ def cli(argv):
                 seat = d["seats"].get(a.seat)
                 if not seat or not (e := active(seat)) or e["id"] != a.execution:
                     raise Refused("stale takeover")
+                if any(seat["scope"].get(k) != v for k, v in scope(a).items() if k not in ("model", "effort")):
+                    raise Refused("continuation cannot change work scope")
                 seat["status"] = "assigned"
                 seat["scope"].update({k: v for k, v in scope(a).items() if k in ("model", "effort")})
             e.update(ended=state.now(), reason=a.cmd)

@@ -111,3 +111,11 @@ def test_has_never_counts_the_untouched_skeleton(env):
 def test_a_bad_since_is_usage_not_no(env):
     r = env("list", "--since", "yesterday")
     assert r.returncode == 2 and "--since" in r.stderr
+
+
+def test_execution_disambiguates_shared_native_session(env):
+    path=Path(env("new","--role","pr-coordinator",AOS_EXECUTION="e-one",CODEX_SESSION_ID="shared").stdout.strip())
+    path.write_text(path.read_text().replace("## Summary\n","## Summary\nok\n").replace("## Biting\n","## Biting\n- [x] y\n"))
+    assert env("has","--execution","e-one").returncode==0
+    assert env("has","--execution","e-two","--session","shared").returncode==1
+    assert "usage: unknown" in path.read_text()

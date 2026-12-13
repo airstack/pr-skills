@@ -76,6 +76,13 @@ def inventory(inputs):
             scope = dict(item.get("scope", {}))
             mode = item["mode"]
             require(mode in ("role", "issue", "board", "fleet", "adopt"), "unknown mode")
+            require((mode == "role") == (match[2] != "pr-coordinator"), "mode does not match role")
+            require(
+                (mode == "issue") == bool(scope.get("issue")) or mode == "role", "missing or conflicting issue scope"
+            )
+            require(mode != "adopt" or scope.get("pr"), "missing adoption PR")
+            require(mode not in ("issue", "fleet") or not lane, "unexpected lane")
+            require(lane != "all", "reserved lane")
             if mode in ("board", "adopt"):
                 require(lane and scope.get("board"), "missing board scope")
                 scope["lane"] = lane
@@ -92,6 +99,18 @@ def inventory(inputs):
                 ended=inputs["pausedAt"],
                 **item.get("runtime", {}),
             )
+            for field in (
+                "thread",
+                "environment",
+                "project",
+                "session",
+                "subagent",
+                "codexThread",
+                "harness",
+                "worktree",
+                "started",
+            ):
+                prior.setdefault(field, None)
             data["seats"][sid] = dict(
                 id=sid,
                 skill=match[2],
@@ -109,6 +128,8 @@ def inventory(inputs):
         seen = set()
         while seat.get("parent"):
             require(seat["id"] not in seen and seat["parent"] in data["seats"], "invalid parent chain")
+            parent = data["seats"][seat["parent"]]
+            require(not parent["lane"] or seat["lane"] == parent["lane"], "parent lane mismatch")
             seen.add(seat["id"])
             seat = data["seats"][seat["parent"]]
     return data
@@ -136,9 +157,32 @@ def run(a):
     else:
         data = inventory(inputs)
         data["importDigest"] = digest
+    require(
+        data.get("schema") == 1
+        and data.get("repository") == inputs["repository"]
+        and data.get("primary") == inputs["primary"],
+        "fleet identity changed",
+    )
     board = root / "board"
     changes = {}
     cursors = set()
+    targets = set()
+    archive = root / "migration-v0.5.0"
+    legacy = list((root / "fleet/seats").glob("thread-*.json"))
+    for record in legacy:
+        row = json.loads(record.read_text())
+        require(row["agent"] in data["aliases"], "inventory missing legacy thread owner")
+        sid = data["aliases"][row["agent"]]
+        if sid in data["seats"]:
+            seat = data["seats"][sid]
+            require(row["skill"] == seat["skill"], "legacy thread role mismatch")
+            prior = seat["executions"][0]
+            for field in ("thread", "session"):
+                require(not prior.get(field) or prior[field] == row[field], "conflicting runtime evidence")
+                prior[field] = row[field]
+        require(not (archive / record.name).exists(), "duplicate archived thread")
+    if a.action == "verify":
+        require(not legacy, "retire legacy records first")
     for raw, sid in data["aliases"].items():
         seat = data["seats"].get(sid)
         if not seat or seat["skill"] != "pr-coordinator" or not seat["lane"]:
@@ -149,7 +193,11 @@ def run(a):
             return board / f"state-lane-{seat['lane']}-{short}.json"
 
         old, new = cursor(raw), cursor(sid)
-        require(old not in cursors, "ambiguous lane cursor")
+        require(
+            old not in cursors and new not in targets and old not in targets and new not in cursors,
+            "ambiguous lane cursor",
+        )
+        targets.add(new)
         cursors.add(old)
         if old.exists() and new != old:
             value = json.loads(old.read_text())
@@ -182,6 +230,11 @@ def run(a):
             atomic(file, data)
         for path, new in changes.items():
             atomic(path, new)
+        if legacy:
+            archive.mkdir(exist_ok=True, mode=0o700)
+            atomic(file, data)
+            for record in legacy:
+                record.rename(archive / record.name)
         data["pending"] = PENDING
         atomic(file, data)
         print("<!-- aos fleet={fleet} primary={primary} epoch={epoch} schema=1 -->".format(**data))

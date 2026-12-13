@@ -35,6 +35,8 @@ def normalize(body, data):
         v = fields.get("v", "1")
         if v not in ("1", "2"):
             raise ValueError("unknown action version")
+        if data is not None and not fields.get("agent"):
+            raise ValueError("missing action owner")
         if v == "1" and data is not None:
             for k in ("agent", "for"):
                 if k in fields:
@@ -49,7 +51,7 @@ def normalize(body, data):
             raise ValueError("historical key cannot post")
         return "<!-- @aos action=" + m[1] + " " + " ".join(f"{k}={val}" for k, val in fields.items()) + " -->"
 
-    return TAG.sub(decode, clean(body))
+    return TAG.sub(decode, clean(body), count=1)
 
 
 def transform(obj, data):
@@ -101,6 +103,8 @@ def write(tag, target, repo, number):
             raise aos_state.Refused("wrong board target")
     if target and target not in data["seats"] and target not in data["history"]:
         raise aos_state.Refused("unknown --for owner")
+    if re.search(" action=(register|lane-report) ", tag) and (not lane or lane[1] != s["lane"]):
+        raise aos_state.Refused("lane must match assignment")
     if s["lane"] and not re.search(
         " action=(register|stand-down|lane-report|directive|director-claim|design-done) ", tag
     ):
@@ -117,7 +121,7 @@ def main(argv):
         issue = json.load(sys.stdin)
         print(f"# Issue #{issue['number']}: {issue['title']} ({issue['state']})")
         print("labels: " + " ".join(x["name"] for x in issue["labels"]))
-        print("\n## Body\n\n" + issue["body"])
+        print("\n## Body\n\n" + (issue["body"] or ""))
         print(f"\n## Comments ({len(issue['comments'])})")
         for c in issue["comments"]:
             print("\n--- " + c["author"]["login"] + " ---\n" + clean(c["body"]))

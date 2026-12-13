@@ -78,7 +78,7 @@ def test_v1_aliases_and_v2_target(fleet):
     import aos_state
     import board_core
     with aos_state.transaction() as d:
-        d["seats"]["s-recovery"]=dict(skill="pr-review-owner")
+        d["seats"]["s-recovery"]=dict(skill="pr-review-owner",executions=[])
     rows=[]
     def post(action,owner,other=""):
         rows.append(dict(id=len(rows)+1,created_at="now",body=f"<!-- @aos action={action} skill=pr-review-owner agent={owner} {other}-->"))
@@ -130,3 +130,60 @@ def test_authority_and_footer_validation(fleet):
     with pytest.raises(ValueError):
         aos_tags.normalize("<!-- @aos action=hold-clear agent=missing v=2 -->",d)
     assert "REFUSED" in fleet("pr-director","--new",AOS_FLEET_ID="other",rc=1)
+
+
+def test_concurrent_first_bind_and_tracking(fleet,monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    root=binding(fleet,"pr-director","--new")
+    monkeypatch.setenv("AOS_AGENT",root["seat"])
+    monkeypatch.setenv("AOS_SKILL",root["skill"])
+    monkeypatch.setenv("AOS_EXECUTION",root["execution"])
+    args=["assign","pr-coordinator","--parent",root["seat"],"--request","adopt","--lane","web","--board","8","--pr","9"]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first,second=pool.map(lambda _:fleet(*args),range(2))
+        assert first==second
+        sid=first.strip().split("|")[1]
+        one,two=pool.map(lambda _:binding(fleet,"pr-coordinator","--seat",sid),range(2))
+    assert one==two and one["mode"]=="adopt"
+    out=fleet("pr-coordinator","--seat",sid)
+    assert "## Adopting a PR" in out and "Register, unless" not in out
+    assert fleet("track","--pr","10","--issue","2","--pr","10").startswith("TRACKED|")
+    row=json.loads(fleet("show","--seat",root["seat"]))["seat"]
+    assert row["issues"]==[2] and row["prs"]==[10]
+
+
+def test_recovery_reloads_changed_required_read(fleet):
+    config=Path(".aos-pr-skills/config")
+    config.mkdir(parents=True)
+    (config/"config.json").write_text(json.dumps({"schema":1,"roles":{"coordinator":{"requiredReads":["rules.md"]}}}))
+    Path("rules.md").write_text("first rule")
+    b=binding(fleet,"pr-coordinator","--new","--launched-by","pr-director")
+    assert b["mode"]=="fleet"
+    args=["pr-coordinator","--seat",b["seat"],"--recover","--launched-by","pr-director"]
+    assert "RECOVER|fleet" in fleet(*args)
+    Path("rules.md").write_text("new rule")
+    assert "new rule" in fleet(*args)
+
+
+def test_mixed_history_survivors(fleet):
+    import aos_state
+    import board_core
+    with aos_state.transaction() as d:
+        for k in ["one","two","third"]:
+            d["seats"][k]=dict(skill="pr-review-owner",executions=[])
+        for k in ["one","two"]:
+            d["aliases"][f"same[pr-review-owner|opus:high]@{k}"]=k
+    rows=[]
+    def push(action,owner,extra=""):
+        rows.append(dict(id=len(rows)+1,created_at="now",body=f"<!-- @aos action={action} skill=pr-review-owner agent={owner} {extra}-->"))
+    for k in ["one","two"]:
+        for action in ["hold","review-claim"]:
+            push(action,f"same[pr-review-owner|opus:high]@{k}")
+    for action in ["hold-clear","review-release"]:
+        push(action,"one","seat-lane=platform v=2 ")
+    result=board_core.pr_review(board_core.acts(rows),None)
+    assert result["claims"]==result["holds"]==["two"]
+    for action in ["hold-clear","review-release"]:
+        push(action,"third","v=2 ")
+    result=board_core.pr_review(board_core.acts(rows),None)
+    assert not result["claims"] and not result["holds"]

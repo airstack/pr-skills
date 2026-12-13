@@ -3,14 +3,11 @@ commands share. Not a command: run board.py."""
 
 from __future__ import annotations
 
-import contextlib
-import fcntl
 import json
 import os
 import re
 import subprocess
 import sys
-import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -152,17 +149,10 @@ def pointer() -> Path:
     return home() / "active-board"
 
 
-@contextlib.contextmanager
 def locked():
-    """One writer at a time for the body, the pointer and the merge turn: a
-    scheduled tick's heartbeat and a chat turn's plan both read-modify-write
-    the same issue body."""
-    with open(home() / "board" / "lock", "w") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
+    from aos_state import board_lock
+
+    return board_lock(home())
 
 
 def state_path(key: str) -> Path:
@@ -179,18 +169,10 @@ def load_state(key: str) -> dict:
     return {}
 
 
-def write_atomic(path: Path, text: str) -> None:
-    """Write via a temp file and a rename, so a reader outside the lock (the
-    sweep reads the merge turn) never sees a half-written file. The temp
-    name is unique: an unlocked writer (the pointer) never races another's."""
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w") as f:
-            f.write(text)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+def write_atomic(path, text):
+    from aos_state import write_atomic as write
+
+    write(path, text)
 
 
 def save_state(key: str, data: dict) -> None:
@@ -277,7 +259,7 @@ def acts(rows: list[dict]) -> list[dict]:
         fields = dict(kv.split("=", 1) for kv in m.group(2).split() if "=" in kv)
         lines = [ln for ln in c["body"].splitlines() if not TAG.match(ln)]
         agent = fields.get("agent", "")
-        while lines and (not lines[-1].strip() or lines[-1].strip() == agent):
+        while lines and not lines[-1].strip():
             lines.pop()
         while lines and not lines[0].strip():
             lines.pop(0)

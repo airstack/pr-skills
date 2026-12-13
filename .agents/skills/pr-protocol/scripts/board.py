@@ -996,10 +996,15 @@ def main(argv: list[str]) -> int:
     except aos_state.Refused as exc:
         print(f"REFUSED|{exc}")
         return 1
-    except (Instrument, OSError, KeyError, ValueError, TimeoutError) as exc:
+    except Instrument as exc:
         print(f"INSTRUMENT|{exc}")
         return 2
     except Exception as exc:
+        if args.cmd not in ("merge-turn", "main-red") and isinstance(
+            exc, (OSError, KeyError, ValueError, TimeoutError)
+        ):
+            print(f"INSTRUMENT|{exc}")
+            return 2
         if args.cmd not in ("merge-turn", "main-red"):
             raise
         # A crash must not exit 1: a seat reads 1 as busy and waits on a turn it never asked for.

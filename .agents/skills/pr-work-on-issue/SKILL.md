@@ -47,7 +47,7 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 1. Run `../pr-protocol/scripts/board.py show`. With `live=yes`, send the director "land #<n>"
    (`../pr-protocol/references/active-board.md`, "Finding the director"), tell the user, and stop. In **Build, then
    land**, run Build steps 1 to 8, send the director the PR to adopt, then do `OP|settle` on your own thread.
-2. Load `pr-coordinator` with this issue as its queue (its handoff: pr-coordinator, "Handoff", an issue queue).
+2. Assign `pr-coordinator` with `--issue <n>`. Load its seat with this issue as its queue (its handoff: pr-coordinator, "Handoff", an issue queue).
    Run its Setup with no monitor yet, then its Stage 1. In **Build, then land**, skip Stage 1: run Build first
    (steps 1 to 8), then come back here with that PR, and restore the coordinator binding.
 3. Arm one monitor on this issue's PRs:
@@ -57,7 +57,7 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
    `OP|wait`.
 4. Route with Stage 2. Run Stage 3 at the first `READY`. In **Build, then land**, this seat is the implementer:
    every dispatch to it (a BLOCKS, a conflict STOP, a generated-path reopen) is `pr-implementer`, Fix rounds, run
-   here with `AOS_SKILL=pr-implementer` on each post. Review and merge stay with other seats.
+   here with the implementer seat and its execution exported on each post. Review and merge stay with other seats.
 5. On `WATCH-ERROR pr-not-in-sweep:<pr>`, run `gh pr view <pr> --json state`:
    - `OPEN`: restart with `AOS_SWEEP_MAX_PRS` above the open PR count.
    - `CLOSED`: read its last comment and tell the user why.
@@ -77,7 +77,7 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
    the PR). Non-zero exit: `../pr-protocol/references/tags.md`, "Issue claims". Link the `LINK|` URL to this
    thread: `OP|link-pr` (UNSUPPORTED: skip it).
 6. Cut your worktree on `issue/<n>-<slug>` with no `--base` ({{AOS_DOC_WORKTREES}}).
-7. Load `pr-implementer`. Follow its Build steps 2 to 4, its Handoff after every push, and its Never list. First
+7. Assign a separate `pr-implementer` seat. Load it with --seat and export its binding. Follow its Build steps 2 to 4, its Handoff after every push, and its Never list. First
    push: `git push -u origin issue/<n>-<slug>`.
 8. Write the PR body under the claim's `Closes #<n>` (or `Refs`) line: every changed file, what you verified and
    assumed. Closing keyword on that line only (pr-implementer, Build step 5). Run `gh pr ready <pr>`, then

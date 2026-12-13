@@ -28,7 +28,7 @@ the target repo, and the `AGENTS.md` the skills cite (`{{AOS_DOC_AGENTS}}`) is t
   - Any other code is pytest's own: 0 passed.
   - `scripts/test.sh` runs the direct command by itself when `test-broker` is not on the `PATH`, or when `CI` or
     `TEST_BROKER_OFF` is set. CI runs the direct command (`.github/workflows/ci.yml`):
-    `uv run --no-project --python 3.13 --with pytest --with pytest-xdist python -m pytest -q -n auto -p no:cacheprovider -m "not consumer" .agents/skills/pr-*/tests`.
+    `uv run --no-project --python 3.13 --with pytest --with pytest-xdist python -m pytest -q -n auto -p no:cacheprovider -m "not consumer" .agents/skills/pr-*/tests migrations/*/tests`.
     Run it by hand only when the broker is down.
   - `.test-broker.json` has two suites. `test` (heavy) runs on an ssh host (devops2) through test-broker, not on the
     dev box: one remote shard of 2 units (4 CPUs) runs `.test-broker/remote.sh`, which checks out the commit there
@@ -37,7 +37,7 @@ the target repo, and the `AGENTS.md` the skills cite (`{{AOS_DOC_AGENTS}}`) is t
     `-n auto` for a run here. A new `pr-*/tests` dir must go into the shard's args.
     `tests/test_test_broker.py` checks the config, the shard's dirs, remote.sh and the wrapper.
   - Tests marked `consumer` check a target repo's docs, so they are skipped here.
-- **Lint:** `uvx ruff check .agents && uvx ruff format --check .agents` (`ruff.toml`: 120 columns, quotes kept).
+- **Lint:** `uvx ruff check .agents migrations && uvx ruff format --check .agents migrations` (`ruff.toml`: 120 columns, quotes kept).
 - **Every behavior change gets a test** that fails without the change. Script tests drive the real script with
   fakes for `gh` and its helpers (for example `tests/merge_land_harness.py`). Extend those fakes; do not mock
   inside the script.

@@ -19,7 +19,7 @@ dispositions and the log: `references/run.md`; {{AOS_DOC_PR_IMPROVE}} overrides.
 
 ## Before you start
 
-1. Mint your signature (pr-protocol, "Signatures"). Export `AOS_AGENT`, and `AOS_SKILL=pr-skills-improve`.
+1. Read fleet reports without a seat. For operational work start pr-work-on-issue with its own binding (#168).
 2. Read {{AOS_DOC_PR_IMPROVE}}, then `references/run.md`.
 3. `../pr-protocol/scripts/aos-reports.py last --kind improve`. A path: read it; the window starts at its `until`;
    skip its Declined targets unless new evidence came in. No path: the last 7 days.

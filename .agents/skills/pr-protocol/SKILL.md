@@ -28,7 +28,7 @@ The loader's first line, `RUNTIME|harness=<h>|t3=yes|no`, names the harness and 
 ## The channel
 
 The forge (PR comments, labels, commits, the active board) is the record. A peer message only wakes or steers a
-seat: post the act it announces on the forge too. Seats may share one forge account: the signature is the identity.
+seat: post the act it announces on the forge too. Seats may share one forge account: the canonical seat ID identifies the owner.
 
 ## Roles
 
@@ -99,6 +99,8 @@ suite run). Your runbook's section for starting a seat adds the loader line.
   --model <picked-model> --effort <effort>`. Reuse the request ID only to retry that dispatch. Give board
   coordinators `--lane <lane> --board <number>`. Add `--pr <number>` for adopters. Children inherit the lane.
   Pass the ASSIGNED ID to the child as `--seat <id>`. For a council or security slice use pr-review-subagent.
+- Add later work with `aos_seats.py track --issue <n> --pr <p>`. Read history privately with
+  `aos_seats.py show --execution <id>`. After the final report run `aos_seats.py end --seat <id>` when retiring.
 - On any wake verify `aos_seats.py whoami --seat <id>` with your execution. If refused, stop owned tasks,
   alert the owner directly and do not rearm. Keep native runtime IDs out of public comments (#166).
 - A wrapper on `PATH` (a `uv` shim, a spinner) can print a carriage return on stderr ahead of a script's first line.

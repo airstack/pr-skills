@@ -13,7 +13,7 @@ SCRIPTS = SKILL / "scripts"
 # `issue-brief.sh` shells out to `gh` after it resolves the root. The root is
 # what is under test, so gh is stubbed to the smallest thing that lets the
 # script reach its write — not faked in detail.
-FAKE_GH = "#!/bin/sh\necho '{}'\n"
+FAKE_GH = "#!/bin/sh\necho '{\"number\":1207,\"title\":\"title\",\"state\":\"OPEN\",\"body\":\"test\",\"comments\":[],\"labels\":[]}' \n"
 
 
 @pytest.fixture

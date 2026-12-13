@@ -116,3 +116,32 @@ def validate_board(board, data):
         or [l for l in board["body"].splitlines() if l.startswith("<!-- aos fleet=")] != [header(data)]
     ):
         raise Refused("board authority mismatch or multiple active boards")
+
+
+@contextmanager
+def board_lock(root):
+    """One writer at a time for the body, the pointer and the merge turn: a
+    scheduled tick's heartbeat and a chat turn's plan both read-modify-write
+    the same issue body."""
+    import fcntl
+
+    with open(root / "board" / "lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Write via a temp file and a rename, so a reader outside the lock (the
+    sweep reads the merge turn) never sees a half-written file. The temp
+    name is unique: an unlocked writer (the pointer) never races another's."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise

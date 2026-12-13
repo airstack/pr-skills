@@ -390,7 +390,7 @@ def test_the_security_lead_is_one_seat_from_pick():
     # The director's launch, its title, the lead's signature, its message to the director, and the draft check.
     seats = " ".join((SKILLS / "pr-director" / "references" / "seats.md").read_text(encoding="utf-8").split())
     assert "aos-models.py pick security-lead" in seats and "board.py title security --issue" in seats
-    assert "sec-<YYYY-MM-DD>-<host>[pr-security-review|<model>:<effort>]@<machine>" in text
+    assert "AOS_SKILL=pr-security-review" in text and "AOS_EXECUTION" in text
     assert "message-seat" in aos_protocol.role_ops("pr-security-review") and "`OP|message-seat`" in text
     assert "<state>/security-review/<date>/<slice>-<model>.md" in text and "**Check the draft**" in text
 
@@ -471,7 +471,7 @@ def test_pick_runs_with_the_signature_exported():
     rule = " ".join((PROTOCOL / "references" / "models.md").read_text(encoding="utf-8").split())
     assert "Run `pick` with `AOS_AGENT` and `AOS_SKILL` exported, or under T3 with them recorded" in rule
     core = " ".join((PROTOCOL / "SKILL.md").read_text(encoding="utf-8").split())
-    assert "Then `board.py sweep|inbox|show`, `pick` and `aos-reports.py` get no export." in core
+    assert "Read-only lookup without a seat requires a unique binding" in core and "AOS_EXECUTION" in core
 
 
 @pytest.mark.parametrize("role", CALLERS)

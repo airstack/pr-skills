@@ -629,6 +629,7 @@ def test_an_outcome_with_no_batch_handoff_says_so(land, tmp_path):
     link = lonely / "pr-merge-land.sh"
     link.symlink_to(SCRIPT)
     (lonely / "lib").symlink_to(SCRIPT.parent / "lib")
+    (lonely / "aos_seats.py").symlink_to(SCRIPT.parent / "aos_seats.py")
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     proc, out, _, _ = land(script=link, handoff_env=False, cwd=str(tmp_path),
                            status=[_status(ready="no signoff tag absent")])
@@ -642,6 +643,7 @@ def test_the_gate_runner_path_is_relative_to_the_repo_root(land, tmp_path, monke
     link = lonely / "pr-merge-land.sh"
     link.symlink_to(SCRIPT)
     (lonely / "lib").symlink_to(SCRIPT.parent / "lib")
+    (lonely / "aos_seats.py").symlink_to(SCRIPT.parent / "aos_seats.py")
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     runner = tmp_path / "tools" / "gates"
     runner.parent.mkdir()

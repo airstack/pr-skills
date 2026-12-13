@@ -22,7 +22,7 @@ SHELL_READERS = {
     "prepare-worktree.sh": [],
     "worktree-size.sh": [],
 }
-PY_READERS = {"board_core.py", "aos-project.py", "t3-thread.py", "aos-reports.py", "aos_seats.py", "aos-prune.py",
+PY_READERS = {"aos_state.py", "board_core.py", "aos-project.py", "t3-thread.py", "aos-reports.py", "aos_seats.py", "aos-prune.py",
               "aos-skills-update.py", "aos_models.py"}
 
 

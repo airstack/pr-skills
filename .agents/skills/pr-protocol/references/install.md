@@ -75,7 +75,8 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
 
 ## Update the skills
 
-This section is the one place an agent reads for an update (#88). Work in an update worktree.
+Work in an update worktree (#88). First read the target tag's upstream migrations index (#168).
+Prepare each required transition before updating the managed tree. A v0.4.0 client must explicitly target v0.5.0.
 
 1. Run `.agents/skills/pr-protocol/scripts/aos-skills-update.py run [<tag>]`. With no tag it takes the newest.
 2. Put its plan lines (`FROM|`, `TO|`, `CHANGELOG|`, `MIGRATION|`, `RUN|`) in the PR body. After a stop, keep
@@ -205,6 +206,7 @@ primary checkout's file. List values split on spaces: check and label names must
 | `AOS_VERIFY_CMD` | `--bring-forward` pre-merge verify, called with `<pr> <head>`; not on PATH = every landing refused |
 | `AOS_GATE_RUNNER` | the pre-merge gate runner, relative to the repo root |
 | `AOS_SUITE_STEP_PREFIX` | the CI step-name prefix that means a suite ran |
+| `AOS_SIGNATURE` | optional. Defaults to `{AGENT_ID} {SKILL} \| {MODEL}:{EFFORT} @{MACHINE}`. LANE, HARNESS and VERSION are also available. Empty disables the footer (#168). |
 | `AOS_BASE_BRANCH` | the branch a new draft PR starts from |
 | `AOS_GENERATED_PATHS`, `AOS_GENERATED_EXCEPT` | optional: generated-file globs (`*` matches `/`) and exceptions. `pr-merge-land.sh` stops a PR touching one when its signoff head lacks the base tip and the base changed a generated path or generator input since that head's merge base (#52). The repo's CI must check its generated files on each push to the base: the narrow rule relies on it. Empty: never stops |
 | `AOS_GENERATED_INPUTS` | optional: generator-input globs (a generator's code, templates, config). A base change to one stops like a generated path. A PR that changes one keeps the strict rule: its signoff head must hold the base tip (#52). Limit (#54): the guard checks only a PR that changes a generated path. A PR that changes only a generator input is not checked. The repo's CI check on each push to the base finds a stale output that such a PR leaves |
@@ -326,7 +328,7 @@ machine, pull, choose "Import from t3.json", and remove other run-on-create acti
 ## Set up the seat hook (optional)
 
 Codex (#163). Start with hooks off. For each supported event SessionStart, PreCompact and PostCompact,
-configure a project command hook in .codex/hooks.json. Run `aos-seat-hook.py --harness codex <event>`
+configure a project command hook in the Codex project hooks file. Run `aos-seat-hook.py --harness codex <event>`
 from the scripts directory by absolute path. Feed the event on stdin. Check the loaded configuration and
 exercise a real compaction before enabling the adapter fleet-wide. Use the same loader --recover command
 without hooks. A notice never starts another session.
