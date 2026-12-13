@@ -2,7 +2,7 @@
 """aos-read-protocol.py — print a fleet role's required reads, and register the seat.
 
 Usage: aos-read-protocol.py <role skill> [--launched-by <role>] [--harness <h>] [--t3 yes|no]
-                            [--list] [--page N] [--max-chars N] [--as <signature>] [--preview]
+                            [--list] [--page N] [--max-chars N] [--new | --seat ID] [--recover] [--preview]
 
   <role skill>        a skill in pr-protocol's Roles table, for example pr-implementer
   --launched-by <r>   this seat was started by role <r> (its brief says so): a setup stop does not stop it
@@ -11,12 +11,14 @@ Usage: aos-read-protocol.py <role skill> [--launched-by <role>] [--harness <h>] 
   --list              print the resolved entries and where each comes from, with no text
   --page N            print page N (default 1)
   --max-chars N       the page size in characters (default 25000, under Claude Code's 30k Bash output limit)
-  --as <signature>    also write this thread's identity record (aos_seats.py identity set)
+  --new               start a deliberate root with --model and --effort
+  --seat ID           bind an assignment, optionally checking --issue, --pr, --board and --lane
+  --recover           resume a verified binding when its reads are current
   --preview           read-only: show what the agent would see; write no file, run no migration, register nothing
 
 What it prints, in order:
   RUNTIME|harness=<h>|t3=yes|no
-  MIGRATE|applied|<id>|machine|<what>     a machine migration it ran first (MIGRATE|due|… with --preview)
+  BINDING|seat=…|execution=…|skill=…|mode=…|lane=…|parent=…
   SETUP|<state>[|stop|go|note|<detail>]   `aos-setup.py check`, one line per true state
   ROLE|unsupported|<role>|needs t3        a role this runtime cannot serve
   SEAT|registered|role=…|roleKey=…|compactAt=…|compactMax=…|autoCompact=…   this session's seat record
@@ -48,14 +50,14 @@ from __future__ import annotations
 import argparse
 import os
 import shlex
-import aos_binding
-import aos_state
 import sys
 import tempfile
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import aos_binding  # noqa: E402
+import aos_state  # noqa: E402
 import aos_env  # noqa: E402
 import aos_models  # noqa: E402
 import aos_protocol  # noqa: E402
@@ -63,6 +65,8 @@ import aos_runtime  # noqa: E402
 
 KEEP_DAYS = 7
 MAX_CHARS = 25_000
+
+
 class Usage(Exception):
     pass
 
@@ -269,10 +273,10 @@ def parse(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--page", type=int, default=1)
     ap.add_argument("--max-chars", type=int, default=MAX_CHARS)
-    group=ap.add_mutually_exclusive_group()
+    group = ap.add_mutually_exclusive_group()
     group.add_argument("--seat")
-    group.add_argument("--new",action="store_true")
-    ap.add_argument("--recover",action="store_true")
+    group.add_argument("--new", action="store_true")
+    ap.add_argument("--recover", action="store_true")
     aos_binding.options(ap)
     ap.add_argument("--preview", action="store_true")
     try:
@@ -288,7 +292,8 @@ def parse(argv: list[str]) -> argparse.Namespace:
 
 def rules_digest(name):
     import hashlib
-    h=hashlib.sha256()
+
+    h = hashlib.sha256()
     for f in sorted(Path(__file__).resolve().parents[2].glob("pr-*/**/*.md")):
         h.update(f.read_bytes())
     h.update(str(policy()).encode())
@@ -318,8 +323,9 @@ def main(argv: list[str]) -> int:
     if not known:
         print(f"READ|unknown-role|{a.role}")
         return 1
-    print(f"SKILL|{name}")
-    seat=run=None
+    if a.new or a.seat or a.recover or aos_state.managed():
+        print(f"SKILL|{name}")
+    seat = run = None
     first = a.page == 1
     write = first and not a.preview
     stop = False
@@ -330,26 +336,28 @@ def main(argv: list[str]) -> int:
     refused = name in aos_protocol.NEEDS_T3 and not t3
     if refused:
         print(f"ROLE|unsupported|{name}|needs t3")
-    if name in aos_models.SKILL_ROLES and not (a.preview or a.list or refused or stop) and (
-        a.new or a.seat or a.recover or aos_state.managed()
+    if (
+        name in aos_models.SKILL_ROLES
+        and not (a.preview or a.list or refused or stop)
+        and (a.new or a.seat or a.recover or aos_state.managed())
     ):
         try:
-            seat,run=aos_binding.bind(a,name)
-            print(aos_binding.line(seat,run))
-            argv=[arg for arg in argv if arg!="--new"]
+            seat, run = aos_binding.bind(a, name)
+            print(aos_binding.line(seat, run))
+            argv = [arg for arg in argv if arg != "--new"]
             if not a.seat:
-                argv+=["--seat",seat["id"]]
-            if a.recover and run.get("version")==aos_binding.version() and run.get("rules")==rules_digest(name):
+                argv += ["--seat", seat["id"]]
+            if a.recover and run.get("version") == aos_binding.version() and run.get("rules") == rules_digest(name):
                 print(f"RECOVER|{seat['mode']}|scope={seat['scope']}|read the role handoff and resume its next step")
                 return 0
         except aos_state.Refused as exc:
             print(f"REFUSED|{exc}")
             return 1
-        except (OSError,TimeoutError,ValueError,KeyError) as exc:
+        except (OSError, TimeoutError, ValueError, KeyError) as exc:
             print(f"INSTRUMENT|{exc}")
             return 2
     pol = policy()
-    if first:
+    if first and not (a.list or refused or stop):
         try:
             print(preview_seat(name, harness, t3) if a.preview else register(name, pol, a.launched_by, harness, t3))
         except Exception as e:  # noqa: BLE001 - registration never stops the reads
@@ -366,16 +374,18 @@ def main(argv: list[str]) -> int:
     except (OSError, LookupError) as e:
         print(f"READ|error|{e}")
         return 2
-    if seat and name=="pr-coordinator":
-        mode=seat["mode"]
-        lines.insert(0,f"MODE|{mode}|scope={seat['scope']}")
-        if mode in ("board","adopt"):
-            rules=Path(__file__).resolve().parents[2]/"pr-coordinator/references/board-mode.md"
-            body=rules.read_text()
-            if mode=="board":
-                body=body.split("## Adopting a PR")[0]
-            lines+=body.splitlines()
-        elif mode=="issue":
+    if seat and name == "pr-coordinator":
+        mode = seat["mode"]
+        lines.insert(0, f"MODE|{mode}|scope={seat['scope']}")
+        if mode in ("board", "adopt"):
+            rules = Path(__file__).resolve().parents[2] / "pr-coordinator/references/board-mode.md"
+            body = rules.read_text()
+            if mode == "board":
+                body = body.split("## Adopting a PR")[0]
+            else:
+                body = "## Adopting a PR" + body.split("## Adopting a PR", 1)[1]
+            lines += body.splitlines()
+        elif mode == "issue":
             lines.append("Monitor only the assigned issue PRs. Follow pr-work-on-issue Land.")
     paged = pages(lines, a.max_chars)
     if a.page > len(paged):
@@ -390,9 +400,9 @@ def main(argv: list[str]) -> int:
     else:
         if run and not missing:
             with aos_state.transaction() as d:
-                latest=aos_binding.active(d["seats"][seat["id"]])
-                if latest and latest["id"]==run["id"]:
-                    latest["rules"]=rules_digest(name)
+                latest = aos_binding.active(d["seats"][seat["id"]])
+                if latest and latest["id"] == run["id"]:
+                    latest["rules"] = rules_digest(name)
         print(f"READ|done|files={files}|chars={sum(len(ln) + 1 for ln in lines)}")
     return 1 if refused or stop else 0
 

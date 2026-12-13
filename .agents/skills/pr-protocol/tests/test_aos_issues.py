@@ -239,8 +239,11 @@ def test_claim_is_a_write_and_never_reads_the_identity_record(world):
     # record names a seat: a subagent shares its parent's thread and session.
     world.data["issues"] = [issue(10, "P2")]
     seat = {"T3CODE_THREAD_ID": "t-claim", "AOS_RUNTIME": "claude", "CLAUDE_CODE_SESSION_ID": "sess-1"}
-    subprocess.run([str(SCRIPTS / "aos_seats.py"), "identity", "set", AGENT, "pr-coordinator"], check=True,
-                   env={**os.environ, **seat})  # fmt: skip
+    from seat_fixture import claude
+    root=Path(os.environ["AOS_SEATS_DIR"])
+    root.mkdir(parents=True,exist_ok=True)
+    claude(root,"t-claim","sess-1")
+    seat["AOS_DIR"]=str(root)
     proc = world.run("aos-claim-issue.py", 10, "--branch", "pr/thing", env={"AOS_AGENT": "", "AOS_SKILL": "", **seat})
     assert proc.returncode == 2 and "AOS_AGENT unset" in proc.stderr
     assert world.logged() == []

@@ -8,13 +8,8 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
 
 ## Setup, in place of the skill's Setup step 2
 
-1. Read your lane, the board number and the director's thread id from the launch message. No lane given:
-   run `board.py show` and ask the director (`OP|message-seat`), naming any issue the owner
-   gave you. No live director: "Finding the director" in the protocol.
-2. Export `AOS_AGENT` and `AOS_SKILL` in every shell call that posts or writes. `board.py inbox` and
-   `aos-models.py pick` need them too, unless you recorded them (pr-protocol, "Script lines", "Identity"). Under T3,
-   record your lane with them: `aos_seats.py identity set '<signature>' pr-coordinator --replace --lane <x>`. With no
-   T3, export `AOS_LANE=<x>` for `pick` too: a kept `pick --use` override is per lane (#125).
+1. Take your board, lane and parent from the binding. Resolve the parent privately for urgent messages.
+2. Export `AOS_AGENT`, `AOS_SKILL` and `AOS_EXECUTION` from the binding. Set `AOS_LANE` for pick.
    Arm one monitor on your lane only, with its own state file (an adopter names it `sweep-adopt-<p>.state`):
 
    ```sh
@@ -28,7 +23,7 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
 4. Register, unless you are an adopter:
 
    ```sh
-   printf 't3: thread=%s\n' "$(.agents/skills/pr-protocol/scripts/aos_runtime.py thread)" > "$f"
+   echo 'Registered for lane <x>.' > "$f"
    .agents/skills/pr-protocol/scripts/aos-tag.sh <board> register --lane <x> --body-file "$f"
    ```
 

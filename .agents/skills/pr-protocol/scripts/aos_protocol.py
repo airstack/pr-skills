@@ -192,8 +192,8 @@ def runbook(
         if not found:
             raise LookupError(f"runtime/generic.md has no section OP|{op}")
         text = found[0]
-        if op=="compact" and harness=="codex":
-            text=sections(rt / "codex.md")[1][op]
+        if op == "compact" and harness == "codex":
+            text = sections(rt / "codex.md")[1][op]
         if text.endswith(THEN_HARNESS):
             text = "\n\n".join([text.removesuffix(THEN_HARNESS).rstrip(), *found[1:2]])
         body += ["", f"## OP|{op}", "", text.replace(ROLE_SLOT, name)]

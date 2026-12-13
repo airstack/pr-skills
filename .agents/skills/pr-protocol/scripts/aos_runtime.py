@@ -67,7 +67,7 @@ def thread_id(env: Mapping[str, str] | None = None) -> str:
 def session_id(env: Mapping[str, str] | None = None) -> str:
     e = _env(env)
     var = SESSION_VARS.get(harness(e))
-    return e.get(var, "") if var else ""
+    return e.get(var, "") if var else e.get("CLAUDE_CODE_SESSION_ID", "")
 
 
 def t3_home(env: Mapping[str, str] | None = None) -> Path:

@@ -159,38 +159,13 @@ def test_check_is_clean_after_install(env):
     assert lines(p, "LOCAL|") == [] and lines(p, "BEHIND|") == []
 
 
-def test_check_exits_1_while_a_repo_migration_is_pending(env):
-    # #86: a missed repo migration cannot merge. 0001-config-dir is pending while .aos-pr-skills/.gitignore is absent.
-    up, repo = env
-    run(repo, "merge", "v0.2.0")
-    (repo / ".aos-pr-skills/.gitignore").unlink()
-    p = run(repo, "check")
-    assert p.returncode == 1, p.stdout + p.stderr
-    assert lines(p, "MIGRATE|") == ["MIGRATE|pending|0001-config-dir|repo|run aos-skills-migrate.py"]
-
-
-def test_check_turns_a_failing_migration_check_into_a_broken_read(env, tmp_path):
-    up, repo = env
-    run(repo, "merge", "v0.2.0")
-    d = tmp_path / "migrations"
-    write(d, "0001-a.py", "def repo_needed(root): raise ValueError('oops')\ndef repo_apply(root): return ''\n")
-    p = subprocess.run([sys.executable, str(TOOL), "check"], cwd=repo, capture_output=True, text=True, timeout=60,
-                       env={**os.environ, "AOS_MIGRATIONS_DIR": str(d)})  # fmt: skip
-    assert p.returncode == 2, p.stdout + p.stderr
-    assert "ERROR|migrate-check|ValueError: oops" in p.stdout and "Traceback" not in p.stderr
-
-
-def test_check_names_the_pending_migration_when_the_lock_is_still_at_the_old_path(env):
-    # An old-layout repo: the lock is not at the new path yet. The fix is the migration, not a broken read.
-    up, repo = env
-    run(repo, "merge", "v0.2.0")
-    (repo / LOCK).rename(repo / ".aos-pr-skills.lock")
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "old layout")
-    p = run(repo, "check")
-    assert p.returncode == 1, p.stdout + p.stderr
-    assert lines(p, "MIGRATE|") == ["MIGRATE|pending|0001-config-dir|repo|run aos-skills-migrate.py"]
-    assert "ERROR|" not in p.stdout
+def test_pending_fleet_step_is_visible_after_lock_advance(env):
+    _, repo = env
+    run(repo,"merge","v0.1.0")
+    p=repo/".aos-pr-skills/state/fleet.json"
+    p.parent.mkdir(parents=True,exist_ok=True)
+    p.write_text('{"pending":{"target":"v0.5.0"}}')
+    assert "MIGRATE|pending|v0.5.0|fleet|verify" in run(repo,"check").stdout
 
 
 def test_a_worktree_reads_the_primary_checkouts_lock_when_it_has_none(env):

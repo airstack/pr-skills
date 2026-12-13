@@ -55,9 +55,7 @@ Start a read (`OP|start-read`):
     the verdict. Before you return, remove your tree (your skill, "Remove
     your tree"). Then stay available: I resume you for the fix round.
 
-    You may run in my thread. Never run `identity set`: the record there is
-    mine. Export your own `AOS_AGENT` and `AOS_SKILL` on every call that
-    posts.
+    Use the assigned seat even in my thread. Export your own AOS_AGENT, AOS_EXECUTION and AOS_SKILL.
 ```
 
 ## Cold read — the last round, when the prescope names one

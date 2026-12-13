@@ -203,6 +203,8 @@ def report_owed(cfg: dict[str, str], tid: str) -> list[str]:
     # sitting of the same thread wrote does not cover this one.
     sid = aos_runtime.session_id()
     ask = [sys.executable, str(HERE / "aos-reports.py"), "has", *(["--session", sid] if sid else ["--thread", tid])]
+    if execution := os.environ.get("AOS_EXECUTION") or aos_seats.identity().get("execution"):
+        ask = ask[:3] + ["--execution", execution]
     found = subprocess.run(ask, capture_output=True, text=True, timeout=60)
     if found.returncode not in (0, 1) or found.stderr.strip():
         raise Unreadable(f"aos-reports.py has: {found.stderr.strip()}")
@@ -247,12 +249,8 @@ def done(cfg: dict[str, str], thread: dict, status: str, check_report: bool = Tr
         print("\n".join(owed))
         return 1
     prefix = cfg.get("AOS_DONE_PREFIX", DONE_PREFIX)
-    # The arc is over: delete this thread's identity record (#103). After the report check, which read the role
-    # from it: a `REPORT|` stop keeps it for the next `done`. Only this session's record for this role.
-    kept = aos_seats.drop_identity(own_role())
+    # Settlement never deletes seat history. The operator ends the execution explicitly.
     print(f"DONE|{status}")
-    if kept:
-        print(f"WARN|identity record kept: {kept}")
     if command := done_prune(cfg):
         print(prune(command), flush=True)
     if prefix and not title.startswith(prefix):

@@ -383,6 +383,9 @@ def merge_turn(args) -> int:
         # Wall-clock time, never now(): a wait measures real minutes.
         deadline = time.monotonic() + 60 * args.timeout_m
         while True:
+            from board_core import guard
+
+            guard(lane=args.lane)
             with locked():
                 rc, line = take_turn(args)
             if rc == 2:

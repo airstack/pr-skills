@@ -12,7 +12,10 @@ description: >
 
 You run one round and return.
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-review-subagent` and read its output: your
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-review-subagent` with `--seat <id>` from the brief.
+For a deliberate new root only, use `--new --model <model> --effort <effort>`. On a wake verify the binding
+with `aos_seats.py whoami --seat <id>` before acting or rearming. On refusal, stop and alert the owner.
+Read the loader output: your
 required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
 when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
@@ -31,9 +34,7 @@ do not re-pull body or diff.
    --detach [HEAD_SHA] && git rev-parse HEAD`. Never the primary checkout. None named: make one
    ({{AOS_DOC_WORKTREES}}). A sha mismatch is a stop. Re-run this at the new head on every resume. Tree
    gone on a resume: make it again at the new head.
-2. If posting, mint `<id>[pr-review-subagent|<model>:<effort>]@<machine>`. Export `AOS_AGENT`, and
-   `AOS_SKILL=pr-review-subagent`, in each shell call that posts, under T3 too. You may run in your parent's thread.
-   Never run `identity set`: the record there is your parent's (pr-protocol, "Script lines", "Identity").
+2. Use the BINDING line. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-review-subagent` for writes (#168). Never use the parent's ID.
 
 ## Review
 

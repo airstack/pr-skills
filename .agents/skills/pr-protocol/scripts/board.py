@@ -90,7 +90,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import aos_state, aos_binding  # noqa: E402
+import aos_state  # noqa: E402
 import aos_seats  # noqa: E402 — after the path insert
 from board_core import (  # noqa: E402 — after the path insert: -I and -P drop the script directory
     COLLISION,
@@ -986,17 +986,17 @@ def main(argv: list[str]) -> int:
         "watch": cmd_watch,
     }[args.cmd]
     if args.cmd in READS:
-        aos_seats.fill_identity()  # a read may use this session's identity record; a write never does (#103)
+        aos_seats.fill_read()  # a read may use this session's identity record; a write never does (#103)
     try:
-        if aos_state.managed() and args.cmd not in ("title","show","candidates","report"):
-            data=aos_state.read()
-            aos_binding.resolve(data,write=True)
-            aos_state.validate_board(find_board(),data)
+        if aos_state.managed() and args.cmd not in ("title", "show", "candidates", "report"):
+            from board_core import guard
+
+            guard(write=args.cmd not in READS, lane=getattr(args, "lane", None))
         return fn(args)
     except aos_state.Refused as exc:
         print(f"REFUSED|{exc}")
         return 1
-    except Instrument as exc:
+    except (Instrument, OSError, KeyError, ValueError, TimeoutError) as exc:
         print(f"INSTRUMENT|{exc}")
         return 2
     except Exception as exc:

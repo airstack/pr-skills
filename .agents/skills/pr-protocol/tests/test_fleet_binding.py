@@ -1,0 +1,132 @@
+"""Drive real seat and loader commands in a disposable consumer."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+S=Path(__file__).resolve().parents[1]/"scripts"
+sys.path.insert(0,str(S))
+import aos_tags  # noqa: E402
+
+
+@pytest.fixture
+def fleet(tmp_path,monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path/".git").mkdir()
+    monkeypatch.setenv("CODEX_SESSION_ID","codex-session")
+    monkeypatch.setenv("CODEX_THREAD_ID","native-thread")
+    monkeypatch.setenv("AOS_DIR",str(tmp_path/"fleet"))
+    monkeypatch.setenv("AOS_T3","1")
+    def call(*args,rc=0,stdin="",**overrides):
+        file="aos_seats.py"
+        if args[0].startswith("pr-"):
+            file="aos-read-protocol.py"
+            args=(*args,"--max-chars","1000000")
+        if args[0]=="hook":
+            args=args[1:]
+            file="aos-seat-hook.py"
+        result=subprocess.run([sys.executable,str(S/file),*args],capture_output=True,text=True,input=stdin,env={**os.environ,**overrides})
+        assert result.returncode==rc,result.stdout[:1000]+result.stderr
+        return result.stdout
+    call("init","example/example","--alias","build")
+    return call
+
+
+def binding(call,*args):
+    raw=call(*args)
+    line=next(x for x in raw.splitlines() if x.startswith("BINDING|"))
+    return dict(x.split("=",1) for x in line.split("|")[1:])
+
+
+def test_dispatch_and_recovery(fleet,monkeypatch):
+    root=binding(fleet,"pr-director","--new","--model","astra","--effort","medium")
+    for k,v in [("AOS_AGENT","seat"),("AOS_EXECUTION","execution"),("AOS_SKILL","skill")]:
+        monkeypatch.setenv(k,root[v])
+    args=["assign","pr-coordinator","--parent",root["seat"],"--lane","platform","--board","7","--request","one"]
+    out=fleet(*args)
+    assert out==fleet(*args)
+    assert "reused" in fleet(*args,"--model","other",rc=1)
+    child=out.strip().split("|")[1]
+    assert "REFUSED" in fleet("pr-implementer","--seat",child,rc=1)
+    coord=binding(fleet,"pr-coordinator","--seat",child)
+    assert coord["lane"]=="platform" and coord["mode"]=="board"
+    assert "RECOVER|board" in fleet("pr-coordinator","--seat",child,"--recover")
+    assert "duplicate" in fleet("pr-coordinator","--seat",child,CODEX_SESSION_ID="other",rc=1)
+    assert "REFUSED" in fleet("whoami",AOS_AGENT="",AOS_EXECUTION="",rc=1)
+    seat=json.loads(fleet("show","--seat",child))["seat"]
+    assert len(seat["executions"])==1
+    assert seat["executions"][0]["codexThread"]=="native-thread"
+    assert "REFUSED" in fleet(*args,AOS_EXECUTION="stale",rc=1)
+
+
+def test_codex_hooks_optional_and_idempotent(fleet):
+    assert "REFUSED" in fleet("pr-implementer",rc=1)
+    b=binding(fleet,"pr-implementer","--new")
+    def emit(event):
+        return fleet("hook","--harness","codex",event,stdin=json.dumps(dict(session_id="codex-session",hook_event_name=event)))
+    assert emit("PreCompact")==""
+    assert b["seat"] in emit("PostCompact")
+    assert emit("PostCompact")==""
+    assert fleet("end","--seat",b["seat"],AOS_AGENT=b["seat"],AOS_EXECUTION=b["execution"],AOS_SKILL=b["skill"])
+    assert emit("PostCompact")==""
+
+
+def test_v1_aliases_and_v2_target(fleet):
+    import aos_state
+    import board_core
+    with aos_state.transaction() as d:
+        d["seats"]["s-recovery"]=dict(skill="pr-review-owner")
+    rows=[]
+    def post(action,owner,other=""):
+        rows.append(dict(id=len(rows)+1,created_at="now",body=f"<!-- @aos action={action} skill=pr-review-owner agent={owner} {other}-->"))
+    for owner in ("a","b"):
+        for act in ("review-claim","hold"):
+            post(act,f"{owner}[pr-review-owner|opus:high]@box")
+    first=board_core.acts(rows)[0]["agent"]
+    assert first.startswith("hist-")
+    for act in ("review-release","hold-clear"):
+        post(act,"s-recovery",f"for={first} v=2 ")
+    events=board_core.acts(rows)
+    assert events[-1]["fields"]["for"]==first
+    assert events[2]["agent"]!=first
+    assert len(aos_state.read()["history"])==2
+    with pytest.raises(ValueError):
+        aos_tags.normalize("<!-- @aos action=hold agent=x v=3 -->",d)
+
+
+def test_footer_boundary():
+    tag="<!-- @aos action=hold agent=s-id v=2 -->"
+    fence="<!-- @aos-sig -->text<!-- @aos-sig-end -->"
+    body=tag+"\r\nquoted "+fence+"\r\nkeep"
+    assert aos_tags.clean(body+"\r\n"+fence)==body
+    assert aos_tags.clean(body+"\n<!-- @aos-sig -->open")==body+"\n<!-- @aos-sig -->open"
+    assert aos_tags.clean("plain\n"+fence)=="plain\n"+fence
+
+
+def test_verified_continuation_preserves_execution_join(fleet):
+    previous=binding(fleet,"pr-coordinator","--new","--issue","7")
+    sid=previous["seat"]
+    assert "REFUSED" in fleet("pr-coordinator","--new","--pr","5",rc=1)
+    out=fleet("continue","--seat",sid,"--execution",previous["execution"],"--routing-verified",CODEX_SESSION_ID="next")
+    assert "BINDING|" in out
+    assert "duplicate" in fleet("pr-coordinator","--seat",sid,rc=1)
+    current=json.loads(fleet("show","--execution",previous["execution"]))["seat"]
+    before,after=current["executions"]
+    assert before["ended"] and after["id"]!=before["id"]
+    assert after["id"] in fleet("pr-coordinator","--seat",sid,CODEX_SESSION_ID="next")
+
+
+def test_authority_and_footer_validation(fleet):
+    import aos_state
+    d=aos_state.read()
+    line=aos_state.header(d)
+    aos_state.validate_board(dict(body="beat\n"+line),d)
+    for body in [line,"beat\nwrong", "beat\n"+line+"\n"+line]:
+        with pytest.raises(aos_state.Refused):
+            aos_state.validate_board(dict(body=body),d)
+    with pytest.raises(ValueError):
+        aos_tags.normalize("<!-- @aos action=hold-clear agent=missing v=2 -->",d)
+    assert "REFUSED" in fleet("pr-director","--new",AOS_FLEET_ID="other",rc=1)

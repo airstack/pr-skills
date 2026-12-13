@@ -423,6 +423,9 @@ def _loop(args, collect, beat, thread: str) -> int:
     pending: tuple[list[str], list[str], list[str]] | None = None
 
     while True:
+        from board_core import guard
+
+        guard()
         polls += 1
         if baseline is not None and _rebase_asked(based_at):
             # Mark the request seen now, so a failed reading below cannot

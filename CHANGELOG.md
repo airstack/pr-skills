@@ -4,6 +4,23 @@ What each tag changes, for the agent that updates a target repo. One section per
 `aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
 what the repo must do. The release page of a tag is its section here (AGENTS.md, "Release").
 
+## v0.5.0 — unreleased
+
+### Breaking
+
+- Require a prepared v0.4.0 baseline for upgrades. Replace identity set and --as with seat assignment and an explicit execution for writes. (#168)
+
+### Interface
+
+- Use aos_seats.py init, assign, show, whoami, continue and end. Load a skill with --seat, --new or --recover. (#168)
+- Configure AOS_DIR, AOS_MACHINE_ALIAS, AOS_FLEET_ID, AOS_REPOSITORY and AOS_SIGNATURE. Emit v2 actions and fenced signatures. (#168)
+- Inspect tagged upstream migration instructions with plan. Enable Codex compaction notices separately. (#163, #168)
+
+### Fixed
+
+- Preserve lane attribution through dispatch and key session reports by execution. (#164, #165)
+- Separate Codex session and thread evidence and document verified restarts. (#166, #167)
+
 ## v0.4.0 — 2026-12-11
 
 ### Breaking

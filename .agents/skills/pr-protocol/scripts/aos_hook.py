@@ -139,17 +139,13 @@ def on_expansion(ev: Event, path: Path, cx: Ctx) -> Result:
 
 
 def from_identity(ev: Event, path: Path) -> bool:
-    """A seat that set its identity (`aos_seats.py identity set`) but loaded no role skill and ran no
-    `aos-read-protocol.py`: register it from this thread's identity record, when the record names this session
-    (#145). True when it registered."""
+    """Recover a missing hook record from an unambiguous execution."""
     import aos_seats
+    import os
 
-    thread = aos_runtime.thread_id()
-    if not thread:
-        return False
-    rec = rec_mod.load(aos_seats.identity_path(thread, path.parent))
-    skill = str(rec.get("skill") or "")
-    if rec.get("session") != ev.session or not skill or not aos_seats.role_matches(str(rec.get("agent") or ""), skill):
+    rec = aos_seats.identity(dict(os.environ, AOS_RUNTIME="claude", CLAUDE_CODE_SESSION_ID=ev.session))
+    skill = rec.get("skill")
+    if not skill:
         return False
     ev.skill = skill
     set_role(ev, path)
@@ -387,10 +383,11 @@ def usage() -> str:
 
 def run(harness: str, event: str, stdin, own_scripts: Path | str | None = None, notice: str = "") -> int:
     """Handle one event; returns the exit code. Writes the harness's output through its adapter."""
-    if harness=="codex":
+    if harness == "codex":
         try:
             import aos_hook_codex
-            aos_hook_codex.handle(event,json.load(stdin))
+
+            aos_hook_codex.handle(event, json.load(stdin))
         except Exception:
             pass
         return 0

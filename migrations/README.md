@@ -1,0 +1,13 @@
+# Upgrade index (#168)
+
+Use a temporary checkout of each target tag. Review its instructions and customize a private copy if needed.
+Each directory covers one transition. Only the skills tree goes into a consumer. A fresh install initializes
+current state directly. Preserve the backup and audit evidence outside the working tree.
+
+- Through v0.4.0 use the old tagged updater. Start a v0.1.x installation with the v0.4.0 bootstrap.
+  Finish its repo and machine steps. Commit a clean v0.4.0 baseline.
+- [v0.5.0](v0.5.0/README.md) requires that baseline. Install and verify v0.5.0 before any later update.
+- For later releases visit required transitions in numeric order. Skip tags without a transition. Only install
+  intermediate skills where instructed. Verify each transition before proceeding. Retired tools remain at their tag.
+
+Keep the state schema, action format, board schema and installed tag independent. Add tests here for each step.

@@ -12,12 +12,16 @@ description: >
 
 The entry seat for one issue: pick a mode, then run `pr-coordinator` (Land) or `pr-implementer` (Build).
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-work-on-issue` and read its output: your
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-work-on-issue` with `--seat <id>` from the brief.
+For a deliberate new root only, use `--new --model <model> --effort <effort>`. On a wake verify the binding
+with `aos_seats.py whoami --seat <id>` before acting or rearming. On refusal, stop and alert the owner.
+Read the loader output: your
 required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
 when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
-**Identity** (#103). This seat posts under two roles in one thread. Never run `identity set`. Export both
-`AOS_AGENT` and `AOS_SKILL` on every call that posts, writes, or runs `board.py` or `pick`.
+Use the BINDING line. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-work-on-issue` for writes (#168).
+Assign each role you run here as a child with `--issue <n>`. Load that child with its own seat.
+Switch all three identity fields together on each role change. Restore your own before assigning another role.
 
 **Time** (#103). Do not call `date` for the time: read the newest `TIME|<UTC time>` line of your `pr-sweep.sh`
 monitor. If it is older than the decision needs (a `--poll` tick with no change prints nothing), run `pr-sweep.sh
@@ -45,8 +49,7 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
    land**, run Build steps 1 to 8, send the director the PR to adopt, then do `OP|settle` on your own thread.
 2. Load `pr-coordinator` with this issue as its queue (its handoff: pr-coordinator, "Handoff", an issue queue).
    Run its Setup with no monitor yet, then its Stage 1. In **Build, then land**, skip Stage 1: run Build first
-   (steps 1 to 8), then come back here with that PR, and export the coordinator signature and
-   `AOS_SKILL=pr-coordinator` again.
+   (steps 1 to 8), then come back here with that PR, and restore the coordinator binding.
 3. Arm one monitor on this issue's PRs:
    `AOS_SWEEP_STATE="$(../pr-protocol/scripts/aos-workspace.sh fleet)/sweep-issue-<n>.state"
    ../pr-protocol/scripts/pr-sweep.sh --poll 300 --pr <pr>`. A split opens another PR: restart with one more
@@ -63,7 +66,7 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 
 ## Build
 
-1. Mint `<id>[pr-implementer|<model>:<effort>]@<machine>` as `AOS_AGENT`; export `AOS_SKILL=pr-implementer`.
+1. Load the implementer child binding for this issue.
 2. Run `../pr-protocol/scripts/board.py show`. With `live=yes`, end your last answer with
    `followups: #n, #m`, `followups: none`, or one `followups:` line per follow-up with no issue yet
    (`../pr-protocol/references/active-board.md`, "Finding the director").

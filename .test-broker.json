@@ -13,7 +13,7 @@
           {
             "name": "all",
             "units": 2,
-            "args": ["pytest", ".agents/skills/pr-protocol/tests", ".agents/skills/pr-report/tests", ".agents/skills/pr-session-analyze/tests"]
+            "args": ["pytest", ".agents/skills/pr-protocol/tests", ".agents/skills/pr-report/tests", ".agents/skills/pr-session-analyze/tests", "migrations/v0.5.0/tests"]
           }
         ],
         "maxSec": 900

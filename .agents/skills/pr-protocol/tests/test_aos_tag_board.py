@@ -9,10 +9,15 @@ import pytest
 SKILL = Path(__file__).resolve().parents[1]
 SCRIPT = SKILL / "scripts" / "aos-tag.sh"
 
-AGENT = "lane-a1[pr-coordinator|opus:high]@box1"
+AGENT = "s-test"
 
 _FAKE_GH = """#!/usr/bin/env bash
 set -euo pipefail
+if [ "$1" = issue ]; then
+  if [ "$2" = list ]; then echo '[{"number":7,"createdAt":"now"}]'
+  else echo '{"number":7,"body":"heartbeat\\n<!-- aos fleet=f-test primary=build epoch=1 schema=1 -->"}'; fi
+  exit 0
+fi
 if [ "$1" = "repo" ]; then echo "example/example"; exit 0; fi
 if [ "$1" = "api" ]; then
   for a in "$@"; do
@@ -35,6 +40,8 @@ def _run(tmp_path, *args):
     env = os.environ.copy()
     env.update(PATH=f"{bin_dir}:{env['PATH']}", FAKE_GH_STORE=str(tmp_path / "posted"),
                AOS_AGENT=AGENT, AOS_SKILL="pr-coordinator")
+    from seat_fixture import bind
+    bind(env,tmp_path)
     return subprocess.run(["bash", str(SCRIPT), "7", *args, "--body-file", str(body)],
                           env=env, capture_output=True, text=True, cwd=tmp_path)
 
@@ -44,7 +51,7 @@ def test_lane_actions_carry_the_lane_in_the_tag(tmp_path, action):
     proc = _run(tmp_path, action, "--lane", "a")
     assert proc.returncode == 0, proc.stderr
     first = (tmp_path / "posted").read_text().split("\n")[0]
-    assert first == f"<!-- @aos action={action} skill=pr-coordinator agent={AGENT} lane=a -->"
+    assert first == f"<!-- @aos action={action} skill=pr-coordinator agent={AGENT} lane=a v=2 -->"
 
 
 @pytest.mark.parametrize("action", ["register", "directive", "lane-report"])
@@ -83,4 +90,4 @@ def test_board_actions_without_a_required_lane(tmp_path, action):
 def test_stand_down_may_name_its_lane(tmp_path):
     proc = _run(tmp_path, "stand-down", "--lane", "b")
     assert proc.returncode == 0, proc.stderr
-    assert " lane=b -->" in (tmp_path / "posted").read_text().split("\n")[0]
+    assert " lane=b v=2 -->" in (tmp_path / "posted").read_text().split("\n")[0]

@@ -7,16 +7,18 @@ action table and the rules that stop a merge are in `SKILL.md`.
 
 - `action`: one per comment.
 - `skill`: the skill that wrote it (a coordinator releasing a dead reviewer posts from its own skill).
-- `agent`: the full signature.
+- `agent`: the canonical seat ID in v2.
 - `head`: on `verdict`, `finding`, `finding-ack`, `hold-clear`, `signoff`, `round-start`. A `head` that is not the PR
   head is stale.
 - `ids`: `finding-ack` only. REST numeric comment or review ids, comma-joined, never list positions.
-- `for`: optional, on `review-release`, `hold-clear`, `issue-claim` only: the signature whose claim or hold it
+- `for`: optional, on `review-release`, `hold-clear`, `issue-claim` only: the seat ID or historical owner key whose claim or hold it
   cancels (on `issue-claim`, the seat it takes over from).
 - `pr`: `issue-claim` only, required: the open PR that holds the issue.
 - `lane`: board acts only (`references/active-board.md`).
 
-A format break adds `v=2`. No `v` means version 1.
+Write `v=2`. No `v` means version 1 (legacy composite signatures). The reader normalizes both (#168).
+`seat-lane` is optional public attribution on PR actions. It never changes a gate. Only board actions use `lane`.
+A `hist-` key can be a target only. Never omit `--for` to work around a failed lookup.
 
 ## How readers match a tag
 

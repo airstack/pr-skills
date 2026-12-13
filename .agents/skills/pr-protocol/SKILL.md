@@ -92,10 +92,15 @@ suite run). Your runbook's section for starting a seat adds the loader line.
 
 - Never start a command with `sleep` (`sleep 60; gh pr checks`): the harness can block it, and each failed wait costs
   a turn at full context (#72). To wait for a condition, loop on the check: `until <check>; do sleep 5; done`.
-- **Identity** (#103). Export `AOS_AGENT` and `AOS_SKILL` in every shell call that posts or writes, under T3 too.
-  Under T3, a seat in its own thread records them once, for reads (#118): `scripts/aos_seats.py identity set
-  '<signature>' <skill>`. Then `board.py sweep|inbox|show`, `pick` and `aos-reports.py` get no export. A subagent,
-  a read (both share their parent's thread) and the issue seat (two roles) never record.
+- **Identity** (#168). The loader's BINDING line gives your seat, execution, skill, lane, parent and mode.
+  Export `AOS_AGENT=<seat>`, `AOS_EXECUTION=<execution>` and `AOS_SKILL=<skill>` together for every write
+  and every board call. Read-only lookup without a seat requires a unique binding. Never copy a parent's exports.
+- Before every dispatch, including readers, run `aos_seats.py assign <skill> --parent <seat> --request <unique-id>
+  --model <picked-model> --effort <effort>`. Reuse the request ID only to retry that dispatch. Give board
+  coordinators `--lane <lane> --board <number>`. Add `--pr <number>` for adopters. Children inherit the lane.
+  Pass the ASSIGNED ID to the child as `--seat <id>`. For a council or security slice use pr-review-subagent.
+- On any wake verify `aos_seats.py whoami --seat <id>` with your execution. If refused, stop owned tasks,
+  alert the owner directly and do not rearm. Keep native runtime IDs out of public comments (#166).
 - A wrapper on `PATH` (a `uv` shim, a spinner) can print a carriage return on stderr ahead of a script's first line.
   Trim each line before you match it, and decide by the exit code where the script gives one.
 - `T3|…` lines print only under T3: do each, in order, as your runbook's opening part says.
@@ -105,7 +110,7 @@ suite run). Your runbook's section for starting a seat adds the loader line.
 A seat compacts at a safe point after a seat notice (end of a wake, between steps; never mid-merge, mid-dispatch or
 mid-test-run), as your runbook says (#75). Repo rules: {{AOS_DOC_PR_SEATS}}, "Compaction". Write your handoff
 first; your skill's "Context" step may say to hand off instead. After it, do not load your skill again (#81): run
-`scripts/aos-read-protocol.py <role>` and read its output. Tools stay loaded after a compaction. Do not search for
+`scripts/aos-read-protocol.py <role> --seat <id> --recover` and read its output. Tools stay loaded after a compaction. Do not search for
 or load them again (#103). No seat compacts another.
 
 ## The PR plan
@@ -127,13 +132,8 @@ Review depth: <the review class, and its row in the depth table>
 
 ## Signatures
 
-```
-<agent-id>[<role>|<model>:<effort>]@<machine>
-e.g. rev-b42[pr-review-owner|opus:medium]@jmac23-3
-```
-
-Mint it as your role skill says; `<model>` is the id `pick` named, never a space or `]` (`references/models.md`). It
-records who posted and grants no authority. It is your `AOS_AGENT`, your skill your `AOS_SKILL` ("Script lines").
+`AOS_AGENT` is your stable seat ID. The tag writer appends the configured human footer (#168).
+Never add a signature yourself. Do not put thread, environment or session IDs in public text.
 
 ## Posting a tag
 
@@ -141,7 +141,7 @@ A protocol comment is a top-level PR comment opening with one tag at line
 start (scripts miss body edits and review-thread replies).
 
 ```
-<!-- @aos action=<action> skill=<skill> agent=<signature> [head=<sha>] [ids=<id>,<id>] -->
+<!-- @aos action=<action> skill=<skill> agent=<seat> v=2 [head=<sha>] [ids=<id>,<id>] -->
 ```
 
 1. Post with `scripts/aos-tag.sh <pr> <action> --body-file <f>` (plus `--head`, `--ids`, `--for`, `--lane`),

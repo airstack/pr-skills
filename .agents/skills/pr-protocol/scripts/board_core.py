@@ -223,8 +223,30 @@ def find_board() -> dict | None:
     pick = int(text) if text.isdigit() and int(text) in numbers else max(rows, key=lambda r: r["createdAt"])["number"]
     data = issue(pick)
     data["_open_boards"] = sorted(numbers)
+    import aos_state
+
+    if aos_state.managed():
+        aos_state.validate_board(data, aos_state.read())
     write_atomic(p, f"{pick}\n")
     return data
+
+
+def guard(*, write=True, lane=None):
+    import aos_state
+    import aos_binding
+
+    if not aos_state.managed():
+        return
+    data = aos_state.read()
+    seat, _ = aos_binding.resolve(data, write=write)
+    if repo().lower() != data["repository"].lower():
+        raise aos_state.Refused("wrong repository")
+    if lane and seat.get("lane") and seat["lane"] != lane:
+        raise aos_state.Refused("wrong lane")
+    board = find_board()
+    if seat.get("lane") and not board:
+        raise aos_state.Refused("no active board for lane")
+    return board
 
 
 def comments(n: int) -> list[dict]:
@@ -241,11 +263,12 @@ def comments(n: int) -> list[dict]:
 def acts(rows: list[dict]) -> list[dict]:
     """Tagged comments, oldest first, each with its fields and visible body."""
     import aos_tags, aos_state
-    data=aos_state.read() if aos_state.managed() else None
+
+    data = aos_state.read() if aos_state.managed() else None
     found = []
     for c in sorted(rows, key=lambda r: r["id"]):
         try:
-            c=dict(c,body=aos_tags.normalize(c["body"],data))
+            c = dict(c, body=aos_tags.normalize(c["body"], data))
         except ValueError as exc:
             raise Instrument(str(exc)) from exc
         m = TAG.search(c["body"])
@@ -447,9 +470,10 @@ def roster(all_acts: list[dict]) -> dict[str, dict]:
 
 
 def t3_thread(a: dict) -> str:
-    if a["fields"].get("v")=="2":
+    if a["fields"].get("v") == "2":
         import aos_state, aos_binding
-        seat=aos_state.read()["seats"].get(a["agent"])
+
+        seat = aos_state.read()["seats"].get(a["agent"])
         return (aos_binding.active(seat) or {}).get("thread") or "none" if seat else "none"
     m = T3_LINE.search("\n".join(a["lines"]))
     return m.group(1) if m else "none"

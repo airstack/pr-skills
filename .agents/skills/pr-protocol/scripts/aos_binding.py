@@ -1,4 +1,5 @@
 """Seat assignments and execution lifecycle. All mutations go through aos_state.transaction."""
+
 from __future__ import annotations
 
 import argparse
@@ -16,15 +17,19 @@ from aos_state import Refused
 
 
 def runtime(env):
-    return dict(thread=aos_runtime.thread_id(env),session=aos_runtime.session_id(env),
-                codexThread=env.get("CODEX_THREAD_ID","") if aos_runtime.harness(env)=="codex" else "",
-                harness=aos_runtime.harness(env),subagent=env.get("AOS_SUBAGENT_ID",""))
+    return dict(
+        thread=aos_runtime.thread_id(env),
+        session=aos_runtime.session_id(env),
+        codexThread=env.get("CODEX_THREAD_ID", "") if aos_runtime.harness(env) == "codex" else "",
+        harness=aos_runtime.harness(env),
+        subagent=env.get("AOS_SUBAGENT_ID", ""),
+    )
 
 
 def version():
-    lock=aos_env.lock_file(Path.cwd())
+    lock = aos_env.lock_file(Path.cwd())
     if lock.exists():
-        m=re.search(r"^tag (\S+)",lock.read_text(),re.M)
+        m = re.search(r"^tag (\S+)", lock.read_text(), re.M)
         if m:
             return m[1]
     return "-"
@@ -33,160 +38,212 @@ def version():
 def address(thread):
     if thread:
         try:
-            out=subprocess.run(["t3","thread","show",thread,"--json","--messages","0"],capture_output=True,timeout=4)
-            t=json.loads(out.stdout)["thread"]
-            if t["threadId"]==thread:
-                m=re.search(r"/threads/([^/]+)/",t.get("link") or "")
-                return dict(environment=t.get("environmentId") or (m[1] if m else None),project=t.get("projectId"))
-        except (OSError,ValueError,KeyError,TypeError,subprocess.TimeoutExpired):
+            out = subprocess.run(
+                ["t3", "thread", "show", thread, "--json", "--messages", "0"], capture_output=True, timeout=4
+            )
+            t = json.loads(out.stdout)["thread"]
+            if t["threadId"] == thread:
+                m = re.search(r"/threads/([^/]+)/", t.get("link") or "")
+                return dict(environment=t.get("environmentId") or (m[1] if m else None), project=t.get("projectId"))
+        except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
             pass
-    return dict(environment=None,project=None)
+    return dict(environment=None, project=None)
 
 
 def active(seat):
-    runs=seat["executions"]
+    runs = seat["executions"]
     return runs[-1] if runs and not runs[-1].get("ended") else None
 
 
-def resolve(data,env=os.environ,seat_id=None,*,write=False):
-    sid=seat_id or env.get("AOS_AGENT")
-    rid=env.get("AOS_EXECUTION")
+def resolve(data, env=os.environ, seat_id=None, *, write=False):
+    sid = seat_id or env.get("AOS_AGENT")
+    rid = env.get("AOS_EXECUTION")
     if write and not (sid and rid and env.get("AOS_SKILL")):
         raise Refused("export AOS_AGENT AOS_SKILL AOS_EXECUTION")
-    rt=runtime(env)
-    candidates=[(s,run) for s in data["seats"].values() if (not sid or s["id"]==sid)
-                and (run:=active(s)) and all(run.get(k)==v for k,v in rt.items())
-                and (not rid or rid==run["id"])]
-    if len(candidates)!=1 or (not sid and not rt["session"]):
+    rt = runtime(env)
+    candidates = [
+        (s, run)
+        for s in data["seats"].values()
+        if (not sid or s["id"] == sid)
+        and (run := active(s))
+        and all(run.get(k) == v for k, v in rt.items())
+        and (not rid or rid == run["id"])
+    ]
+    if len(candidates) != 1 or (not sid and not rt["session"]):
         raise Refused("no unique active binding: check --seat and routing before rearming")
-    s,e=candidates[0]
-    if env.get("AOS_SKILL",s["skill"])!=s["skill"]:
+    s, e = candidates[0]
+    if env.get("AOS_SKILL", s["skill"]) != s["skill"]:
         raise Refused("role mismatch")
-    return s,e
+    return s, e
 
 
-def assign(data,skill,parent,request,**scope):
+def assign(data, skill, parent, request, **scope):
     if skill not in aos_models.SKILL_ROLES:
         raise Refused("unknown assignment role")
     if parent:
-        actor,_=resolve(data,write=True)
-        if actor["id"]!=parent:
+        actor, _ = resolve(data, write=True)
+        if actor["id"] != parent:
             raise Refused("wrong launcher")
         if actor["lane"]:
-            if scope.get("lane") and scope["lane"]!=actor["lane"]:
+            if scope.get("lane") and scope["lane"] != actor["lane"]:
                 raise Refused("lane mismatch")
-            scope["lane"]=actor["lane"]
-    lane=scope.get("lane")
-    if lane and (lane=="all" or not re.fullmatch("[a-z0-9-]+",lane)):
+            scope["lane"] = actor["lane"]
+    for name in ("model", "effort"):
+        if name in scope and not re.fullmatch(r"[a-zA-Z0-9._:/+-]+", scope[name]):
+            raise Refused("invalid model or effort")
+    if any(scope.get(k, 1) <= 0 for k in ("pr", "issue", "board")):
+        raise Refused("invalid work scope")
+    lane = scope.get("lane")
+    if lane and (lane == "all" or not re.fullmatch("[a-z0-9-]+", lane)):
         raise Refused("invalid lane")
-    if skill=="pr-coordinator":
+    if skill == "pr-coordinator":
+        if (scope.get("pr") and not lane) or (scope.get("issue") and lane):
+            raise Refused("ambiguous coordinator scope")
         if lane and not scope.get("board"):
             raise Refused("lane requires a board")
         if scope.get("board") and not lane:
             raise Refused("board requires a lane")
-        mode=("adopt" if scope.get("pr") else "board") if lane else ("issue" if scope.get("issue") else "fleet")
+        mode = ("adopt" if scope.get("pr") else "board") if lane else ("issue" if scope.get("issue") else "fleet")
     else:
-        mode="role"
-    args=dict(skill=skill,parent=parent,scope=scope)
-    if request and (old:=data["requests"].get(request)):
-        if old["args"]!=args:
+        mode = "role"
+    args = dict(skill=skill, parent=parent, scope=scope)
+    if request and (old := data["requests"].get(request)):
+        if old["args"] != args:
             raise Refused("request ID reused with different assignment")
         return data["seats"][old["id"]]
-    sid=state.key("s")
-    seat=dict(**args,id=sid,fleet=data["fleet"],lane=lane,mode=mode,status="assigned",created=state.now(),executions=[])
-    data["seats"][sid]=seat
+    sid = state.key("s")
+    seat = dict(
+        **args, id=sid, fleet=data["fleet"], lane=lane, mode=mode, status="assigned", created=state.now(), executions=[]
+    )
+    data["seats"][sid] = seat
     if request:
-        data["requests"][request]=dict(args=args,id=sid)
+        data["requests"][request] = dict(args=args, id=sid)
     return seat
 
 
 def options(p):
-    for name in ("lane","model","effort"):
-        p.add_argument("--"+name)
-    for name in ("board","issue","pr"):
-        p.add_argument("--"+name,type=int)
+    for name in ("lane", "model", "effort"):
+        p.add_argument("--" + name)
+    for name in ("board", "issue", "pr"):
+        p.add_argument("--" + name, type=int)
 
 
 def scope(a):
-    return {k:getattr(a,k) for k in ("lane","model","effort","board","issue","pr") if getattr(a,k,None) is not None}
+    return {
+        k: getattr(a, k) for k in ("lane", "model", "effort", "board", "issue", "pr") if getattr(a, k, None) is not None
+    }
 
 
-def bind(a,skill):
-    rt=runtime(os.environ)
+def start(d, seat, rt, location):
+    run = dict(
+        **rt,
+        id=state.key("e"),
+        machine=d["machine"],
+        alias=d["primary"],
+        started=state.now(),
+        model=seat["scope"].get("model", "-"),
+        effort=seat["scope"].get("effort", "-"),
+        repository=d["repository"],
+        worktree=str(Path.cwd()),
+        version=version(),
+        **location,
+    )
+    seat["executions"].append(run)
+    seat["status"] = "active"
+    return run
+
+
+def bind(a, skill):
+    rt = runtime(os.environ)
+    location = address(rt["thread"])
     with state.transaction() as d:
         if a.new:
-            seat=assign(d,skill,None,None,**scope(a))
+            seat = assign(d, skill, None, None, **scope(a))
         elif a.seat:
-            seat=d["seats"].get(a.seat)
+            seat = d["seats"].get(a.seat)
         else:
-            seat,_=resolve(d)
-        if not seat or seat["skill"]!=skill or seat["status"] not in ("assigned","active"):
+            seat, _ = resolve(d)
+        if not seat or seat["skill"] != skill or seat["status"] not in ("assigned", "active"):
             raise Refused("wrong or stale seat: request the correct --seat, or use --new for a root")
-        if not a.new and any(seat["scope"].get(k)!=v for k,v in scope(a).items()):
+        if not a.new and any(seat["scope"].get(k) != v for k, v in scope(a).items()):
             raise Refused("dispatch scope mismatch")
-        run=active(seat)
+        run = active(seat)
         if run:
-            if any(run.get(k)!=v for k,v in rt.items()):
+            if any(run.get(k) != v for k, v in rt.items()):
                 raise Refused("duplicate execution: verify message routing before takeover")
         else:
-            run=dict(**rt,id=state.key("e"),machine=d["machine"],alias=d["primary"],started=state.now(),
-                     model=seat["scope"].get("model","-"),effort=seat["scope"].get("effort","-"),
-                     repository=d["repository"],worktree=str(Path.cwd()),version=version(),**address(rt["thread"]))
-            seat["executions"].append(run)
-            seat["status"]="active"
-        return seat,run
+            run = start(d, seat, rt, location)
+        return seat, run
 
 
-def line(s,e):
-    return (f"BINDING|seat={s['id']}|execution={e['id']}|skill={s['skill']}|mode={s['mode']}"
-            f"|lane={s.get('lane') or '-'}|parent={s['parent'] or '-'}")
+def line(s, e):
+    return (
+        f"BINDING|seat={s['id']}|execution={e['id']}|skill={s['skill']}|mode={s['mode']}"
+        f"|lane={s.get('lane') or '-'}|parent={s['parent'] or '-'}"
+    )
 
 
 def cli(argv):
-    p=argparse.ArgumentParser()
-    commands=p.add_subparsers(dest="cmd",required=True)
-    init=commands.add_parser("init")
+    p = argparse.ArgumentParser()
+    commands = p.add_subparsers(dest="cmd", required=True)
+    init = commands.add_parser("init")
     init.add_argument("repository")
     init.add_argument("--alias")
-    child=commands.add_parser("assign")
+    child = commands.add_parser("assign")
     child.add_argument("skill")
-    child.add_argument("--parent",required=True)
-    child.add_argument("--request",required=True)
+    child.add_argument("--parent", required=True)
+    child.add_argument("--request", required=True)
     options(child)
-    for name in ("whoami","show","end","continue"):
-        q=commands.add_parser(name)
-        q.add_argument("--seat",required=name!="whoami")
-        if name=="continue":
-            q.add_argument("--execution",required=True)
-            q.add_argument("--routing-verified",action="store_true",required=True)
+    for name in ("whoami", "show", "end", "continue"):
+        q = commands.add_parser(name)
+        if name == "show":
+            group = q.add_mutually_exclusive_group(required=True)
+            group.add_argument("--seat")
+            group.add_argument("--execution")
+        else:
+            q.add_argument("--seat", required=name != "whoami")
+        if name == "continue":
+            q.add_argument("--execution", required=True)
+            q.add_argument("--routing-verified", action="store_true", required=True)
             options(q)
-    a=p.parse_args(argv)
-    if a.cmd=="init":
-        print("FLEET|"+state.init(a.repository,a.alias))
-    elif a.cmd=="assign":
+    a = p.parse_args(argv)
+    if a.cmd == "init":
+        print("FLEET|" + state.init(a.repository, a.alias))
+    elif a.cmd == "assign":
         with state.transaction() as d:
-            seat=assign(d,a.skill,a.parent,a.request,**scope(a))
-        print("ASSIGNED|"+seat["id"])
-    elif a.cmd=="whoami":
-        print(line(*resolve(state.read(),seat_id=a.seat)))
-    elif a.cmd=="show":
-        seat=state.read()["seats"].get(a.seat)
+            seat = assign(d, a.skill, a.parent, a.request, **scope(a))
+        print("ASSIGNED|" + seat["id"])
+    elif a.cmd == "whoami":
+        print(line(*resolve(state.read(), seat_id=a.seat)))
+    elif a.cmd == "show":
+        seats = state.read()["seats"]
+        seat = (
+            seats.get(a.seat)
+            if a.seat
+            else next((s for s in seats.values() if any(e["id"] == a.execution for e in s["executions"])), None)
+        )
         if not seat:
             raise Refused("unknown seat")
-        print(json.dumps(dict(schema=1,seat=seat)))
+        print(json.dumps(dict(schema=1, seat=seat)))
     else:
+        rt = runtime(os.environ)
+        location = address(rt["thread"]) if a.cmd == "continue" else {}
         with state.transaction() as d:
-            if a.cmd=="end":
-                seat,e=resolve(d,write=True)
-                if a.seat!=seat["id"]:
+            if a.cmd == "end":
+                seat, e = resolve(d, write=True)
+                if a.seat != seat["id"]:
                     raise Refused("wrong seat")
-                seat["status"]="completed"
+                seat["status"] = "completed"
             else:
-                seat=d["seats"].get(a.seat)
-                if not seat or not (e:=active(seat)) or e["id"]!=a.execution:
+                seat = d["seats"].get(a.seat)
+                if not seat or not (e := active(seat)) or e["id"] != a.execution:
                     raise Refused("stale takeover")
-                seat["status"]="assigned"
-                seat["scope"].update({k:v for k,v in scope(a).items() if k in ("model","effort")})
-            e.update(ended=state.now(),reason=a.cmd)
-        print("ENDED|"+e["id"])
+                seat["status"] = "assigned"
+                seat["scope"].update({k: v for k, v in scope(a).items() if k in ("model", "effort")})
+            e.update(ended=state.now(), reason=a.cmd)
+            if a.cmd == "continue":
+                replacement = start(d, seat, rt, location)
+        print("ENDED|" + e["id"])
+        if a.cmd == "continue":
+            print(line(seat, replacement))
     return 0

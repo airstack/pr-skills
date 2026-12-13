@@ -25,8 +25,8 @@ director while it touched the board in the last hour.
 
 | action | posted by | fields | means |
 | :--- | :--- | :--- | :--- |
-| `director-claim` | director | — | newest claim stands; an older claimant stands down. Body: `t3: thread=<id>` under T3 |
-| `register` | coordinator | `lane` | runs the lane; newest per lane stands. Body: `t3: thread=<id>` under T3 |
+| `director-claim` | director | — | newest claim stands; an older claimant stands down. resolve the seat privately for T3 (#168) |
+| `register` | coordinator | `lane` | runs the lane; newest per lane stands. resolve the seat privately for T3 (#168) |
 | `directive` | director | `lane` (`all` = every lane) | start, drop, hold or merge, and why. Say what moved, not what remains |
 | `lane-report` | coordinator | `lane` | what changed. Last line: `followups: #n, #m` or `followups: none` |
 | `design-done` | designer | — | the issue, and the spec PR or decision comment id |

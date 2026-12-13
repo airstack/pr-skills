@@ -12,14 +12,14 @@ description: >
 
 ## Overview
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-security-review` and read its output: your
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-security-review` with `--seat <id>` from the brief.
+For a deliberate new root only, use `--new --model <model> --effort <effort>`. On a wake verify the binding
+with `aos_seats.py whoami --seat <id>` before acting or rearming. On refusal, stop and alert the owner.
+Read the loader output: your
 required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
 when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
-**Signature:** mint `sec-<YYYY-MM-DD>-<host>[pr-security-review|<model>:<effort>]@<machine>`, with the model and
-effort your brief names. Export `AOS_AGENT` and `AOS_SKILL=pr-security-review` only in a shell call that posts or
-writes. Under T3, record them once (`../pr-protocol/scripts/aos_seats.py identity set '<signature>' pr-security-review`)
-and leave them out of reads, `aos-models.py pick` too; with no T3, export them for `pick` as well (#118).
+Use the BINDING line. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-security-review` for writes (#168).
 
 **Turns** (#117). Batch independent reads in one turn: parallel tool calls, or one call that reads several files
 or ranges. Do not read a file again when it has not changed since your last compaction: keep what you need, or

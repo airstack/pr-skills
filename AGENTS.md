@@ -11,7 +11,7 @@ the target repo, and the `AGENTS.md` the skills cite (`{{AOS_DOC_AGENTS}}`) is t
 
 ## Develop in this repo
 
-- **Layout.** `.agents/skills/pr-protocol/` holds the shared scripts, migrations, references and all tests. Each
+- **Layout.** `.agents/skills/pr-protocol/` holds the shared scripts, references and role tests. Upstream-only transitions and their tests live in migrations/. Each
   other `.agents/skills/pr-*/` is one role's skill.
 - **Do not run the fleet here.** This repo has no `.aos-pr-skills/` directory, no policy docs and no fleet labels.
   Do not run `pr-work-on-issue`, the board, or `pr-merge-land.sh` against this repo. Fix bugs as ordinary code
@@ -79,4 +79,4 @@ the target repo, and the `AGENTS.md` the skills cite (`{{AOS_DOC_AGENTS}}`) is t
    with a `### Breaking` section, or with new config keys, is a minor bump (`v0.3.0` → `v0.4.0`). A tag with only
    `### Fixed` lines is a patch (`v0.4.0` → `v0.4.1`).
 5. A target repo moves to the new tag with `aos-skills-update.py run vX.Y.Z` (`install.md`, "Update the skills").
-   The first update from v0.1.x uses `bootstrap` (same section).
+   The first update from v0.1.x uses v0.4.0 bootstrap. See migrations/README.md.

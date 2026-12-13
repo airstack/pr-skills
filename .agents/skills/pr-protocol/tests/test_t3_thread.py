@@ -324,31 +324,15 @@ def test_done_reads_the_role_from_the_identity_record(t3, tmp_path, monkeypatch)
     monkeypatch.setenv("AOS_RUNTIME", "claude")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-1")
     monkeypatch.setenv("T3CODE_THREAD_ID", "t-main")
-    scripts = SCRIPT.parent
-    assert subprocess.run([sys.executable, str(scripts / "aos_seats.py"), "identity", "set",
-                           "co-1[pr-coordinator|opus:high]@box", "pr-coordinator"]).returncode == 0
+    from seat_fixture import claude
+    monkeypatch.setenv("AOS_DIR",str(tmp_path))
+    record=claude(tmp_path,"t-main","sess-1")
     r = t3.run("done", "merged", AOS_SESSION_REPORTS="pr-coordinator", AOS_DONE_SETTLE="yes")
     assert r.returncode == 1, r.stdout + r.stderr
     assert r.stdout.startswith("REPORT|missing|pr-coordinator|")
-    # A REPORT| stop keeps the record for the next done; done past the check deletes it.
-    sys.path.insert(0, str(scripts))
-    import aos_seats
-
-    record = aos_seats.identity_path("t-main")
-    assert record.exists()
-    # done refuses to delete a record that is not this session's, or that names another role: a subagent that
-    # runs done in its parent's thread deletes nothing.
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-2")
-    r = t3.run("done", "--no-report", "merged")
-    assert r.returncode == 0 and "WARN|identity record kept: the record is another session's" in r.stdout
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-1")
-    monkeypatch.setenv("AOS_SKILL", "pr-review-subagent")
-    r = t3.run("done", "--no-report", "merged")
-    assert "WARN|identity record kept: the record names pr-coordinator" in r.stdout and record.exists()
-    monkeypatch.delenv("AOS_SKILL")
-    r = t3.run("done", "--no-report", "merged")
-    assert r.returncode == 0 and r.stdout.startswith("DONE|merged"), r.stdout + r.stderr
-    assert "WARN|identity" not in r.stdout and not record.exists()
+    before=record.read_bytes()
+    r=t3.run("done","--no-report","merged")
+    assert r.returncode==0 and record.read_bytes()==before
 
 
 def test_done_names_an_unfinished_report_and_what_it_lacks(t3, tmp_path, monkeypatch):

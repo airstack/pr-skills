@@ -156,7 +156,7 @@ if [ -n "$HEAD" ]; then TAG="$TAG head=$HEAD"; fi
 if [ -n "$IDS" ]; then TAG="$TAG ids=$IDS"; fi
 if [ -n "$FOR_PR" ]; then TAG="$TAG pr=$FOR_PR"; fi
 if [ -n "$FOR" ]; then TAG="$TAG for=$FOR"; fi
-META=$(python3 "$(dirname "$0")/aos_tags.py" write "$TAG" "$FOR" "$REPO") || exit $?
+META=$(python3 "$(dirname "$0")/aos_tags.py" write "$TAG" "$FOR" "$REPO" "$PR") || exit $?
 TAG="${META%%$'\n'*}"
 FOOTER=""
 if [[ "$META" == *$'\n'* ]]; then FOOTER="${META#*$'\n'}"; fi

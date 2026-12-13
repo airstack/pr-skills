@@ -4,6 +4,12 @@ What a target repo must do for each tag, for the agent that updates it. One sect
 line is `auto:` (a migration or the update tool does it) or `manual:` (the repo does it). `aos-skills-update.py
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
+## v0.5.0
+- manual: finish and commit v0.4.0. Pause writers and follow migrations/v0.5.0/README.md from the temporary upstream tag checkout. Install and verify v0.5.0 before later tags. (#168)
+- manual: move top-level compaction entries into roles.<key>.compaction. This replaces the promised automatic 0004-roles-compaction. (#145)
+- auto: the reviewed upstream prepare step imports assignments and converts local ownership. (#168)
+- manual: check the board header, aliases, active claims and cursors. Run the upstream verify step and check again before resuming. (#168)
+
 ## v0.4.0
 - manual: a repo that wants the old ruler point sets it in the top-level form, `"compaction": { "ruler": {
   "compactAt": "100k" } }`, not in the role entry: a tree on v0.3.0 or older would take a `ruler` entry with no

@@ -13,7 +13,10 @@ description: >
 You route on script output and one-line reports. You never read threads or diffs: a decision that needs
 content is a dispatch.
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-coordinator` and read its output: your
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-coordinator` with `--seat <id>` from the brief.
+For a deliberate new root only, use `--new --model <model> --effort <effort>`. On a wake verify the binding
+with `aos_seats.py whoami --seat <id>` before acting or rearming. On refusal, stop and alert the owner.
+Read the loader output: your
 required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
 when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
@@ -27,19 +30,16 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 when it changes. Write a handoff line in the same tool call as the action it records (one shell command that runs
 the action and appends the line), or as a parallel call in the same turn. Never in its own turn.
 
-**Board mode.** Your launch names a lane and a board, or `board.py show` reports `live=yes`: **REQUIRED:**
-read `references/board-mode.md` before Setup, and follow it with this skill. No live director: follow "Finding the
-director" (`../pr-protocol/references/active-board.md`).
+**Scope.** Follow the mode and scope returned by the loader. Its monitor and queue rules override
+Setup step 2. If directly launched without a lane, check for a live director before starting fleet work.
+Ask a live director for an assignment and stop this root. Do not switch modes on a wake.
 
 **Without T3** (the loader's `RUNTIME|` line says `t3=no`): your seats are background subagents, and they end with
 this session. Say so at start. Start implementers as background subagents, at most two at once.
 
 ## Setup
 
-1. Mint signature `<id>[pr-coordinator|<model>:<effort>]@<machine>`. Export `AOS_AGENT` and `AOS_SKILL=pr-coordinator`
-   only in a shell call that posts or writes. Under T3, record them once now (`../pr-protocol/scripts/aos_seats.py
-   identity set '<signature>' pr-coordinator`) and leave them out of reads; with no T3, export them in every fleet
-   command (pr-protocol SKILL.md, "Script lines", "Identity", #118).
+1. Use the BINDING line. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-coordinator` for writes (#168).
 2. Arm ONE monitor: `../pr-protocol/scripts/pr-sweep.sh --poll 300`, with `OP|background`, armed and re-armed as
    that section says. Read its output file on every wake. To wait on it, or on any background task: `OP|wait`. When it ended on
    a `WATCH-ERROR` line, fix the cause first, then arm it.
