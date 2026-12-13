@@ -1,0 +1,237 @@
+# Seat identity before Batch 2 (proposed v0.5.0)
+
+**Status** — Draft for review. No runtime changes in this spec. New configuration and the tag change warrant a minor release.
+
+## Release goal
+
+Resume the paused Airship fleet on its existing board. Answer "which seat, lane and execution did this?" from
+the assignment record, even for a reader with no PR comment. Resolve the coordinator's instructions once.
+Keep enough stable keys for Batch 2 (#123, #164, #165) to attach observations without rewriting fleet state.
+Transcript format and metrics await the 24-hour pilot. No telemetry process is required to run the fleet.
+
+## 1. One local authority
+
+Add one shared Python module for fleet state operations. Give shell callers a thin CLI over it. Callers request
+operations such as assign, bind, resolve, end execution and update board ownership. Each operation validates its
+inputs and performs the whole read, check and write under the authority's lock. Use atomic replacement. Give
+retried assignments a caller-supplied request ID. Repeating a request returns the same result. Refuse changed
+arguments for the same ID. Keep existing merge-turn semantics and lock order. Put board state access behind
+this boundary. Keep GitHub reads and worktree operations outside the lock when they do not need it.
+
+Ship the local implementation only. Accept an absolute AOS_DIR shared by clones of one repository.
+Keep the existing default for a single checkout. Reject unsupported remote locations explicitly. Read the
+ignored pr-skills.local.env in the primary checkout's config directory for machine settings. Process environment
+wins, then local settings, then shared defaults. Use the same resolution in Python and shell. Keep process IDs,
+hooks, monitor files, temporary packages and caches local. Keep ownership, board cursors, handoffs, seat history
+and finished reports in fleet state. A local process check cannot establish liveness on another host.
+
+Persist a schema version, repository identity, fleet ID, primary machine alias and epoch (initially 1).
+Generate opaque IDs independent of hostnames. Machine setup registers a stable private machine ID and a unique
+public alias. Allow an explicit alias such as devops1. Otherwise generate one. Never fall back to the hostname.
+The director may move without moving the primary.
+
+Keep the heartbeat as the first line. Add this second line above the plan. Examples abbreviate IDs.
+
+```html
+<!-- aos fleet=f-8c41e7 primary=devops1 epoch=1 schema=1 -->
+```
+
+Preserve it on plan edits, heartbeats and rotation. Validate the repository and fleet against trusted local
+configuration and state. For an active managed board, refuse conflicting authority, duplicate active boards or
+missing identity before a mutation. Provide explicit bootstrap and legacy import paths. Allow standalone work
+when no board exists. A failed board read is not evidence of absence. Never derive a connection target from GitHub.
+
+Later, the same operation can run over SSH at the primary. Transfer or restore increments the epoch and must
+disable writes at the old authority. Rotation, skills upgrades and director changes leave the epoch alone.
+Defer SSH, remote enrollment, replication, artifact transport and the migration between hosts.
+
+## 2. Assignment and execution contract
+
+A seat is one logical assignment. An execution is one binding of that seat to a runtime. Use a globally unique
+opaque execution ID as the seat-session key for #164. A native session ID may be missing or shared. Keep the
+following private records. Field names describe the contract. Physical storage may use separate files.
+
+| Record | Required information |
+| --- | --- |
+| Fleet | Schema, repository, fleet ID, primary alias, epoch, machine registrations |
+| Seat | Seat ID, fleet ID, parent seat ID or null, skill, mode, lane or null, work scope, status, timestamps, exact legacy aliases |
+| Execution history per seat | Execution ID, machine ID, alias at start, harness, model, effort, installed skills tag, repository and worktree, start and end times, reason for ending |
+| Runtime binding per execution | Native session and subagent IDs where available, T3 environment, project and thread IDs when known |
+
+Keep issue and PR references as a set that can grow. A board number describes a routing context that can rotate.
+Keep past executions when a role moves machine or changes provider. Record missing evidence as unknown.
+A replacement assignment gets a new seat ID. A verified continuation closes the old execution and opens another
+on the same seat. Compaction, pagination and repeated loads of one execution do not add executions.
+Persist completed records independently of hook cleanup and thread settlement.
+
+Provide a versioned read operation by seat or execution, including parentage and history. Preserve unknown
+fields on update. Batch 2 can add separate tables or files keyed by fleet, seat and execution ID. Exercise
+that join with a fixture before release. No caller should depend on the private file layout. Keep T3 addresses,
+links, native session IDs and paths out of public protocol output.
+
+## 3. Loader and dispatch
+
+Keep the requested skill first. Emit it even on failed resolution.
+Emit one compact line with the seat, execution, skill, mode, lane and parent on every operational load.
+This puts the join keys in the transcript without dumping the registry. Separate assignment, binding and whoami
+from rendering instructions. The loader composes binding and rendering for a dispatched seat.
+
+```text
+aos-seats.py assign pr-coordinator --parent <director> --lane platform --board 6929 --request <id>
+aos-read-protocol.py pr-coordinator --seat <id>
+aos-seats.py whoami --seat <id>
+```
+
+- Parents assign before dispatch. Include the ID in every launch, down to review and security readers.
+  Inherit fleet and lane through the parent. Readers get an execution even if they share a parent's thread.
+  A role change within one thread uses a separate assignment. Keep the hook's process record separate.
+- A deliberate root start uses --new. Direct entry skills can prompt for missing scope before assignment.
+  Keep setup, diagnostics, preview and listing usable without a prior fleet seat. An omitted ID can recover
+  only a provably unique binding. A shared thread alone is insufficient. Invalid IDs never self-register.
+- Validate skill, fleet, assignment status, dispatch scope and known target binding. Refuse a conflicting
+  execution. Where the runtime lacks independent evidence, a valid swapped ID of the same role can evade
+  first-bind checks. Keep action-time ownership checks. Bind writes to the explicit seat and execution.
+- Resolve coordinator scope once. Fleet sweeps all PRs. Issue mode sweeps its PRs. Board mode registers and
+  takes its lane queue. Adoption takes one PR without registration or queue work. Render only applicable setup,
+  monitor, merge and reporting instructions. Preserve live directives, ownership and turn checks on wakes.
+  A live director receives standalone landing requests. Board discovery alone never assigns a lane.
+- Preserve the skill-first CLI for older launches. On ambiguous or missing identity give a recovery command.
+  Exit 0 on success, 1 on refusal and 2 on a broken read. No silent fallback to a different mode.
+
+## 4. Public protocol and human text
+
+```html
+<!-- @aos action=directive skill=pr-director agent=dir-ee2 lane=platform schema=1 -->
+
+Finish the current round.
+
+<!-- @aos-ignore -->dir-ee2 pr-director | opus:medium @devops1<!-- @aos-end -->
+```
+
+Keep action first. Agent is the stable seat ID. Include skill and lane when assigned. Preserve action fields
+such as head, ids, for and pr. Keep the target lane of a directive distinct from the director's own scope.
+Do not add a lane where its presence changes the action (for example a director's own stand-down).
+For PR actions, schema 1 adds lane from the seat record as attribution only. Keep rejecting a caller's
+--lane on PR actions. Test that adding lane cannot change a merge gate, claim, hold or verdict.
+Keep the release, model, effort and machine out of the action tag. Resolve new director and coordinator
+registrations privately by seat. Keep parsing historical thread references without echoing them publicly.
+
+Default AOS_SIGNATURE in pr-skills.env to "{AGENT_ID} {SKILL} | {MODEL}:{EFFORT} @{MACHINE}".
+Also allow LANE, HARNESS and VERSION. Empty disables the footer. Resolve MACHINE only to the public alias.
+Use literal substitution. Reject unknown fields, newlines and reserved markers. No shell evaluation.
+Define absent optional values as "-". The writer owns the footer.
+
+Strip exactly one complete generated footer at the end of a tagged comment before rendering model inputs.
+Do this per comment before joining, flattening or truncating text. Share the filter across board, issue and PR
+briefs, watch output and other comment readers. Preserve all other text, including quoted markers, malformed
+pairs and arbitrary issue bodies. Never hide protocol actions or evidence using a general ignore range.
+Legacy comments lose only the exact trailing signature that matches the raw tag. Test Markdown rendering,
+empty templates, CRLF, nested examples, missing end markers and a directive after a fake fence.
+
+## 5. Codex and Astra readiness (#163, #166, #167)
+
+Airship plans to resume mostly on Astra via Codex under T3. Treat Codex as the harness and Astra as
+a model selected by repository policy. Keep Claude working for the remaining seats. As of this draft the
+checked-in Airship policy still requests Claude for most roles. The local Codex CLI (0.177.3) lists hooks as
+enabled. This does not establish delivery inside T3 or in another checkout.
+
+### Required even with hooks off
+
+- Fix aos_runtime.py. v0.4.0 recognizes only CLAUDECODE and CLAUDE_CODE_SESSION_ID. This T3 Codex shell
+  exposes CODEX_SESSION_ID and CODEX_THREAD_ID with equal values. Record each independently when present.
+  Do not assume equality across versions. Keep the T3 thread separate. Test conflicting inherited markers,
+  explicit overrides, missing native IDs, CLI without T3, delegated tasks and shared-session readers.
+- Use the runtime resolver for loader registration, identity recovery, board watch diagnostics, reports and
+  t3-thread.py done. A prior session's report on the same thread cannot satisfy a new execution. Do not run
+  Claude transcript accounting on Codex data. Mark absent usage unknown. Use execution ID for disambiguation.
+- Render a Codex-aware T3 runbook. T3's compact section currently takes precedence over the Codex section.
+  Keep native compaction by default. No automatic /compact sends, Claude-specific thresholds or assumptions
+  about retained skill text. Render the correct dispatch, task completion and wait operations for this runtime.
+  Reuse a bound seat after compaction. Provide a short recovery read with seat, scope, handoff pointer, next
+  step and changed rules. Fall back to required reads if the binding, version or runbook changed. Do not
+  reprint the full runbook on every wake. Deduplicate unchanged setup notices per execution (#163).
+- During Airship adoption, refresh machine discovery. Check the actual Astra model ID, provider, allowed
+  efforts and policy picks on each participating machine. Preview each role including readers, council,
+  merger and fallback routes. Check the director's actual runtime separately. Flag any unintended Claude
+  use, missing model or substituted effort before launch. Keep exceptions explicit in Airship's policy.
+  Never make Astra a global default or infer it from a Codex marker.
+
+### Small opt-in hook adapter
+
+Use the [Codex hook reference](https://developers.openai.com/codex/hooks/) and the installed runtime's events.
+Extend the existing hook dispatcher with aos_hook_codex.py. Keep seat ownership and workflow checks in the
+loader and action scripts. Reuse the hook version selector. Only act on a verified fleet binding. The adapter
+must stay silent for unrelated sessions, missing bindings, unsupported payloads and preview runs.
+
+| Event | Initial behavior |
+| --- | --- |
+| SessionStart | Recover a known binding if available. Do not assign before the skill loads. |
+| PreCompact | Record a local boundary for the bound execution. Never veto native compaction. |
+| PostCompact | Mark recovery due once. Give a short handoff pointer if supported, else consume the marker at the next load. |
+
+Use the documented JSON contract per event. Keep hook work local and bounded. No network calls, full
+transcript scans, model turns, per-tool hooks or Stop continuations. Do not port Claude's context-size parser.
+When hooks are unavailable the same recovery command remains usable from the runbook. Document opt-in setup
+and hook trust for the actual host. Merge with existing configuration. Never silently enable hooks globally.
+
+### Acceptance before switching Airship
+
+1. Test with captured or synthetic Codex hook payloads. Include duplicate delivery, missing transcript path,
+   unrelated sessions, subagents and stale execution after restart. Claude hook tests must still pass.
+2. In a disposable consumer checkout, verify actual T3 event delivery on the intended Codex build in a primary
+   checkout and worktree. Check one compaction and resume, no second seat, no automatic continuation, one
+   recovery hint and no repeated full load. Record the event coverage. Leave unverified hooks disabled.
+3. Repeat with hooks off. Exercise a coordinator, a child and a review reader. Verify parentage, lane, model,
+   execution and per-session report checks. Compare bytes of loader output on first load, wake and recovery.
+   Count extra tool calls and wakes. Require zero added model turns for hooks. Keep transcript parsing and
+   fleet-wide performance tuning with the pilot (#165).
+
+## 6. Upgrade and resume on Airship
+
+Support mixed history and one writer version after cutover. No edits to historical comments. Existing public
+thread IDs remain in history. New posts omit them. Version the board and action schemas independently.
+
+1. While paused, inventory live sessions, pending work, monitors, child seats, old worktrees and merge turns.
+   Finish or safely stop in-flight writes. Record the last pilot measurement boundary and installed tag.
+   Save the old state and board header privately for recovery. Do not reset monitors or cursors as a shortcut.
+2. Run a read-only migration plan against the current and previous boards, open PRs and local state. The
+   Airship fixture needs #6929 plus #6912 for platform. Include director and lane claims, holds, targeted
+   releases, review owners, handoffs, pending directives, merge ownership and acknowledgements.
+3. Read unversioned composite tags as schema 0. Resolve exact legacy signatures through persisted aliases.
+   Reuse unique short IDs when safe. Never merge two identities solely by prefix. Report ambiguous continuity
+   for explicit resolution. Preserve unknown historical agents as distinct keys. Normalize both agent and for
+   in every comparison, including shell and jq consumers. Unknown ownership schemas stop with exit 2.
+4. Apply through the tagged update workflow. Import once under lock, checkpoint each phase, then publish the
+   validated header on the existing board. Retry after interruption without duplicating seats or losing pause.
+   Compare normalized ownership, pending directives, holds and turns before and after. Re-run plan for no drift.
+   Before new writes, rollback can restore the saved state, header and old writers. After new writes, keep
+   paused and repair forward. An old reader cannot safely consume all new actions.
+5. Cover #166 and the upgrade subset of #167. Write a handoff at a role-safe point. Stop owned watches.
+   Verify the outgoing execution can no longer act before transferring ownership. Never use a scheduled
+   fresh session as a restart. Settlement alone does not prove process exit. Document a verified manual
+   restart path. Do not assume T3 configuration changes reload hooks. Check on every wake, including server
+   restart. A stale execution cannot rearm or write. An ambiguous duplicate blocks takeover and alerts the
+   owner directly with a recovery step. Keep diagnostic IDs private.
+6. Verify the installed version, hooks and routing in each participating checkout. Confirm exactly one active
+   execution per continuing assignment and one intended monitor per scope. Test a nested dispatch and
+   read back its lane by execution ID. Keep paused until the owner resumes. No automatic restart of Airship.
+
+## Delivery and acceptance
+
+Land in order. Keep new writes disabled until readers, migration and the restart procedure are ready.
+
+1. State boundary, machine setup, assignment and execution records. Test concurrent binds, retries,
+   independent clones, subagents sharing a session, missing runtime IDs and provider changes.
+2. Dual readers and shadow migration. Replay a sanitized two-board fixture and mixed PR history. Include
+   conflicting short IDs, targeted releases, interrupted import, rotation and state mismatch.
+3. Dispatch, loader, Codex runtime and opt-in adapter, tags and fenced output. Test all four coordinator modes and every dispatch edge.
+   Verify no model-facing footer and no private identifiers in newly generated public metadata.
+4. Exercise the paused cutover on a disposable fixture and verify duplicate wake handling. Test each behavior
+   through real scripts with fakes. Run repository lint and the brokered suite. Document breaking changes,
+   interfaces, fixes and migration actions in the release notes. Validate Airship separately before resume.
+
+Keep #163 as live measurement. Defer the full handoff skill (#167), general compaction tuning (#146, #116),
+platform port (#153), remaining board reporting work (#141), event delivery (#104), watcher and switch
+(#105, #106), commit and landing capture (#164), telemetry integration (#165) and Batch 2 policies (#123).
+If the cutover rehearsal fails, keep Airship paused or use a verified v0.4.0 recovery path with owner approval. Do not race the
+quota reset with a partial writer upgrade.
