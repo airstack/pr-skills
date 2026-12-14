@@ -107,7 +107,7 @@ older than the decision needs (the watch can be silent a long time), run `board.
    - **Pause:** write your session report (pr-session-report, with `references/session-report.md`), write
      `paused: yes`, stop the watch (`OP|background`), disable the dead-man's switch.
    - **Resume work:** verify routing and the binding (Resume steps 1–4). Only on the owner's explicit resume,
-     clear the pause, enable one switch and arm one watch. Do not run a second Resume loop.
+     follow Resume steps 5–7 once. Do not start another Resume loop.
 4. Answer in one short paragraph. Set `owner-seen:` to this message's position.
 
 Make every decision you can yourself, under **Director decisions**. An owner comment is a ruling only when
@@ -123,9 +123,11 @@ the owner says so.
    (#140). With no `|unverified`: tell the owner which sessions share the thread, and stop here: arm nothing until
    one remains. With `|unverified`: tell the owner, and go on. Then write `session:` = your session id in the
    state file.
-5. If paused, stop and tell the owner unless they explicitly resume now. On resume write `paused: no`.
-   Handle outstanding owner messages once. Do not replay orders superseded by the handoff.
-6. Enable the existing switch once. If missing, follow `references/seats.md`, "The dead-man's switch".
+5. Act once on each owner message the Plan does not quote yet (Owner message). Skip superseded orders.
+   If paused, stop and tell the owner unless they explicitly resume now. On that transition write
+   `paused: no` and wake continuing lanes (`references/seats.md`, "Resume lanes").
+6. Missing switch or a `Board tick` still on? Run "The dead-man's switch" steps 1–3 in `references/seats.md`.
+   Enable one switch.
 7. Arm the watch with `--takeover` (`references/seats.md`), ask a `summary` reader for Settled threads
    (`references/wake.md`), then a Wake.
 

@@ -37,7 +37,7 @@ print acts newer than the seat's last `board.py ack`, ending `MARK|<id>`. Ack
 that id as the tick's last step. The watch never acks. Both start with
 `TIME|<UTC time>`: the tick's time (#103).
 
-An imported lane with queued orders from before the cutover gets `RECONCILE` rows and a `REVIEW-MARK`
+An imported lane with queued orders from before the cutover gets up to ten `RECONCILE` rows per read and a `REVIEW-MARK`
 instead of executable orders and a queue. Preserve the cursor until the director confirms each disposition.
 Carry unresolved work forward explicitly. Ack the review mark only then and read again.
 

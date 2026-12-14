@@ -1734,6 +1734,29 @@ def test_imported_lane_reconciles_before_new_work(world):
     assert lines(p,"MARK")==["MARK|4"] and "  new\n" in p.stdout and not lines(p,"RECONCILE")
 
 
+@pytest.mark.parametrize("ended", ["then", None, "2026-11-14T00:00:00"])
+def test_imported_lane_invalid_cutoff(world, ended):
+    env = migrated_lane(world)
+    path = world.home / "fleet.json"
+    data = json.loads(path.read_text())
+    data["seats"]["lane-a"]["executions"][0]["ended"] = ended
+    path.write_text(json.dumps(data))
+    p = world.run("inbox", "--lane", "a", env=env)
+    assert p.returncode == 2 and lines(p, "INSTRUMENT") and "invalid upgrade timestamp" in p.stdout
+    assert "Traceback" not in p.stderr and "MARK|" not in p.stdout
+
+
+def test_imported_lane_review_batches(world):
+    rotated(world)
+    env = migrated_lane(world)
+    world.data["comments"] = {"500": [], "501": [act(i, "directive", "old", lane="a", at=NOW) for i in range(1, 12)]}
+    for start, end in [(1, 10), (11, 11)]:
+        p = world.run("inbox", "--lane", "a", env=env)
+        assert [int(row.split("|")[1]) for row in lines(p, "RECONCILE")] == list(range(start, end + 1))
+        assert lines(p, "REVIEW-MARK") == [f"REVIEW-MARK|{end}"]
+        assert world.run("ack", str(end), "--lane", "a", env=env).returncode == 0
+
+
 def test_pause_blocks_rearming_and_inbox(world):
     env = migrated_lane(world)
     state = world.home/"fleet/director.md"

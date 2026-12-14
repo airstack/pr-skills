@@ -17,7 +17,9 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
      .agents/skills/pr-protocol/scripts/pr-sweep.sh --poll 300 --label lane:<x>
    ```
 
-   On a paused or duplicate receiver refusal, stop and alert the owner. Do not retry or rearm.
+   On a paused or duplicate receiver refusal, stop and alert the owner. Do not retry.
+   After a pause, wait for the director's resume message. Verify the binding and sole receiver again,
+   reconcile the inbox and arm one monitor. Never rearm with a duplicate receiver.
    Run it with `OP|background`. On `WATCH-END|rearm`, arm it again as that section says.
 
 3. Your handoff: SKILL.md, "Handoff" (board mode).

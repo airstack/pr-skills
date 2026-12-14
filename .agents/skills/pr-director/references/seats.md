@@ -53,6 +53,12 @@ AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL=pr-director $S/board.py
 - To stop it: stop its background task (`OP|background`), or `board.py watch --takeover` and then stop it.
 - It never acks.
 
+## Resume lanes
+
+After owner resume (#166), verify each continuing receiver and its original seat. Leave stood-down lanes parked.
+Message each coordinator to resume, reconcile the inbox and arm one monitor. Re-brief a stopped lane on the
+same assignment. Check for acknowledgment. Stop on duplicate or ambiguous delivery.
+
 ## The dead-man's switch
 
 One scheduled task checks that the watch still runs (`OP|schedule`):

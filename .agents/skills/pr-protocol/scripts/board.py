@@ -569,7 +569,15 @@ def imported_cutoff(lane):
     if seat.get("lane") != lane:
         raise aos_state.Refused("inbox requires the assigned lane")
     prior = seat["executions"][0]
-    return parse_iso(prior["ended"]) if prior.get("reason") == "upgrade" else None
+    if prior.get("reason") != "upgrade":
+        return None
+    ended = prior.get("ended")
+    try:
+        if isinstance(ended, str) and (cutoff := parse_iso(ended)).tzinfo is not None:
+            return cutoff
+    except ValueError:
+        pass
+    raise Instrument("invalid upgrade timestamp in fleet.json. Verify the pause time and UTC offset before ack")
 
 
 def cmd_inbox(args) -> int:
@@ -608,10 +616,10 @@ def cmd_inbox(args) -> int:
         # Acknowledge only a contiguous prefix. Never skip a newer instruction, even across rotation.
         through = max((a["id"] for a in pending if parse_iso(a["at"]) <= cutoff), default=0)
         if through:
-            for a in pending:
-                if a["id"] <= through:
-                    print_act("RECONCILE", a, len(a["lines"]))
-            print(f"REVIEW-MARK|{through}")
+            batch = [a for a in pending[:10] if a["id"] <= through]
+            for a in batch:
+                print_act("RECONCILE", a, len(a["lines"]))
+            print(f"REVIEW-MARK|{batch[-1]['id']}")
             return 0
     for a in pending:
         print_act("DIRECTIVE", a)
