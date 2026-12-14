@@ -6,7 +6,8 @@ import sys
 from pathlib import Path
 
 HERE=Path(__file__).resolve().parents[1]
-S=HERE.parents[1]/".agents/skills/pr-protocol/scripts"
+ROOT=next(p for p in HERE.parents if (p/"pr-skills.json").is_file())
+S=ROOT/json.loads((ROOT/"pr-skills.json").read_text())["skills"]/"pr-protocol/scripts"
 
 
 @pytest.fixture(autouse=True)

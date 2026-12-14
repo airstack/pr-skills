@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from test_aos_skills_update import git, write
 
-ROOT = Path(__file__).resolve().parents[4]
+ROOT = next((p for p in Path(__file__).resolve().parents if (p / "pr-skills.json").is_file()), Path(__file__).parent)
 SCRIPT = ROOT / ".github" / "scripts" / "release-notes.sh"
 pytestmark = pytest.mark.skipif(not SCRIPT.is_file(), reason="upstream only: no .github/scripts/release-notes.sh")
 

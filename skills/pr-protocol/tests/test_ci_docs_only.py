@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[4]
+ROOT = next((p for p in Path(__file__).resolve().parents if (p / "pr-skills.json").is_file()), Path(__file__).parent)
 SCRIPT = ROOT / ".github" / "scripts" / "ci-docs-only.sh"
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 pytestmark = pytest.mark.skipif(not SCRIPT.is_file(), reason="upstream only: no .github/scripts/ci-docs-only.sh")

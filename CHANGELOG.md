@@ -6,7 +6,15 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 
 ## v0.6.0 — unreleased
 
+### Breaking
+
+- Upstream skills move to `skills/`. The v0.5.x updater stops at the v0.6.0 transition. Use the target
+  tag’s installer once. Consumer paths, lock keys and fleet state stay unchanged (#88, #168).
+
 ### Interface
+
+- The updater reads schema 1 `pr-skills.json` at each tag from v0.6.0. Resolve a checkout directory
+  with `python3 scripts/layout.py skills` or `python3 scripts/layout.py migrations` (#88).
 
 - Export `AOS_TELEMETRY=shadow` to observe execution starts, ends, verified tags and confirmed merges in
   the private fleet outbox. Delivery and board cursors do not change (#104).

@@ -5,14 +5,14 @@ implement, review and merge. Other repos install the skills; this repo does not 
 
 ## Install the skills into another repo
 
-Follow `.agents/skills/pr-protocol/references/install.md`. The short form is in `README.md`. Install and update
-only from a `v*` tag, never from `main`. The update tool copies only `.agents/skills/`. This file does not go to
+Follow `skills/pr-protocol/references/install.md`. The short form is in `README.md`. Install and update
+only from a `v*` tag, never from `main`. The updater maps the tagged skills tree to consumer `.agents/skills/`. This file does not go to
 the target repo, and the `AGENTS.md` the skills cite (`{{AOS_DOC_AGENTS}}`) is the target repo's own.
 
 ## Develop in this repo
 
-- **Layout.** `.agents/skills/pr-protocol/` holds the shared scripts, references and role tests. Upstream-only transitions and their tests live in migrations/. Each
-  other `.agents/skills/pr-*/` is one role's skill.
+- **Layout.** Read `pr-skills.json` for the skills and migrations roots. Reserve upstream `.agents/skills/` for development skills. `skills/pr-protocol/` holds the shared scripts, references and role tests. Upstream-only transitions and their tests live in migrations/. Each
+  other `skills/pr-*/` is one role's skill.
 - **Do not run the fleet here.** This repo has no `.aos-pr-skills/` directory, no policy docs and no fleet labels.
   Do not run `pr-work-on-issue`, the board, or `pr-merge-land.sh` against this repo. Fix bugs as ordinary code
   changes on a branch.
@@ -20,7 +20,7 @@ the target repo, and the `AGENTS.md` the skills cite (`{{AOS_DOC_AGENTS}}`) is t
   box's load. The dev box is shared: parallel `-n auto` runs from agents overload it.
   - `scripts/test.sh test`: the full suite, as CI runs it. It is heavy: run it once, when the change is done.
   - `scripts/test.sh test-file <path>... [pytest args]`: one or more test files or dirs, paths from the repo root.
-    For example `scripts/test.sh test-file .agents/skills/pr-protocol/tests/test_board.py -k watch`.
+    For example `scripts/test.sh test-file skills/pr-protocol/tests/test_board.py -k watch`.
   - **Exit 75** means busy: nothing ran. Do other work, then try again later (the message says when).
   - **Exit 76** means advised against: nothing ran. Read the advice it prints. It usually names an earlier pass of
     the same code, or tells you to run only the files your change touches.
@@ -28,7 +28,7 @@ the target repo, and the `AGENTS.md` the skills cite (`{{AOS_DOC_AGENTS}}`) is t
   - Any other code is pytest's own: 0 passed.
   - `scripts/test.sh` runs the direct command by itself when `test-broker` is not on the `PATH`, or when `CI` or
     `TEST_BROKER_OFF` is set. CI runs the direct command (`.github/workflows/ci.yml`):
-    `uv run --no-project --python 3.13 --with pytest --with pytest-xdist python -m pytest -q -n auto -p no:cacheprovider -m "not consumer" .agents/skills/pr-*/tests migrations/*/tests`.
+    `uv run --no-project --python 3.13 --with pytest --with pytest-xdist python -m pytest -q -n auto -p no:cacheprovider -m "not consumer" skills/pr-*/tests migrations/*/tests`.
     Run it by hand only when the broker is down.
   - `.test-broker.json` has two suites. `test` (heavy) runs on an ssh host (devops2) through test-broker, not on the
     dev box: one remote shard of 2 units (4 CPUs) runs `.test-broker/remote.sh`, which checks out the commit there
@@ -37,7 +37,7 @@ the target repo, and the `AGENTS.md` the skills cite (`{{AOS_DOC_AGENTS}}`) is t
     `-n auto` for a run here. Add each new `pr-*/tests` or `migrations/*/tests` directory to the shard's args.
     `tests/test_test_broker.py` checks the config, the shard's dirs, remote.sh and the wrapper.
   - Tests marked `consumer` check a target repo's docs, so they are skipped here.
-- **Lint:** `uvx ruff check .agents migrations && uvx ruff format --check .agents migrations` (`ruff.toml`: 120 columns, quotes kept).
+- **Lint:** `uvx ruff check skills migrations && uvx ruff format --check skills migrations` (`ruff.toml`: 120 columns, quotes kept).
 - **Every behavior change gets a test** that fails without the change. Script tests drive the real script with
   fakes for `gh` and its helpers (for example `tests/merge_land_harness.py`). Extend those fakes; do not mock
   inside the script.
@@ -57,7 +57,7 @@ the target repo, and the `AGENTS.md` the skills cite (`{{AOS_DOC_AGENTS}}`) is t
   > (`AOS_DOC_ISSUE_TRACKER` → `issue-tracker.md`). One exception: `AOS_DOC_AGENTS` defaults to `AGENTS.md`.
 - **Doc style:** short sentences, one idea each, close to ASD-STE100. Name the issue a rule comes from (`#38`).
 - **Keep docs and code in step.** A change to a script's output line or flag updates every doc that cites it
-  (`grep -rn` the line across `.agents`).
+  (`grep -rn` the line across `skills`).
 
 ## Release
 

@@ -24,5 +24,5 @@ Which suite to run: {{AOS_DOC_TESTING}}, "Which command".
 3. A section name after a whole-file token stays literal: `{{AOS_DOC_TESTING}}, "Which command"`.
 4. A key that the skills follow with a section name is a file key: its value must name a file. A key that the
    skills never follow with a section is a section key: its value may name one.
-5. A new key goes in `.agents/skills/pr-protocol/scripts/aos_tokens.py` (`KEYS`), in the two tables of
-   `.agents/skills/pr-protocol/references/install.md`, and gets a template in `references/templates/`.
+5. A new key goes in `skills/pr-protocol/scripts/aos_tokens.py` (`KEYS`), in the two tables of
+   `skills/pr-protocol/references/install.md`, and gets a template in `references/templates/`.

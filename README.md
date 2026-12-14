@@ -6,25 +6,32 @@ Claude Code and Codex, and with T3 Code for multi-thread fleets.
 
 ## What is here
 
-- `.agents/skills/pr-protocol/`: the shared protocol, scripts and references.
-- `.agents/skills/pr-*/`: one skill per role (director, coordinator,
+- `skills/pr-protocol/`: the shared protocol, scripts and references.
+- `skills/pr-*/`: one skill per role (director, coordinator,
   implementer, review owner, reviewer, merger, and more).
+- `.agents/skills/` is reserved for development skills in this checkout. These never ship.
+- [pr-skills.json](pr-skills.json) names the distribution and migration directories. Read the file
+  from the target tag. Use `python3 scripts/layout.py migrations` to find its upgrade index.
 
 ## Install
 
-Follow `.agents/skills/pr-protocol/references/install.md`, "Install the
+Follow `skills/pr-protocol/references/install.md`, "Install the
 skills". In short, from your repo's root:
 
 ```sh
 git clone -q --depth 1 --branch <tag> https://github.com/airstack/pr-skills.git /tmp/pr-skills
-uv run --script /tmp/pr-skills/.agents/skills/pr-protocol/scripts/aos-skills-update.py run <tag>
+skills=$(python3 /tmp/pr-skills/scripts/layout.py skills)
+uv run --script "$skills/pr-protocol/scripts/aos-skills-update.py" run <tag>
 ```
 
 `run` installs the skills, writes the lock and leaves fleet initialization to the operator. Then
 write `.aos-pr-skills/config/pr-skills.env` and the docs the skills cite
-(same file). All pr-skills files sit under `.aos-pr-skills/`.
+(same file). Consumer skills live under `.agents/skills/`. Configuration and state live under `.aos-pr-skills/`.
 
 ## Update
+
+**Coming from v0.5.x?** Follow the [one-time installer upgrade](migrations/v0.6.0/README.md).
+Use the installed commands below once on v0.6.0 or later.
 
 ```sh
 .agents/skills/pr-protocol/scripts/aos-skills-update.py plan   # what an update to the newest tag means; writes nothing

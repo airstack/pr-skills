@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -132,6 +133,9 @@ def test_no_cite_uses_a_retired_form():
 
 
 def test_the_skills_live_in_agents_skills_and_claude_skills_links_there():
+    if not _installed() and (REPO / "pr-skills.json").is_file():
+        assert SKILLS == REPO / json.loads((REPO / "pr-skills.json").read_text())["skills"]
+        return
     assert SKILLS == REPO / ".agents" / "skills", f"copy the skills to .agents/skills/, not {SKILLS}"
     claude = REPO / ".claude" / "skills"
     if claude.exists() or claude.is_symlink():

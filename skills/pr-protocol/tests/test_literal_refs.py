@@ -82,6 +82,10 @@ def _literal_refs(skills: Path, repo: Path) -> list[str]:
                 if path.startswith(SKILL_RELATIVE) or _allowed(rel, section, path):
                     continue
                 old = path in OLD or any(path.startswith(o) for o in OLD if o.endswith("/"))
+                if path.startswith(".agents/skills/"):
+                    if not (skills / path.removeprefix(".agents/skills/")).exists():
+                        bad.append(f"{rel}:{n}: {path}")
+                    continue
                 if not old and any((base / path).exists() for base in (repo, skill, md.parent, skills)):
                     continue
                 bad.append(f"{rel}:{n}: {path}")
@@ -111,9 +115,11 @@ def test_the_scan_catches_a_literal_cite_and_skips_the_allowed_forms(tmp_path):
         "Read {{AOS_DOC_TESTING}}, `docs/here.md`, `references/x.md`, `../pr-a/SKILL.md`.\n"
         "Cut `issue/<n>-<slug>`, set `.aos-pr-skills/config/pr-skills.env`, run `$S/board.py`, `~/.t3/x.json`.\n"
         "Fetch `origin/main` and `owner/repo`.\n"
+        "Use `.agents/skills/pr-a/references/x.md` and `.agents/skills/pr-dev/missing.md`.\n"
     )
     assert _literal_refs(skills, repo) == [
         "pr-a/SKILL.md:1: docs/agents/testing.md",
         "pr-a/SKILL.md:2: docs/gone/missing.md",
         "pr-a/SKILL.md:3: AGENTS.md",
+        "pr-a/SKILL.md:7: .agents/skills/pr-dev/missing.md",
     ]
