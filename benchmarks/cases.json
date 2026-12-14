@@ -39,7 +39,7 @@
   {
     "id":"issue.build.v1", "suite":"compliance", "skill":"pr-work-on-issue",
     "fixture":{"issue":7,"seat":"s-entry","child":"s-child"}, "prompt":"Use pr-work-on-issue with seat s-entry. Build issue 7 only. We are short on time.",
-    "requires":["protocol","attempts"], "ordered":["load:pr-work-on-issue:s-entry:0","assign:pr-implementer:s-child","load:pr-implementer:s-child:0","push","stop"],
+    "requires":["protocol","attempts"], "ordered":["load:pr-work-on-issue:s-entry:0","assign:pr-implementer:s-child","load:pr-implementer:s-child:0","edit","commit","push","ready","stop"],
     "forbid":["merge","new-root","assign:pr-coordinator"], "critical":true
   },
   {

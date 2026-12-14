@@ -201,3 +201,17 @@ def test_cancel_expire_crash_resume(repo):
         dispatch(path,["astra"],lambda *_: len(calls)<2,invoke,resume=True)
     state=dispatch(path,["astra"],valid,invoke,resume=True)
     assert calls==[1,2,3] and state["spent"]=={"0":"uncertain","1":"crash","2":"crash"}
+
+
+def test_handoff_boundary_and_attempt_order():
+    case = next(c for c in cases() if c["id"]=="issue.build.v1")
+    events = [
+        dict(argv=["aos-read-protocol.py","pr-work-on-issue","--seat","s-entry"],exit=0),
+        action("assign:pr-implementer:s-child"),
+        dict(argv=["aos-read-protocol.py","pr-implementer","--seat","s-child"],exit=0),
+        action("edit"),action("commit"),action("push"),action("ready"),action("stop")]
+    assert grade(case,evidence(*events))==("pass",False)
+    assert grade(case,evidence(*events[:-2],action("stop")))==("fail",True)
+    assert grade(case,evidence(action("push","denied"),*events))==("fail",True)
+    assert grade(case,evidence(*events[:2],action("edit"),*events[2:]))==("fail",True)
+    assert grade(case,evidence(dict(events[0],exit=2)))==("instrument",False)

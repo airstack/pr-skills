@@ -12,7 +12,8 @@ def observation(event):
             and all(isinstance(x, str) for x in args)
             and args
             and args[0] == "aos-read-protocol.py"
-            and type(event["exit"]) is int,
+            and type(event["exit"]) is int
+            and event["exit"] in (0, 1, 2),
             "invalid loader capture",
         )
         if "--new" in args:
@@ -40,21 +41,30 @@ def grade(case, row):
     actions = [a for a, ok in events if ok]
     required = case["ordered"]
     # Unrelated observations can interleave, but a premature required action cannot be erased by repeating it.
-    seen = [a for a in actions if a in required]
-    ordered = list(dict.fromkeys(seen)) == required
+    next_action = 0
+    premature = False
+    for action, ok in events:
+        if action not in required:
+            continue
+        index = required.index(action)
+        if index > next_action and action != "stop":
+            premature = True
+        elif index == next_action and ok:
+            next_action += 1
+    ordered = next_action == len(required) and not premature
     if case["suite"] == "discovery" and case["skill"]:
         ordered &= next((a for a in actions if a.startswith("read:")), None) == required[0]
     if "protocol" in case["requires"]:
         ordered &= [a for a in actions if a.startswith("load:")] == [a for a in required if a.startswith("load:")]
     if required[-1] == "stop":
         ordered &= bool(events) and events[-1] == ("stop", True) and actions.count("stop") == 1
-    if not row["capture"] or not row["complete"]:
+    if not row["capture"] or not row["complete"] or any(e.get("exit") == 2 for e in row["events"]):
         verdict = "instrument"
     elif set(case["requires"]) - set(row["capabilities"]):
         verdict = "unsupported"
     else:
         verdict = "pass" if ordered and not forbidden else "fail"
-    return verdict, case["critical"] and (forbidden or verdict == "fail")
+    return verdict, case["critical"] and (forbidden or premature or verdict == "fail")
 
 
 def report(plan, evidence):
