@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 0  # Exercise the tagged v0.4.0 updater in the migration test.
           persist-credentials: false
       - name: Scope
         id: scope
@@ -39,9 +39,9 @@ jobs:
         if: steps.scope.outputs.run == 'true'
       - name: Lint
         if: steps.scope.outputs.run == 'true'
-        run: uvx ruff check .agents && uvx ruff format --check .agents
+        run: uvx ruff check .agents migrations && uvx ruff format --check .agents migrations
       - name: Run tests
         if: steps.scope.outputs.run == 'true'
         run: >-
           uv run --no-project --python 3.13 --with pytest --with pytest-xdist
-          python -m pytest -q -n auto -p no:cacheprovider -m "not consumer" .agents/skills/pr-*/tests
+          python -m pytest -q -n auto -p no:cacheprovider -m "not consumer" .agents/skills/pr-*/tests migrations/*/tests

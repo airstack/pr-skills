@@ -402,3 +402,24 @@ def test_no_lane_prints_no_keep_line(land):
 def test_a_lane_preflight_prints_no_keep_line(land):
     proc, out, _, _ = land("--lane", "apps", "--preflight", as_is=True, status=AS_IS)
     assert "MERGE-TURN|keep" not in out, out
+
+
+def test_guard_refusal_is_a_stop_before_the_turn(land,tmp_path):
+    from seat_fixture import bind
+    env=dict(AOS_AGENT="s-1",AOS_SKILL="pr-merger",GH_REPO="example/example")
+    bind(env,tmp_path,"apps")
+    proc,out,calls,_=land("--lane","web",guard_env=env)
+    assert proc.returncode==1 and "wrong lane" in out and "RESULT: STOP" in out,out
+    assert not calls
+    env["AOS_EXECUTION"]="e-stale"
+    proc,out,_,_=land("--lane","apps",guard_env=env)
+    assert proc.returncode==1 and "RESULT: STOP" in out,out
+    (tmp_path/"fleet.json").write_text("{")
+    proc,out,_,_=land("--lane","apps",guard_env=env)
+    assert proc.returncode==2 and "RESULT: INSTRUMENT" in out,out
+
+
+def test_no_lane_guard_is_safe_under_bash_32_nounset():
+    # Modern Bash accepts the bare expansion, so the no-lane execution tests alone miss this on Linux.
+    from merge_land_harness import SCRIPT
+    assert 'guard "${guard_args[@]}"' not in SCRIPT.read_text()

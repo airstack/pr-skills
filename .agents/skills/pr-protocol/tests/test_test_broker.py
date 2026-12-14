@@ -46,6 +46,7 @@ def test_the_full_suite_runs_on_remote_shards_that_cover_every_skill_test_dir_on
         assert 1 <= shard["units"] <= 4 and shard["args"][0] == "pytest"
         paths += shard["args"][1:]
     dirs = sorted(str(d.relative_to(ROOT)) for d in ROOT.glob(".agents/skills/pr-*/tests") if d.is_dir())
+    dirs += sorted(str(d.relative_to(ROOT)) for d in ROOT.glob("migrations/*/tests"))
     assert dirs and sorted(paths) == dirs  # each dir once: no dir left out, none run twice
 
 

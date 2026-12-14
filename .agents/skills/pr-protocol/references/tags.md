@@ -7,21 +7,25 @@ action table and the rules that stop a merge are in `SKILL.md`.
 
 - `action`: one per comment.
 - `skill`: the skill that wrote it (a coordinator releasing a dead reviewer posts from its own skill).
-- `agent`: the full signature.
+- `agent`: the canonical seat ID in v2.
 - `head`: on `verdict`, `finding`, `finding-ack`, `hold-clear`, `signoff`, `round-start`. A `head` that is not the PR
   head is stale.
 - `ids`: `finding-ack` only. REST numeric comment or review ids, comma-joined, never list positions.
-- `for`: optional, on `review-release`, `hold-clear`, `issue-claim` only: the signature whose claim or hold it
+- `for`: optional, on `review-release`, `hold-clear`, `issue-claim` only: the seat ID or historical owner key whose claim or hold it
   cancels (on `issue-claim`, the seat it takes over from).
 - `pr`: `issue-claim` only, required: the open PR that holds the issue.
 - `lane`: board acts only (`references/active-board.md`).
 
-A format break adds `v=2`. No `v` means version 1.
+Write `v=2`. No `v` means version 1 (legacy composite signatures). The reader normalizes both (#168).
+`seat-lane` is optional public attribution on PR actions. It never changes a gate. Only board actions use `lane`.
+A `hist-` key can be a target only. Never omit `--for` to work around a failed lookup.
 
 ## How readers match a tag
 
 One anchored pattern: `^[ \t]*<!-- @aos action=\S+ .* -->`. A tag in mid-sentence is prose. `aos-tag.sh` appends the
-signature as the last visible line. It strips a copy only from the end of the body.
+signature as the last visible line. Readers remove the generated footer at the end. A malformed owner causes a warning and the reader skips
+that action. An unknown version or a missing cutover mapping stops the read. Restore the verified mapping
+before recovery. Never guess from the short ID (#168).
 
 ## Claims and holds
 
@@ -66,5 +70,5 @@ A `reopen` cancels the standing signoff and removes `ci-signoff` where present. 
 
 Fragments, not live tags:
 
-- Claim: `action=review-claim skill=pr-review-owner agent=rev-b42[pr-review-owner|opus:medium]@jmac23-3`
-- Coordinator release for a dead owner: `action=review-release skill=pr-coordinator agent=<coordinator signature> for=rev-b42[pr-review-owner|opus:medium]@jmac23-3`
+- Claim: `action=review-claim skill=pr-review-owner agent=s-b42 v=2`
+- Coordinator release for a dead owner: `action=review-release skill=pr-coordinator agent=s-abc for=s-b42 v=2`

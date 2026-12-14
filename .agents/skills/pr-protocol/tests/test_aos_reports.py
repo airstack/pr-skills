@@ -56,9 +56,9 @@ def test_required_reads_the_role_from_the_identity_record_under_t3(env, tmp_path
     # #103: a read. With nothing exported under T3, this session's identity record names the role.
     seat = {"T3CODE_THREAD_ID": "thr-1", "AOS_RUNTIME": "claude", "CLAUDE_CODE_SESSION_ID": "sess-1"}
     assert env("required", **seat).returncode == 1
-    seats = SCRIPT.parent / "aos_seats.py"
-    subprocess.run([sys.executable, str(seats), "identity", "set", "c1[pr-coordinator|m:e]@b", "pr-coordinator"],
-                   check=True, env={**os.environ, **seat, "AOS_SEATS_DIR": str(tmp_path / "seats")})
+    from seat_fixture import claude
+    seat["AOS_DIR"]=str(tmp_path)
+    claude(tmp_path,"thr-1","sess-1")
     assert env("required", **seat).returncode == 0
     assert env("required", **{**seat, "CLAUDE_CODE_SESSION_ID": "sess-2"}).returncode == 1  # another session's
     assert env("required").returncode == 1  # no T3: no record is read
@@ -111,3 +111,16 @@ def test_has_never_counts_the_untouched_skeleton(env):
 def test_a_bad_since_is_usage_not_no(env):
     r = env("list", "--since", "yesterday")
     assert r.returncode == 2 and "--since" in r.stderr
+
+
+def test_execution_disambiguates_shared_native_session(env):
+    path=Path(env("new","--role","pr-coordinator",AOS_EXECUTION="e-one",CODEX_SESSION_ID="shared").stdout.strip())
+    path.write_text(path.read_text().replace("## Summary\n","## Summary\nok\n").replace("## Biting\n","## Biting\n- [x] y\n"))
+    assert env("has","--execution","e-one").returncode==0
+    assert env("has","--execution","e-two","--session","shared").returncode==1
+    assert "usage: unknown" in path.read_text()
+
+
+def test_execution_is_not_a_path(env):
+    r=env("new","--role","pr-director",AOS_EXECUTION="../../escape")
+    assert r.returncode==1 and "invalid report identifier" in r.stdout

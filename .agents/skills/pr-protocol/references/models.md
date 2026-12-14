@@ -15,7 +15,7 @@ result: fix the brief first.
 `security-lead`, `security-slice`, `council`, `reader`, `merger`, `ruler`, `director`, `work-on-issue`. Add `--pr <n>`
 when the agent works on one PR. Run `pick` with
 `AOS_AGENT` and `AOS_SKILL` exported, or under T3 with them recorded (SKILL.md, "Script lines", "Identity"): it reads
-your own model from your signature (#91). The repo's policy is
+your own model from your active execution (#91). The repo's policy is
 `.aos-pr-skills/config/config.json` (`/pr-setup`); what this machine can run is `config.local.json`
 (`/pr-setup-machine`).
 
@@ -33,7 +33,7 @@ for your harness with no T3 option but `effort`.
 
 - `kind=seat` or `kind=read` says which runbook section starts it: a seat or a read.
 - `pick` exits 0 in every state. Exit 2 is a usage error: fix the command. Never retry `pick` to get another answer.
-- Name the model and effort in the brief, and mint the seat's signature with them.
+- Name the model and effort in the brief, and record them on the assignment.
 - `aos-models.py explain <role>` shows why: the routes found, the routes dropped, avoids and approvals. Use it to
   answer the owner, never to choose.
 
@@ -64,7 +64,7 @@ aos-models.py pick <role> [--pr N] --use model=<id>,effort=<e>,harness=<h> --why
 - Every `pick` appends to the pick log, `<state>/models/picks.jsonl`: `kind=policy`, `fallback`, `approval` or
   `deviation`. A fallback (`need: first` took a later model) is not a deviation. The digest and pr-report show the
   deviations.
-- Your lane: `aos_seats.py identity set … --lane <x>`, or `AOS_LANE`. Your signature: the identity record or
+- Your lane: `aos_seats.py whoami --seat <id>`, or `AOS_LANE`. Your seat ID: the active binding or
   `AOS_AGENT`. With none, `--source seat` is refused.
 
 ## Notes

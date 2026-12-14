@@ -79,6 +79,7 @@ import argparse
 import fcntl
 import json
 import os
+import aos_runtime
 import shutil
 import signal
 import subprocess
@@ -394,7 +395,7 @@ def watch(
         json.dumps(
             {
                 "pid": os.getpid(),
-                "session": os.environ.get("CLAUDE_CODE_SESSION_ID", "none"),
+                "session": aos_runtime.session_id() or "none",
                 "thread": thread or "none",
                 "started": iso(now()),
             }
@@ -422,6 +423,9 @@ def _loop(args, collect, beat, thread: str) -> int:
     pending: tuple[list[str], list[str], list[str]] | None = None
 
     while True:
+        from board_core import guard
+
+        guard()
         polls += 1
         if baseline is not None and _rebase_asked(based_at):
             # Mark the request seen now, so a failed reading below cannot

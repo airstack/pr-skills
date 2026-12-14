@@ -28,19 +28,6 @@ else
   out="$dir/brief.md"
 fi
 
-gh issue view "$n" --json number,title,state,labels,body,comments \
-  --template '# Issue #{{.number}}: {{.title}} ({{.state}})
-labels: {{range .labels}}{{.name}} {{end}}
-
-## Body
-
-{{.body}}
-
-## Comments ({{len .comments}})
-{{range .comments}}
---- {{.author.login}} ---
-{{.body}}
-{{end}}' > "$out"
-
+gh issue view "$n" --json number,title,state,labels,body,comments | python3 "$(dirname "$0")/aos_tags.py" brief > "$out"
 [ -s "$out" ] || { echo "empty brief for issue ${n}" >&2; exit 3; }
 echo "wrote ${out}: $(wc -l < "$out" | tr -d ' ') lines"

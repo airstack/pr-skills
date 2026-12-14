@@ -10,7 +10,7 @@ append to the Log.
 
 ```md
 ## State
-signature: <your signature>
+seat: <your seat ID>
 thread: <your thread id>
 session: <your session id>
 project: <the T3 projectId of your thread>
@@ -44,7 +44,7 @@ At rotation, move the Log to `director-<old board>.md` and keep the State block.
 
 ```sh
 S=.agents/skills/pr-protocol/scripts
-AOS_AGENT='<signature>' AOS_SKILL=pr-director $S/board.py watch --max-m 45
+AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL=pr-director $S/board.py watch --max-m 45
 ```
 
 - Never wait on it in the foreground: the watch is your clock. To keep your thread working on it, or to check it

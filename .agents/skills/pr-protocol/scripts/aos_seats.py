@@ -15,38 +15,12 @@ pr-session-analyze, and by each fleet script that reads the seat identity.
   notice. Every write holds a lock and goes through a temp file and a rename.
 - The context size is the last main-thread assistant turn's input +
   cache-read + cache-write tokens, read from the end of the transcript.
-- The identity record (#103): under T3, one JSON file per T3 thread in the same
-  dir, `thread-<hash>.json`, with the seat's signature, role skill and harness
-  session id. A seat started in its own thread writes it once with `identity
-  set`. The record serves READS only: `board.py sweep|inbox|show`, `pick`,
-  `aos-reports.py` and the role check of `t3-thread.py done` call
-  `fill_identity`, which fills both `AOS_AGENT` and `AOS_SKILL` only when both
-  are unset. A post or write never reads it: a subagent shares its parent's
-  thread id, session id and parent process, so a script cannot tell them apart.
-  A record whose session id is not this session's, or with no session id here,
-  is ignored. The role in the signature (`[<role>|`) must be the skill.
-  `t3-thread.py done` deletes the record only when it is this session's and
-  names the role done checked.
-
-CLI (exit 0 = done, 1 = no record or refused, 2 = usage or a broken read):
-
-    aos_seats.py identity                          IDENTITY|skill=<skill>|lane=<lane or ->|agent=<signature>
-    aos_seats.py identity set <signature> <skill> [--replace] [--lane <lane>]
-                                                   write this thread's record. This session's
-                                                   record for another skill is refused: a
-                                                   subagent in its parent's thread exports
-                                                   instead. --replace only when this thread's
-                                                   own role changed. --lane: the seat's lane
-                                                   (a coordinator in board mode), for `pick --use`
-                                                   (#125).
+- Fleet assignments use aos_binding and aos_state. See aos_seats.py --help.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -54,8 +28,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import aos_env  # noqa: E402
-import aos_runtime  # noqa: E402
-import aos_seatrec  # noqa: E402
 
 # The record code lives in aos_seatrec (standard library only, #150); these names stay aos_seats' own. aos_models
 # loads inside the functions that need it, so the hook's fast events never load it.
@@ -216,164 +188,50 @@ def nudge_text(rec: dict, ctx: int, level: str, queued: bool = False, waiting: b
                 "(merge, dispatch, test run), then compact.")  # fmt: skip
     again = "" if first else " This is a repeat notice."
     # #103: tools stay loaded after a compaction. A seat that compacted before has the send tool: no load hint.
-    load = "" if rec.get("compactions") else " (ToolSearch `select:mcp__t3-code__t3_thread_send` if not loaded)"
+    load_hint = "" if rec.get("compactions") else " (ToolSearch `select:mcp__t3-code__t3_thread_send` if not loaded)"
     return (f"{head} {when}{again} If your skill's Context step says to hand off here, do that instead. "
             "To compact:\n"
             "1. Write your handoff or state file (all the next turn needs).\n"
             f'2. Call `t3_thread_send` with `threadId: "{thread}"`, `message: "/compact"`, '
-            f'`mode: "queue"`{load}, '
+            f'`mode: "queue"`{load_hint}, '
             f'or run `t3 thread send {thread} /compact`.\n'
             "3. End your turn. After the compaction, read your handoff and go on.")  # fmt: skip
 
 
-# --- the identity record (#103) ---------------------------------------------
+def identity(env=None):
+    """Resolve only an unambiguous active binding for a read."""
+    import aos_binding
+    import aos_state
 
-SIGNATURE = re.compile(r"[^\s]+\[[^\]]+\]@[^\s]+")  # as aos-tag.sh checks it
-SKILL_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
-SIGNED_ROLE = re.compile(r"\[([^|\]]+)\|")
-
-
-def role_matches(agent: str, skill: str) -> bool:
-    """The role in the signature `<id>[<role>|<model>:<effort>]@<machine>` is the skill."""
-    m = SIGNED_ROLE.search(agent)
-    return bool(m) and m.group(1) == skill
-
-
-def _seats_dir_read() -> Path:
-    """The seats dir for a read: no subprocess, and nothing made."""
-    return aos_seatrec.seats_dir(make=False)
-
-
-def identity_path(thread: str, d: Path | None = None) -> Path:
-    # A child's thread id holds `:` and `%`: the file name is a hash of it.
-    return (d or _seats_dir_read()) / f"thread-{hashlib.sha256(thread.encode()).hexdigest()[:32]}.json"
-
-
-def _record(env=None) -> tuple[Path | None, dict]:
-    """This thread's record when it is this session's: (path, record). (None, {}) with no T3, no session id, no
-    record, or a record of another thread or session (a stale one, left by a crash). Not JSON: ValueError."""
-    thread, session = aos_runtime.thread_id(env), aos_runtime.session_id(env)
-    if not (thread and session):
-        return None, {}
-    path = identity_path(thread)
-    if not path.exists():
-        return None, {}
-    rec = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(rec, dict) or rec.get("thread") != thread or rec.get("session") != session:
-        return None, {}
-    return path, rec
-
-
-def identity(env=None) -> dict[str, str]:
-    """This session's identity from the thread's record, {"agent", "skill", "lane"}; {} when there is none
-    (`_record`), or when its signature names another role. For reads only. "lane" is "" when the record has none."""
-    path, rec = _record(env)
-    agent, skill = str(rec.get("agent") or ""), str(rec.get("skill") or "")
-    if path is None or not (agent and skill and role_matches(agent, skill)):
+    if not aos_state.managed():
         return {}
     try:
-        os.utime(path)  # a live seat's record never ages out (prune)
-    except OSError:
-        pass
-    return {"agent": agent, "skill": skill, "lane": str(rec.get("lane") or "")}
+        s, e = aos_binding.resolve(aos_state.read(), os.environ if env is None else env)
+        return dict(agent=s["id"], skill=s["skill"], execution=e["id"], lane=s.get("lane"), model=e["model"])
+    except aos_state.Refused:
+        return {}
 
 
-def drop_identity(role: str, env=None) -> str:
-    """Delete this thread's record (`t3-thread.py done`). Only this session's record that names `role`: a subagent
-    that runs done in its parent's thread deletes nothing. Returns "" when deleted or when there is no record, else
-    why it was kept."""
-    thread = aos_runtime.thread_id(env)
-    if not thread:
-        return ""
-    try:
-        path = identity_path(thread)
-        if not path.exists():
-            return ""
-        rec = identity(env)
-        if not rec:
-            return "the record is another session's"
-        if rec["skill"] != role:
-            return f"the record names {rec['skill']}, not {role or 'no role'}"
-        path.unlink(missing_ok=True)
-        path.with_suffix(".lock").unlink(missing_ok=True)
-    except (OSError, ValueError) as exc:
-        return f"{type(exc).__name__}: {exc}"  # a record left behind ages out (prune)
-    return ""
-
-
-def fill_identity(env=None) -> None:
-    """For a READ only: set `AOS_AGENT` and `AOS_SKILL` from this session's record, when both are unset.
-
-    One set and one unset: no fill. Fails open: with no record, or a broken one, the environment stays as it
-    was. A post or write never calls this (#103)."""
-    e = os.environ if env is None else env
-    if e.get("AOS_AGENT") or e.get("AOS_SKILL"):
+def fill_read(env=None):
+    env = os.environ if env is None else env
+    if any(env.get(key) for key in ("AOS_AGENT", "AOS_SKILL", "AOS_EXECUTION")):
         return
+    if rec := identity(env):
+        env.update(AOS_AGENT=rec["agent"], AOS_SKILL=rec["skill"], AOS_EXECUTION=rec["execution"])
+
+
+def main(argv):
+    import aos_binding
+    import aos_state
+
     try:
-        rec = identity(e)
-    except Exception:  # noqa: BLE001 — fail open, always
-        return
-    if rec:
-        e["AOS_AGENT"], e["AOS_SKILL"] = rec["agent"], rec["skill"]
-
-
-def set_identity(agent: str, skill: str, replace: bool = False, lane: str = "") -> tuple[int, str]:
-    """Write this thread's identity record. Returns (exit code, line)."""
-    thread, session = aos_runtime.thread_id(), aos_runtime.session_id()
-    if not thread:
-        return 1, "IDENTITY|refused|t3=no|export AOS_AGENT and AOS_SKILL in each shell call"
-    if not session:
-        return 1, "IDENTITY|refused|no session id here|export AOS_AGENT and AOS_SKILL in each shell call"
-    if not SIGNATURE.fullmatch(agent) or "-->" in agent:
-        return 1, f"IDENTITY|refused|not a full signature '<id>[<role>|<model>:<effort>]@<machine>': {agent}"
-    if not SKILL_NAME.fullmatch(skill):
-        return 1, f"IDENTITY|refused|not a bare skill name: {skill}"
-    if not role_matches(agent, skill):
-        return 1, f"IDENTITY|refused|the role in the signature is not {skill}: {agent}"
-    path = identity_path(thread, seats_dir())
-    with locked(path):
-        rec = load(path)
-        mine = rec.get("session") == session  # another session's record is stale: it is replaced
-        if mine and rec.get("skill") and rec["skill"] != skill and not replace:
-            # A subagent or read in its parent's thread must never take the parent's record.
-            return 1, (f"IDENTITY|refused|this thread's record is {rec['skill']}: a subagent must export instead, "
-                       "and never runs identity set")  # fmt: skip
-        rec = {"thread": thread, "session": session, "agent": agent, "skill": skill}
-        if lane:
-            rec["lane"] = lane
-        save(path, rec)
-    return 0, f"IDENTITY|set|skill={skill}|lane={lane or '-'}|agent={agent}"
-
-
-def main(argv: list[str]) -> int:
-    if argv == ["identity"]:
-        try:
-            rec = identity()
-        except (OSError, ValueError) as exc:
-            print(f"IDENTITY|error|{type(exc).__name__}: {exc}")
-            return 2
-        if not (rec.get("agent") and rec.get("skill")):
-            print("IDENTITY|none")
-            return 1
-        print(f"IDENTITY|skill={rec['skill']}|lane={rec.get('lane') or '-'}|agent={rec['agent']}")  # signature last
-        return 0
-    rest = argv[4:]
-    lane = ""
-    if "--lane" in rest:
-        i = rest.index("--lane")
-        lane = rest[i + 1] if i + 1 < len(rest) else ""
-        rest = rest[:i] + rest[i + 2 :]
-        if not SKILL_NAME.fullmatch(lane):
-            rest = ["--bad"]
-    if argv[:2] == ["identity", "set"] and len(argv) >= 4 and rest in ([], ["--replace"]):
-        try:
-            rc, line = set_identity(argv[2], argv[3], replace=rest == ["--replace"], lane=lane)
-        except (OSError, TimeoutError, subprocess.CalledProcessError) as exc:
-            rc, line = 2, f"IDENTITY|error|{type(exc).__name__}: {exc}"
-        print(line)
-        return rc
-    print("usage:" + __doc__.split("CLI", 1)[1].split("\n", 1)[1].rstrip(), file=sys.stderr)
-    return 2
+        return aos_binding.cli(argv)
+    except aos_state.Refused as exc:
+        print(f"REFUSED|{exc}")
+        return 1
+    except (ValueError, OSError, TimeoutError, KeyError) as exc:
+        print(f"INSTRUMENT|{exc}")
+        return 2
 
 
 if __name__ == "__main__":

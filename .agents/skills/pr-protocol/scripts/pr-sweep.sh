@@ -347,7 +347,7 @@ tick() {
   fi
 
   local rows
-  rows="$(printf '%s' "$raw" | jq -r --arg label "$LABEL" --argjson prs "$PRS" --argjson nostart "$TIMEOUT_NOSTART" --argjson checks "$(printf '%s\n' $CHECKS | jq -R . | jq -sc .)" "$JQ" 2>&1)" || {
+  rows="$(printf '%s' "$raw" | python3 "$(dirname "$0")/aos_tags.py" normalize | jq -r --arg label "$LABEL" --argjson prs "$PRS" --argjson nostart "$TIMEOUT_NOSTART" --argjson checks "$(printf '%s\n' $CHECKS | jq -R . | jq -sc .)" "$JQ" 2>&1)" || {
     err "jq-parse-failed $(printf '%s' "$rows" | tr '\n' ' ' | cut -c1-200)"
     return 1
   }

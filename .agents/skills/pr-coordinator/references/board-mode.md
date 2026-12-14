@@ -8,13 +8,8 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
 
 ## Setup, in place of the skill's Setup step 2
 
-1. Read your lane, the board number and the director's thread id from the launch message. No lane given:
-   run `board.py show` and ask the director (`OP|message-seat`), naming any issue the owner
-   gave you. No live director: "Finding the director" in the protocol.
-2. Export `AOS_AGENT` and `AOS_SKILL` in every shell call that posts or writes. `board.py inbox` and
-   `aos-models.py pick` need them too, unless you recorded them (pr-protocol, "Script lines", "Identity"). Under T3,
-   record your lane with them: `aos_seats.py identity set '<signature>' pr-coordinator --replace --lane <x>`. With no
-   T3, export `AOS_LANE=<x>` for `pick` too: a kept `pick --use` override is per lane (#125).
+1. Take your board, lane and parent from the binding. Resolve the parent privately for urgent messages.
+2. Export `AOS_AGENT`, `AOS_SKILL` and `AOS_EXECUTION` from the binding. Set `AOS_LANE` for pick.
    Arm one monitor on your lane only, with its own state file (an adopter names it `sweep-adopt-<p>.state`):
 
    ```sh
@@ -28,7 +23,7 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
 4. Register, unless you are an adopter:
 
    ```sh
-   printf 't3: thread=%s\n' "$(.agents/skills/pr-protocol/scripts/aos_runtime.py thread)" > "$f"
+   echo 'Registered for lane <x>.' > "$f"
    .agents/skills/pr-protocol/scripts/aos-tag.sh <board> register --lane <x> --body-file "$f"
    ```
 
@@ -148,6 +143,6 @@ The launch says "Adopt PR #<p>": that PR, and only it, is yours.
 1. Do not register. Ignore `SEAT` and `QUEUE` lines, and every `DIRECTIVE` that does not name PR #<p>.
 2. Read its handoff files under `<state>/pr-<p>/`, run `aos-status.sh <p>`, and link it: `OP|link-pr` (UNSUPPORTED:
    skip it).
-3. Arm the monitor (Setup, step 2). Act only on PR #<p>'s line, routed by Stage 2.
+3. Arm `pr-sweep.sh --poll 300 --pr <p>` with its own sweep-adopt-<p>.state file. Route only that PR by Stage 2.
 4. Before you dispatch the merger, post your `lane-report` and write your session report: the merge can
    settle your thread. Merge under the merge turn, then stop.

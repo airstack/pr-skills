@@ -199,7 +199,7 @@ read_side() {   # $1 = C (issue comments) | R (pull-request reviews)
   local url
   if [ "$1" = C ]; then url="repos/$REPO/issues/$PR/comments?per_page=100"
   else url="repos/$REPO/pulls/$PR/reviews?per_page=100"; fi
-  gh api "$url" --paginate --jq "$TAGDEF"'.[] | (tagof) as $t
+  gh api "$url" --paginate --jq '.[]' | jq -s '.' | python3 "$SCRIPT_DIR/aos_tags.py" normalize "$PR" | jq -r "$TAGDEF"'.[] | (tagof) as $t
       | "'"$1"' \(.id) \(($t.action // "untagged") | tok) \(($t.agent // "-") | tok)"' 2>/dev/null
 }
 

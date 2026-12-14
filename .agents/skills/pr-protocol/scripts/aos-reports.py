@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import aos_runtime
 import re
 import subprocess
 import sys
@@ -184,13 +185,17 @@ def cmd_required(cfg, role: str | None) -> int:
 
 def cmd_new(cfg, role: str, lane: str, title: str) -> int:
     now = datetime.now(timezone.utc)
-    sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    sid = aos_runtime.session_id()
     nums: dict = {}
-    path = tx.find_session(sid) if sid else None
+    path = tx.find_session(sid) if sid and aos_runtime.harness() != "codex" else None
     if path:
         nums = tx.session_summary(path)
     name = f"{now:%H%M%S}-{role}" + (f"-{re.sub(r'[^a-z0-9]+', '-', lane.lower())}" if lane else "")
-    name += f"-{sid[:8] or 'nosession'}.md"
+    suffix = os.environ.get("AOS_EXECUTION") or sid[:8] or "nosession"
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", suffix):
+        print("REFUSED|invalid report identifier")
+        return 1
+    name += f"-{suffix}.md"
     out = kind_dir(cfg, "sessions") / f"{now:%Y-%m-%d}" / name
     out.parent.mkdir(parents=True, exist_ok=True)
     meta = {
@@ -200,6 +205,8 @@ def cmd_new(cfg, role: str, lane: str, title: str) -> int:
         "title": title,
         "agent": os.environ.get("AOS_AGENT", ""),
         "session": sid,
+        "usage": "known" if nums else "unknown",
+        "execution": os.environ.get("AOS_EXECUTION", ""),
         "thread": os.environ.get("T3CODE_THREAD_ID", ""),
         "repo": primary_root().name,
         "started": nums.pop("started", ""),
@@ -259,13 +266,17 @@ def cmd_check(path: str) -> int:
     return 1 if probs else 0
 
 
-def cmd_has(cfg, session: str | None, thread: str | None) -> int:
-    if not session and not thread:
-        print("aos-reports.py has: give --session or --thread", file=sys.stderr)
+def cmd_has(cfg, session, thread, execution=None) -> int:
+    if not session and not thread and not execution:
+        print("aos-reports.py has: give --session, --thread or --execution", file=sys.stderr)
         return 2
     unfinished = []
     for _, p, meta, _ in load(cfg, "sessions"):
-        if (session and meta.get("session") == session) or (thread and meta.get("thread") == thread):
+        if (
+            meta.get("execution") == execution
+            if execution
+            else (session and meta.get("session") == session) or (thread and meta.get("thread") == thread)
+        ):
             probs = problems_in(p)
             if not probs:
                 print(p)
@@ -334,6 +345,7 @@ def main() -> int:
     h = sub.add_parser("has")
     h.add_argument("--session")
     h.add_argument("--thread")
+    h.add_argument("--execution")
     ls = sub.add_parser("list")
     ls.add_argument("--kind", choices=KINDS, default="sessions")
     ls.add_argument("--since")
@@ -345,7 +357,21 @@ def main() -> int:
     la.add_argument("--kind", choices=KINDS, default="improve")
     la.add_argument("--field", help="print this front-matter key of the newest report, not its path")
     a = ap.parse_args()
-    aos_seats.fill_identity()  # reports are reads: with neither exported, this session's identity record (#103)
+    if a.cmd == "new":
+        import aos_state
+        import aos_binding
+
+        if aos_state.managed():
+            try:
+                s, _ = aos_binding.resolve(aos_state.read(), write=True)
+                if (a.role and a.role != s["skill"]) or (a.lane and a.lane != s["lane"]):
+                    raise aos_state.Refused("wrong report scope")
+                a.lane = s["lane"]
+            except aos_state.Refused as exc:
+                print(f"REFUSED|{exc}")
+                return 1
+    else:
+        aos_seats.fill_read()
     cfg = config()
     if a.cmd == "dir":
         print(kind_dir(cfg, a.kind) if a.kind else store(cfg))
@@ -357,7 +383,7 @@ def main() -> int:
     if a.cmd == "check":
         return cmd_check(a.path)
     if a.cmd == "has":
-        return cmd_has(cfg, a.session, a.thread)
+        return cmd_has(cfg, a.session, a.thread, a.execution)
     if a.cmd == "list":
         return cmd_list(cfg, a.kind, since_arg(a.since), a.role, a.n)
     if a.cmd == "digest":

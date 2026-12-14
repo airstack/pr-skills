@@ -3,14 +3,11 @@ commands share. Not a command: run board.py."""
 
 from __future__ import annotations
 
-import contextlib
-import fcntl
 import json
 import os
 import re
 import subprocess
 import sys
-import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -152,17 +149,10 @@ def pointer() -> Path:
     return home() / "active-board"
 
 
-@contextlib.contextmanager
 def locked():
-    """One writer at a time for the body, the pointer and the merge turn: a
-    scheduled tick's heartbeat and a chat turn's plan both read-modify-write
-    the same issue body."""
-    with open(home() / "board" / "lock", "w") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
+    from aos_state import board_lock
+
+    return board_lock(home())
 
 
 def state_path(key: str) -> Path:
@@ -179,18 +169,10 @@ def load_state(key: str) -> dict:
     return {}
 
 
-def write_atomic(path: Path, text: str) -> None:
-    """Write via a temp file and a rename, so a reader outside the lock (the
-    sweep reads the merge turn) never sees a half-written file. The temp
-    name is unique: an unlocked writer (the pointer) never races another's."""
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w") as f:
-            f.write(text)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+def write_atomic(path, text):
+    from aos_state import write_atomic as write
+
+    write(path, text)
 
 
 def save_state(key: str, data: dict) -> None:
@@ -223,8 +205,30 @@ def find_board() -> dict | None:
     pick = int(text) if text.isdigit() and int(text) in numbers else max(rows, key=lambda r: r["createdAt"])["number"]
     data = issue(pick)
     data["_open_boards"] = sorted(numbers)
+    import aos_state
+
+    if aos_state.managed():
+        aos_state.validate_board(data, aos_state.read())
     write_atomic(p, f"{pick}\n")
     return data
+
+
+def guard(*, write=True, lane=None):
+    import aos_state
+    import aos_binding
+
+    if not aos_state.managed():
+        return
+    data = aos_state.read()
+    seat, _ = aos_binding.resolve(data, write=write)
+    if repo().lower() != data["repository"].lower():
+        raise aos_state.Refused("wrong repository")
+    if lane and seat.get("lane") and seat["lane"] != lane:
+        raise aos_state.Refused("wrong lane")
+    board = find_board()
+    if seat.get("lane") and not board:
+        raise aos_state.Refused("no active board for lane")
+    return board
 
 
 def comments(n: int) -> list[dict]:
@@ -235,20 +239,27 @@ def comments(n: int) -> list[dict]:
         "--jq",
         ".[] | {id, created_at, body}",
     )
-    return [json.loads(line) for line in out.splitlines() if line.strip()]
+    return [dict(json.loads(line), _number=n) for line in out.splitlines() if line.strip()]
 
 
-def acts(rows: list[dict]) -> list[dict]:
+def acts(rows: list[dict], number=None) -> list[dict]:
     """Tagged comments, oldest first, each with its fields and visible body."""
+    import aos_tags, aos_state
+
+    data = aos_state.read() if aos_state.managed() else None
     found = []
     for c in sorted(rows, key=lambda r: r["id"]):
+        try:
+            c = dict(c, body=aos_tags.comment(c["body"], data, c.get("_number", number), c["id"]))
+        except ValueError as exc:
+            raise Instrument(str(exc)) from exc
         m = TAG.search(c["body"])
         if not m:
             continue
         fields = dict(kv.split("=", 1) for kv in m.group(2).split() if "=" in kv)
         lines = [ln for ln in c["body"].splitlines() if not TAG.match(ln)]
         agent = fields.get("agent", "")
-        while lines and (not lines[-1].strip() or lines[-1].strip() == agent):
+        while lines and not lines[-1].strip():
             lines.pop()
         while lines and not lines[0].strip():
             lines.pop(0)
@@ -441,6 +452,11 @@ def roster(all_acts: list[dict]) -> dict[str, dict]:
 
 
 def t3_thread(a: dict) -> str:
+    if a["fields"].get("v") == "2":
+        import aos_state, aos_binding
+
+        seat = aos_state.read()["seats"].get(a["agent"])
+        return (aos_binding.active(seat) or {}).get("thread") or "none" if seat else "none"
     m = T3_LINE.search("\n".join(a["lines"]))
     return m.group(1) if m else "none"
 

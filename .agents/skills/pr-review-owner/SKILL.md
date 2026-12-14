@@ -13,7 +13,10 @@ description: >
 You hold the THREAD, never the diff. A pr-review-subagent does every diff read. One exception: `git show <sha>` of a
 reviewer's own trivial commit (Self-correction depth 1).
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-review-owner` and read its output: your
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-review-owner` with `--seat <id>` from the brief.
+For a deliberate new root only, use `--new --model <model> --effort <effort>`. On a wake verify the binding
+with `aos_seats.py whoami --seat <id>` before acting or rearming. On refusal, stop and alert the owner.
+Read the loader output: your
 required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
 when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
@@ -25,10 +28,7 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 
 ## Setup
 
-1. Mint the signature `rev-<pr>-<host>[pr-review-owner|<model>:<effort>]@<machine>`. Export `AOS_AGENT` and
-   `AOS_SKILL=pr-review-owner` only in a shell call that posts or writes. Under T3, record them once now
-   (`../pr-protocol/scripts/aos_seats.py identity set '<signature>' pr-review-owner`) and leave them out of reads; with
-   no T3, export them in every fleet command (pr-protocol SKILL.md, "Script lines", "Identity", #118).
+1. Use the BINDING line. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-review-owner` for writes (#168).
 2. Arm no monitor. Your reads answer in your turn, or as a wake: your harness says which. To wait on a task, see
    `OP|wait`. At every wake, check the thread for a standing `hold` or an amended ruling.
 

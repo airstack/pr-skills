@@ -12,7 +12,10 @@ description: >
 
 You land the coordinator's ordered list in order, then report the pending version intents.
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-merger` and read its output: your
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-merger` with `--seat <id>` from the brief.
+For a deliberate new root only, use `--new --model <model> --effort <effort>`. On a wake verify the binding
+with `aos_seats.py whoami --seat <id>` before acting or rearming. On refusal, stop and alert the owner.
+Read the loader output: your
 required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
 when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
@@ -24,10 +27,7 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 
 ## Setup
 
-1. Mint the signature `<id>[pr-merger|<model>:<effort>]@<machine>`. Export `AOS_AGENT` and `AOS_SKILL=pr-merger` only in
-   a shell call that posts or writes. Under T3, record them once now (`../pr-protocol/scripts/aos_seats.py identity set
-   '<signature>' pr-merger`) and leave them out of reads; with no T3, export them in every fleet command (pr-protocol
-   SKILL.md, "Script lines", "Identity", #118).
+1. Use the BINDING line. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-merger` for writes (#168).
 2. No monitor. One dispatch per batch, one return at the end.
 3. `git worktree list | head -1` must show `[main]`: the primary checkout stays on `main`, never a PR head. You write
    nothing there (pr-protocol, "The primary checkout"). Each tree you make, the version PR's too, is a worktree.

@@ -98,3 +98,11 @@ def test_t3_thread_follows_the_override(tmp_path):
     r = subprocess.run([sys.executable, str(SCRIPTS / "t3-thread.py"), "guard"], capture_output=True, text=True,
                        env=env, cwd=tmp_path, timeout=30)  # fmt: skip
     assert (r.returncode, r.stdout) == (0, "")
+
+
+def test_codex_native_markers_and_inherited_claude():
+    for key in ("CODEX_SESSION_ID","CODEX_THREAD_ID"):
+        env={key:"codex-id","CLAUDECODE":"1","CLAUDE_CODE_SESSION_ID":"parent"}
+        assert rt.harness(env)=="codex"
+        assert rt.session_id(env)==("codex-id" if key=="CODEX_SESSION_ID" else "")
+        assert rt.session_id(dict(env,AOS_RUNTIME="claude"))=="parent"

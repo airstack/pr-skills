@@ -15,7 +15,10 @@ back to the director and stop.
 Under a director you are its child seat (its `OP|start-seat`). You draft, return the draft, and hold.
 The director decides the review, runs any council, and sends you the result. You run no council yourself.
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-designer` and read its output: your
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-designer` with `--seat <id>` from the brief.
+For a deliberate new root only, use `--new --model <model> --effort <effort>`. On a wake verify the binding
+with `aos_seats.py whoami --seat <id>` before acting or rearming. On refusal, stop and alert the owner.
+Read the loader output: your
 required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
 when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
@@ -27,10 +30,7 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 
 ## Before designing
 
-1. Mint the signature `<id>[pr-designer|<model>:<effort>]@<machine>`. Export `AOS_AGENT` and `AOS_SKILL=pr-designer`
-   only in a shell call that posts or writes. Under T3, record them once now (`../pr-protocol/scripts/aos_seats.py
-   identity set '<signature>' pr-designer`) and leave them out of reads; with no T3, export them in every fleet command
-   (pr-protocol SKILL.md, "Script lines", "Identity", #118).
+1. Use the BINDING line. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-designer` for writes (#168).
 2. Run `../pr-protocol/scripts/board.py show`. Note the board number and the director's `thread=`. Launched
    by a user with no director: `../pr-protocol/references/active-board.md`, "Finding the director".
 3. Run `../pr-protocol/scripts/issue-brief.sh <n>`. Read the body and every comment.

@@ -13,7 +13,7 @@ from pathlib import Path
 SKILL = Path(__file__).resolve().parents[1]
 SCRIPT = SKILL / "scripts" / "aos-tag.sh"
 
-AGENT = "rev-9999-box1[pr-review-owner|opus:high]@box1"
+AGENT = "s-test"
 
 # Emulates just enough of `gh` for aos-tag.sh's two calls: `repo view` (name
 # resolution) and `api` (post, then read the posted body back by id). The
@@ -21,6 +21,11 @@ AGENT = "rev-9999-box1[pr-review-owner|opus:high]@box1"
 # what the script assembled, without touching the real forge.
 _FAKE_GH = """#!/usr/bin/env bash
 set -euo pipefail
+if [ "$1" = issue ]; then
+  if [ "$2" = list ]; then echo '[{"number":7,"createdAt":"now"}]'
+  else echo '{"number":7,"body":"heartbeat\\n<!-- aos fleet=f-test primary=build epoch=1 schema=1 -->"}'; fi
+  exit 0
+fi
 if [ -n "${FAKE_GH_HINT:-}" ]; then echo "hint: if you need to wait, use this instead of polling:" >&2; fi
 if [ "$1" = "repo" ] && [ "$2" = "view" ]; then
   echo "example/example"
@@ -62,6 +67,8 @@ def _run_aos_tag(tmp_path, body_text, hint=False):
     env["AOS_SKILL"] = "pr-review-owner"
     env["FAKE_GH_HINT"] = "1" if hint else ""
 
+    from seat_fixture import bind
+    bind(env,tmp_path)
     proc = subprocess.run(
         ["bash", str(SCRIPT), "1", "review-claim", "--body-file", str(body_file)],
         env=env, capture_output=True, text=True, cwd=tmp_path)
@@ -72,32 +79,13 @@ def _run_aos_tag(tmp_path, body_text, hint=False):
     return store.read_text()
 
 
-def test_self_written_signature_is_not_duplicated(tmp_path):
-    body = "Owning this review.\n\nTier: load-bearing code.\n\n" + AGENT + "\n"
-    posted = _run_aos_tag(tmp_path, body)
-    lines = posted.split("\n")
-    sig_lines = [i for i, line in enumerate(lines) if line == AGENT]
-    assert len(sig_lines) == 1, (
-        f"expected exactly one signature line, got {len(sig_lines)}:\n{posted}")
-
-
-def test_two_self_written_signatures_collapse_to_one(tmp_path):
+def test_text_that_looks_like_an_id_is_preserved(tmp_path):
     body = "Owning this review.\n\n" + AGENT + "\n\n" + AGENT + "\n"
     posted = _run_aos_tag(tmp_path, body)
-    lines = posted.split("\n")
-    sig_lines = [i for i, line in enumerate(lines) if line == AGENT]
-    assert len(sig_lines) == 1, (
-        f"expected exactly one signature line, got {len(sig_lines)}:\n{posted}")
-
-
-def test_body_without_signature_still_gets_exactly_one(tmp_path):
-    body = "Owning this review.\n\nTier: load-bearing code.\n"
-    posted = _run_aos_tag(tmp_path, body)
-    lines = [l for l in posted.split("\n") if l != ""]
-    assert lines[-1] == AGENT
-    assert lines.count(AGENT) == 1
+    assert body in posted
+    assert posted.count("<!-- @aos-sig -->")==1
 
 
 def test_a_gh_hint_on_stderr_is_not_read_as_the_comment_id(tmp_path):
     posted = _run_aos_tag(tmp_path, "Owning this review.\n", hint=True)
-    assert posted.splitlines()[-1] == AGENT
+    assert posted.splitlines()[-1] == "<!-- @aos-sig -->s-test pr-review-owner | opus:high @box1<!-- @aos-sig-end -->"

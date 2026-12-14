@@ -187,14 +187,11 @@ def test_a_seat_that_only_ran_the_command_gets_its_notice(env, tmp_path):
     assert "compact point for pr-coordinator" in text
 
 
-def test_the_hook_registers_a_seat_from_its_identity_record(env):
-    import aos_seats
-
+def test_the_hook_registers_a_seat_from_its_identity_record(env,monkeypatch):
+    from seat_fixture import claude
     t = write_lines(env["projects"] / "i1.jsonl", [turn("a", 1200)])
-    path = aos_seats.identity_path("kid", env["seats"])
-    env["seats"].mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"thread": "kid", "session": "i1", "skill": "pr-merger",
-                                "agent": "m1[pr-merger|x:medium]@h"}))  # fmt: skip
+    claude(env["repo"],"kid","i1","pr-merger")
+    monkeypatch.setenv("AOS_DIR",str(env["repo"]))
     text = notice(hook("stop", {"session_id": "i1", "transcript_path": str(t), "cwd": str(env["repo"])}))
     assert "compact point for pr-merger" in text and record(env, "i1")["role"] == "pr-merger"
     # Another session's identity record registers nothing.

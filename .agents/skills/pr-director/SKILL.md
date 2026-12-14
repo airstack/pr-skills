@@ -15,7 +15,10 @@ director per repo, in one long session in your own thread, steered by the owner'
 exits to wake you. Readers (subagents) do your bulk reads. Designers are your child seats, and design councils
 are subagents (`references/seats.md`, "Designs").
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-director` and read its output: your
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-director` with `--seat <id>` from the brief.
+For a deliberate new root only, use `--new --model <model> --effort <effort>`. On a wake verify the binding
+with `aos_seats.py whoami --seat <id>` before acting or rearming. On refusal, stop and alert the owner.
+Read the loader output: your
 required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
 when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
@@ -45,7 +48,7 @@ reports on the board, not by message. A standing report order goes on the board 
   the harness keeps the skill text in context: do not load the skill again with your skill loader; run Resume from the text you
   have. A new session still loads the skill once.
 - No state file, and no claim from this thread on the board: **Setup**.
-- No state file, but a claim from this thread stands: rebuild the state file with a new signature and run
+- No state file, but a claim from this thread stands: rebuild the state file with the verified seat ID and run
   **Resume** from step 2.
 - State file `thread:` is your thread id, but no open board: **Setup** from step 3, keeping the signature.
 - State file `thread:` is your thread id, and `session:` is missing or not your session id: **Resume**. Your
@@ -67,10 +70,7 @@ older than the decision needs (the watch can be silent a long time), run `board.
 1. Run `board.py show --plan`. Director live with a `thread=` that is not your thread id: stop, and
    tell the owner which thread directs the board. Otherwise disable each `Board tick` task bound to this
    thread (`references/seats.md`, "The dead-man's switch", step 1).
-2. Mint the signature `<id>[pr-director|<model>:<effort>]@<machine>`. Export `AOS_AGENT` and `AOS_SKILL=pr-director`
-   only in a shell call that posts or writes. Under T3, record them once now (`../pr-protocol/scripts/aos_seats.py
-   identity set '<signature>' pr-director`) and leave them out of reads; with no T3, export them in every fleet command
-   (pr-protocol SKILL.md, "Script lines", "Identity", #118). Write the state file with `settled-seen:` = start of today,
+2. Use the BINDING line. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-director` for writes (#168). Write the state file with `settled-seen:` = start of today,
    `owner-seen:` = the owner's first message position, and `project:` = your thread's `projectId`.
 3. Run `board.py candidates` and count the area labels on CANDIDATE lines. Tell the owner, in one message
    without waiting: the goal (their words); the lanes and their areas (areas that share files share a lane;
@@ -80,7 +80,7 @@ older than the decision needs (the watch can be silent a long time), run `board.
    `mode=generate`: after your first answer to the owner, regenerate your own thread's title (`OP|start-seat`,
    "Titles"), then write `titled: yes`. A later goal's Setup (from step
    3) finds `titled: yes` and skips this step.
-6. Post your claim: `aos-tag.sh <board> director-claim --body-file <f>`. Body: `t3: thread=<your thread id>`.
+6. Post your claim: `aos-tag.sh <board> director-claim --body-file <f>`. Body: `Directing this board.` Keep thread IDs private.
 7. Write the Plan (`board.py plan --file <f>`):
 
    ```md
@@ -114,7 +114,7 @@ the owner says so.
 
 ## Resume
 
-1. Read `director.md`, export its signature, and read the references (Overview).
+1. Read `director.md`, verify the seat and export the active binding, and read the references (Overview).
 2. Run `board.py show --plan`. Keep its Plan text to edit.
 3. Read your own thread's messages after `owner-seen:` (`OP|message-seat`). Act on each owner message the Plan
    does not quote yet (Owner message).

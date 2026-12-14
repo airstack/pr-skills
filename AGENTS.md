@@ -11,7 +11,7 @@ the target repo, and the `AGENTS.md` the skills cite (`{{AOS_DOC_AGENTS}}`) is t
 
 ## Develop in this repo
 
-- **Layout.** `.agents/skills/pr-protocol/` holds the shared scripts, migrations, references and all tests. Each
+- **Layout.** `.agents/skills/pr-protocol/` holds the shared scripts, references and role tests. Upstream-only transitions and their tests live in migrations/. Each
   other `.agents/skills/pr-*/` is one role's skill.
 - **Do not run the fleet here.** This repo has no `.aos-pr-skills/` directory, no policy docs and no fleet labels.
   Do not run `pr-work-on-issue`, the board, or `pr-merge-land.sh` against this repo. Fix bugs as ordinary code
@@ -28,16 +28,16 @@ the target repo, and the `AGENTS.md` the skills cite (`{{AOS_DOC_AGENTS}}`) is t
   - Any other code is pytest's own: 0 passed.
   - `scripts/test.sh` runs the direct command by itself when `test-broker` is not on the `PATH`, or when `CI` or
     `TEST_BROKER_OFF` is set. CI runs the direct command (`.github/workflows/ci.yml`):
-    `uv run --no-project --python 3.13 --with pytest --with pytest-xdist python -m pytest -q -n auto -p no:cacheprovider -m "not consumer" .agents/skills/pr-*/tests`.
+    `uv run --no-project --python 3.13 --with pytest --with pytest-xdist python -m pytest -q -n auto -p no:cacheprovider -m "not consumer" .agents/skills/pr-*/tests migrations/*/tests`.
     Run it by hand only when the broker is down.
   - `.test-broker.json` has two suites. `test` (heavy) runs on an ssh host (devops2) through test-broker, not on the
     dev box: one remote shard of 2 units (4 CPUs) runs `.test-broker/remote.sh`, which checks out the commit there
     and runs the CI pytest command with `-n $CIB_CPUS`. When no host is free, it runs here with a lease of 4 CPUs,
     or answers busy. `test-file` (2 CPUs) always runs here. pytest gets `-n $TEST_BROKER_CPUS` in place of
-    `-n auto` for a run here. A new `pr-*/tests` dir must go into the shard's args.
+    `-n auto` for a run here. Add each new `pr-*/tests` or `migrations/*/tests` directory to the shard's args.
     `tests/test_test_broker.py` checks the config, the shard's dirs, remote.sh and the wrapper.
   - Tests marked `consumer` check a target repo's docs, so they are skipped here.
-- **Lint:** `uvx ruff check .agents && uvx ruff format --check .agents` (`ruff.toml`: 120 columns, quotes kept).
+- **Lint:** `uvx ruff check .agents migrations && uvx ruff format --check .agents migrations` (`ruff.toml`: 120 columns, quotes kept).
 - **Every behavior change gets a test** that fails without the change. Script tests drive the real script with
   fakes for `gh` and its helpers (for example `tests/merge_land_harness.py`). Extend those fakes; do not mock
   inside the script.
@@ -79,4 +79,4 @@ the target repo, and the `AGENTS.md` the skills cite (`{{AOS_DOC_AGENTS}}`) is t
    with a `### Breaking` section, or with new config keys, is a minor bump (`v0.3.0` → `v0.4.0`). A tag with only
    `### Fixed` lines is a patch (`v0.4.0` → `v0.4.1`).
 5. A target repo moves to the new tag with `aos-skills-update.py run vX.Y.Z` (`install.md`, "Update the skills").
-   The first update from v0.1.x uses `bootstrap` (same section).
+   The first update from v0.1.x uses v0.4.0 bootstrap. See migrations/README.md.

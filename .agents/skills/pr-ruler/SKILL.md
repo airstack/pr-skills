@@ -13,7 +13,10 @@ One ask in, one ruling out (#119). Other seats send you asks; you rule on each o
 answer the seat that asked, and stop. Your state lives in the pass history file and the forge comments, not in your
 context: you do not need a long context between rulings.
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-ruler` and read its output: your
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-ruler` with `--seat <id>` from the brief.
+For a deliberate new root only, use `--new --model <model> --effort <effort>`. On a wake verify the binding
+with `aos_seats.py whoami --seat <id>` before acting or rearming. On refusal, stop and alert the owner.
+Read the loader output: your
 required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
 when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
@@ -25,10 +28,7 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 
 ## Before the first ask
 
-1. Mint the signature `<id>[pr-ruler|<model>:<effort>]@<machine>`. Export `AOS_AGENT` and `AOS_SKILL=pr-ruler` only in a
-   shell call that posts or writes. Under T3, record them once now (`../pr-protocol/scripts/aos_seats.py identity set
-   '<signature>' pr-ruler`) and leave them out of reads; with no T3, export them in every fleet command (pr-protocol
-   SKILL.md, "Script lines", "Identity", #118).
+1. Use the BINDING line. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-ruler` for writes (#168).
 2. From your brief, note: what you rule on, the pass history file (its path), where a ruling is posted, the seat
    that started you and its thread id.
 3. A brief that names no pass history file: make `ruler-passes.md` in the dir that

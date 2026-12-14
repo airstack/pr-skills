@@ -11,22 +11,22 @@ day's report.
 the primary checkout, else the open `active-board` issue). It prints:
 
 ```
-BOARD|<n>|opened=<date>|rotate=due|no|director=<signature>|thread=<t3 thread id>|heartbeat_m=<m>|live=yes|no
+BOARD|<n>|opened=<date>|rotate=due|no|director=<seat ID>|thread=<t3 thread id>|heartbeat_m=<m>|live=yes|no
 ```
 
 `BOARD|none`: no board. `live=yes`: a director claim stands and its
 heartbeat (body line 1) is ≤30 minutes old. `board.py watch` beats for the
 director while it touched the board in the last hour.
 
-**The body** is the director's: heartbeat line, then Plan (`board.py plan`,
+**The body** is the director's: heartbeat line, then the authority line, then Plan (`board.py plan`,
 `board.py heartbeat`). Others only read it.
 
 **Comments** are tagged acts (`aos-tag.sh <board> <action>`):
 
 | action | posted by | fields | means |
 | :--- | :--- | :--- | :--- |
-| `director-claim` | director | — | newest claim stands; an older claimant stands down. Body: `t3: thread=<id>` under T3 |
-| `register` | coordinator | `lane` | runs the lane; newest per lane stands. Body: `t3: thread=<id>` under T3 |
+| `director-claim` | director | — | newest claim stands; an older claimant stands down. resolve the seat privately for T3 (#168) |
+| `register` | coordinator | `lane` | runs the lane; newest per lane stands. resolve the seat privately for T3 (#168) |
 | `directive` | director | `lane` (`all` = every lane) | start, drop, hold or merge, and why. Say what moved, not what remains |
 | `lane-report` | coordinator | `lane` | what changed. Last line: `followups: #n, #m` or `followups: none` |
 | `design-done` | designer | — | the issue, and the spec PR or decision comment id |

@@ -20,7 +20,7 @@ git clone -q --depth 1 --branch <tag> https://github.com/airstack/pr-skills.git 
 uv run --script /tmp/pr-skills/.agents/skills/pr-protocol/scripts/aos-skills-update.py run <tag>
 ```
 
-`run` installs the skills, writes the lock and runs the migrations. Then
+`run` installs the skills, writes the lock and leaves fleet initialization to the operator. Then
 write `.aos-pr-skills/config/pr-skills.env` and the docs the skills cite
 (same file). All pr-skills files sit under `.aos-pr-skills/`.
 
@@ -28,15 +28,14 @@ write `.aos-pr-skills/config/pr-skills.env` and the docs the skills cite
 
 ```sh
 .agents/skills/pr-protocol/scripts/aos-skills-update.py plan   # what an update to the newest tag means; writes nothing
-.agents/skills/pr-protocol/scripts/aos-skills-update.py run    # preview, update, migrate, verify
+.agents/skills/pr-protocol/scripts/aos-skills-update.py run    # preview, update, verify
 .agents/skills/pr-protocol/scripts/aos-skills-update.py check  # report local edits; writes nothing
 ```
 
 `install.md`, "Update the skills", is the one place an agent reads for an
 update. Local edits are allowed by default. An update merges them with
 upstream changes against the tag in `.aos-pr-skills/config/pr-skills.lock`.
-The first update from v0.1.x uses `bootstrap` from a clone of the new tag
-(same section). `CHANGELOG.md` and `MIGRATION.md` say what each tag changes
+The first update from v0.1.x uses `bootstrap` from v0.4.0. Follow the [upgrade index](migrations/README.md) before updating an older client. `CHANGELOG.md` and `MIGRATION.md` say what each tag changes
 and what a repo must do.
 
 ## Doc tokens

@@ -7,8 +7,7 @@ No MCP. The loader (`aos-read-protocol.py`) runs the same check in-process. One 
 first:
   SETUP|ok
   SETUP|missing-machine|stop|run /pr-setup-machine       config.json exists, config.local.json does not
-  SETUP|broken|stop|<what>                               a file does not parse, its schema is newer than this tool,
-                                                         or a machine migration refused
+  SETUP|broken|stop|<what>                               a file does not parse or its schema is newer than this tool
   SETUP|<stop state>|go|launched by <role>               the same, in a seat another role started: it goes on
   SETUP|missing-policy|note|run /pr-setup ...            no config.json: the built-in policy
   SETUP|policy-changed|note|roles=<a,b>: ...             a role's entry differs from config.local.json's roleHashes

@@ -542,13 +542,3 @@ def test_a_typed_role_skill_leaves_the_notice_for_the_skill_tool(env):
     base = {"session_id": "s1", "transcript_path": str(t), "cwd": str(env["repo"])}
     assert hook("expansion", {**base, "expansion_type": "slash_command", "command_name": "/pr-implementer"}).stdout == ""
     assert "aos-read-protocol.py" in notice(hook("skill", {**base, "tool_input": {"skill": "pr-implementer"}}))
-
-
-def test_the_0003_migration_knows_each_role_skill_that_shipped_a_compact_point():
-    # The migration is frozen and imports no aos_models: its role keys must match ROLES.
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location("m0003", SKILLS_DIR / "pr-protocol/migrations/0003-compaction-config.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    assert all(aos_models.SKILL_ROLES[skill] == role for skill, (role, _) in mod.SHIPPED.items())

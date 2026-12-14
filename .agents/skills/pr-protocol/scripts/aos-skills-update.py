@@ -3,15 +3,15 @@
 
     aos-skills-update.py plan [TAG]          write nothing: what an update to TAG means for this repo
     aos-skills-update.py run [TAG]           print the plan, then run its steps in order; stop at the first failure
-    aos-skills-update.py check               write nothing; report local edits, patches, pending repo migrations,
+    aos-skills-update.py check               write nothing; report local edits, patches, pending fleet verification,
                                              doc tokens, missing doc refs and a newer tag
     aos-skills-update.py render [--file F]   re-render the doc tokens after a change to an AOS_DOC_* key; with
                                              --file, print the upstream file F rendered with this repo's values
     aos-skills-update.py unrender F          print the installed file F with its doc tokens put back, for an upstream PR
-    aos-skills-update.py bootstrap [TAG]     the first update from v0.1.x; run it from a clone of the new tag
+    aos-skills-update.py bootstrap [TAG]     retired here. Use the v0.4.0 tagged bootstrap
     aos-skills-update.py preview [TAG]       the built-in preview step of run: the merge, but it writes nothing
     aos-skills-update.py merge [TAG]         the built-in update step of run: render, merge, write the lock
-TAG defaults to the newest v* tag (bootstrap: the tag of the clone it runs from).
+TAG defaults to the newest v* tag.
 
 Run it from the consumer repo. It reads `.aos-pr-skills/config/pr-skills.env` (aos_env.py says which one):
   AOS_SKILLS_UPSTREAM     `owner/repo` on GitHub, or a git URL or path; default airstack/pr-skills
@@ -25,9 +25,8 @@ Run it from the consumer repo. It reads `.aos-pr-skills/config/pr-skills.env` (a
                           A command runs with `sh -c` in the repo root. `{tag}` in it becomes the tag.
 The upstream cache is a bare clone in the fleet dir (AOS_DIR).
 
-The steps of run: preview, update, migrate (the new tree's aos-skills-migrate.py, both parts), verify. bootstrap
-runs the clone's aos-skills-migrate.py first (`migrate-clone`), then the built-in update, migrate and verify. It
-takes no repo override: an old wrapper calls the old tool. It finds a v0.1.x lock at the old root path too.
+Run previews, updates and verifies. Read upstream migrations in ascending tag order.
+Use the v0.4.0 tag's bootstrap for old layouts. No migration code runs here.
 
 The lock holds `upstream`, `tag`, `commit`, one `file <blob> <path>` line per upstream file, the doc-token lines,
 and the `patch <path> <url>` lines people add. An update merges each file three ways (base: the locked tag, local:
@@ -39,14 +38,16 @@ merge: the base is the locked tag rendered with the locked values, upstream is t
 values. So token lines never read as local edits. check compares each file with its `rendered` blob (no fetch).
 
 Output, one fact per line: UPDATED|, REMOVED|, LOCAL|, CONFLICT|, PATCH|, BEHIND|, DONE|, WARN|, ERROR|, and:
-  FROM|<locked tag or none>  TO|<tag>                       plan, run, bootstrap
+  FROM|<locked tag or none>  TO|<tag>                       plan, run
   CHANGELOG|<tag>|<line>   MIGRATION|<tag>|<line>           the new tag's CHANGELOG.md and MIGRATION.md sections
                                                            after FROM, up to TO; `CHANGELOG|none|<why>` if none
-  RUN|<step>|<cmd>                                         plan, run, bootstrap: each step, in order
-  STEP|<step>|ok|<cmd>   STEP|<step>|failed|rc=<n>         run, bootstrap: after each step
-  RESULT|ok   RESULT|stopped|<step>|<what to do>           run, bootstrap: the last line
+  RUN|<step>|<cmd>                                         plan, run: each step, in order
+  STEP|<step>|ok|<cmd>   STEP|<step>|failed|rc=<n>         run: after each step
+  RESULT|ok   RESULT|stopped|<step>|<what to do>           run: the last line
   PREVIEW|<line>                                           preview: a line the merge would print
-  MIGRATE|pending|<id>|repo|run aos-skills-migrate.py      check: a repo migration not yet run (#86)
+  TRANSITION|required|<tag>|<link>                         upstream instructions in version order
+  MIGRATE|pending|<tag>|fleet|prepare or verify             next upstream step
+  REFUSED|prepare outstanding transitions before installation   run or merge blocked
   REF|missing|<key>|<path>                                 check: the file a doc key names does not exist
   REF|missing|<key>|<path>#<section>                       check: it has no such heading
   TOKEN|unrendered|<path>:<line>                           check: an installed file still holds a doc token
@@ -57,9 +58,9 @@ Output, one fact per line: UPDATED|, REMOVED|, LOCAL|, CONFLICT|, PATCH|, BEHIND
   UNRENDER|refused|<file>:<line>|upstream line changed     unrender (stderr): edit that line by hand
   UNRENDER|refused|<file>:<line>|conflict markers: ...     unrender (stderr): the file is refused; prints nothing
   BEHIND|tag=<locked> newest=<tag>                         check: a newer tag exists; it does not fail check
-Exit: 0 done; 1 a stop: a conflict, a refused token value, a pending repo migration, a missing ref, an unrendered or
+Exit: 0 done; 1 a stop: a conflict, a refused token value, an unprepared transition, a missing ref, an unrendered or
 stale token or conflict markers (check), a refused line (unrender), under strict mode an edit or added file with no
-patch line, or a step of run or bootstrap that exited 1; 2 an error (a broken read), or a step that exited with any
+patch line, or a step of run that exited 1; 2 an error (a broken read), or a step that exited with any
 other code.
 """
 
@@ -69,6 +70,7 @@ import argparse
 import hashlib
 import os
 import re
+import json
 import subprocess
 import sys
 import tempfile
@@ -78,7 +80,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import aos_env  # noqa: E402
-import aos_migrate  # noqa: E402
+
 import aos_tokens  # noqa: E402
 
 PREFIX = ".agents/skills/"
@@ -333,18 +335,23 @@ def doc_problems(root: Path, lk: Lock, cfg: dict[str, str]) -> int:
     return len(lines)
 
 
-def check(root: Path, upstream: str, lock_path: Path, strict: bool, up: Upstream, cfg: dict[str, str]) -> int:
+def fleet_progress(root):
+    file = aos_env.aos_dir(root) / "fleet.json"
     try:
-        pending = aos_migrate.pending(root, "repo")
-    except Exception as e:  # noqa: BLE001 - a migration's state check that fails is a broken read
-        raise Fail(f"migrate-check|{type(e).__name__}: {e}") from e
-    for mid in pending:
-        # A missed repo migration must not merge. Machine parts are not judged: CI has no primary of a teammate.
-        out(f"MIGRATE|pending|{mid}|repo|run aos-skills-migrate.py")
+        data = json.loads(file.read_text()) if file.exists() else {}
+        pending = data.get("pending")
+        if pending:
+            action = "prepare" if pending.get("phase") == "preparing" else "verify"
+            out(f"MIGRATE|pending|{pending['target']}|fleet|{action}")
+        return data
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise Fail(f"migrate-check|{exc}") from exc
+
+
+def check(root: Path, upstream: str, lock_path: Path, strict: bool, up: Upstream, cfg: dict[str, str]) -> int:
+    fleet_progress(root)
     lk = Lock.read(lock_path)
     if lk is None:
-        if pending:
-            return 1
         raise Fail(f"no-lock|path={lock_path} fix=install the skills (install.md, Install the skills)")
     bad = 0
     for path in sorted(lk.files):
@@ -371,7 +378,7 @@ def check(root: Path, upstream: str, lock_path: Path, strict: bool, up: Upstream
         out(f"BEHIND|tag={lk.tag} newest={newest}")
     out(f"DONE|check tag={lk.tag} local={bad} patches={len(lk.patches)} docs={docs} "
         f"strict={'yes' if strict else 'no'}")  # fmt: skip
-    return 1 if (strict and bad) or pending or docs else 0
+    return 1 if (strict and bad) or docs else 0
 
 
 def refused(vals: dict[str, str]) -> bool:
@@ -494,6 +501,11 @@ def update(root: Path, upstream: str, lock_path: Path, up: Upstream, tag: str | 
             out(f"PREVIEW|{line}")
         out(f"DONE|preview tag={new_tag} commit={new_commit} conflicts={conflicts} writes={len(writes) + len(removes)}")
         return 0
+    if lk is None:
+        ignored = root / aos_env.GITIGNORE_REL
+        ignored.parent.mkdir(parents=True, exist_ok=True)
+        if not ignored.exists():
+            ignored.write_text("state/\nconfig/*.local.*\n")
     for dest, data, mode in writes:
         put(dest, data, mode)
     for dest in removes:
@@ -666,13 +678,12 @@ def setting(cfg: dict[str, str], key: str) -> str:
 
 
 def run_steps(root: Path, cfg: dict[str, str], tag: str) -> list[Step]:
-    """The steps of `run`. A repo override takes the place of its built-in step. migrate is always the new tree's."""
+    """The steps of `run`. A repo override takes the place of its built-in step."""
     me, new = Path(__file__).resolve(), root / SCRIPTS_REL
     steps = []
     for key, default in (
         ("AOS_SKILLS_PREVIEW_CMD", builtin(root, "preview", me, "preview", tag)),
         ("AOS_SKILLS_UPDATE_CMD", builtin(root, "update", me, "merge", tag)),
-        ("", builtin(root, "migrate", new / "aos-skills-migrate.py")),
         ("AOS_SKILLS_VERIFY_CMD", builtin(root, "verify", new / "aos-skills-update.py", "check")),
     ):
         cmd = setting(cfg, key).replace("{tag}", tag) if key else ""
@@ -680,23 +691,9 @@ def run_steps(root: Path, cfg: dict[str, str], tag: str) -> list[Step]:
     return steps
 
 
-def bootstrap_steps(root: Path, tag: str) -> list[Step]:
-    """The steps of `bootstrap`: the clone's migrations first, then the built-in steps. No repo override: an old
-    wrapper calls the old tool, which can neither render tokens nor run migrations."""
-    me, new = Path(__file__).resolve(), root / SCRIPTS_REL
-    return [
-        builtin(root, "migrate-clone", HERE / "aos-skills-migrate.py"),
-        builtin(root, "update", me, "merge", tag),
-        builtin(root, "migrate", new / "aos-skills-migrate.py"),
-        builtin(root, "verify", new / "aos-skills-update.py", "check"),
-    ]
-
-
 WHAT = {
     "preview": "fix what the preview printed, then run {again}",
     "update": "resolve each CONFLICT file and fix what the update printed, then run {again}",
-    "migrate-clone": "do what the MIGRATE line says, then run {again}",
-    "migrate": "do what the MIGRATE line says, then run {again}",
     "verify": "fix each line the verify step printed, then run {again}",
 }
 
@@ -751,7 +748,24 @@ def locked_tag(root: Path, lock_path: Path) -> str | None:
     return None
 
 
-def plan(root: Path, up: Upstream, lock_path: Path, tag: str | None, steps) -> tuple[str, list[Step]]:
+def transition_blocked(root, up, frm, to):
+    state = fleet_progress(root)
+    pending = state.get("pending") or {}
+    if pending and (pending["target"] != to or pending.get("phase") != "prepared"):
+        state["unprepared"] = True
+    if frm:
+        installed = {entry["target"] for entry in state.get("migrations", [])}
+        for tag_name in sorted((t for t in up.g("tag", "-l", "v*").stdout.split() if TAG.match(t)), key=version):
+            if version(frm) < version(tag_name) <= version(to) and tag_name not in installed:
+                path = f"migrations/{tag_name}/README.md"
+                if up.g("cat-file", "-e", f"{tag_name}:{path}", check=False).returncode == 0:
+                    out(f"TRANSITION|required|{tag_name}|{up.url.removesuffix('.git')}/blob/{tag_name}/{path}")
+                    if pending.get("target") != tag_name or pending.get("source") != frm:
+                        state["unprepared"] = True
+    return state.get("unprepared", False)
+
+
+def plan(root: Path, up: Upstream, lock_path: Path, tag: str | None, steps) -> tuple[str, list[Step], bool]:
     """Print the plan lines: FROM, TO, the new tag's CHANGELOG and MIGRATION sections, and the steps. It writes
     nothing but the upstream cache."""
     frm = locked_tag(root, lock_path)
@@ -762,29 +776,11 @@ def plan(root: Path, up: Upstream, lock_path: Path, tag: str | None, steps) -> t
     out(f"TO|{to}")
     notes(up, commit, "CHANGELOG.md", frm, to)
     notes(up, commit, "MIGRATION.md", frm, to)
+    blocked = transition_blocked(root, up, frm, to)
     todo = steps(to)
     for st in todo:
         out(f"RUN|{st.name}|{st.shown}")
-    return to, todo
-
-
-def own_tag(root: Path) -> str | None:
-    """The tag of the clone this tool runs from, for bootstrap. None when it runs from the repo itself."""
-    top = git("rev-parse", "--show-toplevel", cwd=HERE, check=False)
-    if top.returncode != 0 or Path(top.stdout.strip()).resolve() == root:
-        return None
-    p = git("describe", "--tags", "--exact-match", "HEAD", cwd=HERE, check=False)
-    t = p.stdout.strip()
-    return t if p.returncode == 0 and TAG.match(t) else None
-
-
-def bootstrap_settings(root: Path) -> tuple[dict[str, str], str, Path]:
-    """Before the migrations run, a v0.1.x repo has its env file at the old root path."""
-    cfg = aos_env.config(root)
-    if not aos_env.env_file(root).is_file() and (old := old_file(root, OLD_ENV)) is not None:
-        cfg = {"AOS_DIR": ".aos", **aos_env.read_env(old)}  # .aos/ was the v0.1.x state dir
-    upstream = os.environ.get("AOS_SKILLS_UPSTREAM") or cfg.get("AOS_SKILLS_UPSTREAM") or DEFAULT_UPSTREAM
-    return cfg, upstream, aos_env.lock_file(root, cfg)
+    return to, todo, blocked
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -793,7 +789,7 @@ def main(argv: list[str] | None = None) -> int:
     for name, what in (
         ("plan", "write nothing: what an update to TAG means for this repo"),
         ("run", "print the plan, then run its steps; stop at the first failure"),
-        ("bootstrap", "the first update from v0.1.x, from a clone of the new tag"),
+        ("bootstrap", "the first update from v0.1.x, from the v0.4.0 tag"),
         ("preview", "the built-in preview step: the merge, writing nothing"),
         ("merge", "the built-in update step: render, merge, write the lock"),
     ):
@@ -813,23 +809,16 @@ def main(argv: list[str] | None = None) -> int:
             raise Fail("not-a-git-checkout|fix=run it from the consumer repo")
         root = Path(top.stdout.strip()).resolve()
         if a.cmd == "bootstrap":
-            cfg, upstream, lock_path = bootstrap_settings(root)
-            if locked_tag(root, lock_path) is None:
-                raise Fail(f"no-lock|path={lock_path} fix=a fresh install uses run (install.md, Install the skills)")
-            own = own_tag(root)
-            if own is None and tag is None:
-                raise Fail("no-clone-tag|fix=run bootstrap from a clone of the new tag, or name the TAG")
-            if own is not None and tag is not None and tag != own:
-                raise Fail(f"tag-mismatch|clone={own} tag={tag} fix=clone {tag} and run its bootstrap")
-            up = Upstream(root, cfg, upstream)
-            to, steps = plan(root, up, lock_path, tag or own, lambda t: bootstrap_steps(root, t))
-            return execute(root, steps, f"aos-skills-update.py bootstrap {to}")
+            raise Fail("bootstrap|use the v0.4.0 tagged bootstrap before upgrading")
         cfg, upstream, lock_path, strict = settings(root)
         if a.cmd == "render" and a.file:
             return render_file(Path(a.file), cfg)
         up = Upstream(root, cfg, upstream)
         if a.cmd in ("plan", "run"):
-            to, steps = plan(root, up, lock_path, tag, lambda t: run_steps(root, cfg, t))
+            to, steps, outstanding = plan(root, up, lock_path, tag, lambda t: run_steps(root, cfg, t))
+            if outstanding and a.cmd == "run":
+                out("REFUSED|prepare outstanding transitions before installation")
+                return 1
             return execute(root, steps, f"aos-skills-update.py run {to}") if a.cmd == "run" else 0
         if a.cmd == "check":
             return check(root, upstream, lock_path, strict, up, cfg)
@@ -838,7 +827,13 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "unrender":
             return unrender_file(root, lock_path, up, a.file)
         if Lock.read(lock_path) is None and (root / OLD_LOCK).is_file():
-            raise Fail(f"old-layout|path={OLD_LOCK} fix=run aos-skills-update.py bootstrap from a clone of the new tag")
+            raise Fail(f"old-layout|path={OLD_LOCK} fix=run aos-skills-update.py bootstrap from the v0.4.0 tag")
+        if a.cmd == "merge":
+            up.fetch()
+            blocked = transition_blocked(root, up, locked_tag(root, lock_path), tag or up.newest())
+            if blocked:
+                out("REFUSED|prepare outstanding transitions before installation")
+                return 1
         return update(root, upstream, lock_path, up, tag, cfg, dry=a.cmd == "preview")
     except Fail as e:
         out(f"ERROR|{e}")

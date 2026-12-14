@@ -852,3 +852,16 @@ def test_a_4xx_on_the_head_sha_runs_read_is_INSTRUMENT_with_no_retry(status, tmp
     assert proc.returncode == 2, out
     assert "no workflow run resolves" in proc.stderr and "HTTP 403" in proc.stderr, proc.stderr
     assert calls.count("runs") == 1, calls
+
+
+@pytest.mark.parametrize("target", [True, False])
+@pytest.mark.parametrize("action,release,label", [("review-claim","review-release","CLAIM:"),("hold","hold-clear","HOLD:")])
+def test_mixed_owner_replay(status, tmp_path, action, release, label, target):
+    from seat_fixture import mixed_history
+    bodies = mixed_history(tmp_path, action, release, target)
+    comments = [_c(str(i), f"2026-01-01T0{i}:00:00Z", body) for i, body in enumerate(bodies)]
+    proc, out = status(comments=comments, extra_env={"AOS_DIR": str(tmp_path)})
+    assert proc.returncode == 0, out
+    row = _row(out, label)
+    survivor, cleared = ("s-live","hist-old") if target else ("hist-old","s-live")
+    assert f"agent={survivor}" in row and f"agent={cleared}" not in row, row

@@ -11,6 +11,11 @@ description: >
 
 ## Overview
 
+For fleet registration (#168), follow pr-protocol, "Run the migrations" in its install reference.
+Verify the local filesystem, public alias and repository. Initialize only a fresh fleet. Share its absolute
+AOS_DIR with other clones on the same host. Refresh discovery after changing providers. Check the actual model,
+effort, council, fallback and reader picks before resuming. Keep Codex hooks off until verified in both trees.
+
 You find which models this machine can run, and how, with the owner. You test each route, and write
 `.aos-pr-skills/config/config.local.json` in the primary checkout (gitignored, never committed, #90). `pick` reads it
 to start agents. Only this skill calls the runtime's tools for config, through its runbook. Normal runs never do.

@@ -201,7 +201,14 @@ def post_claim(issue: int, pr: int, old: list[tuple[int, str]]) -> str:
     path = write_tmp(text + "\n")
     cmd = [AOS_TAG, str(issue), "issue-claim", "--pr", str(pr), "--body-file", path]
     # The tag has one for= field; the body names every old holder.
-    sig = next((by for _, by in old if SIGNATURE.match(by)), None)
+    sig = next(
+        (
+            by
+            for _, by in old
+            if by != "none" and (SIGNATURE.match(by) or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", by))
+        ),
+        None,
+    )
     if sig:
         cmd += ["--for", sig]
     p = subprocess.run(cmd, capture_output=True, text=True)
@@ -342,6 +349,16 @@ def main(argv: list[str]) -> int:
         if not os.environ.get(var):
             ap.error(f"{var} unset: mint your signature first (pr-protocol, Signatures)")
     try:
+        import aos_binding
+        import aos_state
+
+        if aos_state.managed():
+            import board_core
+
+            board_core.guard(lane=args.lane)
+            seat, _ = aos_binding.resolve(aos_state.read(), write=True)
+            if args.lane and args.lane != seat["lane"]:
+                raise aos_state.Refused("wrong claim lane")
         rc = claim(args)
         if rc == 0 and aos_runtime.t3_on():
             # Best effort: a title mark that cannot be read never fails a claim.
@@ -349,10 +366,13 @@ def main(argv: list[str]) -> int:
                                  capture_output=True, text=True)  # fmt: skip
             sys.stdout.write(out.stdout)
         return rc
+    except aos_state.Refused as exc:
+        print(f"REFUSED|{exc}")
+        return 1
     except Wrote as exc:
         print(f"NOTE|{exc}")
         return 1
-    except Instrument as exc:
+    except (Instrument, ValueError, OSError, KeyError, TimeoutError) as exc:
         print(f"INSTRUMENT|{exc}")
         return 2
 

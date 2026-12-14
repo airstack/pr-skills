@@ -29,8 +29,11 @@ aos_env_file() {
 
 aos_dir() {
   local d="${AOS_DIR:-}" common
+  common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common="$PWD/.git"
+  [ -n "$d" ] || d=$(sed -n 's/^AOS_DIR="\(.*\)"$/\1/p' "${common%/*}/.aos-pr-skills/config/pr-skills.local.env" 2>/dev/null || true)
   [ -n "$d" ] || d=$(sed -n 's/^AOS_DIR="\(.*\)"$/\1/p' "$(aos_env_file "$1")" 2>/dev/null)
   d="${d:-$AOS_STATE_REL}"
+  if [[ "$d" =~ ^[a-zA-Z][a-zA-Z0-9+.-]+: ]]; then echo "AOS_DIR requires a local filesystem" >&2; return 2; fi
   d="${d/#\~/$HOME}"
   case "$d" in
     /*) printf '%s\n' "$d" ;;

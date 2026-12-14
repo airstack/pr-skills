@@ -254,7 +254,7 @@ def test_a_stop_state_stops_only_a_session_the_owner_started(tmp_path):
 def test_setup_lines_come_before_the_role_line(tmp_path):
     _missing_machine(tmp_path)
     lines = run("pr-director", state=tmp_path, t3="0").stdout.splitlines()
-    assert [ln.split("|")[0] for ln in lines[:3]] == ["RUNTIME", "SETUP", "ROLE"]
+    assert [ln.split("|")[0] for ln in lines[:3]] == ["RUNTIME","SETUP","ROLE"]
 
 
 MIGRATION = """
@@ -273,24 +273,8 @@ def _migrations(tmp_path, body: str) -> Path:
     return d
 
 
-def test_the_loader_runs_the_machine_migrations_first(tmp_path):
+def test_loader_never_runs_migrations(tmp_path):
     d = _migrations(tmp_path, '(primary / "made").write_text("x"); return "made it"')
-    out = run("pr-merger", state=tmp_path, AOS_MIGRATIONS_DIR=str(d))
-    lines = out.stdout.splitlines()
-    assert out.returncode == 0, out.stdout
-    assert lines[:3] == ["RUNTIME|harness=claude|t3=no", "MIGRATE|applied|0001-make|machine|made it",
-                         "SETUP|missing-policy|note|run /pr-setup to set models for this repo"]
-    assert (checkout(tmp_path) / "made").is_file()
-    again = run("pr-merger", state=tmp_path, AOS_MIGRATIONS_DIR=str(d))
-    assert "MIGRATE|" not in again.stdout  # MIGRATE|none prints nothing: the loader's stdout stays small
-
-
-def test_a_refused_machine_migration_is_setup_broken(tmp_path):
-    d = _migrations(tmp_path, 'raise aos_migrate.Refused("copy it by hand")')
-    out = run("pr-merger", state=tmp_path, AOS_MIGRATIONS_DIR=str(d))
-    lines = out.stdout.splitlines()
-    assert out.returncode == 1
-    assert lines[1] == "MIGRATE|refused|0001-make|machine|copy it by hand"
-    assert lines[2] == "SETUP|broken|stop|machine migration refused: 0001-make machine refused: copy it by hand"
-    launched = run("pr-merger", "--launched-by", "pr-coordinator", state=tmp_path, AOS_MIGRATIONS_DIR=str(d))
-    assert launched.returncode == 0 and "SETUP|broken|go|launched by pr-coordinator" in launched.stdout
+    result=run("pr-implementer",state=tmp_path,AOS_MIGRATIONS_DIR=str(d))
+    assert "MIGRATE|" not in result.stdout
+    assert not (checkout(tmp_path)/"made").exists()

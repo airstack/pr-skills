@@ -42,8 +42,8 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
    git clone -q --depth 1 --branch <tag> https://github.com/airstack/pr-skills.git /tmp/pr-skills
    uv run --script /tmp/pr-skills/.agents/skills/pr-protocol/scripts/aos-skills-update.py run <tag>
    ```
-   It copies every file under `.agents/skills/` at the tag, writes `.aos-pr-skills/config/pr-skills.lock`, and runs
-   the migrations ("Run the migrations"). On a fresh install they write `.aos-pr-skills/.gitignore`. Other repos'
+   It copies every file under `.agents/skills/` at the tag, writes `.aos-pr-skills/config/pr-skills.lock`, and creates
+   the ignore file. Initialize fresh state once ("Run the migrations"). Other repos'
    skills go in the same directory and stay untouched. A copy of the skills with no lock is refused: delete
    `.agents/skills/pr-*` first.
    - Its last step, `verify`, runs `check`. On a fresh install it stops on `REF|missing|` lines until the docs exist
@@ -75,10 +75,11 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
 
 ## Update the skills
 
-This section is the one place an agent reads for an update (#88). Work in an update worktree.
+Work in an update worktree (#88). First read the target tag's upstream migrations index (#168).
+Prepare each required transition before updating the managed tree. A v0.4.0 client must explicitly target v0.5.0.
 
 1. Run `.agents/skills/pr-protocol/scripts/aos-skills-update.py run [<tag>]`. With no tag it takes the newest.
-2. Put its plan lines (`FROM|`, `TO|`, `CHANGELOG|`, `MIGRATION|`, `RUN|`) in the PR body. After a stop, keep
+2. Put its plan lines (`FROM|`, `TO|`, `CHANGELOG|`, `MIGRATION|`, `TRANSITION|`, `RUN|`) in the PR body. After a stop, keep
    the plan lines of the first run.
 3. Follow the repo's "Sync" section in {{AOS_DOC_PR_IMPROVE}}.
 
@@ -93,7 +94,7 @@ The first update from v0.1.x is different: see "Bootstrap from v0.1.x" below.
 | `CHANGELOG\|<tag>\|<line>` | a line of the new tag's `CHANGELOG.md`, from each section after `FROM`, up to `TO` |
 | `MIGRATION\|<tag>\|<line>` | the same from `MIGRATION.md`: what the update does, and what to do by hand |
 | `CHANGELOG\|none\|<why>`, `MIGRATION\|none\|<why>` | the tag has no such file, or no section in the range |
-| `RUN\|<step>\|<cmd>` | a step, in order: `preview`, `update`, `migrate`, `verify` |
+| `RUN\|<step>\|<cmd>` | a step, in order: `preview`, `update`, `verify` |
 
 Then `run` runs each step in the repo root. It prints `STEP|<step>|ok|<cmd>` after each one. The last line is
 `RESULT|ok`, or `RESULT|stopped|<step>|<what to do>` at the first step that fails. Exit 0 means done. Exit 1 is a
@@ -109,7 +110,6 @@ and goes on from where it stopped. Its `FROM|` still comes from the lock at HEAD
     stops `run` (exit 1). The lock already names the new tag, so a second merge never merges a marker file again.
     A second `run` with the markers left in stops at `verify`: `check` prints `CONFLICT|path=<path> state=markers`.
   - `PATCH|... state=expired`: the tool dropped that patch line. Check that the upstream fix landed.
-- `migrate`: the **new** tree's `aos-skills-migrate.py`, both parts ("Run the migrations"). So this machine is done.
 - `verify`: `aos-skills-update.py check` of the new tree ("Check").
 
 Commit the files, the lock and the migrations' changes in one PR.
@@ -126,45 +126,21 @@ AOS_SKILLS_VERIFY_CMD="./scripts/check-skills.sh"
 ```
 
 The defaults are `aos-skills-update.py preview <tag>`, `aos-skills-update.py merge <tag>` and the new tree's
-`aos-skills-update.py check`. A wrapper calls `preview`, `merge` or `check`, never `run`. The `migrate` step has no
-override. A step that exits 1 stops `run` with exit 1. Any other failure stops it with exit 2. A wrapper that calls
-the old flags (`--tag`, `--base`, `--check`, `--render`, `--unrender`) changes in the same PR as the update.
+`aos-skills-update.py check`. A wrapper calls `preview`, `merge` or `check`, never `run`.
 
 ### Bootstrap from v0.1.x
 
-The installed v0.1.x updater copies raw files. It cannot render tokens or run migrations. So the first update uses
-the **new** tag's tool from a clone, in an update worktree of the target repo:
-
-```sh
-git clone -q --depth 1 --branch <tag> https://github.com/airstack/pr-skills.git /tmp/pr-skills
-uv run --script /tmp/pr-skills/.agents/skills/pr-protocol/scripts/aos-skills-update.py bootstrap
-```
-
-`bootstrap` prints the plan lines, then runs these steps. It takes the clone's tag. A TAG that is not the clone's, or no TAG from a clone that is not on a tag, is
-exit 2. It finds the old lock and env
-file at their v0.1.x root paths. It uses no repo override.
-
-1. `migrate-clone`: the clone's `aos-skills-migrate.py`. `0001-config-dir` moves the config and pins `AOS_DIR`.
-   `0002-doc-tokens` pins the doc paths.
-2. `update`: the merge. It renders the v0.1.x base and the new tag with the pinned values, then merges three ways. A
-   local edit near a citation then merges instead of conflicting. It writes the new lock, with `token` and
-   `rendered` lines.
-3. `migrate`: the new tree's `aos-skills-migrate.py`.
-4. `verify`: `check`. It must exit 0.
-
-A stop prints `RESULT|stopped|<step>|<what to do>`, as for `run`. Run `bootstrap` again after the fix. With a
-gitignored env file, `0002-doc-tokens` refuses and names the `AOS_DOC_*` lines: add them to the env file on each
-machine (or commit the env file), then run `bootstrap` again. Then commit
-everything in one PR (with any wrapper change), merge it, and run `/pr-setup` and `/pr-setup-machine`. Every later
-update is `run`.
+Use bootstrap from the v0.4.0 tag. Finish its migrations and commit v0.4.0 before installing v0.5.0.
 
 ### Check
 
 `aos-skills-update.py check` writes nothing. It prints `LOCAL|` per edited or deleted file, `PATCH|` per allowed
 edit, and `BEHIND|tag=<locked> newest=<tag>` when a newer tag exists. `BEHIND|` does not change the exit code. Under
-`AOS_SKILLS_LOCAL_EDITS="no"` it exits 1 on a `LOCAL|` line: run it in CI. It also prints
-`MIGRATE|pending|<id>|repo|run aos-skills-migrate.py` for each repo migration not yet run, and then exits 1 (#86).
-It does not judge machine parts: CI has no primary checkout of a teammate.
+`AOS_SKILLS_LOCAL_EDITS="no"` it exits 1 on a `LOCAL|` line: run it in CI. An interrupted prepare prints
+`MIGRATE|pending|v0.5.0|fleet|prepare`. Retry prepare with the same inputs. Once prepared, check prints
+`MIGRATE|pending|v0.5.0|fleet|verify` until the upstream verifier completes.
+`REFUSED|prepare outstanding transitions before installation` stops run and merge before files change.
+A pending fleet can pass file checks. Keep writers paused.
 
 Doc tokens (#87, "Map the doc tokens"). The update renders each `{{AOS_DOC_<NAME>}}` in a Markdown file to its key's
 path, then merges. It renders both the locked tag (with the locked values) and the new tag (with the current values),
@@ -192,46 +168,17 @@ needs no fetch, so it works in a worktree and in CI. It exits 1 on any of these 
 
 ## Run the migrations
 
-A migration changes the layout of the pr-skills files in the target repo. Each one is
-`pr-protocol/migrations/NNNN-<name>.py`. It has a repo part, a machine part, or both:
+For upgrades follow the upstream tag's migrations/README.md (#168). Plan prints
+`TRANSITION|required|<tag>|<link>` in order. Review each transition in a temporary checkout.
+Finish v0.4.0, then install and verify v0.5.0 before later tags. Never copy migration tools into the repo.
 
-- The **repo part** changes committed files. Run it in the update worktree. The update PR carries the change to every
-  machine.
-- The **machine part** changes gitignored files in the primary checkout. It must run on every machine. It only
-  creates or copies files. It never deletes, moves or overwrites a file.
-
-`scripts/aos-skills-migrate.py` runs each part whose state check is true, in id order. `--repo` or `--machine` runs
-one kind only. It writes files and commits nothing. A second run prints `MIGRATE|none`.
-
-| line | meaning |
-| :--- | :--- |
-| `MIGRATE\|applied\|<id>\|repo\|<what>` | it changed committed files: commit them in the update PR |
-| `MIGRATE\|applied\|<id>\|machine\|<what>` | it created or copied a gitignored file in the primary checkout |
-| `MIGRATE\|none` | nothing was needed |
-| `MIGRATE\|refused\|<id>\|<part>\|<reason>` | exit 1: do what the reason says, then run it again |
-| `MIGRATE\|error\|<id>\|<part>\|<detail>` | exit 2: a read failed |
-
-After a teammate pulls an update, they run `aos-skills-migrate.py --machine` once in the primary checkout.
-
-`0001-config-dir` (#86) moves a repo from the root files `.aos-pr-skills.env` and `.aos-pr-skills.lock` and the
-`.aos/` state dir:
-
-1. Repo part: it moves each committed root file to `.aos-pr-skills/config/` (`git mv`) and writes
-   `.aos-pr-skills/.gitignore`. When the root `.gitignore` ignores the old env or lock file, the new `.gitignore`
-   ignores it at its new path too. When the repo has the old layout (a root env or lock file in the index or in
-   `HEAD`) and the committed env file has no `AOS_DIR` line, it adds `AOS_DIR=".aos"`. Running seats keep their
-   state. A fresh install gets no pin. A file that `AOS_PR_SKILLS_ENV` or
-   `AOS_SKILLS_LOCK` names stays where it is, unless the setting names the old default path: then the file moves
-   and an `AOS_SKILLS_LOCK` line goes.
-2. Machine part: when the primary checkout has a root env or lock file that git does not track, it copies that file
-   to `.aos-pr-skills/config/`. If the env copy has no `AOS_DIR` line, it adds `AOS_DIR=".aos"`. The old file stays: seats on old branches
-   still read it.
-3. It leaves the root `.gitignore` as it is, and it never moves `.aos/`. Later, by hand: move the state by a change
-   to `AOS_DIR` while no watch runs. Then remove the old root `.gitignore` lines once no old file is left.
-
-For the `.gitignore` addition in step 1, the root `.gitignore` ignores an old file when it has a whole line with
-the file name, with or without a leading `/`: `.aos-pr-skills.env`, `/.aos-pr-skills.env` (the same for the lock).
-A glob, a comment after the name, or a line in another ignore file does not count.
+For a fresh install run `aos_seats.py init owner/repo --alias build` from the consumer root.
+Keep machine settings in ignored `.aos-pr-skills/config/pr-skills.local.env`. Set AOS_REPOSITORY,
+AOS_MACHINE_ALIAS and AOS_FLEET_ID to the registered values. The process environment wins over local settings,
+then shared settings. Share an absolute local AOS_DIR between checkouts on this host only. Verify the mount.
+Remote paths and network filesystems are unsupported. Recover missing state from backup.
+Set AOS_SIGNATURE to a single line such as `{AGENT_ID} {SKILL} | {MODEL}:{EFFORT} @{MACHINE}`.
+An empty template hides the footer. MACHINE always means the public alias.
 
 ## Make local edits
 
@@ -262,6 +209,7 @@ primary checkout's file. List values split on spaces: check and label names must
 | `AOS_VERIFY_CMD` | `--bring-forward` pre-merge verify, called with `<pr> <head>`; not on PATH = every landing refused |
 | `AOS_GATE_RUNNER` | the pre-merge gate runner, relative to the repo root |
 | `AOS_SUITE_STEP_PREFIX` | the CI step-name prefix that means a suite ran |
+| `AOS_SIGNATURE` | optional. Defaults to `{AGENT_ID} {SKILL} \| {MODEL}:{EFFORT} @{MACHINE}`. LANE, HARNESS and VERSION are also available. Empty disables the footer (#168). |
 | `AOS_BASE_BRANCH` | the branch a new draft PR starts from |
 | `AOS_GENERATED_PATHS`, `AOS_GENERATED_EXCEPT` | optional: generated-file globs (`*` matches `/`) and exceptions. `pr-merge-land.sh` stops a PR touching one when its signoff head lacks the base tip and the base changed a generated path or generator input since that head's merge base (#52). The repo's CI must check its generated files on each push to the base: the narrow rule relies on it. Empty: never stops |
 | `AOS_GENERATED_INPUTS` | optional: generator-input globs (a generator's code, templates, config). A base change to one stops like a generated path. A PR that changes one keeps the strict rule: its signoff head must hold the base tip (#52). Limit (#54): the guard checks only a PR that changes a generated path. A PR that changes only a generator input is not checked. The repo's CI check on each push to the base finds a stale output that such a PR leaves |
@@ -381,6 +329,25 @@ For T3-made trees: commit a `t3.json` action (`command` = the repo's recipe or
 machine, pull, choose "Import from t3.json", and remove other run-on-create actions.
 
 ## Set up the seat hook (optional)
+
+Codex (#163). Start with hooks off. For each supported event SessionStart, PreCompact and PostCompact,
+configure a project command hook in the Codex project hooks file. Run `aos-seat-hook.py --harness codex <event>`
+from the scripts directory by absolute path. Feed the event on stdin. Check the loaded configuration and
+exercise a real compaction before enabling the adapter fleet-wide. Use the same loader --recover command
+without hooks. A notice never starts another session.
+
+Restart (#166). Pause watches and schedules. Save the handoff. Disable the old process and prove it cannot
+receive messages. Verify delivery in the new runtime after a server restart. If ambiguous, stay paused and alert
+the owner privately. Never schedule a fresh session as a restart. In the verified replacement run
+`aos_seats.py continue --seat <id> --execution <previous> --routing-verified` and reload with --seat.
+Repeat the delivery check on wakes. Settlement alone cannot prove process exit.
+For a dead receiver with no replacement, the operator first confirms it is disabled. Then run
+`aos_seats.py retire --seat <id> --execution <old> --receiver-disabled`. This preserves execution history.
+Give root starts a unique `--new --request <id>` and reuse that ID on retry. Set AOS_SUBAGENT_ID when the
+harness exposes a child ID. Codex markers take precedence over inherited Claude markers. Use AOS_RUNTIME
+to override detection on a mixed host.
+
+### Claude Code
 
 Per-role compaction for Claude Code under T3 (no-op without T3, and Claude Code only: in another harness, its
 runbook's `OP|compact` section says how to compact). The limits are in `.aos-pr-skills/config/config.json`, in

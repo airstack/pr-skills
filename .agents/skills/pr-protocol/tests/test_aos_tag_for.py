@@ -7,12 +7,17 @@ from pathlib import Path
 SKILL = Path(__file__).resolve().parents[1]
 SCRIPT = SKILL / "scripts" / "aos-tag.sh"
 
-AGENT = "coord-1[pr-coordinator|opus:high]@box1"
-DEAD = "impl-2[pr-implementer|sonnet:high]@box1"
+AGENT = "s-test"
+DEAD = "hist-dead"
 HEAD = "a" * 40
 
 _FAKE_GH = """#!/usr/bin/env bash
 set -euo pipefail
+if [ "$1" = issue ]; then
+  if [ "$2" = list ]; then echo '[{"number":7,"createdAt":"now"}]'
+  else echo '{"number":7,"body":"heartbeat\\n<!-- aos fleet=f-test primary=build epoch=1 schema=1 -->"}'; fi
+  exit 0
+fi
 if [ "$1" = "repo" ]; then echo "example/example"; exit 0; fi
 if [ "$1" = "api" ]; then
   for a in "$@"; do
@@ -35,6 +40,8 @@ def _run(tmp_path, *args):
     env = os.environ.copy()
     env.update(PATH=f"{bin_dir}:{env['PATH']}", FAKE_GH_STORE=str(tmp_path / "posted"),
                AOS_AGENT=AGENT, AOS_SKILL="pr-coordinator")
+    from seat_fixture import bind
+    bind(env,tmp_path)
     return subprocess.run(["bash", str(SCRIPT), "1", *args, "--body-file", str(body)],
                           env=env, capture_output=True, text=True, cwd=tmp_path)
 
@@ -44,13 +51,13 @@ def test_hold_clear_for_names_the_seat_in_the_tag(tmp_path):
     assert proc.returncode == 0, proc.stderr
     first = (tmp_path / "posted").read_text().split("\n")[0]
     assert first == (f"<!-- @aos action=hold-clear skill=pr-coordinator agent={AGENT} "
-                     f"head={HEAD} for={DEAD} -->")
+                     f"head={HEAD} for={DEAD} v=2 -->")
 
 
 def test_review_release_takes_for_too(tmp_path):
     proc = _run(tmp_path, "review-release", "--for", DEAD)
     assert proc.returncode == 0, proc.stderr
-    assert f" for={DEAD} -->" in (tmp_path / "posted").read_text()
+    assert f" for={DEAD} v=2 -->" in (tmp_path / "posted").read_text()
 
 
 def test_for_on_an_action_that_nulls_nothing_is_refused(tmp_path):
@@ -64,7 +71,7 @@ def test_issue_claim_names_its_pr_and_the_seat_it_takes_over_from(tmp_path):
     proc = _run(tmp_path, "issue-claim", "--pr", "42", "--for", DEAD)
     assert proc.returncode == 0, proc.stderr
     first = (tmp_path / "posted").read_text().split("\n")[0]
-    assert first == f"<!-- @aos action=issue-claim skill=pr-coordinator agent={AGENT} pr=42 for={DEAD} -->"
+    assert first == f"<!-- @aos action=issue-claim skill=pr-coordinator agent={AGENT} pr=42 for={DEAD} v=2 -->"
 
 
 def test_issue_claim_without_its_pr_is_refused(tmp_path):
@@ -80,8 +87,8 @@ def test_pr_on_another_action_is_refused(tmp_path):
     assert not (tmp_path / "posted").exists()
 
 
-def test_for_must_be_a_full_signature(tmp_path):
+def test_for_rejects_unknown_keys(tmp_path):
     proc = _run(tmp_path, "hold-clear", "--head", HEAD, "--for", "impl-2")
-    assert proc.returncode == 2
-    assert "--for must be a full signature" in proc.stderr
+    assert proc.returncode == 1
+    assert "unknown --for owner" in proc.stderr
     assert not (tmp_path / "posted").exists()

@@ -8,10 +8,15 @@ from pathlib import Path
 SKILL = Path(__file__).resolve().parents[1]
 SCRIPT = SKILL / "scripts" / "aos-tag.sh"
 
-AGENT = "rev-1[pr-review-owner|opus:high]@box1"
+AGENT = "s-test"
 
 _FAKE_GH = """#!/usr/bin/env bash
 set -euo pipefail
+if [ "$1" = issue ]; then
+  if [ "$2" = list ]; then echo '[{"number":7,"createdAt":"now"}]'
+  else echo '{"number":7,"body":"heartbeat\\n<!-- aos fleet=f-test primary=build epoch=1 schema=1 -->"}'; fi
+  exit 0
+fi
 if [ "$1" = "repo" ]; then echo "example/example"; exit 0; fi
 if [ "$1" = "api" ]; then
   for a in "$@"; do
@@ -51,6 +56,8 @@ def _run(tmp_path, *args):
     env.update(PATH=f"{bin_dir}:{env['PATH']}", FAKE_GH_STORE=str(tmp_path / "posted"),
                AOS_AGENT=AGENT, AOS_SKILL="pr-review-owner")
     cwd = tmp_path / "co" if (tmp_path / "co").exists() else tmp_path
+    from seat_fixture import bind
+    bind(env,tmp_path)
     return subprocess.run(["bash", str(SCRIPT), *args, "--body-file", str(body)],
                           env=env, capture_output=True, text=True, cwd=cwd)
 
@@ -72,7 +79,7 @@ def test_a_unique_short_head_is_expanded_to_the_full_sha(tmp_path):
     full = _git(_repo(tmp_path), "rev-parse", "HEAD")
     proc = _run(tmp_path, "1", "signoff", "--head", full[:10])
     assert proc.returncode == 0, proc.stderr
-    assert f" head={full} -->" in (tmp_path / "posted").read_text().split("\n")[0]
+    assert f" head={full} v=2 -->" in (tmp_path / "posted").read_text().split("\n")[0]
     assert f"--head {full[:10]} is {full}" in proc.stderr
 
 
