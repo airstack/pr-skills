@@ -36,12 +36,12 @@ def consumer(commit):
             return subprocess.check_output(["git", *args], cwd=cwd, env=env, text=True, stderr=subprocess.PIPE).strip()
 
         # The temporary tag and its source repository never enter the harness checkout.
-        tag = "v0.0.1"
         git(base, "init", "-q", "-b", "main", upstream)
-        git(upstream, "fetch", "--no-tags", "--depth=1", ROOT, commit)
+        git(upstream, "fetch", "--no-tags", ROOT, commit)
         git(upstream, "checkout", "-q", "-B", "main", commit)
-        git(upstream, "tag", tag, commit)
         manifest = upstream / "pr-skills.json"
+        tag = "v0.6.0" if manifest.exists() else "v0.5.1"
+        git(upstream, "tag", tag, commit)
         relative = json.loads(manifest.read_text())["skills"] if manifest.exists() else ".agents/skills"
         skills = upstream / relative
         if not skills.resolve().is_relative_to(upstream) or not skills.is_dir():
