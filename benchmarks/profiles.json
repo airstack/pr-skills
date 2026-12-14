@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "profiles": {
+    "opus": {"harness":"claude","provider":"anthropic","model":"opus","effort":"medium","home":"~/.claude"},
+    "astra": {"harness":"codex","provider":"openai","model":"gpt-6.3-astra","effort":"high","home":"~/.codex"}
+  }
+}
