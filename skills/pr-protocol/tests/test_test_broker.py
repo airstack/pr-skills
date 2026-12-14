@@ -48,6 +48,7 @@ def test_the_full_suite_runs_on_remote_shards_that_cover_every_skill_test_dir_on
     layout = json.loads((ROOT / "pr-skills.json").read_text())
     dirs = [str(d.relative_to(ROOT)) for key, pattern in (("skills", "pr-*/tests"), ("migrations", "*/tests"))
             for d in (ROOT / layout[key]).glob(pattern) if d.is_dir()]
+    dirs.append("benchmarks/tests")
     assert dirs and sorted(paths) == sorted(dirs)  # each dir once: no dir left out, none run twice
 
 

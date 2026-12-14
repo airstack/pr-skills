@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Plan, inspect and rescore offline skill benchmarks."""
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from planning import DEFAULTS, PRESETS, ROOT, load, plan, read, save
+from scoring import report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    create = commands.add_parser("plan")
+    create.add_argument("--config", type=Path)
+    create.add_argument("--profiles", default=",".join(DEFAULTS))
+    create.add_argument("--compare", nargs=2)
+    create.add_argument("--release")
+    create.add_argument("--suite")
+    create.add_argument("--skill")
+    create.add_argument("--preset", choices=PRESETS)
+    create.add_argument("--reps", type=int)
+    commands.add_parser("gates")
+    for command in ("report", "replay", "run", "resume"):
+        cmd = commands.add_parser(command)
+        cmd.add_argument("directory", type=Path)
+        if command in ("report", "replay"):
+            cmd.add_argument("--evidence", type=Path, required=command == "replay")
+        else:
+            cmd.add_argument("--profiles", required=True)
+    args = parser.parse_args()
+    if args.command == "gates":
+        skills = Path(
+            subprocess.check_output([sys.executable, "scripts/layout.py", "skills"], cwd=ROOT, text=True).strip()
+        )
+        tests = skills.relative_to(ROOT) / "pr-protocol/tests"
+        names = ["skill_paths", "doc_tokens", "literal_refs", "pr_protocol_core", "read_protocol", "aos_runtime"]
+        return subprocess.call(
+            ["scripts/test.sh", "test-file", "benchmarks/tests", *[tests / f"test_{n}.py" for n in names]], cwd=ROOT
+        )
+    if args.command == "plan":
+        data = plan(args)
+        directory = save(data)
+        print(
+            json.dumps(
+                dict(
+                    directory=str(directory),
+                    digest=directory.name,
+                    limits=data["limits"],
+                    profiles={
+                        name: dict(**p, launches=len(data["samples"]) // len(data["profiles"]))
+                        for name, p in data["profiles"].items()
+                    },
+                    omitted=data["omitted"],
+                    variants=data["variants"],
+                    cases=[c["id"] for c in data["cases"]],
+                    reps=len(data["samples"]) // len(data["profiles"]) // len(data["cases"]) // len(data["variants"]),
+                    estimates=data["estimates"],
+                    telemetry=data["telemetry"],
+                    executable=False,
+                ),
+                indent=2,
+            )
+        )
+        return 0
+    data = load(args.directory)
+    if args.command in ("run", "resume"):
+        print("REFUSED|offline plan, no verified operator consent or isolation", file=sys.stderr)
+        return 1
+    result, code = report(data, read(args.evidence) if args.evidence else {"plan": args.directory.name, "rows": []})
+    print(json.dumps(result, indent=2))
+    return code
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, AttributeError, KeyError, TypeError, subprocess.CalledProcessError) as error:
+        print("INSTRUMENT|invalid input or unavailable local metadata", type(error).__name__, file=sys.stderr)
+        sys.exit(2)

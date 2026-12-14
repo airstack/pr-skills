@@ -101,6 +101,8 @@ Read [pr-skills.json](../pr-skills.json) for the distribution and migration root
 
 ## Write skills and references
 
+Start with the upstream [writing-skills](../.agents/skills/writing-skills/SKILL.md) workflow.
+
 Use short sentences and one idea per sentence, close to ASD-STE100. Cite the issue behind a rule (#38).
 Resolve paths from the skill directory. Check `test_skill_paths.py`.
 
@@ -131,7 +133,7 @@ scripts/test.sh test
 
 Pass one or more repo-relative paths and optional pytest arguments to `test-file`. The broker admits
 work by load. The file suite uses two local CPUs. The full suite normally uses a four-CPU remote
-shard on devops2, with a local lease when available. Add new skill and migration test directories
+shard on devops2, with a local lease when available. Add new test directories
 to [.test-broker.json](../.test-broker.json). Keep `.test-broker/remote.sh` and `test_test_broker.py` in sync.
 
 - Exit 75 means busy. Nothing ran. Do other work and retry at the advised time.
@@ -144,29 +146,40 @@ to [.test-broker.json](../.test-broker.json). Keep `.test-broker/remote.sh` and 
 Run lint and formatting checks before pushing code. Ruff uses 120 columns and preserves quotes.
 
 ```sh
-uvx ruff check skills migrations scripts/layout.py
-uvx ruff format --check skills migrations scripts/layout.py
+uvx ruff check skills migrations scripts/layout.py benchmarks benchmarks/bench
+uvx ruff format --check skills migrations scripts/layout.py benchmarks benchmarks/bench
 ```
 
 ## Benchmarks
 
-The [benchmark design](specs/2026-12-14-skill-benchmarks.md) describes planned tooling.
-The runner is not available yet. Do not claim live coverage from offline tests.
+The [benchmark design](specs/2026-12-14-skill-benchmarks.md) separates offline tests from
+live evidence. The offline runner requires Python 3.10+ on Linux or macOS.
 
 ### Offline checks
 
-Use the focused tests above. Add fixture validation, planning and replay commands here when available.
+Run gates during editing. Commit the candidate before planning. Fetch missing release refs separately.
+
+```sh
+benchmarks/bench gates
+benchmarks/bench plan --release v0.6.0 --compare v0.5.1 HEAD --preset smoke
+benchmarks/bench plan --profiles astra --suite compliance --skill pr-implementer --reps 3
+benchmarks/bench report PLAN
+benchmarks/bench replay PLAN --evidence EVENTS.json
+```
+
+Use the printed directory for PLAN. See [profiles and replay](../benchmarks/README.md).
+Gates run through test-broker. Plans and replay need neither a model nor pr-telemetry.
 
 ### Live runs
 
-Ask for explicit user approval before any live harness test, including baselines, smoke tests and
-retries. Present the profiles, cases, repetitions and expected usage first. Provider review permission
-does not authorize a benchmark. Add the approved run and resume procedure here when available.
+The offline runner refuses run and resume. Ask for explicit user approval before any live harness
+test, including baselines, smoke tests and retries. Present profiles, cases, repetitions, limits and
+estimated usage first. Provider review permission does not authorize a benchmark.
 
 ### Release evidence
 
-Record tested profiles, skipped cases and known gaps. Add the report location and comparison procedure
-when the runner lands. For v0.6.0, discuss benchmark results with the owner before cutting the release.
+Record tested profiles, skipped cases and known gaps. Offline replay gives no live coverage.
+For v0.6.0, discuss benchmark results with the owner before cutting the release.
 
 ## Release
 

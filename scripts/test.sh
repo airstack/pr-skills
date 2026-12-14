@@ -29,7 +29,7 @@ direct() {
     test)
       skills=$(python3 scripts/layout.py skills) || exit 2
       migrations=$(python3 scripts/layout.py migrations) || exit 2
-      exec "${pytest[@]}" "$skills"/pr-*/tests "$migrations"/*/tests ;;
+      exec "${pytest[@]}" "$skills"/pr-*/tests "$migrations"/*/tests benchmarks/tests ;;
     test-file) exec "${pytest[@]}" "$@" ;;
     *) usage ;;
   esac
