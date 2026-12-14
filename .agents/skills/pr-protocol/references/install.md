@@ -617,3 +617,25 @@ token in the skills has a row, that every row has a token, and that every row's 
 1. Read order: {{AOS_DOC_AGENTS}}, the machine's local notes, {{AOS_DOC_DEVELOPMENT}}, the skill.
 2. For every session that opens or merges a PR: run `scripts/aos-read-protocol.py <role>` and read its output:
    the required reads, the runbook last.
+
+## Shadow telemetry (#104, #164, #165)
+
+This opt-in needs no hook. Leave it unset for normal operation. Export `AOS_TELEMETRY=shadow` in the
+launcher environment of each participating seat. Each checkout must use the same local fleet authority.
+Keep the state directory private. The scripts append starts, ends, verified tags and confirmed merges
+to `events.sqlite` beside the fleet snapshot. They do not start a collector or change a board cursor.
+A write failure can lose an observation. Check stderr. Never repeat a successful Git or forge action.
+
+For a staged commit, run `python3 scripts/aos_events.py commit PR -m MESSAGE` from the assigned
+checkout. Resolve the script from this skill directory. Keep the usual tests and Git hooks. The only
+public addition is the `AOS-Seat-Session` trailer. To retry evidence on the same execution, use
+`record PR FULL_SHA`. For a separate merge path, the landing seat can run `confirm PR METHOD` with
+`merge`, `squash` or `rebase`. Supply the method actually used. The script verifies the forge result.
+
+For reports, export absolute operator-owned paths in `AOS_TELEMETRY_BIN` and `AOS_TELEMETRY_CONFIG`.
+Set `AOS_TELEMETRY_API=1`. Use a private companion config and a separate cache. Set `fleet.snapshot`
+and `fleet.events` to the snapshot and outbox. Start collection separately. After setup and each
+upgrade, run `python3 scripts/aos_telemetry.py capabilities` and then `health`. Use the same command
+with `usage`, `coverage`, `activity`, `execution`, `seat` or `lineage` and API 1 query arguments.
+Exit 1 means disabled. Exit 2 means unavailable. Read coverage on a partial result. Never use missing
+usage as zero. To stop, unset the exports and stop the companion schedule. Keep the outbox for replay.

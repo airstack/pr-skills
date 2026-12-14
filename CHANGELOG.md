@@ -4,7 +4,16 @@ What each tag changes, for the agent that updates a target repo. One section per
 `aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
 what the repo must do. The release page of a tag is its section here (AGENTS.md, "Release").
 
-## v0.5.2 — unreleased
+## v0.6.0 — unreleased
+
+### Interface
+
+- Export `AOS_TELEMETRY=shadow` to observe execution starts, ends, verified tags and confirmed merges in
+  the private fleet outbox. Delivery and board cursors do not change (#104).
+- Use `aos_events.py commit PR -m MESSAGE` for staged changes, `record PR SHA` to retry and
+  `confirm PR METHOD` for a separate landing readback. The opt-in commit adds an opaque execution trailer (#164).
+- Set `AOS_TELEMETRY_BIN`, `AOS_TELEMETRY_CONFIG` and `AOS_TELEMETRY_API=1` for explicit
+  `aos_telemetry.py` reports. Exit 1 means disabled. Exit 2 means unavailable (#165).
 
 ### Fixed
 
