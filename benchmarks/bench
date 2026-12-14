@@ -3,12 +3,14 @@
 
 import argparse
 import json
+import os
 import subprocess
+import sqlite3
 import sys
 from pathlib import Path
 
 from planning import DEFAULTS, PRESETS, ROOT, load, plan, read, save
-from scoring import report
+from scoring import report, live_report
 
 
 def main():
@@ -19,6 +21,7 @@ def main():
     create.add_argument("--profiles", default=",".join(DEFAULTS))
     create.add_argument("--compare", nargs=2)
     create.add_argument("--release")
+    create.add_argument("--codex-smoke", action="store_true")
     create.add_argument("--suite")
     create.add_argument("--skill")
     create.add_argument("--preset", choices=PRESETS)
@@ -60,7 +63,8 @@ def main():
                     reps=len(data["samples"]) // len(data["profiles"]) // len(data["cases"]) // len(data["variants"]),
                     estimates=data["estimates"],
                     telemetry=data["telemetry"],
-                    executable=False,
+                    executable=data["executable"],
+                    expires=data.get("expires"),
                 ),
                 indent=2,
             )
@@ -68,9 +72,22 @@ def main():
         return 0
     data = load(args.directory)
     if args.command in ("run", "resume"):
-        print("REFUSED|offline plan, no verified operator consent or isolation", file=sys.stderr)
-        return 1
-    result, code = report(data, read(args.evidence) if args.evidence else {"plan": args.directory.name, "rows": []})
+        if not data["executable"] or "CI" in os.environ:
+            print("REFUSED|offline plan or CI", file=sys.stderr)
+            return 1
+        from smoke import run
+
+        run(args.directory, data, args.profiles, args.command == "resume")
+    ledger = args.directory / "ledger.json"
+    if getattr(args, "evidence", None):
+        result, code = report(data, read(args.evidence))
+    elif data["executable"] and ledger.is_file():
+        saved = {
+            i: read(path) for i in range(len(data["samples"])) if (path := args.directory / f"sample-{i}.json").exists()
+        }
+        result, code = live_report(data, read(ledger), saved)
+    else:
+        result, code = report(data, {"plan": args.directory.name, "rows": []})
     print(json.dumps(result, indent=2))
     return code
 
@@ -78,6 +95,14 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, ValueError, AttributeError, KeyError, TypeError, subprocess.CalledProcessError) as error:
+    except (
+        sqlite3.Error,
+        OSError,
+        ValueError,
+        AttributeError,
+        KeyError,
+        TypeError,
+        subprocess.CalledProcessError,
+    ) as error:
         print("INSTRUMENT|invalid input or unavailable local metadata", type(error).__name__, file=sys.stderr)
         sys.exit(2)

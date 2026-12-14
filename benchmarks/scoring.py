@@ -100,3 +100,36 @@ def report(plan, evidence):
         counts=total,
         groups=[dict(profile=p, case=c, variant=v, counts=n) for (p, c, v), n in counts.items()],
     ), status
+
+
+def live_report(plan, ledger, saved):
+    """Never turn a spent, unmeasured sample into a success or an untouched slot."""
+    rows = []
+    measurements = []
+    incomplete = False
+    for key, outcome in ledger["spent"].items():
+        i = int(key)
+        sample = plan["samples"][i]
+        item = saved.get(i)
+        row = item["row"] if item else dict(sample=i, events=[], complete=False, capture=False, capabilities=[])
+        require(row["sample"] == i, "wrong saved sample")
+        rows.append(row)
+        metrics = item["metrics"] if item else {}
+        usage = metrics.get("usage")
+        measured = outcome == "complete" and usage is not None and metrics.get("seconds") is not None
+        incomplete |= not measured
+        measurements.append(
+            dict(
+                sample=i,
+                case=sample["case"],
+                variant=sample["variant"],
+                profile=sample["profile"],
+                outcome=outcome,
+                seconds=metrics.get("seconds"),
+                usage=usage,
+                measured=measured,
+            )
+        )
+    result, status = report(plan, dict(plan=digest(plan), rows=rows))
+    result.update(coverage="Codex smoke with fixture tools", approved=len(plan["samples"]), measurements=measurements)
+    return result, 2 if incomplete else status

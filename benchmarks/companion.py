@@ -1,5 +1,6 @@
 """Private API 1 projection for one isolated Codex session. No transcript parsing."""
 
+from contextlib import contextmanager
 import json
 import os
 import subprocess
@@ -110,6 +111,32 @@ def collect(cli, repo, sessions, native, start, end, model):
         and files[0].is_file(),
         "unexpected transcript",
     )
+    with client(cli, repo, sessions) as call:
+        require(call("collect")["status"] == "collected", "collection failed")
+        return usage(call, start, end, model)
+
+
+def preflight(cli, repo):
+    with tempfile.TemporaryDirectory(prefix="bench-empty-") as tmp:
+        with client(cli, repo, Path(tmp).resolve()) as call:
+            check_capabilities(call("capabilities"))
+
+
+def check_capabilities(info):
+    require(
+        info["api_version"] == 1
+        and 1 in info["api_majors"]
+        and info["status"] == "available"
+        and {"collect", "activity"} <= set(info["commands"])
+        and len(info["sources"]) == 1
+        and info["sources"][0]["adapter"] == "codex"
+        and info["sources"][0]["grain"] == "counter_delta",
+        "incompatible companion",
+    )
+
+
+@contextmanager
+def client(cli, repo, sessions):
     with tempfile.TemporaryDirectory(prefix="bench-metrics-") as tmp:
         private = Path(tmp).resolve()
         config = private / "config.json"
@@ -138,5 +165,4 @@ def collect(cli, repo, sessions, native, start, end, model):
             )
             return json.loads(output.stdout)
 
-        require(call("collect")["status"] == "collected", "collection failed")
-        return usage(call, start, end, model)
+        yield call
