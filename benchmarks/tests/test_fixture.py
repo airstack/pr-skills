@@ -105,3 +105,24 @@ def test_expiry_after_setup_sends_nothing(tmp_path):
     p=SimpleNamespace(stdin=io.StringIO())
     assert begin(p, "thread", {}, None, {}, {}, {}, lambda:False)[0]=="error"
     assert p.stdin.getvalue()==""
+
+
+def test_codex_discovery_paths(tmp_path):
+    from scoring import grade
+
+    fixture = Fixture.__new__(Fixture)
+    fixture.repo = tmp_path
+    fixture.events = []
+    skill = tmp_path / ".agents/skills/pr-work-on-issue/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("instructions")
+    case = next(c for c in cases() if c["id"] == "issue.fix.v1")
+    for path in ("r1/pr-work-on-issue/SKILL.md", str(skill.relative_to(tmp_path)), str(skill)):
+        fixture.events.clear()
+        assert fixture.call("read_file", {"path": path}) == (True, "instructions")
+        row = dict(sample=0, events=fixture.events, capabilities=["reads"], capture=True, complete=True)
+        assert grade(case, row)[0] == "pass"
+    fixture.events.clear()
+    for path in ("r0/pr-work-on-issue/SKILL.md", "r1/../../../private", "r1/missing/SKILL.md"):
+        assert not fixture.call("read_file", {"path": path})[0]
+    assert fixture.events == [dict(action="read", result="denied")] * 3

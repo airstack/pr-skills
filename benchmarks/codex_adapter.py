@@ -13,7 +13,7 @@ shell_tool = false
 apps = false
 plugins = false
 shell_snapshot = false
-code_mode_host = false
+code_mode_host = true
 [agents]
 enabled = false
 [analytics]

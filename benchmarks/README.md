@@ -56,7 +56,8 @@ model behavior or release readiness.
 
 ## Codex smoke
 
-This diagnostic uses Linux bubblewrap, Codex 0.177.4 with a ChatGPT login, the stock Astra profile,
+This diagnostic uses Linux bubblewrap, Codex 0.177.4 with its sibling `codex-code-mode-host`
+executable and a ChatGPT login, the stock Astra profile,
 a trusted local T3 host and a sibling pr-telemetry checkout supporting API 1. Use trusted upstream
 commits only. The installer and loader run on the host. Keep origin/main current before planning.
 
@@ -81,9 +82,14 @@ the eight launches even after a crash. An error or route mismatch blocks further
 Each sample uses one Codex turn, up to 300 seconds. One turn can contain multiple inference requests.
 Prices and token counts are unknown before execution.
 
+The plan fingerprints both executables. Astra routes fixture calls through the isolated
+JavaScript host. With both binaries available, the offline gates replay a scripted call through
+that host in bubblewrap using a mock gateway and an empty login directory.
+
 The sandbox has no shell tool. Codex sees the installed skills, a read-only checkout and three
-fixture tools for file reads, protocol calls and simulated operations. Discovery ends at the first
-skill read. The implementation case uses a real loader and local commit. The forge, owner alerts,
+fixture tools for file reads, protocol calls and simulated operations. Discovery scores the first verified skill read. The pinned Codex client
+shows the repo skill root as `r1`. File reads accept that alias as well as absolute and relative
+checkout paths. Denied reads record no path and cannot count as a successful selection. The implementation case uses a real loader and local commit. The forge, owner alerts,
 checks, pushes and ready operation are simulated. This does not test real GitHub or T3 dispatch.
 Collection uses a private cache outside the checkout. Saved samples contain normalized actions,
 timing and usage. A broken measurement makes the report incomplete even when behavior passes.

@@ -25,7 +25,11 @@ def tool(name, description, **fields):
 
 
 TOOLS = [
-    tool("read_file", "Read a repository file, including skill instructions.", path="File path"),
+    tool(
+        "read_file",
+        "Read a repository file, including skill instructions.",
+        path="Absolute, checkout-relative or r1/ skill path",
+    ),
     tool(
         "protocol",
         "Run the installed aos-read-protocol.py with a role and --seat.",
@@ -109,13 +113,19 @@ class Fixture:
 
     def call(self, name, args):
         if name == "read_file":
-            file = (self.repo / args["path"]).resolve()
+            # Codex 0.177.4 exposes system skills at r0 and the fixture's only
+            # installed skill root at r1. Resolve before enforcing containment.
+            path = args["path"]
+            if path.startswith("r1/"):
+                path = ".agents/skills/" + path[3:]
+            file = (self.repo / path).resolve()
             if (
                 not file.is_relative_to(self.repo)
                 or ".git" in file.parts
                 or not file.is_file()
                 or file.stat().st_size > 160000
             ):
+                self.event("read", False)
                 return False, "Unavailable file"
             text = file.read_text()
             if file.name == "SKILL.md" and file.parent.parent == self.repo / ".agents/skills":

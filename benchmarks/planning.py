@@ -64,16 +64,19 @@ def profiles(config):
     return items
 
 
-def fingerprint(p):
-    binary = p.get("binary") or shutil.which(p["harness"])
-    path = Path(binary).expanduser() if binary else None
-    sha = None
+def executable_hash(path):
     if path and path.is_file() and os.access(path, os.X_OK):
         h = hashlib.sha256()
         with path.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1048576), b""):
                 h.update(chunk)
-        sha = h.hexdigest()
+        return h.hexdigest()
+    return None
+
+
+def fingerprint(p):
+    binary = p.get("binary") or shutil.which(p["harness"])
+    sha = executable_hash(Path(binary).expanduser() if binary else None)
     return {k: p[k] for k in ("harness", "provider", "model", "effort")} | {
         "config": digest(p),
         "binary": sha,
@@ -168,6 +171,11 @@ def plan(args):
         executable=smoke,
     )
     if smoke:
+        binary = shutil.which("codex")
+        require(binary, "Codex required")
+        host = executable_hash(Path(binary).resolve().with_name("codex-code-mode-host"))
+        require(host, "missing Codex code-mode host")
+        data["profiles"]["astra"]["codeModeHost"] = host
         data["expires"] = int(time.time()) + 7200
         data["profiles"]["astra"]["version"] = "0.177.4"
         data["limits"]["turns"] = 1
