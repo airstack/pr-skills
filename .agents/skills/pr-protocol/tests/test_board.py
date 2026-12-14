@@ -1700,3 +1700,81 @@ def test_a_plan_line_is_not_a_stop_and_the_coordinator_wakes_it():
     assert "with no push, no PR and no blocker, is idle (#84). Resume it at once with that step." in coordinator
     tick = flat("pr-coordinator", "references", "board-mode.md").split("## Every tick", 1)[1].split("## Merging", 1)[0]
     assert "Read the thread of each seat you launched that has no PR yet" in tick, tick
+
+
+def migrated_lane(world):
+    from seat_fixture import bind
+    world.home.mkdir()
+    env = dict(AOS_AGENT="lane-a", AOS_SKILL="pr-coordinator", GH_REPO="example/example")
+    bind(env, world.home, "a")
+    path = world.home / "fleet.json"
+    data = json.loads(path.read_text())
+    data["seats"]["lane-a"]["executions"].insert(0, dict(reason="upgrade", ended=NOW))
+    data["aliases"]["dir-1[r|m:e]@box"] = "dir"
+    path.write_text(json.dumps(data))
+    for issue in world.data["issues"].values():
+        issue["body"] = issue["body"].replace("\n", "\n<!-- aos fleet=f-test primary=build epoch=1 schema=1 -->\n", 1)
+    return env
+
+
+def test_imported_lane_reconciles_before_new_work(world):
+    rotated(world)
+    env = migrated_lane(world)
+    world.data["comments"] = {"500": [act(1,"directive","old",lane="a"),act(2,"directive","other",lane="b")],
+                              "501": [act(3,"directive","hold",lane="all",at=NOW),
+                                      act(4,"directive","new",lane="a",at="2026-11-14T01:00:00Z")]}
+    for _ in range(2):
+        p = world.run("inbox","--lane","a",env=env)
+        assert p.returncode == 0, p.stdout+p.stderr
+        assert len(lines(p,"RECONCILE")) == 2 and "  old\n" in p.stdout and "  hold\n" in p.stdout
+        assert lines(p,"REVIEW-MARK")==["REVIEW-MARK|3"]
+        assert not any(lines(p,k) for k in ("MARK","DIRECTIVE","QUEUE"))
+    assert world.run("ack","3","--lane","a",env=env).returncode == 0
+    p = world.run("inbox","--lane","a",env=env)
+    assert lines(p,"MARK")==["MARK|4"] and "  new\n" in p.stdout and not lines(p,"RECONCILE")
+
+
+@pytest.mark.parametrize("ended", ["then", None, "2026-11-14T00:00:00"])
+def test_imported_lane_invalid_cutoff(world, ended):
+    env = migrated_lane(world)
+    path = world.home / "fleet.json"
+    data = json.loads(path.read_text())
+    data["seats"]["lane-a"]["executions"][0]["ended"] = ended
+    path.write_text(json.dumps(data))
+    p = world.run("inbox", "--lane", "a", env=env)
+    assert p.returncode == 2 and lines(p, "INSTRUMENT") and "invalid upgrade timestamp" in p.stdout
+    assert "Traceback" not in p.stderr and "MARK|" not in p.stdout
+
+
+def test_imported_lane_review_batches(world):
+    rotated(world)
+    env = migrated_lane(world)
+    world.data["comments"] = {"500": [], "501": [act(i, "directive", "old", lane="a", at=NOW) for i in range(1, 12)]}
+    for start, end in [(1, 10), (11, 11)]:
+        p = world.run("inbox", "--lane", "a", env=env)
+        assert [int(row.split("|")[1]) for row in lines(p, "RECONCILE")] == list(range(start, end + 1))
+        assert lines(p, "REVIEW-MARK") == [f"REVIEW-MARK|{end}"]
+        assert world.run("ack", str(end), "--lane", "a", env=env).returncode == 0
+
+
+def test_pause_blocks_rearming_and_inbox(world):
+    env = migrated_lane(world)
+    state = world.home/"fleet/director.md"
+    state.parent.mkdir()
+    state.write_text("## State\npaused: yes\n## Log\npaused: no\n")
+    for args in [("inbox","--lane","a"),("watch","--takeover")]:
+        p=world.run(*args,env=env)
+        assert p.returncode==1 and "director paused" in p.stdout,p.stdout+p.stderr
+    state.write_text("## State\npaused: no\n## Log\npaused: yes\n")
+    assert world.run("inbox","--lane","a",env=env).returncode==0
+
+
+def test_paused_monitor_exits_before_polling(world):
+    env=migrated_lane(world)
+    state=world.home/"fleet/director.md"
+    state.parent.mkdir()
+    state.write_text("## State\npaused: yes\n")
+    p=subprocess.run(["bash",str(SCRIPT.with_name("pr-sweep.sh")),"--poll","1","--label","lane:a"],
+                     cwd=world.tmp,env={**os.environ,**env,"AOS_SWEEP_TICKS":"1"},
+                     capture_output=True,text=True,timeout=10)
+    assert p.returncode==1 and "director paused" in p.stdout,p.stdout+p.stderr

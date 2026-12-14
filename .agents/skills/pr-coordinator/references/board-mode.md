@@ -17,6 +17,9 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
      .agents/skills/pr-protocol/scripts/pr-sweep.sh --poll 300 --label lane:<x>
    ```
 
+   On a paused or duplicate receiver refusal, stop and alert the owner. Do not retry.
+   After a pause, wait for the director's resume message. Verify the binding and sole receiver again,
+   reconcile the inbox and arm one monitor. Never rearm with a duplicate receiver.
    Run it with `OP|background`. On `WATCH-END|rearm`, arm it again as that section says.
 
 3. Your handoff: SKILL.md, "Handoff" (board mode).
@@ -37,6 +40,8 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
    | `ROTATED\|<old>\|<new>` | register again on the new board (Setup, step 4) |
    | `SEAT\|<x>\|none` | register again (Setup, step 4) |
    | `SEAT\|<x>\|<agent>`, not you | replaced: start nothing new, post a `lane-report`, stop. An adopter ignores this line |
+   | `RECONCILE` | pre-upgrade backlog. Do not execute it. Check each order against the handoff with the director. Record which are superseded or complete. Carry forward outstanding orders explicitly in the handoff. Stop on uncertainty |
+   | `REVIEW-MARK\|<id>` | only after that review and director confirmation, run `board.py ack <id> --lane <x>`. Read the inbox again before work. Never acknowledge past that id |
    | `DIRECTIVE` | do it; it outranks your own order. Cannot: say why in a `lane-report`. "PR #<p> is adopted; drop it": stop routing it, and drop it from your thread (`OP\|link-pr`; UNSUPPORTED: nothing to drop) |
    | `QUEUE` | your Stage 1 work, top first. Take the top item that fits your budget |
    | `MARK\|<id>` | after acting on every line: `board.py ack <id> --lane <x>` |

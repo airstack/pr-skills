@@ -9,7 +9,7 @@
                                    BATCH hints and the OPEN issue count
     board.py offboard <n>...       keep issues or PRs off the board (the
                                    `off-board` label): the sweep skips them
-    board.py inbox --lane <x>      a coordinator's tick; ends MARK|<id>
+    board.py inbox --lane <x>      lane tick; ends MARK|<id> or REVIEW-MARK|<id>
     board.py ack <id> [--lane <x>] mark board acts up to <id> read
     board.py open [--force]        open today's board; report and close the old one
     board.py plan --file <f>       replace the board body's Plan section
@@ -559,6 +559,27 @@ def cmd_offboard(args) -> int:
     return 0
 
 
+def imported_cutoff(lane):
+    """Only a continuing lane has pre-upgrade orders to reconcile."""
+    if not aos_state.managed():
+        return None
+    import aos_binding
+
+    seat, _ = aos_binding.resolve(aos_state.read())
+    if seat.get("lane") != lane:
+        raise aos_state.Refused("inbox requires the assigned lane")
+    prior = seat["executions"][0]
+    if prior.get("reason") != "upgrade":
+        return None
+    ended = prior.get("ended")
+    try:
+        if isinstance(ended, str) and (cutoff := parse_iso(ended)).tzinfo is not None:
+            return cutoff
+    except ValueError:
+        pass
+    raise Instrument("invalid upgrade timestamp in fleet.json. Verify the pause time and UTC offset before ack")
+
+
 def cmd_inbox(args) -> int:
     time_line()
     lane = args.lane
@@ -570,21 +591,38 @@ def cmd_inbox(args) -> int:
     board_acts = acts(comments(n))
     all_acts = previous_acts(b) + board_acts
     print(board_line(b, board_acts))
+    cutoff = imported_cutoff(lane)
     key = lane_key(lane)
     st = load_state(key)
     if "last_id" not in st:
         # A new seat starts at now: a replacement must not replay the stand-
         # downs and orders the board gave the seat it replaces.
-        st = {"last_id": mark(all_acts, 0)}
+        st = {"last_id": 0 if cutoff else mark(all_acts, 0)}
         save_state(key, st)
     seat = roster(all_acts).get(lane)
     me = os.environ.get("AOS_AGENT", "")
     if seat and seat["agent"] == me and not seat["here"]:
         print(f"ROTATED|{previous_board(b)}|{n}")
     print(f"SEAT|{lane}|{seat['agent'] if seat else 'none'}")
-    for a in all_acts:
-        if a["id"] > st["last_id"] and a["action"] == "directive" and a["fields"].get("lane") in (lane, "all"):
-            print_act("DIRECTIVE", a)
+    pending = sorted(
+        (
+            a
+            for a in all_acts
+            if a["id"] > st["last_id"] and a["action"] == "directive" and a["fields"].get("lane") in (lane, "all")
+        ),
+        key=lambda a: a["id"],
+    )
+    if cutoff:
+        # Acknowledge only a contiguous prefix. Never skip a newer instruction, even across rotation.
+        through = max((a["id"] for a in pending if parse_iso(a["at"]) <= cutoff), default=0)
+        if through:
+            batch = [a for a in pending[:10] if a["id"] <= through]
+            for a in batch:
+                print_act("RECONCILE", a, len(a["lines"]))
+            print(f"REVIEW-MARK|{batch[-1]['id']}")
+            return 0
+    for a in pending:
+        print_act("DIRECTIVE", a)
     taken = taken_by(open_prs())
     queue = by_priority(
         [
@@ -991,6 +1029,10 @@ def main(argv: list[str]) -> int:
         if aos_state.managed() and args.cmd not in ("title", "show", "candidates", "report"):
             from board_core import guard
 
+            if args.cmd == "inbox" or (args.cmd == "watch" and not args.status):
+                import aos_binding
+
+                aos_binding.check_monitor()
             guard(write=args.cmd not in READS, lane=getattr(args, "lane", None))
         return fn(args)
     except aos_state.Refused as exc:

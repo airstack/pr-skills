@@ -473,6 +473,7 @@ else
   case "$TICKS" in ''|*[!0-9]*) echo "WATCH-ERROR AOS_SWEEP_TICKS-needs-a-number"; exit 2 ;; esac
   n=0
   while :; do
+    "${AOS_PYTHON:-python3}" "$SCRIPT_DIR/aos_seats.py" guard --monitor || exit $?
     tick || true
     n=$((n + 1))
     [ "$TICKS" -gt 0 ] && [ "$n" -ge "$TICKS" ] && break

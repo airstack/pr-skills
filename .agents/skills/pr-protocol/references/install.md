@@ -58,8 +58,10 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
    A harness with no row (Grok Build, Antigravity, Pi, OpenCode): point it at `.agents/skills` by hand, as its docs
    say. Add no second link to the same skills: Grok Build, for one, may also read Claude Code's skill directory, and
    would then load each skill twice. The runbook for a harness the loader does not know uses `runtime/generic.md`.
-3. Add `.agents/skills/pr-*/tests` to pytest, never also via the symlink. No pytest setup:
-   `uv run --no-project --with pytest python -m pytest .agents/skills/pr-*/tests`. Tests marked `consumer` check
+3. Run the skill tests from the repo root with
+   `bash .agents/skills/pr-protocol/scripts/test-skills.sh <tracked-doc-paths> -- uv run --no-project --with pytest python -m pytest`.
+   Pass the tracked docs named by your token map before `--`. The wrapper copies tracked skill and doc inputs to
+   a scratch repo and clears inherited session markers. Direct pytest runs can touch live fleet state. Tests marked `consumer` check
    the target's own docs; the rest use `tests/fixture.pr-skills.env`.
 4. Add `__pycache__/` and `.pytest_cache/` to `.gitignore`.
 5. Commit `.aos-pr-skills/.gitignore`, `config/pr-skills.env` and `config/pr-skills.lock`. Ignoring the env file or
@@ -336,7 +338,12 @@ from the scripts directory by absolute path. Feed the event on stdin. Check the 
 exercise a real compaction before enabling the adapter fleet-wide. Use the same loader --recover command
 without hooks. A notice never starts another session.
 
-Restart (#166). Pause watches and schedules. Save the handoff. Disable the old process and prove it cannot
+Restart (#166). A migrated assignment already has an ended execution. Use the original seat ID with
+the loader after routing checks. Reconcile old lane orders against the handoffs before dispatch.
+`aos_seats.py guard --monitor` checks the execution, competing live receivers and the director pause
+before a poll. Never bypass a refusal.
+
+For a live execution: Pause watches and schedules. Save the handoff. Disable the old process and prove it cannot
 receive messages. Verify delivery in the new runtime after a server restart. If ambiguous, stay paused and alert
 the owner privately. Never schedule a fresh session as a restart. In the verified replacement run
 `aos_seats.py continue --seat <id> --execution <previous> --routing-verified` and reload with --seat.

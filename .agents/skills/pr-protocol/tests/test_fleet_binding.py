@@ -233,3 +233,48 @@ def test_empty_export_cannot_disable_authority(fleet):
     config.mkdir(parents=True)
     (config/"pr-skills.local.env").write_text('AOS_FLEET_ID="f-conflict"\n')
     assert "authority mismatch" in fleet("pr-director","--new",AOS_FLEET_ID="",rc=1)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"),reason="Linux process evidence")
+def test_live_competing_receiver_blocks_wake(fleet,monkeypatch):
+    import aos_seatrec
+    monkeypatch.setenv("T3CODE_THREAD_ID","test-receiver")
+    current=binding(fleet,"pr-coordinator","--new")
+    seats=aos_seatrec.seats_dir()
+    alt=seats/"old.json"
+    alt.write_text(json.dumps(dict(thread="test-receiver",session="old",pid=os.getpid(),
+                                   pidStart=aos_seatrec._proc_stat(os.getpid())[2])))
+    for args in [("whoami","--seat",current["seat"]), ("pr-coordinator","--seat",current["seat"])]:
+        assert "duplicate live receiver" in fleet(*args,rc=1)
+    alt.unlink()
+    assert current["execution"] in fleet("whoami","--seat",current["seat"])
+
+
+def test_consumer_runner_isolates_checkout_and_environment(tmp_path):
+    repo=tmp_path/"real"
+    subprocess.run(["git","init","-q",str(repo)],check=True)
+    tests=repo/".agents/skills/pr-protocol/tests"
+    tests.mkdir(parents=True)
+    (tests/"case.py").write_text("tracked")
+    (repo/"repo policy.md").write_text("doc")
+    machine=repo/".aos-pr-skills/config"
+    machine.mkdir(parents=True)
+    (machine/"pr-skills.local.env").write_text('AOS_DIR="/live"')
+    subprocess.run(["git","add","."],cwd=repo,check=True)
+    check="""import os,sys
+from pathlib import Path
+assert sys.argv[1]=="a or b"
+tests=Path(sys.argv[2])
+root=tests.parents[3]
+assert (tests/"case.py").read_text()=="tracked"
+assert (root/"repo policy.md").read_text()=="doc"
+assert not (root/".aos-pr-skills/config/pr-skills.local.env").exists()
+assert not (Path.cwd()/".git").exists() and Path.cwd().resolve().parent == root.resolve().parent
+assert not any(k in os.environ for k in ("AOS_DIR","CODEX_THREAD_ID","T3CODE_THREAD_ID","T3CODE_HOME","AOS_SUBAGENT_ID"))
+print(root)
+"""
+    env=dict(os.environ,TMPDIR=str(repo),AOS_DIR="/live",CODEX_THREAD_ID="fake",T3CODE_THREAD_ID="fake",T3CODE_HOME="fake",AOS_SUBAGENT_ID="fake")
+    result=subprocess.run(["bash",str(S/"test-skills.sh"),"repo policy.md","--",sys.executable,"-c",check,"a or b"],
+                          cwd=repo,env=env,capture_output=True,text=True)
+    assert result.returncode==0,result.stderr
+    assert not Path(result.stdout.strip()).exists()

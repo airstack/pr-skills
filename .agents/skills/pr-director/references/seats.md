@@ -50,8 +50,14 @@ AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL=pr-director $S/board.py
 - Never wait on it in the foreground: the watch is your clock. To keep your thread working on it, or to check it
   still runs: `OP|wait`.
 - One watch at a time: a second exits `WATCH-BUSY`. At Resume, arm with `--takeover`.
-- To stop it: stop its background task (`OP|background`), or `board.py watch --takeover` and then stop it.
+- Stop the background task (`OP|background`). A paused director cannot take over the watch.
 - It never acks.
+
+## Resume lanes
+
+After owner resume (#166), verify each continuing receiver and its original seat. Leave stood-down lanes parked.
+Message each coordinator to resume, reconcile the inbox and arm one monitor. Re-brief a stopped lane on the
+same assignment. Check for acknowledgment. Stop on duplicate or ambiguous delivery.
 
 ## The dead-man's switch
 
@@ -100,19 +106,26 @@ Take each title from `board.py title` (`TITLE|mode=<m>|<title>`: everything afte
 Every seat brief opens with `Use the <role> skill.`, a one-off run or probe seat too (pr-protocol SKILL.md, "Seat
 briefs").
 
+For new assignments run `aos_seats.py assign` first (pr-protocol, Identity). Add the returned seat ID to
+every brief. At upgrade, reuse the verified assignment in the handoff. Do not assign a second seat or use
+`--new`. Confirm the old receiver is disabled before handing over. An imported assignment with an ended
+execution binds via the loader. An active execution requires verified continuation (install.md, Restart).
+Check the picked model and effort against the assignment before launch.
+
 - **Coordinator**, title from `board.py title coordinator --lane <x>`:
 
-  > Use the pr-coordinator skill in board mode. Lane: <x>. Board: #<b>.
+  > Use the pr-coordinator skill with `--seat <id>` in board mode. Lane: <x>. Board: #<b>.
   > Director thread: <your thread id>. Model: <model>, effort <effort>.
   > Budget: one review owner per PR flagged REVIEW (pr-coordinator Setup step 4). Standing orders: <the lane's
   > adopted PRs, holds and ordering directives from the state file and the
   > Plan, or none>.
 
-  A new seat reads no directive older than its start, so standing orders go in this message.
+  Include standing orders. New seats start at now. Reconcile imported orders against both boards and the cut
+  handoff with the coordinator before any dispatch. Send a fleet-wide pause as `lane=all` even if one lane reports it.
 
 - **Adopter**, title from `board.py title adopter --pr <p>`:
 
-  > Use the pr-coordinator skill in board mode as an adopter. Lane: <x>.
+  > Use the pr-coordinator skill with `--seat <id>` in board mode as an adopter. Lane: <x>.
   > Board: #<b>. Director thread: <your thread id>. Model: <model>,
   > effort <effort>. Adopt PR #<p>: it has shown <FLAG> for <m> minutes.
   > Do not register, and take no queue work. Post your `lane-report`,

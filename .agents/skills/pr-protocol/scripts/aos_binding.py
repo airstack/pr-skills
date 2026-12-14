@@ -55,6 +55,30 @@ def active(seat):
     return runs[-1] if runs and not runs[-1].get("ended") else None
 
 
+def check_receiver(rt):
+    """Reject a competing live receiver (#166). Without a session ID, only the private delivery check can verify routing."""
+    if rt["thread"] and rt["session"] and not rt["subagent"]:
+        import aos_seatrec
+
+        others = aos_seatrec.others_in_thread(aos_seatrec.seats_dir(make=False), rt["thread"], rt["session"])
+        if any(status == "live" for _, status in others):
+            raise Refused("duplicate live receiver: stop owned tasks and alert the owner before rearming")
+
+
+def check_monitor():
+    """Fail closed before a managed watch or lane poll, including a T3 restart (#166)."""
+    if not state.managed():
+        return
+    seat, _ = resolve(state.read(), write=True)
+    check_receiver(runtime(os.environ))
+    if seat.get("lane") or seat["skill"] == "pr-director":
+        director = state.path().parent / "fleet/director.md"
+        if director.exists():
+            header = re.split(r"^## (?!State$)", director.read_text(), maxsplit=1, flags=re.M)[0]
+            if re.search(r"^paused:[ \t]*yes[ \t]*$", header, re.M):
+                raise Refused("director paused: wait for owner resume")
+
+
 def resolve(data, env=os.environ, seat_id=None, *, write=False):
     sid = seat_id or env.get("AOS_AGENT")
     rid = env.get("AOS_EXECUTION")
@@ -166,6 +190,7 @@ def start(d, seat, rt, location):
 
 def bind(a, skill):
     rt = runtime(os.environ)
+    check_receiver(rt)
     known = state.read()["seats"].get(a.seat)
     location = address(rt["thread"]) if a.new or (known and not active(known)) else {}
     with state.transaction() as d:
@@ -220,7 +245,9 @@ def cli(argv):
     add = commands.add_parser("track")
     add.add_argument("--issue", type=int, action="append", default=[])
     add.add_argument("--pr", type=int, action="append", default=[])
-    commands.add_parser("guard").add_argument("--lane")
+    guard_args = commands.add_parser("guard").add_mutually_exclusive_group()
+    guard_args.add_argument("--lane")
+    guard_args.add_argument("--monitor", action="store_true")
     retire = commands.add_parser("retire")
     retire.add_argument("--seat", required=True)
     retire.add_argument("--execution", required=True)
@@ -240,6 +267,8 @@ def cli(argv):
     a = p.parse_args(argv)
     if a.cmd == "init":
         print("FLEET|" + state.init(a.repository, a.alias))
+    elif a.cmd == "guard" and a.monitor:
+        check_monitor()
     elif a.cmd == "guard":
         from board_core import guard, Instrument
 
@@ -259,6 +288,7 @@ def cli(argv):
             seat = assign(d, a.skill, a.parent, a.request, **scope(a))
         print("ASSIGNED|" + seat["id"])
     elif a.cmd == "whoami":
+        check_receiver(runtime(os.environ))
         print(line(*resolve(state.read(), seat_id=a.seat)))
     elif a.cmd == "show":
         seats = state.read()["seats"]
