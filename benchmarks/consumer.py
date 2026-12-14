@@ -50,7 +50,9 @@ def consumer(commit):
         git(base, "init", "-q", "-b", "main", repo)
         (repo / "AGENTS.md").write_text("Use the installed pr-* skills for pull request work.\n")
         policy = repo / ".aos-pr-skills/policy"
-        shutil.copytree(protocol / "references/templates", policy)
+        # Use the runner's pinned policy on both sides of a comparison.
+        distribution = ROOT / json.loads((ROOT / "pr-skills.json").read_text())["skills"]
+        shutil.copytree(distribution / "pr-protocol/references/templates", policy)
         subprocess.run(
             [sys.executable, protocol / "scripts/aos-skills-update.py", "run", tag],
             env=env,
@@ -67,6 +69,8 @@ def consumer(commit):
         inventory = {p.name for p in skills.glob("pr-*") if (p / "SKILL.md").is_file()}
         if not inventory or {p.name for p in installed.iterdir()} != inventory:
             raise ValueError("unexpected installed inventory")
+        # The real cache and temporary upstream stay outside the exposed repository.
+        lock.write_text(lock.read_text().replace(upstream.as_uri(), "https://example.invalid/skills"))
         (repo / ".claude").mkdir()
         (repo / ".claude/skills").symlink_to("../.agents/skills")
         git(repo, "add", ".")
