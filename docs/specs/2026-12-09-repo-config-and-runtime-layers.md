@@ -1,8 +1,10 @@
 # Repo config, doc tokens, update flow and runtime layers
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #86 (part 1), #87 (part 2), #88 (part 3), #89 (part 4), #90 (part 5), #91 (reads), #93 (release-blocker cleanup).
+
+**Tag:** v0.2.0
 
 ## Summary
 

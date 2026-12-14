@@ -1,7 +1,12 @@
 # Writing and benchmarking pr-skills
 
-Proposed for review before v0.6.0. Part of [Batch 2](https://github.com/airstack/pr-skills/issues/179)
-(#165, #174, #175). See the [initial baseline](2026-12-14-telemetry-integration.md).
+**Status:** Accepted
+
+**Issues:** [#179](https://github.com/airstack/pr-skills/issues/179) (Batch 2), #165, #174, #175.
+
+**Tag:** v0.6.0
+
+See the [initial baseline](2026-12-14-telemetry-integration.md).
 
 ## Release question
 

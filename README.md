@@ -60,7 +60,8 @@ After a change to an `AOS_DOC_*` key, run `aos-skills-update.py render`.
 ## Contributing
 
 Open an issue. This repo does not take pull requests from outside
-contributors yet. See `CONTRIBUTING.md` for how the skills are written.
+contributors yet. See [Contributing](CONTRIBUTING.md) for skill conventions and
+[Development](docs/DEVELOPMENT.md) for the upstream workflow.
 
 ## License
 

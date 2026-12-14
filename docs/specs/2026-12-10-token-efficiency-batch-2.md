@@ -1,9 +1,13 @@
 # Token efficiency, batch 2 (rough draft)
 
-**Status:** Draft. This is a rough design with the evidence gathered so far. It is refined when the work starts.
+**Status:** Superseded by [telemetry integration](2026-12-14-telemetry-integration.md) and
+[skill benchmarks](2026-12-14-skill-benchmarks.md) for the measurement work.
+[Roadmap #179](https://github.com/airstack/pr-skills/issues/179) tracks the remaining proposals.
 
 **Issues:** #123 (umbrella), #104 (event log, amended by #123 B), #105 (watcher), #106 (director dead-man switch),
 #116 (deferred: a seat holds auto compaction). Batch 1: #122 and its spec.
+
+**Tag:** Unscheduled
 
 ## Summary
 
