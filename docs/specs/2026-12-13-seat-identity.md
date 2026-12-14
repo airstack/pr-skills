@@ -1,9 +1,11 @@
 # Seat identity before Batch 2 (v0.5.0)
 
-**Status:** Accepted in #168. New configuration and the tag change warrant a minor release.
+**Status:** Accepted
 
 **Issues:** #163 (live checks), #166 (duplicate sessions), #167 (upgrade handoff only).
 Prepare the identity contract for #123, #164 and #165.
+
+**Tag:** v0.5.0. Accepted in #168. New configuration and the tag change warrant a minor release.
 
 ## Release goal
 

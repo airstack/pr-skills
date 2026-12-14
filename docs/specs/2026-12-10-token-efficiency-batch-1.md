@@ -1,8 +1,10 @@
 # Token efficiency, batch 1
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #122 (tracking), #115, #113, #114, #117, #118, #119, #120, #121, #125. Deferred: #116. Batch 2: #123.
+
+**Tag:** v0.3.0
 
 ## Summary
 

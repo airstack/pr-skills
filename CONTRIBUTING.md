@@ -1,7 +1,7 @@
 # Contributing
 
-Open an issue first. This repo does not take pull requests from outside contributors yet. `AGENTS.md` has the
-rules for a change: tests, lint, doc style and release.
+Open an issue first. This repo does not take pull requests from outside contributors yet. See
+[Development](docs/DEVELOPMENT.md) for specs, implementation, tests, reviews and releases.
 
 ## Cite a repo doc with a token
 

@@ -6,7 +6,7 @@
 # and neither CI nor TEST_BROKER_OFF is set; else the direct command. The direct command is pytest with
 # `-n $TEST_BROKER_CPUS` workers (test-broker sets it for a run here; else `-n auto`).
 # Exit codes through test-broker: pytest's own; 75 busy (nothing ran: try again later); 76 advised against (nothing
-# ran: read the advice). Never pass --here or set TEST_BROKER_OFF to get past a busy answer. AGENTS.md, Tests.
+# ran: read the advice). Never pass --here or set TEST_BROKER_OFF to get past a busy answer. docs/DEVELOPMENT.md, Tests.
 set -uo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 SELF=$ROOT/scripts/test.sh

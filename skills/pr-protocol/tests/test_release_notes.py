@@ -89,7 +89,7 @@ def changelog_tags(path: Path, pattern: str) -> list[str]:
 
 
 def test_this_repos_changelog_and_migration_have_the_same_tags():
-    # Each tag has one section in each file (AGENTS.md, "Release").
+    # Each tag has one section in each file (docs/DEVELOPMENT.md, "Release").
     log = changelog_tags(ROOT / "CHANGELOG.md", r"^## (v\d+\.\d+\.\d+)(?: — (?:unreleased|\d{4}-\d{2}-\d{2}))?$")
     mig = changelog_tags(ROOT / "MIGRATION.md", r"^## (v\d+\.\d+\.\d+)$")
     assert log and log == mig

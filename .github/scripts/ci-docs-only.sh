@@ -4,11 +4,11 @@
 # Exit 0: docs only, skip. Exit 1: run CI. An empty list runs CI.
 # Docs only means every file is under docs/. Root Markdown files (README.md, AGENTS.md,
 # CHANGELOG.md, MIGRATION.md, CONTRIBUTING.md) are not docs only: tests read them.
-# A spec that a test reads is not docs only either (test_doc_tokens.py).
+# A guide that a test reads is not docs only either (test_doc_tokens.py).
 set -euo pipefail
 
 TESTED=(
-  "docs/specs/2026-12-09-repo-config-and-runtime-layers.md"
+  "docs/DEVELOPMENT.md"
 )
 
 seen=0

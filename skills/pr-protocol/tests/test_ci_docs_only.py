@@ -32,7 +32,7 @@ def test_docs_only_skips():
         ("README.md",),
         ("CHANGELOG.md",),
         (".github/workflows/ci.yml",),
-        ("docs/specs/2026-12-09-repo-config-and-runtime-layers.md",),
+        ("docs/DEVELOPMENT.md",),
         (),
     ],
 )
@@ -45,7 +45,7 @@ def test_every_doc_a_test_reads_runs_ci():
     tests = Path(__file__).parent.parent.parent
     read = set()
     for t in (t for t in tests.glob("pr-*/tests/*.py") if t.name != Path(__file__).name):
-        read |= {m for m in re.findall(r"[\"'](docs/specs/[^\"']+\.md)[\"']", t.read_text(encoding="utf-8"))}
+        read |= {m for m in re.findall(r"[\"'](docs/(?:specs/[^\"']+|DEVELOPMENT)\.md)[\"']", t.read_text(encoding="utf-8"))}
     assert read
     for doc in read:
         assert scope(doc).returncode == 1, doc

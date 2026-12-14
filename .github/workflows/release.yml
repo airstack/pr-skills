@@ -1,7 +1,7 @@
 name: release
 
 # A pushed v* tag gets a GitHub release page. The tag's CHANGELOG.md section is the
-# release note (AGENTS.md, #88); the page adds the commits since the previous v* tag.
+# release note (docs/DEVELOPMENT.md, #88); the page adds the commits since the previous v* tag.
 # The job fails when the tag has no CHANGELOG.md section.
 on:
   push:

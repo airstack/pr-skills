@@ -154,8 +154,7 @@ def test_the_code_block_rule_reads_the_same_in_every_text():
     assert FENCE_RULE.search((SKILL / "SKILL.md").read_text(encoding="utf-8")), "pr-protocol SKILL.md"
     if _installed():
         return
-    spec = "docs/specs/2026-12-09-repo-config-and-runtime-layers.md"
-    for name in ("CONTRIBUTING.md", "AGENTS.md", spec):
+    for name in ("CONTRIBUTING.md", "docs/DEVELOPMENT.md"):
         text = (REPO / name).read_text(encoding="utf-8")
         assert FENCE_RULE.search(re.sub(r"\n\s*(?:> )?", " ", text)), name
 

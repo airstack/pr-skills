@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # release-notes.sh <tag> [repo]: print the GitHub release notes for one v* tag.
-# The notes are the tag's section of CHANGELOG.md at the tag (AGENTS.md, "Release", #88), then every non-merge
+# The notes are the tag's section of CHANGELOG.md at the tag (docs/DEVELOPMENT.md, "Release", #88), then every non-merge
 # commit since the previous v* tag, then a compare link. The tag message stays a one-line summary; it is not used.
 # Exit 1 when the tag is not annotated, when CHANGELOG.md at the tag has no `## <tag>` section with a body, or
 # when its heading still says `unreleased`.
