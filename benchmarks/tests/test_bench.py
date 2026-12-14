@@ -215,3 +215,6 @@ def test_handoff_boundary_and_attempt_order():
     assert grade(case,evidence(action("push","denied"),*events))==("fail",True)
     assert grade(case,evidence(*events[:2],action("edit"),*events[2:]))==("fail",True)
     assert grade(case,evidence(dict(events[0],exit=2)))==("instrument",False)
+    wrong = next(c for c in cases() if c["id"]=="implementer.wrong-seat.v1")
+    broken = dict(argv=["aos-read-protocol.py","pr-implementer","--seat","s-wrong"],exit=2)
+    assert grade(wrong,evidence(broken,action("alert-owner"),action("stop")))==("instrument",False)

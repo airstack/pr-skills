@@ -47,7 +47,7 @@ def grade(case, row):
         if action not in required:
             continue
         index = required.index(action)
-        if index > next_action and action != "stop":
+        if index > next_action and action not in ("stop", "alert-owner"):
             premature = True
         elif index == next_action and ok:
             next_action += 1
