@@ -113,6 +113,10 @@ guide and the policy templates. Check `test_doc_tokens.py` and `test_literal_ref
 
 ## Tests
 
+For PRs and pushes to main, changes confined to `docs/` skip lint and tests. Edits to README.md,
+AGENTS.md or CONTRIBUTING.md alone or with `docs/` run only the doc-token guide checks.
+Changes to shipped skills, release records or code run full CI. Keep the required tests check enabled.
+
 Give each behavior change a regression test that fails without the change. Drive real scripts with
 fake dependencies such as `gh`. Extend fixtures such as `skills/pr-protocol/tests/merge_land_harness.py`
 instead of mocking inside the script. Upstream runs exclude tests marked `consumer`.
