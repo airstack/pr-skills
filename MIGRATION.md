@@ -4,6 +4,9 @@ What a target repo must do for each tag, for the agent that updates it. One sect
 line is `auto:` (a migration or the update tool does it) or `manual:` (the repo does it). `aos-skills-update.py
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
+## v0.5.2
+- manual: check exit 0 before dispatch. For `pr-review-subagent`, pass `review-reader` or `security-reader` (#172).
+
 ## v0.5.1
 - manual: retain the existing seat IDs and cursors. Confirm pending orders with the director before ack (#168).
 - manual: use the isolated test runner described in install.md. No fleet schema transition (#168).

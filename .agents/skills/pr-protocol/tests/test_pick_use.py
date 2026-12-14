@@ -43,6 +43,20 @@ def test_without_use_pick_prints_the_default_and_logs_it_as_policy(fx):
     assert rec["lines"] == lines(out)
 
 
+def test_skill_override_uses_one_role_for_history_and_later_picks(fx):
+    args = ("--pr", "7", "--use", f"model={SONNET}", "--why", OWNER_WORDS,
+            "--source", "owner", "--scope", "fleet", "--for", "sitting")
+    refused = use(fx, "reviewer", *args)
+    assert refused.returncode == 1 and refused.stdout.startswith("PICK|refused|unknown role key reviewer")
+    assert not log(fx) and not (fx[1] / "models" / "working.json").exists()
+    out = use(fx, "pr-implementer", *args)
+    assert out.returncode == 0 and "role=implementer|" in out.stdout
+    assert set(json.loads((fx[1] / "models" / "filled.json").read_text())) == {"7/implementer"}
+    for name in ("implementer", "pr-implementer"):
+        assert f"model={SONNET}" in use(fx, name).stdout
+    assert [r["role"] for r in log(fx)] == ["implementer"] * 3
+
+
 def test_an_owner_model_change_prints_the_override_and_the_deviation_note(fx):
     out = use(fx, "implementer", "--pr", "7", "--use", f"model={SONNET}", "--why", OWNER_WORDS, "--source", "owner")
     assert out.returncode == 0, out.stdout + out.stderr

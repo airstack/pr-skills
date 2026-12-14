@@ -4,6 +4,13 @@ What each tag changes, for the agent that updates a target repo. One section per
 `aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
 what the repo must do. The release page of a tag is its section here (AGENTS.md, "Release").
 
+## v0.5.2 — unreleased
+
+### Fixed
+
+- `aos-models.py pick` and `explain` resolve unique skill names to role keys. Unknown or ambiguous names
+  return `PICK|refused` and exit 1 before model selection (#172).
+
 ## v0.5.1 — 2026-12-13
 
 ### Interface

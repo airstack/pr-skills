@@ -501,7 +501,7 @@ def test_the_digest_names_a_read_in_an_aos_worktree_root_tree_by_its_repo_path(t
     cfg.write_text('AOS_WORKTREE_ROOT="trees"\n')
     read = {"type": "tool_use", "id": "r1", "name": "Read", "input": {"file_path": f"{repo.resolve()}/trees/x/docs/a.md"}}
     _write(projects / (own + "-trees-x") / "s1.jsonl", [_turn("m1", "2026-11-18T01:00:00Z", None, read, output_tokens=1)])
-    env = {**os.environ, "CLAUDE_PROJECTS_DIR": str(projects), "AOS_PR_SKILLS_ENV": str(cfg)}
+    env = {**os.environ, "CLAUDE_PROJECTS_DIR": str(projects), "AOS_PR_SKILLS_ENV": str(cfg), "AOS_RUNTIME": "claude"}
     r = subprocess.run([sys.executable, str(SCRIPT), "--repo", str(repo), "--since", "2026-11-18T00:00Z",
                         "--until", "2026-11-19T00:00Z", "--jobs", "1"], env=env, capture_output=True, text=True)  # fmt: skip
     assert r.returncode == 0, r.stderr

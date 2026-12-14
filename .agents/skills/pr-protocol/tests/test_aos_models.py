@@ -459,9 +459,30 @@ def test_a_broken_machine_file_gives_pick_self_with_a_note(fx):
     assert lines[0] == "PICK|self|kind=seat|effort=medium" and "newer than this tool" in lines[1]
 
 
-def test_an_unknown_role_key_uses_the_built_in_policy_with_a_note(fx):
-    lines = pick(fx, "nonesuch")
-    assert lines[0].startswith("PICK|") and "NOTE|nonesuch: unknown role key; built-in policy" in lines
+@pytest.mark.parametrize("command", ["pick", "explain"])
+@pytest.mark.parametrize("name, reason", [
+    ("nonesuch", "unknown role key nonesuch"),
+    ("pr-review-subagent", "ambiguous skill pr-review-subagent"),
+    ("bad\nPICK|self", "unknown role key"),
+])
+def test_invalid_pick_role_refuses_without_a_route(fx, command, name, reason):
+    root, state = fx
+    out = run(MODELS, root, state, command, name, "--pr", "7")
+    assert out.returncode == 1 and out.stdout.startswith("PICK|refused|" + reason)
+    assert len(out.stdout.splitlines()) == 1
+    if name == "pr-review-subagent":
+        assert "review-reader" in out.stdout and "security-reader" in out.stdout
+    assert not (state / "models" / "filled.json").exists()
+    assert not (state / "models" / "picks.jsonl").exists()
+
+
+@pytest.mark.parametrize("command", ["pick", "explain"])
+def test_pick_accepts_unique_skill_as_policy_role(fx, command):
+    root, state = fx
+    expected = run(MODELS, root, state, command, "implementer")
+    actual = run(MODELS, root, state, command, "pr-implementer")
+    assert actual.returncode == expected.returncode == 0
+    assert actual.stdout == expected.stdout and "instance=grok" in actual.stdout
 
 
 def test_a_usage_error_exits_2(fx):

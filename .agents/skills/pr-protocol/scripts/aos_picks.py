@@ -33,6 +33,9 @@ import aos_models as M
 USE_KEYS = ("model", "effort", "harness", "replace")
 SOURCES = ("owner", "owner-relayed", "seat")
 LOG = "picks.jsonl"
+# The role key's skill, as pick_role names a transcript; a read on pr-review-subagent is review-reader or
+# security-reader. A role with no skill (council, security-slice, reader) cannot be matched to a session.
+REPORT_SKILL = {**{r: s for r, (_, s) in M.ROLES.items() if s}, "security-reader": "pr-review-subagent"}
 
 
 class Usage(Exception):
@@ -40,7 +43,20 @@ class Usage(Exception):
 
 
 class Refused(Exception):
-    """A deviation the source may not make: exit 1."""
+    """An invalid role or a forbidden deviation: exit 1."""
+
+
+def pick_key(name: str) -> str:
+    """Resolve a unique role before reading policy or recording a pick (#172)."""
+    if name in M.ROLES:
+        return name
+    roles = [role for role, skill in REPORT_SKILL.items() if skill == name]
+    if len(roles) == 1:
+        return roles[0]
+    if roles:
+        raise Refused(f"ambiguous skill {name}. Use {' or '.join(roles)}")
+    safe = name if name.isprintable() and "|" not in name else ascii(name).replace("|", r"\x7c")
+    raise Refused(f"unknown role key {safe}. Use one of {', '.join(M.ROLES)}")
 
 
 @dataclass
@@ -297,9 +313,6 @@ def read_log(base: Path | None = None) -> list[dict]:
 # --- the reports: which session a pick started (#120, #125) ------------------------------------------------------
 
 MATCH_S = 900  # a seat or read starts within 15 minutes of the pick that named it
-# The role key's skill, as pick_role names a transcript; a read on pr-review-subagent is review-reader or
-# security-reader. A role with no skill (council, security-slice, reader) cannot be matched to a session.
-REPORT_SKILL = {**{r: s for r, (_, s) in M.ROLES.items() if s}, "security-reader": "pr-review-subagent"}
 
 
 def printed(rec: dict) -> tuple[list[str], str]:
