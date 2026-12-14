@@ -8,13 +8,14 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 
 ### Interface
 
+- `aos_seats.py guard --monitor` stops with `REFUSED|director paused` or `REFUSED|duplicate live receiver` (#166).
 - Imported lane inboxes return `RECONCILE` and `REVIEW-MARK` before new work. Review before ack (#168).
 - Run consumer tests with `test-skills.sh <tracked docs> -- <pytest command>` in an isolated checkout (#168).
 
 ### Fixed
 
 - Check the pause before rearming a director watch or lane poll. Refuse a competing live receiver on restart
-  and wake. Reuse imported seats in launch briefs (#166, #167).
+  and wake (#166). Reuse imported seats in launch briefs (#168).
 
 ## v0.5.0 — 2026-12-13
 

@@ -269,11 +269,11 @@ root=tests.parents[3]
 assert (tests/"case.py").read_text()=="tracked"
 assert (root/"repo policy.md").read_text()=="doc"
 assert not (root/".aos-pr-skills/config/pr-skills.local.env").exists()
-assert not (Path.cwd()/".git").exists() and Path.cwd().parent==root.parent
-assert not any(k in os.environ for k in ("AOS_DIR","CODEX_THREAD_ID","T3CODE_THREAD_ID"))
+assert not (Path.cwd()/".git").exists() and Path.cwd().resolve().parent == root.resolve().parent
+assert not any(k in os.environ for k in ("AOS_DIR","CODEX_THREAD_ID","T3CODE_THREAD_ID","T3CODE_HOME","AOS_SUBAGENT_ID"))
 print(root)
 """
-    env=dict(os.environ,TMPDIR=str(repo),AOS_DIR="/live",CODEX_THREAD_ID="fake",T3CODE_THREAD_ID="fake")
+    env=dict(os.environ,TMPDIR=str(repo),AOS_DIR="/live",CODEX_THREAD_ID="fake",T3CODE_THREAD_ID="fake",T3CODE_HOME="fake",AOS_SUBAGENT_ID="fake")
     result=subprocess.run(["bash",str(S/"test-skills.sh"),"repo policy.md","--",sys.executable,"-c",check,"a or b"],
                           cwd=repo,env=env,capture_output=True,text=True)
     assert result.returncode==0,result.stderr

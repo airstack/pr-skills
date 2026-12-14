@@ -50,7 +50,7 @@ AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL=pr-director $S/board.py
 - Never wait on it in the foreground: the watch is your clock. To keep your thread working on it, or to check it
   still runs: `OP|wait`.
 - One watch at a time: a second exits `WATCH-BUSY`. At Resume, arm with `--takeover`.
-- To stop it: stop its background task (`OP|background`), or `board.py watch --takeover` and then stop it.
+- Stop the background task (`OP|background`). A paused director cannot take over the watch.
 - It never acks.
 
 ## Resume lanes

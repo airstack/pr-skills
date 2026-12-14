@@ -19,7 +19,7 @@ shift
 git ls-files -z -- '.agents/skills/pr-*' .aos-pr-skills/config/pr-skills.{lock,env} .aos-pr-skills/config/config.json .aos-pr-skills/policy ${docs[@]+"${docs[@]}"} |
   tar -cf - --null -T - | tar -xf - -C "$tmp/repo"
 unset AOS_DIR AOS_SKILLS_LOCK AOS_BOARD_HOME AOS_EXECUTION AOS_AGENT AOS_SKILL
-unset CODEX_THREAD_ID CODEX_SESSION_ID T3CODE_THREAD_ID CLAUDE_CODE_SESSION_ID CLAUDECODE
+unset T3CODE_HOME CODEX_THREAD_ID CODEX_SESSION_ID T3CODE_THREAD_ID CLAUDE_CODE_SESSION_ID CLAUDECODE
 unset AOS_PR_SKILLS_ENV AOS_SEATS_DIR AOS_RUNTIME AOS_T3 AOS_REPORTS_DIR AOS_SUBAGENT_ID
 mkdir "$tmp/run"
 cd "$tmp/run"

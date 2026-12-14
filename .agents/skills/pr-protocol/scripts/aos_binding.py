@@ -56,7 +56,7 @@ def active(seat):
 
 
 def check_receiver(rt):
-    """A session record cannot prove routing, but a second live receiver blocks restart (#166)."""
+    """Reject a competing live receiver (#166). Without a session ID, only the private delivery check can verify routing."""
     if rt["thread"] and rt["session"] and not rt["subagent"]:
         import aos_seatrec
 
