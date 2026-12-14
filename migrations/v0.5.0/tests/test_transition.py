@@ -155,7 +155,7 @@ def test_original_updater_crosses_the_boundary(tmp_path,monkeypatch,skip):
     git(repo,"add","-A")
     git(repo,"commit","-qm","baseline")
     (up/rel/"aos_migrate.py").unlink()
-    for filename in (tool,"aos_env.py","aos_tokens.py","aos-skills-migrate.py"):
+    for filename in (tool,"aos_env.py","aos_tokens.py","aos-skills-migrate.py","aos_state.py"):
         shutil.copy2(S/filename,up/rel/filename)
     (up/"migrations/v0.5.0").mkdir(parents=True)
     (up/"migrations/v0.5.0/README.md").write_text("transition")
@@ -166,8 +166,12 @@ def test_original_updater_crosses_the_boundary(tmp_path,monkeypatch,skip):
         result=subprocess.run([sys.executable,repo/rel/tool,"run","v0.5.0"],cwd=repo,capture_output=True,text=True)
         assert result.returncode==1 and "restore" in result.stdout,result.stdout
         assert "tag v0.5.0" in (repo/lock).read_text() and not (repo/rel/"aos_migrate.py").exists()
+        introduced=repo/rel/"aos_state.py"
+        assert introduced.read_bytes()==(S/"aos_state.py").read_bytes()
+        introduced.unlink()
         git(repo,"restore","--source=HEAD","--staged","--worktree","--",lock,str(rel))
         assert not git(repo,"diff","HEAD","--",lock,str(rel))
+        assert not git(repo,"status","--porcelain","--",lock,str(rel))
         call(repo/rel/tool,"run","v0.4.0")
         git(repo,"add","--",lock,str(rel))
         git(repo,"commit","-qm","v0.4.0")

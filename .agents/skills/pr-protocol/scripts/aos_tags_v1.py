@@ -10,7 +10,7 @@ class Malformed(ValueError):
 
 
 def owner(raw, data, number):
-    if not re.fullmatch(r"[^\s\[]+\[[^\]]+\]@\S+", raw):
+    if not re.fullmatch(r"[^\s\[]+\[[a-z0-9-]+\|[^\]\s]+\]@\S+", raw):
         raise Malformed("invalid v1 owner")
     if raw not in data["aliases"]:
         coverage = data.get("coverage")

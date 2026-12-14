@@ -223,9 +223,9 @@ def test_unresolved_cutover_is_not_new_history(fleet):
 def test_board_quarantines_invalid_actions(fleet,capsys):
     import board_core
     rows=[dict(id=i,created_at="now",body=f"<!-- @aos action=hold skill=x {suffix} -->")
-          for i,suffix in enumerate(["","agent=x","agent=x v=2","agent=ok[x|m:e]@box"])]
-    assert [act["id"] for act in board_core.acts(rows)]==[3]
-    assert capsys.readouterr().err.count("quarantined action")==3
+          for i,suffix in enumerate(["","agent=x","agent=x v=2","agent=ok[broken]@box","agent=ok[x|m:e]@box"])]
+    assert [act["id"] for act in board_core.acts(rows)]==[4]
+    assert capsys.readouterr().err.count("quarantined action")==4
 
 
 def test_empty_export_cannot_disable_authority(fleet):
