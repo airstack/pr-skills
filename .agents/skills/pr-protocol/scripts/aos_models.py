@@ -1152,12 +1152,8 @@ def pick(ctx: Ctx, role: str, pr: str | None = None, trace: list[str] | None = N
     notes: list[str] = []
     out: list[str] = []
     t = trace if trace is not None else None
-    kind = ROLES.get(role, ("seat", ""))[0]
-    if role not in ROLES:
-        notes.append(f"NOTE|{role}: unknown role key; built-in policy")
-        entry = dict(BUILTIN_ENTRY)
-    else:
-        entry = role_entry(ctx.policy, role)
+    kind = ROLES[role][0]
+    entry = role_entry(ctx.policy, role)
     if ctx.policy_problem:
         notes.append(f"NOTE|{role}: {ctx.policy_problem}; built-in policy")
     effort = entry.get("effort", "medium")

@@ -5,7 +5,7 @@ Contents: The one rule · Picks · Deviations · Notes · Gaps · Quota · Setup
 
 ## The one rule
 
-`pick` gives the default (#125). Run `aos-models.py pick <role>`, and start one agent per `PICK|` line with its
+`pick` gives the default (#125). Run `aos-models.py pick <role>`, and on exit 0 start one agent per `PICK|` line with its
 fields, unless the owner asked for another model, effort or harness (in this chat, or relayed with the owner's words),
 or you have a reason you can state in one line, within the limits in "Deviations". For a deviation, run `pick` again
 with `--use`, and start the agent from the line it prints. Act on `NOTE|` and `GAP|` lines as this file says. A weak
@@ -18,6 +18,10 @@ when the agent works on one PR. Run `pick` with
 your own model from your active execution (#91). The repo's policy is
 `.aos-pr-skills/config/config.json` (`/pr-setup`); what this machine can run is `config.local.json`
 (`/pr-setup-machine`).
+
+`pick` and `explain` also accept a skill name with exactly one role (#172). For example, `pr-implementer`
+uses `implementer` for policy, overrides and records. For `pr-review-subagent`, specify `review-reader` or
+`security-reader`. On an unknown or ambiguous name, correct the role before dispatch.
 
 ## Picks
 
@@ -32,7 +36,8 @@ A line names where the model runs. Your runtime picks the tool that starts it (#
 for your harness with no T3 option but `effort`.
 
 - `kind=seat` or `kind=read` says which runbook section starts it: a seat or a read.
-- `pick` exits 0 in every state. Exit 2 is a usage error: fix the command. Never retry `pick` to get another answer.
+- Exit 1 with `PICK|refused|<why>` means stop. Start no agent. Exit 2 means fix the command.
+  Never retry `pick` to get another answer.
 - Name the model and effort in the brief, and record them on the assignment.
 - `aos-models.py explain <role>` shows why: the routes found, the routes dropped, avoids and approvals. Use it to
   answer the owner, never to choose.

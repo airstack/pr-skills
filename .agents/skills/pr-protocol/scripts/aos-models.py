@@ -13,7 +13,7 @@
     aos-models.py lint <config.json>          check a policy draft (/pr-setup)
     aos-models.py save-machine <draft.json>   write config.local.json from a draft (/pr-setup-machine)
 
-`pick` prints the default, and the caller starts one agent per `PICK|` line, with its fields (#125: the owner, or a
+`pick` prints the default, and on success the caller starts one agent per `PICK|` line, with its fields (#125: the owner, or a
 reason within the limits, may change it with `--use`; pr-protocol `references/models.md`, "The one rule"):
   PICK|t3|kind=<seat|read>|instance=<id>|model=<id>|opt.<key>=<value>...
   PICK|harness|kind=<seat|read>|model=<id>|effort=<effort>|slug=<the harness tool's model name>
@@ -23,10 +23,11 @@ reason within the limits, may change it with `--use`; pr-protocol `references/mo
   NOTE|deviation|role=<r>|default=<model>:<effort>|used=<model>:<effort>|source=<s>[|from=<sig>][|for=…|scope=…]
                                                            `--use`, or a kept override for this role and lane
   NOTE|differ-broken|role=<r>|differFrom=<d>|pr=<n>|vendor=<v>   an owner's `--use` broke the role's differFrom
-  PICK|refused|<why>                                       `--use` the source may not make (exit 1)
+  PICK|refused|<why>                                       invalid role or forbidden deviation (exit 1)
 `pick` exits 0 in every config state: a broken or missing file gives the built-in policy or `PICK|self` with a NOTE.
-Exit 2 is a usage error only; with `--use`, 1 is a refusal. `pick --pr N` records its first route (the used one, with
-`--use`) in `<state>/models/filled.json`. Every `pick` appends to the pick log, `<state>/models/picks.jsonl`.
+For pick and explain, use a role key or a skill with one role (#172). Exit 1 refuses. Exit 2 means bad usage.
+`pick --pr N` records the first route used in `<state>/models/filled.json`.
+Every successful `pick` appends to `<state>/models/picks.jsonl`.
 
 A time is `24h`, `90m`, `2d`, or an ISO time. `approve --until` defaults to `AOS_APPROVAL_UNTIL` (24h);
 `mark-failed` to `AOS_QUOTA_RETRY` (24h). Classes: quota, not-in-plan, bad-id, disabled.
@@ -78,6 +79,7 @@ def cmd_pick(a: argparse.Namespace, explain: bool = False) -> int:
     asked = use is not None
     dev = None
     try:
+        a.role = P.pick_key(a.role)
         ctx = M.load()
         seat, lane = P.asker()
         if use is None and not explain:
@@ -95,7 +97,7 @@ def cmd_pick(a: argparse.Namespace, explain: bool = False) -> int:
         out(f"PICK|refused|{e}")
         return 1
     except Exception as e:  # noqa: BLE001 - pick never stops a seat: any failure is PICK|self with a note
-        kind = M.ROLES.get(a.role, ("seat", ""))[0]
+        kind = M.ROLES[a.role][0]
         out(f"PICK|self|kind={kind}|effort=medium")
         out(f"NOTE|{a.role}: pick failed ({type(e).__name__}: {e}); PICK|self")
         return 0
