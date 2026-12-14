@@ -5,6 +5,8 @@ line is `auto:` (a migration or the update tool does it) or `manual:` (the repo 
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
 ## v0.6.0
+- manual: from v0.5.x follow the target tag’s migrations/v0.6.0/README.md. Run its installer once from
+  a temporary checkout. Keep the existing lock, installed paths and fleet state (#88, #168).
 - manual: no fleet migration. Leave telemetry unset for existing behavior. For optional shadow collection,
   follow "Shadow telemetry" in the install guide. Keep the outbox and cache private (#104, #164, #165).
 - manual: check exit 0 before dispatch. For `pr-review-subagent`, pass `review-reader` or `security-reader` (#172).

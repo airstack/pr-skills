@@ -26,7 +26,10 @@ direct() {
   local pytest=(uv run --no-project --python 3.13 --with pytest --with pytest-xdist
     python -m pytest -q -n "$n" -p no:cacheprovider -m "not consumer")
   case "$suite" in
-    test) exec "${pytest[@]}" .agents/skills/pr-*/tests migrations/*/tests ;;
+    test)
+      skills=$(python3 scripts/layout.py skills) || exit 2
+      migrations=$(python3 scripts/layout.py migrations) || exit 2
+      exec "${pytest[@]}" "$skills"/pr-*/tests "$migrations"/*/tests ;;
     test-file) exec "${pytest[@]}" "$@" ;;
     *) usage ;;
   esac

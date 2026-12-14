@@ -39,9 +39,11 @@ jobs:
         if: steps.scope.outputs.run == 'true'
       - name: Lint
         if: steps.scope.outputs.run == 'true'
-        run: uvx ruff check .agents migrations && uvx ruff format --check .agents migrations
+        run: |
+          skills=$(python3 scripts/layout.py skills)
+          migrations=$(python3 scripts/layout.py migrations)
+          uvx ruff check "$skills" "$migrations" scripts/layout.py
+          uvx ruff format --check "$skills" "$migrations" scripts/layout.py
       - name: Run tests
         if: steps.scope.outputs.run == 'true'
-        run: >-
-          uv run --no-project --python 3.13 --with pytest --with pytest-xdist
-          python -m pytest -q -n auto -p no:cacheprovider -m "not consumer" .agents/skills/pr-*/tests migrations/*/tests
+        run: scripts/test.sh test

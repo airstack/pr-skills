@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[4]
+ROOT = next((p for p in Path(__file__).resolve().parents if (p / "pr-skills.json").is_file()), Path(__file__).parent)
 WRAPPER = ROOT / "scripts" / "test.sh"
 CONFIG = ROOT / ".test-broker.json"
 REMOTE = ROOT / ".test-broker" / "remote.sh"
@@ -45,9 +45,10 @@ def test_the_full_suite_runs_on_remote_shards_that_cover_every_skill_test_dir_on
     for shard in shards:
         assert 1 <= shard["units"] <= 4 and shard["args"][0] == "pytest"
         paths += shard["args"][1:]
-    dirs = sorted(str(d.relative_to(ROOT)) for d in ROOT.glob(".agents/skills/pr-*/tests") if d.is_dir())
-    dirs += sorted(str(d.relative_to(ROOT)) for d in ROOT.glob("migrations/*/tests"))
-    assert dirs and sorted(paths) == dirs  # each dir once: no dir left out, none run twice
+    layout = json.loads((ROOT / "pr-skills.json").read_text())
+    dirs = [str(d.relative_to(ROOT)) for key, pattern in (("skills", "pr-*/tests"), ("migrations", "*/tests"))
+            for d in (ROOT / layout[key]).glob(pattern) if d.is_dir()]
+    assert dirs and sorted(paths) == sorted(dirs)  # each dir once: no dir left out, none run twice
 
 
 def test_the_remote_script_is_executable_bash_that_parses():
@@ -109,13 +110,13 @@ def test_the_direct_command_takes_the_lease_cpus_and_drops_the_lease_vars(tmp_pa
                   TEST_BROKER_RESULT_FILE="/x")  # fmt: skip
     assert p.returncode == 0, p.stderr
     assert log.startswith("uv run --no-project --python 3.13 ")
-    assert " -n 3 " in log and '-m not consumer' in log and ".agents/skills/pr-protocol/tests" in log
+    assert " -n 3 " in log and '-m not consumer' in log and "skills/pr-protocol/tests" in log
     assert log.rstrip().endswith("| " + " ".join(f"{v}=unset" for v in LEASE))
 
 
 @pytest.mark.parametrize("env", [{"CI": "1"}, {"TEST_BROKER_OFF": "1"}])
 def test_ci_or_test_broker_off_runs_pytest_directly_with_n_auto(tmp_path, env):
-    p, log = _run(tmp_path, "test-file", ".agents/skills/pr-protocol/tests/test_test_broker.py", "-k", "x", **env)
+    p, log = _run(tmp_path, "test-file", "skills/pr-protocol/tests/test_test_broker.py", "-k", "x", **env)
     assert p.returncode == 0, p.stderr
     assert log.startswith("uv run ") and "test-broker" not in log
     assert " -n auto " in log and log.split(" | ")[0].endswith("test_test_broker.py -k x")

@@ -234,14 +234,47 @@ class Upstream:
             raise Fail(f"no-tag|tag={tag} upstream={self.upstream}")
         return p.stdout.strip()
 
-    def tree(self, commit: str) -> dict[str, tuple[str, str]]:
-        """{path: (mode, blob)} for every file under PREFIX at the commit."""
+    def layout(self, tag: str) -> tuple[str, str]:
+        """Read paths from the release itself, including each intervening migration tag."""
+        if version(tag) < (0, 6):
+            return PREFIX.rstrip("/"), "migrations"
+        try:
+            result = self.g("show", f"refs/tags/{tag}:pr-skills.json", check=False)
+            data = json.loads(result.stdout)
+            skills, migrations = data["skills"], data["migrations"]
+            if result.returncode or type(data["schema"]) is not int or data["schema"] != 1:
+                raise ValueError
+            for path in (skills, migrations):
+                if not all(re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", part) for part in path.split("/")):
+                    raise ValueError
+                if self.g("cat-file", "-t", f"refs/tags/{tag}:{path}", check=False).stdout.strip() != "tree":
+                    raise ValueError
+            if (skills + "/").startswith(migrations + "/") or (migrations + "/").startswith(skills + "/"):
+                raise ValueError
+        except (KeyError, ValueError, TypeError, AttributeError) as exc:
+            raise Fail(f"invalid-layout|tag={tag} file=pr-skills.json") from exc
+        return skills, migrations
+
+    def tree(self, tag: str, commit: str) -> dict[str, tuple[str, str]]:
+        """Index upstream blobs by installed path. Keep lock keys stable across moves."""
+        source = self.layout(tag)[0] + "/"
         files = {}
-        for ln in self.g("ls-tree", "-r", commit, "--", PREFIX).stdout.splitlines():
+        for ln in self.g("ls-tree", "-rz", commit, "--", source).stdout.split("\0"):
+            if not ln:
+                continue
             meta, path = ln.split("\t", 1)
             mode, kind, blob = meta.split()
-            if kind == "blob":
-                files[path] = (mode, blob)
+            relative = path.removeprefix(source)
+            if kind != "blob" or mode not in ("100644", "100755") or not re.fullmatch(r"pr-[\w-]+/[\w./-]+", relative):
+                raise Fail(f"invalid-skill-path|tag={tag} path={path}")
+            files[PREFIX + relative] = (mode, blob)
+        if not files or (
+            version(tag) >= (0, 6)
+            and not all(
+                PREFIX + "pr-protocol/" + name in files for name in ("SKILL.md", "scripts/aos-skills-update.py")
+            )
+        ):
+            raise Fail(f"incomplete-skills|tag={tag} source={source}")
         return files
 
     def content(self, blob: str) -> bytes:
@@ -430,7 +463,7 @@ def update(root: Path, upstream: str, lock_path: Path, up: Upstream, tag: str | 
     up.fetch()
     new_tag = tag or up.newest()
     new_commit = up.commit(new_tag)
-    new = up.tree(new_commit)
+    new = up.tree(new_tag, new_commit)
 
     if lk is not None:
         if up.commit(lk.tag) != lk.commit:
@@ -614,7 +647,7 @@ def unrender_file(root: Path, lock_path: Path, up: Upstream, name: str) -> int:
 
 
 SECTION = re.compile(r"^## (v\d+(?:\.\d+)*)(?:\s.*)?$")
-SCRIPTS_REL = ".agents/skills/pr-protocol/scripts"
+SCRIPTS_REL = PREFIX + "pr-protocol/scripts"
 OLD_LOCK = ".aos-pr-skills.lock"  # the v0.1.x layout: only bootstrap and the migrations know it
 OLD_ENV = ".aos-pr-skills.env"
 
@@ -757,8 +790,14 @@ def transition_blocked(root, up, frm, to):
         installed = {entry["target"] for entry in state.get("migrations", [])}
         for tag_name in sorted((t for t in up.g("tag", "-l", "v*").stdout.split() if TAG.match(t)), key=version):
             if version(frm) < version(tag_name) <= version(to) and tag_name not in installed:
-                path = f"migrations/{tag_name}/README.md"
-                if up.g("cat-file", "-e", f"{tag_name}:{path}", check=False).returncode == 0:
+                _, migrations = up.layout(tag_name)
+                path = f"{migrations}/{tag_name}/README.md"
+                if up.g("cat-file", "-e", f"refs/tags/{tag_name}:{path}", check=False).returncode == 0:
+                    # The v0.5.x installer must stop before it interprets the move as deletion.
+                    if tag_name == "v0.6.0" and up.g("show", f"refs/tags/{tag_name}:{path}").stdout.startswith(
+                        "<!-- installer-only -->"
+                    ):
+                        continue
                     out(f"TRANSITION|required|{tag_name}|{up.url.removesuffix('.git')}/blob/{tag_name}/{path}")
                     if pending.get("target") != tag_name or pending.get("source") != frm:
                         state["unprepared"] = True
@@ -772,6 +811,7 @@ def plan(root: Path, up: Upstream, lock_path: Path, tag: str | None, steps) -> t
     up.fetch()
     to = tag or up.newest()
     commit = up.commit(to)
+    up.layout(to)
     out(f"FROM|{frm or 'none'}")
     out(f"TO|{to}")
     notes(up, commit, "CHANGELOG.md", frm, to)

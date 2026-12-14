@@ -2,7 +2,7 @@
 
 Implementation candidate for #179. Release waits for the skill benchmark. See the
 [companion contract](https://github.com/airstack/pr-telemetry/blob/main/docs/companion.md) and
-[installation guide](../../.agents/skills/pr-protocol/references/install.md#shadow-telemetry-104-164-165).
+[installation guide](../../skills/pr-protocol/references/install.md#shadow-telemetry-104-164-165).
 
 ## Ownership and failure boundaries (#104, #165)
 

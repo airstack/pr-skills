@@ -28,6 +28,8 @@ SKILLS = Path(__file__).resolve().parents[2]
 
 # Each entry: (path relative to .agents/skills, the command it may name, why). Keep a reason on every entry.
 ALLOW: list[tuple[str, str, str]] = [
+    ("pr-protocol/references/install.md", r"^python3 (?:/tmp/pr-skills/)?scripts/layout\.py (?:skills|migrations)\)?$",
+     "read the upstream tag layout from its temporary clone (#88)"),
     ("pr-protocol/references/install.md", r"^\./scripts/(?:update|check)-skills\.sh\b",
      "example values of AOS_SKILLS_*_CMD: the AOS_*_CMD keys carry a repo's own commands"),
     # Example values of AOS_HEAVY_RECIPES (#93): they show the key's format; nothing runs them.

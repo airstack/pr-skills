@@ -40,9 +40,10 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
 1. From the target repo's root, run the update tool from a clone of the tag:
    ```sh
    git clone -q --depth 1 --branch <tag> https://github.com/airstack/pr-skills.git /tmp/pr-skills
-   uv run --script /tmp/pr-skills/.agents/skills/pr-protocol/scripts/aos-skills-update.py run <tag>
+   skills=$(python3 /tmp/pr-skills/scripts/layout.py skills)
+   uv run --script "$skills/pr-protocol/scripts/aos-skills-update.py" run <tag>
    ```
-   It copies every file under `.agents/skills/` at the tag, writes `.aos-pr-skills/config/pr-skills.lock`, and creates
+   It maps the skills root in the tag’s `pr-skills.json` to local `.agents/skills/`, writes `.aos-pr-skills/config/pr-skills.lock`, and creates
    the ignore file. Initialize fresh state once ("Run the migrations"). Other repos'
    skills go in the same directory and stay untouched. A copy of the skills with no lock is refused: delete
    `.agents/skills/pr-*` first.
@@ -79,6 +80,9 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
 
 Work in an update worktree (#88). First read the target tag's upstream migrations index (#168).
 Prepare each required transition before updating the managed tree. A v0.4.0 client must explicitly target v0.5.0.
+For v0.5.x, run the v0.6.0 tag’s installer once from the temporary clone as in "Install the skills".
+The old updater stops at the v0.6.0 notice. Keep the lock and fleet. No state conversion is needed.
+After committing that upgrade, use the installed updater.
 
 1. Run `.agents/skills/pr-protocol/scripts/aos-skills-update.py run [<tag>]`. With no tag it takes the newest.
 2. Put its plan lines (`FROM|`, `TO|`, `CHANGELOG|`, `MIGRATION|`, `TRANSITION|`, `RUN|`) in the PR body. After a stop, keep
@@ -170,7 +174,8 @@ needs no fetch, so it works in a worktree and in CI. It exits 1 on any of these 
 
 ## Run the migrations
 
-For upgrades follow the upstream tag's migrations/README.md (#168). Plan prints
+For v0.6.0 and later, run `python3 scripts/layout.py migrations` in the upstream tag checkout.
+Read README.md in that directory. Earlier tags use migrations/README.md (#168). Plan prints
 `TRANSITION|required|<tag>|<link>` in order. Review each transition in a temporary checkout.
 Finish v0.4.0, then install and verify v0.5.0 before later tags. Never copy migration tools into the repo.
 
