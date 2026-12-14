@@ -4,7 +4,7 @@
 One source of truth for the loader and every script (#89).
 
 - T3 is on when `T3CODE_THREAD_ID` is set.
-- The harness comes from its own marker: `CLAUDECODE` for Claude Code. Codex sets CODEX_SESSION_ID or CODEX_THREAD_ID. No marker: `unknown`, and the
+- The harness comes from its own marker: `CLAUDECODE` for Claude Code. Codex sets CODEX_SESSION_ID or CODEX_THREAD_ID. Codex markers take priority over inherited CLAUDECODE. No marker: `unknown`, and the
   runbook uses `runtime/generic.md`.
 - `AOS_RUNTIME=<harness>` and `AOS_T3=0|1` override detection (tests, or a harness with no marker yet).
 - Runtime defaults live here: the T3 worktree root (`$T3CODE_HOME/worktrees`, default `~/.t3/worktrees`) is a
@@ -45,7 +45,7 @@ def harness(env: Mapping[str, str] | None = None) -> str:
     forced = (e.get("AOS_RUNTIME") or "").strip()
     if forced:
         return forced if forced in HARNESSES else UNKNOWN
-    if not e.get("CLAUDECODE") and (e.get("CODEX_SESSION_ID") or e.get("CODEX_THREAD_ID")):
+    if e.get("CODEX_SESSION_ID") or e.get("CODEX_THREAD_ID"):
         return "codex"
     return next((h for h, var in MARKERS.items() if e.get(var)), UNKNOWN)
 

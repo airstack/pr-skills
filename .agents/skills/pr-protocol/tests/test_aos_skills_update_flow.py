@@ -349,3 +349,26 @@ def test_a_section_heading_is_its_whole_version():
     text = "## v0.2.10 — d\n- ten\n## v0.2.0-rc1\n- rc\n## v0.2.1\n- one\n"
     assert mod.sections(text) == [("v0.2.10", ["- ten"]), ("v0.2.1", ["- one"])]
     assert mod.version("v0.2.10") > mod.version("v0.2.1")
+
+
+def test_required_transitions_and_interrupted_prepare(up,repo):
+    import json
+    for version in ("v0.2.3","v0.2.10"):
+        tag(up,version,{A:A2,f"migrations/{version}/README.md":"step"},ship=True)
+    out=tool(repo,"plan","v0.2.10")
+    assert lines(out,"TRANSITION|")==[f"TRANSITION|required|{v}|{url(up)}/blob/{v}/migrations/{v}/README.md"
+                                     for v in ("v0.2.3","v0.2.10")]
+    assert not lines(out,"MIGRATION|required")
+    before=(repo/LOCK).read_bytes()
+    file=repo/".aos-pr-skills/state/fleet.json"
+    for phase in (None,"preparing","prepared"):
+        if phase:
+            file.write_text(json.dumps(dict(pending=dict(source="v0.1.0",target="v0.2.3",phase=phase))))
+            next_step="prepare" if phase=="preparing" else "verify"
+            assert f"MIGRATE|pending|v0.2.3|fleet|{next_step}" in tool(repo,"check").stdout
+        for cmd in ("run","merge"):
+            out=tool(repo,cmd,"v0.2.10" if phase=="prepared" else "v0.2.3")
+            assert out.returncode==1 and "REFUSED|prepare outstanding" in out.stdout,out.stdout
+            assert (repo/LOCK).read_bytes()==before
+    out=tool(repo,"bootstrap")
+    assert out.returncode==2 and "v0.4.0 tagged bootstrap" in out.stdout

@@ -5,10 +5,17 @@ import re
 import aos_state
 
 
-def owner(raw, data):
+class Malformed(ValueError):
+    """An invalid tag is local to a single comment."""
+
+
+def owner(raw, data, number):
     if not re.fullmatch(r"[^\s\[]+\[[^\]]+\]@\S+", raw):
-        raise ValueError("invalid v1 owner")
+        raise Malformed("invalid v1 owner")
     if raw not in data["aliases"]:
+        coverage = data.get("coverage")
+        if coverage is not None and (not number or number in coverage["numbers"]):
+            raise ValueError("unresolved cutover owner: reconcile the private inventory before recovery")
         with aos_state.transaction() as latest:
             if raw not in latest["aliases"]:
                 historical = aos_state.key("hist")

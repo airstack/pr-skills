@@ -26,44 +26,53 @@ def clean(body):
     return SIG.sub("", body)
 
 
-def normalize(body, data):
+def normalize(body, data, number=None):
     def decode(m):
         pairs = [x.split("=", 1) for x in m[2].split() if "=" in x]
         fields = dict(pairs)
         if len(fields) != len(pairs):
-            raise ValueError("duplicate action field")
+            raise aos_tags_v1.Malformed("duplicate action field")
         v = fields.get("v", "1")
         if v not in ("1", "2"):
             raise ValueError("unknown action version")
         if data is not None and not fields.get("agent"):
-            raise ValueError("missing action owner")
+            raise aos_tags_v1.Malformed("missing action owner")
         if v == "1" and data is not None:
             for k in ("agent", "for"):
                 if k in fields:
-                    fields[k] = aos_tags_v1.owner(fields[k], data)
+                    fields[k] = aos_tags_v1.owner(fields[k], data, number)
         if v == "2" and data is not None:
             seat = data["seats"].get(fields.get("agent"))
             if not seat or seat["skill"] != fields.get("skill"):
-                raise ValueError("unknown v2 seat or role mismatch")
+                raise aos_tags_v1.Malformed("unknown v2 seat or role mismatch")
             if "for" in fields and fields["for"] not in data["seats"] and fields["for"] not in data["history"]:
-                raise ValueError("unresolved recovery target")
+                raise aos_tags_v1.Malformed("unresolved recovery target")
         if v == "2" and fields.get("agent", "").startswith("hist-"):
-            raise ValueError("historical key cannot post")
+            raise aos_tags_v1.Malformed("historical key cannot post")
         return "<!-- @aos action=" + m[1] + " " + " ".join(f"{k}={val}" for k, val in fields.items()) + " -->"
 
     return TAG.sub(decode, clean(body), count=1)
 
 
-def transform(obj, data):
+def comment(body, data, number=None, comment_id=None):
+    try:
+        return normalize(body, data, number)
+    except aos_tags_v1.Malformed as exc:
+        print(f"WARN|quarantined action|number={number or '-'}|comment={comment_id or '-'}|{exc}", file=sys.stderr)
+        return TAG.sub("", body)
+
+
+def transform(obj, data, number=None):
     if isinstance(obj, list):
         for item in obj:
-            transform(item, data)
+            transform(item, data, number)
     elif isinstance(obj, dict):
+        number = obj.get("number", number)
         for k, value in obj.items():
             if k == "body" and isinstance(value, str):
-                obj[k] = normalize(value, data)
+                obj[k] = comment(value, data, number, obj.get("id"))
             elif isinstance(value, (dict, list)):
-                transform(value, data)
+                transform(value, data, number)
     return obj
 
 
@@ -127,7 +136,7 @@ def main(argv):
             print("\n--- " + c["author"]["login"] + " ---\n" + clean(c["body"]))
     else:
         data = aos_state.read() if aos_state.managed() else None
-        print(json.dumps(transform(json.load(sys.stdin), data)))
+        print(json.dumps(transform(json.load(sys.stdin), data, int(argv[1]) if len(argv) > 1 else None)))
 
 
 if __name__ == "__main__":

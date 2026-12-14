@@ -170,7 +170,7 @@ def bind(a, skill):
     location = address(rt["thread"]) if a.new or (known and not active(known)) else {}
     with state.transaction() as d:
         if a.new:
-            seat = assign(d, skill, None, None, **scope(a))
+            seat = assign(d, skill, None, a.request, **scope(a))
         elif a.seat:
             seat = d["seats"].get(a.seat)
         else:
@@ -220,7 +220,11 @@ def cli(argv):
     add = commands.add_parser("track")
     add.add_argument("--issue", type=int, action="append", default=[])
     add.add_argument("--pr", type=int, action="append", default=[])
-    commands.add_parser("guard")
+    commands.add_parser("guard").add_argument("--lane")
+    retire = commands.add_parser("retire")
+    retire.add_argument("--seat", required=True)
+    retire.add_argument("--execution", required=True)
+    retire.add_argument("--receiver-disabled", required=True, action="store_true")
     for name in ("whoami", "show", "end", "continue"):
         q = commands.add_parser(name)
         if name == "show":
@@ -240,7 +244,7 @@ def cli(argv):
         from board_core import guard, Instrument
 
         try:
-            guard()
+            guard(lane=a.lane)
         except Instrument as exc:
             raise ValueError(str(exc)) from exc
     elif a.cmd == "track":
@@ -269,7 +273,10 @@ def cli(argv):
     else:
         rt = runtime(os.environ)
         location = address(rt["thread"]) if a.cmd == "continue" else {}
-        with state.transaction() as d:
+        root = state.path().parent
+        state.read()
+        (root / "board").mkdir(exist_ok=True)
+        with state.board_lock(root), state.transaction() as d:
             if a.cmd == "end":
                 seat, e = resolve(d, write=True)
                 if a.seat != seat["id"]:
@@ -279,6 +286,11 @@ def cli(argv):
                 seat = d["seats"].get(a.seat)
                 if not seat or not (e := active(seat)) or e["id"] != a.execution:
                     raise Refused("stale takeover")
+                if a.cmd == "retire":
+                    seat["status"] = "completed"
+                    e.update(ended=state.now(), reason="operator-retired")
+                    print("ENDED|" + e["id"])
+                    return 0
                 if any(seat["scope"].get(k) != v for k, v in scope(a).items() if k not in ("model", "effort")):
                     raise Refused("continuation cannot change work scope")
                 seat["status"] = "assigned"

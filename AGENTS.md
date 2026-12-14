@@ -34,7 +34,7 @@ the target repo, and the `AGENTS.md` the skills cite (`{{AOS_DOC_AGENTS}}`) is t
     dev box: one remote shard of 2 units (4 CPUs) runs `.test-broker/remote.sh`, which checks out the commit there
     and runs the CI pytest command with `-n $CIB_CPUS`. When no host is free, it runs here with a lease of 4 CPUs,
     or answers busy. `test-file` (2 CPUs) always runs here. pytest gets `-n $TEST_BROKER_CPUS` in place of
-    `-n auto` for a run here. A new `pr-*/tests` dir must go into the shard's args.
+    `-n auto` for a run here. Add each new `pr-*/tests` or `migrations/*/tests` directory to the shard's args.
     `tests/test_test_broker.py` checks the config, the shard's dirs, remote.sh and the wrapper.
   - Tests marked `consumer` check a target repo's docs, so they are skipped here.
 - **Lint:** `uvx ruff check .agents migrations && uvx ruff format --check .agents migrations` (`ruff.toml`: 120 columns, quotes kept).

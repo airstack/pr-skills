@@ -191,7 +191,11 @@ def cmd_new(cfg, role: str, lane: str, title: str) -> int:
     if path:
         nums = tx.session_summary(path)
     name = f"{now:%H%M%S}-{role}" + (f"-{re.sub(r'[^a-z0-9]+', '-', lane.lower())}" if lane else "")
-    name += f"-{os.environ.get('AOS_EXECUTION') or sid[:8] or 'nosession'}.md"
+    suffix = os.environ.get("AOS_EXECUTION") or sid[:8] or "nosession"
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", suffix):
+        print("REFUSED|invalid report identifier")
+        return 1
+    name += f"-{suffix}.md"
     out = kind_dir(cfg, "sessions") / f"{now:%Y-%m-%d}" / name
     out.parent.mkdir(parents=True, exist_ok=True)
     meta = {

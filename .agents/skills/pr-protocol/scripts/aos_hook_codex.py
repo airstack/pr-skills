@@ -18,7 +18,8 @@ def handle(event, data):
     runs = [
         (s, r)
         for s in d["seats"].values()
-        if (r := aos_binding.active(s))
+        if s["skill"] != "pr-review-subagent"
+        and (r := aos_binding.active(s))
         and r["session"] == data["session_id"]
         and r["harness"] == "codex"
         and r["thread"] == os.environ.get("T3CODE_THREAD_ID", "")

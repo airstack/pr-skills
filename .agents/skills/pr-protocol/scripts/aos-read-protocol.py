@@ -11,7 +11,7 @@ Usage: aos-read-protocol.py <role skill> [--launched-by <role>] [--harness <h>] 
   --list              print the resolved entries and where each comes from, with no text
   --page N            print page N (default 1)
   --max-chars N       the page size in characters (default 25000, under Claude Code's 30k Bash output limit)
-  --new               start a deliberate root with --model and --effort
+  --new               start a root with --model and --effort. Reuse --request ID on retry
   --seat ID           bind an assignment, optionally checking --issue, --pr, --board and --lane
   --recover           resume a verified binding when its reads are current
   --preview           read-only: show what the agent would see; write no file, run no migration, register nothing
@@ -74,14 +74,13 @@ def setup_lines(role: str, launched_by: str | None, preview: bool) -> tuple[list
     base = aos_models.here()
     if aos_env.checkout_root(base) is None:
         return [], False
-    lines, refused = [], ""
     try:
-        setup, stop = aos_models.setup_lines(role, launched_by, base, refused)
+        setup, stop = aos_models.setup_lines(role, launched_by, base)
     except Exception as e:  # noqa: BLE001 - the loader never crashes on a setup file: it says broken
         owner = not launched_by and role not in aos_models.NEVER_STOP
         setup = [f"SETUP|broken|{'stop' if owner else 'go'}|setup check failed: {type(e).__name__}"]
         stop = owner
-    return lines + setup, stop
+    return setup, stop
 
 
 def policy() -> dict | None:
@@ -275,6 +274,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     group.add_argument("--seat")
     group.add_argument("--new", action="store_true")
     ap.add_argument("--recover", action="store_true")
+    ap.add_argument("--request")
     aos_binding.options(ap)
     ap.add_argument("--preview", action="store_true")
     try:
@@ -283,6 +283,8 @@ def parse(argv: list[str]) -> argparse.Namespace:
         raise Usage("") from None
     if a.harness is not None and a.harness not in aos_runtime.HARNESSES:
         raise Usage(f"unknown harness {a.harness}: one of {', '.join(aos_runtime.HARNESSES)}")
+    if a.request is not None and (not a.new or not a.request.strip()):
+        raise Usage("--request needs --new and a nonempty ID")
     if a.page < 1 or a.max_chars < 1000:
         raise Usage("--page is 1 or more; --max-chars is 1000 or more")
     return a
@@ -341,6 +343,12 @@ def main(argv: list[str]) -> int:
         try:
             seat, run = aos_binding.bind(a, name)
             print(aos_binding.line(seat, run))
+            if a.request:
+                if "--request" in argv:
+                    i = argv.index("--request")
+                    argv = argv[:i] + argv[i + 2 :]
+                else:
+                    argv = [arg for arg in argv if not arg.startswith("--request=")]
             argv = [arg for arg in argv if arg != "--new"]
             if not a.seat:
                 argv += ["--seat", seat["id"]]

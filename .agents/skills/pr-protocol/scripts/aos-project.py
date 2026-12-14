@@ -347,7 +347,15 @@ def model(snap: dict) -> dict:
     prs = []
     for p in snap["prs"]:
         names = set(p["labels"])
-        prs.append({**p, "names": names, "lane": lane_of(names), "refs": refs(p["body"]), "acts": acts(p["comments"])})
+        prs.append(
+            {
+                **p,
+                "names": names,
+                "lane": lane_of(names),
+                "refs": refs(p["body"]),
+                "acts": acts(p["comments"], p["number"]),
+            }
+        )
     linked: dict[int, dict] = {}
     for p in prs:  # newest first, like board_core.taken_by
         for n in p["refs"]:

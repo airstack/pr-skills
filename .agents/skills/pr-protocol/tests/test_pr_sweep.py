@@ -798,3 +798,12 @@ def test_mixed_owner_replay(sweep, tmp_path, action, release, target):
     comments = [dict(createdAt=ago(age), body=body) for age, body in zip([90,80,5], bodies)]
     proc, out, _, _ = sweep([pr_node(7, comments=comments)], env_extra={"AOS_DIR": str(tmp_path)})
     assert proc.returncode == 0 and "PR|7|TIMEOUT|" in out, out
+
+
+def test_bad_comment_does_not_stop_other_prs(sweep,tmp_path):
+    from seat_fixture import mixed_history
+    bodies=mixed_history(tmp_path,"hold","hold-clear",True)
+    proc,out,_,_=sweep([pr_node(7,comments=[comment("",2,text="<!-- @aos action=hold skill=x -->")]),
+                         pr_node(8,comments=[comment("",90,text=bodies[0])])],env_extra={"AOS_DIR":str(tmp_path)})
+    assert proc.returncode==0 and "PR|8|TIMEOUT|" in out,out
+    assert "quarantined action" in proc.stderr

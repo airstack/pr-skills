@@ -23,7 +23,9 @@ A `hist-` key can be a target only. Never omit `--for` to work around a failed l
 ## How readers match a tag
 
 One anchored pattern: `^[ \t]*<!-- @aos action=\S+ .* -->`. A tag in mid-sentence is prose. `aos-tag.sh` appends the
-signature as the last visible line. It strips a copy only from the end of the body.
+signature as the last visible line. Readers remove the generated footer at the end. A malformed owner causes a warning and the reader skips
+that action. An unknown version or a missing cutover mapping stops the read. Restore the verified mapping
+before recovery. Never guess from the short ID (#168).
 
 ## Claims and holds
 

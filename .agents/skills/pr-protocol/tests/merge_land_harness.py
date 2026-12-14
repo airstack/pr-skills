@@ -305,7 +305,7 @@ def land(tmp_path):
             failed_steps=None, red_run="123", base=None, pr_base="main",
             unfinished=None, log_failed="", t3=None, as_is=False, mergeable=None,
             files=None, main_delta=None, board=(0, "MERGE-TURN|free"), board_late=None, arrived=None, red=None,
-            body="Closes #41", links=None, links_after_resave=None, prs=None, identity_env=True):
+            body="Closes #41", links=None, links_after_resave=None, prs=None, identity_env=True, guard_env=None):
         # The suites written before the as-is default drive the bring-forward
         # path, so the flag is on unless a test asks for the default (as_is).
         state = {
@@ -387,6 +387,7 @@ def land(tmp_path):
         if not identity_env:
             env.pop("AOS_AGENT", None)
             env.pop("AOS_SKILL", None)
+        env.update(guard_env or {})
         if handoff_env:
             env["PR_MERGE_HANDOFF"] = str(handoff)
         else:

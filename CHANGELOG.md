@@ -8,11 +8,13 @@ what the repo must do. The release page of a tag is its section here (AGENTS.md,
 
 ### Breaking
 
+- Remove the migrate step from run. Retire bootstrap and the installed aos-skills-migrate.py migration runner. The v0.5.0 bridge only validates preparation. (#168)
 - Require a prepared v0.4.0 baseline for upgrades. Replace identity set and --as with seat assignment and an explicit execution for writes. (#168)
 
 ### Interface
 
-- Use aos_seats.py init, assign, show, whoami, continue and end. Load a skill with --seat, --new or --recover. (#168)
+- Plan prints TRANSITION|required for tagged instructions. MIGRATE|pending names prepare or verify. (#168)
+- Use aos_seats.py init, assign, show, track, whoami, continue, retire and end. Use --new --request ID for root retries. Load a skill with --seat, --new or --recover. (#168)
 - Configure AOS_DIR, AOS_MACHINE_ALIAS, AOS_FLEET_ID, AOS_REPOSITORY and AOS_SIGNATURE. Emit v2 actions and fenced signatures. (#168)
 - Inspect tagged upstream migration instructions with plan. Enable Codex compaction notices separately. (#163, #168)
 

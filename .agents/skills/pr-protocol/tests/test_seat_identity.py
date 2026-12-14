@@ -51,3 +51,24 @@ def test_board_writes_never_infer_identity(seat,args):
 def test_broken_read(seat,tmp_path):
     (tmp_path/"fleet.json").write_text("{")
     assert seat("aos_seats.py","whoami").returncode==2
+
+
+@pytest.mark.parametrize("op",["take","wait"])
+def test_turn_rechecks_authority_while_locked(seat,tmp_path,op):
+    (tmp_path/"board").mkdir()
+    gh=tmp_path/"gh"
+    gh.write_text(f"#!{sys.executable}\n"+"""import fcntl
+from pathlib import Path
+with open("board/lock","a") as f:
+    try:
+        fcntl.flock(f,fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        Path("guarded").touch()
+print("[]")
+""")
+    gh.chmod(0o755)
+    result=seat("board.py","merge-turn",op,"--lane","a",AOS_BOARD_HOME=str(tmp_path),
+                GH_REPO="example/example",PATH=f"{tmp_path}:{os.environ['PATH']}",
+                AOS_AGENT="s-test",AOS_EXECUTION="e-1",AOS_SKILL="pr-coordinator")
+    assert result.returncode==0,result.stderr+result.stdout
+    assert (tmp_path/"guarded").exists()

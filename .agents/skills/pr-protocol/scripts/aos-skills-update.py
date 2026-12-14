@@ -3,7 +3,7 @@
 
     aos-skills-update.py plan [TAG]          write nothing: what an update to TAG means for this repo
     aos-skills-update.py run [TAG]           print the plan, then run its steps in order; stop at the first failure
-    aos-skills-update.py check               write nothing; report local edits, patches, pending repo migrations,
+    aos-skills-update.py check               write nothing; report local edits, patches, pending fleet verification,
                                              doc tokens, missing doc refs and a newer tag
     aos-skills-update.py render [--file F]   re-render the doc tokens after a change to an AOS_DOC_* key; with
                                              --file, print the upstream file F rendered with this repo's values
@@ -38,14 +38,16 @@ merge: the base is the locked tag rendered with the locked values, upstream is t
 values. So token lines never read as local edits. check compares each file with its `rendered` blob (no fetch).
 
 Output, one fact per line: UPDATED|, REMOVED|, LOCAL|, CONFLICT|, PATCH|, BEHIND|, DONE|, WARN|, ERROR|, and:
-  FROM|<locked tag or none>  TO|<tag>                       plan, run, bootstrap
+  FROM|<locked tag or none>  TO|<tag>                       plan, run
   CHANGELOG|<tag>|<line>   MIGRATION|<tag>|<line>           the new tag's CHANGELOG.md and MIGRATION.md sections
                                                            after FROM, up to TO; `CHANGELOG|none|<why>` if none
-  RUN|<step>|<cmd>                                         plan, run, bootstrap: each step, in order
-  STEP|<step>|ok|<cmd>   STEP|<step>|failed|rc=<n>         run, bootstrap: after each step
-  RESULT|ok   RESULT|stopped|<step>|<what to do>           run, bootstrap: the last line
+  RUN|<step>|<cmd>                                         plan, run: each step, in order
+  STEP|<step>|ok|<cmd>   STEP|<step>|failed|rc=<n>         run: after each step
+  RESULT|ok   RESULT|stopped|<step>|<what to do>           run: the last line
   PREVIEW|<line>                                           preview: a line the merge would print
-  MIGRATE|pending|<tag>|fleet|verify                       pending upstream verification
+  TRANSITION|required|<tag>|<link>                         upstream instructions in version order
+  MIGRATE|pending|<tag>|fleet|prepare or verify             next upstream step
+  REFUSED|prepare outstanding transitions before installation   run or merge blocked
   REF|missing|<key>|<path>                                 check: the file a doc key names does not exist
   REF|missing|<key>|<path>#<section>                       check: it has no such heading
   TOKEN|unrendered|<path>:<line>                           check: an installed file still holds a doc token
@@ -56,9 +58,9 @@ Output, one fact per line: UPDATED|, REMOVED|, LOCAL|, CONFLICT|, PATCH|, BEHIND
   UNRENDER|refused|<file>:<line>|upstream line changed     unrender (stderr): edit that line by hand
   UNRENDER|refused|<file>:<line>|conflict markers: ...     unrender (stderr): the file is refused; prints nothing
   BEHIND|tag=<locked> newest=<tag>                         check: a newer tag exists; it does not fail check
-Exit: 0 done; 1 a stop: a conflict, a refused token value, a pending repo migration, a missing ref, an unrendered or
+Exit: 0 done; 1 a stop: a conflict, a refused token value, an unprepared transition, a missing ref, an unrendered or
 stale token or conflict markers (check), a refused line (unrender), under strict mode an edit or added file with no
-patch line, or a step of run or bootstrap that exited 1; 2 an error (a broken read), or a step that exited with any
+patch line, or a step of run that exited 1; 2 an error (a broken read), or a step that exited with any
 other code.
 """
 
@@ -339,7 +341,8 @@ def fleet_progress(root):
         data = json.loads(file.read_text()) if file.exists() else {}
         pending = data.get("pending")
         if pending:
-            out(f"MIGRATE|pending|{pending['target']}|fleet|verify")
+            action = "prepare" if pending.get("phase") == "preparing" else "verify"
+            out(f"MIGRATE|pending|{pending['target']}|fleet|{action}")
         return data
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise Fail(f"migrate-check|{exc}") from exc
@@ -691,8 +694,6 @@ def run_steps(root: Path, cfg: dict[str, str], tag: str) -> list[Step]:
 WHAT = {
     "preview": "fix what the preview printed, then run {again}",
     "update": "resolve each CONFLICT file and fix what the update printed, then run {again}",
-    "migrate-clone": "do what the MIGRATE line says, then run {again}",
-    "migrate": "do what the MIGRATE line says, then run {again}",
     "verify": "fix each line the verify step printed, then run {again}",
 }
 
@@ -758,7 +759,7 @@ def transition_blocked(root, up, frm, to):
             if version(frm) < version(tag_name) <= version(to) and tag_name not in installed:
                 path = f"migrations/{tag_name}/README.md"
                 if up.g("cat-file", "-e", f"{tag_name}:{path}", check=False).returncode == 0:
-                    out(f"MIGRATION|required|{tag_name}|{up.url.removesuffix('.git')}/blob/{tag_name}/{path}")
+                    out(f"TRANSITION|required|{tag_name}|{up.url.removesuffix('.git')}/blob/{tag_name}/{path}")
                     if pending.get("target") != tag_name or pending.get("source") != frm:
                         state["unprepared"] = True
     return state.get("unprepared", False)

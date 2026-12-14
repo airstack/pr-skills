@@ -34,8 +34,13 @@ python3 "$STEP" plan "$INV" --state "$STATE"
 python3 "$STEP" prepare "$INV" --state "$STATE" --paused
 ```
 
+All three steps use authenticated read-only gh API calls. Each scans the active and previous board,
+open issues, open PRs and their reviews. Keep OWNER lines private. Resolve every missing signature in
+the inventory and repeat plan. A failed read blocks the transition. Keep the same inventory after prepare.
+The verifier rechecks the published authority line and continuity before it marks completion.
+
 Review the plan before prepare. Insert the printed authority comment once as line two under the active heartbeat.
-Keep the plan and historical comments intact. Archive legacy thread records privately. Reconcile open handoffs.
+Keep the plan and historical comments intact. Prepare archives legacy thread records and replaced lane cursors under migration-v0.5.0 in private state. Reconcile open handoffs.
 Move each config.json compaction entry into roles.<key>.compaction. Preserve model selection and required reads.
 Resolve conflicts manually. Keep the alias and fleet ID in ignored machine settings. Check the GitHub repository.
 

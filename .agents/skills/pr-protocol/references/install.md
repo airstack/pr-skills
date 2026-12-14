@@ -79,7 +79,7 @@ Work in an update worktree (#88). First read the target tag's upstream migration
 Prepare each required transition before updating the managed tree. A v0.4.0 client must explicitly target v0.5.0.
 
 1. Run `.agents/skills/pr-protocol/scripts/aos-skills-update.py run [<tag>]`. With no tag it takes the newest.
-2. Put its plan lines (`FROM|`, `TO|`, `CHANGELOG|`, `MIGRATION|`, `RUN|`) in the PR body. After a stop, keep
+2. Put its plan lines (`FROM|`, `TO|`, `CHANGELOG|`, `MIGRATION|`, `TRANSITION|`, `RUN|`) in the PR body. After a stop, keep
    the plan lines of the first run.
 3. Follow the repo's "Sync" section in {{AOS_DOC_PR_IMPROVE}}.
 
@@ -136,7 +136,10 @@ Use bootstrap from the v0.4.0 tag. Finish its migrations and commit v0.4.0 befor
 
 `aos-skills-update.py check` writes nothing. It prints `LOCAL|` per edited or deleted file, `PATCH|` per allowed
 edit, and `BEHIND|tag=<locked> newest=<tag>` when a newer tag exists. `BEHIND|` does not change the exit code. Under
-`AOS_SKILLS_LOCAL_EDITS="no"` it exits 1 on a `LOCAL|` line: run it in CI. It prints `MIGRATE|pending|v0.5.0|fleet|verify` until the upstream verifier completes.
+`AOS_SKILLS_LOCAL_EDITS="no"` it exits 1 on a `LOCAL|` line: run it in CI. An interrupted prepare prints
+`MIGRATE|pending|v0.5.0|fleet|prepare`. Retry prepare with the same inputs. Once prepared, check prints
+`MIGRATE|pending|v0.5.0|fleet|verify` until the upstream verifier completes.
+`REFUSED|prepare outstanding transitions before installation` stops run and merge before files change.
 A pending fleet can pass file checks. Keep writers paused.
 
 Doc tokens (#87, "Map the doc tokens"). The update renders each `{{AOS_DOC_<NAME>}}` in a Markdown file to its key's
@@ -166,7 +169,7 @@ needs no fetch, so it works in a worktree and in CI. It exits 1 on any of these 
 ## Run the migrations
 
 For upgrades follow the upstream tag's migrations/README.md (#168). Plan prints
-`MIGRATION|required|<tag>|<link>` in order. Review each transition in a temporary checkout.
+`TRANSITION|required|<tag>|<link>` in order. Review each transition in a temporary checkout.
 Finish v0.4.0, then install and verify v0.5.0 before later tags. Never copy migration tools into the repo.
 
 For a fresh install run `aos_seats.py init owner/repo --alias build` from the consumer root.
@@ -177,7 +180,7 @@ Remote paths and network filesystems are unsupported. Recover missing state from
 Set AOS_SIGNATURE to a single line such as `{AGENT_ID} {SKILL} | {MODEL}:{EFFORT} @{MACHINE}`.
 An empty template hides the footer. MACHINE always means the public alias.
 
-## Make local edits## Make local edits
+## Make local edits
 
 - **Default (`AOS_SKILLS_LOCAL_EDITS="yes"`):** edit any upstream file. The next update merges it three ways
   against the locked tag. A file you add under `.agents/skills/` is yours: the tool never reads or touches it.
@@ -338,6 +341,11 @@ receive messages. Verify delivery in the new runtime after a server restart. If 
 the owner privately. Never schedule a fresh session as a restart. In the verified replacement run
 `aos_seats.py continue --seat <id> --execution <previous> --routing-verified` and reload with --seat.
 Repeat the delivery check on wakes. Settlement alone cannot prove process exit.
+For a dead receiver with no replacement, the operator first confirms it is disabled. Then run
+`aos_seats.py retire --seat <id> --execution <old> --receiver-disabled`. This preserves execution history.
+Give root starts a unique `--new --request <id>` and reuse that ID on retry. Set AOS_SUBAGENT_ID when the
+harness exposes a child ID. Codex markers take precedence over inherited Claude markers. Use AOS_RUNTIME
+to override detection on a mixed host.
 
 ### Claude Code
 

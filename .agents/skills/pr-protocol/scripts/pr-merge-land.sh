@@ -542,7 +542,13 @@ fi
 [ -n "${AOS_SKILL:-}" ] || instrument "AOS_SKILL is not set"
 command -v gh >/dev/null || instrument "gh not on PATH"
 command -v jq >/dev/null || instrument "jq not on PATH"
-python3 "$HERE/aos_seats.py" guard || instrument "seat or board authority check failed"
+guard_args=()
+if [ -n "$LANE" ]; then guard_args+=(--lane "$LANE"); fi
+python3 "$HERE/aos_seats.py" guard "${guard_args[@]}" || {
+  rc=$?
+  if [ "$rc" -eq 1 ]; then stop "seat or board authority refused"; fi
+  instrument "seat or board authority check failed"
+}
 # The verify command is read from the environment, so a missing runner is a
 # broken instrument, not a PR that failed verification — the difference is
 # invisible once it is an exit code inside step 4.

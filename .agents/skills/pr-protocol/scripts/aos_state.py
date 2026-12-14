@@ -44,7 +44,10 @@ def save(file, data):
 
 
 def setting(name, default=""):
-    return os.environ.get(name, aos_env.config(Path.cwd()).get(name, default))
+    value = os.environ.get(name)
+    if value or (name == "AOS_SIGNATURE" and value is not None):
+        return value
+    return aos_env.config(Path.cwd()).get(name, default)
 
 
 def init(repository, alias=None):

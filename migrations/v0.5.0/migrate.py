@@ -87,6 +87,23 @@ def inventory(inputs):
                 require(lane and scope.get("board"), "missing board scope")
                 scope["lane"] = lane
             model, _, effort = match[3].rpartition(":")
+            runtime = item.get("runtime", {})
+            require(
+                isinstance(runtime, dict)
+                and set(runtime)
+                <= {
+                    "thread",
+                    "environment",
+                    "project",
+                    "session",
+                    "subagent",
+                    "codexThread",
+                    "harness",
+                    "worktree",
+                    "started",
+                },
+                "invalid runtime evidence",
+            )
             prior = dict(
                 id=key("e"),
                 machine=data["machine"],
@@ -97,7 +114,7 @@ def inventory(inputs):
                 repository=data["repository"],
                 reason="upgrade",
                 ended=inputs["pausedAt"],
-                **item.get("runtime", {}),
+                **runtime,
             )
             for field in (
                 "thread",
@@ -146,6 +163,72 @@ def owners(obj, mapping):
     return obj
 
 
+def github(repo, endpoint):
+    """Read every REST page. A failed or malformed read never proves an empty fleet."""
+    result = subprocess.run(
+        ["gh", "api", "--paginate", "--slurp", f"repos/{repo}/{endpoint}"], text=True, capture_output=True
+    )
+    if result.returncode:
+        raise OSError(f"cannot read {endpoint}: {result.stderr.strip()}")
+    try:
+        pages = json.loads(result.stdout)
+        if not isinstance(pages, list) or not pages or not all(isinstance(page, list) for page in pages):
+            raise ValueError("expected paginated arrays")
+        return [item for page in pages for item in page]
+    except ValueError as exc:
+        raise OSError(f"bad GitHub response for {endpoint}") from exc
+
+
+def audit(data, verify):
+    repo = data["repository"]
+    rows = github(repo, "issues?state=open&per_page=100")
+    boards = [r for r in rows if "pull_request" not in r and any(x["name"] == "active-board" for x in r["labels"])]
+    require(len(boards) <= 1, "multiple active boards")
+    board = boards[0] if boards else None
+    number = board["number"] if board else None
+    covered = {row["number"] for row in rows}
+    if board:
+        body = board["body"] or ""
+        previous = re.search(r"^Previous board: #(\d+)", body, re.M)
+        if previous:
+            covered.add(int(previous[1]))
+        if verify:
+            header = "<!-- aos fleet={fleet} primary={primary} epoch={epoch} schema=1 -->".format(**data)
+            lines = body.splitlines()
+            require(
+                lines[1:2] == [header] and sum(x.startswith("<!-- aos fleet=") for x in lines) == 1,
+                "published board authority mismatch",
+            )
+    if "coverage" in data:
+        require(data["coverage"]["board"] == number, "active board changed during cutover")
+        covered.update(data["coverage"]["numbers"])
+    for seat in data["seats"].values():
+        if seat["mode"] in ("board", "adopt"):
+            require(number and seat["scope"]["board"] == number, "inventory board mismatch")
+    pulls = {r["number"] for r in rows if "pull_request" in r}
+    pulls.update(data.get("coverage", {}).get("pulls", []))
+    missing = set()
+    for n in sorted(covered):
+        comments = github(repo, f"issues/{n}/comments?per_page=100")
+        if n in pulls:
+            comments += github(repo, f"pulls/{n}/reviews?per_page=100")
+        for c in comments:
+            tag = re.search(r"^[ \t]*<!-- @aos action=\S+ ([^\r\n]*?)-->", c.get("body") or "", re.M)
+            if not tag:
+                continue
+            fields = dict(x.split("=", 1) for x in tag[1].split() if "=" in x)
+            if fields.get("v", "1") != "1":
+                continue
+            for field in ("agent", "for"):
+                raw = fields.get(field)
+                if raw and OWNER.fullmatch(raw):
+                    print(f"OWNER|#{n}|{field}|{raw}")
+                    if raw not in data["aliases"]:
+                        missing.add(raw)
+    require(not missing, "unmapped GitHub owners: " + ", ".join(sorted(missing)))
+    data["coverage"] = dict(board=number, numbers=sorted(covered), pulls=sorted(pulls))
+
+
 def run(a):
     root = a.state.resolve()
     file = root / "fleet.json"
@@ -155,7 +238,10 @@ def run(a):
         data = json.loads(file.read_text())
         require(data.get("importDigest") == digest, "different inventory or existing fleet")
     else:
-        data = inventory(inputs)
+        try:
+            data = inventory(inputs)
+        except (KeyError, TypeError) as exc:
+            raise ValueError(f"invalid inventory: {exc}") from exc
         data["importDigest"] = digest
     require(
         data.get("schema") == 1
@@ -163,6 +249,8 @@ def run(a):
         and data.get("primary") == inputs["primary"],
         "fleet identity changed",
     )
+    if data.get("pending"):
+        audit(data, a.action == "verify")
     board = root / "board"
     changes = {}
     cursors = set()
@@ -171,6 +259,7 @@ def run(a):
     legacy = list((root / "fleet/seats").glob("thread-*.json"))
     for record in legacy:
         row = json.loads(record.read_text())
+        require(all(row.get(k) for k in ("agent", "skill", "thread", "session")), "incomplete legacy thread record")
         require(row["agent"] in data["aliases"], "inventory missing legacy thread owner")
         sid = data["aliases"][row["agent"]]
         if sid in data["seats"]:
@@ -200,6 +289,8 @@ def run(a):
         targets.add(new)
         cursors.add(old)
         if old.exists() and new != old:
+            require(not (archive / old.name).exists(), "duplicate cursor archive")
+            legacy.append(old)
             value = json.loads(old.read_text())
             if new.exists():
                 require(json.loads(new.read_text()) == value, "conflicting lane cursor")
@@ -225,9 +316,8 @@ def run(a):
         return
     require(a.paused, "confirm all writers stopped with --paused")
     if a.action == "prepare":
-        if not file.exists():
-            data["pending"] = dict(PENDING, phase="preparing")
-            atomic(file, data)
+        data["pending"] = dict(PENDING, phase="preparing")
+        atomic(file, data)
         for path, new in changes.items():
             atomic(path, new)
         if legacy:
@@ -239,7 +329,7 @@ def run(a):
         atomic(file, data)
         print("<!-- aos fleet={fleet} primary={primary} epoch={epoch} schema=1 -->".format(**data))
         return
-    require(file.exists() and data["pending"] == PENDING and not changes, "prepare the fleet first")
+    require(file.exists() and data["pending"] == PENDING and not changes and not legacy, "prepare the fleet first")
     require("tag v0.5.0" in Path(a.lock).read_text().splitlines(), "install v0.5.0 first")
     require(a.checked, "compare the board, claims, holds, handoffs and cursors before --checked")
     data["migrations"].append(

@@ -35,6 +35,7 @@ do not re-pull body or diff.
    ({{AOS_DOC_WORKTREES}}). A sha mismatch is a stop. Re-run this at the new head on every resume. Tree
    gone on a resume: make it again at the new head.
 2. Use the BINDING line. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-review-subagent` for writes (#168). Never use the parent's ID.
+   After your last post run `aos_seats.py end --seat <id>` with your own binding.
 
 ## Review
 

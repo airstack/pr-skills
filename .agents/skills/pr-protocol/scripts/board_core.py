@@ -239,10 +239,10 @@ def comments(n: int) -> list[dict]:
         "--jq",
         ".[] | {id, created_at, body}",
     )
-    return [json.loads(line) for line in out.splitlines() if line.strip()]
+    return [dict(json.loads(line), _number=n) for line in out.splitlines() if line.strip()]
 
 
-def acts(rows: list[dict]) -> list[dict]:
+def acts(rows: list[dict], number=None) -> list[dict]:
     """Tagged comments, oldest first, each with its fields and visible body."""
     import aos_tags, aos_state
 
@@ -250,7 +250,7 @@ def acts(rows: list[dict]) -> list[dict]:
     found = []
     for c in sorted(rows, key=lambda r: r["id"]):
         try:
-            c = dict(c, body=aos_tags.normalize(c["body"], data))
+            c = dict(c, body=aos_tags.comment(c["body"], data, c.get("_number", number), c["id"]))
         except ValueError as exc:
             raise Instrument(str(exc)) from exc
         m = TAG.search(c["body"])

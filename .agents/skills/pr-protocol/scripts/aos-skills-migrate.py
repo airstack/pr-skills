@@ -13,6 +13,9 @@ import aos_env  # noqa: E402
 def main():
     root = Path.cwd()
     lock = aos_env.lock_file(root)
+    if not lock.resolve().is_relative_to(root):
+        print("REFUSED|source lock must be committed inside the repo")
+        return 1
     for rel in (lock.resolve().relative_to(root).as_posix(), ".aos-pr-skills.lock"):
         result = subprocess.run(["git", "show", "HEAD:" + rel], capture_output=True, text=True)
         if result.returncode == 0:

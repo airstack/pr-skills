@@ -1327,7 +1327,7 @@ def lock_tag(base: Path) -> str:
     return m.group(1) if m else ""
 
 
-def check(base: Path | None = None, migrate_refused: str = "") -> list[tuple[str, str]]:
+def check(base: Path | None = None) -> list[tuple[str, str]]:
     """[(state, detail)], one per true state, stop states first; [("ok", "")] when none is true."""
     base = base or here()
     found: dict[str, str] = {}
@@ -1348,8 +1348,6 @@ def check(base: Path | None = None, migrate_refused: str = "") -> list[tuple[str
             machine = None
     except Bad as e:
         broken.append(str(e))
-    if migrate_refused:
-        broken.append(f"machine migration refused: {migrate_refused}")
     has_policy = cp is not None and cp.is_file()
     has_machine = lp is not None and lp.is_file()
     if has_policy and not has_machine:
@@ -1458,13 +1456,11 @@ def reads_notes(policy: dict | None, base: Path) -> list[str]:
     return list(dict.fromkeys(notes))
 
 
-def setup_lines(
-    role: str, launched_by: str | None, base: Path | None = None, migrate_refused: str = ""
-) -> tuple[list[str], bool]:
+def setup_lines(role: str, launched_by: str | None, base: Path | None = None) -> tuple[list[str], bool]:
     """The loader's `SETUP|` lines, and whether this session stops. A stop state stops only a session the owner
     started: one with no `--launched-by`, in a role that is not a setup skill."""
     try:
-        states = check(base, migrate_refused)
+        states = check(base)
     except Exception as e:  # noqa: BLE001 - a bad file never crashes the loader: it is a broken setup
         states = [("broken", f"setup check failed: {type(e).__name__}: {e}")]
     name = role.split(":")[-1].strip().lstrip("/")

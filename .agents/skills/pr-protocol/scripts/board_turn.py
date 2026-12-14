@@ -375,7 +375,10 @@ def merge_turn(args) -> int:
                 print(q)
         return rc
     if args.op == "take":
+        from board_core import guard
+
         with locked():
+            guard(lane=args.lane)
             rc, line = take_turn(args)
         print(line)
         return rc
@@ -385,8 +388,8 @@ def merge_turn(args) -> int:
         while True:
             from board_core import guard
 
-            guard(lane=args.lane)
             with locked():
+                guard(lane=args.lane)
                 rc, line = take_turn(args)
             if rc == 2:
                 print(line)  # #67: the named PRs landed: no turn to wait for.

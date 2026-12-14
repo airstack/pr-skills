@@ -187,3 +187,49 @@ def test_mixed_history_survivors(fleet):
         push(action,"third","v=2 ")
     result=board_core.pr_review(board_core.acts(rows),None)
     assert not result["claims"] and not result["holds"]
+
+
+def test_retries_reader_hook_and_operator_retirement(fleet,monkeypatch):
+    args=("pr-director","--new","--request","root-attempt")
+    root=binding(fleet,*args)
+    assert root==binding(fleet,*args)
+    assert "reused" in fleet(*args,"--model","other",rc=1)
+    exports=dict(AOS_AGENT=root["seat"],AOS_SKILL=root["skill"],AOS_EXECUTION=root["execution"])
+    reader=fleet("assign","pr-review-subagent","--parent",root["seat"],"--request","read",**exports).strip().split("|")[1]
+    binding(fleet,"pr-review-subagent","--seat",reader)
+    hint=fleet("hook","--harness","codex","PostCompact",stdin=json.dumps(dict(session_id="codex-session",hook_event_name="PostCompact")))
+    assert root["seat"] in hint
+    retire=["retire","--seat",root["seat"],"--receiver-disabled","--execution"]
+    fleet(*retire,"wrong",rc=1)
+    assert "ENDED|" in fleet(*retire,root["execution"],CODEX_SESSION_ID="operator")
+    fleet("whoami",rc=1,**exports)
+
+
+def test_unresolved_cutover_is_not_new_history(fleet):
+    import aos_state
+    import board_core
+    with aos_state.transaction() as d:
+        d["coverage"]={"numbers":[7,8]}
+    body="<!-- @aos action=hold skill=pr-review-owner agent=old[pr-review-owner|m:e]@box -->"
+    rows=[dict(body=body,id=1,created_at="now")]
+    for n in [None,7,8]:
+        with pytest.raises(board_core.Instrument,match="unresolved cutover"):
+            board_core.acts(rows,n)
+    assert not aos_state.read()["history"]
+    owner=board_core.acts(rows,9)[0]["agent"]
+    assert owner.startswith("hist-") and board_core.acts(rows,9)[0]["agent"]==owner
+
+
+def test_board_quarantines_invalid_actions(fleet,capsys):
+    import board_core
+    rows=[dict(id=i,created_at="now",body=f"<!-- @aos action=hold skill=x {suffix} -->")
+          for i,suffix in enumerate(["","agent=x","agent=x v=2","agent=ok[x|m:e]@box"])]
+    assert [act["id"] for act in board_core.acts(rows)]==[3]
+    assert capsys.readouterr().err.count("quarantined action")==3
+
+
+def test_empty_export_cannot_disable_authority(fleet):
+    config=Path(".aos-pr-skills/config")
+    config.mkdir(parents=True)
+    (config/"pr-skills.local.env").write_text('AOS_FLEET_ID="f-conflict"\n')
+    assert "authority mismatch" in fleet("pr-director","--new",AOS_FLEET_ID="",rc=1)

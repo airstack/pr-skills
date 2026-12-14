@@ -119,3 +119,8 @@ def test_execution_disambiguates_shared_native_session(env):
     assert env("has","--execution","e-one").returncode==0
     assert env("has","--execution","e-two","--session","shared").returncode==1
     assert "usage: unknown" in path.read_text()
+
+
+def test_execution_is_not_a_path(env):
+    r=env("new","--role","pr-director",AOS_EXECUTION="../../escape")
+    assert r.returncode==1 and "invalid report identifier" in r.stdout
