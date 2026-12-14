@@ -19,6 +19,10 @@ TOKENS = (
 )
 
 
+class RouteMismatch(ValueError):
+    """A confirmed route change stops future launches for this provider."""
+
+
 def usage(call, start, end, model):
     cursor = "0"
     seen = set()
@@ -66,11 +70,10 @@ def usage(call, start, end, model):
                     event["kind"] == "usage" and item["grain"] == "counter_delta",
                     "unexpected grain",
                 )
-                require(start <= item["at"] < end, "observation outside sample")
-                require(
-                    item["provider"] == "openai" and item["model"] == model,
-                    "unverified Codex route",
-                )
+                require(type(item["at"]) in (int, float) and start <= item["at"] < end, "missing or invalid timing")
+                if (item["provider"] and item["provider"] != "openai") or (item["model"] and item["model"] != model):
+                    raise RouteMismatch("unexpected Codex route")
+                require(item["provider"] and item["model"], "missing route evidence")
                 rows.append(item)
         if page["has_more"] is False:
             break

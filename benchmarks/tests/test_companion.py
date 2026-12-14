@@ -76,3 +76,18 @@ def test_real_companion_synthetic_codex(tmp_path):
     result = collect(cli,repo,sessions,native,start,start+1,"example")
     assert result["input_uncached"]==10 and result["total"]==23
     assert native not in str(result)
+
+
+def test_unknown_is_distinct_from_mismatch():
+    from companion import RouteMismatch
+    data = page()
+    delta = data["records"][1]["value"]
+    delta["model"] = "other"
+    with pytest.raises(RouteMismatch):
+        usage(lambda *_: data,10,11,"example")
+    delta["model"] = None
+    with pytest.raises(ValueError,match="missing route"):
+        usage(lambda *_: data,10,11,"example")
+    delta["at"] = None
+    with pytest.raises(ValueError,match="timing"):
+        usage(lambda *_: data,10,11,"example")
