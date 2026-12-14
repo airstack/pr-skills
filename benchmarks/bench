@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -19,6 +20,7 @@ def main():
     create.add_argument("--profiles", default=",".join(DEFAULTS))
     create.add_argument("--compare", nargs=2)
     create.add_argument("--release")
+    create.add_argument("--codex-smoke", action="store_true")
     create.add_argument("--suite")
     create.add_argument("--skill")
     create.add_argument("--preset", choices=PRESETS)
@@ -60,7 +62,8 @@ def main():
                     reps=len(data["samples"]) // len(data["profiles"]) // len(data["cases"]) // len(data["variants"]),
                     estimates=data["estimates"],
                     telemetry=data["telemetry"],
-                    executable=False,
+                    executable=data["executable"],
+                    expires=data.get("expires"),
                 ),
                 indent=2,
             )
@@ -68,9 +71,17 @@ def main():
         return 0
     data = load(args.directory)
     if args.command in ("run", "resume"):
-        print("REFUSED|offline plan, no verified operator consent or isolation", file=sys.stderr)
-        return 1
-    result, code = report(data, read(args.evidence) if args.evidence else {"plan": args.directory.name, "rows": []})
+        if not data["executable"] or "CI" in os.environ:
+            print("REFUSED|offline plan or CI", file=sys.stderr)
+            return 1
+        from smoke import run
+
+        if run(args.directory, data, args.profiles, args.command == "resume"):
+            return 2
+    rows = [read(p)["row"] for p in sorted(args.directory.glob("sample-*.json"))]
+    result, code = report(
+        data, read(args.evidence) if getattr(args, "evidence", None) else {"plan": args.directory.name, "rows": rows}
+    )
     print(json.dumps(result, indent=2))
     return code
 

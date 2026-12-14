@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -117,6 +118,18 @@ def plan(args):
         for c in cases()
         if (not args.suite or c["suite"] == args.suite) and (not args.skill or c["skill"] == args.skill)
     ]
+    smoke = args.codex_smoke
+    if smoke:
+        require(
+            names == ["astra"]
+            and args.compare
+            and not any((args.config, args.release, args.skill, args.suite, args.preset, args.reps is not None)),
+            "fixed smoke scope",
+        )
+        require(config["astra"] == read(HERE / "profiles.json")["profiles"]["astra"], "stock Astra profile required")
+        ids = {"issue.fix.v1", "unrelated.v1", "implementer.wrong-seat.v1", "implementer.valid.v1"}
+        selected = [c for c in selected if c["id"] in ids]
+        require(len(selected) == 4, "incomplete smoke suite")
     require(selected, "no matching cases")
     if args.release:
         require(label(args.release) and args.compare, "release needs label and --compare")
@@ -127,13 +140,20 @@ def plan(args):
         args.reps if args.reps is not None else PRESETS[args.preset or ("release" if args.release else "development")]
     )
     require(1 <= reps <= 100, "reps must be 1 to 100")
+    if smoke:
+        reps = 1
+        require(
+            commits[0] == git("rev-parse", "v0.5.1^{commit}")
+            and commits[1] == git("rev-parse", "origin/main^{commit}"),
+            "expected v0.5.1 and origin/main",
+        )
     samples = []
     for name in names:
         for i, c in enumerate(selected):
             for rep in range(reps):
                 for variant in commits[::-1] if (i + rep) % 2 else commits:
                     samples.append(dict(profile=name, case=c["id"], rep=rep + 1, variant=variant))
-    return dict(
+    data = dict(
         schema=1,
         runner=git("rev-parse", "HEAD"),
         release=args.release,
@@ -145,8 +165,14 @@ def plan(args):
         limits=dict(concurrency=1, seconds=300, turns=20, launches=len(samples)),
         telemetry="API 1 required" if args.release else "optional",
         estimates={"tokens": None, "cost": None},
-        executable=False,
+        executable=smoke,
     )
+    if smoke:
+        data["expires"] = int(time.time()) + 7200
+        data["profiles"]["astra"]["version"] = "0.177.4"
+        data["limits"]["turns"] = 1
+        data["telemetry"] = "API 1 required"
+    return data
 
 
 def save(data):

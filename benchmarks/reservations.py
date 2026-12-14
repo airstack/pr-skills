@@ -1,4 +1,4 @@
-"""One private ledger per plan. Only exercised by synthetic adapters until host approval exists."""
+"""One private ledger per plan. Used by the Codex smoke runner and synthetic tests."""
 
 import fcntl
 import json
@@ -47,9 +47,9 @@ def dispatch(directory, names, verify, invoke, *, resume=False):
             state["spent"][i] = "uncertain"
             record(path, state)
             outcome = invoke(s)
-            require(outcome in ("complete", "crash", "quota", "mismatch"), "unknown outcome")
+            require(outcome in ("complete", "crash", "quota", "mismatch", "error"), "unknown outcome")
             state["spent"][i] = outcome
-            if outcome in ("quota", "mismatch"):
+            if outcome in ("quota", "mismatch", "error"):
                 state["blocked"].append(provider)
             record(path, state)
         return state
