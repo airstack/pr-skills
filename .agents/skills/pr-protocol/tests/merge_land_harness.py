@@ -23,6 +23,8 @@ state = json.load(open(state_path))
 with open(os.environ["FAKE_LOG"], "a") as log:
     log.write("gh " + " ".join(args) + "\n")
 def save(): json.dump(state, open(state_path, "w"))
+if args[:2] == ["issue", "list"]:
+    print("[]"); sys.exit(0)
 if args[:2] == ["repo", "view"]:
     sys.stdout.write("acme/widgets"); sys.exit(0)
 if args[:2] == ["pr", "view"] and "labels" in args:

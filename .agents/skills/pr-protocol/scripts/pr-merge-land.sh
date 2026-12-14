@@ -1370,6 +1370,9 @@ for issue in $(jq -r '.closingIssuesReferences[]?.number' "$TD/after"); do
   [ "$ist" = "CLOSED" ] || OPEN="${OPEN:+$OPEN }#$issue=$ist"
 done
 note "MERGED as $MSHA"
+if [ "${AOS_TELEMETRY:-}" = shadow ] && [ "$mg" -eq 0 ]; then
+  "${AOS_PYTHON:-python3}" "$HERE/aos_events.py" landing "$PR" "$MSHA" "$H1" "$BASE" || :
+fi
 # The checkpoint's P0 names a PR that merged with no CI run first (the repo's merge policy).
 [ -z "$NOCI" ] || MSHA="$MSHA with no CI run (AOS_MERGE_NOCI_PATHS)"
 if [ -n "$OPEN" ]; then
