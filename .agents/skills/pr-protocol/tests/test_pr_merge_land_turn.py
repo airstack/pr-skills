@@ -417,3 +417,9 @@ def test_guard_refusal_is_a_stop_before_the_turn(land,tmp_path):
     (tmp_path/"fleet.json").write_text("{")
     proc,out,_,_=land("--lane","apps",guard_env=env)
     assert proc.returncode==2 and "RESULT: INSTRUMENT" in out,out
+
+
+def test_no_lane_guard_is_safe_under_bash_32_nounset():
+    # Modern Bash accepts the bare expansion, so the no-lane execution tests alone miss this on Linux.
+    from merge_land_harness import SCRIPT
+    assert 'guard "${guard_args[@]}"' not in SCRIPT.read_text()

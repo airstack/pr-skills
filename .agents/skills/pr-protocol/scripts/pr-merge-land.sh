@@ -544,7 +544,7 @@ command -v gh >/dev/null || instrument "gh not on PATH"
 command -v jq >/dev/null || instrument "jq not on PATH"
 guard_args=()
 if [ -n "$LANE" ]; then guard_args+=(--lane "$LANE"); fi
-python3 "$HERE/aos_seats.py" guard "${guard_args[@]}" || {
+python3 "$HERE/aos_seats.py" guard ${guard_args[@]+"${guard_args[@]}"} || {
   rc=$?
   if [ "$rc" -eq 1 ]; then stop "seat or board authority refused"; fi
   instrument "seat or board authority check failed"
