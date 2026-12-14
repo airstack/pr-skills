@@ -1,7 +1,7 @@
 """Fixed four-case, OpenAI-only comparison with one fresh Codex turn per sample."""
 
 import argparse
-import json
+from approval import verified_scope
 import os
 from pathlib import Path
 import shutil
@@ -10,7 +10,7 @@ import subprocess
 import time
 
 from codex_adapter import setup, start, turn
-from companion import collect, RouteMismatch
+from companion import collect, RouteMismatch, preflight
 from confinement import server
 from consumer import consumer
 from fixture import Fixture
@@ -19,32 +19,24 @@ from reservations import dispatch, record
 from scoring import grade
 
 
-def verified_scope(directory, data, names):
-    """Only a direct operator message on the active T3 run can authorize this plan."""
-    if "CI" in os.environ or not os.environ.get("T3CODE_THREAD_ID"):
-        return False
-    cli = Path.home() / ".local/bin/t3"
-    result = subprocess.run(
-        [cli, "thread", "show", os.environ["T3CODE_THREAD_ID"], "--messages", "50", "--json"],
-        capture_output=True,
-        text=True,
-        timeout=12,
-        check=True,
-    )
-    doc = json.loads(result.stdout)
-    messages = [m for m in doc["messages"] if m["role"] == "user"]
-    active = doc["thread"]["activeRunId"]
-    if not active or not messages or messages[-1]["runId"] != active:
-        return False
-    command = f"benchmark {directory.name} {','.join(names)}"
-    return messages[-1]["text"].strip() == command and time.time() < data["expires"]
-
-
 def timeout(*_):
     raise TimeoutError("sample timed out")
 
 
-def one(repo, binary, profile, case, cli, seconds, row, metrics):
+def begin(child, native, case, fixture, profile, row, metrics, permitted):
+    if not permitted():
+        return "error", None, None
+    now = time.time()
+    before = time.monotonic()
+    result = turn(child, native, case, fixture, profile["model"], profile["effort"])
+    metrics["seconds"] = round(time.monotonic() - before, 3)
+    end = time.time()
+    row["complete"] = result == "complete"
+    row["capture"] = result == "complete"
+    return result, now, end
+
+
+def one(repo, binary, profile, case, cli, seconds, row, metrics, permitted):
     fixture = Fixture(repo, case)
     row["events"] = fixture.events
     home = repo.parent / "isolated"
@@ -60,13 +52,7 @@ def one(repo, binary, profile, case, cli, seconds, row, metrics):
     try:
         with server(repo, home, binary) as child:
             native = start(child, repo, profile["model"], profile["effort"])
-            now = time.time()
-            before = time.monotonic()
-            result = turn(child, native, case, fixture, profile["model"], profile["effort"])
-            metrics["seconds"] = round(time.monotonic() - before, 3)
-            end = time.time()
-            row["complete"] = result == "complete"
-            row["capture"] = result == "complete"
+            result, now, end = begin(child, native, case, fixture, profile, row, metrics, permitted)
             if not row["complete"]:
                 return "error"
             # Close stdin so the app server flushes its private transcript before collection.
@@ -89,6 +75,7 @@ def run(directory, data, name, resume):
     cli = ROOT.parent / "pr-telemetry/pr-telemetry"
     require(cli.is_file() and os.access(cli, os.X_OK), "missing companion")
     require((Path(profile["home"]).expanduser() / "auth.json").is_file(), "missing Codex login")
+    preflight(cli, ROOT)
     cases = {c["id"]: c for c in data["cases"]}
 
     def verify(key, scope, limits):
@@ -121,7 +108,17 @@ def run(directory, data, name, resume):
         outcome = "error"
         try:
             with consumer(sample["variant"]) as repo:
-                outcome = one(repo, binary, profile, case, cli, data["limits"]["seconds"], row, metrics)
+                outcome = one(
+                    repo,
+                    binary,
+                    profile,
+                    case,
+                    cli,
+                    data["limits"]["seconds"],
+                    row,
+                    metrics,
+                    lambda: verified_scope(directory, data, names),
+                )
         except RouteMismatch:
             outcome = "mismatch"
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:

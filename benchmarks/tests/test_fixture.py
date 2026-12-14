@@ -61,3 +61,47 @@ def test_gateway_denies_other_routes():
         client.sendall(b"CONNECT example.invalid:443 HTTP/1.1\r\n\r\n")
         Inference(host,None,None)
         assert b"403" in client.recv(256)
+
+
+def test_host_provenance():
+    from approval import authorized
+    valid=dict(role="user",createdBy="user",creationSource="web",threadId="t",runId="r",text="benchmark abc astra")
+    assert authorized(valid,"r","t","benchmark abc astra")
+    for change in (dict(createdBy="agent"),dict(creationSource="mcp"),dict(creationSource="server"),
+                   dict(text="yes"),dict(runId="other"),dict(threadId="other")):
+        assert not authorized(valid|change,"r","t","benchmark abc astra")
+
+
+def test_incompatible_api():
+    from companion import check_capabilities
+    with pytest.raises(ValueError):
+        check_capabilities(dict(api_version=2))
+
+
+def test_lost_last_measurement_and_uncertain_start():
+    from scoring import live_report
+    case=next(c for c in cases() if c["id"]=="unrelated.v1")
+    sample=dict(profile="astra",variant="control",case=case["id"])
+    plan=dict(cases=[case],samples=[sample,sample|dict(variant="candidate")],omitted=["opus"])
+    row=dict(capture=True,complete=True,events=[dict(action="reply",result="ok")],capabilities=["reads"])
+    saved={i:dict(row=row|dict(sample=i),metrics=dict(seconds=3,usage={"output":2})) for i in (0,1)}
+    ledger=dict(spent={"0":"complete","1":"complete"})
+    result,code=live_report(plan,ledger,saved)
+    assert code==0 and result["approved"]==2 and result["measurements"][1]["usage"]["output"]==2
+    ledger["spent"]["1"]="mismatch"
+    saved[1]["metrics"].pop("usage")
+    result,code=live_report(plan,ledger,saved)
+    assert code==2 and result["counts"]["pass"]==2
+    ledger["spent"]["1"]="uncertain"
+    del saved[1]
+    result,code=live_report(plan,ledger,saved)
+    assert code==2 and result["counts"]["attempted"]==2 and result["counts"]["instrument"]==1
+
+
+def test_expiry_after_setup_sends_nothing(tmp_path):
+    import io
+    from types import SimpleNamespace
+    from smoke import begin
+    p=SimpleNamespace(stdin=io.StringIO())
+    assert begin(p, "thread", {}, None, {}, {}, {}, lambda:False)[0]=="error"
+    assert p.stdin.getvalue()==""

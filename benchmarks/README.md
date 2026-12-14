@@ -1,7 +1,7 @@
-# Offline skill benchmarks
+# Skill benchmarks
 
 Run [the development commands](../docs/DEVELOPMENT.md#benchmarks) from a clean checkout.
-No command here starts a model. The reservation module is exercised only with synthetic callbacks.
+Planning, replay and gates never start a model. Only run and resume can start one.
 Plan limits are proposed ceilings. Unknown versions, prices and token estimates remain null.
 
 ## Profiles and scope
@@ -53,3 +53,37 @@ Reports omit event payloads. Missing counts are zero. Exit 0 means a full passin
 failure, refusal or incomplete selection, and 2 broken capture or input. Preserve each report
 separately with its scoring commit. A successful replay never establishes authorization, actual
 model behavior or release readiness.
+
+## Codex smoke
+
+This diagnostic uses Linux bubblewrap, Codex 0.177.4 with a ChatGPT login, the stock Astra profile,
+a trusted local T3 host and a sibling pr-telemetry checkout supporting API 1. Use trusted upstream
+commits only. The installer and loader run on the host. Keep origin/main current before planning.
+
+```sh
+benchmarks/bench plan --codex-smoke --profiles astra --compare v0.5.1 origin/main
+```
+
+Present the digest, variants, case IDs, expiry and limits. The operator binds the plan by sending
+`benchmark DIGEST astra` as a direct web or mobile message in the working T3 thread. Substitute the
+full digest. The runner checks the active run and latest user message via the T3 CLI and read-only
+local message metadata. Notifications, MCP input and a bare yes do not qualify. The approval lasts
+only during that active run and at most two hours from planning. An intervening user message stops
+new launches. A host without the supported provenance fields cannot authorize this mode.
+
+```sh
+benchmarks/bench run PLAN --profiles astra
+benchmarks/bench report PLAN
+```
+
+Replace run with resume only for untouched samples under valid approval. Reservations count against
+the eight launches even after a crash. An error or route mismatch blocks further launches. No retries.
+Each sample uses one Codex turn, up to 300 seconds. One turn can contain multiple inference requests.
+Prices and token counts are unknown before execution.
+
+The sandbox has no shell tool. Codex sees the installed skills, a read-only checkout and three
+fixture tools for file reads, protocol calls and simulated operations. Discovery ends at the first
+skill read. The implementation case uses a real loader and local commit. The forge, owner alerts,
+checks, pushes and ready operation are simulated. This does not test real GitHub or T3 dispatch.
+Collection uses a private cache outside the checkout. Saved samples contain normalized actions,
+timing and usage. A broken measurement makes the report incomplete even when behavior passes.
