@@ -54,8 +54,8 @@ jobs:
         run: |
           skills=$(python3 scripts/layout.py skills)
           migrations=$(python3 scripts/layout.py migrations)
-          uvx ruff check "$skills" "$migrations" scripts/layout.py
-          uvx ruff format --check "$skills" "$migrations" scripts/layout.py
+          uvx ruff check "$skills" "$migrations" scripts/layout.py benchmarks benchmarks/bench
+          uvx ruff format --check "$skills" "$migrations" scripts/layout.py benchmarks benchmarks/bench
       - name: Run tests
         if: steps.scope.outputs.run == 'true'
         run: scripts/test.sh test
