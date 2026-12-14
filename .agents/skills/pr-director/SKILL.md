@@ -106,7 +106,8 @@ older than the decision needs (the watch can be silent a long time), run `board.
    - **Stop:** the Stop rule (`references/wake.md`).
    - **Pause:** write your session report (pr-session-report, with `references/session-report.md`), write
      `paused: yes`, stop the watch (`OP|background`), disable the dead-man's switch.
-   - **Resume work:** write `paused: no`, enable the switch, arm the watch with `--takeover`, then a Wake.
+   - **Resume work:** verify routing and the binding (Resume steps 1–4). Only on the owner's explicit resume,
+     clear the pause, enable one switch and arm one watch. Do not run a second Resume loop.
 4. Answer in one short paragraph. Set `owner-seen:` to this message's position.
 
 Make every decision you can yourself, under **Director decisions**. An owner comment is a ruling only when
@@ -116,15 +117,15 @@ the owner says so.
 
 1. Read `director.md`, verify the seat and export the active binding, and read the references (Overview).
 2. Run `board.py show --plan`. Keep its Plan text to edit.
-3. Read your own thread's messages after `owner-seen:` (`OP|message-seat`). Act on each owner message the Plan
-   does not quote yet (Owner message).
-4. `session:` names another session: run `board.py sweep` and look for a `SEAT|duplicate` line with your thread
+3. Read messages after `owner-seen:` (`OP|message-seat`). Check for a current owner pause or resume.
+   Never take an old queued order, a restart note or a timer as permission to resume.
+4. On every restart verify the intended receiver privately (#166). Run `board.py sweep` and look for a `SEAT|duplicate` line with your thread
    (#140). With no `|unverified`: tell the owner which sessions share the thread, and stop here: arm nothing until
    one remains. With `|unverified`: tell the owner, and go on. Then write `session:` = your session id in the
    state file.
-5. No `switch:`, or a `Board tick` task still on: run `references/seats.md`, "The dead-man's switch", steps
-   1 to 3.
-6. `paused: yes`: stop, and tell the owner you are paused.
+5. If paused, stop and tell the owner unless they explicitly resume now. On resume write `paused: no`.
+   Handle outstanding owner messages once. Do not replay orders superseded by the handoff.
+6. Enable the existing switch once. If missing, follow `references/seats.md`, "The dead-man's switch".
 7. Arm the watch with `--takeover` (`references/seats.md`), ask a `summary` reader for Settled threads
    (`references/wake.md`), then a Wake.
 

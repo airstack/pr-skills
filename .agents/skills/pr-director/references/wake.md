@@ -4,6 +4,10 @@ Contents: The loop · What woke you · The sweep table · Settled threads · Sea
 
 ## The loop
 
+Before every wake, including a server restart, verify `whoami --seat` with the active execution. On a refusal
+stop owned tasks and alert the owner privately. If paused, do not dispatch, enable a switch or rearm a watch.
+Only a current owner resume can lift the pause.
+
 Every wake: at most one sweep and one round of acts, never a foreground wait.
 
 1. Read what "What woke you" (below) names. Most wakes then run `board.py sweep`. Add one to `wakes:`.
