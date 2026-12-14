@@ -82,11 +82,9 @@ list | head -1`). Every seat reads the skills, the scripts and `<state>/` there.
 
 ## Seat briefs
 
-Every seat brief, and every brief file it points to, opens with `Use the <role> skill.` (for example `Use the
-pr-merger skill.`), a probe or one-off seat too (#72). The seat loads it with the harness's skill loader, not by
-reading `SKILL.md` as a file. Read the file only where the harness has no skill loader. A seat with no role skill (a
-probe, a one-off run, a release): its first line names the repo policy doc to read first ({{AOS_DOC_TESTING}} for a
-suite run). Your runbook's section for starting a seat adds the loader line.
+Each brief and linked brief file opens with `Use the <role> skill.` Include probes and one-off seats (#72).
+Use the harness's skill loader. Read `SKILL.md` directly only if no loader exists. Your runbook adds the loader line.
+Without a role skill, name the first policy doc on line one ({{AOS_DOC_TESTING}} for a suite run).
 
 ## Script lines
 
@@ -103,8 +101,7 @@ suite run). Your runbook's section for starting a seat adds the loader line.
   `aos_seats.py show --execution <id>`. After the final report run `aos_seats.py end --seat <id>` when retiring.
 - On any wake verify `aos_seats.py whoami --seat <id>` with your execution. If refused, stop owned tasks,
   alert the owner directly and do not rearm. Keep native runtime IDs out of public comments (#166).
-- A wrapper on `PATH` (a `uv` shim, a spinner) can print a carriage return on stderr ahead of a script's first line.
-  Trim each line before you match it, and decide by the exit code where the script gives one.
+- Trim each line before you match it. Decide by exit code whenever the script gives one.
 - `T3|…` lines print only under T3: do each, in order, as your runbook's opening part says.
 
 ## Compaction
