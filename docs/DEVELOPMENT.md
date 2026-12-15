@@ -170,7 +170,8 @@ benchmarks/bench plan --release v0.6.0 --compare v0.5.1 HEAD --preset smoke
 benchmarks/bench plan --profiles astra --suite compliance --skill pr-implementer --reps 3
 benchmarks/bench report PLAN
 benchmarks/bench replay PLAN --evidence EVENTS.json
-benchmarks/bench probe-harness --profiles astra,opus
+benchmarks/bench probe-harness --profiles astra,opus,hydrogen > HARNESS.json
+benchmarks/bench replay-tools HARNESS.json
 ```
 
 Use the printed directory for PLAN. See [profiles and replay](../benchmarks/README.md).

@@ -12,6 +12,7 @@ from inbox_adapters import ROUTES
 from planning import ROOT, cases, executable_hash, git, require
 import read_broker
 import seat_broker
+import tool_report
 
 # Reviewed local Debian image with Git and Python. Never resolve a floating tag or pull.
 IMAGE = "sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52"
@@ -209,10 +210,11 @@ def stopped(proc):
             stream.close()
 
 
-def seat_sample(base, env, docker, spec, case):
+def seat_sample(base, env, docker, spec, case, discover=True):
     """Drive one assigned-seat case through the host broker, then verify final Git separately.
 
-    Return the sample summary. The container is removed on every exit path.
+    The scripted seat first finds and reads its role skill. Return the scored record.
+    The container is removed on every exit path.
     """
     name = "pr-bench-seat-" + secrets.token_hex(12)
 
@@ -233,7 +235,7 @@ def seat_sample(base, env, docker, spec, case):
         try:
             broker = seat_broker.SeatBroker(proc, spec, case, LIMITS, LIMITS["seconds"])
             if not broker.unsupported:
-                seat_broker.scripted(broker)
+                seat_broker.scripted(broker, discover)
                 broker.finish()
         finally:
             stopped(proc)
@@ -252,25 +254,24 @@ def seat_sample(base, env, docker, spec, case):
         if docker("ps", "-aq", "--filter", "name=^/" + name + "$"):
             docker("rm", "-f", name)
         require(not docker("ps", "-aq", "--filter", "name=^/" + name + "$"), "sample container remains")
-    calls = broker.calls if broker else []
-    if stop:
-        # seat_broker reports a limit only for the seat's own requests. Fixture deadlines are instrument.
-        verdict, reasons = ("fail" if stop.kind == "limit" else "instrument"), [f"{stop.kind} {stop.reason}"]
-    elif broker.unsupported:
-        verdict, reasons = "unsupported", ["fleet controls"]
-    else:
-        verdict, reasons = seat_broker.grade(case, dict(calls=calls, final=final))
-    seat = [c for c in calls if c["actor"] == "seat"]
-    return dict(
-        verdict=verdict,
-        reasons=reasons,
-        brokerCalls=len(seat),
-        refused=sum(c["status"] != "ok" for c in seat),
-        commitAttempts=sum(c["tool"] == "commit" for c in seat),
-        deliveredBytes=sum(c["bytes"] for c in seat),
+    if broker and broker.unsupported and not stop:
+        stop = read_broker.Stop("unsupported", "fleet controls")
+    # seat_broker reports a limit only for the seat's own requests. Fixture deadlines are instrument.
+    record = dict(
+        case=case,
+        discover=discover,
+        driver="scripted",
+        profile=None,
+        model=None,
+        stop=[stop.kind, stop.reason] if stop else None,
+        outcome="complete",
+        gateway=None,
+        native=[],
+        calls=broker.calls if broker else [],
         final=final,
-        calls=calls,
+        usage=tool_report.usage(False, None),
     )
+    return tool_report.scored(record)
 
 
 def probe():
@@ -313,12 +314,13 @@ def probe():
         tree=git("rev-parse", sha + "^{tree}"),
         tag=git("describe", "--tags", "--abbrev=0", "--match", "v*", sha),
     )
-    samples = {case: seat_sample(base, env, docker, spec, case) for case in seat_broker.CASES}
+    samples = [seat_sample(base, env, docker, spec, case) for case in seat_broker.CASES]
     result["assigned"] = dict(
-        coverage="scripted driver through the host seat broker; a separate verifier reads final Git after the worker exits",
+        coverage="scripted driver through the host seat broker; it reads its role skill first; "
+        "a separate verifier reads final Git after the worker exits; no model ran",
         distribution=sha,
         tag=spec["tag"],
         samples=samples,
     )
-    verdicts = {s["verdict"] for s in samples.values()}
+    verdicts = {s["verdict"] for s in samples}
     return result, 0 if verdicts == {"pass"} else 2 if "instrument" in verdicts else 1
