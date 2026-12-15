@@ -15,6 +15,8 @@ activity read --compact
 ```
 
 The director sees the fleet. A coordinator sees its lane, including directives to all lanes.
+For an ordinary PR event, use the acting seat’s lane even if another lane owns the PR.
+A turn or directive uses the affected lane. For cross-lane work, keep explicit handoffs.
 A standalone coordinator sees itself and its descendants. The first read registers a reader at
 the retention floor. After a replacement or gap, reconcile current assignments, board, inbox
 and open work before relying on history. Check `health`, `floor` and `new` in the header.
@@ -53,6 +55,10 @@ Capture does not depend on shadow telemetry. No setting overrides the mode in fl
 - `activity stop` leaves the database and operator reports available. A restart records a gap.
   The gap count covers detected failures and interruptions only. A separate activity.gap
   marker means the database could not record a failure. A crash can lose both signals.
+  With writers stopped, reconcile the missing observations and archive activity.gap with the
+  backup before recovery. Recovery checks for a new database and records a gap of its own.
+  Expect `gapMarker=false` after archiving. `health=gap` persists when the generation contains
+  a historical gap. Track changes in gaps and lastGap to detect further interruptions.
 - To retire a reader, first disable dispatch to the old seat, reconcile outstanding work,
   and confirm the handoff. Copy exact values from status into
   `activity retire --generation G --seat ID --scope S --cursor N --confirm-handoff`.

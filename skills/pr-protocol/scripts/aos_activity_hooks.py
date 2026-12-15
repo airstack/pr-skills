@@ -4,6 +4,7 @@ Shell callers verify the external result before invoking this bridge. Only struc
 cross it. Never retry or change the outcome of an external action if an observation is lost.
 """
 
+import os
 import sys
 
 import aos_state as state
@@ -52,6 +53,8 @@ def tag(number, action, comment, head, related, lane):
 
 
 def forge(repo, kind, number, *args):
+    if not os.environ.get("AOS_EXECUTION"):
+        return
     file = state.path()
     if not file.is_file() or not state.read().get("activity"):
         return

@@ -193,3 +193,15 @@ def test_lifecycle_success_only_and_continuation_order(tmp_path, monkeypatch):
 def test_landing_rejects_path_override(land, tmp_path):
     with pytest.raises(ValueError, match="fake gh"):
         land(guard_env={"PATH": str(tmp_path)})
+
+
+def test_unbound_bridge_does_not_claim_a_missed_seat_event(tmp_path, monkeypatch):
+    env = {**os.environ, **authority(tmp_path, monkeypatch)}
+    del env["AOS_EXECUTION"]
+    p = subprocess.run(
+        [sys.executable, str(S / "aos_activity_hooks.py"), env["GH_REPO"], "tag", "7", "hold", "1", "", "", ""],
+        env=env, capture_output=True, text=True, check=True,
+    )
+    assert not p.stderr and not rows()
+    with activity.database(state.read(), write=False) as db:
+        assert activity.metadata(db)["gaps"] == 0
