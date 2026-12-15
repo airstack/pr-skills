@@ -41,6 +41,14 @@ for your harness with no T3 option but `effort`.
 
 ## Deviations
 
+Duration and scope are separate. For one assignment use `--for dispatch` (default).
+A sitting or timed override defaults to your lane. Without a lane, including as director,
+ask before widening scope. Only for an explicit owner request covering every lane for this role:
+
+`aos-models.py pick reader --use effort=low --why "Use low for all fleet readers this sitting" --source owner --for sitting --scope fleet`
+
+For a single owner-requested read use `aos-models.py pick reader --use effort=low --why "Use low for this read" --source owner --for dispatch`.
+
 ```
 aos-models.py pick <role> [--pr N] --use model=<id>,effort=<e>,harness=<h> --why "<the owner's words or your reason>"
     --source owner|owner-relayed|seat [--from <signature>] [--for dispatch|sitting|until=<time>] [--scope lane|fleet]

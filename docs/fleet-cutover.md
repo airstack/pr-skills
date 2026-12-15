@@ -107,9 +107,13 @@ Commands below run from the consumer checkout. Prefix each script name with
    zero old receivers, no stale turn or grant and no unaccounted-for work.
    Keep scheduling, watches and new child dispatch stopped. Do not replay
    a historical GO, ruling, approval or merge request.
-6. Only after explicit operator resume, reconcile the director's State pause
-   and run `aos-fleet.py resume --fleet --id ID --owner-confirmed` for the
-   authorized pause. Preserve unrelated controls. Re-arm one switch and one
+6. Only after explicit operator resume, check both pause sources. On v0.8.1+
+   the bound director runs `aos-fleet.py paused --sources`. On v0.8.0 inspect
+   the State flag and `aos-message.py list --fleet`. Clear a legacy State pause
+   only if present. Only for an authorized current fleet control run
+   `aos-fleet.py resume --fleet --id ID --owner-confirmed`. If a saved control
+   is missing or replaced, stop and reconcile. Recheck before dispatch.
+   Preserve unrelated controls. Re-arm one switch and one
    applicable watch. Launch only newly authorized assignments with fresh seats.
    Verify one bounded assignment, its independent review and the shared merge
    lease before widening intake. If behavior differs, pause again and investigate.
