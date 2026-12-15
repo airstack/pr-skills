@@ -95,6 +95,8 @@ import aos_env  # noqa: E402
 import aos_tokens  # noqa: E402
 
 PREFIX = ".agents/skills/"
+LAUNCHER = ".aos-pr-skills/aos"
+LAUNCHER_SOURCE = PREFIX + "pr-protocol/tools/aos.py"
 DEFAULT_UPSTREAM = "airstack/pr-skills"
 HEADER = "# Written by aos-skills-update.py. Edit only patch lines: patch <path> <upstream PR or issue url>.\n"
 TAG = re.compile(r"^v\d+(\.\d+)*$")
@@ -286,6 +288,12 @@ class Upstream:
             )
         ):
             raise Fail(f"incomplete-skills|tag={tag} source={source}")
+        if LAUNCHER_SOURCE in files:
+            if files[LAUNCHER_SOURCE][0] != "100755":
+                raise Fail(f"non-executable-launcher|tag={tag}")
+            files[LAUNCHER] = files[LAUNCHER_SOURCE]
+        elif version(tag) >= (0, 9, 0):
+            raise Fail(f"missing-launcher|tag={tag}")
         return files
 
     def content(self, blob: str) -> bytes:
@@ -323,6 +331,28 @@ def put(path: Path, data: bytes, mode: str) -> None:
         return
     path.write_bytes(data)
     path.chmod(0o755 if mode == "100755" else 0o644)
+
+
+def launcher_path(root: Path) -> Path:
+    path = root / LAUNCHER
+    if path.parent.is_symlink() or path.is_symlink() or (path.exists() and not path.is_file()):
+        raise Fail(f"unsafe-launcher|path={LAUNCHER}")
+    if is_ignored(root, path):
+        raise Fail(f"ignored-launcher|path={LAUNCHER} fix=unignore the launcher")
+    return path
+
+
+def edited_without_execute(path: Path, lk: Lock) -> bool:
+    """Do not make locally changed code executable as a side effect of a repair."""
+    if (
+        LAUNCHER in lk.files
+        and path.is_file()
+        and not path.stat().st_mode & 0o100
+        and local_blob(path) != lk.expected(LAUNCHER)
+    ):
+        out(f"LAUNCHER|edited-not-executable|fix=move aside {LAUNCHER} and rerun the updater for the target tag")
+        return True
+    return False
 
 
 def settings(root: Path) -> tuple[dict[str, str], str, Path, bool]:
@@ -397,6 +427,18 @@ def check(root: Path, upstream: str, lock_path: Path, strict: bool, up: Upstream
     lk = Lock.read(lock_path)
     if lk is None:
         raise Fail(f"no-lock|path={lock_path} fix=install the skills (install.md, Install the skills)")
+    if LAUNCHER_SOURCE in lk.files or LAUNCHER in lk.files or version(lk.tag) >= (0, 9, 0):
+        launcher = launcher_path(root)
+        if edited_without_execute(launcher, lk):
+            return 1
+        if (
+            LAUNCHER not in lk.files
+            or lk.files[LAUNCHER] != lk.files.get(LAUNCHER_SOURCE)
+            or not launcher.is_file()
+            or not launcher.stat().st_mode & 0o100
+        ):
+            out(f"LAUNCHER|missing-or-invalid|fix=run {SCRIPTS_REL}/aos-skills-update.py run {lk.tag}")
+            return 1
     bad = 0
     for path in sorted(lk.files):
         have = local_blob(root / path)
@@ -475,6 +517,12 @@ def update(root: Path, upstream: str, lock_path: Path, up: Upstream, tag: str | 
     new_tag = tag or up.newest()
     new_commit = up.commit(new_tag)
     new = up.tree(new_tag, new_commit)
+    if LAUNCHER in new or (lk and LAUNCHER in lk.files):
+        launcher = launcher_path(root)
+        if lk and edited_without_execute(launcher, lk):
+            return 1
+        if launcher.exists() and (lk is None or LAUNCHER not in lk.files):
+            raise Fail(f"unmanaged-launcher|path={LAUNCHER} fix=move aside before retry")
 
     if lk is not None:
         if up.commit(lk.tag) != lk.commit:
@@ -507,9 +555,12 @@ def update(root: Path, upstream: str, lock_path: Path, up: Upstream, tag: str | 
             mode, nb = new[path]
             n = ren.blob(path, nb)
             if have == n:
+                if path == LAUNCHER and not dest.stat().st_mode & 0o100:
+                    writes.append((dest, ren.data(path, nb), mode))
+                    report.append(f"UPDATED|path={path} state=executable")
                 continue
             if have is None:
-                if b is None or b != n:
+                if b is None or b != n or path == LAUNCHER:
                     writes.append((dest, ren.data(path, nb), mode))
                     report.append(f"UPDATED|path={path}")
                 else:

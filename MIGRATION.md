@@ -4,6 +4,10 @@ What a target repo must do for each tag, for the agent that updates it. One sect
 line is `auto:` (a migration or the update tool does it) or `manual:` (the repo does it). `aos-skills-update.py
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
+## v0.9.0
+- manual: cross into v0.9 with the target tag's updater. Commit the executable
+  `.aos-pr-skills/aos`, installed skills and lock together. See the install guide.
+
 ## v0.8.1
 - auto: update the installed skills. Existing switch prompts keep the plain pause check.
 
