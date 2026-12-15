@@ -451,10 +451,19 @@ def test_receiver_pages_and_pause_for_future_binding(fleet):
     cursor=page.split("MORE|--after ")[1].strip()
     tail=fleet("c","inventory","--after",cursor,script="aos_seats.py")
     assert tail.count("RECEIVER|")==4 and "MORE|" not in tail
-    fleet("d","pause","--lane","web","stop")
+    row=lambda: fleet("d","inventory","--seat","0",script="aos_seats.py")
+    seat_stop=fleet("d","pause","--seat","0","stop")
+    lane_stop=fleet("d","pause","--lane","web","stop")
+    fleet_stop=fleet("d","pause","--fleet","stop")
+    ids=[int(x.split("|")[1]) for x in (seat_stop,lane_stop,fleet_stop) for x in [x.splitlines()[0]]]
+    assert ids==sorted(ids) and f"|paused={ids[0]}|" in row()
+    fleet("d","resume","--seat","0","--id",ids[0])
+    assert f"|paused={ids[1]}|" in row()
+    fleet("d","resume","--fleet","--id",ids[2],"--owner-confirmed")
+    assert f"|paused={ids[1]}|" in row()
     with aos_state.transaction() as data:
         seat=data["seats"]["0"]
         run=aos_binding.start(data,seat,aos_binding.runtime(os.environ),{})
     fleet.actors["0"]=dict(AOS_AGENT="0",AOS_EXECUTION=run["id"],AOS_SKILL=seat["skill"])
-    assert "LANE|1" in fleet("0","inbox")
+    assert f"LANE|{ids[1]}|" in fleet("0","inbox")
     fleet("0","check","--action","push",rc=1)
