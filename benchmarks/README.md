@@ -78,7 +78,7 @@ is included. Keep private plans and ledgers until the grant expires.
 
 This diagnostic uses Linux bubblewrap, Codex 0.177.4 with its sibling `codex-code-mode-host`
 executable and a ChatGPT login, the stock Astra profile,
-a trusted local T3 host and a sibling pr-telemetry checkout supporting API 1. Use trusted upstream
+a trusted local T3 host and a sibling pr-telemetry checkout supporting API 1 and `--operator-config`. Use trusted upstream
 commits only. The installer and loader run on the host. Keep origin/main current before planning.
 
 ```sh

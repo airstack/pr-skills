@@ -156,7 +156,9 @@ def client(cli, repo, sessions):
 
         def call(*args):
             output = subprocess.run(
-                [cli, "--config", config, *args],
+                # --operator-config: this private single-file config. --config names a repository
+                # registration and would read the machine registry (pr-telemetry fleet registration).
+                [cli, "--operator-config", config, *args],
                 cwd=private,
                 env=dict(HOME=str(private), PATH=os.defpath, PYTHONDONTWRITEBYTECODE="1"),
                 capture_output=True,
