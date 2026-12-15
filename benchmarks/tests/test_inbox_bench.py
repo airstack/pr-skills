@@ -61,9 +61,9 @@ def test_reply(name):
     for edit in [dict(modelUsage={}), dict(is_error=True), dict(num_turns=2), dict(modelUsage={"other": {}})]:
         with pytest.raises(ValueError):
             adapters.parse(prefix+json.dumps(row | edit), model)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="unexpected tool"):
         adapters.parse(
-            json.dumps(dict(type="assistant", message=dict(content=[dict(type="tool_use")]))) + "\n" + json.dumps(row),
+            prefix + json.dumps(dict(type="assistant", message=dict(content=[dict(type="tool_use")]))) + "\n" + json.dumps(row),
             model,
         )
 
@@ -272,3 +272,10 @@ def test_grok_service_no_tools(tmp_path, monkeypatch):
         output=child.communicate(timeout=30)[0]
         assert child.returncode != 0
         adapters.check_grok([json.loads(line) for line in output.splitlines()],model)
+
+
+def test_private_diagnostics():
+    assert inbox_bench.diagnostic(ValueError("CLI failure")) == "cli-exit"
+    assert inbox_bench.diagnostic(ValueError("unverified model")) == "model-evidence"
+    assert inbox_bench.diagnostic(ValueError("private text")) == "ValueError"
+    assert inbox_bench.diagnostic(KeyError("private key")) == "KeyError"

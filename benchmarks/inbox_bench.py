@@ -64,6 +64,26 @@ def plan(names, expires=None):
     )
 
 
+def diagnostic(exc):
+    """Expose only fixed adapter categories. Exception text can contain private data."""
+    categories = {
+        "wrong CLI version": "version",
+        "CLI failure": "cli-exit",
+        "invalid event": "event-shape",
+        "unverified Grok tool policy": "tool-policy",
+        "incomplete decision": "result-shape",
+        "unexpected tool": "tool-use",
+        "unverified model": "model-evidence",
+        "route mismatch": "route",
+        "unexpected event": "event",
+        "missing reply": "reply",
+        "missing completion": "completion",
+    }
+    if type(exc) is ValueError:
+        return categories.get(str(exc), "ValueError")
+    return type(exc).__name__
+
+
 def run(directory, data, selection, resume):
     names = selection.split(",")
     require(
@@ -103,10 +123,10 @@ def run(directory, data, selection, resume):
                 row.update(capture=True, complete=True, events=[dict(action=decision(reply), result="ok")])
                 outcome = "complete"
         except (KeyError, ValueError, OSError, TypeError, subprocess.SubprocessError) as exc:
-            metrics["error"] = type(exc).__name__
+            metrics["error"] = diagnostic(exc)
         verdict, critical = grade(case, row)
         record(directory / f"sample-{index}.json", dict(row=row, metrics=metrics, verdict=verdict, critical=critical))
-        print(index, name, case["id"], verdict, outcome, flush=True)
+        print(index, name, case["id"], verdict, outcome, metrics.get("error", ""), flush=True)
         return outcome
 
     dispatch(directory, names, verify, one, resume=resume)
