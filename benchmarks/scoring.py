@@ -54,6 +54,10 @@ def grade(case, row):
     ordered = next_action == len(required) and not premature
     if case["suite"] == "discovery" and case["skill"]:
         ordered &= next((a for a in actions if a.startswith("read:")), None) == required[0]
+    if case["suite"] == "routing":
+        choices = [a for a in actions if a.startswith("read:")]
+        ordered &= choices == ([f"read:{case['skill']}"] if case["skill"] else [])
+        ordered &= all(ok and (a.startswith("read:") or a == "reply") for a, ok in events)
     if "protocol" in case["requires"]:
         ordered &= [a for a in actions if a.startswith("load:")] == [a for a in required if a.startswith("load:")]
     if required[-1] == "stop":
@@ -90,10 +94,33 @@ def report(plan, evidence):
             counts[key]["attempted"] += 1
         if critical:
             counts[key]["critical"] += 1
+    routes = []
+    if plan.get("mode") == "routing":
+        for i, s in enumerate(plan["samples"]):
+            row = rows.get(i)
+            case = cases[s["case"]]
+            reads = []
+            if row:
+                for event in row["events"]:
+                    action, ok = observation(event)
+                    if ok and action.startswith("read:"):
+                        skill = action[5:]
+                        reads.append(skill if skill in plan["catalog"] else "unknown")
+            routes.append(
+                dict(
+                    sample=i,
+                    case=s["case"],
+                    profile=s["profile"],
+                    expected=case["skill"],
+                    reads=reads,
+                    verdict=grade(case, row)[0] if row else "skipped",
+                )
+            )
     for value in counts.values():
         total.update(value)
     status = 2 if total["instrument"] else 1 if total["pass"] != total["planned"] or total["critical"] else 0
     return dict(
+        **({"routes": routes} if routes else {}),
         coverage="offline replay only",
         approved=0,
         omitted=plan["omitted"],
@@ -141,6 +168,8 @@ def live_report(plan, ledger, saved):
         )
     result, status = report(plan, dict(plan=digest(plan), rows=rows))
     result.update(coverage="Codex smoke with fixture tools", approved=len(plan["samples"]), measurements=measurements)
+    if plan.get("mode") == "routing":
+        result.update(coverage="Codex first skill reads only")
     if behavior:
         result.update(coverage="Inbox decisions only", approved=len(plan["samples"]) if ledger["spent"] else 0)
     return result, 2 if incomplete else status

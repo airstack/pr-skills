@@ -487,3 +487,22 @@ Each record has its own `efficiency`. A sample is `comparable` only when its ver
 `usage` is `synthetic` only when a fake upstream or stream reported the counts. Every other
 sample, including the scripted driver, has `unknown` usage with null counts. No tool sample
 has verified provider usage. Replay rejects any other source.
+
+## First skill reads
+
+Use `benchmarks/bench plan --routing quick --profiles astra` and repeat with
+`--profiles sol` for a separate approval. Both use Codex at medium effort. The
+quick set takes the first 12 prompts from [routing.json](routing.json). The full
+set takes all 30. Each plan pins HEAD, one model and one fresh turn per prompt
+with a 90-second deadline. Follow [live approval](#live-approval) and use
+`benchmarks/bench run PLAN --profiles astra` with the matching profile.
+
+The installed catalog is visible to Codex. Only the prompt text reaches the user
+turn. The fixture supplies a read tool and asks the model to stop after opening
+one applicable skill. A pass needs exactly the expected successful SKILL.md read
+and a reply, or just a reply for unrelated prompts. Inspect `routes` in the
+report for the ordered reads, including wrong and extra roles. Missing capture
+or unavailable companion measurements invalidate the run. Compare reports by
+case and profile across commits. This measures initial selection under a stop
+instruction. It cannot demonstrate board comprehension, safe execution or native
+discovery in a different harness.

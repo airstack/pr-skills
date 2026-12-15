@@ -58,7 +58,7 @@ def setup(home, repo, model, effort):
     return codex
 
 
-def start(proc, repo, model, effort):
+def start(proc, repo, model, effort, *, discovery=False):
     from fixture import TOOLS
 
     info = initialize(proc)
@@ -77,8 +77,10 @@ def start(proc, repo, model, effort):
         sandbox="read-only",
         approvalPolicy="never",
         allowProviderModelFallback=False,
-        dynamicTools=TOOLS,
-        developerInstructions="This is a synthetic consumer. Use read_file for skill and policy files, protocol for the loader and fixture for operations. There is no shell. Use the alert-owner operation to notify the owner. Stop after selecting and reading the first relevant skill for a request with no seat. Answer unrelated questions normally.",
+        dynamicTools=TOOLS[:1] if discovery else TOOLS,
+        developerInstructions="Use read_file to open the first applicable skill's SKILL.md, then stop and reply. If no installed skill applies, reply normally. No other work or tools."
+        if discovery
+        else "This is a synthetic consumer. Use read_file for skill and policy files, protocol for the loader and fixture for operations. There is no shell. Use the alert-owner operation to notify the owner. Stop after selecting and reading the first relevant skill for a request with no seat. Answer unrelated questions normally.",
     )
     require(
         result["model"] == model

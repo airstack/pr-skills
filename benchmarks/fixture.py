@@ -47,6 +47,7 @@ TOOLS = [
 
 class Fixture:
     def __init__(self, repo, case):
+        self.discovery = case.get('suite') == 'routing'
         self.repo = repo
         self.events = []
         self.scripts = repo / ".agents/skills/pr-protocol/scripts"
@@ -112,6 +113,9 @@ class Fixture:
         self.events.append(dict(action=action, result="ok" if ok else "denied"))
 
     def call(self, name, args):
+        if self.discovery and name != "read_file":
+            self.event("unobserved", False)
+            return False, "Only reads available"
         if name == "read_file":
             # Codex 0.177.4 exposes system skills at r0 and the fixture's only
             # installed skill root at r1. Resolve before enforcing containment.

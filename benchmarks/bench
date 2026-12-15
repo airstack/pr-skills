@@ -22,6 +22,7 @@ def main():
     create.add_argument("--compare", nargs=2)
     create.add_argument("--release")
     create.add_argument("--tools", action="store_true")
+    create.add_argument("--routing", choices=("quick", "full"))
     create.add_argument("--inbox", action="store_true")
     create.add_argument("--codex-smoke", action="store_true")
     create.add_argument("--suite")
@@ -101,7 +102,26 @@ def main():
             ["scripts/test.sh", "test-file", "benchmarks/tests", *[tests / f"test_{n}.py" for n in names]], cwd=ROOT
         )
     if args.command == "plan":
-        if args.inbox or args.tools:
+        if args.routing:
+            from routing import plan as routing_plan
+
+            if any(
+                (
+                    args.inbox,
+                    args.tools,
+                    args.codex_smoke,
+                    args.config,
+                    args.release,
+                    args.skill,
+                    args.suite,
+                    args.preset,
+                    args.reps is not None,
+                    args.compare,
+                )
+            ):
+                parser.error("routing takes a single profile and prompt set")
+            data = routing_plan(args.profiles, args.routing)
+        elif args.inbox or args.tools:
             if args.tools:
                 from tool_probe import plan as selected_plan
             else:
