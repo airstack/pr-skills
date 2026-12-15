@@ -4,7 +4,16 @@ What each tag changes, for the agent that updates a target repo. One section per
 `aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
 what the repo must do. The release page of a tag is its section here (docs/DEVELOPMENT.md, "Release").
 
-## v0.8.0 — unreleased
+## v0.8.0 — 2026-12-15
+
+### Breaking
+
+- Drain active fleets before upgrading all writers together. Keep the handoff, controls
+  and history. Disable old receivers and start fresh seats while paused. Follow
+  [the cutover guide](https://github.com/airstack/pr-skills/blob/v0.8.0/docs/fleet-cutover.md) (#239).
+- Replace pr-status, pr-review-owner and pr-review-subagent with pr-assistant, pr-owner
+  and pr-reviewer. Add the routing block from the install guide to AGENTS.md (#237).
+  The review-owner and review-reader model policy keys stay unchanged.
 
 ### Interface
 
