@@ -1,6 +1,6 @@
 # Shipped contracts
 
-Follow Development, “Write skills and references”. Check the role name against its directory and
+Follow [Write skills and references](../../../../docs/DEVELOPMENT.md#write-skills-and-references). Check the role name against its directory and
 keep its description distinct. Check the size budget before adding text.
 Keep relative paths valid from the installed role. Use doc tokens for consumer policy.
 

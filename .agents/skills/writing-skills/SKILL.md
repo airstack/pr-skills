@@ -37,7 +37,11 @@ to skill prose. Keep exact technical terms.
 
 ## Paths and scripts
 
-- Resolve skill paths from the directory that contains the role's `SKILL.md`, including paths in its references.
+- Link static documentation from the file that contains the link. Use descriptive text and link to the
+  relevant heading on first use. From a reference, link back to the skill with `[Setup](../SKILL.md#setup)`.
+- Put placeholders such as `#<b>` in code spans. Fence multi-line templates so GitHub shows each field literally.
+- Escape literal pipes as `\|` in table cells, even inside code spans. Check the rendered columns.
+- Resolve script paths from the role's directory, even in references. Keep commands and runtime files in code spans.
 - Declare the shared script directory once before the first command. Use bare names for shared scripts
   (`board.py` in `../pr-protocol/scripts/`). Always prefix local scripts with `scripts/` (`scripts/analyze_fleet.py`).
 - Keep the checkout as the working directory. In shell blocks, give executable paths or define the path variables.

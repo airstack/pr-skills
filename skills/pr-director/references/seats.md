@@ -58,8 +58,7 @@ AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL=pr-director $S/board.py
 Check `aos-message.py list --fleet` and legacy `paused: yes`. On current owner resume only,
 verify routing, reconcile the legacy flag to `paused: no` and lift the current fleet pause with
 `aos-fleet.py resume --fleet --id ID --owner-confirmed`. Check again. Preserve narrower stops.
-Run `aos_seats.py inventory` before broad wakes. Follow pr-protocol/references/inbox.md,
-"Reconcile receivers". Verify each continuing receiver and its original seat. Leave stood-down lanes parked.
+Run `aos_seats.py inventory` before broad wakes. Follow [Reconcile receivers](../../pr-protocol/references/inbox.md#reconcile-receivers). Verify each continuing receiver and its original seat. Leave stood-down lanes parked.
 When you stand a lane down, record it with `aos-fleet.py pause --lane LANE "Stood down"`, so inventory shows
 `paused=ID`. Keep an existing lane pause on resume. A second pause on the same lane is refused.
 Message each continuing coordinator and direct owner to resume and reconcile. Rearm only required monitors. Re-brief a stopped lane on the
@@ -73,7 +72,7 @@ One scheduled task checks that the watch still runs (`OP|schedule`):
 2. A `Director switch` task bound to this thread exists: write its id as `switch:`. One bound to another
    thread: disable it.
 3. None: create one every 50 minutes (3000000 ms), bound to this thread, not a fresh session, title
-   `Director switch`, with this prompt. Replace <pr-protocol scripts> with the absolute scripts path.
+   `Director switch`, with this prompt. Replace `<pr-protocol scripts>` with the absolute scripts path.
    Run from the primary checkout. The prompt loads no skill unless the watch is dead:
 
    ```text
@@ -88,18 +87,18 @@ To disable it, disable the task whose id is in `switch:`. Never create a second 
 
 You keep one session. T3 sends each thread message to the thread's own session, so a second session gets
 no messages, and a `/compact` it sends runs in the first one. First wait for each running reader or council
-subagent to answer, and act on its answer (SKILL.md, "Context").
+subagent to answer, and act on its answer ([Context](../SKILL.md#context)).
 
 1. Write the state file and the Log, with `wakes: 0`.
 2. Run `aos-prune.py` and put its `PRUNE|summary` line in the Log. Exit 2: put the
    `PRUNE-ERROR` line there and go on.
-3. Write your session report (pr-session-report, with `references/session-report.md`). It covers the time since
+3. Write your session report (pr-session-report, with [session report](session-report.md)). It covers the time since
    the last rotation.
 4. Do `OP|compact`.
 
 ## Launch templates
 
-Use pr-protocol `references/scheduling.md`, "Launch". For a lane use
+Use [Launch](../../pr-protocol/references/scheduling.md#launch). For a lane use
 `aos-models.py pick coordinator`. For a direct owner follow "Allocate work".
 For a merger use only the seat returned by a successful claim in "Landing supervisor".
 Record each independent thread and request ID privately.
@@ -108,22 +107,23 @@ For supported roles take the title from `board.py title` (`TITLE|mode=<m>|<title
 `mode=generate`, add `regen` to the entry; once that seat has answered, regenerate its title (`OP|start-seat`,
 "Titles"), then drop `regen`.
 
-Every seat brief opens with `Use the <role> skill.`, a one-off run or probe seat too (pr-protocol SKILL.md, "Seat
-briefs").
+Every seat brief opens with `Use the <role> skill.`, a one-off run or probe seat too ([Seat briefs](../../pr-protocol/SKILL.md#seat-briefs)).
 
-For new assignments other than the already assigned merger run `aos_seats.py assign` first (pr-protocol, Identity). Add the returned seat ID to
+For new assignments other than the already assigned merger run `aos_seats.py assign` first ([Identity](../../pr-protocol/SKILL.md#script-lines)). Add the returned seat ID to
 every brief. For a drained role cutover use fresh seats only after the operator verifies
 all old receivers disabled. Reauthorize work from the handoff. A routine restart of an
-existing assignment uses verified continuation (install guide, Restart).
+existing assignment uses verified continuation ([Restart](../../pr-protocol/references/install.md#set-up-the-seat-hook-optional)).
 Check the picked model and effort against the assignment before launch.
 
 - **Coordinator**, title from `board.py title coordinator --lane <x>`:
 
+  > ```text
   > Use the pr-coordinator skill.
   > Run aos-read-protocol.py pr-coordinator --launched-by pr-director --seat <id>.
   > Lane <x>, board #<b>. Model <model>, effort <effort>. Budget <limits>.
   > Priority, holds, active assignments and ordering constraints <references>.
   > Delegate PR ownership within this budget.
+  > ```
 
   Reconcile imported directives with the handoff before dispatch. Wake a lane only
   for a changed order or urgent decision. The director always owns landing.
@@ -132,14 +132,15 @@ Check the picked model and effort against the assignment before launch.
   change. Model from `pick ruler`, never `pick coordinator`: the `ruler` role has its own effort; its compact point is the `"*"` one unless the repo sets one.
   Title: your own, naming the lane and what it rules on.
 
+  > ```text
   > Use the pr-ruler skill. Rule on: <what>. Pass history file: <path>.
   > Post each ruling: <where>. Started by: <your thread id>. Model: <model>, effort <effort>.
+  > ```
 
 ## Dead seats
 
 Dead = its thread is settled, failed or cancelled (`OP|message-seat`, "Read a seat"). Clear it: `aos-tag.sh <board> stand-down --lane <x> --body-file <f>` under your own
-signature, naming the public seat ID. Keep the thread ID private. This does not retire its seat row (pr-protocol `references/inbox.md`,
-"Retire receivers").
+signature, naming the public seat ID. Keep the thread ID private. This does not retire its seat row ([Retire receivers](../../pr-protocol/references/inbox.md#retire-receivers-214)).
 
 ## Designs
 
@@ -151,9 +152,9 @@ A designer runs in its own top-level thread. Keep its route and issue under
    route. Tell it to run the council, fold the votes and return the decision once.
 2. **Review the record.** On `design-done`, give the record to a `check` reader, or read it yourself when
    short (never a code diff). It must name the problem, the decision, the rejected options, and the review
-   (the council's vote, `reviewed by director`, or "settled by <source>"). Then:
+   (the council's vote, `reviewed by director`, or `settled by <source>`). Then:
    - **Accept, spec PR:** remove `design-wanted` from the issue. For direct work assign a PR owner. For a lane label the spec PR `lane:<x>` and post a
-     `directive`: "land spec PR #<m>: mark it ready, one docs round." Schedule the build issues when it merges.
+     `directive`: `land spec PR #<m>: mark it ready, one docs round.` Schedule the build issues when it merges.
    - **Accept, decision comment:** remove `design-wanted`, then schedule.
    - **Send back:** send the designer what is missing, on its recorded route.
 
@@ -175,10 +176,10 @@ seat for one investigation. Keep its outcome and unresolved decisions in the sta
 1. **Launch** a child seat (`OP|start-seat`): role review, in a worktree of its own, on the route
    `aos-models.py pick security-lead` prints (the seat on its `PICK|` line; `NOTE|` and
    `GAP|` as the runbook says), title from `board.py title security --issue <n>` (everything after the second `|`).
-   Brief: `../pr-security-review/references/reviewer-briefs.md`, "The lead". Record its task id and thread id
+   Brief: [The lead](../../pr-security-review/references/reviewer-briefs.md#the-lead). Record its task id and thread id
    under `security:`.
 2. **Gaps.** The lead sends a `GAP|` line as `needs-owner`: ask the owner when the owner is here
-   (`../pr-protocol/references/models.md`, "Gaps"), and send the lead the answer (`OP|message-seat`).
+   ([Gaps](../../pr-protocol/references/models.md#gaps)), and send the lead the answer (`OP|message-seat`).
 3. **Done.** Its answer arrives as a wake: `SECURITY REVIEW DONE: PR #<m>, …`. Drop its `security:` entry. The
    report PR is a docs PR: label it `lane:<x>` and post a `directive` to land it. Its fix issues wait for you to
    schedule them.

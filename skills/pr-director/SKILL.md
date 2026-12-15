@@ -9,7 +9,7 @@ description: >
 
 ## Start
 
-For progress, handoff or readiness questions, use pr-assistant before any seat action.
+For progress, handoff or readiness questions, use [pr-assistant](../pr-assistant/SKILL.md) before any seat action.
 Continue only for explicit T3 fleet instructions or verified director wakes.
 
 **Announce at start:** "I'm using the pr-director skill."
@@ -20,12 +20,12 @@ Delegate reads, judgement and bounded investigations to subagents.
 
 ### Paths and scripts
 
-Resolve skill paths from this skill's directory. Run commands from the checkout.
+Resolve script paths from this skill's directory. Run commands from the checkout.
 Bare script names refer to `../pr-protocol/scripts/`.
 For board command options, use `board.py <command> --help` as needed.
 
 After binding, run `aos-workspace.sh fleet` to locate the fleet directory.
-Keep `director.md` there. Before writing, read “The state file” in `references/seats.md`.
+Keep `director.md` there. Before writing, read [The state file](references/seats.md#the-state-file).
 
 ### Admission
 
@@ -33,7 +33,7 @@ Keep `director.md` there. Before writing, read “The state file” in `referenc
 2. If a director exists, offer contact or explicit takeover.
    Inspection, missed heartbeats and duplicate requests never authorize takeover.
 3. For takeover, require operator confirmation that the exact execution, monitors and wakes stopped.
-   Continue its seat under lock (install guide, “Restart”). Preserve independent workers.
+   Continue its seat under lock ([Restart](../pr-protocol/references/install.md#set-up-the-seat-hook-optional)). Preserve independent workers.
    Reconcile effects, assignments, holds and reader positions before dispatch.
 
 ### Bind the seat
@@ -54,22 +54,22 @@ Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-director` from `BINDING` f
 
 ## Choose direct or lane work
 
-Follow `../pr-protocol/references/scheduling.md`.
+Follow [Scheduling and launch](../pr-protocol/references/scheduling.md).
 
-- **One queue.** Use “Allocate work” for direct pr-owner threads. Omit lanes, board setup, labels, watch and switch.
+- **One queue.** Use [Allocate work](../pr-protocol/references/scheduling.md#allocate-work) for direct pr-owner threads. Omit lanes, board setup, labels, watch and switch.
 - **Parallel lanes.** Assign coordinators. Keep one board watch.
 - **Mixed.** Keep assignments disjoint. Handle direct wakes separately.
 
-Follow “Landing supervisor” to every authorized offer. Verify settlement and outstanding obligations before closure.
+Follow [Landing supervisor](../pr-protocol/references/scheduling.md#landing-supervisor) to every authorized offer. Verify settlement and outstanding obligations before closure.
 Do not wake for each fix.
 
 **Direct only.** Check controls. Save goal, instructions and assignments in `director.md`.
-Apply Scheduling priorities and Owner message to this private plan.
-On resume, follow “Resume supervision” and check pauses first.
+Apply [Scheduling](#scheduling) priorities and [Owner message](#owner-message) to this private plan.
+On resume, follow [Resume supervision](../pr-protocol/references/scheduling.md#resume-supervision) and check pauses first.
 
 **Direct wake.** Reconcile inbox, journal and assignments. Process queue hints. Await private outcomes.
 
-**Board setup and resume.** Read `references/wake.md`, `references/readers.md` and `references/seats.md`.
+**Board setup and resume.** Read [Wake](references/wake.md), [Readers](references/readers.md) and [Seats](references/seats.md).
 
 ## Which part to run
 
@@ -84,12 +84,12 @@ Check IDs against the runbook. Identify senders with `OP|message-seat` even on u
 
 | Trigger | Action |
 | --- | --- |
-| No state file and no claim from this thread | Setup |
+| No state file and no claim from this thread | [Setup](#setup) |
 | Own claim but no file | Rebuild with verified seat ID. Resume from step 2. |
 | Same thread, no board | Keep signature. Setup from step 3. |
-| Same thread, missing or changed `session:` | Resume |
-| Owner | Owner message |
-| Seat, reader, watch exit, switch or other board event | Wake (`references/wake.md`) |
+| Same thread, missing or changed `session:` | [Resume](#resume) |
+| Owner | [Owner message](#owner-message) |
+| Seat, reader, watch exit, switch or other board event | [Wake](references/wake.md#the-loop) |
 
 Require owner confirmation before adding a relayed request to the Plan.
 
@@ -104,7 +104,7 @@ Use a stable hash of approved instructions and scope. Process `REFERRAL|accepted
 ## Setup
 
 1. Run `board.py show --plan`. If a live director has another `thread=`, tell the owner which thread. Stop.
-   Disable all `Board tick` tasks on your thread (`references/seats.md`, “The dead-man's switch”, step 1).
+   Disable all `Board tick` tasks on your thread ([The dead-man's switch](references/seats.md#the-dead-mans-switch), step 1).
 2. Run `aos-fleet.py check` before replacing state. If paused, use Resume.
    Set `settled-seen:` to today's start, `owner-seen:` to the first owner message position
    and `project:` to this thread's `projectId`.
@@ -129,18 +129,18 @@ Use a stable hash of approved instructions and scope. Process `REFERRAL|accepted
    ```
 
 8. Fill queues per Scheduling. Run `board.py sweep`. Act on its lines per Wake. Ack `MARK`.
-9. Create the dead-man's switch. Arm the watch (`references/seats.md`).
+9. Create the dead-man's switch. Arm [the watch](references/seats.md#the-watch).
 
 ## Owner message
 
 1. On pause, run the pause actions immediately. Otherwise finish setup for this mode.
 2. Quote the message under **Owner instructions** in the current Plan. Record reader changes in `readers:` too.
 3. Act once. Skip any pause already handled.
-   - **Stop.** Follow “Stop” in `references/wake.md`.
+   - **Stop.** Follow [The stop rule](references/wake.md#the-stop-rule).
    - **Pause.** Run `aos-fleet.py pause --fleet "Owner pause"`. Wake receivers.
-     Stop any watch (`OP|background`). Disable the switch. Write the session report (`references/session-report.md`).
+     Stop any watch (`OP|background`). Disable the switch. Write the [session report](references/session-report.md).
    - **Explicit resume.** Verify routes and binding. For boards, run Resume steps 1–7 once.
-     For direct work, apply “Resume lanes” in `references/seats.md` only to the current pause and direct workers.
+     For direct work, apply [Resume lanes](references/seats.md#resume-lanes) only to the current pause and direct workers.
 4. Reply in one short paragraph. Save the message position in `owner-seen:`.
 
 Decide what you can. Record it under **Director decisions**.
@@ -159,12 +159,12 @@ Treat owner comments as rulings only when the owner says so.
 
    Save your session ID in `session:` before continuing.
 5. Follow Owner message once per unquoted instruction. Skip superseded orders. Check protected and legacy pauses.
-   Only on explicit owner resume, lift pauses and wake continuing lanes (`references/seats.md`, “Resume lanes”).
+   Only on explicit owner resume, lift pauses and wake continuing lanes ([Resume lanes](references/seats.md#resume-lanes)).
    If still paused, tell the owner and stop.
 6. If the switch is missing or `Board tick` remains enabled, follow “The dead-man's switch” steps 1–3.
    Enable one switch.
-7. Arm the watch with `--takeover` (`references/seats.md`). Ask a `summary` reader for Settled threads.
-   Run Wake (`references/wake.md`).
+7. Arm [the watch](references/seats.md#the-watch) with `--takeover`. Ask a `summary` reader for Settled threads.
+   Run [Wake](references/wake.md#the-loop).
 
 ## Scheduling
 
@@ -180,12 +180,12 @@ Treat owner comments as rulings only when the owner says so.
    Apply {{AOS_DOC_PR_ISSUES}}, “Batching and PR cuts” and “Superseding issues”. Treat `BATCH|<area>|<issues>` as hints.
    - Batch follow-ups by area, review class ({{AOS_DOC_PR_REVIEW}}, “Review classes”) and priority band.
      Queue each group once. Do not label individual follow-ups `ready`.
-   - Keep higher-priority issues out of lighter batches unless files overlap (`../pr-protocol/SKILL.md`, “The PR plan”).
+   - Keep higher-priority issues out of lighter batches unless files overlap ([The PR plan](../pr-protocol/SKILL.md#the-pr-plan)).
    - At or above the size target or large-wave limit, create a batch issue. Label only that issue.
 5. Keep two or three items per lane. Run `gh issue edit <n> --add-label ready --add-label lane:<x>`.
    On moves, add `--remove-label lane:<old>`.
 6. Order by priority, then issue number. Use a `directive` for exceptions. Wake the assigned coordinator after labeling.
-7. At daily rotation (`references/wake.md`, step 2), ask a `summary` reader for open issues by area (`OPEN|<count>`).
+7. At daily rotation ([Wake](references/wake.md#the-loop), step 2), ask a `summary` reader for open issues by area (`OPEN|<count>`).
    Preserve issues claimed by coordinators or named by open PRs. Close moot issues with the command that proves it.
    Supersede small issues to stay below the policy target. When all children close, close the parent.
    Name each child in a comment ({{AOS_DOC_PR_ISSUES}}, “Parent issues”).
@@ -195,8 +195,8 @@ Treat owner comments as rulings only when the owner says so.
 - On wake, never read whole files. Delegate reads over a few thousand tokens.
 - Before compaction or rotation, wait for all readers and council members. Act on their answers. Save state.
   Designer threads survive both. Keep their IDs.
-- On a large-context notice, save state at wake end. Run `OP|compact` (pr-protocol, “Compaction”).
-  For daily rotation, follow “Rotation” in `references/seats.md` through `OP|compact`.
+- On a large-context notice, save state at wake end. Run `OP|compact` ([Compaction](../pr-protocol/SKILL.md#compaction)).
+  For daily rotation, follow [Rotation](references/seats.md#rotation) through `OP|compact`.
   Keep one session. Never compact another seat.
 
 **Turns**. Batch independent reads in one turn: parallel tool calls, or one call that reads several files
