@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import threading
 
 import codex_adapter as cx
 from confinement import server
@@ -19,23 +20,11 @@ ROUTES = {
     "hydrogen": ("agy", "google", "gemini-4-hydrogen", "high", "1.5.31"),
     "grok": ("grok", "cursor", "grok-4.7", "default", "2.0.5"),
 }
-HOSTS = {"agy": ("daily-cloudcode-pa.googleapis.com", "www.googleapis.com"), "grok": ("api2.cursor.sh",), "claude": ()}
+HOSTS = {"grok": ("api2.cursor.sh",), "claude": ()}
 AUTH = {
-    "agy": ".gemini/antigravity-cli/antigravity-oauth-token",
     "grok": ".grok/auth.json",
     "codex": ".codex/auth.json",
 }
-
-
-def source(cli):
-    root = Path.home()
-    if cli == "agy" and not (root / AUTH[cli]).is_file():
-        # Use a single T3 profile only with explicit selection.
-        if os.getenv("BENCH_AGY_T3") == "1":
-            roots = list((root / ".t3/userdata/providers/antigravity").glob("*/usage-home"))
-            require(len(roots) == 1, "ambiguous Antigravity profile")
-            root = roots[0]
-    return root / AUTH[cli]
 
 
 def credential(cli):
@@ -43,11 +32,15 @@ def credential(cli):
         path = os.environ.get("BENCH_CLAUDE_TOKEN_FILE")
         require(path, "Claude proxy token file required")
         return Path(path)
-    return source(cli)
+    require(cli in AUTH, "unsupported live adapter")
+    return Path.home() / AUTH[cli]
 
 
 def claude_gateway(token, model):
     """Do not expose the local proxy token or its other API paths to the sandbox."""
+
+    lock = threading.Lock()
+    sent = False
 
     class Proxy(http.server.BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -61,9 +54,11 @@ def claude_gateway(token, model):
                 return self.send_error(400)
             body = self.rfile.read(size)
             data = json.loads(body)
-            if data.get("model") != model or data.get("tools") or getattr(self.server, "sent", False):
-                return self.send_error(403)
-            self.server.sent = True
+            nonlocal sent
+            with lock:
+                if data.get("model") != model or data.get("tools") or sent:
+                    return self.send_error(403)
+                sent = True
             headers = {
                 k: self.headers[k] for k in ("Content-Type", "anthropic-version", "anthropic-beta") if k in self.headers
             }
@@ -118,41 +113,26 @@ def prepare(cli, model, effort, home, prompt):
     else:
         dest = home / AUTH[cli]
         dest.parent.mkdir(mode=0o700, parents=True)
-        shutil.copyfile(credential(cli), dest)
+        require(cli == "grok", "unsupported live adapter")
+        session = read(credential(cli))["cursor::session"]
+        dest.write_text(json.dumps({"cursor::session": session}))
         dest.chmod(0o600)
-        if cli == "grok":
-            args = [
-                "--tools",
-                "",
-                "--disable-web-search",
-                "--no-memory",
-                "--no-subagents",
-                "--no-plan",
-                "--permission-mode",
-                "dontAsk",
-                "--max-turns",
-                "1",
-                *common,
-                "streaming-messages-json",
-                "-p",
-                prompt,
-            ]
-        else:
-            args = [
-                "--disable-slash-commands",
-                "--mode",
-                "plan",
-                "--settings",
-                json.dumps({"permissions": {"deny": ["*"]}}),
-                "--effort",
-                effort,
-                *common,
-                "stream-json",
-                "--print-timeout",
-                "85s",
-                "--print",
-                prompt,
-            ]
+        args = [
+            "--tools",
+            "",
+            "--disable-web-search",
+            "--no-memory",
+            "--no-subagents",
+            "--no-plan",
+            "--permission-mode",
+            "dontAsk",
+            "--max-turns",
+            "1",
+            *common,
+            "streaming-messages-json",
+            "-p",
+            prompt,
+        ]
     return dict(argv=[cli, *args], **opts)
 
 
@@ -242,6 +222,14 @@ def timeout(*_):
     raise TimeoutError("decision timed out")
 
 
+def check_version(repo, home, binary, cli, version):
+    home.mkdir()
+    with server(repo, home, binary, argv=[cli, "--version"], offline=True) as child:
+        output = child.communicate(timeout=10)[0].split()
+        require(child.returncode == 0 and version in output, "wrong CLI version")
+    (home.parent / "endpoint").unlink(missing_ok=True)
+
+
 def invoke(name, repo, prompt, seconds):
     cli, _, model, effort, version = ROUTES[name]
     binary = Path(shutil.which(cli)).resolve()
@@ -249,11 +237,7 @@ def invoke(name, repo, prompt, seconds):
     previous = signal.signal(signal.SIGALRM, timeout)
     signal.alarm(seconds)
     try:
-        (repo.parent / "version").mkdir()
-        with server(repo, repo.parent / "version", binary, argv=[cli, "--version"], offline=True) as child:
-            output = child.communicate(timeout=10)[0].split()
-            require(child.returncode == 0 and version in output, "wrong CLI version")
-        (repo.parent / "endpoint").unlink(missing_ok=True)
+        check_version(repo, repo.parent / "version", binary, cli, version)
         if cli == "codex":
             return codex(repo, home, binary, prompt, model, effort)
         with server(repo, home, binary, **prepare(cli, model, effort, home, prompt)) as child:

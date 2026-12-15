@@ -107,30 +107,30 @@ This measures a decision given the evidence. It does not exercise autonomous inb
 tool execution, actual T3 delivery or real locks. It cannot certify #194 or support cost claims.
 No companion is needed. The existing Codex smoke remains separate.
 
-Select any subset. This mode has fixed routes independent of the offline profiles.
+Select any subset of live profiles. This mode has fixed routes independent of the offline profiles.
 
 | Profile | CLI | Requested model | Effort | Route |
 | --- | --- | --- | --- | --- |
 | astra | Codex 0.177.4 | gpt-6.3-astra | high | ChatGPT |
 | opus | Claude Code 2.1.346 | claude-opus-5-5 | medium | Local proxy |
-| hydrogen | agy 1.5.31 | gemini-4-hydrogen | high | Google, experimental |
+| hydrogen | agy 1.5.31 | gemini-4-hydrogen | high | Google, offline only |
 | grok | Grok 2.0.5 | grok-4.7 | default | Cursor, experimental |
 
-Use an existing CLI login. Antigravity can use a single T3 login when explicitly allowed.
-Set `BENCH_AGY_T3=1` for planning and execution to use it when the standalone login is absent.
+Use an existing CLI login. Plan Hydrogen separately with `--inbox --profiles hydrogen`.
+It supports offline replay only. This CLI lacks a verified tool-free, one-turn boundary.
 For Opus set `BENCH_CLAUDE_TOKEN_FILE` to a private token file only for execution. Use this
 route only with a trusted local Claude proxy on loopback port 8317. The host forwards one
 Messages request for the selected model. The CLI sees a dummy token. The returned model is
 what the route reports. There is no independent verification behind a proxy.
 
 ```sh
-benchmarks/bench plan --inbox --profiles astra,opus,hydrogen,grok
-benchmarks/bench run PLAN --profiles astra,opus,hydrogen,grok
+benchmarks/bench plan --inbox --profiles astra,opus,grok
+benchmarks/bench run PLAN --profiles astra,opus,grok
 benchmarks/bench report PLAN
 ```
 
 Present the plan before run. Replace PLAN with its private directory. The same T3 approval
-contract applies. Send `benchmark DIGEST astra,opus,hydrogen,grok` with the full digest and
+contract applies. Send `benchmark DIGEST astra,opus,grok` with the full digest and
 exact selected list. Each profile gets six launches, one per case and revision, sequentially,
 up to 90 seconds apiece. There is no automatic retry. Use a separate plan for another slice.
 An interrupted plan can resume untouched slots with renewed approval before expiry.

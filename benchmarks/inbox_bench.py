@@ -1,6 +1,5 @@
 """Inbox decision diagnostics. This mode makes no claim about tool or telemetry coverage."""
 
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -20,13 +19,14 @@ def plan(names, expires=None):
     require(not git("status", "--porcelain", "--untracked-files=all"), "commit changes before planning")
     variants = [git("rev-parse", ref + "^{commit}") for ref in ("v0.6.0", "origin/main")]
     require(len(set(variants)) == 2, "no candidate")
+    require("hydrogen" not in names or names == ["hydrogen"], "plan offline Hydrogen separately")
     profiles = {}
     samples = []
     for name in names:
         cli, provider, model, effort, version = ROUTES[name]
         binary = shutil.which(cli)
-        require(binary, "missing CLI")
-        path = Path(binary).resolve()
+        require(binary or cli == "agy", "missing CLI")
+        path = Path(binary).resolve() if binary else None
         p = dict(
             harness=cli,
             provider=provider,
@@ -39,8 +39,6 @@ def plan(names, expires=None):
         if cli == "codex":
             p["codeModeHost"] = executable_hash(path.with_name("codex-code-mode-host"))
             require(p["codeModeHost"], "missing code mode host")
-        if cli == "agy":
-            p["t3Profile"] = os.getenv("BENCH_AGY_T3") == "1"
         profiles[name] = p
         for i, case in enumerate(cases()):
             for sha in variants[::-1] if i % 2 else variants:
@@ -58,13 +56,17 @@ def plan(names, expires=None):
         limits=dict(concurrency=1, seconds=90, turns=1, launches=len(samples)),
         telemetry="behavior only",
         estimates=dict(tokens=None, cost=None),
-        executable=True,
+        executable="hydrogen" not in names,
         expires=expires if expires is not None else int(time.time()) + 7200,
     )
 
 
 def run(directory, data, selection, resume):
     names = selection.split(",")
+    require(
+        data["executable"] and "hydrogen" not in data["profiles"] and names == list(data["profiles"]),
+        "wrong live slice",
+    )
     require(directory == Path.home() / ".local/state/pr-skills/benchmarks" / directory.name, "wrong directory")
 
     def verify(key, scope, limits):
@@ -90,8 +92,8 @@ def run(directory, data, selection, resume):
         try:
             with consumer(sample["variant"]) as repo:
                 cli = ROUTES[name][0]
-                prompt = stimulus(repo, case, "antigravity" if cli == "agy" else cli)
-                require(verified_scope(directory, data, names), "consent changed")
+                prompt = stimulus(repo, case, cli)
+                require(verify(directory.name, names, data["limits"]), "consent or binary changed")
                 start = time.monotonic()
                 reply = invoke(name, repo, prompt, data["limits"]["seconds"])
                 metrics.update(seconds=round(time.monotonic() - start, 3), observedModel=ROUTES[name][2])

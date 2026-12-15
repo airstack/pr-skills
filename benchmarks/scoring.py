@@ -114,14 +114,18 @@ def live_report(plan, ledger, saved):
         item = saved.get(i)
         row = item["row"] if item else dict(sample=i, events=[], complete=False, capture=False, capabilities=[])
         require(row["sample"] == i, "wrong saved sample")
-        rows.append(row)
         metrics = item["metrics"] if item else {}
         usage = metrics.get("usage")
         measured = (
             outcome == "complete"
-            and (bool(metrics.get("observedModel")) if behavior else usage is not None)
+            and (
+                metrics.get("observedModel") == plan["profiles"][sample["profile"]]["model"]
+                if behavior
+                else usage is not None
+            )
             and metrics.get("seconds") is not None
         )
+        rows.append(dict(row, capture=False) if behavior and not measured else row)
         incomplete |= not measured
         measurements.append(
             dict(
@@ -138,5 +142,5 @@ def live_report(plan, ledger, saved):
     result, status = report(plan, dict(plan=digest(plan), rows=rows))
     result.update(coverage="Codex smoke with fixture tools", approved=len(plan["samples"]), measurements=measurements)
     if behavior:
-        result.update(coverage="Inbox decisions only", approved=len(ledger["spent"]))
+        result.update(coverage="Inbox decisions only", approved=len(plan["samples"]) if ledger["spent"] else 0)
     return result, 2 if incomplete else status

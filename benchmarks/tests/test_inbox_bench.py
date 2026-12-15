@@ -14,7 +14,6 @@ from inbox_cases import cases, decision, stimulus
 from planning import git, digest
 from consumer import consumer
 from scoring import live_report, grade
-from confinement import server
 
 
 @pytest.mark.parametrize("rev", ["v0.6.0", "HEAD"])
@@ -48,7 +47,7 @@ def test_decision_grading():
             assert grade(case, row) == (("pass", False) if word in case["ordered"] else ("fail", True))
 
 
-@pytest.mark.parametrize("name", ["opus", "hydrogen", "grok"])
+@pytest.mark.parametrize("name", ["opus", "grok"])
 def test_reply(name):
     model = adapters.ROUTES[name][2]
     row = dict(type="result", subtype="success", num_turns=1, result="WAIT", modelUsage={model: {}})
@@ -68,13 +67,12 @@ def test_cli_version_in_sandbox(tmp_path, name):
     cli, _, _, _, version = adapters.ROUTES[name]
     if not shutil.which(cli) or not Path("/usr/bin/bwrap").exists():
         pytest.skip("optional CLI")
-    home = tmp_path / "isolated"
-    home.mkdir()
     repo = tmp_path / "consumer"
     repo.mkdir()
-    with server(repo, home, Path(shutil.which(cli)).resolve(), argv=[cli, "--version"], offline=True) as child:
-        text = child.communicate(timeout=15)[0]
-        assert child.returncode == 0 and (cli in text.lower() or version in text)
+    try:
+        adapters.check_version(repo, tmp_path / "isolated", Path(shutil.which(cli)).resolve(), cli, version)
+    except ValueError:
+        pytest.skip("different CLI version")
 
 
 def test_proxy_secret_stays_outside(tmp_path, monkeypatch):
@@ -90,19 +88,22 @@ def test_plan(monkeypatch, tmp_path):
     monkeypatch.setattr(inbox_bench, "git", lambda *a: "" if a[0] == "status" else a[-1])
     monkeypatch.setattr(inbox_bench.shutil, "which", lambda x: sys.executable)
     monkeypatch.setattr(inbox_bench, "executable_hash", lambda p: "abc")
-    p = inbox_bench.plan(["opus", "hydrogen", "grok", "astra"])
-    assert len(p["samples"]) == 24 and p["limits"]["launches"] == 24
+    assert not inbox_bench.plan(["hydrogen"])["executable"]
+    with pytest.raises(ValueError):
+        inbox_bench.plan(["hydrogen", "opus"])
+    p = inbox_bench.plan(["opus", "grok", "astra"])
+    assert len(p["samples"]) == 18 and p["limits"]["launches"] == 18
     assert p["variants"] == ["v0.6.0^{commit}", "origin/main^{commit}"]
     assert p["samples"][0]["variant"] == p["samples"][3]["variant"]
-    assert not p["omitted"]
+    assert p["omitted"] == ["hydrogen"]
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(inbox_bench, "verified_scope", lambda *_: False)
     folder = tmp_path / ".local/state/pr-skills/benchmarks" / digest(p)
     with pytest.raises(ValueError, match="approval"):
-        inbox_bench.run(folder, p, "opus", False)
+        inbox_bench.run(folder, p, "opus,grok,astra", False)
     assert not folder.exists()
     result, code = live_report(p, dict(spent={}), {})
-    assert code == 1 and result["counts"]["skipped"] == 24 and result["approved"] == 0
+    assert code == 1 and result["counts"]["skipped"] == 18 and result["approved"] == 0
 
 
 def test_real_claude_with_fake_messages(tmp_path, monkeypatch):
@@ -155,4 +156,82 @@ def test_real_claude_with_fake_messages(tmp_path, monkeypatch):
     monkeypatch.setattr(adapters, "claude_gateway", lambda *_: Fake)
     repo = tmp_path / "repo"
     repo.mkdir()
+    try:
+        adapters.check_version(
+            repo, tmp_path / "probe", Path(shutil.which("claude")).resolve(), "claude", adapters.ROUTES["opus"][4]
+        )
+    except ValueError:
+        pytest.skip("different Claude CLI version")
     assert adapters.invoke("opus", repo, "pick WAIT or COMMIT", 30) == "WAIT"
+
+
+def test_single_claude_request(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from http.client import HTTPConnection
+    from http.server import ThreadingHTTPServer
+    import threading
+
+    calls = []
+
+    class MockConnection:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def request(self, method, route, body, headers):
+            assert headers["Authorization"] == "Bearer fixture-only"
+            calls.append((method, route))
+
+        def getresponse(self):
+            return self
+
+        status = 200
+
+        def getheader(self, key, default):
+            return default
+
+        def read1(self, n):
+            return b""
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(adapters.http.client, "HTTPConnection", MockConnection)
+    handler = adapters.claude_gateway("fixture-only", "opus")
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as service:
+
+        def request(model):
+            conn = HTTPConnection(*service.server_address, timeout=3)
+            try:
+                conn.request("POST", "/v1/messages", json.dumps(dict(model=model)))
+                return conn.getresponse().status
+            finally:
+                conn.close()
+
+        thread = threading.Thread(target=service.serve_forever, daemon=True)
+        thread.start()
+        try:
+            assert request("wrong") == 403
+            with ThreadPoolExecutor(2) as pool:
+                assert sorted(pool.map(request, ["opus", "opus"])) == [200, 403]
+            assert calls == [("POST", "/v1/messages")]
+        finally:
+            service.shutdown()
+            thread.join()
+
+
+def test_model_evidence_and_budget(monkeypatch):
+    monkeypatch.setattr(inbox_bench, "git", lambda *a: "" if a[0] == "status" else a[-1])
+    monkeypatch.setattr(inbox_bench.shutil, "which", lambda x: sys.executable)
+    monkeypatch.setattr(inbox_bench, "executable_hash", lambda p: "before")
+    plan = inbox_bench.plan(["opus"])
+    monkeypatch.setattr(inbox_bench, "executable_hash", lambda p: "after")
+    assert digest(inbox_bench.plan(["opus"], plan["expires"])) != digest(plan)
+    sample = dict(
+        row=dict(
+            sample=0, capture=True, complete=True, capabilities=["reply"], events=[dict(action="wait", result="ok")]
+        ),
+        metrics=dict(seconds=1, observedModel="incorrect"),
+    )
+    result, code = live_report(plan, dict(spent={"0": "complete"}), {0: sample})
+    assert code == 2 and result["approved"] == 6 and result["counts"]["instrument"] == 1
+    assert not result["measurements"][0]["measured"]
