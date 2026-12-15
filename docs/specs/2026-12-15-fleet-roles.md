@@ -8,8 +8,8 @@
 
 ## Summary
 
-Keep user conversations independent from running work. One root schedules work and owns
-landing. A lane is an optional scheduling boundary. One PR owner drives implementation
+Keep user conversations independent from running work. One root per assignment schedules work
+and owns landing. A lane is an optional scheduling boundary. One PR owner drives implementation
 and independent review through landing. A routine fix round takes zero scheduler turns.
 Ship the whole role change together with the unreleased activity log and fixes. No
 intermediate consumer upgrade. Keep the trial in #229 separate from production model
@@ -56,19 +56,24 @@ On a subsequent explicit request use fresh authority state, never the status cac
   and rotation. If verification or private routing is unavailable, provide a handoff
   for the owner to deliver in the existing thread. Never grant takeover, resume,
   control removal or an approval by referral. Report sent and accepted separately.
-- With no root, hand one item to work-on-issue. For a queue propose a separate
+- With no covering root, hand one item to work-on-issue. For a queue propose a separate
   director thread on T3, or a standalone coordinator on a capable non-T3 harness.
   Launch only with explicit orchestration authority. Keep the chat available.
-- With a standalone root, route to that root only within its assignment. Otherwise
-  ask for a handoff. With a paused, conflicting, stale or unverifiable root, explain
+- With an existing single-item assignment, route matching work back to it. A
+  standalone queue handles new requests within its mandate. Otherwise ask for
+  a handoff if the request would conflict. With a paused, conflicting, stale or unverifiable root, explain
   the state and stop. Never infer absence from a missing board or a silent receiver.
   A read-only question never prompts a takeover.
 
 The primary checkout's fleet state under the existing fleet lock owns the scheduling
-root and active assignments. Use one root per fleet, including standalone work. A
-separate unrelated checkout using a different authority cannot coordinate this fleet.
+roots and active assignments. Admit either one exclusive scheduler (a director or
+standalone queue coordinator) or concurrent work-on-issue roots with disjoint
+reservations. Reserve the full issue set and known PRs before dispatch. Recheck both
+directions of issue/PR links on adoption, stack expansion and draft binding. Stop on
+overlap or incomplete evidence. A single item cannot grow into an unrelated queue.
+A separate checkout using a different authority cannot coordinate this fleet.
 Registration, claiming a work item and replacement each compare the expected prior
-state under lock. Concurrent starts yield one winner. A deliberate director invocation
+state under lock. Conflicting starts yield one winner. A deliberate director invocation
 with another incumbent offers contact or explicit takeover, never automatic replacement.
 An existing director resumes only its own valid execution. No T3 means no director.
 
@@ -78,7 +83,44 @@ previously issued effects before dispatch. A stale read or lost response never p
 that a remote action did not run. Preserve assignments, controls, pending decisions,
 merge work and reader positions. Re-read current owner instructions and resolve gaps
 before new work. Kill no independent worker just because its supervisor changed.
-Transition from a standalone root to a director requires explicit drain and handoff.
+A director starts only after all standalone assignments drain and hand off.
+Release a reservation only after terminal handoff, reconciliation of pending effects,
+and verified shutdown of dependent writers. A stale root still reserves its work.
+On any harness, an operator may explicitly continue a root by exact seat and expected
+execution after verifying the prior receiver disabled, including jobs and queued
+wakes. Without runtime evidence require operator confirmation of that shutdown.
+Compare and replace the execution under lock, retain the reservation and reconcile
+children before dispatch. Mismatch refuses. Never infer takeover rights from age.
+
+## Durable operations
+
+Use one small intent journal in fleet.json alongside assignments, through the existing
+fleet transaction. Cover externally visible managed workflow effects, not local reads
+or each editor operation. Persist a stable key (logical assignment, action, target,
+head or revision and round), actor execution, preconditions and pending state before
+the call. Reject a conflicting payload for a reused key. A retry reads that entry.
+Revalidate authority and controls, execute outside the lock, then compare and record
+the observed receipt under lock. A stale execution cannot finalize a replacement's
+work. A pending entry after a crash or ambiguous response must be reconciled.
+
+| Effect | Check before recovery or retry |
+|---|---|
+| Thread, task or monitor launch and cancellation | Recorded route, request ID, task state and actual running work |
+| Wake or referral | Current message ID, verified destination and queue or receipt evidence |
+| Draft creation or public post | Branch, base and linked claims, or exact tagged action, actor and revision |
+| Commit, push, update, ready or merge | Worktree and Git ancestry, remote refs, PR state and resulting commit |
+
+Reuse existing IDs and receipts. With proof of success record the result. With proof
+of no effect retry the same key if still authorized. Otherwise freeze that action and
+escalate. Keep pending records and compact completed keys through the assignment's
+lifetime. Retiring a closed assignment must also prevent replay of its old requests.
+This is recovery evidence, not a second activity log. Only local atomic transitions
+such as inbox publication use their own existing transaction and current ID.
+
+Acquire locks in board, fleet, then subordinate database order when needed. Skip
+unused locks, never nest fleet transactions or hold a lock across a network call.
+A timeout or failed read stops an authority write with exit 2. Optional capture
+failure alone remains non-blocking.
 
 ## One launch rule
 
@@ -110,15 +152,22 @@ threads need an explicit outcome path. Link work PRs to their responsible work
 threads. Do not make the last PR settling retire a scheduler, merger or design
 assignment prematurely. Complete required reporting and handoff before settlement.
 
-Use one scheduler implementation for the director's direct queue, lane queues
+Use one shared Python scheduler with a thin CLI for the director's direct queue, lane queues
 and a standalone queue. A director may mix direct work and multiple parallel lanes.
 No coordinator for one ordinary queue under a director. Only the director uses
 board scheduling across lanes. Keep the board optional for direct work. Existing
 lane board directives, ownership, pauses and urgent reports remain authoritative.
 No fake lane for a direct PR. Without T3, support standalone work and one queue
 with the existing harness capabilities. If nested delegation is unavailable, use
-the existing parent relay for a typed launch on behalf of the PR owner, preserving
-logical parent and independent review. If independence cannot be provided, stop
+a typed launch request from the owner to the nearest capable launcher. The owner
+reserves the assignment and supplies its ID and brief. The launcher only starts the
+child and returns the route or result. Preserve logical parent and independent review.
+Count unavoidable transport relays separately. If a delegated owner is lost on
+compaction, stop new effects, reconcile children, journal, forge and holds, fence
+the old execution and continue the same seat from its private handoff. Never resume
+a confirmed dead task. Reattach verified survivors or replace disabled children.
+If T3 cannot sustain delegated ownership even with recovery, stop with a capability
+error rather than silently starting an independent lane worker. If independence cannot be provided, stop
 and name the missing capability. Never self-review to fill a missing reader.
 
 ## PR lifecycle
@@ -128,7 +177,9 @@ source investigation, estimates and nontrivial decomposition to a designer or
 assigned worker. Record the intended scope and policy constraints once. Allocate
 one owner against an existing PR or a reserved issue set. For a new bug, file an
 authorized issue first. The owner opens the draft after scope verification, then
-binds its PR number under lock before assigning a writer. On uncertain creation,
+runs `aos_seats.py bind-pr --pr N` as that owner. This atomic operation checks
+the reserved scope, validated branch and current assignment before assigning a
+writer. Repeating the same binding is safe. Merely tracking a PR cannot bind it. On uncertain creation,
 reconcile the branch, issue links and open PRs first. Do not create a second draft.
 No competing reservation for the same issue or PR. Transfer only after fencing
 the old assignment. Keep one owner for a declared stack, with explicit membership,
@@ -161,6 +212,22 @@ as progress. No extra monitor when an existing monitor covers the same event.
 | Landing conflict, reopen or required refresh | Merger returns the specific head and reason to owner |
 | Landed or explicitly handed off | Owner closes its work, reconciles resources and reports once |
 
+Compute the minimum class and reader roster in code from the complete changed
+file list, issue priority, repository policy and declared review depth. Take the
+strictest applicable requirements. If policy is prose with no unambiguous rule,
+require an authorized classification before proceeding. The owner can add reads
+but cannot waive one. Freeze the plan by policy revision, package and head. On
+changed inputs invalidate it and recompute. Each required pr-reviewer binds a
+distinct scoped identity and writes its own disposition and finding references
+through the review helper before returning. A read model pick alone is not an
+identity. Refuse another reader's slot, author or owner self-approval, stale writes,
+and owner-supplied substitutes. Verify reader independence against the actual
+writer executions including reviewer edits. The owner publishes a derived public
+verdict. The signoff and landing checks both consult the underlying evidence.
+Keep review helpers usable without T3, refuse signoff if the harness cannot
+distinguish the required actors. These checks assume cooperating local processes,
+not isolation from the machine owner.
+
 Retain per-round packages, cold reads, class escalation, reviewer correction rules,
 fresh verification after a reviewer edit, finding ownership and acknowledgments,
 stack scopes, CI reruns, conflict verification and release cleanup. The owner cannot
@@ -182,7 +249,7 @@ itself authorize dispatch or a merge. Existing policy controls who may decide.
 
 ## Root-owned landing
 
-Only the current root assigns a merger and grants a bounded ordered batch or a
+Only the root of that assignment assigns a merger and grants a bounded ordered batch or a
 standing policy to drain eligible work. No per-PR root approval wake within that
 grant. The director launches one independent merger on demand. Other roots delegate
 one. Only one active merger per authority. Keep one shared durable queue under
@@ -190,6 +257,24 @@ the fleet lock. A queue entry identifies owner, PR, exact reviewed head, scope,
 lane if any, dependencies and order. Enqueue by the assigned owner only, once per
 PR and head. Revalidate current owner, permission and evidence before selection.
 Supersede an obsolete head. A disconnected merger cannot authorize a replacement.
+Replace the old lane wait queue. The one ordered queue lives in fleet.json. The
+turn becomes a lease there, keyed by merger seat, execution, generation, authorized
+batch and expiry. Existing turn commands become views or guarded operations on that
+state. No duplicate lane FIFO or independent turn file. Preserve FIFO among eligible
+items with existing main-red priority and dependency exceptions. Batch only within
+one root grant. A standalone merger cannot land another root's work. On release
+notify the root of the next eligible item if ownership changes.
+
+Enqueue and the empty-to-idle transition serialize under the same fleet lock.
+Record one pending wake per destination and queue revision, coalescing later arrivals
+until consumed. An assigned owner can wake the verified idle merger for its grant
+with a queue-changed hint only. If none runs, wake the responsible root once to
+launch it. An active merger rechecks the queue before ending its batch. On empty
+or only blocked work, relinquish the lease and atomically mark the merger stopping.
+New arrivals then target the root. Confirm shutdown before starting another merger.
+For blocked work, re-evaluate on the existing CI, control or owner wake. Reconcile
+undelivered hints on the existing root monitor or next resume. No timer per item.
+A missed hint never loses a queue entry. Test enqueue racing exit and lost wake.
 
 Reuse merge economy, preflight, collision checks, fairness and main-red priority.
 Preflight outside the turn. Adapt the existing exclusive merge turn to cover direct,
@@ -251,6 +336,13 @@ as a substitute for handoff. Actual fleet operations require the operator.
 
 ## Acceptance and sequencing
 
+Offline release gates are mandatory. Use synthetic Git repositories with a primary
+checkout and two linked writers, fake forge, fake T3 launch, queue and source-turn
+reader, and a non-T3 stub. Exercise real installed CLIs and inspect effects. Run
+the #239 rehearsal from v0.7.2 with a paused board, assigned and active receivers,
+outstanding controls, a pending merge and interrupted upgrade. Require strict
+verification after upgrade and rollback. Use a disposable local candidate tag only.
+
 1. Compare v0.7.2 with the installed candidate in disposable fixtures. Check ambiguous
    chat triggers, simultaneous chats, no writes on inspection, verified referral,
    denied impersonation, duplicate starts, director takeover and non-T3 fallback.
@@ -263,14 +355,23 @@ as a substitute for handoff. Actual fleet operations require the operator.
 4. Race two roots, owners and mergers. Test crash after assignment, lost delivery,
    superseded brief, expired turn, pause between preflight and write, unrelated
    lane, main-red bypass refusal and recovery after an uncertain remote result.
-5. In a normal authorized one-fix round, require zero intermediate scheduler relays
-   and no duplicate wake, monitor or write. Compare required reads, turns, results
+5. In a normal authorized one-fix round, require zero intermediate scheduler
+   routing decisions and zero relays with native nesting. On a constrained harness
+   allow only recorded launch and return transport. Require no duplicate wake,
+   monitor or write. Compare required reads, turns, results
    and overall work against the control. Record automatic harness notices separately.
-   Run offline gates and full tests. Live comparisons require separate approval.
+   Count scheduler decisions, explicit sends, launches and returned UTF-8 bytes
+   for the same fixture inputs. Run offline gates and full tests. Prompt discovery,
+   actual model compliance, token savings and real harness behavior remain pending
+   live approval. They are not inferred from fixtures or required for this tag.
 6. Land authority and shared tooling first, then role and runtime changes, then
    installation, upgrade and end-to-end evidence. Keep the release blocked until
    all slices work together. No model downgrade, automatic message suppression,
    new background daemon or live fleet operation follows from spec acceptance.
+
+If an urgent patch is required during development, branch from the latest shipped
+v0.7.x tag, apply and test just the fix there, then carry it forward to main. Never
+release an intermediate main snapshot. Rehearse from the actual predecessor too.
 
 ## Alternatives
 
