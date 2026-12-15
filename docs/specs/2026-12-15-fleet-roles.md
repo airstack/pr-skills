@@ -1,6 +1,6 @@
 # Fleet roles and PR ownership
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #237 (tracking), #179, #104, #141, #167, #176, #177, #229.
 
