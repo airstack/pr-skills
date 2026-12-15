@@ -117,7 +117,8 @@ uses `board.py landing ready` when available again. Never poll per PR.
 3. On completion verify the forge and actual termination. Check the exact task or thread,
    descendants, monitors, outstanding wakes and writes. Without T3 check the harness job
    and returned child ID. No proof means stop and alert the operator. For a lost supervisor
-   another queued root may submit that same proof only for shutdown. Run
+   another queued root may submit that same proof only for shutdown and only
+   when the outgoing root receiver is unavailable. Run
    `board.py landing confirm --generation ID --merger ID --execution ID --receiver-disabled --reconciled`.
    Use `--execution none` only for a verified unstarted launch. Forward a returned `WAKE|`
    once. Never clear an uncertain launch or write by timeout.

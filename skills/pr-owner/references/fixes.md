@@ -40,6 +40,11 @@ park. Preserve unresolved asks across supervisor changes. Never ask advisers rec
 
 ## Landing recovery
 
+- Even while paused the assigned owner or supervising root can use
+  `board.py landing withdraw --pr N --head SHA`. Reconcile a claimed landing
+  before changing that item. Withdrawal leaves dependents blocked. Recheck each
+  dependency and re-enqueue at the same head with the corrected `--after` list.
+  Omit only verified merges or dependencies explicitly removed from scope.
 - A landing red or reopen returns to this owner. Verify the PR and result. Rerun a
   setup failure once. A failing suite goes through a fix round. Keep PRs with
   known-red suites or stale signoff out of the queue.

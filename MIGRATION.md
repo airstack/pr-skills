@@ -5,6 +5,7 @@ line is `auto:` (a migration or the update tool does it) or `manual:` (the repo 
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
 ## v0.8.0
+- manual: for an active fleet, use docs/fleet-cutover.md from the tagged upstream checkout (#239).
 - manual: drain active fleets, pause, preserve handoff and controls, reconcile pending work and
   disable old receivers before upgrading all writers together. Restore fresh seats while paused.
   Verify the director, assignments and merger before explicit resume (#237, #239).

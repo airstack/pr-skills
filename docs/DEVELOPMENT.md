@@ -192,6 +192,9 @@ For v0.6.0, discuss benchmark results with the owner before cutting the release.
 
 ## Release
 
+Before tagging v0.8.0, run `python3 scripts/rehearse-fleet.py` on the committed candidate
+with the v0.7.2 tag available. Record all phases from the [cutover rehearsal](fleet-cutover.md).
+
 1. Record changes as they land under `## vX.Y.Z — unreleased` in [CHANGELOG.md](../CHANGELOG.md)
    and `## vX.Y.Z` in [MIGRATION.md](../MIGRATION.md) (#88). Write for updating agents.
    Use `### Breaking`, `### Interface` or `### Fixed`. Cite each issue. Include new commands,

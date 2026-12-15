@@ -150,8 +150,9 @@ A cold read the human owner asks for after signoff is your round:
 3. Dispatch the Cold read block and continue as a cold-read round.
 
 Only with a land grant and eligible head, record pending cleanup and the final report
-before `board.py landing enqueue --pr N --head SHA`. Add `--after PR` per dependency
-and `--main-red-fix` only for the named fix. Enqueue bottom first. Forward a returned
+before `board.py landing enqueue --pr N --head SHA`. Enqueue dependencies first. Add `--after PR`
+for each queued dependency still unmerged and `--main-red-fix` only for the named fix.
+For changes see `references/fixes.md`, Landing recovery. Forward a returned
 `WAKE|` hint once to the named root or merger. Respect the queue's current generation.
 Never start the merger. Wait for the outcome, verify it and use `references/fixes.md`
 for a reopen. Retain ownership until final cleanup or explicit handoff.
