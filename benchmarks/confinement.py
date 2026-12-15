@@ -80,6 +80,9 @@ def command(repo, home, binary, endpoint, argv=None):
     ]
     for path in ("/usr/lib", "/usr/lib64", "/usr/bin/python3", "/etc/ssl/certs", "/usr/share/ca-certificates"):
         args.extend(["--ro-bind", str(Path(path).resolve()), path])
+    # Only Grok needs a shell to supervise its embedded Node service.
+    if argv and argv[0] == "grok":
+        args.extend(["--ro-bind", "/usr/bin/dash", "/bin/sh"])
     if argv is None:
         args.extend(["--ro-bind", str(binary.with_name("codex-code-mode-host")), "/bin/codex-code-mode-host"])
         argv = ["codex", "app-server", "--stdio", "--strict-config"]

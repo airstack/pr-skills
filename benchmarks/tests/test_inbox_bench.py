@@ -51,10 +51,16 @@ def test_decision_grading():
 def test_reply(name):
     model = adapters.ROUTES[name][2]
     row = dict(type="result", subtype="success", num_turns=1, result="WAIT", modelUsage={model: {}})
-    assert adapters.parse(json.dumps(row), model) == "WAIT"
+    init = dict(type="system",subtype="init",permissionMode="dontAsk",tools=[],mcp_servers=[],model=model)
+    prefix = json.dumps(init)+"\n" if name=="grok" else ""
+    if name=="grok":
+        for change in (dict(tools=["write"]),dict(model="unknown"),dict(mcp_servers=["other"]),dict(permissionMode="default")):
+            with pytest.raises(ValueError):
+                adapters.parse(json.dumps(init|change)+"\n"+json.dumps(row),model)
+    assert adapters.parse(prefix+json.dumps(row), model) == "WAIT"
     for edit in [dict(modelUsage={}), dict(is_error=True), dict(num_turns=2), dict(modelUsage={"other": {}})]:
         with pytest.raises(ValueError):
-            adapters.parse(json.dumps(row | edit), model)
+            adapters.parse(prefix+json.dumps(row | edit), model)
     with pytest.raises(ValueError):
         adapters.parse(
             json.dumps(dict(type="assistant", message=dict(content=[dict(type="tool_use")]))) + "\n" + json.dumps(row),
@@ -235,3 +241,34 @@ def test_model_evidence_and_budget(monkeypatch):
     result, code = live_report(plan, dict(spent={"0": "complete"}), {0: sample})
     assert code == 2 and result["approved"] == 6 and result["counts"]["instrument"] == 1
     assert not result["measurements"][0]["measured"]
+
+
+def test_grok_service_no_tools(tmp_path, monkeypatch):
+    """Run the actual pinned CLI with a fake login. Refuse every network request."""
+    import socketserver
+    if not shutil.which("grok") or not Path("/usr/bin/bwrap").exists() or not Path("/usr/bin/dash").exists():
+        pytest.skip("optional Grok CLI")
+    binary=Path(shutil.which("grok")).resolve()
+    repo=tmp_path/"consumer"
+    repo.mkdir()
+    try:
+        adapters.check_version(repo,tmp_path/"probe",binary,"grok",adapters.ROUTES["grok"][4])
+    except ValueError:
+        pytest.skip("different Grok CLI version")
+    class Deny(socketserver.BaseRequestHandler):
+        def handle(self):
+            self.request.recv(4096)
+            self.request.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
+    monkeypatch.setenv("HOME",str(tmp_path))
+    login=adapters.credential("grok")
+    login.parent.mkdir()
+    fake=dict(key="invalid",auth_mode="oidc",create_time="2026-11-01T00:00:00Z",user_id="test",email=None,
+              coding_data_retention_opt_out=True,refresh_token="fake",expires_at="2099-01-01T00:00:00Z",oidc_issuer="https://cursor.com")
+    login.write_text(json.dumps({"cursor::session":fake}))
+    model=adapters.ROUTES["grok"][2]
+    home=tmp_path/"home"
+    opts=adapters.prepare("grok",model,"default",home,"Return WAIT")
+    with adapters.server(repo,home,binary,handler=Deny,**opts) as child:
+        output=child.communicate(timeout=30)[0]
+        assert child.returncode != 0
+        adapters.check_grok([json.loads(line) for line in output.splitlines()],model)

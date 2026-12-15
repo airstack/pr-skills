@@ -57,7 +57,7 @@ model behavior or release readiness.
 ## Live approval
 
 Present the providers, models, cases, variants, launch limits, expiry and usage estimate.
-In T3, plan one slice per provider if you want to run them separately. Use
+In Codex-hosted T3, plan one slice per provider if you want to run them separately. Use
 `benchmarks/bench choices PLAN [PLAN ...]` to generate a question and answers. Show them
 verbatim in one T3 user-input card. To offer subsets, include the corresponding answers
 from separate calls. The user selects one option. No command or pasted digest is needed.
@@ -135,6 +135,9 @@ Select any subset of live profiles. This mode has fixed routes independent of th
 | opus | Claude Code 2.1.346 | claude-opus-5-5 | medium | Local proxy |
 | hydrogen | agy 1.5.31 | gemini-4-hydrogen | high | Google, offline only |
 | grok | Grok 2.0.5 | grok-4.7 | default | Cursor, experimental |
+
+Grok needs `/usr/bin/dash` for its embedded service supervisor. Only its sandbox gets this
+shell. Its startup record must show zero tools and zero MCP servers.
 
 Use an existing CLI login. Plan Hydrogen separately with `--inbox --profiles hydrogen`.
 It supports offline replay only. This CLI lacks a verified tool-free, one-turn boundary.

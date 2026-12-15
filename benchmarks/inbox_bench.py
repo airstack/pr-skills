@@ -36,6 +36,9 @@ def plan(names, expires=None):
             binary=executable_hash(path),
             routeVerified=False,
         )
+        if cli == "grok":
+            p["supervisorShell"] = executable_hash(Path("/usr/bin/dash"))
+            require(p["supervisorShell"], "missing Grok supervisor shell")
         if cli == "codex":
             p["codeModeHost"] = executable_hash(path.with_name("codex-code-mode-host"))
             require(p["codeModeHost"], "missing code mode host")

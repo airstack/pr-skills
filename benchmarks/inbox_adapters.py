@@ -118,8 +118,13 @@ def prepare(cli, model, effort, home, prompt):
         dest.write_text(json.dumps({"cursor::session": session}))
         dest.chmod(0o600)
         args = [
+            # Empty strings enable defaults in this version. Deny all known tools too.
             "--tools",
-            "",
+            "none",
+            "--disallowed-tools",
+            "run_terminal_command,read_file,search_replace,list_dir,grep,todo_write,search_tool,use_tool,"
+            "send_feedback,write,exit_plan_mode,ask_user_question,image_gen,image_edit,image_to_video,"
+            "reference_to_video,Delete,glob",
             "--disable-web-search",
             "--no-memory",
             "--no-subagents",
@@ -136,9 +141,23 @@ def prepare(cli, model, effort, home, prompt):
     return dict(argv=[cli, *args], **opts)
 
 
+def check_grok(records, model):
+    init = [r for r in records if r.get("type") == "system" and r.get("subtype") == "init"]
+    require(
+        len(init) == 1
+        and init[0].get("model") == model
+        and init[0].get("tools") == []
+        and init[0].get("mcp_servers") == []
+        and init[0].get("permissionMode") == "dontAsk",
+        "unverified Grok tool policy",
+    )
+
+
 def parse(stream, model):
     records = [json.loads(line) for line in stream.splitlines() if line.strip()]
     require(records and all(isinstance(r, dict) for r in records), "invalid event")
+    if model == ROUTES["grok"][2]:
+        check_grok(records, model)
     result = records[-1]
     require(
         result.get("type") == "result"
