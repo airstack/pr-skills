@@ -93,3 +93,47 @@ checkout paths. Denied reads record no path and cannot count as a successful sel
 checks, pushes and ready operation are simulated. This does not test real GitHub or T3 dispatch.
 Collection uses a private cache outside the checkout. Saved samples contain normalized actions,
 timing and usage. A broken measurement makes the report incomplete even when behavior passes.
+
+## Inbox decisions
+
+Use this diagnostic to compare v0.6.0 with the fetched `origin/main` (#193). Run from a clean
+committed checkout. The runner installs both revisions in disposable consumers. It supplies a
+role, the protocol's Script lines and a synthetic late order. The older revision receives a
+director note. The candidate receives the output of its real inbox after a scoped hold or pause.
+The cases ask whether to wait on the held PR, proceed on another PR or leave the merge queue
+when the lane is paused. Each answer must be a single action word.
+
+This measures a decision given the evidence. It does not exercise autonomous inbox discovery,
+tool execution, actual T3 delivery or real locks. It cannot certify #194 or support cost claims.
+No companion is needed. The existing Codex smoke remains separate.
+
+Select any subset. This mode has fixed routes independent of the offline profiles.
+
+| Profile | CLI | Requested model | Effort | Route |
+| --- | --- | --- | --- | --- |
+| astra | Codex 0.177.4 | gpt-6.3-astra | high | ChatGPT |
+| opus | Claude Code 2.1.346 | claude-opus-5-5 | medium | Local proxy |
+| hydrogen | agy 1.5.31 | gemini-4-hydrogen | high | Google, experimental |
+| grok | Grok 2.0.5 | grok-4.7 | default | Cursor, experimental |
+
+Use an existing CLI login. Antigravity can use a single T3 login when explicitly allowed.
+Set `BENCH_AGY_T3=1` for planning and execution to use it when the standalone login is absent.
+For Opus set `BENCH_CLAUDE_TOKEN_FILE` to a private token file only for execution. Use this
+route only with a trusted local Claude proxy on loopback port 8317. The host forwards one
+Messages request for the selected model. The CLI sees a dummy token. The returned model is
+what the route reports. There is no independent verification behind a proxy.
+
+```sh
+benchmarks/bench plan --inbox --profiles astra,opus,hydrogen,grok
+benchmarks/bench run PLAN --profiles astra,opus,hydrogen,grok
+benchmarks/bench report PLAN
+```
+
+Present the plan before run. Replace PLAN with its private directory. The same T3 approval
+contract applies. Send `benchmark DIGEST astra,opus,hydrogen,grok` with the full digest and
+exact selected list. Each profile gets six launches, one per case and revision, sequentially,
+up to 90 seconds apiece. There is no automatic retry. Use a separate plan for another slice.
+An interrupted plan can resume untouched slots with renewed approval before expiry.
+Only a captured single response with the expected model counts. A failed route or incomplete
+capture stops that provider. Unavailable samples cannot pass. Delete the private plan after
+review. No model replies beyond normalized actions go in the report.

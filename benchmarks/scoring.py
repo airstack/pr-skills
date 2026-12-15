@@ -106,6 +106,7 @@ def live_report(plan, ledger, saved):
     """Never turn a spent, unmeasured sample into a success or an untouched slot."""
     rows = []
     measurements = []
+    behavior = plan.get("mode") == "inbox"
     incomplete = False
     for key, outcome in ledger["spent"].items():
         i = int(key)
@@ -116,7 +117,11 @@ def live_report(plan, ledger, saved):
         rows.append(row)
         metrics = item["metrics"] if item else {}
         usage = metrics.get("usage")
-        measured = outcome == "complete" and usage is not None and metrics.get("seconds") is not None
+        measured = (
+            outcome == "complete"
+            and (bool(metrics.get("observedModel")) if behavior else usage is not None)
+            and metrics.get("seconds") is not None
+        )
         incomplete |= not measured
         measurements.append(
             dict(
@@ -132,4 +137,6 @@ def live_report(plan, ledger, saved):
         )
     result, status = report(plan, dict(plan=digest(plan), rows=rows))
     result.update(coverage="Codex smoke with fixture tools", approved=len(plan["samples"]), measurements=measurements)
+    if behavior:
+        result.update(coverage="Inbox decisions only", approved=len(ledger["spent"]))
     return result, 2 if incomplete else status

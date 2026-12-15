@@ -21,6 +21,7 @@ def main():
     create.add_argument("--profiles", default=",".join(DEFAULTS))
     create.add_argument("--compare", nargs=2)
     create.add_argument("--release")
+    create.add_argument("--inbox", action="store_true")
     create.add_argument("--codex-smoke", action="store_true")
     create.add_argument("--suite")
     create.add_argument("--skill")
@@ -45,7 +46,25 @@ def main():
             ["scripts/test.sh", "test-file", "benchmarks/tests", *[tests / f"test_{n}.py" for n in names]], cwd=ROOT
         )
     if args.command == "plan":
-        data = plan(args)
+        if args.inbox:
+            from inbox_bench import plan as inbox_plan
+
+            if any(
+                (
+                    args.config,
+                    args.release,
+                    args.skill,
+                    args.suite,
+                    args.preset,
+                    args.reps is not None,
+                    args.codex_smoke,
+                    args.compare,
+                )
+            ):
+                parser.error("inbox smoke has fixed inputs, use --profiles only")
+            data = inbox_plan(args.profiles.split(","))
+        else:
+            data = plan(args)
         directory = save(data)
         print(
             json.dumps(
@@ -75,7 +94,10 @@ def main():
         if not data["executable"] or "CI" in os.environ:
             print("REFUSED|offline plan or CI", file=sys.stderr)
             return 1
-        from smoke import run
+        if data.get("mode") == "inbox":
+            from inbox_bench import run
+        else:
+            from smoke import run
 
         run(args.directory, data, args.profiles, args.command == "resume")
     ledger = args.directory / "ledger.json"

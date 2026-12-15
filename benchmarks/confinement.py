@@ -1,7 +1,8 @@
-"""Linux Codex isolation. A single CONNECT destination, with no host DNS inside."""
+"""Linux CLI isolation. Fixed CONNECT destinations, with no host DNS inside."""
 
 import contextlib
 import os
+import sys
 from pathlib import Path
 import select
 import signal
@@ -33,10 +34,13 @@ class Inference(socketserver.BaseRequestHandler):
             if not data:
                 return
             header += data
-        if header.split(b"\r\n", 1)[0] != b"CONNECT chatgpt.com:443 HTTP/1.1":
+        destinations = getattr(self.server, "destinations", ("chatgpt.com",))
+        request = header.split(b"\r\n", 1)[0]
+        host = next((d for d in destinations if request == f"CONNECT {d}:443 HTTP/1.1".encode()), None)
+        if not host:
             self.request.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
             return
-        with socket.create_connection(("chatgpt.com", 443), timeout=10) as upstream:
+        with socket.create_connection((host, 443), timeout=10) as upstream:
             self.request.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
             relay(self.request, upstream)
 
@@ -48,7 +52,7 @@ class Bridge(socketserver.BaseRequestHandler):
             relay(self.request, s)
 
 
-def command(repo, home, binary, endpoint):
+def command(repo, home, binary, endpoint, argv=None):
     args = [
         "/usr/bin/bwrap",
         "--unshare-all",
@@ -76,14 +80,14 @@ def command(repo, home, binary, endpoint):
     ]
     for path in ("/usr/lib", "/usr/lib64", "/usr/bin/python3", "/etc/ssl/certs", "/usr/share/ca-certificates"):
         args.extend(["--ro-bind", str(Path(path).resolve()), path])
+    if argv is None:
+        args.extend(["--ro-bind", str(binary.with_name("codex-code-mode-host")), "/bin/codex-code-mode-host"])
+        argv = ["codex", "app-server", "--stdio", "--strict-config"]
     return [
         *args,
         "--ro-bind",
         str(binary),
-        "/bin/codex",
-        "--ro-bind",
-        str(binary.with_name("codex-code-mode-host")),
-        "/bin/codex-code-mode-host",
+        "/bin/" + argv[0],
         "--ro-bind",
         str(Path(__file__).resolve()),
         "/bridge.py",
@@ -102,13 +106,15 @@ def command(repo, home, binary, endpoint):
         "-I",
         "-S",
         "/bridge.py",
+        *argv,
     ]
 
 
 @contextlib.contextmanager
-def server(repo, home, binary, *, offline=False):
+def server(repo, home, binary, *, offline=False, argv=None, destinations=("chatgpt.com",), extra=None, handler=None):
     endpoint = home.parent / "endpoint"
-    with socketserver.ThreadingUnixStreamServer(str(endpoint), Inference) as gateway:
+    with socketserver.ThreadingUnixStreamServer(str(endpoint), handler or Inference) as gateway:
+        gateway.destinations = destinations
         gateway.daemon_threads = True
         if not offline:
             threading.Thread(target=gateway.serve_forever, daemon=True).start()
@@ -120,9 +126,10 @@ def server(repo, home, binary, *, offline=False):
             HTTPS_PROXY="http://127.0.0.1:3119",
             HTTP_PROXY="http://127.0.0.1:3119",
         )
+        env.update(extra or {})
         try:
             with subprocess.Popen(
-                command(repo, home, binary, endpoint),
+                command(repo, home, binary, endpoint, argv),
                 env=env,
                 start_new_session=True,
                 stdin=subprocess.PIPE,
@@ -144,4 +151,4 @@ def server(repo, home, binary, *, offline=False):
 if __name__ == "__main__":
     with socketserver.ThreadingTCPServer(("127.0.0.1", 3119), Bridge) as bridge:
         threading.Thread(target=bridge.serve_forever, daemon=True).start()
-        raise SystemExit(subprocess.call(["/bin/codex", "app-server", "--stdio", "--strict-config"]))
+        raise SystemExit(subprocess.call(["/bin/" + sys.argv[1], *sys.argv[2:]]))
