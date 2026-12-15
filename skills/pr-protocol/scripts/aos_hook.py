@@ -335,6 +335,13 @@ def on_tool(ev: Event, path: Path, cx: Ctx) -> Result:
     try:
         with rec_mod.locked(path, timeout=TOOL_LOCK_S):
             rec = rec_mod.load(path)
+            eid = rec.get("execution")
+            if isinstance(eid, str) and re.fullmatch(r"e-[a-zA-Z0-9-]+", eid):
+                hint = path.with_name(eid + ".pending")
+                if hint.is_file() and rec.get("hintStamp") != hint.stat().st_mtime_ns:
+                    rec["hintStamp"] = hint.stat().st_mtime_ns
+                    rec_mod.save(path, rec)
+                    return Result("INBOX|pending — read aos-message.py inbox")
             cfg = rec.get("readNudge")
             if not isinstance(cfg, dict) or cfg.get("off") is True:
                 return Result()
@@ -347,7 +354,7 @@ def on_tool(ev: Event, path: Path, cx: Ctx) -> Result:
                 rec["lastNudge"] = rec_mod.now_iso()
                 rec["readRun"] = 0
             rec_mod.save(path, rec)
-    except TimeoutError:
+    except (TimeoutError, OSError):
         return Result()
     return Result(str(cfg.get("text") or "")) if due else Result()
 

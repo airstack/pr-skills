@@ -27,7 +27,8 @@ or ranges. Do not read a file again when it has not changed since your last comp
 grep the one line. When a task repeats, use a tool from your runbook's TOOLS list.
 
 **Messages** (#118). Put a standing rule in the launch brief, once. Do not repeat it in each message; repeat it only
-when it changes. Write a handoff line in the same tool call as the action it records (one shell command that runs
+when it changes. Replace a brief in full (`../pr-protocol/references/inbox.md`). No addenda.
+Publish holds before waking seats. Write a handoff line in the same tool call as the action it records (one shell command that runs
 the action and appends the line), or as a parallel call in the same turn. Never in its own turn.
 
 **Scope.** Follow the mode and scope returned by the loader. Its monitor and queue rules override
@@ -198,6 +199,7 @@ Land when the READY set is worth it (2+ PRs, or one aging). Rules: {{AOS_DOC_PR_
 3. Tell the merger to run each `T3|` line and answer a settle-guard stop (`OP|settle`, a merge can settle a
    thread). A `--settle-ok` dispatch comes after your session report, if owed.
 4. Dispatch ONE pr-merger seat with the ordered list (`OP|start-seat`; model from `pick merger`, Stage 1 step 4).
+   Assign the first PR and its issues. Include each later PR's own issue list in the brief (#189).
    Never two. Name each PR whose review owner named a semantic dependency on a just-merged PR; the merger runs those, and any
    PR the merge economy names, with `--bring-forward`. In board mode, every merge dispatch carries `--lane <x>`
    (`references/board-mode.md`); with no lane, the script STOPs while another lane holds the merge turn.

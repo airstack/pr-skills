@@ -4,6 +4,23 @@ What each tag changes, for the agent that updates a target repo. One section per
 `aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
 what the repo must do. The release page of a tag is its section here (docs/DEVELOPMENT.md, "Release").
 
+## v0.7.0 — unreleased
+
+### Breaking
+
+- `aos_seats.py assign` requires `--pr` for implementers, review owners and mergers (#189).
+
+### Interface
+
+- Bound seats use `aos-message.py` for scoped messages, replacements and receipts. The loader
+  includes an inbox page on binding or recovery. Follow MORE separately from protocol PAGE.
+  Claude tool batches may emit an optional INBOX hint (#189).
+- `aos-fleet.py` adds pause/resume, hold/release and check. A blocked write reports
+  `REFUSED|blocked|ID|scope|target|slot`. Exit 1 stops work, 2 signals broken input or state.
+  Assignment and commit accept repeated `--issue`.
+  The landing helper calls `aos_seats.py guard` with
+  `--update-pr` or `--merge-pr` before each forge write to the branch (#189).
+
 ## v0.6.0 — 2026-12-14
 
 ### Breaking

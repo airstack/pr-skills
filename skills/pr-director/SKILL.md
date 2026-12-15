@@ -70,7 +70,8 @@ older than the decision needs (the watch can be silent a long time), run `board.
 1. Run `board.py show --plan`. Director live with a `thread=` that is not your thread id: stop, and
    tell the owner which thread directs the board. Otherwise disable each `Board tick` task bound to this
    thread (`references/seats.md`, "The dead-man's switch", step 1).
-2. Use the BINDING line. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-director` for writes (#168). Write the state file with `settled-seen:` = start of today,
+2. Use the BINDING line. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-director` for writes (#168).
+   Check `aos-fleet.py check` before replacing state. On pause use Resume. Write the state file with `settled-seen:` = start of today,
    `owner-seen:` = the owner's first message position, and `project:` = your thread's `projectId`.
 3. Run `board.py candidates` and count the area labels on CANDIDATE lines. Tell the owner, in one message
    without waiting: the goal (their words); the lanes and their areas (areas that share files share a lane;
@@ -99,13 +100,13 @@ older than the decision needs (the watch can be silent a long time), run `board.
 
 ## Owner message
 
-1. Setup unfinished? Finish it, with this message as the owner's answer.
+1. On pause do the Pause step immediately, before Plan or Setup. Otherwise finish any incomplete Setup.
 2. Quote the message under **Owner instructions** in the Plan text `show --plan` printed (a reader change
    also goes in `readers:`).
-3. Act on it.
+3. Act on it once. Skip a pause already handled.
    - **Stop:** the Stop rule (`references/wake.md`).
-   - **Pause:** write your session report (pr-session-report, with `references/session-report.md`), write
-     `paused: yes`, stop the watch (`OP|background`), disable the dead-man's switch.
+   - **Pause:** run `aos-fleet.py pause --fleet "Owner pause"`, wake receivers (#189), stop the watch
+     (`OP|background`), disable the switch and write your session report (`references/session-report.md`).
    - **Resume work:** verify routing and the binding (Resume steps 1–4). Only on the owner's explicit resume,
      follow Resume steps 5–7 once. Do not start another Resume loop.
 4. Answer in one short paragraph. Set `owner-seen:` to this message's position.
@@ -124,8 +125,8 @@ the owner says so.
    one remains. With `|unverified`: tell the owner, and go on. Then write `session:` = your session id in the
    state file.
 5. Act once on each owner message the Plan does not quote yet (Owner message). Skip superseded orders.
-   If paused, stop and tell the owner unless they explicitly resume now. On that transition write
-   `paused: no` and wake continuing lanes (`references/seats.md`, "Resume lanes").
+   Check protected and legacy pauses. Only on explicit owner resume lift them and wake continuing
+   lanes (`references/seats.md`, "Resume lanes"). If still paused, tell the owner and stop.
 6. Missing switch or a `Board tick` still on? Run "The dead-man's switch" steps 1–3 in `references/seats.md`.
    Enable one switch.
 7. Arm the watch with `--takeover` (`references/seats.md`), ask a `summary` reader for Settled threads

@@ -55,7 +55,10 @@ AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL=pr-director $S/board.py
 
 ## Resume lanes
 
-After owner resume (#166), verify each continuing receiver and its original seat. Leave stood-down lanes parked.
+Check `aos-message.py list --fleet` and legacy `paused: yes` (#189). On current owner resume only,
+verify routing, reconcile the legacy flag to `paused: no` and lift the current fleet pause with
+`aos-fleet.py resume --fleet --id ID --owner-confirmed`. Check again. Preserve narrower stops.
+Verify each continuing receiver and its original seat (#166). Leave stood-down lanes parked.
 Message each coordinator to resume, reconcile the inbox and arm one monitor. Re-brief a stopped lane on the
 same assignment. Check for acknowledgment. Stop on duplicate or ambiguous delivery.
 

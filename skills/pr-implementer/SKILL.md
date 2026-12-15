@@ -26,7 +26,8 @@ when you read them since your last compaction. Scripts: `../pr-protocol/scripts/
 
 1. Use the BINDING line. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-implementer` for writes (#168).
 2. Arm no monitor: a monitor holds your hand-back until it ends.
-3. One PR at a time.
+3. One PR at a time. Ignore stale briefs. Before edits and writes follow pr-protocol SKILL.md,
+   "Script lines" (#189). Report a stale wake in one line.
 
 ## Build
 

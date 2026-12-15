@@ -97,6 +97,9 @@ def main():
         p = sub.add_parser(mode)
         p.add_argument("number", type=int)
         if mode == "commit":
+            from aos_mail_cli import positive
+
+            p.add_argument("--issue", action="append", type=positive, default=[])
             p.add_argument("-m", required=True)
         elif mode == "record":
             p.add_argument("sha")
@@ -129,6 +132,9 @@ def main():
     if a.cmd == "commit":
         if re.search(r"(?im)^\s*AOS-Seat-Session\s*:", a.m) or not re.fullmatch("e-[a-zA-Z0-9-]+", run):
             raise state.Refused("invalid or duplicate trailer")
+        from aos_mail_store import check
+
+        check(("commit",), pr=a.number, issues=a.issue)
         rc = subprocess.call(["git", "commit", "-m", a.m, "--trailer", f"AOS-Seat-Session: {run}"])
         if rc:
             return rc

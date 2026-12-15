@@ -480,3 +480,16 @@ def test_a_relative_path_setting_is_from_the_primary_checkout(copies):
     # #157 review: the hook's cwd is the session's, so a relative path must not resolve there.
     copies["setting"]("s/scripts")
     assert copies["go"]().startswith("RAN=primary|")
+
+
+def test_pending_is_only_a_hint(env):
+    payload = {**seat(env, 10), "tool_calls": []}
+    edit(env, execution="e-test")
+    assert not notice(hook("tool-batch", payload))
+    marker = env["seats"] / "e-test.pending"
+    marker.touch()
+    assert "INBOX|pending" in notice(hook("tool-batch", payload))
+    assert marker.exists() and not notice(hook("tool-batch", payload))
+    marker.touch()
+    assert guarded("tool-batch", payload, "aos_state,aos_inbox,subprocess") == ([], [])
+    assert not sent(env)
