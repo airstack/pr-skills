@@ -44,10 +44,9 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   release. Failed preflight leaves modes unchanged. Otherwise it removes only group and other write bits, prints
   `ADAPTER|repaired|<path>|<old>|<new>` and `DONE|adapter state=<repaired|ok>`, and exits 0. `check`, `merge` and
   `run` never change these modes (#220).
-- The default `AOS_SIGNATURE` is `{AGENT_SHORT} {SKILL} | {MODEL}:{EFFORT} · {MACHINE}`. New field `{AGENT_SHORT}`
-  shows a generated seat ID as `s-` plus its first eight hex characters and other IDs in full. The machine alias
-  has no `@`, so GitHub no longer reads it as a mention. Example footer:
-  `s-f7010160 pr-owner | gpt-6.3-astra:medium · devops1`. `{AGENT_ID}` keeps the full ID. Custom templates,
+- The default `AOS_SIGNATURE` is `– From {SKILL} | {MODEL} on {EFFORT} | {AGENT_SHORT}@{MACHINE}`. New field `{AGENT_SHORT}`
+  shows a generated seat ID as `s-` plus its first eight hex characters and other IDs in full. The alias follows the seat ID without a space. Example footer:
+  `– From pr-owner | gpt-6.3-astra on medium | s-f7010160@devops1`. `{AGENT_ID}` keeps the full ID. Custom templates,
   the empty footer and the signature fences are unchanged. The action tag, state, telemetry and commands keep the
   full ID. No script resolves a seat from the short form (#224).
 

@@ -97,19 +97,19 @@ def test_text_that_looks_like_an_id_is_preserved(tmp_path):
 
 def test_a_gh_hint_on_stderr_is_not_read_as_the_comment_id(tmp_path):
     posted = _run_aos_tag(tmp_path, "Owning this review.\n", hint=True)
-    assert posted.splitlines()[-1] == "<!-- @aos-sig -->s-test pr-owner | opus:high · box1<!-- @aos-sig-end -->"
+    assert posted.splitlines()[-1] == "<!-- @aos-sig -->– From pr-owner | opus on high | s-test@box1<!-- @aos-sig-end -->"
 
 
 FULL = "s-f7010160" + "0123456789abcdef"
 
 
-def test_default_footer_shows_a_short_generated_id_and_no_mention(tmp_path):
+def test_default_footer_shows_a_short_generated_id_and_attached_alias(tmp_path):
     """The footer shows s- plus eight hex characters; the action tag keeps the full ID (#224)."""
     posted = _run_aos_tag(tmp_path, "Owning this review.\n", agent=FULL)
     lines = posted.splitlines()
-    assert lines[-1] == "<!-- @aos-sig -->s-f7010160 pr-owner | opus:high · box1<!-- @aos-sig-end -->"
+    assert lines[-1] == "<!-- @aos-sig -->– From pr-owner | opus on high | s-f7010160@box1<!-- @aos-sig-end -->"
     assert f" agent={FULL} " in posted
-    assert "@box1" not in posted
+    assert " @box1" not in posted
     assert aos_tags.clean(posted).rstrip().endswith("Owning this review.")
 
 

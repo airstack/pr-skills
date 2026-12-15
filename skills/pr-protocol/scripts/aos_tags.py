@@ -11,7 +11,7 @@ import aos_tags_v1
 
 TAG = re.compile(r"^[ \t]*<!-- @aos action=(\S+) ([^\r\n]*?)-->", re.M)
 SIG = re.compile(r"(?:\r?\n)+<!-- @aos-sig -->(?:(?!<!--)[^\r\n])*<!-- @aos-sig-end -->[ \t\r\n]*\Z")
-DEFAULT = "{AGENT_SHORT} {SKILL} | {MODEL}:{EFFORT} · {MACHINE}"
+DEFAULT = "– From {SKILL} | {MODEL} on {EFFORT} | {AGENT_SHORT}@{MACHINE}"
 GENERATED = re.compile(r"s-([0-9a-f]{24})")
 
 

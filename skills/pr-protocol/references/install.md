@@ -218,9 +218,9 @@ Keep machine settings in ignored `.aos-pr-skills/config/pr-skills.local.env`. Se
 AOS_MACHINE_ALIAS and AOS_FLEET_ID to the registered values. The process environment wins over local settings,
 then shared settings. Share an absolute local AOS_DIR between checkouts on this host only. Verify the mount.
 Remote paths and network filesystems are unsupported. Recover missing state from backup.
-Set AOS_SIGNATURE to a single line such as `{AGENT_SHORT} {SKILL} | {MODEL}:{EFFORT} · {MACHINE}`.
-An empty template hides the footer. MACHINE always means the public alias. Do not put `@` before it.
-GitHub reads `@alias` as a user mention.
+Set AOS_SIGNATURE to a single line such as `– From {SKILL} | {MODEL} on {EFFORT} | {AGENT_SHORT}@{MACHINE}`.
+An empty template hides the footer. MACHINE always means the public alias. Attach `@{MACHINE}` to the seat ID.
+A standalone `@alias` can mention a GitHub user.
 AGENT_SHORT shows a generated seat ID as `s-` plus its first eight hex characters, for example `s-f7010160`.
 Other IDs show in full. It is for display only. The action tag, state, telemetry and commands keep the full ID.
 Use AGENT_ID to show the full ID.
@@ -254,7 +254,7 @@ primary checkout's file. List values split on spaces: check and label names must
 | `AOS_VERIFY_CMD` | `--bring-forward` pre-merge verify, called with `<pr> <head>`; not on PATH = every landing refused |
 | `AOS_GATE_RUNNER` | the pre-merge gate runner, relative to the repo root |
 | `AOS_SUITE_STEP_PREFIX` | the CI step-name prefix that means a suite ran |
-| `AOS_SIGNATURE` | optional. Defaults to `{AGENT_SHORT} {SKILL} \| {MODEL}:{EFFORT} · {MACHINE}`, for example `s-f7010160 pr-owner \| gpt-6.3-astra:medium · devops1`. AGENT_ID (the full seat ID), LANE, HARNESS and VERSION are also available. Empty disables the footer. |
+| `AOS_SIGNATURE` | optional. Defaults to `– From {SKILL} \| {MODEL} on {EFFORT} \| {AGENT_SHORT}@{MACHINE}`, for example `– From pr-owner \| gpt-6.3-astra on medium \| s-f7010160@devops1`. AGENT_ID (the full seat ID), LANE, HARNESS and VERSION are also available. Empty disables the footer. |
 | `AOS_BASE_BRANCH` | the branch a new draft PR starts from |
 | `AOS_GENERATED_PATHS`, `AOS_GENERATED_EXCEPT` | optional: generated-file globs (`*` matches `/`) and exceptions. `pr-merge-land.sh` stops a PR touching one when its signoff head lacks the base tip and the base changed a generated path or generator input since that head's merge base. The repo's CI must check its generated files on each push to the base: the narrow rule relies on it. Empty: never stops |
 | `AOS_GENERATED_INPUTS` | optional: generator-input globs (a generator's code, templates, config). A base change to one stops like a generated path. A PR that changes one keeps the strict rule: its signoff head must hold the base tip. Limit: the guard checks only a PR that changes a generated path. A PR that changes only a generator input is not checked. The repo's CI check on each push to the base finds a stale output that such a PR leaves |
