@@ -175,6 +175,10 @@ def broken(data, how):
         data["seats"]["s-aaaaaaaaaaaaaaaaaaaaaaaa"]["fleet"] = "f-other"
     elif how == "shape":
         data["seats"] = ["not", "a", "map"]
+    elif how == "nomode":
+        del data["seats"]["s-aaaaaaaaaaaaaaaaaaaaaaaa"]["mode"]
+    elif how == "status":
+        data["seats"]["s-aaaaaaaaaaaaaaaaaaaaaaaa"]["status"] = None
     elif how == "nofleet":
         del data["seats"]["s-aaaaaaaaaaaaaaaaaaaaaaaa"]["fleet"]
     elif how == "missing":
@@ -192,6 +196,8 @@ def broken(data, how):
         ("shape", "invalid_state"),
         ("missing", "invalid_state"),
         ("nofleet", "invalid_state"),
+        ("nomode", "invalid_state"),
+        ("status", "invalid_state"),
     ],
 )
 def test_status_errors(repo, how, error):
@@ -504,6 +510,36 @@ def test_register_preflight_warnings(repo, tmp_path):
     _, _, err = telemetry(repo, "register", AOS_TELEMETRY_BIN=str(tool), AOS_DIR=str(state(repo)))
     assert "TELEMETRY|warn|register|not_primary" in err
     assert "TELEMETRY|warn|environment only|AOS_DIR" in err
+
+
+@pytest.mark.parametrize("reply", ["[1]", '{"status": "registered", "state": "active"}', "not json"])
+def test_register_rejects_a_broken_reply(repo, tmp_path, reply):
+    put_fleet(repo)
+    with_config(repo)
+    tool = fake_bin(tmp_path, reply)
+    rc, out, err = telemetry(repo, "register", AOS_TELEMETRY_BIN=str(tool))
+    assert (rc, out) == (2, "") and "Traceback" not in err
+    assert err.splitlines()[-1] == "TELEMETRY|warn|register|pr-telemetry unavailable"
+
+
+@pytest.mark.parametrize("adapter_out", ["[1]", '{"api": 1}', "", '{"api": null, "error": "bad_arguments"}'])
+def test_register_survives_a_broken_preflight(repo, tmp_path, adapter_out):
+    with_config(repo)
+    script = repo / ".agents/skills/pr-protocol/scripts/pr-telemetry-fleet.py"
+    script.write_text(f"import sys\nprint({adapter_out!r})\nsys.exit(1)\n")
+    tool = fake_bin(tmp_path, json.dumps(dict(api_version=1, status="registered", state="active", reason=None)))
+    rc, _, err = telemetry(repo, "register", AOS_TELEMETRY_BIN=str(tool), AOS_DIR=str(state(repo)))
+    assert rc == 0 and "Traceback" not in err
+    assert "TELEMETRY|warn|environment only|AOS_DIR" in err  # still compared when the preflight fails
+
+
+def test_register_child_that_closes_stdout_and_hangs(repo, tmp_path):
+    with_config(repo)
+    tool = tmp_path / "hang"
+    tool.write_text("#!/bin/sh\nexec >&-\nexec sleep 30\n")
+    tool.chmod(0o700)
+    rc, _, err = telemetry(repo, "register", AOS_TELEMETRY_BIN=str(tool))
+    assert rc == 2 and "Traceback" not in err and "pr-telemetry unavailable" in err
 
 
 def test_register_timeout(repo, tmp_path):

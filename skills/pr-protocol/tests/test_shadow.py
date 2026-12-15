@@ -86,16 +86,25 @@ def test_confirmed_merge(tmp_path, land):
     assert events(tmp_path)[0]["payload"] == dict(pr=7, head=H1, target="main", sha="d" * 40, method="merge")
 
 
-@pytest.mark.parametrize("exported,written", [("off", False), (None, True), ("yes", False)])
-def test_landing_keeps_the_callers_mode(tmp_path, land, exported, written):
-    """#197: pr-merge-land.sh sources the shared file, which says shadow. An exported value still wins."""
+@pytest.mark.parametrize(
+    "exported,shared_mode,local_mode,written",
+    [("off", "shadow", None, False), (None, "shadow", None, True), ("yes", "shadow", None, False),
+     (None, "off", "shadow", True)],
+)
+def test_landing_keeps_the_callers_mode(tmp_path, land, exported, shared_mode, local_mode, written):
+    """#197: pr-merge-land.sh sources the shared file. An exported value and the local file still win."""
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     shared = tmp_path / "shared.env"
-    shared.write_text(Path(os.environ["AOS_PR_SKILLS_ENV"]).read_text() + 'AOS_TELEMETRY="shadow"\n')
+    shared.write_text(Path(os.environ["AOS_PR_SKILLS_ENV"]).read_text() + f'AOS_TELEMETRY="{shared_mode}"\n')
+    if local_mode:
+        local = tmp_path / ".aos-pr-skills/config/pr-skills.local.env"
+        local.parent.mkdir(parents=True)
+        local.write_text(f'AOS_TELEMETRY="{local_mode}"\n')
     e = dict(AOS_AGENT="s-1", AOS_SKILL="pr-merger", GH_REPO="example/example", AOS_PR_SKILLS_ENV=str(shared))
     if exported is not None:
         e["AOS_TELEMETRY"] = exported
     bind(e, tmp_path)
-    proc, out, _, _ = land(guard_env=e)
+    proc, out, _, _ = land(guard_env=e, cwd=tmp_path)
     assert proc.returncode == 0, out
     assert (tmp_path / "events.sqlite").exists() == written
     if exported == "yes":

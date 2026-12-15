@@ -58,6 +58,13 @@ def text(value):
     return value if isinstance(value, str) and value else None
 
 
+def string(value):
+    """A required string field. Anything else is invalid state."""
+    if not isinstance(value, str):
+        raise TypeError
+    return value
+
+
 def declared(value):
     """`model` and `effort` record `-` when nothing was declared."""
     return None if value == "-" else text(value)
@@ -122,8 +129,8 @@ def seat_v1(seat, runs):
         "id": seat["id"],
         "parent": text(seat.get("parent")),
         "skill": seat["skill"],
-        "mode": seat["mode"] if isinstance(seat.get("mode"), str) else None,
-        "status": seat["status"] if isinstance(seat.get("status"), str) else None,
+        "mode": string(seat["mode"]),
+        "status": string(seat["status"]),
         "lane": text(seat.get("lane")),
         "created": text(seat.get("created")),
         "scope": {k: integer(scope.get(k)) for k in ("pr", "issue", "board")},
