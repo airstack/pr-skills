@@ -1,6 +1,6 @@
 # Operational fleet event log
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #104 (operational log), #179 (Batch 2). Related work includes #174, #141, #105 and #176.
 
@@ -22,13 +22,16 @@ A missing event is never proof that something did not happen.
 
 Use a private `activity.sqlite` beside `fleet.json`, resolved by the same authority library from all
 linked worktrees. Use Python SQLite with bounded lock waits, explicit transactions and durable commits.
-A single writer lock order (fleet, then database) covers identity checks and mutations. Do not add network calls or subprocesses inside these locks. Use short read snapshots. Refuse foreign ownership, links, public
+A single writer lock order (fleet, then database) covers identity checks and mutations. Do not add
+network calls or subprocesses inside these locks. Use short read snapshots. Refuse foreign
+ownership, links, public
 access, corrupt or unknown schema, or a different repository, fleet, epoch or log generation. Bind a
 random generation in both database and fleet metadata. Create a private database before recording
 the binding. An interrupted start, missing bound database or orphan requires explicit recovery.
 Never silently reset it. Document backup and recovery with writers stopped, SQLite backup and
 matching authority. After a rollback, rotate the generation before resuming, invalidate marks and
-export continuations, reconcile readers. On loss, reconcile current work and start a new generation explicitly, with a gap.
+export continuations, reconcile readers. On loss, reconcile current work and start a new generation
+explicitly, with a gap.
 
 Keep `events.sqlite` and its existing shadow contract intact. Its optional observations can be lost,
 its collector owns a separate cursor, and deleting those rows would break replay. JSONL rotation
@@ -40,7 +43,8 @@ Use `aos-activity.py` in pr-protocol/scripts to distinguish it from the shadow w
 `aos_events.py`. Store capture mode and generation in fleet state under its lock. No environment
 or checkout override. Operators explicitly start capture on the primary checkout. Default off
 with no database creation, extra output or mandatory calls. Use rollback journal DELETE,
-synchronous FULL and a bounded SQLite busy timeout (at most one second). Status reports health,
+synchronous FULL and a bounded SQLite busy timeout (at most one second). Status reports fleet
+authority, health,
 mode, generation, retained range, reader lag and last acknowledgment time. Stop preserves
 history and marks a gap on restart. Publish capture and reader instructions through the protocol
 loader including recovery. Upgrade participating writers together. No migration for an existing
@@ -101,6 +105,9 @@ were seats. Record operator actions as administrative metadata without seat attr
 | Expiry, stale replacement, requeue or abandoned provisional pass | Record invalidation on discovery with the observed reason. Never treat discovery time as a release time |
 | Pre-capture turn or missing endpoint | Count as incomplete, exclude from duration samples |
 
+Use distinct invalidation reasons for stale timeout, post-landing grace, untaken pass, dead land
+run and main-red requeue. Keep an unknown reason when evidence is insufficient.
+
 ## Reading and managing the fleet
 
 - A bound director reads fleet facts. A bound coordinator reads its lane, or its own work for
@@ -160,5 +167,6 @@ write path or edits to the telemetry outbox. SQLite can reuse pages without shri
    Exercise readers in one lane after verifying replay and rollback. Stop capture on unexplained gaps,
    duplicate actions, missed decisions or rising handoff latency. Preserve normal delivery.
 4. Leave Airship unchanged until a separate rollout decision. Before changing delivery, compare actual
-   coordinator and director sends per landed PR over a week against the same fleet’s baseline with sample sizes and provider coverage.
+   coordinator and director sends per landed PR over a week against the same fleet’s baseline with
+  sample sizes and provider coverage.
    No watcher, polling changes, model-policy changes or deployment in this implementation.
