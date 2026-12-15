@@ -139,14 +139,14 @@ require current evidence, no open finding or hold and
 `aos_review.py verify --pr N --head SHA` success. Post `action=signoff` with `head=`.
 A signoff alone gives no merge authority.
 
-For `AOS_MERGE_CI_START=manual`, leave CI to a human. Otherwise, when {{AOS_DOC_PR_MERGE}}, "Merge economy", says the PR owner adds it, add it
-right after the signoff tag (`gh pr edit <pr> --add-label ci-signoff`). CI then runs on the signoff head while the
-PR waits. Watch it (`OP|watch-pr`). Use only one monitor.
+Check `AOS_MERGE_CI_START` in `pr-skills.env`. For `manual`, ask a human to start or retry required CI.
+Otherwise add `ci-signoff` just after signoff only if {{AOS_DOC_PR_MERGE}}, "Merge economy", requires it
+(`gh pr edit <pr> --add-label ci-signoff`). Watch CI with one monitor (`OP|watch-pr`).
 - Green: continue to the authorized boundary.
 - A red on a step that ran a suite is a finding: post `action=reopen` naming the failing test, and route a fix
   round.
-- A red that ran no suite (a setup step): `gh run rerun <run> --failed` once.
-With no such rule, never add it ([Labels](../pr-protocol/SKILL.md#labels)).
+- If setup fails before a suite runs, retry once with `gh run rerun <run> --failed` only for automatic CI.
+See [Labels](../pr-protocol/SKILL.md#labels).
 
 A cold read the human owner asks for after signoff is your round:
 1. Post `action=reopen` with the reason.

@@ -151,7 +151,8 @@ When it says "None: skip this step.", skip this section.
 6. There, in the foreground, run the checks Versions names, then the full suite ({{AOS_DOC_TESTING}}, "Full
    suite and merge gates", and "Running a suite"), unless Versions says step 7's labeled run stands in. Quote each
    `RESULT:` line.
-7. Label the run on this push's head:
+7. For `AOS_MERGE_CI_START=manual`, request a human run and record the pending check in step 8.
+   Otherwise label the run on this push's head:
    1. `gh pr view <pr> --json headRefOid -q .headRefOid`.
    2. `gh run list --branch <branch> --json databaseId,headSha,status,conclusion -L 5`. No row on that head yet:
       wait and re-run both.

@@ -29,7 +29,7 @@
 #   Steps 1, 1b, GitHub's conflict read and the generated-file guard, with no
 #   turn, no write, no post and no handoff line. It prints
 #   `PREFLIGHT|<pr>|ok|route=<as-is|bring-forward>[|why=<why>]` (exit 0),
-#   `PREFLIGHT|<pr>|stop|<ready|conflict|generated>|<why>` (exit 1) or
+#   `PREFLIGHT|<pr>|stop|<ready|conflict|generated|ci>|<why>` (exit 1) or
 #   `PREFLIGHT|<pr>|instrument|<why>` (exit 2), then the RESULT line
 #   (`RESULT: OK` on exit 0).
 #

@@ -476,3 +476,17 @@ def test_manual_ci_and_caller_override(land, tmp_path, monkeypatch):
             assert "AOS_MERGE_ASIS_CI=no source=caller" in out
     proc, out, calls, _ = land(as_is=True, status=AS_IS, guard_env={"AOS_MERGE_ASIS_CI":"typo"})
     assert proc.returncode == 2 and not _writes(calls), out
+
+
+def test_caller_can_require_ci_and_unknown_start_mode_stops(land, tmp_path, monkeypatch):
+    cfg = tmp_path / "optional.env"
+    cfg.write_text(Path(os.environ["AOS_PR_SKILLS_ENV"]).read_text() + 'AOS_MERGE_ASIS_CI="no"\n')
+    monkeypatch.setenv("AOS_PR_SKILLS_ENV", str(cfg))
+    proc, out, calls, _ = land("--preflight", as_is=True, status=AS_IS, files=["file.py"],
+                               guard_env={"AOS_MERGE_ASIS_CI":"yes"})
+    assert proc.returncode == 0 and "route=bring-forward" in out, out
+    assert "AOS_MERGE_ASIS_CI=yes source=caller" in out
+    with cfg.open("a") as f:
+        f.write('AOS_MERGE_CI_START="manul"\n')
+    proc, out, calls, _ = land(as_is=False, status=AS_IS)
+    assert proc.returncode == 2 and "AOS_MERGE_CI_START" in out and not _writes(calls), out
