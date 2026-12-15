@@ -35,7 +35,7 @@ Start as a seat (`OP|start-seat`), in its own worktree:
     [WORKERS] workers ({{AOS_DOC_TESTING}}, "Running a suite"), in the
     foreground, and no whole suite beyond what "Test economy" in that file
     allows. On the final head, run the PR body's `Test plan:` line
-    ([The PR plan](../pr-protocol/SKILL.md#the-pr-plan)). Start no subagent that inherits this brief or
+    (pr-protocol, "The PR plan"). Start no subagent that inherits this brief or
     your context; research only with a read-only one.
 
     [CONTEXT: where this fits, dependencies — 2-3 lines max]

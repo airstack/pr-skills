@@ -10,6 +10,9 @@ disable-model-invocation: true
 
 # PR protocol
 
+Contents: [Operations](#operations) · [Roles](#roles) · [Script lines](#script-lines) · [Compaction](#compaction) ·
+[PR plan](#the-pr-plan) · [Actions](#actions) · [Merge rules](#rules-that-stop-a-merge) · [Handoff](#handoff).
+
 Load your reads and runbook with `scripts/aos-read-protocol.py <your role skill>`.
 
 ## Operations
@@ -80,8 +83,7 @@ Without a role skill, name the first policy doc on line one ({{AOS_DOC_TESTING}}
 
 ## Script lines
 
-- Never start a command with `sleep` (`sleep 60; gh pr checks`): the harness can block it, and each failed wait costs
-  a turn at full context. To wait for a condition, loop on the check: `until <check>; do sleep 5; done`.
+- Never start a command with `sleep`. Check first with `until <check>; do sleep 5; done`.
 - **Identity**. The loader's BINDING line gives your seat, execution, skill, lane, parent and mode.
   Export `AOS_AGENT=<seat>`, `AOS_EXECUTION=<execution>` and `AOS_SKILL=<skill>` together for every write
   and every board call. Read-only lookup without a seat requires a unique binding. Never copy a parent's exports.
