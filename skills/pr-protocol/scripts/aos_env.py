@@ -57,12 +57,30 @@ def primary_root(here: Path) -> Path | None:
         return root
     shared = (gitdir / common.read_text(encoding="utf-8").strip()).resolve()
     marker = shared / "pr-skills-primary"
-    if shared.name == ".git" and not (marker.exists() or marker.is_symlink()):
+    if not (marker.exists() or marker.is_symlink()) and (shared.name == ".git" or _bare(shared)):
         return shared.parent
     try:
         return _recorded_primary(marker)
     except (OSError, ValueError, RuntimeError) as exc:
         raise ValueError(f"Missing or invalid {marker}. Record the primary checkout per the install guide.") from exc
+
+
+def _bare(shared: Path) -> bool:
+    """Git writes core.bare in a bare clone's own config. The seat hook cannot spawn Git."""
+    import configparser
+
+    cfg = configparser.ConfigParser(
+        interpolation=None, strict=False, allow_no_value=True, inline_comment_prefixes=("#", ";")
+    )
+    try:
+        cfg.read(shared / "config", encoding="utf-8")
+        for section in cfg.sections():
+            if section.lower() == "core" and cfg.has_option(section, "bare"):
+                value = cfg.get(section, "bare")
+                return value is None or value.strip('"').lower() in ("1", "true", "yes", "on")
+    except (configparser.Error, ValueError):
+        pass
+    return False
 
 
 def _recorded_primary(marker: Path) -> Path:

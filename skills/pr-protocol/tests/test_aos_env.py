@@ -260,3 +260,46 @@ echo '{"api_version":1,"status":"registered","state":"active"}'
     p = subprocess.run(cmd, cwd=wt, text=True, capture_output=True)
     assert p.returncode == 0, p.stderr
     assert (wt / "args").read_text().splitlines() == ["register", "--config", str(conf)]
+
+
+@pytest.mark.parametrize("name", ["project.git", ".bare"])
+def test_linked_bare_worktree_keeps_shared_parent(repo, tmp_path, name):
+    main, _ = repo
+    base = tmp_path / "workspace"
+    base.mkdir()
+    common = base / name
+    git("clone", "-q", "--bare", str(main), str(common), cwd=tmp_path)
+    if name == ".bare":
+        put(base / ".git", "gitdir: .bare\n")
+    wt = base / "linked"
+    git("worktree", "add", "-q", "--detach", str(wt), cwd=common)
+    put(base / ENV, 'AOS_DIR="state"\n')
+    assert aos_env.primary_root(wt) == base.resolve()
+    assert aos_env.aos_dir(wt) == base.resolve() / "state"
+    assert sh_aos_dir(wt, "") == str(base.resolve() / "state")
+    assert run_env(wt, "aos_telemetry_mode").stdout == "off\n"
+
+
+def test_symlink_to_shared_git_dir_uses_physical_name(separate):
+    main, wt, marker = separate
+    alias = main.parent / ".git"
+    alias.symlink_to(marker.parent, target_is_directory=True)
+    gitdir = Path((wt / ".git").read_text().strip().removeprefix("gitdir: "))
+    (gitdir / "commondir").write_text(f"{alias}\n")
+    with pytest.raises(ValueError, match="pr-skills-primary"):
+        aos_env.primary_root(wt)
+    assert run_env(wt, "aos_primary_root .").returncode == 2
+    marker.write_text(f"{main}\n")
+    assert aos_env.primary_root(wt) == main
+    assert run_env(wt, "aos_primary_root .").stdout == f"{main}\n"
+
+
+@pytest.mark.parametrize("script,command,prefix", [
+    ("aos_seatrec.py", "stale-trees", "SKILLS|error|"),
+    ("aos_seats.py", "inventory", "INSTRUMENT|"),
+])
+def test_bad_primary_record_reports_a_cli_error(separate, script, command, prefix):
+    _, wt, _ = separate
+    p = subprocess.run([sys.executable, str(SCRIPTS / script), command], cwd=wt, capture_output=True, text=True)
+    assert p.returncode == 2 and p.stdout.startswith(prefix) and "pr-skills-primary" in p.stdout, p
+    assert "Traceback" not in p.stderr

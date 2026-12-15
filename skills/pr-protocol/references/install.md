@@ -35,7 +35,11 @@ Every pr-skills file in the target repo sits under one directory (#86):
 
 ### Separate Git directories
 
-Only for `git clone` or `git init` with `--separate-git-dir`. Git gives linked worktrees no path back
+Skip this step for ordinary and bare clones. Bare repositories (`core.bare=true` in the shared
+Git config) have no primary checkout. Their linked worktrees keep using the parent of the Git
+directory for shared files.
+
+For `git clone` or `git init` with `--separate-git-dir`, Git gives linked worktrees no path back
 to the primary checkout. Before using them, run this once **in the trusted primary checkout**.
 Repeat after moving it. The file stays local to this clone.
 

@@ -357,7 +357,7 @@ def main(argv: list[str]) -> int:
         try:
             for line in stale_trees(Path(argv[1]) if len(argv) == 2 else Path.cwd()):
                 print(line)
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             print(f"SKILLS|error|{type(exc).__name__}: {exc}")
             return 2
         return 0

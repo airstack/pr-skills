@@ -67,7 +67,10 @@ aos_primary_root() {
   marker="$common/pr-skills-primary"
   if [ "$gd" = "$common" ]; then
     printf '%s\n' "$top"
-  elif [[ "$common" = */.git ]] && [ ! -e "$marker" ] && [ ! -L "$marker" ]; then
+  # A bare repository has no primary. Keep using its parent for shared files.
+  elif [ ! -e "$marker" ] && [ ! -L "$marker" ] && {
+    [[ "$common" = */.git ]] || [ "$(git config --file "$common/config" --bool core.bare 2>/dev/null)" = true ]
+  }; then
     printf '%s\n' "${common%/*}"
   # Read through EOF, rejecting NUL and allowing just one optional final newline.
   elif [ -f "$marker" ] && [ ! -L "$marker" ] \
