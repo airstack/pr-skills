@@ -83,7 +83,10 @@ def run(argv, timeout, cap=262144, env=None, cwd=None):
                     raise TimeoutError
             else:
                 raise TimeoutError
-            rc = proc.wait(timeout=max(0, stop - time.monotonic()))
+            try:
+                rc = proc.wait(timeout=max(0, stop - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                raise TimeoutError from None
         finally:
             if proc.poll() is None:
                 proc.kill()
@@ -130,19 +133,16 @@ def preflight(primary):
             cwd=primary,
         )
         status = json.loads(out)
-    except (OSError, ValueError, TimeoutError):
+        if rc:
+            warn("warn", "register", status.get("error") or "adapter failed")
+        elif status["fleet"] is None:
+            warn("warn", "register", "no_fleet")
+        elif status["machine"] is None:
+            warn("warn", "register", "alias_unset")
+        elif status["machine"] != status["fleet"]["primary"]:
+            warn("warn", "register", "not_primary")
+    except (OSError, ValueError, TimeoutError, AttributeError, KeyError, TypeError, subprocess.SubprocessError):
         warn("warn", "register", "adapter failed")
-        return
-    if rc:
-        warn("warn", "register", status.get("error", "adapter failed"))
-        return
-    fleet = status["fleet"]
-    if fleet is None:
-        warn("warn", "register", "no_fleet")
-    elif status["machine"] is None:
-        warn("warn", "register", "alias_unset")
-    elif status["machine"] != fleet["primary"]:
-        warn("warn", "register", "not_primary")
     files = aos_env.config(primary)
     for key in FILE_ONLY:
         if os.environ.get(key) and files.get(key) != os.environ[key]:
@@ -160,18 +160,25 @@ def register(here=None, quiet_off=False):
         return 1
     try:
         conf = config_path(here)
+    except Unavailable as exc:
+        warn("warn", "register", exc)
+        return 1
+    if not conf.is_file():
+        name = aos_env.setting(here, "AOS_TELEMETRY_BIN", "pr-telemetry")
+        warn("warn", "missing config", f"run {name} init --repo {conf.parents[2]}")
+        return 1
+    try:
         bin_ = binary(here)
     except Unavailable as exc:
         warn("warn", "register", exc)
         return 2
-    if not conf.is_file():
-        warn("warn", "missing config", f"run {bin_} init --repo {conf.parents[2]}")
-        return 1
     preflight(conf.parents[2])
     try:
         rc, out = run([bin_, "register", "--config", str(conf)], 10)
         data = json.loads(out)
-    except (OSError, ValueError, TimeoutError):
+        if not isinstance(data, dict) or data.get("api_version") != 1:
+            raise ValueError
+    except (OSError, ValueError, TimeoutError, subprocess.SubprocessError):
         warn("warn", "register", "pr-telemetry unavailable")
         return 2
     if rc == 0 and data.get("status") in ("registered", "unchanged"):

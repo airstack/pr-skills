@@ -826,7 +826,9 @@ def plan(root: Path, up: Upstream, lock_path: Path, tag: str | None, steps) -> t
 def register_telemetry(root: Path) -> None:
     """Best effort, last (#197): the freshly installed aos_telemetry.py records the repository with pr-telemetry.
     Its lines go to stderr. A failure never changes this command's exit code or stdout."""
-    script = Path(__file__).resolve().with_name("aos_telemetry.py")
+    script = root / SCRIPTS_REL / "aos_telemetry.py"  # the installed copy, not this tag clone's
+    if not script.is_file():
+        return
     try:
         subprocess.run(
             [sys.executable, str(script), "register", "--if-enabled"],

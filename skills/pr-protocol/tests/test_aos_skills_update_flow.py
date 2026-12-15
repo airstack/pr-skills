@@ -206,6 +206,21 @@ def test_run_runs_each_step_in_order_and_ends_ok(repo):
     assert "tag v0.2.0\n" in (repo / LOCK).read_text()
 
 
+def test_run_keeps_its_result_when_telemetry_registration_fails(repo, tmp_path):
+    """#197: registration runs last, best effort. Its lines go to stderr; stdout and the exit code stay."""
+    write(repo, ".aos-pr-skills/config/pr-skills.local.env", 'AOS_TELEMETRY="shadow"\n')
+    write(repo, ".aos-pr-skills/config/pr-telemetry.json", "{}\n")
+    # The fixture tags do not ship the telemetry client. A file a repo adds under the skills is its own.
+    write(repo, f"{SCRIPTS_REL}/aos_telemetry.py", (PROTOCOL / "scripts" / "aos_telemetry.py").read_text())
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "telemetry")
+    env = {"AOS_PR_SKILLS_ENV": "", "AOS_TELEMETRY_BIN": str(tmp_path / "missing" / "pr-telemetry")}
+    p = tool(repo, "run", env=env)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert steps(p)[-1] == "RESULT|ok" and "TELEMETRY|" not in p.stdout
+    assert "TELEMETRY|warn|register|pr-telemetry unavailable" in p.stderr
+
+
 def test_a_fresh_install_runs(up, tmp_path):
     fresh = tmp_path / "fresh"
     fresh.mkdir()

@@ -19,6 +19,7 @@ sys.dont_write_bytecode = True
 
 import argparse  # noqa: E402
 import json  # noqa: E402
+import math  # noqa: E402
 import os  # noqa: E402
 from pathlib import Path  # noqa: E402
 
@@ -43,13 +44,23 @@ def dump(obj):
 
 
 def iso_ts(value):
-    from datetime import datetime
+    """Unix seconds, or None when the value does not parse. A naive time is UTC."""
+    from datetime import datetime, timezone
 
-    return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    try:
+        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)).timestamp()
 
 
 def text(value):
-    return value if isinstance(value, str) and value and value != "-" else None
+    return value if isinstance(value, str) and value else None
+
+
+def declared(value):
+    """`model` and `effort` record `-` when nothing was declared."""
+    return None if value == "-" else text(value)
 
 
 def integer(value):
@@ -70,7 +81,8 @@ def worktrees(primary):
     found = []
     for entry in sorted((gitdir / "worktrees").glob("*/gitdir")):
         try:
-            root = Path(entry.read_text(encoding="utf-8").strip()).parent
+            # Relative when Git writes worktree.useRelativePaths; relative to the entry's own directory.
+            root = (entry.parent / entry.read_text(encoding="utf-8").strip()).resolve().parent
         except OSError:
             continue
         if root.is_dir() and root != primary:
@@ -83,8 +95,8 @@ def execution_v1(run):
         "id": run["id"],
         "alias": text(run.get("alias")),
         "harness": text(run.get("harness")),
-        "model": text(run.get("model")),
-        "effort": text(run.get("effort")),
+        "model": declared(run.get("model")),
+        "effort": declared(run.get("effort")),
         "skills_version": text(run.get("version")),
         "repository": text(run.get("repository")),
         "worktree": text(run.get("worktree")),
@@ -110,8 +122,8 @@ def seat_v1(seat, runs):
         "id": seat["id"],
         "parent": text(seat.get("parent")),
         "skill": seat["skill"],
-        "mode": text(seat.get("mode")),
-        "status": text(seat.get("status")),
+        "mode": seat["mode"] if isinstance(seat.get("mode"), str) else None,
+        "status": seat["status"] if isinstance(seat.get("status"), str) else None,
         "lane": text(seat.get("lane")),
         "created": text(seat.get("created")),
         "scope": {k: integer(scope.get(k)) for k in ("pr", "issue", "board")},
@@ -152,21 +164,29 @@ def status_v1(args, aos_env, aos_state):
     fleet, epoch = data.get("fleet"), data.get("epoch")
     if not (isinstance(fleet, str) and fleet and type(epoch) is int and epoch >= 1):
         raise Stop(2, "invalid_state")
-    result["fleet"] = {"id": fleet, "repository": data["repository"], "primary": data["primary"], "epoch": epoch}
-    for key, seat in data.get("seats", {}).items():
-        # A seat record without a fleet field belongs to its file's fleet, as pr-telemetry has always read it.
-        if seat.get("id") != key or seat.get("fleet", fleet) != fleet:
-            raise Stop(2, "invalid_state")
+    try:
+        result["fleet"] = {"id": fleet, "repository": data["repository"], "primary": data["primary"], "epoch": epoch}
+        result["seats"] = seats_v1(data["seats"], fleet, args.ended_after)
+    except (KeyError, TypeError, AttributeError):
+        raise Stop(2, "invalid_state") from None
+    return result
+
+
+def seats_v1(seats, fleet, ended_after):
+    out = []
+    for key, seat in seats.items():
+        if seat["id"] != key or seat.get("fleet") != fleet:
+            raise TypeError
         runs = []
         for run in seat.get("executions") or []:
-            if args.ended_after is not None and text(run.get("ended")):
-                if iso_ts(run["ended"]) < args.ended_after:
-                    continue
+            ended = iso_ts(run["ended"]) if text(run.get("ended")) else None
+            if ended_after is not None and ended is not None and ended < ended_after:
+                continue
             runs.append(execution_v1(run))
-        if args.ended_after is not None and not runs and seat.get("status") not in ("assigned", "active"):
+        if ended_after is not None and not runs and seat.get("status") not in ("assigned", "active"):
             continue
-        result["seats"].append(seat_v1(seat, runs))
-    return result
+        out.append(seat_v1(seat, runs))
+    return out
 
 
 def events_v1(args, aos_env, aos_state):
@@ -175,6 +195,8 @@ def events_v1(args, aos_env, aos_state):
 
     file = aos_state.path().with_name("events.sqlite")
     result = {"api": 1, "outbox": file.is_file(), "anchor": None, "events": [], "has_more": False}
+    if args.after:
+        result["anchor"] = {"seq": args.after, "id": None}
     if not result["outbox"]:
         return result
     try:
@@ -184,7 +206,7 @@ def events_v1(args, aos_env, aos_state):
             try:
                 if args.after:
                     row = db.execute("SELECT id FROM events WHERE seq=?", (args.after,)).fetchone()
-                    result["anchor"] = {"seq": args.after, "id": row[0] if row else None}
+                    result["anchor"]["id"] = row[0] if row else None
                 rows = db.execute(
                     "SELECT seq,id,body FROM events WHERE seq>? ORDER BY seq LIMIT ?", (args.after, args.limit + 1)
                 ).fetchall()
@@ -194,20 +216,21 @@ def events_v1(args, aos_env, aos_state):
                 rows = []
     except sqlite3.Error:
         raise Stop(2, "state_unreadable") from None
-    # The budget covers the whole stdout: the envelope, every row and the newline.
-    size = len(dump(result)) + 1
-    for n, (seq, ident, body) in enumerate(rows):
-        if n == args.limit:
-            result["has_more"] = True
-            break
-        add = len(dump({"seq": seq, "id": ident, "body": body})) + (1 if n else 0)
-        if size + add > args.max_bytes:
+    # The budget covers the whole stdout: the envelope, every row and the newline. A page of k rows says
+    # has_more exactly when a row follows it, so each candidate is measured with its own flag.
+    envelope = {flag: len(dump(dict(result, has_more=flag))) + 1 for flag in (True, False)}
+    page, size = [], 0
+    for n, (seq, ident, body) in enumerate(rows[: args.limit]):
+        row = {"seq": seq, "id": ident, "body": body}
+        grown = size + len(dump(row)) + (1 if n else 0)
+        if envelope[n + 1 < len(rows)] + grown > args.max_bytes:
             if n == 0:
                 raise Stop(2, "row_too_large", seq=seq)
-            result["has_more"] = True
             break
-        size += add
-        result["events"].append({"seq": seq, "id": ident, "body": body})
+        page.append(row)
+        size = grown
+    result["events"] = page
+    result["has_more"] = len(page) < len(rows)
     return result
 
 
@@ -218,12 +241,12 @@ VERSIONS = {1: {"status": status_v1, "events": events_v1}}
 
 
 def parse(argv):
-    ap = Parser(prog="pr-telemetry-fleet.py", add_help=False)
+    ap = Parser(prog="pr-telemetry-fleet.py", add_help=False, allow_abbrev=False)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    status = sub.add_parser("status", add_help=False)
+    status = sub.add_parser("status", add_help=False, allow_abbrev=False)
     status.add_argument("--api", type=int, required=True)
     status.add_argument("--ended-after", type=float)
-    events = sub.add_parser("events", add_help=False)
+    events = sub.add_parser("events", add_help=False, allow_abbrev=False)
     events.add_argument("--api", type=int, required=True)
     events.add_argument("--after", type=int, required=True)
     events.add_argument("--limit", type=int, required=True)
@@ -232,6 +255,8 @@ def parse(argv):
         parser.error = ap.error
     a = ap.parse_args(argv)
     if a.cmd == "events" and (a.after < 0 or not 1 <= a.limit <= MAX_LIMIT or a.max_bytes < 1):
+        raise Stop(1, "bad_arguments")
+    if a.cmd == "status" and a.ended_after is not None and not math.isfinite(a.ended_after):
         raise Stop(1, "bad_arguments")
     return a
 

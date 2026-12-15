@@ -86,6 +86,22 @@ def test_confirmed_merge(tmp_path, land):
     assert events(tmp_path)[0]["payload"] == dict(pr=7, head=H1, target="main", sha="d" * 40, method="merge")
 
 
+@pytest.mark.parametrize("exported,written", [("off", False), (None, True), ("yes", False)])
+def test_landing_keeps_the_callers_mode(tmp_path, land, exported, written):
+    """#197: pr-merge-land.sh sources the shared file, which says shadow. An exported value still wins."""
+    shared = tmp_path / "shared.env"
+    shared.write_text(Path(os.environ["AOS_PR_SKILLS_ENV"]).read_text() + 'AOS_TELEMETRY="shadow"\n')
+    e = dict(AOS_AGENT="s-1", AOS_SKILL="pr-merger", GH_REPO="example/example", AOS_PR_SKILLS_ENV=str(shared))
+    if exported is not None:
+        e["AOS_TELEMETRY"] = exported
+    bind(e, tmp_path)
+    proc, out, _, _ = land(guard_env=e)
+    assert proc.returncode == 0, out
+    assert (tmp_path / "events.sqlite").exists() == written
+    if exported == "yes":
+        assert proc.stderr.count("TELEMETRY|warn|unknown mode|yes") == 1
+
+
 @pytest.mark.parametrize(
     "body,rc",
     [

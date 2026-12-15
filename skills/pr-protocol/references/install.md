@@ -647,11 +647,12 @@ checkout, not in exports. `AOS_MACHINE_ALIAS` must equal the fleet's primary ali
 1. Install pr-telemetry on the primary machine. If it is not on `PATH`, set `AOS_TELEMETRY_BIN` to its
    absolute path in `pr-skills.local.env`.
 2. Run `pr-telemetry init --repo <primary checkout>` once. Commit `pr-telemetry.json`.
-3. Run `python3 scripts/aos_telemetry.py register`. Fix every `TELEMETRY|warn|` line it prints.
+3. Run `python3 scripts/aos_telemetry.py register` from the primary checkout. Resolve the script from this
+   skill directory. Fix every `TELEMETRY|warn|` line it prints. It refuses while `AOS_PR_SKILLS_ENV` is set.
    `aos-skills-update.py run` and `aos_seats.py init` repeat the registration, best effort.
 
 For reports, run `python3 scripts/aos_telemetry.py capabilities` and then `health`. Use the same command
 with `usage`, `coverage`, `activity`, `execution`, `seat` or `lineage` and API 1 query arguments.
 Exit 1 means disabled. Exit 2 means unavailable. Read coverage on a partial result. Never use missing
-usage as zero. To stop, set `AOS_TELEMETRY="off"` and run `pr-telemetry unregister`. Keep the outbox for
-replay.
+usage as zero. To stop, set `AOS_TELEMETRY="off"` and run `pr-telemetry unregister --config <absolute path of
+pr-telemetry.json>`. Keep the outbox for replay.

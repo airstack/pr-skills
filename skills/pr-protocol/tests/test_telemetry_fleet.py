@@ -112,7 +112,7 @@ def test_status_fixture(repo):
 
 def test_status_ended_after(repo):
     put_fleet(repo)
-    cutoff = 1797206400  # 2026-12-10T00:00:00Z: drops the imported execution only
+    cutoff = 1796860800  # 2026-12-10T00:00:00Z: drops the imported execution only
     rc, data, raw = adapter(repo, "status", "--api", 1, "--ended-after", cutoff)
     assert rc == 0
     golden("status-ended-after.json", normal(repo, raw))
@@ -173,8 +173,12 @@ def broken(data, how):
         data["seats"]["s-x"] = data["seats"].pop("s-aaaaaaaaaaaaaaaaaaaaaaaa")
     elif how == "fleet":
         data["seats"]["s-aaaaaaaaaaaaaaaaaaaaaaaa"]["fleet"] = "f-other"
-    elif how == "crash":
+    elif how == "shape":
         data["seats"] = ["not", "a", "map"]
+    elif how == "nofleet":
+        del data["seats"]["s-aaaaaaaaaaaaaaaaaaaaaaaa"]["fleet"]
+    elif how == "missing":
+        del data["seats"]["s-aaaaaaaaaaaaaaaaaaaaaaaa"]["skill"]
     return data
 
 
@@ -185,12 +189,45 @@ def broken(data, how):
         ("schema", "invalid_state"),
         ("key", "invalid_state"),
         ("fleet", "invalid_state"),
-        ("crash", "internal_error"),
+        ("shape", "invalid_state"),
+        ("missing", "invalid_state"),
+        ("nofleet", "invalid_state"),
     ],
 )
 def test_status_errors(repo, how, error):
     put_fleet(repo, broken(json.loads((FIX / "fleet.json").read_text()), how))
     assert adapter(repo, "status", "--api", 1)[:2] == (2, {"api": 1, "error": error})
+
+
+def test_status_crash(repo):
+    put_fleet(repo)
+    (repo / ".agents/skills/pr-protocol/scripts/aos_state.py").write_text("raise RuntimeError('boom')\n")
+    assert adapter(repo, "status", "--api", 1)[:2] == (2, {"api": 1, "error": "internal_error"})
+
+
+def test_status_keeps_an_execution_whose_end_does_not_parse(repo):
+    data = json.loads((FIX / "fleet.json").read_text())
+    runs = data["seats"]["s-bbbbbbbbbbbbbbbbbbbbbbbb"]["executions"]
+    runs[0]["ended"] = "garbage"
+    runs[1]["ended"] = "2026-12-14T12:00:00"  # naive: UTC
+    put_fleet(repo, data)
+    rc, out, _ = adapter(repo, "status", "--api", 1, "--ended-after", 1797246000)  # 2026-12-14T11:00:00Z
+    assert rc == 0
+    assert [e["id"] for e in out["seats"][1]["executions"]] == ["e-bbbbbbbbbbbbbbbbbbbbbbb1", "e-bbbbbbbbbbbbbbbbbbbbbbb2"]
+    rc, out, _ = adapter(repo, "status", "--api", 1, "--ended-after", 1797253200)  # 13:00Z drops the naive one
+    assert [e["id"] for e in out["seats"][1]["executions"]] == ["e-bbbbbbbbbbbbbbbbbbbbbbb1"]
+    rc, out, _ = adapter(repo, "status", "--api", 1, "--ended-after", 1797249600)  # 12:00Z, equal: kept
+    assert len(out["seats"][1]["executions"]) == 2
+
+
+def test_relative_worktree_paths(repo, tmp_path):
+    version = subprocess.run(["git", "version"], capture_output=True, text=True).stdout.split()[2]
+    if tuple(int(x) for x in version.split(".")[:2]) < (2, 48):
+        pytest.skip("worktree.useRelativePaths needs Git 2.48")
+    git(repo, "-c", "worktree.useRelativePaths=true", "worktree", "add", "-q", str(tmp_path / "wt-rel"))
+    assert not (repo / ".git/worktrees/wt-rel/gitdir").read_text().startswith("/")
+    rc, data, _ = adapter(repo, "status", "--api", 1)
+    assert str(tmp_path / "wt-rel") in data["checkout"]["worktrees"]
 
 
 def test_status_unreadable(repo):
@@ -207,6 +244,8 @@ def test_status_unreadable(repo):
         (["what", "--api", 1], {"api": None, "error": "bad_arguments"}),
         (["events", "--api", 1, "--after", 0, "--limit", 257, "--max-bytes", 100], {"api": None, "error": "bad_arguments"}),
         ([], {"api": None, "error": "bad_arguments"}),
+        (["events", "--api", 1, "--after", 0, "--limit", 5, "--max", 100], {"api": None, "error": "bad_arguments"}),
+        (["status", "--api", 1, "--ended-after", "nan"], {"api": None, "error": "bad_arguments"}),
     ],
 )
 def test_refusals(repo, args, body):
@@ -262,19 +301,31 @@ def test_events_byte_budget(repo):
     whole = len(events(repo)[2])
     rc, data, raw = events(repo, max_bytes=whole - 1)
     assert rc == 0 and len(data["events"]) == 2 and data["has_more"] is True and len(raw) <= whole - 1
-    one = len(json.dumps({"api": 1, "outbox": True, "anchor": None, "events": [], "has_more": False},
-                         separators=(",", ":"))) + 1
+    def envelope(more, after=0):
+        anchor = {"seq": after, "id": body(after, "big")[0]} if after else None
+        page = {"api": 1, "outbox": True, "anchor": anchor, "events": [], "has_more": more}
+        return len(json.dumps(page, separators=(",", ":"))) + 1
+
+    one = envelope(True)
     row = len(json.dumps({"seq": 1, "id": body(1, "big")[0], "body": body(1, "big")[1]}, separators=(",", ":")))
     rc, data, raw = events(repo, max_bytes=one + row)  # the first row fits alone, not with the next
     assert rc == 0 and [e["seq"] for e in data["events"]] == [1] and data["has_more"] is True
     assert len(raw) <= one + row
     assert events(repo, max_bytes=one + row - 1)[:2] == (2, {"api": 1, "error": "row_too_large", "seq": 1})
+    last = envelope(False, after=2) + len(
+        json.dumps({"seq": 3, "id": body(3, "big")[0], "body": body(3, "big")[1]}, separators=(",", ":"))
+    )  # the last row: has_more is false
+    rc, data, raw = events(repo, after=2, max_bytes=last)
+    assert rc == 0 and [e["seq"] for e in data["events"]] == [3] and data["has_more"] is False and len(raw) == last
+    assert events(repo, after=2, max_bytes=last - 1)[0] == 2
 
 
 def test_events_table_missing(repo):
+    assert events(repo, after=41)[1]["anchor"] == {"seq": 41, "id": None}  # no outbox: the reset stays visible
     (state(repo) / "events.sqlite").touch(mode=0o600)
     rc, data, _ = events(repo)
     assert rc == 0 and data["outbox"] is True and data["events"] == []
+    assert events(repo, after=41)[1]["anchor"] == {"seq": 41, "id": None}
 
 
 def test_adapter_changes_nothing(repo):
@@ -309,6 +360,8 @@ RESOLVE_SH = '. "$1/lib/aos-env.sh"; aos_telemetry_mode'
         ('AOS_TELEMETRY="yes"', None, {}, "off", "TELEMETRY|warn|unknown mode|yes"),
         ('AOS_TELEMETRY="shadow"', None, {"AOS_TELEMETRY_CONFIG": "/x"}, "shadow",
          "TELEMETRY|warn|removed setting|AOS_TELEMETRY_CONFIG"),
+        ('AOS_TELEMETRY="shadow"\nAOS_TELEMETRY_API=""', None, {}, "shadow",
+         "TELEMETRY|warn|removed setting|AOS_TELEMETRY_API"),
     ],
 )
 def test_resolver_python_and_bash_agree(repo, shared, local, env, mode, warning):
@@ -322,6 +375,38 @@ def test_resolver_python_and_bash_agree(repo, shared, local, env, mode, warning)
         assert p.stdout.strip() == mode, argv[0]
         lines = p.stderr.splitlines()
         assert lines == ([warning] if warning else []), argv[0]  # once per process
+
+
+def test_resolver_agrees_in_a_separate_git_dir_clone(tmp_path):
+    root = tmp_path / "clone"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", "--separate-git-dir", str(tmp_path / "gitdir"), str(root)], check=True)
+    cfg = root / ".aos-pr-skills/config"
+    cfg.mkdir(parents=True)
+    (cfg / "pr-skills.env").write_text('AOS_TELEMETRY="shadow"\n')
+    (cfg / "pr-skills.local.env").write_text('AOS_TELEMETRY=""\n')
+    for argv in ([sys.executable, "-c", RESOLVE_PY, str(S)], ["bash", "-c", RESOLVE_SH, "-", str(S)]):
+        p = subprocess.run(argv, cwd=root, env=base_env(), capture_output=True, text=True)
+        assert p.stdout.strip() == "off", (argv[0], p.stderr)
+
+
+def test_tag_reads_the_mode_from_the_files(tmp_path):
+    """Upgrade path: file settings only, no pr-telemetry installed. The outbox keeps filling."""
+    from test_aos_tag_board import _run
+
+    git(tmp_path, "init", "-q")
+    cfg = tmp_path / ".aos-pr-skills/config"
+    cfg.mkdir(parents=True)
+    (cfg / "pr-skills.local.env").write_text('AOS_TELEMETRY="shadow"\n')
+    p = _run(tmp_path, "register", "--lane", "a")
+    assert p.returncode == 0, p.stderr
+    with sqlite3.connect(tmp_path / "events.sqlite") as db:
+        assert db.execute("select count(*) from events").fetchone() == (1,)
+    (cfg / "pr-skills.local.env").write_text('AOS_TELEMETRY="yes"\n')
+    p = _run(tmp_path, "register", "--lane", "a")
+    assert p.returncode == 0 and p.stderr.count("TELEMETRY|warn|unknown mode|yes") == 1
+    with sqlite3.connect(tmp_path / "events.sqlite") as db:
+        assert db.execute("select count(*) from events").fetchone() == (1,)
 
 
 # ── registration and queries ──────────────────────────────────────────────────
@@ -378,6 +463,8 @@ def test_register_missing_config_and_binary(repo, tmp_path):
     tool = fake_bin(tmp_path, "{}")
     rc, _, err = telemetry(repo, "register", AOS_TELEMETRY_BIN=str(tool))
     assert rc == 1 and f"missing config|run {tool} init --repo {repo}" in err
+    rc, _, err = telemetry(repo, "register", AOS_TELEMETRY_BIN="not-installed-telemetry")
+    assert rc == 1 and f"missing config|run not-installed-telemetry init --repo {repo}" in err
     with_config(repo)
     rc, _, err = telemetry(repo, "register", AOS_TELEMETRY_BIN=str(tmp_path / "nope" / "pr-telemetry"))
     assert rc == 2 and "pr-telemetry unavailable" in err
@@ -452,16 +539,41 @@ def test_query_disabled(repo, tmp_path):
     assert telemetry(repo, "health")[0] == 1
 
 
+LOCK_PROBE = """#!{python}
+import json, os, sys
+sys.path.insert(0, {scripts!r})
+import aos_seatrec
+fd = os.open({lock!r}, os.O_CREAT | os.O_RDWR, 0o644)
+free = aos_seatrec._try_lock(fd)
+print(json.dumps(dict(api_version=1, status="registered", state="active" if free else "skipped",
+                      reason=None if free else "fleet lock held")))
+"""
+
+
 def test_fleet_init_keeps_its_result_when_registration_fails(repo, tmp_path):
-    p = subprocess.run(
-        [sys.executable, str(repo / ".agents/skills/pr-protocol/scripts/aos_seats.py"), "init", "example/widgets",
-         "--alias", "build"],
-        cwd=repo,
-        env=base_env(AOS_TELEMETRY_BIN=str(tmp_path / "missing" / "pr-telemetry")),
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
+    def init():
+        return subprocess.run(
+            [sys.executable, str(repo / ".agents/skills/pr-protocol/scripts/aos_seats.py"), "init", "example/widgets",
+             "--alias", "build"],
+            cwd=repo,
+            env=base_env(AOS_TELEMETRY_BIN=str(tool)),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    tool = tmp_path / "missing" / "pr-telemetry"
+    p = init()
     assert p.returncode == 0, p.stderr
     assert p.stdout.startswith("FLEET|f-") and len(p.stdout.splitlines()) == 1
     assert "TELEMETRY|warn|missing config" in p.stderr
+    # Registration runs after the fleet lock is released.
+    (state(repo) / "fleet.json").unlink()
+    with_config(repo)
+    tool = tmp_path / "probe"
+    lock = str(state(repo) / "fleet.lock")
+    tool.write_text(LOCK_PROBE.format(python=sys.executable, scripts=str(S), lock=lock))
+    tool.chmod(0o700)
+    p = init()
+    assert p.returncode == 0 and p.stdout.startswith("FLEET|f-"), p.stderr
+    assert "TELEMETRY|registered|active|" in p.stderr
