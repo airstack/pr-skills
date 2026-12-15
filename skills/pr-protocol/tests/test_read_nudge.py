@@ -15,7 +15,7 @@ sys.path.insert(0, str(SCRIPTS))
 import aos_hook  # noqa: E402
 import aos_models  # noqa: E402
 
-TEXT = "Batch independent reads in one call: `read-files a.ts:10-80 b.ts`, or parallel tool calls."
+TEXT = "Batch independent reads in one call: `.aos-pr-skills/aos read-files a.ts:10-80 b.ts`, or parallel tool calls."
 
 
 def call(tool: str, **inp) -> dict:

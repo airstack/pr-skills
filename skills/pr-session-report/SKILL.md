@@ -34,7 +34,7 @@ Other top-level sessions may report useful findings. Dispatched subagents never 
 3. Fill the front matter's `prs_opened`, `prs_merged` and `issues_filed` (space-separated numbers). Leave the keys
    `new` counted alone.
 4. Fill the five sections. Each bullet under Biting, Worked and Proposals starts with its target in brackets: a
-   skill (`[pr-merger]`), a repo path (`[README.md]`), or a script (`[aos board]`).
+   skill (`[pr-merger]`), a repo path (`[README.md]`), or a script (`[board.py]`).
    - **Summary**: one to three sentences. The arc, and how it ended.
    - **Biting**: what cost time, tokens or a round, with evidence (command and output, file:line, PR or comment
      number, a count) and cost (minutes, rounds, a re-dispatch).

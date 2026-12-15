@@ -102,7 +102,7 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
    a scratch repo and clears inherited session markers. Direct pytest runs can touch live fleet state. Tests marked `consumer` check
    the target's own docs; the rest use `tests/fixture.pr-skills.env`.
 4. Add `__pycache__/` and `.pytest_cache/` to `.gitignore`.
-5. Commit `.aos-pr-skills/.gitignore`, `config/pr-skills.env` and `config/pr-skills.lock`. Ignoring the env file or
+5. Commit the executable `.aos-pr-skills/aos`, `.aos-pr-skills/.gitignore`, `config/pr-skills.env` and `config/pr-skills.lock`. Ignoring the env file or
    the lock works on one machine only: scripts read the primary checkout's copy from a worktree, but CI and other
    clones have none.
 6. Fleet hooks are optional, Claude Code only, and go in `.claude/settings.json`, never in skill frontmatter. The
