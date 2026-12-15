@@ -26,6 +26,7 @@ CREATE INDEX by_lane ON events(lane,seq);
 CREATE INDEX by_kind ON events(kind,seq);
 CREATE INDEX by_pr ON events(pr,seq);
 CREATE INDEX by_issue ON events(issue,seq);
+CREATE TABLE management(action TEXT PRIMARY KEY, lastAt REAL, total INTEGER);
 CREATE TABLE seen(id TEXT PRIMARY KEY, digest TEXT NOT NULL, seq INTEGER UNIQUE);
 CREATE TABLE readers(seat TEXT, scope TEXT, cursor INTEGER, acknowledged REAL,
  mark TEXT, execution TEXT, through INTEGER, PRIMARY KEY(seat,scope));

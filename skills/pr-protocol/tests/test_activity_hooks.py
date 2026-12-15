@@ -188,3 +188,8 @@ def test_lifecycle_success_only_and_continuation_order(tmp_path, monkeypatch):
             "started",
             "started",
         ]
+
+
+def test_landing_rejects_path_override(land, tmp_path):
+    with pytest.raises(ValueError, match="fake gh"):
+        land(guard_env={"PATH": str(tmp_path)})

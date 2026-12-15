@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import sqlite3
 import sys
+import time
 
 import aos_activity as log
 import aos_activity_readers as readers
@@ -52,7 +53,8 @@ def parse():
     return parser.parse_args()
 
 
-def publish(data):
+def publish(data, action):
+    data["activity"].update(lastAction=action, changedAt=time.time())
     state.save(state.path(), data)
     mail.sync_directory(state.path().parent)
 
@@ -71,12 +73,12 @@ def activate(data, args):
         with log.database(data, create=True) as db:
             if recovery:
                 log.gap(db)
-        publish(data)
+        publish(data, args.cmd)
     elif not log.enabled(data):
         with log.database(data) as db:
             log.gap(db)
         binding["enabled"] = True
-        publish(data)
+        publish(data, args.cmd)
 
 
 def progress(db, seat, run, args):
@@ -99,7 +101,7 @@ def execute(data, args):
         activate(data, args)
     elif cmd == "stop" and log.enabled(data):
         data["activity"]["enabled"] = False
-        publish(data)
+        publish(data, args.cmd)
     mode = "capture" if log.enabled(data) else "off"
     if "activity" not in data:
         if os.path.lexists(log.path()):
@@ -127,12 +129,21 @@ def execute(data, args):
             result = readers.prune(db, args)
         elif cmd in ("summary", "export"):
             result = reports.report(db, args)
+        if cmd == "retire" or (cmd == "prune" and args.apply):
+            db.execute(
+                """INSERT INTO management VALUES(?,?,1)
+                       ON CONFLICT(action) DO UPDATE SET total=total+1,lastAt=excluded.lastAt""",
+                (cmd, time.time()),
+            )
         if cmd in ("status", "summary"):
             offset = getattr(args, "offset", 0)
             if not 0 <= offset < 2**63:
                 raise state.Refused("invalid offset")
             result.update(readers.backlog(db, offset))
         if cmd == "status":
+            result["management"] = [dict(row) for row in db.execute("SELECT * FROM management ORDER BY action")]
+            result["lastModeAction"] = data["activity"].get("lastAction")
+            result["modeChangedAt"] = data["activity"].get("changedAt")
             result.update(keys=db.execute("SELECT COUNT(*) FROM seen").fetchone()[0], bytes=log.path().stat().st_size)
         m = log.metadata(db)
         marker = os.path.lexists(log.path().with_suffix(".gap"))

@@ -46,7 +46,8 @@ Capture does not depend on shadow telemetry. No setting overrides the mode in fl
   Start creates a private activity.sqlite beside fleet.json. Existing work is not backfilled.
   Check a full day of coverage against GitHub and active seats before using comparisons.
 - `activity status` shows generation, health, high sequence, last deleted sequence (floor),
-  file bytes, deduplication keys and readers. Follow nextReaderOffset with `--offset N`.
+  file bytes, deduplication keys and readers. It also shows the last mode change and the
+  count and latest time of prune and retirement operations. Follow nextReaderOffset with `--offset N`.
   Lag counts sequence positions including unrelated work. A late acknowledgment does not
   prove the seat is idle. Check routing and outstanding work with the supervisor.
 - `activity stop` leaves the database and operator reports available. A restart records a gap.
