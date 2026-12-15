@@ -11,8 +11,9 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import approval
 
 
+@pytest.mark.parametrize("mode",["inbox","routing"])
 @pytest.mark.parametrize("session",[True,False])
-def test_session_scope(monkeypatch,tmp_path,session):
+def test_session_scope(monkeypatch,tmp_path,session,mode):
     monkeypatch.setenv("HOME",str(tmp_path))
     monkeypatch.delenv("CI",raising=False)
     monkeypatch.setenv("T3CODE_THREAD_ID","t")
@@ -20,7 +21,7 @@ def test_session_scope(monkeypatch,tmp_path,session):
     monkeypatch.setattr(approval.subprocess,"run",lambda *a,**k: SimpleNamespace(stdout=json.dumps(dict(thread=host))))
     db=tmp_path/".t3/userdata/statev2.sqlite"
     db.parent.mkdir(parents=True)
-    data=dict(mode="inbox",profiles={"opus":{}},expires=approval.time.time()+100,limits={"launches":6})
+    data=dict(mode=mode,profiles={"opus":{}},expires=approval.time.time()+100,limits={"launches":6})
     folder=tmp_path/("a"*64)
     label=approval.label(folder,data)
     other=tmp_path/("b"*64)

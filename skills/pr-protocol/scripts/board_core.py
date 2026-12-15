@@ -130,7 +130,7 @@ def repo() -> str:
     return _REPO
 
 
-def home() -> Path:
+def home(*, create=True) -> Path:
     override = os.environ.get("AOS_BOARD_HOME")
     if override:
         path = Path(override)
@@ -139,9 +139,11 @@ def home() -> Path:
         # is reaped with the tree (same reason as aos-workspace.sh).
         common = run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"]).strip()
         path = aos_env.aos_dir(Path(common).parent)
-        path.mkdir(parents=True, exist_ok=True)
-        (path / ".gitignore").write_text("*\n")
-    (path / "board").mkdir(parents=True, exist_ok=True)
+        if create:
+            path.mkdir(parents=True, exist_ok=True)
+            (path / ".gitignore").write_text("*\n")
+    if create:
+        (path / "board").mkdir(parents=True, exist_ok=True)
     return path
 
 
@@ -192,14 +194,14 @@ def issue(n: int) -> dict:
     return gh_json("issue", "view", str(n), "--json", "number,state,createdAt,body,title,labels")
 
 
-def find_board() -> dict | None:
+def find_board(*, inspect=False) -> dict | None:
     """The open board: the pointer's, if it is still open, else the newest
-    open one. Rewrites the pointer. More than one open board is printed on
+    open one. Refreshes the pointer unless inspecting. More than one open board is printed on
     the BOARD line, so a half-done rotation is visible."""
     rows = gh_json("issue", "list", "--label", LABEL, "--state", "open", "--limit", "10", "--json", "number,createdAt")
     if not rows:
         return None
-    p = pointer()
+    p = home(create=False) / "active-board" if inspect else pointer()
     text = p.read_text().strip() if p.exists() else ""
     numbers = {r["number"] for r in rows}
     pick = int(text) if text.isdigit() and int(text) in numbers else max(rows, key=lambda r: r["createdAt"])["number"]
@@ -209,7 +211,8 @@ def find_board() -> dict | None:
 
     if aos_state.managed():
         aos_state.validate_board(data, aos_state.read())
-    write_atomic(p, f"{pick}\n")
+    if not inspect:
+        write_atomic(p, f"{pick}\n")
     return data
 
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 """board.py — the active board: the director's channel to the lanes.
 
-    board.py show [--plan]         BOARD line (and the Plan text)
+    board.py show [--plan] [--inspect]         BOARD line (and the Plan text)
     board.py sweep                 the director's tick table; ends MARK|<id>. Before MARK:
                                    SEAT|duplicate|thread=<id>|role=<r>|sessions=<a>,<b>[|unverified]
                                    when two sessions are live in one thread (#140)
@@ -166,7 +166,7 @@ from board_turn import turn_free  # noqa: E402 — after the path insert
 
 
 def cmd_show(args) -> int:
-    b = find_board()
+    b = find_board(inspect=args.inspect)
     if not b:
         print("BOARD|none")
         return 0
@@ -980,6 +980,7 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="board.py", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("show")
+    s.add_argument("--inspect", action="store_true", help="do not create state or refresh the board pointer")
     s.add_argument("--plan", action="store_true", help="also print the Plan text")
     sub.add_parser("sweep")
     sub.add_parser("candidates")

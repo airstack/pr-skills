@@ -1,6 +1,7 @@
 """Fixed four-case, OpenAI-only comparison with one fresh Codex turn per sample."""
 
 import argparse
+import routing
 from approval import verified_scope
 import os
 from pathlib import Path
@@ -51,7 +52,7 @@ def one(repo, binary, profile, case, cli, seconds, row, metrics, permitted):
     signal.alarm(seconds)
     try:
         with server(repo, home, binary) as child:
-            native = start(child, repo, profile["model"], profile["effort"])
+            native = start(child, repo, profile["model"], profile["effort"], discovery=case["suite"] == "routing")
             result, now, end = begin(child, native, case, fixture, profile, row, metrics, permitted)
             if not row["complete"]:
                 return "error"
@@ -68,9 +69,13 @@ def one(repo, binary, profile, case, cli, seconds, row, metrics, permitted):
 def run(directory, data, name, resume):
     names = [name]
     require(directory == Path.home() / ".local/state/pr-skills/benchmarks" / directory.name, "wrong plan root")
-    require(name == "astra" and data["executable"] and data["profiles"].keys() == set(names), "unsupported profile")
+    discovery = data.get("mode") == "routing"
+    require(
+        (discovery or name == "astra") and data["executable"] and data["profiles"].keys() == set(names),
+        "unsupported profile",
+    )
     require(verified_scope(directory, data, names), "missing operator binding")
-    profile = profiles(None)[name]
+    profile = routing.profile(name) if discovery else profiles(None)[name]
     binary = Path(profile.get("binary") or shutil.which("codex")).expanduser().resolve()
     cli = ROOT.parent / "pr-telemetry/pr-telemetry"
     require(cli.is_file() and os.access(cli, os.X_OK), "missing companion")
@@ -90,7 +95,7 @@ def run(directory, data, name, resume):
             preset=None,
             codex_smoke=True,
         )
-        expected = plan(args)
+        expected = routing.plan(name, data["size"]) if discovery else plan(args)
         expected["expires"] = data["expires"]
         return (
             key == directory.name
@@ -108,6 +113,8 @@ def run(directory, data, name, resume):
         outcome = "error"
         try:
             with consumer(sample["variant"]) as repo:
+                if discovery and data['size'].startswith('guided-'):
+                    routing.install_guide(repo)
                 outcome = one(
                     repo,
                     binary,

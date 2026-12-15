@@ -32,6 +32,7 @@ def test_codex_rpc_replays_structured_tool_calls():
     from types import SimpleNamespace
     from codex_adapter import turn
     fixture = Fixture.__new__(Fixture)
+    fixture.discovery=False
     fixture.events=[]
     events=[
         dict(method="item/tool/call",id=42,params=dict(threadId="sample",tool="fixture",
@@ -111,6 +112,7 @@ def test_codex_discovery_paths(tmp_path):
     from scoring import grade
 
     fixture = Fixture.__new__(Fixture)
+    fixture.discovery=False
     fixture.repo = tmp_path
     fixture.events = []
     skill = tmp_path / ".agents/skills/pr-work-on-issue/SKILL.md"

@@ -34,7 +34,7 @@ def label(directory, data):
             f"{who} tools ({limits['launches']} launches, {limits['brokerCalls']} broker calls, "
             f"{limits['modelRequests']} model requests, {limits['seconds']}s each, {directory.name[:24]})"
         )
-    kind = "inbox" if data.get("mode") == "inbox" else "smoke"
+    kind = data["mode"] if data.get("mode") in ("routing", "inbox") else "smoke"
     return f"{who} {kind} ({limits['launches']} launches, {directory.name[:24]})"
 
 
@@ -45,7 +45,7 @@ def choices(labels):
 
 
 LABEL = (
-    r"[a-z+]+ ((inbox|smoke) \(\d+ launches|tools \(\d+ launches, \d+ broker calls, \d+ model requests, \d+s each)"
+    r"[a-z+]+ ((inbox|smoke|routing) \(\d+ launches|tools \(\d+ launches, \d+ broker calls, \d+ model requests, \d+s each)"
     r", [a-f0-9]{24}\)"
 )
 

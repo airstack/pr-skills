@@ -675,6 +675,19 @@ def test_a_timed_out_count_rotates_and_says_at_least(world):
     assert "### Merged (at least 200; 200 listed, the rest may be truncated)" in report
 
 
+def test_inspect_plan_leaves_authority_and_pointer_untouched(world):
+    assert not world.home.exists()
+    proc = world.run("show", "--inspect", "--plan")
+    assert proc.returncode == 0 and "PLAN|500" in proc.stdout
+    assert not world.home.exists()
+    world.home.mkdir()
+    pointer = world.home / "active-board"
+    pointer.write_text("499\n")
+    proc = world.run("show", "--inspect", "--plan")
+    assert "BOARD|500|" in proc.stdout and pointer.read_text()=="499\n"
+    assert list(world.home.iterdir())==[pointer]
+
+
 def test_show_plan_prints_the_plan(world):
     proc = world.run("show", "--plan")
     assert proc.stdout.splitlines()[1:] == ["PLAN|500", "lane a: bugs"]

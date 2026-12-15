@@ -1,13 +1,15 @@
 ---
 name: pr-reviewer
 description: >
-  Use when dispatched to review one PR for one round — reading a diff
-  against a named scope and rigor tier. Attest privately and return numbered findings.
+  Use only as an assigned independent reader with a seat for one review round.
+  Attest privately. A user request to review a PR starts in pr-work-on-issue.
 ---
 
 # PR Reviewer
 
 ## Overview
+
+For a direct user review request without an assigned seat, use pr-work-on-issue before binding.
 
 You run one round and return.
 

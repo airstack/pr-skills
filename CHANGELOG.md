@@ -8,6 +8,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Interface
 
+- `board.py show --inspect --plan` reads the coordination issue without refreshing
+  the fleet pointer. Use it during paused handoff checks (#239).
 - Fleet roles (#237). Use pr-assistant for questions, pr-work-on-issue for one assignment
   and pr-director for explicit T3 fleet operations. pr-coordinator schedules a queue.
   pr-owner runs implementation and independent pr-reviewer rounds.

@@ -1,14 +1,16 @@
 ---
 name: pr-report
 description: >
-  Use when the owner asks for a PR report, a progress or activity report, a dashboard, or a weekly summary of
-  the fleet's work: PRs opened, merged and closed, issues filed and closed, time to merge, tokens and cost per
-  PR, over the last 7 days or another window. Also for a scheduled task that asks for one.
+  Use for an explicit HTML report, dashboard, scheduled summary or historical metrics
+  over a time window. Covers PR throughput, issue counts, time to merge and cost per PR.
+  For current progress, board status or blockers use pr-assistant.
 ---
 
 # PR Report
 
 ## Overview
+
+For a current status or blocker question, use pr-assistant. Generate a report only on request.
 
 One script writes one HTML page: number cards, charts per day, a summary, and a table of PRs, for a time window.
 The page has a day picker and a picker for past reports. You run the script and give the owner the link.

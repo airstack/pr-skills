@@ -487,3 +487,31 @@ Each record has its own `efficiency`. A sample is `comparable` only when its ver
 `usage` is `synthetic` only when a fake upstream or stream reported the counts. Every other
 sample, including the scripted driver, has `unknown` usage with null counts. No tool sample
 has verified provider usage. Replay rejects any other source.
+
+## First skill reads
+
+Use `benchmarks/bench plan --routing quick --profiles astra` and repeat with
+`--profiles sol` for a separate approval. Both use Codex at medium effort. The
+quick set takes the first 12 prompts from [routing.json](routing.json). The full
+set takes all 30. Each plan pins HEAD, one model and one fresh turn per prompt
+with a 90-second deadline. Follow [live approval](#live-approval) and use
+`benchmarks/bench run PLAN --profiles astra` with the matching profile.
+
+The installed catalog is visible to Codex. Only the prompt text reaches the user
+turn. The fixture supplies a read tool and asks the model to stop after opening
+one applicable skill. A pass needs exactly the expected successful SKILL.md read
+and a reply, or just a reply for unrelated prompts. A retry, denied read or
+non-skill read fails the sample. Earlier routing runs at 44936ad recorded skill
+reads and refusals only. The quick set focuses on user entry points. Use the
+full set to check assigned workers, where briefs intentionally mention roles. Inspect `routes` in the
+report for the ordered reads, including wrong and extra roles. Missing capture
+or unavailable companion measurements invalidate the run. Compare reports by
+case and profile across commits. This measures initial selection under a stop
+instruction. It cannot demonstrate board comprehension, safe execution or native
+discovery in a different harness.
+
+For the same prompts with the consumer routing block in AGENTS.md, select
+`--routing guided-quick` or `--routing guided-full`. The harness copies the block from
+the installed guide, identical across prompts. Compare with quick or full on the same
+commit. The pinned Codex catalog can omit descriptions. A better guided score measures
+the effect of the extra instructions, not the effect of frontmatter alone.
