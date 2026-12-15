@@ -66,6 +66,30 @@ SUPPORT = dict(
 )
 
 
+def writer(stream, deadline, clock=time.monotonic):
+    """Return a function that writes all of its bytes to stream before the deadline.
+
+    A harness that stops reading its input cannot block the host past the sample deadline.
+    """
+    fd = stream.fileno()
+    os.set_blocking(fd, False)
+
+    def write(data):
+        view = memoryview(data)
+        while view:
+            left = deadline - clock()
+            if left <= 0 or not select.select([], [fd], [], left)[1]:
+                raise Stop("limit", "seconds")
+            try:
+                view = view[os.write(fd, view) :]
+            except BlockingIOError:
+                continue
+            except OSError:
+                raise Stop("instrument", "closed") from None
+
+    return write
+
+
 class Reader:
     """Bounded newline frames from a pipe under one absolute deadline."""
 
@@ -208,14 +232,10 @@ stream_max_retries = 0
     def drive(self, proc, desk, prompt, deadline):
         """Run one turn. Return complete, error or stopped. Raise Stop on a broken trace or limit."""
         reader = Reader(proc.stdout, deadline)
+        write = writer(proc.stdin, deadline)
 
         def send(**msg):
-            data = json.dumps(msg).encode() + b"\n"
-            try:
-                proc.stdin.write(data)
-                proc.stdin.flush()
-            except OSError:
-                raise Stop("instrument", "closed") from None
+            write(json.dumps(msg).encode() + b"\n")
 
         def rpc(number, method, **params):
             send(id=number, method=method, params=params)

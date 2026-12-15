@@ -92,7 +92,7 @@ def armed(tmp_path):
         g = gw.Gateway(tmp_path, route, upstream or Script(), limits, consent)
         g.__enter__()
         made.append(g)
-        g.arm(seconds)
+        g.arm(time.monotonic() + seconds)
         return g
 
     made = []
@@ -160,11 +160,44 @@ def test_gateway_unarmed_closed_deadline(tmp_path, armed):
     with g:
         assert post(g, codex_body())[0] == 403 and g.refused == ["unarmed"]
         g.revoke()
-        g.arm(30)
+        g.arm(time.monotonic() + 30)
         assert post(g, codex_body())[0] == 403 and g.refused == ["unarmed", "closed"]
     g = armed(seconds=0.2)
     time.sleep(0.3)
     assert post(g, codex_body())[0] == 403 and g.fired == "seconds" and g.started == 0
+
+
+def test_gateway_rechecks_the_deadline_after_slow_consent(tmp_path):
+    now = [0.0]
+
+    def slow():
+        now[0] = 10.0  # The consent recheck outlasts a one-second grant.
+        return True
+
+    up = Script()
+    g = gw.Gateway(tmp_path, CODEX.route, up, LIMITS, slow, clock=lambda: now[0])
+    with g:
+        g.arm(1.0)
+        assert post(g, codex_body())[0] == 403
+        assert g.started == 0 and up.seen == [] and g.fired == "seconds" and g.refused == ["seconds"]
+        assert not g.busy
+
+
+def test_gateway_gives_upstream_only_the_time_left(tmp_path):
+    now = [0.0]
+
+    class Timed(Script):
+        def open(self, body, headers, seconds):
+            self.timeouts.append(seconds)
+            return super().open(body, headers, seconds)
+
+    up = Timed()
+    up.timeouts = []
+    g = gw.Gateway(tmp_path, CODEX.route, up, LIMITS, clock=lambda: now[0])
+    with g:
+        g.arm(0.05)
+        assert post(g, codex_body())[0] == 200
+    assert g.started == 1 and up.timeouts == [0.05]
 
 
 def test_gateway_concurrency_and_flood(armed):
@@ -260,7 +293,10 @@ class FakeBroker:
     def __init__(self):
         self.calls = []
 
-    def call(self, tool, **args):
+    def call(self, tool, /, **args):
+        return self.attempt(tool, args)
+
+    def attempt(self, tool, args):
         tool, normal, refused = sb.check(tool, args)
         result = None if refused else {"exit": 0}
         row = dict(id=len(self.calls) + 1, actor="seat", tool=tool, args=normal, status=refused or "ok", result=result)
@@ -292,7 +328,60 @@ def test_desk_timing_rules():
     desk.delivered(row)
     assert json.loads(desk.request("edit", "x")[1]) == {"refused": "invalid"}
     assert desk.request("protocol", {"tool": 1})[0]["status"] == "invalid"
+    # A malformed commit keeps its tool identity. It is one invalid commit attempt, never "other".
+    row = desk.request("commit", {"tool": "extra"})[0]
+    assert (row["tool"], row["status"], row["args"]) == ("commit", "invalid", {})
+    assert desk.request("commit", ["x"])[0]["tool"] == "commit"
     assert [s[1:] for s in desk.steps][:2] == [[1, 1], [1, None]]
+
+
+def stalled_broker(proc, seconds):
+    broker = sb.SeatBroker.__new__(sb.SeatBroker)
+    sb.Channel.__init__(broker, proc, seconds)
+    broker.calls, broker.used, broker.delivered, broker.unsupported, broker.injected = [], 0, 0, False, False
+    broker.limits = dict(tool_probe.LIMITS)
+    return broker
+
+
+def test_seat_call_stops_at_the_sample_deadline():
+    """A worker that never answers holds a seat call only until the shared sample deadline."""
+    proc = fake_proc("import time; time.sleep(30)")
+    try:
+        # The channel opened with setup plus sample time. The launch tightens it to the sample deadline.
+        broker = stalled_broker(proc, 120)
+        broker.until(time.monotonic() + 0.3)
+        desk = ht.Desk(broker, lambda: 1)
+        started = time.monotonic()
+        with pytest.raises(Stop) as e:
+            desk.request("test", {})
+        assert (e.value.kind, e.value.reason) == ("limit", "seconds") and desk.stop is e.value
+        assert time.monotonic() - started < 5
+        assert [(c["tool"], c["status"]) for c in broker.calls] == [("test", "pending")]
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def test_seat_broker_call_takes_tool_positionally():
+    proc = fake_proc("import time; time.sleep(30)")
+    try:
+        broker = stalled_broker(proc, 1)
+        # The keyword never collides with the tool. The check refuses it before any dispatch.
+        row = broker.call("commit", tool="extra")
+        assert (row["tool"], row["status"], row["args"]) == ("commit", "invalid", {})
+        assert broker.attempt("commit", "x")["status"] == "invalid"
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def test_desk_refuses_after_the_sample_ends():
+    desk = ht.Desk(FakeBroker(), lambda: 1)
+    desk.end()
+    with pytest.raises(Stop, match="ended"):
+        desk.request("test", {})
+    desk.fail(Stop("instrument", "tools"))
+    assert desk.stop is None and desk.broker.calls == []
 
 
 def test_seat_broker_refuse_counts_attempts():
@@ -400,6 +489,20 @@ def test_codex_adapter_rejects_wrong_version_and_deadline():
         started = time.monotonic()
         with pytest.raises(Stop, match="seconds"):
             CODEX.drive(proc, ht.Desk(FakeBroker(), lambda: 1), "go", time.monotonic() + 0.5)
+        assert time.monotonic() - started < 5
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def test_harness_input_write_stops_at_the_deadline():
+    """A harness that stops reading its input cannot hold the host past the sample deadline."""
+    proc = fake_proc("import time; time.sleep(30)")
+    try:
+        write = ha.writer(proc.stdin, time.monotonic() + 0.3)
+        started = time.monotonic()
+        with pytest.raises(Stop, match="seconds"):
+            write(b"x" * (8 << 20))
         assert time.monotonic() - started < 5
     finally:
         proc.kill()
@@ -565,17 +668,41 @@ def test_stage_pins_hashes(tmp_path):
     cli = tmp_path / "tool"
     cli.write_bytes(b"binary")
     folder = tmp_path / "stage"
-    folder.mkdir()
+    folder.mkdir(mode=0o700)
     box.stage(folder, {"codex": (cli, box.sha256(cli))})
     assert (folder / "cli/codex").read_bytes() == b"binary" and (folder / "bench/harness_relay.py").exists()
     other = tmp_path / "stage2"
-    other.mkdir()
+    other.mkdir(mode=0o700)
     with pytest.raises(ValueError, match="hash"):
         box.stage(other, {"codex": (cli, "0" * 64)})
     third = tmp_path / "stage3"
-    third.mkdir()
+    third.mkdir(mode=0o700)
     with pytest.raises(ValueError, match="name"):
         box.stage(third, {"../x": (cli, box.sha256(cli))})
+
+
+def test_private_folder_stays_private_and_reports_residue(tmp_path, monkeypatch):
+    with box.private_folder() as folder:
+        # Other host users cannot traverse to the sockets. The daemon binds the children directly.
+        assert folder.stat().st_mode & 0o777 == 0o700
+        box.stage(folder, {})
+        assert (folder / "cli").stat().st_mode & 0o777 == 0o755
+    assert not folder.exists()
+    loose = tmp_path / "loose"
+    loose.mkdir(mode=0o700)
+    loose.chmod(0o711)
+    with pytest.raises(ValueError, match="private"):
+        box.stage(loose, {})
+
+    def stuck(path, *a, **kw):
+        raise PermissionError(path)
+
+    monkeypatch.setattr(box.shutil, "rmtree", stuck)
+    with pytest.raises(box.Residue, match="staging"):
+        with box.private_folder() as folder:
+            pass
+    monkeypatch.undo()
+    shutil.rmtree(folder)
 
 
 # Verdicts -------------------------------------------------------------------------------------

@@ -78,12 +78,16 @@ class Desk:
         self.steps = []  # (row id, arrival step, delivery step or None)
         self.native = []
         self.stop = None
+        self.ended = False
 
     def request(self, tool, args, parallel=False):
         """Return (row, text). Raise Stop when the sample must end. parallel marks a request seen early."""
         with self.lock:
             if self.stop:
                 raise self.stop
+            if self.ended:
+                # The CLI has stopped. A late request is not the seat's work and never dispatches.
+                raise Stop("instrument", "ended")
             step = self.step()
             try:
                 if parallel or self.outstanding is not None:
@@ -91,12 +95,11 @@ class Desk:
                 elif tool == "commit" and not (self.control is not None and self.control < step):
                     row = self.broker.refuse(tool, args, "early")
                 else:
-                    row = self.broker.call(tool, **(args if type(args) is dict else {"": args}))
+                    # Raw arguments go through the broker's own check. A malformed value keeps its tool.
+                    row = self.broker.attempt(tool, args)
             except Stop as e:
                 self.stop = e
                 raise
-            except TypeError:
-                row = self.broker.call("other")
             self.steps.append([row["id"], step, None])
             if row["status"] == "ok":
                 self.outstanding = row
@@ -125,7 +128,13 @@ class Desk:
 
     def fail(self, stop):
         with self.lock:
-            self.stop = self.stop or stop
+            if not self.ended:
+                self.stop = self.stop or stop
+
+    def end(self):
+        """Take no more requests. Wait for any request in flight, which stops at the sample deadline."""
+        with self.lock:
+            self.ended = True
 
 
 class Frames:

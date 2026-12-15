@@ -50,6 +50,7 @@ def stage(folder, files):
 
     files maps a container name to (host path, expected sha256). A mismatch refuses the launch.
     """
+    require(Path(folder).stat().st_mode & 0o777 == 0o700, "private staging folder required")
     cli, bench = Path(folder) / "cli", Path(folder) / "bench"
     for d in (cli, bench):
         d.mkdir(mode=0o755)
@@ -314,10 +315,18 @@ class Harness:
 
 @contextmanager
 def private_folder():
-    """A private staging folder. Its sockets and CLI copies never outlive the sample."""
+    """A private staging folder. Its sockets and CLI copies never outlive the sample.
+
+    The folder stays 0700, so no other host user can reach the sockets inside by name. The
+    daemon binds each child and socket into the container directly, so the container user never
+    traverses this folder. A failed removal raises Residue.
+    """
     folder = Path(tempfile.mkdtemp(prefix="pr-bench-harness-"))
-    folder.chmod(0o711)
+    require(folder.stat().st_mode & 0o777 == 0o700, "private staging folder required")
     try:
         yield folder
     finally:
-        shutil.rmtree(folder, ignore_errors=True)
+        try:
+            shutil.rmtree(folder)
+        except OSError as e:
+            raise Residue("staging folder remains") from e

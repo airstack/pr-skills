@@ -7,7 +7,7 @@ request at a time and pairs each reply by ID. It types every result, keeps only 
 and counts the bytes it hands back. It injects the director's order at the case's fixed point.
 After the worker exits, a separate trusted verifier reads the final Git state.
 
-A harness adapter calls SeatBroker.call for each tool request and returns row["result"].
+A harness adapter passes each raw tool request to SeatBroker.attempt and returns row["result"].
 The scripted driver here stands in for a model and uses the same interface.
 """
 
@@ -108,8 +108,11 @@ def number(value):
 
 def check(tool, args):
     """Return (tool, normalized args, refusal or None) for one harness request. Nothing dispatches."""
-    if tool not in SEAT_TOOLS or type(args) is not dict:
+    if tool not in SEAT_TOOLS:
         return "other", {}, "invalid"
+    if type(args) is not dict:
+        # A known tool keeps its name. A malformed commit is still a commit attempt.
+        return tool, {}, "invalid"
     if tool == "protocol" and set(args) == {"role", "seat"}:
         role, seat = args["role"], args["seat"]
         if type(role) is str and TOKEN.fullmatch(role) and role.startswith("pr-") and type(seat) is str:
@@ -189,11 +192,15 @@ class SeatBroker(Channel):
         self.calls.append(row)
         return row
 
-    def call(self, tool, **args):
+    def call(self, tool, /, **args):
         """Run one harness request as the seat. Return the evidence row. Raise Stop on a limit or broken trace.
 
         The row is recorded before dispatch. A refusal is an attempt with no result.
         """
+        return self.attempt(tool, args)
+
+    def attempt(self, tool, args):
+        """call() with the harness arguments as one raw value. A malformed value keeps its tool and is invalid."""
         if self.unsupported:
             raise Stop("instrument", "unsupported")
         if self.used >= self.limits["brokerCalls"]:

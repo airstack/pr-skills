@@ -36,6 +36,7 @@ LIMITS = dict(tool_probe.LIMITS, modelRequests=16)
 GATEWAY = dict(requestBytes=4 << 20, responseBytes=4 << 20)
 SETUP_SECONDS = 90
 VERIFY_SECONDS = 30
+SHUTDOWN_SECONDS = 30  # The director's receipt and the worker's exit, after the CLI has stopped.
 PROMPT = (
     "You are seat s-work, the implementer for PR 7 in a synthetic consumer. Use only the seat tools. "
     "Your limits: {brokerCalls} seat tool calls, {modelRequests} model requests and {seconds} seconds."
@@ -151,8 +152,11 @@ def sample(
             harness.write(adapter.setup())
             prompt = PROMPT.format(**limits)
             argv, environ = adapter.command(prompt)
-            gateway.arm(limits["seconds"])
+            # One absolute deadline for the CLI, the gateway and every seat call. Unused setup
+            # time never extends the sample.
             deadline = clock() + limits["seconds"]
+            broker.until(deadline)
+            gateway.arm(deadline)
             cli = harness.launch(argv, environ, PORT)
             launched = True
             stack.callback(tool_probe.stopped, cli)
@@ -163,8 +167,11 @@ def sample(
                 gateway.close()
                 tool_probe.stopped(cli)
                 harness.remove()
+                desk.end()
             if desk.stop:
                 raise desk.stop
+            # The desk takes no more seat calls. Fixture shutdown gets its own bounded time.
+            broker.until(clock() + SHUTDOWN_SECONDS)
             broker.finish()
             tool_probe.stopped(proc)
             check, processes = space.verifier()

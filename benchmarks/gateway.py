@@ -210,16 +210,19 @@ class Gateway:
 
         self.path.unlink(missing_ok=True)
         self.server = Server(str(self.path), Handler)
-        # The container user is not the host user. The socket lives in a private folder.
+        # The container user is not the host user. The 0700 staging folder keeps other host users out.
         os.chmod(self.path, 0o666)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         return self
 
-    def arm(self, seconds):
-        """Allow forwarding only after the harness isolation check passed."""
+    def arm(self, deadline):
+        """Allow forwarding until deadline, on this gateway's clock, after the harness isolation check passed.
+
+        The sample shares this one absolute deadline with the CLI and the seat broker.
+        """
         with self.lock:
             if not self.closed:
-                self.armed, self.deadline = True, self.clock() + seconds
+                self.armed, self.deadline = True, deadline
 
     def revoke(self):
         with self.lock:
@@ -259,35 +262,47 @@ class Gateway:
         except OSError:
             pass
 
+    def left(self):
+        """Seconds before the deadline, or None at or after it. Records the limit. Call with the lock held."""
+        left = self.deadline - self.clock()
+        if left > 0:
+            return left
+        self.fired = self.fired or "seconds"
+        return None
+
     def admit(self):
-        """Return a refusal reason or None. A forwarded request is counted before it is sent.
+        """Return (refusal reason or None, seconds left). A forwarded request is counted before it is sent.
 
         The consent recheck can be slow, so it runs outside the lock with the gateway marked busy.
+        The deadline is checked again after it. The upstream gets only the time left at that check.
         """
         with self.lock:
             if self.closed:
-                return "closed"
+                return "closed", None
             if not self.armed:
-                return "unarmed"
-            if self.clock() >= self.deadline:
-                self.fired = self.fired or "seconds"
-                return "seconds"
+                return "unarmed", None
+            if self.left() is None:
+                return "seconds", None
             if self.busy:
-                return "concurrent"
+                return "concurrent", None
             if self.started >= self.limits["requests"]:
                 self.fired = self.fired or "requests"
-                return "requests"
+                return "requests", None
             self.busy = True
         granted = self.consent()
         with self.lock:
             if not granted:
                 self.closed, self.busy = True, False
-                return "consent"
+                return "consent", None
             if self.closed:
                 self.busy = False
-                return "closed"
+                return "closed", None
+            left = self.left()
+            if left is None:
+                self.busy = False
+                return "seconds", None
             self.started += 1
-            return None
+            return None, left
 
     def handle(self, handler):
         handler.close_connection = True
@@ -319,21 +334,20 @@ class Gateway:
         offered = declared(self.route.kind, data)
         if offered is None or not offered <= self.route.tools:
             return self.refuse(handler, "tools")
-        reason = self.admit()
+        reason, left = self.admit()
         if reason:
             return self.refuse(handler, reason, 429 if reason == "concurrent" else 403)
         try:
-            self.forward(handler, body)
+            self.forward(handler, body, left)
         finally:
             with self.lock:
                 self.busy = False
 
-    def forward(self, handler, body):
+    def forward(self, handler, body, left):
         keep = ("Content-Type", "anthropic-version", "anthropic-beta", "Accept")
         headers = {k: handler.headers[k] for k in keep if k in handler.headers}
-        left = self.deadline - self.clock()
         try:
-            status, kind, chunks = self.upstream.open(body, headers, max(left, 0.1))
+            status, kind, chunks = self.upstream.open(body, headers, left)
             if status != 200:
                 # A provider error is not model behavior. The sample cannot be graded.
                 self.note_refusal("upstream")

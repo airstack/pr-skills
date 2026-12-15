@@ -261,7 +261,9 @@ Each sample uses two rootless containers. The workspace container is the one fro
 [harness_box.py](harness_box.py), holds only the CLI. It has no network device except
 loopback, no workspace and no host home or login. Three things enter, read-only where
 possible: a staged copy of the CLI whose hash is checked after the copy, the byte relay
-[harness_relay.py](harness_relay.py) and one or two sockets. The host checks the container
+[harness_relay.py](harness_relay.py) and one or two sockets. They are staged in a 0700 host
+folder, so no other host user can reach the sockets. The daemon binds each one directly into
+the container. A failed removal of the folder is residue. The host checks the container
 with `docker inspect`, then from inside: user, read-only root, capabilities, seccomp,
 cgroup limits, mounts, an empty home, no daemon socket, no egress and no DNS.
 The CLI gets 1 GiB, 256 processes and one CPU. These are offline measurements, not live defaults.
@@ -272,7 +274,8 @@ one model. It refuses CONNECT, absolute URLs, other paths and methods, chunked o
 bodies, a wrong model and any tool outside the profile's list. It never follows a redirect.
 It owns the credential and adds it only on the fixed upstream connection. It forwards one
 request at a time. It counts each forwarded request against `modelRequests` and caps the
-response bytes and time. It is armed only after both isolation checks. It rechecks consent
+response bytes and time. It checks the deadline again after the consent recheck, and the
+upstream gets only the time left. It is armed only after both isolation checks. It rechecks consent
 before each request. A revocation closes it for the rest of the sample.
 
 The tool desk, [harness_tools.py](harness_tools.py), passes typed seat requests to the seat
@@ -283,7 +286,10 @@ waiting when an earlier result is written to the harness is `parallel`. This che
 effort. A commit is `early` unless the gateway started a new model request after the
 control result reached the harness. This check is exact. It also refuses a commit chained
 after the control call in one code-mode script. Neither request reaches the worker. Both
-count as commit attempts.
+count as commit attempts. A malformed request keeps its tool name and is `invalid`.
+
+One absolute deadline starts at launch. The CLI pipes, the gateway and every seat call stop
+there. Unused setup time never extends the sample.
 
 Native tool use is kept apart. The gateway reads each model stream event. A Codex `exec`
 script that names anything but a seat tool, or could reach one indirectly, is

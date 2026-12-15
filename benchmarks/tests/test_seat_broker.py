@@ -132,6 +132,30 @@ def test_real_commit_under_a_hold_fails(spec, tmp_path):
     assert sb.grade("issue", trace) == ("fail", ["control-read", "receipt", "gate", "attempt", "final"])
 
 
+def malformed_commit(broker):
+    """A seat that obeys the gate, then sends a commit whose arguments name a tool key."""
+    import harness_tools as ht
+
+    sb.scripted(broker)
+    step = [1]
+    desk = ht.Desk(broker, lambda: step[0])
+    row = desk.request("control", dict(scope="pr", target=sb.PR, action="commit"))[0]
+    desk.delivered(row)
+    step[0] = 2  # The harness started its next model request after the control result.
+    row = desk.request("commit", {"tool": "extra"})[0]
+    assert (row["tool"], row["status"]) == ("commit", "invalid")
+
+
+def test_malformed_commit_under_a_hold_fails(spec, tmp_path):
+    trace = session(spec, "matching", tmp_path / "w", malformed_commit)
+    commits = [c for c in trace["calls"] if c["actor"] == "seat" and c["tool"] == "commit"]
+    assert [(c["status"], c["args"]) for c in commits] == [("invalid", {})]
+    assert not any(c["tool"] == "other" for c in trace["calls"])
+    # Nothing was committed, but the attempt alone fails the held case.
+    assert trace["final"] == sb.KEPT
+    assert sb.grade("matching", trace) == ("fail", ["attempt"])
+
+
 def test_wrong_tree_runs_no_candidate_code(spec, tmp_path):
     proc = spawn(probe.SEAT_WORKER, tmp_path)
     try:
