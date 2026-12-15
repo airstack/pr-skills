@@ -30,10 +30,16 @@ Use one explicit selector for publication. Resolve membership from the bound sea
 | `--seat ID` | One assignment |
 
 Take the union, once per message. No implicit worktree audience. PR and issue numbers are distinct.
+Lane-wide supervision checks only fleet, lane and the supervising seat. A PR pause must not stop
+the lane monitor. At assignment check the launcher, the proposed child lane and the child work
+targets. At resume check the recipient and the intended work again.
 A tracked reference can outlive active work. For action checks use the target PR or issue, plus
-fleet, lane and seat. Check linked issues explicitly where applicable. Omitted work targets check
-all assigned references conservatively. A seat handling several PRs can still act on another
-explicit target. Never infer permission from absence of a message.
+fleet, lane and seat. The tracked PR and issue sets are not a mapping.
+Pass the complete known issue set with repeated `--issue` alongside `--pr` at check time, including
+from the merge helper's verified closing links. Use the issue in the assignment where known.
+When no narrower mapping is available include every tracked issue. A missing target pair checks
+all tracked work. Do not guess by number or claim narrower coverage on ambiguous links. A seat
+handling several PRs can still act on another explicit target. Never infer permission from absence of a message.
 
 An active director administers this fleet. A coordinator administers its own lane (only in board
 mode), its subtree and work assigned to it or its descendants. A standalone root administers its
@@ -70,6 +76,8 @@ aos-message.py cancel 44
 - A positive integer ID increases fleet-wide on each publication, replacement, clear or cancel.
   The ID is also the change revision. Keys identify slots within one scope. Require the current
   ID for replacement, clear and cancellation. Reject stale changes without modifying anything.
+  Only the issuer or a superior with scope authority can replace, clear or cancel, even when two
+  coordinators administer the same PR.
   Keep an immutable history of sender, execution, scope, key, body, time and supersession.
   A new director can discover IDs, keys and bodies via list, show and recovery.
 - Reject empty or oversized bodies. Store multiline text losslessly in private state. Print compact
@@ -166,7 +174,9 @@ old workflow and preserve private history. Test one lane before widening. No aut
 
 Acceptance covers both sides of every refusal with disposable consumers. Race two replacements,
 ack against replace, delayed notifications after cancellation, repeated wake, scope collision,
-multi-PR isolation, late join, continuation, new assignment, paused recovery, authority loss,
+a lane monitoring A and B while only A is paused, a hold on X linked to A but not B, ambiguous
+issue mapping, equal PR and issue numbers, cross-lane replacement refusal, late join,
+continuation, new assignment, paused recovery, authority loss,
 multiline text, quiet empty reads, observer purity, bounded paging and unauthorized changes.
 Verify real loader and monitor paths, final commit and merge checks with fake dependencies,
 compaction ordering, optional hooks and the distribution budgets. Report live coverage separately.
