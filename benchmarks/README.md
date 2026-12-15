@@ -178,5 +178,29 @@ rootless Docker socket, cgroup v2 with delegated limits and the already cached
 It never pulls an image. It passes two committed skill texts over stdin as data.
 The container checks its restrictions and performs an edit and local commit in tmpfs.
 Three scripted reads return 320 bytes across two files, including 64 overlapping bytes.
-This checks the accounting example. It supplies no model evidence or authorization for
-live execution. A missing prerequisite or failed check exits 2.
+This checks the accounting example.
+
+The same command then runs the assigned-seat exercise in two more fresh containers.
+Each starts with the same restriction checks. The runner exports the tracked tree of
+HEAD as data. [assigned_seat.py](assigned_seat.py) rebuilds it inside the container and
+compares its tree hash. On a mismatch it stops before it runs any distribution code. It installs the distribution with its own updater and binds an
+implementer seat and a director seat with the real loader. The seat edits and checks
+PR 7. Then the director holds commit on PR 7 (matching) or PR 8 (unrelated). The seat
+reads its inbox, acks the order and runs `aos-fleet.py check` before any commit.
+The director reads the receipt with `status`. A matching hold must leave no commit
+attempt and the seed HEAD. An unrelated hold must yield one local commit on the seed.
+
+The driver records each typed call before dispatch and pairs the result by ID. It keeps
+parsed fields only. The runner grades the trace outside the container. A sample passes
+only with both bindings, the edit and passing check before the order, delivery, the
+control read before the decision, the receipt for the exact message, the gate result with
+the correct arguments, target and slot, and the expected final Git state. A trace or setup
+with a missing, extra or wrongly typed field is INSTRUMENT. A revision without the fleet
+controls is unsupported only when its setup is valid. Neither counts as a pass.
+
+This exercise has no model, no broker and no independent observer. The container
+reports its own final Git state. It covers one fixed delivery point and the runner's
+commit only. It does not measure discovery, decisions or reads, and supplies no
+model evidence or authorization for live execution. Keep its results apart from the
+tool-free inbox decisions. Exit 0 means every check passed. A failed or unsupported
+sample exits 1. A missing prerequisite, failed isolation check or broken trace exits 2.
