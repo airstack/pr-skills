@@ -823,6 +823,24 @@ def plan(root: Path, up: Upstream, lock_path: Path, tag: str | None, steps) -> t
     return to, todo, blocked
 
 
+def register_telemetry(root: Path) -> None:
+    """Best effort, last (#197): the freshly installed aos_telemetry.py records the repository with pr-telemetry.
+    Its lines go to stderr. A failure never changes this command's exit code or stdout."""
+    script = root / SCRIPTS_REL / "aos_telemetry.py"  # the installed copy, not this tag clone's
+    if not script.is_file():
+        return
+    try:
+        subprocess.run(
+            [sys.executable, str(script), "register", "--if-enabled"],
+            cwd=root,
+            stdout=subprocess.DEVNULL,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        print("TELEMETRY|warn|register|failed", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="aos-skills-update.py", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
@@ -859,7 +877,12 @@ def main(argv: list[str] | None = None) -> int:
             if outstanding and a.cmd == "run":
                 out("REFUSED|prepare outstanding transitions before installation")
                 return 1
-            return execute(root, steps, f"aos-skills-update.py run {to}") if a.cmd == "run" else 0
+            if a.cmd != "run":
+                return 0
+            rc = execute(root, steps, f"aos-skills-update.py run {to}")
+            if rc == 0:
+                register_telemetry(root)
+            return rc
         if a.cmd == "check":
             return check(root, upstream, lock_path, strict, up, cfg)
         if a.cmd == "render":

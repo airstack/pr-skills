@@ -23,7 +23,7 @@ SHELL_READERS = {
     "worktree-size.sh": [],
 }
 PY_READERS = {"aos_state.py", "board_core.py", "aos-project.py", "t3-thread.py", "aos-reports.py", "aos_seats.py", "aos-prune.py",
-              "aos-skills-update.py", "aos_models.py"}
+              "aos-skills-update.py", "aos_models.py", "aos_telemetry.py", "pr-telemetry-fleet.py"}
 
 
 def test_the_reader_list_is_every_script_that_reads_the_config():

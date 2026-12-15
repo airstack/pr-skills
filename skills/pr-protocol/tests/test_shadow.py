@@ -87,6 +87,31 @@ def test_confirmed_merge(tmp_path, land):
 
 
 @pytest.mark.parametrize(
+    "exported,shared_mode,local_mode,written",
+    [("off", "shadow", None, False), (None, "shadow", None, True), ("yes", "shadow", None, False),
+     (None, "off", "shadow", True)],
+)
+def test_landing_keeps_the_callers_mode(tmp_path, land, exported, shared_mode, local_mode, written):
+    """#197: pr-merge-land.sh sources the shared file. An exported value and the local file still win."""
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    shared = tmp_path / "shared.env"
+    shared.write_text(Path(os.environ["AOS_PR_SKILLS_ENV"]).read_text() + f'AOS_TELEMETRY="{shared_mode}"\n')
+    if local_mode:
+        local = tmp_path / ".aos-pr-skills/config/pr-skills.local.env"
+        local.parent.mkdir(parents=True)
+        local.write_text(f'AOS_TELEMETRY="{local_mode}"\n')
+    e = dict(AOS_AGENT="s-1", AOS_SKILL="pr-merger", GH_REPO="example/example", AOS_PR_SKILLS_ENV=str(shared))
+    if exported is not None:
+        e["AOS_TELEMETRY"] = exported
+    bind(e, tmp_path)
+    proc, out, _, _ = land(guard_env=e, cwd=tmp_path)
+    assert proc.returncode == 0, out
+    assert (tmp_path / "events.sqlite").exists() == written
+    if exported == "yes":
+        assert proc.stderr.count("TELEMETRY|warn|unknown mode|yes") == 1
+
+
+@pytest.mark.parametrize(
     "body,rc",
     [
         ('{"api_version":1,"status":"partial"}', 0),
@@ -98,11 +123,12 @@ def test_confirmed_merge(tmp_path, land):
 )
 def test_reader(tmp_path, body, rc):
     e = env(tmp_path)
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     tool = tmp_path / "probe"
-    tool.write_text("#!/bin/sh\ncat data\n")
+    tool.write_text('#!/bin/sh\n[ "$1 $2" = "--config $PWD/.aos-pr-skills/config/pr-telemetry.json" ] || exit 9\ncat data\n')
     tool.chmod(0o700)
     (tmp_path / "data").write_text(body)
-    e.update(AOS_TELEMETRY_BIN=str(tool), AOS_TELEMETRY_CONFIG=str(tmp_path / "cfg"))
+    e.update(AOS_TELEMETRY_BIN=str(tool))
 
     def read():
         return subprocess.run(
@@ -141,6 +167,7 @@ def test_reader_timeout(tmp_path):
     tool = tmp_path / "sleep"
     tool.write_text("#!/bin/sh\nexec /bin/sleep 30\n")
     tool.chmod(0o700)
-    e.update(AOS_TELEMETRY_BIN=str(tool), AOS_TELEMETRY_CONFIG=str(tmp_path / "cfg"))
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    e.update(AOS_TELEMETRY_BIN=str(tool))
     r = subprocess.run([sys.executable, S / "aos_telemetry.py", "health"], cwd=tmp_path, env=e, timeout=8)
     assert r.returncode == 2

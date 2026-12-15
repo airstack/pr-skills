@@ -298,6 +298,9 @@ def cli(argv):
     a = p.parse_args(argv)
     if a.cmd == "init":
         print("FLEET|" + state.init(a.repository, a.alias))
+        import aos_telemetry
+
+        aos_telemetry.register_quietly()
     elif a.cmd == "guard" and a.monitor:
         check_monitor()
     elif a.cmd == "guard" and (a.update_pr is not None or a.merge_pr is not None):

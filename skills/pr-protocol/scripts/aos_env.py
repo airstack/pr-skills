@@ -97,6 +97,38 @@ def config(here: Path) -> dict[str, str]:
     return cfg
 
 
+def setting(here: Path, key: str, default: str = "", cfg: dict[str, str] | None = None) -> str:
+    """A setting: a nonempty environment value, else the files (local over shared; a key that is present wins even
+    when empty), else `default`. `lib/aos-env.sh` `aos_setting` is the bash twin."""
+    if value := os.environ.get(key):
+        return value
+    cfg = config(here) if cfg is None else cfg
+    return cfg[key] if key in cfg else default
+
+
+TELEMETRY_REMOVED = ("AOS_TELEMETRY_CONFIG", "AOS_TELEMETRY_API")
+_warned: set[str] = set()
+
+
+def _warn_once(line: str) -> None:
+    if line not in _warned:
+        _warned.add(line)
+        print(line, file=sys.stderr)
+
+
+def telemetry_mode(here: Path, cfg: dict[str, str] | None = None) -> str:
+    """`shadow` or `off` (#165). Empty or `off` is off. Any other value is off and warns once per process."""
+    cfg = config(here) if cfg is None else cfg
+    for key in TELEMETRY_REMOVED:
+        if os.environ.get(key) or key in cfg:
+            _warn_once(f"TELEMETRY|warn|removed setting|{key}")
+    value = setting(here, "AOS_TELEMETRY", cfg=cfg)
+    if value in ("", "off", "shadow"):
+        return value or "off"
+    _warn_once(f"TELEMETRY|warn|unknown mode|{value}")
+    return "off"
+
+
 def lock_file(here: Path, cfg: dict[str, str] | None = None) -> Path:
     """The skills lock: `AOS_SKILLS_LOCK` (environment, then config), relative to the caller's checkout or absolute;
     else `committed_file(here, LOCK_REL)`."""

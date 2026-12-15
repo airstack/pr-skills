@@ -312,7 +312,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 STATUS="${PR_MERGE_STATUS:-$HERE/aos-status.sh}"
 TAG="${PR_MERGE_TAG:-$HERE/aos-tag.sh}"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/aos-env.sh"
+# Sourcing the shared file would hide an exported AOS_TELEMETRY and the local file: keep the caller's (#197).
+if [ -n "${AOS_TELEMETRY+x}" ]; then AOS_TELEMETRY_CALLER="$AOS_TELEMETRY"; fi
 . "$(aos_env_file "$HERE")" || { echo "$ME: cannot read .aos-pr-skills/config/pr-skills.env" >&2; exit 2; }
+if [ -n "${AOS_TELEMETRY_CALLER+x}" ]; then AOS_TELEMETRY="$AOS_TELEMETRY_CALLER"; else unset AOS_TELEMETRY; fi
 # The repo's merge policy doc, as the skills cite it (AOS_DOC_PR_MERGE, #87).
 MERGE_DOC="$(aos_doc "$HERE" AOS_DOC_PR_MERGE)"
 # Step 5, the ONE CI run: functions only, so sourcing runs nothing (#31).
@@ -1379,7 +1382,7 @@ for issue in $(jq -r '.closingIssuesReferences[]?.number' "$TD/after"); do
   [ "$ist" = "CLOSED" ] || OPEN="${OPEN:+$OPEN }#$issue=$ist"
 done
 note "MERGED as $MSHA"
-if [ "${AOS_TELEMETRY:-}" = shadow ] && [ "$mg" -eq 0 ]; then
+if [ "$mg" -eq 0 ] && [ "$(aos_telemetry_mode)" = shadow ]; then
   "${AOS_PYTHON:-python3}" "$HERE/aos_events.py" landing "$PR" "$MSHA" "$H1" "$BASE" || :
 fi
 # The checkpoint's P0 names a PR that merged with no CI run first (the repo's merge policy).

@@ -11,6 +11,14 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
 - auto: first publication creates private inbox.sqlite3 beside fleet.json. No conversion of old mail (#189).
 - manual: back up both together while idle. Before rollback stop writers, preserve history and reconcile
   every restriction into the old workflow. See pr-protocol/references/inbox.md (#189).
+- manual: move `AOS_TELEMETRY` from launcher exports into `pr-skills.env` or `pr-skills.local.env` as
+  `AOS_TELEMETRY="shadow"` (#197).
+- manual: move `AOS_DIR`, `AOS_MACHINE_ALIAS`, `AOS_FLEET_ID` and `AOS_REPOSITORY` from launcher exports into
+  `pr-skills.local.env` on the primary machine. `AOS_MACHINE_ALIAS` must equal the fleet's primary alias (#197).
+- manual: move `AOS_TELEMETRY_BIN` into `pr-skills.local.env` if `pr-telemetry` is not on `PATH` (#197).
+- manual: delete the `AOS_TELEMETRY_CONFIG` and `AOS_TELEMETRY_API` exports (#197).
+- manual: after pr-telemetry supports registration, run `pr-telemetry init --repo <root>`, commit
+  `pr-telemetry.json`, then run `aos_telemetry.py register` and fix every warning (#197).
 
 ## v0.6.0
 - manual: from v0.5.x follow the target tag’s migrations/v0.6.0/README.md. Run its installer once from

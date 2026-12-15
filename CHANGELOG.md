@@ -9,6 +9,10 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 ### Breaking
 
 - `aos_seats.py assign` requires `--pr` for implementers, review owners and mergers (#189).
+- Telemetry settings come from `pr-skills.env` and `pr-skills.local.env` (environment first). Only
+  `AOS_TELEMETRY` and `AOS_TELEMETRY_BIN` remain. `AOS_TELEMETRY_CONFIG` and `AOS_TELEMETRY_API` are removed
+  and warn. Reports pass `--config <primary>/.aos-pr-skills/config/pr-telemetry.json` and need a pr-telemetry
+  release with registration. Until then they exit 2. Outbox writes are unaffected (#197).
 
 ### Interface
 
@@ -20,6 +24,13 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   Assignment and commit accept repeated `--issue`.
   The landing helper calls `aos_seats.py guard` with
   `--update-pr` or `--merge-pr` before each forge write to the branch (#189).
+- New `scripts/pr-telemetry-fleet.py`: the fleet adapter pr-telemetry runs, API 1 (`status`, `events`).
+  It is the only pr-skills file with a stability promise to pr-telemetry (#197).
+- `aos_telemetry.py register [--if-enabled]` records the repository with pr-telemetry. Lines
+  `TELEMETRY|registered|<state>|<reason>`, `TELEMETRY|warn|…` and `TELEMETRY|off` go to stderr.
+  `aos-skills-update.py run` and `aos_seats.py init` call it last, best effort (#197).
+- New resolvers `aos_env.setting` and `aos_env.telemetry_mode`, with bash twins `aos_setting` and
+  `aos_telemetry_mode` in `lib/aos-env.sh` (#197).
 
 ## v0.6.0 — 2026-12-14
 

@@ -16,7 +16,7 @@ import aos_state as state
 
 
 def enabled():
-    return os.getenv("AOS_TELEMETRY") == "shadow"
+    return state.aos_env.telemetry_mode(Path.cwd()) == "shadow"
 
 
 def snapshot(data):
@@ -115,7 +115,7 @@ def main():
             p.add_argument("head")
     a = ap.parse_args()
     if not enabled() or a.number < 1:
-        raise state.Refused("set AOS_TELEMETRY=shadow and supply a positive number")
+        raise state.Refused('set AOS_TELEMETRY="shadow" and supply a positive number')
     from aos_binding import resolve
 
     data = state.read()

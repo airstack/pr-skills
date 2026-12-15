@@ -56,3 +56,69 @@ aos_doc() {
   fi
   printf '%s\n' "$v"
 }
+
+# aos_primary_root <dir> prints the primary checkout of <dir>'s checkout, as aos_env.primary_root does: a linked
+# worktree's main checkout, else the checkout itself (also a clone with a separate Git directory). It fails
+# outside a checkout.
+aos_primary_root() {
+  local gd common
+  gd=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 1
+  common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common="$gd"
+  if [ "$gd" = "$common" ]; then
+    git -C "$1" rev-parse --show-toplevel
+  else
+    printf '%s\n' "${common%/*}"
+  fi
+}
+
+# aos_setting_file <KEY> prints KEY's value from the local file, else the shared file, and fails when neither file
+# has the key. A key that is present wins even when empty.
+aos_setting_file() {
+  local key="$1" file root
+  local -a files=()
+  if root=$(aos_primary_root "$PWD"); then files+=("$root/.aos-pr-skills/config/pr-skills.local.env"); fi
+  files+=("$(aos_env_file "$PWD")")
+  for file in "${files[@]}"; do
+    if [ -f "$file" ] && grep -q "^$key=\"[^\"]*\"\$" "$file"; then
+      sed -n "s/^$key=\"\([^\"]*\)\"\$/\1/p" "$file" | tail -n 1
+      return 0
+    fi
+  done
+  return 1
+}
+
+# aos_setting <KEY> [DEFAULT] prints a setting for the checkout the caller sits in: a nonempty environment value,
+# else the files (aos_setting_file), else DEFAULT. aos_env.setting is the Python twin.
+aos_setting() {
+  local key="$1"
+  if [ -n "${!key:-}" ]; then
+    printf '%s\n' "${!key}"
+    return 0
+  fi
+  aos_setting_file "$key" || printf '%s\n' "${2:-}"
+}
+
+# aos_telemetry_mode prints shadow or off (#165). Empty or off is off. Any other value is off and warns once per
+# process, as aos_env.telemetry_mode does.
+AOS_TELEMETRY_WARNED=""
+aos_telemetry_mode() {
+  local v key
+  for key in AOS_TELEMETRY_CONFIG AOS_TELEMETRY_API; do
+    if { [ -n "${!key:-}" ] || aos_setting_file "$key" >/dev/null; } && [[ "$AOS_TELEMETRY_WARNED" != *"|$key|"* ]]; then
+      printf 'TELEMETRY|warn|removed setting|%s\n' "$key" >&2
+      AOS_TELEMETRY_WARNED="$AOS_TELEMETRY_WARNED|$key|"
+    fi
+  done
+  v=$(aos_setting AOS_TELEMETRY)
+  case "$v" in
+    shadow) printf 'shadow\n' ;;
+    "" | off) printf 'off\n' ;;
+    *)
+      if [[ "$AOS_TELEMETRY_WARNED" != *"|mode|"* ]]; then
+        printf 'TELEMETRY|warn|unknown mode|%s\n' "$v" >&2
+        AOS_TELEMETRY_WARNED="$AOS_TELEMETRY_WARNED|mode|"
+      fi
+      printf 'off\n'
+      ;;
+  esac
+}
