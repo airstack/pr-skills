@@ -8,6 +8,10 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
 - manual: with shadow telemetry on, after an update or pull, run `aos-skills-update.py adapter` from a separate trusted
   release as described in the install guide. Keep the primary checkout as the working directory.
   On `mode` lines run `adapter --repair`, then `aos_telemetry.py register`. Stop on a refusal (#220).
+- auto: new comment footers use the short seat ID and no `@` before the machine alias. No state changes. Old
+  comments stay as they are (#224).
+- manual: if `pr-skills.env` sets `AOS_SIGNATURE` to the old default, delete the line to take the new default.
+  Keep a custom template that you want (#224).
 
 ## v0.7.2
 - auto: update the board write and receiver retirement instructions (#214, #215).

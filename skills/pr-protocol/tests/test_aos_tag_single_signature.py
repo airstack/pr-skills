@@ -8,10 +8,16 @@ self-written copy before appending its own, or the two land side by side.
 import os
 import stat
 import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 SKILL = Path(__file__).resolve().parents[1]
 SCRIPT = SKILL / "scripts" / "aos-tag.sh"
+sys.path.insert(0, str(SKILL / "scripts"))
+import aos_tags  # noqa: E402
+import aos_tags_v1  # noqa: E402
 
 AGENT = "s-test"
 
@@ -49,7 +55,7 @@ exit 1
 """
 
 
-def _run_aos_tag(tmp_path, body_text, hint=False):
+def _run_aos_tag(tmp_path, body_text, hint=False, agent=AGENT, signature=None):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     fake_gh = bin_dir / "gh"
@@ -63,7 +69,10 @@ def _run_aos_tag(tmp_path, body_text, hint=False):
     env = os.environ.copy()
     env["PATH"] = f"{bin_dir}:{env['PATH']}"
     env["FAKE_GH_STORE"] = str(store)
-    env["AOS_AGENT"] = AGENT
+    env["AOS_AGENT"] = agent
+    env.pop("AOS_SIGNATURE", None)
+    if signature is not None:
+        env["AOS_SIGNATURE"] = signature
     env["AOS_SKILL"] = "pr-review-owner"
     env["FAKE_GH_HINT"] = "1" if hint else ""
 
@@ -88,4 +97,47 @@ def test_text_that_looks_like_an_id_is_preserved(tmp_path):
 
 def test_a_gh_hint_on_stderr_is_not_read_as_the_comment_id(tmp_path):
     posted = _run_aos_tag(tmp_path, "Owning this review.\n", hint=True)
-    assert posted.splitlines()[-1] == "<!-- @aos-sig -->s-test pr-review-owner | opus:high @box1<!-- @aos-sig-end -->"
+    assert posted.splitlines()[-1] == "<!-- @aos-sig -->s-test pr-review-owner | opus:high · box1<!-- @aos-sig-end -->"
+
+
+FULL = "s-f7010160" + "0123456789abcdef"
+
+
+def test_default_footer_shows_a_short_generated_id_and_no_mention(tmp_path):
+    """The footer shows s- plus eight hex characters; the action tag keeps the full ID (#224)."""
+    posted = _run_aos_tag(tmp_path, "Owning this review.\n", agent=FULL)
+    lines = posted.splitlines()
+    assert lines[-1] == "<!-- @aos-sig -->s-f7010160 pr-review-owner | opus:high · box1<!-- @aos-sig-end -->"
+    assert f" agent={FULL} " in posted
+    assert "@box1" not in posted
+    assert aos_tags.clean(posted).rstrip().endswith("Owning this review.")
+
+
+def test_custom_template_keeps_the_full_id(tmp_path):
+    posted = _run_aos_tag(tmp_path, "Owning this review.\n", agent=FULL, signature="{AGENT_ID} @{MACHINE}")
+    assert posted.splitlines()[-1] == f"<!-- @aos-sig -->{FULL} @box1<!-- @aos-sig-end -->"
+
+
+def test_empty_template_still_hides_the_footer(tmp_path):
+    posted = _run_aos_tag(tmp_path, "Owning this review.\n", agent=FULL, signature="")
+    assert "@aos-sig" not in posted
+    assert f" agent={FULL} " in posted
+
+
+def test_legacy_and_unusual_ids_render_unchanged():
+    for sid in ("s-test", "s-f7010160", "s-F70101600123456789ABCDEF", "s-f70101600123456789abcdef00", "hist-" + "a" * 24):
+        assert aos_tags.short(sid) == sid
+    assert aos_tags.short(FULL) == "s-f7010160"
+
+
+def test_short_ids_never_resolve_a_seat():
+    """Two seats share a display prefix. Attribution uses only the full ID (#224)."""
+    a, b = "s-f7010160" + "a" * 16, "s-f7010160" + "b" * 16
+    run = dict(model="opus", effort="high", alias="box1", harness="t3", version="v0.7.3")
+    seats = {sid: dict(id=sid, skill="pr-review-owner", lane=None) for sid in (a, b)}
+    data = dict(seats=seats, history={})
+    assert aos_tags.footer(seats[a], run, aos_tags.DEFAULT) == aos_tags.footer(seats[b], run, aos_tags.DEFAULT)
+    body = f"<!-- @aos action=review-claim skill=pr-review-owner agent={b} v=2 -->\nok"
+    assert f"agent={b} " in aos_tags.normalize(body, data)
+    with pytest.raises(aos_tags_v1.Malformed):
+        aos_tags.normalize(body.replace(b, "s-f7010160"), data)
