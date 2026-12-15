@@ -6,7 +6,7 @@
 
 **Tag:** v0.7.0
 
-## Decision
+## Summary
 
 An Airship implementer waited over 23 minutes to start a queued instruction. A replacement was
 already queued before the obsolete work began. A commit clearance nearly ran ahead of a hold.
@@ -18,9 +18,18 @@ record for board acts and keep its cursor separate. A private inbox does not rep
 board post, ownership check or review. The telemetry outbox is observational. No service, model,
 provider hook, remote filesystem or telemetry installation is required.
 
+## Alternatives
+
+Queue cancellation alone races the start of an old turn. A hook-only mailbox cannot wake an
+idle seat or cover a harness without hooks. Copying control messages into replacement briefs
+depends on the launcher remembering each restriction. Instead, resolve applicable controls at
+read and action time and use transport only for latency.
+
 ## Scope and ownership
 
-Use one explicit selector for publication. Resolve membership from the bound seat on every read.
+Require exactly one selector per publication or control mutation. Reject even repeated selectors.
+A keyed slot is the tuple (selector kind, target, key). Replacement requires the identical tuple
+and `--replace` with the current ID. Only action checks can combine PR and issue selectors.
 
 | Selector | Audience |
 | --- | --- |
@@ -29,7 +38,7 @@ Use one explicit selector for publication. Resolve membership from the bound sea
 | `--pr N`, `--issue N` | Seats with that assignment or tracked reference |
 | `--seat ID` | One assignment |
 
-Take the union, once per message. No implicit worktree audience. PR and issue numbers are distinct.
+On read take the union of matching slots for the recipient, once per message. No implicit worktree audience. PR and issue numbers are distinct.
 Lane-wide supervision checks only fleet, lane and the supervising seat. A PR pause must not stop
 the lane monitor. At assignment check the launcher, the proposed child lane and the child work
 targets. At resume check the recipient and the intended work again.
@@ -129,8 +138,11 @@ Allow read, ack, handoff, status, control recovery and safe stop while paused. N
 matching pause. Keep controls visible even after acknowledgement at each recovery.
 
 Check pause before dispatch, at monitor entry and on each poll. Check pause and matching hold at
-the last practical boundary in the managed commit and merge helpers. Teach seats to check directly
-before edits, raw commits, pushes, ready and merge operations. Preserve unmanaged behavior. A
+the last practical boundary in the existing opt-in `aos_events.py commit PR -m MESSAGE` (before
+`git commit`) and `pr-merge-land.sh` (after final verification, before `gh pr merge`). Keep telemetry
+optional. Outside those helpers require a seat to run `aos-fleet.py check` just before each raw
+commit, push, ready or merge and once before each uninterrupted batch of edits. Recheck after a
+new instruction or wait. Preserve unmanaged behavior. A
 refusal stops that action and reports the blocking ID. Broken authority is an instrument error,
 never permission. The check linearizes at the locked read. A command past that point is in flight.
 Do not hold a fleet lock across Git, a hook or a network call. This release does not intercept raw
@@ -145,14 +157,17 @@ can still require one wake per live receiver. Never send to the old execution or
 seat. Missing or ambiguous routing leaves the item pending. Retry from state. No dependency on
 background workers. Agents check on wake, handoff and before protected work even if a notice is lost.
 
-Under T3 use `mode: auto` for a short inbox notice. Preserve `/compact` and the queued continuation
+Under T3 use `mode: auto` for a short inbox notice. Its implicit steer into a running turn is
+intentional. Save the returned queued run ID with the target and sender in the handoff. Without
+that ID never cancel. Preserve `/compact` and the queued continuation
 behind it. Coalesce an already queued equivalent notice. Cancel only the sender's own positively
 identified obsolete queued instructions. A lost cancellation race means reread the inbox. Urgent
 stops publish first and notify immediately. No blind FIFO replay, explicit steer or per-ack chatter.
 Keep the usual single run-end notice. Original data stays in fleet state. Never place a private
 thread or environment identifier on the board.
 
-On supported Claude hook events allow a bounded read-only pending hint. Do not replace the wake
+On supported Claude hook events allow a bounded read-only pending hint from a local cache.
+No process launch, fleet module import or authority lock in the hint path. Do not replace the wake
 path based on configuration or a previous hook firing. No hook acknowledges or continues a turn.
 Codex lifecycle hooks retain recovery. Defer active hook negotiation, automatic background delivery
 and cross-machine transport. Store timestamps for send, first read and ack, plus cancellation and
@@ -164,7 +179,11 @@ Use a shared library with the existing fleet lock and atomic writes. Keep histor
 seat JSON. Bind private records to fleet identity and epoch. A pristine fleet needs no conversion.
 Do not interpret a lost or malformed initialized store as empty. Serialize membership, publication,
 inspection and acknowledgement against seat continuation. A crash must preserve the previous or
-new complete transaction. Refuse ambiguous recovery. No network inside a transaction. Exit 0 for
+new complete transaction. Keep current slots, receipts and history in one private SQLite database
+and transaction. Create and commit the empty database before recording its identity in fleet.json,
+under the fleet lock. Publish nothing until the marker is durable. A database without the marker
+or a marker without its matching database stops work for explicit recovery. Hints are disposable.
+Refuse ambiguous recovery. No network inside a transaction. Exit 0 for
 success, 1 for refusal and 2 for broken input or state. Hooks fail open only as notifications.
 
 Upgrade the participating checkout and rebrief writers together while idle. Check old queues,
