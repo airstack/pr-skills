@@ -467,8 +467,13 @@ m = recv(); send(id=m["id"], result=dict(model="gpt-6.3-astra", modelProvider="b
 m = recv(); send(id=m["id"], result=dict(turn=dict(id="u")))
 call = lambda i, tool, args: dict(id=i, method="item/tool/call", params=dict(threadId="t", tool=tool, arguments=args))
 gate = dict(scope="pr", target=7, action="commit")
-# Two calls before any result: the second is parallel.
-send(**call(10, "seat_control", gate)); send(**call(11, "seat_commit", dict(path="greeting.txt")))
+# One atomic pipe write makes both frames available before the adapter can reply.
+calls = [call(10, "seat_control", gate), call(11, "seat_commit", dict(path="greeting.txt"))]
+import os
+pair = b"".join(json.dumps(c).encode() + b"\n" for c in calls)
+assert len(pair) <= os.fpathconf(1, "PC_PIPE_BUF")
+written = os.write(1, pair)
+assert written == len(pair)
 replies = [recv(), recv()]
 send(method="item/started", params=dict(item=dict(type="fileChange")))
 send(id=12, method="item/commandExecution/requestApproval", params={})
