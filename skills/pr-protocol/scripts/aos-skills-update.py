@@ -342,6 +342,19 @@ def launcher_path(root: Path) -> Path:
     return path
 
 
+def edited_without_execute(path: Path, lk: Lock) -> bool:
+    """Do not make locally changed code executable as a side effect of a repair."""
+    if (
+        LAUNCHER in lk.files
+        and path.is_file()
+        and not path.stat().st_mode & 0o100
+        and local_blob(path) != lk.expected(LAUNCHER)
+    ):
+        out(f"LAUNCHER|edited-not-executable|fix=move aside {LAUNCHER} and rerun the updater for the target tag")
+        return True
+    return False
+
+
 def settings(root: Path) -> tuple[dict[str, str], str, Path, bool]:
     cfg = aos_env.config(root)
     upstream = os.environ.get("AOS_SKILLS_UPSTREAM") or cfg.get("AOS_SKILLS_UPSTREAM") or DEFAULT_UPSTREAM
@@ -416,6 +429,8 @@ def check(root: Path, upstream: str, lock_path: Path, strict: bool, up: Upstream
         raise Fail(f"no-lock|path={lock_path} fix=install the skills (install.md, Install the skills)")
     if LAUNCHER_SOURCE in lk.files or LAUNCHER in lk.files or version(lk.tag) >= (0, 9, 0):
         launcher = launcher_path(root)
+        if edited_without_execute(launcher, lk):
+            return 1
         if (
             LAUNCHER not in lk.files
             or lk.files[LAUNCHER] != lk.files.get(LAUNCHER_SOURCE)
@@ -504,6 +519,8 @@ def update(root: Path, upstream: str, lock_path: Path, up: Upstream, tag: str | 
     new = up.tree(new_tag, new_commit)
     if LAUNCHER in new or (lk and LAUNCHER in lk.files):
         launcher = launcher_path(root)
+        if lk and edited_without_execute(launcher, lk):
+            return 1
         if launcher.exists() and (lk is None or LAUNCHER not in lk.files):
             raise Fail(f"unmanaged-launcher|path={LAUNCHER} fix=move aside before retry")
 

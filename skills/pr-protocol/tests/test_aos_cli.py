@@ -140,6 +140,14 @@ def test_upgrade_repair(install, strict, monkeypatch):
     path.write_text("# local edit")
     assert run(repo, "check").returncode == int(strict == "no")
     assert run(repo, "merge", "v0.9.0").returncode == 0 and path.read_text() == "# local edit"
+    path.chmod(0o644)
+    for args in (("check",), ("preview", "v0.9.0"), ("merge", "v0.9.0")):
+        failure = run(repo, *args)
+        assert failure.returncode == 1 and "move aside" in failure.stdout, failure
+        assert path.read_text() == "# local edit" and not os.access(path, os.X_OK)
+    path.rename(repo / "saved-local-edit")
+    assert run(repo, "merge", "v0.9.0").returncode == 0
+    assert path.read_bytes() == SOURCE.read_bytes() and os.access(path, os.X_OK)
 
 
 def test_fresh_and_linked(install):
