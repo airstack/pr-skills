@@ -1386,7 +1386,7 @@ if [ "$MSTATE" != "MERGED" ] || [ -z "$MSHA" ]; then
 fi
 # An ambiguous merge failure followed by MERGED does not prove which actor landed it.
 if [ "$mg" -eq 0 ] && [ -n "${AOS_EXECUTION:-}" ]; then
-  python3 "$HERE/aos_activity_hooks.py" "$REPO" landing "$PR" "$MSHA" "$H1" || :
+  "${AOS_PYTHON:-python3}" "$HERE/aos_activity_hooks.py" "$REPO" landing "$PR" "$MSHA" "$H1" || :
 fi
 OPEN=""
 for issue in $(jq -r '.closingIssuesReferences[]?.number' "$TD/after"); do

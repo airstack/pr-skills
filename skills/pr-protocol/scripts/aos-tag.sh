@@ -190,7 +190,7 @@ if ! grep -Fxq -- "$TAG" "$RAW"; then
 fi
 
 # Record only the verified comment. No message text crosses the activity bridge.
-python3 "$(dirname "$0")/aos_activity_hooks.py" "$REPO" tag "$PR" "$ACTION" "$ID" "$HEAD" "$FOR_PR" "$LANE" || :
+"${AOS_PYTHON:-python3}" "$(dirname "$0")/aos_activity_hooks.py" "$REPO" tag "$PR" "$ACTION" "$ID" "$HEAD" "$FOR_PR" "$LANE" || :
 # shellcheck source=lib/aos-env.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/aos-env.sh"
 if [ "$(aos_telemetry_mode)" = shadow ]; then

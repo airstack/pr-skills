@@ -4,6 +4,11 @@ What a target repo must do for each tag, for the agent that updates it. One sect
 line is `auto:` (a migration or the update tool does it) or `manual:` (the repo does it). `aos-skills-update.py
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
+## v0.8.0
+- auto: capture defaults to off. Existing fleets and shadow outboxes need no migration (#104).
+- manual: before opting in, update all writers and follow the activity reference in pr-protocol.
+  Stop capture before downgrade. Keep the matching database and fleet state together.
+
 ## v0.7.3
 - manual: with shadow telemetry on, after an update or pull, run `aos-skills-update.py adapter` from a separate trusted
   release as described in the install guide. Keep the primary checkout as the working directory.
