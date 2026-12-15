@@ -27,6 +27,8 @@ def main():
     create.add_argument("--skill")
     create.add_argument("--preset", choices=PRESETS)
     create.add_argument("--reps", type=int)
+    choices = commands.add_parser("choices")
+    choices.add_argument("plans", nargs="+", type=Path)
     commands.add_parser("gates")
     for command in ("report", "replay", "run", "resume"):
         cmd = commands.add_parser(command)
@@ -36,6 +38,19 @@ def main():
         else:
             cmd.add_argument("--profiles", required=True)
     args = parser.parse_args()
+    if args.command == "choices":
+        import approval
+        import time
+
+        labels = []
+        for directory in args.plans:
+            data = load(directory)
+            if not data["executable"] or data["expires"] <= time.time():
+                parser.error("requires unexpired executable plans")
+            labels.append(approval.label(directory, data))
+        print("Which live benchmarks may I run?")
+        print(*approval.choices(labels), "Skip live benchmarks", sep="\n")
+        return 0
     if args.command == "gates":
         skills = Path(
             subprocess.check_output([sys.executable, "scripts/layout.py", "skills"], cwd=ROOT, text=True).strip()
