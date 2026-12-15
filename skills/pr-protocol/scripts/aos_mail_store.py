@@ -166,8 +166,10 @@ def check_write(pr, update):
         issues.extend(
             int(n) for n in re.findall(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):? *#([0-9]+)", body, re.I)
         )
-        for refs in re.findall(r"\brefs?:?[ \t]*([#]\d+(?:[ \t]*(?:,|and)?[ \t]*#\d+)*)", body, re.I):
-            issues.extend(map(int, re.findall(r"#(\d+)", refs)))
+        # Read every local number on a Refs line, including "Refs: #1, #2, and #3".
+        # Keep owner/repo#N out of the local issue namespace.
+        for refs in re.findall(r"\brefs?\b[ \t]*:?[ \t]*([^\r\n]*)", body, re.I):
+            issues.extend(map(int, re.findall(r"(?<![\w./-])#([0-9]+)", refs)))
     except (KeyError, TypeError, subprocess.SubprocessError) as exc:
         raise ValueError("cannot verify closing links") from exc
     if not update:

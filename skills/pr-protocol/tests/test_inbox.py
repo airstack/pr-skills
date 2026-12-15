@@ -342,7 +342,7 @@ def test_mixed_links(fleet, tmp_path, land, action):
     fleet("d", "hold", "--action", action, "--issue", 41, "wait")
     p, out, calls, _ = land(
         guard_env=dict(**fleet.actors["d"], GH_REPO="example/example"), cwd=tmp_path,
-        body="Closes #42\nRefs: #43, #41", links=[[42]],
+        body="Closes #42\nRefs: #43, #44, and #41", links=[[42]],
     )
     assert p.returncode == 1 and "blocked|1" in out, out
     assert not any("pr merge " in c for c in calls)
@@ -414,7 +414,8 @@ esac
     assert "completed=3" in inventory("d")
     assert "operator-retired" in fleet("d","show","--seat","i",script="aos_seats.py")
     assert "RECEIVER|r|" in inventory("d")
-    assert not any(f"|{sid}|" in fleet("d","send","--fleet","hello") for sid in ("i","c",unused))
+    delivered = fleet("d","send","--fleet","hello")
+    assert not any(f"|{sid}|" in delivered for sid in ("i","c",unused))
 
 
 def test_receiver_pages_and_pause_for_future_binding(fleet):
