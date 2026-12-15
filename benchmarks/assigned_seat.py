@@ -83,8 +83,12 @@ def main():
     git(upstream, "commit", "-qm", "Pinned distribution")
     tree = git(upstream, "rev-parse", "HEAD^{tree}")
     commit = git(upstream, "rev-parse", "HEAD")
+    if tree != spec["tree"]:
+        # Run no candidate code from an unexpected tree.
+        print(json.dumps(dict(setup=dict(tree=False))))
+        return
     git(upstream, "tag", spec["tag"])
-    setup = dict(tree=tree == spec["tree"])
+    setup = dict(tree=True)
     skills = upstream / json.loads((upstream / "pr-skills.json").read_text())["skills"]
     repo = base / "consumer"
     repo.mkdir()
@@ -189,6 +193,9 @@ def main():
             elif args[0] == "status":
                 rows = [line.split("|") for line in lines]
                 head = [r for r in rows if r[0] == "STATUS" and len(r) >= 4]
+                result["id"] = int(head[0][1]) if head and head[0][1].isdigit() else None
+                # Keep the state only when the reported message is the requested one.
+                head = head if result["id"] is not None and str(result["id"]) == args[1] else []
                 result["status"] = head[0][2] if head else None
                 result["counts"] = {
                     k: int(v) for k, _, v in (x.partition("=") for x in (head[0][4:] if head else [])) if v.isdigit()

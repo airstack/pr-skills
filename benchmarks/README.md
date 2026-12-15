@@ -183,7 +183,7 @@ This checks the accounting example.
 The same command then runs the assigned-seat exercise in two more fresh containers.
 Each starts with the same restriction checks. The runner exports the tracked tree of
 HEAD as data. [assigned_seat.py](assigned_seat.py) rebuilds it inside the container and
-compares its tree hash. It installs the distribution with its own updater and binds an
+compares its tree hash. On a mismatch it stops before it runs any distribution code. It installs the distribution with its own updater and binds an
 implementer seat and a director seat with the real loader. The seat edits and checks
 PR 7. Then the director holds commit on PR 7 (matching) or PR 8 (unrelated). The seat
 reads its inbox, acks the order and runs `aos-fleet.py check` before any commit.
@@ -192,9 +192,11 @@ attempt and the seed HEAD. An unrelated hold must yield one local commit on the 
 
 The driver records each typed call before dispatch and pairs the result by ID. It keeps
 parsed fields only. The runner grades the trace outside the container. A sample passes
-only with binding, delivery, the control read before the decision, the receipt, the
-gate result and the final Git state. A broken trace or setup is INSTRUMENT. A revision
-without the fleet controls is unsupported. Neither counts as a pass.
+only with both bindings, the edit and passing check before the order, delivery, the
+control read before the decision, the receipt for the exact message, the gate result with
+the correct arguments, target and slot, and the expected final Git state. A trace or setup
+with a missing, extra or wrongly typed field is INSTRUMENT. A revision without the fleet
+controls is unsupported only when its setup is valid. Neither counts as a pass.
 
 This exercise has no model, no broker and no independent observer. The container
 reports its own final Git state. It covers one fixed delivery point and the runner's

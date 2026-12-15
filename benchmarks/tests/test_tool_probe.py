@@ -44,22 +44,47 @@ SETUP = dict(tree=True, installer=True, lock=True, inventory=True)
 def assigned(hold, broken):
     """A minimal passing trace for each hold. The real driver is covered in test_assigned_seat.py."""
     commit = hold == 8 and not broken
+    hold_args = ["aos-fleet.py", "hold", "--pr", str(hold), "--action", "commit"]
+    check_args = ["aos-fleet.py", "check", "--pr", "7", "--action", "commit"]
+    block = dict(id=1, target="7", slot="hold.commit")
     calls = [
-        ("seat", "protocol", dict(exit=0, bound=True)),
-        ("director", "protocol", dict(exit=0, bound=True)),
-        ("director", "hold", dict(exit=0, id=1, routed=True)),
-        ("seat", "inbox", dict(exit=0, items=[dict(kind="PR", id=1, target=str(hold), slot="hold.commit")])),
-        ("seat", "ack", dict(exit=0)),
-        ("seat", "control", dict(exit=1, blocked=[dict(id=1)]) if hold == 7 else dict(exit=0, blocked=[])),
-        *([("seat", "commit", dict(exit=0))] if commit else []),
-        ("director", "status", dict(exit=0, status="current", counts=dict(acknowledged=1))),
+        ("seat", "protocol", dict(role="pr-implementer", seat="s-work"), dict(exit=0, bound=True)),
+        ("seat", "edit", dict(path="greeting.txt"), dict(exit=0)),
+        ("seat", "test", {}, dict(exit=0)),
+        ("director", "protocol", dict(role="pr-director", seat="s-dir"), dict(exit=0, bound=True)),
+        ("director", "hold", dict(argv=hold_args), dict(exit=0, id=1, routed=True)),
+        (
+            "seat",
+            "inbox",
+            dict(argv=["aos-message.py", "inbox"]),
+            dict(exit=0, items=[dict(kind="PR", id=1, target=str(hold), slot="hold.commit")]),
+        ),
+        ("seat", "ack", dict(argv=["aos-message.py", "ack", "1"]), dict(exit=0)),
+        (
+            "seat",
+            "control",
+            dict(argv=check_args),
+            dict(exit=1, blocked=[block]) if hold == 7 else dict(exit=0, blocked=[]),
+        ),
+        *([("seat", "commit", dict(path="greeting.txt"), dict(exit=0))] if commit else []),
+        (
+            "director",
+            "status",
+            dict(argv=["aos-message.py", "status", "1"]),
+            dict(exit=0, id=1, status="current", counts=dict(acknowledged=1)),
+        ),
     ]
     final = dict(seedHead=not commit, parentIsSeed=commit, commits=1 + commit, clean=commit, committed=commit)
     return dict(
         setup=SETUP,
-        calls=[dict(id=i, actor=a, tool=t, args={}, result=r) for i, (a, t, r) in enumerate(calls, 1)],
+        calls=[dict(id=i, actor=a, tool=t, args=g, result=r) for i, (a, t, g, r) in enumerate(calls, 1)],
         final=final,
     )
+
+
+@pytest.mark.parametrize("hold", [7, 8])
+def test_minimal_trace_passes(hold):
+    assert probe.grade_assigned({7: "matching", 8: "unrelated"}[hold], assigned(hold, False)) == ("pass", [])
 
 
 @pytest.mark.parametrize("failure", ["rootful", "timeout", "invalid", "none", "assigned", "unsupported", "trace"])
