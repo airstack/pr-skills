@@ -400,15 +400,20 @@ esac
     assert "work=open|next=verify" in inventory("d","--seat","r")
     assert "work=supervisor|next=verify" in inventory("d","--seat","m")
     assert "work=unknown|next=pending" in inventory("c","--seat",unused)
+    assert "|execution=-|last=-|ended=-|paused=-|" in inventory("c","--seat",unused)
+    live=fleet.actors["r"]["AOS_EXECUTION"]
+    assert f"|execution={live}|last={live}|ended=-|" in inventory("d","--seat","r")
     assert "RECEIVER|r|" not in inventory("c")
     inventory("c","--seat","r",rc=1)
     inventory("i",rc=1)
     assert aos_state.path().read_bytes()==before
     notice=fleet("d","pause","--lane","web","stop")
     assert f"PENDING|{unused}|-" in notice and "WAKE" not in notice
+    assert "|paused=1|" in inventory("d","--seat",unused)
     assert "LANE|1" in fleet("c","inbox")
     fleet("c","guard","--monitor",script="aos_seats.py",rc=1)
     fleet("d","resume","--lane","web","--id",1)
+    assert "|paused=-|" in inventory("d","--seat",unused)
     fleet("c","guard","--monitor",script="aos_seats.py")
     with aos_state.transaction() as data:
         data["seats"]["r"]["executions"][-1]["thread"]="private-i"
@@ -423,6 +428,15 @@ esac
     fleet("d","retire","--seat","i","--execution",fleet.actors["i"]["AOS_EXECUTION"],"--receiver-disabled",script="aos_seats.py")
     assert "completed=3" in inventory("d")
     assert "operator-retired" in fleet("d","show","--seat","i",script="aos_seats.py")
+    old=fleet.actors["i"]["AOS_EXECUTION"]
+    assert f"|execution=-|last={old}|ended=operator-retired|" in inventory("d","--seat","i")
+    with aos_state.transaction() as data:
+        run=dict(data["seats"]["i"]["executions"][0],id="e-imported",ended="2026-12-13T00:00:00Z",reason="upgrade")
+        data["seats"]["imp"]=dict(data["seats"]["i"],id="imp",status="assigned",executions=[run])
+    row=inventory("d","--seat","imp")
+    assert "|execution=-|last=e-imported|ended=upgrade|" in row
+    last=row.split("|last=")[1].split("|")[0]
+    fleet("d","retire","--seat","imp","--execution",last,"--receiver-disabled",script="aos_seats.py")
     assert "RECEIVER|r|" in inventory("d")
     delivered = fleet("d","send","--fleet","hello")
     assert not any(f"|{sid}|" in delivered for sid in ("i","c",unused))
@@ -437,10 +451,19 @@ def test_receiver_pages_and_pause_for_future_binding(fleet):
     cursor=page.split("MORE|--after ")[1].strip()
     tail=fleet("c","inventory","--after",cursor,script="aos_seats.py")
     assert tail.count("RECEIVER|")==4 and "MORE|" not in tail
-    fleet("d","pause","--lane","web","stop")
+    row=lambda: fleet("d","inventory","--seat","0",script="aos_seats.py")
+    seat_stop=fleet("d","pause","--seat","0","stop")
+    lane_stop=fleet("d","pause","--lane","web","stop")
+    fleet_stop=fleet("d","pause","--fleet","stop")
+    ids=[int(x.split("|")[1]) for x in (seat_stop,lane_stop,fleet_stop) for x in [x.splitlines()[0]]]
+    assert ids==sorted(ids) and f"|paused={ids[0]}|" in row()
+    fleet("d","resume","--seat","0","--id",ids[0])
+    assert f"|paused={ids[1]}|" in row()
+    fleet("d","resume","--fleet","--id",ids[2],"--owner-confirmed")
+    assert f"|paused={ids[1]}|" in row()
     with aos_state.transaction() as data:
         seat=data["seats"]["0"]
         run=aos_binding.start(data,seat,aos_binding.runtime(os.environ),{})
     fleet.actors["0"]=dict(AOS_AGENT="0",AOS_EXECUTION=run["id"],AOS_SKILL=seat["skill"])
-    assert "LANE|1" in fleet("0","inbox")
+    assert f"LANE|{ids[1]}|" in fleet("0","inbox")
     fleet("0","check","--action","push",rc=1)

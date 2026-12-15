@@ -47,6 +47,11 @@ assigned seats. Use `cancel ID` to withdraw one. Limit text to 16 KiB per messag
 Before broad delivery the director runs `aos_seats.py inventory`. A coordinator or
 standalone root sees its subtree. Follow MORE. Each page checks at most ten PRs.
 Use `inventory --seat ID` for a single seat. Recheck the execution before dispatch.
+`execution=` is the live run. `last=` and `ended=` are the newest run and its end reason.
+`paused=ID` is the lowest current fleet, lane or seat pause ID that blocks new work for the seat (#234).
+It gives no evidence of receiver liveness.
+An assigned seat with `last=-` never started. `abandon` closes it. With `ended=upgrade`, the upgrade imported it
+and it never resumed. `retire` closes it with the `last=` ID.
 
 For `next=verify`, verify current work, the sole live receiver and its destination
 privately. For `pending`, reconcile missing work, closed PRs, unknown forge reads and

@@ -15,6 +15,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   an optional `MARK|`. Exit 1 is refusal and 2 is instrumentation failure.
 - Capture adds `ACTIVITY|capture` to applicable loader output. Failed observations can warn
   `ACTIVITY|gap` on stderr. Preserve successful actions and existing delivery.
+- `aos_seats.py inventory` rows add `last=`, `ended=` and `paused=` after `execution=` (#234). They show the newest
+  run, its end reason and the pause that stops the seat. Other fields keep their order.
 
 ### Fixed
 
