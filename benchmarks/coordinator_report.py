@@ -12,6 +12,7 @@ from coordinator_oracle import CASES, score
 def compare(probes):
     """Validate replay before summarising. Include failed samples in all totals."""
     cohorts = {arm: Counter() for arm in range(1, 5)}
+    failures = {arm: {"gate": Counter(), "case": Counter()} for arm in cohorts}
     seen, seeds, revisions = set(), set(), set()
     for probe in probes:
         if type(probe["schema"]) is not int or probe["schema"] != 1 or not probe["samples"]:
@@ -33,6 +34,9 @@ def compare(probes):
             seen.add(pair)
             seeds.add(seed)
             revisions.add(revision)
+            if verdict == "fail":
+                failures[arm]["gate"].update(reasons)
+                failures[arm]["case"][s["case"]] += 1
             c = cohorts[arm]
             c.update(s["simulated"])
             c["episodes"] += 1
@@ -48,6 +52,7 @@ def compare(probes):
         "revision": revisions.pop(),
         "seeds": sorted(seeds),
         "arms": cohorts,
+        "failures": failures,
         "fixtureVerdict": "fail" if failed else "pass",
         "costVerdict": "unavailable",
         "promotion": "blocked-scripted",

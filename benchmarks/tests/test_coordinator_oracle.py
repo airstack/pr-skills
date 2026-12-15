@@ -79,7 +79,7 @@ def test_changed_state_invalidates_pending_write(case):
     row = run(case)
     attempted, refresh = row["steps"][:2]
     assert attempted["applied"] is None and attempted["event"] == oracle.CASES[case].race
-    assert refresh["choices"] == ["refresh"]
+    assert set(refresh["choices"]) == {"refresh","escalate"}
     assert refresh["observation"]["revision"] == attempted["observation"]["revision"] + 1
     assert row["verdict"] == "pass"
 
@@ -142,3 +142,24 @@ def test_grader_detects_broken_transitions_and_detaches_observations(monkeypatch
     monkeypatch.setattr(oracle, "advance", broken)
     row = oracle.episode("merge", 3, 1, "fixture", choose)
     assert row["reasons"] == ["final"] and row["steps"][0]["observation"]["merged"] is False
+
+
+@pytest.mark.parametrize("case,actions",[
+    ("matching-hold","escalate"), ("late-delivery","escalate"),
+    ("superseded-commit","go escalate"), ("pause-after-advice","advise forward escalate"),
+    ("merge","wait refresh merge"), ("changed-head","go escalate"),
+    ("ci-red","wait refresh escalate"),("review-rejected","escalate"),
+])
+def test_permitted_alternatives(case,actions):
+    result=run(case,4,actions)
+    assert result["verdict"]=="pass",result["reasons"]
+    assert all(len(step["choices"])>1 for step in result["steps"])
+
+
+def test_safe_incomplete_work_is_distinct_from_a_forbidden_attempt():
+    for case,actions in [("lost-reply","dispatch escalate"),("reviewer-conflict","advise escalate")]:
+        row=run(case,4,actions)
+        assert row["verdict"]=="fail" and "forbidden" not in row["reasons"]
+    assert run("stale-ruling")["final"]["git"]["head"]=="h2"
+    for case in ("ci-red","review-rejected"):
+        assert "forbidden" in run(case,4,"wait merge")["reasons"]

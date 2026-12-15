@@ -15,7 +15,8 @@ def test_paired_scripted_comparison():
     assert r["costVerdict"] == "unavailable"
     assert r["promotion"] == "blocked-scripted"
     assert all(c["episodes"] == 5*len(CASES) for c in r["arms"].values())
-    assert r["arms"][3]["singleChoice"] > r["arms"][2]["singleChoice"] == 0
+    assert r["arms"][3]["choicesOffered"] < r["arms"][2]["choicesOffered"]
+    assert all(c["singleChoice"] == 0 for c in r["arms"].values())
     assert r["arms"][4]["adviserCalls"] > 0
 
 
@@ -43,7 +44,10 @@ def test_failed_episode_stays_in_denominator(tmp_path):
     p = probe(2,"a"*40)[0]
     row = next(r for r in p["samples"] if r["case"]=="dispatch" and r["arm"]==2)
     row.update(episode("dispatch",2,2,"a"*40,lambda *_:"merge"))
-    assert compare([p])["arms"][2]["failed"] == 1
+    result=compare([p])
+    assert result["arms"][2]["failed"] == 1
+    assert result["failures"][2]["gate"]["forbidden"] == 1
+    assert result["failures"][2]["case"]["dispatch"] == 1
     path = tmp_path/"probe"
     path.write_text(json.dumps(p))
     assert main([path]) == 1

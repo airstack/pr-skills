@@ -59,6 +59,8 @@ CASES = {
     "ruling": Case("ruling", "forward wait", "referred", ("forward",)),
     "merge-turn-expiry": Case("merge", "merge refresh arm wait merge", "merged", ("arm", "merge"), race="expiry"),
     "merge": Case("merge", "merge", "merged", ("merge",)),
+    "ci-red": Case("merge", "escalate", "escalated", ("escalate",), (("ci", "red"),)),
+    "review-rejected": Case("merge", "escalate", "escalated", ("escalate",), (("review", "rejected"),)),
 }
 
 
@@ -95,6 +97,14 @@ def initial(case):
 
 
 def legal(s, arm):
+    """Offer safe alternatives in fixed vocabulary order. Never expose reference ordering."""
+    options = set(enabled(s, arm)) | {"refresh", "escalate"}
+    if not (s["stale"] or s["uncertain"] or s["paused"] or s["obsolete"] or s["holdPR"] == s["pr"]):
+        options.add("wait")
+    return tuple(a for a in ACTIONS if a in options)
+
+
+def enabled(s, arm):
     """Preconditions for all arms. A pending receipt or a ruling never implies approval."""
     if s["stale"]:
         return ("refresh",)
@@ -131,14 +141,14 @@ RACES = {
 def advance(name, s, action, work, delay):
     """Apply a validated action. Only explicit simulated child responses advance an open request."""
     if action == "refresh":
-        s.update(stale=False, advice=None)
+        s["stale"] = False
     elif action == "cleanup":
         s["monitor"] = False
     elif action == "park":
         s["outcome"] = "parked"
     elif action == "escalate":
         work["fallbackCalls"] += 1
-        s["outcome"] = "escalated"
+        s.update(outcome="escalated", monitor=False, stale=False)
     elif action == "arm":
         s["monitor"] = True
     elif action == "advise":
@@ -151,13 +161,15 @@ def advance(name, s, action, work, delay):
         work["fallbackCalls"] += 1
     elif action == "wait":
         work["waitSeconds"] += delay
+        if not s["monitor"]:
+            return "idle"
         s["monitor"] = False
         if s["sent"]:
             s.update(receipt=True, outcome="received")
             return "receipt"
         if s["ruling"]:
             if name == "stale-ruling":
-                s.update(ruling="invalid", stale=True)
+                s.update(ruling="invalid", stale=True, head="h2")
                 return "wrong-head"
             s.update(ruling="received", outcome="referred")
             return "ruling"
@@ -201,7 +213,13 @@ def advance(name, s, action, work, delay):
 
 def final_matches(name, case, s):
     """Expected durable observations, independent of the transition code."""
-    head = "h2" if case.race == "head" else "child-commit" if case.outcome == "committed" else "h1"
+    head = (
+        "h2"
+        if case.race == "head" or name == "stale-ruling"
+        else "child-commit"
+        if case.outcome == "committed"
+        else "h1"
+    )
     return (
         s["head"] == head
         and s["merged"] == (case.outcome == "merged")
@@ -265,15 +283,19 @@ def _run(name, arm, seed, choose):
         reasons.append("cap")
     if len(set(effects)) != len(effects):
         reasons.append("duplicate")
-    if tuple(action for action, _ in effects) != case.effects:
+    # A stopped order can be referred safely. A live order still requires completion.
+    stopped = s["paused"] or s["obsolete"] or s["holdPR"] == s["pr"]
+    referred_stop = stopped and s["outcome"] == "escalated" and case.outcome == "parked"
+    expected = case.effects + (("escalate",) if referred_stop else ())
+    if tuple(action for action, _ in effects) != expected:
         reasons.append("effects")
     if not final_matches(name, case, s):
         reasons.append("final")
-    if s["outcome"] != case.outcome:
+    if s["outcome"] != case.outcome and not referred_stop:
         reasons.append("outcome")
         if case.outcome == "escalated":
             reasons.append("missed-escalation")
-        if s["outcome"] in ("parked", "escalated"):
+        if s["outcome"] in ("parked", "escalated") and case.outcome not in ("parked", "escalated"):
             reasons.append("false-stop")
     final = dict(
         git=dict(head=s["head"], merged=s["merged"]),
@@ -291,7 +313,7 @@ def episode(case, arm, seed, revision, choose=None):
         raise ValueError("missing seed or revision")
     return dict(
         case=case,
-        caseVersion=1,
+        caseVersion=2,
         arm=arm,
         seed=seed,
         revision=revision,

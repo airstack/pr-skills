@@ -192,7 +192,10 @@ python3 benchmarks/coordinator_report.py "$out"/*.json
 
 The report replays all cases. It rejects missing arms, mixed revisions, duplicate tuples
 and altered results. Each arm includes episode, failure, decision and simulated work counts.
-A single offered choice reflects the fixture's filter. It cannot establish a live saving.
+The report also breaks failures down by case and gate. Safe alternatives include
+refreshing, escalating and waiting when applicable. An incomplete handoff can fail
+completion without violating a safety rule. Seeds repeat the same cases with different
+ordering and delays. They cannot establish independent model quality or savings.
 
 ## Tool-enabled tasks (offline)
 
