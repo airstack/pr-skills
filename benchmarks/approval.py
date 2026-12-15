@@ -24,15 +24,30 @@ def authorized(message, active, thread, command):
 
 
 def label(directory, data):
-    """A visible fingerprint binds the choice to this plan without a typed command."""
+    """A visible fingerprint binds the choice to this plan without a typed command.
+
+    A tool-enabled plan has its own label with the limits the host enforces (#199).
+    """
+    limits, who = data["limits"], "+".join(data["profiles"])
+    if data.get("mode") == "tools":
+        return (
+            f"{who} tools ({limits['launches']} launches, {limits['brokerCalls']} broker calls, "
+            f"{limits['modelRequests']} model requests, {limits['seconds']}s each, {directory.name[:24]})"
+        )
     kind = "inbox" if data.get("mode") == "inbox" else "smoke"
-    return f"{'+'.join(data['profiles'])} {kind} ({data['limits']['launches']} launches, {directory.name[:24]})"
+    return f"{who} {kind} ({limits['launches']} launches, {directory.name[:24]})"
 
 
 def choices(labels):
     if len(labels) == 1:
         yield "Once this turn — " + labels[0]
     yield "This session — " + " / ".join(labels)
+
+
+LABEL = (
+    r"[a-z+]+ ((inbox|smoke) \(\d+ launches|tools \(\d+ launches, \d+ broker calls, \d+ model requests, \d+s each)"
+    r", [a-f0-9]{24}\)"
+)
 
 
 def timestamp(value):
@@ -61,11 +76,24 @@ def confirmed(message, request, active, thread, expected):
     if answer.startswith(once):
         return message["runId"] == active and answer == once + expected
     labels = answer.removeprefix(session).split(" / ")
-    return (
-        answer.startswith(session)
-        and expected in labels
-        and all(re.fullmatch(r"[a-z+]+ (inbox|smoke) \(\d+ launches, [a-f0-9]{24}\)", item) for item in labels)
-    )
+    return answer.startswith(session) and expected in labels and all(re.fullmatch(LABEL, item) for item in labels)
+
+
+def consent(directory, data, names, check=None):
+    """Return a callable that rechecks the grant. The runner calls it before each launch and the
+    gateway calls it before each model request. Once it fails it stays failed (#199)."""
+    check = check or verified_scope
+    state = dict(ok=True)
+
+    def recheck():
+        if state["ok"]:
+            try:
+                state["ok"] = bool(check(directory, data, names))
+            except (OSError, ValueError, KeyError, sqlite3.Error, subprocess.SubprocessError):
+                state["ok"] = False
+        return state["ok"]
+
+    return recheck
 
 
 def verified_scope(directory, data, names):

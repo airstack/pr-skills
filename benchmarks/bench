@@ -31,6 +31,8 @@ def main():
     choices = commands.add_parser("choices")
     choices.add_argument("plans", nargs="+", type=Path)
     commands.add_parser("probe-tools")
+    harness = commands.add_parser("probe-harness")
+    harness.add_argument("--profiles", default="astra,opus")
     commands.add_parser("gates")
     for command in ("report", "replay", "run", "resume"):
         cmd = commands.add_parser(command)
@@ -44,6 +46,12 @@ def main():
         from tool_probe import probe
 
         result, code = probe()
+        print(json.dumps(result, indent=2))
+        return code
+    if args.command == "probe-harness":
+        from harness_run import conformance
+
+        result, code = conformance(args.profiles.split(","))
         print(json.dumps(result, indent=2))
         return code
     if args.command == "choices":
@@ -120,6 +128,7 @@ def main():
     data = load(args.directory)
     if args.command in ("run", "resume"):
         if not data["executable"] or "CI" in os.environ:
+            # Tool-enabled plans stay offline until a live route is verified (#199).
             print("REFUSED|offline plan or CI", file=sys.stderr)
             return 1
         if data.get("mode") == "inbox":
@@ -154,5 +163,9 @@ if __name__ == "__main__":
         TypeError,
         subprocess.SubprocessError,
     ) as error:
+        if type(error).__name__ == "Residue":
+            # A sample container or folder outlived its run. No further launch may start.
+            print("INSTRUMENT|cleanup residue", error, file=sys.stderr)
+            sys.exit(2)
         print("INSTRUMENT|invalid input or unavailable local metadata", type(error).__name__, file=sys.stderr)
         sys.exit(2)

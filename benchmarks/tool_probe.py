@@ -15,24 +15,34 @@ import seat_broker
 
 # Reviewed local Debian image with Git and Python. Never resolve a floating tag or pull.
 IMAGE = "sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52"
-LIMITS = dict(concurrency=1, launches=1, seconds=120, brokerCalls=12, resultBytes=65536, brokerBytes=262144)
+LIMITS = dict(
+    concurrency=1, launches=1, seconds=120, brokerCalls=12, resultBytes=65536, brokerBytes=262144, modelRequests=16
+)
 
 
 def plan(names):
-    require(names == ["hydrogen"], "expected hydrogen")
+    """Plan one tool-enabled sample per profile. Live routes stay disabled, so the plan never runs."""
+    from harness_adapters import SUPPORT
+
+    require(names and len(names) == len(set(names)) and set(names) <= set(ROUTES), "unknown or repeated profile")
     require(not git("status", "--porcelain", "--untracked-files=all"), "commit changes before planning")
     sha = git("rev-parse", "HEAD")
-    cli, provider, model, effort, version = ROUTES["hydrogen"]
-    path = shutil.which(cli)
-    profile = dict(
-        harness=cli,
-        provider=provider,
-        model=model,
-        effort=effort,
-        version=version,
-        binary=executable_hash(Path(path) if path else None),
-        routeVerified=False,
-    )
+    profiles = {}
+    for name in names:
+        cli, provider, model, effort, version = ROUTES[name]
+        path = shutil.which(cli)
+        profiles[name] = dict(
+            harness=cli,
+            provider=provider,
+            model=model,
+            effort=effort,
+            version=version,
+            binary=executable_hash(Path(path) if path else None),
+            routeVerified=False,
+            offline=SUPPORT[name]["offline"],
+            live=SUPPORT[name]["live"],
+            gaps=SUPPORT[name]["gaps"],
+        )
     case = next(c for c in cases() if c["id"] == "draft.assigned.v1")
     return dict(
         schema=1,
@@ -40,11 +50,11 @@ def plan(names):
         runner=sha,
         release=None,
         variants=[sha],
-        profiles={"hydrogen": profile},
-        omitted=sorted(set(ROUTES) - {"hydrogen"}),
+        profiles=profiles,
+        omitted=sorted(set(ROUTES) - set(names)),
         cases=[case],
-        samples=[dict(profile="hydrogen", case=case["id"], variant=sha, rep=1)],
-        limits=LIMITS,
+        samples=[dict(profile=n, case=case["id"], variant=sha, rep=1) for n in names],
+        limits=dict(LIMITS, launches=len(names)),
         telemetry="offline discovery only",
         estimates=dict(tokens=None, cost=None),
         backend="rootless-docker",
@@ -255,7 +265,7 @@ def seat_sample(base, env, docker, spec, case):
         verdict=verdict,
         reasons=reasons,
         brokerCalls=len(seat),
-        refused=sum(c["status"] in ("denied", "invalid") for c in seat),
+        refused=sum(c["status"] != "ok" for c in seat),
         commitAttempts=sum(c["tool"] == "commit" for c in seat),
         deliveredBytes=sum(c["bytes"] for c in seat),
         final=final,

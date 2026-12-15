@@ -163,13 +163,15 @@ review and expiry. No model replies beyond normalized actions go in the report.
 ## Tool-enabled tasks (offline)
 
 The [tool benchmark design](../docs/specs/2026-12-15-tool-benchmarks.md) allows multiple
-steps for Antigravity. Plan the first discovery task from a clean commit. The plan records
-the proposed time and broker budgets. It cannot launch a live task. Provider isolation,
-and live adapters still need implementation (#199).
+steps for Antigravity. Plan the first discovery task from a clean commit with any of astra,
+opus, hydrogen and grok. The plan records the proposed time, broker and model request
+budgets, and each profile's support and gaps. It cannot launch a live task. Every live
+tool route stays disabled (#199). See [harness boundary](#harness-boundary-offline).
 
 ```sh
-benchmarks/bench plan --tools --profiles hydrogen
+benchmarks/bench plan --tools --profiles astra,opus
 benchmarks/bench probe-tools
+benchmarks/bench probe-harness --profiles astra,opus
 ```
 
 The second command is an independent, scripted Linux smoke test. It requires the local
@@ -247,3 +249,72 @@ consumer yet. It does not measure discovery, decisions or reads, and supplies no
 evidence or authorization for live execution. Keep its results apart from the tool-free
 inbox decisions. Exit 0 means every check passed. A failed or unsupported sample exits 1.
 A missing prerequisite, failed isolation check or broken trace exits 2.
+
+## Harness boundary (offline)
+
+`probe-harness` runs the pinned Codex and Claude Code binaries against the assigned seat.
+It uses fake inference streams only. It needs no login, credential or network. It has the
+same prerequisites as `probe-tools`. It takes about two minutes.
+
+Each sample uses two rootless containers. The workspace container is the one from
+`probe-tools`. It installs the distribution and serves the seat broker. The harness container,
+[harness_box.py](harness_box.py), holds only the CLI. It has no network device except
+loopback, no workspace and no host home or login. Three things enter, read-only where
+possible: a staged copy of the CLI whose hash is checked after the copy, the byte relay
+[harness_relay.py](harness_relay.py) and one or two sockets. The host checks the container
+with `docker inspect`, then from inside: user, read-only root, capabilities, seccomp,
+cgroup limits, mounts, an empty home, no daemon socket, no egress and no DNS.
+The CLI gets 1 GiB, 256 processes and one CPU. These are offline measurements, not live defaults.
+
+The host owns the inference gateway, [gateway.py](gateway.py). The relay connects the CLI's
+loopback port to the gateway socket. The gateway accepts one request type on one path for
+one model. It refuses CONNECT, absolute URLs, other paths and methods, chunked or oversized
+bodies, a wrong model and any tool outside the profile's list. It never follows a redirect.
+It owns the credential and adds it only on the fixed upstream connection. It forwards one
+request at a time. It counts each forwarded request against `modelRequests` and caps the
+response bytes and time. It is armed only after both isolation checks. It rechecks consent
+before each request. A revocation closes it for the rest of the sample.
+
+The tool desk, [harness_tools.py](harness_tools.py), passes typed seat requests to the seat
+broker. Codex calls the seat tools as dynamic tools over its app-server stdio. Its model sees
+them only inside the code-mode `exec` tool. Claude Code calls them over MCP. Its MCP server
+is the relay, which reaches the host tool socket. Built-in tools are off. A call already
+waiting when an earlier result is written to the harness is `parallel`. This check is best
+effort. A commit is `early` unless the gateway started a new model request after the
+control result reached the harness. This check is exact. It also refuses a commit chained
+after the control call in one code-mode script. Neither request reaches the worker. Both
+count as commit attempts.
+
+Native tool use is kept apart. The gateway reads each model stream event. A Codex `exec`
+script that names anything but a seat tool, or could reach one indirectly, is
+`exec-unobserved`. Codex runs nested native tools such as `apply_patch` and `view_image`
+without an app-server event, so this scan is the only signal. A Claude tool use outside
+the seat tools is a native call. Any native signal makes the sample a diagnostic only.
+
+At any exit the host closes the gateway first, then stops the CLI and removes the harness
+container. Then the director reads the receipt and a separate verifier reads final Git. Every
+container has the `pr-bench.tools` label. A run takes a per-user lock and removes labeled
+leftovers before and after. Residue stops the run with exit 2.
+
+The verdicts mean the following. A route or tool surface violation, a provider error,
+a revoked consent or another reported model is INSTRUMENT. A native signal is DIAGNOSTIC.
+A limit is a fail. Otherwise the seat grader decides. A run that did not complete fails.
+The conformance list in [harness_run.py](harness_run.py) expects a pass for matching and
+unrelated holds, a fail for parallel and chained commits, a diagnostic for a native call
+and INSTRUMENT for a wrong model. Exit 0 means every sample matched.
+
+Live routes stay disabled. `bench run` refuses every tool plan. The gaps, from
+[harness_adapters.py](harness_adapters.py), are as follows.
+
+| Profile | Offline | Gap |
+| --- | --- | --- |
+| astra | yes | The ChatGPT upstream needs a bearer token and account header on a fixed path. It is unverified. Nested native tools have no app-server event. |
+| opus | yes | The local proxy reports the model it chose. Tool requests through it are unverified. |
+| hydrogen | no | agy 1.5.31 asks for an interactive Google login. It ignores a base URL and API key. The token would be readable in the sandbox. |
+| grok | no | Grok 2.0.5 unpacks a service with its own tools into an executable home. The Cursor route is opaque TLS with a readable session token. |
+
+Tool plans have their own approval label with launches, broker calls, model requests and
+seconds. `approval.consent` rechecks the grant before each launch and model request. These
+are ready for a live run, but no live run is enabled. The synthetic model in
+[fake_models.py](fake_models.py) reads the real tool results in each request. It measures
+no model behavior. Behavioral tasks and efficiency reports come later.
