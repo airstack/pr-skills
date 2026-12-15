@@ -1,7 +1,7 @@
 name: ci
 
 # A draft PR does not run CI: the job is skipped, and "Ready for review" starts it.
-# PRs and pushes confined to docs/ skip lint and tests. Root guides get focused checks.
+# PRs and pushes confined to docs/ and listed root docs skip lint and tests. Root guides get focused checks.
 # Both still report the required "tests" check, so the PR can merge.
 on:
   pull_request:

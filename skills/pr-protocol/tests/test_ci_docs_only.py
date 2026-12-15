@@ -1,4 +1,4 @@
-"""`.github/scripts/ci-docs-only.sh`: CI skips lint and tests on a PR that changes only docs/. Upstream only: a
+"""`.github/scripts/ci-docs-only.sh`: CI skips lint and tests on a PR that changes only documentation. Upstream only: a
 target repo installs `.agents/skills/` without `.github/`, so these tests skip there."""
 
 from __future__ import annotations
@@ -25,6 +25,11 @@ def scope(*files: str, output=None) -> subprocess.CompletedProcess:
     ("docs/DEVELOPMENT.md",),
     ("docs/specs/2026-12-09-repo-config-and-runtime-layers.md", "docs/new.md"),
     ("docs/images/example.png",),
+    ("CHANGELOG.md",),
+    ("MIGRATION.md",),
+    ("LICENSE",),
+    ("CLAUDE.md",),
+    ("CHANGELOG.md", "MIGRATION.md", "docs/new.md"),
 ])
 def test_docs_only_skips(tmp_path, files):
     output = tmp_path / "outputs"
@@ -35,14 +40,17 @@ def test_docs_only_skips(tmp_path, files):
 @pytest.mark.parametrize("guide", ["README.md", "AGENTS.md", "CONTRIBUTING.md"])
 def test_root_guides_only_run_focused_checks(tmp_path, guide):
     output = tmp_path / "outputs"
-    assert scope(guide, "docs/new.md", output=output).returncode == 0
+    assert scope(guide, "docs/new.md", "CHANGELOG.md", output=output).returncode == 0
     assert output.read_text() == "guides=true\n"
 
 
 @pytest.mark.parametrize("files", [
     ("docs/specs/new.md", "skills/pr-protocol/SKILL.md"),
     ("README.md", "scripts/test.sh"),
-    ("CHANGELOG.md",), ("MIGRATION.md",), (".github/workflows/ci.yml",),
+    ("CHANGELOG.md", "pr-skills.json"),
+    ("LICENSE", "skills/pr-protocol/SKILL.md"),
+    ("other/CHANGELOG.md",),
+    (".github/workflows/ci.yml",),
     ("docs-other/file.md",), (),
 ])
 def test_anything_else_runs_ci(tmp_path, files):

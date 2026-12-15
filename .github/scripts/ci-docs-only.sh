@@ -9,7 +9,7 @@ while IFS= read -r file; do
   [ -n "$file" ] || continue
   seen=1
   case "$file" in
-    docs/*) ;;
+    docs/*|CHANGELOG.md|MIGRATION.md|LICENSE|CLAUDE.md) ;;
     README.md|AGENTS.md|CONTRIBUTING.md) guides=true ;;
     *) exit 1 ;;
   esac
