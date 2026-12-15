@@ -21,11 +21,14 @@ def main():
     create.add_argument("--profiles", default=",".join(DEFAULTS))
     create.add_argument("--compare", nargs=2)
     create.add_argument("--release")
+    create.add_argument("--inbox", action="store_true")
     create.add_argument("--codex-smoke", action="store_true")
     create.add_argument("--suite")
     create.add_argument("--skill")
     create.add_argument("--preset", choices=PRESETS)
     create.add_argument("--reps", type=int)
+    choices = commands.add_parser("choices")
+    choices.add_argument("plans", nargs="+", type=Path)
     commands.add_parser("gates")
     for command in ("report", "replay", "run", "resume"):
         cmd = commands.add_parser(command)
@@ -35,6 +38,19 @@ def main():
         else:
             cmd.add_argument("--profiles", required=True)
     args = parser.parse_args()
+    if args.command == "choices":
+        import approval
+        import time
+
+        labels = []
+        for directory in args.plans:
+            data = load(directory)
+            if not data["executable"] or data["expires"] <= time.time():
+                parser.error("requires unexpired executable plans")
+            labels.append(approval.label(directory, data))
+        print("Which live benchmarks may I run?")
+        print(*approval.choices(labels), "Skip live benchmarks", sep="\n")
+        return 0
     if args.command == "gates":
         skills = Path(
             subprocess.check_output([sys.executable, "scripts/layout.py", "skills"], cwd=ROOT, text=True).strip()
@@ -45,7 +61,25 @@ def main():
             ["scripts/test.sh", "test-file", "benchmarks/tests", *[tests / f"test_{n}.py" for n in names]], cwd=ROOT
         )
     if args.command == "plan":
-        data = plan(args)
+        if args.inbox:
+            from inbox_bench import plan as inbox_plan
+
+            if any(
+                (
+                    args.config,
+                    args.release,
+                    args.skill,
+                    args.suite,
+                    args.preset,
+                    args.reps is not None,
+                    args.codex_smoke,
+                    args.compare,
+                )
+            ):
+                parser.error("inbox smoke has fixed inputs, use --profiles only")
+            data = inbox_plan(args.profiles.split(","))
+        else:
+            data = plan(args)
         directory = save(data)
         print(
             json.dumps(
@@ -75,7 +109,10 @@ def main():
         if not data["executable"] or "CI" in os.environ:
             print("REFUSED|offline plan or CI", file=sys.stderr)
             return 1
-        from smoke import run
+        if data.get("mode") == "inbox":
+            from inbox_bench import run
+        else:
+            from smoke import run
 
         run(args.directory, data, args.profiles, args.command == "resume")
     ledger = args.directory / "ledger.json"

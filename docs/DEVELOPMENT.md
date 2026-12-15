@@ -173,9 +173,10 @@ Gates run through test-broker. Plans and replay need neither a model nor pr-tele
 ### Live runs
 
 Use the [Codex smoke procedure](../benchmarks/README.md#codex-smoke) for the first live comparison.
-All other plans stay offline. Ask for explicit user approval before any live harness
+For inbox decisions use the [multi-harness diagnostic](../benchmarks/README.md#inbox-decisions). Other plans stay offline. Ask for explicit user approval before any live harness
 test, including baselines, smoke tests and retries. Present profiles, cases, repetitions, limits and
-estimated usage first. Provider review permission does not authorize a benchmark.
+estimated usage first. Offer the [T3 choice card](../benchmarks/README.md#live-approval)
+for one run or a session covering the named plans. Provider review permission does not authorize a benchmark.
 
 ### Release evidence
 

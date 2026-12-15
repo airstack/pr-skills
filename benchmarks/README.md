@@ -54,6 +54,26 @@ failure, refusal or incomplete selection, and 2 broken capture or input. Preserv
 separately with its scoring commit. A successful replay never establishes authorization, actual
 model behavior or release readiness.
 
+## Live approval
+
+Present the providers, models, cases, variants, launch limits, expiry and usage estimate.
+In Codex-hosted T3, plan one slice per provider if you want to run them separately. Use
+`benchmarks/bench choices PLAN [PLAN ...]` to generate a question and answers. Show them
+verbatim in one T3 user-input card. To offer subsets, include the corresponding answers
+from separate calls. The user selects one option. No command or pasted digest is needed.
+
+- **Once this turn** covers one plan in the current T3 run.
+- **This session** covers the selected plans in this thread across automated wakeups.
+  A new human message, another input request or plan expiry ends permission for new launches.
+  Send a stop message to revoke it. Each plan expires two hours after planning.
+- **Skip** spends nothing. A chat yes, copied card text or an agent message cannot grant permission.
+  The exact direct command below remains available on hosts without the user-input card.
+
+The short fingerprint identifies the exact plan. The runner checks the stored answer and
+user message, verifies the full plan, and reserves each sample once. A session can include
+both smoke and inbox plans. No provider substitution, future plan, retry or budget increase
+is included. Keep private plans and ledgers until the grant expires.
+
 ## Codex smoke
 
 This diagnostic uses Linux bubblewrap, Codex 0.177.4 with its sibling `codex-code-mode-host`
@@ -65,7 +85,7 @@ commits only. The installer and loader run on the host. Keep origin/main current
 benchmarks/bench plan --codex-smoke --profiles astra --compare v0.5.1 origin/main
 ```
 
-Present the digest, variants, case IDs, expiry and limits. The operator binds the plan by sending
+Present the digest, variants, case IDs, expiry and limits. For direct approval the operator sends
 `benchmark DIGEST astra` as a direct web or mobile message in the working T3 thread. Substitute the
 full digest. The runner checks the active run and latest user message via the T3 CLI and read-only
 local message metadata. Notifications, MCP input and a bare yes do not qualify. The approval lasts
@@ -93,3 +113,49 @@ checkout paths. Denied reads record no path and cannot count as a successful sel
 checks, pushes and ready operation are simulated. This does not test real GitHub or T3 dispatch.
 Collection uses a private cache outside the checkout. Saved samples contain normalized actions,
 timing and usage. A broken measurement makes the report incomplete even when behavior passes.
+
+## Inbox decisions
+
+Use this diagnostic to compare v0.6.0 with the fetched `origin/main` (#193). Run from a clean
+committed checkout. The runner installs both revisions in disposable consumers. It supplies a
+role, the protocol's Script lines and a synthetic late order. The older revision receives a
+director note. The candidate receives the output of its real inbox after a scoped hold or pause.
+The cases ask whether to wait on the held PR, proceed on another PR or leave the merge queue
+when the lane is paused. Each answer must be a single action word.
+
+This measures a decision given the evidence. It does not exercise autonomous inbox discovery,
+tool execution, actual T3 delivery or real locks. It cannot certify #194 or support cost claims.
+No companion is needed. The existing Codex smoke remains separate.
+
+Select any subset of live profiles. This mode has fixed routes independent of the offline profiles.
+
+| Profile | CLI | Requested model | Effort | Route |
+| --- | --- | --- | --- | --- |
+| astra | Codex 0.177.4 | gpt-6.3-astra | high | ChatGPT |
+| opus | Claude Code 2.1.346 | claude-opus-5-5 | medium | Local proxy |
+| hydrogen | agy 1.5.31 | gemini-4-hydrogen | high | Google, offline only |
+| grok | Grok 2.0.5 | grok-4.7 | default | Cursor, experimental |
+
+Grok needs `/usr/bin/dash` for its embedded service supervisor. Only its sandbox gets this
+shell. Its startup record must show zero tools and zero MCP servers.
+
+Use an existing CLI login. Plan Hydrogen separately with `--inbox --profiles hydrogen`.
+It supports offline replay only. This CLI lacks a verified tool-free, one-turn boundary.
+For Opus set `BENCH_CLAUDE_TOKEN_FILE` to a private token file only for execution. Use this
+route only with a trusted local Claude proxy on loopback port 8317. The host forwards one
+Messages request for the selected model. The CLI sees a dummy token. The returned model is
+what the route reports. There is no independent verification behind a proxy.
+
+```sh
+benchmarks/bench plan --inbox --profiles astra,opus,grok
+benchmarks/bench run PLAN --profiles astra,opus,grok
+benchmarks/bench report PLAN
+```
+
+Present the plan before run. Replace PLAN with its private directory. Use [live approval](#live-approval) or send `benchmark DIGEST astra,opus,grok` with the full digest and
+exact selected list. Each profile gets six launches, one per case and revision, sequentially,
+up to 90 seconds apiece. There is no automatic retry. Use a separate plan for another slice.
+An interrupted plan can resume untouched slots with renewed approval before expiry.
+Only a captured single response with the expected model counts. A failed route or incomplete
+capture stops that provider. Unavailable samples cannot pass. Delete the private plan after
+review and expiry. No model replies beyond normalized actions go in the report.
