@@ -315,3 +315,23 @@ def test_truncated_final_links(fleet, land, tmp_path):
     )
     assert p.returncode == 2 and "truncated" in out, out
     assert not any("pr merge " in line for line in calls)
+
+
+def test_merger_batch_uses_each_mapping(fleet):
+    f = fleet
+    with aos_state.transaction() as data:
+        merger = data["seats"]["i"]
+        merger.update(skill="pr-merger", scope={"pr": 7, "issue": 41}, issues=[41])
+    f.actors["i"]["AOS_SKILL"] = "pr-merger"
+    f("i", "track", "--pr", 8, "--issue", 42, script="aos_seats.py")
+    f("d", "hold", "--issue", 41, "--action", "merge", "hold")
+    f("i", "check", "--pr", 7, "--issue", 42, "--action", "merge", rc=1)
+    f("i", "check", "--pr", 8, "--issue", 42, "--action", "merge")
+    f("i", "check", "--pr", 8, "--action", "merge", rc=1)
+
+
+def test_standalone_claim_precedes_pr_assignment():
+    build = (S.parents[1] / "pr-work-on-issue" / "SKILL.md").read_text().split("## Build\n")[1]
+    before, after = build.split("aos-claim-issue.py", 1)
+    assert "aos-fleet.py check --issue" in before and "implementer" not in before
+    assert "Assign a separate `pr-implementer` seat with" in after and "--pr <pr> --issue <n>" in after

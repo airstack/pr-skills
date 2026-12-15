@@ -113,7 +113,8 @@ def check_locked(data, seat, actions=(), *, pr=None, issues=(), monitor=False, l
         elif not issues:
             relevant.update(("pr", str(n)) for n in targets(seat, "pr"))
         relevant.update(("issue", str(n)) for n in (issues or targets(seat, "issue")))
-        if assigned := seat.get("scope", {}).get("issue"):
+        assignment = seat.get("scope", {})
+        if (pr is None or assignment.get("pr") in (None, pr)) and (assigned := assignment.get("issue")):
             relevant.add(("issue", str(assigned)))
             relevant.update(("issue", str(n)) for n in seat["scope"].get("additionalIssues", []))
     with database(data) as db:

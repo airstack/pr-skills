@@ -66,7 +66,8 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 
 ## Build
 
-1. Load the implementer child binding for this issue.
+1. Keep the `pr-work-on-issue` binding through the claim. Run `aos_seats.py track --issue <n>`,
+   read `aos-message.py inbox` and run `aos-fleet.py check --issue <n>` (#189). Stop on refusal.
 2. Run `../pr-protocol/scripts/board.py show`. With `live=yes`, end your last answer with
    `followups: #n, #m`, `followups: none`, or one `followups:` line per follow-up with no issue yet
    (`../pr-protocol/references/active-board.md`, "Finding the director").
@@ -77,7 +78,9 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
    the PR). Non-zero exit: `../pr-protocol/references/tags.md`, "Issue claims". Link the `LINK|` URL to this
    thread: `OP|link-pr` (UNSUPPORTED: skip it).
 6. Cut your worktree on `issue/<n>-<slug>` with no `--base` ({{AOS_DOC_WORKTREES}}).
-7. Assign a separate `pr-implementer` seat. Load it with --seat and export its binding. Follow its Build steps 2 to 4, its Handoff after every push, and its Never list. First
+7. Track the draft with `aos_seats.py track --pr <pr>`. Assign a separate `pr-implementer` seat with
+   `--pr <pr> --issue <n>`. Load it with --seat and export its binding. Follow its Build steps 2 to 4,
+   its Handoff after every push, and its Never list. First
    push: `git push -u origin issue/<n>-<slug>`.
 8. Write the PR body under the claim's `Closes #<n>` (or `Refs`) line: every changed file, what you verified and
    assumed. Closing keyword on that line only (pr-implementer, Build step 5). Run `gh pr ready <pr>`, then

@@ -34,6 +34,10 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 
 ## Per PR, in list order
 
+Before each PR run `aos_seats.py track --pr N --issue I`, read `aos-message.py inbox` and run
+`aos-fleet.py check --pr N --issue I`. Repeat --issue for this PR’s links only. If uncertain,
+omit the issue filter on check. Stop the batch on refusal (#189).
+
 Merge rules: {{AOS_DOC_PR_MERGE}}, "Merge economy". The script reads each PR's base off the forge.
 
 **Batch on a base other than `main`** (main's copy of the script lacks the base's fixes):
