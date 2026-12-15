@@ -222,6 +222,8 @@ def test_operator_retires_an_upgrade_import_that_never_continued(fleet):
     assert seat["status"]=="completed" and seat["retired"]
     assert seat["executions"]==[dict(id="e-old",ended="2026-12-13T00:00:00Z",reason="upgrade",model="m",effort="e",thread=None)]
     retire("old","e-old",rc=1)
+    fleet("pr-implementer","--seat","old",rc=1)
+    fleet("continue","--seat","old","--execution","e-old","--routing-verified",rc=1)
     retire("other","e-other",rc=1)
     assert show("other")["status"]=="assigned"
     binding(fleet,"pr-implementer","--seat","kept")
