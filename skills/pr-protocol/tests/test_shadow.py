@@ -118,10 +118,12 @@ def test_landing_keeps_the_callers_mode(tmp_path, land, exported, shared_mode, l
         ('{"api_version":2,"status":"fresh"}', 2),
         ('{"api_version":1,"status":"stale"}', 2),
         ("not json", 2),
-        ("x" * 262145, 2),
+        # A short ID: pytest 9.1 puts the ID in PYTEST_CURRENT_TEST; Linux refuses an env string over 128 KiB (#208).
+        pytest.param("x" * 262145, 2, id="oversized"),
     ],
 )
 def test_reader(tmp_path, body, rc):
+    assert len(os.environ["PYTEST_CURRENT_TEST"]) < 4096
     e = env(tmp_path)
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     tool = tmp_path / "probe"

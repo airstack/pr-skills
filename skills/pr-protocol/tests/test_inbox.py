@@ -176,7 +176,11 @@ def test_commit(fleet, tmp_path):
     assert "AOS-Seat-Session" in git("log", "-1", "--format=%B")
 
 
-def test_continuation(fleet):
+def test_continuation(fleet, tmp_path, monkeypatch):
+    # Own checkout: the loader must not read the model setup of the checkout that holds the scripts (#209).
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    monkeypatch.chdir(repo)
     f = fleet
     f("c", "send", "--seat", "i", "--key", "brief", "persistent")
     f("c", "send", "--seat", "i", "--notify-ack", "done")
@@ -190,6 +194,12 @@ def test_continuation(fleet):
     f.actors["i"]["AOS_EXECUTION"] = aos_binding.active(aos_state.read()["seats"]["i"])["id"]
     f("i", "ack", 1, rc=1)
     f("d", "pause", "--lane", "web", "stop")
+    policy = repo / ".aos-pr-skills/config/config.json"
+    policy.parent.mkdir(parents=True)
+    policy.write_text('{"schema": 1}')
+    out = f("i", "pr-implementer", "--seat", "i", "--recover", script="aos-read-protocol.py", rc=1)
+    assert "SETUP|missing-machine|stop|" in out and "persistent" not in out
+    policy.unlink()
     out = f("i", "pr-implementer", "--seat", "i", "--recover", script="aos-read-protocol.py")
     assert "persistent" in out and "unseen" in out and "  done" not in out and "LANE|4" in out
     f("i", "ack", 1, 3, 4)
