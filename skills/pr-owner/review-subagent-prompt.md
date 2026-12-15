@@ -4,7 +4,8 @@ Three blocks. Placeholders in [CAPS]. Contents: Dispatch — round 1 · Cold rea
 round after the first.
 
 Use the current seat ID and plan ID for every read. A read-only request still
-requires a private attestation. In review-only mode forbid all edits.
+requires a private attestation. Copy [MODE] from the plan's `edits=` field.
+Use `findings-only` for review-only work. Never widen permission.
 
 Before round 1:
 
@@ -32,7 +33,7 @@ Start a read (`OP|start-read`):
   prompt: |
     Use the pr-reviewer skill.
     Run aos-read-protocol.py pr-reviewer --launched-by pr-owner --seat [SEAT].
-    Plan [PLAN_ID]. Attest your result before returning. One round only.
+    Edits: [MODE]. Plan [PLAN_ID]. Attest your result before returning. One round only.
     If the skill loader is unavailable read [SKILL_FILE].
 
     BIND YOUR WORKTREE FIRST: `cd [REVIEWER_WORKTREE] && git fetch -q origin
@@ -75,7 +76,7 @@ Start a read (`OP|start-read`):
   prompt: |
     Use the pr-reviewer skill.
     Run aos-read-protocol.py pr-reviewer --launched-by pr-owner --seat [SEAT].
-    Plan [PLAN_ID]. Attest your result before returning. One round only.
+    Edits: [MODE]. Plan [PLAN_ID]. Attest your result before returning. One round only.
     If the skill loader is unavailable read [SKILL_FILE].
 
     BIND YOUR WORKTREE FIRST: `cd [REVIEWER_WORKTREE] && git fetch -q origin
@@ -110,7 +111,7 @@ Resume the read (`OP|start-read`, resume):
   to: [AGENT_ID from the round-1 dispatch, or the cold-read dispatch for a fix of its BLOCKS]
   summary: "PR [N] round [R]: judge the fix at [HEAD_SHA]"
   message: |
-    Round [R] on PR [N]. New head [HEAD_SHA]. Plan [PLAN_ID], seat [SEAT]. Attest before return.
+    Edits: [MODE]. Round [R] on PR [N]. New head [HEAD_SHA]. Plan [PLAN_ID], seat [SEAT]. Attest before return.
 
     MOVE YOUR WORKTREE FIRST: `cd <your worktree> && git fetch -q origin
     +pull/[N]/head && git checkout -q --detach [HEAD_SHA] && git rev-parse

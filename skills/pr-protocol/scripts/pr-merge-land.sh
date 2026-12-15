@@ -11,6 +11,8 @@
 #   IS: no update-branch, no verify, no ci-signoff run (the merge policy, AOS_DOC_PR_MERGE,
 #   "Merge economy"). --bring-forward takes the old path for a semantic
 #   dependency the PR owner named: merge the base in, verify, one CI run.
+#   A nonempty caller AOS_MERGE_ASIS_CI (yes/no) overrides the file for one run.
+#   AOS_MERGE_CI_START=manual in the repo forbids any agent bring-forward.
 #   With AOS_MERGE_ASIS_CI=yes, as is also needs the PR owner's CI run
 #   green on the signoff head, and no file the base changed since that head's
 #   merge base among the PR's files or AOS_MERGE_RISK_PATHS (step 1b). Either
@@ -317,8 +319,16 @@ TAG="${PR_MERGE_TAG:-$HERE/aos-tag.sh}"
 . "$(dirname "${BASH_SOURCE[0]}")/lib/aos-env.sh"
 # Sourcing the shared file would hide an exported AOS_TELEMETRY and the local file: keep the caller's (#197).
 if [ -n "${AOS_TELEMETRY+x}" ]; then AOS_TELEMETRY_CALLER="$AOS_TELEMETRY"; fi
+asis_override="${AOS_MERGE_ASIS_CI:-}"
 . "$(aos_env_file "$HERE")" || { echo "$ME: cannot read .aos-pr-skills/config/pr-skills.env" >&2; exit 2; }
 if [ -n "${AOS_TELEMETRY_CALLER+x}" ]; then AOS_TELEMETRY="$AOS_TELEMETRY_CALLER"; else unset AOS_TELEMETRY; fi
+asis_source=file
+if [ -n "$asis_override" ]; then
+  AOS_MERGE_ASIS_CI="$asis_override"
+  asis_source=caller
+elif [ -z "${AOS_MERGE_ASIS_CI+x}" ]; then
+  asis_source=default
+fi
 # The repo's merge policy doc, as the skills cite it (AOS_DOC_PR_MERGE, #87).
 MERGE_DOC="$(aos_doc "$HERE" AOS_DOC_PR_MERGE)"
 # Step 5, the ONE CI run: functions only, so sourcing runs nothing (#31).
@@ -1142,8 +1152,19 @@ asis_gate() {  # 0: merge as is; 1: bring forward, ASIS_WHY says why; INSTRUMENT
   [ -z "$hit" ] || { ASIS_WHY="$BASE changed, since $H0's merge base, $hit"; return 1; }
   note "CI is green on $H0, and none of the $(wc -l <<<"$rows" | tr -d ' ') file(s) $BASE gained since is the PR's or a risk path"
 }
+# A missing run alone says nothing about permission to start one.
+require_agent_ci() {
+  [ "${AOS_MERGE_CI_START:-auto}" = manual ] || return 0
+  PF_RULE=ci
+  if [ -n "$GEN_CI" ] || [ -n "$FORCED_FORWARD" ]; then
+    stop "route=blocked|why=CI requires a human. Have a human bring forward, run CI and obtain fresh signoff"
+  fi
+  stop "route=blocked|why=CI requires a human. Have a human start CI on the current or updated head, or set AOS_MERGE_ASIS_CI=no if policy permits"
+}
+case "${AOS_MERGE_CI_START:-auto}" in auto|manual) ;; *) instrument "AOS_MERGE_CI_START must be auto or manual" ;; esac
+FORCED_FORWARD="$BRING_FORWARD"
 if [ -z "$BRING_FORWARD" ]; then
-  step 1b "as is, or bring forward  (AOS_MERGE_ASIS_CI=${AOS_MERGE_ASIS_CI:-no})"
+  step 1b "as is, or bring forward  (AOS_MERGE_ASIS_CI=${AOS_MERGE_ASIS_CI:-no} source=$asis_source)"
   if ! asis_gate; then note "bringing forward: $ASIS_WHY"; BRING_FORWARD=1; fi
 fi
 
@@ -1172,6 +1193,7 @@ if [ -n "$PREFLIGHT" ]; then
   [ "$MERGEABLE" = MERGEABLE ] || stop "GitHub reports a conflict with $BASE on $H0"
   note "GitHub reports no conflict on $H0"
   generated_guard
+  if [ -n "$GEN_CI$BRING_FORWARD" ]; then require_agent_ci; fi
   if [ -n "$GEN_CI" ]; then finish OK "route=bring-forward|why=$GEN_CI_WHY; CI on the merged head decides"
   elif [ -n "$BRING_FORWARD" ]; then finish OK "route=bring-forward${ASIS_WHY:+|why=$ASIS_WHY}"
   else finish OK "route=as-is"; fi
@@ -1195,6 +1217,7 @@ if [ -n "$BRING_FORWARD" ]; then
 # The generated-file guard first (#34): update-branch is a text merge. The
 # as-is route above already ran it when AOS_GENERATED_CI handed the PR over.
 [ -n "$GEN_CI" ] || generated_guard
+require_agent_ci
 step 2 "gh pr update-branch $PR  (head before: $H0)"
 attempt=0
 while :; do

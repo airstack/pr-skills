@@ -5,6 +5,10 @@ line is `auto:` (a migration or the update tool does it) or `manual:` (the repo 
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
 ## v0.8.0
+- manual: if only humans can start CI, set `AOS_MERGE_CI_START="manual"` in pr-skills.env.
+  Remove stray exported `AOS_MERGE_ASIS_CI` overrides (#236, #245).
+- manual: for gated security and trusted-code reviews, classify both as security and set
+  `AOS_REVIEW_FINDINGS_ONLY="security"` in pr-skills.env (#246).
 - manual: add the intent routing block from the install guide to AGENTS.md and remove stale dispatch rules (#237).
 - manual: for an active fleet, use docs/fleet-cutover.md from the tagged upstream checkout (#239).
 - manual: drain active fleets, pause, preserve handoff and controls, reconcile pending work and

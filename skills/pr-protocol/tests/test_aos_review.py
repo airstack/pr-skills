@@ -68,6 +68,8 @@ class Example:
         head = self.forge["headRefOid"]
         if cmd == "post":
             argv=[S/"aos-tag.sh","7",*args,"--head",head,"--body-file","body"]
+        elif cmd == "check":
+            argv=[S/"aos-fleet.py","check","--pr","7",*args]
         elif cmd == "attest":
             argv=[S/"aos_review.py",cmd,"--pr","7","--package","pkg","--plan",self.plan_id,*args]
         else:
@@ -76,7 +78,7 @@ class Example:
         assert proc.returncode == rc, (proc.args,proc.stdout,proc.stderr)
         if cmd=="plan" and not rc:
             self.plan_id=proc.stdout.split("|")[1]
-        return proc.stderr if rc else proc.stdout
+        return proc.stdout if cmd == "check" or not rc else proc.stderr
 
     def plan(self,*args,**kw):
         return self.run("owner","plan","--reader","reader","--package","pkg",*args,**kw)
@@ -251,3 +253,24 @@ def test_reports_exemption_must_be_explicit(sample):
     x.run("root",*args)
     x.run("owner","plan")
     x.run("owner","post","signoff")
+
+
+def test_findings_only_policy(sample):
+    x = sample
+    cfg = x.root / ".aos-pr-skills/config/pr-skills.env"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text('AOS_REVIEW_FINDINGS_ONLY="security performance"\n')
+    assert "edits=permission-required" in x.plan()
+    x.run("reader","check","--action","commit")
+    x.run("root","classify","--class","security","--reads","1","--cold","1")
+    assert "edits=findings-only" in x.plan("--cold","cold")
+    for sid in ("reader","cold"):
+        for action in ("commit","push"):
+            assert "no reviewer edits" in x.run(sid,"check","--action",action,rc=1)
+    x.run("writer","check","--action","commit")
+    assert "no reviewer edits" in x.run("reader","attest","--verdict","LGTM","--edited",rc=1)
+    x.run("reader","attest","--verdict","BLOCKS","--finding","src:3")
+    cfg.write_text('AOS_REVIEW_FINDINGS_ONLY="docs"\n')
+    assert "stale review plan" in x.run("reader","check","--action","push",rc=1)
+    cfg.write_text('AOS_REVIEW_FINDINGS_ONLY="securty"\n')
+    assert "AOS_REVIEW_FINDINGS_ONLY" in x.plan(rc=2)

@@ -104,6 +104,10 @@ def membership(seat):
 
 def check_locked(data, seat, actions=(), *, pr=None, issues=(), monitor=False, lane=None):
     """Resolve the actual operation, without applying unrelated PR holds to a lane poll."""
+    if seat.get("skill") == "pr-reviewer" and {"commit", "push"}.intersection(actions):
+        from aos_review import check_reader_write
+
+        check_reader_write(data, seat, pr)
     relevant = scopes(seat)
     if lane:
         relevant.add(("lane", lane))

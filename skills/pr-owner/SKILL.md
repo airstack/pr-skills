@@ -77,7 +77,7 @@ Per round:
    and `--cold ID` for each fresh cold read plus `--cold-package FILE` for the full PR.
    Only the assignment root can classify unresolved prose policy with
    `aos_review.py classify --pr N --head SHA --class CLASS --reads N --cold N`.
-   On other refusals stop and reconcile. Include `PLAN|` ID, seat and package in each
+   On other refusals stop and reconcile. Include `PLAN|` ID, `edits=` mode, seat and package in each
    brief. A changed head, scope, policy or package requires a new plan.
 2. Round 1 starts the pr-reviewer read (`OP|start-read`) with the Dispatch block of
    [Review subagent prompt](review-subagent-prompt.md), verbatim, placeholders filled. Its model and harness: run
@@ -123,7 +123,8 @@ Filing rules:
 
 ## Reviewer corrections
 
-Permit only pr-reviewer Minor fixes within the authorized scope. A reviewer edit
+For `findings-only`, send suggested changes to the implementer for the usual gates.
+Otherwise permit only authorized pr-reviewer Minor fixes. A reviewer edit
 invalidates that read. Require an independent fresh reader for the changed head,
 even for a trivial commit. A small code fix also needs the implementer's
 `finding-ack` at that head. No further reviewer edit in the verification round.
@@ -138,7 +139,7 @@ require current evidence, no open finding or hold and
 `aos_review.py verify --pr N --head SHA` success. Post `action=signoff` with `head=`.
 A signoff alone gives no merge authority.
 
-The `ci-signoff` label: when {{AOS_DOC_PR_MERGE}}, "Merge economy", says the PR owner adds it, add it
+For `AOS_MERGE_CI_START=manual`, leave CI to a human. Otherwise, when {{AOS_DOC_PR_MERGE}}, "Merge economy", says the PR owner adds it, add it
 right after the signoff tag (`gh pr edit <pr> --add-label ci-signoff`). CI then runs on the signoff head while the
 PR waits. Watch it (`OP|watch-pr`). Use only one monitor.
 - Green: continue to the authorized boundary.

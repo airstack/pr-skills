@@ -8,6 +8,9 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Interface
 
+- Landing honors a one-run `AOS_MERGE_ASIS_CI` override and reports its source (#236).
+  `AOS_MERGE_CI_START=manual` stops before bring-forward when CI needs a human (#245).
+- `AOS_REVIEW_FINDINGS_ONLY` restricts reviewer edits by class. Plans report `edits=` (#246).
 - `board.py show --inspect --plan` reads the coordination issue without refreshing
   the fleet pointer. Use it during paused handoff checks (#239).
 - Fleet roles (#237). Use pr-assistant for questions, pr-work-on-issue for one assignment

@@ -72,13 +72,14 @@ Run `pr-merge-land.sh <pr>` once per PR:
   it brought forward, with that line. When "Merge economy" names a both-sides check, run it before each PR's run
   (`X` = `origin/<base>`). When it prints a package, run that PR with `--bring-forward` and pass its suites as
   `--gate`.
+- For `stop|ci`, report the human action. Never start CI or change the head to bypass the stop.
 - **`--bring-forward`:** only when the PR owner named a semantic dependency on a just-merged PR, or "Merge
   economy" says the PR's landing does. Adds `update-branch`, the verify (`AOS_VERIFY_CMD`), the `ci-signoff` label
   and a wait for every check on that head. The generated-file STOP applies here too: report it the same way. When
   "Merge economy" names a both-sides int check for a base merge, run it right before that PR's run and pass its
   suites as `--gate`.
 - **`--preflight`:** the checks only, with no turn, no write and no post. One line:
-  `PREFLIGHT|<pr>|ok|route=<as-is|bring-forward>[|why=<why>]` (exit 0), `PREFLIGHT|<pr>|stop|<ready|conflict|generated>|<why>`
+  `PREFLIGHT|<pr>|ok|route=<as-is|bring-forward>[|why=<why>]` (exit 0), `PREFLIGHT|<pr>|stop|<ready|conflict|generated|ci>|<why>`
   (exit 1) or `PREFLIGHT|<pr>|instrument|<why>` (exit 2). It takes no `--lane` and no `--gate`.
 - **`--gate '<cmd>'`:** only when the owner's signoff requires gates on the merging head ({{AOS_DOC_TESTING}},
   "Full suite and merge gates"), or for a `--bring-forward` as above. A red STOPs with no reopen: report its output.

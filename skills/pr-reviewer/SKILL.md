@@ -89,7 +89,9 @@ issue candidate.
 
 ## Minor fixes
 
-Only with explicit edit permission. Otherwise return the finding.
+For `findings-only` or a missing mode, never commit or push. Return the finding
+with suggested lines. The implementer applies the fix after the required ruling.
+Only `permission-required` with explicit edit permission allows a fix. Otherwise return the finding.
 
 **Trivial.** A wrong sentence, comment, citation or line range; a test name or one-line assertion
 tweak; a missed path segment. ≤ ~5 lines and visibly correct: commit it, name the sha.
