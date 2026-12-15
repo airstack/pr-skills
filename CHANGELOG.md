@@ -12,6 +12,13 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   `help` for the registry. The original script entry points remain available.
   Updater check refuses an incomplete launcher installation.
 
+## v0.8.1 — unreleased
+
+### Fixed
+
+- Directors can distinguish a legacy pause from a fleet control with `aos-fleet.py paused --sources`
+  (#250). Clarify lane-less overrides and keep model setup out of director context (#251, #252).
+
 ## v0.8.0 — 2026-12-15
 
 ### Breaking
