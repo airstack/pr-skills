@@ -43,6 +43,8 @@ def repo(tmp_path):
     git(root, "add", "README")
     git(root, "commit", "-qm", "init")
     shutil.copytree(S, root / ".agents/skills/pr-protocol/scripts", ignore=shutil.ignore_patterns("__pycache__"))
+    for path in [root / ".agents/skills/pr-protocol/scripts", *(root / ".agents/skills/pr-protocol/scripts").glob("*.py")]:
+        path.chmod(path.stat().st_mode & ~0o022)  # pass pr-telemetry's adapter path check under any umask
     cfg = root / ".aos-pr-skills/config"
     cfg.mkdir(parents=True)
     (cfg / "pr-skills.env").write_text(SHARED)
@@ -531,6 +533,94 @@ def test_register_survives_a_broken_preflight(repo, tmp_path, adapter_out):
     rc, _, err = telemetry(repo, "register", AOS_TELEMETRY_BIN=str(tool), AOS_DIR=str(state(repo)))
     assert rc == 0 and "Traceback" not in err
     assert "TELEMETRY|warn|environment only|AOS_DIR" in err  # still compared when the preflight fails
+
+
+ADAPTER_DIR = ".agents/skills/pr-protocol/scripts"
+PATH_INVALID = [
+    ({"status": "registered", "state": "refused", "reason": "adapter_path_invalid"}, 0),
+    ({"status": "refused", "reason": "adapter_path_invalid"}, 1),
+]
+
+
+@pytest.mark.parametrize("reply,tool_rc", PATH_INVALID)
+@pytest.mark.parametrize(
+    "target,mode",
+    [(f"{ADAPTER_DIR}/aos_env.py", 0o664), (ADAPTER_DIR, 0o775), (f"{ADAPTER_DIR}/pr-telemetry-fleet.py", 0o666)],
+)
+def test_register_names_the_adapter_path_that_fails(repo, tmp_path, reply, tool_rc, target, mode):
+    """#212: under umask 002 Git writes 664 files and 775 directories. Say which path and why; change nothing."""
+    with_config(repo)
+    marker = tmp_path / "adapter-ran"
+    adapter = repo / ADAPTER_DIR / "pr-telemetry-fleet.py"
+    adapter.write_text(f"open({str(marker)!r}, 'w').close()\n")
+    (repo / target).chmod(mode)
+    tool = fake_bin(tmp_path, json.dumps(dict(api_version=1, **reply)), tool_rc)
+    rc, out, err = telemetry(repo, "register", AOS_TELEMETRY_BIN=str(tool))
+    assert (rc, out) == (1, "")
+    assert err.splitlines()[-2:] == [
+        "TELEMETRY|warn|register|adapter_path_invalid",
+        f"TELEMETRY|detail|adapter_path_invalid|mode|{target}",
+    ]
+    assert not marker.exists()  # the preflight never runs an adapter that fails the path check
+    assert (repo / target).stat().st_mode & 0o777 == mode  # no automatic repair
+
+
+def test_register_explains_the_locally_configured_adapter(repo, tmp_path):
+    conf = with_config(repo)
+    other = repo / "tools"
+    other.mkdir(mode=0o700)
+    (other / "fleet.py").write_text("")
+    (other / "fleet.py").chmod(0o600)
+    (other / "helper.py").write_text("")
+    (other / "helper.py").chmod(0o620)
+    conf.with_name("pr-telemetry.local.json").write_text('{"fleet_adapter": "tools/fleet.py"}\n')
+    tool = fake_bin(tmp_path, json.dumps(dict(api_version=1, status="refused", reason="adapter_path_invalid")), 1)
+    rc, _, err = telemetry(repo, "register", AOS_TELEMETRY_BIN=str(tool))
+    assert rc == 1 and err.splitlines()[-1] == "TELEMETRY|detail|adapter_path_invalid|mode|tools/helper.py"
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        '{"config_version": 1, "fleet_adapter": "missing/fleet.py"}',
+        '{"config_version": 1, "fleet_adapter": "../outside.py"}',
+        '{"config_version": 1, "fleet_adapter": "/etc/passwd"}',
+        '{"config_version": 1}',
+        "not json",
+        None,  # every path passes: pr-telemetry saw something else
+    ],
+)
+def test_register_falls_back_when_the_path_is_unknown(repo, tmp_path, config):
+    conf = with_config(repo)
+    if config is not None:
+        conf.write_text(config)
+    tool = fake_bin(tmp_path, json.dumps(dict(api_version=1, status="refused", reason="adapter_path_invalid")), 1)
+    rc, _, err = telemetry(repo, "register", AOS_TELEMETRY_BIN=str(tool))
+    assert rc == 1 and err.splitlines()[-2:] == [
+        "TELEMETRY|warn|register|adapter_path_invalid",
+        "TELEMETRY|detail|adapter_path_invalid|unknown|",
+    ]
+
+
+def test_register_detail_only_for_adapter_path_invalid(repo, tmp_path):
+    with_config(repo)
+    (repo / ADAPTER_DIR).chmod(0o775)
+    tool = fake_bin(tmp_path, json.dumps(dict(api_version=1, status="registered", state="active", reason=None)))
+    rc, _, err = telemetry(repo, "register", AOS_TELEMETRY_BIN=str(tool))
+    assert rc == 0 and "|detail|" not in err and err.splitlines()[-1] == "TELEMETRY|registered|active|"
+
+
+def test_path_problem_reports_ownership(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(S))
+    import aos_telemetry
+
+    adapter = tmp_path / "fleet.py"
+    adapter.write_text("")
+    adapter.chmod(0o600)
+    tmp_path.chmod(0o700)
+    assert aos_telemetry.path_problem(adapter) is None
+    monkeypatch.setattr(aos_telemetry.os, "getuid", lambda: os.stat(adapter).st_uid + 1)
+    assert aos_telemetry.path_problem(adapter) == (adapter.resolve(), "owner")
 
 
 def test_register_child_that_closes_stdout_and_hangs(repo, tmp_path):

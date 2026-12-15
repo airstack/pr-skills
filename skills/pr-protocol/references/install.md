@@ -653,6 +653,31 @@ checkout, not in exports. `AOS_MACHINE_ALIAS` must equal the fleet's primary ali
    skill directory. Fix every `TELEMETRY|warn|` line it prints. It refuses while `AOS_PR_SKILLS_ENV` is set.
    `aos-skills-update.py run` and `aos_seats.py init` repeat the registration, best effort.
 
+pr-telemetry runs the adapter only if its path check passes (#212). You must own the adapter file, its
+directory and every `*.py` file in that directory. Group and others must not have write access to them.
+Otherwise registration prints `TELEMETRY|warn|register|adapter_path_invalid` and exits 1. Collection also
+stops. The next line, `TELEMETRY|detail|adapter_path_invalid|<reason>|<path>`, names the first path that
+fails. `<path>` is relative to the primary checkout. `mode` means group or others can write it. `owner`
+means another user owns it. `unknown` means pr-skills cannot name the path. Then check that the adapter
+file in `pr-telemetry.json` exists in the checkout.
+
+To repair:
+
+1. Read the owner and mode: `stat -c '%U %a %n' <path>`. For a directory, also check its `*.py` files.
+2. For `owner`, stop. Do not change the owner. Ask the machine owner. Run telemetry as the user who owns
+   the checkout.
+3. For `mode`, compare the file with the installed release, for example with `git status`. Do not repair a
+   file you do not trust.
+4. Remove group and other write access from that path only, for example `chmod go-w <path>`.
+   For the default adapter, `chmod go-w <dir> <dir>/*.py` covers the whole check. `<dir>` is the
+   `scripts/` directory in this skill directory. Do not change the umask or other machine settings.
+5. Run `python3 scripts/aos_telemetry.py register` again. Repeat until it prints
+   `TELEMETRY|registered|active|` or a different warning.
+
+Git writes files with the umask. Under umask 002, Git gives a new or changed file mode 664 and a new
+directory mode 775. A later pull, merge, checkout or skills update in that directory can fail the check
+again. Collection then stops until the repair and a new registration.
+
 For reports, run `python3 scripts/aos_telemetry.py capabilities` and then `health`. Use the same command
 with `usage`, `coverage`, `activity`, `execution`, `seat` or `lineage` and API 1 query arguments.
 Exit 1 means disabled. Exit 2 means unavailable. Read coverage on a partial result. Never use missing
