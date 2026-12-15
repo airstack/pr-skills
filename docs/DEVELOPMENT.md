@@ -191,6 +191,29 @@ for one run or a session covering the named plans. Provider review permission do
 Record tested profiles, skipped cases and known gaps. Offline replay gives no live coverage.
 For v0.6.0, discuss benchmark results with the owner before cutting the release.
 
+## Keep a patch line open
+
+When the next release needs several PRs, keep `main` ready for patches until promotion.
+For example, while v0.8.x is live, start `next/0.9` from the current `origin/main`.
+
+1. Send fixes that apply to v0.8.x to `main`. Use the next patch section in both release
+   files. Cut a patch from main with the usual release procedure when needed.
+2. Branch features and specs from `next/0.9`. Set that branch as each PR's base.
+   Use the v0.9.0 sections there. Link a draft promotion PR from `next/0.9` to `main`
+   after the first change. Track issues until promotion. GitHub closes linked issues
+   automatically only on the default branch.
+3. Bring main forward into the integration branch after patches and before promotion.
+   Fast-forward when possible. Otherwise merge main on a sync branch and open a PR
+   into `next/0.9`. Keep both release histories in version order. Avoid duplicate
+   commits from cherry-picks. Never rebase a shared integration branch.
+4. Test candidates in disposable fixtures using local tags. Never push a candidate
+   `v*` tag. A pushed tag triggers publication. Consumers install only released tags.
+5. Before promotion, reconcile any unreleased patch notes. If those fixes will ship
+   first in v0.9.0, fold their notes and actions into that release. Verify the upgrade
+   from the last published patch. Mark the promotion PR ready, review the combined
+   diff and wait for CI. Merge with a merge commit to preserve ancestry. Cut the
+   release from main and retire the integration branch after verification.
+
 ## Release
 
 Before tagging v0.8.0, run `python3 scripts/rehearse-fleet.py` on the committed candidate
