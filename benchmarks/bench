@@ -21,6 +21,7 @@ def main():
     create.add_argument("--profiles", default=",".join(DEFAULTS))
     create.add_argument("--compare", nargs=2)
     create.add_argument("--release")
+    create.add_argument("--tools", action="store_true")
     create.add_argument("--inbox", action="store_true")
     create.add_argument("--codex-smoke", action="store_true")
     create.add_argument("--suite")
@@ -29,6 +30,7 @@ def main():
     create.add_argument("--reps", type=int)
     choices = commands.add_parser("choices")
     choices.add_argument("plans", nargs="+", type=Path)
+    commands.add_parser("probe-tools")
     commands.add_parser("gates")
     for command in ("report", "replay", "run", "resume"):
         cmd = commands.add_parser(command)
@@ -38,6 +40,11 @@ def main():
         else:
             cmd.add_argument("--profiles", required=True)
     args = parser.parse_args()
+    if args.command == "probe-tools":
+        from tool_probe import probe
+
+        print(json.dumps(probe(), indent=2))
+        return 0
     if args.command == "choices":
         import approval
         import time
@@ -61,11 +68,15 @@ def main():
             ["scripts/test.sh", "test-file", "benchmarks/tests", *[tests / f"test_{n}.py" for n in names]], cwd=ROOT
         )
     if args.command == "plan":
-        if args.inbox:
-            from inbox_bench import plan as inbox_plan
+        if args.inbox or args.tools:
+            if args.tools:
+                from tool_probe import plan as selected_plan
+            else:
+                from inbox_bench import plan as selected_plan
 
             if any(
                 (
+                    args.inbox and args.tools,
                     args.config,
                     args.release,
                     args.skill,
@@ -76,14 +87,15 @@ def main():
                     args.compare,
                 )
             ):
-                parser.error("inbox smoke has fixed inputs, use --profiles only")
-            data = inbox_plan(args.profiles.split(","))
+                parser.error("choose one fixed diagnostic, use --profiles only")
+            data = selected_plan(args.profiles.split(","))
         else:
             data = plan(args)
         directory = save(data)
         print(
             json.dumps(
                 dict(
+                    **({"mode": "tools", "backend": data["backend"], "image": data["image"]} if args.tools else {}),
                     directory=str(directory),
                     digest=directory.name,
                     limits=data["limits"],
@@ -139,7 +151,7 @@ if __name__ == "__main__":
         AttributeError,
         KeyError,
         TypeError,
-        subprocess.CalledProcessError,
+        subprocess.SubprocessError,
     ) as error:
         print("INSTRUMENT|invalid input or unavailable local metadata", type(error).__name__, file=sys.stderr)
         sys.exit(2)

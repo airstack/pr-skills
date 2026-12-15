@@ -159,3 +159,24 @@ An interrupted plan can resume untouched slots with renewed approval before expi
 Only a captured single response with the expected model counts. A failed route or incomplete
 capture stops that provider. Unavailable samples cannot pass. Delete the private plan after
 review and expiry. No model replies beyond normalized actions go in the report.
+
+## Tool-enabled tasks (offline)
+
+The [tool benchmark design](../docs/specs/2026-12-15-tool-benchmarks.md) allows multiple
+steps for Antigravity. Plan the first discovery task from a clean commit. The plan records
+the proposed time and broker budgets. It cannot launch a live task. Provider isolation,
+the tool broker and independent evidence capture still need implementation (#199).
+
+```sh
+benchmarks/bench plan --tools --profiles hydrogen
+benchmarks/bench probe-tools
+```
+
+The second command is an independent, scripted Linux smoke test. It requires the local
+rootless Docker socket, cgroup v2 with delegated limits and the already cached
+`golang:1.26-bookworm` image matching the digest in [tool_probe.py](tool_probe.py).
+It never pulls an image. It passes two committed skill texts over stdin as data.
+The container checks its restrictions and performs an edit and local commit in tmpfs.
+Three scripted reads return 320 bytes across two files, including 64 overlapping bytes.
+This checks the accounting example. It supplies no model evidence or authorization for
+live execution. A missing prerequisite or failed check exits 2.
