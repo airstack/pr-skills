@@ -1,6 +1,6 @@
 # Ask once and preserve the answer
 
-Only the assigned owner, its scheduler or root can ask a bound pr-ruler via `scripts/aos_decisions.py`.
+Only the assigned owner, its scheduler or root can send a bounded question to a bound pr-ruler via `scripts/aos_decisions.py`.
 Verify policy and private route first. Advice has no authority.
 A ruling cannot grant dispatch, approval or landing. Keep operator decisions at the operator checkpoint.
 

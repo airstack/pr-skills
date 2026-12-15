@@ -33,7 +33,7 @@ For review only, assign no writer and allow no reviewer edits.
 
 1. Assign one pr-implementer per draft in a separate worktree with the PR and all issue
    links. Use `aos-models.py pick implementer --pr N` and the prompt in
-   [Pr implementer prompt](../pr-implementer-prompt.md). Follow [Launch](../../pr-protocol/references/scheduling.md#launch).
+   [PR implementer prompt](../pr-implementer-prompt.md). Follow [Launch](../../pr-protocol/references/scheduling.md#launch).
    Post `action=assign` with the implementer and your seat. Use the approved test budget.
    Never name an extra suite beyond {{AOS_DOC_TESTING}}, "Test economy".
 2. On a stuck start verify the actual task, tree, unpushed work and tests.

@@ -9,8 +9,8 @@ description: >
 
 # Session Report
 
-Write one short report before you stop. Each `AOS_SESSION_REPORTS` role must report.
-Other top-level sessions may report useful findings from their work. Dispatched subagents never report.
+Before stopping, check whether `AOS_SESSION_REPORTS` requires a report (step 1).
+Other top-level sessions may report useful findings. Dispatched subagents never report.
 [Skills improve](../pr-skills-improve/SKILL.md) reads the fleet store via `aos-reports.py digest`.
 Scripts live in `../pr-protocol/scripts/`.
 

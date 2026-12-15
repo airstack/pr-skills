@@ -27,7 +27,7 @@ Scripts are in `../pr-protocol/scripts/`. Doc cites: [Repo docs](../pr-protocol/
 
    The cache lasts two minutes (`age_s=`). Use `--fresh` only if the user reports a recent change.
 2. For a board, lane, handoff or restart, also run `board.py show --inspect --plan` and `board.py landing show`.
-   `STATUS` names the GitHub Project. `BOARD` names the coordination issue.
+   The `board=` field of `STATUS` names the GitHub Project. `BOARD` names the coordination issue.
    Compare its Plan and heartbeat with roots, reservations and the landing queue.
    Old claims cannot prove liveness. Quoted orders are history.
 3. For missing detail, read only that item with `gh issue view <n> --comments` or `gh pr view <n>`.
@@ -40,7 +40,7 @@ Scripts are in `../pr-protocol/scripts/`. Doc cites: [Repo docs](../pr-protocol/
 | line | means |
 | :--- | :--- |
 | `STATUS` | the repo, when the forge was read, the board (`board=`) |
-| `RELEASE` | earliest open milestone, `done=` closed of total |
+| `RELEASE` | open milestone due first, or most open issues if none have dates. `done=` gives closed/total |
 | `COUNT` | open issues per state |
 | `FLIGHT` | open PR, issue, lane, last seat, T3 thread, review state and age |
 | `NEEDS` | waits on the owner: parked, `held` or `design-wanted` |

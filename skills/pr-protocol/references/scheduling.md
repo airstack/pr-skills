@@ -1,6 +1,6 @@
 # Scheduling and launch
 
-Run shared scripts from the checkout. Apply these rules to direct work, lanes and standalone queues.
+Run `.agents/skills/pr-protocol/scripts/` commands from the checkout. Apply these rules to direct work, lanes and standalone queues.
 
 ## Admit a request
 
@@ -15,7 +15,7 @@ Include partial claims and current links. Admission is read-only.
 | Assign work | `item` |
 | Explicitly merge an existing PR | `merge` |
 
-On exit 2, report the broken source and stop. On exit 1, explain the required decision and stop.
+On exit 2, report the broken source. On exit 1, explain the required decision. Do not dispatch on either.
 On success, follow `ADMIT|`. For `status`, return the overview only.
 
 - `merge` allows the requested standalone workflow. Follow repo policy, check current head,

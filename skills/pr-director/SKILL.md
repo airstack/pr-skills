@@ -43,7 +43,7 @@ Keep `director.md` there. Before writing, read [The state file](references/seats
 - Admitted start → `--new --model <model> --effort <effort>`
 - Continuation → `--seat <id>`
 
-On wake, verify `aos_seats.py whoami --seat <id>`.
+On wake, verify the binding with `aos_seats.py whoami --seat <id>`.
 On refusal, alert the operator and stop.
 For `ROLE|unsupported|pr-director|needs t3` (exit 1), explain why T3 is required.
 Offer one standalone pr-coordinator queue and stop.

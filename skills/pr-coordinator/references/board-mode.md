@@ -1,7 +1,7 @@
 # Board mode
 
 Run one lane for the director. Use the [Active board](../../pr-protocol/references/active-board.md) format.
-Run scripts from the checkout.
+Run `.agents/skills/pr-protocol/scripts/` commands from the checkout.
 
 ## Setup
 

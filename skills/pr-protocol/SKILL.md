@@ -83,7 +83,7 @@ Without a role skill, name the first policy doc on line one ({{AOS_DOC_TESTING}}
 
 ## Script lines
 
-- Never start a command with `sleep`. Check first with `until <check>; do sleep 5; done`.
+- Never start a command with `sleep`. To wait, loop on the check with `until <check>; do sleep 5; done`.
 - **Identity**. The loader's BINDING line gives your seat, execution, skill, lane, parent and mode.
   Export `AOS_AGENT=<seat>`, `AOS_EXECUTION=<execution>` and `AOS_SKILL=<skill>` together for every write
   and every board call. Read-only lookup without a seat requires a unique binding. Never copy a parent's exports.

@@ -1,6 +1,6 @@
 # Private messages and controls
 
-Run shared scripts from the checkout with your binding exported.
+Run `.agents/skills/pr-protocol/scripts/` commands from the checkout with your binding exported.
 The forge still records every required act. Keep private mail and routing IDs off the board.
 
 ## Receive

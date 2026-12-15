@@ -20,7 +20,8 @@ Reports stay local and gitignored in `<AOS_REPORTS_DIR>/pr-reports/` (default `<
 ## 1. Check attendance
 
 Ask questions only for a person's request in this chat.
-For scheduled, automated, cron or uncertain requests, follow **Unattended** without asking.
+For scheduled tasks or prompts marked scheduled, automated, cron or unattended, follow **Unattended**.
+If unsure, use **Unattended**. Never ask in this mode.
 
 ## 2. Pick the window
 

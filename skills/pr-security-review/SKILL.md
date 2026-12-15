@@ -16,7 +16,7 @@ Scripts live in `../pr-protocol/scripts/`.
 
 **First action:** run `aos-read-protocol.py pr-security-review` with `--seat <id>` from the brief.
 For a deliberate new root only, use `--new --model <model> --effort <effort>`.
-On wake, verify `aos_seats.py whoami --seat <id>` before acting or rearming.
+On wake, verify the binding with `aos_seats.py whoami --seat <id>` before acting or rearming.
 On refusal, alert the owner and stop.
 Read required pages and runbook. Run each `PAGE|…|next=` command.
 Skip only material read since compaction.
