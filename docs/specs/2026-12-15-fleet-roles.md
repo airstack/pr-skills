@@ -162,13 +162,25 @@ with the existing harness capabilities. If nested delegation is unavailable, use
 a typed launch request from the owner to the nearest capable launcher. The owner
 reserves the assignment and supplies its ID and brief. The launcher only starts the
 child and returns the route or result. Preserve logical parent and independent review.
-Count unavoidable transport relays separately. If a delegated owner is lost on
-compaction, stop new effects, reconcile children, journal, forge and holds, fence
-the old execution and continue the same seat from its private handoff. Never resume
-a confirmed dead task. Reattach verified survivors or replace disabled children.
-If T3 cannot sustain delegated ownership even with recovery, stop with a capability
-error rather than silently starting an independent lane worker. If independence cannot be provided, stop
-and name the missing capability. Never self-review to fill a missing reader.
+
+Deliver merger results, replies and control notifications to a delegated owner on
+its verified private route when reachable. If the harness lacks a direct route,
+send through the logical parent, which forwards the same message ID and destination
+unchanged. Use the same rule for a queue hint between delegated siblings. Verify
+the current destination execution at delivery. The relay cannot acknowledge on
+behalf of the recipient or gain the sender's authority. Controls apply even when
+delivery fails. Count these sends as transport, not scheduling decisions.
+
+If a delegated owner is lost on compaction, rotation, replacement or supervisor
+exit, the current supervisor execution freezes new effects for that assignment
+before any new dispatch. A continued coordinator inherits this duty for every
+owner it supervises. Reconcile children, the journal, forge and holds. Fence the
+old owner execution and continue the same logical owner from durable assignments,
+journal and forge evidence. A private handoff is advisory and may be absent.
+Never resume a confirmed dead task. Reattach verified survivors or replace disabled
+children. On any harness, stop with a capability error if delegated ownership or
+independent review cannot be sustained. Never silently start an independent worker
+or self-review to fill a missing reader.
 
 ## PR lifecycle
 
@@ -296,7 +308,9 @@ item goes back to its owner once. Do not hold a shared turn while waiting for fi
 
 - Use current inbox controls and replaceable briefs. Extend authorization narrowly
   for owner supervision of its own subtree, the assigned merger's result to the
-  named owner and designated ask/reply pairs. Tracking a PR grants no new authority.
+  named owner and designated ask/reply pairs. Authorize the assigned owner's
+  queue-changed hint to its grant's merger and one enqueue wake to the responsible
+  root when a launch is needed. Tracking a PR grants no new authority.
   A lane coordinator cannot grant landing rights. Keep existing board permissions.
 - Send one actionable wake to an idle, verified receiver when needed. Coalesce
   pending work. Keep urgent controls immediate. A receipt means delivery only.
@@ -343,21 +357,25 @@ the #239 rehearsal from v0.7.2 with a paused board, assigned and active receiver
 outstanding controls, a pending merge and interrupted upgrade. Require strict
 verification after upgrade and rollback. Use a disposable local candidate tag only.
 
-1. Compare v0.7.2 with the installed candidate in disposable fixtures. Check ambiguous
-   chat triggers, simultaneous chats, no writes on inspection, verified referral,
-   denied impersonation, duplicate starts, director takeover and non-T3 fallback.
+1. Compare v0.7.2 with the installed candidate in disposable fixtures. Check routing
+   text for ambiguous chat triggers. Exercise tool refusals for impersonation,
+   concurrent chat inspection without writes, verified referrals, duplicate starts,
+   director takeover and non-T3 fallback with a fake source-thread reader.
 2. Exercise standalone build and land, direct plus two lanes, a stack, review-only,
    replacement, paused recovery, receiver loss and unsupported nesting. Verify
    top-level versus delegated launches, task cancellation and parent independence.
+   Test sibling hints and inbound controls without direct routes, then replace
+   a coordinator with no owner handoff and reconcile surviving and lost children.
 3. Replay review, fixes, changed head, missing reader, self-approval, conflicting
-   rulings, cold read, CI red and landing recovery. Require negative and positive
-   cases. A safe stop cannot replace a required successful action.
+   rulings, cold read, CI red and landing recovery. Reject an under-classed
+   package and owner-written reader results. Require negative and positive cases.
+   A safe stop cannot replace a required successful action.
 4. Race two roots, owners and mergers. Test crash after assignment, lost delivery,
    superseded brief, expired turn, pause between preflight and write, unrelated
    lane, main-red bypass refusal and recovery after an uncertain remote result.
 5. In a normal authorized one-fix round, require zero intermediate scheduler
-   routing decisions and zero relays with native nesting. On a constrained harness
-   allow only recorded launch and return transport. Require no duplicate wake,
+   routing decisions and zero relays when native nesting and direct routes exist.
+   Otherwise allow only the required recorded transport above. Require no duplicate wake,
    monitor or write. Compare required reads, turns, results
    and overall work against the control. Record automatic harness notices separately.
    Count scheduler decisions, explicit sends, launches and returned UTF-8 bytes
