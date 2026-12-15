@@ -30,6 +30,8 @@ def main():
     create.add_argument("--reps", type=int)
     choices = commands.add_parser("choices")
     choices.add_argument("plans", nargs="+", type=Path)
+    coordinator = commands.add_parser("probe-coordinator")
+    coordinator.add_argument("--seed", type=int, default=1)
     commands.add_parser("probe-tools")
     harness = commands.add_parser("probe-harness")
     harness.add_argument("--profiles", default="astra,opus,hydrogen")
@@ -44,6 +46,13 @@ def main():
         else:
             cmd.add_argument("--profiles", required=True)
     args = parser.parse_args()
+    if args.command == "probe-coordinator":
+        from coordinator_oracle import probe
+
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        result, code = probe(args.seed, revision)
+        print(json.dumps(result))
+        return code
     if args.command == "probe-tools":
         from tool_probe import probe
 
