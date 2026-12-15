@@ -47,7 +47,7 @@ from aos_seatrec import (  # noqa: E402, F401
 
 RENUDGE_TOKENS = 50_000
 # Skills that a role seat loads beside its role: never a role themselves.
-NOT_ROLES = {"pr-protocol", "pr-session-report", "pr-status"}
+NOT_ROLES = {"pr-protocol", "pr-session-report", "pr-assistant"}
 
 
 # --- config ---------------------------------------------------------------

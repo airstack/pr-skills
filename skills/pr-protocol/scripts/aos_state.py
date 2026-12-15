@@ -152,10 +152,16 @@ def board_lock(root):
     """One writer at a time for the body, the pointer and the merge turn: a
     scheduled tick's heartbeat and a chat turn's plan both read-modify-write
     the same issue body."""
-    import fcntl
+    import time
 
     with open(root / "board" / "lock", "w") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
+        import fcntl
+
+        deadline = time.monotonic() + 2
+        while not aos_seatrec._try_lock(f.fileno()):
+            if time.monotonic() >= deadline:
+                raise TimeoutError("board lock busy")
+            time.sleep(0.01)
         try:
             yield
         finally:

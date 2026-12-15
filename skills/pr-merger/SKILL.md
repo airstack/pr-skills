@@ -1,19 +1,18 @@
 ---
 name: pr-merger
 description: >
-  Use when dispatched as the merger for a batch of PRs — landing an ordered
-  list one PR at a time until it is done or one stops the batch. One merger
-  per fleet; one dispatch, one report.
+  Use only for a root-granted landing assignment with a merger seat and
+  generation. For a user asking to merge a PR, check admission in pr-assistant.
 ---
 
 # PR Merger
 
 ## Overview
 
-You land the coordinator's ordered list in order, then report the pending version intents.
+Land only the root’s current grant in order. Report the pending version intents.
 
 **First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-merger` with `--seat <id>` from the brief.
-For a deliberate new root only, use `--new --model <model> --effort <effort>`. On a wake verify the binding
+Never open a root. On a wake verify the binding
 with `aos_seats.py whoami --seat <id>` before acting or rearming. On refusal, stop and alert the owner.
 Read the loader output: your
 required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
@@ -28,11 +27,14 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 ## Setup
 
 1. Use the BINDING line. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-merger` for writes (#168).
-2. No monitor. One dispatch per batch, one return at the end.
+2. Export `AOS_LANDING_GENERATION` from the launch brief. Run `board.py landing activate --generation ID`
+   once (#237). On recovery check `board.py landing show` for the same active generation, seat and execution.
+   Use only the current `LANDING|active` PR and reviewed head. No monitor. Never take a lane turn.
+   Missing, stale or refused grant means stop and tell the supervising root.
 3. `git worktree list | head -1` must show `[main]`: the primary checkout stays on `main`, never a PR head. You write
    nothing there (pr-protocol, "The primary checkout"). Each tree you make, the version PR's too, is a worktree.
 
-## Per PR, in list order
+## Per PR, in grant order
 
 Before each PR run `aos_seats.py track --pr N --issue I`, read `aos-message.py inbox` and run
 `aos-fleet.py check --pr N --issue I`. Repeat --issue for this PR’s links only. If uncertain,
@@ -49,15 +51,13 @@ Merge rules: {{AOS_DOC_PR_MERGE}}, "Merge economy". The script reads each PR's b
 Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
 
 - **Never end your turn while it runs (#47).** Run it in the foreground, one call per PR. A thread that settles
-  kills its background tasks, and your lane then holds the merge turn with nothing running. A call that can outlast
+  kills its background tasks and leaves an uncertain grant. A call that can outlast
   the harness's foreground limit (a CI wait, a gate): run it with `OP|background` and wait in the same turn
   (`OP|wait`), while it still runs.
   Never report "will continue" with a run still going.
-  - A run that died (no `RESULT:` line): run it again. Add `--resume` when it had passed `STEP 2` (a bring-forward).
-  - With `--lane`, `board.py merge-turn show` prints the run as
-    `LAND|lane=<x>|pr=<p>|step=<s>|state=live|dead|done|...`. A run killed with no exit is `dead`; its turn frees 10
-    minutes (`AOS_LAND_DEAD_M`) after its last beat.
-
+  - A run that died (no `RESULT:` line) or an uncertain write needs reconciliation. Inspect the forge
+    and pending effects first. Record verified receipts with `aos_effects.py reconcile`. If uncertain,
+    stop and alert the root. Never retry a launch or write on silence alone.
 - **Default (as is):** it checks READY on the signoff head and `mergeable`, then merges pinned to that head. No
   `update-branch`, verify or `ci-signoff`. On `CONFLICTING` it posts the reopen. A PR that changes a generated file
   can STOP with no reopen (#52; {{AOS_DOC_PR_MERGE}}, "Merge economy", the generated-file rule): report it. With
@@ -67,7 +67,7 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
   it brought forward, with that line. When "Merge economy" names a both-sides check, run it before each PR's run
   (`X` = `origin/<base>`). When it prints a package, run that PR with `--bring-forward` and pass its suites as
   `--gate`.
-- **`--bring-forward`:** only when the review owner named a semantic dependency on a just-merged PR, or "Merge
+- **`--bring-forward`:** only when the PR owner named a semantic dependency on a just-merged PR, or "Merge
   economy" says the PR's landing does. Adds `update-branch`, the verify (`AOS_VERIFY_CMD`), the `ci-signoff` label
   and a wait for every check on that head. The generated-file STOP applies here too: report it the same way. When
   "Merge economy" names a both-sides int check for a base merge, run it right before that PR's run and pass its
@@ -86,25 +86,17 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
   STOP as a red gate. Each gate then runs on its own, so N gates take about N times as long. The script does not see a
   build or lint failure after a test failure in the same part, or TAP, jest or go test output: read the gate output
   before you report LANDED.
-- **`--lane <x>`:** pass it on every PR when your dispatch names a merge-turn lane (in board mode, every dispatch
-  does). Before any write, the script renews the turn (`STEP T`) and decides by its exit code: 1 (`lost`, `busy`,
-  `queued`) is a STOP that merges nothing, 2 is INSTRUMENT. A renewal that reads `|main=red` is the same STOP. Each
-  `--lane` run prints `MERGE-TURN|keep|lane=<x>|coordinator releases` before its `RESULT:` line (#80): the turn is
-  the coordinator's, and it ends it after your report. Run no `merge-turn` write yourself (`show` is a read). With
-  no `--lane`, `STEP T` reads `board.py merge-turn show`: another lane's turn (`free=no`), a queued lane
-  (`MERGE-QUEUE|<n>`) or a `MAIN-RED|set` line is a STOP that merges nothing, even on a free turn. Report the line. Never merge by
-  hand with `gh pr merge`: it skips this check.
-- **`STEP 5b`**, just before each merge, checks the turn, the red mark (#41) and the generated-file base again. A
-  lost turn, a queued lane, a new red mark or a base that moved onto a generated path or input is a STOP that merges
-  nothing: report the line. Exception (#61): when the red mark names an issue (`issue=<n>`) that this PR closes, the
-  PR is the fix and the land goes on. A renew refused with `|main=red` means your lane is queued behind the fix lane;
-  it did not lose the turn. The `ci-signoff` label comes off on that STOP, so a re-run starts a new CI run.
+- **Grant checks** (#237). No `--lane` is needed. The script resolves each lane from the queue, verifies
+  the grant before work and again at each update and final merge, and records the write intent and receipt.
+  A lost grant, new pause, matching hold, changed review or red main stops work. Only the named main-red
+  fix may proceed. Never bypass a stop with a raw merge. The generated-file guard runs again before merge.
 
 It appends every outcome to the batch handoff and ends in one `RESULT:` line. Never make a local merge. Exits:
 
-- **`LANDED` (0):** next PR.
+- **`LANDED` (0):** run `board.py landing done --generation ID --pr N --head SHA` with the reviewed
+  head. Continue only with the next `LANDING|active` item. At `stopping`, finish the report.
 - **`STOP` (1):** the batch stops. Report the PR, the reason, and the rest as unlanded; re-dispatch is the
-  coordinator's call.
+  root’s call. Return the head and reason to the assigned PR owner once (#237).
   - `STEP T` (merge turn not held): report "turn lost" with the turn line. Never merge around it
     ({{AOS_DOC_PR_MERGE}}, "Merge turn"). An INSTRUMENT at `STEP T`: report "turn INSTRUMENT".
   - Causes: an aos-status refusal; a suite red (label removed); a conflict in the PR's own files; a collision (the
@@ -117,7 +109,7 @@ It appends every outcome to the batch handoff and ends in one `RESULT:` line. Ne
     again (`--resume` on the `--bring-forward` path).
   - `NOTES` (untagged comments since signoff): read them. None objects: re-run with `--notes-read`. One objects:
     post `action=reopen`, stop.
-  - `STEP 0` (T3 settle guard): run its `T3|pin` line, then re-run. No `T3|` line: report to the coordinator
+  - `STEP 0` (T3 settle guard): run its `T3|pin` line, then re-run. No `T3|` line: report to the supervising root
     (`OP|settle`, a merge can settle a thread).
 - **`INSTRUMENT` (2):** a read or write failed. Never a reopen. Re-run once when the line says to; a second one stops
   the batch, naming the head.
@@ -129,6 +121,10 @@ It appends every outcome to the batch handoff and ends in one `RESULT:` line. Ne
 
 A forge conflict stands even when `git merge-tree` says NONE (renames, a criss-cross merge base). A re-run changes
 nothing.
+
+On STOP or INSTRUMENT run `board.py landing stop --generation ID`. Add `--return-owner` only when
+the PR needs new work, after reconciling effects. Otherwise keep the entry. Once stopped, the supervisor
+must verify shutdown before the next launch. Never confirm your own shutdown.
 
 When a landed PR's branch was another PR's base, the forge retargets that PR to the default branch. Confirm its
 `baseRefName` and report it.
@@ -155,7 +151,7 @@ When it says "None: skip this step.", skip this section.
       wait and re-run both.
    3. `gh pr edit <pr> --add-label ci-signoff`.
    4. Re-run `gh run list` until a SECOND row on that head has a real `conclusion`, never `skipped`: the PR's only
-      CI evidence. NEVER merge it yourself; it takes a review owner and the next batch.
+      CI evidence. NEVER merge it yourself; it takes a PR owner and the next batch.
 8. Append it to the batch handoff. Report PR, head, version before and after, intents consumed.
 9. After a later batch lands it, run the tag command from the primary checkout ({{AOS_DOC_VERSIONS}}).
    Quote its last line.
@@ -203,10 +199,9 @@ context (#81).
 - Rebase, squash, or run two merges at once.
 - Pass `--settle-ok`, unless your dispatch says this merge ends the thread's arc.
 - Run local suites in place of CI on a PR you land (the step 6 version PR is the exception).
-- Pass `--bring-forward` with no semantic dependency named by the review owner and no merge-economy rule that calls
+- Pass `--bring-forward` with no semantic dependency named by the PR owner and no merge-economy rule that calls
   for it; `--notes-read` without reading the notes; `--resume` on a PR this batch has not brought forward.
 - Resolve a conflict the scope read gave to the author, however small.
 - Post a reopen on an INSTRUMENT exit; a reopen nulls the signoff.
-- Wait for the merge turn with a shell loop around `board.py merge-turn take` (#67). The script renews the turn
-  itself; the coordinator takes and waits. Before you report, stop every background command you started
+- Wait for a grant in a shell loop (#67). Before you report, stop every background command you started
   (`OP|background`).

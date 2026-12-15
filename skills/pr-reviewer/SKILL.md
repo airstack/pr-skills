@@ -1,25 +1,24 @@
 ---
-name: pr-review-subagent
+name: pr-reviewer
 description: >
   Use when dispatched to review one PR for one round — reading a diff
-  against a named scope and rigor tier, then posting or returning numbered
-  findings and returning.
+  against a named scope and rigor tier. Attest privately and return numbered findings.
 ---
 
-# PR Review Subagent
+# PR Reviewer
 
 ## Overview
 
 You run one round and return.
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-review-subagent` with `--seat <id>` from the brief.
-For a deliberate new root only, use `--new --model <model> --effort <effort>`. On a wake verify the binding
+**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-reviewer` with `--seat <id>` from the brief.
+Never open a root. On a wake verify the binding
 with `aos_seats.py whoami --seat <id>` before acting or rearming. On refusal, stop and alert the owner.
 Read the loader output: your
 required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
 when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
 
-**Announce at start:** "I'm using the pr-review-subagent skill."
+**Announce at start:** "I'm using the pr-reviewer skill."
 
 **Turns** (#117). Batch independent reads in one turn: parallel tool calls, or one call that reads several files
 or ranges. Do not read a file again when it has not changed since your last compaction: keep what you need, or
@@ -34,8 +33,8 @@ do not re-pull body or diff.
    --detach [HEAD_SHA] && git rev-parse HEAD`. Never the primary checkout. None named: make one
    ({{AOS_DOC_WORKTREES}}). A sha mismatch is a stop. Re-run this at the new head on every resume. Tree
    gone on a resume: make it again at the new head.
-2. Use the BINDING line. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-review-subagent` for writes (#168). Never use the parent's ID.
-   After your last post run `aos_seats.py end --seat <id>` with your own binding.
+2. Use the BINDING line. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-reviewer` for writes (#168). Never use the parent's ID.
+   Keep the binding for later rounds. End it with `aos_seats.py end --seat <id>` on final release.
 
 ## Review
 
@@ -86,7 +85,9 @@ issue candidate.
 
 ## Minor fixes
 
-**Trivial: fix, don't find.** A wrong sentence, comment, citation or line range; a test name or one-line assertion
+Only with explicit edit permission. Otherwise return the finding.
+
+**Trivial.** A wrong sentence, comment, citation or line range; a test name or one-line assertion
 tweak; a missed path segment. ≤ ~5 lines and visibly correct: commit it, name the sha.
 
 **Small-but-code: fix, then flag for ack.** A guard, an empty-value check, a missing assertion. Commit it, name the
@@ -97,7 +98,18 @@ Anything larger stays a finding.
 How to commit:
 1. Commit as `review(<scope>): ...` on your detached head. Never under a standing `hold` or after `signoff`.
 2. If `git ls-remote origin <branch>` is not the head you reviewed, re-read at the new head.
-3. `git push origin HEAD:<branch>`. Never rebase, amend or force-push.
+3. Attest with `--edited` before pushing. Then recheck head and controls and run
+   `git push origin HEAD:<branch>`. Never rebase, amend or force-push.
+
+## Attest before returning (#237)
+
+For every planned PR read use your own binding and the exact reviewed package:
+`aos_review.py attest --pr N --plan ID --package FILE --verdict WORD`.
+Use LGTM, NON-BLOCKING or BLOCKS. Repeat `--finding REF` for finding references,
+at least one for BLOCKS. Use `--edited` for your own edit. It requires fresh
+independent verification. Never attest for a different reader, plan or changed head.
+On refusal or a broken read stop and report the missing evidence. Unplanned
+council and investigative reads return advice only.
 
 ## Remove your tree
 

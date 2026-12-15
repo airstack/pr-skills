@@ -14,7 +14,7 @@ Build one PR to its draft scope, mark it ready, and stop. Each fix round is a fr
 with finding ids; read the findings on the forge.
 
 **First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-implementer` with `--seat <id>` from the brief.
-For a deliberate new root only, use `--new --model <model> --effort <effort>`. On a wake verify the binding
+Use only the assigned PR owner’s brief. Never open a root. On a wake verify the binding
 with `aos_seats.py whoami --seat <id>` before acting or rearming. On refusal, stop and alert the owner.
 Read the loader output: your
 required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only

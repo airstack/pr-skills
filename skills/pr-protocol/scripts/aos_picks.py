@@ -33,9 +33,9 @@ import aos_models as M
 USE_KEYS = ("model", "effort", "harness", "replace")
 SOURCES = ("owner", "owner-relayed", "seat")
 LOG = "picks.jsonl"
-# The role key's skill, as pick_role names a transcript; a read on pr-review-subagent is review-reader or
+# The role key's skill, as pick_role names a transcript; a read on pr-reviewer is review-reader or
 # security-reader. A role with no skill (council, security-slice, reader) cannot be matched to a session.
-REPORT_SKILL = {**{r: s for r, (_, s) in M.ROLES.items() if s}, "security-reader": "pr-review-subagent"}
+REPORT_SKILL = {**{r: s for r, (_, s) in M.ROLES.items() if s}, "security-reader": "pr-reviewer"}
 
 
 class Usage(Exception):

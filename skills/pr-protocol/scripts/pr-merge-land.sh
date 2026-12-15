@@ -437,7 +437,7 @@ finish() {  # finish <LANDED|STOP|INSTRUMENT> <why>
   fi
   # #80: the coordinator took the lane's turn, and only it releases the turn. A merger's release is refused
   # (`MERGE-TURN|not-yours`), so a lane run says so just before its RESULT line.
-  if [ -n "${LANE:-}" ] && [ -z "${PREFLIGHT:-}" ] && [ -z "${MISINVOKED:-}" ]; then
+  if [ -z "${AOS_LANDING_GENERATION:-}" ] && [ -n "${LANE:-}" ] && [ -z "${PREFLIGHT:-}" ] && [ -z "${MISINVOKED:-}" ]; then
     printf 'MERGE-TURN|keep|lane=%s|coordinator releases\n' "$LANE"
   fi
   printf '%s\n' "$line"
@@ -563,13 +563,68 @@ require_ready_pr() {
     *) instrument "invalid draft status for PR #$PR" ;;
   esac
 }
+# #237. Serialize script runs across linked trees, including an ordinary
+# user-directed merge without a scheduler. Never hold the board or fleet lock
+# across a GitHub call. The shell owns fd 9 for exactly this land run.
+LANDING_DIR="$(aos_dir .)" || instrument "cannot locate fleet state"
+land_lock() {
+  local dir="$LANDING_DIR" rc
+  if [ ! -d "$dir" ]; then
+    dir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || dir="$PWD"
+  fi
+  exec 9<"$dir" || instrument "cannot open landing lock"
+  "${AOS_PYTHON:-python3}" -c '
+import fcntl, sys
+try:
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    sys.exit(1)
+except OSError:
+    sys.exit(2)' ; rc=$?
+  case "$rc" in 0) ;; 1) stop "another landing is in progress" ;; *) instrument "landing lock failed" ;; esac
+}
+landing_check() {
+  local rc
+  if [ -n "${AOS_LANDING_GENERATION:-}" ]; then
+    "$HERE/board.py" landing renew --generation "$AOS_LANDING_GENERATION" --pr "$PR" \
+      ${guard_args[@]+"${guard_args[@]}"} "$@" > "$TD/authority"; rc=$?
+    cat "$TD/authority"
+  elif [ -f "$LANDING_DIR/fleet.json" ]; then
+    "$HERE/board.py" landing guard --pr "$PR"; rc=$?
+  else
+    return 0
+  fi
+  case "$rc" in 0) ;; 1) stop "landing authority refused" ;; *) instrument "cannot verify landing authority" ;; esac
+}
 guard_write() {
+  local current="" rc
+  local -a extra=()
+  if [ -n "${AOS_LANDING_GENERATION:-}" ]; then
+    current="$H0"
+    if [ "$1" = --merge-pr ]; then current="$H1"; fi
+    if [ "$current" != "$SIGNOFF_HEAD" ]; then extra=(--exempt-head "$current"); fi
+    "${AOS_PYTHON:-python3}" "$HERE/aos_review.py" verify --pr "$PR" --head "$SIGNOFF_HEAD" \
+      ${extra[@]+"${extra[@]}"} </dev/null; rc=$?
+    case "$rc" in 0) ;; 1) stop "review evidence changed" ;; *) instrument "cannot verify review evidence" ;; esac
+  fi
   require_ready_pr </dev/null
   "${AOS_PYTHON:-python3}" "$HERE/aos_seats.py" guard "$1" "$PR" || {
     rc=$?
     if [ "$rc" -eq 1 ]; then stop "fleet control refused $1"; fi
     instrument "cannot verify fleet controls for $1"
   }
+  extra=()
+  if [ "$1" = --update-pr ]; then extra=(--update); fi
+  landing_check --head "$SIGNOFF_HEAD" --revision "$current" ${extra[@]+"${extra[@]}"}
+  if [ -n "${AOS_LANDING_GENERATION:-}" ]; then
+    EFFECT="$(sed -n 's/^EFFECT|//p' "$TD/authority")"
+    [ -n "$EFFECT" ] || instrument "missing landing effect receipt"
+  fi
+}
+receipt() {
+  [ -n "${AOS_LANDING_GENERATION:-}" ] || return 0
+  "${AOS_PYTHON:-python3}" "$HERE/aos_effects.py" reconcile "$EFFECT" --outcome "$1" --receipt "$2" ||
+    instrument "reconcile effect $EFFECT against the forge before retrying"
 }
 # The verify command is read from the environment, so a missing runner is a
 # broken instrument, not a PR that failed verification — the difference is
@@ -615,8 +670,14 @@ reopened() {  # reopened <action posted?> — the clause the RESULT line carries
 REPO="$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null)" || REPO=""
 [ -n "$REPO" ] || instrument "cannot resolve the repo — run in a checkout gh can see"
 
+if [ -z "$PREFLIGHT" ]; then
+  land_lock
+  landing_check
+fi
 if [ -n "$PREFLIGHT" ]; then
   step T "skipped: --preflight takes no turn"
+elif [ -n "${AOS_LANDING_GENERATION:-}" ]; then
+  step T "root grant verified"
 elif [ -n "$LANE" ]; then
   step T "board.py merge-turn take --lane $LANE --renew --prs $PR"
   "$BOARD" merge-turn take --lane "$LANE" --renew --prs "$PR" >"$TD/turn.out" 2>"$TD/turn.err"; tn=$?
@@ -1159,8 +1220,12 @@ while :; do
   UBL="$(printf '%s' "$UB" | tr '[:upper:]' '[:lower:]')"
   case "$UBL" in
     *"cannot update pr branch due to conflicts"*|*"merge conflict between base and head"*)
+      receipt absent "conflict-$H0"
       conflict_route "update-branch refused" "on update-branch" ;;
   esac
+  if [ -n "${AOS_LANDING_GENERATION:-}" ]; then
+    instrument "uncertain update-branch: inspect the forge and reconcile effect $EFFECT before retrying"
+  fi
   if [ "$attempt" -ge 2 ]; then
     instrument "gh pr update-branch failed twice, not a conflict — never a reopen: $(printf '%s' "$UB" | head -n 1)"
   fi
@@ -1172,6 +1237,7 @@ case "$UB" in
   *"already up-to-date"*)
     read_head; H1="$HEAD_NOW"
     [ "$H1" = "$H0" ] || stop "gh said already up-to-date but the head moved $H0 -> $H1 — someone pushed; re-read"
+    receipt absent "no-op-$H1"
     note "no-op: head unchanged at $H1" ;;
   *"updated"*)
     PUSHED=1
@@ -1205,6 +1271,7 @@ fi
 # ── 3. the signoff shape ─────────────────────────────────────────────────────
 step 3 "signoff head $SIGNOFF_HEAD vs head $H1"
 check_shape "$H1"
+if [ -n "$PUSHED" ]; then receipt done "$H1"; fi
 
 # ── 4. the verify (AOS_VERIFY_CMD) ─────────────────────────────────────────────
 step 4 "$VERIFY $PR $H1"
@@ -1315,7 +1382,9 @@ red_fix_issue() {
   linked="$(sed -n 's/^OK .*linked=\[\([^]]*\)\].*$/\1/p' "$TD/links" | head -n 1)"
   case " $linked " in *" $n "*) printf '%s\n' "$n" ;; esac
 }
-if [ -n "$LANE" ]; then
+if [ -n "${AOS_LANDING_GENERATION:-}" ]; then
+  landing_check --head "$SIGNOFF_HEAD"
+elif [ -n "$LANE" ]; then
   # A mark set during the CI wait whose issue this PR closes (#61): the renew
   # carries --main-red-fix, so the board keeps the turn as the fix's. Without
   # it the renew is refused, the lane is queued again, and the lane must take
@@ -1384,6 +1453,7 @@ if [ "$MSTATE" != "MERGED" ] || [ -z "$MSHA" ]; then
   [ "$mg" -eq 0 ] && instrument "gh pr merge exited 0 but the forge says state=$MSTATE merge=${MSHA:-none}"
   stop "merge failed (exit $mg) and the forge agrees: state=$MSTATE — $(head -n 1 "$TD/merge.err")"
 fi
+receipt done "$MSHA"
 # An ambiguous merge failure followed by MERGED does not prove which actor landed it.
 if [ "$mg" -eq 0 ] && [ -n "${AOS_EXECUTION:-}" ]; then
   "${AOS_PYTHON:-python3}" "$HERE/aos_activity_hooks.py" "$REPO" landing "$PR" "$MSHA" "$H1" || :

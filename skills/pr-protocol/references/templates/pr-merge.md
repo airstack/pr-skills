@@ -1,7 +1,7 @@
 # Merge policy
 
-This file says how the repo merges signed-off PRs. The coordinator reads it at Stage 3, the merger before its list,
-and a lane coordinator in board mode at "Merging". A rule here replaces the skill's default. A section that says
+This file says how the repo merges signed-off PRs. The root reads it before granting landing.
+The PR owner checks eligibility and the merger checks each PR. A rule here replaces the skill's default. A section that says
 "None: skip this step." keeps the skill's default.
 
 ## Merge economy

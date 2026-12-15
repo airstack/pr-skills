@@ -1,0 +1,108 @@
+# Scheduling and launch (#237)
+
+Commands here run from the checkout with scripts in the protocol scripts directory.
+Use the same path for a director's direct work, a lane and a standalone queue.
+
+## Admit a request
+
+Use `aos_scheduler.py admit <kind>` with all known `--pr N` and `--issue N` selectors.
+Choose `status` for inspection, `director` for fleet operations, `queue` for a standalone
+queue, `item` for assignment, `merge` for an explicit merge of an existing PR.
+Use current links, including partial claims. Admission is read-only. On exit 2 report the
+broken source. On exit 1 explain the stop and the decision needed. Do not dispatch on either.
+On success read the action from `ADMIT|` (#237).
+The `status` action is a read-only overview.
+
+- `merge` allows the requested standalone workflow. Follow repo policy, check current head,
+  approvals, holds and required checks and recheck admission immediately before landing.
+  Start no fleet or merger seat for it. A failed check stops the merge.
+- `start` lets the addressed skill register with its own loader. Registration rechecks
+  exclusivity and reservations under lock. Never retry a refusal as a different root.
+- `back` routes to the recorded supervisor. `refer` routes to the director. Give the user
+  a paste-ready handoff. On an explicit delivery request use pr-assistant's referral rules.
+  An active launch, grant or assignment is never a reason to create a second merger.
+- `stop`, conflicting links, ambiguous receivers or an unknown result stop dispatch.
+  Ask only about the unresolved choice. A silent seat still reserves its work.
+
+## Allocate work
+
+1. Check the current mandate, inbox and controls. Use {{AOS_DOC_PR_ISSUES}}, "Batching and PR cuts".
+   Group compatible issues. Check dependencies and intended files against active work.
+   Serialize overlap or name a bottom-first stack. Use `collision-matrix.sh <pr>...` once
+   commits exist. Offload investigations, estimates and nontrivial splits. Never start
+   another writer to resolve an overlap. Respect {{AOS_DOC_PR_SEATS}}, "Seats at once".
+2. Run `aos-models.py pick review-owner` (add `--pr N` if known). The policy key still
+   selects pr-owner. Use `references/models.md` for a model gap.
+3. Run `aos_seats.py assign pr-owner --parent ID --request KEY --model MODEL --effort EFFORT
+   --terminal land` with the complete issue set (repeat `--issue N`) and any known `--pr N`.
+   For narrower authority use `--terminal build` or `--terminal review`. Keep scope, branch,
+   stack and permitted terminal action in the brief. Track alone never reserves work.
+4. Use Launch below. Brief once with the seat, scope, current phase, terminal action, holds,
+   dependencies, policy exceptions, resource limits and handoff references. Explicitly allow
+   delegated implementers and independent readers. The PR owner runs the fix loop.
+   Resume from the current assignment when the next step changes. No per-round routing.
+
+## Launch
+
+Use `aos_scheduler.py placement ROLE` after assignment. Supply `--nested`, `--parallel`
+and `--direct` only for verified capabilities of this launcher and destination.
+Use the returned mechanism and route. Unknown capabilities are unavailable. Keep the
+logical parent on the assignment even if another seat transports a launch.
+
+- On T3 the director gives coordinators, direct PR owners, designers and its merger separate
+  top-level threads. Use delegated children for bounded readers, investigations and rulings.
+  The coordinator and work-on-issue delegate owners. Only a standalone root delegates a merger.
+- The PR owner delegates implementation and independent review. Without nesting, send
+  one launch request with assignment ID, complete brief, role and route to the nearest
+  capable launcher. It starts exactly that child and returns its route or result. Never
+  reinterpret the request. If slots run out serialize independent reads. If needed, the
+  owner checkpoints and yields its slot before the launcher runs the worker.
+- Use the verified private route. For unreachable children or siblings the logical parent
+  forwards the same message ID and destination unchanged. Recheck the recipient execution.
+  Only the recipient can ack. A relay grants no authority. If delivery fails, holds still apply.
+  Stop with the missing capability when no safe route or independent identity exists.
+- Use the assignment request ID for retries. Where the tool does not journal a harness effect,
+  include `aos_effects.py prepare KIND TARGET --revision REV --round N` with preparation,
+  then `aos_effects.py reconcile ID --outcome done --receipt REF` with the observed result.
+  Keep task IDs and thread routes private. After a lost response check the current receiver,
+  job, queue and forge. Use `--outcome absent` only with proof the action never happened.
+  Retry that key only while still authorized. On uncertainty stop and escalate once.
+  Never duplicate a completion already returned by the harness.
+
+## Resume supervision
+
+After compaction, replacement or loss, freeze dispatch for affected assignments.
+Verify each owner and dependent task against its recorded route and current execution.
+Check the journal, controls, forge and pending cleanup. Reattach verified survivors.
+For lost workers verify shutdown including monitors and queued wakes, fence the old
+execution, then continue the same seat using the install guide's Restart procedure.
+After fencing or verifying a survivor, run
+`aos_scheduler.py recover --owner ID --execution ID --reconciled` for the current owner
+execution under the new supervisor. Never certify a partial reconciliation.
+Every owner starts with `aos_scheduler.py next` on durable state. A handoff can add context
+but can be missing. Never resume a dead task or silently promote a child to a thread.
+After early settlement finish outstanding cleanup and the final report exactly once.
+
+## Landing supervisor
+
+Only the assignment's root performs this step. A lane coordinator never claims a merger.
+Use `board.py landing show` for inspection. Check current eligibility with
+`board.py landing select` on a queue wake, existing monitor or resume. A skipped root
+uses `board.py landing ready` when available again. Never poll per PR.
+
+1. Consume only an offer to this root. Verify the ordered grant, affected lanes, linked
+   issues, collisions, dependencies and {{AOS_DOC_PR_MERGE}}, "Merge economy". Claim once
+   with `board.py landing claim --generation ID --limit N` (one by default). Use
+   `--drain` only with standing authority. An unanswered offer expires in 60 seconds.
+   A refused or late claim launches nothing. Reselect without bypassing another root.
+2. Use the seat in `LAUNCH|seat|generation|pr|head` with `pick merger` and Launch.
+   Include the generation, eligible PRs and heads, issue links, lane and bring-forward
+   requirements. Preserve main-red priority. With a live merger use only its current
+   queue hint. Never start a replacement because a claimed launch is slow.
+3. On completion verify the forge and actual termination. Check the exact task or thread,
+   descendants, monitors, outstanding wakes and writes. Without T3 check the harness job
+   and returned child ID. No proof means stop and alert the operator. For a lost supervisor
+   another queued root may submit that same proof only for shutdown. Run
+   `board.py landing confirm --generation ID --merger ID --execution ID --receiver-disabled --reconciled`.
+   Use `--execution none` only for a verified unstarted launch. Forward a returned `WAKE|`
+   once. Never clear an uncertain launch or write by timeout.

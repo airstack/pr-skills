@@ -81,7 +81,7 @@ ROUND_START = re.compile(r"@aos action=round-start\b")
 ROLES = (
     ("Planner", {"pr-designer", tx.PLAN}),
     ("Implementer", {"pr-implementer", "pr-work-on-issue"}),
-    ("Reviewer", {"pr-review-owner", "pr-review-subagent", "pr-security-review"}),
+    ("Reviewer", {"pr-owner", "pr-reviewer", "pr-review-owner", "pr-review-subagent", "pr-security-review"}),
     ("Merger", {"pr-merger"}),
     ("Researcher", {tx.RESEARCH}),
     ("Coordinator", {"pr-coordinator", "pr-ruler"}),  # a ruling seat ran as a coordinator before #119

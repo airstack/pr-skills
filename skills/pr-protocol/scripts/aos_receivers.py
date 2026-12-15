@@ -70,7 +70,7 @@ def inventory(args):
     seats = data["seats"]
     if actor["skill"] == "pr-director":
         visible = set(seats)
-    elif actor["skill"] == "pr-coordinator" or not actor.get("parent"):
+    elif actor["skill"] in ("pr-coordinator", "pr-owner") or not actor.get("parent"):
         visible = descendants(seats, actor["id"])
     else:
         raise state.Refused("not a supervisor")

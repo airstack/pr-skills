@@ -134,10 +134,14 @@ def main():
             raise state.Refused("invalid or duplicate trailer")
         from aos_mail_store import check
 
+        import aos_effects
+
         check(("commit",), pr=a.number, issues=a.issue)
+        key = aos_effects.begin("commit", str(a.number), git("rev-parse", "HEAD").decode().strip(), a.m, a.number)
         rc = subprocess.call(["git", "commit", "-m", a.m, "--trailer", f"AOS-Seat-Session: {run}"])
         if rc:
             return rc
+        aos_effects.finish(key, git("rev-parse", "HEAD").decode().strip())
         try:
             record(data, seat, run, a.number, git("rev-parse", "HEAD").decode().strip())
         except Exception:

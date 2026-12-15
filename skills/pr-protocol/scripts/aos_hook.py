@@ -103,7 +103,7 @@ def set_role(ev: Event, path: Path, notice: bool = False) -> bool:
 
     c = aos_seats.compaction_for(ev.skill, base_of(ev))
     if not c:
-        return False  # a support skill (pr-protocol, pr-status) or any other skill: the role stays
+        return False  # a support skill (pr-protocol, pr-assistant) or any other skill: the role stays
     due = False
     with rec_mod.locked(path):
         rec = rec_mod.load(path)

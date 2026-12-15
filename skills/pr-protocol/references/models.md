@@ -20,7 +20,7 @@ your own model from your active execution (#91). The repo's policy is
 (`/pr-setup-machine`).
 
 `pick` and `explain` also accept a skill name with exactly one role (#172). For example, `pr-implementer`
-uses `implementer` for policy, overrides and records. For `pr-review-subagent`, specify `review-reader` or
+uses `implementer` for policy, overrides and records. For `pr-reviewer`, specify `review-reader` or
 `security-reader`. On an unknown or ambiguous name, correct the role before dispatch.
 
 ## Picks

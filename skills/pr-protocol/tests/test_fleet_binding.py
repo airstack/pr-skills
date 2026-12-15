@@ -144,9 +144,9 @@ def test_concurrent_first_bind_and_tracking(fleet,monkeypatch):
         assert first==second
         sid=first.strip().split("|")[1]
         one,two=pool.map(lambda _:binding(fleet,"pr-coordinator","--seat",sid),range(2))
-    assert one==two and one["mode"]=="adopt"
+    assert one==two and one["mode"]=="board"
     out=fleet("pr-coordinator","--seat",sid)
-    assert "## Adopting a PR" in out and "Register, unless" not in out
+    assert "# Board mode" in out and "## Adopting a PR" not in out
     assert fleet("track","--pr","10","--issue","2","--pr","10").startswith("TRACKED|")
     row=json.loads(fleet("show","--seat",root["seat"]))["seat"]
     assert row["issues"]==[2] and row["prs"]==[10]
@@ -195,10 +195,12 @@ def test_retries_reader_hook_and_operator_retirement(fleet,monkeypatch):
     assert root==binding(fleet,*args)
     assert "reused" in fleet(*args,"--model","other",rc=1)
     exports=dict(AOS_AGENT=root["seat"],AOS_SKILL=root["skill"],AOS_EXECUTION=root["execution"])
-    reader=fleet("assign","pr-review-subagent","--parent",root["seat"],"--request","read",**exports).strip().split("|")[1]
-    binding(fleet,"pr-review-subagent","--seat",reader)
+    reader=fleet("assign","pr-reviewer","--parent",root["seat"],"--request","read",**exports).strip().split("|")[1]
+    binding(fleet,"pr-reviewer","--seat",reader)
     hint=fleet("hook","--harness","codex","PostCompact",stdin=json.dumps(dict(session_id="codex-session",hook_event_name="PostCompact")))
     assert root["seat"] in hint
+    child=json.loads(fleet("show","--seat",reader))["seat"]
+    fleet("retire","--seat",reader,"--receiver-disabled","--execution",child["executions"][0]["id"])
     retire=["retire","--seat",root["seat"],"--receiver-disabled","--execution"]
     fleet(*retire,"wrong",rc=1)
     assert "ENDED|" in fleet(*retire,root["execution"],CODEX_SESSION_ID="operator")

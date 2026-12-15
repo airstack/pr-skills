@@ -279,7 +279,11 @@ def claim(args) -> int:
     if args.pr:
         pr, added = args.pr, link_pr(args.pr, issues, "Closes" if args.closes else "Refs")
     else:
+        import aos_effects
+
+        key = aos_effects.begin("draft", args.branch, args.base, sorted(issues))
         pr, added = open_draft(issues, args, titles, reuse, lane), ""
+        aos_effects.finish(key, str(pr))
         if args.branch and not lane and lanes:
             print(f"NOTE|no lane label: the issues name lanes {', '.join(sorted(lanes))}; "
                   f"add one with gh pr edit {pr} --add-label lane:<x>")  # fmt: skip
@@ -356,7 +360,18 @@ def main(argv: list[str]) -> int:
             import board_core
 
             board_core.guard(lane=args.lane)
-            seat, _ = aos_binding.resolve(aos_state.read(), write=True)
+            data = aos_state.read()
+            seat, _ = aos_binding.resolve(data, write=True)
+            if data.get("roots"):
+                work = data.get("assignments", {}).get(seat["id"])
+                if (
+                    not work
+                    or work.get("frozen")
+                    or work["terminal"] == "review"
+                    or not set(args.issues).issubset(work["issues"])
+                    or (args.pr and args.pr not in work["prs"])
+                ):
+                    raise aos_state.Refused("claim requires a matching owner reservation")
             if args.lane and args.lane != seat["lane"]:
                 raise aos_state.Refused("wrong claim lane")
         rc = claim(args)

@@ -244,7 +244,7 @@ def test_a_fallback_pair_does_not_take_the_record(monkeypatch):
 
     old, new = rec("2026-11-18T01:00:00Z"), rec("2026-11-18T01:00:05Z")
     t = datetime(2026, 11, 18, 1, 1, tzinfo=timezone.utc)
-    pairs = aos_picks.match_picks([old, new], [("a", "pr-review-subagent", t, "claude-opus-5-5", "low"),
-                                               ("b", "pr-review-subagent", t.replace(minute=2), "claude-opus-5-5",
+    pairs = aos_picks.match_picks([old, new], [("a", "pr-reviewer", t, "claude-opus-5-5", "low"),
+                                               ("b", "pr-reviewer", t.replace(minute=2), "claude-opus-5-5",
                                                 "high")])  # fmt: skip
     assert pairs["a"] is new and pairs["b"] is new

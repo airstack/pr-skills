@@ -14,7 +14,7 @@
 # re-reads the first eight and finds new territory each time — measured on
 # #1530, nine rounds, six of them on one class.
 #
-# THIS IS THE HOME OF THE `--since` RULE. The pr-review-owner skill names
+# THIS IS THE HOME OF THE `--since` RULE. The pr-owner skill names
 # the flag as a step and points here; nothing else restates it — so it is
 # stated here in full:
 #

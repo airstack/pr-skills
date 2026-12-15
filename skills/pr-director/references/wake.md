@@ -11,7 +11,7 @@ Only a current owner resume can lift the pause.
 
 Every wake: at most one sweep and one round of acts, never a foreground wait.
 
-1. Read what "What woke you" (below) names. Most wakes then run `board.py sweep`. Add one to `wakes:`.
+1. Handle landing offers per pr-protocol `references/scheduling.md`, "Landing supervisor". Read what "What woke you" (below) names. Most wakes then run `board.py sweep`. Add one to `wakes:`.
    `settled-checked:` 45+ minutes old: also ask a `summary` reader for Settled threads.
 2. Read the sweep's BOARD line:
    - A newer claim than yours, from a thread that is not yours: post `stand-down`, stop the
@@ -70,25 +70,23 @@ a line that stays.
 | `NEW` | triage now ({{AOS_DOC_ISSUE_TRACKER}}), then schedule or leave it. Owner keeps it off the board: `board.py offboard <n>` |
 | `UNLANED` | add the `lane:<x>` label of its area |
 | `LANE … IDLE` | schedule work for the lane, if any serves the goal |
-| `LANE … WAITING` | thread settled, failed or cancelled: post `stand-down --lane <x>`, launch a new coordinator. Idle and no wake in `woken:` in the last hour: wake it. Running: none |
-| `LANE … UNSEATED` | launch a coordinator (`references/seats.md`, "Launch templates") |
+| `LANE … WAITING` | thread settled, failed or cancelled: reconcile its children and continue its seat before dispatch. Idle and no wake in `woken:` in the last hour: wake it. Running: none |
+| `LANE … UNSEATED` | verify no incumbent in fleet state before launch (`references/seats.md`, "Launch templates") |
 | `LANE … BUSY` | none, unless its thread is dead: as for WAITING |
 | `SEAT\|duplicate` | tell the owner which sessions share the thread; the owner ends the extra one. With no `\|unverified`: arm nothing until one remains (#140) |
 | `QUEUE-LOW` | queue the lane's next items (SKILL.md, "Scheduling", step 5), if any serves the goal |
-| `FLAG … SPLIT-ASK` | none: the coordinator rules. A ruling that files or frees an issue: triage and schedule it |
+| `FLAG … SPLIT-ASK` | route to the authorized decision maker. A ruling that files or frees an issue: triage and schedule it |
 | `STALL … SPLIT-ASK` | as for other `STALL`. Only a tagged ruling clears it: ask the lane to post it tagged |
 | `FLAG` | none |
 | `FLAG … REVIEW … stack_top=<p>` | none; act on the top PR `#<p>`'s own `REVIEW` line |
 | `STALL … NOSTART` | wake the lane once, naming the PR. Still stalled 15+ minutes after: **For the owner** |
 | `STALL … REVIEW … lane_busy=yes` | none. At 90 minutes, wake the lane, at most once an hour |
-| `STALL … REVIEW … lane_busy=no` | not in `woken:`: wake the lane naming the PR and its age, record `#<p>`, `--max-m 20`. Woken 20+ minutes ago: launch an adopter and `directive` the lane: "PR #<p> is adopted; drop it, and unlink it from your thread." Adopter live 40+ more minutes: **For the owner**. Adopter dead: launch another |
+| `STALL … REVIEW … lane_busy=no` | wake the responsible supervisor once and record its route. On confirmed loss reconcile the owner before replacement. Never dispatch a competing owner |
 | other `STALL` | wake the lane once, arm with `--max-m 15`. Still stalled 15+ minutes after: **For the owner**. Never adopt a PR that is merging |
-| `MERGE-TURN\|held` | none, unless `stale=yes` or its `thread=` is dead: `board.py merge-turn release --force`, and wake the lanes waiting for it. A `MERGE-TURN\|land-live` refusal (exit 1, #58): the lane's land run is still beating. Wait for it to end; at `stale=yes`, `--force` releases it |
-| `STALL\|merge-turn\|LAND-…` | the lane holds the turn and no land runs (#47): `NONE` (no run since the take), `DONE` (the last run ended, no release), `DEAD` (the run died). Wake the lane once. Its thread is dead, or still stalled 15+ minutes after: `board.py merge-turn release --force`, and wake the lanes in `MERGE-QUEUE` |
-| `MERGE-QUEUE` order is wrong for the goal (an urgent batch waits behind others) | `board.py merge-turn yield --lane <x> --to <y>` puts lane x just after lane y (#48). Wake both lanes. Never edit the queue file by hand |
-| `MAIN-RED\|set` | main's newest CI run on the base is green: `board.py main-red clear`, and wake the lanes in `MERGE-QUEUE`. Still red: a lane must hold the fix (a `p0=main-red-fix` queue line, or the turn). None does: `directive` the lane that owns the red to take the turn with `--main-red-fix` |
+| Landing stall or lost receiver | inspect `board.py landing show`. Follow "Landing supervisor". Never force a release or let a lane take a turn |
+| `MAIN-RED\|set` | confirm main green before `board.py main-red clear`. Otherwise verify a named fix is assigned. Only its owner queues it with `--main-red-fix` |
 | `COLLIDE` | one `directive` per lane (`--lane <x>`): the PR with more files merges first, the other waits. Or add `held`, with its release under **Holds** |
-| `ORPHAN … age_m≥30` | label it `lane:<x>` for its area and launch an adopter. Owner keeps it off: `board.py offboard <p>`. Otherwise **For the owner** once, recorded in the state file |
+| `ORPHAN … age_m≥30` | check active reservations and route unowned work to a direct owner or its lane once authorized. Owner keeps it off: `board.py offboard <p>`. Otherwise **For the owner** once, recorded in the state file |
 | `INSTRUMENT` | run the sweep again once. Still failing: tell the owner |
 
 "Wake" = `OP|message-seat` to the lane's `thread=`, in its default form. Name the board and
@@ -127,8 +125,7 @@ designer for the best `DESIGN` line from `board.py candidates` with `taken_by=no
 
 ## The stop rule
 
-When nothing is queued, no lane PR is open, `designers:` and `security:` are empty, no adopter seat in
-`launched:` is live, and no candidate serves the goal:
+When nothing is queued, no lane PR is open, `designers:` and `security:` are empty, no direct assignment, grant, merger or unresolved effect remains, and no candidate serves the goal:
 
 1. Post a `directive --lane all` to stand down, and wake each lane.
 2. On later wakes, clear each dead seat (`stand-down --lane <x>`).

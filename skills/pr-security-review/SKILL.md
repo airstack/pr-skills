@@ -5,7 +5,7 @@ description: >
   end-of-arc, or scheduled): one lead, slice reads on each model the
   policy lists, one merged report, a compare with the last report, one
   issue per fix. Not for one PR's
-  diff: that is pr-review-subagent or /security-review.
+  diff: that is pr-reviewer or /security-review.
 ---
 
 # Security review

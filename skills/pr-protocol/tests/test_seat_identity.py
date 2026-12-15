@@ -34,7 +34,7 @@ def test_read_and_refuse_partial_or_stale(seat,monkeypatch):
     assert (env["AOS_AGENT"],env["AOS_SKILL"],env["AOS_EXECUTION"])==("s-test","pr-coordinator","e-1")
     assert seat("aos_seats.py","whoami").returncode==0
     assert seat("aos_seats.py","identity","set").returncode==2
-    for k,v in [("AOS_SKILL","pr-review-subagent"),("CLAUDE_CODE_SESSION_ID","new"),("T3CODE_THREAD_ID","other")]:
+    for k,v in [("AOS_SKILL","pr-reviewer"),("CLAUDE_CODE_SESSION_ID","new"),("T3CODE_THREAD_ID","other")]:
         env=dict(os.environ,**{k:v})
         aos_seats.fill_read(env)
         assert "AOS_AGENT" not in env

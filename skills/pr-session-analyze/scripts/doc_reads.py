@@ -47,7 +47,7 @@ READ_CMD = "aos-read-protocol.py"
 READ_RUN = re.compile(r"aos-read-protocol\.py['\"]?\s+['\"]?(pr-[a-z-]+)")
 READ_DONE = re.compile(r"READ\|done\|files=\d+")  # the source text has `files={...}`: a `cat` of it does not match
 # A subagent carries its parent's role unless it loaded its own skill: only this one is a role of its own.
-SUB_ROLES = {"sub:pr-review-subagent"}
+SUB_ROLES = {"sub:pr-review-subagent","sub:pr-reviewer"}
 EVERY_SEAT = (".agents/skills/pr-protocol/SKILL.md",)
 # The runbook aos-read-protocol.py writes under the fleet dir: `runtime/<harness>[-t3]-<role>-<hash8>.md` (#89).
 RUNBOOK = re.compile(r"/runtime/[a-z]+(?:-t3)?-(pr-[a-z-]+)-[0-9a-f]{8}\.md")

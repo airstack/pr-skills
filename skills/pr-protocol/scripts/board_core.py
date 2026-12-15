@@ -511,6 +511,15 @@ def plan_lanes(body: str) -> list[str]:
 
 
 def read_turn() -> dict | None:
+    import aos_state
+
+    if aos_state.managed():
+        data = aos_state.read()
+        lease = data.get("landing", {}).get("lease")
+        if lease or data.get("roots"):
+            if not lease or lease["phase"] not in ("active", "stopping"):
+                return None
+            return dict(lease, lane=lease["lane"] or "none")
     path = home() / "board" / "merge-turn.json"
     return json.loads(path.read_text()) if path.exists() else None
 

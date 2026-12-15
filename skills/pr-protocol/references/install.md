@@ -8,6 +8,15 @@ policy docs · Map the doc tokens · Write the docs the skills cite · Point AGE
 Skills and scripts are the same in every repo. Repo facts go in `.aos-pr-skills/config/pr-skills.env` (scripts) and
 the dev docs (agents).
 
+## Work entry points
+
+Use pr-assistant for a read-only progress or planning conversation. Use pr-work-on-issue for a
+specific assignment. Start pr-director explicitly on T3 to coordinate a fleet. On other harnesses
+use a standalone pr-coordinator for a queue. For a user-requested merge check
+`aos_scheduler.py admit merge --pr N` with the linked issues. Follow [scheduling](scheduling.md).
+An ordinary standalone merge needs no fleet startup. Reuse an existing landing route when present.
+Before an upgrade from older roles follow the draining and handoff steps in the migration notes.
+
 ## Tools
 
 `bash`, `git`, `gh` (logged in), `jq`, `uv`. Run Python scripts with `uv run --script`, never `python3`.
@@ -248,7 +257,7 @@ primary checkout's file. List values split on spaces: check and label names must
 | `AOS_VERIFY_CMD` | `--bring-forward` pre-merge verify, called with `<pr> <head>`; not on PATH = every landing refused |
 | `AOS_GATE_RUNNER` | the pre-merge gate runner, relative to the repo root |
 | `AOS_SUITE_STEP_PREFIX` | the CI step-name prefix that means a suite ran |
-| `AOS_SIGNATURE` | optional. Defaults to `{AGENT_SHORT} {SKILL} \| {MODEL}:{EFFORT} · {MACHINE}`, for example `s-f7010160 pr-review-owner \| gpt-6.3-astra:medium · devops1` (#224). AGENT_ID (the full seat ID), LANE, HARNESS and VERSION are also available. Empty disables the footer (#168). |
+| `AOS_SIGNATURE` | optional. Defaults to `{AGENT_SHORT} {SKILL} \| {MODEL}:{EFFORT} · {MACHINE}`, for example `s-f7010160 pr-owner \| gpt-6.3-astra:medium · devops1` (#224). AGENT_ID (the full seat ID), LANE, HARNESS and VERSION are also available. Empty disables the footer (#168). |
 | `AOS_BASE_BRANCH` | the branch a new draft PR starts from |
 | `AOS_GENERATED_PATHS`, `AOS_GENERATED_EXCEPT` | optional: generated-file globs (`*` matches `/`) and exceptions. `pr-merge-land.sh` stops a PR touching one when its signoff head lacks the base tip and the base changed a generated path or generator input since that head's merge base (#52). The repo's CI must check its generated files on each push to the base: the narrow rule relies on it. Empty: never stops |
 | `AOS_GENERATED_INPUTS` | optional: generator-input globs (a generator's code, templates, config). A base change to one stops like a generated path. A PR that changes one keeps the strict rule: its signoff head must hold the base tip (#52). Limit (#54): the guard checks only a PR that changes a generated path. A PR that changes only a generator input is not checked. The repo's CI check on each push to the base finds a stale output that such a PR leaves |
@@ -420,7 +429,7 @@ once every worktree runs v0.4.0 or later: an older checkout does not read a role
   `config.local.json` layer. The section is not in the role hashes, so a change needs no `/pr-setup-machine`. The hook
   reads it at every stop.
 - The hook finds a seat's role key from the role skill it loaded (`aos_models.py` `ROLES`). A review read in its own
-  thread gets the `review-reader` values only when it loads `pr-review-subagent` as a skill. A read started as a
+  thread gets the `review-reader` values only when it loads `pr-reviewer` as a skill. A read started as a
   harness subagent has no thread of its own: the hook skips it.
 - A catalog entry may carry `contextWindow`. A compact point at or above the window of a role's model is an error in
   `aos-models.py lint` and a `SETUP|compaction|note|` line in `aos-setup.py check`.

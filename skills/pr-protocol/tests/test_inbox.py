@@ -293,7 +293,7 @@ def test_dispatch_work_targets(fleet):
 
     assign("pr-implementer", rc=1)
     f("c", "pause", "--issue", 9, "stop")
-    assign("pr-review-subagent", rc=1)
+    assign("pr-reviewer", rc=1)
     work = ["--pr", 7, "--issue", 7, "--issue", 9]
     assign("pr-implementer", *work, rc=1)
     f("c", "resume", "--issue", 9, "--id", 1)
@@ -341,10 +341,11 @@ def test_merger_batch_uses_each_mapping(fleet):
 
 
 def test_standalone_claim_precedes_pr_assignment():
-    build = (S.parents[1] / "pr-work-on-issue" / "SKILL.md").read_text().split("## Build\n")[1]
-    before, after = build.split("aos-claim-issue.py", 1)
-    assert "aos-fleet.py check --issue" in before and "implementer" not in before
-    assert "Assign a separate `pr-implementer` seat with" in after and "--pr <pr> --issue <n>" in after
+    skills=S.parents[1]
+    entry=(skills/"pr-work-on-issue"/"SKILL.md").read_text()
+    assert "admit item" in entry and "pr-owner" in entry
+    build=(skills/"pr-owner"/"references"/"build.md").read_text()
+    assert build.index("aos-claim-issue.py") < build.index("bind-pr") < build.index("Assign one pr-implementer")
 
 
 @pytest.mark.parametrize("action", ["push", "merge"])
@@ -424,8 +425,9 @@ esac
     fleet("d","abandon","--seat",unused,"--dispatch-disabled",script="aos_seats.py")
     fleet("d","resume","--fleet","--id",3,"--owner-confirmed")
     fleet("c",*request,script="aos_seats.py",rc=1)
-    fleet("c","end","--seat","c",script="aos_seats.py")
+    fleet("c","end","--seat","c",script="aos_seats.py",rc=1)
     fleet("d","retire","--seat","i","--execution",fleet.actors["i"]["AOS_EXECUTION"],"--receiver-disabled",script="aos_seats.py")
+    fleet("c","end","--seat","c",script="aos_seats.py")
     assert "completed=3" in inventory("d")
     assert "operator-retired" in fleet("d","show","--seat","i",script="aos_seats.py")
     old=fleet.actors["i"]["AOS_EXECUTION"]

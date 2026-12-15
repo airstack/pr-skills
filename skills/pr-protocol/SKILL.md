@@ -3,7 +3,7 @@ name: pr-protocol
 description: >
   Shared rules for the pr-* skills: the @aos tag format, actions, labels, repo docs.
   Every PR-fleet seat reads it before its role skill. For PR work, load a role skill
-  (pr-coordinator, pr-implementer, pr-review-owner, pr-review-subagent, pr-merger,
+  (pr-coordinator, pr-implementer, pr-owner, pr-reviewer, pr-merger,
   pr-director, pr-designer).
 disable-model-invocation: true
 ---
@@ -30,12 +30,12 @@ The forge records public acts. Post each required act there. The canonical seat 
 | role | skill | ops |
 | :--- | :--- | :--- |
 | director | `pr-director` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle`, `OP\|schedule` |
-| designer | `pr-designer` | `OP\|start-seat`, `OP\|message-seat`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` |
+| designer | `pr-designer` | `OP\|start-read`, `OP\|message-seat`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` |
 | coordinator | `pr-coordinator` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|stop-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` |
 | implementer | `pr-implementer` | `OP\|compact` |
-| review owner | `pr-review-owner` | `OP\|start-read`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|settle` |
+| PR owner | `pr-owner` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|stop-seat`, `OP\|link-pr`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|settle` |
 | security lead | `pr-security-review` | `OP\|start-read`, `OP\|message-seat` |
-| review subagent | `pr-review-subagent` | none |
+| reviewer | `pr-reviewer` | none |
 | ruler | `pr-ruler` | `OP\|message-seat`, `OP\|compact`, `OP\|settle` |
 | merger | `pr-merger` | `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle` |
 | issue seat | `pr-work-on-issue` | `OP\|start-seat`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` |
@@ -87,12 +87,12 @@ Without a role skill, name the first policy doc on line one ({{AOS_DOC_TESTING}}
 - **Identity** (#168). The loader's BINDING line gives your seat, execution, skill, lane, parent and mode.
   Export `AOS_AGENT=<seat>`, `AOS_EXECUTION=<execution>` and `AOS_SKILL=<skill>` together for every write
   and every board call. Read-only lookup without a seat requires a unique binding. Never copy a parent's exports.
-- Before every dispatch, including readers, run `aos_seats.py assign <skill> --parent <seat> --request <unique-id>
+- Before dispatch, except the already assigned merger, run `aos_seats.py assign <skill> --parent <seat> --request <unique-id>
   --model <picked-model> --effort <effort>`. Reuse the request ID only to retry that dispatch. Give board
   coordinators `--lane <lane> --board <number>`. Children inherit the lane.
-  Give PR seats (including adopters) `--pr N` and repeat `--issue I` for all links. Track new targets before work.
-  Pass the ASSIGNED ID to the child as `--seat <id>`. For a council or security slice use pr-review-subagent.
-- Add later work with `aos_seats.py track --issue <n> --pr <p>`. Read history privately with
+  For pr-owner include `--terminal build|review|land`. Give PR seats `--pr N` when known and `--issue I` per link.
+  Pass the ASSIGNED ID to the child as `--seat <id>`. For a council or security slice use pr-reviewer.
+- Track visibility only with `aos_seats.py track --issue <n> --pr <p>`. Read history privately with
   `aos_seats.py show --execution <id>`. After the final report run `aos_seats.py end --seat <id>` when retiring.
 - On any wake verify `aos_seats.py whoami --seat <id>` with your execution. If refused, stop owned tasks,
   alert the owner directly and do not rearm. Keep native runtime IDs out of public comments (#166).
@@ -115,17 +115,17 @@ or load them again (#103). No seat compacts another.
 
 ## The PR plan
 
-The coordinator writes two lines in each draft PR body when it cuts the PR:
+The PR owner writes two lines in each draft PR body when it cuts the PR:
 
 ```
 Test plan: <the checks to run on the final head>
 Review depth: <the review class, and its row in the depth table>
 ```
 
-1. The coordinator sets both from the batch's review class and the highest priority of its issues.
+1. The PR owner sets both from the batch's review class and the highest priority of its issues.
    {{AOS_DOC_TESTING}}, "Test economy", gives the test plan. {{AOS_DOC_PR_REVIEW}}, "Review depth", gives the row.
-2. The implementer runs the test plan. The review owner reviews to the depth. Neither needs a per-PR instruction.
-3. When the batch changes (an issue added, a new class of file), the coordinator writes the lines again.
+2. The implementer runs the test plan. The PR owner reviews to the depth. Neither needs a per-PR instruction.
+3. When the batch changes (an issue added, a new class of file), the PR owner writes the lines again.
 4. A higher class or priority in the PR always wins over the lines. The seat that finds it says so on the
    PR, and uses the higher plan.
 5. A PR body with no plan lines uses each skill's default.
@@ -155,18 +155,18 @@ A `head=` that is not the PR head is stale. Fields and recovery: `references/tag
 
 | action | posted by | fields | means |
 | :--- | :--- | :--- | :--- |
-| `assign` | coordinator | — | names implementer and review owner |
-| `review-claim` | review owner | — | owns the review; body = prescope |
-| `review-release` | review owner, or coordinator for a dead one | `for` (optional) | releases the claim |
-| `round-start` | review owner | `head` | a review round is in flight |
-| `verdict` | any reviewer | `head` | first line **BLOCKS**, **NON-BLOCKING** or **LGTM** + one sentence |
-| `finding` | any reviewer | `head` | merge-blocking findings, numbered |
+| `assign` | PR owner | — | names implementer and PR owner |
+| `review-claim` | PR owner | — | owns the review; body = prescope |
+| `review-release` | PR owner, or coordinator for a dead one | `for` (optional) | releases the claim |
+| `round-start` | PR owner | `head` | a review round is in flight |
+| `verdict` | PR owner | `head` | first line **BLOCKS**, **NON-BLOCKING** or **LGTM** + one sentence |
+| `finding` | PR owner or assigned ruler | `head` | merge-blocking findings, numbered |
 | `finding-ack` | any agent but the finder | `ids`, `head` | one ack clears the named findings |
 | `hold` | implementer | — | fix round in flight: do not merge |
-| `hold-clear` | the hold's poster, or coordinator for a dead one | `head`, `for` (optional) | round over; `head` final |
-| `signoff` | review owner | `head` | landable, head final |
+| `hold-clear` | the poster or authorized supervisor | `head`, `for` (optional) | round over; `head` final |
+| `signoff` | PR owner | `head` | landable, head final |
 | `reopen` | anyone | — | cancels the standing signoff, with why |
-| `split-request` | implementer or reviewer | — | coordinator re-triages |
+| `split-request` | implementer or reviewer | — | scheduler re-triages |
 | `issue-claim` | `scripts/aos-claim-issue.py`, on the issue | `pr`, `for` (optional) | the open PR linking the issue (`references/tags.md`, "Issue claims") |
 
 Board actions: `references/active-board.md`.
@@ -186,7 +186,7 @@ Board actions: `references/active-board.md`.
 
 | label | owner | means |
 | :--- | :--- | :--- |
-| `ci-signoff` | review owner at signoff, when {{AOS_DOC_PR_MERGE}} says so; else the merger | starts a CI run on the PR's head, so CI runs while the PR waits. The merger adds it on a `--bring-forward` landing. To reopen, remove it and post a `reopen`; the merger does that itself on a landing red |
+| `ci-signoff` | PR owner at signoff, when {{AOS_DOC_PR_MERGE}} says so; else the merger | starts a CI run on the PR's head, so CI runs while the PR waits. The merger adds it on a `--bring-forward` landing. To reopen, remove it and post a `reopen`; the merger does that itself on a landing red |
 | the repo's CI labels | the owner only | {{AOS_DOC_TESTING}}, "Full suite and merge gates". No seat touches one |
 | `ready`, `held`, `lane:<x>`, `active-board`, `design-wanted`, `off-board` | see the board | `references/active-board.md`, "Labels" |
 

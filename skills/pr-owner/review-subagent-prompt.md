@@ -1,16 +1,19 @@
-# Review Subagent Prompt Template
+# Reviewer prompt template
 
 Three blocks. Placeholders in [CAPS]. Contents: Dispatch — round 1 · Cold read — the last round · Resume — every
 round after the first.
 
+Use the current seat ID and plan ID for every read. A read-only request still
+requires a private attestation. In review-only mode forbid all edits.
+
 Before round 1:
 
-1. Generate [BRIEF_FILE] and [DIFF_FILE] (pr-review-owner, Stage 2 step 1).
+1. Generate [BRIEF_FILE] and [DIFF_FILE] (pr-owner, Stage 2 step 1).
 2. Generate [ISSUE_FILE] with `../pr-protocol/scripts/issue-brief.sh <n>` (`<n>` = the PR's `Closes #N`). Fix rounds
    reuse it.
 3. Make [REVIEWER_WORKTREE], one per read: a detached tree `rev-<pr>-r<n>-<k>` at [HEAD_SHA], where `<k>` is the
    read's `PICK|` line (1, 2, …) ({{AOS_DOC_WORKTREES}}). Two reads never share a tree.
-4. Fill [SKILL_FILE] with this machine's pr-review-subagent SKILL.md path.
+4. Fill [SKILL_FILE] with this machine's pr-reviewer SKILL.md path.
 5. Fill [PICK]: run `../pr-protocol/scripts/aos-models.py pick review-reader --pr [N]`; for a security read (one
    the PR's `Review depth:` line or {{AOS_DOC_PR_REVIEW}} names a security read), `pick security-reader --pr [N]`
    instead (#113). Start one read per `PICK|`
@@ -27,8 +30,10 @@ Start a read (`OP|start-read`):
   description: "Review PR [N] round [R]"
   route: [PICK — REQUIRED: the fields of one `PICK|` line from step 5's `pick`]
   prompt: |
-    Use the pr-review-subagent skill: load it as a skill (if you cannot,
-    read [SKILL_FILE]), and follow it. One round, then return.
+    Use the pr-reviewer skill.
+    Run aos-read-protocol.py pr-reviewer --launched-by pr-owner --seat [SEAT].
+    Plan [PLAN_ID]. Attest your result before returning. One round only.
+    If the skill loader is unavailable read [SKILL_FILE].
 
     BIND YOUR WORKTREE FIRST: `cd [REVIEWER_WORKTREE] && git fetch -q origin
     +pull/[N]/head && git checkout -q --detach [HEAD_SHA] && git rev-parse
@@ -48,7 +53,7 @@ Start a read (`OP|start-read`):
     named risk (API contract, shared state, lock order): one check per risk,
     named in your report.
 
-    Fix the trivial class in-round (your Minor fixes section). Mutation runs
+    Fix the trivial class only with explicit edit authority (your Minor fixes section). Mutation runs
     through the mutation tool ({{AOS_DOC_TESTING}}, "Coverage").
 
     Do not post to the PR: return your findings (your Return format); I post
@@ -68,8 +73,10 @@ Start a read (`OP|start-read`):
   description: "Cold read PR [N]"
   route: [PICK — REQUIRED: the fields of one `PICK|` line from step 5's `pick`]
   prompt: |
-    Use the pr-review-subagent skill: load it as a skill (if you cannot,
-    read [SKILL_FILE]), and follow it. One round, then return.
+    Use the pr-reviewer skill.
+    Run aos-read-protocol.py pr-reviewer --launched-by pr-owner --seat [SEAT].
+    Plan [PLAN_ID]. Attest your result before returning. One round only.
+    If the skill loader is unavailable read [SKILL_FILE].
 
     BIND YOUR WORKTREE FIRST: `cd [REVIEWER_WORKTREE] && git fetch -q origin
     +pull/[N]/head && git checkout -q --detach [HEAD_SHA] && git rev-parse
@@ -95,7 +102,7 @@ Start a read (`OP|start-read`):
 ## Resume — every round after the first
 
 Resume each id the dispatch returned (one per `PICK|` line), each in its own tree; never dispatch again
-(exceptions: pr-review-owner Stage 2 step 3's fresh reader, and Cold read). Reply handling: pr-review-owner, Stage 2
+(exceptions: pr-owner Stage 2 step 3's fresh reader, and Cold read). Reply handling: pr-owner, Stage 2
 step 3.
 
 ```
@@ -103,7 +110,7 @@ Resume the read (`OP|start-read`, resume):
   to: [AGENT_ID from the round-1 dispatch, or the cold-read dispatch for a fix of its BLOCKS]
   summary: "PR [N] round [R]: judge the fix at [HEAD_SHA]"
   message: |
-    Round [R] on PR [N]. New head [HEAD_SHA].
+    Round [R] on PR [N]. New head [HEAD_SHA]. Plan [PLAN_ID], seat [SEAT]. Attest before return.
 
     MOVE YOUR WORKTREE FIRST: `cd <your worktree> && git fetch -q origin
     +pull/[N]/head && git checkout -q --detach [HEAD_SHA] && git rev-parse

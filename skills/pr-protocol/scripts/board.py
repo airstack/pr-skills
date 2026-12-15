@@ -999,9 +999,11 @@ def main(argv: list[str]) -> int:
     s.add_argument("--pr", type=int)
     s = sub.add_parser("close")
     s.add_argument("number", type=int, nargs="?")
+    import board_landing
     from board_turn import add_parser as add_turn_parser
     from board_watch import add_parser as add_watch_parser
 
+    board_landing.add_parser(sub)
     add_turn_parser(sub)
     add_watch_parser(sub)
     args = ap.parse_args(argv)
@@ -1017,6 +1019,7 @@ def main(argv: list[str]) -> int:
         "heartbeat": cmd_heartbeat,
         "report": cmd_report,
         "labels": cmd_labels,
+        "landing": board_landing.landing,
         "merge-turn": cmd_merge_turn,
         "main-red": cmd_main_red,
         "close": cmd_close,
@@ -1026,7 +1029,7 @@ def main(argv: list[str]) -> int:
     if args.cmd in READS:
         aos_seats.fill_read()  # a read may use this session's identity record; a write never does (#103)
     try:
-        if aos_state.managed() and args.cmd not in ("title", "show", "candidates", "report"):
+        if aos_state.managed() and args.cmd not in ("title", "show", "candidates", "report", "landing"):
             from board_core import guard
 
             if args.cmd == "inbox" or (args.cmd == "watch" and not args.status):
@@ -1042,12 +1045,12 @@ def main(argv: list[str]) -> int:
         print(f"INSTRUMENT|{exc}")
         return 2
     except Exception as exc:
-        if args.cmd not in ("merge-turn", "main-red") and isinstance(
+        if args.cmd not in ("merge-turn", "main-red", "landing") and isinstance(
             exc, (OSError, KeyError, ValueError, TimeoutError)
         ):
             print(f"INSTRUMENT|{exc}")
             return 2
-        if args.cmd not in ("merge-turn", "main-red"):
+        if args.cmd not in ("merge-turn", "main-red", "landing"):
             raise
         # A crash must not exit 1: a seat reads 1 as busy and waits on a turn it never asked for.
         print(f"INSTRUMENT|{args.cmd} {args.op}: {type(exc).__name__}: {exc}")
