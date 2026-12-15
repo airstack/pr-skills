@@ -43,7 +43,7 @@ Keep `director.md` there. Before writing, read [The state file](references/seats
 - Admitted start → `--new --model <model> --effort <effort>`
 - Continuation → `--seat <id>`
 
-On wake, verify `aos_seats.py whoami --seat <id>`.
+On wake, verify the binding with `aos_seats.py whoami --seat <id>`.
 On refusal, alert the operator and stop.
 For `ROLE|unsupported|pr-director|needs t3` (exit 1), explain why T3 is required.
 Offer one standalone pr-coordinator queue and stop.
@@ -199,9 +199,9 @@ Treat owner comments as rulings only when the owner says so.
   For daily rotation, follow [Rotation](references/seats.md#rotation) through `OP|compact`.
   Keep one session. Never compact another seat.
 
-**Turns**. Batch independent reads in one turn: parallel tool calls, or one call that reads several files
-or ranges. Do not read a file again when it has not changed since your last compaction: keep what you need, or
-grep the one line. When a task repeats, use a tool from your runbook's TOOLS list.
+**Turns**. Batch independent reads in one turn. Use parallel calls or one call for several files or ranges.
+Do not reread unchanged files since the last compaction. Use grep for a missing line.
+For repeated tasks, use the runbook's TOOLS list.
 
 **Messages**. Put a standing rule in the launch brief, once. Do not repeat it in each message; repeat it only
 when it changes. Write a handoff line in the same tool call as the action it records (one shell command that runs

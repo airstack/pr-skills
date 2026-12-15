@@ -239,3 +239,16 @@ def test_preview_shows_the_no_t3_line_a_real_run_prints(tmp_path):
     preview = run("pr-merger", "--preview", state=tmp_path, t3="0", CLAUDE_CODE_SESSION_ID="v1")
     line = "SEAT|none|no t3: a subagent shares its parent's session id"
     assert line in real.stdout.splitlines() and line in preview.stdout.splitlines()
+
+
+def test_required_reads_follow_protocol_links_from_roles_and_references(tmp_path):
+    import aos_protocol
+
+    role = tmp_path / "pr-example"
+    refs = role / "references"
+    refs.mkdir(parents=True)
+    (role / "SKILL.md").write_text('[Plan](../pr-protocol/SKILL.md#the-pr-plan)\npr-protocol SKILL.md, "Labels"\n')
+    (refs / "resume.md").write_text(
+        "[Recover](../../pr-protocol/SKILL.md#compaction) [Other](../../pr-other/SKILL.md#operations)\n"
+    )
+    assert aos_protocol.cited_sections(role) == {"The PR plan", "Compaction", "Labels"}

@@ -1,11 +1,7 @@
 # Active board
 
-Contents: Find it · The body · Comments · Labels · The merge turn ·
-Rotation · Finding the director. Scripts are in `scripts/`.
-
-The board is the director's channel to the lanes: one open issue labeled
-`active-board`, a new one each day. A closed board's last comment is that
-day's report.
+The director and lanes share one open `active-board` issue per day.
+The final comment on each closed board is the daily report. Scripts live in `scripts/`.
 
 **Find it** with `scripts/board.py show` (pointer `<state>/active-board` in
 the primary checkout, else the open `active-board` issue). It prints:
@@ -25,8 +21,8 @@ director while it touched the board in the last hour.
 
 | action | posted by | fields | means |
 | :--- | :--- | :--- | :--- |
-| `director-claim` | director | — | newest claim stands; an older claimant stands down. resolve the seat privately for T3 (#168) |
-| `register` | coordinator | `lane` | runs the lane; newest per lane stands. resolve the seat privately for T3 (#168) |
+| `director-claim` | director | — | newest claim stands; an older claimant stands down. resolve the seat privately for T3 |
+| `register` | coordinator | `lane` | runs the lane; newest per lane stands. resolve the seat privately for T3 |
 | `directive` | director | `lane` (`all` = every lane) | start, drop, hold or merge, and why. Say what moved, not what remains |
 | `lane-report` | coordinator | `lane` | what changed. Last line: `followups: #n, #m` or `followups: none` |
 | `design-done` | designer | — | the issue, and the spec PR or decision comment id |
@@ -35,7 +31,7 @@ director while it touched the board in the last hour.
 `board.py sweep` (director) and `board.py inbox --lane <x>` (coordinator)
 print acts newer than the seat's last `board.py ack`, ending `MARK|<id>`. Ack
 that id as the tick's last step. The watch never acks. Both start with
-`TIME|<UTC time>`: the tick's time (#103).
+`TIME|<UTC time>`: the tick's time.
 
 An imported lane with queued orders from before the cutover gets up to ten `RECONCILE` rows per read and a `REVIEW-MARK`
 instead of executable orders and a queue. Preserve the cursor until the director confirms each disposition.
@@ -52,10 +48,10 @@ Carry unresolved work forward explicitly. Ack the review mark only then and read
 | `held` | director only | do not start or merge until the board says so. `pr-sweep.sh` shows a held READY PR as `HELD` |
 | `off-board` | the director, for the owner (`board.py offboard <n>`) | the sweep skips it until the label is removed |
 
-**The merge turn.** The fleet has one queue across lanes and direct work (#237).
+**The merge turn.** The fleet has one queue across lanes and direct work.
 Run `board.py landing show` to inspect it. Each PR owner submits a reviewed head.
 Only the responsible root claims the offer and launches a merger
-(`references/scheduling.md`, "Landing supervisor"). A lane never takes or releases
+([Landing supervisor](scheduling.md#landing-supervisor)). A lane never takes or releases
 a turn. Only the active merger renews its grant. No lease expiry proves shutdown.
 
 **Main is red.** The director sets `board.py main-red set --note <why> [--issue <n>]`.
@@ -64,13 +60,13 @@ Check with `board.py main-red show`. Only the confirmed fix may enter with
 the director runs `board.py main-red clear` and rechecks eligibility. A missing
 director or a silent board never proves the gate is green.
 
-For two independent causes (#63) name the other failing test in the merger's
+For two independent causes name the other failing test in the merger's
 brief. Use `--gate <cmd> --known-red '<test file>::<test name>::<failure text>'`
 only with a complete test name and at least ten characters of failure text from
 main. Require evidence for every gate part. Never exempt a failure the PR could
 have caused or a gate that did not run.
 
-An issue is taken when an open PR body links it (`references/tags.md`, "Issue claims").
+An issue is taken when an open PR body links it ([Issue claims](tags.md#issue-claims)).
 
 **Rotation.** On `rotate=due` the director runs `board.py open` (new board,
 Plan carried, report posted, old closed). `inbox` prints
@@ -80,7 +76,7 @@ to the old board's registrations until then).
 ## Finding the director
 
 Use `aos_scheduler.py admit status` and the assignment's private route.
-For a work request follow `references/scheduling.md`, "Admit a request".
+For a work request follow [Admit a request](scheduling.md#admit-a-request).
 A board heartbeat is a signal only. Direct work may have no board. Never infer
 authority or start a director from a missing or stale board. Only an explicit
 operator request starts, resumes or replaces the director. Use `board.py title director`

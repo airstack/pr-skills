@@ -1,19 +1,18 @@
-# Fixes, judgement and recovery (#237)
+# Fixes, judgement and recovery
 
 ## Fix round
 
-- A blocking verdict or failing suite goes directly to the assigned implementer with
-  current head, finding IDs, authorized scope and required checks. Send one current
-  brief via `../pr-protocol/references/inbox.md`. Supersede the old brief in full.
+- For review only, return findings without assigning fixes. Otherwise, on a blocking verdict or failing suite,
+  send the assigned implementer one complete [replacement brief](../../pr-protocol/references/inbox.md#send).
+  Include current head, finding IDs, authorized scope and required checks.
   Do not dispatch a second writer for a reviewer fix. Respect every standing hold.
-  Review-only work returns findings without assigning a fix.
 - On a queued compaction use the send form that follows it (`OP|message-seat`).
   For a dead task, failed compaction or round 2+ on security work, verify shutdown,
   then use a fresh implementer with the head, findings and handoff. Treat uncertain
   delivery as unresolved until verified. Acknowledging a reader commit alone
   needs no hold-clear.
 - On hold-clear or ack check the actual head. Resume readers with a new plan for
-  changed inputs. A finding-ack at the signed head alone needs no re-sign (#45).
+  changed inputs. A finding-ack at the signed head alone needs no re-sign.
   A new finding, different head or moved base requires fresh verification.
 - `TIMEOUT` or `NOSTART` requires checking task, forge, worktree and test evidence.
   Clear a stale claim or hold only through the authorized recovery path. Reconcile
@@ -22,7 +21,7 @@
 
 ## Ask once
 
-Use `../pr-protocol/references/decisions.md` (#237). Record `aos_decisions.py ask`
+Use [Decisions](../../pr-protocol/references/decisions.md). Record `aos_decisions.py ask`
 before waking the recipient. Use `aos_decisions.py status` to verify the answer
 or recover. Send only a private `DECISION|<id>` hint. Close after reconciliation.
 

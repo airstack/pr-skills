@@ -1,15 +1,16 @@
 # Cold read
 
-The PR owner runs it (Stages 2 and 3).
+The PR owner runs this round after the last fix and before signoff ([Rounds](../SKILL.md#stage-2-rounds)).
 
 ## The bar
 
-The cold read is one more round after the last fix round, before signoff. The `Review depth:` line says whether a PR
-gets one ({{AOS_DOC_PR_REVIEW}}, "Review depth"). With no word in the line, a code PR at or above the bar gets
-one.
+Follow `Review depth:` ({{AOS_DOC_PR_REVIEW}}, "Review depth").
+If it omits the cold read, require one for code PRs that meet any condition below.
 
-Bar: a new verb, config key or frontmatter key; a new subsystem or engine; a security or confinement change; or ~300
-changed source lines (tests and docs excluded).
+- New verb, config key or frontmatter key
+- New subsystem or engine
+- Security or confinement change
+- About 300 or more changed source lines, excluding tests and docs
 
 ## The round
 

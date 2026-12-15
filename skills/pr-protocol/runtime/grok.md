@@ -12,7 +12,7 @@ A seat ends with this session: say so when you start it.
 **From a pick.** One seat per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: `model` = its `slug`.
 `PICK|self`: your own model.
 Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user, as for a `NOTE|`.
-Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" and "Gaps", says.
+For `NOTE|` and `GAP|`, follow pr-protocol `references/models.md`, "Notes" and "Gaps".
 
 1. The brief's first line: `Use the <role> skill.` (pr-protocol SKILL.md, "Seat briefs").
 2. Its second line: `Your first action: run .agents/skills/pr-protocol/scripts/aos-read-protocol.py <role> --launched-by <your role> --seat <assigned-id>, and read its output.`
@@ -25,7 +25,7 @@ Start parallel reads at once.
 **From a pick.** One read per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: `model` = its `slug`.
 `PICK|self`: your own model.
 Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user, as for a `NOTE|`.
-Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" and "Gaps", says.
+For `NOTE|` and `GAP|`, follow pr-protocol `references/models.md`, "Notes" and "Gaps".
 
 ## OP|discover
 

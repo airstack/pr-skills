@@ -1,6 +1,6 @@
-# Fleet activity (#104)
+# Fleet activity
 
-Activity is optional. It adds no wakes. Keep the same handoffs, messages, controls and board posts.
+Optional activity adds no wakes. Keep all handoffs, messages, controls and board posts.
 An event reports a past observation. Verify the current head, authority, inbox and holds before acting.
 Silence proves nothing. A blocked seat still escalates directly.
 

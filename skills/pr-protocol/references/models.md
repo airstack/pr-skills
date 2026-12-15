@@ -1,25 +1,22 @@
 # Models: pick, gaps and quota
 
-Contents: The one rule · Picks · Deviations · Notes · Gaps · Quota · Setup lines. Core rules: `SKILL.md`. The script:
-`scripts/aos-models.py` (#90).
-
 ## The one rule
 
-`pick` gives the default (#125). Run `aos-models.py pick <role>`, and on exit 0 start one agent per `PICK|` line with its
-fields, unless the owner asked for another model, effort or harness (in this chat, or relayed with the owner's words),
-or you have a reason you can state in one line, within the limits in "Deviations". For a deviation, run `pick` again
-with `--use`, and start the agent from the line it prints. Act on `NOTE|` and `GAP|` lines as this file says. A weak
-result: fix the brief first.
+`pick` gives the default. Run `aos-models.py pick <role>`. On exit 0, start one agent per `PICK|` line with its fields.
+Deviate only for an owner request (direct or relayed verbatim) or a reason you can state in one line.
+Apply [Deviations](#deviations) to model, effort and harness changes.
+For a deviation, run `pick` again with `--use` and use its new line.
+Handle `NOTE|` and `GAP|` per [Notes](#notes) and [Gaps](#gaps). For weak results, fix the brief first.
 
 `<role>` is a role key: `coordinator`, `designer`, `implementer`, `review-owner`, `review-reader`, `security-reader`,
 `security-lead`, `security-slice`, `council`, `reader`, `merger`, `ruler`, `director`, `work-on-issue`. Add `--pr <n>`
 when the agent works on one PR. Run `pick` with
-`AOS_AGENT` and `AOS_SKILL` exported, or under T3 with them recorded (SKILL.md, "Script lines", "Identity"): it reads
-your own model from your active execution (#91). The repo's policy is
+`AOS_AGENT` and `AOS_SKILL` exported, or under T3 with them recorded ([Script lines](../SKILL.md#script-lines), "Identity"): it reads
+your own model from your active execution. The repo's policy is
 `.aos-pr-skills/config/config.json` (`/pr-setup`); what this machine can run is `config.local.json`
 (`/pr-setup-machine`).
 
-`pick` and `explain` also accept a skill name with exactly one role (#172). For example, `pr-implementer`
+`pick` and `explain` also accept a skill name with exactly one role. For example, `pr-implementer`
 uses `implementer` for policy, overrides and records. For `pr-reviewer`, specify `review-reader` or
 `security-reader`. On an unknown or ambiguous name, correct the role before dispatch.
 
@@ -31,7 +28,7 @@ uses `implementer` for policy, overrides and records. For `pr-reviewer`, specify
 | `PICK\|harness\|kind=…\|model=<id>\|effort=<e>\|slug=<name>` | a model your own harness runs, with `slug` as its model name, at that effort |
 | `PICK\|self\|kind=…\|effort=<e>` | your own model and harness, at that effort |
 
-A line names where the model runs. Your runtime picks the tool that starts it (#144). Under T3, a seat always gets
+A line names where the model runs. Your runtime picks the tool that starts it. Under T3, a seat always gets
 `PICK|t3`. A read on your own T3 instance gets `PICK|harness` when its model is your own, or is in `harnessModels`
 for your harness with no T3 option but `effort`.
 
@@ -62,7 +59,7 @@ aos-models.py pick <role> [--pr N] --use model=<id>,effort=<e>,harness=<h> --why
   policy change for the role ends it. Later picks print the same `NOTE|deviation|` line.
 - **`need: all`** (`council`, `security-slice`): an effort-only change applies to every line. A model change names
   the line it replaces: `--use model=<new>,replace=<old>`. Fewer distinct models than the policy lines gives a
-  `NOTE|`: the independent reads are the point of `need: all` (#91).
+  `NOTE|`: the independent reads are the point of `need: all`.
 - **`differFrom`:** an owner's change that puts a read on the vendor the role must differ from gives
   `NOTE|differ-broken|…`. `pick --pr N` records the used route, so the next `differFrom` compares with the model
   that ran.

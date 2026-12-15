@@ -454,7 +454,7 @@ def test_a_threaded_review_read_loads_its_skill_so_the_hook_gives_it_a_compact_p
     assert aos_transcripts.prompt_role(brief) == "pr-reviewer"
     _, t3 = aos_protocol.sections(RUNTIME / "t3.md")
     assert ("A review read's brief opens with `Use the pr-reviewer skill.`: the read loads it with its Skill "
-            "tool, so the seat hook gives it the `review-reader` compact point (#115)") in " ".join(t3["start-read"].split())
+            "tool, so the seat hook gives it the `review-reader` compact point") in " ".join(t3["start-read"].split())
 
 
 def test_each_review_read_has_its_own_tree():

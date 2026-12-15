@@ -5,7 +5,7 @@
 ## Default scope
 
 With no "Scope" in the policy, the improver may change `.agents/skills/` (scripts and tests too), {{AOS_DOC_AGENTS}}, each
-doc a pr-* skill cites (pr-protocol `references/install.md`, "Write the docs the skills cite"), and
+doc a pr-* skill cites ([Write the docs the skills cite](../../pr-protocol/references/install.md#write-the-docs-the-skills-cite)), and
 `.aos-pr-skills/config/pr-skills.env`. Anything else is an issue.
 
 ## Default hot fixes

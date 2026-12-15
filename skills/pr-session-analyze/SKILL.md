@@ -9,13 +9,10 @@ description: >
 
 # Session Analyze
 
-## Overview
+Run `scripts/analyze_fleet.py` across this repo's checkouts. Add findings to the digest for pr-skills-improve.
+Edit only `<reports>/analyze/<YYYY-MM-DDTHHMM>.md`.
 
-`scripts/analyze_fleet.py` digests every transcript from this repo's checkouts; you add the findings. Deliverable:
-`<reports>/analyze/<YYYY-MM-DDTHHMM>.md`, read by pr-skills-improve. Change no other file.
-
-It reads Claude Code transcripts only. In another harness, `scripts/analyze_fleet.py` prints
-`ANALYZE|unsupported|<harness>` and exits 1: tell the owner, and stop.
+Only Claude Code transcripts are supported. On `ANALYZE|unsupported|<harness>` (exit 1), tell the owner and stop.
 
 ## Before you start
 
@@ -54,21 +51,21 @@ Exit 1, or a time older than 7 days: use `24h`.
    - a role with low cache hit, many rebuilds or a high peak context. "Compaction points" counts sessions past their
      role's `compactAt` (`config.json`, `compaction`, current values); many past max means seats ignore notices or
      the hook is off. "Compactions" splits them by starter: harness, seat, or seat hook (`autoCompact`). `compact_payback.py` gives their net cost;
-   - turn waste ("Turn waste", #120): a role with most turns at one tool call (reads not batched); turns and tokens
+   - turn waste ("Turn waste"): a role with most turns at one tool call (reads not batched); turns and tokens
      past its compact point (from each seat's record, else the current config); repeated reads and their top paths;
      messages per seat-hour and the share that repeat the standing rule (`AOS_DIGEST_STANDING_RULE`); shell commands
      that start with `export AOS_`; wakes per seat-hour and turns per wake by source; the cost split;
-   - deviations ("Deviations", #125): recorded `pick --use` deviations and their source, and seats that ran another
+   - deviations ("Deviations"): recorded `pick --use` deviations and their source, and seats that ran another
      model or effort than `pick` printed with no record;
    - cache TTL drift: a group's TTL differs from `AOS_EXPECT_CACHE_TTL`;
    - a role or skill whose weighted tokens grew since the last digest;
    - whole-suite runs (the `AOS_HEAVY_RECIPES` commands with no path; none when that key is empty) by implementers
      or reviewers (Whole-suite runs) against {{AOS_DOC_TESTING}}, "Test economy": find the brief or doc line that
      asked for them;
-   - a session with no role skill that ran whole suites ("Sessions with no role skill that ran a whole suite"; #77).
+   - a session with no role skill that ran whole suites ("Sessions with no role skill that ran a whole suite").
      Find the brief that started it. Check that the brief opened with `Use the <role> skill.`;
    - when the digest has a test-run usage section (the repo sets `AOS_TEST_USAGE_CMD`; test-broker's
-     `test-broker-usage/2`, #110): test runs that fell back to this machine (by `whereReason`), a provider's billed
+     `test-broker-usage/2`): test runs that fell back to this machine (by `whereReason`), a provider's billed
      units over its day target ("Today, by provider"), or long test waits.
 
 ## Other questions

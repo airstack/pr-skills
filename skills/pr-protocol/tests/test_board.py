@@ -1706,15 +1706,15 @@ def test_a_plan_line_is_not_a_stop_and_the_coordinator_wakes_it():
         return " ".join(skills.joinpath(*parts).read_text(encoding="utf-8").split())
 
     stop = flat("pr-implementer", "SKILL.md").split("## Stop", 1)[1].split("## Never", 1)[0]
-    assert 'Never end a turn on a plan or a "next:" line (#84)' in stop, stop
+    assert 'Never end a turn on a plan or a "next:" line' in stop, stop
     assert "End a turn only on one of these: a push, an opened or ready PR, a reported blocker" in stop, stop
     assert "named long run with its ETA" in stop, stop
     assert 'Never end a turn on a plan or a "next:" line' in flat("pr-owner", "pr-implementer-prompt.md")
     owner = flat("pr-owner", "references", "build.md")
-    assert "wake that implementer once to execute the step (#84)" in owner
+    assert "wake that implementer once to execute the step" in owner
     coordinator = flat("pr-coordinator", "SKILL.md").split("## Schedule", 1)[1]
     assert "An idle PR owner that returned a plan" in coordinator
-    assert "one wake with the next step after the receiver and scope checks (#84)" in coordinator
+    assert "one wake with the next step after the receiver and scope checks" in coordinator
     tick = flat("pr-coordinator", "references", "board-mode.md").split("## Every tick", 1)[1].split("## Reports", 1)[0]
     assert "On a stalled start read that owner's thread once" in tick, tick
 

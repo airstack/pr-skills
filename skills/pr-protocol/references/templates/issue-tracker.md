@@ -1,7 +1,7 @@
 # Issue tracker
 
-This file says how the repo files and reads issues. Every seat that files or triages an issue reads it. A rule here
-replaces the skill's default. A section that says "None: skip this step." keeps the skill's default.
+This file says how the repo files and reads issues. Every seat that files or triages an issue reads it.
+Rules here override skill defaults. "None: skip this step." keeps the default.
 
 ## Labels
 

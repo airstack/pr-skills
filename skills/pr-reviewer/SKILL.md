@@ -7,35 +7,37 @@ description: >
 
 # PR Reviewer
 
-## Overview
+## Start
 
 For a direct user review request without an assigned seat, use pr-work-on-issue before binding.
 
-You run one round and return.
+Review one round and return.
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-reviewer` with `--seat <id>` from the brief.
-Never open a root. On a wake verify the binding
-with `aos_seats.py whoami --seat <id>` before acting or rearming. On refusal, stop and alert the owner.
-Read the loader output: your
-required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
-when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
+Scripts live in `../pr-protocol/scripts/`.
+
+**First action:** run `aos-read-protocol.py pr-reviewer` with `--seat <id>` from the brief.
+Never open a root.
+On wake, verify the binding with `aos_seats.py whoami --seat <id>` before acting or rearming.
+On refusal, alert the owner and stop.
+Read required pages and runbook. Run each `PAGE|…|next=` command.
+Skip only material read since compaction.
 
 **Announce at start:** "I'm using the pr-reviewer skill."
 
-**Turns** (#117). Batch independent reads in one turn: parallel tool calls, or one call that reads several files
-or ranges. Do not read a file again when it has not changed since your last compaction: keep what you need, or
-grep the one line. When a task repeats, use a tool from your runbook's TOOLS list.
+**Turns**. Batch independent reads in one turn. Use parallel calls or one call for several files or ranges.
+Do not reread unchanged files since the last compaction. Use grep for a missing line.
+For repeated tasks, use the runbook's TOOLS list.
 
 The dispatch names PR, head, scope, rigor tier, post or return, and the brief, issue and package files. Read those;
 do not re-pull body or diff.
 
 ## Setup
 
-1. Bind your own worktree, detached at the named head: `git fetch -q origin +pull/[N]/head && git checkout -q
-   --detach [HEAD_SHA] && git rev-parse HEAD`. Never the primary checkout. None named: make one
-   ({{AOS_DOC_WORKTREES}}). A sha mismatch is a stop. Re-run this at the new head on every resume. Tree
-   gone on a resume: make it again at the new head.
-2. Use the BINDING line. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-reviewer` for writes (#168). Never use the parent's ID.
+1. Use your assigned worktree. If absent or lost, create one ({{AOS_DOC_WORKTREES}}). Never use the primary checkout.
+   At start and on each resume, check out the named head detached.
+   Run `git fetch -q origin +pull/[N]/head && git checkout -q --detach [HEAD_SHA] && git rev-parse HEAD`.
+   Stop on a SHA mismatch.
+2. From BINDING export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-reviewer` for writes. Never use the parent's ID.
    Keep the binding for later rounds. End it with `aos_seats.py end --seat <id>` on final release.
 
 ## Review
@@ -103,7 +105,7 @@ How to commit:
 3. Attest with `--edited` before pushing. Then recheck head and controls and run
    `git push origin HEAD:<branch>`. Never rebase, amend or force-push.
 
-## Attest before returning (#237)
+## Attest before returning
 
 For every planned PR read use your own binding and the exact reviewed package:
 `aos_review.py attest --pr N --plan ID --package FILE --verdict WORD`.
@@ -130,7 +132,7 @@ block a merge over; else NON-BLOCKING or not a finding.
 - Deviations, if any (pr-protocol, Deviation).
 - Head reviewed.
 
-**Run end** (#103). When the runtime gives your last message to your parent (a run-end notice or a subagent
+**Run end**. When the runtime gives your last message to your parent (a run-end notice or a subagent
 result), do not also send it to your parent as a message. Send a message during a run only for a question or a
 blocker that cannot wait.
 

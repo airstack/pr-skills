@@ -217,7 +217,7 @@ def test_no_skill_text_keeps_the_old_absolute_rule():
             if old.search(" ".join(p.read_text(encoding="utf-8").split()))]  # fmt: skip
     assert hits == []
     rule = " ".join((skills / "pr-protocol/references/models.md").read_text(encoding="utf-8").split())
-    assert "`pick` gives the default (#125)." in rule and "run `pick` again with `--use`" in rule
+    assert "`pick` gives the default." in rule and "run `pick` again with `--use`" in rule
 
 
 def test_kept_overrides_survive_the_prune_of_other_entries(fx):

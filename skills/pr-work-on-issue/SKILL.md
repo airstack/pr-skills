@@ -7,21 +7,21 @@ description: >
 
 # Work on one item
 
-Use `../pr-protocol/scripts/` and `../pr-protocol/references/scheduling.md` (#237).
-You supervise one assignment. Keep the chat available. No lane coordinator is needed.
+Scripts live in `../pr-protocol/scripts/`. Follow [Scheduling](../pr-protocol/references/scheduling.md).
+Supervise one assignment without a lane coordinator. Keep the chat available.
 
 ## Entry
 
 1. For an authorized new fix without a number, file the issue per {{AOS_DOC_ISSUE_TRACKER}}.
    For a new request run `aos_scheduler.py admit item` with the issue or PR and all known links.
-   For an explicit request to merge an existing PR use `aos_scheduler.py admit merge --pr N`
+   For an explicit merge request, use `aos_scheduler.py admit merge --pr N`
    with its links first. Follow "Admit a request". On standalone `merge`, finish there.
    A live fleet can accept a referral. A covered PR goes back to its supervisor.
    Never ask for a second merge confirmation when the request and authority are clear.
 2. For `start`, use the user's requested boundary. Build only stops at the ready PR.
    Review only grants no edits or merge. Build then land includes independent review
    and landing. Ask once if the boundary is unclear.
-3. **First seat action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-work-on-issue`
+3. **First seat action:** run `aos-read-protocol.py pr-work-on-issue`
    with `--new --model <model> --effort <effort>` and `--issue N` or `--pr N` for a
    deliberate new root. For a stack add `--stack-pr N` per upper PR. For a continuing assignment use `--seat <id>` from the brief.
    Read the required pages and runbook. Follow `PAGE|…|next=`. Stop on refusal.
@@ -30,9 +30,9 @@ You supervise one assignment. Keep the chat available. No lane coordinator is ne
    reconcile controls and follow "Resume supervision". At a safe point use `OP|compact` after writing the handoff. After compaction use `--recover`.
    Never assume a role's identity to do its work.
 
-**Turns** (#117). Batch independent reads in one turn: parallel tool calls, or one call that reads several files
-or ranges. Do not read a file again when it has not changed since your last compaction: keep what you need, or
-grep the one line. When a task repeats, use a tool from your runbook's TOOLS list.
+**Turns**. Batch independent reads in one turn. Use parallel calls or one call for several files or ranges.
+Do not reread unchanged files since the last compaction. Use grep for a missing line.
+For repeated tasks, use the runbook's TOOLS list.
 
 ## Dispatch
 

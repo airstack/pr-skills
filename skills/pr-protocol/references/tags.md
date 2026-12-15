@@ -1,7 +1,6 @@
 # Tags: fields, matching and recovery
 
-Contents: Fields · How readers match a tag · Claims and holds · Issue claims · Rounds · Reopens · Examples. The
-action table and the rules that stop a merge are in `SKILL.md`.
+See [Actions](../SKILL.md#actions) and [Rules that stop a merge](../SKILL.md#rules-that-stop-a-merge).
 
 ## Fields
 
@@ -14,9 +13,9 @@ action table and the rules that stop a merge are in `SKILL.md`.
 - `for`: optional, on `review-release`, `hold-clear`, `issue-claim` only: the seat ID or historical owner key whose claim or hold it
   cancels (on `issue-claim`, the seat it takes over from).
 - `pr`: `issue-claim` only, required: the open PR that holds the issue.
-- `lane`: board acts only (`references/active-board.md`).
+- `lane`: board acts only ([Active board](active-board.md)).
 
-Write `v=2`. No `v` means version 1 (legacy composite signatures). The reader normalizes both (#168).
+Write `v=2`. No `v` means version 1 (legacy composite signatures). The reader normalizes both.
 `seat-lane` is optional public attribution on PR actions. It never changes a gate. Only board actions use `lane`.
 A `hist-` key can be a target only. Never omit `--for` to work around a failed lookup.
 
@@ -25,7 +24,7 @@ A `hist-` key can be a target only. Never omit `--for` to work around a failed l
 One anchored pattern: `^[ \t]*<!-- @aos action=\S+ .* -->`. A tag in mid-sentence is prose. `aos-tag.sh` appends the
 signature as the last visible line. Readers remove the generated footer at the end. A malformed owner causes a warning and the reader skips
 that action. An unknown version or a missing cutover mapping stops the read. Restore the verified mapping
-before recovery. Never guess from the short ID (#168).
+before recovery. Never guess from the short ID.
 
 ## Claims and holds
 
@@ -64,7 +63,7 @@ does not count. The body is the only record scripts read.
 ## Reopens
 
 A `reopen` cancels the standing signoff and removes `ci-signoff` where present. A conflict reopen (wording:
-`SKILL.md`) starts a resolution verify, not a new round (`references/lifecycle.md`).
+[pr-protocol](../SKILL.md)) starts a resolution verify, not a new round ([Lifecycle](lifecycle.md)).
 
 ## Examples
 

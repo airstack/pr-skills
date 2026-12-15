@@ -1,8 +1,7 @@
-# Scope and build (#237)
+# Scope and build
 
-Use the scripts in `../pr-protocol/scripts/`. Skip creation when adopting an existing
-PR. Confirm the actual branch, base, issue links and authorized phase first. For
-review-only use no writer and authorize no reviewer edit.
+For an existing PR, skip creation. First confirm its branch, base, issue links and authorized phase.
+For review only, assign no writer and allow no reviewer edits.
 
 ## Open the draft
 
@@ -13,13 +12,13 @@ review-only use no writer and authorize no reviewer edit.
    If the premise is wrong, report it. Return splits, new claims and unreserved work
    to the scheduler before dispatch. Name the actual dependencies and collision risks.
 2. Write the intended files, scope per issue, swept-tree evidence for test names and
-   the PR plan (pr-protocol, "The PR plan") to a body file. A batch says
+   [the PR plan](../../pr-protocol/SKILL.md#the-pr-plan) to a body file. A batch says
    "batched PR: one scope per issue". Keep closing keywords only on link lines.
    Follow {{AOS_DOC_PR_ISSUES}}, "Parent issues" for a final parent close.
    A parent close needs a reserved link, never a separate scope line.
 3. Run `aos-claim-issue.py <n>... --branch pr/<slug> --body-file <file>`. Add
    `--lane <x>` for the assigned lane. Use `--refs` for partial delivery. Follow
-   `../pr-protocol/references/tags.md`, "Issue claims" for mixed links or a refusal.
+   [Issue claims](../../pr-protocol/references/tags.md#issue-claims) for mixed links or a refusal.
    After an uncertain result check branch, linked issues and open PRs before retry.
    For a stack open lowest first. Use `--base <lower branch>` on each higher draft.
 4. Bind each draft with `aos_seats.py bind-pr --pr N --branch NAME` and repeat
@@ -34,13 +33,13 @@ review-only use no writer and authorize no reviewer edit.
 
 1. Assign one pr-implementer per draft in a separate worktree with the PR and all issue
    links. Use `aos-models.py pick implementer --pr N` and the prompt in
-   `pr-implementer-prompt.md`. Follow `../pr-protocol/references/scheduling.md`, "Launch".
+   [PR implementer prompt](../pr-implementer-prompt.md). Follow [Launch](../../pr-protocol/references/scheduling.md#launch).
    Post `action=assign` with the implementer and your seat. Use the approved test budget.
    Never name an extra suite beyond {{AOS_DOC_TESTING}}, "Test economy".
 2. On a stuck start verify the actual task, tree, unpushed work and tests.
    A timeout or quiet turn alone proves nothing.
    On a plan-only result with no push, blocker or running job verify the receiver and
-   current brief, then wake that implementer once to execute the step (#84). Stop a failed receiver with `OP|stop-seat`.
+   current brief, then wake that implementer once to execute the step. Stop a failed receiver with `OP|stop-seat`.
    After confirmed shutdown preserve
    local commits and reconcile the branch before replacing a worker. Use a fresh
    receiver for a dead task. Never force-push or discard unpublished work.

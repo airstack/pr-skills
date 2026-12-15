@@ -9,17 +9,14 @@ description: >
 
 # Session Report
 
-## Overview
-
-One short report per sitting, in the fleet's report store; pr-skills-improve reads them through
-`aos-reports.py digest`. Write before you stop: short beats unwritten.
-
-Who writes one: each `AOS_SESSION_REPORTS` role, and any other top-level session that held an arc and found
-something worth saying. Never a dispatched subagent. Scripts are in `../pr-protocol/scripts/`.
+Before stopping, check whether `AOS_SESSION_REPORTS` requires a report (step 1).
+Other top-level sessions may report useful findings. Dispatched subagents never report.
+[Skills improve](../pr-skills-improve/SKILL.md) reads the fleet store via `aos-reports.py digest`.
+Scripts live in `../pr-protocol/scripts/`.
 
 ## Before you write
 
-1. Run `../pr-protocol/scripts/aos-reports.py required --role <your skill>`. `yes`: write it now. `no`: only if this
+1. Run `aos-reports.py required --role <your skill>`. `yes`: write it now. `no`: only if this
    sitting found something worth saying.
 2. Take the counts from your handoff or state file.
 
@@ -43,12 +40,12 @@ something worth saying. Never a dispatched subagent. Scripts are in `../pr-proto
    - **Worked**: what the next seat should repeat, with evidence.
    - **Proposals**: a change to a named file, and why. Never file an issue.
    - **Numbers**: `name: value` lines, from your role's guide.
-5. Run `../pr-protocol/scripts/aos-reports.py check <path>` and fix each `PROBLEM` line (it refuses more than 120
+5. Run `aos-reports.py check <path>` and fix each `PROBLEM` line (it refuses more than 120
    body lines).
 
 ## Never
 
-- Quote a protocol marker whole (pr-protocol, "Formatting").
+- Quote a protocol marker whole ([Formatting](../pr-protocol/SKILL.md#formatting)).
 - Edit an old report. A fact that must stay true goes to the file that owns it.
 
 ## Then stop

@@ -1,17 +1,22 @@
-# Scheduling and launch (#237)
+# Scheduling and launch
 
-Commands here run from the checkout with scripts in the protocol scripts directory.
-Use the same path for a director's direct work, a lane and a standalone queue.
+Run `.agents/skills/pr-protocol/scripts/` commands from the checkout. Apply these rules to direct work, lanes and standalone queues.
 
 ## Admit a request
 
-Use `aos_scheduler.py admit <kind>` with all known `--pr N` and `--issue N` selectors.
-Choose `status` for inspection, `director` for fleet operations, `queue` for a standalone
-queue, `item` for assignment, `merge` for an explicit merge of an existing PR.
-Use current links, including partial claims. Admission is read-only. On exit 2 report the
-broken source. On exit 1 explain the stop and the decision needed. Do not dispatch on either.
-On success read the action from `ADMIT|` (#237).
-The `status` action is a read-only overview.
+Run `aos_scheduler.py admit <kind>` with all known `--pr N` and `--issue N` selectors.
+Include partial claims and current links. Admission is read-only.
+
+| Request | Kind |
+| --- | --- |
+| Inspect | `status` |
+| Manage a fleet | `director` |
+| Run a standalone queue | `queue` |
+| Assign work | `item` |
+| Explicitly merge an existing PR | `merge` |
+
+On exit 2, report the broken source. On exit 1, explain the required decision. Do not dispatch on either.
+On success, follow `ADMIT|`. For `status`, return the overview only.
 
 - `merge` allows the requested standalone workflow. Follow repo policy, check current head,
   approvals, holds and required checks and recheck admission immediately before landing.
@@ -32,7 +37,7 @@ The `status` action is a read-only overview.
    commits exist. Offload investigations, estimates and nontrivial splits. Never start
    another writer to resolve an overlap. Respect {{AOS_DOC_PR_SEATS}}, "Seats at once".
 2. Run `aos-models.py pick review-owner` (add `--pr N` if known). The policy key still
-   selects pr-owner. Use `references/models.md` for a model gap.
+   selects pr-owner. Use [Models](models.md) for a model gap.
 3. Run `aos_seats.py assign pr-owner --parent ID --request KEY --model MODEL --effort EFFORT
    --terminal land` with the complete issue set (repeat `--issue N`) and any known `--pr N`.
    For an existing stack give the bottom PR and repeat `--stack-pr N` for each upper PR.

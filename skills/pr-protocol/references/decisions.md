@@ -1,10 +1,8 @@
-# Ask once and preserve the answer (#237)
+# Ask once and preserve the answer
 
-Use `scripts/aos_decisions.py` for an assigned owner's bounded question to
-a **bound pr-ruler**. The requester is that owner, its scheduler or the root.
-Verify the policy and private route first. A recommendation has no authority.
-A ruling cannot grant dispatch, approval or landing. Use the existing operator
-checkpoint for decisions reserved to the operator.
+Only the assigned owner, its scheduler or root can send a bounded question to a bound pr-ruler via `scripts/aos_decisions.py`.
+Verify policy and private route first. Advice has no authority.
+A ruling cannot grant dispatch, approval or landing. Keep operator decisions at the operator checkpoint.
 
 1. Put the question, criterion and evidence in a private brief. Keep a short
    reference to it. Assign the recipient for that exact PR or issue. Run
