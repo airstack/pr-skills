@@ -21,7 +21,8 @@ Delegate reads, judgement and bounded investigations to subagents.
 ### Paths and scripts
 
 Resolve script paths from this skill's directory. Run commands from the checkout.
-Bare script names refer to `../pr-protocol/scripts/`.
+Bare script names refer to `../pr-protocol/scripts/`. Run executables directly. Use Bash for `.sh`.
+For setup warnings or overrides, see [Model setup](references/seats.md#model-setup).
 For board command options, use `board.py <command> --help` as needed.
 
 After binding, run `aos-workspace.sh fleet` to locate the fleet directory.
@@ -69,7 +70,7 @@ On resume, follow [Resume supervision](../pr-protocol/references/scheduling.md#r
 
 **Direct wake.** Reconcile inbox, journal and assignments. Process queue hints. Await private outcomes.
 
-**Board setup and resume.** Read [Wake](references/wake.md), [Readers](references/readers.md) and [Seats](references/seats.md).
+**Board setup and resume.** Use `board.py show --plan` and targeted comments. Avoid full board history. Read [Wake](references/wake.md), [Readers](references/readers.md) and [Seats](references/seats.md).
 
 ## Which part to run
 

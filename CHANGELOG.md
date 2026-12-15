@@ -4,6 +4,13 @@ What each tag changes, for the agent that updates a target repo. One section per
 `aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
 what the repo must do. The release page of a tag is its section here (docs/DEVELOPMENT.md, "Release").
 
+## v0.8.1 — unreleased
+
+### Fixed
+
+- Directors can distinguish a legacy pause from a fleet control with `aos-fleet.py paused --sources`
+  (#250). Clarify lane-less overrides and keep model setup out of director context (#251, #252).
+
 ## v0.8.0 — 2026-12-15
 
 ### Breaking

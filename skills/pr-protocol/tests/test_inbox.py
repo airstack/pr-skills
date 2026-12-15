@@ -489,3 +489,31 @@ def test_receiver_pages_and_pause_for_future_binding(fleet):
     fleet.actors["0"]=dict(AOS_AGENT="0",AOS_EXECUTION=run["id"],AOS_SKILL=seat["skill"])
     assert f"LANE|{ids[1]}|" in fleet("0","inbox")
     fleet("0","check","--action","push",rc=1)
+
+
+def test_director_pause_sources(fleet, tmp_path):
+    def sources(actor="d", rc=0, **env):
+        return fleet(actor, "paused", "--sources", script="aos-fleet.py", rc=rc, **env).strip()
+
+    state = tmp_path / "fleet/director.md"
+    state.parent.mkdir(exist_ok=True)
+    state.write_text("## State\npaused: no\n## Log\npaused: yes\n")
+    assert sources() == "PAUSED|no|legacy=no|fleet=-"
+    fleet("d", "pause", "--lane", "web", "park")
+    fleet("d", "pause", "--fleet", "wait")
+    assert sources() == "PAUSED|yes|legacy=no|fleet=2"
+    assert sources("c", 1).startswith("REFUSED|")
+    assert sources(rc=1, AOS_EXECUTION="").startswith("REFUSED|")
+    state.write_text("## State\npaused: yes\n")
+    assert sources() == "PAUSED|yes|legacy=yes|fleet=2"
+    fleet("d", "resume", "--fleet", "--id", 2, "--owner-confirmed")
+    assert sources() == "PAUSED|yes|legacy=yes|fleet=-"
+    fleet("d", "pause", "--fleet", "again")
+    fleet("d", "resume", "--fleet", "--id", 2, "--owner-confirmed", rc=1)
+    assert sources() == "PAUSED|yes|legacy=yes|fleet=4"
+    state.write_text("## State\npaused: no\n")
+    fleet("d", "resume", "--fleet", "--id", 4, "--owner-confirmed")
+    assert sources() == "PAUSED|no|legacy=no|fleet=-"
+    assert "blocked|1|lane" in fleet("c", "check", rc=1)
+    state.write_bytes(b"\xff")
+    assert sources(rc=2).startswith("INSTRUMENT|")

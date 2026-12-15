@@ -76,7 +76,9 @@ def parse(fleet):
                 p.add_argument("--id", type=positive, required=True, action=Once)
                 if name == "resume":
                     p.add_argument("--owner-confirmed", action="store_true")
-        add("paused")
+        add("paused").add_argument(
+            "--sources", action="store_true", help="show legacy flag and fleet pause ID (bound director only)"
+        )
         p = add("check")
         p.add_argument("--pr", type=positive, action=Once)
         p.add_argument("--issue", type=positive, action="append", default=[])
@@ -112,14 +114,23 @@ def dispatch(a):
     pair = target(a)
     if a.cmd == "paused":
         # The scheduled switch has no binding. Reveal only the fleet-wide stop bit.
-        from aos_binding import legacy_paused
+        from aos_binding import legacy_paused, resolve
 
         with aos_mail_store.locked() as data, aos_mail_store.database(data) as db:
-            protected = (
-                db is not None
-                and db.execute("SELECT 1 FROM live WHERE op='control' AND slot='pause' AND scope='fleet'").fetchone()
+            if a.sources:
+                seat, _ = resolve(data, write=True)
+                if seat["skill"] != "pr-director":
+                    raise Refused("pause sources require the director")
+            row = (
+                None
+                if db is None
+                else db.execute("SELECT id FROM live WHERE op='control' AND slot='pause' AND scope='fleet'").fetchone()
             )
-            return dict(paused=legacy_paused() or bool(protected))
+            legacy = legacy_paused()
+            result = dict(paused=legacy or row is not None)
+            if a.sources:
+                result.update(legacy=legacy, fleet=row["id"] if row is not None else None)
+            return result
     if a.cmd == "check":
         aos_mail_store.check(a.action, pr=a.pr, issues=a.issue)
         return {}
@@ -150,7 +161,10 @@ def dispatch(a):
 
 def render(result):
     if "paused" in result:
-        print("PAUSED|yes" if result["paused"] else "PAUSED|no")
+        line = "PAUSED|yes" if result["paused"] else "PAUSED|no"
+        if "legacy" in result:
+            line += f"|legacy={'yes' if result['legacy'] else 'no'}|fleet={result['fleet'] or '-'}"
+        print(line)
     if "event" in result:
         print(f"{result['event']}|{result['id']}")
         for seat in result["verify"] + result["pending"]:
