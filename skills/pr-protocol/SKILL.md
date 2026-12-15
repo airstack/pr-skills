@@ -186,7 +186,7 @@ Board actions: [Active board](references/active-board.md).
 
 | label | owner | means |
 | :--- | :--- | :--- |
-| `ci-signoff` | PR owner at signoff, when {{AOS_DOC_PR_MERGE}} says so; else the merger | starts a CI run on the PR's head, so CI runs while the PR waits. The merger adds it on a `--bring-forward` landing. To reopen, remove it and post a `reopen`; the merger does that itself on a landing red |
+| `ci-signoff` | Human only for `AOS_MERGE_CI_START=manual`. Otherwise PR owner at signoff when {{AOS_DOC_PR_MERGE}} says so, else the merger | starts a CI run on the PR's head, so CI runs while the PR waits. The merger adds it on a `--bring-forward` landing. To reopen, remove it and post a `reopen`; the merger does that itself on a landing red |
 | the repo's CI labels | the owner only | {{AOS_DOC_TESTING}}, "Full suite and merge gates". No seat touches one |
 | `ready`, `held`, `lane:<x>`, `active-board`, `design-wanted`, `off-board` | see the board | [Active board](references/active-board.md), "Labels" |
 

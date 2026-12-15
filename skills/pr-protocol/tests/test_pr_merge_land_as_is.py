@@ -451,3 +451,47 @@ def test_the_generated_stop_names_the_merge_policy_the_repo_maps(land, tmp_path,
     proc, out, _, _ = land(as_is=True, status=AS_IS, files=gen, compare="diverged", main_delta=BASE_GEN)
     assert proc.returncode == 1, out
     assert 'handbook/merging.md, "Merge economy", generated-file rule' in _result(out), out
+
+
+def test_manual_ci_and_caller_override(land, tmp_path, monkeypatch):
+    _asis_ci(tmp_path, monkeypatch, noci="docs/*")
+    with (tmp_path / "asis.env").open("a") as f:
+        f.write('AOS_MERGE_CI_START="manual"\n')
+    for flag in (("--preflight",), ()):
+        for force in (False, True):
+            proc, out, calls, _ = land(*flag, as_is=not force, status=AS_IS, files=["src/a.py"])
+            assert proc.returncode == 1 and "route=blocked" in out, out
+            assert not _writes(calls) and not any("gh pr merge" in c for c in calls)
+            if not force:
+                assert "AOS_MERGE_ASIS_CI=yes source=file" in out
+                assert "human start CI" in out and "explicitly approve AOS_MERGE_ASIS_CI=no for PR #7" in out
+                assert "why=no green CI run" in out
+            if flag:
+                assert out.count("PREFLIGHT|7|stop|ci|") == 1
+    proc, out, calls, _ = land("--preflight", as_is=True, status=[_status(ci="SUCCESS")],
+                               files=["src/a.py"], main_delta=["src/a.py"])
+    assert proc.returncode == 1 and "why=main changed" in out and "src/a.py" in out, out
+    assert "AOS_MERGE_ASIS_CI=no" not in out and not _writes(calls)
+    for status, files, caller in ((AS_IS, ["src/a.py"], "no"), (AS_IS, ["docs/x.md"], ""),
+                                   ([_status(ci="SUCCESS")], ["src/a.py"], "")):
+        proc, out, calls, _ = land(as_is=True, status=status, files=files, main_delta=[],
+                                   guard_env={"AOS_MERGE_ASIS_CI":caller})
+        assert proc.returncode == 0 and not _writes(calls), out
+        if caller:
+            assert "AOS_MERGE_ASIS_CI=no source=caller" in out
+    proc, out, calls, _ = land(as_is=True, status=AS_IS, guard_env={"AOS_MERGE_ASIS_CI":"typo"})
+    assert proc.returncode == 2 and not _writes(calls), out
+
+
+def test_caller_can_require_ci_and_unknown_start_mode_stops(land, tmp_path, monkeypatch):
+    cfg = tmp_path / "optional.env"
+    cfg.write_text(Path(os.environ["AOS_PR_SKILLS_ENV"]).read_text() + 'AOS_MERGE_ASIS_CI="no"\n')
+    monkeypatch.setenv("AOS_PR_SKILLS_ENV", str(cfg))
+    proc, out, calls, _ = land("--preflight", as_is=True, status=AS_IS, files=["file.py"],
+                               guard_env={"AOS_MERGE_ASIS_CI":"yes"})
+    assert proc.returncode == 0 and "route=bring-forward" in out, out
+    assert "AOS_MERGE_ASIS_CI=yes source=caller" in out
+    with cfg.open("a") as f:
+        f.write('AOS_MERGE_CI_START="manul"\n')
+    proc, out, calls, _ = land(as_is=False, status=AS_IS)
+    assert proc.returncode == 2 and "AOS_MERGE_CI_START" in out and not _writes(calls), out

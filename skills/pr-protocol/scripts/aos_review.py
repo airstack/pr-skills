@@ -40,6 +40,19 @@ def policy():
     root = aos_env.primary_root(Path.cwd()) or Path.cwd()
     cfg = aos_env.config(root)
     docs = {}
+    key = "AOS_REVIEW_FINDINGS_ONLY"
+    try:
+        lines = (root / aos_env.ENV_REL).read_text().splitlines()
+    except FileNotFoundError:
+        lines = []
+    values = [aos_env.LINE.fullmatch(line) for line in lines if re.match(rf"^\s*(?:export\s+)?{key}\b", line)]
+    if len(values) > 1 or (values and not values[0]):
+        raise ValueError(f'expected one {key}="..." setting')
+    restricted = sorted(set(values[0][2].split())) if values else []
+    if set(restricted) - set(CLASSES):
+        raise ValueError("invalid AOS_REVIEW_FINDINGS_ONLY class")
+    if restricted:
+        docs["AOS_REVIEW_FINDINGS_ONLY"] = restricted
     for key in ("AOS_DOC_PR_REVIEW", "AOS_DOC_DOCS_ONLY_PRS"):
         path, _ = aos_tokens.split(aos_env.doc(root, key, cfg))
         source = root / path
@@ -83,6 +96,7 @@ def inputs(data, assignment, pr, head, *, reviewed=None):
         files=files,
         urgent=bool(priority and priority == priorities[0]),
         depth=" ".join(depth).lower(),
+        restricted=docs.get("AOS_REVIEW_FINDINGS_ONLY", []),
         custom=customized(docs, "AOS_DOC_PR_REVIEW"),
         exemption=customized(docs, "AOS_DOC_DOCS_ONLY_PRS"),
     )
@@ -114,7 +128,7 @@ def requirements(info, ruling):
     )
     if reads > 64 or cold > 64:
         raise Refused("invalid reader count")
-    return dict(level=level, reads=reads, cold=cold)
+    return dict(level=level, reads=reads, cold=cold, restricted=level in info.get("restricted", ()))
 
 
 def package(path, pr, head):
@@ -169,13 +183,13 @@ def independent(data, plan):
         seen.add(identity(run))
 
 
-def current(data, owner, pr, head):
+def current(data, owner, pr, head=None):
     plan = data.get("reviews", {}).get(str(pr))
     if (
         owner_of(data, pr) != owner
         or not plan
         or plan["owner"] != owner
-        or plan["head"] != head
+        or (head is not None and plan["head"] != head)
         or plan["policy"] != digest(policy())
         or plan["issues"] != data["assignments"][owner]["issues"]
     ):
@@ -278,6 +292,25 @@ def create(data, owner, args, info, regular, cold, base):
     return reviews[key]
 
 
+def edit_mode(data, plan):
+    if (
+        plan["minimum"].get("restricted")
+        or plan["editors"]
+        or data["assignments"][plan["owner"]]["terminal"] == "review"
+    ):
+        return "findings-only"
+    return "permission-required"
+
+
+def check_reader_write(data, seat, pr):
+    assigned = seat["scope"].get("pr")
+    if not assigned or pr not in (None, assigned):
+        raise Refused("wrong reader PR")
+    plan = current(data, seat["parent"], assigned)
+    if seat["id"] not in plan["readers"] + plan["cold"] or edit_mode(data, plan) == "findings-only":
+        raise Refused("no reviewer edits: return a finding")
+
+
 def attest(data, seat, run, args, pkg):
     plan = current(data, seat["parent"], args.pr, args.head)
     sid = seat["id"]
@@ -291,8 +324,8 @@ def attest(data, seat, run, args, pkg):
         expected = plan["package"]
     if pkg != expected:
         raise Refused("wrong review package")
-    if args.edited and (plan["editors"] or data["assignments"][seat["parent"]]["terminal"] == "review"):
-        raise Refused("no reviewer edits during verification or review-only work")
+    if args.edited and edit_mode(data, plan) == "findings-only":
+        raise Refused("no reviewer edits: return a finding")
     if args.verdict == "BLOCKS" and not args.finding:
         raise Refused("blocking review needs a finding reference")
     if any(not re.fullmatch(r"[A-Za-z0-9_.:#/-]{1,128}", ref) for ref in args.finding):
@@ -458,7 +491,7 @@ def main(argv):
                 message = f"CLASSIFIED|{pr}"
             else:
                 plan = create(locked, owner, args, info, regular, cold, base)
-                message = f"PLAN|{plan['id']}|class={plan['minimum']['level']}|reads={len(plan['readers'])}|cold={len(plan['cold'])}"
+                message = f"PLAN|{plan['id']}|class={plan['minimum']['level']}|reads={len(plan['readers'])}|cold={len(plan['cold'])}|edits={edit_mode(locked, plan)}"
     print(message)
 
 

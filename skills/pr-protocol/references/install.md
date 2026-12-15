@@ -218,9 +218,9 @@ Keep machine settings in ignored `.aos-pr-skills/config/pr-skills.local.env`. Se
 AOS_MACHINE_ALIAS and AOS_FLEET_ID to the registered values. The process environment wins over local settings,
 then shared settings. Share an absolute local AOS_DIR between checkouts on this host only. Verify the mount.
 Remote paths and network filesystems are unsupported. Recover missing state from backup.
-Set AOS_SIGNATURE to a single line such as `{AGENT_SHORT} {SKILL} | {MODEL}:{EFFORT} · {MACHINE}`.
-An empty template hides the footer. MACHINE always means the public alias. Do not put `@` before it.
-GitHub reads `@alias` as a user mention.
+Set AOS_SIGNATURE to a single line such as `– From {SKILL} | {MODEL} on {EFFORT} | {AGENT_SHORT}@{MACHINE}`.
+An empty template hides the footer. MACHINE always means the public alias. Attach `@{MACHINE}` to the seat ID.
+A standalone `@alias` can mention a GitHub user.
 AGENT_SHORT shows a generated seat ID as `s-` plus its first eight hex characters, for example `s-f7010160`.
 Other IDs show in full. It is for display only. The action tag, state, telemetry and commands keep the full ID.
 Use AGENT_ID to show the full ID.
@@ -254,13 +254,15 @@ primary checkout's file. List values split on spaces: check and label names must
 | `AOS_VERIFY_CMD` | `--bring-forward` pre-merge verify, called with `<pr> <head>`; not on PATH = every landing refused |
 | `AOS_GATE_RUNNER` | the pre-merge gate runner, relative to the repo root |
 | `AOS_SUITE_STEP_PREFIX` | the CI step-name prefix that means a suite ran |
-| `AOS_SIGNATURE` | optional. Defaults to `{AGENT_SHORT} {SKILL} \| {MODEL}:{EFFORT} · {MACHINE}`, for example `s-f7010160 pr-owner \| gpt-6.3-astra:medium · devops1`. AGENT_ID (the full seat ID), LANE, HARNESS and VERSION are also available. Empty disables the footer. |
+| `AOS_SIGNATURE` | optional. Defaults to `– From {SKILL} \| {MODEL} on {EFFORT} \| {AGENT_SHORT}@{MACHINE}`, for example `– From pr-owner \| gpt-6.3-astra on medium \| s-f7010160@devops1`. AGENT_ID (the full seat ID), LANE, HARNESS and VERSION are also available. Empty disables the footer. |
 | `AOS_BASE_BRANCH` | the branch a new draft PR starts from |
 | `AOS_GENERATED_PATHS`, `AOS_GENERATED_EXCEPT` | optional: generated-file globs (`*` matches `/`) and exceptions. `pr-merge-land.sh` stops a PR touching one when its signoff head lacks the base tip and the base changed a generated path or generator input since that head's merge base. The repo's CI must check its generated files on each push to the base: the narrow rule relies on it. Empty: never stops |
 | `AOS_GENERATED_INPUTS` | optional: generator-input globs (a generator's code, templates, config). A base change to one stops like a generated path. A PR that changes one keeps the strict rule: its signoff head must hold the base tip. Limit: the guard checks only a PR that changes a generated path. A PR that changes only a generator input is not checked. The repo's CI check on each push to the base finds a stale output that such a PR leaves |
 | `AOS_GENERATED_MATCH` | optional: `any` (default) or `file`. `file`: the guard stops only when the base changed a generated file that the PR also changes (or renamed away); a generator input still counts. Risk: a base change in one package can leave another package's output stale. Set it only when the repo's CI checks its generated files on each push to the base |
 | `AOS_GENERATED_CI` | optional: `yes` or `no` (default). `yes`: where the guard would stop, `pr-merge-land.sh` brings the PR forward instead, and the CI run on the merged head decides. No seat refresh and no re-signoff. The turn is held for that CI run. Set it only when the repo's CI fails on a stale generated file on every head it checks |
-| `AOS_MERGE_ASIS_CI`, `AOS_MERGE_RISK_PATHS`, `AOS_MERGE_NOCI_PATHS` | optional: `yes` = `pr-merge-land.sh` merges as is only on a green CI run at the signoff head (the review owner adds `ci-signoff` at signoff), with no file the base gained since among the PR's files or the risk globs; else it brings the PR forward. A PR whose every file matches a no-CI glob (no `/` = root-level only) merges as is with no run and no label. Absent: neither check |
+| `AOS_REVIEW_FINDINGS_ONLY` | Space-separated review classes in committed `pr-skills.env`. Example: `AOS_REVIEW_FINDINGS_ONLY="security performance"`. Choose from `reports`, `docs`, `standard`, `performance`, `security`. Map trusted-code reviews to `security` at classification. Readers in listed classes return suggested lines. Else edits still need explicit permission. |
+| `AOS_MERGE_CI_START` | Default `auto`. Set `manual` if only humans may start CI. Agents must not add the CI label. Preflight and landing stop before any bring-forward, including forced updates and resumes. Have a human update and rerun CI if necessary, then review the new head. |
+| `AOS_MERGE_ASIS_CI`, `AOS_MERGE_RISK_PATHS`, `AOS_MERGE_NOCI_PATHS` | For one exception that repo policy allows and a human explicitly approves for this PR, a nonempty caller value (`yes` or `no`) overrides the file for `AOS_MERGE_ASIS_CI` only. Step 1b shows its source. With `yes`, `pr-merge-land.sh` merges as is only on a green CI run at the signoff head (human-started CI is also valid), with no file the base gained since among the PR's files or the risk globs; else it brings the PR forward. A PR whose every file matches a no-CI glob (no `/` = root-level only) merges as is with no run and no label. Absent: neither check |
 | `AOS_WORKTREE_ROOT` | where every worktree lives, relative to the primary checkout |
 | `AOS_WORKTREE_HOOK` | optional: shell command preparing a new tree ("Set up T3 worktrees") |
 | `AOS_PRIMARY_LINK_CHECK` | optional: a command that finds the primary's `node_modules` links into a worktree. `primary-dirty.sh` runs it with `bash -c` in the primary, with `AOS_PRIMARY` set. Exit 0: none. Exit 1: found; stdout line 1 is the count, line 2 the fix. Then the sweep prints `PRIMARY\|NODE_MODULES\|<n> link(s) into a worktree\|fix=<text>`. Another exit: `PRIMARY\|ERROR`. Empty: no check |
@@ -337,7 +339,7 @@ primary checkout's file. List values split on spaces: check and label names must
 
 ## Set up CI and labels
 
-1. CI starts its checks on the `ci-signoff` label. Branch protection must not require them.
+1. Unless CI is manual, the `ci-signoff` label starts checks. Branch protection must not require them.
 2. CI names each suite step with `AOS_SUITE_STEP_PREFIX`.
 3. Create labels `ready`, `held`, `design-wanted`, `active-board`, `ci-signoff`, `lane:<x>` per lane, and those
    `.aos-pr-skills/config/pr-skills.env` names.

@@ -243,3 +243,13 @@ def test_ci_mode_handover_clears_the_no_ci_route(land, tmp_path, monkeypatch):
     assert proc.returncode == 0 and _result(out).startswith("RESULT: LANDED"), out
     assert [c for c in calls if c.startswith("gh pr edit")], "the CI run happened"
     assert "with no CI run" not in _result(out), out
+
+
+def test_manual_ci_stops_generated_fallback_even_with_asis_override(land, tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch, AOS_GENERATED_CI="yes", AOS_MERGE_CI_START="manual")
+    for flags in (("--preflight",), ()):
+        proc, out, calls, _ = land(*flags, as_is=True, status=AS_IS, files=GEN_FILES,
+                                   compare="diverged", main_delta=OTHER_GEN,
+                                   guard_env={"AOS_MERGE_ASIS_CI":"no"})
+        assert proc.returncode == 1 and "route=blocked" in out, out
+        assert not any(c.startswith(WRITES) for c in calls)

@@ -406,6 +406,8 @@ def land(tmp_path):
         # Parallel cases must never share a landing lock or inherit a live lease.
         env["AOS_DIR"] = str(tmp_path)
         env.pop("AOS_LANDING_GENERATION", None)
+        env.pop("AOS_MERGE_ASIS_CI", None)
+        env.pop("AOS_MERGE_CI_START", None)
         env.update(guard_env or {})
         if shutil.which("gh", path=env["PATH"]) != str(bindir / "gh"):
             raise ValueError("landing fixture requires the fake gh")
