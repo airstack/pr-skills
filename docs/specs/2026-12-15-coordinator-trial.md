@@ -1,6 +1,6 @@
 # Can a smaller model coordinate a lane?
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #229 (trial), #174 (baseline), #176 (rulings), #177 (deterministic actions), #178 (inefficiency reports), #199 (harness).
 
