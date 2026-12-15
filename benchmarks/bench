@@ -43,8 +43,9 @@ def main():
     if args.command == "probe-tools":
         from tool_probe import probe
 
-        print(json.dumps(probe(), indent=2))
-        return 0
+        result, code = probe()
+        print(json.dumps(result, indent=2))
+        return code
     if args.command == "choices":
         import approval
         import time
