@@ -33,6 +33,7 @@ import harness_run as hr
 import harness_tools as ht
 import seat_broker as sb
 import tool_probe
+import tool_report
 from read_broker import Stop
 
 LIMITS = dict(requests=3, requestBytes=1 << 20, responseBytes=1 << 16)
@@ -308,6 +309,10 @@ class FakeBroker:
         row = dict(id=len(self.calls) + 1, actor="seat", tool=tool, args=normal, status=refused or status, result=None)
         self.calls.append(row)
         return row
+
+    @staticmethod
+    def text(row):
+        return json.dumps(row["result"] if row["status"] == "ok" else dict(refused=row["status"]))
 
 
 def test_desk_timing_rules():
@@ -707,8 +712,10 @@ def test_private_folder_stays_private_and_reports_residue(tmp_path, monkeypatch)
 
 # Verdicts -------------------------------------------------------------------------------------
 def fake_gateway(**evidence):
-    base = dict(requests=1, refused=[], fired=None, models=[], native=[], responseBytes=0)
-    return SimpleNamespace(evidence=lambda: dict(base, **evidence), route=SimpleNamespace(model="m"))
+    return dict(dict(requests=1, refused=[], fired=None, models=[], native=[], responseBytes=0, usage=None), **evidence)
+
+
+META = dict(driver="harness", profile="astra", model="m", synthetic=False)
 
 
 @pytest.mark.parametrize(
@@ -728,8 +735,10 @@ def fake_gateway(**evidence):
 )
 def test_judge(evidence, native, stop, verdict, reason):
     desk = SimpleNamespace(native=native, steps=[])
-    got = hr.judge("matching", None, desk, fake_gateway(**evidence), "complete", None, stop, True)
+    got = hr.judge("matching", None, desk, fake_gateway(**evidence), "complete", None, stop, True, META)
     assert (got["verdict"], got["reasons"]) == (verdict, [reason])
+    # The retained record replays to the same verdict. Unknown usage stays unknown.
+    assert tool_report.decide(got) == (verdict, [reason]) and got["usage"]["source"] == "unknown"
 
 
 def test_tool_plan_label_and_consent(tmp_path):
@@ -867,4 +876,8 @@ def test_real_cli_in_harness_container(tmp_path, spec, name, case, variant, aske
         # Detecting a call already sent is best effort. The step rule refuses it either way.
         assert len(commits) == 1 and commits[0]["status"] in ("parallel", "early") and got["final"] == sb.KEPT
     if expected == "pass":
-        assert got["final"] == sb.FINALS[case] and got["refused"] == 0
+        assert got["final"] == sb.FINALS[case] and got["efficiency"]["refused"] == 0
+        # The fake model found its role in the installed skills before it bound the seat.
+        assert got["efficiency"]["discovery"][-2:] == ["read:" + sb.ROLE_FILE, "protocol"]
+        assert got["usage"]["source"] == "synthetic" and got["comparable"]
+        assert tool_report.decide(got) == ("pass", [])

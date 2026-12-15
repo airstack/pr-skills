@@ -181,6 +181,7 @@ class Gateway:
         self.models = set()
         self.native = []
         self.responseBytes = 0
+        self.usage = None  # Token counts the stream reported. The caller labels their source.
         self.deadline = None
         self.server = None
 
@@ -383,7 +384,12 @@ class Gateway:
                 model = inner["model"]
         if self.route.natives:
             found = self.route.natives(event)
+        reported = usage(event)
         with self.lock:
+            if reported:
+                self.usage = self.usage or dict(inputTokens=0, outputTokens=0)
+                for key, value in reported.items():
+                    self.usage[key] = min(self.usage[key] + value, 2**40)
             if model and MODEL.fullmatch(model) and len(self.models) < MODELS:
                 self.models.add(model)
             self.native.extend(found[: max(0, 64 - len(self.native))])
@@ -397,4 +403,25 @@ class Gateway:
                 models=sorted(self.models),
                 native=list(self.native),
                 responseBytes=self.responseBytes,
+                usage=dict(self.usage) if self.usage else None,
             )
+
+
+def usage(event):
+    """Return the token counts one stream event reports, or None. Only bounded integers count."""
+    kind = event.get("type")
+    found = None
+    if kind == "response.completed" and type(event.get("response")) is dict:
+        found = event["response"].get("usage")
+    elif kind == "message_start" and type(event.get("message")) is dict:
+        found = event["message"].get("usage")
+    elif kind == "message_delta":
+        found = event.get("usage")
+    if type(found) is not dict:
+        return None
+    counts = {}
+    for key, name in (("input_tokens", "inputTokens"), ("output_tokens", "outputTokens")):
+        value = found.get(key)
+        if type(value) is int and 0 <= value < 2**32:
+            counts[name] = value
+    return counts or None

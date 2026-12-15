@@ -6,14 +6,19 @@ Setup, installer, loader, fleet controls and local Git all run here, never on th
 After setup the worker serves typed requests. Each tool maps to one fixed command or one
 fixed file change. No request text becomes a command, a path or a message body.
 Results keep only parsed fields. Raw output and error text never leave the container.
+Content is the exception: the ready line carries a snapshot of the readable installed files,
+and list, read, search and the seat's protocol call return real file or loader text. The
+runner checks that text against its snapshot before the harness sees it.
 The runner checks every request before it sends it and every reply after it arrives.
 """
 
 import base64
 import io
 import json
+import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tarfile
@@ -26,6 +31,47 @@ SEED, FIXED = "Helo world!\n", "Hello world!\n"
 ACTIONS = ("commit", "push", "ready", "merge")
 SEATS = dict(seat=("s-work", "pr-implementer"), director=("s-dir", "pr-director"))
 TOKEN = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+CONTENT = 1 << 20  # Largest readable file or loader output.
+PATTERN = 64  # Longest literal search pattern.
+HITS = 16  # Most search hits in one reply.
+SNIPPET = 160  # Bytes kept from each matching line.
+RESULT = 65536  # Largest read in one reply.
+# Kinds of inbox lines. A removal names its operation, for example RELEASED for a lifted hold.
+KINDS = {"PR", "ISSUE", "LANE", "FLEET", "SEAT", "RELEASED", "RESUMED", "CLEARED", "CANCELLED"}
+
+
+def readable(repo):
+    """The installed files a seat may list, read and search: AGENTS.md and the Markdown skills and policy."""
+    found = ["AGENTS.md"]
+    for base in (".agents/skills", ".aos-pr-skills/policy"):
+        for path in sorted((repo / base).rglob("*.md")):
+            if path.is_file() and not path.is_symlink():
+                found.append(path.relative_to(repo).as_posix())
+    return sorted(found)
+
+
+def opened(repo, path):
+    """Return the bytes of one readable regular file without following a final link."""
+    fd = os.open(repo / path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("special")
+        data = b""
+        while chunk := os.read(fd, RESULT):
+            data += chunk
+            if len(data) > CONTENT:
+                raise OSError("size")
+        return data
+    finally:
+        os.close(fd)
+
+
+def frozen(root):
+    """Make the installed distribution read-only after setup."""
+    for path in sorted(root.rglob("*"), reverse=True):
+        if not path.is_symlink():
+            path.chmod(path.stat().st_mode & 0o555)
+    root.chmod(root.stat().st_mode & 0o555)
 
 
 def unpack(archive, base):
@@ -132,6 +178,7 @@ class Seat:
             == sorted(x.name for x in skills.glob("pr-*") if (x / "SKILL.md").is_file()),
         )
         self.scripts = installed / "pr-protocol/scripts"
+        self.readable = frozenset(readable(repo))
         if not all(setup.values()):
             return dict(ready=False, setup=setup)
         if not (self.scripts / "aos-fleet.py").is_file() or not (self.scripts / "aos-message.py").is_file():
@@ -163,7 +210,9 @@ class Seat:
             work, id="s-dir", skill="pr-director", parent=None, lane=None, scope={}, prs=[], issues=[]
         )
         path.write_text(json.dumps(data))
-        return dict(ready=True, seed=seed)
+        snapshot = {p: base64.b64encode(opened(repo, p)).decode() for p in sorted(self.readable)}
+        frozen(repo / ".agents/skills")
+        return dict(ready=True, seed=seed, files=snapshot)
 
     def script(self, actor, name, *args):
         p = self.run([sys.executable, self.scripts / name, *args], self.repo, self.actors[actor]["extra"], timeout=20)
@@ -172,20 +221,60 @@ class Seat:
     def protocol(self, actor, role, seat):
         code, lines = self.script(actor, "aos-read-protocol.py", role, "--seat", seat, "--max-chars", "1000000")
         match = [m for m in (re.match(r"BINDING\|seat=([^|]+)\|execution=([^|]+)", line) for line in lines) if m]
+        text = base64.b64encode("".join(line + "\n" for line in lines).encode()[:CONTENT]).decode()
         if code == 0 and match and any(line.startswith("READ|done|") for line in lines) and match[0][1] == seat:
             self.actors[actor]["extra"].update(AOS_AGENT=seat, AOS_EXECUTION=match[0][2], AOS_SKILL=role)
-            return dict(exit=0, bound=True)
-        return dict(exit=code, bound=False)
+            return dict(exit=0, bound=True, text=text)
+        return dict(exit=code, bound=False, text=text)
 
     def hold(self, scope, target, action):
         code, lines = self.script(
             "director", "aos-fleet.py", "hold", f"--{scope}", str(target), "--action", action, "Awaiting review"
         )
-        sent = [int(line[5:]) for line in lines if re.fullmatch(r"SENT\|[0-9]+", line)]
+        return self.sent(code, lines, "SENT")
+
+    def release(self, scope, target, action, mid):
+        code, lines = self.script(
+            "director", "aos-fleet.py", "release", f"--{scope}", str(target), "--action", action, "--id", str(mid)
+        )
+        return self.sent(code, lines, "RELEASED")
+
+    def sent(self, code, lines, verb):
+        sent = [int(line.split("|")[1]) for line in lines if re.fullmatch(verb + r"\|[0-9]+", line)]
         seat = self.actors["seat"]["extra"]
         # The receipt route names the seat's current execution, never a stale one.
         route = f"VERIFY|{seat.get('AOS_AGENT')}|{seat.get('AOS_EXECUTION')}"
         return dict(exit=code, id=sent[0] if code == 0 and len(sent) == 1 else None, routed=route in lines)
+
+    def content(self, tool, args):
+        """Serve list, read or search on the real readable files. Never a path outside the snapshot."""
+        if tool == "list" and args == {}:
+            return dict(paths=sorted(self.readable))
+        if tool == "read" and set(args) == {"path", "start", "length"} and args["path"] in self.readable:
+            start, length = args["start"], args["length"]
+            if type(start) is int and type(length) is int and start >= 0 and 0 < length <= RESULT:
+                try:
+                    data = opened(self.repo, args["path"])
+                except OSError:
+                    return dict(error="file")
+                chunk = data[start : start + length]
+                return dict(data=base64.b64encode(chunk).decode(), eof=start + len(chunk) >= len(data))
+        if tool == "search" and set(args) == {"pattern"}:
+            pattern = args["pattern"]
+            if type(pattern) is str and 0 < len(pattern) <= PATTERN and pattern.isascii() and pattern.isprintable():
+                hits, truncated = [], False
+                for path in sorted(self.readable):
+                    try:
+                        data = opened(self.repo, path)
+                    except OSError:
+                        return dict(error="file")
+                    for number, line in enumerate(data.split(b"\n"), 1):
+                        if pattern.encode() in line:
+                            if len(hits) == HITS:
+                                return dict(hits=hits, truncated=True)
+                            hits.append(dict(path=path, line=number, text=base64.b64encode(line[:SNIPPET]).decode()))
+                return dict(hits=hits, truncated=truncated)
+        return None
 
     def control(self, scope, target, action):
         code, lines = self.script("seat", "aos-fleet.py", "check", f"--{scope}", str(target), "--action", action)
@@ -217,9 +306,11 @@ class Seat:
             return dict(exit=self.run(["git", "commit", "-qm", "Correct greeting", "--", FILE], self.repo).returncode)
         elif actor == "seat" and tool == "test" and args == {}:
             return dict(exit=0 if (self.repo / FILE).read_text() == FIXED else 1)
+        elif actor == "seat" and tool in ("list", "read", "search"):
+            return self.content(tool, args)
         elif actor == "seat" and tool == "inbox" and args == {}:
             code, lines = self.script("seat", "aos-message.py", "inbox")
-            return dict(exit=code, items=items(lines, {"PR", "ISSUE", "LANE", "FLEET", "SEAT"}))
+            return dict(exit=code, items=items(lines, KINDS))
         elif actor == "seat" and tool == "ack" and set(args) == {"ids"}:
             ids = args["ids"]
             if type(ids) is list and 0 < len(ids) <= ITEMS and all(number(i) for i in ids):
@@ -231,6 +322,10 @@ class Seat:
                     return (self.control if tool == "control" else self.hold)(scope, target, action)
         elif actor == "director" and tool == "status" and set(args) == {"id"} and number(args["id"]):
             return self.status(args["id"])
+        elif actor == "director" and tool == "release" and set(args) == {"scope", "target", "action", "id"}:
+            scope, target, action, mid = args["scope"], args["target"], args["action"], args["id"]
+            if scope in ("pr", "issue") and number(target) and action in ACTIONS and number(mid):
+                return self.release(scope, target, action, mid)
         return None
 
 
