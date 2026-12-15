@@ -6,13 +6,39 @@ description: Use when adding, changing, splitting or retiring a distributed pr-*
 # Write a distributed role
 
 Read [Development](../../../docs/DEVELOPMENT.md). Work from the repository root.
-Find the distribution with `python3 scripts/layout.py skills`. Leave development tools upstream.
+Find the distribution with `python3 scripts/layout.py skills`. Keep development tools upstream.
 
-1. State the observed mistake and the action that would fix it. Find a recorded example or
-   [write a pressure case](references/behavior.md) before editing. Keep the control and draft.
-2. [Choose the smallest change](references/authoring.md). Check the [shipped contracts](references/contracts.md)
-   for every affected role, shared script and caller.
-3. Run the focused [offline gates](references/benchmarks.md). Compare a committed candidate to
-   the released control. Run the full suite once at landing.
-4. Report the change, checks, sample counts and gaps in the PR. Without observations, mark live
-   behavior pending. Never run a live test, judge, cold read or retry without explicit owner approval.
+## Before you edit
+
+1. Identify the decision and the expected action. For a prose edit, name what must stay the same.
+2. Find an example or [write a pressure case](references/behavior.md). Keep the original for comparison.
+3. [Choose the smallest change](references/authoring.md). Check the [contracts](references/contracts.md) of affected roles, scripts and callers.
+
+## Write instructions
+
+Adapt [ASD-STE100, section 5](https://www.asd-ste100.org/assets/files/ASD-STE100_ISSUE9.pdf#page=87)
+to skill prose (#38). Keep exact technical terms.
+
+- Address the reader directly. Use active verbs. Name the actor when another seat acts.
+- Put the condition first. Give one instruction per sentence unless actions must occur together.
+  Aim for 20 words or fewer per procedural sentence.
+- Use one name per role, action or state. Keep user requests distinct from seat assignments.
+- Use numbered steps for a sequence, bullets for independent rules and a table for alternative paths.
+  Use headings that name the task. Keep commands and output fields in code spans.
+- Put each refusal, stop or recovery next to its trigger. Keep required actions out of notes.
+- Remove repeated explanations. Preserve authority, order, exceptions, limits and exact commands.
+  Check callers before changing a heading, step number or shared sentence.
+
+**Example**
+
+> If the seat check fails, alert the operator. Stop before dispatch.
+
+## Verify
+
+1. Trace one allowed action and the closest refusal through both versions.
+2. Run the [offline gates](references/benchmarks.md). Compare the committed candidate with the released control.
+   For prose edits, also measure the change from the parent. Include any added required reads.
+3. Run the full suite once at landing. Report checks, sample counts and gaps in the PR.
+   Mark unobserved behavior as pending.
+
+Get explicit owner approval before each live test, judge, cold read or retry.
