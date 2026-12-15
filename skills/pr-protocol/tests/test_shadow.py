@@ -98,11 +98,12 @@ def test_confirmed_merge(tmp_path, land):
 )
 def test_reader(tmp_path, body, rc):
     e = env(tmp_path)
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     tool = tmp_path / "probe"
-    tool.write_text("#!/bin/sh\ncat data\n")
+    tool.write_text('#!/bin/sh\n[ "$1 $2" = "--config $PWD/.aos-pr-skills/config/pr-telemetry.json" ] || exit 9\ncat data\n')
     tool.chmod(0o700)
     (tmp_path / "data").write_text(body)
-    e.update(AOS_TELEMETRY_BIN=str(tool), AOS_TELEMETRY_CONFIG=str(tmp_path / "cfg"))
+    e.update(AOS_TELEMETRY_BIN=str(tool))
 
     def read():
         return subprocess.run(
@@ -141,6 +142,7 @@ def test_reader_timeout(tmp_path):
     tool = tmp_path / "sleep"
     tool.write_text("#!/bin/sh\nexec /bin/sleep 30\n")
     tool.chmod(0o700)
-    e.update(AOS_TELEMETRY_BIN=str(tool), AOS_TELEMETRY_CONFIG=str(tmp_path / "cfg"))
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    e.update(AOS_TELEMETRY_BIN=str(tool))
     r = subprocess.run([sys.executable, S / "aos_telemetry.py", "health"], cwd=tmp_path, env=e, timeout=8)
     assert r.returncode == 2

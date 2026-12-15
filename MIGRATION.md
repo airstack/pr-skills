@@ -5,6 +5,14 @@ line is `auto:` (a migration or the update tool does it) or `manual:` (the repo 
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
 ## v0.7.0
+- manual: move `AOS_TELEMETRY` from launcher exports into `pr-skills.env` or `pr-skills.local.env` as
+  `AOS_TELEMETRY="shadow"` (#197).
+- manual: move `AOS_DIR`, `AOS_MACHINE_ALIAS`, `AOS_FLEET_ID` and `AOS_REPOSITORY` from launcher exports into
+  `pr-skills.local.env` on the primary machine. `AOS_MACHINE_ALIAS` must equal the fleet's primary alias (#197).
+- manual: move `AOS_TELEMETRY_BIN` into `pr-skills.local.env` if `pr-telemetry` is not on `PATH` (#197).
+- manual: delete the `AOS_TELEMETRY_CONFIG` and `AOS_TELEMETRY_API` exports (#197).
+- manual: after pr-telemetry supports registration, run `pr-telemetry init --repo <root>`, commit
+  `pr-telemetry.json`, then run `aos_telemetry.py register` and fix every warning (#197).
 - manual: include `--pr` on PR assignments and repeat `--issue` for all known linked issues (#189).
 - manual: stop writers, update all participating checkouts together and rebrief seats. Check old queues,
   legacy pauses, receivers and open holds. Try one lane first. Old clients ignore protected controls (#189).

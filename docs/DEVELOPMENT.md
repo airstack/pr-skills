@@ -95,6 +95,10 @@ Read [pr-skills.json](../pr-skills.json) for the distribution and migration root
 - [Migrations](../migrations/README.md) and their tests stay upstream. Keep each transition contained.
 - Do not run `pr-work-on-issue`, the board or `pr-merge-land.sh` against this repo. Use disposable
   consumer fixtures for fleet behavior.
+- External consumers call only adapter scripts. An adapter is one file with an `--api N` flag and fixture
+  tests. Adapters are the only pr-skills files with a stability promise. Core scripts can change freely.
+  `scripts/pr-telemetry-fleet.py` serves pr-telemetry; its expected output is in
+  `tests/fixtures/telemetry-fleet/v1/`. `aos_telemetry.py` is the only file that calls pr-telemetry (#197).
 - Decide script outcomes by exit code. Zero continues, 1 means STOP or refusal, 2 means INSTRUMENT
   (a broken read). Never branch on output prose. Update every current caller and reference when
   changing a flag or output line. Search the distribution for the old contract.

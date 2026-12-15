@@ -625,8 +625,9 @@ token in the skills has a row, that every row has a token, and that every row's 
 
 ## Shadow telemetry (#104, #164, #165)
 
-This opt-in needs no hook. Leave it unset for normal operation. Export `AOS_TELEMETRY=shadow` in the
-launcher environment of each participating seat. Each checkout must use the same local fleet authority.
+This opt-in needs no hook. Leave it unset for normal operation. Set `AOS_TELEMETRY="shadow"` in
+`pr-skills.env`, or in `pr-skills.local.env` for one machine. Empty or `off` is off. Any other value is off and
+warns (#197). Each checkout must use the same local fleet authority.
 Keep the state directory private. The scripts append starts, ends, verified tags and confirmed merges
 to `events.sqlite` beside the fleet snapshot. They do not start a collector or change a board cursor.
 A write failure can lose an observation. Check stderr. Never repeat a successful Git or forge action.
@@ -637,10 +638,20 @@ public addition is the `AOS-Seat-Session` trailer. To retry evidence on the same
 `record PR FULL_SHA`. For a separate merge path, the landing seat can run `confirm PR METHOD` with
 `merge`, `squash` or `rebase`. Supply the method actually used. The script verifies the forge result.
 
-For reports, export absolute operator-owned paths in `AOS_TELEMETRY_BIN` and `AOS_TELEMETRY_CONFIG`.
-Set `AOS_TELEMETRY_API=1`. Use a private companion config and a separate cache. Set `fleet.snapshot`
-and `fleet.events` to the snapshot and outbox. Start collection separately. After setup and each
-upgrade, run `python3 scripts/aos_telemetry.py capabilities` and then `health`. Use the same command
+pr-telemetry collects from the primary machine. It reads this repository through the fleet adapter
+`scripts/pr-telemetry-fleet.py` and its own config, `.aos-pr-skills/config/pr-telemetry.json` (#197).
+pr-telemetry owns that file. Collection reads settings from the files only, so keep `AOS_TELEMETRY`,
+`AOS_DIR`, `AOS_MACHINE_ALIAS`, `AOS_FLEET_ID` and `AOS_REPOSITORY` in the settings files of the primary
+checkout, not in exports. `AOS_MACHINE_ALIAS` must equal the fleet's primary alias.
+
+1. Install pr-telemetry on the primary machine. If it is not on `PATH`, set `AOS_TELEMETRY_BIN` to its
+   absolute path in `pr-skills.local.env`.
+2. Run `pr-telemetry init --repo <primary checkout>` once. Commit `pr-telemetry.json`.
+3. Run `python3 scripts/aos_telemetry.py register`. Fix every `TELEMETRY|warn|` line it prints.
+   `aos-skills-update.py run` and `aos_seats.py init` repeat the registration, best effort.
+
+For reports, run `python3 scripts/aos_telemetry.py capabilities` and then `health`. Use the same command
 with `usage`, `coverage`, `activity`, `execution`, `seat` or `lineage` and API 1 query arguments.
 Exit 1 means disabled. Exit 2 means unavailable. Read coverage on a partial result. Never use missing
-usage as zero. To stop, unset the exports and stop the companion schedule. Keep the outbox for replay.
+usage as zero. To stop, set `AOS_TELEMETRY="off"` and run `pr-telemetry unregister`. Keep the outbox for
+replay.
