@@ -38,7 +38,8 @@ and `--replace` with the current ID. Only action checks can combine PR and issue
 | `--pr N`, `--issue N` | Seats with that assignment or tracked reference |
 | `--seat ID` | One assignment |
 
-On read take the union of matching slots for the recipient, once per message. No implicit worktree audience. PR and issue numbers are distinct.
+On read take the union of matching slots for the recipient, once per message. No implicit
+worktree audience. PR and issue numbers are distinct.
 Lane-wide supervision checks only fleet, lane and the supervising seat. A PR pause must not stop
 the lane monitor. At assignment check the launcher, the proposed child lane and the child work
 targets. At resume check the recipient and the intended work again.
@@ -48,7 +49,8 @@ Pass the complete known issue set with repeated `--issue` alongside `--pr` at ch
 from the merge helper's verified closing links. Use the issue in the assignment where known.
 When no narrower mapping is available include every tracked issue. A missing target pair checks
 all tracked work. Do not guess by number or claim narrower coverage on ambiguous links. A seat
-handling several PRs can still act on another explicit target. Never infer permission from absence of a message.
+handling several PRs can still act on another explicit target. Never infer permission from
+absence of a message.
 
 An active director administers this fleet. A coordinator administers its own lane (only in board
 mode), its subtree and work assigned to it or its descendants. A standalone root administers its
@@ -137,14 +139,16 @@ verify routing, reconcile legacy state and live pause IDs, then wake continuing 
 Allow read, ack, handoff, status, control recovery and safe stop while paused. No new work under a
 matching pause. Keep controls visible even after acknowledgement at each recovery.
 
-Check pause before dispatch, at monitor entry and on each poll. Check pause and matching hold at
-the last practical boundary in the existing opt-in `aos_events.py commit PR -m MESSAGE` (before
-`git commit`) and `pr-merge-land.sh` (after final verification, before `gh pr merge`). Keep telemetry
-optional. Outside those helpers require a seat to run `aos-fleet.py check` just before each raw
-commit, push, ready or merge and once before each uninterrupted batch of edits. Recheck after a
-new instruction or wait. Preserve unmanaged behavior. A
-refusal stops that action and reports the blocking ID. Broken authority is an instrument error,
-never permission. The check linearizes at the locked read. A command past that point is in flight.
+Check pause before dispatch, at monitor entry and on each poll. In the existing opt-in
+`aos_events.py commit PR -m MESSAGE`, check pause and commit hold after validation directly
+before `git commit`. In `pr-merge-land.sh` check pause and both commit and push holds before
+**each** `gh pr update-branch` attempt, including retries. Read the linked issues before this
+write. After final verification check pause and merge hold again just before `gh pr merge`.
+Keep telemetry optional. Outside those helpers require a seat to run `aos-fleet.py check` just
+before each raw commit, push, ready or merge and once before each uninterrupted batch of edits.
+Recheck after a new instruction or wait. Preserve unmanaged behavior. A refusal stops that action
+and reports the blocking ID. Broken authority is an instrument error, never permission. The check
+linearizes at the locked read. A command past that point is in flight.
 Do not hold a fleet lock across Git, a hook or a network call. This release does not intercept raw
 commands or guarantee recall. Positive approvals still require the existing head, tree and owner
 checks. A later grant protocol can enforce atomic local authorization separately.
@@ -167,6 +171,7 @@ Keep the usual single run-end notice. Original data stays in fleet state. Never 
 thread or environment identifier on the board.
 
 On supported Claude hook events allow a bounded read-only pending hint from a local cache.
+The inbox library refreshes the cache after committed changes. A missing cache means no hint.
 No process launch, fleet module import or authority lock in the hint path. Do not replace the wake
 path based on configuration or a previous hook firing. No hook acknowledges or continues a turn.
 Codex lifecycle hooks retain recovery. Defer active hook negotiation, automatic background delivery
@@ -198,4 +203,5 @@ issue mapping, equal PR and issue numbers, cross-lane replacement refusal, late 
 continuation, new assignment, paused recovery, authority loss,
 multiline text, quiet empty reads, observer purity, bounded paging and unauthorized changes.
 Verify real loader and monitor paths, final commit and merge checks with fake dependencies,
+refusal before update-branch and its retry for pause, commit hold and push hold,
 compaction ordering, optional hooks and the distribution budgets. Report live coverage separately.
