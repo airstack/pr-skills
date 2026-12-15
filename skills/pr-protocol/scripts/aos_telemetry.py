@@ -128,22 +128,24 @@ def warn(*parts):
 
 
 def path_problem(adapter):
-    """(path, "owner" or "mode") for the first path pr-telemetry's adapter check rejects, else None (#212).
+    """Return the first rejected path and reason, or None only after a successful check (#212).
 
     Mirrors pr-telemetry launcher.check: the resolved file, its directory and every *.py beside it must be owned by
     this user and not writable by group or others. A missing or irregular file is not explained here."""
     try:
         target = Path(adapter).resolve(strict=True)
-        if not stat.S_ISREG(target.stat().st_mode):
-            return None
+        if target != adapter or not stat.S_ISREG(target.stat().st_mode):
+            return None, "unknown"
         for path in (target, target.parent, *sorted(target.parent.glob("*.py"))):
-            info = path.stat()
+            info = path.lstat()
+            if stat.S_ISLNK(info.st_mode):
+                return None, "unknown"
             if info.st_uid != os.getuid():
                 return path, "owner"
             if info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
                 return path, "mode"
-    except (OSError, RuntimeError):
-        return None
+    except (OSError, RuntimeError, ValueError):
+        return None, "unknown"
     return None
 
 
@@ -151,7 +153,7 @@ def configured_adapter(conf):
     """The adapter pr-telemetry would check for this config, or None when it cannot be known safely."""
     value = None
     for path in (conf, conf.with_name(LOCAL_CONFIG)):
-        if path.is_symlink():
+        if path.is_symlink() or (path.exists() and not path.is_file()):
             return None
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -174,7 +176,7 @@ def explain_adapter(conf):
     """Name the path and reason behind adapter_path_invalid. Never runs or changes the adapter."""
     adapter = configured_adapter(conf)
     found = path_problem(adapter) if adapter else None
-    if found:
+    if found and found[0] is not None:
         path, reason = found
         try:
             rel = path.relative_to(conf.parents[2].resolve()).as_posix()

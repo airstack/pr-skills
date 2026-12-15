@@ -666,8 +666,8 @@ To repair:
 1. Read the owner and mode: `stat -c '%U %a %n' <path>`. For a directory, also check its `*.py` files.
 2. For `owner`, stop. Do not change the owner. Ask the machine owner. Run telemetry as the user who owns
    the checkout.
-3. For `mode`, compare the file with the installed release, for example with `git status`. Do not repair a
-   file you do not trust.
+3. For `mode`, verify the affected files against the trusted release. Stop on a symbolic link or an
+   unexpected file. Check every path before applying a wildcard.
 4. Remove group and other write access from that path only, for example `chmod go-w <path>`.
    For the default adapter, `chmod go-w <dir> <dir>/*.py` covers the whole check. `<dir>` is the
    `scripts/` directory in this skill directory. Do not change the umask or other machine settings.

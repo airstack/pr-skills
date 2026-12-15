@@ -565,6 +565,18 @@ def test_register_names_the_adapter_path_that_fails(repo, tmp_path, reply, tool_
     assert (repo / target).stat().st_mode & 0o777 == mode  # no automatic repair
 
 
+def test_preflight_skips_unverifiable_adapter(repo, tmp_path):
+    with_config(repo)
+    marker = tmp_path / "unexpected-run"
+    adapter = repo / ADAPTER_DIR / "pr-telemetry-fleet.py"
+    adapter.write_text(f"open({str(marker)!r}, 'w').close()\n")
+    (adapter.parent / "broken.py").symlink_to("missing")
+    tool = fake_bin(tmp_path, json.dumps(dict(api_version=1, status="refused", reason="adapter_path_invalid")), 1)
+    rc, _, err = telemetry(repo, "register", AOS_TELEMETRY_BIN=str(tool))
+    assert rc == 1 and err.splitlines()[-1] == "TELEMETRY|detail|adapter_path_invalid|unknown|"
+    assert not marker.exists()
+
+
 def test_register_explains_the_locally_configured_adapter(repo, tmp_path):
     conf = with_config(repo)
     other = repo / "tools"
