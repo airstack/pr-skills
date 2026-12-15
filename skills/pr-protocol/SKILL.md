@@ -12,23 +12,18 @@ disable-model-invocation: true
 
 Contents: Operations · The channel · Roles · Repo docs · The primary checkout · Seat briefs · Script lines ·
 Compaction · The PR plan · Signatures · Posting a tag · Actions · Rules that stop a merge · Labels · Handoff ·
-Deviation · Formatting. Your required reads come from `scripts/aos-read-protocol.py <your role skill>`: it prints
-the sections of this file and the references your role needs, then your runbook (#145).
+Deviation · Formatting. Load your reads and runbook with `scripts/aos-read-protocol.py <your role skill>` (#145).
 
 ## Operations
 
-`OP|<name>` is an operation. Do it exactly as the runbook section `## OP|<name>` says. It is never a skill, command
-or tool with a similar name. In a Markdown table it is written `OP\|<name>`; it is the same operation. If the
-section says `UNSUPPORTED`, do the fallback the skill names next to the operation. If your runbook has no such
-section, read the runbook again (check for `RUNBOOK|end`). If the section is still missing, stop and say so.
-
-The loader's first line, `RUNTIME|harness=<h>|t3=yes|no`, names the harness and whether T3 Code runs this session
-(`t3=yes`). Your runbook holds only your role's operations, for this runtime (#89).
+Follow the runbook section `## OP|<name>` for each operation (table spelling `OP\|<name>`).
+Never substitute a similar tool. For `UNSUPPORTED`, use the skill's fallback. For a missing section,
+reread through `RUNBOOK|end`. If still missing, stop and report it.
+`RUNTIME|harness=<h>|t3=yes|no` selects the runbook for your role and runtime (#89).
 
 ## The channel
 
-The forge (PR comments, labels, commits, the active board) is the record. A peer message only wakes or steers a
-seat: post the act it announces on the forge too. Seats may share one forge account: the canonical seat ID identifies the owner.
+The forge records public acts. Post each required act there. The canonical seat ID identifies its owner.
 
 ## Roles
 
@@ -73,8 +68,7 @@ list | head -1`). Every seat reads the skills, the scripts and `<state>/` there.
    its `PRIMARY|DIRTY|` line before the PR lines. `matches=origin/main` means the files are already on main. With
    `AOS_PRIMARY_LINK_CHECK` set (#62), a `PRIMARY|NODE_MODULES|` line says the primary's `node_modules` links point
    into a worktree, which `git status` does not show; the links break when that tree goes. Its `fix=` names the repair.
-4. On either line, tell the director once (or the owner, with no director). Never clean it yourself: a file can be
-   another seat's work.
+4. Report either line once to the director or owner. Never clean up another seat’s work.
 5. With T3's auto-pull on (`defaultAutoPull`), T3 runs `git pull --ff-only` there when the tree is clean, on the
    default branch and behind its upstream: after each merge. A pull can fail after it writes the files and before it
    moves `HEAD`: the files then show as uncommitted (`matches=origin/main`), T3 stops its pulls, and seats read old
@@ -101,6 +95,12 @@ Without a role skill, name the first policy doc on line one ({{AOS_DOC_TESTING}}
   `aos_seats.py show --execution <id>`. After the final report run `aos_seats.py end --seat <id>` when retiring.
 - On any wake verify `aos_seats.py whoami --seat <id>` with your execution. If refused, stop owned tasks,
   alert the owner directly and do not rearm. Keep native runtime IDs out of public comments (#166).
+- **Bound seats** (#189). On wake, handoff and before protected work read `aos-message.py inbox`.
+  Follow MORE, ack accepted IDs with `aos-message.py ack ID …`. Ignore stale wakes. Check `status ID`
+  before acting. Send via `references/inbox.md`. Use a wake only to prompt a read.
+- Run `aos-fleet.py check --pr N --issue I` before dispatch or a batch of edits. Repeat for each raw
+  commit, push, ready or merge with `--action NAME`. Repeat --issue for all links. Omit unknown filters.
+  Recheck after waits or new orders. On nonzero stop that action. No check grants approval.
 - Trim each line before you match it. Decide by exit code whenever the script gives one.
 - `T3|…` lines print only under T3: do each, in order, as your runbook's opening part says.
 

@@ -69,8 +69,13 @@ def check_monitor():
     """Fail closed before a managed watch or lane poll, including a T3 restart (#166)."""
     if not state.managed():
         return
-    seat, _ = resolve(state.read(), write=True)
+    import aos_mail_store as mail
+
     check_receiver(runtime(os.environ))
+    mail.check(monitor=True)
+
+
+def check_legacy_pause(seat):
     if seat.get("lane") or seat["skill"] == "pr-director":
         director = state.path().parent / "fleet/director.md"
         if director.exists():
@@ -114,6 +119,18 @@ def assign(data, skill, parent, request, **scope):
             if scope.get("lane") and scope["lane"] != actor["lane"]:
                 raise Refused("lane mismatch")
             scope["lane"] = actor["lane"]
+    if parent:
+        import aos_mail_store as mail
+
+        check_legacy_pause(actor)
+        mail.check_locked(
+            data,
+            actor,
+            pr=scope.get("pr"),
+            issues=[scope["issue"]] if scope.get("issue") else (),
+            monitor=not (scope.get("pr") or scope.get("issue")),
+            lane=scope.get("lane"),
+        )
     for name in ("model", "effort"):
         if name in scope and not re.fullmatch(r"[a-zA-Z0-9._:/+-]+", scope[name]):
             raise Refused("invalid model or effort")
@@ -136,7 +153,10 @@ def assign(data, skill, parent, request, **scope):
     if request and (old := data["requests"].get(request)):
         if old["args"] != args:
             raise Refused("request ID reused with different assignment")
-        return data["seats"][old["id"]]
+        child = data["seats"][old["id"]]
+        if parent:
+            mail.check_locked(data, child, monitor=not (scope.get("issue") or scope.get("pr")))
+        return child
     sid = state.key("s")
     seat = dict(
         **args, id=sid, fleet=data["fleet"], lane=lane, mode=mode, status="assigned", created=state.now(), executions=[]
@@ -247,6 +267,8 @@ def cli(argv):
     add.add_argument("--pr", type=int, action="append", default=[])
     guard_args = commands.add_parser("guard").add_mutually_exclusive_group()
     guard_args.add_argument("--lane")
+    guard_args.add_argument("--update-pr", type=int)
+    guard_args.add_argument("--merge-pr", type=int)
     guard_args.add_argument("--monitor", action="store_true")
     retire = commands.add_parser("retire")
     retire.add_argument("--seat", required=True)
@@ -269,6 +291,11 @@ def cli(argv):
         print("FLEET|" + state.init(a.repository, a.alias))
     elif a.cmd == "guard" and a.monitor:
         check_monitor()
+    elif a.cmd == "guard" and (a.update_pr is not None or a.merge_pr is not None):
+        if state.managed():
+            from aos_mail_store import check_write
+
+            check_write(a.update_pr if a.update_pr is not None else a.merge_pr, a.update_pr is not None)
     elif a.cmd == "guard":
         from board_core import guard, Instrument
 

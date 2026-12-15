@@ -194,7 +194,9 @@ def pages(lines: list[str], cap: int) -> list[list[str]]:
     return found
 
 
-def register(skill: str, pol: dict | None, launched_by: str | None, harness: str = "", t3: bool = True) -> str:
+def register(
+    skill: str, pol: dict | None, launched_by: str | None, harness: str = "", t3: bool = True, execution: str = ""
+) -> str:
     """Write this session's seat record (#145): the role, its compaction values, its thread. Returns the SEAT line."""
     import aos_seats
     import aos_seatrec
@@ -214,7 +216,7 @@ def register(skill: str, pol: dict | None, launched_by: str | None, harness: str
         rec = aos_seatrec.load(path)
         if rec.get("role") and rec["role"] != name:
             return f"SEAT|kept|role={rec['role']}"
-        rec.update(session=session, thread=aos_runtime.thread_id(), role=name, roleKey=c["roleKey"],
+        rec.update(execution=execution, session=session, thread=aos_runtime.thread_id(), role=name, roleKey=c["roleKey"],
                    compactAt=c["compactAt"], maxAt=c["compactMax"], autoCompact=c["autoCompact"],
                    cwd=str(Path.cwd()), source="read-protocol", readNudge=aos_seats.read_nudge(Path.cwd()))  # fmt: skip
         aos_seatrec.stamp(rec)  # the harness process, as the hook writes it (#140): a fresh record is not "unverified"
@@ -343,6 +345,11 @@ def main(argv: list[str]) -> int:
         try:
             seat, run = aos_binding.bind(a, name)
             print(aos_binding.line(seat, run))
+            if first:
+                from aos_inbox import operate
+                from aos_mail_cli import render
+
+                render(operate(lambda box: box.inbox(include_all=True), binding=(seat, run)))
             if a.request:
                 if "--request" in argv:
                     i = argv.index("--request")
@@ -370,7 +377,11 @@ def main(argv: list[str]) -> int:
             live["setup"] = setup
     if first and not (a.list or refused or stop or (run and a.recover)):
         try:
-            print(preview_seat(name, harness, t3) if a.preview else register(name, pol, a.launched_by, harness, t3))
+            print(
+                preview_seat(name, harness, t3)
+                if a.preview
+                else register(name, pol, a.launched_by, harness, t3, run["id"] if run else "")
+            )
         except Exception as e:  # noqa: BLE001 - registration never stops the reads
             print(f"SEAT|none|{type(e).__name__}: {e}")
     entries = aos_models.required_reads(pol, name)

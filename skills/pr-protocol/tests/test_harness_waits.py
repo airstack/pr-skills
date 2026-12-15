@@ -77,3 +77,10 @@ def test_every_seat_brief_names_its_skill_first():
     tmpl = (SKILLS / "pr-coordinator" / "pr-implementer-prompt.md").read_text()
     prompt = tmpl.split("prompt: |", 1)[1].lstrip("\n").splitlines()
     assert prompt[0].strip() == "Use the pr-implementer skill. Load it through the harness's skill tool;"
+
+
+def test_inbox_wakes_preserve_compaction():
+    send = _section("t3.md", "message-seat")
+    assert "mode: auto" in send and "queued run ID" in send
+    assert "mode: queue" in send and "queued continuation" in send
+    assert "t3_queue" in send and "your own obsolete" in " ".join(send.split())

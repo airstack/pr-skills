@@ -425,6 +425,9 @@ def _loop(args, collect, beat, thread: str) -> int:
     while True:
         from board_core import guard
 
+        from aos_binding import check_monitor
+
+        check_monitor()
         guard()
         polls += 1
         if baseline is not None and _rebase_asked(based_at):

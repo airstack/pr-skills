@@ -6,6 +6,7 @@ Contents: The loop · What woke you · The sweep table · Settled threads · Sea
 
 Before every wake, including a server restart, verify `whoami --seat` with the active execution. On a refusal
 stop owned tasks and alert the owner privately. If paused, do not dispatch, enable a switch or rearm a watch.
+Check `aos-fleet.py check` before arming. A protected pause also counts as paused everywhere below.
 Only a current owner resume can lift the pause.
 
 Every wake: at most one sweep and one round of acts, never a foreground wait.

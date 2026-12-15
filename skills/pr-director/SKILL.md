@@ -104,8 +104,8 @@ older than the decision needs (the watch can be silent a long time), run `board.
    also goes in `readers:`).
 3. Act on it.
    - **Stop:** the Stop rule (`references/wake.md`).
-   - **Pause:** write your session report (pr-session-report, with `references/session-report.md`), write
-     `paused: yes`, stop the watch (`OP|background`), disable the dead-man's switch.
+   - **Pause:** run `aos-fleet.py pause --fleet "Owner pause"`, wake receivers (#189), stop the watch
+     (`OP|background`), disable the switch and write your session report (`references/session-report.md`).
    - **Resume work:** verify routing and the binding (Resume steps 1–4). Only on the owner's explicit resume,
      follow Resume steps 5–7 once. Do not start another Resume loop.
 4. Answer in one short paragraph. Set `owner-seen:` to this message's position.
@@ -124,8 +124,8 @@ the owner says so.
    one remains. With `|unverified`: tell the owner, and go on. Then write `session:` = your session id in the
    state file.
 5. Act once on each owner message the Plan does not quote yet (Owner message). Skip superseded orders.
-   If paused, stop and tell the owner unless they explicitly resume now. On that transition write
-   `paused: no` and wake continuing lanes (`references/seats.md`, "Resume lanes").
+   Check protected and legacy pauses. Only on explicit owner resume lift them and wake continuing
+   lanes (`references/seats.md`, "Resume lanes"). If still paused, tell the owner and stop.
 6. Missing switch or a `Board tick` still on? Run "The dead-man's switch" steps 1–3 in `references/seats.md`.
    Enable one switch.
 7. Arm the watch with `--takeover` (`references/seats.md`), ask a `summary` reader for Settled threads

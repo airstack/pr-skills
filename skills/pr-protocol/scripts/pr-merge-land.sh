@@ -549,6 +549,13 @@ python3 "$HERE/aos_seats.py" guard ${guard_args[@]+"${guard_args[@]}"} || {
   if [ "$rc" -eq 1 ]; then stop "seat or board authority refused"; fi
   instrument "seat or board authority check failed"
 }
+guard_write() {
+  "${AOS_PYTHON:-python3}" "$HERE/aos_seats.py" guard "$1" "$PR" || {
+    rc=$?
+    if [ "$rc" -eq 1 ]; then stop "fleet control refused $1"; fi
+    instrument "cannot verify fleet controls for $1"
+  }
+}
 # The verify command is read from the environment, so a missing runner is a
 # broken instrument, not a PR that failed verification — the difference is
 # invisible once it is an exit code inside step 4.
@@ -1112,6 +1119,7 @@ step 2 "gh pr update-branch $PR  (head before: $H0)"
 attempt=0
 while :; do
   attempt=$((attempt + 1))
+  guard_write --update-pr
   gh pr update-branch "$PR" >"$TD/ub.out" 2>"$TD/ub.err"; ub=$?
   UB="$(cat "$TD/ub.out" "$TD/ub.err" | tr -d '\r')"
   if [ "$ub" -eq 0 ]; then break; fi
@@ -1346,6 +1354,7 @@ fi
 generated_recheck "$H1"
 
 step 6 "gh pr merge $PR --merge --match-head-commit $H1"
+guard_write --merge-pr <"$TD/links"
 gh pr merge "$PR" --merge --match-head-commit "$H1" >"$TD/merge.out" 2>"$TD/merge.err"; mg=$?
 [ "$mg" -eq 0 ] || note "merge exited $mg: $(head -n 1 "$TD/merge.err") — reading the forge (a 503 can still land it)"
 
