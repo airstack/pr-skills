@@ -177,3 +177,86 @@ def test_both_twins_name_a_doc_key_as_the_skills_render_it(repo):
         assert sh_doc(wt, key) == value, key
     for key in aos_tokens.KEYS:
         assert sh_doc(wt, key) == aos_env.doc(wt, key) == (want.get(key) or aos_tokens.default(key)), key
+
+
+@pytest.fixture
+def separate(tmp_path, monkeypatch):
+    for key in ("AOS_PR_SKILLS_ENV", "AOS_DIR", "AOS_TELEMETRY"):
+        monkeypatch.delenv(key, raising=False)
+    main, wt, common = tmp_path / "main clone", tmp_path / "linked", tmp_path / "elsewhere" / "data"
+    common.parent.mkdir()
+    git("init", "-q", "--separate-git-dir", str(common), str(main), cwd=tmp_path)
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "c", cwd=main)
+    git("worktree", "add", "-q", "--detach", str(wt), cwd=main)
+    put(common.parent / ENV, 'AOS_DIR="decoy"\n')
+    put(main / ENV, 'AOS_TELEMETRY="off"\n')
+    put(main / ENV.replace(".env", ".local.env"), 'AOS_TELEMETRY="shadow"\nAOS_DIR="shared"\n')
+    (wt / "sub").mkdir()
+    return main.resolve(), wt.resolve(), common.resolve() / "pr-skills-primary"
+
+
+def run_env(here, cmd):
+    return subprocess.run(
+        ["bash", "-c", '. "$1"; ' + cmd, "_", str(SCRIPTS / "lib/aos-env.sh")],
+        cwd=here, capture_output=True, text=True,
+    )
+
+
+def test_separate_git_dir_resolves_verified_primary(separate):
+    import aos_telemetry
+
+    main, wt, marker = separate
+    assert sh_aos_dir(main, "") == str(main / "shared")  # primary works before registration
+    marker.write_text(f"{main}\n")
+    here = wt / "sub"
+    assert aos_env.primary_root(here) == main
+    assert aos_env.env_file(here) == main / ENV
+    assert sh_env_file(here) == str(main / ENV)
+    assert aos_env.aos_dir(here) == main / "shared"
+    assert sh_aos_dir(here, "") == str(main / "shared")
+    assert aos_telemetry.config_path(here) == main / ".aos-pr-skills/config/pr-telemetry.json"
+    put(wt / ENV, 'AOS_TELEMETRY="off"\n')
+    assert aos_env.env_file(here) == wt / ENV
+    assert sh_env_file(here) == str(wt / ENV)
+    assert aos_env.telemetry_mode(here) == "shadow"
+    assert run_env(here, "aos_telemetry_mode").stdout == "shadow\n"
+
+
+@pytest.mark.parametrize("bad", ["missing", "stale", "relative", "other", "linked", "multiline", "blank", "nul", "link"])
+def test_separate_git_dir_does_not_guess(separate, bad):
+    main, wt, marker = separate
+    if bad == "other":
+        git("init", "-q", "--separate-git-dir", "extra", "other", cwd=main.parent)
+        marker.write_text(f"{main.parent / 'other'}\n")
+    elif bad == "link":
+        put(main / "target", f"{main}\n")
+        marker.symlink_to(main / "target")
+    elif bad != "missing":
+        marker.write_text({"stale": str(main / "gone"), "relative": main.name, "linked": str(wt),
+                           "multiline": f"{main}\n{wt}", "blank": f"{main}\n", "nul": f"{main}\0"}[bad] + "\n")
+    with pytest.raises(ValueError, match="pr-skills-primary"):
+        aos_env.aos_dir(wt)
+    for command in ("aos_primary_root .", "aos_dir .", "aos_env_file .", "aos_telemetry_mode"):
+        p = run_env(wt, command)
+        assert p.returncode == 2 and not p.stdout and "pr-skills-primary" in p.stderr, (command, p)
+
+
+def test_telemetry_register_uses_recorded_primary(separate, monkeypatch):
+    main, wt, marker = separate
+    cli = main / "fake-telemetry"
+    cli.write_text("""#!/bin/sh
+printf '%s\\n' "$@" > args
+echo '{"api_version":1,"status":"registered","state":"active"}'
+""")
+    cli.chmod(0o755)
+    monkeypatch.setenv("AOS_TELEMETRY_BIN", str(cli))
+    conf = main / ".aos-pr-skills/config/pr-telemetry.json"
+    put(conf, "{}\n")
+    cmd = [sys.executable, str(SCRIPTS / "aos_telemetry.py"), "register"]
+    p = subprocess.run(cmd, cwd=wt, text=True, capture_output=True)
+    assert p.returncode == 1 and "pr-skills-primary" in p.stderr and "Traceback" not in p.stderr
+    assert not (wt / "args").exists()
+    marker.write_text(f"{main}\n")
+    p = subprocess.run(cmd, cwd=wt, text=True, capture_output=True)
+    assert p.returncode == 0, p.stderr
+    assert (wt / "args").read_text().splitlines() == ["register", "--config", str(conf)]

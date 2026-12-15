@@ -223,7 +223,12 @@ def preflight(primary):
 
 def register(here=None, quiet_off=False):
     here = Path.cwd() if here is None else here
-    if aos_env.telemetry_mode(here) != "shadow":
+    try:
+        mode = aos_env.telemetry_mode(here)
+    except ValueError:
+        warn("warn", "register", "check pr-skills-primary per the install guide")
+        return 1
+    if mode != "shadow":
         if not quiet_off:
             warn("off")
         return 0
@@ -282,10 +287,10 @@ def register_quietly(here=None):
 if __name__ == "__main__":
     if sys.argv[1:] in (["register"], ["register", "--if-enabled"]):
         sys.exit(register(quiet_off=len(sys.argv) == 3))
-    if aos_env.telemetry_mode(Path.cwd()) != "shadow":
-        print("REFUSED|telemetry disabled")
-        sys.exit(1)
     try:
+        if aos_env.telemetry_mode(Path.cwd()) != "shadow":
+            print("REFUSED|telemetry disabled")
+            sys.exit(1)
         print(json.dumps(query(sys.argv[1:]), separators=(",", ":"), allow_nan=False))
     except (
         Unavailable,

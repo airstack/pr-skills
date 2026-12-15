@@ -33,6 +33,30 @@ Every pr-skills file in the target repo sits under one directory (#86):
 - The skills write the state dir as `<state>/`. It is `AOS_DIR`, default `.aos-pr-skills/state/`.
 - The root `.gitignore` needs no pr-skills line.
 
+### Separate Git directories
+
+Only for `git clone` or `git init` with `--separate-git-dir`. Git gives linked worktrees no path back
+to the primary checkout. Before using them, run this once **in the trusted primary checkout**.
+Repeat after moving it. The file stays local to this clone.
+
+```sh
+(
+  set -eu
+  root=$(git rev-parse --show-toplevel)
+  common=$(git rev-parse --path-format=absolute --git-common-dir)
+  test -f "$root/.git"
+  test "$(git rev-parse --absolute-git-dir)" = "$common"
+  tmp=$(mktemp "$common/pr-skills-primary.XXXXXX")
+  printf '%s\n' "$root" > "$tmp"
+  mv -f "$tmp" "$common/pr-skills-primary"
+)
+```
+
+The config and state helpers check that the recorded path points back to the same Git directory.
+On a missing or invalid record, stop and repeat the setup. A separate directory named exactly
+`.git` looks like an ordinary clone without this record, so always record it too. Use an ordinary
+clone for worktree maintenance scripts that assume the Git directory sits inside the checkout.
+
 ## Install the skills
 
 The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags never move.

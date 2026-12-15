@@ -55,7 +55,31 @@ def primary_root(here: Path) -> Path | None:
     common = gitdir / "commondir"
     if not common.is_file():
         return root
-    return (gitdir / common.read_text(encoding="utf-8").strip()).resolve().parent
+    shared = (gitdir / common.read_text(encoding="utf-8").strip()).resolve()
+    marker = shared / "pr-skills-primary"
+    if shared.name == ".git" and not (marker.exists() or marker.is_symlink()):
+        return shared.parent
+    try:
+        return _recorded_primary(marker)
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise ValueError(f"Missing or invalid {marker}. Record the primary checkout per the install guide.") from exc
+
+
+def _recorded_primary(marker: Path) -> Path:
+    """A separate Git directory has no backlink to its main checkout (#202). Verify the operator's record."""
+    if marker.is_symlink() or not marker.is_file():
+        raise ValueError("expected a regular file")
+    raw = marker.read_bytes().decode("utf-8").removesuffix("\n")
+    if not Path(raw).is_absolute() or "\n" in raw or "\r" in raw:
+        raise ValueError("expected one absolute path")
+    primary = Path(raw).resolve()
+    dot = primary / ".git"
+    if dot.is_symlink() or not dot.is_file():
+        raise ValueError("expected the primary gitfile")
+    match = re.fullmatch(r"gitdir: (.+)", dot.read_text(encoding="utf-8").rstrip("\r\n"))
+    if not match or (primary / match.group(1)).resolve() != marker.parent:
+        raise ValueError("gitfile points to another Git directory")
+    return primary
 
 
 def committed_file(here: Path, rel: str) -> Path:

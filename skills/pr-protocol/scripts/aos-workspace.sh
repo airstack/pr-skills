@@ -22,15 +22,8 @@ case "$1" in
   *) slug="pr-$1" ;;
 esac
 
-# The PRIMARY checkout, never the worktree. `--show-toplevel` answers with the
-# worktree, so a workspace built under it is reaped with the tree, taking the
-# handoff pr-protocol rests death-recovery on (#1207). `--path-format=absolute`
-# makes the root ABSOLUTE, which is a different job from finding it: bare
-# `--git-common-dir` is cwd-relative (`.git` at the root, `../.git` a level
-# down) and its parent still resolves to the primary checkout for any
-# cwd-relative consumer, so the workspace lands in the right place either
-# way. What breaks without it is a path that LEAVES this process — one
-# printed for a reader, or handed on to a caller with a different cwd.
+# Keep handoffs under the primary checkout so removing a linked worktree
+# preserves them (#1207). aos_dir also resolves separate Git directories.
 . "$(dirname "${BASH_SOURCE[0]}")/lib/aos-env.sh"
 base=$(aos_dir .)
 dir="$base/$slug"

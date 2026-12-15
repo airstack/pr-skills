@@ -16,37 +16,36 @@ aos_env_file() {
     printf '%s\n' "$AOS_PR_SKILLS_ENV"
     return 0
   fi
-  local top common
+  local top primary
   top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || top=.
-  if [ ! -f "$top/$AOS_ENV_REL" ] \
-    && common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
-    && [ -f "${common%/*}/$AOS_ENV_REL" ]; then
-    printf '%s\n' "${common%/*}/$AOS_ENV_REL"
-    return 0
+  if [ ! -f "$top/$AOS_ENV_REL" ] && [ "$top" != . ]; then
+    primary=$(aos_primary_root "$1") || return $?
+    if [ -f "$primary/$AOS_ENV_REL" ]; then top=$primary; fi
   fi
   printf '%s\n' "$top/$AOS_ENV_REL"
 }
 
 aos_dir() {
-  local d="${AOS_DIR:-}" common
-  common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common="$PWD/.git"
-  [ -n "$d" ] || d=$(sed -n 's/^AOS_DIR="\(.*\)"$/\1/p' "${common%/*}/.aos-pr-skills/config/pr-skills.local.env" 2>/dev/null || true)
-  [ -n "$d" ] || d=$(sed -n 's/^AOS_DIR="\(.*\)"$/\1/p' "$(aos_env_file "$1")" 2>/dev/null)
+  local d="${AOS_DIR:-}" primary file
+  primary=$(aos_primary_root "$1") || { [ "$?" -eq 1 ] || return 2; primary=$PWD; }
+  [ -n "$d" ] || d=$(sed -n 's/^AOS_DIR="\(.*\)"$/\1/p' "$primary/.aos-pr-skills/config/pr-skills.local.env" 2>/dev/null || true)
+  if [ -z "$d" ]; then
+    file=$(aos_env_file "$1") || return $?
+    d=$(sed -n 's/^AOS_DIR="\(.*\)"$/\1/p' "$file" 2>/dev/null || true)
+  fi
   d="${d:-$AOS_STATE_REL}"
   if [[ "$d" =~ ^[a-zA-Z][a-zA-Z0-9+.-]+: ]]; then echo "AOS_DIR requires a local filesystem" >&2; return 2; fi
   d="${d/#\~/$HOME}"
   case "$d" in
     /*) printf '%s\n' "$d" ;;
-    *)
-      common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common="$PWD/.git"
-      printf '%s\n' "${common%/*}/$d"
-      ;;
+    *) printf '%s\n' "$primary/$d" ;;
   esac
 }
 
 aos_doc() {
-  local v
-  v=$(sed -n "s/^$2=\"\(.*\)\"\$/\1/p" "$(aos_env_file "$1")" 2>/dev/null | tail -n 1)
+  local v file
+  file=$(aos_env_file "$1") || return $?
+  v=$(sed -n "s/^$2=\"\(.*\)\"\$/\1/p" "$file" 2>/dev/null | tail -n 1)
   if [ -z "$v" ]; then
     if [ "$2" = AOS_DOC_AGENTS ]; then
       v=AGENTS.md
@@ -57,17 +56,30 @@ aos_doc() {
   printf '%s\n' "$v"
 }
 
-# aos_primary_root <dir> prints the primary checkout of <dir>'s checkout, as aos_env.primary_root does: a linked
-# worktree's main checkout, else the checkout itself (also a clone with a separate Git directory). It fails
-# outside a checkout.
+# Exit 1 outside a checkout, 2 if a linked checkout cannot identify its primary.
 aos_primary_root() {
-  local gd common
-  gd=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 1
-  common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common="$gd"
+  local paths top gd common marker primary back
+  paths=$(git -C "$1" rev-parse --show-toplevel --absolute-git-dir --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+  top=${paths%%$'\n'*}
+  paths=${paths#*$'\n'}
+  gd=${paths%%$'\n'*}
+  common=${paths#*$'\n'}
+  marker="$common/pr-skills-primary"
   if [ "$gd" = "$common" ]; then
-    git -C "$1" rev-parse --show-toplevel
-  else
+    printf '%s\n' "$top"
+  elif [[ "$common" = */.git ]] && [ ! -e "$marker" ] && [ ! -L "$marker" ]; then
     printf '%s\n' "${common%/*}"
+  # Read through EOF, rejecting NUL and allowing just one optional final newline.
+  elif [ -f "$marker" ] && [ ! -L "$marker" ] \
+    && ! IFS= read -r -d '' primary < "$marker" \
+    && [[ "$primary" = /* && "${primary%$'\n'}" != *$'\n'* && "$primary" != *$'\r'* ]] \
+    && primary=${primary%$'\n'} \
+    && [ -f "$primary/.git" ] && [ ! -L "$primary/.git" ] \
+    && back=$(git rev-parse --resolve-git-dir "$primary/.git" 2>/dev/null) && [ "$back" -ef "$common" ]; then
+    (cd -P -- "$primary" && pwd -P)
+  else
+    echo "Missing or invalid $marker. Record the primary checkout per the install guide." >&2
+    return 2
   fi
 }
 
@@ -76,8 +88,13 @@ aos_primary_root() {
 aos_setting_file() {
   local key="$1" file root
   local -a files=()
-  if root=$(aos_primary_root "$PWD"); then files+=("$root/.aos-pr-skills/config/pr-skills.local.env"); fi
-  files+=("$(aos_env_file "$PWD")")
+  if root=$(aos_primary_root "$PWD"); then
+    files+=("$root/.aos-pr-skills/config/pr-skills.local.env")
+  elif [ "$?" -eq 2 ]; then
+    return 2
+  fi
+  file=$(aos_env_file "$PWD") || return $?
+  files+=("$file")
   for file in "${files[@]}"; do
     if [ -f "$file" ] && grep -q "^$key=\"[^\"]*\"\$" "$file"; then
       sed -n "s/^$key=\"\([^\"]*\)\"\$/\1/p" "$file" | tail -n 1
@@ -95,7 +112,9 @@ aos_setting() {
     printf '%s\n' "${!key}"
     return 0
   fi
-  aos_setting_file "$key" || printf '%s\n' "${2:-}"
+  aos_setting_file "$key" && return 0
+  [ "$?" -eq 1 ] || return 2
+  printf '%s\n' "${2:-}"
 }
 
 # aos_telemetry_mode prints shadow or off (#165). Empty or off is off. Any other value is off and warns once per
@@ -109,7 +128,7 @@ aos_telemetry_mode() {
       AOS_TELEMETRY_WARNED="$AOS_TELEMETRY_WARNED|$key|"
     fi
   done
-  v=$(aos_setting AOS_TELEMETRY)
+  v=$(aos_setting AOS_TELEMETRY) || return $?
   case "$v" in
     shadow) printf 'shadow\n' ;;
     "" | off) printf 'off\n' ;;

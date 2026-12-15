@@ -5,6 +5,8 @@ line is `auto:` (a migration or the update tool does it) or `manual:` (the repo 
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
 ## v0.8.0
+- manual: for clones with `--separate-git-dir`, follow “Separate Git directories” in the install guide
+  before using linked worktrees (#202). Ordinary clones need no change.
 - auto: capture defaults to off. Existing fleets and shadow outboxes need no migration (#104).
 - manual: before opting in, update all writers and follow the activity reference in pr-protocol.
   Stop capture before downgrade. Keep the matching database and fleet state together.

@@ -16,6 +16,11 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 - Capture adds `ACTIVITY|capture` to applicable loader output. Failed observations can warn
   `ACTIVITY|gap` on stderr. Preserve successful actions and existing delivery.
 
+### Fixed
+
+- Linked worktrees with a separate Git directory can use the recorded primary checkout for fleet
+  settings, state and the telemetry config path (#202).
+
 ## v0.7.3 — unreleased
 
 ### Interface
