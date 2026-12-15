@@ -260,7 +260,10 @@ def next_command(argv: list[str], page: int) -> str:
         elif not a.startswith("--page="):
             rest.append(a)
     cmd = Path(sys.argv[0]).as_posix() if sys.argv and sys.argv[0] else "aos-read-protocol.py"
-    return " ".join([cmd, *(shlex.quote(a) for a in rest), "--page", str(page)])
+    cli = Path(".aos-pr-skills/aos")
+    installed = Path(".agents/skills/pr-protocol/scripts/aos-read-protocol.py")
+    prefix = [str(cli), "protocol"] if cli.is_file() and installed.resolve() == Path(__file__).resolve() else [cmd]
+    return shlex.join([*prefix, *rest, "--page", str(page)])
 
 
 def parse(argv: list[str]) -> argparse.Namespace:
@@ -355,7 +358,7 @@ def main(argv: list[str]) -> int:
 
                     if enabled(aos_state.read()):
                         print(
-                            "ACTIVITY|capture|On existing wakes run aos-activity.py read --compact. "
+                            "ACTIVITY|capture|On existing wakes run .aos-pr-skills/aos activity read --compact. "
                             "Process facts then ack MARK. See pr-protocol/references/activity.md. "
                             "Keep all delivery and verify current state."
                         )

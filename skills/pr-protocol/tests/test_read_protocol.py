@@ -200,10 +200,10 @@ def test_every_fleet_role_skill_is_in_the_roles_table_and_runs_the_command_first
             assert name in roles, f"{name} has compaction limits but no Roles row"
         if name in roles:
             flat = " ".join(text.split())
-            loader = f"`aos-read-protocol.py {name}`"
-            assert "`../pr-protocol/scripts/`" in flat.split(loader)[0], name
+            loader = f"`aos protocol {name}`"
+            assert "`.aos-pr-skills/aos`" in flat.split(loader)[0], name
             if name in ("pr-coordinator","pr-director","pr-work-on-issue"):
-                assert "aos_scheduler.py admit " in flat.split(loader)[0],name
+                assert "aos scheduler admit " in flat.split(loader)[0],name
                 assert f"**First seat action:** run {loader}" in flat,name
             else:
                 assert f"**First action:** run {loader}" in flat,name

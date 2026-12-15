@@ -13,7 +13,7 @@ disable-model-invocation: true
 Contents: [Operations](#operations) · [Roles](#roles) · [Script lines](#script-lines) · [Compaction](#compaction) ·
 [PR plan](#the-pr-plan) · [Actions](#actions) · [Merge rules](#rules-that-stop-a-merge) · [Handoff](#handoff).
 
-Load your reads and runbook with `scripts/aos-read-protocol.py <your role skill>`.
+From the checkout root, `aos` means `.aos-pr-skills/aos`. Load your reads and runbook with `aos protocol <your role skill>`.
 
 ## Operations
 
@@ -43,7 +43,7 @@ The forge records public acts. Post each required act there. The canonical seat 
 | repo setup | `pr-setup` | `OP\|link-pr` |
 | machine setup | `pr-setup-machine` | `OP\|discover`, `OP\|smoke-test` |
 
-`aos-read-protocol.py` writes your runbook from the ops column; `config.json` sets what you read. One monitor per skill.
+`aos protocol` writes your runbook from the ops column; `config.json` sets what you read. One monitor per skill.
 
 ## Repo docs
 
@@ -65,7 +65,7 @@ list | head -1`). Every seat reads the skills, the scripts and `<state>/` there.
    `reset`, `merge`, `pull`, `stash` or `apply`. Work goes in a worktree ({{AOS_DOC_WORKTREES}}).
 2. Allowed there: reads, `git fetch`, `git worktree add|remove`, and gitignored files (`<state>/`, `CLAUDE.local.md`).
    To read a file at another commit, use `git show <sha>:<path>`, never `git checkout <sha> -- <path>`.
-3. `scripts/primary-dirty.sh` names each uncommitted file there, or a branch other than `main`. `pr-sweep.sh` prints
+3. `aos worktree dirty` names each uncommitted file there, or a branch other than `main`. `aos pr sweep` prints
    its `PRIMARY|DIRTY|` line before the PR lines. `matches=origin/main` means the files are already on main. With
    `AOS_PRIMARY_LINK_CHECK` set, a `PRIMARY|NODE_MODULES|` line says the primary's `node_modules` links point
    into a worktree, which `git status` does not show; the links break when that tree goes. Its `fix=` names the repair.
@@ -87,19 +87,19 @@ Without a role skill, name the first policy doc on line one ({{AOS_DOC_TESTING}}
 - **Identity**. The loader's BINDING line gives your seat, execution, skill, lane, parent and mode.
   Export `AOS_AGENT=<seat>`, `AOS_EXECUTION=<execution>` and `AOS_SKILL=<skill>` together for every write
   and every board call. Read-only lookup without a seat requires a unique binding. Never copy a parent's exports.
-- Before dispatch, except the already assigned merger, run `aos_seats.py assign <skill> --parent <seat> --request <unique-id>
+- Before dispatch, except the already assigned merger, run `aos seats assign <skill> --parent <seat> --request <unique-id>
   --model <picked-model> --effort <effort>`. Reuse the request ID only to retry that dispatch. Give board
   coordinators `--lane <lane> --board <number>`. Children inherit the lane.
   For pr-owner include `--terminal build|review|land`. Give PR seats `--pr N` when known and `--issue I` per link.
   Pass the ASSIGNED ID to the child as `--seat <id>`. For a council or security slice use pr-reviewer.
-- Track visibility only with `aos_seats.py track --issue <n> --pr <p>`. Read history privately with
-  `aos_seats.py show --execution <id>`. After the final report run `aos_seats.py end --seat <id>` when retiring.
-- On any wake verify `aos_seats.py whoami --seat <id>` with your execution. If refused, stop owned tasks,
+- Track visibility only with `aos seats track --issue <n> --pr <p>`. Read history privately with
+  `aos seats show --execution <id>`. After the final report run `aos seats end --seat <id>` when retiring.
+- On any wake verify `aos seats whoami --seat <id>` with your execution. If refused, stop owned tasks,
   alert the owner directly and do not rearm. Keep native runtime IDs out of public comments.
-- **Bound seats**. On wake, handoff and before protected work read `aos-message.py inbox`.
-  Follow MORE, ack accepted IDs with `aos-message.py ack ID …`. Ignore stale wakes. Check `status ID`
+- **Bound seats**. On wake, handoff and before protected work read `aos message inbox`.
+  Follow MORE, ack accepted IDs with `aos message ack ID …`. Ignore stale wakes. Check `status ID`
   before acting. Send via [Inbox](references/inbox.md). Use a wake only to prompt a read.
-- Run `aos-fleet.py check --pr N --issue I` before dispatch, a batch of edits or ordinary board posts.
+- Run `aos fleet check --pr N --issue I` before dispatch, a batch of edits or ordinary board posts.
   Repeat for each raw commit, push, ready or merge with `--action NAME`. Repeat --issue for all links. Omit unknown
   filters. Recheck after waits or new orders. Stop on nonzero. Safe stop remains available. No check grants approval.
 - Journal managed raw writes before acting and reconcile receipts ([Effects](references/scheduling.md#effects)).
@@ -110,7 +110,7 @@ Without a role skill, name the first policy doc on line one ({{AOS_DOC_TESTING}}
 A seat compacts at a safe point after a seat notice (end of a wake, between steps; never mid-merge, mid-dispatch or
 mid-test-run), as your runbook says. Repo rules: {{AOS_DOC_PR_SEATS}}, "Compaction". Write your handoff
 first; your skill's "Context" step may say to hand off instead. After it, do not load your skill again: run
-`scripts/aos-read-protocol.py <role> --seat <id> --recover` and read its output. Tools stay loaded after a compaction. Do not search for
+`.aos-pr-skills/aos protocol <role> --seat <id> --recover` and read its output. Tools stay loaded after a compaction. Do not search for
 or load them again. No seat compacts another.
 
 ## The PR plan
@@ -144,7 +144,7 @@ start (scripts miss body edits and review-thread replies).
 <!-- @aos action=<action> skill=<skill> agent=<seat> v=2 [head=<sha>] [ids=<id>,<id>] -->
 ```
 
-1. Post with `scripts/aos-tag.sh <pr> <action> --body-file <f>` (plus `--head`, `--ids`, `--for`, `--lane`),
+1. Post with `aos tag <pr> <action> --body-file <f>` (plus `--head`, `--ids`, `--for`, `--lane`),
    never by hand. One action per comment. The script appends your signature: do not write it in the body.
 2. Read the raw body back by comment id.
 3. Use `--body-file` for any comment with backticks or a tag.
@@ -167,7 +167,7 @@ A `head=` that is not the PR head is stale. Fields and recovery: [Tags](referenc
 | `signoff` | PR owner | `head` | landable, head final |
 | `reopen` | anyone | — | cancels the standing signoff, with why |
 | `split-request` | implementer or reviewer | — | scheduler re-triages |
-| `issue-claim` | `scripts/aos-claim-issue.py`, on the issue | `pr`, `for` (optional) | the open PR linking the issue ([Issue claims](references/tags.md#issue-claims)) |
+| `issue-claim` | `aos claim-issue`, on the issue | `pr`, `for` (optional) | the open PR linking the issue ([Issue claims](references/tags.md#issue-claims)) |
 
 Board actions: [Active board](references/active-board.md).
 

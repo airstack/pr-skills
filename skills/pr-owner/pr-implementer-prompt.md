@@ -53,9 +53,9 @@ Start as a seat (`OP|start-seat`), in its own worktree:
     Report one line: PR, head oid, state, each check's result line verbatim.
 ```
 
-- [PICK]: `aos-models.py pick implementer --pr <pr>`; start it as the runbook's
+- [PICK]: `aos models pick implementer --pr <pr>`; start it as the runbook's
   `OP|start-seat` says for that line. A `GAP|` line: hold this dispatch ([Gaps](../pr-protocol/references/models.md#gaps)).
-- [BRIEF_FILE]: `pr-brief.sh <pr>`.
+- [BRIEF_FILE]: `aos pr brief <pr>`.
 - [DESIGN]: the spec the PR body or its issue names, with its sections.
 - [WORKERS]: lower while other seats run suites.
 - [RESET_TIME]: the reset fixed at Setup, unchanged until a 429 moves it.

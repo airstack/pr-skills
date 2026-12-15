@@ -93,7 +93,14 @@ def limits(c: dict) -> dict:
 
 
 def read_cmd(cx: Ctx) -> str:
-    return (cx.own_scripts / "aos-read-protocol.py").as_posix()
+    import shlex
+
+    scripts = cx.own_scripts.resolve()
+    if scripts.parts[-4:] == (".agents", "skills", "pr-protocol", "scripts"):
+        cli = scripts.parents[3] / ".aos-pr-skills/aos"
+        if cli.is_file():
+            return shlex.quote(str(cli)) + " protocol"
+    return shlex.quote(str(cx.own_scripts / "aos-read-protocol.py"))
 
 
 def set_role(ev: Event, path: Path, notice: bool = False) -> bool:
@@ -341,7 +348,7 @@ def on_tool(ev: Event, path: Path, cx: Ctx) -> Result:
                 if hint.is_file() and rec.get("hintStamp") != hint.stat().st_mtime_ns:
                     rec["hintStamp"] = hint.stat().st_mtime_ns
                     rec_mod.save(path, rec)
-                    return Result("INBOX|pending — read aos-message.py inbox")
+                    return Result("INBOX|pending — run .aos-pr-skills/aos message inbox from the checkout root")
             cfg = rec.get("readNudge")
             if not isinstance(cfg, dict) or cfg.get("off") is True:
                 return Result()

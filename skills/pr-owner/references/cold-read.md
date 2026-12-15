@@ -14,7 +14,7 @@ If it omits the cold read, require one for code PRs that meet any condition belo
 
 ## The round
 
-1. Dispatch a FRESH pr-reviewer with the Cold read block: whole PR (`review-package.sh <pr>`), brief, issue,
+1. Dispatch a FRESH pr-reviewer with the Cold read block: whole PR (`aos pr review-package <pr>`), brief, issue,
    no thread.
 2. Post its verdict per Stage 2, steps 4 and 5.
 3. A BLOCKS gets a fix round. Use fresh cold readers for the next plan.

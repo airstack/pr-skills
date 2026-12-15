@@ -42,9 +42,10 @@ to skill prose. Keep exact technical terms.
   relevant heading on first use. From a reference, link back to the skill with `[Setup](../SKILL.md#setup)`.
 - Put placeholders such as `#<b>` in code spans. Fence multi-line templates so GitHub shows each field literally.
 - Escape literal pipes as `\|` in table cells, even inside code spans. Check the rendered columns.
-- Resolve script paths from the role's directory, even in references. Keep commands and runtime files in code spans.
-- Declare the shared script directory once before the first command. Use bare names for shared scripts
-  (`board.py` in `../pr-protocol/scripts/`). Always prefix local scripts with `scripts/` (`scripts/analyze_fleet.py`).
+- Resolve local script links from the document. Keep commands and runtime files in code spans.
+- Define `aos` as `.aos-pr-skills/aos` before the first command. Use `aos board sweep` in prose.
+  Use the full launcher path in copyable commands, briefs, recovery steps and wakes. Keep bootstrap,
+  external adapters and configured hook entry points independent of the launcher.
 - Keep the checkout as the working directory. In shell blocks, give executable paths or define the path variables.
 - Define each state file's location before use. Name the reference and section for its format.
 - Explain tool choices where they arise. Recommend `--help` only when supported and needed.

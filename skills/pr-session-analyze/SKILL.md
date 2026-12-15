@@ -9,7 +9,9 @@ description: >
 
 # Session Analyze
 
-Run `scripts/analyze_fleet.py` across this repo's checkouts. Add findings to the digest for pr-skills-improve.
+From the checkout root, `aos` means `.aos-pr-skills/aos`.
+
+Run `aos session analyze-fleet` across this repo's checkouts. Add findings to the digest for pr-skills-improve.
 Edit only `<reports>/analyze/<YYYY-MM-DDTHHMM>.md`.
 
 Only Claude Code transcripts are supported. On `ANALYZE|unsupported|<harness>` (exit 1), tell the owner and stop.
@@ -19,7 +21,7 @@ Only Claude Code transcripts are supported. On `ANALYZE|unsupported|<harness>` (
 Paths are from this skill's directory. The window starts at the last digest's end:
 
 ```sh
-../pr-protocol/scripts/aos-reports.py last --kind analyze --field until
+.aos-pr-skills/aos reports last --kind analyze --field until
 ```
 
 Exit 1, or a time older than 7 days: use `24h`.
@@ -29,7 +31,7 @@ Exit 1, or a time older than 7 days: use `24h`.
 1. Write the digest (Markdown plus JSON beside it; a `WROTE|` line for each):
 
    ```sh
-   scripts/analyze_fleet.py --since <the time, or 24h> --write
+   .aos-pr-skills/aos session analyze-fleet --since <the time, or 24h> --write
    ```
 
    Exit 1 ("none with a turn in the window"): stop.
@@ -47,10 +49,10 @@ Exit 1, or a time older than 7 days: use `24h`.
 
    `<target>` is a skill, a repo path or a script. Look for:
    - a doc many sessions read whole (Files read most); a command many seats failed (Failing tool calls);
-   - a role or model whose seats skip their required reads (`doc_reads.py`, "Required reads");
+   - a role or model whose seats skip their required reads (`aos session doc-reads`, "Required reads");
    - a role with low cache hit, many rebuilds or a high peak context. "Compaction points" counts sessions past their
      role's `compactAt` (`config.json`, `compaction`, current values); many past max means seats ignore notices or
-     the hook is off. "Compactions" splits them by starter: harness, seat, or seat hook (`autoCompact`). `compact_payback.py` gives their net cost;
+     the hook is off. "Compactions" splits them by starter: harness, seat, or seat hook (`autoCompact`). `aos session compact-payback` gives their net cost;
    - turn waste ("Turn waste"): a role with most turns at one tool call (reads not batched); turns and tokens
      past its compact point (from each seat's record, else the current config); repeated reads and their top paths;
      messages per seat-hour and the share that repeat the standing rule (`AOS_DIGEST_STANDING_RULE`); shell commands
@@ -72,14 +74,14 @@ Exit 1, or a time older than 7 days: use `24h`.
 
 | Question | Run |
 | :--- | :--- |
-| Tokens by tool, skill, model or subagent type over dates | `scripts/analyze_transcripts.py --since YYYY-MM-DD --until YYYY-MM-DD` |
-| One session's Bash command families by output size | `scripts/analyze_bash_tools.py <session-id>` |
-| One session's wall time: model, tools, idle, test runs | `scripts/analyze_wallclock.py <session-id> [--agent <substr>]` |
-| A model swap's cost (same tokens, the other model's price) | `scripts/cost_whatif.py price <digest.json> --swap <role>=<model>[:<effort>]` |
-| Turns per effort at one PR size | `scripts/cost_whatif.py effort <digest.json>` |
-| Cites followed by a whole-file read; seats that read their required files | `scripts/doc_reads.py <digest.json>` |
-| Did compactions cost less than they saved (summary call + cache write after, against smaller reads) | `scripts/compact_payback.py --since <time>` |
-| A failing command's real output: each `sed`, `echo "==="` or fleet-script call in one session | `scripts/analyze_{sed,echo,aos}_calls.py <session-id>` |
+| Tokens by tool, skill, model or subagent type over dates | `aos session analyze-transcripts --since YYYY-MM-DD --until YYYY-MM-DD` |
+| One session's Bash command families by output size | `aos session analyze-bash-tools <session-id>` |
+| One session's wall time: model, tools, idle, test runs | `aos session analyze-wallclock <session-id> [--agent <substr>]` |
+| A model swap's cost (same tokens, the other model's price) | `aos session cost-whatif price <digest.json> --swap <role>=<model>[:<effort>]` |
+| Turns per effort at one PR size | `aos session cost-whatif effort <digest.json>` |
+| Cites followed by a whole-file read; seats that read their required files | `aos session doc-reads <digest.json>` |
+| Did compactions cost less than they saved (summary call + cache write after, against smaller reads) | `aos session compact-payback --since <time>` |
+| A failing command's real output: each `sed`, `echo "==="` or fleet-script call in one session | Run `aos session analyze-sed-calls <session-id>`. For other calls use `analyze-echo-calls` or `analyze-aos-calls`. |
 
 ## Scheduling
 
