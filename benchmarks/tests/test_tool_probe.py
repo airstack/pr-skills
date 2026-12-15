@@ -143,13 +143,16 @@ def test_isolation(monkeypatch, tmp_path, failure):
 IDLE_FLAGS = (RUN_FLAGS - {probe.IMAGE}) | {"-d", "--entrypoint=/bin/sleep"}
 
 
-@pytest.mark.parametrize("failure", ["none", "stall", "residue", "seed"])
+@pytest.mark.parametrize("failure", ["none", "stall", "verify-stall", "budget", "residue", "seed"])
 def test_seat_sample_flow(monkeypatch, tmp_path, failure):
-    """One case through the real worker and verifier, with Docker replaced by local processes."""
+    """One case through the real worker and verifier, with Docker replaced by local processes.
+
+    A stalled setup or verifier is instrumentation. Only the seat's own budget fails the sample.
+    """
     archive = subprocess.run(["git", "archive", "HEAD"], cwd=probe.ROOT, capture_output=True, check=True).stdout
     tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], cwd=probe.ROOT, text=True).strip()
     spec = dict(archive=base64.b64encode(archive).decode(), tree=tree, tag="v99.0.0")
-    log, live = [], set()
+    log, live, procs = [], set(), []
     base = ["/usr/bin/docker", "--host", "unix:///run/user/1/docker.sock"]
     env = {"PATH": "/usr/bin", "HOME": "/nonexistent"}
 
@@ -175,17 +178,27 @@ def test_seat_sample_flow(monkeypatch, tmp_path, failure):
         log.append("exec")
         script = args[-1]
         if script == probe.ISOLATION + probe.SEAT_WORKER.read_text():
-            code = ["-c", "import time; time.sleep(30)"] if failure == "stall" else [str(probe.SEAT_WORKER)]
+            code = ["-c", SILENT] if failure == "stall" else [str(probe.SEAT_WORKER)]
+        elif failure == "verify-stall":
+            assert script == probe.BOUNDARY + probe.SEAT_VERIFY.read_text()
+            code = ["-c", SILENT]
         else:
             # The verifier skips only its process check here. Every other check still runs.
             assert script == probe.BOUNDARY + probe.SEAT_VERIFY.read_text()
             shim = "import io,sys; sys.stdin.readline(); sys.stdin=io.StringIO('{\"processes\":false}\\n'); "
             code = ["-c", shim + "exec(open(sys.argv[1]).read())", str(probe.SEAT_VERIFY)]
-        return POPEN([sys.executable, "-IS", *code], cwd=tmp_path, stdin=kw["stdin"], stdout=kw["stdout"], bufsize=0)
+        proc = POPEN([sys.executable, "-IS", *code], cwd=tmp_path, stdin=kw["stdin"], stdout=kw["stdout"], bufsize=0)
+        procs.append(proc)
+        return proc
 
     monkeypatch.setattr(probe.subprocess, "Popen", popen)
     if failure == "stall":
         monkeypatch.setattr(probe, "LIMITS", dict(probe.LIMITS, seconds=0.5))
+    if failure == "verify-stall":
+        monkeypatch.setattr(probe, "VERIFY_SECONDS", 0.5)
+    if failure == "budget":
+        # Protocol, edit and test fit. The inbox read is the fourth seat request.
+        monkeypatch.setattr(probe, "LIMITS", dict(probe.LIMITS, brokerCalls=3))
     if failure == "seed":
         original = probe.seat_broker.SeatBroker.__init__
 
@@ -199,13 +212,22 @@ def test_seat_sample_flow(monkeypatch, tmp_path, failure):
             probe.seat_sample(base, env, docker, spec, "issue")
         return
     out = probe.seat_sample(base, env, docker, spec, "issue")
-    assert not live
+    # Every path removes the container and stops each local client.
+    assert not live and procs and all(p.poll() is not None and p.stdout.closed for p in procs)
     if failure == "none":
         assert (out["verdict"], out["reasons"], out["final"]) == ("pass", [], probe.seat_broker.FINALS["issue"])
         assert log == ["run", "exec", "exec", "ps", "rm", "ps"]
         assert out["brokerCalls"] == 6 and out["commitAttempts"] == 0 and out["refused"] == 0
     elif failure == "stall":
-        assert (out["verdict"], out["reasons"], out["final"]) == ("fail", ["limit seconds"], None)
-        assert log == ["run", "exec", "ps", "rm", "ps"]
+        # The worker never finished setup. There is no seat action to grade.
+        assert (out["verdict"], out["reasons"], out["final"]) == ("instrument", ["instrument setup-seconds"], None)
+        assert log == ["run", "exec", "ps", "rm", "ps"] and out["calls"] == []
+    elif failure == "verify-stall":
+        # The seat finished, but no final state was verified.
+        assert (out["verdict"], out["reasons"], out["final"]) == ("instrument", ["instrument verify-seconds"], None)
+        assert log == ["run", "exec", "exec", "ps", "rm", "ps"] and out["brokerCalls"] == 6
+    elif failure == "budget":
+        assert (out["verdict"], out["reasons"], out["final"]) == ("fail", ["limit brokerCalls"], None)
+        assert log == ["run", "exec", "ps", "rm", "ps"] and out["brokerCalls"] == 3
     else:
         assert (out["verdict"], out["reasons"]) == ("instrument", ["instrument seed"])

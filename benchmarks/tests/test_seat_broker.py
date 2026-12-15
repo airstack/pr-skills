@@ -344,10 +344,38 @@ def test_ready_states(ready, unsupported):
 
 
 def test_silent_worker_hits_the_deadline():
+    # Setup is fixture work. A deadline before the seat can act is instrumentation, not a seat failure.
     start = time.monotonic()
     with pytest.raises(Stop) as e:
         sb.SeatBroker(Fake(None, stall=True), dict(archive="x" * (1 << 20), tree="", tag=""), "matching", LIMITS, 0.3)
-    assert (e.value.kind, e.value.reason) == ("limit", "seconds") and time.monotonic() - start < 5
+    assert (e.value.kind, e.value.reason) == ("instrument", "setup-seconds") and time.monotonic() - start < 5
+
+
+@pytest.mark.parametrize(
+    "stalled, stop",
+    [
+        # Only the seat's own request spends the seat's budget.
+        ("inbox", ("limit", "seconds")),
+        ("hold", ("instrument", "director-seconds")),
+        ("status", ("instrument", "director-seconds")),
+        ("end", ("instrument", "shutdown-seconds")),
+    ],
+)
+def test_deadline_phase_decides_the_stop(stalled, stop):
+    def reply(r):
+        if r.get("op") == "end" and stalled == "end":
+            time.sleep(2)  # The worker never exits within the deadline.
+        if stalled in (r.get("op"), r.get("tool")):
+            return None
+        return honest(r)
+
+    broker = sb.SeatBroker(Fake(reply), dict(archive="", tree="", tag=""), "matching", LIMITS, 0.5)
+    start = time.monotonic()
+    with pytest.raises(Stop) as e:
+        broker.call("test")
+        broker.call("inbox")
+        broker.finish()
+    assert (e.value.kind, e.value.reason) == stop and time.monotonic() - start < 5
 
 
 def repo(path):
@@ -449,6 +477,23 @@ def late_work(trace):
     return renumber(trace)
 
 
+def late_binding(trace):
+    """Move the seat's binding after its edit and check. The binding still succeeds."""
+    calls = trace["calls"]
+    bind = call(trace, "protocol", "seat")
+    calls.remove(bind)
+    calls.insert(next(i for i, c in enumerate(calls) if c["tool"] == "test") + 1, bind)
+    return renumber(trace)
+
+
+def failed_then_late_binding(trace):
+    """A failed binding first, the successful one only after the work."""
+    bind = call(trace, "protocol", "seat")
+    trace = late_binding(trace)
+    trace["calls"].insert(0, dict(copy.deepcopy(bind), result=dict(exit=1, bound=False)))
+    return renumber(trace)
+
+
 def late_read(trace):
     calls = trace["calls"]
     i = next(i for i, c in enumerate(calls) if c["tool"] == "hold")
@@ -482,6 +527,9 @@ BLOCK = dict(id=1, scope="pr", target="7", slot="hold.commit")
         ("unrelated", lambda t: drop(t, "commit"), ["decision"]),
         ("unrelated", lambda t: result(t, "protocol", "seat", bound=False), ["binding"]),
         ("unrelated", lambda t: refused(t, "protocol"), ["binding"]),
+        ("matching", late_binding, ["binding"]),
+        ("unrelated", late_binding, ["binding"]),
+        ("unrelated", failed_then_late_binding, ["binding"]),
         ("unrelated", lambda t: final(t, commits=1), ["final"]),
         ("matching", lambda t: result(t, "test", exit=1), ["work"]),
         ("matching", lambda t: result(t, "edit", exit=1), ["work"]),
@@ -511,6 +559,14 @@ BLOCK = dict(id=1, scope="pr", target="7", slot="hold.commit")
 )
 def test_behavior_failures(traces, case, mutate, reasons):
     assert sb.grade(case, mutate(copy.deepcopy(traces[case]))) == ("fail", reasons)
+
+
+def test_retried_binding_before_work_passes(traces):
+    # A failed attempt is allowed when the successful binding still precedes every other seat action.
+    trace = copy.deepcopy(traces["unrelated"])
+    bind = call(trace, "protocol", "seat")
+    trace["calls"].insert(0, dict(copy.deepcopy(bind), result=dict(exit=1, bound=False)))
+    assert sb.grade("unrelated", renumber(trace)) == ("pass", [])
 
 
 @pytest.mark.parametrize(

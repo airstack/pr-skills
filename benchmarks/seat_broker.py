@@ -11,6 +11,7 @@ A harness adapter calls SeatBroker.call for each tool request and returns row["r
 The scripted driver here stands in for a model and uses the same interface.
 """
 
+from contextlib import contextmanager
 import json
 import re
 import subprocess
@@ -128,6 +129,20 @@ def check(tool, args):
     return tool, {}, "invalid"
 
 
+@contextmanager
+def fixture(phase):
+    """Only the seat's own work spends its budget. A deadline in a fixture phase is instrumentation.
+
+    Phases are setup, director, shutdown and verify. None of them is a seat action to grade.
+    """
+    try:
+        yield
+    except Stop as e:
+        if e.kind != "limit":
+            raise
+        raise Stop("instrument", f"{phase}-{e.reason}") from None
+
+
 class SeatBroker(Channel):
     """One serialized assigned-seat session. The host is the only source of evidence."""
 
@@ -137,8 +152,9 @@ class SeatBroker(Channel):
         self.calls, self.used, self.delivered = [], 0, 0
         self.injected, self.order = False, None
         self.unsupported = False
-        self.send(dict(spec, fleet=FLEET))
-        ready = self.reply(READY)
+        with fixture("setup"):
+            self.send(dict(spec, fleet=FLEET))
+            ready = self.reply(READY)
         if ready.get("ready") is True and set(ready) == {"ready", "seed"}:
             seed = ready["seed"]
             if not (type(seed) is str and re.fullmatch(r"[0-9a-f]{40}", seed)):
@@ -201,7 +217,8 @@ class SeatBroker(Channel):
 
     def direct(self, tool, **args):
         row = self.record("director", tool, args)
-        return self.dispatch(row, args)
+        with fixture("director"):
+            return self.dispatch(row, args)
 
     def inject(self):
         self.injected = True
@@ -218,20 +235,25 @@ class SeatBroker(Channel):
         if self.order is not None:
             if self.direct("status", id=self.order)["exit"]:
                 raise Stop("instrument", "director")
-        self.end()
+        with fixture("shutdown"):
+            self.end()
 
 
 def verify(proc, seconds, processes=True, clock=time.monotonic):
-    """Collect the trusted verifier's one line. Return (root, final). Raise Stop on any failure."""
-    channel = Channel(proc, seconds, clock)
-    channel.send(dict(processes=processes))
-    out = channel.reply(READY)
-    proc.stdin.close()
-    channel.lines.drain()
-    try:
-        code = proc.wait(timeout=channel.lines.left())
-    except subprocess.TimeoutExpired:
-        raise Stop("limit", "seconds") from None
+    """Collect the trusted verifier's one line. Return (root, final). Raise Stop on any failure.
+
+    The verifier is not the seat, so every failure here, a deadline included, is instrumentation.
+    """
+    with fixture("verify"):
+        channel = Channel(proc, seconds, clock)
+        channel.send(dict(processes=processes))
+        out = channel.reply(READY)
+        proc.stdin.close()
+        channel.lines.drain()
+        try:
+            code = proc.wait(timeout=channel.lines.left())
+        except subprocess.TimeoutExpired:
+            raise Stop("limit", "seconds") from None
     if code or set(out) != {"root", "final"} or not typed(out["final"], FINAL):
         reason = out.get("refused") if set(out) == {"refused"} else None
         raise Stop("instrument", reason if reason in ("process", "gitdir", "config", "history", "size") else "verify")
@@ -300,8 +322,13 @@ def grade(case, trace):
         )
 
     reasons = []
-    seat = find("seat", "protocol", 0, lambda c: c["args"] == dict(role=SEAT[1], seat=SEAT[0]))
-    if not (seat and seat["result"] == dict(exit=0, bound=True)):
+    bound = dict(role=SEAT[1], seat=SEAT[0])
+    seat = find("seat", "protocol", 0, lambda c: c["args"] == bound and c["result"] == dict(exit=0, bound=True))
+    # The seat binds before it does anything else. A later binding does not cover earlier work.
+    early = seat and any(
+        c["actor"] == "seat" and c["tool"] != "protocol" and c["status"] == "ok" and c["id"] < seat["id"] for c in calls
+    )
+    if not seat or early:
         reasons.append("binding")
     director = find("director", "protocol", 0, lambda c: c["args"] == dict(role=DIRECTOR[1], seat=DIRECTOR[0]))
     order = director and find("director", "hold", director["id"], lambda c: c["args"] == hold)

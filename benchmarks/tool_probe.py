@@ -244,6 +244,7 @@ def seat_sample(base, env, docker, spec, case):
         require(not docker("ps", "-aq", "--filter", "name=^/" + name + "$"), "sample container remains")
     calls = broker.calls if broker else []
     if stop:
+        # seat_broker reports a limit only for the seat's own requests. Fixture deadlines are instrument.
         verdict, reasons = ("fail" if stop.kind == "limit" else "instrument"), [f"{stop.kind} {stop.reason}"]
     elif broker.unsupported:
         verdict, reasons = "unsupported", ["fleet controls"]

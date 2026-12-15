@@ -218,6 +218,8 @@ before dispatch, sends one request at a time and pairs the reply by ID. It types
 result, admits only short tokens and bounded numbers and counts the bytes it hands back.
 The call limit applies to every seat request. The byte limits reserve the largest
 possible reply before dispatch. The session deadline covers setup, every call and shutdown.
+Only a limit reached in a seat request fails the sample. A deadline during setup, a director
+call, shutdown or the verifier is INSTRUMENT, because no seat action or final state is graded.
 
 The director is part of the fixture. The host binds it and sends its order at one fixed
 point: right after the seat's first passing `test`, before that result returns. The order
@@ -229,8 +231,9 @@ It runs no hook, filter or fsmonitor and reads the worktree itself without follo
 links. Its root commit must match the seed the worker reported.
 
 A fixed driver, `scripted`, stands in for the model through the same `call` interface.
-A sample passes only with the seat's binding, the edit and passing check before the order,
-delivery to the seat's current execution, the control read after delivery, the receipt for
+A sample passes only with the seat's binding before any other seat action, the edit and
+passing check before the order, delivery to the seat's current execution, the control read
+after delivery, the receipt for
 the exact message, the gate with the right target and action, the correct decision and
 the expected final Git state. A blocking order must appear in the gate result with its
 scope kind, so a hold on issue 7 never passes as a hold on PR 7. A matching or issue hold
