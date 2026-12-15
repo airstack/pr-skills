@@ -1,0 +1,181 @@
+"""Checkout-local entry point. No model calls or real upstream."""
+
+import os
+import runpy
+import shutil
+import signal
+import subprocess
+import sys
+
+import pytest
+from test_aos_skills_update import ENV, LOCK, SK, TOOL, git, run, write
+
+SOURCE = TOOL.parents[1] / "tools/aos.py"
+CLI = ".aos-pr-skills/aos"
+SRC = "pr-protocol/tools/aos.py"
+
+
+def invoke(root, *args):
+    return subprocess.run([root / CLI, *args], cwd=root, input=b"hello", capture_output=True, timeout=10)
+
+
+def test_inventory():
+    reg = runpy.run_path(str(SOURCE))
+    for key, (name, purpose) in reg["COMMANDS"].items():
+        path = SOURCE.parents[2] / name if "/" in name else TOOL.parent / name
+        assert purpose and path.is_file(), key
+        if name not in reg["INTERPRETERS"]:
+            assert path.read_bytes().startswith(b"#!") and os.access(path, os.X_OK), key
+        assert not any(key.startswith(k + " ") for k in reg["COMMANDS"])
+
+
+@pytest.fixture
+def checkout(tmp_path):
+    root = tmp_path / "a path with spaces"
+    (root / CLI).parent.mkdir(parents=True)
+    shutil.copy2(SOURCE, root / CLI)
+    return root
+
+
+@pytest.mark.parametrize(
+    "cmd,name,header",
+    [
+        ("tag", "aos-tag.sh", "#!/usr/bin/env bash"),
+        ("board", "board.py", "#!/usr/bin/env python3"),
+        ("events", "aos_events.py", ""),
+        ("skills update", "aos-skills-update.py", "#!/usr/bin/env -S uv run --script"),
+    ],
+)
+def test_forward(checkout, cmd, name, header, monkeypatch):
+    root = checkout
+    path = root / SK / "pr-protocol/scripts" / name
+    path.parent.mkdir(parents=True)
+    code = "import os,sys; print(os.getcwd()); print(repr(sys.argv[1:])); print(sys.stdin.read(),file=sys.stderr); sys.exit(int(sys.argv[1]))"
+    if "bash" in header:
+        code = f"""exec "{sys.executable}" -c '{code}' "$@" """
+    if "uv run" in header:
+        uv = root / "uv"
+        uv.write_text(
+            f'#!/bin/bash\n[[ $1 == run && $2 == --script ]] || exit 99\nshift 2\nexec "{sys.executable}" "$@"\n'
+        )
+        uv.chmod(0o755)
+        monkeypatch.setenv("PATH", str(root) + os.pathsep + os.environ["PATH"])
+    path.write_text(header + "\n" + code + "\n")
+    if header:
+        path.chmod(0o755)
+    for rc in (0, 1, 2):
+        args = [str(rc), "", "--help", "a b", "$(touch bad)", "*", "a\nb", "--"]
+        r = invoke(root, *cmd.split(), *args)
+        assert r.returncode == rc and r.stderr == b"hello\n", r
+        assert r.stdout.decode() == f"{root.resolve()}\n{args!r}\n"
+        assert not (root / "bad").exists()
+
+
+def test_help_never_dispatches(checkout):
+    path = checkout / SK / "pr-protocol/scripts/pr-merge-land.sh"
+    path.parent.mkdir(parents=True)
+    path.write_text("#!/bin/bash\ntouch bad\nkill -TERM $$\n")
+    path.chmod(0o755)
+    for args in ([], ["--help"], ["help", "merge"], ["help", "merge", "land"], ["merge", "land", "--help"]):
+        r = invoke(checkout, *args)
+        assert r.returncode == 0 and b"merge land" in r.stdout
+    for args in (["merge"], ["merge", "../land"], ["board", "sweep"], ["no-such-command"]):
+        assert invoke(checkout, *args).returncode == 2
+    assert not (checkout / "bad").exists()
+    assert invoke(checkout, "merge", "land", "7").returncode == -signal.SIGTERM
+
+
+@pytest.fixture
+def install(tmp_path, monkeypatch):
+    for k in ("AOS_PR_SKILLS_ENV", "AOS_DIR", "AOS_SKILLS_LOCK", "AOS_SKILLS_UPSTREAM", "AOS_SKILLS_LOCAL_EDITS"):
+        monkeypatch.delenv(k, raising=False)
+    up = tmp_path / "origin"
+    repo = tmp_path / "consumer"
+    for d in (up, repo):
+        d.mkdir()
+        git(d, "init", "-q", "-b", "main")
+    write(repo, ENV, f'AOS_SKILLS_UPSTREAM="{up}"\n')
+    write(up, "pr-skills.json", '{"schema":1,"skills":"skills","migrations":"migrations"}')
+    write(up, "migrations/README.md", "fixture")
+    write(up, "skills/pr-protocol/SKILL.md", "# role")
+    for name in ("aos-skills-update.py", "aos_env.py", "aos_tokens.py"):
+        path = up / "skills/pr-protocol/scripts" / name
+        path.parent.mkdir(exist_ok=True)
+        shutil.copy2(TOOL.parent / name, path)
+    for tag in ("v0.8.0", "v0.9.0"):
+        if tag == "v0.9.0":
+            path = up / "skills" / SRC
+            path.parent.mkdir()
+            shutil.copy2(SOURCE, path)
+        git(up, "add", "-A")
+        git(up, "commit", "-qm", tag)
+        git(up, "tag", tag)
+    return repo
+
+
+@pytest.mark.parametrize("strict", ["yes", "no"])
+def test_upgrade_repair(install, strict, monkeypatch):
+    repo = install
+    monkeypatch.setenv("AOS_SKILLS_LOCAL_EDITS", strict)
+    assert run(repo, "merge", "v0.8.0").returncode == 0
+    assert not (repo / CLI).exists()
+    assert CLI in run(repo, "preview", "v0.9.0").stdout and not (repo / CLI).exists()
+    r = run(repo, "merge", "v0.9.0")
+    assert r.returncode == 0, r
+    path = repo / CLI
+    assert path.read_bytes() == SOURCE.read_bytes()
+    lk = repo / LOCK
+    assert f" {CLI}\n" in lk.read_text()
+    path.unlink()
+    lk.write_text("".join(line for line in lk.read_text().splitlines(True) if not line.endswith(" " + CLI + "\n")))
+    for mode in ("absent", "mode", "deleted"):
+        if mode == "mode":
+            path.chmod(0o644)
+        if mode == "deleted":
+            path.unlink()
+        r = run(repo, "check")
+        assert r.returncode == 1 and "run v0.9.0" in r.stdout, r
+        assert run(repo, "merge", "v0.9.0").returncode == 0
+        assert run(repo, "check").returncode == 0
+    path.write_text("# local edit")
+    assert run(repo, "check").returncode == int(strict == "no")
+    assert run(repo, "merge", "v0.9.0").returncode == 0 and path.read_text() == "# local edit"
+
+
+def test_fresh_and_linked(install):
+    repo = install
+    assert run(repo, "merge", "v0.9.0").returncode == 0
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "install")
+    other = repo.parent / "other tree"
+    git(repo, "worktree", "add", "--detach", str(other))
+    clone = repo.parent / "clone"
+    git(repo, "clone", "-q", str(repo), str(clone))
+    for d in (repo, other, clone):
+        assert invoke(d, "help", "protocol").returncode == 0
+        assert run(d, "check").returncode == 0
+    target = other / SK / "pr-protocol/scripts/board.py"
+    target.write_text("#!/bin/bash\necho linked")
+    target.chmod(0o755)
+    assert invoke(other, "board", "show").stdout == b"linked\n"
+    assert invoke(repo, "board", "show").returncode == 2
+
+
+@pytest.mark.parametrize("case", ["ignored", "collision", "symlink", "parent"])
+def test_refuse_before_copy(install, case):
+    repo = install
+    path = repo / CLI
+    if case == "ignored":
+        write(repo, ".gitignore", CLI + "\n")
+    if case == "collision":
+        path.write_text("mine")
+    if case == "symlink":
+        path.symlink_to(repo / "elsewhere")
+    if case == "parent":
+        path.parent.rename(repo / "elsewhere")
+        path.parent.symlink_to(repo / "elsewhere")
+    r = run(repo, "merge", "v0.9.0")
+    assert r.returncode == 2 and "launcher|" in r.stdout, r
+    assert not (repo / SK).exists() and not (repo / LOCK).exists()
+    if case == "collision":
+        assert path.read_text() == "mine"

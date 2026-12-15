@@ -24,6 +24,7 @@ Every pr-skills file in the target repo sits under one directory:
 
 ```
 .aos-pr-skills/
+  aos                 executable command launcher, committed with the skills
   .gitignore          committed: ignores state/ and config/*.local.*
   config/
     pr-skills.env     the fleet settings ("Write pr-skills.env"); committed
@@ -117,6 +118,19 @@ Prepare each required transition before updating the managed tree. A v0.4.0 clie
 For v0.5.x, run the v0.6.0 tag’s installer once from the temporary clone as in "Install the skills".
 The old updater stops at the v0.6.0 notice. Keep the lock and fleet. No state conversion is needed.
 After committing that upgrade, use the installed updater.
+
+**First update to v0.9 or later.** For step 1, use the target tag's updater from a temporary
+clone as in [Install the skills](#install-the-skills). Older installers copy only skill directories.
+If one already copied the new skills, resolve conflicts, then rerun the newly installed updater
+against the same tag. Keep the original lock history. Check custom update and verification commands
+for the new file. Run the installed updater's `check` even if the repo overrides verification.
+
+Commit `.aos-pr-skills/aos` with execute permission, the lock and skills together.
+Run `.aos-pr-skills/aos help` from the checkout root. For a missing or non-executable launcher,
+use the original updater path in step 1 with the locked tag. Move aside any unmanaged collision.
+To roll back, stop writers and restore the previous skills, lock and tracked launcher together
+from version control. For an older release without a launcher remove only the new tracked launcher.
+Keep local config and state. Verify with the restored checker before restarting.
 
 1. Run `.agents/skills/pr-protocol/scripts/aos-skills-update.py run [<tag>]`. With no tag it takes the newest.
 2. Put its plan lines (`FROM|`, `TO|`, `CHANGELOG|`, `MIGRATION|`, `TRANSITION|`, `RUN|`) in the PR body. After a stop, keep
