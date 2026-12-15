@@ -55,13 +55,13 @@ AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL=pr-director $S/board.py
 
 ## Resume lanes
 
-Check `aos-message.py list --fleet` and legacy `paused: yes` (#189). On current owner resume only,
+Check `aos-message.py list --fleet` and legacy `paused: yes`. On current owner resume only,
 verify routing, reconcile the legacy flag to `paused: no` and lift the current fleet pause with
 `aos-fleet.py resume --fleet --id ID --owner-confirmed`. Check again. Preserve narrower stops.
 Run `aos_seats.py inventory` before broad wakes. Follow pr-protocol/references/inbox.md,
-"Reconcile receivers" (#192). Verify each continuing receiver and its original seat (#166). Leave stood-down lanes parked.
+"Reconcile receivers". Verify each continuing receiver and its original seat. Leave stood-down lanes parked.
 When you stand a lane down, record it with `aos-fleet.py pause --lane LANE "Stood down"`, so inventory shows
-`paused=ID` (#234). Keep an existing lane pause on resume. A second pause on the same lane is refused.
+`paused=ID`. Keep an existing lane pause on resume. A second pause on the same lane is refused.
 Message each continuing coordinator and direct owner to resume and reconcile. Rearm only required monitors. Re-brief a stopped lane on the
 same assignment. Check for acknowledgment. Stop on duplicate or ambiguous delivery.
 
@@ -74,7 +74,7 @@ One scheduled task checks that the watch still runs (`OP|schedule`):
    thread: disable it.
 3. None: create one every 50 minutes (3000000 ms), bound to this thread, not a fresh session, title
    `Director switch`, with this prompt. Replace <pr-protocol scripts> with the absolute scripts path.
-   Run from the primary checkout (#194). The prompt loads no skill unless the watch is dead:
+   Run from the primary checkout. The prompt loads no skill unless the watch is dead:
 
    ```text
    Director dead-man's switch. Do not load a skill first. Run: `python3 <pr-protocol scripts>/aos-fleet.py paused && python3 <pr-protocol scripts>/board.py watch --status; date -u +%FT%TZ`. If PAUSED|yes, stop. Without PAUSED|no, report the fault and stop. If the status is WATCH-RUNNING (any session) with no last_error= field, or with a last_error= time 10 minutes or more before the date line, reply in one line and stop. A WATCH-RUNNING line with a last_error= time less than 10 minutes old is a fault: load the pr-director skill and follow references/wake.md, the dead-man's switch row. A last_sync_error= field is no fault. Only if the status is WATCH-NONE and the fleet is not paused: load the pr-director skill and follow references/wake.md, the dead-man's switch row. Any other output: load the pr-director skill and follow wake.md.
@@ -86,7 +86,7 @@ To disable it, disable the task whose id is in `switch:`. Never create a second 
 
 ## Rotation
 
-You keep one session (#140). T3 sends each thread message to the thread's own session, so a second session gets
+You keep one session. T3 sends each thread message to the thread's own session, so a second session gets
 no messages, and a `/compact` it sends runs in the first one. First wait for each running reader or council
 subagent to answer, and act on its answer (SKILL.md, "Context").
 
@@ -128,7 +128,7 @@ Check the picked model and effort against the assignment before launch.
   Reconcile imported directives with the handoff before dispatch. Wake a lane only
   for a changed order or urgent decision. The director always owns landing.
 
-- **Ruling seat** (#119): a bounded delegated seat that only rules on asks from other seats, for example security passes on a large
+- **Ruling seat**: a bounded delegated seat that only rules on asks from other seats, for example security passes on a large
   change. Model from `pick ruler`, never `pick coordinator`: the `ruler` role has its own effort; its compact point is the `"*"` one unless the repo sets one.
   Title: your own, naming the lane and what it rules on.
 
@@ -169,7 +169,7 @@ Settling seats (`OP|settle`, another seat's thread):
 
 ## Security review
 
-A security review issue (the owner asks for one, or it is due) gets one security lead (#91). It is your child
+A security review issue (the owner asks for one, or it is due) gets one security lead. It is your child
 seat for one investigation. Keep its outcome and unresolved decisions in the state file.
 
 1. **Launch** a child seat (`OP|start-seat`): role review, in a worktree of its own, on the route

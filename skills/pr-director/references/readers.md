@@ -28,7 +28,7 @@ readers: summary=fresh; check=fresh; design=fresh
 | `design` | a second opinion on a judgment you are unsure of | a recommendation and its reason |
 
 You may add a profile in the same `name=keep|fresh` shape. An older line names a model and effort
-(`summary=<model>:<effort>:fresh`): keep only the `keep|fresh` part (#91).
+(`summary=<model>:<effort>:fresh`): keep only the `keep|fresh` part.
 
 **Model and harness.** Run `../pr-protocol/scripts/aos-models.py pick reader`. Start one read per `PICK|` line,
 with its fields: `pick` gives the default (`../pr-protocol/references/models.md`, "The one rule"). Several `PICK|`

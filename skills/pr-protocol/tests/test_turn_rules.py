@@ -65,7 +65,7 @@ def test_the_runbooks_say_the_run_end_already_carries_the_last_message():
 @pytest.mark.parametrize("role", ["pr-coordinator", "pr-director"])
 def test_a_notice_with_no_decision_ends_the_turn(role):
     assert ("A child notice that needs no decision (a compaction, an empty result, a status already in the sweep): "
-            "end the turn with no tool call (#103).") in flat(SKILLS / role / "SKILL.md")  # fmt: skip
+            "end the turn with no tool call") in flat(SKILLS / role / "SKILL.md")  # fmt: skip
 
 
 def test_bindings_are_explicit_for_children():

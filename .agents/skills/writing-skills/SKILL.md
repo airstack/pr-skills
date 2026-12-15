@@ -17,7 +17,7 @@ Find the distribution with `python3 scripts/layout.py skills`. Keep development 
 ## Write instructions
 
 Adapt [ASD-STE100, section 5](https://www.asd-ste100.org/assets/files/ASD-STE100_ISSUE9.pdf#page=87)
-to skill prose (#38). Keep exact technical terms.
+to skill prose. Keep exact technical terms.
 
 - Address the reader directly. Use active verbs. Name the actor when another seat acts.
 - Put the condition first. Give one instruction per sentence unless actions must occur together.
@@ -26,6 +26,8 @@ to skill prose (#38). Keep exact technical terms.
 - Use numbered steps for a sequence, bullets for independent rules and a table for alternative paths.
   Use headings that name the task. Keep commands and output fields in code spans.
 - Put each refusal, stop or recovery next to its trigger. Keep required actions out of notes.
+- Never cite PRs or issues in skills or references. Keep the history in commits and PR descriptions.
+  Use placeholders such as `<pr>` and `<issue>` for work identifiers.
 - Remove repeated explanations. Preserve authority, order, exceptions, limits and exact commands.
   Check callers before changing a heading, step number or shared sentence.
 

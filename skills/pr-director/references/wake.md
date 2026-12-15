@@ -43,13 +43,13 @@ two wakes in a row, put it under **For the owner**. `--status` shows it as `last
 | `WATCH-CHANGE` | its lines: `EVENT` acts, `+` new lines, `-` lines gone | the loop |
 | `WATCH-HEARTBEAT` | nothing | `board.py heartbeat`, then the loop |
 | `WATCH-ERROR`, exit 3 | its lines | `board.py sweep` once. Fails too: **For the owner**, re-arm. Two such wakes in a row: tell the owner |
-| `WATCH-EXIT\|instrument`, exit 3 | the command it names | a command is not on the watch's `PATH` (#142). A re-arm in the same `PATH` fails at once. Fix the `PATH`, then arm. You cannot: tell the owner |
+| `WATCH-EXIT\|instrument`, exit 3 | the command it names | a command is not on the watch's `PATH`. A re-arm in the same `PATH` fails at once. Fix the `PATH`, then arm. You cannot: tell the owner |
 | `WATCH-CLAIM` | the thread it names | as for a newer claim (the loop, step 2) |
 | `WATCH-BUSY`, exit 4 | its `session=` | yours: nothing. Not yours: arm with `--takeover` |
 | `WATCH-STOPPED` | nothing | `paused: yes`: nothing. Else `board.py watch --status`: `WATCH-NONE`, arm it; `WATCH-RUNNING` (any session), nothing. No `--takeover` here: Resume takes a watch back |
 | a seat's message | the message | act on it (`design-done`: Designs, `references/seats.md`), then the loop |
 | a kept reader's answer, or a designer's answer | the answer | act on it (designer: Designs, `references/seats.md`), then the loop |
-| the dead-man's switch | nothing | `paused: yes`: end. Else `board.py watch --status`: `WATCH-RUNNING` of any session (also another session of this thread) with no `last_error=` less than 10 minutes old, end, with no takeover; `WATCH-NONE`, arm it, then the loop. A `last_error=` less than 10 minutes old is a fault (#142): the watch runs, but its reads fail. `board.py sweep` once. Fails too: **For the owner**. Then arm with `--takeover`, and the loop. Its prompt runs these checks before it loads the skill (`references/seats.md`, "The dead-man's switch", step 3) |
+| the dead-man's switch | nothing | `paused: yes`: end. Else `board.py watch --status`: `WATCH-RUNNING` of any session (also another session of this thread) with no `last_error=` less than 10 minutes old, end, with no takeover; `WATCH-NONE`, arm it, then the loop. A `last_error=` less than 10 minutes old is a fault: the watch runs, but its reads fail. `board.py sweep` once. Fails too: **For the owner**. Then arm with `--takeover`, and the loop. Its prompt runs these checks before it loads the skill (`references/seats.md`, "The dead-man's switch", step 3) |
 | the owner | the message | SKILL.md, "Owner message" |
 
 **A rule with a time in it** (a STALL wake 20 minutes ago): arm with `--max-m` = the smaller of 45 and the
@@ -64,7 +64,7 @@ a line that stays.
 | :--- | :--- |
 | `EVENT register`, `EVENT directive` | none |
 | `EVENT lane-report` | triage each new `followups:` issue, then group and queue them as batches (SKILL.md, "Scheduling", step 4). A decision the lane needs: a `directive` (yours, or the owner's answer via **For the owner**) |
-| `EVENT lane-report` naming a red gate, or a red CI run on main | `board.py main-red set --note "<run or gate commit>" [--issue <n>]` (`--issue`: the issue that tracks the red; a land run of a PR that closes it goes on as the fix, #61) (`../pr-protocol/references/active-board.md`, "Main is red"). Only you set and clear it. Then as for `MAIN-RED\|set` |
+| `EVENT lane-report` naming a red gate, or a red CI run on main | `board.py main-red set --note "<run or gate commit>" [--issue <n>]` (`--issue`: the issue that tracks the red; a land run of a PR that closes it goes on as the fix) (`../pr-protocol/references/active-board.md`, "Main is red"). Only you set and clear it. Then as for `MAIN-RED\|set` |
 | `EVENT design-done` | review the design (Designs, `references/seats.md`) |
 | `EVENT stand-down` | none; the next sweep shows the lane |
 | `NEW` | triage now ({{AOS_DOC_ISSUE_TRACKER}}), then schedule or leave it. Owner keeps it off the board: `board.py offboard <n>` |
@@ -73,7 +73,7 @@ a line that stays.
 | `LANE … WAITING` | thread settled, failed or cancelled: reconcile its children and continue its seat before dispatch. Idle and no wake in `woken:` in the last hour: wake it. Running: none |
 | `LANE … UNSEATED` | verify no incumbent in fleet state before launch (`references/seats.md`, "Launch templates") |
 | `LANE … BUSY` | none, unless its thread is dead: as for WAITING |
-| `SEAT\|duplicate` | tell the owner which sessions share the thread; the owner ends the extra one. With no `\|unverified`: arm nothing until one remains (#140) |
+| `SEAT\|duplicate` | tell the owner which sessions share the thread; the owner ends the extra one. With no `\|unverified`: arm nothing until one remains |
 | `QUEUE-LOW` | queue the lane's next items (SKILL.md, "Scheduling", step 5), if any serves the goal |
 | `FLAG … SPLIT-ASK` | route to the authorized decision maker. A ruling that files or frees an issue: triage and schedule it |
 | `STALL … SPLIT-ASK` | as for other `STALL`. Only a tagged ruling clears it: ask the lane to post it tagged |

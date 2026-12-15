@@ -107,7 +107,8 @@ Read [pr-skills.json](../pr-skills.json) for the distribution and migration root
 
 Start with the upstream [writing-skills](../.agents/skills/writing-skills/SKILL.md) workflow.
 
-Use short sentences and one idea per sentence, close to ASD-STE100. Cite the issue behind a rule (#38).
+Use short sentences and one idea per sentence, close to ASD-STE100. Never cite PRs or issues in
+skills or references. Put the history in commits and PR descriptions. Use placeholders for work identifiers.
 Resolve paths from the skill directory. Check `test_skill_paths.py`.
 
 Follow the [doc token rules](../CONTRIBUTING.md#cite-a-repo-doc-with-a-token) (#87). A skill cites

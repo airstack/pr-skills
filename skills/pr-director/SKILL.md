@@ -14,7 +14,7 @@ Continue only for explicit T3 fleet instructions or verified director wakes.
 
 **Announce at start:** "I'm using the pr-director skill."
 
-Own priorities, scope, capacity and landing authority (#237).
+Own priorities, scope, capacity and landing authority.
 Launch direct owners, coordinators, designers and the merger in separate T3 threads.
 Delegate reads, judgement and bounded investigations to subagents.
 
@@ -41,9 +41,9 @@ On refusal, alert the operator and stop.
 For `ROLE|unsupported|pr-director|needs t3` (exit 1), explain why T3 is required.
 Offer one standalone pr-coordinator queue and stop.
 
-Read required pages and runbook (#75, #145). Run each `PAGE|…|next=` command.
+Read required pages and runbook. Run each `PAGE|…|next=` command.
 Skip only material read since compaction.
-Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-director` from `BINDING` for writes (#168).
+Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-director` from `BINDING` for writes.
 
 ## Choose direct or lane work
 
@@ -71,7 +71,7 @@ On resume, follow “Resume supervision” and check pauses first.
   The session ID survives compaction. Reuse this text. Reload only for a new session.
   For direct work only, run direct resume and wake above, then stop.
 - A child notice that needs no decision (a compaction, an empty result, a status already in the sweep):
-  end the turn with no tool call (#103).
+  end the turn with no tool call.
 
 Check IDs against the runbook. Identify senders with `OP|message-seat` even on user turns.
 
@@ -130,7 +130,7 @@ Use a stable hash of approved instructions and scope. Process `REFERRAL|accepted
 2. Quote the message under **Owner instructions** in the current Plan. Record reader changes in `readers:` too.
 3. Act once. Skip any pause already handled.
    - **Stop.** Follow “Stop” in `references/wake.md`.
-   - **Pause.** Run `aos-fleet.py pause --fleet "Owner pause"`. Wake receivers (#189).
+   - **Pause.** Run `aos-fleet.py pause --fleet "Owner pause"`. Wake receivers.
      Stop any watch (`OP|background`). Disable the switch. Write the session report (`references/session-report.md`).
    - **Explicit resume.** Verify routes and binding. For boards, run Resume steps 1–7 once.
      For direct work, apply “Resume lanes” in `references/seats.md` only to the current pause and direct workers.
@@ -145,7 +145,7 @@ Treat owner comments as rulings only when the owner says so.
 2. Run `board.py show --plan`. Keep the Plan for edits.
 3. Read messages after `owner-seen:` (`OP|message-seat`). Check for a current owner pause or resume.
    Old orders, restart notes and timers never authorize resume.
-4. Privately verify the receiver (#166). Run `board.py sweep`. Check `SEAT|duplicate` for your thread (#140).
+4. Privately verify the receiver. Run `board.py sweep`. Check `SEAT|duplicate` for your thread.
    If duplicates appear, tell the owner which sessions share the thread.
    - With `|unverified`, continue.
    - With confirmed duplicates, stop. Arm nothing until one session remains.
@@ -190,20 +190,20 @@ Treat owner comments as rulings only when the owner says so.
   Designer threads survive both. Keep their IDs.
 - On a large-context notice, save state at wake end. Run `OP|compact` (pr-protocol, “Compaction”).
   For daily rotation, follow “Rotation” in `references/seats.md` through `OP|compact`.
-  Keep one session (#140). Never compact another seat.
+  Keep one session. Never compact another seat.
 
-**Turns** (#117). Batch independent reads in one turn: parallel tool calls, or one call that reads several files
+**Turns**. Batch independent reads in one turn: parallel tool calls, or one call that reads several files
 or ranges. Do not read a file again when it has not changed since your last compaction: keep what you need, or
 grep the one line. When a task repeats, use a tool from your runbook's TOOLS list.
 
-**Messages** (#118). Put a standing rule in the launch brief, once. Do not repeat it in each message; repeat it only
+**Messages**. Put a standing rule in the launch brief, once. Do not repeat it in each message; repeat it only
 when it changes. Write a handoff line in the same tool call as the action it records (one shell command that runs
 the action and appends the line), or as a parallel call in the same turn. Never in its own turn.
 
-For lanes (#141): Ask seats for reports on the board, not by message. A standing report order goes on the board too.
+For lanes: Ask seats for reports on the board, not by message. A standing report order goes on the board too.
 Direct owners report completion once on their private route.
 
-**Time** (#103). Do not call `date` for the time: read the newest `TIME|<UTC time>` line from `board.py sweep`.
+**Time**. Do not call `date` for the time: read the newest `TIME|<UTC time>` line from `board.py sweep`.
 If it is older than the decision needs, repeat the sweep, still without `date`.
 
 ## Never
