@@ -4,6 +4,10 @@ What a target repo must do for each tag, for the agent that updates it. One sect
 line is `auto:` (a migration or the update tool does it) or `manual:` (the repo does it). `aos-skills-update.py
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
+## v0.7.2
+- manual: with shadow telemetry on, after a refusal with `adapter_path_invalid` follow the new `TELEMETRY|detail|`
+  line and "Shadow telemetry" in the install guide. No configuration or fleet state changes (#212).
+
 ## v0.7.1
 - auto: update the installed tests. No configuration or fleet state changes (#208, #209).
 

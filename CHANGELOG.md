@@ -4,6 +4,16 @@ What each tag changes, for the agent that updates a target repo. One section per
 `aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
 what the repo must do. The release page of a tag is its section here (docs/DEVELOPMENT.md, "Release").
 
+## v0.7.2 — unreleased
+
+### Fixed
+
+- `aos_telemetry.py register` explains `TELEMETRY|warn|register|adapter_path_invalid`. It adds
+  `TELEMETRY|detail|adapter_path_invalid|<reason>|<path>` on stderr. `<reason>` is `mode` or `owner` and
+  `<path>` is the repo-relative adapter file, its directory or a sibling `*.py`. Otherwise the line is
+  `TELEMETRY|detail|adapter_path_invalid|unknown|`. The warning line, the statuses and the exit codes are
+  unchanged. The preflight no longer runs an adapter that fails the path check. Nothing changes a mode (#212).
+
 ## v0.7.1 — 2026-12-15
 
 ### Fixed
