@@ -100,6 +100,7 @@ def test_scripted_session(session):
 
 
 def test_short_and_empty_reads(session):
+    session.limits = dict(LIMITS, brokerBytes=3)  # Only bytes available before EOF count.
     end = len(FILES[B])
     short = session.call("read", path=B, start=end - 3, length=64)
     empty = session.call("read", path=B, start=end + 10, length=8)

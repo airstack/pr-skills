@@ -171,8 +171,7 @@ class Broker:
                 return path, "invalid"
             if not 0 < length <= self.limits["resultBytes"]:
                 return path, "invalid"
-            if self.delivered + length > self.limits["brokerBytes"]:
-                raise Stop("limit", "brokerBytes")
+            self.budget(min(length, max(0, len(self.files[path]) - start)))
             return path, None
         if op == "search" and set(args) == {"pattern"}:
             p = args["pattern"]
