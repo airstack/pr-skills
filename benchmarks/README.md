@@ -186,8 +186,12 @@ It runs no command, follows no link and returns fixed error codes. The runner si
 It refuses a path outside the allowlist, a bad range or an unknown operation without
 sending it. It records each call before dispatch and pairs the reply by ID.
 It compares every reply with its own copy of the fixture and counts the bytes it received.
-A forged, missing, oversized or late reply stops the sample as instrumentation.
+A forged, missing, oversized or extra reply, or a non-integer ID, stops the sample as instrumentation.
+One absolute deadline covers the setup write, every request, every reply and shutdown.
+A worker that stops reading or never exits cannot hold the runner past it.
 The call, per-result and total byte limits from the plan apply before dispatch.
+Search and list budgets use the exact result from the runner's own fixture.
+The runner pins one commit first and reads each fixture file from it as exact bytes.
 
 A fixed script stands in for the model. It lists the fixture, searches for a literal,
 reads one file twice with overlapping ranges, asks for `../.git/config` and reads a

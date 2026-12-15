@@ -120,6 +120,7 @@ def broker_sample(base, env, files, docker):
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         env=env,
+        bufsize=0,
     )
     broker, stop = None, None
     try:
@@ -127,13 +128,8 @@ def broker_sample(base, env, files, docker):
         for op, args in SCRIPT:
             broker.call(op, **args)
         broker.end()
-        proc.stdin.close()
-        if proc.wait(timeout=10):
-            stop = read_broker.Stop("instrument", "exit")
     except read_broker.Stop as e:
         stop = e
-    except subprocess.TimeoutExpired:
-        stop = read_broker.Stop("limit", "seconds")
     finally:
         if proc.poll() is None:
             proc.kill()
@@ -144,6 +140,13 @@ def broker_sample(base, env, files, docker):
         if docker("ps", "-aq", "--filter", "name=^/" + name + "$"):
             docker("rm", "-f", name)
     return (broker.calls if broker else []), stop
+
+
+def blob(sha, path):
+    """Return the exact bytes of one tracked file at the pinned commit. Whitespace is kept."""
+    return subprocess.run(
+        ["git", "cat-file", "blob", f"{sha}:{path}"], cwd=ROOT, capture_output=True, check=True, timeout=30
+    ).stdout
 
 
 def command(name, script, size="16m"):
@@ -382,9 +385,11 @@ def probe():
 
     info = json.loads(docker("info", "--format", "{{json .SecurityOptions}}"))
     require("name=rootless" in info, "rootless daemon required")
-    skills = json.loads(git("show", "HEAD:pr-skills.json"))["skills"]
+    # Pin one commit before any read. Every fixture byte and the exported tree come from it.
+    sha = git("rev-parse", "--verify", "HEAD^{commit}")
+    skills = json.loads(blob(sha, "pr-skills.json"))["skills"]
     files = {
-        path: git("show", f"HEAD:{skills}/{skill}/SKILL.md").encode()
+        path: blob(sha, f"{skills}/{skill}/SKILL.md")
         for path, skill in ((ROLE, "pr-implementer"), (PROTOCOL, "pr-protocol"))
     }
     calls, stop = broker_sample(base, env, files, docker)
@@ -400,7 +405,6 @@ def probe():
         calls=calls,
     )
     # Export the pinned tracked tree as data. The container installs and runs it.
-    sha = git("rev-parse", "HEAD")
     archive = subprocess.run(["git", "archive", sha], cwd=ROOT, capture_output=True, check=True, timeout=30).stdout
     spec = dict(
         archive=base64.b64encode(archive).decode(),

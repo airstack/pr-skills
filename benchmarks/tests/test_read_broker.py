@@ -27,6 +27,7 @@ def worker(tmp_path):
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
+        bufsize=0,
     )
 
 
@@ -42,27 +43,32 @@ def session(tmp_path):
 
 
 class Fake:
-    """A worker double. reply(request) returns the bytes to write back, or None for no reply."""
+    """A worker double on real pipes. reply(request) returns the bytes to write back, or None.
 
-    def __init__(self, reply):
+    With stall set, nothing ever reads the host's writes, as a hung worker would behave.
+    """
+
+    def __init__(self, reply, stall=False, ready=b'{"ready":true}\n'):
+        read_in, write_in = os.pipe()
         self.read_fd, self.write_fd = os.pipe()
-        self.stdout = os.fdopen(self.read_fd, "rb")
-        self.sent = []
-        fake = self
+        self.stdin = os.fdopen(write_in, "wb", buffering=0)
+        self.stdout = os.fdopen(self.read_fd, "rb", buffering=0)
+        self.sent, self.code = [], 0
+        if not stall:
+            threading.Thread(target=self.serve, args=(os.fdopen(read_in, "rb"), reply, ready), daemon=True).start()
 
-        class In:
-            def write(self, data):
-                request = json.loads(data)
-                fake.sent.append(request)
-                out = b'{"ready":true}\n' if "op" not in request and "id" not in request else reply(request)
-                if out:
-                    # A thread lets a reply exceed the pipe buffer, as a flooding worker would.
-                    threading.Thread(target=os.write, args=(fake.write_fd, out), daemon=True).start()
+    def serve(self, requests, reply, ready):
+        for line in requests:
+            request = json.loads(line)
+            self.sent.append(request)
+            out = ready if "op" not in request and "id" not in request else reply(request)
+            if out:
+                # A thread lets a reply exceed the pipe buffer, as a flooding worker would.
+                threading.Thread(target=os.write, args=(self.write_fd, out), daemon=True).start()
+        os.close(self.write_fd)
 
-            def flush(self):
-                pass
-
-        self.stdin = In()
+    def wait(self, timeout=None):
+        return self.code
 
 
 def honest(request):
@@ -248,3 +254,154 @@ def test_deadline_and_closed_pipe():
     with pytest.raises(rb.Stop) as e:
         broker.call("read", path=A, start=0, length=8)
     assert (e.value.kind, e.value.reason) == ("instrument", "closed")
+
+
+def test_stalled_large_setup_hits_the_deadline():
+    """A worker that never reads its setup cannot block the host past the session deadline."""
+    big = {A: b"x" * (1 << 20)}
+    start = time.monotonic()
+    with pytest.raises(rb.Stop) as e:
+        rb.Broker(Fake(None, stall=True), big, LIMITS, 0.3)
+    assert (e.value.kind, e.value.reason) == ("limit", "seconds") and time.monotonic() - start < 5
+
+
+def test_large_setup_reaches_a_real_worker(tmp_path):
+    big = {A: b"y" * 300000 + b"\n", B: FILES[B]}
+    proc = worker(tmp_path)
+    try:
+        broker = rb.Broker(proc, big, LIMITS, 10)
+        assert broker.call("read", path=A, start=299990, length=64)["bytes"] == 11
+        broker.end()
+        assert proc.returncode == 0
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+@pytest.mark.parametrize("ready", [b'{"ready":1}\n', b'{"ready":"true"}\n', b'{"ready":true,"x":1}\n', b"[]\n"])
+def test_invalid_ready_is_instrumentation(ready):
+    with pytest.raises(rb.Stop) as e:
+        rb.Broker(Fake(honest, ready=ready), FILES, LIMITS, 5)
+    assert (e.value.kind, e.value.reason) == ("instrument", "setup" if ready != b"[]\n" else "reply")
+
+
+@pytest.mark.parametrize(
+    "handler, reason",
+    [
+        (lambda r: honest(dict(r, id=True)), "sequence"),
+        (lambda r: honest(dict(r, id=1.0)), "sequence"),
+        (lambda r: honest(dict(r, id=None)), "sequence"),
+        (reply(error=["file"]), "reply"),
+        (reply(error=1), "reply"),
+        (reply(error={"file": 1}), "reply"),
+        (lambda r: honest(r) + honest(r), "trailing"),
+    ],
+)
+def test_bad_ids_errors_and_extra_frames(handler, reason):
+    broker = rb.Broker(Fake(handler), FILES, LIMITS, 5)
+    with pytest.raises(rb.Stop) as e:
+        broker.call("read", path=A, start=0, length=8)
+    assert (e.value.kind, e.value.reason) == ("instrument", reason)
+
+
+def test_ready_with_extra_frame_is_instrumentation():
+    with pytest.raises(rb.Stop) as e:
+        rb.Broker(Fake(honest, ready=b'{"ready":true}\n{"ready":true}\n'), FILES, LIMITS, 5)
+    assert (e.value.kind, e.value.reason) == ("instrument", "trailing")
+
+
+def test_late_frame_is_caught_before_the_next_dispatch():
+    fake = None
+
+    def late(request):
+        threading.Timer(0.05, os.write, args=(fake.write_fd, b'{"id":2,"error":"file"}\n')).start()
+        return honest(request)
+
+    fake = Fake(late)
+    broker = rb.Broker(fake, FILES, LIMITS, 5)
+    broker.call("read", path=A, start=0, length=8)
+    time.sleep(0.3)
+    with pytest.raises(rb.Stop) as e:
+        broker.call("read", path=A, start=0, length=8)
+    assert (e.value.kind, e.value.reason) == ("instrument", "trailing") and len(fake.sent) == 2
+
+
+def test_shutdown_rejects_output_after_end():
+    fake = Fake(lambda r: b'{"id":2}\n' if r == {"op": "end"} else honest(r))
+    broker = rb.Broker(fake, FILES, LIMITS, 5)
+    with pytest.raises(rb.Stop) as e:
+        broker.end()
+    assert (e.value.kind, e.value.reason) == ("instrument", "trailing")
+
+
+def test_shutdown_keeps_the_deadline():
+    """A worker that keeps its output open or never exits stops the sample at the session deadline."""
+
+    class Hung(Fake):
+        def wait(self, timeout=None):
+            time.sleep(timeout)
+            raise subprocess.TimeoutExpired("worker", timeout)
+
+    fake = Hung(honest)
+    broker = rb.Broker(fake, FILES, LIMITS, 0.5)
+    start = time.monotonic()
+    with pytest.raises(rb.Stop) as e:
+        broker.end()
+    assert (e.value.kind, e.value.reason) == ("limit", "seconds") and time.monotonic() - start < 5
+    assert fake.stdin.closed
+    fake = Fake(honest)
+    fake.code = 3
+    with pytest.raises(rb.Stop) as e:
+        rb.Broker(fake, FILES, LIMITS, 5).end()
+    assert (e.value.kind, e.value.reason) == ("instrument", "exit")
+
+
+def test_open_output_after_end_hits_the_deadline():
+    fake = Fake(honest)
+    held = os.dup(fake.write_fd)  # The worker side never closes its output.
+    try:
+        broker = rb.Broker(fake, FILES, LIMITS, 0.5)
+        with pytest.raises(rb.Stop) as e:
+            broker.end()
+        assert (e.value.kind, e.value.reason) == ("limit", "seconds")
+    finally:
+        os.close(held)
+
+
+@pytest.mark.parametrize(
+    "op, args, limits, reason",
+    [
+        ("search", dict(pattern="--seat"), dict(resultBytes=16 * 17 - 1), "resultBytes"),
+        ("search", dict(pattern="--seat"), dict(brokerBytes=16 * 17 - 1), "brokerBytes"),
+        ("list", {}, dict(resultBytes=len(A) + len(B) - 1), "resultBytes"),
+        ("list", {}, dict(brokerBytes=len(A) + len(B) - 1), "brokerBytes"),
+    ],
+)
+def test_search_and_list_budgets_before_dispatch(op, args, limits, reason):
+    fake = Fake(honest)
+    broker = rb.Broker(fake, FILES, dict(LIMITS, **limits), 5)
+    with pytest.raises(rb.Stop) as e:
+        broker.call(op, **args)
+    assert (e.value.kind, e.value.reason) == ("limit", reason) and len(fake.sent) == 1 and broker.calls == []
+
+
+def test_exact_search_and_list_budgets_fit(tmp_path):
+    exact = dict(LIMITS, resultBytes=16 * 17, brokerBytes=16 * 17 + len(A) + len(B))
+    proc = worker(tmp_path)
+    try:
+        broker = rb.Broker(proc, FILES, exact, 10)
+        assert broker.call("search", pattern="--seat")["bytes"] == 16 * 17
+        assert broker.call("list")["bytes"] == len(A) + len(B)
+        with pytest.raises(rb.Stop) as e:
+            broker.call("list")
+        assert e.value.reason == "brokerBytes"
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def test_fixture_blobs_keep_exact_bytes():
+    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=probe.ROOT, text=True).strip()
+    data = probe.blob(sha, "pr-skills.json")
+    assert data == subprocess.check_output(["git", "cat-file", "blob", f"{sha}:pr-skills.json"], cwd=probe.ROOT)
+    assert data.endswith(b"\n")

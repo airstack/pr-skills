@@ -12,6 +12,7 @@ import binascii
 import json
 import os
 import select
+import subprocess
 import time
 
 from planning import require
@@ -31,17 +32,54 @@ class Stop(Exception):
 
 
 class Lines:
-    """Read whole lines from a pipe with a size cap and an absolute deadline."""
+    """Move whole frames over the worker's pipes with a size cap and one absolute deadline."""
 
-    def __init__(self, stream, deadline, clock=time.monotonic):
-        self.fd, self.deadline, self.clock, self.buffer = stream.fileno(), deadline, clock, b""
+    def __init__(self, proc, deadline, clock=time.monotonic):
+        self.out, self.fd, self.deadline, self.clock, self.buffer = (
+            proc.stdin.fileno(),
+            proc.stdout.fileno(),
+            deadline,
+            clock,
+            b"",
+        )
+        os.set_blocking(self.out, False)
+
+    def left(self):
+        left = self.deadline - self.clock()
+        if left <= 0:
+            raise Stop("limit", "seconds")
+        return left
+
+    def write(self, data):
+        """Write all of data before the deadline. A worker that stops reading cannot block the host."""
+        view = memoryview(data)
+        while view:
+            if not select.select([], [self.out], [], self.left())[1]:
+                raise Stop("limit", "seconds")
+            try:
+                view = view[os.write(self.out, view) :]
+            except BlockingIOError:
+                continue
+            except OSError:
+                raise Stop("instrument", "closed") from None
+
+    def pending(self):
+        """Take any output that is already waiting. The session is serialized, so there must be none."""
+        while select.select([self.fd], [], [], 0)[0]:
+            chunk = os.read(self.fd, 65536)
+            if not chunk:
+                break
+            self.buffer += chunk
+            if len(self.buffer) > 65536:
+                break
+        if self.buffer:
+            raise Stop("instrument", "trailing")
 
     def read(self, limit):
         while b"\n" not in self.buffer:
             if len(self.buffer) > limit:
                 raise Stop("instrument", "flood")
-            left = self.deadline - self.clock()
-            if left <= 0 or not select.select([self.fd], [], [], left)[0]:
+            if not select.select([self.fd], [], [], self.left())[0]:
                 raise Stop("limit", "seconds")
             chunk = os.read(self.fd, 65536)
             if not chunk:
@@ -50,7 +88,18 @@ class Lines:
         line, _, self.buffer = self.buffer.partition(b"\n")
         if len(line) > limit:
             raise Stop("instrument", "flood")
+        if self.buffer:
+            raise Stop("instrument", "trailing")
         return line
+
+    def drain(self):
+        """Read to end of file before the deadline. Any byte after the last reply is a trailing frame."""
+        while True:
+            if not select.select([self.fd], [], [], self.left())[0]:
+                raise Stop("limit", "seconds")
+            if not os.read(self.fd, 65536):
+                return
+            raise Stop("instrument", "trailing")
 
 
 def decode(text):
@@ -66,21 +115,19 @@ class Broker:
     def __init__(self, proc, files, limits, seconds, clock=time.monotonic):
         require(files and all(type(v) is bytes for v in files.values()), "fixture required")
         self.proc, self.files, self.limits, self.clock = proc, dict(files), limits, clock
-        self.lines = Lines(proc.stdout, clock() + seconds, clock)
+        self.lines = Lines(proc, clock() + seconds, clock)
         self.calls, self.delivered = [], 0
         # The reply cap covers base64 growth and JSON framing for one full result.
         self.cap = limits["resultBytes"] * 4 // 3 + HITS * 512 + 1024
         setup = {p: base64.b64encode(t).decode() for p, t in self.files.items()}
         self.send(setup)
-        if self.reply() != {"ready": True}:
+        ready = self.reply()
+        if set(ready) != {"ready"} or ready["ready"] is not True:
             raise Stop("instrument", "setup")
 
     def send(self, value):
-        try:
-            self.proc.stdin.write(json.dumps(value).encode() + b"\n")
-            self.proc.stdin.flush()
-        except (BrokenPipeError, OSError):
-            raise Stop("instrument", "closed") from None
+        self.lines.pending()
+        self.lines.write(json.dumps(value).encode() + b"\n")
 
     def reply(self):
         try:
@@ -92,11 +139,29 @@ class Broker:
         return value
 
     def end(self):
+        """Ask the worker to stop, close its input and require a clean exit within the same deadline."""
         self.send({"op": "end"})
+        # The host never buffers worker input, so this close has nothing to flush and cannot block.
+        self.proc.stdin.close()
+        self.lines.drain()
+        try:
+            code = self.proc.wait(timeout=self.lines.left())
+        except subprocess.TimeoutExpired:
+            raise Stop("limit", "seconds") from None
+        if code:
+            raise Stop("instrument", "exit")
+
+    def budget(self, size):
+        """Stop before dispatch when the exact host-side result would exceed a byte limit."""
+        if size > self.limits["resultBytes"]:
+            raise Stop("limit", "resultBytes")
+        if self.delivered + size > self.limits["brokerBytes"]:
+            raise Stop("limit", "brokerBytes")
 
     def check(self, op, args):
         """Return the normalized path or category, or a refusal reason. Nothing here dispatches."""
         if op == "list" and args == {}:
+            self.budget(sum(len(p.encode()) for p in self.files))
             return "fixture", None
         if op == "read" and set(args) == {"path", "start", "length"}:
             path, start, length = args["path"], args["start"], args["length"]
@@ -111,8 +176,10 @@ class Broker:
             return path, None
         if op == "search" and set(args) == {"pattern"}:
             p = args["pattern"]
-            ok = type(p) is str and 0 < len(p) <= PATTERN and p.isascii() and p.isprintable()
-            return "fixture", None if ok else "invalid"
+            if not (type(p) is str and 0 < len(p) <= PATTERN and p.isascii() and p.isprintable()):
+                return "fixture", "invalid"
+            self.budget(sum(len(t) for _, _, t in self.expected_hits(p)[0]))
+            return "fixture", None
         return "request", "invalid"
 
     def expected_hits(self, pattern):
@@ -167,10 +234,10 @@ class Broker:
         self.send(dict(id=row["id"], op=op, **args))
         reply = self.reply()
         row["ms"] = int((self.clock() - started) * 1000)
-        if reply.get("id") != row["id"]:
+        if type(reply.get("id")) is not int or reply["id"] != row["id"]:
             raise Stop("instrument", "sequence")
         if set(reply) == {"id", "error"}:
-            if reply["error"] not in ERRORS:
+            if type(reply["error"]) is not str or reply["error"] not in ERRORS:
                 raise Stop("instrument", "reply")
             row["status"] = "error"
             return row

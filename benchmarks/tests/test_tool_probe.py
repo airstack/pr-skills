@@ -120,11 +120,12 @@ def test_isolation(monkeypatch, tmp_path, failure):
         assert args[-1] == probe.PROBE and args[-1].startswith(probe.ISOLATION + probe.LOCAL_COMMIT)
         assert kw["stderr"] == subprocess.DEVNULL
         code = dict(timeout=["-c", SILENT], invalid=["-c", FORGER]).get(failure, [str(probe.WORKER)])
-        return POPEN([sys.executable, "-IS", *code], cwd=tmp_path, stdin=kw["stdin"], stdout=kw["stdout"])
+        assert kw["bufsize"] == 0
+        return POPEN([sys.executable, "-IS", *code], cwd=tmp_path, stdin=kw["stdin"], stdout=kw["stdout"], bufsize=0)
 
     def run(args, **kw):
         if args[:2] == ["git", "archive"]:
-            assert kw["cwd"] == probe.ROOT
+            assert kw["cwd"] == probe.ROOT and args[2] == "c0ffee"
             return subprocess.CompletedProcess(args, 0, b"tar")
         cmd = args[3]
         calls.append(cmd)
@@ -150,7 +151,15 @@ def test_isolation(monkeypatch, tmp_path, failure):
         return subprocess.CompletedProcess(args, 0, "id" if failure == "timeout" else "")
 
     text = "".join(f"skill line {i} --seat\n" for i in range(40))
-    monkeypatch.setattr(probe, "git", lambda *a: text if a[-1].endswith("SKILL.md") else '{"skills":"skills"}')
+    pinned = []
+
+    def blob(sha, path):
+        """Every fixture read uses the one commit pinned before the first read."""
+        pinned.append(sha)
+        return '{"skills":"skills"}'.encode() if path == "pr-skills.json" else text.encode() + b"  \n"
+
+    monkeypatch.setattr(probe, "git", lambda *a: "c0ffee" if a == ("rev-parse", "--verify", "HEAD^{commit}") else "x")
+    monkeypatch.setattr(probe, "blob", blob)
     monkeypatch.setattr(probe.subprocess, "run", run)
     monkeypatch.setattr(probe.subprocess, "Popen", popen)
     monkeypatch.setattr(probe, "PROBE_SECONDS", 0.5)
@@ -176,6 +185,7 @@ def test_isolation(monkeypatch, tmp_path, failure):
         else:
             assert verdicts == dict(matching=expected, unrelated=expected)
             assert code == dict(none=0, unsupported=1, trace=2)[failure]
+    assert pinned == ([] if failure == "rootful" else ["c0ffee"] * 3)
     assert calls == (
         ["info"]
         if failure == "rootful"
