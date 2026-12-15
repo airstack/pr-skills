@@ -7,8 +7,10 @@ the turn file, the queue and the take, wait and release logic.
 from __future__ import annotations
 
 from contextlib import contextmanager
+from dataclasses import dataclass
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -59,6 +61,10 @@ def turn_landed_m(cur: dict) -> int | None:
 
 
 def turn_free(cur: dict | None) -> bool:
+    return not cur or expiry_reason(cur) is not None
+
+
+def expiry_reason(cur: dict) -> str | None:
     """A held turn frees when it is stale, or AOS_MERGE_TURN_GRACE_M minutes
     after the last PR it names merged or closed, with no renewal in that time.
     The grace runs from the last merge, never from the last renewal: a land
@@ -73,30 +79,73 @@ def turn_free(cur: dict | None) -> bool:
     run is live never frees (#58): a take under it costs the holder's PR a
     refresh. The stale limit stays the backstop: a land run renews the turn
     at its start and before its merge, so only a hung run reaches it."""
-    if not cur:
-        return True
     age = minutes_since(cur["at"])
     if age >= int(os.environ.get("AOS_MERGE_TURN_M", "120")):
-        return True
+        return "stale"
     rec = read_land(cur["lane"])
     if land_state(rec) == "live":
-        return False
+        return None
     if cur.get("passed") and age >= int(os.environ.get("AOS_MERGE_TURN_TAKE_M", "10")):
-        return True
+        return "untaken"
     # #47: the holder's land run died (its thread settled and took the
     # process with it) and nobody renewed since. Free it; a merger that is
     # still alive gets MERGE-TURN|lost at its next renewal and merges nothing.
     dead_m = int(os.environ.get("AOS_LAND_DEAD_M", "10"))
     if land_state(rec) == "dead" and minutes_since(rec["at"]) >= dead_m and age >= dead_m:
-        return True
+        return "dead-land"
     grace = int(os.environ.get("AOS_MERGE_TURN_GRACE_M", "15"))
     if age < grace:
-        return False
+        return None
     landed = turn_landed_m(cur)
-    return landed is not None and landed >= grace
+    return "grace" if landed is not None and landed >= grace else None
 
 
-def write_turn(lane: str, agent: str, thread: str, prs: list[int], passed: bool = False, p0: bool = False) -> None:
+@dataclass
+class TurnCapture:
+    """#104. Valid only while turn_access holds the fleet lock. No second acquisition."""
+
+    data: dict
+    actor: dict
+    execution: dict
+
+    def record(self, cur, kind, reason=None):
+        import aos_activity
+        import aos_state
+
+        # A pre-capture turn or an abandoned pass has no matching acquisition.
+        # Give its terminal fact an independent ID, never the next holder's ID.
+        if cur.get("turn_invalidated"):
+            return
+        ident = cur.get("turn_id")
+        if not isinstance(ident, str) or not re.fullmatch("t-[0-9a-f]{24}", ident):
+            ident = aos_state.key("t")
+        agent = cur.get("agent")
+        holder = agent if isinstance(agent, str) and agent in self.data["seats"] else None
+        return aos_activity.record(
+            self.data,
+            self.actor,
+            self.execution,
+            kind,
+            f"{kind}:{ident}",
+            turn=ident,
+            holder=holder,
+            turn_lane=cur.get("lane"),
+            prs=cur.get("prs", []),
+            **({"reason": reason} if reason else {}),
+        )
+
+
+def write_turn(
+    lane: str,
+    agent: str,
+    thread: str,
+    prs: list[int],
+    passed: bool = False,
+    p0: bool = False,
+    *,
+    previous=None,
+    capture=None,
+) -> None:
     """`passed` marks a turn handed to the queue's head and not yet taken. A
     seat on an older board.py ignores the key; its renewal drops it. `p0`
     marks a turn taken for a main-red fix: its renewals go on while main is
@@ -106,7 +155,16 @@ def write_turn(lane: str, agent: str, thread: str, prs: list[int], passed: bool 
         turn["passed"] = True
     if p0:
         turn["p0"] = True
+    acquiring = not passed and (not previous or previous.get("passed"))
+    if acquiring and capture:
+        import aos_state
+
+        turn["turn_id"] = aos_state.key("t")
+    elif previous and previous.get("turn_id") and not previous.get("turn_invalidated") and not acquiring:
+        turn["turn_id"] = previous["turn_id"]
     write_atomic(home() / "board" / "merge-turn.json", json.dumps(turn))
+    if acquiring and capture:
+        capture.record(turn, "turn-acquired")
 
 
 def pass_turn(queue: list[dict]) -> str:
@@ -170,7 +228,13 @@ def turn_access(args=None):
         yield
         return
     with mail.locked() as data:
-        actor, _ = aos_binding.resolve(data, write=True)
+        actor, execution = aos_binding.resolve(data, write=True)
+        capture = None
+        if data.get("activity"):
+            import aos_activity
+
+            if aos_activity.enabled(data):
+                capture = TurnCapture(data, actor, execution)
         legacy = aos_binding.legacy_paused()
         with mail.database(data) as db:
             pauses = (
@@ -201,11 +265,13 @@ def turn_access(args=None):
         if args and cur and cur.get("passed") and blocked(cur["lane"], cur["agent"], cur.get("prs", [])):
             if land_state(read_land(cur["lane"])) != "live":
                 pass_turn(eligible)
+                if capture:
+                    capture.record(cur, "turn-invalidated", "paused")
         if args:
             prs = [int(x) for x in (args.prs or "").split(",") if x.strip().isdigit()]
             if reason := blocked(args.lane, actor["id"], prs):
                 raise state.Refused(reason)
-        yield
+        yield capture
 
 
 def attempt(args):
@@ -215,11 +281,26 @@ def attempt(args):
         guard(lane=args.lane)
         # The stale-turn check may read the forge. Keep it outside the fleet lock.
         before = read_turn()
-        free = turn_free(before)
-        with turn_access(args):
+        expiry = expiry_reason(before) if before else None
+        path = home() / "board" / "merge-turn.json" if expiry else None
+        with turn_access(args) as capture:
             current = read_turn()
             # Pruning a paused provisional holder may have just handed off.
-            return take_turn(args, free if before == current else current is None)
+            if current != before:
+                expiry = None
+            observed = expiry and capture and capture.record(current, "turn-invalidated", expiry)
+            rc, line = take_turn(args, current is None or bool(expiry), capture)
+            # A lost renewal (or red main) can leave the expired turn on disk.
+            # Keep that file for board readers, but never count its end twice.
+            if observed and rc:
+                try:
+                    if path.exists() and json.loads(path.read_text()) == current:
+                        write_atomic(path, json.dumps(dict(current, turn_invalidated=True)))
+                except (OSError, ValueError):
+                    import aos_activity
+
+                    aos_activity.missed(capture.data)
+            return rc, line
 
 
 def settle(free) -> tuple[dict | None, list[dict], bool]:
@@ -257,7 +338,7 @@ def requeue_holder(cur: dict, queue: list[dict], prs: list[int]) -> str:
     return f"MERGE-TURN|queued|head={to or 'none'}|queued={queue.index(req) + 1}|main=red"
 
 
-def take_turn(args, free) -> tuple[int, str]:
+def take_turn(args, free, capture) -> tuple[int, str]:
     me = os.environ.get("AOS_AGENT", "unknown")
     prs = [int(x) for x in (args.prs or "").split(",") if x.strip().isdigit()]
     # #67: every named PR already landed in this lane. The take comes from a loop left running after its land
@@ -284,7 +365,10 @@ def take_turn(args, free) -> tuple[int, str]:
     red = bool(read_main_red()) and not p0
     if cur and not free and cur["lane"] == args.lane:
         if red and not cur.get("p0"):
-            return 1, requeue_holder(cur, queue, prs)
+            line = requeue_holder(cur, queue, prs)
+            if capture:
+                capture.record(cur, "turn-invalidated", "main-red")
+            return 1, line
         # A renewal by lane, whatever the signature: the merger renews its
         # coordinator's turn. Its PRs join the list, so the turn never frees
         # while its holder has PRs left to land.
@@ -294,7 +378,9 @@ def take_turn(args, free) -> tuple[int, str]:
         # PRs for the same fix); with no mark, the coordinator's new take for
         # a later batch, without the flag, drops it. `clear` strips the rest.
         keep = bool(cur.get("p0")) and (bool(args.renew) or bool(cur.get("passed")) or bool(read_main_red()))
-        write_turn(cur["lane"], cur["agent"], cur.get("thread", ""), merged, p0=keep or p0)
+        write_turn(
+            cur["lane"], cur["agent"], cur.get("thread", ""), merged, p0=keep or p0, previous=cur, capture=capture
+        )
         return 0, f"MERGE-TURN|taken|lane={args.lane}"
     tag = "|main=red" if red else ""
     if cur and not free:
@@ -316,7 +402,7 @@ def take_turn(args, free) -> tuple[int, str]:
         save_queue(queue)
     # A fresh turn: a land record from the lane's last turn says nothing about this one.
     land_path(args.lane).unlink(missing_ok=True)
-    write_turn(args.lane, me, os.environ.get("T3CODE_THREAD_ID", ""), prs, p0=p0)
+    write_turn(args.lane, me, os.environ.get("T3CODE_THREAD_ID", ""), prs, p0=p0, capture=capture)
     return 0, f"MERGE-TURN|taken|lane={args.lane}"
 
 
@@ -453,7 +539,7 @@ def merge_turn(args) -> int:
                 print(line if rc == 0 else f"MERGE-TURN|timeout|{line}")
                 return rc
             time.sleep(int(os.environ.get("AOS_MERGE_WAIT_POLL_S", "60")))
-    with locked(), turn_access():
+    with locked(), turn_access() as capture:
         # No settle here: a forced release frees the turn it names, never the
         # head's freshly passed one.
         cur, queue = read_turn(), read_queue()
@@ -476,6 +562,11 @@ def merge_turn(args) -> int:
             )
             return 1
         to = pass_turn(queue)
+        if capture:
+            if cur.get("passed") or stale:
+                capture.record(cur, "turn-invalidated", "stale" if stale else "untaken")
+            else:
+                capture.record(cur, "turn-released")
         print(f"MERGE-TURN|released|lane={cur['lane']}" + (f"|to={to}" if to else ""))
         return 0
 
