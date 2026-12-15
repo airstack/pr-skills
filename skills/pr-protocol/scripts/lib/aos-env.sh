@@ -56,3 +56,47 @@ aos_doc() {
   fi
   printf '%s\n' "$v"
 }
+
+# aos_setting <KEY> [DEFAULT] prints a setting for the checkout the caller sits in: a nonempty environment value,
+# else the local file, else the shared file (a key present in a file wins even when empty), else DEFAULT.
+# aos_env.setting is the Python twin.
+aos_setting() {
+  local key="$1" common file
+  if [ -n "${!key:-}" ]; then
+    printf '%s\n' "${!key}"
+    return 0
+  fi
+  common=$(git -C "$PWD" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common="$PWD/.git"
+  for file in "${common%/*}/.aos-pr-skills/config/pr-skills.local.env" "$(aos_env_file "$PWD")"; do
+    if [ -f "$file" ] && grep -q "^$key=\"[^\"]*\"\$" "$file"; then
+      sed -n "s/^$key=\"\([^\"]*\)\"\$/\1/p" "$file" | tail -n 1
+      return 0
+    fi
+  done
+  printf '%s\n' "${2:-}"
+}
+
+# aos_telemetry_mode prints shadow or off (#165). Empty or off is off. Any other value is off and warns once per
+# process, as aos_env.telemetry_mode does.
+AOS_TELEMETRY_WARNED=""
+aos_telemetry_mode() {
+  local v key
+  for key in AOS_TELEMETRY_CONFIG AOS_TELEMETRY_API; do
+    if [ -n "$(aos_setting "$key")" ] && [[ "$AOS_TELEMETRY_WARNED" != *"|$key|"* ]]; then
+      printf 'TELEMETRY|warn|removed setting|%s\n' "$key" >&2
+      AOS_TELEMETRY_WARNED="$AOS_TELEMETRY_WARNED|$key|"
+    fi
+  done
+  v=$(aos_setting AOS_TELEMETRY)
+  case "$v" in
+    shadow) printf 'shadow\n' ;;
+    "" | off) printf 'off\n' ;;
+    *)
+      if [[ "$AOS_TELEMETRY_WARNED" != *"|mode|"* ]]; then
+        printf 'TELEMETRY|warn|unknown mode|%s\n' "$v" >&2
+        AOS_TELEMETRY_WARNED="$AOS_TELEMETRY_WARNED|mode|"
+      fi
+      printf 'off\n'
+      ;;
+  esac
+}

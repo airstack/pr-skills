@@ -189,7 +189,9 @@ if ! grep -Fxq -- "$TAG" "$RAW"; then
   exit 1
 fi
 
-if [ "${AOS_TELEMETRY:-}" = shadow ]; then
+# shellcheck source=lib/aos-env.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/aos-env.sh"
+if [ "$(aos_telemetry_mode)" = shadow ]; then
   "${AOS_PYTHON:-python3}" "$(dirname "$0")/aos_events.py" tag "$PR" "$ACTION" "$ID" "$HEAD" || :
 fi
 printf '%s\n' "$ID"

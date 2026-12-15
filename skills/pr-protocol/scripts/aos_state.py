@@ -104,7 +104,7 @@ def transaction():
         raise Refused("missing fleet state")
     with aos_seatrec.locked(file):
         data = read()
-        shadow = os.getenv("AOS_TELEMETRY") == "shadow"
+        shadow = aos_env.telemetry_mode(Path.cwd()) == "shadow"
         if shadow:
             try:
                 import aos_events
