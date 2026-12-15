@@ -10,7 +10,14 @@ import aos_tags_v1
 
 TAG = re.compile(r"^[ \t]*<!-- @aos action=(\S+) ([^\r\n]*?)-->", re.M)
 SIG = re.compile(r"(?:\r?\n)+<!-- @aos-sig -->(?:(?!<!--)[^\r\n])*<!-- @aos-sig-end -->[ \t\r\n]*\Z")
-DEFAULT = "{AGENT_ID} {SKILL} | {MODEL}:{EFFORT} @{MACHINE}"
+DEFAULT = "{AGENT_SHORT} {SKILL} | {MODEL}:{EFFORT} · {MACHINE}"
+GENERATED = re.compile(r"s-([0-9a-f]{24})")
+
+
+def short(seat_id):
+    """Display form of a seat ID for the footer only. Never resolve a seat from it (#224)."""
+    m = GENERATED.fullmatch(seat_id)
+    return "s-" + m[1][:8] if m else seat_id
 
 
 def clean(body):
@@ -79,6 +86,7 @@ def transform(obj, data, number=None):
 def footer(seat, run, template):
     values = dict(
         AGENT_ID=seat["id"],
+        AGENT_SHORT=short(seat["id"]),
         SKILL=seat["skill"],
         MODEL=run["model"],
         EFFORT=run["effort"],
