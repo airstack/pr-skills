@@ -4,6 +4,16 @@ What each tag changes, for the agent that updates a target repo. One section per
 `aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
 what the repo must do. The release page of a tag is its section here (docs/DEVELOPMENT.md, "Release").
 
+## v0.7.2 — unreleased
+
+### Fixed
+
+- Run the plain `aos-fleet.py check`, without `--action`, before an ordinary board write. Only a pause
+  blocks it. A pause never blocks safe stop (#215).
+- A supervisor may retire a conclusively finished child row with `aos_seats.py retire` after harness proof
+  for the exact execution. A run end or settled thread alone is not proof. Other rows still need the
+  operator, in one grouped list. The T3 runtime no longer reads a dead seat as disabled (#214).
+
 ## v0.7.1 — 2026-12-15
 
 ### Fixed

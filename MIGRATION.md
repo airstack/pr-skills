@@ -4,6 +4,9 @@ What a target repo must do for each tag, for the agent that updates it. One sect
 line is `auto:` (a migration or the update tool does it) or `manual:` (the repo does it). `aos-skills-update.py
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
+## v0.7.2
+- auto: update the installed skills. No configuration, script or fleet state changes (#214, #215).
+
 ## v0.7.1
 - auto: update the installed tests. No configuration or fleet state changes (#208, #209).
 
