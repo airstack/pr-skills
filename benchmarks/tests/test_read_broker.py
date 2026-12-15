@@ -63,8 +63,8 @@ class Fake:
             self.sent.append(request)
             out = ready if "op" not in request and "id" not in request else reply(request)
             if out:
-                # A thread lets a reply exceed the pipe buffer, as a flooding worker would.
-                threading.Thread(target=os.write, args=(self.write_fd, out), daemon=True).start()
+                # This loop already runs on a worker thread. Finish the reply before closing the pipe.
+                os.write(self.write_fd, out)
         os.close(self.write_fd)
 
     def wait(self, timeout=None):
@@ -312,16 +312,10 @@ def test_ready_with_extra_frame_is_instrumentation():
 
 
 def test_late_frame_is_caught_before_the_next_dispatch():
-    fake = None
-
-    def late(request):
-        threading.Timer(0.05, os.write, args=(fake.write_fd, b'{"id":2,"error":"file"}\n')).start()
-        return honest(request)
-
-    fake = Fake(late)
+    fake = Fake(honest)
     broker = rb.Broker(fake, FILES, LIMITS, 5)
     broker.call("read", path=A, start=0, length=8)
-    time.sleep(0.3)
+    os.write(fake.write_fd, b'{"id":2,"error":"file"}\n')
     with pytest.raises(rb.Stop) as e:
         broker.call("read", path=A, start=0, length=8)
     assert (e.value.kind, e.value.reason) == ("instrument", "trailing") and len(fake.sent) == 2
