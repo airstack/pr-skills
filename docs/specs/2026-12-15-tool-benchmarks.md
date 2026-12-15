@@ -1,6 +1,6 @@
 # Tool-enabled skill benchmarks in disposable environments
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #199 (tracking), #193 (provider coverage), #174 (release evidence).
 
