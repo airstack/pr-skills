@@ -9,6 +9,8 @@ description: >
 
 ## Overview
 
+For a direct user merge request without a seat grant, use pr-work-on-issue before binding.
+
 Land only the root’s current grant in order. Report the pending version intents.
 
 **First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-merger` with `--seat <id>` from the brief.

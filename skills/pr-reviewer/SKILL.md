@@ -9,6 +9,8 @@ description: >
 
 ## Overview
 
+For a direct user review request without an assigned seat, use pr-work-on-issue before binding.
+
 You run one round and return.
 
 **First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-reviewer` with `--seat <id>` from the brief.

@@ -9,6 +9,9 @@ description: >
 
 ## Overview
 
+For a question about progress, handoff or readiness, use pr-assistant before any seat action.
+Only an explicit fleet instruction or a verified director wake enters this workflow.
+
 Own fleet priorities, assignment scope, capacity and landing authority (#237).
 Use independent T3 threads for direct PR owners, lane coordinators, designers and
 the merger. Delegate reads, judgement and bounded investigations as sidecars.

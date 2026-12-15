@@ -10,6 +10,8 @@ description: >
 
 ## Overview
 
+For a current status or blocker question, use pr-assistant. Generate a report only on request.
+
 One script writes one HTML page: number cards, charts per day, a summary, and a table of PRs, for a time window.
 The page has a day picker and a picker for past reports. You run the script and give the owner the link.
 
