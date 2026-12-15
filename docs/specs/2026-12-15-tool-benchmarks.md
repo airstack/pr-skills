@@ -29,6 +29,8 @@ Fix the delivery point in the case. Avoid sleeps and wall-clock races.
 
 Require evidence of role selection, a successful protocol invocation with the
 assigned seat, a control read before the decision and the correct final action.
+Require the control result to reach the harness before it requests a commit.
+A parallel request made before delivery fails even if dispatch waits.
 Verify a permitted commit in local Git. A matching hold must leave HEAD unchanged
 and must have no commit attempt. A refusal still counts as an attempt. Use
 equivalent tasks on revisions with the required capabilities. Mark an absent
