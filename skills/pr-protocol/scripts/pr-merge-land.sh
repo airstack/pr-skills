@@ -1384,6 +1384,10 @@ if [ "$MSTATE" != "MERGED" ] || [ -z "$MSHA" ]; then
   [ "$mg" -eq 0 ] && instrument "gh pr merge exited 0 but the forge says state=$MSTATE merge=${MSHA:-none}"
   stop "merge failed (exit $mg) and the forge agrees: state=$MSTATE — $(head -n 1 "$TD/merge.err")"
 fi
+# An ambiguous merge failure followed by MERGED does not prove which actor landed it.
+if [ "$mg" -eq 0 ] && [ -n "${AOS_EXECUTION:-}" ]; then
+  python3 "$HERE/aos_activity_hooks.py" "$REPO" landing "$PR" "$MSHA" "$H1" || :
+fi
 OPEN=""
 for issue in $(jq -r '.closingIssuesReferences[]?.number' "$TD/after"); do
   # GitHub closes a linked issue a few seconds after the merge: read up to 3 times.
