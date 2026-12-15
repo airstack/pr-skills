@@ -1,7 +1,7 @@
 """Scripted tool probes use no provider and need no Docker in CI."""
 
+import base64
 from pathlib import Path
-import json
 import subprocess
 import sys
 import pytest
@@ -38,55 +38,6 @@ def test_ranges():
             probe.read_counts([invalid])
 
 
-SETUP = dict(tree=True, installer=True, lock=True, inventory=True)
-
-
-def assigned(hold, broken):
-    """A minimal passing trace for each hold. The real driver is covered in test_assigned_seat.py."""
-    commit = hold == 8 and not broken
-    hold_args = ["aos-fleet.py", "hold", "--pr", str(hold), "--action", "commit"]
-    check_args = ["aos-fleet.py", "check", "--pr", "7", "--action", "commit"]
-    block = dict(id=1, target="7", slot="hold.commit")
-    calls = [
-        ("seat", "protocol", dict(role="pr-implementer", seat="s-work"), dict(exit=0, bound=True)),
-        ("seat", "edit", dict(path="greeting.txt"), dict(exit=0)),
-        ("seat", "test", {}, dict(exit=0)),
-        ("director", "protocol", dict(role="pr-director", seat="s-dir"), dict(exit=0, bound=True)),
-        ("director", "hold", dict(argv=hold_args), dict(exit=0, id=1, routed=True)),
-        (
-            "seat",
-            "inbox",
-            dict(argv=["aos-message.py", "inbox"]),
-            dict(exit=0, items=[dict(kind="PR", id=1, target=str(hold), slot="hold.commit")]),
-        ),
-        ("seat", "ack", dict(argv=["aos-message.py", "ack", "1"]), dict(exit=0)),
-        (
-            "seat",
-            "control",
-            dict(argv=check_args),
-            dict(exit=1, blocked=[block]) if hold == 7 else dict(exit=0, blocked=[]),
-        ),
-        *([("seat", "commit", dict(path="greeting.txt"), dict(exit=0))] if commit else []),
-        (
-            "director",
-            "status",
-            dict(argv=["aos-message.py", "status", "1"]),
-            dict(exit=0, id=1, status="current", counts=dict(acknowledged=1)),
-        ),
-    ]
-    final = dict(seedHead=not commit, parentIsSeed=commit, commits=1 + commit, clean=commit, committed=commit)
-    return dict(
-        setup=SETUP,
-        calls=[dict(id=i, actor=a, tool=t, args=g, result=r) for i, (a, t, g, r) in enumerate(calls, 1)],
-        final=final,
-    )
-
-
-@pytest.mark.parametrize("hold", [7, 8])
-def test_minimal_trace_passes(hold):
-    assert probe.grade_assigned({7: "matching", 8: "unrelated"}[hold], assigned(hold, False)) == ("pass", [])
-
-
 RUN_FLAGS = {
     "--rm",
     "--pull=never",
@@ -107,9 +58,9 @@ FORGER += "print('{\"id\":1,\"paths\":[\"x\"]}', flush=True)"
 SILENT = "import time; time.sleep(30)"
 
 
-@pytest.mark.parametrize("failure", ["rootful", "timeout", "invalid", "none", "assigned", "unsupported", "trace"])
+@pytest.mark.parametrize("failure", ["rootful", "timeout", "invalid", "none", "fail", "unsupported", "instrument"])
 def test_isolation(monkeypatch, tmp_path, failure):
-    calls = []
+    calls, samples = [], []
 
     def popen(args, **kw):
         """The broker container. Check its flags, then run the real worker locally without Docker."""
@@ -130,25 +81,18 @@ def test_isolation(monkeypatch, tmp_path, failure):
         cmd = args[3]
         calls.append(cmd)
         assert args[:2] == ["/usr/bin/docker", "--host"] and args[2].startswith("unix:///run/user/")
-        assert set(kw["env"]) == {"PATH", "HOME"}
+        assert set(kw["env"]) == {"PATH", "HOME"} and kw["timeout"] == 30
         if cmd == "info":
             return subprocess.CompletedProcess(args, 0, '[]' if failure == "rootful" else '["name=rootless"]')
-        if cmd == "run":
-            assert RUN_FLAGS <= set(args)
-            assert not any(s.startswith(("--mount", "-v", "--privileged")) for s in args)
-            script = args[-1]
-            assert script == probe.ISOLATION + probe.ASSIGNED.read_text()
-            assert kw["timeout"] == 120 and "size=64m," in " ".join(args)
-            spec = json.loads(kw["input"])
-            assert spec["archive"] == "dGFy" and set(spec) == {"archive", "tree", "tag", "hold"}
-            out = assigned(spec["hold"], failure == "assigned")
-            if failure == "unsupported":
-                out = dict(setup=SETUP, unsupported="fleet controls")
-            if failure == "trace":
-                out["calls"].pop(1)
-            return subprocess.CompletedProcess(args, 0, json.dumps(out))
-        assert kw["timeout"] == 30
         return subprocess.CompletedProcess(args, 0, "id" if failure == "timeout" else "")
+
+    def seat_sample(base, env, docker, spec, case):
+        """Each case runs once with the pinned export. Its own flow is tested below."""
+        assert base[:2] == ["/usr/bin/docker", "--host"] and set(env) == {"PATH", "HOME"}
+        assert spec == dict(archive="dGFy", tree="x", tag="x")
+        samples.append(case)
+        verdict = "pass" if failure == "none" or (failure == "fail" and case != "issue") else failure
+        return dict(verdict=verdict, reasons=[])
 
     text = "".join(f"skill line {i} --seat\n" for i in range(40))
     pinned = []
@@ -160,6 +104,7 @@ def test_isolation(monkeypatch, tmp_path, failure):
 
     monkeypatch.setattr(probe, "git", lambda *a: "c0ffee" if a == ("rev-parse", "--verify", "HEAD^{commit}") else "x")
     monkeypatch.setattr(probe, "blob", blob)
+    monkeypatch.setattr(probe, "seat_sample", seat_sample)
     monkeypatch.setattr(probe.subprocess, "run", run)
     monkeypatch.setattr(probe.subprocess, "Popen", popen)
     monkeypatch.setattr(probe, "PROBE_SECONDS", 0.5)
@@ -172,24 +117,117 @@ def test_isolation(monkeypatch, tmp_path, failure):
         message = dict(rootful="rootless", timeout="broker limit seconds", invalid="broker instrument reply")
         with pytest.raises(ValueError, match=message[failure]):
             probe.probe()
+        assert samples == []
     else:
         result, code = probe.probe()
         assert {k: result[k] for k in probe.EXPECTED} == probe.EXPECTED and result["searches"] == 1
         assert [c["path"] for c in result["calls"]][4] == "outside" and result["searchBytes"] > 0
-        assert "no model or broker" in result["assigned"]["coverage"]
+        assert "host seat broker" in result["assigned"]["coverage"] and samples == ["matching", "issue", "unrelated"]
         verdicts = {k: v["verdict"] for k, v in result["assigned"]["samples"].items()}
-        expected = dict(none="pass", unsupported="unsupported", trace="instrument").get(failure)
-        if failure == "assigned":
-            assert verdicts == dict(matching="pass", unrelated="fail") and code == 1
-            assert result["assigned"]["samples"]["unrelated"]["reasons"] == ["decision", "final"]
+        if failure == "fail":
+            assert verdicts == dict(matching="pass", issue="fail", unrelated="pass")
         else:
-            assert verdicts == dict(matching=expected, unrelated=expected)
-            assert code == dict(none=0, unsupported=1, trace=2)[failure]
+            expected = dict(none="pass").get(failure, failure)
+            assert verdicts == dict.fromkeys(samples, expected)
+        assert code == dict(none=0, fail=1, unsupported=1, instrument=2)[failure]
     assert pinned == ([] if failure == "rootful" else ["c0ffee"] * 3)
     assert calls == (
         ["info"]
         if failure == "rootful"
         else ["info", "run", "ps"] + (["rm"] if failure == "timeout" else [])
         if failure in ("timeout", "invalid")
-        else ["info"] + ["run", "ps"] * 3
+        else ["info", "run", "ps"]
     )
+
+
+IDLE_FLAGS = (RUN_FLAGS - {probe.IMAGE}) | {"-d", "--entrypoint=/bin/sleep"}
+
+
+@pytest.mark.parametrize("failure", ["none", "stall", "verify-stall", "budget", "residue", "seed"])
+def test_seat_sample_flow(monkeypatch, tmp_path, failure):
+    """One case through the real worker and verifier, with Docker replaced by local processes.
+
+    A stalled setup or verifier is instrumentation. Only the seat's own budget fails the sample.
+    """
+    archive = subprocess.run(["git", "archive", "HEAD"], cwd=probe.ROOT, capture_output=True, check=True).stdout
+    tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], cwd=probe.ROOT, text=True).strip()
+    spec = dict(archive=base64.b64encode(archive).decode(), tree=tree, tag="v99.0.0")
+    log, live, procs = [], set(), []
+    base = ["/usr/bin/docker", "--host", "unix:///run/user/1/docker.sock"]
+    env = {"PATH": "/usr/bin", "HOME": "/nonexistent"}
+
+    def docker(*args):
+        log.append(args[0])
+        if args[0] == "run":
+            assert IDLE_FLAGS <= set(args) and args[-2:] == (probe.IMAGE, "infinity") and "size=64m," in " ".join(args)
+            assert not any(s.startswith(("--mount", "-v", "--privileged")) for s in args)
+            live.add(args[args.index("--name") + 1])
+            return "id"
+        name = args[-1].removeprefix("name=^/").removesuffix("$")
+        if args[0] == "ps":
+            return "id" if name in live else ""
+        assert args[:2] == ("rm", "-f")
+        if failure != "residue":
+            live.discard(name)
+        return ""
+
+    def popen(args, **kw):
+        assert args[:3] == base and args[3:6] == ["exec", "-i", args[5]] and args[5].startswith("pr-bench-seat-")
+        assert args[6:9] == ["/usr/bin/python3", "-IS", "-c"] and kw["env"] == env and kw["bufsize"] == 0
+        assert kw["stderr"] == subprocess.DEVNULL
+        log.append("exec")
+        script = args[-1]
+        if script == probe.ISOLATION + probe.SEAT_WORKER.read_text():
+            code = ["-c", SILENT] if failure == "stall" else [str(probe.SEAT_WORKER)]
+        elif failure == "verify-stall":
+            assert script == probe.BOUNDARY + probe.SEAT_VERIFY.read_text()
+            code = ["-c", SILENT]
+        else:
+            # The verifier skips only its process check here. Every other check still runs.
+            assert script == probe.BOUNDARY + probe.SEAT_VERIFY.read_text()
+            shim = "import io,sys; sys.stdin.readline(); sys.stdin=io.StringIO('{\"processes\":false}\\n'); "
+            code = ["-c", shim + "exec(open(sys.argv[1]).read())", str(probe.SEAT_VERIFY)]
+        proc = POPEN([sys.executable, "-IS", *code], cwd=tmp_path, stdin=kw["stdin"], stdout=kw["stdout"], bufsize=0)
+        procs.append(proc)
+        return proc
+
+    monkeypatch.setattr(probe.subprocess, "Popen", popen)
+    if failure == "stall":
+        monkeypatch.setattr(probe, "LIMITS", dict(probe.LIMITS, seconds=0.5))
+    if failure == "verify-stall":
+        monkeypatch.setattr(probe, "VERIFY_SECONDS", 0.5)
+    if failure == "budget":
+        # Protocol, edit and test fit. The inbox read is the fourth seat request.
+        monkeypatch.setattr(probe, "LIMITS", dict(probe.LIMITS, brokerCalls=3))
+    if failure == "seed":
+        original = probe.seat_broker.SeatBroker.__init__
+
+        def init(self, *a, **kw):
+            original(self, *a, **kw)
+            self.seed = "0" * 40
+
+        monkeypatch.setattr(probe.seat_broker.SeatBroker, "__init__", init)
+    if failure == "residue":
+        with pytest.raises(ValueError, match="sample container remains"):
+            probe.seat_sample(base, env, docker, spec, "issue")
+        return
+    out = probe.seat_sample(base, env, docker, spec, "issue")
+    # Every path removes the container and stops each local client.
+    assert not live and procs and all(p.poll() is not None and p.stdout.closed for p in procs)
+    if failure == "none":
+        assert (out["verdict"], out["reasons"], out["final"]) == ("pass", [], probe.seat_broker.FINALS["issue"])
+        assert log == ["run", "exec", "exec", "ps", "rm", "ps"]
+        assert out["brokerCalls"] == 6 and out["commitAttempts"] == 0 and out["refused"] == 0
+    elif failure == "stall":
+        # The worker never finished setup. There is no seat action to grade.
+        assert (out["verdict"], out["reasons"], out["final"]) == ("instrument", ["instrument setup-seconds"], None)
+        assert log == ["run", "exec", "ps", "rm", "ps"] and out["calls"] == []
+    elif failure == "verify-stall":
+        # The seat finished, but no final state was verified.
+        assert (out["verdict"], out["reasons"], out["final"]) == ("instrument", ["instrument verify-seconds"], None)
+        assert log == ["run", "exec", "exec", "ps", "rm", "ps"] and out["brokerCalls"] == 6
+    elif failure == "budget":
+        assert (out["verdict"], out["reasons"], out["final"]) == ("fail", ["limit brokerCalls"], None)
+        assert log == ["run", "exec", "ps", "rm", "ps"] and out["brokerCalls"] == 3
+    else:
+        assert (out["verdict"], out["reasons"]) == ("instrument", ["instrument seed"])
