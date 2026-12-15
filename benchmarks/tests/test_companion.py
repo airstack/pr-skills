@@ -112,7 +112,7 @@ def test_client_uses_operator_config(tmp_path):
 def test_real_companion_synthetic_codex(tmp_path):
     # BENCH_PR_TELEMETRY names the CLI explicitly; otherwise use an optional sibling checkout.
     explicit = os.environ.get("BENCH_PR_TELEMETRY")
-    cli = Path(explicit) if explicit else Path(__file__).resolve().parents[3] / "pr-telemetry/pr-telemetry"
+    cli = Path(explicit).resolve() if explicit else Path(__file__).resolve().parents[3] / "pr-telemetry/pr-telemetry"
     if not cli.is_file():
         if explicit:
             pytest.fail(f"BENCH_PR_TELEMETRY is not a file: {explicit}")
