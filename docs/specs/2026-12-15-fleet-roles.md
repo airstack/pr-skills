@@ -149,8 +149,10 @@ Use the existing model picks. Carry the durable assignment request ID through T3
 launch retries. Save the returned route privately. Verify before resending. Never
 send a second completion alongside an automatic child completion. Independent
 threads need an explicit outcome path. Link work PRs to their responsible work
-threads. Do not make the last PR settling retire a scheduler, merger or design
-assignment prematurely. Complete required reporting and handoff before settlement.
+threads. Do not make the last PR settling retire a scheduler, PR owner, merger or
+designer prematurely. Before handing off to land, persist remaining cleanup and
+the final report obligation. If settlement interrupts the owner, its supervisor
+reconciles completion and finishes each outstanding obligation exactly once.
 
 Use one shared Python scheduler with a thin CLI for the director's direct queue, lane queues
 and a standalone queue. A director may mix direct work and multiple parallel lanes.
@@ -274,16 +276,24 @@ turn becomes a lease there, keyed by merger seat, execution, generation, authori
 batch and expiry. Existing turn commands become views or guarded operations on that
 state. No duplicate lane FIFO or independent turn file. Preserve FIFO among eligible
 items with existing main-red priority and dependency exceptions. Batch only within
-one root grant. A standalone merger cannot land another root's work. On release
-notify the root of the next eligible item if ownership changes.
+one root grant. Stop a batch at the first eligible item under another grant.
 
-Enqueue and the empty-to-idle transition serialize under the same fleet lock.
-Record one pending wake per destination and queue revision, coalescing later arrivals
-until consumed. An assigned owner can wake the verified idle merger for its grant
-with a queue-changed hint only. If none runs, wake the responsible root once to
-launch it. An active merger rechecks the queue before ending its batch. On empty
-or only blocked work, relinquish the lease and atomically mark the merger stopping.
-New arrivals then target the root. Confirm shutdown before starting another merger.
+Serialize enqueue, selection and shutdown under the fleet lock. Select the root
+of the first eligible item. A standalone merger cannot land another root's work.
+Keep one pending wake per destination, updating its queue revision on new arrivals.
+With no merger, notify the selected root once to launch. For a matching grant,
+an owner can send a queue-changed hint to its verified idle merger. A busy merger
+rechecks the queue before continuing. If the grant must change, or no work is
+eligible, relinquish the lease and mark the merger stopping atomically.
+
+During stopping, retain the queue. No root may launch or consume a launch hint.
+The outgoing supervisor verifies shutdown outside the lock and compares the exact
+merger execution and generation under lock. Only that confirmed transition clears
+the incumbent, reselects the eligible head and publishes a durable launch hint for
+its root in the same transaction. Authorize this queue-generated wake across roots
+only for that selected root and revision. It carries no other message or authority.
+Revalidate at launch. Clear pending only on verified launch or supersession. Keep
+the recipient's existing monitor armed while queued so lost delivery is recoverable.
 For blocked work, re-evaluate on the existing CI, control or owner wake. Reconcile
 undelivered hints on the existing root monitor or next resume. No timer per item.
 A missed hint never loses a queue entry. Test enqueue racing exit and lost wake.
@@ -373,8 +383,13 @@ verification after upgrade and rollback. Use a disposable local candidate tag on
 4. Race two roots, owners and mergers. Test crash after assignment, lost delivery,
    superseded brief, expired turn, pause between preflight and write, unrelated
    lane, main-red bypass refusal and recovery after an uncertain remote result.
+   Queue A1, B1, A2 across two roots. Delay shutdown, lose the first hint and
+   require FIFO completion with one live merger and no operator wake. Simulate
+   immediate T3 settlement on merge and require final cleanup and one report.
 5. In a normal authorized one-fix round, require zero intermediate scheduler
-   routing decisions and zero relays when native nesting and direct routes exist.
+   routing decisions, activations and relays with native nesting and direct routes.
+   Count a scheduler model turn even when it makes no decision. Separate automatic
+   notifications from activations and report unavoidable fallback wakes separately.
    Otherwise allow only the required recorded transport above. Require no duplicate wake,
    monitor or write. Compare required reads, turns, results
    and overall work against the control. Record automatic harness notices separately.
