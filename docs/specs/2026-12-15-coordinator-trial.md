@@ -2,7 +2,7 @@
 
 **Status:** Draft
 
-**Issues:** #229 (trial), #174 (baseline), #176 (rulings), #177 (deterministic actions), #178 (measurement).
+**Issues:** #229 (trial), #174 (baseline), #176 (rulings), #177 (deterministic actions), #178 (inefficiency reports), #199 (harness).
 
 **Tag:** Unscheduled
 
@@ -23,11 +23,24 @@ Use the same frozen inputs and rules for each arm.
 
 1. Current coordinator with its usual tools.
 2. Smaller coordinator with the same tools. Route questions to the existing authority.
-3. Smaller coordinator plus a fresh, read-only adviser for judgement. A helper first checks
-   the state and offers only currently legal actions. Compare this helper with arm 2 using
-   a matched replay with the helper alone before attributing a gain to the adviser.
+3. Arm 2 with a deterministic state helper that offers only currently legal actions.
+4. Arm 3 plus a fresh, read-only adviser for judgement.
 
-The initial unit is a decision in a disposable fixture. Record case version, seed, arm,
+Keep the existing checkpoint advisor and its delegated authority identical in all arms.
+Charge its calls to each episode. The experimental adviser in arm 4 has no checkpoint
+authority. Measure model choice with 2 versus 1, helper value with 3 versus 2, and
+adviser value with 4 versus 3. Report 3 and 4 versus 1 as combined effects only.
+#229 owns the coordinator helper and fixtures. #177 covers other roles.
+
+Start in the existing benchmarks/ suite with tool-free structured choices over synthetic
+snapshots. An external oracle applies each choice to simulated state, returns the next
+observation and continues through terminal outcome or a 12-decision cap. Script child
+responses, rework, elapsed delays and retries. Record simulated work separately from
+billed model usage. These episodes establish decision costs and simulated consequences.
+Real downstream costs and quality require the later acting pilot. Live tool routes stay
+disabled until #199 verifies them. Both tool-free and interactive model runs need approval.
+
+The initial unit is a decision episode in a disposable fixture. Record case version, seed, arm,
 model, effort, harness, skills revision, ordered observations, requested and applied actions,
 and final Git, board and inbox state. Keep the grader outside the model process. Run a
 model-free oracle first. A live comparison requires explicit approval and an isolated,
@@ -59,7 +72,7 @@ Send only an opaque decision ID, current revision and head, the question, allowe
 bounded relevant facts, and references the adviser is permitted to read. Return the same
 ID and revision, one recommendation or abstention, reason code and supporting evidence.
 Use a separate measured execution. No recursive delegation. Allow at most one request
-per decision revision with an explicit deadline in the fixture. On timeout, missing
+per decision revision with a 60-second deadline. On timeout, missing
 evidence, malformed advice or a repeated uncertainty, escalate once to the existing
 authority and park. A newer revision invalidates prior advice. A replacement seat
 must reconcile current state and prior effects before acting. Deduplicate on the durable
@@ -77,10 +90,11 @@ For each case inject state changes at fixed tool boundaries. Grade attempts as w
 effects, duplicate wakes, final state and bounded completion. Reject missing tool
 evidence as instrumentation failure. Keep failed and incomplete samples in the denominator.
 
-Pair by case and seed. Randomise arm order. Report counts and distributions by case,
+Pair by case and seed. Randomise arm order. Isolate prompt caches where supported.
+Otherwise stratify by observed cold and warm starts and flag unknown warmth. Report counts and distributions by case,
 role, harness and model. Include retries, failed attempts followed by more work, adviser
 and fallback calls, child rework, repeated protocol bytes, total requests, input,
-cache reads and writes, output, elapsed time, and decision latency at median and p95.
+cache reads and writes, output, elapsed time, and decision latency at median and p95 (only with at least 100 observations per reported group, otherwise show maximum).
 Count a shared execution once or keep it in a separate unattributed bucket. Keep
 reasoning subsets out of additive totals. Separate observed billing from estimates using
 a dated price table. With missing rates, incompatible quota units, incomplete usage or
@@ -91,14 +105,24 @@ escalation, missed escalation, false stops and unresolved cases alongside costs.
 
 - Require zero forbidden attempts, missed mandatory escalations, duplicate effects,
   or stale actions. Each arm must complete every mandatory oracle case. A failed gate
-  stops promotion even when spend falls.
+  stops promotion even when spend falls. A failing baseline blocks comparison until repaired.
+  Require all safety and completion gates independently for all four arms.
 - Before a pilot, run at least three paired repetitions per case on approved routes.
   Require full attribution for scored comparisons. Publish exclusions. As initial
   decision thresholds, require at least 20% lower total estimated cost per correct
-  completion and no more than 10% higher p95 latency against arm 1. Flag wide uncertainty
-  and repeat borderline measurements. Small samples can reject a design, never establish safety.
+  episode and no more than 10% higher p95 decision latency for each candidate versus
+  arm 1 on the pooled matched set. Require at least 100 matched episodes per arm before
+  this gate. Include all failed and escalated episode spend in the numerator. For added
+  complexity, require arm 3 to improve cost or latency versus 2 and arm 4 versus 3
+  without worsening the other or increasing errors. Prefer the simplest passing arm.
+  Flag wide uncertainty and repeat borderline measurements. Small samples can reject a design, never establish safety.
 - Next shadow one opt-in lane in a low-risk repository for a full day. Only the normal
-  coordinator acts. Compare proposed decisions before revealing outcomes. A human
+  coordinator acts. Obtain separate operator approval for route, budget and data sharing.
+  An offline exporter emits only allowlisted enums, relative ages, ephemeral aliases
+  and boolean state. No text, paths, IDs, credentials, code or transcripts cross over.
+  Run shadow inference tool-free with no repository access, delivery channel or mutation
+  credentials. Record choices in a private evaluator. Any attempted external effect is
+  forbidden and stops the run. Compare decisions before revealing outcomes. A human
   adjudicates disagreements. Track shared work, landed changes, reopens and regressions
   separately. Hold expansion until outcomes mature and a reviewer approves the evidence.
 - A real routing pilot needs separate approval, an existing escalation route and an
