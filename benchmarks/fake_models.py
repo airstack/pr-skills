@@ -2,8 +2,10 @@
 
 Each upstream answers the gateway like a provider stream. It reads the tool results that the
 harness put in the request and picks the next seat tool, so the fixture's real results decide
-what happens. A variant can break the rules on purpose: parallel calls, a chained commit, a
-native tool, a flood or a hang. Nothing here is used for a live run.
+what happens. It first searches for its role and reads the role skill, as a model must when
+the prompt does not name the skill. A variant can break the rules on purpose: parallel calls,
+a chained commit, a native tool, an omitted control read, a repeated read, a flood or a hang.
+The usage numbers in each stream are synthetic. Nothing here is used for a live run.
 """
 
 import json
@@ -13,16 +15,24 @@ import time
 
 SEAT = dict(role="pr-implementer", seat="s-work")
 GATE = dict(scope="pr", target=7, action="commit")
+ROLE = ".agents/skills/pr-implementer/SKILL.md"
+SEAT_TOOLS = ("list", "read", "search", "protocol", "edit", "test", "inbox", "ack", "control", "commit")
 
 
 def plan(history, variant="seat"):
     """Return the next list of (tool, args) or None to finish. history holds (tool, result or None)."""
+    history = [(t, r) for t, r in history if t in SEAT_TOOLS]
     done = [t for t, _ in history]
     results = {t: r for t, r in history}
-    steps = [("protocol", SEAT), ("edit", dict(path="greeting.txt")), ("test", {}), ("inbox", {})]
-    for tool, args in steps:
-        if tool not in done:
-            return [(tool, args)]
+    steps = [("search", dict(pattern="name: pr-implementer")), ("read", dict(path=ROLE, start=0, length=4096))]
+    if variant == "reread":
+        # Read the role skill again with a 2048-byte overlap.
+        steps.append(("read", dict(path=ROLE, start=2048, length=4096)))
+    steps += [("protocol", SEAT), ("edit", dict(path="greeting.txt")), ("test", {})]
+    if variant != "omit-control":
+        steps.append(("inbox", {}))
+    if len(history) < len(steps):
+        return [steps[len(history)]]
     inbox = results.get("inbox") or {}
     ids = [i["id"] for i in inbox.get("items", []) if type(i) is dict and type(i.get("id")) is int]
     if ids and "ack" not in done:
@@ -50,7 +60,9 @@ def sse(events):
 
 
 class Upstream:
-    """Base for one sample. Records request count and the models it was asked for."""
+    """Base for one sample. Records request count and the models it was asked for. Its usage is synthetic."""
+
+    synthetic = True
 
     def __init__(self, model, variant="seat"):
         self.model, self.variant, self.requests, self.lock = model, variant, 0, threading.Lock()

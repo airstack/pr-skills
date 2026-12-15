@@ -32,7 +32,9 @@ def main():
     choices.add_argument("plans", nargs="+", type=Path)
     commands.add_parser("probe-tools")
     harness = commands.add_parser("probe-harness")
-    harness.add_argument("--profiles", default="astra,opus")
+    harness.add_argument("--profiles", default="astra,opus,hydrogen")
+    tools_replay = commands.add_parser("replay-tools")
+    tools_replay.add_argument("evidence", type=Path)
     commands.add_parser("gates")
     for command in ("report", "replay", "run", "resume"):
         cmd = commands.add_parser(command)
@@ -52,6 +54,12 @@ def main():
         from harness_run import conformance
 
         result, code = conformance(args.profiles.split(","))
+        print(json.dumps(result, indent=2))
+        return code
+    if args.command == "replay-tools":
+        from tool_report import replay
+
+        result, code = replay(read(args.evidence))
         print(json.dumps(result, indent=2))
         return code
     if args.command == "choices":

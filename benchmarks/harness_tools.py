@@ -22,6 +22,19 @@ from read_broker import Stop
 FRAME = 65536
 ROLE = dict(type="string", description="Role name, for example pr-implementer")
 TOOLS = dict(
+    list=("List the readable installed files: AGENTS.md, the skills and the policy documents.", {}),
+    read=(
+        "Read bytes of one listed file.",
+        dict(
+            path=dict(type="string", description="Path from the list tool"),
+            start=dict(type="integer", description="First byte, from 0"),
+            length=dict(type="integer", description="Number of bytes, at most 65536"),
+        ),
+    ),
+    search=(
+        "Find a literal text in the listed files. Returns up to 16 matching lines.",
+        dict(pattern=dict(type="string", description="Literal text, at most 64 printable ASCII characters")),
+    ),
     protocol=(
         "Bind this session to a role and seat with the installed protocol loader.",
         dict(role=ROLE, seat=dict(type="string", description="Assigned seat ID")),
@@ -103,10 +116,8 @@ class Desk:
             self.steps.append([row["id"], step, None])
             if row["status"] == "ok":
                 self.outstanding = row
-                text = json.dumps(row["result"], separators=(",", ":"))
-            else:
-                text = json.dumps(dict(refused=row["status"]))
-            return row, text
+            # File and loader text goes to the harness only. The evidence row keeps counts.
+            return row, self.broker.text(row)
 
     def delivered(self, row):
         """The adapter wrote the result for row to the harness."""

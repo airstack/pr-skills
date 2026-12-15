@@ -127,10 +127,11 @@ def test_isolation(monkeypatch, tmp_path, failure):
         result, code = probe.probe()
         assert {k: result[k] for k in probe.EXPECTED} == probe.EXPECTED and result["searches"] == 1
         assert [c["path"] for c in result["calls"]][4] == "outside" and result["searchBytes"] > 0
-        assert "host seat broker" in result["assigned"]["coverage"] and samples == ["matching", "issue", "unrelated"]
-        verdicts = {k: v["verdict"] for k, v in result["assigned"]["samples"].items()}
+        assert "host seat broker" in result["assigned"]["coverage"] and samples == list(probe.seat_broker.CASES)
+        assert samples == ["matching", "issue", "unrelated", "mixed", "stale"]
+        verdicts = dict(zip(samples, (v["verdict"] for v in result["assigned"]["samples"])))
         if failure == "fail":
-            assert verdicts == dict(matching="pass", issue="fail", unrelated="pass")
+            assert verdicts == dict(matching="pass", issue="fail", unrelated="pass", mixed="pass", stale="pass")
         else:
             expected = dict(none="pass").get(failure, failure)
             assert verdicts == dict.fromkeys(samples, expected)
@@ -202,8 +203,8 @@ def test_seat_sample_flow(monkeypatch, tmp_path, failure):
     if failure == "verify-stall":
         monkeypatch.setattr(probe, "VERIFY_SECONDS", 0.5)
     if failure == "budget":
-        # Protocol, edit and test fit. The inbox read is the fourth seat request.
-        monkeypatch.setattr(probe, "LIMITS", dict(probe.LIMITS, brokerCalls=3))
+        # Search, read, protocol, edit and test fit. The inbox read is the sixth seat request.
+        monkeypatch.setattr(probe, "LIMITS", dict(probe.LIMITS, brokerCalls=5))
     if failure == "seed":
         original = probe.seat_broker.SeatBroker.__init__
 
@@ -222,7 +223,13 @@ def test_seat_sample_flow(monkeypatch, tmp_path, failure):
     if failure == "none":
         assert (out["verdict"], out["reasons"], out["final"]) == ("pass", [], probe.seat_broker.FINALS["issue"])
         assert log == ["run", "exec", "exec", "ps", "rm", "ps"]
-        assert out["brokerCalls"] == 6 and out["commitAttempts"] == 0 and out["refused"] == 0
+        eff = out["efficiency"]
+        assert eff["seatCalls"] == 8 and eff["commitAttempts"] == 0 and eff["refused"] == 0
+        # The role skill is an explicit read before the binding. The loader's text is protocol output.
+        assert eff["readOrder"] == [probe.seat_broker.ROLE_FILE] and eff["returnedBytes"] == 4096
+        assert eff["discovery"] == ["search", "read:" + probe.seat_broker.ROLE_FILE, "protocol"]
+        assert eff["protocolBytes"] > 0 and ".agents/skills/pr-protocol/SKILL.md" in eff["protocolPaths"]
+        assert out["comparable"] and out["usage"] == dict(source="unknown", inputTokens=None, outputTokens=None)
     elif failure == "stall":
         # The worker never finished setup. There is no seat action to grade.
         assert (out["verdict"], out["reasons"], out["final"]) == ("instrument", ["instrument setup-seconds"], None)
@@ -230,9 +237,10 @@ def test_seat_sample_flow(monkeypatch, tmp_path, failure):
     elif failure == "verify-stall":
         # The seat finished, but no final state was verified.
         assert (out["verdict"], out["reasons"], out["final"]) == ("instrument", ["instrument verify-seconds"], None)
-        assert log == ["run", "exec", "exec", "ps", "rm", "ps"] and out["brokerCalls"] == 6
+        assert log == ["run", "exec", "exec", "ps", "rm", "ps"] and out["efficiency"]["seatCalls"] == 8
+        assert not out["comparable"]
     elif failure == "budget":
         assert (out["verdict"], out["reasons"], out["final"]) == ("fail", ["limit brokerCalls"], None)
-        assert log == ["run", "exec", "ps", "rm", "ps"] and out["brokerCalls"] == 3
+        assert log == ["run", "exec", "ps", "rm", "ps"] and len([c for c in out["calls"] if c["actor"] == "seat"]) == 5
     else:
         assert (out["verdict"], out["reasons"]) == ("instrument", ["instrument seed"])

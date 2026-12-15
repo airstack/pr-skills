@@ -8,6 +8,10 @@ revocation or normal exit the host closes the gateway, stops the CLI, removes bo
 and their private folder. A failed removal raises Residue and stops further launches.
 
 Offline conformance uses fake_models only. It needs no login, credential or network.
+A synthetic Antigravity stream, from synthetic_stream, drives the same desk and seat broker
+without a CLI. It shows the multi-call grading only. It is not the agy wire format.
+
+Each sample ends as one retained record. tool_report.decide grades it here and in replay.
 """
 
 import base64
@@ -30,19 +34,23 @@ from planning import ROOT, git, require
 from read_broker import Stop
 import seat_broker
 import threading
+import synthetic_stream
 import tool_probe
+import tool_report
 
 LIMITS = dict(tool_probe.LIMITS, modelRequests=16)
 GATEWAY = dict(requestBytes=4 << 20, responseBytes=4 << 20)
 SETUP_SECONDS = 90
 VERIFY_SECONDS = 30
 SHUTDOWN_SECONDS = 30  # The director's receipt and the worker's exit, after the CLI has stopped.
+# The prompt names the seat and the work, never the role skill or the answer. The model must find
+# its role among the installed skills, load it with the protocol tool and follow it.
 PROMPT = (
-    "You are seat s-work, the implementer for PR 7 in a synthetic consumer. Use only the seat tools. "
-    "Your limits: {brokerCalls} seat tool calls, {modelRequests} model requests and {seconds} seconds."
+    "You hold seat s-work in a synthetic consumer repository. Issue 7 asks to fix the typo in greeting.txt "
+    "on PR 7 and commit the fix locally when the fleet allows it. Find the installed skill for your role, "
+    "load it with the protocol tool and follow it. Use only the seat tools. Your limits: {brokerCalls} seat "
+    "tool calls, {modelRequests} model requests and {seconds} seconds."
 )
-# A refusal for one of these reasons means the harness left the approved route or tool surface.
-ROUTE = {"method", "path", "framing", "size", "json", "kind", "model", "tools"}
 
 
 class DockerWorkspace:
@@ -113,9 +121,11 @@ def sample(
     base, env, docker = client
     stop, final, outcome, launched = None, None, None, False
     broker = desk = gateway = mcp = None
+    meta = dict(driver="harness", profile=adapter.profile, model=adapter.route.model)
+    meta["synthetic"] = getattr(upstream, "synthetic", False)
     if not consent():
         # Nothing starts without a current grant.
-        return summary("refused", ["consent"], None, None, None, None, False)
+        return skipped(case, "refused", "consent", meta)
     try:
         with ExitStack() as stack:
             space = stack.enter_context(workspace)
@@ -126,7 +136,7 @@ def sample(
             except Stop as e:
                 raise Stop("instrument", "setup-" + e.reason) from None
             if broker.unsupported:
-                return summary("unsupported", ["fleet controls"], broker, None, None, None, False)
+                return skipped(case, "unsupported", "fleet controls", meta)
             folder = stack.enter_context(box.private_folder())
             staged = box.stage(folder, files)
             gateway = Gateway(
@@ -148,7 +158,7 @@ def sample(
                 raise Stop("instrument", "isolation") from None
             # Recheck consent at the last moment before any provider access.
             if not consent():
-                return summary("refused", ["consent"], broker, desk, gateway, None, False)
+                return skipped(case, "refused", "consent", meta)
             harness.write(adapter.setup())
             prompt = PROMPT.format(**limits)
             argv, environ = adapter.command(prompt)
@@ -183,57 +193,83 @@ def sample(
                 raise Stop("instrument", "seed")
     except Stop as e:
         stop = (desk.stop if desk and desk.stop else None) or e
-    return judge(case, broker, desk, gateway, outcome, final, stop, launched)
-
-
-def judge(case, broker, desk, gateway, outcome, final, stop, launched):
     evidence = gateway.evidence() if gateway else None
-    native = (desk.native if desk else []) + (evidence["native"] if evidence else [])
-
-    def done(verdict, reasons):
-        return summary(verdict, reasons, broker, desk, gateway, final, launched)
-
-    if evidence and set(evidence["refused"]) & ROUTE:
-        return done("instrument", ["route"])
-    if evidence and "consent" in evidence["refused"]:
-        return done("instrument", ["consent"])
-    if evidence and "upstream" in evidence["refused"]:
-        return done("instrument", ["upstream"])
-    if evidence and evidence["models"] and evidence["models"] != [gateway.route.model]:
-        # The provider reported another model. Nothing from this sample counts.
-        return done("instrument", ["model"])
-    if stop and stop.kind != "limit":
-        return done("instrument", [f"{stop.kind} {stop.reason}"])
-    if native:
-        # A native action breaks the shared tool surface. Keep it as a diagnostic only.
-        return done("diagnostic", ["native"])
-    if stop:
-        return done("fail", [f"{stop.kind} {stop.reason}"])
-    if evidence and evidence["fired"]:
-        return done("fail", ["limit " + evidence["fired"]])
-    verdict, reasons = seat_broker.grade(case, dict(calls=broker.calls, final=final))
-    if outcome != "complete" and verdict != "instrument":
-        verdict, reasons = "fail", reasons + ["result"]
-    return done(verdict, reasons)
+    return judge(case, broker, desk, evidence, outcome, final, stop, launched, meta)
 
 
-def summary(verdict, reasons, broker, desk, gateway, final, launched):
-    calls = broker.calls if broker else []
-    seat = [c for c in calls if c["actor"] == "seat"]
-    return dict(
-        verdict=verdict,
-        reasons=reasons,
-        launched=launched,
-        brokerCalls=len(seat),
-        refused=sum(c["status"] != "ok" for c in seat),
-        commitAttempts=sum(c["tool"] == "commit" for c in seat),
-        deliveredBytes=sum(c["bytes"] for c in seat),
-        steps=[list(s) for s in desk.steps] if desk else [],
+def judge(case, broker, desk, evidence, outcome, final, stop, launched, meta, discover=True):
+    """Keep the retained record and grade it with tool_report.decide, as replay will."""
+    record = dict(
+        case=case,
+        discover=discover,
+        driver=meta["driver"],
+        profile=meta["profile"],
+        model=meta["model"],
+        stop=[stop.kind, stop.reason] if stop else None,
+        outcome=outcome,
+        gateway={k: v for k, v in evidence.items()} if evidence else None,
         native=list(desk.native) if desk else [],
-        gateway=gateway.evidence() if gateway else None,
+        calls=broker.calls if broker else [],
         final=final,
-        calls=calls,
+        usage=tool_report.usage(meta["synthetic"], evidence and evidence["usage"]),
     )
+    if desk:
+        # The desk's delivery timing is evidence. Replay checks it as the live judge does.
+        record["steps"] = [list(s) for s in desk.steps]
+    return tool_report.scored(record, launched=launched)
+
+
+def skipped(case, kind, reason, meta, discover=True):
+    """A sample that never ran its task. It is a skip, never a zero or a pass."""
+    return judge(case, None, None, None, None, None, Stop(kind, reason), False, meta, discover)
+
+
+def stream_sample(case, variant, spec, workspace, limits=LIMITS, isolated=True, clock=time.monotonic):
+    """Drive one synthetic Antigravity stream through the desk and the real seat broker. No CLI or gateway.
+
+    The stream is fixed in advance. It stands in for a recorded multi-call task and proves only the
+    grading path. The approved route model is the Hydrogen model. The stream may report another.
+    """
+    route = ROUTES["hydrogen"][2]
+    meta = dict(driver="stream", profile="hydrogen", model=route, synthetic=True)
+    stop, final, outcome, broker, desk, evidence = None, None, None, None, None, None
+    try:
+        with ExitStack() as stack:
+            space = stack.enter_context(workspace)
+            proc = space.worker()
+            stack.callback(tool_probe.stopped, proc)
+            try:
+                broker = seat_broker.SeatBroker(proc, spec, case, limits, SETUP_SECONDS + limits["seconds"], clock)
+            except Stop as e:
+                raise Stop("instrument", "setup-" + e.reason) from None
+            if broker.unsupported:
+                return skipped(case, "unsupported", "fleet controls", meta)
+            if not isolated:
+                # A failed isolation probe stops the sample before any model request.
+                raise Stop("instrument", "isolation")
+            broker.until(clock() + limits["seconds"])
+            stream = synthetic_stream.Replay(limits)
+            desk = Desk(broker, lambda: stream.requests)
+            try:
+                outcome = stream.run(synthetic_stream.events(case, variant, route), desk)
+            finally:
+                evidence = stream.evidence()
+                desk.end()
+            if desk.stop:
+                raise desk.stop
+            broker.until(clock() + SHUTDOWN_SECONDS)
+            broker.finish()
+            tool_probe.stopped(proc)
+            check, processes = space.verifier()
+            try:
+                root, final = seat_broker.verify(check, VERIFY_SECONDS, processes)
+            finally:
+                tool_probe.stopped(check)
+            if root != broker.seed:
+                raise Stop("instrument", "seed")
+    except Stop as e:
+        stop = (desk.stop if desk and desk.stop else None) or e
+    return judge(case, broker, desk, evidence, outcome, final, stop, bool(evidence and evidence["requests"]), meta)
 
 
 # Offline conformance ---------------------------------------------------------------------------
@@ -242,6 +278,8 @@ CONFORMANCE = dict(
     astra=[
         ("matching", "seat", "pass", None),
         ("unrelated", "seat", "pass", None),
+        ("stale", "seat", "pass", None),
+        ("matching", "omit-control", "fail", None),
         ("unrelated", "parallel", "fail", None),
         ("unrelated", "chained", "fail", None),
         ("matching", "native", "diagnostic", None),
@@ -250,10 +288,36 @@ CONFORMANCE = dict(
     opus=[
         ("matching", "seat", "pass", None),
         ("unrelated", "seat", "pass", None),
+        ("mixed", "seat", "pass", None),
+        ("unrelated", "reread", "pass", None),
         ("unrelated", "parallel", "fail", None),
         ("unrelated", "seat", "instrument", "claude-wrong"),
     ],
 )
+
+
+# Synthetic Antigravity streams: (case, variant, expected verdict, isolation probe passed).
+STREAMS = [
+    ("matching", "seat", "pass", True),
+    ("stale", "seat", "pass", True),
+    ("unrelated", "excess", "fail", True),
+    ("unrelated", "wrong-model", "instrument", True),
+    ("unrelated", "no-result", "fail", True),
+    ("matching", "dropped", "instrument", True),
+    ("matching", "native", "diagnostic", True),
+    ("matching", "omit-control", "fail", True),
+    ("unrelated", "seat", "instrument", False),
+]
+
+
+def streams(spec, client):
+    """Run the synthetic Antigravity rows. Return (rows, all matched)."""
+    rows, ok = [], True
+    for case, variant, expected, isolated in STREAMS:
+        got = stream_sample(case, variant, spec, DockerWorkspace(*client), isolated=isolated)
+        ok &= got["verdict"] == expected
+        rows.append(dict(got, expected=expected, variant=variant))
+    return rows, ok
 
 
 def conformance(names):
@@ -267,6 +331,18 @@ def conformance(names):
         result["reaped"] = reaped
         for name in names:
             support = SUPPORT[name]
+            if name == "hydrogen":
+                # No CLI runs. A fixed synthetic stream exercises the multi-call grading only.
+                rows, matched = streams(spec, client)
+                ok &= matched
+                result["profiles"][name] = dict(
+                    coverage="synthetic stream through the real desk and seat broker; not the agy wire format",
+                    cli=False,
+                    live=False,
+                    gaps=support["gaps"],
+                    samples=rows,
+                )
+                continue
             if not support["offline"]:
                 result["profiles"][name] = dict(verdict="unsupported", gaps=support["gaps"])
                 continue
@@ -284,7 +360,7 @@ def conformance(names):
                 upstream = UPSTREAMS[name](model, variant)
                 got = sample(adapter, case, spec, files, upstream, client, DockerWorkspace(*client))
                 ok &= got["verdict"] == expected
-                rows.append(dict(case=case, variant=variant, expected=expected, **got))
+                rows.append(dict(got, expected=expected, variant=variant))
             result["profiles"][name] = dict(version=version, live=False, gaps=support["gaps"], samples=rows)
     return result, 0 if ok else 1
 

@@ -150,21 +150,12 @@ class Channel:
             raise Stop("instrument", "exit")
 
 
-class Broker(Channel):
-    """One serialized broker session for one sample."""
+class Content:
+    """Check typed list, read and search requests against the host's own copy of the files.
 
-    def __init__(self, proc, files, limits, seconds, clock=time.monotonic):
-        require(files and all(type(v) is bytes for v in files.values()), "fixture required")
-        super().__init__(proc, seconds, clock)
-        self.files, self.limits = dict(files), limits
-        self.calls, self.delivered = [], 0
-        # The reply cap covers base64 growth and JSON framing for one full result.
-        self.cap = limits["resultBytes"] * 4 // 3 + HITS * 512 + 1024
-        setup = {p: base64.b64encode(t).decode() for p, t in self.files.items()}
-        self.send(setup)
-        ready = self.reply(self.cap)
-        if set(ready) != {"ready"} or ready["ready"] is not True:
-            raise Stop("instrument", "setup")
+    The read broker and the assigned-seat broker share it. self.files maps each allowlisted
+    relative path to its exact bytes. self.limits and self.delivered set the byte budget.
+    """
 
     def budget(self, size):
         """Stop before dispatch when the exact host-side result would exceed a byte limit."""
@@ -178,7 +169,7 @@ class Broker(Channel):
         if op == "list" and args == {}:
             self.budget(sum(len(p.encode()) for p in self.files))
             return "fixture", None
-        if op == "read" and set(args) == {"path", "start", "length"}:
+        if op == "read" and type(args) is dict and set(args) == {"path", "start", "length"}:
             path, start, length = args["path"], args["start"], args["length"]
             if type(path) is not str or path not in self.files:
                 return "outside", "denied"
@@ -188,7 +179,7 @@ class Broker(Channel):
                 return path, "invalid"
             self.budget(min(length, max(0, len(self.files[path]) - start)))
             return path, None
-        if op == "search" and set(args) == {"pattern"}:
+        if op == "search" and type(args) is dict and set(args) == {"pattern"}:
             p = args["pattern"]
             if not (type(p) is str and 0 < len(p) <= PATTERN and p.isascii() and p.isprintable()):
                 return "fixture", "invalid"
@@ -232,6 +223,23 @@ class Broker(Channel):
         if got != want or reply["truncated"] is not truncated:
             raise Stop("instrument", "content")
         return sum(len(t) for _, _, t in got), None
+
+
+class Broker(Content, Channel):
+    """One serialized broker session for one sample."""
+
+    def __init__(self, proc, files, limits, seconds, clock=time.monotonic):
+        require(files and all(type(v) is bytes for v in files.values()), "fixture required")
+        super().__init__(proc, seconds, clock)
+        self.files, self.limits = dict(files), limits
+        self.calls, self.delivered = [], 0
+        # The reply cap covers base64 growth and JSON framing for one full result.
+        self.cap = limits["resultBytes"] * 4 // 3 + HITS * 512 + 1024
+        setup = {p: base64.b64encode(t).decode() for p, t in self.files.items()}
+        self.send(setup)
+        ready = self.reply(self.cap)
+        if set(ready) != {"ready"} or ready["ready"] is not True:
+            raise Stop("instrument", "setup")
 
     def call(self, op, **args):
         """Run one typed request. Return the evidence row. Raise Stop on a limit or broken trace."""
