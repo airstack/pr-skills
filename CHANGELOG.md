@@ -4,6 +4,18 @@ What each tag changes, for the agent that updates a target repo. One section per
 `aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
 what the repo must do. The release page of a tag is its section here (docs/DEVELOPMENT.md, "Release").
 
+## v0.8.0 — unreleased
+
+### Interface
+
+- Optional local activity log (#104). `aos-activity.py start|stop|status|recover` manages capture.
+  `emit` records progress. `read` and `ack` deliver pages to directors and coordinators.
+  `summary`, `export`, `retire` and `prune` support analysis and retention. See the activity reference
+  for flags and recovery. Default output is schema 1 JSON. Compact reads print `ACTIVITY|` and
+  an optional `MARK|`. Exit 1 is refusal and 2 is instrumentation failure.
+- Capture adds `ACTIVITY|capture` to applicable loader output. Failed observations can warn
+  `ACTIVITY|gap` on stderr. Preserve successful actions and existing delivery.
+
 ## v0.7.3 — unreleased
 
 ### Interface

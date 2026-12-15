@@ -208,3 +208,9 @@ For v0.6.0, discuss benchmark results with the owner before cutting the release.
    commits and a compare link. Missing or unreleased sections fail the build.
 5. Update consumers from the tag with `aos-skills-update.py run vX.Y.Z` following the install guide
    and upgrade index. Use the v0.4.0 bootstrap for v0.1.x and the one-time v0.6.0 installer for v0.5.x.
+
+## Operational event log
+
+Use disposable consumer fixtures for the [operational event log](specs/2026-12-15-operational-event-log.md).
+Exercise capture with shadow telemetry both enabled and disabled. Keep the companion outbox independent.
+Do not activate capture in a live repository during development.

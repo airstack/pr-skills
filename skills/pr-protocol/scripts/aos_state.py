@@ -6,6 +6,7 @@ import json
 import os
 import re
 import secrets
+import sys
 import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -112,8 +113,23 @@ def transaction():
                 before = aos_events.snapshot(data)
             except Exception:
                 shadow = False
+        capture = None
+        if data.get("activity"):
+            try:
+                import aos_activity
+                import aos_activity_hooks
+
+                if aos_activity.enabled(data):
+                    capture = aos_activity_hooks.snapshot(data)
+            except Exception:
+                print("activity: lifecycle snapshot unavailable", file=sys.stderr)
         yield data
         save(file, data)
+        if capture is not None:
+            try:
+                aos_activity_hooks.transitions(data, capture)
+            except Exception:
+                aos_activity.missed(data)
     if shadow:
         aos_events.transitions(data, before)
 

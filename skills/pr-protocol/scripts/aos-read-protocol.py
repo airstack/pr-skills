@@ -350,6 +350,15 @@ def main(argv: list[str]) -> int:
                 from aos_mail_cli import render
 
                 render(operate(lambda box: box.inbox(include_all=True), binding=(seat, run)))
+                if name in ("pr-director", "pr-coordinator"):
+                    from aos_activity import enabled
+
+                    if enabled(aos_state.read()):
+                        print(
+                            "ACTIVITY|capture|On existing wakes run aos-activity.py read --compact. "
+                            "Process facts then ack MARK. See pr-protocol/references/activity.md. "
+                            "Keep all delivery and verify current state."
+                        )
             if a.request:
                 if "--request" in argv:
                     i = argv.index("--request")

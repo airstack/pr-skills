@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -396,6 +397,8 @@ def land(tmp_path):
             env.pop("AOS_AGENT", None)
             env.pop("AOS_SKILL", None)
         env.update(guard_env or {})
+        if shutil.which("gh", path=env["PATH"]) != str(bindir / "gh"):
+            raise ValueError("landing fixture requires the fake gh")
         if handoff_env:
             env["PR_MERGE_HANDOFF"] = str(handoff)
         else:

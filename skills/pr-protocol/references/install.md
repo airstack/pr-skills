@@ -630,6 +630,12 @@ token in the skills has a row, that every row has a token, and that every row's 
 2. For every session that opens or merges a PR: run `scripts/aos-read-protocol.py <role>` and read its output:
    the required reads, the runbook last.
 
+## Optional operational activity (#104)
+
+Leave capture off unless the operator requests it. Upgrade participating writers together.
+Use [Fleet activity](activity.md) for activation, readers, analysis, retention and recovery.
+This local SQLite log works without a collector. Keep existing messages and wakes.
+
 ## Shadow telemetry (#104, #164, #165)
 
 This opt-in needs no hook. Leave it unset for normal operation. Set `AOS_TELEMETRY="shadow"` in
