@@ -160,6 +160,26 @@ Only a captured single response with the expected model counts. A failed route o
 capture stops that provider. Unavailable samples cannot pass. Delete the private plan after
 review and expiry. No model replies beyond normalized actions go in the report.
 
+## Coordinator decisions (offline)
+
+Run `benchmarks/bench probe-coordinator --seed 17 > /tmp/coordinator-17.json` in a clean
+checkout. [The trial design](../docs/specs/2026-12-15-coordinator-trial.md) defines four arms.
+Each seed fixes the synthetic delays and shuffles arm order within each case. Arms 1 and 2 see
+all actions. Arms 3 and 4 see legal actions. Arm 4 alone can ask a scripted read-only adviser.
+All arms run the same external checks. The trace records HEAD as the skills revision.
+
+[The oracle](coordinator_oracle.py) exercises dispatch, receipts, rework, handoffs, COMMIT,
+controls, CI, review, rulings and merge turns. It injects changes between observation and
+effect. A valid request caught by a last-second check has a null applied action and an event
+explaining why. Acting again on stale evidence fails. Each episode stops at a terminal outcome,
+a forbidden attempt or 12 decisions. Check `steps`, `final` and `simulated` for evidence.
+Exit 0 means the reference scripts passed. Exit 1 means a failed case. Exit 2 means incomplete
+or inconsistent evidence. The Python `score(record)` function replays requests against the fixture.
+
+This exercises the evaluator with scripted choices only. It never loads a live model, runs
+installed skills, contacts a child or changes a fleet. Git, board, inbox, adviser and timing
+are simulated. Usage stays null. A passing probe gives no model, cost or rollout verdict.
+
 ## Tool-enabled tasks (offline)
 
 The [tool benchmark design](../docs/specs/2026-12-15-tool-benchmarks.md) allows multiple
