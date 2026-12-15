@@ -9,13 +9,13 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 ### Interface
 
 - `aos-skills-update.py adapter` diagnoses group and other write access on the fleet adapter directory and its
-  direct `*.py` files. It writes nothing. It prints `ADAPTER|mode|<path>|<mode>` per path,
+  direct `*.py` files. It refreshes the upstream cache. It prints `ADAPTER|mode|<path>|<mode>` per path,
   `ADAPTER|refused|<reason>|<path>` for an unsafe set and `DONE|adapter state=<ok|unsafe|refused> paths=<n>`.
   `<reason>` is `link`, `hardlink`, `owner`, `type`, `unexpected`, `changed`, `missing`, `release` or `no-adapter`.
   Exit 0 is ok, 1 is unsafe or refused and 2 is a broken read (#220).
 - `aos-skills-update.py adapter --repair` validates the whole set first. It refuses links on the path or the
   files, hard links, another owner, unexpected `*.py` files and contents that differ from the lock or the locked
-  release. A refusal changes nothing. Otherwise it removes only group and other write bits, prints
+  release. Failed preflight leaves modes unchanged. Otherwise it removes only group and other write bits, prints
   `ADAPTER|repaired|<path>|<old>|<new>` and `DONE|adapter state=<repaired|ok>`, and exits 0. `check`, `merge` and
   `run` never change these modes (#220).
 

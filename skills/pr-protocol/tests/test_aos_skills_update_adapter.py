@@ -32,7 +32,7 @@ def git(cwd: Path, *args: str) -> str:
 
 
 def run(repo: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, str(TOOL), *args], cwd=repo, capture_output=True, text=True, timeout=60,
+    return subprocess.run([sys.executable, "-I", str(TOOL), *args], cwd=repo, capture_output=True, text=True, timeout=60,
                           umask=0o002)  # fmt: skip
 
 
@@ -189,3 +189,23 @@ def test_without_a_lock_it_is_an_error(repo):
     (repo / LOCK).unlink()
     p = run(repo, "adapter", "--repair")
     assert p.returncode == 2 and "ERROR|no-lock|" in p.stdout
+
+
+def test_another_owner_refuses_repair_before_any_mode_change(repo):
+    before = snapshot(repo)
+    # Simulate a caller other than the checkout owner without changing real file ownership.
+    script = """
+import os, runpy, sys
+uid = os.getuid()
+os.getuid = lambda: uid + 1
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+    p = subprocess.run(
+        [sys.executable, "-c", script, str(TOOL), "adapter", "--repair"],
+        cwd=repo, capture_output=True, text=True, timeout=60,
+    )
+    assert p.returncode == 1, p.stdout + p.stderr
+    for path in (DIR, HELPER, ADAPTER):
+        assert f"ADAPTER|refused|owner|{path}" in p.stdout.splitlines()
+    assert snapshot(repo) == before

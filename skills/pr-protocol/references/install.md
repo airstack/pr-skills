@@ -662,21 +662,26 @@ fails. `<path>` is relative to the primary checkout. `mode` means group or other
 means another user owns it. `unknown` means pr-skills cannot name the path. Then check that the adapter
 file in `pr-telemetry.json` exists in the checkout.
 
-To check and repair from the primary checkout (#220):
+For the default adapter (#220), stay in the consumer's primary checkout. Stop writers. Set `PR_SKILLS`
+to the absolute path of a separate trusted pr-skills checkout at the released tag in the lock. Use that
+copy because the installed updater imports helpers from the directory under inspection before it can
+verify them. The updater refreshes the upstream cache. Check custom adapters separately.
 
-1. Run `python3 scripts/aos-skills-update.py adapter`. Resolve the script from this skill directory. It changes
-   nothing. Exit 0 prints `DONE|adapter state=ok`. Exit 1 prints `ADAPTER|mode|<path>|<mode>` for each path
-   group or others can write, or `ADAPTER|refused|<reason>|<path>`. Exit 2 is a broken read, such as no lock.
+1. Set `UPDATER="$PR_SKILLS/skills/pr-protocol/scripts/aos-skills-update.py"`.
+   Run `python3 -I "$UPDATER" adapter`. It leaves installed files unchanged. Exit 0 prints
+   `DONE|adapter state=ok`. Exit 1 prints `ADAPTER|mode|<path>|<mode>` for each path group or others can
+   write, or `ADAPTER|refused|<reason>|<path>`. Exit 2 is a broken read, such as no lock.
 2. For `owner`, stop. Do not change the owner. Ask the machine owner. Run telemetry as the user who owns
    the checkout.
 3. For another refusal, stop. `link`, `hardlink`, `type`, `unexpected`, `changed`, `missing` and `release` mean
    the directory or its `*.py` files differ from the locked release. Inspect the path. Restore the release
-   content before a repair. `aos-skills-update.py check` lists local edits.
-4. For `mode` only, run `python3 scripts/aos-skills-update.py adapter --repair`. It verifies every path first.
+   content before a repair. `python3 -I "$UPDATER" check` lists local edits.
+4. For `mode` only, run `python3 -I "$UPDATER" adapter --repair`. It verifies every path first.
    It reads the files through no link, and it compares each one with the lock and the locked release.
-   A refusal changes nothing. Then it removes only group and other write access from the `scripts/` directory
+   If validation passes, it removes only group and other write access from the `scripts/` directory
    and its direct `*.py` files. It keeps the owner, the execute bits, the contents and machine settings.
-   A second run prints `DONE|adapter state=ok`.
+   An I/O error or concurrent edit during repair may leave some modes changed.
+   Check again after resolving the cause. A second clean run prints `DONE|adapter state=ok`.
 5. Run `python3 scripts/aos_telemetry.py register` again. Repeat until it prints
    `TELEMETRY|registered|active|` or a different warning.
 
