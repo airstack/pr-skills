@@ -90,11 +90,19 @@ report that capability gap. Do not silently mix suites.
 ## Antigravity and budget
 
 Use one fresh print task with structured streaming and an external deadline.
-Allow intermediate tool calls. Start with one launch, 120 seconds, 12 tool
-calls, 64 KiB per result and 256 KiB total tool output. Bound simultaneous
+Allow intermediate tool calls. Start with one launch, 120 seconds, 12 broker
+calls, 64 KiB per result and 256 KiB total broker output. Serialize broker
 calls and count refused requests. Reject excess work before dispatch. Kill
 the sample on a limit and report which one fired. Enforce the deadline from
 the host even if the CLI ignores its own timeout.
+
+The call and byte limits cover only the broker. Show that scope on the
+approval card. The harness has no other path to the fixture. Native tools
+can operate only in the empty harness sandbox under the external resource
+and time limits. Record native calls separately. If a native call occurs,
+or the adapter cannot observe whether one occurred, retain a diagnostic
+only. Mark shared-suite comparisons unsupported. Never count native calls
+as broker reads or advertise a cap on all tool calls.
 
 A launch can include multiple billable requests. Show the operator the
 actual enforceable limits and any unknown token or cost estimate. Enforce
@@ -133,8 +141,9 @@ A model that skipped required steps cannot win on fewer reads.
 Record only allowlisted relative paths and normalized metadata. Discard raw
 streams, tool bodies, credentials and arbitrary error text. Keep sequence
 numbers and detect duplicate IDs, gaps, missing results and partial shutdown.
-A missing required observation is an instrumentation failure. An unsupported
-capability is a skip. Neither is a zero or a pass. Use pr-telemetry where
+A broken trace is an instrumentation failure. A complete trace that lacks
+a required action, such as the control read, is a behavior failure.
+An unsupported capability is a skip. Neither is a zero or a pass. Use pr-telemetry where
 supported for usage and transcript correlation. Keep independent broker
 evidence for actions. Require verified telemetry for release claims.
 
@@ -170,4 +179,6 @@ this gates the scoped-inbox fix in #194.
    success message. Verify grades and inspect retained artifacts.
 5. A fake Antigravity stream with multiple calls can pass. Excess calls,
    wrong model, missing final result or a failed isolation probe cannot.
-   Real provider calls always require separate live approval.
+   A mixed native and MCP stream is diagnostic only. Verify an omitted
+   control read fails behavior when capture is intact and a dropped result
+   fails instrumentation. Real provider calls require live approval.
