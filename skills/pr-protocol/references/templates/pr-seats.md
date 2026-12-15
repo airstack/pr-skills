@@ -1,8 +1,8 @@
 # Seat policy
 
 This file says how the repo runs its long-running seats: the director, the coordinators, and each seat they start. Each
-of them reads it at Setup or Resume. A rule here replaces the skill's default. A section that says "None: skip this
-step." keeps the skill's default.
+of them reads it at Setup or Resume.
+Rules here override skill defaults. "None: skip this step." keeps the default.
 
 ## Compaction
 

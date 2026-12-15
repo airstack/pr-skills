@@ -10,7 +10,7 @@ Without T3, a seat is a background subagent. It ends with this session: say so w
 **From a pick.** One seat per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: `model` = its `slug`,
 `effort` = its `effort`. `PICK|self`: your own model, `effort` = its `effort`.
 Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user, as for a `NOTE|`.
-Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" and "Gaps", says.
+For `NOTE|` and `GAP|`, follow pr-protocol `references/models.md`, "Notes" and "Gaps".
 
 1. The prompt's first line: `Use the <role> skill.` (pr-protocol SKILL.md, "Seat briefs").
 2. Its second line: `Your first action: run .agents/skills/pr-protocol/scripts/aos-read-protocol.py <role> --launched-by <your role> --seat <assigned-id>, and read its output.`
@@ -25,7 +25,7 @@ Start parallel reads at once.
 **From a pick.** One read per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: `model` = its `slug`,
 `effort` = its `effort`. `PICK|self`: your own model, `effort` = its `effort`.
 Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user, as for a `NOTE|`.
-Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" and "Gaps", says.
+For `NOTE|` and `GAP|`, follow pr-protocol `references/models.md`, "Notes" and "Gaps".
 
 - Never `fork`: a fork carries your whole context and brief.
 - Record the id each read returns, so a later round can resume it. A read that belonged to another session cannot be
@@ -41,7 +41,7 @@ This section covers two acts: send a message to a seat, and read a seat.
 
 - **Send:** `SendMessage` to the seat's `agentId` from your handoff. A seat that finished resumes with the message.
   Its answer arrives as a new turn.
-- **A run end** (#103). When a subagent ends, its result reaches its parent. The result already carries its last
+- **A run end**. When a subagent ends, its result reaches its parent. The result already carries its last
   message. A subagent does not also send it with `SendMessage`: that wakes the parent twice for one event. It sends
   during a run only for a question or a blocker that cannot wait.
 - **Read a seat** (is it alive, what did it last say): read the background agent's task notices and the result it
@@ -64,7 +64,7 @@ The Bash tool with `run_in_background: true` and `timeout: 7200000` (2 h, the lo
 
 ## OP|wait
 
-Each failed wait costs a turn at full context (#72).
+Each failed wait costs a turn at full context.
 
 - Never start a command with `sleep` (`sleep 60; gh pr checks`): Claude Code blocks it. To wait for a condition,
   loop on the check: `until <check>; do sleep 5; done`, in the foreground or as a Monitor.
@@ -77,7 +77,7 @@ This session cannot compact itself: a Claude Code session cannot send `/compact`
 Claude Code compacts on its own near the context limit. After it, read your handoff first.
 
 Tools stay loaded after a compaction. Do not search for or load them again: no `ToolSearch` for a tool you loaded
-before it (#103).
+before it.
 
 ## OP|discover
 

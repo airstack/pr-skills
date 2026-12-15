@@ -1,8 +1,8 @@
 # Issue policy
 
 This file says who files issues, how a director supersedes them, and which issues go in one PR. The director reads it
-at "Scheduling", and the PR owner before drafting. A rule here replaces the skill's default. A section that says
-"None: skip this step." keeps the skill's default.
+at "Scheduling", and the PR owner before drafting.
+Rules here override skill defaults. "None: skip this step." keeps the default.
 
 ## Who files
 

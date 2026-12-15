@@ -20,7 +20,7 @@ def flat(path: Path) -> str:
 
 def test_the_ruler_skill_says_one_ask_one_ruling_and_reads_the_pass_file():
     text = flat(SKILLS / "pr-ruler" / "SKILL.md")
-    assert "One ask in, one ruling out (#119)." in text
+    assert "One ask in, one ruling out." in text
     assert "Your state lives in the pass history file and the forge comments, not in your context" in text
     assert "After each ruling, the context may be compacted" in text
     assert "AOS_SKILL=pr-ruler" in text and "AOS_EXECUTION" in text

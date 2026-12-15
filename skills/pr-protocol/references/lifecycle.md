@@ -1,6 +1,6 @@
 # Lifecycle, watching and the sweep
 
-Contents: Watching · Lifecycle · Coordinator sweep. Core rules: `SKILL.md`.
+Follow [pr-protocol](../SKILL.md).
 
 ## Watching
 
@@ -27,7 +27,7 @@ signoff:     owner posts verdict + signoff (head=), releases. Label and CI
              SILENT, queued for a batch
 batchable:   signoff on current head, no open finding, no hold, no activity
              since signoff (release and a finding-ack at the signed head
-             exempt, #45), suites not known-red
+             exempt), suites not known-red
              ← aos-status READY
 PR owner:    enqueue authorized head with dependencies
 root:        claim current offer → one merger. Lanes never grant a merge
@@ -62,4 +62,4 @@ split:       action=split-request → scheduler re-triages the issues
 ## Coordinator sweep
 
 Each tick is all script; limits are coordinator config. One flag per PR. What each flag means: the
-`scripts/pr-sweep.sh` header. PR owner recovery uses pr-owner `references/fixes.md`. The scheduler handles only its queue.
+`scripts/pr-sweep.sh` header. PR owner recovery uses [Fixes](../../pr-owner/references/fixes.md). The scheduler handles only its queue.

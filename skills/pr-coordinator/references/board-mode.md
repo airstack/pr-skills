@@ -1,10 +1,7 @@
 # Board mode
 
-Contents: Setup · Every tick, and on every wake · Reports.
-
-You run one lane for a director. It changes the PRs you see, where work comes from,
-and what you report. Wire format: `../pr-protocol/references/active-board.md`. Scripts are in
-`.agents/skills/pr-protocol/scripts/`.
+Run one lane for the director. Use the [Active board](../../pr-protocol/references/active-board.md) format.
+Run scripts from the checkout.
 
 ## Setup
 
@@ -23,7 +20,7 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
    reconcile the inbox and arm one monitor. Never rearm with a duplicate receiver.
    Run it with `OP|background`. On `WATCH-END|rearm`, arm it again as that section says.
 
-3. Your handoff: SKILL.md, "Handoff" (board mode).
+3. Your handoff: [Handoff](../SKILL.md#handoff) (board mode).
 4. Register:
 
    ```sh
@@ -52,7 +49,7 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
    and a line in your next `lane-report`.
 3. Check that each PR owner applies the lane label. Use the assignment record for
    work without a PR. On a stalled start read that owner's thread once before
-   dispatching another owner. For a plan-only result use the Schedule rule (#84).
+   dispatching another owner. For a plan-only result use the Schedule rule.
 4. When the director requests a main gate after a wave, run the gate per
    {{AOS_DOC_PR_MERGE}}, "Merge economy". Include commit and result in your report.
    Leave the landing queue and the merger under director control.
@@ -68,12 +65,12 @@ Post a `lane-report` when a PR opens, merges, or is stuck on a decision, and whe
 Body: three lines or fewer; the last is `followups: #n, #m` or `followups: none`.
 
 - **Before the merge that can settle your thread** (your last open linked PR): post the `lane-report`, and
-  write your session report (pr-session-report, with `references/session-report.md`) when owed
+  write your session report (pr-session-report, with [Session report](session-report.md)) when owed
   (`OP|settle`: a merge can settle your thread).
-- **One channel** (#141). The `lane-report` is the record. A message to the director only wakes it. Send one
+- **One channel**. The `lane-report` is the record. A message to the director only wakes it. Send one
   only for urgent news (cross-lane collision, a decision you need now, a question for the owner), after you post
   the report, as one line: `lane-report <comment id>: <the urgent point>` (`OP|message-seat`). `aos-tag.sh`
   prints the comment id. Never repeat the report's text in a message.
 - **Queue empty, no PR open:** post it and end the turn. Re-arm your monitor when work arrives.
 - **A directive says stand down:** post `stand-down --lane <x>` (body says why), reap the trees you cut,
-  write your session report, and stop as SKILL.md, "Handoff", says.
+  write your session report, and stop per [Handoff](../SKILL.md#handoff).

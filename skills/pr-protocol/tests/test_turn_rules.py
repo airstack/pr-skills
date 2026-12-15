@@ -94,9 +94,9 @@ def test_the_scripts_print_the_time_line():
 # --- #117: batch reads ---------------------------------------------------------------------------------------------
 
 BATCH_RULE = (
-    "Batch independent reads in one turn: parallel tool calls, or one call that reads several files or ranges. Do not "
-    "read a file again when it has not changed since your last compaction: keep what you need, or grep the one line. "
-    "When a task repeats, use a tool from your runbook's TOOLS list."
+    "Batch independent reads in one turn. Use parallel calls or one call for several files or ranges. "
+    "Do not reread unchanged files since the last compaction. Use grep for a missing line. "
+    "For repeated tasks, use the runbook's TOOLS list."
 )
 
 

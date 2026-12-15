@@ -9,20 +9,22 @@ description: >
 
 # PR Setup Machine
 
-## Overview
+## Start
 
-For fleet registration (#168), follow pr-protocol, "Run the migrations" in its install reference.
+For fleet registration, follow [Run the migrations](../pr-protocol/references/install.md#run-the-migrations).
 Verify the local filesystem, public alias and repository. Initialize only a fresh fleet. Share its absolute
 AOS_DIR with other clones on the same host. Refresh discovery after changing providers. Check the actual model,
 effort, council, fallback and reader picks before resuming. Keep Codex hooks off until verified in both trees.
 
-You find which models this machine can run, and how, with the owner. You test each route, and write
-`.aos-pr-skills/config/config.local.json` in the primary checkout (gitignored, never committed, #90). `pick` reads it
-to start agents. Only this skill calls the runtime's tools for config, through its runbook. Normal runs never do.
+Test each route with the owner. Write `.aos-pr-skills/config/config.local.json` in the primary checkout.
+Never commit it. `pick` reads it to start agents.
+Only this skill uses the runbook's runtime configuration tools.
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-setup-machine` and read its output: your
-required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
-when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
+Scripts live in `../pr-protocol/scripts/`.
+
+**First action:** run `aos-read-protocol.py pr-setup-machine`.
+Read required pages and runbook. Run each `PAGE|…|next=` command.
+Skip only material read since compaction.
 
 **Announce at start:** "I'm using the pr-setup-machine skill."
 
@@ -59,8 +61,7 @@ This skill asks the owner questions. Only the owner runs it.
   usage or plan-limit message; `until` = now + `AOS_QUOTA_RETRY`, default 24h), `not-in-plan` (the owner says the
   plan never covers it), `bad-id` (the id or slug was refused), `disabled` (the instance is off or gone). Only
   `quota` has an `until`.
-- `seatHook` (optional, #149): which copy of the seat hook runs (`../pr-protocol/references/install.md`, "Set up
-  the seat hook"). Keep it as it is when you write the file.
+- `seatHook` (optional): which copy of the seat hook runs ([Set up the seat hook](../pr-protocol/references/install.md#set-up-the-seat-hook-optional)). Keep it as it is when you write the file.
 - `save-machine` stamps `schema`, `discoveredAt`, the pr-skills tag and `roleHashes`. Do not write them yourself.
 
 ## Steps
@@ -69,7 +70,7 @@ This skill asks the owner questions. Only the owner runs it.
    "use the built-in policy"; then go on.
 2. Do `OP|discover`. Under T3, the runbook's section reads the short list, then searches once per model the policy
    names. Without T3, it uses the harness's own list. Note each model with no entry in
-   `../pr-protocol/scripts/aos-models.py catalog`: offer the owner a `catalog` entry for it, and ask its tier.
+   `aos-models.py catalog`: offer the owner a `catalog` entry for it, and ask its tier.
 3. Ask the owner which instances this repo may use, and which of them go through a proxy (T3 does not show base
    URLs).
 4. Write a draft of the machine file at `<state>/models/machine-draft.json`, from the old file when there is one:
@@ -77,13 +78,13 @@ This skill asks the owner questions. Only the owner runs it.
 5. Smoke test, required: do `OP|smoke-test` once per chosen route, at its lowest effort, with a "Reply OK" task.
    Also once per route that `unusable` holds. A pass removes its `unusable` entry from the draft. A failure adds one,
    with its class and the failure text.
-6. Run `../pr-protocol/scripts/aos-models.py save-machine <draft>`. It prints `SAVE|<path>` (exit 0), or
+6. Run `aos-models.py save-machine <draft>`. It prints `SAVE|<path>` (exit 0), or
    `SAVE|refused|<why>` (exit 1: fix the draft, run it again).
 7. Walk each gap with the owner. For each role key the policy names, run `aos-models.py explain <role>`. A model
    with no `EXPLAIN|route` and no `EXPLAIN|dropped` line is "not found on any instance"; one with only dropped lines
    has "no route" (say why). On a `GAP|` line, the owner approves a substitute
    (`aos-models.py approve <role> <model> --quote "<owner's words>" --machine`), or leaves it to ask each time.
-8. Run `../pr-protocol/scripts/aos-setup.py check` and show the owner its lines. `SETUP|ok`, or only notes the owner
+8. Run `aos-setup.py check` and show the owner its lines. `SETUP|ok`, or only notes the owner
    accepts: done.
 
 ## Never

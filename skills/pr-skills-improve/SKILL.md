@@ -10,18 +10,15 @@ description: >
 
 # Skills Improve
 
-## Overview
-
-Turn the fleet's evidence into edits that make dev agents faster and cheaper. A run ends with hot fixes (one PR,
-reviewed and merged), improvements (one draft PR for the owner), and the log the next run reads first. Defaults,
-dispositions and the log: `references/run.md`; {{AOS_DOC_PR_IMPROVE}} overrides. Scripts:
-`../pr-protocol/scripts/`.
+Use fleet evidence to reduce agent time and cost. Review and merge hot fixes in one PR.
+Leave improvements in one draft PR for the owner. Record the run for the next session.
+{{AOS_DOC_PR_IMPROVE}} overrides the defaults. Scripts live in `../pr-protocol/scripts/`.
 
 ## Before you start
 
-1. Read fleet reports without a seat. For operational work start pr-work-on-issue with its own binding (#168).
-2. Read {{AOS_DOC_PR_IMPROVE}}, then `references/run.md`.
-3. `../pr-protocol/scripts/aos-reports.py last --kind improve`. A path: read it; the window starts at its `until`;
+1. Read fleet reports without a seat. For operational work start pr-work-on-issue with its own binding.
+2. Read {{AOS_DOC_PR_IMPROVE}}, then [Run](references/run.md).
+3. `aos-reports.py last --kind improve`. A path: read it; the window starts at its `until`;
    skip its Declined targets unless new evidence came in. No path: the last 7 days.
 4. `gh pr list --state open --search "head:improve/"`. An open draft gets your new commits; never open a second.
 
@@ -29,7 +26,7 @@ dispositions and the log: `references/run.md`; {{AOS_DOC_PR_IMPROVE}} overrides.
 
 Read summaries, never transcripts or whole JSON.
 
-1. Session reports by target: `../pr-protocol/scripts/aos-reports.py digest --since <window start>`.
+1. Session reports by target: `aos-reports.py digest --since <window start>`.
 2. Analyze reports: `aos-reports.py list --kind analyze --since <window start>`; from each, only
    `sed -n '/^## Findings/,/^## By role/p' <path>`. None in the last 24 hours: do pr-session-analyze's "Daily run"
    first.
@@ -37,7 +34,7 @@ Read summaries, never transcripts or whole JSON.
 
 ## Decide
 
-Give each target one disposition (`references/run.md`, "Dispositions"). For each hot fix and improvement:
+Give each target one disposition ([Dispositions](references/run.md#dispositions)). For each hot fix and improvement:
 
 1. Prove the claim with one command at `origin/main`. For a model or effort change, use
    `../pr-session-analyze/scripts/cost_whatif.py`.
@@ -47,7 +44,7 @@ Give each target one disposition (`references/run.md`, "Dispositions"). For each
    `.aos-pr-skills/config/pr-skills.env`:
    - `no`: never edit it here. File the change as an issue on `AOS_SKILLS_UPSTREAM` (pr-protocol
      `references/install.md`, "Write pr-skills.env"), with the evidence, and log it under Handed off. An
-     urgent fix also takes a `patch` line (pr-protocol `references/install.md`, "Make local edits").
+     urgent fix also takes a `patch` line ([Make local edits](../pr-protocol/references/install.md#make-local-edits)).
    - `yes` or unset: edit it here, and file the same issue upstream so the next update keeps it.
 3. Make the smallest edit that removes the cost. A script edit comes with its test, written first.
 
@@ -61,7 +58,7 @@ Give each target one disposition (`references/run.md`, "Dispositions"). For each
 3. **Issues.** One per area, per {{AOS_DOC_ISSUE_TRACKER}}.
 4. Link each PR you opened to your thread: `OP|link-pr` (UNSUPPORTED: skip it). This skill loads no runbook:
    read the section in `../pr-protocol/runtime/t3.md` under T3.
-5. Write the log (`references/run.md`, "The log").
+5. Write the log ([The log](references/run.md#the-log)).
 6. Write your session report (pr-session-report).
 
 Never edit outside the scope, or change a gate, a contract or an ADR to fit a finding.

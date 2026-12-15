@@ -1,6 +1,6 @@
 # The report
 
-File: `<YYYY-MM-DD>-<scope>.md` (UTC review day) in the reports directory ({{AOS_DOC_PR_SECURITY}}, "Reports").
+Save `<YYYY-MM-DD>-<scope>.md` in the reports directory ({{AOS_DOC_PR_SECURITY}}, "Reports"). Use the UTC review date.
 
 ## Template
 

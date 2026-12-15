@@ -8,26 +8,27 @@ description: >
 
 # PR Implementer
 
-## Overview
+## Start
 
-Build one PR to its draft scope, mark it ready, and stop. Each fix round is a fresh turn: your dispatcher wakes you
-with finding ids; read the findings on the forge.
+Build one PR to draft scope, mark it ready and stop.
+Each fix round starts on a new wake. Use the supplied finding IDs to read the findings on the forge.
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-implementer` with `--seat <id>` from the brief.
-Use only the assigned PR owner’s brief. Never open a root. On a wake verify the binding
-with `aos_seats.py whoami --seat <id>` before acting or rearming. On refusal, stop and alert the owner.
-Read the loader output: your
-required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
-when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
+Scripts live in `../pr-protocol/scripts/`.
+
+**First action:** run `aos-read-protocol.py pr-implementer` with `--seat <id>` from the brief.
+Use only the assigned PR owner’s brief. Never open a root.
+On wake, verify `aos_seats.py whoami --seat <id>` before acting or rearming.
+On refusal, alert the owner and stop.
+Read required pages and runbook. Run each `PAGE|…|next=` command.
+Skip only material read since compaction.
 
 **Announce at start:** "I'm using the pr-implementer skill."
 
 ## Setup
 
-1. Use the BINDING line. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-implementer` for writes (#168).
+1. From BINDING export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-implementer` for writes.
 2. Arm no monitor: a monitor holds your hand-back until it ends.
-3. One PR at a time. Ignore stale briefs. Before edits and writes follow pr-protocol SKILL.md,
-   "Script lines" (#189). Report a stale wake in one line.
+3. One PR at a time. Ignore stale briefs. Before edits and writes follow [Script lines](../pr-protocol/SKILL.md#script-lines). Report a stale wake in one line.
 
 ## Build
 
@@ -41,19 +42,18 @@ when you read them since your last compaction. Scripts: `../pr-protocol/scripts/
    Follow {{AOS_DOC_TESTING}}, "Running a suite" and "Reporting a run", and "Move and rename PRs" when tests
    moved. Never background the full suite. Push each commit once its checks pass: a draft with only its opener commit
    reads `NOSTART` at 45 minutes.
-5. Put a closing keyword (`Closes`, `Fixes`, `Resolves`) only on the body's link lines. In prose write "see #<n>",
-   never "fix #<n>", "fixes #<n>" or "closes #<n>": the forge reads those as a close.
-6. Push the last commit. On that head, run the PR body's `Test plan:` line (`../pr-protocol/SKILL.md`, "The PR
-   plan"); quote each result line. No such line: {{AOS_DOC_TESTING}}, "Test economy". Your diff reached a
+5. Put a closing keyword (`Closes`, `Fixes`, `Resolves`) only on the body's link lines. In prose write `see #<n>`,
+   never `fix #<n>`, `fixes #<n>` or `closes #<n>`: the forge reads those as a close.
+6. Push the last commit. On that head, run the PR body's `Test plan:` line ([The PR plan](../pr-protocol/SKILL.md#the-pr-plan)); quote each result line. No such line: {{AOS_DOC_TESTING}}, "Test economy". Your diff reached a
    higher class than the line says: run the higher plan, and say so in your stop line.
-7. Run `../pr-protocol/scripts/check-closing-intent.sh <pr> --expect "<the issues the PR closes>"` and fix what it
+7. Run `check-closing-intent.sh <pr> --expect "<the issues the PR closes>"` and fix what it
    names. Then `gh pr ready`, and Stop.
 
 A decision you cannot make goes in your report as NEEDS_CONTEXT, never on the thread (nobody routes it).
 
 ## Fix rounds
 
-Post every act with `../pr-protocol/scripts/aos-tag.sh <pr> <action> --body-file <f>` (`--head`, `--ids`).
+Post every act with `aos-tag.sh <pr> <action> --body-file <f>` (`--head`, `--ids`).
 
 1. Post `action=hold` before touching anything.
 2. `git switch <the PR's branch>` ("Resumed turns", below).
@@ -93,9 +93,9 @@ done, head, next step, open questions.
 
 ## Context
 
-After a seat notice (past your role's `compactAt`), compact in place (#71). The same seat takes the next round.
+After a seat notice (past your role's `compactAt`), compact in place. The same seat takes the next round.
 - At ready or the end of a fix round: finish "Stop" first (push, `git switch --detach`). Append to your handoff, do
-  `OP|compact` (pr-protocol SKILL.md, "Compaction"), and add `context=<n>k compacted` to your stop line.
+  `OP|compact` ([Compaction](../pr-protocol/SKILL.md#compaction)), and add `context=<n>k compacted` to your stop line.
   When the hook says it queued `/compact` itself, do not queue a second: append and stop with the same line.
   When the section says this session cannot compact itself, add `context=<n>k not-compacted` instead.
 - The compaction could not be queued: add `context=<n>k over-compact-at` instead. A fresh implementer takes the next
@@ -110,11 +110,11 @@ Stop at ready and at the end of every fix round, with nothing running. After the
 `git switch --detach`, so the next seat can check out the branch. Report one line: PR, head oid, state, each check's
 result line; plus one line per deviation (pr-protocol, Deviation).
 
-**Run end** (#103). When the runtime gives your last message to your parent (a run-end notice or a subagent
+**Run end**. When the runtime gives your last message to your parent (a run-end notice or a subagent
 result), do not also send it to your parent as a message. Send a message during a run only for a question or a
 blocker that cannot wait.
 
-Never end a turn on a plan or a "next:" line (#84). Nobody reads it as a wake: no PR or push shows on the sweep,
+Never end a turn on a plan or a "next:" line. Nobody reads it as a wake: no PR or push shows on the sweep,
 so the seat sits idle. End a turn only on one of these: a push, an opened or ready PR, a reported blocker
 (BLOCKED or NEEDS_CONTEXT), or a named long run with its ETA. You know the next step: do it in this turn.
 

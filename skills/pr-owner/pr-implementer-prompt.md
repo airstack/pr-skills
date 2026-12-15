@@ -35,7 +35,7 @@ Start as a seat (`OP|start-seat`), in its own worktree:
     [WORKERS] workers ({{AOS_DOC_TESTING}}, "Running a suite"), in the
     foreground, and no whole suite beyond what "Test economy" in that file
     allows. On the final head, run the PR body's `Test plan:` line
-    (pr-protocol, "The PR plan"). Start no subagent that inherits this brief or
+    ([The PR plan](../pr-protocol/SKILL.md#the-pr-plan)). Start no subagent that inherits this brief or
     your context; research only with a read-only one.
 
     [CONTEXT: where this fits, dependencies — 2-3 lines max]
@@ -53,10 +53,10 @@ Start as a seat (`OP|start-seat`), in its own worktree:
     Report one line: PR, head oid, state, each check's result line verbatim.
 ```
 
-- [PICK]: `../pr-protocol/scripts/aos-models.py pick implementer --pr <pr>`; start it as the runbook's
-  `OP|start-seat` says for that line. A `GAP|` line: hold this dispatch (`../pr-protocol/references/models.md`, "Gaps").
-- [BRIEF_FILE]: `../pr-protocol/scripts/pr-brief.sh <pr>`.
-- [DESIGN]: the spec the PR body or its issue names, with its sections (#147).
+- [PICK]: `aos-models.py pick implementer --pr <pr>`; start it as the runbook's
+  `OP|start-seat` says for that line. A `GAP|` line: hold this dispatch ([Gaps](../pr-protocol/references/models.md#gaps)).
+- [BRIEF_FILE]: `pr-brief.sh <pr>`.
+- [DESIGN]: the spec the PR body or its issue names, with its sections.
 - [WORKERS]: lower while other seats run suites.
 - [RESET_TIME]: the reset fixed at Setup, unchanged until a 429 moves it.
 - [SKILL_FILE]: the pr-implementer SKILL.md path on this machine.

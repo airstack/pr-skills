@@ -10,16 +10,14 @@ disable-model-invocation: true
 
 # PR protocol
 
-Contents: Operations · The channel · Roles · Repo docs · The primary checkout · Seat briefs · Script lines ·
-Compaction · The PR plan · Signatures · Posting a tag · Actions · Rules that stop a merge · Labels · Handoff ·
-Deviation · Formatting. Load your reads and runbook with `scripts/aos-read-protocol.py <your role skill>` (#145).
+Load your reads and runbook with `scripts/aos-read-protocol.py <your role skill>`.
 
 ## Operations
 
 Follow the runbook section `## OP|<name>` for each operation (table spelling `OP\|<name>`).
 Never substitute a similar tool. For `UNSUPPORTED`, use the skill's fallback. For a missing section,
 reread through `RUNBOOK|end`. If still missing, stop and report it.
-`RUNTIME|harness=<h>|t3=yes|no` selects the runbook for your role and runtime (#89).
+`RUNTIME|harness=<h>|t3=yes|no` selects the runbook for your role and runtime.
 
 ## The channel
 
@@ -47,11 +45,11 @@ The forge records public acts. Post each required act there. The canonical seat 
 ## Repo docs
 
 A repo describes itself in {{AOS_DOC_DEVELOPMENT}}, its policy docs and `.aos-pr-skills/config/pr-skills.env`. `main`
-means `AOS_BASE_BRANCH`. `<state>/` is the state dir `AOS_DIR` (default `.aos-pr-skills/state/`, #86). A cite reads
-`<file>`, "<heading>". Skip a step whose section says "None: skip this step." `references/install.md` lists every cite.
+means `AOS_BASE_BRANCH`. `<state>/` is the state dir `AOS_DIR` (default `.aos-pr-skills/state/`). A cite reads
+`<file>`, `"<heading>"`. Skip a step whose section says "None: skip this step." [Install](references/install.md) lists every cite.
 `{{AOS_DOC_<X>}}` means the path set for `AOS_DOC_<X>` in `.aos-pr-skills/config/pr-skills.env`. If the key is not
 set, the path is `.aos-pr-skills/policy/<x>.md`. `<x>` is the key's suffix in lower case with dashes
-(`AOS_DOC_ISSUE_TRACKER` → `issue-tracker.md`). One exception: `AOS_DOC_AGENTS` defaults to `AGENTS.md` (#87).
+(`AOS_DOC_ISSUE_TRACKER` → `issue-tracker.md`). One exception: `AOS_DOC_AGENTS` defaults to `AGENTS.md`.
 A token is never in a code block with a language (shell, Python, JSON…); a plain fence that holds a prose template
 may hold tokens.
 
@@ -66,7 +64,7 @@ list | head -1`). Every seat reads the skills, the scripts and `<state>/` there.
    To read a file at another commit, use `git show <sha>:<path>`, never `git checkout <sha> -- <path>`.
 3. `scripts/primary-dirty.sh` names each uncommitted file there, or a branch other than `main`. `pr-sweep.sh` prints
    its `PRIMARY|DIRTY|` line before the PR lines. `matches=origin/main` means the files are already on main. With
-   `AOS_PRIMARY_LINK_CHECK` set (#62), a `PRIMARY|NODE_MODULES|` line says the primary's `node_modules` links point
+   `AOS_PRIMARY_LINK_CHECK` set, a `PRIMARY|NODE_MODULES|` line says the primary's `node_modules` links point
    into a worktree, which `git status` does not show; the links break when that tree goes. Its `fix=` names the repair.
 4. Report either line once to the director or owner. Never clean up another seat’s work.
 5. With T3's auto-pull on (`defaultAutoPull`), T3 runs `git pull --ff-only` there when the tree is clean, on the
@@ -76,15 +74,15 @@ list | head -1`). Every seat reads the skills, the scripts and `<state>/` there.
 
 ## Seat briefs
 
-Each brief and linked brief file opens with `Use the <role> skill.` Include probes and one-off seats (#72).
+Each brief and linked brief file opens with `Use the <role> skill.` Include probes and one-off seats.
 Use the harness's skill loader. Read `SKILL.md` directly only if no loader exists. Your runbook adds the loader line.
 Without a role skill, name the first policy doc on line one ({{AOS_DOC_TESTING}} for a suite run).
 
 ## Script lines
 
 - Never start a command with `sleep` (`sleep 60; gh pr checks`): the harness can block it, and each failed wait costs
-  a turn at full context (#72). To wait for a condition, loop on the check: `until <check>; do sleep 5; done`.
-- **Identity** (#168). The loader's BINDING line gives your seat, execution, skill, lane, parent and mode.
+  a turn at full context. To wait for a condition, loop on the check: `until <check>; do sleep 5; done`.
+- **Identity**. The loader's BINDING line gives your seat, execution, skill, lane, parent and mode.
   Export `AOS_AGENT=<seat>`, `AOS_EXECUTION=<execution>` and `AOS_SKILL=<skill>` together for every write
   and every board call. Read-only lookup without a seat requires a unique binding. Never copy a parent's exports.
 - Before dispatch, except the already assigned merger, run `aos_seats.py assign <skill> --parent <seat> --request <unique-id>
@@ -95,23 +93,23 @@ Without a role skill, name the first policy doc on line one ({{AOS_DOC_TESTING}}
 - Track visibility only with `aos_seats.py track --issue <n> --pr <p>`. Read history privately with
   `aos_seats.py show --execution <id>`. After the final report run `aos_seats.py end --seat <id>` when retiring.
 - On any wake verify `aos_seats.py whoami --seat <id>` with your execution. If refused, stop owned tasks,
-  alert the owner directly and do not rearm. Keep native runtime IDs out of public comments (#166).
-- **Bound seats** (#189). On wake, handoff and before protected work read `aos-message.py inbox`.
+  alert the owner directly and do not rearm. Keep native runtime IDs out of public comments.
+- **Bound seats**. On wake, handoff and before protected work read `aos-message.py inbox`.
   Follow MORE, ack accepted IDs with `aos-message.py ack ID …`. Ignore stale wakes. Check `status ID`
-  before acting. Send via `references/inbox.md`. Use a wake only to prompt a read.
-- Run `aos-fleet.py check --pr N --issue I` before dispatch, a batch of edits or ordinary board posts (#215).
+  before acting. Send via [Inbox](references/inbox.md). Use a wake only to prompt a read.
+- Run `aos-fleet.py check --pr N --issue I` before dispatch, a batch of edits or ordinary board posts.
   Repeat for each raw commit, push, ready or merge with `--action NAME`. Repeat --issue for all links. Omit unknown
   filters. Recheck after waits or new orders. Stop on nonzero. Safe stop remains available. No check grants approval.
-- Journal managed raw writes before acting and reconcile receipts (`references/scheduling.md`, "Effects", #237).
+- Journal managed raw writes before acting and reconcile receipts ([Effects](references/scheduling.md#effects)).
 - Trim lines, decide by exit code and run each `T3|…` line in order under T3 as the runbook says.
 
 ## Compaction
 
 A seat compacts at a safe point after a seat notice (end of a wake, between steps; never mid-merge, mid-dispatch or
-mid-test-run), as your runbook says (#75). Repo rules: {{AOS_DOC_PR_SEATS}}, "Compaction". Write your handoff
-first; your skill's "Context" step may say to hand off instead. After it, do not load your skill again (#81): run
+mid-test-run), as your runbook says. Repo rules: {{AOS_DOC_PR_SEATS}}, "Compaction". Write your handoff
+first; your skill's "Context" step may say to hand off instead. After it, do not load your skill again: run
 `scripts/aos-read-protocol.py <role> --seat <id> --recover` and read its output. Tools stay loaded after a compaction. Do not search for
-or load them again (#103). No seat compacts another.
+or load them again. No seat compacts another.
 
 ## The PR plan
 
@@ -132,7 +130,7 @@ Review depth: <the review class, and its row in the depth table>
 
 ## Signatures
 
-`AOS_AGENT` is your stable seat ID. The tag writer appends the configured human footer (#168).
+`AOS_AGENT` is your stable seat ID. The tag writer appends the configured human footer.
 Never add a signature yourself. Do not put thread, environment or session IDs in public text.
 
 ## Posting a tag
@@ -149,7 +147,7 @@ start (scripts miss body edits and review-thread replies).
 2. Read the raw body back by comment id.
 3. Use `--body-file` for any comment with backticks or a tag.
 
-A `head=` that is not the PR head is stale. Fields and recovery: `references/tags.md`.
+A `head=` that is not the PR head is stale. Fields and recovery: [Tags](references/tags.md).
 
 ## Actions
 
@@ -167,9 +165,9 @@ A `head=` that is not the PR head is stale. Fields and recovery: `references/tag
 | `signoff` | PR owner | `head` | landable, head final |
 | `reopen` | anyone | — | cancels the standing signoff, with why |
 | `split-request` | implementer or reviewer | — | scheduler re-triages |
-| `issue-claim` | `scripts/aos-claim-issue.py`, on the issue | `pr`, `for` (optional) | the open PR linking the issue (`references/tags.md`, "Issue claims") |
+| `issue-claim` | `scripts/aos-claim-issue.py`, on the issue | `pr`, `for` (optional) | the open PR linking the issue ([Issue claims](references/tags.md#issue-claims)) |
 
-Board actions: `references/active-board.md`.
+Board actions: [Active board](references/active-board.md).
 
 ## Rules that stop a merge
 
@@ -188,7 +186,7 @@ Board actions: `references/active-board.md`.
 | :--- | :--- | :--- |
 | `ci-signoff` | PR owner at signoff, when {{AOS_DOC_PR_MERGE}} says so; else the merger | starts a CI run on the PR's head, so CI runs while the PR waits. The merger adds it on a `--bring-forward` landing. To reopen, remove it and post a `reopen`; the merger does that itself on a landing red |
 | the repo's CI labels | the owner only | {{AOS_DOC_TESTING}}, "Full suite and merge gates". No seat touches one |
-| `ready`, `held`, `lane:<x>`, `active-board`, `design-wanted`, `off-board` | see the board | `references/active-board.md`, "Labels" |
+| `ready`, `held`, `lane:<x>`, `active-board`, `design-wanted`, `off-board` | see the board | [Active board](references/active-board.md), "Labels" |
 
 ## Handoff
 

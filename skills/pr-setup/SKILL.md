@@ -9,14 +9,16 @@ description: >
 
 # PR Setup (repo policy)
 
-## Overview
+## Start
 
-You write the repo's model policy with the owner, and ship it by PR. It says which models fill each role, in order,
-for the whole team (#90). It never says what one machine can run: that is `/pr-setup-machine`.
+Agree on a model order for each role with the owner. Ship the team policy by PR.
+Use [pr-setup-machine](../pr-setup-machine/SKILL.md) for local availability.
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-setup` and read its output: your
-required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
-when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
+Scripts live in `../pr-protocol/scripts/`.
+
+**First action:** run `aos-read-protocol.py pr-setup`.
+Read required pages and runbook. Run each `PAGE|…|next=` command.
+Skip only material read since compaction.
 
 **Announce at start:** "I'm using the pr-setup skill."
 
@@ -53,8 +55,8 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
   `work-on-issue`, `ruler` (seats);
   `review-reader`, `security-reader`, `security-slice`, `council`, `reader` (reads). `"*"` sets every role with no
   entry. `security-reader` is a security review read (per-PR security reads, the arc security round), so a repo can
-  give it a higher effort than `review-reader` (#113); with no entry it takes `review-reader`'s entry, else `"*"`. `ruler` is
-  a seat that rules on asks from other seats (#119).
+  give it a higher effort than `review-reader`; with no entry it takes `review-reader`'s entry, else `"*"`. `ruler` is
+  a seat that rules on asks from other seats.
 - `models`: the models the team accepts, in order. `@top` is the top-tier models the seat's own harness can run.
 - `need`: `first` (the first model this machine can run) or `all` (every model runs; reads only).
 - `effort`: `minimal`, `low`, `medium`, `high`, `xhigh` or `max`.
@@ -63,29 +65,29 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
 - `allowProxy`: `false` drops routes that reuse one vendor's subscription in another vendor's harness.
 - `catalog`: team-wide model entries (`vendor`, `tier` `top`, `mid` or `fast`, `aliases`, `contextWindow`) for a
   model the shipped catalog does not know yet, or to give a model its context window.
-- `compaction` (#115): the seat hook's limits per role key, with `"*"` as the fallback. `compactAt`: the notice;
+- `compaction`: the seat hook's limits per role key, with `"*"` as the fallback. `compactAt`: the notice;
   `compactMax`: past it, a notice at every stop (default 1.2 × `compactAt`); `autoCompact`: `true` makes the hook
   queue `/compact` past the max (default `false`). It merges key by key over the built-in values (`"*"` `150k`,
   `review-owner` `250k`, `review-reader` `150k`). It is not in the role hashes. A compact point at or above a
   role model's `contextWindow` is a lint error.
-- `tools` (#117): tools the seats use for repeated multi-turn tasks, `{ "run": <command from the repo root>, "use":
+- `tools`: tools the seats use for repeated multi-turn tasks, `{ "run": <command from the repo root>, "use":
   <one line> }` each. The runbook's TOOLS section lists them, with the built-in `read-files`. An entry with a built-in
   name replaces it (another command, or the same one with other flags); `null` turns it off. Not in the role hashes.
   `aos-setup.py check` notes a repo tool whose `run` names no file.
 - No file, or a role with no entry and no `"*"`: the built-in policy. Every role: `{"models": ["@top"], "need":
   "first", "effort": "medium"}`. `council` and `security-slice`: `{"models": ["@top"], "need": "all", "effort":
   "medium"}`, so their reads run on every top-tier model the harness can run. To raise one to `high`, give it an
-  entry (#114). The council size comes from the design
-  gate, not the policy (pr-director `references/seats.md`, "Designs"); the policy sets its models.
+  entry. The council size comes from the design
+  gate, not the policy ([Designs](../pr-director/references/seats.md#designs)); the policy sets its models.
 
 ## Steps
 
 1. Show the owner the current `config.json` from `main`, or the built-in policy when there is none.
 2. Offer a preset, then edit role by role with the owner: models in order, `need`, `effort`, `via`, `differFrom`,
    and `allowProxy`. Then each role entry's `compaction` (the compact point and `autoCompact`) and `requiredReads`
-   (`../pr-protocol/references/install.md`, "Set the required reads"). Then `tools`: ask the owner which repeated
+   ([Set the required reads](../pr-protocol/references/install.md#set-the-required-reads-optional)). Then `tools`: ask the owner which repeated
    tasks take seats several turns, and add a tool for each the repo has a script for. Then `nudges`: keep the
-   built-in `read-batch` nudge, tune it, or turn it off (#148). Propose one line for {{AOS_DOC_AGENTS}}; the owner
+   built-in `read-batch` nudge, tune it, or turn it off. Propose one line for {{AOS_DOC_AGENTS}}; the owner
    picks the wording: "Batch independent reads: one call for several files or ranges (`read-files`), or parallel
    tool calls. Do not read one file per turn." Presets:
    - **One vendor:** every role on that vendor's top model; the merger on its mid model.
@@ -93,7 +95,7 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
    - **Two vendors for security:** `security-slice` with one model per vendor and `need: all`.
 3. Make a worktree ({{AOS_DOC_WORKTREES}}). Never edit the primary checkout. Write the draft there at
    `.aos-pr-skills/config/config.json`.
-4. Run `../pr-protocol/scripts/aos-models.py lint <the draft path>`. Fix each `LINT|error|` line with the owner and
+4. Run `aos-models.py lint <the draft path>`. Fix each `LINT|error|` line with the owner and
    run it again (exit 1 until all are fixed). `need: all` on a seat role is an error. `LINT|unknown-model|` names a
    model in no catalog and on no instance here: add a `catalog` entry with the owner, or fix the name.
 5. `LINT|unmet|<role>|GAP|…` lines name roles this machine cannot meet. Show them to the owner. They inform only:
@@ -101,7 +103,7 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
 6. Commit the file (and the instructions line, if the owner wants it), push, and open a docs-only PR. Link it: `OP|link-pr` (UNSUPPORTED: skip it). The policy
    is live only once the PR merges: tools read `config.json` from the primary checkout.
 7. Wait for the PR to merge. Before that, `/pr-setup-machine` would stamp the role hashes from the old `config.json`,
-   and the next check would drop its approvals. Once it merges, run `../pr-protocol/scripts/aos-setup.py check`. If
+   and the next check would drop its approvals. Once it merges, run `aos-setup.py check`. If
    it prints `missing-machine`, `stale` or `policy-changed`, go on into `/pr-setup-machine`.
 
 ## Never

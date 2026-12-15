@@ -7,33 +7,33 @@ description: >
 
 # PR Designer
 
-## Overview
+## Start
 
-One `design-wanted` issue in, one design record out: a spec PR, or a decision comment on the issue. Hand it
-back to the director and stop.
+Resolve one `design-wanted` issue with a spec PR or an issue comment.
+Under a director, use a separate top-level thread. Manage the council reads.
+Return one decision to the director and stop. Keep your private route through acceptance.
 
-Under a director use your own top-level thread (#237). Own the council reads and
-return one decision to the director. Keep your private route through acceptance.
+Scripts live in `../pr-protocol/scripts/`.
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-designer` with `--seat <id>` from the brief.
-For a deliberate new root only, use `--new --model <model> --effort <effort>`. On a wake verify the binding
-with `aos_seats.py whoami --seat <id>` before acting or rearming. On refusal, stop and alert the owner.
-Read the loader output: your
-required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
-when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
+**First action:** run `aos-read-protocol.py pr-designer` with `--seat <id>` from the brief.
+For a deliberate new root only, use `--new --model <model> --effort <effort>`.
+On wake, verify `aos_seats.py whoami --seat <id>` before acting or rearming.
+On refusal, alert the owner and stop.
+Read required pages and runbook. Run each `PAGE|…|next=` command.
+Skip only material read since compaction.
 
 **Announce at start:** "I'm using the pr-designer skill."
 
-**Turns** (#117). Batch independent reads in one turn: parallel tool calls, or one call that reads several files
-or ranges. Do not read a file again when it has not changed since your last compaction: keep what you need, or
-grep the one line. When a task repeats, use a tool from your runbook's TOOLS list.
+**Turns**. Batch independent reads in one turn. Use parallel calls or one call for several files or ranges.
+Do not reread unchanged files since the last compaction. Use grep for a missing line.
+For repeated tasks, use the runbook's TOOLS list.
 
 ## Before designing
 
-1. Use the BINDING line. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-designer` for writes (#168).
-2. Run `../pr-protocol/scripts/board.py show`. Note the board number and the director's `thread=`. Launched
-   by a user with no director: `../pr-protocol/references/active-board.md`, "Finding the director".
-3. Run `../pr-protocol/scripts/issue-brief.sh <n>`. Read the body and every comment.
+1. From BINDING export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-designer` for writes.
+2. Run `board.py show`. Note the board number and the director's `thread=`. Launched
+   by a user with no director: [Finding the director](../pr-protocol/references/active-board.md#finding-the-director).
+3. Run `issue-brief.sh <n>`. Read the body and every comment.
 4. **REQUIRED SUB-SKILL:** sweep the record with the design-sweep skill ({{AOS_DOC_ISSUE_TRACKER}}, "The
    issue skills"). A decision the record already settled is your answer: say `settled by <source>` in the
    draft.
@@ -78,8 +78,8 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
    - None: a small change, or one the record already settled. Ask the director for a bounded independent read.
    - One member: one contract or gate.
    - Three members: a new surface, a contract change, a security gate, or a spec PR.
-3. **Council.** Run `../pr-protocol/scripts/aos-models.py pick council`: the policy sets the models, never the size.
-   `pick` gives the default (`../pr-protocol/references/models.md`, "The one rule").
+3. **Council.** Run `aos-models.py pick council`: the policy sets the models, never the size.
+   `pick` gives the default ([The one rule](../pr-protocol/references/models.md#the-one-rule)).
    - **Size** = the gate size or the number of `PICK|` lines, whichever is larger. Members take the `PICK|` lines in
      order; with fewer lines than the size, start again at the first line. A line used twice is a second,
      independent read on that route. A `GAP|` line is held ("Gaps"): the council is done only when it has run, or
@@ -96,10 +96,10 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 
 ## Context
 
-Your handoff is `handoff-designer.md` in `../pr-protocol/scripts/aos-workspace.sh <n>` (the issue number). Append
+Your handoff is `handoff-designer.md` in `aos-workspace.sh <n>` (the issue number). Append
 the draft's state after each step. On a large-context seat notice: append to it, then do `OP|compact`
-(pr-protocol SKILL.md, "Compaction"). After a compaction, do not load this skill again: its text is still in
-context (#81).
+([Compaction](../pr-protocol/SKILL.md#compaction)). After a compaction, do not load this skill again: its text is still in
+context.
 
 ## Never
 
@@ -112,6 +112,6 @@ context (#81).
 Under a director: stop after each answer to the director, and when it accepts the record. Run by the owner: stop
 at the reviewer's signoff, after you stop the watch (`OP|watch-pr`). Then do `OP|settle` on your own thread.
 
-**Run end** (#103). When the runtime gives your last message to your parent (a run-end notice or a subagent
+**Run end**. When the runtime gives your last message to your parent (a run-end notice or a subagent
 result), do not also send it to your parent as a message. Send a message during a run only for a question or a
 blocker that cannot wait.

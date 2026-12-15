@@ -4,7 +4,7 @@ Additions to pr-session-report's sections. Write it at stand-down, before `t3-th
 
 ## Numbers
 
-Count from your handoff file (SKILL.md, "Handoff"), only entries after this
+Count from your handoff file ([Handoff](../SKILL.md#handoff)), only entries after this
 report's `started:`, and from the forge. Mark unavailable counts as unknown. Do not poll owners for statistics.
 
 ```

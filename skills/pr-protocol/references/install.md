@@ -1,9 +1,6 @@
 # Installing the pr-* skills in another repo
 
-Contents: Tools · The .aos-pr-skills directory · Install the skills · Update the skills · Run the migrations ·
-Make local edits · Write pr-skills.env · Give the repo its own scripts · Set up CI and labels · Set up the project
-board (optional) · Set up T3 watching · Set up T3 worktrees (optional) · Set up the seat hook (optional) · Write the
-policy docs · Map the doc tokens · Write the docs the skills cite · Point AGENTS.md at them.
+Start with [Install](#install-the-skills) or [Update](#update-the-skills). Check [migrations](#run-the-migrations) before upgrading.
 
 Skills and scripts are the same in every repo. Repo facts go in `.aos-pr-skills/config/pr-skills.env` (scripts) and
 the dev docs (agents).
@@ -23,7 +20,7 @@ Before an upgrade from older roles follow the draining and handoff steps in the 
 
 ## The .aos-pr-skills directory
 
-Every pr-skills file in the target repo sits under one directory (#86):
+Every pr-skills file in the target repo sits under one directory:
 
 ```
 .aos-pr-skills/
@@ -111,11 +108,11 @@ The upstream repo is `airstack/pr-skills`. Each release is a `v*` tag, and tags 
    `ANALYZE|unsupported|<harness>`.
 8. Set the models: run `/pr-setup` (the repo policy, `.aos-pr-skills/config/config.json`, by a PR), then
    `/pr-setup-machine` on each machine (`.aos-pr-skills/config/config.local.json`, gitignored). Until then the loader prints `SETUP|missing-policy` and every
-   role uses the built-in policy (`references/models.md`).
+   role uses the built-in policy ([Models](models.md)).
 
 ## Update the skills
 
-Work in an update worktree (#88). First read the target tag's upstream migrations index (#168).
+Work in an update worktree. First read the target tag's upstream migrations index.
 Prepare each required transition before updating the managed tree. A v0.4.0 client must explicitly target v0.5.0.
 For v0.5.x, run the v0.6.0 tag’s installer once from the temporary clone as in "Install the skills".
 The old updater stops at the v0.6.0 notice. Keep the lock and fleet. No state conversion is needed.
@@ -185,7 +182,7 @@ edit, and `BEHIND|tag=<locked> newest=<tag>` when a newer tag exists. `BEHIND|` 
 `REFUSED|prepare outstanding transitions before installation` stops run and merge before files change.
 A pending fleet can pass file checks. Keep writers paused.
 
-Doc tokens (#87, "Map the doc tokens"). The update renders each `{{AOS_DOC_<NAME>}}` in a Markdown file to its key's
+Doc tokens ("Map the doc tokens"). The update renders each `{{AOS_DOC_<NAME>}}` in a Markdown file to its key's
 path, then merges. It renders both the locked tag (with the locked values) and the new tag (with the current values),
 so a rendered cite never reads as a local edit. The lock gets a `token <KEY> <value>` line per key the skills use and
 a `rendered <blob> <path>` line per file a token changed. `check` compares each file with its `rendered` blob. It
@@ -212,7 +209,7 @@ needs no fetch, so it works in a worktree and in CI. It exits 1 on any of these 
 ## Run the migrations
 
 For v0.6.0 and later, run `python3 scripts/layout.py migrations` in the upstream tag checkout.
-Read README.md in that directory. Earlier tags use migrations/README.md (#168). Plan prints
+Read README.md in that directory. Earlier tags use migrations/README.md. Plan prints
 `TRANSITION|required|<tag>|<link>` in order. Review each transition in a temporary checkout.
 Finish v0.4.0, then install and verify v0.5.0 before later tags. Never copy migration tools into the repo.
 
@@ -223,10 +220,10 @@ then shared settings. Share an absolute local AOS_DIR between checkouts on this 
 Remote paths and network filesystems are unsupported. Recover missing state from backup.
 Set AOS_SIGNATURE to a single line such as `{AGENT_SHORT} {SKILL} | {MODEL}:{EFFORT} · {MACHINE}`.
 An empty template hides the footer. MACHINE always means the public alias. Do not put `@` before it.
-GitHub reads `@alias` as a user mention (#224).
+GitHub reads `@alias` as a user mention.
 AGENT_SHORT shows a generated seat ID as `s-` plus its first eight hex characters, for example `s-f7010160`.
 Other IDs show in full. It is for display only. The action tag, state, telemetry and commands keep the full ID.
-Use AGENT_ID to show the full ID (#224).
+Use AGENT_ID to show the full ID.
 
 ## Make local edits
 
@@ -257,16 +254,16 @@ primary checkout's file. List values split on spaces: check and label names must
 | `AOS_VERIFY_CMD` | `--bring-forward` pre-merge verify, called with `<pr> <head>`; not on PATH = every landing refused |
 | `AOS_GATE_RUNNER` | the pre-merge gate runner, relative to the repo root |
 | `AOS_SUITE_STEP_PREFIX` | the CI step-name prefix that means a suite ran |
-| `AOS_SIGNATURE` | optional. Defaults to `{AGENT_SHORT} {SKILL} \| {MODEL}:{EFFORT} · {MACHINE}`, for example `s-f7010160 pr-owner \| gpt-6.3-astra:medium · devops1` (#224). AGENT_ID (the full seat ID), LANE, HARNESS and VERSION are also available. Empty disables the footer (#168). |
+| `AOS_SIGNATURE` | optional. Defaults to `{AGENT_SHORT} {SKILL} \| {MODEL}:{EFFORT} · {MACHINE}`, for example `s-f7010160 pr-owner \| gpt-6.3-astra:medium · devops1`. AGENT_ID (the full seat ID), LANE, HARNESS and VERSION are also available. Empty disables the footer. |
 | `AOS_BASE_BRANCH` | the branch a new draft PR starts from |
-| `AOS_GENERATED_PATHS`, `AOS_GENERATED_EXCEPT` | optional: generated-file globs (`*` matches `/`) and exceptions. `pr-merge-land.sh` stops a PR touching one when its signoff head lacks the base tip and the base changed a generated path or generator input since that head's merge base (#52). The repo's CI must check its generated files on each push to the base: the narrow rule relies on it. Empty: never stops |
-| `AOS_GENERATED_INPUTS` | optional: generator-input globs (a generator's code, templates, config). A base change to one stops like a generated path. A PR that changes one keeps the strict rule: its signoff head must hold the base tip (#52). Limit (#54): the guard checks only a PR that changes a generated path. A PR that changes only a generator input is not checked. The repo's CI check on each push to the base finds a stale output that such a PR leaves |
-| `AOS_GENERATED_MATCH` | optional: `any` (default) or `file`. `file` (#56): the guard stops only when the base changed a generated file that the PR also changes (or renamed away); a generator input still counts. Risk: a base change in one package can leave another package's output stale. Set it only when the repo's CI checks its generated files on each push to the base |
-| `AOS_GENERATED_CI` | optional: `yes` or `no` (default). `yes` (#56): where the guard would stop, `pr-merge-land.sh` brings the PR forward instead, and the CI run on the merged head decides. No seat refresh and no re-signoff. The turn is held for that CI run. Set it only when the repo's CI fails on a stale generated file on every head it checks |
+| `AOS_GENERATED_PATHS`, `AOS_GENERATED_EXCEPT` | optional: generated-file globs (`*` matches `/`) and exceptions. `pr-merge-land.sh` stops a PR touching one when its signoff head lacks the base tip and the base changed a generated path or generator input since that head's merge base. The repo's CI must check its generated files on each push to the base: the narrow rule relies on it. Empty: never stops |
+| `AOS_GENERATED_INPUTS` | optional: generator-input globs (a generator's code, templates, config). A base change to one stops like a generated path. A PR that changes one keeps the strict rule: its signoff head must hold the base tip. Limit: the guard checks only a PR that changes a generated path. A PR that changes only a generator input is not checked. The repo's CI check on each push to the base finds a stale output that such a PR leaves |
+| `AOS_GENERATED_MATCH` | optional: `any` (default) or `file`. `file`: the guard stops only when the base changed a generated file that the PR also changes (or renamed away); a generator input still counts. Risk: a base change in one package can leave another package's output stale. Set it only when the repo's CI checks its generated files on each push to the base |
+| `AOS_GENERATED_CI` | optional: `yes` or `no` (default). `yes`: where the guard would stop, `pr-merge-land.sh` brings the PR forward instead, and the CI run on the merged head decides. No seat refresh and no re-signoff. The turn is held for that CI run. Set it only when the repo's CI fails on a stale generated file on every head it checks |
 | `AOS_MERGE_ASIS_CI`, `AOS_MERGE_RISK_PATHS`, `AOS_MERGE_NOCI_PATHS` | optional: `yes` = `pr-merge-land.sh` merges as is only on a green CI run at the signoff head (the review owner adds `ci-signoff` at signoff), with no file the base gained since among the PR's files or the risk globs; else it brings the PR forward. A PR whose every file matches a no-CI glob (no `/` = root-level only) merges as is with no run and no label. Absent: neither check |
 | `AOS_WORKTREE_ROOT` | where every worktree lives, relative to the primary checkout |
 | `AOS_WORKTREE_HOOK` | optional: shell command preparing a new tree ("Set up T3 worktrees") |
-| `AOS_PRIMARY_LINK_CHECK` | optional (#62): a command that finds the primary's `node_modules` links into a worktree. `primary-dirty.sh` runs it with `bash -c` in the primary, with `AOS_PRIMARY` set. Exit 0: none. Exit 1: found; stdout line 1 is the count, line 2 the fix. Then the sweep prints `PRIMARY\|NODE_MODULES\|<n> link(s) into a worktree\|fix=<text>`. Another exit: `PRIMARY\|ERROR`. Empty: no check |
+| `AOS_PRIMARY_LINK_CHECK` | optional: a command that finds the primary's `node_modules` links into a worktree. `primary-dirty.sh` runs it with `bash -c` in the primary, with `AOS_PRIMARY` set. Exit 0: none. Exit 1: found; stdout line 1 is the count, line 2 the fix. Then the sweep prints `PRIMARY\|NODE_MODULES\|<n> link(s) into a worktree\|fix=<text>`. Another exit: `PRIMARY\|ERROR`. Empty: no check |
 | `AOS_PRIORITIES`, `AOS_KINDS` | the priority and kind labels, highest priority first |
 | `AOS_PARKED` | labels never scheduled, where a missing priority is no news |
 | `AOS_UNSCHEDULED` | labels not scheduled, where a missing priority is still news |
@@ -284,14 +281,14 @@ primary checkout's file. List values split on spaces: check and label names must
 | `AOS_PRUNE_DAYS` | optional: `aos-prune.py` deletes a closed PR's workspace and an issue brief this many days after their newest file; default 7 |
 | `AOS_SESSION_REPORTS` | optional: roles owing a session report, e.g. `pr-director pr-coordinator`; `t3-thread.py done` refuses them until it exists |
 | `AOS_HEAVY_RECIPES` | optional: the repo's test commands that run a whole suite, comma-separated, each as its leading words (`make test, npm run test:all`). pr-session-analyze counts each as a test run, and as a whole-suite run when it has no path argument. Empty (default): pytest is the only test run it knows, and it reports no whole-suite runs. A value with spaces and no comma (the old space-separated recipe list) prints one `WARN\|heavy\|` line; end a single command with a comma (`make test,`) |
-| `AOS_TEST_USAGE_CMD` | optional: a command that reports the repo's test runs as `test-broker-usage/2` JSON (contract in "Give the repo its own scripts", #110); pr-session-analyze adds a usage section from it. For test-broker: `.agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs` (an old line with `--format aos-test-usage` still works). Empty: no section, and nothing runs |
+| `AOS_TEST_USAGE_CMD` | optional: a command that reports the repo's test runs as `test-broker-usage/2` JSON (contract in "Give the repo its own scripts"); pr-session-analyze adds a usage section from it. For test-broker: `.agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs` (an old line with `--format aos-test-usage` still works). Empty: no section, and nothing runs |
 | `AOS_PROJECT` | optional: project board `<owner>/<number>`; `aos-project.py status` works without |
 | `AOS_EXPECT_CACHE_TTL` | optional: expected cache TTL, e.g. `main=1h sub=5m`; pr-session-analyze flags others |
-| `AOS_DIGEST_STANDING_RULE` | optional: a regex for the repo's standing rule paragraph; pr-session-analyze shows the share of sent messages that repeat it (#120). Empty: `unset` |
-| `AOS_AUTO_COMPACT` | deprecated (#115), kept for one release: `on` or `off` is the `"*"` default of `autoCompact` in `config.json`'s `compaction` section. Set `autoCompact` per role there instead |
-| `AOS_APPROVAL_UNTIL` | optional, for `aos-models.py` (#90): how long an `approve --until` lasts when no time is given; default `24h` |
-| `AOS_MACHINE_STALE_DAYS` | optional, for `aos-setup.py check` (#90): the age in days after which `config.local.json` is stale; default `14` |
-| `AOS_QUOTA_RETRY` | optional, for `aos-models.py pick` (#90): when a route that failed on quota is offered again; default `24h` |
+| `AOS_DIGEST_STANDING_RULE` | optional: a regex for the repo's standing rule paragraph; pr-session-analyze shows the share of sent messages that repeat it. Empty: `unset` |
+| `AOS_AUTO_COMPACT` | deprecated, kept for one release: `on` or `off` is the `"*"` default of `autoCompact` in `config.json`'s `compaction` section. Set `autoCompact` per role there instead |
+| `AOS_APPROVAL_UNTIL` | optional, for `aos-models.py`: how long an `approve --until` lasts when no time is given; default `24h` |
+| `AOS_MACHINE_STALE_DAYS` | optional, for `aos-setup.py check`: the age in days after which `config.local.json` is stale; default `14` |
+| `AOS_QUOTA_RETRY` | optional, for `aos-models.py pick`: when a route that failed on quota is offered again; default `24h` |
 | `AOS_SKILL_NAME_CHECK`, `AOS_SKILL_NAME_ALLOW` | optional, read by `tests/test_pr_protocol_core.py`: `off` stops its check that no file under `pr-*/` names the repo (default `on`). The allow list holds words that contain a common-word repo name and may stay, e.g. `docs/agents` for a repo named `docs` |
 
 ## Give the repo its own scripts
@@ -300,7 +297,7 @@ primary checkout's file. List values split on spaces: check and label names must
   `RESULT: OK` or `RESULT: FAILED`; prints `moved under head` when the base moved.
 - **Gate runner** (`AOS_GATE_RUNNER`, required only if a signoff names gates): `<runner> <pr> <oid> <cmd>...`; runs
   each gate on the head in its own installed worktree; exit 0 green, 1 red, 2 nothing ran; last line `RESULT:`.
-  For `pr-merge-land.sh --known-red` (#63, #68) it also prints, untagged and after every part's output:
+  For `pr-merge-land.sh --known-red` it also prints, untagged and after every part's output:
   1. `GATE-PARTS|<name>,<name>,…`: every part (a shard or a step) the gate planned. Take it from the plan, never
      from the results, so a part that died without a result is still named.
   2. One `GATE-PART|<name>|pass|fail|not-run` line per planned part. The runner decides each result from its own
@@ -309,16 +306,16 @@ primary checkout's file. List values split on spaces: check and label names must
   `<name>` is the `[name] ` prefix of that part's output lines, or `-` for output with no prefix. Lines printed
   before a part's output ends do not count, so a test cannot speak for a part. Without these lines,
   `--known-red` accepts no red.
-- **Worktree prune** (`AOS_PRUNE_WORKTREES_CMD`, optional, #93): removes worktrees that are clean, idle and merged.
+- **Worktree prune** (`AOS_PRUNE_WORKTREES_CMD`, optional): removes worktrees that are clean, idle and merged.
   It keeps a dirty or busy tree. Flags: `--dry-run` lists and removes nothing; `--root <dir>` works only under
   `<dir>`; `--pr <n>` removes only the trees of PR `<n>` (its head branch). Exit 0 on success; any other exit is a
   failure. Set only this key and `done` runs it as is, and a landing runs it with `--pr <n>`. Its last summary line on stdout is
   `PRUNE-WORKTREES|pruned=<n>|kept=<n>`, optionally with more `|<key>=<value>` fields. `t3-thread.py done`
   (`AOS_DONE_PRUNE`) and `pr-merge-land.sh` (`AOS_MERGE_REAP`) read the last such line and print its fields. With
   no such line they print `PRUNE|done` and `reap: done`.
-- **Test-run usage** (`AOS_TEST_USAGE_CMD`, optional, #93, #110): called as `<cmd> --days <n> --repo
+- **Test-run usage** (`AOS_TEST_USAGE_CMD`, optional): called as `<cmd> --days <n> --repo
   <owner/repo>`; exit 0 and one JSON object on stdout. The contract is the fields pr-skills reads from test-broker's
-  schema `test-broker-usage/2` (airstack/test-broker#60), listed in full in
+  schema `test-broker-usage/2`, listed in full in
   `pr-session-analyze/scripts/run_usage.py`. Another test runner may print only these fields:
   - `schema`: `test-broker-usage/2` (or `test-broker-usage/2.<x>`). Any other value gives `No data: …` with the
     schema name. There is no v1 fallback.
@@ -334,7 +331,7 @@ primary checkout's file. List values split on spaces: check and label names must
   prints `providers[].account`, `providers[].details` or `machine.id`. A repo that uses test-broker sets the shipped
   adapter, which passes `test-broker usage --runs --json` through:
   `AOS_TEST_USAGE_CMD=".agents/skills/pr-session-analyze/scripts/test-broker-usage.py --runs"`. The adapter accepts
-  and ignores `--format aos-test-usage`, so a line written for the #93 adapter keeps working.
+  and ignores `--format aos-test-usage`, so a line written for the earlier adapter keeps working.
 - **Optional:** the `AOS_WORKTREE_HOOK` script, and any other script a doc section names. Absent: write "None: skip
   this step." under the doc section that names it.
 
@@ -378,18 +375,18 @@ machine, pull, choose "Import from t3.json", and remove other run-on-create acti
 
 ## Set up the seat hook (optional)
 
-Codex (#163). Start with hooks off. For each supported event SessionStart, PreCompact and PostCompact,
+Codex. Start with hooks off. For each supported event SessionStart, PreCompact and PostCompact,
 configure a project command hook in the Codex project hooks file. Run `aos-seat-hook.py --harness codex <event>`
 from the scripts directory by absolute path. Feed the event on stdin. Check the loaded configuration and
 exercise a real compaction before enabling the adapter fleet-wide. Use the same loader --recover command
 without hooks. A notice never starts another session.
 
-Restart (#166). A migrated assignment already has an ended execution. Use the original seat ID with
+Restart. A migrated assignment already has an ended execution. Use the original seat ID with
 the loader after routing checks. Reconcile old lane orders against the handoffs before dispatch.
 `aos_seats.py guard --monitor` checks the execution, competing live receivers and the legacy, fleet, lane and seat
-pauses before a poll (#194). Never bypass a refusal. Check protected holds for each action.
+pauses before a poll. Never bypass a refusal. Check protected holds for each action.
 Update existing switch prompts to use `aos-fleet.py paused`. Reconcile receivers with
-`aos_seats.py inventory` before broad wakes. See inbox.md, "Reconcile receivers" (#192).
+`aos_seats.py inventory` before broad wakes. See [Reconcile receivers](inbox.md#reconcile-receivers).
 
 For a live execution: Pause watches and schedules. Save the handoff. Disable the old process and prove it cannot
 receive messages. Verify delivery in the new runtime after a server restart. If ambiguous, stay paused and alert
@@ -397,9 +394,9 @@ the owner privately. Never schedule a fresh session as a restart. In the verifie
 `aos_seats.py continue --seat <id> --execution <previous> --routing-verified` and reload with --seat.
 Repeat the delivery check on wakes. Settlement alone cannot prove process exit.
 For a dead receiver with no replacement, run `aos_seats.py retire --seat <id> --execution <old> --receiver-disabled`.
-This also closes a seat the upgrade imported that will not resume. Name its `upgrade` execution from `aos_seats.py show --seat <id>`. Inventory prints `execution=-` for it (#232).
+This also closes a seat the upgrade imported that will not resume. Name its `upgrade` execution from `aos_seats.py show --seat <id>`. Inventory prints `execution=-` for it.
 Its supervisor may retire conclusively finished child work. For any other receiver, the operator first
-confirms it is disabled (inbox.md, "Retire receivers", #214). Retirement preserves execution history.
+confirms it is disabled ([Retire receivers](inbox.md#retire-receivers)). Retirement preserves execution history.
 Give root starts a unique `--new --request <id>` and reuse that ID on retry. Set AOS_SUBAGENT_ID when the
 harness exposes a child ID. Codex markers take precedence over inherited Claude markers. Use AOS_RUNTIME
 to override detection on a mixed host.
@@ -408,7 +405,7 @@ to override detection on a mixed host.
 
 Per-role compaction for Claude Code under T3 (no-op without T3, and Claude Code only: in another harness, its
 runbook's `OP|compact` section says how to compact). The limits are in `.aos-pr-skills/config/config.json`, in
-each role entry's `compaction` (#145), with `"*"` as the fallback:
+each role entry's `compaction`, with `"*"` as the fallback:
 
 ```json
 "roles": {
@@ -418,7 +415,7 @@ each role entry's `compaction` (#145), with `"*"` as the fallback:
 }
 ```
 
-The top-level `compaction` section of v0.3.0 (#115), keyed the same way, still works. Move it into the role entries
+The top-level `compaction` section of v0.3.0, keyed the same way, still works. Move it into the role entries
 once every worktree runs v0.4.0 or later: an older checkout does not read a role entry with no `models`.
 
 - `compactAt`: a notice at the end of a turn past it. It repeats after min(50k, `compactMax` − `compactAt`) more.
@@ -435,7 +432,7 @@ once every worktree runs v0.4.0 or later: an older checkout does not read a role
   `aos-models.py lint` and a `SETUP|compaction|note|` line in `aos-setup.py check`.
 
 When a fleet role skill loads through Claude Code's skill loader, the hook also names
-`scripts/aos-read-protocol.py <role>` once per session, and again after each compaction (#75).
+`scripts/aos-read-protocol.py <role>` once per session, and again after each compaction.
 
 Add to `.claude/settings.json` `hooks`, each running
 `"${CLAUDE_PROJECT_DIR:-.}/.agents/skills/pr-protocol/scripts/aos-seat-hook.py" --harness claude <arg>`:
@@ -452,11 +449,11 @@ Add to `.claude/settings.json` `hooks`, each running
 `--harness` names the harness adapter (`aos_hook_<name>.py`); the default is `claude`, so an entry without it
 works. `session-compact` is the old name of `post-compact` and still works. Run the hook directly, as above, or
 through a shell: a wrapper process between Claude Code and the hook (`uv run`, `timeout`) hides the harness's
-process id, so the record never reads as live (#140). Records go under
+process id, so the record never reads as live. Records go under
 `<state>/fleet/seats/`. Remove older `prompt`, `record`, `subagent-stop` entries. Optional backstop in `env`, above
 every `compactMax`: `"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000"`.
 
-What the hook does besides the notices (#150, #140):
+What the hook does besides the notices:
 
 - **One `/compact` at a time.** While the hook's own `/compact` waits in the thread (up to 15 minutes), the notice
   says it is queued and asks for no second one. A manual `/compact` less than 10 minutes after the last compaction,
@@ -466,7 +463,7 @@ What the hook does besides the notices (#150, #140):
   the record is "unverified"). When another live session names the same thread, the hook queues no `/compact`, and
   `board.py sweep` prints `SEAT|duplicate`.
 
-**The read nudge (#148).** `PostToolBatch` gives the hook each batch of tool calls. After three single read-only
+**The read nudge.** `PostToolBatch` gives the hook each batch of tool calls. After three single read-only
 batches in a row (one call each: a `Read`, `Grep`, `Glob`, or a shell read such as `cat` or `sed -n`), the hook adds
 one line: batch the reads. At most once per 20 minutes per seat. It needs a seat record, not T3. `PostToolBatch` is in
 Claude Code 2.1.328 and later. An older Claude Code may refuse a settings file with an event it does not know: update
@@ -487,7 +484,7 @@ removed; a command that writes (`>`, `>>`, `tee`) is no read. A `>` anywhere cou
 on its first part only. With no T3, Claude Code seats do not register through `aos-read-protocol.py` (a subagent
 shares its parent's session id), so they get no nudge.
 
-**Which copy of the hook runs (#149).** A worktree may hold an older or newer copy of the scripts than the primary
+**Which copy of the hook runs.** A worktree may hold an older or newer copy of the scripts than the primary
 checkout. The hook runs the copy with the newer tag in its skills lock; equal tags run the worktree's own copy. Set
 it per machine in `.aos-pr-skills/config/config.local.json` (primary checkout):
 
@@ -504,7 +501,7 @@ that tree.
 ## Set the required reads (optional)
 
 `scripts/aos-read-protocol.py <role skill>` prints what a role reads before it acts, in full, and registers the
-seat (#145). The built-in lists hold the pr-protocol `SKILL.md` sections the role's skill cites (or the whole file),
+seat. The built-in lists hold the [pr-protocol](../SKILL.md) sections the role's skill cites (or the whole file),
 the references it needs, then `@runbook`. A repo sets its own list in a role entry of `config.json`:
 
 ```json
@@ -523,7 +520,7 @@ the references it needs, then `@runbook`. A repo sets its own list in a role ent
   loads them in every session. `lint` gives a note.
 - A role entry with only `requiredReads` or `compaction` takes its route (models, effort) from `"*"`, then the
   built-in entry, so it needs no `models`. Neither key is in the role hash: a change needs no `/pr-setup-machine`.
-- A role skill that cites a pr-protocol `SKILL.md` section needs that section (or the whole file) in its list:
+- A role skill that cites a [pr-protocol](../SKILL.md) section needs that section (or the whole file) in its list:
   `aos-setup.py check` prints `SETUP|reads|note|<role> cites "<X>"; its requiredReads leave it out`. A missing
   file or heading prints `READ|missing|<entry>|<why>` in the output and a `SETUP|reads|note` line.
 - To see what a role gets: `aos-read-protocol.py <role skill> --preview [--harness <h>] [--t3 yes|no]`, or `--list`
@@ -534,7 +531,7 @@ the references it needs, then `@runbook`. A repo sets its own list in a role ent
 ## Give seats tools (optional)
 
 The runbook's `## TOOLS` section lists the tools seats use for a repeated task, so a task that takes several turns
-takes one call (#117). Each line: `TOOL|<name>|<use>|<command>`. The built-in tool is `read-files`
+takes one call. Each line: `TOOL|<name>|<use>|<command>`. The built-in tool is `read-files`
 (`.agents/skills/pr-protocol/tools/read-files.py`): several files, line ranges or regex matches in one call, with
 line numbers, under a 25k-character cap. Add the repo's own tools in `config.json`:
 
@@ -558,13 +555,13 @@ Policy docs hold the repo's choices; a policy rule replaces the skill default; a
    template to the path its key names ("Map the doc tokens").
 2. Keep every heading. Replace "None: skip this step." with numbered rules where the repo has some; cite, never copy.
 3. Give {{AOS_DOC_TESTING}} a "Test economy" section. To make some PRs lighter, map each review class and
-   priority to a test plan there, and to a row in {{AOS_DOC_PR_REVIEW}}, "Review depth" (SKILL.md, "The PR plan").
+   priority to a test plan there, and to a row in {{AOS_DOC_PR_REVIEW}}, "Review depth" ([The PR plan](../SKILL.md#the-pr-plan)).
 4. Point the issue doc at {{AOS_DOC_PR_ISSUES}} and the testing doc at {{AOS_DOC_PR_MERGE}}, "Merge economy".
 
 ## Map the doc tokens
 
 The upstream skills cite a repo doc as a token, `{{AOS_DOC_<NAME>}}`, which is the exact key in
-`.aos-pr-skills/config/pr-skills.env` (#87). `aos-skills-update.py` renders each token to the key's path when it
+`.aos-pr-skills/config/pr-skills.env`. `aos-skills-update.py` renders each token to the key's path when it
 installs or updates the skills. So the installed skills name real paths, and an agent does no lookup.
 
 - Set `AOS_DOC_<NAME>="<path>"` in `pr-skills.env`, relative to the repo root. A **section key** may name a section:
@@ -681,17 +678,17 @@ For repo work choose the first skill by intent.
 2. For every session that opens or merges a PR: run `scripts/aos-read-protocol.py <role>` and read its output:
    the required reads, the runbook last.
 
-## Optional operational activity (#104)
+## Optional operational activity
 
 Leave capture off unless the operator requests it. Upgrade participating writers together.
 Use [Fleet activity](activity.md) for activation, readers, analysis, retention and recovery.
 This local SQLite log works without a collector. Keep existing messages and wakes.
 
-## Shadow telemetry (#104, #164, #165)
+## Shadow telemetry
 
 This opt-in needs no hook. Leave it unset for normal operation. Set `AOS_TELEMETRY="shadow"` in
 `pr-skills.env`, or in `pr-skills.local.env` for one machine. Empty or `off` is off. Any other value is off and
-warns (#197). Each checkout must use the same local fleet authority.
+warns. Each checkout must use the same local fleet authority.
 Keep the state directory private. The scripts append starts, ends, verified tags and confirmed merges
 to `events.sqlite` beside the fleet snapshot. They do not start a collector or change a board cursor.
 A write failure can lose an observation. Check stderr. Never repeat a successful Git or forge action.
@@ -703,7 +700,7 @@ public addition is the `AOS-Seat-Session` trailer. To retry evidence on the same
 `merge`, `squash` or `rebase`. Supply the method actually used. The script verifies the forge result.
 
 pr-telemetry collects from the primary machine. It reads this repository through the fleet adapter
-`scripts/pr-telemetry-fleet.py` and its own config, `.aos-pr-skills/config/pr-telemetry.json` (#197).
+`scripts/pr-telemetry-fleet.py` and its own config, `.aos-pr-skills/config/pr-telemetry.json`.
 pr-telemetry owns that file. Collection reads settings from the files only, so keep `AOS_TELEMETRY`,
 `AOS_DIR`, `AOS_MACHINE_ALIAS`, `AOS_FLEET_ID` and `AOS_REPOSITORY` in the settings files of the primary
 checkout, not in exports. `AOS_MACHINE_ALIAS` must equal the fleet's primary alias.
@@ -715,7 +712,7 @@ checkout, not in exports. `AOS_MACHINE_ALIAS` must equal the fleet's primary ali
    skill directory. Fix every `TELEMETRY|warn|` line it prints. It refuses while `AOS_PR_SKILLS_ENV` is set.
    `aos-skills-update.py run` and `aos_seats.py init` repeat the registration, best effort.
 
-pr-telemetry runs the adapter only if its path check passes (#212). You must own the adapter file, its
+pr-telemetry runs the adapter only if its path check passes. You must own the adapter file, its
 directory and every `*.py` file in that directory. Group and others must not have write access to them.
 Otherwise registration prints `TELEMETRY|warn|register|adapter_path_invalid` and exits 1. Collection also
 stops. The next line, `TELEMETRY|detail|adapter_path_invalid|<reason>|<path>`, names the first path that
@@ -723,7 +720,7 @@ fails. `<path>` is relative to the primary checkout. `mode` means group or other
 means another user owns it. `unknown` means pr-skills cannot name the path. Then check that the adapter
 file in `pr-telemetry.json` exists in the checkout.
 
-For the default adapter (#220), stay in the consumer's primary checkout. Stop writers. Set `PR_SKILLS`
+For the default adapter, stay in the consumer's primary checkout. Stop writers. Set `PR_SKILLS`
 to the absolute path of a separate trusted pr-skills checkout at the released tag in the lock. Use that
 copy because the installed updater imports helpers from the directory under inspection before it can
 verify them. The updater refreshes the upstream cache. Check custom adapters separately.

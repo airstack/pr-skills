@@ -1,7 +1,7 @@
 # Review policy
 
-This file says how deep the repo reviews each PR. The PR owner reads it at Stage 1. A rule here replaces the
-skill's default. A section that says "None: skip this step." keeps the skill's default.
+This file says how deep the repo reviews each PR. The PR owner reads it at Stage 1.
+Rules here override skill defaults. "None: skip this step." keeps the default.
 
 ## Review classes
 

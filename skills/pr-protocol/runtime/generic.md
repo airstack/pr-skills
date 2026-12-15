@@ -11,7 +11,7 @@ it.
 **From a pick.** One seat per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: pass its `slug` as the
 tool's model name, and its `effort`. `PICK|self`: your own model, at its `effort`.
 Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user, as for a `NOTE|`.
-Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" and "Gaps", says.
+For `NOTE|` and `GAP|`, follow pr-protocol `references/models.md`, "Notes" and "Gaps".
 
 1. The brief's first line: `Use the <role> skill.` (pr-protocol SKILL.md, "Seat briefs").
 2. Its second line: `Your first action: run .agents/skills/pr-protocol/scripts/aos-read-protocol.py <role> --launched-by <your role> --seat <assigned-id>, and read its output.`
@@ -31,7 +31,7 @@ and found.
 **From a pick.** One read per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: pass its `slug` as the
 tool's model name, and its `effort`. `PICK|self`: your own model, at its `effort`.
 Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user, as for a `NOTE|`.
-Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" and "Gaps", says.
+For `NOTE|` and `GAP|`, follow pr-protocol `references/models.md`, "Notes" and "Gaps".
 
 ## OP|message-seat
 
@@ -60,7 +60,7 @@ Run the command as a background task that the harness tracks: you need its id an
 
 ## OP|wait
 
-Each failed wait costs a turn at full context (#72).
+Each failed wait costs a turn at full context.
 
 - Never start a command with `sleep`. To wait for a condition, loop on the check: `until <check>; do sleep 5; done`,
   in the foreground.

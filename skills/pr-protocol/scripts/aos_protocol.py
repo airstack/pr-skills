@@ -138,7 +138,10 @@ def cited_sections(skill_dir: Path) -> set[str]:
             if m.group(1) in heads:
                 found.add(m.group(1))
         for path, anchor in re.findall(r"\]\(((?:\.\./)+pr-protocol/SKILL\.md)#([\w-]+)\)", text):
-            if anchor in anchors and (p.parent / path).resolve() == (skill_dir.parent / "pr-protocol/SKILL.md").resolve():
+            if (
+                anchor in anchors
+                and (p.parent / path).resolve() == (skill_dir.parent / "pr-protocol/SKILL.md").resolve()
+            ):
                 found.add(anchors[anchor])
     return found
 

@@ -8,24 +8,19 @@ description: >
 
 # PR Report
 
-## Overview
+For current status or blockers, use [pr-assistant](../pr-assistant/SKILL.md).
+Only on request, run `scripts/pr-report.py` and give the owner the HTML link.
+The report covers the selected window, with daily charts, totals, PRs and links to past reports.
 
-For a current status or blocker question, use pr-assistant. Generate a report only on request.
-
-One script writes one HTML page: number cards, charts per day, a summary, and a table of PRs, for a time window.
-The page has a day picker and a picker for past reports. You run the script and give the owner the link.
-
-The script is `scripts/pr-report.py`. It reads `gh` and this machine's Claude Code transcripts. It changes
-nothing on the forge. The store is `<AOS_REPORTS_DIR>/pr-reports/` (default `<state>/reports/pr-reports/`),
-machine-local and gitignored.
+The script reads `gh` and local Claude Code transcripts. It never writes to the forge.
+Reports stay local and gitignored in `<AOS_REPORTS_DIR>/pr-reports/` (default `<state>/reports/pr-reports/`).
 
 **Announce at start:** "I'm using the pr-report skill."
 
-## 1. Is anyone there to ask?
+## 1. Check attendance
 
-Ask the owner a question only when a person sent the request in this chat. A scheduled task's prompt, or a
-prompt that says scheduled, automated, cron or unattended, has no one to answer. Then never ask: follow the
-**Unattended** rules below. When you are not sure, treat the run as unattended.
+Ask questions only for a person's request in this chat.
+For scheduled, automated, cron or uncertain requests, follow **Unattended** without asking.
 
 ## 2. Pick the window
 
@@ -97,7 +92,7 @@ Do not open the page in a browser unless asked. Do not paste the JSON.
   links by the PR the session's commands named last, and a subagent by its parent's PR. Coordinator and
   director sessions stay fleet overhead. The summary gives the split: linked, overhead, not linked. `TIME|` shows
   what each phase cost.
-- **Tokens per role** (#98): each transcript has one role, pinned (pr-protocol `scripts/aos_transcripts.py`,
+- **Tokens per role**: each transcript has one role, pinned (pr-protocol `scripts/aos_transcripts.py`,
   `pick_role`). A session takes its first role skill. Else it takes the role that the first lines of its launch
   prompt name (`Use the <role> skill.`). Else it takes its title. A subagent takes its first role skill. A
   subagent of a coordinator or a director (or of a session with no role) then takes its dispatch description or
@@ -105,6 +100,6 @@ Do not open the page in a browser unless asked. Do not paste the JSON.
   skills (`pr-session-report`, `pr-assistant`, ...) never set a role. The buckets: Planner, Implementer, Reviewer,
   Merger, Researcher, Coordinator, Director, Other. **By role** shows one bar per bucket for the window or the
   picked column, with its share and cost.
-- **Review rounds**: the `action=round-start` comments on the PR (pr-owner `SKILL.md`, "Per round").
+- **Review rounds**: the `action=round-start` comments on the PR ([Rounds](../pr-owner/SKILL.md#stage-2-rounds)).
 - **Open issues per column** are counted back from today's total. A reopened issue is not counted.
 - **Waits on you**: open issues with an `AOS_PARKED` label.

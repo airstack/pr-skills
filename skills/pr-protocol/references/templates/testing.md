@@ -1,7 +1,8 @@
 # Testing
 
 This file holds every test command and rule of the repo. Each seat reads the sections the skills cite before it runs a
-test. A rule here replaces the skill's default. A section that says "None: skip this step." keeps the skill's default.
+test.
+Rules here override skill defaults. "None: skip this step." keeps the default.
 
 ## Which command
 

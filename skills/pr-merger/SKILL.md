@@ -7,40 +7,43 @@ description: >
 
 # PR Merger
 
-## Overview
+## Start
 
 For a direct user merge request without a seat grant, use pr-work-on-issue before binding.
 
 Land only the root’s current grant in order. Report the pending version intents.
 
-**First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-merger` with `--seat <id>` from the brief.
-Never open a root. On a wake verify the binding
-with `aos_seats.py whoami --seat <id>` before acting or rearming. On refusal, stop and alert the owner.
-Read the loader output: your
-required reads and your runbook (#75, #145). On a `PAGE|…|next=` line, run the next command. Skip it only
-when you read them since your last compaction. Scripts: `../pr-protocol/scripts/`.
+Scripts live in `../pr-protocol/scripts/`.
+
+**First action:** run `aos-read-protocol.py pr-merger` with `--seat <id>` from the brief.
+Never open a root.
+On wake, verify `aos_seats.py whoami --seat <id>` before acting or rearming.
+On refusal, alert the owner and stop.
+Read required pages and runbook. Run each `PAGE|…|next=` command.
+Skip only material read since compaction.
 
 **Announce at start:** "I'm using the pr-merger skill."
 
-**Turns** (#117). Batch independent reads in one turn: parallel tool calls, or one call that reads several files
-or ranges. Do not read a file again when it has not changed since your last compaction: keep what you need, or
-grep the one line. When a task repeats, use a tool from your runbook's TOOLS list.
+**Turns**. Batch independent reads in one turn. Use parallel calls or one call for several files or ranges.
+Do not reread unchanged files since the last compaction. Use grep for a missing line.
+For repeated tasks, use the runbook's TOOLS list.
 
 ## Setup
 
-1. Use the BINDING line. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-merger` for writes (#168).
+1. From BINDING export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-merger` for writes.
 2. Export `AOS_LANDING_GENERATION` from the launch brief. Run `board.py landing activate --generation ID`
-   once (#237). On recovery check `board.py landing show` for the same active generation, seat and execution.
+   once. On recovery check `board.py landing show` for the same active generation, seat and execution.
    Use only the current `LANDING|active` PR and reviewed head. No monitor. Never take a lane turn.
    Missing, stale or refused grant means stop and tell the supervising root.
-3. `git worktree list | head -1` must show `[main]`: the primary checkout stays on `main`, never a PR head. You write
-   nothing there (pr-protocol, "The primary checkout"). Each tree you make, the version PR's too, is a worktree.
+3. Verify that `git worktree list | head -1` shows `[main]`.
+   Never write to [the primary checkout](../pr-protocol/SKILL.md#the-primary-checkout).
+   Use worktrees for every PR, including the version PR.
 
 ## Per PR, in grant order
 
 Before each PR run `aos_seats.py track --pr N --issue I`, read `aos-message.py inbox` and run
 `aos-fleet.py check --pr N --issue I`. Repeat --issue for this PR’s links only. If uncertain,
-omit the issue filter on check. Stop the batch on refusal (#189).
+omit the issue filter on check. Stop the batch on refusal.
 
 Merge rules: {{AOS_DOC_PR_MERGE}}, "Merge economy". The script reads each PR's base off the forge.
 
@@ -50,9 +53,9 @@ Merge rules: {{AOS_DOC_PR_MERGE}}, "Merge economy". The script reads each PR's b
 2. When done, run `git worktree remove <root>/merge-batch-<date>` from the primary checkout. Do not wait for
    a worktree prune (`AOS_MERGE_REAP`) to reap it, and never report a number of hours.
 
-Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
+Run `pr-merge-land.sh <pr>` once per PR:
 
-- **Never end your turn while it runs (#47).** Run it in the foreground, one call per PR. A thread that settles
+- **Never end your turn while it runs.** Run it in the foreground, one call per PR. A thread that settles
   kills its background tasks and leaves an uncertain grant. A call that can outlast
   the harness's foreground limit (a CI wait, a gate): run it with `OP|background` and wait in the same turn
   (`OP|wait`), while it still runs.
@@ -62,8 +65,8 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
     stop and alert the root. Never retry a launch or write on silence alone.
 - **Default (as is):** it checks READY on the signoff head and `mergeable`, then merges pinned to that head. No
   `update-branch`, verify or `ci-signoff`. On `CONFLICTING` it posts the reopen. A PR that changes a generated file
-  can STOP with no reopen (#52; {{AOS_DOC_PR_MERGE}}, "Merge economy", the generated-file rule): report it. With
-  `AOS_GENERATED_CI=yes` (#56) it brings that PR forward instead. A STOP at `STEP 5b` that says to re-run with
+  can STOP with no reopen ({{AOS_DOC_PR_MERGE}}, "Merge economy", the generated-file rule): report it. With
+  `AOS_GENERATED_CI=yes` it brings that PR forward instead. A STOP at `STEP 5b` that says to re-run with
   `--resume`: do that, with no reopen.
 - **`AOS_MERGE_ASIS_CI=yes`:** the script chooses as is or a bring-forward (step 1b) and prints why. Report each PR
   it brought forward, with that line. When "Merge economy" names a both-sides check, run it before each PR's run
@@ -74,13 +77,13 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
   and a wait for every check on that head. The generated-file STOP applies here too: report it the same way. When
   "Merge economy" names a both-sides int check for a base merge, run it right before that PR's run and pass its
   suites as `--gate`.
-- **`--preflight` (#57):** the checks only, with no turn, no write and no post. One line:
+- **`--preflight`:** the checks only, with no turn, no write and no post. One line:
   `PREFLIGHT|<pr>|ok|route=<as-is|bring-forward>[|why=<why>]` (exit 0), `PREFLIGHT|<pr>|stop|<ready|conflict|generated>|<why>`
   (exit 1) or `PREFLIGHT|<pr>|instrument|<why>` (exit 2). It takes no `--lane` and no `--gate`.
 - **`--gate '<cmd>'`:** only when the owner's signoff requires gates on the merging head ({{AOS_DOC_TESTING}},
   "Full suite and merge gates"), or for a `--bring-forward` as above. A red STOPs with no reopen: report its output.
   Otherwise no local suite.
-- **`--known-red '<test file>::<test name>::<failure text>'` (#63, repeatable, only with `--gate`):** only when your
+- **`--known-red '<test file>::<test name>::<failure text>'` (repeatable, only with `--gate`):** only when your
   dispatch names it (main is red for two independent causes: this PR fixes one, and its gate fails on the other). Name
   the file from the repo root, the whole test name (the full vitest `a > b > c` chain), and at least 10 characters of
   the failure text. The script goes on past a red gate only while main is marked red and every failed test is a named
@@ -88,7 +91,7 @@ Run `../pr-protocol/scripts/pr-merge-land.sh <pr>` once per PR:
   STOP as a red gate. Each gate then runs on its own, so N gates take about N times as long. The script does not see a
   build or lint failure after a test failure in the same part, or TAP, jest or go test output: read the gate output
   before you report LANDED.
-- **Grant checks** (#237). No `--lane` is needed. The script resolves each lane from the queue, verifies
+- **Grant checks**. No `--lane` is needed. The script resolves each lane from the queue, verifies
   the grant before work and again at each update and final merge, and records the write intent and receipt.
   A lost grant, new pause, matching hold, changed review or red main stops work. Only the named main-red
   fix may proceed. Never bypass a stop with a raw merge. The generated-file guard runs again before merge.
@@ -98,7 +101,7 @@ It appends every outcome to the batch handoff and ends in one `RESULT:` line. Ne
 - **`LANDED` (0):** run `board.py landing done --generation ID --pr N --head SHA` with the reviewed
   head. Continue only with the next `LANDING|active` item. At `stopping`, finish the report.
 - **`STOP` (1):** the batch stops. Report the PR, the reason, and the rest as unlanded; re-dispatch is the
-  root’s call. Return the head and reason once to the assigned PR owner with `OP|message-seat` (#237).
+  root’s call. Return the head and reason once to the assigned PR owner with `OP|message-seat`.
   - `STEP T` (merge turn not held): report "turn lost" with the turn line. Never merge around it
     ({{AOS_DOC_PR_MERGE}}, "Merge turn"). An INSTRUMENT at `STEP T`: report "turn INSTRUMENT".
   - Causes: an aos-status refusal; a suite red (label removed); a conflict in the PR's own files; a collision (the
@@ -137,7 +140,7 @@ Only when the owner asks; intents wait across batches. Commands and intents dire
 When it says "None: skip this step.", skip this section.
 
 1. `git fetch -q origin`. Run the version report in your own worktree, detached at `origin/main`, and quote its
-   line. Never pull in the primary checkout (pr-protocol, "The primary checkout").
+   line. Never pull in the primary checkout ([The primary checkout](../pr-protocol/SKILL.md#the-primary-checkout)).
 2. Unless your dispatch says, in so many words, to cut a release, stop here.
 3. `git fetch -q origin && git ls-tree --name-only origin/main <intents dir>/`. No intent that counts: stop.
 4. Run each check Versions names for before the bump, if any. Then make a detached worktree at `origin/main`
@@ -168,7 +171,7 @@ Never force, never skip.
 
 ## Handoff
 
-The script appends each outcome to `<state>/fleet/merge-batch-<date>.md` (`../pr-protocol/scripts/aos-workspace.sh
+The script appends each outcome to `<state>/fleet/merge-batch-<date>.md` (`aos-workspace.sh
 fleet`), one signed line each. Every merger on the machine shares that file: a replacement merger reads only the
 lines for its batch's PRs. Append the version PR there as one line in the same shape:
 `- <UTC time> <your signature> VERSION: PR #<m>, <before> -> <after>`. Never make another handoff file.
@@ -184,15 +187,15 @@ name it. A landed PR that changed `.agents/skills/pr-*`: follow the repo's sync 
 quote each failing test id from the gate output. Do `OP|settle` on your own thread last. End with nothing
 running.
 
-**Run end** (#103). When the runtime gives your last message to your parent (a run-end notice or a subagent
+**Run end**. When the runtime gives your last message to your parent (a run-end notice or a subagent
 result), do not also send it to your parent as a message. Send a message during a run only for a question or a
 blocker that cannot wait.
 
 ## Context
 
 After a seat notice, at a safe point: write where the batch stands in your handoff, then do `OP|compact`
-(pr-protocol SKILL.md, "Compaction"). After a compaction, do not load this skill again: its text is still in
-context (#81).
+([Compaction](../pr-protocol/SKILL.md#compaction)). After a compaction, do not load this skill again: its text is still in
+context.
 
 ## Never
 
@@ -205,5 +208,5 @@ context (#81).
   for it; `--notes-read` without reading the notes; `--resume` on a PR this batch has not brought forward.
 - Resolve a conflict the scope read gave to the author, however small.
 - Post a reopen on an INSTRUMENT exit; a reopen nulls the signoff.
-- Wait for a grant in a shell loop (#67). Before you report, stop every background command you started
+- Wait for a grant in a shell loop. Before you report, stop every background command you started
   (`OP|background`).
