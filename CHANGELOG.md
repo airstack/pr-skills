@@ -14,7 +14,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 - `aos_scheduler.py admit` routes requests without creating seats. An explicit standalone
   merge can proceed under repository policy without starting a merger. Assigned PRs use
   `board.py landing` and one shared merger lease. See the scheduling reference for
-  reservation, review evidence, intent recovery and placement.
+  reservation, review evidence, intent recovery and placement. Use `--stack-pr N` per
+  upper PR at work-on-issue registration and owner assignment.
 
 - `board.py landing claim` assigns the only merger. Export `AOS_LANDING_GENERATION`
   for its land operations. `aos_review.py` computes and verifies the required independent

@@ -35,6 +35,7 @@ The `status` action is a read-only overview.
    selects pr-owner. Use `references/models.md` for a model gap.
 3. Run `aos_seats.py assign pr-owner --parent ID --request KEY --model MODEL --effort EFFORT
    --terminal land` with the complete issue set (repeat `--issue N`) and any known `--pr N`.
+   For an existing stack give the bottom PR and repeat `--stack-pr N` for each upper PR.
    For narrower authority use `--terminal build` or `--terminal review`. Keep scope, branch,
    stack and permitted terminal action in the brief. Track alone never reserves work.
 4. Use Launch below. Brief once with the seat, scope, current phase, terminal action, holds,
@@ -121,4 +122,5 @@ uses `board.py landing ready` when available again. Never poll per PR.
    when the outgoing root receiver is unavailable. Run
    `board.py landing confirm --generation ID --merger ID --execution ID --receiver-disabled --reconciled`.
    Use `--execution none` only for a verified unstarted launch. Forward a returned `WAKE|`
-   once. Never clear an uncertain launch or write by timeout.
+   once. On `RETURN|owner|pr|head` notify that owner. A closed, unmerged PR leaves
+   its dependents blocked until their owners reconcile them. Never clear an uncertain launch or write by timeout.

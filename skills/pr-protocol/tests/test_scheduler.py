@@ -200,3 +200,20 @@ echo '{"closingIssuesReferences":[{"number":39}],"body":"Refs #41"}'
     assert command("admit","merge","--pr","12").startswith("ADMIT|back|seat="+root["id"])
     gh.write_text("#!/bin/sh\nexit 1\n")
     assert "INSTRUMENT" in command("admit","merge","--pr","12",code=2)
+
+
+def test_stack_reservation_and_inherited_controls(data,monkeypatch):
+    root=register(data,pr=7,additionalPrs=[8],issue=4,additionalIssues=[5])
+    use(monkeypatch,root)
+    assert sched.admit(data,"merge",prs=[8])==("back",root["id"])
+    owner=binding.assign(data,"pr-owner",root["id"],"stack",terminal="land",pr=7,
+                         additionalPrs=[8],issue=4,additionalIssues=[5])
+    binding.start(data,owner,binding.runtime({}),{})
+    use(monkeypatch,owner)
+    assert data["assignments"][owner["id"]]["prs"]==[7,8]
+    writer=binding.assign(data,"pr-implementer",owner["id"],"write",pr=8)
+    assert writer["issues"]==[4,5]
+    with pytest.raises(state.Refused,match="outside root reservation"):
+        reservations.bind(data,owner,9,"topic",[4],{9:dict(headRefName="topic",refs={4,6})})
+    with pytest.raises(state.Refused,match="distinct stack"):
+        binding.assign(data,"pr-reviewer",owner["id"],"read",pr=7,additionalPrs=[8])

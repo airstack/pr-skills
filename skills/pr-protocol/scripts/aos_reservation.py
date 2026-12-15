@@ -39,6 +39,8 @@ def bind(data, seat, pr, branch, issues, rows):
         raise Refused("branch or issue links changed")
     if pr not in a["prs"] and not set(a["issues"]).intersection(rows[pr]["refs"]):
         raise Refused("unrelated PR")
+    if data["roots"][a["root"]]["kind"] == "item" and rows[pr]["refs"] - set(data["roots"][a["root"]]["issues"]):
+        raise Refused("outside root reservation")
     work = dict(prs=sorted(set(a["prs"] + [pr])), issues=sorted(set(a["issues"]) | rows[pr]["refs"]))
     if any(overlaps(other, work) for key, other in data["assignments"].items() if key != sid):
         raise Refused("another assignment")

@@ -23,7 +23,7 @@ You supervise one assignment. Keep the chat available. No lane coordinator is ne
    and landing. Ask once if the boundary is unclear.
 3. **First seat action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-work-on-issue`
    with `--new --model <model> --effort <effort>` and `--issue N` or `--pr N` for a
-   deliberate new root. For a continuing assignment use `--seat <id>` from the brief.
+   deliberate new root. For a stack add `--stack-pr N` per upper PR. For a continuing assignment use `--seat <id>` from the brief.
    Read the required pages and runbook. Follow `PAGE|…|next=`. Stop on refusal.
 4. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-work-on-issue` from BINDING.
    On wake verify `aos_seats.py whoami --seat <id>`, read `aos-message.py inbox`,

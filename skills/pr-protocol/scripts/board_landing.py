@@ -241,6 +241,13 @@ class Queue:
                 later["after"].remove(row["pr"])
         self.store["revision"] += 1
 
+    def return_owner(self):
+        row = next((r for r in self.rows if self.matches(r)), None)
+        required(row, "queue head changed")
+        self.rows.remove(row)
+        self.store["revision"] += 1
+        self.output.append(f"RETURN|{row['owner']}|{row['pr']}|{row['head']}")
+
     def confirm(self, args):
         lease = self.lease
         required(lease["phase"] in ("launching", "active", "stopping"), "no launch to reconcile")
@@ -267,8 +274,10 @@ class Queue:
         )
         if lease["phase"] == "active":
             required(args.observed == (lease["pr"], lease["head"]), "re-read current merger before confirmation")
-            if args.merged:
+            if args.forge_state == "MERGED":
                 self.completed()
+            elif args.forge_state == "CLOSED":
+                self.return_owner()
         if last and not last.get("ended"):
             last.update(ended=state.now(), reason="landing-shutdown")
         seat["status"] = "completed"
@@ -305,11 +314,7 @@ class Queue:
         if args.op == "stop":
             if args.return_owner:
                 self.reconciled(self.sid)
-                row = next((r for r in self.rows if self.matches(r)), None)
-                required(row, "queue head changed")
-                self.rows.remove(row)
-                self.store["revision"] += 1
-                self.output.append(f"RETURN|{row['owner']}|{row['pr']}|{row['head']}")
+                self.return_owner()
             self.stop()
             return
         self.reconciled(self.sid)
@@ -432,11 +437,10 @@ def landing(args):
         return 0
     if args.op == "guard":
         # Explicit standalone landing. No grant creation, even when a fleet is configured.
-        from aos_scheduler import admit
+        from aos_scheduler import admission
 
-        with mail.locked() as data:
-            action, target = admit(data, "merge", prs=[args.pr])
-            required(action == "merge", f"ADMIT|{action}|seat={target}")
+        _, action, target = admission("merge", [], [args.pr])
+        required(action == "merge", f"ADMIT|{action}|seat={target}")
         return 0
     repository = repo()
     if args.op == "confirm":
@@ -447,8 +451,8 @@ def landing(args):
         if lease.get("phase") == "active" and lease["generation"] == args.generation:
             args.observed = (lease["pr"], lease["head"])
             observed = gh_json("pr", "view", str(lease["pr"]), "--json", "state")["state"]
-            required(observed in ("OPEN", "MERGED"), "reconcile closed PR before confirmation")
-            args.merged = observed == "MERGED"
+            required(observed in ("OPEN", "MERGED", "CLOSED"), "unknown PR state")
+            args.forge_state = observed
     if args.op == "done":
         required(
             args.pr and gh_json("pr", "view", str(args.pr), "--json", "state").get("state") == "MERGED",

@@ -271,3 +271,34 @@ def test_claimed_item_cannot_be_withdrawn(fleet):
     fleet.launch()
     fleet.run("a","withdraw","--pr","7","--head",H0,rc=1)
     assert fleet.read()["phase"]=="active"
+
+
+def test_closed_pr_after_merger_loss_returns_to_owner_without_unblocking_dependents(fleet):
+    fleet.enqueue(7)
+    fleet.enqueue(9,"--after","7")
+    fleet.enqueue(8)
+    key,m=fleet.launch()
+    (fleet.path.parent/"gh").write_text("""#!/bin/sh
+echo '{"state":"CLOSED"}'
+""")
+    out=fleet.run("a","confirm","--merger",m,"--generation",key,"--execution","exec-"+m,
+                  "--receiver-disabled","--reconciled")
+    assert f"RETURN|owner-a|7|{H0}" in out and "WAKE|b|" in out
+    assert [(r["pr"],r["after"]) for r in fleet.data["landing"]["queue"]]==[(9,[7]),(8,[])]
+
+
+def test_expired_unclaimed_offer_allows_only_unrelated_standalone_merge(fleet):
+    fleet.enqueue(7)
+    fleet.run("a","guard","--pr","12",rc=1)
+    fleet.data["landing"]["lease"]["until"]=0
+    fleet.data["roots"]["a"]["issues"]=[41]
+    fleet.save()
+    (fleet.path.parent/"gh").write_text("""#!/bin/sh
+echo '{"closingIssuesReferences":[],"body":"Refs #41"}'
+""")
+    fleet.run("a","guard","--pr","12",rc=1)
+    (fleet.path.parent/"gh").write_text("""#!/bin/sh
+echo '{"closingIssuesReferences":[],"body":"Refs #42"}'
+""")
+    fleet.run("a","guard","--pr","12")
+    fleet.run("a","guard","--pr","7",rc=1)

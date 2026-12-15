@@ -61,7 +61,7 @@ def admit(data, kind, issues=(), prs=()):
     if roots and kind in ("director", "queue"):
         return "stop", "drain"
     if kind == "merge":
-        if lease:
+        if lease and not (lease.get("phase") == "offered" and time.time() >= lease["until"]):
             return "stop", lease.get("merger") or lease.get("root") or "lease"
         # An ineligible entry cannot monopolize the standalone path. Its own
         # PR and linked issues remain reserved, including during recovery.
@@ -73,6 +73,23 @@ def admit(data, kind, issues=(), prs=()):
         mail.check_locked(data, dict(id="-"), ("merge",), pr=prs[0], issues=issues)
         return "merge", "-"
     return "start", "-"
+
+
+def admission(kind, issues, prs):
+    # Fetch links only when a standalone merge might overlap an issue
+    # reservation or hold. Re-evaluate after the network call under lock.
+    with mail.locked() as d:
+        action, sid = admit(d, kind, issues, prs)
+        need_links = action == "merge" and (
+            d.get("inbox")
+            or any(r["issues"] for r in d.get("roots", {}).values())
+            or any(r["issues"] for r in d.get("landing", {}).get("queue", []))
+        )
+    if need_links:
+        issues = sorted(set(issues + mail.linked_issues(prs[0])))
+        with mail.locked() as d:
+            action, sid = admit(d, kind, issues, prs)
+    return d, action, sid
 
 
 def register(data, seat):
@@ -139,6 +156,11 @@ def permission(data, actor, skill, request, scope):
                 [scope["issue"], *scope.get("additionalIssues", [])] if scope.get("issue") else []
             ).issubset(a["issues"]):
                 raise Refused("outside owner assignment")
+            # A narrower brief must never discard a linked issue's controls.
+            if a["issues"]:
+                scope["issue"] = a["issues"][0]
+                if len(a["issues"]) > 1:
+                    scope["additionalIssues"] = a["issues"][1:]
             if skill == "pr-implementer" and a["terminal"] == "review":
                 raise Refused("review only")
     elif skill == "pr-implementer" and data.get("roots"):
@@ -250,17 +272,7 @@ def main():
             d = {"seats": {}}
             action, sid = admit(d, a.kind, a.issue, a.pr)
         else:
-            # Fetch links only when a standalone merge might overlap an issue
-            # reservation or hold. Re-evaluate after the network call under lock.
-            with mail.locked() as d:
-                action, sid = admit(d, a.kind, a.issue, a.pr)
-                need_links = action == "merge" and (
-                    d.get("inbox") or any(r["issues"] for r in d.get("roots", {}).values())
-                )
-            if need_links:
-                issues = sorted(set(a.issue + mail.linked_issues(a.pr[0])))
-                with mail.locked() as d:
-                    action, sid = admit(d, a.kind, issues, a.pr)
+            d, action, sid = admission(a.kind, a.issue, a.pr)
         landing = d.get("landing", {})
         lease = landing.get("lease") or {}
         reason = ""

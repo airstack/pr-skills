@@ -123,6 +123,14 @@ def assign(data, skill, parent, request, **scope):
 
     if skill not in aos_models.SKILL_ROLES:
         raise Refused("unknown assignment role")
+    extra = scope.get("additionalPrs", [])
+    if extra and (
+        skill not in ("pr-work-on-issue", "pr-owner")
+        or not scope.get("pr")
+        or min(extra) <= 0
+        or len(set([scope["pr"], *extra])) != len(extra) + 1
+    ):
+        raise Refused("declare distinct stack members with a base PR")
     if parent:
         actor, _ = resolve(data, write=True)
         if actor["id"] != parent:
@@ -144,6 +152,8 @@ def assign(data, skill, parent, request, **scope):
             raise Refused("invalid work scope")
 
         check_legacy_pause(actor)
+        for number in extra:
+            mail.check_locked(data, actor, pr=number, issues=issues)
         mail.check_locked(
             data,
             actor,
@@ -194,9 +204,9 @@ def assign(data, skill, parent, request, **scope):
             for other in data["seats"].values()
         ):
             raise Refused("reconcile existing writer")
-        track(seat, issues, [])
+        track(seat, issues, extra)
     if not parent and skill in scheduler.ROOT:
-        track(seat, [*scope.get("additionalIssues", [])], [])
+        track(seat, [*scope.get("additionalIssues", [])], extra)
         scheduler.register(data, seat)
     if skill == "pr-owner":
         scheduler.reserve(data, seat)
@@ -210,13 +220,16 @@ def options(p, *, multiple_issues=False):
     for name in ("lane", "model", "effort"):
         p.add_argument("--" + name)
     p.add_argument("--issue", type=int, action="append" if multiple_issues else "store")
+    p.add_argument("--stack-pr", type=int, action="append", dest="additionalPrs")
     for name in ("board", "pr"):
         p.add_argument("--" + name, type=int)
 
 
 def scope(a):
     return {
-        k: getattr(a, k) for k in ("lane", "model", "effort", "board", "issue", "pr") if getattr(a, k, None) is not None
+        k: getattr(a, k)
+        for k in ("lane", "model", "effort", "board", "issue", "pr", "additionalPrs")
+        if getattr(a, k, None) is not None
     }
 
 
@@ -258,7 +271,8 @@ def bind(a, skill):
         from aos_reservation import snapshot
 
         links, _ = snapshot(
-            [initial["issue"]] if initial.get("issue") else [], [initial["pr"]] if initial.get("pr") else []
+            [initial["issue"]] if initial.get("issue") else [],
+            [initial["pr"], *initial.get("additionalPrs", [])] if initial.get("pr") else [],
         )
         if links:
             initial["issue"] = links[0]
@@ -395,7 +409,7 @@ def cli(argv):
         if a.skill == "pr-owner" and (a.issue or a.pr):
             from aos_reservation import snapshot
 
-            a.issue, _ = snapshot(a.issue or [], [a.pr] if a.pr else [])
+            a.issue, _ = snapshot(a.issue or [], [a.pr, *work.get("additionalPrs", [])] if a.pr else [])
         if a.issue:
             work["issue"] = a.issue[0]
             if len(a.issue) > 1:
