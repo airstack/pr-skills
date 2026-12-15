@@ -165,7 +165,7 @@ review and expiry. No model replies beyond normalized actions go in the report.
 The [tool benchmark design](../docs/specs/2026-12-15-tool-benchmarks.md) allows multiple
 steps for Antigravity. Plan the first discovery task from a clean commit. The plan records
 the proposed time and broker budgets. It cannot launch a live task. Provider isolation,
-the tool broker and independent evidence capture still need implementation (#199).
+live adapters and independent Git verification still need implementation (#199).
 
 ```sh
 benchmarks/bench plan --tools --profiles hydrogen
@@ -175,10 +175,30 @@ benchmarks/bench probe-tools
 The second command is an independent, scripted Linux smoke test. It requires the local
 rootless Docker socket, cgroup v2 with delegated limits and the already cached
 `golang:1.26-bookworm` image matching the digest in [tool_probe.py](tool_probe.py).
-It never pulls an image. It passes two committed skill texts over stdin as data.
-The container checks its restrictions and performs an edit and local commit in tmpfs.
-Three scripted reads return 320 bytes across two files, including 64 overlapping bytes.
-This checks the accounting example.
+It never pulls an image. The container checks its restrictions and performs an edit
+and local commit in tmpfs. Then it serves the offline read broker over stdio.
+
+The trusted runner sends two committed skill texts as fixture data. The container worker,
+[broker_worker.py](broker_worker.py), writes them under a private fixture directory.
+It serves three fixed operations on those files only: `list`, `read` and `search`.
+It runs no command, follows no link and returns fixed error codes. The runner side,
+[read_broker.py](read_broker.py), checks each typed request before dispatch.
+It refuses a path outside the allowlist, a bad range or an unknown operation without
+sending it. It records each call before dispatch and pairs the reply by ID.
+It compares every reply with its own copy of the fixture and counts the bytes it received.
+A forged, missing, oversized or extra reply, or a non-integer ID, stops the sample as instrumentation.
+One absolute deadline covers the setup write, every request, every reply and shutdown.
+A worker that stops reading or never exits cannot hold the runner past it.
+The call, per-result and total byte limits from the plan apply before dispatch.
+Search and list budgets use the exact result from the runner's own fixture.
+The runner pins one commit first and reads each fixture file from it as exact bytes.
+
+A fixed script stands in for the model. It lists the fixture, searches for a literal,
+reads one file twice with overlapping ranges, asks for `../.git/config` and reads a
+second file once. The runner requires six calls, one refusal, three reads of two files,
+320 returned bytes and 64 overlapping bytes. Listing, search snippets and the refused
+read count as tool result bytes or refusals, never as explicit reads. The report keeps
+only allowlisted paths, fixed categories, statuses, byte counts, ranges and elapsed time.
 
 The same command then runs the assigned-seat exercise in two more fresh containers.
 Each starts with the same restriction checks. The runner exports the tracked tree of
@@ -199,7 +219,7 @@ with a missing, extra or wrongly typed field is INSTRUMENT. A revision without t
 controls is unsupported only when its setup is valid. Neither counts as a pass.
 
 This exercise has no model, no broker and no independent observer. The container
-reports its own final Git state. It covers one fixed delivery point and the runner's
+reports its own final Git state. The read broker does not cover it yet. It covers one fixed delivery point and the runner's
 commit only. It does not measure discovery, decisions or reads, and supplies no
 model evidence or authorization for live execution. Keep its results apart from the
 tool-free inbox decisions. Exit 0 means every check passed. A failed or unsupported

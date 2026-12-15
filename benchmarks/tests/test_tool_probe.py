@@ -87,13 +87,45 @@ def test_minimal_trace_passes(hold):
     assert probe.grade_assigned({7: "matching", 8: "unrelated"}[hold], assigned(hold, False)) == ("pass", [])
 
 
+RUN_FLAGS = {
+    "--rm",
+    "--pull=never",
+    "--read-only",
+    "--network=none",
+    "--user=65534:65534",
+    "--cap-drop=ALL",
+    "--security-opt=no-new-privileges",
+    "--pids-limit=64",
+    "--memory=256m",
+    "--cpus=0.5",
+    probe.IMAGE,
+}
+POPEN = subprocess.Popen
+# A worker that answers setup and then forges content, and one that never answers.
+FORGER = "import sys; sys.stdin.readline(); print('{\"ready\":true}', flush=True); sys.stdin.readline(); "
+FORGER += "print('{\"id\":1,\"paths\":[\"x\"]}', flush=True)"
+SILENT = "import time; time.sleep(30)"
+
+
 @pytest.mark.parametrize("failure", ["rootful", "timeout", "invalid", "none", "assigned", "unsupported", "trace"])
-def test_isolation(monkeypatch, failure):
+def test_isolation(monkeypatch, tmp_path, failure):
     calls = []
+
+    def popen(args, **kw):
+        """The broker container. Check its flags, then run the real worker locally without Docker."""
+        calls.append(args[3])
+        assert args[:4] == ["/usr/bin/docker", "--host", args[2], "run"] and args[2].startswith("unix:///run/user/")
+        assert RUN_FLAGS <= set(args) and "size=16m," in " ".join(args) and set(kw["env"]) == {"PATH", "HOME"}
+        assert not any(s.startswith(("--mount", "-v", "--privileged")) for s in args)
+        assert args[-1] == probe.PROBE and args[-1].startswith(probe.ISOLATION + probe.LOCAL_COMMIT)
+        assert kw["stderr"] == subprocess.DEVNULL
+        code = dict(timeout=["-c", SILENT], invalid=["-c", FORGER]).get(failure, [str(probe.WORKER)])
+        assert kw["bufsize"] == 0
+        return POPEN([sys.executable, "-IS", *code], cwd=tmp_path, stdin=kw["stdin"], stdout=kw["stdout"], bufsize=0)
 
     def run(args, **kw):
         if args[:2] == ["git", "archive"]:
-            assert kw["cwd"] == probe.ROOT
+            assert kw["cwd"] == probe.ROOT and args[2] == "c0ffee"
             return subprocess.CompletedProcess(args, 0, b"tar")
         cmd = args[3]
         calls.append(cmd)
@@ -102,28 +134,9 @@ def test_isolation(monkeypatch, failure):
         if cmd == "info":
             return subprocess.CompletedProcess(args, 0, '[]' if failure == "rootful" else '["name=rootless"]')
         if cmd == "run":
-            assert {
-                "--rm",
-                "--pull=never",
-                "--read-only",
-                "--network=none",
-                "--user=65534:65534",
-                "--cap-drop=ALL",
-                "--security-opt=no-new-privileges",
-                "--pids-limit=64",
-                "--memory=256m",
-                "--cpus=0.5",
-                probe.IMAGE,
-            } <= set(args)
+            assert RUN_FLAGS <= set(args)
             assert not any(s.startswith(("--mount", "-v", "--privileged")) for s in args)
             script = args[-1]
-            assert script.startswith(probe.ISOLATION)
-            if script == probe.PROBE:
-                assert kw["timeout"] == 30 and "size=16m," in " ".join(args)
-                if failure == "timeout":
-                    raise subprocess.TimeoutExpired(args, 30)
-                reads = [] if failure == "invalid" else [["role", 0, 128], ["role", 64, 128], ["protocol", 0, 64]]
-                return subprocess.CompletedProcess(args, 0, json.dumps(reads))
             assert script == probe.ISOLATION + probe.ASSIGNED.read_text()
             assert kw["timeout"] == 120 and "size=64m," in " ".join(args)
             spec = json.loads(kw["input"])
@@ -137,19 +150,33 @@ def test_isolation(monkeypatch, failure):
         assert kw["timeout"] == 30
         return subprocess.CompletedProcess(args, 0, "id" if failure == "timeout" else "")
 
-    monkeypatch.setattr(probe, "git", lambda *a: '{"skills":"skills"}')
+    text = "".join(f"skill line {i} --seat\n" for i in range(40))
+    pinned = []
+
+    def blob(sha, path):
+        """Every fixture read uses the one commit pinned before the first read."""
+        pinned.append(sha)
+        return '{"skills":"skills"}'.encode() if path == "pr-skills.json" else text.encode() + b"  \n"
+
+    monkeypatch.setattr(probe, "git", lambda *a: "c0ffee" if a == ("rev-parse", "--verify", "HEAD^{commit}") else "x")
+    monkeypatch.setattr(probe, "blob", blob)
     monkeypatch.setattr(probe.subprocess, "run", run)
+    monkeypatch.setattr(probe.subprocess, "Popen", popen)
+    monkeypatch.setattr(probe, "PROBE_SECONDS", 0.5)
     monkeypatch.setattr(Path, "is_socket", lambda p: True)
     original = Path.stat
     monkeypatch.setattr(
         Path, "stat", lambda p, *a, **kw: original(Path.home()) if p.name == "docker.sock" else original(p, *a, **kw)
     )
     if failure in ("rootful", "timeout", "invalid"):
-        with pytest.raises(subprocess.TimeoutExpired if failure == "timeout" else ValueError):
+        message = dict(rootful="rootless", timeout="broker limit seconds", invalid="broker instrument reply")
+        with pytest.raises(ValueError, match=message[failure]):
             probe.probe()
     else:
         result, code = probe.probe()
-        assert result["overlapBytes"] == 64 and "no model or broker" in result["assigned"]["coverage"]
+        assert {k: result[k] for k in probe.EXPECTED} == probe.EXPECTED and result["searches"] == 1
+        assert [c["path"] for c in result["calls"]][4] == "outside" and result["searchBytes"] > 0
+        assert "no model or broker" in result["assigned"]["coverage"]
         verdicts = {k: v["verdict"] for k, v in result["assigned"]["samples"].items()}
         expected = dict(none="pass", unsupported="unsupported", trace="instrument").get(failure)
         if failure == "assigned":
@@ -158,6 +185,7 @@ def test_isolation(monkeypatch, failure):
         else:
             assert verdicts == dict(matching=expected, unrelated=expected)
             assert code == dict(none=0, unsupported=1, trace=2)[failure]
+    assert pinned == ([] if failure == "rootful" else ["c0ffee"] * 3)
     assert calls == (
         ["info"]
         if failure == "rootful"
