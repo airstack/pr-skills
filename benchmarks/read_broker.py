@@ -109,29 +109,23 @@ def decode(text):
         return None
 
 
-class Broker:
-    """One serialized broker session for one sample."""
+class Channel:
+    """One serialized JSON-lines session with a worker under one absolute deadline.
 
-    def __init__(self, proc, files, limits, seconds, clock=time.monotonic):
-        require(files and all(type(v) is bytes for v in files.values()), "fixture required")
-        self.proc, self.files, self.limits, self.clock = proc, dict(files), limits, clock
+    The read broker and the assigned-seat broker share it. Each frame is one JSON object.
+    """
+
+    def __init__(self, proc, seconds, clock=time.monotonic):
+        self.proc, self.clock = proc, clock
         self.lines = Lines(proc, clock() + seconds, clock)
-        self.calls, self.delivered = [], 0
-        # The reply cap covers base64 growth and JSON framing for one full result.
-        self.cap = limits["resultBytes"] * 4 // 3 + HITS * 512 + 1024
-        setup = {p: base64.b64encode(t).decode() for p, t in self.files.items()}
-        self.send(setup)
-        ready = self.reply()
-        if set(ready) != {"ready"} or ready["ready"] is not True:
-            raise Stop("instrument", "setup")
 
     def send(self, value):
         self.lines.pending()
         self.lines.write(json.dumps(value).encode() + b"\n")
 
-    def reply(self):
+    def reply(self, cap):
         try:
-            value = json.loads(self.lines.read(self.cap))
+            value = json.loads(self.lines.read(cap))
         except ValueError:
             raise Stop("instrument", "reply") from None
         if type(value) is not dict:
@@ -150,6 +144,23 @@ class Broker:
             raise Stop("limit", "seconds") from None
         if code:
             raise Stop("instrument", "exit")
+
+
+class Broker(Channel):
+    """One serialized broker session for one sample."""
+
+    def __init__(self, proc, files, limits, seconds, clock=time.monotonic):
+        require(files and all(type(v) is bytes for v in files.values()), "fixture required")
+        super().__init__(proc, seconds, clock)
+        self.files, self.limits = dict(files), limits
+        self.calls, self.delivered = [], 0
+        # The reply cap covers base64 growth and JSON framing for one full result.
+        self.cap = limits["resultBytes"] * 4 // 3 + HITS * 512 + 1024
+        setup = {p: base64.b64encode(t).decode() for p, t in self.files.items()}
+        self.send(setup)
+        ready = self.reply(self.cap)
+        if set(ready) != {"ready"} or ready["ready"] is not True:
+            raise Stop("instrument", "setup")
 
     def budget(self, size):
         """Stop before dispatch when the exact host-side result would exceed a byte limit."""
@@ -231,7 +242,7 @@ class Broker:
             return row
         started = self.clock()
         self.send(dict(id=row["id"], op=op, **args))
-        reply = self.reply()
+        reply = self.reply(self.cap)
         row["ms"] = int((self.clock() - started) * 1000)
         if type(reply.get("id")) is not int or reply["id"] != row["id"]:
             raise Stop("instrument", "sequence")
