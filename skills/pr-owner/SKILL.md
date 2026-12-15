@@ -141,7 +141,7 @@ A signoff alone gives no merge authority.
 
 Check `AOS_MERGE_CI_START` in `pr-skills.env`. For `manual`, ask a human to start or retry required CI.
 Otherwise add `ci-signoff` just after signoff only if {{AOS_DOC_PR_MERGE}}, "Merge economy", requires it
-(`gh pr edit <pr> --add-label ci-signoff`). Watch CI with one monitor (`OP|watch-pr`).
+(`gh pr edit <pr> --add-label ci-signoff`). Watch it (`OP|watch-pr`). Use only one monitor.
 - Green: continue to the authorized boundary.
 - A red on a step that ran a suite is a finding: post `action=reopen` naming the failing test, and route a fix
   round.
