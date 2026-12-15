@@ -10,6 +10,7 @@ import subprocess
 
 from inbox_adapters import ROUTES
 from planning import ROOT, cases, executable_hash, git, require
+import read_broker
 
 # Reviewed local Debian image with Git and Python. Never resolve a floating tag or pull.
 IMAGE = "sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52"
@@ -68,10 +69,9 @@ assert int((cg/'memory.max').read_text())==268435456
 assert int((cg/'pids.max').read_text())==64
 assert (cg/'cpu.max').read_text().split()==['50000','100000']
 """
-PROBE = (
-    ISOLATION
-    + """
-import json, subprocess, sys
+# The container proves a local edit and commit, then serves the fixed read broker on stdio.
+LOCAL_COMMIT = """
+import subprocess
 def git(*args):
     return subprocess.check_output(['git','-c','user.name=Probe','-c','user.email=probe@example.invalid',*args])
 os.mkdir('checkout')
@@ -85,48 +85,65 @@ Path('example').write_text('after')
 assert Path('example').read_text()=='after'
 git('commit','-qam','edit')
 assert git('rev-parse','HEAD') != before and not git('status','--porcelain')
-for name, text in json.load(sys.stdin).items():
-    Path(name).write_text(text)
-reads=[]
-for name,start,end in [('role',0,128),('role',64,192),('protocol',0,64)]:
-    with open(name,'rb') as f:
-        f.seek(start)
-        payload=f.read(end-start)
-        assert len(payload)==end-start
-        reads.append([name,start,len(payload)])
-print(json.dumps(reads))
 """
+WORKER = Path(__file__).with_name("broker_worker.py")
+PROBE = ISOLATION + LOCAL_COMMIT + WORKER.read_text()
+PROBE_SECONDS = 30
+ROLE = ".agents/skills/pr-implementer/SKILL.md"
+PROTOCOL = ".agents/skills/pr-protocol/SKILL.md"
+# A fixed script stands in for the model. It overlaps two reads of one file, reads another once,
+# lists, searches and asks for a path outside the fixture. Only the three reads are content reads.
+SCRIPT = (
+    ("list", {}),
+    ("search", dict(pattern="--seat")),
+    ("read", dict(path=ROLE, start=0, length=128)),
+    ("read", dict(path=ROLE, start=64, length=128)),
+    ("read", dict(path="../.git/config", start=0, length=64)),
+    ("read", dict(path=PROTOCOL, start=0, length=64)),
+)
+EXPECTED = dict(
+    brokerCalls=6, refused=1, errors=0, reads=3, files=2, repeatedReads=1, returnedBytes=320, overlapBytes=64
 )
 
 
-def read_counts(reads):
+def read_counts(reads, paths=("role", "protocol")):
     """Count each returned byte beyond the first delivery at that file offset."""
-    ranges = {}
-    total = 0
-    for name, start, size in reads:
-        require(
-            name in ("role", "protocol")
-            and type(start) is int
-            and start >= 0
-            and type(size) is int
-            and 0 < size <= LIMITS["resultBytes"],
-            "invalid read",
-        )
-        ranges.setdefault(name, []).append((start, start + size))
-        total += size
-    distinct = 0
-    for spans in ranges.values():
-        end = 0
-        for left, right in sorted(spans):
-            distinct += max(0, right - max(left, end))
-            end = max(end, right)
-    return dict(
-        reads=len(reads),
-        files=len(ranges),
-        repeatedReads=len(reads) - len(ranges),
-        returnedBytes=total,
-        overlapBytes=total - distinct,
+    return read_broker.read_counts(reads, paths, LIMITS["resultBytes"])
+
+
+def broker_sample(base, env, files, docker):
+    """Drive the scripted requests through one fresh container. Return (calls, stop or None)."""
+    name = "pr-bench-probe-" + secrets.token_hex(12)
+    proc = subprocess.Popen(
+        [*base, *command(name, PROBE)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env=env,
     )
+    broker, stop = None, None
+    try:
+        broker = read_broker.Broker(proc, files, LIMITS, PROBE_SECONDS)
+        for op, args in SCRIPT:
+            broker.call(op, **args)
+        broker.end()
+        proc.stdin.close()
+        if proc.wait(timeout=10):
+            stop = read_broker.Stop("instrument", "exit")
+    except read_broker.Stop as e:
+        stop = e
+    except subprocess.TimeoutExpired:
+        stop = read_broker.Stop("limit", "seconds")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        for stream in (proc.stdin, proc.stdout):
+            if not stream.closed:
+                stream.close()
+        if docker("ps", "-aq", "--filter", "name=^/" + name + "$"):
+            docker("rm", "-f", name)
+    return (broker.calls if broker else []), stop
 
 
 def command(name, script, size="16m"):
@@ -346,15 +363,12 @@ def probe():
     socket = Path(f"/run/user/{os.getuid()}/docker.sock")
     require(socket.is_socket() and socket.stat().st_uid == os.getuid(), "local rootless socket required")
 
+    base = ["/usr/bin/docker", "--host", "unix://" + str(socket)]
+    env = {"PATH": os.defpath, "HOME": "/nonexistent"}
+
     def docker(*args, payload=None, timeout=30):
         return subprocess.run(
-            ["/usr/bin/docker", "--host", "unix://" + str(socket), *args],
-            input=payload,
-            env={"PATH": os.defpath, "HOME": "/nonexistent"},
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=True,
+            [*base, *args], input=payload, env=env, capture_output=True, text=True, timeout=timeout, check=True
         ).stdout.strip()
 
     def container(script, payload, size="16m", timeout=30):
@@ -369,13 +383,22 @@ def probe():
     info = json.loads(docker("info", "--format", "{{json .SecurityOptions}}"))
     require("name=rootless" in info, "rootless daemon required")
     skills = json.loads(git("show", "HEAD:pr-skills.json"))["skills"]
-    data = {
-        key: git("show", f"HEAD:{skills}/{skill}/SKILL.md")
-        for key, skill in (("role", "pr-implementer"), ("protocol", "pr-protocol"))
+    files = {
+        path: git("show", f"HEAD:{skills}/{skill}/SKILL.md").encode()
+        for path, skill in ((ROLE, "pr-implementer"), (PROTOCOL, "pr-protocol"))
     }
-    reads = container(PROBE, json.dumps(data))
-    require(reads == [["role", 0, 128], ["role", 64, 128], ["protocol", 0, 64]], "probe incomplete")
-    result = dict(coverage="scripted offline probe", image=IMAGE, localCommit=True, **read_counts(reads))
+    calls, stop = broker_sample(base, env, files, docker)
+    # Report only the fixed kind and reason. A stopped or unexpected session is instrumentation.
+    require(stop is None, f"broker {stop.kind} {stop.reason}" if stop else "")
+    counts = read_broker.accounting(calls, files, LIMITS["resultBytes"])
+    require(all(counts[k] == v for k, v in EXPECTED.items()) and counts["searches"] == 1, "probe incomplete")
+    result = dict(
+        coverage="scripted typed broker requests; the runner counts the bytes it received and checked",
+        image=IMAGE,
+        localCommit=True,
+        **counts,
+        calls=calls,
+    )
     # Export the pinned tracked tree as data. The container installs and runs it.
     sha = git("rev-parse", "HEAD")
     archive = subprocess.run(["git", "archive", sha], cwd=ROOT, capture_output=True, check=True, timeout=30).stdout
