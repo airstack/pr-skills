@@ -127,6 +127,7 @@ def cited_sections(skill_dir: Path) -> set[str]:
     SKILL.md and its references. The cite guard (#145): its required reads must hold each one, or the whole file."""
     heads = {m.group(2) for m in map(HEADING.match, (PROTOCOL / "SKILL.md").read_text(encoding="utf-8").splitlines())
              if m and len(m.group(1)) == 2}  # fmt: skip
+    anchors = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-"): h for h in heads}
     found: set[str] = set()
     for p in [skill_dir / "SKILL.md", *sorted((skill_dir / "references").glob("*.md"))]:
         try:
@@ -136,6 +137,9 @@ def cited_sections(skill_dir: Path) -> set[str]:
         for m in re.finditer(r'pr-protocol[^\n"]{0,40}?"([^"]+)"', text):
             if m.group(1) in heads:
                 found.add(m.group(1))
+        for path, anchor in re.findall(r"\]\(((?:\.\./)+pr-protocol/SKILL\.md)#([\w-]+)\)", text):
+            if anchor in anchors and (p.parent / path).resolve() == (skill_dir.parent / "pr-protocol/SKILL.md").resolve():
+                found.add(anchors[anchor])
     return found
 
 
