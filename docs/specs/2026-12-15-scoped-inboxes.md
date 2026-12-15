@@ -1,6 +1,6 @@
 # Scoped inboxes and fleet controls
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #189 (delivery and controls), #179 (Batch 2). Related work includes #141, #166, #167, #175 and #176.
 
