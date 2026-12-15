@@ -5,6 +5,7 @@ line is `auto:` (a migration or the update tool does it) or `manual:` (the repo 
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
 ## v0.7.2
+- auto: update the board write and receiver retirement instructions (#214, #215).
 - manual: with shadow telemetry on, after a refusal with `adapter_path_invalid` follow the new `TELEMETRY|detail|`
   line and "Shadow telemetry" in the install guide. No configuration or fleet state changes (#212).
 

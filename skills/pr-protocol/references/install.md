@@ -355,8 +355,9 @@ receive messages. Verify delivery in the new runtime after a server restart. If 
 the owner privately. Never schedule a fresh session as a restart. In the verified replacement run
 `aos_seats.py continue --seat <id> --execution <previous> --routing-verified` and reload with --seat.
 Repeat the delivery check on wakes. Settlement alone cannot prove process exit.
-For a dead receiver with no replacement, the operator first confirms it is disabled. Then run
-`aos_seats.py retire --seat <id> --execution <old> --receiver-disabled`. This preserves execution history.
+For a dead receiver with no replacement, run `aos_seats.py retire --seat <id> --execution <old> --receiver-disabled`.
+Its supervisor may retire conclusively finished child work. For any other receiver, the operator first
+confirms it is disabled (inbox.md, "Retire receivers", #214). Retirement preserves execution history.
 Give root starts a unique `--new --request <id>` and reuse that ID on retry. Set AOS_SUBAGENT_ID when the
 harness exposes a child ID. Codex markers take precedence over inherited Claude markers. Use AOS_RUNTIME
 to override detection on a mixed host.

@@ -8,6 +8,11 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Fixed
 
+- Run the plain `aos-fleet.py check`, without `--action`, before an ordinary board write. Only a pause
+  blocks it. A pause never blocks safe stop (#215).
+- A supervisor may retire a conclusively finished child row with `aos_seats.py retire` after harness proof
+  for the exact execution. A run end or settled thread alone is not proof. Other rows still need the
+  operator, in one grouped list. The T3 runtime no longer reads a dead seat as disabled (#214).
 - `aos_telemetry.py register` explains `TELEMETRY|warn|register|adapter_path_invalid`. It adds
   `TELEMETRY|detail|adapter_path_invalid|<reason>|<path>` on stderr. `<reason>` is `mode` or `owner` and
   `<path>` is the repo-relative adapter file, its directory or a sibling `*.py`. Otherwise the line is
