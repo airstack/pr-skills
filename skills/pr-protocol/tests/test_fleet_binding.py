@@ -205,6 +205,32 @@ def test_retries_reader_hook_and_operator_retirement(fleet,monkeypatch):
     fleet("whoami",rc=1,**exports)
 
 
+def test_operator_retires_an_upgrade_import_that_never_continued(fleet):
+    import aos_state
+    def imported(sid,reason="upgrade"):
+        run=dict(id="e-"+sid,ended="2026-12-13T00:00:00Z",reason=reason,model="m",effort="e",thread=None)
+        with aos_state.transaction() as d:
+            d["seats"][sid]=dict(id=sid,skill="pr-implementer",mode="role",parent=None,lane=None,scope={},
+                                 status="assigned",fleet=d["fleet"],created=run["ended"],executions=[run])
+    show=lambda sid: json.loads(fleet("show","--seat",sid))["seat"]
+    retire=lambda sid,e,**kw: fleet("retire","--seat",sid,"--execution",e,"--receiver-disabled",**kw)
+    for sid in ["old","kept","other"]:
+        imported(sid,"upgrade" if sid!="other" else "end")
+    assert "stale takeover" in retire("old","wrong",rc=1)
+    assert "ENDED|e-old" in retire("old","e-old")
+    seat=show("old")
+    assert seat["status"]=="completed" and seat["retired"]
+    assert seat["executions"]==[dict(id="e-old",ended="2026-12-13T00:00:00Z",reason="upgrade",model="m",effort="e",thread=None)]
+    retire("old","e-old",rc=1)
+    fleet("pr-implementer","--seat","old",rc=1)
+    fleet("continue","--seat","old","--execution","e-old","--routing-verified",rc=1)
+    retire("other","e-other",rc=1)
+    assert show("other")["status"]=="assigned"
+    binding(fleet,"pr-implementer","--seat","kept")
+    assert show("kept")["status"]=="active" and len(show("kept")["executions"])==2
+    retire("kept","e-kept",rc=1)
+
+
 def test_unresolved_cutover_is_not_new_history(fleet):
     import aos_state
     import board_core

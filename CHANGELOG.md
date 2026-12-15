@@ -18,6 +18,9 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Fixed
 
+- `aos_seats.py retire` closes an assigned seat whose only execution is the ended `upgrade` execution
+  from the v0.5.0 migration. Before, it refused with `stale takeover` (#232). The execution stays unchanged.
+  The seat gets a `retired` time. It still prints `ENDED|<execution>`, though that execution ended at the upgrade.
 - Linked worktrees with a separate Git directory can use the recorded primary checkout for fleet
   settings, state and the telemetry config path (#202).
 

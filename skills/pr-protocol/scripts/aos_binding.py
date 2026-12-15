@@ -55,6 +55,14 @@ def active(seat):
     return runs[-1] if runs and not runs[-1].get("ended") else None
 
 
+def imported(seat):
+    """The ended upgrade run of an assigned seat that never continued (#232); else None."""
+    runs = seat["executions"]
+    if seat["status"] == "assigned" and len(runs) == 1 and runs[0].get("ended") and runs[0].get("reason") == "upgrade":
+        return runs[0]
+    return None
+
+
 def check_receiver(rt):
     """Reject a competing live receiver (#166). Without a session ID, only the private delivery check can verify routing."""
     if rt["thread"] and rt["session"] and not rt["subagent"]:
@@ -379,6 +387,13 @@ def cli(argv):
                 if a.seat != seat["id"]:
                     raise Refused("wrong seat")
                 seat["status"] = "completed"
+            elif a.cmd == "retire" and (seat := d["seats"].get(a.seat)) and (e := imported(seat)):
+                if e["id"] != a.execution:
+                    raise Refused("stale takeover")
+                # An upgrade import that never continued (#232): keep its run as imported.
+                seat.update(status="completed", retired=state.now())
+                print("ENDED|" + e["id"])
+                return 0
             else:
                 seat = d["seats"].get(a.seat)
                 if not seat or not (e := active(seat)) or e["id"] != a.execution:
