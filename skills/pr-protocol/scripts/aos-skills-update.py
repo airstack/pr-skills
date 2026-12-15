@@ -8,6 +8,9 @@
     aos-skills-update.py render [--file F]   re-render the doc tokens after a change to an AOS_DOC_* key; with
                                              --file, print the upstream file F rendered with this repo's values
     aos-skills-update.py unrender F          print the installed file F with its doc tokens put back, for an upstream PR
+    aos-skills-update.py adapter [--repair]   diagnose group or other write access on the fleet adapter directory
+                                             and its *.py files; --repair removes only those bits after it
+                                             verifies every path against the locked release (#220)
     aos-skills-update.py bootstrap [TAG]     retired here. Use the v0.4.0 tagged bootstrap
     aos-skills-update.py preview [TAG]       the built-in preview step of run: the merge, but it writes nothing
     aos-skills-update.py merge [TAG]         the built-in update step of run: render, merge, write the lock
@@ -58,19 +61,27 @@ Output, one fact per line: UPDATED|, REMOVED|, LOCAL|, CONFLICT|, PATCH|, BEHIND
   UNRENDER|refused|<file>:<line>|upstream line changed     unrender (stderr): edit that line by hand
   UNRENDER|refused|<file>:<line>|conflict markers: ...     unrender (stderr): the file is refused; prints nothing
   BEHIND|tag=<locked> newest=<tag>                         check: a newer tag exists; it does not fail check
+  ADAPTER|mode|<path>|<octal mode>                         adapter: group or others can write the path
+  ADAPTER|refused|<reason>|<path>                          adapter: unsafe to repair; reason is link, hardlink,
+                                                           owner, type, unexpected, changed, missing, release or
+                                                           no-adapter; found before a repair, it changes nothing
+  ADAPTER|repaired|<path>|<old mode>|<new mode>            adapter --repair: the mode before and after
+  DONE|adapter state=<ok|unsafe|refused|repaired> paths=<n>
 Exit: 0 done; 1 a stop: a conflict, a refused token value, an unprepared transition, a missing ref, an unrendered or
-stale token or conflict markers (check), a refused line (unrender), under strict mode an edit or added file with no
-patch line, or a step of run that exited 1; 2 an error (a broken read), or a step that exited with any
+stale token or conflict markers (check), a refused line (unrender), an unsafe or refused adapter set (adapter),
+under strict mode an edit or added file with no patch line, or a step of run that exited 1; 2 an error (a broken read), or a step that exited with any
 other code.
 """
 
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import os
 import re
 import json
+import stat
 import subprocess
 import sys
 import tempfile
@@ -841,6 +852,145 @@ def register_telemetry(root: Path) -> None:
         print("TELEMETRY|warn|register|failed", file=sys.stderr)
 
 
+ADAPTER = SCRIPTS_REL + "/pr-telemetry-fleet.py"
+OPEN_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+OPEN_FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0)
+WRITABLE = stat.S_IWGRP | stat.S_IWOTH
+REASON = {errno.ENOENT: "missing", errno.ELOOP: "link", errno.ENOTDIR: "type"}
+
+
+@dataclass
+class Target:
+    rel: str
+    fd: int
+    st: os.stat_result
+
+
+def adapter_targets(root: Path, lk: Lock, up: Upstream, problems: list[str]) -> list[Target]:
+    """Open the fleet adapter directory and its direct `*.py` files without following a link (#220).
+
+    The set pr-telemetry checks must match the locked release: the lock names the tag commit and its blobs, and each
+    file is read through the descriptor a repair would change. Every refusal goes to `problems`."""
+    if up.commit(lk.tag) != lk.commit:
+        raise Fail(f"tag-moved|tag={lk.tag} lock={lk.commit} upstream={up.commit(lk.tag)}")
+    release = {p: b for p, (_, b) in up.tree(lk.tag, lk.commit).items() if p.rpartition("/")[0] == SCRIPTS_REL}
+    locked = {p: b for p, b in lk.files.items() if p.rpartition("/")[0] == SCRIPTS_REL}
+    want = {p: b for p, b in locked.items() if p.endswith(".py")}
+    if ADAPTER not in want:
+        problems.append(f"ADAPTER|refused|no-adapter|{ADAPTER}")
+    if release != locked:
+        problems.append(f"ADAPTER|refused|release|{SCRIPTS_REL}")
+    targets: list[Target] = []
+    fd = os.open(root, OPEN_DIR)
+    try:
+        rel = ""
+        for part in SCRIPTS_REL.split("/"):  # each ancestor below the root, then the directory itself
+            rel = f"{rel}/{part}" if rel else part
+            try:
+                link = stat.S_ISLNK(os.stat(part, dir_fd=fd, follow_symlinks=False).st_mode)
+                nfd = -1 if link else os.open(part, OPEN_DIR, dir_fd=fd)
+            except OSError as e:
+                if e.errno not in REASON:
+                    raise
+                problems.append(f"ADAPTER|refused|{REASON[e.errno]}|{rel}")
+                return targets
+            if link:
+                problems.append(f"ADAPTER|refused|link|{rel}")
+                return targets
+            os.close(fd)
+            fd = nfd
+        st = os.fstat(fd)
+        targets.append(Target(SCRIPTS_REL, fd, st))
+        fd = -1
+        dfd = targets[0].fd
+        names = sorted(n for n in os.listdir(dfd) if n.endswith(".py"))
+        for name in names:
+            rel = f"{SCRIPTS_REL}/{name}"
+            if not name.isprintable() or "|" in name:
+                problems.append(f"ADAPTER|refused|unexpected|{SCRIPTS_REL}/?")
+                continue
+            info = os.stat(name, dir_fd=dfd, follow_symlinks=False)
+            if stat.S_ISLNK(info.st_mode):
+                problems.append(f"ADAPTER|refused|link|{rel}")
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                problems.append(f"ADAPTER|refused|type|{rel}")
+                continue
+            if rel not in want:
+                problems.append(f"ADAPTER|refused|unexpected|{rel}")
+                continue
+            ffd = os.open(name, OPEN_FILE, dir_fd=dfd)
+            fst = os.fstat(ffd)
+            targets.append(Target(rel, ffd, fst))
+            if not stat.S_ISREG(fst.st_mode) or (fst.st_dev, fst.st_ino) != (info.st_dev, info.st_ino):
+                problems.append(f"ADAPTER|refused|type|{rel}")
+            elif fst.st_nlink != 1:
+                problems.append(f"ADAPTER|refused|hardlink|{rel}")
+            elif digest(ffd) != want[rel]:
+                problems.append(f"ADAPTER|refused|changed|{rel}")
+        problems += [f"ADAPTER|refused|missing|{p}" for p in sorted(set(want) - {f"{SCRIPTS_REL}/{n}" for n in names})]
+        for t in targets:
+            if t.st.st_uid != os.getuid():
+                problems.append(f"ADAPTER|refused|owner|{t.rel}")
+        return targets
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def digest(fd: int) -> str:
+    os.lseek(fd, 0, os.SEEK_SET)
+    chunks = []
+    while chunk := os.read(fd, 1 << 20):
+        chunks.append(chunk)
+    return blob_id(b"".join(chunks))
+
+
+def adapter(root: Path, upstream: str, lock_path: Path, up: Upstream, repair: bool) -> int:
+    """Diagnose, or with `repair` fix, group and other write access on the fleet adapter set (#220).
+
+    The diagnosis changes nothing. A repair first validates every path, then removes only group and other write
+    bits through the validated descriptors. It never changes ownership, executability or file contents."""
+    lk = Lock.read(lock_path)
+    if lk is None:
+        raise Fail(f"no-lock|path={lock_path} fix=install the skills (install.md, Install the skills)")
+    if lk.upstream != upstream:
+        raise Fail(f"upstream-changed|lock={lk.upstream} env={upstream}")
+    up.fetch()
+    problems: list[str] = []
+    targets = []
+    try:
+        targets = adapter_targets(root, lk, up, problems)
+        loose = [t for t in targets if t.st.st_mode & WRITABLE]
+        for line in problems:
+            out(line)
+        for t in loose:
+            out(f"ADAPTER|mode|{t.rel}|{stat.S_IMODE(t.st.st_mode):o}")
+        if problems:
+            out(f"DONE|adapter state=refused paths={len(targets)}")
+            return 1
+        if not repair:
+            out(f"DONE|adapter state={'unsafe' if loose else 'ok'} paths={len(targets)}")
+            return 1 if loose else 0
+        for t in loose:
+            old = stat.S_IMODE(t.st.st_mode)
+            os.fchmod(t.fd, old & ~WRITABLE)
+            now = os.fstat(t.fd)
+            out(f"ADAPTER|repaired|{t.rel}|{old:o}|{stat.S_IMODE(now.st_mode):o}")
+        # A writer could have changed a file between the read and the repair: read it again.
+        changed = [t.rel for t in targets[1:] if digest(t.fd) != lk.files[t.rel]]
+        for rel in changed:
+            out(f"ADAPTER|refused|changed|{rel}")
+        state = "refused" if changed else "repaired" if loose else "ok"
+        out(f"DONE|adapter state={state} paths={len(targets)}")
+        return 1 if changed else 0
+    except OSError as e:
+        raise Fail(f"adapter|err={e.strerror} path={e.filename or ''}") from e
+    finally:
+        for t in targets:
+            os.close(t.fd)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="aos-skills-update.py", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
@@ -857,6 +1007,9 @@ def main(argv: list[str] | None = None) -> int:
         "--file", metavar="F", help="print the upstream file F rendered with this repo's values; write nothing"
     )
     sub.add_parser("unrender", help="print FILE with its doc tokens put back; write nothing").add_argument("file")
+    sub.add_parser("adapter", help="diagnose fleet adapter write access; write nothing").add_argument(
+        "--repair", action="store_true", help="remove group and other write access after validation"
+    )
     a = ap.parse_args(argv)
     try:
         tag = getattr(a, "tag", None)
@@ -889,6 +1042,8 @@ def main(argv: list[str] | None = None) -> int:
             return render_tree(root, lock_path, up, cfg)
         if a.cmd == "unrender":
             return unrender_file(root, lock_path, up, a.file)
+        if a.cmd == "adapter":
+            return adapter(root, upstream, lock_path, up, a.repair)
         if Lock.read(lock_path) is None and (root / OLD_LOCK).is_file():
             raise Fail(f"old-layout|path={OLD_LOCK} fix=run aos-skills-update.py bootstrap from the v0.4.0 tag")
         if a.cmd == "merge":
