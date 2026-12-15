@@ -3,6 +3,17 @@
 Contents: The state file · The watch · The dead-man's switch · Rotation · Launch templates · Dead
 seats · Designs · Security review.
 
+## Model setup
+
+On a clean setup check, skip setup. Keep notes advisory. On a setup stop, block affected dispatch.
+For a complex warning, delegate one read-only diagnosis. Request affected roles, checks, gaps and the owner decision only.
+Without a reader, use `aos-setup.py check` and `aos-models.py explain <role>` for affected roles only.
+Keep catalogs and setup pages out of handoffs. Only the owner runs `pr-setup` or `pr-setup-machine`
+in a separate session, including discovery, approvals, tests and changes. Recheck before dispatch.
+
+Directors have no lane. Use one dispatch unless the owner explicitly authorizes fleet scope
+([Deviations](../../pr-protocol/references/models.md#deviations)).
+
 ## The state file
 
 `director.md`, in the directory `aos-workspace.sh fleet` prints. Rewrite the State block on every wake; only
@@ -55,9 +66,15 @@ AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL=pr-director $S/board.py
 
 ## Resume lanes
 
-Check `aos-message.py list --fleet` and legacy `paused: yes`. On current owner resume only,
-verify routing, reconcile the legacy flag to `paused: no` and lift the current fleet pause with
-`aos-fleet.py resume --fleet --id ID --owner-confirmed`. Check again. Preserve narrower stops.
+Run `aos-fleet.py paused --sources` as the bound director. Stop on error.
+Only on a current explicit owner resume, verify routing and handle both fields:
+
+- `legacy=yes`: change only the State flag in `director.md` to `paused: no`.
+- `fleet=ID`: run `aos-fleet.py resume --fleet --id ID --owner-confirmed`.
+  For `fleet=-`, skip this command. Never create a pause to get an ID.
+
+On refusal or a new pause, stop and reconcile. Never reuse approval for a replacement.
+Recheck with `aos-fleet.py check` before dispatch or arming monitors. Preserve narrower stops.
 Run `aos_seats.py inventory` before broad wakes. Follow [Reconcile receivers](../../pr-protocol/references/inbox.md#reconcile-receivers). Verify each continuing receiver and its original seat. Leave stood-down lanes parked.
 When you stand a lane down, record it with `aos-fleet.py pause --lane LANE "Stood down"`, so inventory shows
 `paused=ID`. Keep an existing lane pause on resume. A second pause on the same lane is refused.
