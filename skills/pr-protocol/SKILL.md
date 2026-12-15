@@ -89,7 +89,8 @@ Without a role skill, name the first policy doc on line one ({{AOS_DOC_TESTING}}
   and every board call. Read-only lookup without a seat requires a unique binding. Never copy a parent's exports.
 - Before every dispatch, including readers, run `aos_seats.py assign <skill> --parent <seat> --request <unique-id>
   --model <picked-model> --effort <effort>`. Reuse the request ID only to retry that dispatch. Give board
-  coordinators `--lane <lane> --board <number>`. Add `--pr <number>` for adopters. Children inherit the lane.
+  coordinators `--lane <lane> --board <number>`. Children inherit the lane.
+  Give PR seats (including adopters) `--pr N` and repeat `--issue I` for all links. Track new targets before work.
   Pass the ASSIGNED ID to the child as `--seat <id>`. For a council or security slice use pr-review-subagent.
 - Add later work with `aos_seats.py track --issue <n> --pr <p>`. Read history privately with
   `aos_seats.py show --execution <id>`. After the final report run `aos_seats.py end --seat <id>` when retiring.

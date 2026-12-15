@@ -141,7 +141,8 @@ def render(result):
     if "event" in result:
         print(f"{result['event']}|{result['id']}")
         for seat in result["wake"]:
-            print(f"WAKE|{seat['seat']}|{seat['execution'] or '-'}")
+            receipts = "|status=" + ",".join(map(str, seat["receipts"])) if seat.get("receipts") else ""
+            print(f"WAKE|{seat['seat']}|{seat['execution'] or '-'}{receipts}")
     for m in result.get("items", []):
         kind = m["op"].upper() if m["op"] in aos_inbox.REMOVED else m["scope"].upper()
         print(

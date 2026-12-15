@@ -119,16 +119,22 @@ def assign(data, skill, parent, request, **scope):
             if scope.get("lane") and scope["lane"] != actor["lane"]:
                 raise Refused("lane mismatch")
             scope["lane"] = actor["lane"]
-    if parent:
         import aos_mail_store as mail
+
+        if skill in ("pr-implementer", "pr-merger", "pr-review-owner") and not scope.get("pr"):
+            raise Refused("PR assignment requires --pr")
+        supervision = skill == "pr-coordinator" and not (scope.get("pr") or scope.get("issue"))
+        issues = [scope["issue"], *scope.get("additionalIssues", [])] if scope.get("issue") else []
+        if any(n <= 0 for n in issues):
+            raise Refused("invalid work scope")
 
         check_legacy_pause(actor)
         mail.check_locked(
             data,
             actor,
             pr=scope.get("pr"),
-            issues=[scope["issue"]] if scope.get("issue") else (),
-            monitor=not (scope.get("pr") or scope.get("issue")),
+            issues=issues,
+            monitor=supervision,
             lane=scope.get("lane"),
         )
     for name in ("model", "effort"):
@@ -140,7 +146,7 @@ def assign(data, skill, parent, request, **scope):
     if lane and (lane == "all" or not re.fullmatch("[a-z0-9-]+", lane)):
         raise Refused("invalid lane")
     if skill == "pr-coordinator":
-        if (scope.get("pr") and not lane) or (scope.get("issue") and lane):
+        if (scope.get("pr") and not lane) or (scope.get("issue") and lane and not scope.get("pr")):
             raise Refused("ambiguous coordinator scope")
         if lane and not scope.get("board"):
             raise Refused("lane requires a board")
@@ -155,22 +161,25 @@ def assign(data, skill, parent, request, **scope):
             raise Refused("request ID reused with different assignment")
         child = data["seats"][old["id"]]
         if parent:
-            mail.check_locked(data, child, monitor=not (scope.get("issue") or scope.get("pr")))
+            mail.check_locked(data, child, monitor=supervision)
         return child
     sid = state.key("s")
     seat = dict(
         **args, id=sid, fleet=data["fleet"], lane=lane, mode=mode, status="assigned", created=state.now(), executions=[]
     )
+    if parent:
+        track(seat, issues, [])
     data["seats"][sid] = seat
     if request:
         data["requests"][request] = dict(args=args, id=sid)
     return seat
 
 
-def options(p):
+def options(p, *, multiple_issues=False):
     for name in ("lane", "model", "effort"):
         p.add_argument("--" + name)
-    for name in ("board", "issue", "pr"):
+    p.add_argument("--issue", type=int, action="append" if multiple_issues else "store")
+    for name in ("board", "pr"):
         p.add_argument("--" + name, type=int)
 
 
@@ -261,7 +270,7 @@ def cli(argv):
     child.add_argument("skill")
     child.add_argument("--parent", required=True)
     child.add_argument("--request", required=True)
-    options(child)
+    options(child, multiple_issues=True)
     add = commands.add_parser("track")
     add.add_argument("--issue", type=int, action="append", default=[])
     add.add_argument("--pr", type=int, action="append", default=[])
@@ -311,8 +320,13 @@ def cli(argv):
             track(seat, a.issue, a.pr)
         print("TRACKED|" + seat["id"])
     elif a.cmd == "assign":
+        work = scope(a)
+        if a.issue:
+            work["issue"] = a.issue[0]
+            if len(a.issue) > 1:
+                work["additionalIssues"] = a.issue[1:]
         with state.transaction() as d:
-            seat = assign(d, a.skill, a.parent, a.request, **scope(a))
+            seat = assign(d, a.skill, a.parent, a.request, **work)
         print("ASSIGNED|" + seat["id"])
     elif a.cmd == "whoami":
         check_receiver(runtime(os.environ))

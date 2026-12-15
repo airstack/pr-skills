@@ -5,6 +5,7 @@ line is `auto:` (a migration or the update tool does it) or `manual:` (the repo 
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
 ## v0.7.0
+- manual: include `--pr` on PR assignments and repeat `--issue` for all known linked issues (#189).
 - manual: stop writers, update all participating checkouts together and rebrief seats. Check old queues,
   legacy pauses, receivers and open holds. Try one lane first. Old clients ignore protected controls (#189).
 - auto: first publication creates private inbox.sqlite3 beside fleet.json. No conversion of old mail (#189).

@@ -40,11 +40,12 @@ the same selector and key and the current ID. On conflict inspect the new ID. Ne
 blindly. Use `clear ID` to withdraw it. An unkeyed event goes only to existing active or
 assigned seats. Use `cancel ID` to withdraw one. Limit text to 16 KiB per message.
 
-For each WAKE verify the current execution and receiver privately. Send only “Read
+For each WAKE verify the current execution and receiver privately. For ordinary wakes send only “Read
 aos-message.py inbox” via the runtime. Notify urgent stops immediately. A dash or ambiguous
 route means leave pending. Recover outstanding targets from `status ID` (pending or read on a
-current item). Requested receipts return a wake to the sender on first ack. No other ack
-needs a turn. A hook hint may be stale or absent. It grants nothing. Never rely on it for delivery.
+current item). On `WAKE|seat|execution|status=42,43` tell that sender to read
+`aos-message.py status ID` for each listed ID instead. Only the first requested ack wakes them.
+A hook hint may be stale or absent. It grants nothing. Never rely on it for delivery.
 
 Observation with `inbox --seat ID`, list or status leaves receipts unchanged. A continuation
 keeps pending events and rereads standing instructions. Compaction keeps the execution.

@@ -236,7 +236,7 @@ class Inbox:
 
     def ack(self, ids):
         rows = [self.find(mid, True) for mid in dict.fromkeys(ids)]
-        replies = set()
+        replies = {}
         for row in rows:
             mid = row["id"]
             expect(self.recipient(row, self.actor), "not addressed to seat")
@@ -251,9 +251,12 @@ class Inbox:
                 if not persistent(row):
                     self.db.execute("UPDATE audience SET pending=0 WHERE id=? AND seat=?", (mid, self.sid))
                 if row["notify"]:
-                    replies.add(row["sender"])
+                    replies.setdefault(row["sender"], []).append(mid)
                 self.refresh.add(self.sid)
-        return self.result(",".join(str(r["id"]) for r in rows), "ACK", replies)
+        result = self.result(",".join(str(r["id"]) for r in rows), "ACK", replies)
+        for target in result["wake"]:
+            target["receipts"] = replies[target["seat"]]
+        return result
 
     def summary(self, mid):
         row = self.find(mid)
@@ -286,12 +289,14 @@ class Inbox:
             expect(self.admin(pair) or pair in membership(self.actor), "outside scope")
         items = []
         if self.db:
-            for row in self.db.execute("SELECT * FROM live WHERE id>? ORDER BY id", (after,)):
-                if (
-                    not persistent(row)
-                    and not self.db.execute("SELECT 1 FROM audience WHERE id=? AND pending=1", (row["id"],)).fetchone()
-                ):
-                    continue
+            for row in self.db.execute(
+                """
+                SELECT * FROM live WHERE id IN (
+                    SELECT id FROM current WHERE persistent=1 AND id>?
+                    UNION ALL SELECT id FROM audience WHERE pending=1 AND id>?
+                ) ORDER BY id""",
+                (after, after),
+            ):
                 if (pair is None or pair == scope(row)) and self.visible(row):
                     if len(items) == LIMIT:
                         return dict(items=items, more=items[-1]["id"])

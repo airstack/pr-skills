@@ -19,6 +19,7 @@ CREATE TABLE message(
 CREATE TABLE current(id INTEGER PRIMARY KEY REFERENCES message(id), persistent INTEGER NOT NULL);
 CREATE INDEX by_type ON current(persistent,id);
 CREATE TABLE audience(id INTEGER REFERENCES message(id), seat TEXT, pending INTEGER DEFAULT 1, PRIMARY KEY(id,seat));
+CREATE INDEX pending_events ON audience(id) WHERE pending=1;
 CREATE INDEX outstanding ON audience(seat,pending,id);
 CREATE TABLE receipt(id INTEGER REFERENCES message(id), seat TEXT, execution TEXT,
  seen TEXT NOT NULL, ack TEXT, PRIMARY KEY(id,seat,execution));
@@ -114,6 +115,7 @@ def check_locked(data, seat, actions=(), *, pr=None, issues=(), monitor=False, l
         relevant.update(("issue", str(n)) for n in (issues or targets(seat, "issue")))
         if assigned := seat.get("scope", {}).get("issue"):
             relevant.add(("issue", str(assigned)))
+            relevant.update(("issue", str(n)) for n in seat["scope"].get("additionalIssues", []))
     with database(data) as db:
         if db is None:
             return
@@ -151,12 +153,19 @@ def check_write(pr, update):
                 timeout=30,
                 check=True,
             )
-            refs = json.loads(view.stdout)["closingIssuesReferences"]
+            info = json.loads(view.stdout)
+            refs = info["closingIssuesReferences"]
             if not isinstance(refs, list) or len(refs) >= 100:
                 raise ValueError("missing or potentially truncated closing links")
             issues = [r["number"] for r in refs]
             if any(type(n) is not int or n <= 0 for n in issues):
                 raise ValueError("invalid closing link")
+            # Retargeting can drop only some closing links. Include unresolved
+            # declarations before any write, without re-saving the body here.
+            body = re.sub(r"`[^`\n]*`", "", info["body"])
+            issues.extend(
+                int(n) for n in re.findall(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):? *#([0-9]+)", body, re.I)
+            )
         except (KeyError, TypeError, subprocess.SubprocessError) as exc:
             raise ValueError("cannot verify closing links") from exc
     else:
@@ -165,4 +174,6 @@ def check_write(pr, update):
         if not match and not report.startswith("SKIP base="):
             raise ValueError("missing verified closing links")
         issues = list(map(int, match[1].split())) if match else []
+        if len(issues) >= 100 or any(n <= 0 for n in issues):
+            raise ValueError("invalid or potentially truncated closing links")
     check(("commit", "push") if update else ("merge",), pr=pr, issues=issues)

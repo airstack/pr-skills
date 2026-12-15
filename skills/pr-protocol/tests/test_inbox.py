@@ -151,7 +151,8 @@ def test_land(fleet, tmp_path, land, action):
         assert run(links=[[42], [41]]) == 1
     else:
         assert run() == 0
-        assert run(links=[[42], [41]], update=[{"rc": 1, "out": "network"}]) == 1
+        assert run(body="Closes #41 and fixes #42", links=[[42]]) == 0
+        assert run(body="", links=[[42], [41]], update=[{"rc": 1, "out": "network"}]) == 1
 
 
 def test_commit(fleet, tmp_path):
@@ -272,3 +273,45 @@ def test_ack_races_replace(fleet):
     assert "pending=1" in f("c", "status", 2)
     assert "current" in f("i", "inbox")
     f("i", "ack", 1, rc=1)
+
+
+def test_dispatch_work_targets(fleet):
+    f = fleet
+
+    def assign(role, *args, rc=0):
+        return f("c", "assign", role, "--parent", "c", "--request", "child", *args, script="aos_seats.py", rc=rc)
+
+    assign("pr-implementer", rc=1)
+    f("c", "pause", "--issue", 9, "stop")
+    assign("pr-review-subagent", rc=1)
+    work = ["--pr", 7, "--issue", 7, "--issue", 9]
+    assign("pr-implementer", *work, rc=1)
+    f("c", "resume", "--issue", 9, "--id", 1)
+    child = assign("pr-implementer", *work).strip().split("|")[1]
+    f("c", "hold", "--issue", 9, "--action", "push", "stop")
+    assert "ISSUE|3" in f("c", "inbox", "--seat", child)
+    f("c", "pause", "--seat", child, "stop")
+    assign("pr-implementer", *work, rc=1)
+
+
+def test_receipts_route_only_requested_ids(fleet):
+    f = fleet
+    for sender in ["c", "d", "c"]:
+        f(sender, "send", "--seat", "i", "--notify-ack", "question")
+    f("c", "send", "--seat", "i", "ordinary")
+    f("i", "inbox")
+    out = f("i", "ack", 1, 2, 3, 4)
+    assert f"WAKE|c|{f.actors['c']['AOS_EXECUTION']}|status=1,3\n" in out
+    assert f"WAKE|d|{f.actors['d']['AOS_EXECUTION']}|status=2\n" in out
+    assert "acknowledged=1" in f("c", "status", 1)
+    assert "acknowledged=1" in f("d", "status", 2)
+    assert not f("d", "list", "--tree")
+    assert "WAKE" not in f("i", "ack", 1, 2, 3, 4)
+
+
+def test_truncated_final_links(fleet, land, tmp_path):
+    p, out, calls, _ = land(
+        guard_env=dict(**fleet.actors["d"], GH_REPO="example/example"), cwd=tmp_path, links=[[42], list(range(1, 101))]
+    )
+    assert p.returncode == 2 and "truncated" in out, out
+    assert not any("pr merge " in line for line in calls)
