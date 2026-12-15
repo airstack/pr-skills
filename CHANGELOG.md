@@ -4,7 +4,7 @@ What each tag changes, for the agent that updates a target repo. One section per
 `aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
 what the repo must do. The release page of a tag is its section here (docs/DEVELOPMENT.md, "Release").
 
-## v0.7.2 — unreleased
+## v0.7.2 — 2026-12-15
 
 ### Fixed
 
