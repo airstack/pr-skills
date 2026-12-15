@@ -109,9 +109,9 @@ Start with the upstream [writing-skills](../.agents/skills/writing-skills/SKILL.
 
 Use short sentences and one idea per sentence, close to ASD-STE100. Never cite PRs or issues in
 skills or references. Put the history in commits and PR descriptions. Use placeholders for work identifiers.
-Resolve paths from the skill directory. Check `test_skill_paths.py`.
+Resolve scripts from the skill directory and Markdown links from the file that contains them. Check `test_skill_paths.py`.
 
-Follow the [doc token rules](../CONTRIBUTING.md#cite-a-repo-doc-with-a-token) (#87). A skill cites
+Follow the [doc token rules](../CONTRIBUTING.md#cite-a-repo-doc-with-a-token). A skill cites
 a consumer document with a standalone token such as {{AOS_DOC_TESTING}}, "Which command".
 Use tokens only in Markdown, never in backticks, never in a code block with a language (shell,
 Python, JSON…); a plain fence that holds a prose template may hold tokens. Scripts use `aos_env.doc`

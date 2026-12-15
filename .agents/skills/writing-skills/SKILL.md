@@ -21,6 +21,7 @@ to skill prose. Keep exact technical terms.
 
 - Address the reader directly. Use active verbs. Name the actor when another seat acts.
 - Put the condition first. Give one instruction per sentence unless actions must occur together.
+  Keep all actions under their condition. Repeat the condition or use “Otherwise” when you split a branch.
   Aim for 20 words or fewer per procedural sentence.
 - Use one name per role, action or state. Keep user requests distinct from seat assignments.
 - Use numbered steps for a sequence, bullets for independent rules and a table for alternative paths.
@@ -33,7 +34,7 @@ to skill prose. Keep exact technical terms.
 
 **Example**
 
-> If the seat check fails, alert the operator. Stop before dispatch.
+> If the seat check fails, alert the operator and stop before dispatch.
 
 ## Paths and scripts
 

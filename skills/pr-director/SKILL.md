@@ -10,7 +10,7 @@ description: >
 ## Start
 
 For progress, handoff or readiness questions, use [pr-assistant](../pr-assistant/SKILL.md) before any seat action.
-Continue only for explicit T3 fleet instructions or verified director wakes.
+Continue only for explicit fleet instructions or verified director wakes.
 
 **Announce at start:** "I'm using the pr-director skill."
 
@@ -75,7 +75,7 @@ On resume, follow [Resume supervision](../pr-protocol/references/scheduling.md#r
 
 - **After a compaction, run Resume before you act.** A compaction summary signals **Resume**.
   So does a matching `thread:` without visible Setup or Resume output.
-  The session ID survives compaction. Reuse this text. Reload only for a new session.
+  A session ID survives compaction and cannot detect it. Reuse this text. Reload only for a new session.
   For direct work only, run direct resume and wake above, then stop.
 - A child notice that needs no decision (a compaction, an empty result, a status already in the sweep):
   end the turn with no tool call.
@@ -103,8 +103,8 @@ Use a stable hash of approved instructions and scope. Process `REFERRAL|accepted
 
 ## Setup
 
-1. Run `board.py show --plan`. If a live director has another `thread=`, tell the owner which thread. Stop.
-   Disable all `Board tick` tasks on your thread ([The dead-man's switch](references/seats.md#the-dead-mans-switch), step 1).
+1. Run `board.py show --plan`. If a live director has another `thread=`, tell the owner which thread and stop.
+   Otherwise, disable all `Board tick` tasks on your thread ([The dead-man's switch](references/seats.md#the-dead-mans-switch), step 1).
 2. Run `aos-fleet.py check` before replacing state. If paused, use Resume.
    Set `settled-seen:` to today's start, `owner-seen:` to the first owner message position
    and `project:` to this thread's `projectId`.
@@ -182,9 +182,9 @@ Treat owner comments as rulings only when the owner says so.
      Queue each group once. Do not label individual follow-ups `ready`.
    - Keep higher-priority issues out of lighter batches unless files overlap ([The PR plan](../pr-protocol/SKILL.md#the-pr-plan)).
    - At or above the size target or large-wave limit, create a batch issue. Label only that issue.
-5. Keep two or three items per lane. Run `gh issue edit <n> --add-label ready --add-label lane:<x>`.
+5. **For lanes only.** Keep two or three items per lane. Run `gh issue edit <n> --add-label ready --add-label lane:<x>`.
    On moves, add `--remove-label lane:<old>`.
-6. Order by priority, then issue number. Use a `directive` for exceptions. Wake the assigned coordinator after labeling.
+6. Each lane takes items by priority, then issue number. Use a `directive` for exceptions. After labeling a lane, wake its coordinator.
 7. At daily rotation ([Wake](references/wake.md#the-loop), step 2), ask a `summary` reader for open issues by area (`OPEN|<count>`).
    Preserve issues claimed by coordinators or named by open PRs. Close moot issues with the command that proves it.
    Supersede small issues to stay below the policy target. When all children close, close the parent.
