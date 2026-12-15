@@ -72,7 +72,8 @@ new seat. Never transfer grants. Check shared restrictions and reapply any neede
 ## Retire receivers (#214)
 
 A supervisor may retire a child row in its inventory without the operator only when
-the child's work has conclusively finished. Prove each point from the harness, for
+the child's work has conclusively finished. Disable your dispatch to it first. Cancel
+your queued wakes and stop monitors that wake it. Then verify these points for
 the exact seat and the execution that `inventory --seat ID` prints now:
 
 1. The harness record belongs to that execution, and the row shows `route=unique`.
@@ -80,9 +81,8 @@ the exact seat and the execution that `inventory --seat ID` prints now:
 3. No handoff, continuation or replacement exists for the seat.
 
 A run end or a settled thread alone is not proof. A later send can start a new task.
-PR state, `work=no-open-pr` and age never prove an end. Before you retire, disable
-your own dispatch to it: cancel your queued wakes and stop monitors that wake it. Then run
-`aos_seats.py retire --seat ID --execution ID --receiver-disabled`. On 1 the execution is
+PR state, `work=no-open-pr` and age never prove an end. With the harness evidence, run
+`aos_seats.py retire --seat SEAT --execution EXECUTION --receiver-disabled`. On 1 the execution is
 stale: reread the row and prove it again. On 2 stop and report the broken instrument.
 
 Every other row needs the operator: `route=ambiguous` or `missing`, a receiver that may
@@ -116,7 +116,7 @@ handoff, recovery and safe stop remain available during a pause. Use `aos-messag
 for private reads. The dispatch poll `board.py inbox` stops on pause (#194). A write already in flight
 can finish. Recheck after waits. Raw commands depend on you running the check.
 
-Before an ordinary board write, such as a directive or a lane report, run the plain check
+Before an ordinary board write, such as a directive or a lane report, run `aos-fleet.py check`
 without `--action` (#215). Give the PR and issues the post names, or omit them for all
 tracked work. Holds name only commit, push, ready or merge, so only a pause blocks the post.
 On 1 do not post. On 2 do not post and report the broken instrument. A pause never blocks
