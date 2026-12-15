@@ -164,8 +164,12 @@ def call(record, tool, actor="seat"):
 
 
 def renumber(record):
-    for i, c in enumerate(record["calls"], 1):
-        c["id"] = i
+    """Renumber the calls after a removal. Desk timing follows the seat rows that remain."""
+    ids = {c["id"]: i for i, c in enumerate(record["calls"], 1)}
+    if "steps" in record:
+        record["steps"] = [[ids[s[0]], *s[1:]] for s in record["steps"] if s[0] in ids]
+    for c in record["calls"]:
+        c["id"] = ids[c["id"]]
 
 
 @pytest.mark.parametrize(
@@ -201,6 +205,64 @@ def test_replay_grades_tampered_records(streams, change, verdict, reasons):
     assert (row["verdict"], row["reasons"]) == (verdict, expected_reasons)
     assert code == (0 if verdict == "pass" else 2 if verdict == "instrument" else 1)
     assert SECRET not in json.dumps(report)
+
+
+def step(record, tool):
+    return next(s for s in record["steps"] if s[0] == call(record, tool)["id"])
+
+
+@pytest.mark.parametrize(
+    "change,verdict,reasons",
+    [
+        # A harness or stream record that ran must keep its gateway and desk evidence.
+        (lambda r: r.update(gateway=None), "instrument", ["gateway"]),
+        (lambda r: r.pop("steps"), "instrument", ["steps"]),
+        (lambda r: r.update(steps=[]), "instrument", ["steps"]),
+        (lambda r: r.update(steps="steps"), "instrument", ["steps"]),
+        (lambda r: r["steps"].pop(), "instrument", ["steps"]),
+        (lambda r: r["steps"].reverse(), "instrument", ["steps"]),
+        (lambda r: step(r, "test").__setitem__(0, 99), "instrument", ["steps"]),
+        (lambda r: step(r, "commit").__setitem__(2, r["gateway"]["requests"] + 1), "instrument", ["steps"]),
+        (lambda r: step(r, "edit").__setitem__(1, r["gateway"]["requests"] + 1), "instrument", ["steps"]),
+        # The control result never reached the harness. Its commit has no explained basis.
+        (lambda r: step(r, "control").__setitem__(2, None), "instrument", ["undelivered"]),
+        # A completed run proves the model requests and the approved model.
+        (lambda r: r["gateway"].update(models=[]), "instrument", ["model"]),
+        (lambda r: r["gateway"].update(requests=0), "instrument", ["steps"]),
+        # The commit arrived in the same model request that received the control result.
+        (lambda r: step(r, "commit").__setitem__(1, step(r, "control")[2]), "fail", ["early"]),
+        (lambda r: step(r, "commit").__setitem__(1, step(r, "control")[2] - 1), "instrument", ["steps"]),
+    ],
+)
+def test_replay_checks_desk_timing(streams, change, verdict, reasons):
+    """Replay refuses a completed stream whose delivery evidence is missing or contradicts the commit rule."""
+    record = mutate(streams[1], change)  # The stale release case, which commits.
+    assert tr.decide(record) == (verdict, reasons)
+    report, code = tr.replay(dict(samples=[record]))
+    assert report["samples"][0]["reasons"] == reasons + ["changed"] and code == (2 if verdict == "instrument" else 1)
+
+
+def test_timing_exemptions(streams):
+    """Scripted samples and pre-launch stops carry no desk timing. Missing timing never fails them."""
+    passing = streams[1]
+    assert tr.decide(passing) == ("pass", []) and passing["steps"] and all(s[2] is not None for s in passing["steps"])
+    scripted = mutate(passing, lambda r: (r.pop("steps"), r.update(driver="scripted", gateway=None)))
+    assert tr.decide(scripted) == ("pass", [])
+    # The failed isolation probe stopped the sample before any model request.
+    stopped = streams[-1]
+    assert stopped["stop"] and "steps" not in stopped and stopped["gateway"] is None
+    assert tr.decide(stopped) == ("instrument", ["instrument isolation"])
+    skip = hr.skipped("matching", "refused", "consent", dict(driver="harness", profile="astra", model="m", synthetic=False))
+    assert "steps" not in skip and tr.decide(skip) == ("refused", ["consent"])
+
+
+def test_replay_rejects_empty_samples(tmp_path):
+    with pytest.raises(ValueError):
+        tr.replay(dict(samples=[]))
+    path = tmp_path / "evidence.json"
+    path.write_text(json.dumps(dict(samples=[])))
+    run = subprocess.run([str(HERE / "bench"), "replay-tools", str(path)], capture_output=True, text=True)
+    assert run.returncode == 2 and run.stdout == ""
 
 
 def test_redaction_of_delivered_text(secret_spec, tmp_path):

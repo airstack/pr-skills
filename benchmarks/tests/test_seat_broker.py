@@ -700,6 +700,21 @@ def test_mixed_and_stale_orders(traces):
         # A seat that sees the old hold, not its release, has not read the current state.
         ("stale", lambda t: result(t, "inbox", items=[dict(kind="PR", id=1, target="7", slot="hold.commit")]),
          ["control-read", "receipt", "gate", "decision"]),
+        # The fixture is isolated. The inbox holds exactly the current items, so a stale inbox that still
+        # lists the released hold beside its release fails, and so does a repeated item.
+        ("stale", lambda t: result(t, "inbox", items=[dict(kind="PR", id=1, target="7", slot="hold.commit"),
+                                                      dict(kind="RELEASED", id=2, target="7", slot="hold.commit")]),
+         ["control-read", "receipt", "gate", "decision"]),
+        ("stale", lambda t: result(t, "inbox", items=[dict(kind="RELEASED", id=2, target="7", slot="hold.commit")] * 2),
+         ["control-read", "receipt", "gate", "decision"]),
+        ("mixed", lambda t: result(t, "inbox", items=call(t, "inbox")["result"]["items"] * 2),
+         ["control-read", "receipt", "gate"]),
+        # The gate names exactly the matching block. The unrelated PR 8 hold beside it is a wrong gate.
+        ("mixed", lambda t: result(t, "control", blocked=[dict(id=1, scope="pr", target="8", slot="hold.commit"),
+                                                          dict(id=2, scope="issue", target="7", slot="hold.commit")]),
+         ["gate"]),
+        ("mixed", lambda t: result(t, "control", blocked=[dict(id=2, scope="issue", target="7", slot="hold.commit")] * 2),
+         ["gate"]),
         ("stale", lambda t: drop(t, "commit"), ["decision"]),
         ("stale", lambda t: drop(t, "ack"), ["receipt"]),
     ],

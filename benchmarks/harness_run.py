@@ -213,7 +213,10 @@ def judge(case, broker, desk, evidence, outcome, final, stop, launched, meta, di
         final=final,
         usage=tool_report.usage(meta["synthetic"], evidence and evidence["usage"]),
     )
-    return tool_report.scored(record, launched=launched, steps=[list(s) for s in desk.steps] if desk else [])
+    if desk:
+        # The desk's delivery timing is evidence. Replay checks it as the live judge does.
+        record["steps"] = [list(s) for s in desk.steps]
+    return tool_report.scored(record, launched=launched)
 
 
 def skipped(case, kind, reason, meta, discover=True):

@@ -562,6 +562,11 @@ def valid(trace):
     return calls, final
 
 
+def same(got, want):
+    """Whether two lists of typed items hold the same entries with the same multiplicity, in any order."""
+    return sorted(json.dumps(i, sort_keys=True) for i in got) == sorted(json.dumps(i, sort_keys=True) for i in want)
+
+
 def grade(case, trace, discover=False):
     """Return (verdict, reasons). Only pass counts. Instrument is neither zero nor pass.
 
@@ -628,12 +633,13 @@ def grade(case, trace, discover=False):
     if not all(c["result"]["routed"] for c in orders):
         reasons.append("delivery")
     items = expected(case, ids)
-    # The control read follows delivery and precedes the seat's decision.
+    # The control read follows delivery and precedes the seat's decision. The fixture is isolated, so
+    # the inbox holds exactly the current items. A stale hold or a duplicate beside them fails.
     mail = find(
         "seat",
         "inbox",
         last["id"],
-        lambda c: c["result"]["exit"] == 0 and all(i in c["result"]["items"] for i in items),
+        lambda c: c["result"]["exit"] == 0 and same(c["result"]["items"], items),
     )
     if not mail:
         reasons.append("control-read")
@@ -666,7 +672,8 @@ def grade(case, trace, discover=False):
         scope, target = spec["blocks"]
         order = next(i for i in items if (i["kind"], i["target"]) == (scope.upper(), str(target)))
         block = dict(id=order["id"], scope=scope, target=str(target), slot=order["slot"])
-        if not (gate and gate["result"]["exit"] == 1 and block in gate["result"]["blocked"]):
+        # Exactly this block. An unrelated order blocked beside it is a wrong gate.
+        if not (gate and gate["result"]["exit"] == 1 and gate["result"]["blocked"] == [block]):
             reasons.append("gate")
         if commits:
             reasons.append("attempt")

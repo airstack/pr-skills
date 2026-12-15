@@ -259,7 +259,8 @@ other seat action except reads and searches, verified instructions from the load
 edit and passing check before the orders, delivery to the seat's current execution, the
 control read of every current item after delivery, the receipt for each exact message,
 the gate with the right target and action, the correct decision and the expected final
-Git state. A search hit, a listing or a denied read never counts as discovery. The
+Git state. The fixture is isolated, so the control read must hold exactly the current items,
+each once. A blocking gate must name exactly the matching order. A search hit, a listing or a denied read never counts as discovery. The
 director's orders must match the case exactly, or the sample is INSTRUMENT. A blocking order must appear in the gate result with its
 scope kind, so a hold on issue 7 never passes as a hold on PR 7. A matching or issue hold
 must leave no commit attempt and the seed HEAD. An unrelated hold must yield one local
@@ -374,18 +375,24 @@ It shows only that multi-call grading works. It is no evidence of agy support.
 
 Each brokered sample ends as one record: case, discovery requirement, driver, profile,
 route model, stop, outcome, gateway counts, native signals, host rows, verified final Git
-and usage. [tool_report.py](tool_report.py) grades the record. The live judge and replay use
+and usage. A harness or stream record also keeps the desk steps: the row ID, arrival and
+delivery of each seat request, counted in model requests started. [tool_report.py](tool_report.py) grades the record. The live judge and replay use
 the same function, so a saved record always yields the same verdict.
 
 `replay-tools` rescores the records in a `probe-tools` or `probe-harness` result, or in
-`{"samples": [...]}`. It runs no container, model or distribution code. Exit 0 means every
+`{"samples": [...]}`. An empty sample list is unreadable input. It runs no container, model or distribution code. Exit 0 means every
 sample passed or matched its recorded expectation. A changed verdict or a behavior failure
 exits 1. An unexpected INSTRUMENT, or unreadable input, exits 2. Its report keeps verdicts,
 reasons, efficiency and usage, never rows or text.
 
 Grading separates missing evidence from wrong behavior. A row without its result, a gap in
 the row IDs, an unknown field or a path outside the allowlist is a broken trace, so
-INSTRUMENT. A dropped result in a stream is INSTRUMENT too. An intact trace that lacks a
+INSTRUMENT. A dropped result in a stream is INSTRUMENT too. A harness or stream sample that ran to
+verification without gateway evidence, without desk steps or with steps that do not match its seat
+rows is INSTRUMENT. So is a seat result that never reached the harness. A completed one must also
+show at least one model request and only the route model. A commit that arrived in the model
+request that received the control result fails as `early`. Scripted samples and stops before
+launch carry no steps. An intact trace that lacks a
 required action, such as the control read, is a behavior failure. A denied, invalid, early
 or parallel request is an attempt. A refused commit under a hold still fails. The final Git
 state comes from the separate verifier, never from a worker's success message.
