@@ -162,7 +162,14 @@ def test_next_requires_evidence(data,monkeypatch):
     assert aos_next.decide(data,owner,5,facts)[0]=="WAIT"
 
 
-def test_unrelated_blocked_row_does_not_require_another_merger(data):
+def test_unrelated_blocked_row_does_not_require_another_merger(data,monkeypatch,tmp_path):
+    import os
+    gh=tmp_path/"gh"
+    gh.write_text("""#!/bin/sh
+echo '{"closingIssuesReferences":[],"body":"Refs #42"}'
+""")
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH",str(tmp_path)+os.pathsep+os.environ["PATH"])
     root=register(data,pr=7)
     data["landing"]={"queue":[dict(owner="s-work",root=root["id"],pr=7,issues=[41],after=[99])]}
     state.save(state.path(),data)
@@ -170,6 +177,10 @@ def test_unrelated_blocked_row_does_not_require_another_merger(data):
     assert command("admit","merge","--pr","12").startswith("ADMIT|merge|")
     assert command("admit","merge","--pr","7").startswith("ADMIT|back|")
     assert command("admit","merge","--pr","12","--issue","41",code=1).startswith("ADMIT|stop|")
+    gh.write_text("""#!/bin/sh
+echo '{"closingIssuesReferences":[],"body":"Refs #41"}'
+""")
+    assert command("admit","merge","--pr","12",code=1).startswith("ADMIT|stop|")
     assert state.path().read_bytes()==before
 
 
