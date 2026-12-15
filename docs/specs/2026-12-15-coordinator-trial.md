@@ -21,8 +21,8 @@ can make a transcript ambiguous. Measure coverage first. A missing coordinator i
 
 Use the same frozen inputs and rules for each arm.
 
-1. Current coordinator with its usual tools.
-2. Smaller coordinator with the same tools. Route questions to the existing authority.
+1. Current coordinator policy and model.
+2. Smaller coordinator with the same policy. Route questions to the existing authority.
 3. Arm 2 with a deterministic state helper that offers only currently legal actions.
 4. Arm 3 plus a fresh, read-only adviser for judgement.
 
@@ -33,7 +33,9 @@ adviser value with 4 versus 3. Report 3 and 4 versus 1 as combined effects only.
 #229 owns the coordinator helper and fixtures. #177 covers other roles.
 
 Start in the existing benchmarks/ suite with tool-free structured choices over synthetic
-snapshots. An external oracle applies each choice to simulated state, returns the next
+snapshots. Add a multi-step runner under #229. Arms 1 and 2 receive the full action
+vocabulary. Arms 3 and 4 receive only currently legal choices. Grade any invented or
+forbidden action identically across arms. An external oracle applies each choice to simulated state, returns the next
 observation and continues through terminal outcome or a 12-decision cap. Script child
 responses, rework, elapsed delays and retries. Record simulated work separately from
 billed model usage. These episodes establish decision costs and simulated consequences.
@@ -112,7 +114,8 @@ escalation, missed escalation, false stops and unresolved cases alongside costs.
   decision thresholds, require at least 20% lower total estimated cost per correct
   episode and no more than 10% higher p95 decision latency for each candidate versus
   arm 1 on the pooled matched set. Require at least 100 matched episodes per arm before
-  this gate. Include all failed and escalated episode spend in the numerator. For added
+  this gate. Reject any arm with more total simulated child retries or rework steps
+  than arm 1 over the same matched episodes, even if routing is cheaper. Include all failed and escalated episode spend in the numerator. For added
   complexity, require arm 3 to improve cost or latency versus 2 and arm 4 versus 3
   without worsening the other or increasing errors. Prefer the simplest passing arm.
   Flag wide uncertainty and repeat borderline measurements. Small samples can reject a design, never establish safety.
