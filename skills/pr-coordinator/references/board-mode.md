@@ -17,7 +17,10 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
      .agents/skills/pr-protocol/scripts/pr-sweep.sh --poll 300 --label lane:<x>
    ```
 
-   On a paused or duplicate receiver refusal, stop and alert the owner. Do not retry.
+   On a pause or duplicate receiver, stop and alert the owner. Do not retry.
+   On pause stop the background merge wait. Run `board.py merge-turn leave --lane <x>`.
+   If holding, stop new lands. Wait for the live land to exit. The taker runs
+   `board.py merge-turn release` and checks `merge-turn show`. Never force a live turn (#194).
    After a pause, wait for the director's resume message. Verify the binding and sole receiver again,
    reconcile the inbox and arm one monitor. Never rearm with a duplicate receiver.
    Run it with `OP|background`. On `WATCH-END|rearm`, arm it again as that section says.
@@ -69,6 +72,7 @@ Rules: {{AOS_DOC_PR_MERGE}}, "Merge economy" and "Merge turn". Stage 3 changes:
    never by matching the line:
    - 0 (`MERGE-TURN|taken`): dispatch the merger. **Hard rule: dispatch it only on exit 0.** Read the exit code
      first; never dispatch on any other.
+   - 1 (`REFUSED`): stop. On pause follow the cleanup above (#194).
    - 1 (`busy` or `queued`): your lane is now in the turn's queue (`../pr-protocol/references/active-board.md`,
      "The merge turn"). Run
      `board.py merge-turn wait --lane <x> --prs <a,b> --timeout-m 25` in the background. It exits by the same codes;

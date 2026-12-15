@@ -14,7 +14,14 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   and warn. Reports pass `--config <primary>/.aos-pr-skills/config/pr-telemetry.json` and need a pr-telemetry
   release with registration. Until then they exit 2. Outbox writes are unaffected (#197).
 
+- Replace parsing of WAKE and JSON wake with VERIFY and PENDING (verify and pending).
+  Verify work and receiver before delivery (#192).
+
 ### Interface
+
+- `aos_seats.py inventory [--after ID | --seat ID]` prints RECEIVERS, RECEIVER and MORE.
+  `abandon --seat ID --dispatch-disabled` closes an unused assignment with ABANDONED (#192).
+- `aos-fleet.py paused` prints PAUSED|yes or PAUSED|no for the director switch (#194).
 
 - Bound seats use `aos-message.py` for scoped messages, replacements and receipts. The loader
   includes an inbox page on binding or recovery. Follow MORE separately from protocol PAGE.
@@ -31,6 +38,12 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   `aos-skills-update.py run` and `aos_seats.py init` call it last, best effort (#197).
 - New resolvers `aos_env.setting` and `aos_env.telemetry_mode`, with bash twins `aos_setting` and
   `aos_telemetry_mode` in `lib/aos-env.sh` (#197).
+
+### Fixed
+
+- Merge-turn take, wait, renewal and handoff respect pauses. Exit 1 REFUSED stops a wait.
+  Landing checks Refs alongside closing issues (#194).
+- Draft PRs stop before bring-forward or merge. Preflight prints `PREFLIGHT|N|stop|ready|draft` (#196).
 
 ## v0.6.0 — 2026-12-14
 

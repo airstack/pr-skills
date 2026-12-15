@@ -552,7 +552,19 @@ python3 "$HERE/aos_seats.py" guard ${guard_args[@]+"${guard_args[@]}"} || {
   if [ "$rc" -eq 1 ]; then stop "seat or board authority refused"; fi
   instrument "seat or board authority check failed"
 }
+# #196: READY is a review result. GitHub can still consider the PR a draft.
+require_ready_pr() {
+  local draft
+  draft="$(gh pr view "$PR" --json isDraft --jq .isDraft 2>"$TD/err")" \
+    || instrument "cannot read draft status for PR #$PR"
+  case "$draft" in
+    false) ;;
+    true) PF_RULE=ready; stop "draft" ;;
+    *) instrument "invalid draft status for PR #$PR" ;;
+  esac
+}
 guard_write() {
+  require_ready_pr </dev/null
   "${AOS_PYTHON:-python3}" "$HERE/aos_seats.py" guard "$1" "$PR" || {
     rc=$?
     if [ "$rc" -eq 1 ]; then stop "fleet control refused $1"; fi
@@ -651,6 +663,7 @@ if [ -z "$SETTLE_OK" ] && [ -z "$PREFLIGHT" ] && "$HERE/aos_runtime.py" t3; then
   esac
 fi
 
+require_ready_pr
 # BASE: ALWAYS the PR's own declared base — `gh pr update-branch` merges
 # it, so `check_shape`'s second parent is on it by construction. No
 # environment variable selects it: an override here is the same silent

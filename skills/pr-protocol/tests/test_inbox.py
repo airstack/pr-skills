@@ -181,8 +181,8 @@ def test_continuation(fleet):
     f("c", "send", "--seat", "i", "--key", "brief", "persistent")
     f("c", "send", "--seat", "i", "--notify-ack", "done")
     f("i", "inbox")
-    assert "WAKE|c|" in f("i", "ack", 1, 2)
-    assert "WAKE|" not in f("i", "ack", 2)
+    assert "PENDING|c|" in f("i", "ack", 1, 2)
+    assert "PENDING|" not in f("i", "ack", 2)
     f("c", "send", "--seat", "i", "unseen")
     old = f.actors["i"]["AOS_EXECUTION"]
     f("i", "continue", "--seat", "i", "--execution", old, "--routing-verified", script="aos_seats.py")
@@ -301,12 +301,12 @@ def test_receipts_route_only_requested_ids(fleet):
     f("c", "send", "--seat", "i", "ordinary")
     f("i", "inbox")
     out = f("i", "ack", 1, 2, 3, 4)
-    assert f"WAKE|c|{f.actors['c']['AOS_EXECUTION']}|status=1,3\n" in out
-    assert f"WAKE|d|{f.actors['d']['AOS_EXECUTION']}|status=2\n" in out
+    assert f"PENDING|c|{f.actors['c']['AOS_EXECUTION']}|status=1,3\n" in out
+    assert f"PENDING|d|{f.actors['d']['AOS_EXECUTION']}|status=2\n" in out
     assert "acknowledged=1" in f("c", "status", 1)
     assert "acknowledged=1" in f("d", "status", 2)
     assert not f("d", "list", "--tree")
-    assert "WAKE" not in f("i", "ack", 1, 2, 3, 4)
+    assert "PENDING" not in f("i", "ack", 1, 2, 3, 4)
 
 
 def test_truncated_final_links(fleet, land, tmp_path):
@@ -335,3 +335,101 @@ def test_standalone_claim_precedes_pr_assignment():
     before, after = build.split("aos-claim-issue.py", 1)
     assert "aos-fleet.py check --issue" in before and "implementer" not in before
     assert "Assign a separate `pr-implementer` seat with" in after and "--pr <pr> --issue <n>" in after
+
+
+@pytest.mark.parametrize("action", ["push", "merge"])
+def test_mixed_links(fleet, tmp_path, land, action):
+    fleet("d", "hold", "--action", action, "--issue", 41, "wait")
+    p, out, calls, _ = land(
+        guard_env=dict(**fleet.actors["d"], GH_REPO="example/example"), cwd=tmp_path,
+        body="Closes #42\nRefs: #43, #41", links=[[42]],
+    )
+    assert p.returncode == 1 and "blocked|1" in out, out
+    assert not any("pr merge " in c for c in calls)
+    assert sum("pr update-branch " in c for c in calls) == int(action == "merge")
+
+
+def test_switch_fleet_pause_bit(fleet, tmp_path):
+    def paused():
+        return fleet("d","paused",script="aos-fleet.py",AOS_AGENT="",AOS_EXECUTION="").strip()
+    fleet("d","pause","--lane","web","wait")
+    assert paused()=="PAUSED|no"
+    fleet("d","pause","--fleet","wait")
+    assert paused()=="PAUSED|yes"
+    fleet("d","resume","--fleet","--id",2,"--owner-confirmed")
+    assert paused()=="PAUSED|no"
+    (tmp_path/"fleet").mkdir(exist_ok=True)
+    (tmp_path/"fleet/director.md").write_text("## State\npaused: yes\n")
+    assert paused()=="PAUSED|yes"
+
+
+def test_receiver_reconciliation(fleet, tmp_path):
+    # Continuing lane, closed PR, review still in progress and unused assignment.
+    gh = tmp_path / "gh"
+    gh.write_text("""#!/bin/sh
+case "$3" in
+7) echo '{"number":7,"state":"MERGED"}' ;;
+8) echo '{"number":8,"state":"OPEN"}' ;;
+*) echo '{"state":"CLOSED"}' ;;
+esac
+""")
+    gh.chmod(0o755)
+    def inventory(actor, *args, rc=0):
+        return fleet(actor,"inventory",*args,script="aos_seats.py",rc=rc, PATH=f"{tmp_path}:{os.environ['PATH']}")
+    request=("assign","pr-implementer","--parent","c","--request","unused","--pr",9)
+    unused=fleet("c",*request,script="aos_seats.py").strip().split("|")[1]
+    with aos_state.transaction() as data:
+        seats=data["seats"]
+        for sid in ("r","i","m"):
+            seats[sid]["executions"][-1]["thread"]="private-"+sid
+        seats["r"]["prs"]=[8]
+    before=aos_state.path().read_bytes()
+    out=inventory("d")
+    assert "active=5|assigned=1|completed=0" in out and "private-" not in out
+    assert "work=no-open-pr|next=pending" in inventory("d","--seat","i")
+    assert "work=open|next=verify" in inventory("d","--seat","r")
+    assert "work=supervisor|next=verify" in inventory("d","--seat","m")
+    assert "work=unknown|next=pending" in inventory("c","--seat",unused)
+    assert "RECEIVER|r|" not in inventory("c")
+    inventory("c","--seat","r",rc=1)
+    inventory("i",rc=1)
+    assert aos_state.path().read_bytes()==before
+    notice=fleet("d","pause","--lane","web","stop")
+    assert f"PENDING|{unused}|-" in notice and "WAKE" not in notice
+    assert "LANE|1" in fleet("c","inbox")
+    fleet("c","guard","--monitor",script="aos_seats.py",rc=1)
+    fleet("d","resume","--lane","web","--id",1)
+    fleet("c","guard","--monitor",script="aos_seats.py")
+    with aos_state.transaction() as data:
+        data["seats"]["r"]["executions"][-1]["thread"]="private-i"
+    assert "route=ambiguous" in inventory("d","--seat","i")
+    notice=fleet("d","pause","--fleet","stop")
+    assert "PENDING|i|" in notice and "VERIFY|m|" in notice and "private-" not in notice
+    fleet("d","abandon","--seat","i","--dispatch-disabled",script="aos_seats.py",rc=1)
+    fleet("d","abandon","--seat",unused,"--dispatch-disabled",script="aos_seats.py")
+    fleet("d","resume","--fleet","--id",3,"--owner-confirmed")
+    fleet("c",*request,script="aos_seats.py",rc=1)
+    fleet("c","end","--seat","c",script="aos_seats.py")
+    fleet("d","retire","--seat","i","--execution",fleet.actors["i"]["AOS_EXECUTION"],"--receiver-disabled",script="aos_seats.py")
+    assert "completed=3" in inventory("d")
+    assert "operator-retired" in fleet("d","show","--seat","i",script="aos_seats.py")
+    assert "RECEIVER|r|" in inventory("d")
+    assert not any(f"|{sid}|" in fleet("d","send","--fleet","hello") for sid in ("i","c",unused))
+
+
+def test_receiver_pages_and_pause_for_future_binding(fleet):
+    with aos_state.transaction() as data:
+        for i in range(12):
+            data["seats"][str(i)] = dict(data["seats"]["i"],id=str(i),executions=[],status="assigned",prs=[])
+    page=fleet("c","inventory",script="aos_seats.py")
+    assert page.count("RECEIVER|")==10
+    cursor=page.split("MORE|--after ")[1].strip()
+    tail=fleet("c","inventory","--after",cursor,script="aos_seats.py")
+    assert tail.count("RECEIVER|")==4 and "MORE|" not in tail
+    fleet("d","pause","--lane","web","stop")
+    with aos_state.transaction() as data:
+        seat=data["seats"]["0"]
+        run=aos_binding.start(data,seat,aos_binding.runtime(os.environ),{})
+    fleet.actors["0"]=dict(AOS_AGENT="0",AOS_EXECUTION=run["id"],AOS_SKILL=seat["skill"])
+    assert "LANE|1" in fleet("0","inbox")
+    fleet("0","check","--action","push",rc=1)

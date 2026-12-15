@@ -40,11 +40,28 @@ the same selector and key and the current ID. On conflict inspect the new ID. Ne
 blindly. Use `clear ID` to withdraw it. An unkeyed event goes only to existing active or
 assigned seats. Use `cancel ID` to withdraw one. Limit text to 16 KiB per message.
 
-For each WAKE verify the current execution and receiver privately. For ordinary wakes send only “Read
-aos-message.py inbox” via the runtime. Notify urgent stops immediately. A dash or ambiguous
-route means leave pending. Recover outstanding targets from `status ID` (pending or read on a
-current item). On `WAKE|seat|execution|status=42,43` tell that sender to read
-`aos-message.py status ID` for each listed ID instead. Only the first requested ack wakes them.
+## Reconcile receivers
+
+`PENDING|seat|execution` means unbound, missing or ambiguous routing. Do not wake.
+`VERIFY|seat|execution` means one recorded route. It cannot prove liveness (#192).
+Before broad delivery the director runs `aos_seats.py inventory`. A coordinator or
+standalone root sees its subtree. Follow MORE. Each page checks at most ten PRs.
+Use `inventory --seat ID` for a single seat. Recheck the execution before dispatch.
+
+For `next=verify`, verify current work, the sole live receiver and its destination
+privately. For `pending`, reconcile missing work, closed PRs, unknown forge reads and
+ambiguous routes with the supervisor. Never launch a task to probe liveness. Escalate
+urgent stops immediately via a verified supervisor. Controls apply without a wake.
+Send only “Read aos-message.py inbox” to a verified receiver. For `|status=42,43`
+ask the sender to read `aos-message.py status ID` for each ID instead. Recover from
+`status ID` on interruption. Only the first requested ack asks for delivery.
+
+After handoff a bound seat runs `aos_seats.py end --seat ID`. For a dead receiver
+use the operator retirement procedure in install.md. For an unused assignment the
+operator cancels dispatch first, then runs `aos_seats.py abandon --seat ID --dispatch-disabled`.
+Never retire on age, settlement or PR state alone. Reconcile questions, pending
+mail and holds before takeover. Track only verified work. A tracked PR or issue
+extends the supervisor's authority across lanes (#194).
 A hook hint may be stale or absent. It grants nothing. Never rely on it for delivery.
 
 Observation with `inbox --seat ID`, list or status leaves receipts unchanged. A continuation
@@ -73,7 +90,8 @@ Check with the PR and every known linked issue (repeat `--issue`). If links are 
 omit the issue filter to include all tracked issues. Without a target check all tracked work.
 A lane poll checks only fleet, lane and seat. A quiet check exits 0. On 1 stop the action
 and inspect the reported ID. On 2 stop and report the broken instrument. Reads, ack,
-handoff, recovery and safe stop remain available during a pause. A write already in flight
+handoff, recovery and safe stop remain available during a pause. Use `aos-message.py inbox`
+for private reads. The dispatch poll `board.py inbox` stops on pause (#194). A write already in flight
 can finish. Recheck after waits. Raw commands depend on you running the check.
 
 ## Recovery

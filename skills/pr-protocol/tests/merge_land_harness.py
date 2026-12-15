@@ -27,6 +27,11 @@ if args[:2] == ["issue", "list"]:
     print("[]"); sys.exit(0)
 if args[:2] == ["repo", "view"]:
     sys.stdout.write("acme/widgets"); sys.exit(0)
+if args[:2] == ["pr", "view"] and "isDraft" in args:
+    seq = state["draft"]
+    result = seq.pop(0) if len(seq)>1 else seq[0]
+    save()
+    print(result); sys.exit(0)
 if args[:2] == ["pr", "view"] and "labels" in args:
     sys.stdout.write("ci-signoff" if state.get("labeled") else ""); sys.exit(0)
 if args[:2] == ["pr", "view"] and "headRefOid" in " ".join(args) and "state" not in " ".join(args):
@@ -307,10 +312,11 @@ def land(tmp_path):
             failed_steps=None, red_run="123", base=None, pr_base="main",
             unfinished=None, log_failed="", t3=None, as_is=False, mergeable=None,
             files=None, main_delta=None, board=(0, "MERGE-TURN|free"), board_late=None, arrived=None, red=None,
-            body="Closes #41", links=None, links_after_resave=None, prs=None, identity_env=True, guard_env=None):
+            body="Closes #41", links=None, links_after_resave=None, prs=None, identity_env=True, guard_env=None, draft=None):
         # The suites written before the as-is default drive the bring-forward
         # path, so the flag is on unless a test asks for the default (as_is).
         state = {
+            "draft": draft or ["false"],
             "head": head,
             "failed_steps": failed_steps or [],
             "unfinished": unfinished if unfinished is not None else [0],

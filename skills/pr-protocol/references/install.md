@@ -345,8 +345,10 @@ without hooks. A notice never starts another session.
 
 Restart (#166). A migrated assignment already has an ended execution. Use the original seat ID with
 the loader after routing checks. Reconcile old lane orders against the handoffs before dispatch.
-`aos_seats.py guard --monitor` checks the execution, competing live receivers and the director pause
-before a poll. Never bypass a refusal.
+`aos_seats.py guard --monitor` checks the execution, competing live receivers and the legacy, fleet, lane and seat
+pauses before a poll (#194). Never bypass a refusal. Check protected holds for each action.
+Update existing switch prompts to use `aos-fleet.py paused`. Reconcile receivers with
+`aos_seats.py inventory` before broad wakes. See inbox.md, "Reconcile receivers" (#192).
 
 For a live execution: Pause watches and schedules. Save the handoff. Disable the old process and prove it cannot
 receive messages. Verify delivery in the new runtime after a server restart. If ambiguous, stay paused and alert

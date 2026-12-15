@@ -75,13 +75,17 @@ def check_monitor():
     mail.check(monitor=True)
 
 
+def legacy_paused():
+    director = state.path().parent / "fleet/director.md"
+    if not director.exists():
+        return False
+    header = re.split(r"^## (?!State$)", director.read_text(), maxsplit=1, flags=re.M)[0]
+    return bool(re.search(r"^paused:[ \t]*yes[ \t]*$", header, re.M))
+
+
 def check_legacy_pause(seat):
-    if seat.get("lane") or seat["skill"] == "pr-director":
-        director = state.path().parent / "fleet/director.md"
-        if director.exists():
-            header = re.split(r"^## (?!State$)", director.read_text(), maxsplit=1, flags=re.M)[0]
-            if re.search(r"^paused:[ \t]*yes[ \t]*$", header, re.M):
-                raise Refused("director paused: wait for owner resume")
+    if (seat.get("lane") or seat["skill"] == "pr-director") and legacy_paused():
+        raise Refused("director paused: wait for owner resume")
 
 
 def resolve(data, env=os.environ, seat_id=None, *, write=False):
@@ -160,6 +164,8 @@ def assign(data, skill, parent, request, **scope):
         if old["args"] != args:
             raise Refused("request ID reused with different assignment")
         child = data["seats"][old["id"]]
+        if child["status"] == "completed":
+            raise Refused("completed assignment: use a new request")
         if parent:
             mail.check_locked(data, child, monitor=supervision)
         return child
@@ -279,6 +285,12 @@ def cli(argv):
     guard_args.add_argument("--update-pr", type=int)
     guard_args.add_argument("--merge-pr", type=int)
     guard_args.add_argument("--monitor", action="store_true")
+    view = commands.add_parser("inventory", allow_abbrev=False).add_mutually_exclusive_group()
+    view.add_argument("--after")
+    view.add_argument("--seat")
+    abandon = commands.add_parser("abandon", allow_abbrev=False)
+    abandon.add_argument("--seat", required=True)
+    abandon.add_argument("--dispatch-disabled", required=True, action="store_true")
     retire = commands.add_parser("retire")
     retire.add_argument("--seat", required=True)
     retire.add_argument("--execution", required=True)
@@ -331,6 +343,10 @@ def cli(argv):
         with state.transaction() as d:
             seat = assign(d, a.skill, a.parent, a.request, **work)
         print("ASSIGNED|" + seat["id"])
+    elif a.cmd == "inventory":
+        from aos_receivers import inventory
+
+        inventory(a)
     elif a.cmd == "whoami":
         check_receiver(runtime(os.environ))
         print(line(*resolve(state.read(), seat_id=a.seat)))
@@ -351,6 +367,13 @@ def cli(argv):
         state.read()
         (root / "board").mkdir(exist_ok=True)
         with state.board_lock(root), state.transaction() as d:
+            if a.cmd == "abandon":
+                seat = d["seats"].get(a.seat)
+                if not seat or seat["status"] != "assigned" or active(seat):
+                    raise Refused("expected an unbound assignment")
+                seat.update(status="completed", abandoned=state.now())
+                print("ABANDONED|" + seat["id"])
+                return 0
             if a.cmd == "end":
                 seat, e = resolve(d, write=True)
                 if a.seat != seat["id"]:

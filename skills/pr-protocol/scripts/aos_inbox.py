@@ -160,13 +160,16 @@ class Inbox:
         return self.result(mid, "SENT", recipients)
 
     def result(self, mid, verb, recipients):
-        return dict(
-            event=verb,
-            id=mid,
-            wake=[
-                self.route(self.seats[sid]) for sid in sorted(recipients) if sid != self.sid and live(self.seats[sid])
-            ],
-        )
+        from aos_receivers import routes
+
+        routing = routes(self.seats)
+        result = dict(event=verb, id=mid, verify=[], pending=[])
+        for sid in sorted(recipients):
+            seat = self.seats[sid]
+            if sid != self.sid and live(seat):
+                group = "verify" if routing[sid] == "unique" else "pending"
+                result[group].append(dict(**self.route(seat), route=routing[sid]))
+        return result
 
     @staticmethod
     def route(seat):
@@ -254,7 +257,7 @@ class Inbox:
                     replies.setdefault(row["sender"], []).append(mid)
                 self.refresh.add(self.sid)
         result = self.result(",".join(str(r["id"]) for r in rows), "ACK", replies)
-        for target in result["wake"]:
+        for target in result["verify"] + result["pending"]:
             target["receipts"] = replies[target["seat"]]
         return result
 

@@ -1051,3 +1051,19 @@ def test_a_stop_runs_no_reap(land, tmp_path, monkeypatch):
     proc, out, _, _ = land(status=[_status(ready="no signoff tag absent")])
     assert proc.returncode == 1, out
     assert not (tmp_path / "reaped").exists()
+
+
+@pytest.mark.parametrize("flags", [("--preflight",), (), ("--resume",)])
+def test_draft_never_moves_head(land, flags):
+    p, out, calls, _ = land(*flags, draft=["true"])
+    assert p.returncode == 1 and "draft" in out, out
+    if flags == ("--preflight",):
+        assert "PREFLIGHT|7|stop|ready|draft" in out
+    assert not any(c.startswith(("gh pr update-branch", "gh pr merge", "gh pr ready")) for c in calls)
+
+
+@pytest.mark.parametrize("draft,rc", [("true", 1), ("null", 2)])
+def test_recheck_draft_after_preflight(land, draft, rc):
+    p, out, calls, _ = land(draft=["false", draft])
+    assert p.returncode == rc and "draft" in out, out
+    assert not any(c.startswith(("gh pr update-branch", "gh pr merge")) for c in calls)
