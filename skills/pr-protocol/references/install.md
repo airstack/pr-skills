@@ -388,6 +388,7 @@ the owner privately. Never schedule a fresh session as a restart. In the verifie
 `aos_seats.py continue --seat <id> --execution <previous> --routing-verified` and reload with --seat.
 Repeat the delivery check on wakes. Settlement alone cannot prove process exit.
 For a dead receiver with no replacement, run `aos_seats.py retire --seat <id> --execution <old> --receiver-disabled`.
+This also closes a seat the upgrade imported that will not resume. Name its `upgrade` execution (#232).
 Its supervisor may retire conclusively finished child work. For any other receiver, the operator first
 confirms it is disabled (inbox.md, "Retire receivers", #214). Retirement preserves execution history.
 Give root starts a unique `--new --request <id>` and reuse that ID on retry. Set AOS_SUBAGENT_ID when the
