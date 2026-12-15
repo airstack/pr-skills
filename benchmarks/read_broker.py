@@ -119,6 +119,10 @@ class Channel:
         self.proc, self.clock = proc, clock
         self.lines = Lines(proc, clock() + seconds, clock)
 
+    def until(self, deadline):
+        """Move the session's absolute deadline. Every later write and read stops there."""
+        self.lines.deadline = deadline
+
     def send(self, value):
         self.lines.pending()
         self.lines.write(json.dumps(value).encode() + b"\n")

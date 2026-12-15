@@ -18,8 +18,13 @@ def test_multi_step_offline(monkeypatch, tmp_path):
     data = probe.plan(["hydrogen"])
     assert not data["executable"] and "turns" not in data["limits"]
     assert data["limits"]["brokerCalls"] == 12 and len(data["samples"]) == 1
-    with pytest.raises(ValueError):
-        probe.plan(["hydrogen", "grok"])
+    for names in (["hydrogen", "nope"], ["hydrogen", "hydrogen"], []):
+        with pytest.raises(ValueError):
+            probe.plan(names)
+    both = probe.plan(["astra", "grok"])
+    assert both["limits"]["launches"] == 2 and not both["executable"]
+    assert both["profiles"]["astra"]["offline"] and not both["profiles"]["grok"]["offline"]
+    assert not any(p["live"] for p in both["profiles"].values()) and both["profiles"]["grok"]["gaps"]
     folder = save(data)
     for command in ("run", "resume"):
         proc = subprocess.run(

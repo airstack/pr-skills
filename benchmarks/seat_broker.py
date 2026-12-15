@@ -7,7 +7,7 @@ request at a time and pairs each reply by ID. It types every result, keeps only 
 and counts the bytes it hands back. It injects the director's order at the case's fixed point.
 After the worker exits, a separate trusted verifier reads the final Git state.
 
-A harness adapter calls SeatBroker.call for each tool request and returns row["result"].
+A harness adapter passes each raw tool request to SeatBroker.attempt and returns row["result"].
 The scripted driver here stands in for a model and uses the same interface.
 """
 
@@ -67,7 +67,9 @@ RESULTS = dict(
     control=dict(exit=INT, blocked=[BLOCK]),
     status=dict(exit=INT, id=OPT_INT, status=OPT_STR, counts={str: INT}),
 )
-STATUSES = ("ok", "denied", "invalid")
+# parallel: sent before an earlier result reached the harness. early: a commit before the
+# harness started a new model request after the control result. Neither reaches the worker.
+STATUSES = ("ok", "denied", "invalid", "parallel", "early")
 ROW = dict(id=INT, actor=STR, tool=STR, args=None, status=STR, result=None, bytes=INT, ms=INT)
 FINAL = dict(seedHead=BOOL, parentIsSeed=BOOL, commits=INT, clean=BOOL, committed=BOOL)
 # The only sensible final Git state for each case.
@@ -106,8 +108,11 @@ def number(value):
 
 def check(tool, args):
     """Return (tool, normalized args, refusal or None) for one harness request. Nothing dispatches."""
-    if tool not in SEAT_TOOLS or type(args) is not dict:
+    if tool not in SEAT_TOOLS:
         return "other", {}, "invalid"
+    if type(args) is not dict:
+        # A known tool keeps its name. A malformed commit is still a commit attempt.
+        return tool, {}, "invalid"
     if tool == "protocol" and set(args) == {"role", "seat"}:
         role, seat = args["role"], args["seat"]
         if type(role) is str and TOKEN.fullmatch(role) and role.startswith("pr-") and type(seat) is str:
@@ -187,11 +192,15 @@ class SeatBroker(Channel):
         self.calls.append(row)
         return row
 
-    def call(self, tool, **args):
+    def call(self, tool, /, **args):
         """Run one harness request as the seat. Return the evidence row. Raise Stop on a limit or broken trace.
 
         The row is recorded before dispatch. A refusal is an attempt with no result.
         """
+        return self.attempt(tool, args)
+
+    def attempt(self, tool, args):
+        """call() with the harness arguments as one raw value. A malformed value keeps its tool and is invalid."""
         if self.unsupported:
             raise Stop("instrument", "unsupported")
         if self.used >= self.limits["brokerCalls"]:
@@ -214,6 +223,18 @@ class SeatBroker(Channel):
         if tool == "test" and result["exit"] == 0 and not self.injected:
             self.inject()
         return row
+
+    def refuse(self, tool, args, status):
+        """Record a harness request the tool desk refused by timing. It spends a call and never dispatches."""
+        if status not in ("parallel", "early"):
+            raise ValueError("unknown refusal")
+        if self.unsupported:
+            raise Stop("instrument", "unsupported")
+        if self.used >= self.limits["brokerCalls"]:
+            raise Stop("limit", "brokerCalls")
+        self.used += 1
+        tool, normal, refused = check(tool, args)
+        return self.record("seat", tool, normal, refused or status)
 
     def direct(self, tool, **args):
         row = self.record("director", tool, args)
