@@ -130,8 +130,8 @@ def warn(*parts):
 def path_problem(adapter):
     """Return the first rejected path and reason, or None only after a successful check (#212).
 
-    Mirrors pr-telemetry launcher.check: the resolved file, its directory and every *.py beside it must be owned by
-    this user and not writable by group or others. A missing or irregular file is not explained here."""
+    Use the ownership and mode checks from pr-telemetry launcher.check. Local preflight is stricter about symlinks.
+    Skip them and report unknown so the repair instructions never point through a link."""
     try:
         target = Path(adapter).resolve(strict=True)
         if target != adapter or not stat.S_ISREG(target.stat().st_mode):
