@@ -8,7 +8,7 @@ A reader is a subagent that reads for you and answers in a few lines. A read of 
 tokens goes to a reader: settled threads, a design record, a long PR body or thread, board history. You act
 on the answer. A reader never posts, labels, launches, links, or messages a seat.
 
-Design councils are subagents too, but not readers, and designers are seats: `references/seats.md`, "Designs".
+Design councils are subagents too, but not readers, and designers are seats: [Designs](seats.md#designs).
 
 Do routine acts yourself (labels, directives, wakes, launches). Use a subagent only for a read.
 
@@ -23,15 +23,15 @@ readers: summary=fresh; check=fresh; design=fresh
 
 | profile | for | answers |
 | :--- | :--- | :--- |
-| `summary` | settled threads and seat liveness (`references/wake.md`, "Settled threads"), a long PR body or thread, board history | five lines or fewer per item |
-| `check` | a design record against `references/seats.md`, "Designs"; a lane report's follow-ups against the open issues | pass, or what is missing, in five lines or fewer |
+| `summary` | settled threads and seat liveness ([Settled threads](wake.md#settled-threads)), a long PR body or thread, board history | five lines or fewer per item |
+| `check` | a design record against [Designs](seats.md#designs); a lane report's follow-ups against the open issues | pass, or what is missing, in five lines or fewer |
 | `design` | a second opinion on a judgment you are unsure of | a recommendation and its reason |
 
 You may add a profile in the same `name=keep|fresh` shape. An older line names a model and effort
-(`summary=<model>:<effort>:fresh`): keep only the `keep|fresh` part (#91).
+(`summary=<model>:<effort>:fresh`): keep only the `keep|fresh` part.
 
-**Model and harness.** Run `../pr-protocol/scripts/aos-models.py pick reader`. Start one read per `PICK|` line,
-with its fields: `pick` gives the default (`../pr-protocol/references/models.md`, "The one rule"). Several `PICK|`
+**Model and harness.** Run `aos-models.py pick reader`. Start one read per `PICK|` line,
+with its fields: `pick` gives the default ([The one rule](../../pr-protocol/references/models.md#the-one-rule)). Several `PICK|`
 lines: join their answers, and act once.
 
 ## Keep or fresh

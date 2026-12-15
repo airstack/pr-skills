@@ -66,3 +66,33 @@ def test_a_sibling_reference_is_named_by_its_path():
                 if cited is None and word in refs:
                     bad.append(f"{md.relative_to(SKILLS)}:{n}: {word} -> references/{word}")
     assert not bad, "\n".join(bad)
+
+
+def _prose(md: Path):
+    """Ignore fenced examples and inline code, including literal link syntax."""
+    fenced = False
+    for line in md.read_text(encoding="utf-8").splitlines():
+        if line.lstrip(" >").startswith("```"):
+            fenced = not fenced
+        elif not fenced:
+            yield SPAN.sub(r"\1", line) if line.startswith("#") else SPAN.sub("", line)
+
+
+def test_relative_markdown_links_and_sections():
+    """Inline documentation links are relative to the containing file, even in references."""
+    bad = []
+    for _, md in _docs():
+        for line in _prose(md):
+            for href in re.findall(r"\]\(([^\s)]+)\)", line):
+                path, _, anchor = href.partition("#")
+                if ":" in path or (path and not path.endswith(".md")):
+                    continue
+                target = (md.parent / path).resolve() if path else md
+                if not target.is_relative_to(SKILLS) or not target.is_file():
+                    bad.append((md.relative_to(SKILLS), href))
+                elif anchor:
+                    headings = (h.split(" ", 1)[1] for h in _prose(target) if re.match(r"^#{1,6} ", h))
+                    ids = {re.sub(r"[^\w -]", "", h.strip().lower()).replace(" ", "-") for h in headings}
+                    if anchor not in ids:
+                        bad.append((md.relative_to(SKILLS), href))
+    assert not bad, bad
