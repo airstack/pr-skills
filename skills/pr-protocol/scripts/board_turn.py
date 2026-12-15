@@ -6,6 +6,7 @@ the turn file, the queue and the take, wait and release logic.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 import os
 import sys
@@ -158,11 +159,73 @@ def enqueue(queue: list[dict], lane: str, me: str, prs: list[int], p0: bool = Fa
     return queue.index(req) + 1
 
 
-def settle() -> tuple[dict | None, list[dict], bool]:
+@contextmanager
+def turn_access(args=None):
+    """#194: board lock first. Serialize queue handoff and renewal with pause publication."""
+    import aos_binding
+    import aos_mail_store as mail
+    import aos_state as state
+
+    if not state.managed():
+        yield
+        return
+    with mail.locked() as data:
+        actor, _ = aos_binding.resolve(data, write=True)
+        legacy = aos_binding.legacy_paused()
+        with mail.database(data) as db:
+            pauses = (
+                {}
+                if db is None
+                else {
+                    (row["scope"], row["target"]): row["id"]
+                    for row in db.execute("SELECT id,scope,target FROM live WHERE op='control' AND slot='pause'")
+                }
+            )
+
+        def blocked(lane, agent, prs):
+            if legacy:
+                return "director paused: wait for owner resume"
+            pairs = [("fleet", "*"), ("lane", lane), ("seat", agent)]
+            pairs.extend(("pr", str(n)) for n in prs)
+            for pair in pairs:
+                if pair in pauses:
+                    return f"blocked|{pauses[pair]}|{pair[0]}|{pair[1]}|pause"
+            return ""
+
+        # A release can arrive before the paused wait wakes up. Skip it here too.
+        queue = read_queue()
+        eligible = [r for r in queue if not blocked(r["lane"], r["agent"], r.get("prs", []))]
+        if len(eligible) != len(queue):
+            save_queue(eligible)
+        cur = read_turn()
+        if args and cur and cur.get("passed") and blocked(cur["lane"], cur["agent"], cur.get("prs", [])):
+            if land_state(read_land(cur["lane"])) != "live":
+                pass_turn(eligible)
+        if args:
+            prs = [int(x) for x in (args.prs or "").split(",") if x.strip().isdigit()]
+            if reason := blocked(args.lane, actor["id"], prs):
+                raise state.Refused(reason)
+        yield
+
+
+def attempt(args):
+    from board_core import guard
+
+    with locked():
+        guard(lane=args.lane)
+        # The stale-turn check may read the forge. Keep it outside the fleet lock.
+        before = read_turn()
+        free = turn_free(before)
+        with turn_access(args):
+            current = read_turn()
+            # Pruning a paused provisional holder may have just handed off.
+            return take_turn(args, free if before == current else current is None)
+
+
+def settle(free) -> tuple[dict | None, list[dict], bool]:
     """Read the turn and the live queue; pass a free turn to the queue's head.
     Returns the turn, the queue, and whether the turn is free to take."""
     cur, queue = read_turn(), read_queue()
-    free = turn_free(cur)
     # While main is marked red, a freed turn with no flagged head leaves no
     # turn file. When a flagged head stands there later, pass to it, so a
     # dead head's pass frees after AOS_MERGE_TURN_TAKE_M like any other.
@@ -194,7 +257,7 @@ def requeue_holder(cur: dict, queue: list[dict], prs: list[int]) -> str:
     return f"MERGE-TURN|queued|head={to or 'none'}|queued={queue.index(req) + 1}|main=red"
 
 
-def take_turn(args) -> tuple[int, str]:
+def take_turn(args, free) -> tuple[int, str]:
     me = os.environ.get("AOS_AGENT", "unknown")
     prs = [int(x) for x in (args.prs or "").split(",") if x.strip().isdigit()]
     # #67: every named PR already landed in this lane. The take comes from a loop left running after its land
@@ -205,7 +268,7 @@ def take_turn(args) -> tuple[int, str]:
             f"MERGE-TURN|landed|lane={args.lane}|prs={','.join(map(str, prs))}"
             "|every named PR already landed in this lane; stop the loop that retries take"
         )
-    cur, queue, free = settle()
+    cur, queue, free = settle(free)
     if args.renew and not (cur and not free and cur["lane"] == args.lane):
         # A merger's renew between PRs: its lane no longer holds the turn.
         # Never take or queue in the merger's name; the merger stops.
@@ -375,22 +438,14 @@ def merge_turn(args) -> int:
                 print(q)
         return rc
     if args.op == "take":
-        from board_core import guard
-
-        with locked():
-            guard(lane=args.lane)
-            rc, line = take_turn(args)
+        rc, line = attempt(args)
         print(line)
         return rc
     if args.op == "wait":
         # Wall-clock time, never now(): a wait measures real minutes.
         deadline = time.monotonic() + 60 * args.timeout_m
         while True:
-            from board_core import guard
-
-            with locked():
-                guard(lane=args.lane)
-                rc, line = take_turn(args)
+            rc, line = attempt(args)
             if rc == 2:
                 print(line)  # #67: the named PRs landed: no turn to wait for.
                 return 2
@@ -398,7 +453,7 @@ def merge_turn(args) -> int:
                 print(line if rc == 0 else f"MERGE-TURN|timeout|{line}")
                 return rc
             time.sleep(int(os.environ.get("AOS_MERGE_WAIT_POLL_S", "60")))
-    with locked():
+    with locked(), turn_access():
         # No settle here: a forced release frees the turn it names, never the
         # head's freshly passed one.
         cur, queue = read_turn(), read_queue()
@@ -478,7 +533,8 @@ def main_red(args) -> int:
         path.unlink()
         # The queue runs in normal order again: a free turn passes to its head
         # now, so a dead head frees after AOS_MERGE_TURN_TAKE_M, not the stale timeout.
-        to = pass_turn(read_queue()) if not read_turn() else ""
+        with turn_access():
+            to = pass_turn(read_queue()) if not read_turn() else ""
         print(f"MAIN-RED|cleared|agent={mark['agent']}|was_m={minutes_since(mark['at'])}" + (f"|to={to}" if to else ""))
         return 0
 

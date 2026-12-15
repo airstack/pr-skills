@@ -138,7 +138,7 @@ def check(actions=(), **work):
 
 
 def check_write(pr, update):
-    """Read GitHub before locking. At merge reuse step 6's verified links."""
+    """Read GitHub before locking. Include Refs alongside step 6's verified links."""
     import json
     import re
     import subprocess
@@ -146,35 +146,39 @@ def check_write(pr, update):
 
     if pr <= 0:
         raise ValueError("invalid PR")
-    if update:
-        try:
-            view = subprocess.run(
-                ["gh", "pr", "view", str(pr), "--json", "body,closingIssuesReferences"],
-                capture_output=True,
-                timeout=30,
-                check=True,
-            )
-            info = json.loads(view.stdout)
-            refs = info["closingIssuesReferences"]
-            if not isinstance(refs, list) or len(refs) >= 100:
-                raise ValueError("missing or potentially truncated closing links")
-            issues = [r["number"] for r in refs]
-            if any(type(n) is not int or n <= 0 for n in issues):
-                raise ValueError("invalid closing link")
-            # Retargeting can drop only some closing links. Include unresolved
-            # declarations before any write, without re-saving the body here.
-            body = re.sub(r"`[^`\n]*`", "", info["body"])
-            issues.extend(
-                int(n) for n in re.findall(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):? *#([0-9]+)", body, re.I)
-            )
-        except (KeyError, TypeError, subprocess.SubprocessError) as exc:
-            raise ValueError("cannot verify closing links") from exc
-    else:
+    try:
+        view = subprocess.run(
+            ["gh", "pr", "view", str(pr), "--json", "body,closingIssuesReferences"],
+            capture_output=True,
+            timeout=30,
+            check=True,
+        )
+        info = json.loads(view.stdout)
+        refs = info["closingIssuesReferences"]
+        if not isinstance(refs, list) or len(refs) >= 100:
+            raise ValueError("missing or potentially truncated closing links")
+        issues = [r["number"] for r in refs]
+        if any(type(n) is not int or n <= 0 for n in issues):
+            raise ValueError("invalid closing link")
+        # Retargeting can drop only some closing links. Include unresolved
+        # declarations before any write, without re-saving the body here.
+        body = re.sub(r"`[^`\n]*`", "", info["body"])
+        issues.extend(
+            int(n) for n in re.findall(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):? *#([0-9]+)", body, re.I)
+        )
+        # Read every local number on a Refs line, including "Refs: #1, #2, and #3".
+        # Keep owner/repo#N out of the local issue namespace.
+        for refs in re.findall(r"\brefs?\b[ \t]*:?[ \t]*([^\r\n]*)", body, re.I):
+            issues.extend(map(int, re.findall(r"(?<![\w./-])#([0-9]+)", refs)))
+    except (KeyError, TypeError, subprocess.SubprocessError) as exc:
+        raise ValueError("cannot verify closing links") from exc
+    if not update:
         report = sys.stdin.read()
         match = re.search(r"^OK declared=\[[0-9 ]*\] linked=\[([0-9 ]*)\]", report, re.M)
         if not match and not report.startswith("SKIP base="):
             raise ValueError("missing verified closing links")
-        issues = list(map(int, match[1].split())) if match else []
-        if len(issues) >= 100 or any(n <= 0 for n in issues):
+        linked = list(map(int, match[1].split())) if match else []
+        issues.extend(linked)
+        if len(linked) >= 100 or any(n <= 0 for n in linked):
             raise ValueError("invalid or potentially truncated closing links")
     check(("commit", "push") if update else ("merge",), pr=pr, issues=issues)

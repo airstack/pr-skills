@@ -58,7 +58,8 @@ AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL=pr-director $S/board.py
 Check `aos-message.py list --fleet` and legacy `paused: yes` (#189). On current owner resume only,
 verify routing, reconcile the legacy flag to `paused: no` and lift the current fleet pause with
 `aos-fleet.py resume --fleet --id ID --owner-confirmed`. Check again. Preserve narrower stops.
-Verify each continuing receiver and its original seat (#166). Leave stood-down lanes parked.
+Run `aos_seats.py inventory` before broad wakes. Follow pr-protocol/references/inbox.md,
+"Reconcile receivers" (#192). Verify each continuing receiver and its original seat (#166). Leave stood-down lanes parked.
 Message each coordinator to resume, reconcile the inbox and arm one monitor. Re-brief a stopped lane on the
 same assignment. Check for acknowledgment. Stop on duplicate or ambiguous delivery.
 
@@ -70,12 +71,11 @@ One scheduled task checks that the watch still runs (`OP|schedule`):
 2. A `Director switch` task bound to this thread exists: write its id as `switch:`. One bound to another
    thread: disable it.
 3. None: create one every 50 minutes (3000000 ms), bound to this thread, not a fresh session, title
-   `Director switch`, with this prompt. Put the state
-   file's absolute path and the absolute path of the pr-protocol `scripts/` directory in place of the two
-   placeholders. The prompt loads no skill unless the watch is dead:
+   `Director switch`, with this prompt. Replace <pr-protocol scripts> with the absolute scripts path.
+   Run from the primary checkout (#194). The prompt loads no skill unless the watch is dead:
 
    ```text
-   Director dead-man's switch. Do not load a skill first. Run: `grep '^paused:' <state file>; python3 <pr-protocol scripts>/board.py watch --status; date -u +%FT%TZ`. If paused is yes, reply in one line and stop. If the status is WATCH-RUNNING (any session) with no last_error= field, or with a last_error= time 10 minutes or more before the date line, reply in one line and stop. A WATCH-RUNNING line with a last_error= time less than 10 minutes old is a fault: load the pr-director skill and follow references/wake.md, the dead-man's switch row. A last_sync_error= field is no fault. Only if the status is WATCH-NONE and the fleet is not paused: load the pr-director skill and follow references/wake.md, the dead-man's switch row. Any other output: load the pr-director skill and follow wake.md.
+   Director dead-man's switch. Do not load a skill first. Run: `python3 <pr-protocol scripts>/aos-fleet.py paused && python3 <pr-protocol scripts>/board.py watch --status; date -u +%FT%TZ`. If PAUSED|yes, stop. Without PAUSED|no, report the fault and stop. If the status is WATCH-RUNNING (any session) with no last_error= field, or with a last_error= time 10 minutes or more before the date line, reply in one line and stop. A WATCH-RUNNING line with a last_error= time less than 10 minutes old is a fault: load the pr-director skill and follow references/wake.md, the dead-man's switch row. A last_sync_error= field is no fault. Only if the status is WATCH-NONE and the fleet is not paused: load the pr-director skill and follow references/wake.md, the dead-man's switch row. Any other output: load the pr-director skill and follow wake.md.
    ```
 
    Write the returned id as `switch:`.

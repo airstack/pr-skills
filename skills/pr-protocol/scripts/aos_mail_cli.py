@@ -76,6 +76,7 @@ def parse(fleet):
                 p.add_argument("--id", type=positive, required=True, action=Once)
                 if name == "resume":
                     p.add_argument("--owner-confirmed", action="store_true")
+        add("paused")
         p = add("check")
         p.add_argument("--pr", type=positive, action=Once)
         p.add_argument("--issue", type=positive, action="append", default=[])
@@ -109,6 +110,16 @@ def parse(fleet):
 
 def dispatch(a):
     pair = target(a)
+    if a.cmd == "paused":
+        # The scheduled switch has no binding. Reveal only the fleet-wide stop bit.
+        from aos_binding import legacy_paused
+
+        with aos_mail_store.locked() as data, aos_mail_store.database(data) as db:
+            protected = (
+                db is not None
+                and db.execute("SELECT 1 FROM live WHERE op='control' AND slot='pause' AND scope='fleet'").fetchone()
+            )
+            return dict(paused=legacy_paused() or bool(protected))
     if a.cmd == "check":
         aos_mail_store.check(a.action, pr=a.pr, issues=a.issue)
         return {}
@@ -138,11 +149,14 @@ def dispatch(a):
 
 
 def render(result):
+    if "paused" in result:
+        print("PAUSED|yes" if result["paused"] else "PAUSED|no")
     if "event" in result:
         print(f"{result['event']}|{result['id']}")
-        for seat in result["wake"]:
+        for seat in result["verify"] + result["pending"]:
+            kind = "VERIFY" if seat["route"] == "unique" else "PENDING"
             receipts = "|status=" + ",".join(map(str, seat["receipts"])) if seat.get("receipts") else ""
-            print(f"WAKE|{seat['seat']}|{seat['execution'] or '-'}{receipts}")
+            print(f"{kind}|{seat['seat']}|{seat['execution'] or '-'}{receipts}")
     for m in result.get("items", []):
         kind = m["op"].upper() if m["op"] in aos_inbox.REMOVED else m["scope"].upper()
         print(

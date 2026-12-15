@@ -1778,3 +1778,59 @@ def test_paused_monitor_exits_before_polling(world):
                      cwd=world.tmp,env={**os.environ,**env,"AOS_SWEEP_TICKS":"1"},
                      capture_output=True,text=True,timeout=10)
     assert p.returncode==1 and "director paused" in p.stdout,p.stdout+p.stderr
+
+
+def test_paused_lane_skips_turn_and_leaves_queue(world):
+    a = migrated_lane(world)
+    path = world.home/"fleet.json"
+    data = json.loads(path.read_text())
+    b = dict(a, AOS_AGENT="lane-b")
+    seat = data["seats"]["lane-a"]
+    seat.update(parent=None, mode="board", scope={}, status="active",fleet=data["fleet"])
+    data["seats"]["lane-b"] = dict(seat,id="lane-b",lane="b")
+    path.write_text(json.dumps(data))
+
+    def turn(env, op, *extra, rc=0):
+        p = world.run("merge-turn",op,"--lane",env["AOS_AGENT"][-1],*extra,env=env)
+        assert p.returncode==rc,p.stdout+p.stderr
+        return p.stdout
+
+    def control(*args):
+        p=subprocess.run([sys.executable,SCRIPT.with_name("aos-fleet.py"),*args],env={**os.environ,**a},
+                         capture_output=True,text=True,cwd=world.tmp)
+        assert p.returncode==0,p.stdout+p.stderr
+
+    turn(b,"take")
+    turn(a,"take",rc=1)
+    control("pause","--lane","a","stop")
+    assert "blocked" in turn(a,"wait","--timeout-m","0",rc=1)
+    assert "MERGE-QUEUE|none" in turn(b,"show")
+    turn(b,"release")
+    assert "blocked" in turn(a,"take",rc=1)
+    turn(b,"take")
+    control("resume","--lane","a","--id","1")
+    turn(a,"take",rc=1)
+    control("pause","--lane","a","stop")
+    assert "to=a" not in turn(b,"release")
+    turn(b,"take")
+    control("resume","--lane","a","--id","3")
+    turn(b,"release")
+    turn(a,"take")
+    turn(b,"take",rc=1)
+    control("pause","--lane","a","stop")
+    old=(world.home/"board/merge-turn.json").read_text()
+    assert "blocked" in turn(a,"take","--renew","--prs","7",rc=1)
+    assert old==(world.home/"board/merge-turn.json").read_text()
+    assert "to=b" in turn(a,"release")
+    turn(b,"take","--renew")
+
+
+def test_watch_stops_after_pause_during_first_poll(world):
+    env=migrated_lane(world)
+    (world.home/"fleet").mkdir(exist_ok=True)
+    script=world.tmp/"pause-watch.sh"
+    script.write_text('#!/bin/sh\necho tick >> ticks\necho "paused: yes" > "$AOS_DIR/fleet/director.md"\n')
+    env["AOS_PR_SWEEP_SH"]=str(script)
+    p=world.run("watch","--poll","0","--max-polls","3",env=env)
+    assert p.returncode==1 and "director paused" in p.stdout,p.stdout+p.stderr
+    assert (world.tmp/"ticks").read_text()=="tick\n"

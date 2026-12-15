@@ -56,7 +56,8 @@ Carry unresolved work forward explicitly. Ack the review mark only then and read
 merger; release it when the merger reports. A `take` from the holder's lane renews it (any signature: the merger renews
 between PRs) and adds its `--prs`; a merger never releases it. The merger renews with `take --renew`, which never takes
 a turn its lane lost (`MERGE-TURN|lost`). A `take` or `merge-turn wait` from another lane joins a FIFO queue, once per lane; a
-freed turn passes to the queue's head. A `take` or `merge-turn wait` with `--main-red-fix` (the batch fixes a red main) joins
+freed turn skips paused requests. On `REFUSED` (exit 1), stop waiting. On pause leave the queue.
+The taker releases a held turn once the land exits (#194). A `take` or `merge-turn wait` with `--main-red-fix` (the batch fixes a red main) joins
 ahead of every request without the flag, and `show` marks it `|p0=main-red-fix`. It never takes a held turn. The turn frees itself 15 minutes (`AOS_MERGE_TURN_GRACE_M`) after the last named
 PR merged or closed, when no renewal came in those 15 minutes either. A turn passed to the queue's head frees 10 minutes
 (`AOS_MERGE_TURN_TAKE_M`) after the pass when the head never takes it. Older than 120 minutes is stale, and so is a
