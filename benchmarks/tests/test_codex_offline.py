@@ -19,7 +19,12 @@ from fixture import Fixture
 
 class ScriptedResponse(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
-        self.rfile.read(int(self.headers["Content-Length"]))
+        body=self.rfile.read(int(self.headers["Content-Length"]))
+        if not getattr(self.server,"seen",False):
+            self.server.catalog = b"pr-assistant" in body and b"pr-work-on-issue" in body
+            self.server.guide = b"For repo work choose the first skill by intent." in body
+        if not self.server.catalog or not self.server.guide:
+            return self.send_error(400)
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
@@ -66,6 +71,8 @@ def test_isolated_astra_tool_bridge(monkeypatch, bounded_bridge):
     monkeypatch.setattr(confinement, "Inference", ScriptedResponse)
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     with consumer(revision) as repo:
+        from routing import install_guide
+        install_guide(repo)
         home = repo.parent / "isolated"
         model = "gpt-6.3-astra"
         config = adapter.setup(home, repo, model, "high") / "config.toml"
@@ -78,6 +85,7 @@ def test_isolated_astra_tool_bridge(monkeypatch, bounded_bridge):
                                    allowProviderModelFallback=False, dynamicTools=TOOLS)
             assert response["modelProvider"] == "mock"
             fixture = Fixture.__new__(Fixture)
+            fixture.discovery=False
             fixture.repo, fixture.events = repo, []
             case = dict(suite="discovery", prompt="Fix a typo")
             assert adapter.turn(child, response["thread"]["id"], case, fixture, model, "high") == "complete"

@@ -500,9 +500,18 @@ with a 90-second deadline. Follow [live approval](#live-approval) and use
 The installed catalog is visible to Codex. Only the prompt text reaches the user
 turn. The fixture supplies a read tool and asks the model to stop after opening
 one applicable skill. A pass needs exactly the expected successful SKILL.md read
-and a reply, or just a reply for unrelated prompts. Inspect `routes` in the
+and a reply, or just a reply for unrelated prompts. A retry, denied read or
+non-skill read fails the sample. Earlier routing runs at 44936ad recorded skill
+reads and refusals only. The quick set focuses on user entry points. Use the
+full set to check assigned workers, where briefs intentionally mention roles. Inspect `routes` in the
 report for the ordered reads, including wrong and extra roles. Missing capture
 or unavailable companion measurements invalidate the run. Compare reports by
 case and profile across commits. This measures initial selection under a stop
 instruction. It cannot demonstrate board comprehension, safe execution or native
 discovery in a different harness.
+
+For the same prompts with the consumer routing block in AGENTS.md, select
+`--routing guided-quick` or `--routing guided-full`. The harness copies the block from
+the installed guide, identical across prompts. Compare with quick or full on the same
+commit. The pinned Codex catalog can omit descriptions. A better guided score measures
+the effect of the extra instructions, not the effect of frontmatter alone.

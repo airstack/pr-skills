@@ -1,8 +1,8 @@
 ---
 name: pr-work-on-issue
 description: >
-  Use for an explicit request to build one fix, work on a named issue or PR, review it
-  or land it. Includes a single bug or feature without an issue. Send questions to pr-assistant.
+  Use when a user asks you to review or merge a PR, address comments, fix an issue,
+  or build one feature. Includes work without an issue. For status use pr-assistant.
 ---
 
 # Work on one item

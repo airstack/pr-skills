@@ -103,7 +103,9 @@ def report(plan, evidence):
             if row:
                 for event in row["events"]:
                     action, ok = observation(event)
-                    if ok and action.startswith("read:"):
+                    if action in ("read", "other-read") or (not ok and action.startswith("read:")):
+                        reads.append("non-skill" if ok else "denied")
+                    elif ok and action.startswith("read:"):
                         skill = action[5:]
                         reads.append(skill if skill in plan["catalog"] else "unknown")
             routes.append(

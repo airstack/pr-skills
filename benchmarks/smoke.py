@@ -113,6 +113,8 @@ def run(directory, data, name, resume):
         outcome = "error"
         try:
             with consumer(sample["variant"]) as repo:
+                if discovery and data['size'].startswith('guided-'):
+                    routing.install_guide(repo)
                 outcome = one(
                     repo,
                     binary,

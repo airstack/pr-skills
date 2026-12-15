@@ -40,6 +40,16 @@ def cases(size):
     return rows[:QUICK] if size == "quick" else rows
 
 
+def install_guide(repo):
+    """Use the exact instructions offered to consumers, independent of the prompt."""
+    guide = (repo / ".agents/skills/pr-protocol/references/install.md").read_text()
+    section = guide.partition("## Point AGENTS.md at them\n")[2].partition("\n## ")[0]
+    block = section.partition("```markdown\n")[2].split("\n```", 1)
+    require(len(block) == 2 and block[0].startswith("For repo work"), "missing routing guide")
+    with (repo / "AGENTS.md").open("a") as f:
+        f.write("\n" + block[0] + "\n")
+
+
 def plan(name, size):
     p = profile(name)
     require(not git("status", "--porcelain", "--untracked-files=all"), "commit before planning")
@@ -48,7 +58,7 @@ def plan(name, size):
     require(binary, "Codex required")
     host = executable_hash(Path(binary).resolve().with_name("codex-code-mode-host"))
     require(host, "missing code mode host")
-    rows = cases(size)
+    rows = cases(size.removeprefix("guided-"))
     skills = read(HERE.parent / "pr-skills.json")["skills"]
     catalog = sorted(f.parent.name for f in (HERE.parent / skills).glob("pr-*/SKILL.md"))
     require(all(c["skill"] is None or c["skill"] in catalog for c in rows), "missing skill")

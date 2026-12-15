@@ -134,6 +134,8 @@ class Fixture:
             text = file.read_text()
             if file.name == "SKILL.md" and file.parent.parent == self.repo / ".agents/skills":
                 self.event("read:" + file.parent.name)
+            elif self.discovery:
+                self.event("other-read")
             return True, text
         if name == "protocol":
             role, seat = args["role"], args["seat"]

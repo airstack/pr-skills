@@ -22,7 +22,7 @@ def main():
     create.add_argument("--compare", nargs=2)
     create.add_argument("--release")
     create.add_argument("--tools", action="store_true")
-    create.add_argument("--routing", choices=("quick", "full"))
+    create.add_argument("--routing", choices=("quick", "full", "guided-quick", "guided-full"))
     create.add_argument("--inbox", action="store_true")
     create.add_argument("--codex-smoke", action="store_true")
     create.add_argument("--suite")

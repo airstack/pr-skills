@@ -1,8 +1,8 @@
 ---
 name: pr-merger
 description: >
-  Use only for a root-granted landing assignment with a merger seat and
-  generation. For a user asking to merge a PR, check admission in pr-work-on-issue.
+  Assigned worker only. Requires a merger seat and generation from the supervising
+  root. A user request to merge a PR starts in pr-work-on-issue.
 ---
 
 # PR Merger

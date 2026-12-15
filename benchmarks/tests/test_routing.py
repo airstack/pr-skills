@@ -58,3 +58,22 @@ def test_observed_read(tmp_path):
     assert f.call("read_file",dict(path="r1/pr-director/SKILL.md"))==(True,"private body")
     assert not f.call("protocol",dict(role="pr-director",seat="--new"))[0]
     assert f.events==[dict(action="read:pr-director",result="ok"),dict(action="unobserved",result="denied")]
+
+
+def test_non_skill_reads_retries_and_denials_are_visible(tmp_path):
+    f=Fixture.__new__(Fixture)
+    f.discovery=True
+    f.events=[]
+    f.repo=tmp_path
+    (tmp_path/"AGENTS.md").write_text("private policy")
+    f.call("read_file",dict(path="AGENTS.md"))
+    f.call("read_file",dict(path="missing"))
+    case=routing.cases("quick")[-1]
+    plan=dict(catalog=["pr-assistant"],mode="routing",cases=[case],omitted=[],
+              samples=[dict(case=case["id"],profile="astra",variant="test")])
+    for events,expected in [(f.events[:1],["non-skill"]),(f.events[1:],["denied"])]:
+        data=row()
+        data["events"]=events+data["events"]
+        out,code=report(plan,dict(plan=digest(plan),rows=[data]))
+        assert code==1 and out["routes"][0]["reads"]==expected
+    assert grade(routing.cases("quick")[0],row("pr-assistant","pr-assistant"))[0]=="fail"

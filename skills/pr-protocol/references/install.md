@@ -664,6 +664,19 @@ token in the skills has a row, that every row has a token, and that every row's 
 
 ## Point AGENTS.md at them
 
+Include this routing block in the consumer's AGENTS.md. Replace conflicting old
+dispatch instructions. Keep it visible at startup since some harnesses list only
+skill names and paths. Preserve unrelated project guidance.
+
+```markdown
+For repo work choose the first skill by intent.
+- Current status, blockers, board, handoff, advice or planning → pr-assistant, even during a pause.
+- One user-requested change, PR review or merge → pr-work-on-issue.
+- Explicit T3 fleet operation → pr-director. Standalone queue or assigned lane → pr-coordinator.
+- Historical metrics or dashboard → pr-report.
+- Use pr-owner, pr-implementer, pr-reviewer and pr-merger only on explicit seat assignments.
+```
+
 1. Read order: {{AOS_DOC_AGENTS}}, the machine's local notes, {{AOS_DOC_DEVELOPMENT}}, the skill.
 2. For every session that opens or merges a PR: run `scripts/aos-read-protocol.py <role>` and read its output:
    the required reads, the runbook last.
