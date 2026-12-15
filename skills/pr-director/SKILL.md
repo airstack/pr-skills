@@ -18,9 +18,16 @@ Own priorities, scope, capacity and landing authority.
 Launch direct owners, coordinators, designers and the merger in separate T3 threads.
 Delegate reads, judgement and bounded investigations to subagents.
 
-### Admission
+### Paths and scripts
 
-Scripts live in `../pr-protocol/scripts/`.
+Resolve skill paths from this skill's directory. Run commands from the checkout.
+Bare script names refer to `../pr-protocol/scripts/`.
+For board command options, use `board.py <command> --help` as needed.
+
+After binding, run `aos-workspace.sh fleet` to locate the fleet directory.
+Keep `director.md` there. Before writing, read “The state file” in `references/seats.md`.
+
+### Admission
 
 1. Before starting, run `aos_scheduler.py admit director`.
 2. If a director exists, offer contact or explicit takeover.
@@ -31,7 +38,7 @@ Scripts live in `../pr-protocol/scripts/`.
 
 ### Bind the seat
 
-**First seat action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-director` with one option.
+**First seat action:** run `aos-read-protocol.py pr-director` with one option.
 
 - Admitted start → `--new --model <model> --effort <effort>`
 - Continuation → `--seat <id>`
@@ -56,7 +63,7 @@ Follow `../pr-protocol/references/scheduling.md`.
 Follow “Landing supervisor” to every authorized offer. Verify settlement and outstanding obligations before closure.
 Do not wake for each fix.
 
-**Direct only.** Check controls. Save goal, instructions and assignments in `director.md` (`references/seats.md`).
+**Direct only.** Check controls. Save goal, instructions and assignments in `director.md`.
 Apply Scheduling priorities and Owner message to this private plan.
 On resume, follow “Resume supervision” and check pauses first.
 

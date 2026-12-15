@@ -40,7 +40,7 @@ At rotation, move the Log to `director-<old board>.md` and keep the State block.
 ## The watch
 
 `board.py watch` exits when something you act on changes, and beats the board for you. Its lines:
-`../pr-protocol/scripts/board_watch.py` header. Arm it with `OP|background`, at a 55-minute timeout (3300000 ms):
+`board_watch.py` header. Arm it with `OP|background`, at a 55-minute timeout (3300000 ms):
 
 ```sh
 S=.agents/skills/pr-protocol/scripts
@@ -91,7 +91,7 @@ no messages, and a `/compact` it sends runs in the first one. First wait for eac
 subagent to answer, and act on its answer (SKILL.md, "Context").
 
 1. Write the state file and the Log, with `wakes: 0`.
-2. Run `../pr-protocol/scripts/aos-prune.py` and put its `PRUNE|summary` line in the Log. Exit 2: put the
+2. Run `aos-prune.py` and put its `PRUNE|summary` line in the Log. Exit 2: put the
    `PRUNE-ERROR` line there and go on.
 3. Write your session report (pr-session-report, with `references/session-report.md`). It covers the time since
    the last rotation.
@@ -173,7 +173,7 @@ A security review issue (the owner asks for one, or it is due) gets one security
 seat for one investigation. Keep its outcome and unresolved decisions in the state file.
 
 1. **Launch** a child seat (`OP|start-seat`): role review, in a worktree of its own, on the route
-   `../pr-protocol/scripts/aos-models.py pick security-lead` prints (the seat on its `PICK|` line; `NOTE|` and
+   `aos-models.py pick security-lead` prints (the seat on its `PICK|` line; `NOTE|` and
    `GAP|` as the runbook says), title from `board.py title security --issue <n>` (everything after the second `|`).
    Brief: `../pr-security-review/references/reviewer-briefs.md`, "The lead". Record its task id and thread id
    under `security:`.

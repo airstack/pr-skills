@@ -35,6 +35,16 @@ to skill prose. Keep exact technical terms.
 
 > If the seat check fails, alert the operator. Stop before dispatch.
 
+## Paths and scripts
+
+- Resolve skill paths from the directory that contains the role's `SKILL.md`, including paths in its references.
+- Declare the shared script directory once before the first command. Use bare names for shared scripts
+  (`board.py` in `../pr-protocol/scripts/`). Always prefix local scripts with `scripts/` (`scripts/analyze_fleet.py`).
+- Keep the checkout as the working directory. In shell blocks, give executable paths or define the path variables.
+- Define each state file's location before use. Name the reference and section for its format.
+- Explain tool choices where they arise. Recommend `--help` only when supported and needed.
+  Follow the runbook's first-use rule for configured tools.
+
 ## Verify
 
 1. Trace one allowed action and the closest refusal through both versions.
