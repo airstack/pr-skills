@@ -99,9 +99,9 @@ Without a role skill, name the first policy doc on line one ({{AOS_DOC_TESTING}}
 - **Bound seats** (#189). On wake, handoff and before protected work read `aos-message.py inbox`.
   Follow MORE, ack accepted IDs with `aos-message.py ack ID …`. Ignore stale wakes. Check `status ID`
   before acting. Send via `references/inbox.md`. Use a wake only to prompt a read.
-- Run `aos-fleet.py check --pr N --issue I` before dispatch, edits or ordinary board posts (#215).
+- Run `aos-fleet.py check --pr N --issue I` before dispatch, a batch of edits or ordinary board posts (#215).
   Repeat for each raw commit, push, ready or merge with `--action NAME`. Repeat --issue for all links. Omit unknown
-  filters. Recheck after waits or new orders. On nonzero stop that action. Safe stop remains available. No check grants approval.
+  filters. Recheck after waits or new orders. Stop on nonzero. Safe stop remains available. No check grants approval.
 - Trim each line before you match it. Decide by exit code whenever the script gives one.
 - `T3|…` lines print only under T3: do each, in order, as your runbook's opening part says.
 
