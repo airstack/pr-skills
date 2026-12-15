@@ -37,6 +37,19 @@ import tool_report
 from read_broker import Stop
 
 LIMITS = dict(requests=3, requestBytes=1 << 20, responseBytes=1 << 16)
+
+
+@pytest.fixture
+def tmp_path():
+    """A short private folder. pytest's own path on the remote shard is too long for a Unix socket."""
+    import tempfile
+
+    path = Path(tempfile.mkdtemp(prefix="pb-"))
+    yield path
+    for top, dirs, _ in os.walk(path):
+        for name in dirs:
+            os.chmod(os.path.join(top, name), 0o700)
+    shutil.rmtree(path, ignore_errors=True)
 CODEX = ha.Codex("gpt-6.3-astra", "high")
 CLAUDE = ha.Claude("claude-opus-5-5", "medium")
 
