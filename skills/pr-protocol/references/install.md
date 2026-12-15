@@ -662,22 +662,29 @@ fails. `<path>` is relative to the primary checkout. `mode` means group or other
 means another user owns it. `unknown` means pr-skills cannot name the path. Then check that the adapter
 file in `pr-telemetry.json` exists in the checkout.
 
-To repair:
+To check and repair from the primary checkout (#220):
 
-1. Read the owner and mode: `stat -c '%U %a %n' <path>`. For a directory, also check its `*.py` files.
+1. Run `python3 scripts/aos-skills-update.py adapter`. Resolve the script from this skill directory. It changes
+   nothing. Exit 0 prints `DONE|adapter state=ok`. Exit 1 prints `ADAPTER|mode|<path>|<mode>` for each path
+   group or others can write, or `ADAPTER|refused|<reason>|<path>`. Exit 2 is a broken read, such as no lock.
 2. For `owner`, stop. Do not change the owner. Ask the machine owner. Run telemetry as the user who owns
    the checkout.
-3. For `mode`, verify the affected files against the trusted release. Stop on a symbolic link or an
-   unexpected file. Check every path before applying a wildcard.
-4. Remove group and other write access from that path only, for example `chmod go-w <path>`.
-   For the default adapter, `chmod go-w <dir> <dir>/*.py` covers the whole check. `<dir>` is the
-   `scripts/` directory in this skill directory. Do not change the umask or other machine settings.
+3. For another refusal, stop. `link`, `hardlink`, `type`, `unexpected`, `changed`, `missing` and `release` mean
+   the directory or its `*.py` files differ from the locked release. Inspect the path. Restore the release
+   content before a repair. `aos-skills-update.py check` lists local edits.
+4. For `mode` only, run `python3 scripts/aos-skills-update.py adapter --repair`. It verifies every path first.
+   It reads the files through no link, and it compares each one with the lock and the locked release.
+   A refusal changes nothing. Then it removes only group and other write access from the `scripts/` directory
+   and its direct `*.py` files. It keeps the owner, the execute bits, the contents and machine settings.
+   A second run prints `DONE|adapter state=ok`.
 5. Run `python3 scripts/aos_telemetry.py register` again. Repeat until it prints
    `TELEMETRY|registered|active|` or a different warning.
 
+Do not change the umask. Checks and updates never change these modes. Only `adapter --repair` does.
+
 Git writes files with the umask. Under umask 002, Git gives a new or changed file mode 664 and a new
 directory mode 775. A later pull, merge, checkout or skills update in that directory can fail the check
-again. Collection then stops until the repair and a new registration.
+again. Collection then stops. Run the check and repair above after each, then register again.
 
 For reports, run `python3 scripts/aos_telemetry.py capabilities` and then `health`. Use the same command
 with `usage`, `coverage`, `activity`, `execution`, `seat` or `lineage` and API 1 query arguments.
