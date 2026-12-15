@@ -324,3 +324,10 @@ seconds. `approval.consent` rechecks the grant before each launch and model requ
 are ready for a live run, but no live run is enabled. The synthetic model in
 [fake_models.py](fake_models.py) reads the real tool results in each request. It measures
 no model behavior. Behavioral tasks and efficiency reports come later.
+
+### Interpreting tool results (#199)
+
+Keep scripted conformance separate from model behavior. Compare efficiency only for
+samples that complete the required steps. Count explicit file content separately from
+search snippets and protocol output. Loader internals do not count as harness reads.
+Report missing provider usage as unknown. Returned bytes cannot establish token use.
