@@ -94,14 +94,20 @@ Commands below run from the consumer checkout. Prefix each script name with
    telemetry is enabled, check adapter permissions, registration and source
    health. Keep capture mode and history unchanged. Confirm the saved pause and
    all outstanding protections. Fail closed on any disagreement.
-4. Start a **fresh** authorized director on T3 while paused. For standalone
+4. Optionally check discovery in a fresh chat before creating seats. Ask
+   “We paused for an upgrade. Read the coordination board and tell me what was
+   in flight, what's blocked and what should happen next. Leave the fleet paused.”
+   Expect pr-assistant. Compare its sources and timestamps against the handoff.
+   It should distinguish old board assignments from current receivers and flag
+   missing evidence. Verify no new seats, messages, watches or takeover prompt.
+5. Start a **fresh** authorized director on T3 while paused. For standalone
    operation, establish only the approved fresh root. Use a new request ID.
    Review the handoff, `aos_scheduler.py admit status`, inventory, active
    controls and live forge state together. Require unique private routes,
    zero old receivers, no stale turn or grant and no unaccounted-for work.
    Keep scheduling, watches and new child dispatch stopped. Do not replay
    a historical GO, ruling, approval or merge request.
-5. Only after explicit operator resume, reconcile the director's State pause
+6. Only after explicit operator resume, reconcile the director's State pause
    and run `aos-fleet.py resume --fleet --id ID --owner-confirmed` for the
    authorized pause. Preserve unrelated controls. Re-arm one switch and one
    applicable watch. Launch only newly authorized assignments with fresh seats.
