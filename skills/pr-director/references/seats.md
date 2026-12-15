@@ -60,6 +60,7 @@ verify routing, reconcile the legacy flag to `paused: no` and lift the current f
 `aos-fleet.py resume --fleet --id ID --owner-confirmed`. Check again. Preserve narrower stops.
 Run `aos_seats.py inventory` before broad wakes. Follow pr-protocol/references/inbox.md,
 "Reconcile receivers" (#192). Verify each continuing receiver and its original seat (#166). Leave stood-down lanes parked.
+Record each one with `aos-fleet.py pause --lane LANE "Stood down"`, so inventory shows `paused=ID` (#234).
 Message each coordinator to resume, reconcile the inbox and arm one monitor. Re-brief a stopped lane on the
 same assignment. Check for acknowledgment. Stop on duplicate or ambiguous delivery.
 

@@ -6,7 +6,7 @@ import subprocess
 
 import aos_state as state
 from aos_binding import active, resolve
-from aos_mail_store import targets
+from aos_mail_store import database, locked, scopes, targets
 
 PAGE = 10
 
@@ -47,6 +47,21 @@ def pr_state(repository, number):
     return "UNKNOWN"
 
 
+def pauses():
+    """Current pause controls as {(scope, target): lowest ID}: the fleet, lane and seat stops (#234)."""
+    with locked() as data, database(data) as db:
+        if db is None:
+            return {}
+        rows = db.execute(
+            "SELECT id,scope,target FROM current CROSS JOIN message USING(id)"
+            " WHERE persistent=1 AND op='control' AND slot='pause' ORDER BY id"
+        )
+        found = {}
+        for row in rows:
+            found.setdefault((row["scope"], row["target"]), row["id"])
+        return found
+
+
 def inventory(args):
     from aos_inbox import descendants
 
@@ -70,12 +85,15 @@ def inventory(args):
             raise state.Refused("invalid inventory cursor")
         ids = ids[ids.index(args.after) + 1 :]
     routing = routes(seats)
+    stops = pauses()
     states = {}
     lines = [f"RECEIVERS|active={counts['active']}|assigned={counts['assigned']}|completed={counts['completed']}"]
     for sid in ids[:PAGE]:
         seat = seats[sid]
         status = seat["status"]
         run = active(seat) or {}
+        last = seat["executions"][-1] if seat["executions"] else {}
+        paused = min((stops[k] for k in scopes(seat) if k in stops), default="-")
         prs = targets(seat, "pr")
         work = "issue-only" if targets(seat, "issue") else "missing"
         if status == "completed":
@@ -100,7 +118,8 @@ def inventory(args):
         candidate = routing[sid] == "unique" and work in ("supervisor", "open")
         lines.append(
             f"RECEIVER|{sid}|{status}|{seat['skill']}|lane={seat.get('lane') or '-'}"
-            f"|execution={run.get('id', '-')}|route={routing[sid]}|work={work}"
+            f"|execution={run.get('id', '-')}|last={last.get('id', '-')}|ended={last.get('reason') or '-'}"
+            f"|paused={paused}|route={routing[sid]}|work={work}"
             f"|next={'verify' if candidate else 'pending' if status != 'completed' else 'none'}"
         )
     if len(ids) > PAGE:

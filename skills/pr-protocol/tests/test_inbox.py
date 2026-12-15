@@ -400,15 +400,20 @@ esac
     assert "work=open|next=verify" in inventory("d","--seat","r")
     assert "work=supervisor|next=verify" in inventory("d","--seat","m")
     assert "work=unknown|next=pending" in inventory("c","--seat",unused)
+    assert "|execution=-|last=-|ended=-|paused=-|" in inventory("c","--seat",unused)
+    live=fleet.actors["r"]["AOS_EXECUTION"]
+    assert f"|execution={live}|last={live}|ended=-|" in inventory("d","--seat","r")
     assert "RECEIVER|r|" not in inventory("c")
     inventory("c","--seat","r",rc=1)
     inventory("i",rc=1)
     assert aos_state.path().read_bytes()==before
     notice=fleet("d","pause","--lane","web","stop")
     assert f"PENDING|{unused}|-" in notice and "WAKE" not in notice
+    assert "|paused=1|" in inventory("d","--seat",unused)
     assert "LANE|1" in fleet("c","inbox")
     fleet("c","guard","--monitor",script="aos_seats.py",rc=1)
     fleet("d","resume","--lane","web","--id",1)
+    assert "|paused=-|" in inventory("d","--seat",unused)
     fleet("c","guard","--monitor",script="aos_seats.py")
     with aos_state.transaction() as data:
         data["seats"]["r"]["executions"][-1]["thread"]="private-i"
@@ -423,6 +428,15 @@ esac
     fleet("d","retire","--seat","i","--execution",fleet.actors["i"]["AOS_EXECUTION"],"--receiver-disabled",script="aos_seats.py")
     assert "completed=3" in inventory("d")
     assert "operator-retired" in fleet("d","show","--seat","i",script="aos_seats.py")
+    old=fleet.actors["i"]["AOS_EXECUTION"]
+    assert f"|execution=-|last={old}|ended=operator-retired|" in inventory("d","--seat","i")
+    with aos_state.transaction() as data:
+        run=dict(data["seats"]["i"]["executions"][0],id="e-imported",ended="2026-12-13T00:00:00Z",reason="upgrade")
+        data["seats"]["imp"]=dict(data["seats"]["i"],id="imp",status="assigned",executions=[run])
+    row=inventory("d","--seat","imp")
+    assert "|execution=-|last=e-imported|ended=upgrade|" in row
+    last=row.split("|last=")[1].split("|")[0]
+    fleet("d","retire","--seat","imp","--execution",last,"--receiver-disabled",script="aos_seats.py")
     assert "RECEIVER|r|" in inventory("d")
     delivered = fleet("d","send","--fleet","hello")
     assert not any(f"|{sid}|" in delivered for sid in ("i","c",unused))
