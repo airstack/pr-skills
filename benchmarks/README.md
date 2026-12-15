@@ -180,6 +180,20 @@ This exercises the evaluator with scripted choices only. It never loads a live m
 installed skills, contacts a child or changes a fleet. Git, board, inbox, adviser and timing
 are simulated. Usage stays null. A passing probe gives no model, cost or rollout verdict.
 
+Compare matched runs from the same revision with the offline report.
+
+```sh
+out=$(mktemp -d)
+for seed in 1 2 3 4 5; do
+  benchmarks/bench probe-coordinator --seed "$seed" > "$out/$seed.json" || exit $?
+done
+python3 benchmarks/coordinator_report.py "$out"/*.json
+```
+
+The report replays all cases. It rejects missing arms, mixed revisions, duplicate tuples
+and altered results. Each arm includes episode, failure, decision and simulated work counts.
+A single offered choice reflects the fixture's filter. It cannot establish a live saving.
+
 ## Tool-enabled tasks (offline)
 
 The [tool benchmark design](../docs/specs/2026-12-15-tool-benchmarks.md) allows multiple
