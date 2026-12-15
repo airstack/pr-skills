@@ -61,7 +61,9 @@ def admit(data, kind, issues=(), prs=()):
     if roots and kind in ("director", "queue"):
         return "stop", "drain"
     if kind == "merge":
-        if lease and not (lease.get("phase") == "offered" and time.time() >= lease["until"]):
+        if lease and not (
+            lease.get("phase") == "offered" and type(lease.get("until")) is int and time.time() >= lease["until"]
+        ):
             return "stop", lease.get("merger") or lease.get("root") or "lease"
         # An ineligible entry cannot monopolize the standalone path. Its own
         # PR and linked issues remain reserved, including during recovery.
