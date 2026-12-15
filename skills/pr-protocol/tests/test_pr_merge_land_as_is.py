@@ -464,9 +464,14 @@ def test_manual_ci_and_caller_override(land, tmp_path, monkeypatch):
             assert not _writes(calls) and not any("gh pr merge" in c for c in calls)
             if not force:
                 assert "AOS_MERGE_ASIS_CI=yes source=file" in out
-                assert "human start CI" in out and "AOS_MERGE_ASIS_CI=no" in out
+                assert "human start CI" in out and "explicitly approve AOS_MERGE_ASIS_CI=no for PR #7" in out
+                assert "why=no green CI run" in out
             if flag:
                 assert out.count("PREFLIGHT|7|stop|ci|") == 1
+    proc, out, calls, _ = land("--preflight", as_is=True, status=[_status(ci="SUCCESS")],
+                               files=["src/a.py"], main_delta=["src/a.py"])
+    assert proc.returncode == 1 and "why=main changed" in out and "src/a.py" in out, out
+    assert "AOS_MERGE_ASIS_CI=no" not in out and not _writes(calls)
     for status, files, caller in ((AS_IS, ["src/a.py"], "no"), (AS_IS, ["docs/x.md"], ""),
                                    ([_status(ci="SUCCESS")], ["src/a.py"], "")):
         proc, out, calls, _ = land(as_is=True, status=status, files=files, main_delta=[],

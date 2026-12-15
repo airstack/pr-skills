@@ -72,7 +72,8 @@ Run `pr-merge-land.sh <pr>` once per PR:
   it brought forward, with that line. When "Merge economy" names a both-sides check, run it before each PR's run
   (`X` = `origin/<base>`). When it prints a package, run that PR with `--bring-forward` and pass its suites as
   `--gate`.
-- For `stop|ci`, report the human action. Never start CI or change the head to bypass the stop.
+- For `stop|ci`, report the reason and required human action. Never start CI or change the head to bypass the stop.
+  Only use a one-run `AOS_MERGE_ASIS_CI=no` exception with explicit human approval for this PR and repo policy permission.
 - **`--bring-forward`:** only when the PR owner named a semantic dependency on a just-merged PR, or "Merge
   economy" says the PR's landing does. Adds `update-branch`, the verify (`AOS_VERIFY_CMD`), the `ci-signoff` label
   and a wait for every check on that head. The generated-file STOP applies here too: report it the same way. When

@@ -11,6 +11,7 @@
 #   IS: no update-branch, no verify, no ci-signoff run (the merge policy, AOS_DOC_PR_MERGE,
 #   "Merge economy"). --bring-forward takes the old path for a semantic
 #   dependency the PR owner named: merge the base in, verify, one CI run.
+#   Only a human may authorize a per-PR exception.
 #   A nonempty caller AOS_MERGE_ASIS_CI (yes/no) overrides the file for one run.
 #   AOS_MERGE_CI_START=manual in the repo forbids any agent bring-forward.
 #   With AOS_MERGE_ASIS_CI=yes, as is also needs the PR owner's CI run
@@ -1047,6 +1048,9 @@ generated_recheck() {  # generated_recheck <head> — just before the merge: the
         note "generated path(s) $GEN; $BASE moved past $1 ($cmp), but on no generated path or generator input (#52)"
         return 0
       fi
+      if [ -n "$GEN_CI_MODE" ] && [ "${AOS_MERGE_CI_START:-auto}" = manual ]; then
+        stop "Generated files need a fresh check after $BASE moved: $GEN_WHY. Have a human update the head, run CI and obtain fresh signoff"
+      fi
       # CI mode: no seat work. The re-run merges the base again, and CI decides again.
       [ -z "$GEN_CI_MODE" ] || stop "PR #$PR changes generated path(s) $GEN and $BASE moved past $1 before the merge ($cmp): $GEN_WHY — nothing merged; no check ran on that merge. AOS_GENERATED_CI=yes: re-run with --resume; it merges $BASE again and CI decides. No reopen"
       stop "PR #$PR changes generated path(s) $GEN and $BASE moved past $1 before the merge ($cmp): $GEN_WHY — nothing merged; the forge would merge it as text. $MERGE_DOC, \"Merge economy\", generated-file rule: implementer merges $BASE, regenerates, runs that rule's checks; re-signoff, then re-run. No reopen" ;;
@@ -1129,6 +1133,7 @@ asis_gate() {  # 0: merge as is; 1: bring forward, ASIS_WHY says why; INSTRUMENT
     case "$jobs" in ''|*[!0-9]*) instrument "aos-status printed ci=SUCCESS with a jobs= that is not a count ('$jobs')" ;; esac
   fi
   if [ "$ci" != SUCCESS ] || [ "$jobs" -le 0 ]; then
+    MISSING_GREEN=1
     ASIS_WHY="no green CI run on the signoff head $H0 (ci=$ci jobs=$jobs)"; return 1
   fi
   # Three dots: what the base gained since the signoff head's merge base.
@@ -1156,13 +1161,13 @@ asis_gate() {  # 0: merge as is; 1: bring forward, ASIS_WHY says why; INSTRUMENT
 require_agent_ci() {
   [ "${AOS_MERGE_CI_START:-auto}" = manual ] || return 0
   PF_RULE=ci
-  if [ -n "$GEN_CI" ] || [ -n "$FORCED_FORWARD" ]; then
-    stop "route=blocked|why=CI requires a human. Have a human bring forward, run CI and obtain fresh signoff"
+  if [ -n "$MISSING_GREEN" ] && [ -z "$GEN_CI" ]; then
+    stop "route=blocked|why=$ASIS_WHY. Have a human start CI or explicitly approve AOS_MERGE_ASIS_CI=no for PR #$PR only if repo policy allows"
   fi
-  stop "route=blocked|why=CI requires a human. Have a human start CI on the current or updated head, or set AOS_MERGE_ASIS_CI=no if policy permits"
+  stop "route=blocked|why=${GEN_CI_WHY:-${ASIS_WHY:-explicit bring-forward}}. Have a human bring forward, run CI and obtain fresh signoff"
 }
 case "${AOS_MERGE_CI_START:-auto}" in auto|manual) ;; *) instrument "AOS_MERGE_CI_START must be auto or manual" ;; esac
-FORCED_FORWARD="$BRING_FORWARD"
+MISSING_GREEN=""; ASIS_WHY=""
 if [ -z "$BRING_FORWARD" ]; then
   step 1b "as is, or bring forward  (AOS_MERGE_ASIS_CI=${AOS_MERGE_ASIS_CI:-no} source=$asis_source)"
   if ! asis_gate; then note "bringing forward: $ASIS_WHY"; BRING_FORWARD=1; fi
