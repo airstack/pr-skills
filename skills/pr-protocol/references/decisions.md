@@ -1,6 +1,6 @@
 # Ask once and preserve the answer (#237)
 
-Use `../scripts/aos_decisions.py` for an assigned owner's bounded question to
+Use `scripts/aos_decisions.py` for an assigned owner's bounded question to
 a **bound pr-ruler**. The requester is that owner, its scheduler or the root.
 Verify the policy and private route first. A recommendation has no authority.
 A ruling cannot grant dispatch, approval or landing. Use the existing operator

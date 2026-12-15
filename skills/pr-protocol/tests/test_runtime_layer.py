@@ -287,15 +287,15 @@ def test_the_runbook_layers_t3_then_the_harness_then_generic():
     _, t3 = aos_protocol.sections(RUNTIME / "t3.md")
     _, claude = aos_protocol.sections(RUNTIME / "claude.md")
     _, generic = aos_protocol.sections(RUNTIME / "generic.md")
-    on = aos_protocol.runbook("pr-coordinator", "claude", True)
-    off = aos_protocol.runbook("pr-coordinator", "claude", False)
-    plain = aos_protocol.runbook("pr-coordinator", "unknown", False)
+    on = aos_protocol.runbook("pr-owner", "claude", True)
+    off = aos_protocol.runbook("pr-owner", "claude", False)
+    plain = aos_protocol.runbook("pr-owner", "unknown", False)
     assert t3["message-seat"] in on and claude["message-seat"] in off and generic["message-seat"] in plain
     # start-read: the T3 text, then the harness's (the `then: harness` marker, #91).
     t3_read = t3["start-read"].removesuffix(aos_protocol.THEN_HARNESS).rstrip()
     assert f"{t3_read}\n\n{claude['start-read']}" in on and claude["start-read"] in off and generic["start-read"] in plain
     assert generic["link-pr"] in off and t3["link-pr"] in on
-    assert "<your role>" not in on and "--launched-by pr-coordinator" in on
+    assert "<your role>" not in on and "--launched-by pr-owner" in on
 
 
 # --- 4. the matrix: `pick` (#90) -------------------------------------------------------------------------------
@@ -351,10 +351,10 @@ def test_pick_matrix(checks, role, harness, t3, check):
 
 # Each read role key and the role skills that start its reads (spec part 5, "Role keys"; part 7).
 READ_CALLERS = {
-    "review-reader": ("pr-owner", "pr-coordinator"),
+    "review-reader": ("pr-owner",),
     "security-reader": ("pr-owner", "pr-coordinator"),  # #113
     "security-slice": ("pr-security-review",),
-    "council": ("pr-director",),
+    "council": ("pr-designer",),
     "reader": ("pr-director",),
 }
 CALLERS = sorted({r for rs in READ_CALLERS.values() for r in rs})
@@ -398,7 +398,8 @@ def test_the_security_lead_is_one_seat_from_pick():
 def test_the_gate_sets_the_council_size_and_pick_its_models():
     # #91: the gate sets the size (none, one, three), the policy sets only the models; members cycle the PICK| lines.
     seats = " ".join((SKILLS / "pr-director" / "references" / "seats.md").read_text(encoding="utf-8").split())
-    designs = seats.split("## Designs", 1)[1].split("## ", 1)[0]
+    assert "Its council reads belong to the designer" in seats
+    designs = " ".join(own_text("pr-designer").split()).split("## Council under a director", 1)[1].split("## ", 1)[0]
     for want in ("- One member: one contract or gate.",
                  "- Three members: a new surface, a contract change, a security gate, or a spec PR.",
                  "aos-models.py pick council`: the policy sets the models, never the size",
@@ -424,7 +425,7 @@ def test_the_security_lead_needs_no_director_and_flags_one_model():
 
 
 READ_BRIEFS = ("pr-owner/review-subagent-prompt.md", "pr-security-review/references/reviewer-briefs.md",
-               "pr-security-review/SKILL.md", "pr-director/references/readers.md", "pr-director/references/seats.md")
+               "pr-security-review/SKILL.md", "pr-director/references/readers.md", "pr-designer/SKILL.md")
 
 
 @pytest.mark.parametrize("path", READ_BRIEFS)
@@ -443,7 +444,9 @@ def test_a_threaded_review_read_loads_its_skill_so_the_hook_gives_it_a_compact_p
     # pr-reviewer, and so gets the review-reader compact point.
     raw = (SKILLS / "pr-owner" / "review-subagent-prompt.md").read_text(encoding="utf-8")
     text = " ".join(raw.split())
-    assert text.count("Use the pr-reviewer skill: load it as a skill (if you cannot, read [SKILL_FILE])") == 2
+    assert text.count("Use the pr-reviewer skill. Run aos-read-protocol.py pr-reviewer "
+                      "--launched-by pr-owner --seat [SEAT].") == 2
+    assert text.count("If the skill loader is unavailable read [SKILL_FILE]") == 2
     sys.path.insert(0, str(PROTOCOL / "scripts"))
     import aos_transcripts
 
@@ -575,3 +578,28 @@ def test_the_review_owner_has_no_sleep_loop():
     flat = " ".join(text.split())
     assert "Your reads answer in your turn, or as a wake: your harness says which" in flat
     assert "Watch it (`OP|watch-pr`)." in flat
+
+
+def test_seatless_chat_and_explicit_single_item_routing():
+    # #237: keep ambiguous status requests out of authority acquisition.
+    assistant = own_text("pr-assistant")
+    assert "aos_scheduler.py admit status" in assistant
+    assert "aos-read-protocol.py" not in assistant and "--new" not in assistant
+    assert "Never write fleet state" in assistant
+    assert "explicit request" in own_text("pr-director").split("---", 2)[1]
+    item = own_text("pr-work-on-issue")
+    assert item.index("aos_scheduler.py admit merge --pr N") < item.index("aos-read-protocol.py pr-work-on-issue")
+    assert "standalone `merge`, finish there" in item
+    assert "pr-coordinator" not in item
+    assert "pr-assistant" not in aos_protocol.roles(PROTOCOL)
+
+
+def test_per_pr_traffic_does_not_require_scheduler_or_reader_impersonation():
+    owner = own_text("pr-owner")
+    lane = own_text("pr-coordinator")
+    assert "aos_scheduler.py next" in owner and "aos_seats.py bind-pr" in owner
+    assert "aos_review.py plan" in owner and "aos_review.py verdict" in owner
+    assert "aos_review.py attest" not in owner and "aos_review.py attest" in own_text("pr-reviewer")
+    assert "board.py landing enqueue" in owner and "landing claim" not in owner
+    assert "aos-claim-issue.py" not in lane and "board.py merge-turn" not in lane
+    assert "A lane never launches or grants a merger" in lane

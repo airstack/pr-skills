@@ -51,7 +51,8 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
 2. Start no work outside your `QUEUE`. A follow-up you find gets an issue ({{AOS_DOC_ISSUE_TRACKER}})
    and a line in your next `lane-report`.
 3. Check that each PR owner applies the lane label. Use the assignment record for
-   work without a PR. Reconcile a stalled start before dispatching another owner.
+   work without a PR. On a stalled start read that owner's thread once before
+   dispatching another owner. For a plan-only result use the Schedule rule (#84).
 4. When the director requests a main gate after a wave, run the gate per
    {{AOS_DOC_PR_MERGE}}, "Merge economy". Include commit and result in your report.
    Leave the landing queue and the merger under director control.

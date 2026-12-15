@@ -112,9 +112,9 @@ Every seat brief opens with `Use the <role> skill.`, a one-off run or probe seat
 briefs").
 
 For new assignments other than the already assigned merger run `aos_seats.py assign` first (pr-protocol, Identity). Add the returned seat ID to
-every brief. At upgrade, reuse the verified assignment in the handoff. Do not assign a second seat or use
-`--new`. Confirm the old receiver is disabled before handing over. An imported assignment with an ended
-execution binds via the loader. An active execution requires verified continuation (install.md, Restart).
+every brief. For a drained role cutover use fresh seats only after the operator verifies
+all old receivers disabled. Reauthorize work from the handoff. A routine restart of an
+existing assignment uses verified continuation (install guide, Restart).
 Check the picked model and effort against the assignment before launch.
 
 - **Coordinator**, title from `board.py title coordinator --lane <x>`:
@@ -157,8 +157,8 @@ A designer runs in its own top-level thread. Keep its route and issue under
    - **Accept, decision comment:** remove `design-wanted`, then schedule.
    - **Send back:** send the designer what is missing, on its recorded route.
 
-   On accept, drop its `designers:` entry. A dead designer ("Dead seats"): drop the entry and launch a new one
-   with the record so far.
+   On accept, drop its `designers:` entry. For a lost designer reconcile the existing assignment and record
+   before starting any replacement.
 
 Settling seats (`OP|settle`, another seat's thread):
 

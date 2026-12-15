@@ -2,7 +2,7 @@
 name: pr-merger
 description: >
   Use only for a root-granted landing assignment with a merger seat and
-  generation. For a user asking to merge a PR, check admission in pr-assistant.
+  generation. For a user asking to merge a PR, check admission in pr-work-on-issue.
 ---
 
 # PR Merger
@@ -96,7 +96,7 @@ It appends every outcome to the batch handoff and ends in one `RESULT:` line. Ne
 - **`LANDED` (0):** run `board.py landing done --generation ID --pr N --head SHA` with the reviewed
   head. Continue only with the next `LANDING|active` item. At `stopping`, finish the report.
 - **`STOP` (1):** the batch stops. Report the PR, the reason, and the rest as unlanded; re-dispatch is the
-  root’s call. Return the head and reason to the assigned PR owner once (#237).
+  root’s call. Return the head and reason once to the assigned PR owner with `OP|message-seat` (#237).
   - `STEP T` (merge turn not held): report "turn lost" with the turn line. Never merge around it
     ({{AOS_DOC_PR_MERGE}}, "Merge turn"). An INSTRUMENT at `STEP T`: report "turn INSTRUMENT".
   - Causes: an aos-status refusal; a suite red (label removed); a conflict in the PR's own files; a collision (the

@@ -160,3 +160,43 @@ def test_next_requires_evidence(data,monkeypatch):
     assert aos_next.decide(data,owner,5,facts)[0]=="FIX"
     facts["HOLD"]="standing agent=s"
     assert aos_next.decide(data,owner,5,facts)[0]=="WAIT"
+
+
+def test_unrelated_blocked_row_does_not_require_another_merger(data):
+    root=register(data,pr=7)
+    data["landing"]={"queue":[dict(owner="s-work",root=root["id"],pr=7,issues=[41],after=[99])]}
+    state.save(state.path(),data)
+    before=state.path().read_bytes()
+    assert command("admit","merge","--pr","12").startswith("ADMIT|merge|")
+    assert command("admit","merge","--pr","7").startswith("ADMIT|back|")
+    assert command("admit","merge","--pr","12","--issue","41",code=1).startswith("ADMIT|stop|")
+    assert state.path().read_bytes()==before
+
+
+def test_no_expanding_item_or_duplicate_writer(data,monkeypatch):
+    root=register(data,pr=7)
+    use(monkeypatch,root)
+    with pytest.raises(state.Refused,match="outside root"):
+        binding.assign(data,"pr-owner",root["id"],"scope",pr=7,issue=99,terminal="land")
+    owner=binding.assign(data,"pr-owner",root["id"],"narrow",pr=7,terminal="land")
+    binding.start(data,owner,binding.runtime({}),{})
+    use(monkeypatch,owner)
+    w=binding.assign(data,"pr-implementer",owner["id"],"once",pr=7)
+    assert binding.assign(data,"pr-implementer",owner["id"],"once",pr=7)==w
+    with pytest.raises(state.Refused,match="existing writer"):
+        binding.assign(data,"pr-implementer",owner["id"],"twice",pr=7)
+
+
+def test_implicit_link_routes_to_current_issue_root(data,monkeypatch,tmp_path):
+    import os
+    root=register(data,issue=41)
+    state.save(state.path(),data)
+    gh=tmp_path/"gh"
+    gh.write_text("""#!/bin/sh
+echo '{"closingIssuesReferences":[{"number":39}],"body":"Refs #41"}'
+""")
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH",str(tmp_path)+":"+os.environ["PATH"])
+    assert command("admit","merge","--pr","12").startswith("ADMIT|back|seat="+root["id"])
+    gh.write_text("#!/bin/sh\nexit 1\n")
+    assert "INSTRUMENT" in command("admit","merge","--pr","12",code=2)

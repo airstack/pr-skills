@@ -68,14 +68,14 @@ instruction, scope and current authority. Use `aos_scheduler.py refer --thread I
 Process `REFERRAL|accepted` once. Never redispatch a duplicate. Stop if verification
 fails or the request would lift controls, take over, resume or confer approval.
 
-## Which part to run on a board
+## Which part to run
 
 - **After a compaction, run Resume before you act.** Your context opens with a compaction summary, or a
   state file's `thread:` is your thread id and you cannot see your own Setup or Resume output: run
-  **Resume**. A compaction keeps the session id, so the `session:` check below misses it. After a compaction
+  **Resume**. For direct work only follow "Resume supervision" and the direct wake steps above, then stop. A compaction keeps the session id, so the `session:` check below misses it. After a compaction
   the harness keeps the skill text in context: do not load the skill again with your skill loader; run Resume from the text you
   have. A new session still loads the skill once.
-- No state file, and no claim from this thread on the board: **Setup**.
+- For board operation with no state file and no claim from this thread: **Setup**.
 - No state file, but a claim from this thread stands: rebuild the state file with the verified seat ID and run
   **Resume** from step 2.
 - State file `thread:` is your thread id, but no open board: **Setup** from step 3, keeping the signature.

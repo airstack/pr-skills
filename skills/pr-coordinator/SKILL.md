@@ -48,19 +48,22 @@ If it is older than the decision needs, refresh the sweep or lane inbox, still w
    Read only changed sweep lines and the assigned board inbox. Batch independent reads.
    Follow "Resume supervision" after supervisor or receiver loss before any dispatch.
 2. Take the highest priority item that fits. Use "Allocate work" for one delegated
-   pr-owner per PR or declared stack. Send one complete brief. Replace it atomically
+   pr-owner per PR or declared stack (`OP|start-seat`). Send one complete brief. Replace it atomically
    on change (`../pr-protocol/references/inbox.md`). Offload source reads and judgement.
 3. Route scope changes, missing authority or a split request once to the decision maker.
-   A ruling does not authorize more work. Announce a cross-lane conflict at once.
+   For a ruling seat start it on pr-ruler (`Use the pr-ruler skill.`, model from `pick ruler`), never as a coordinator.
+   Follow `../pr-protocol/references/decisions.md`. A ruling does not authorize more work. Announce a cross-lane conflict at once.
    For a stuck launch verify the receiver and actual work before replacement.
-   A quiet monitor, a plan or an unverified completion never proves a task ended.
+   Use `OP|stop-seat` to disable a confirmed failed worker. A quiet monitor, a plan or an unverified completion never proves a task ended.
+   An idle PR owner that returned a plan with no PR, push, blocker or running task
+   gets one wake with the next step after the receiver and scope checks (#84).
 4. Leave ordinary builds, fix rounds, reviewer replies, CI and landing recovery to the
    PR owner. No repeated status request or relay. If the returned placement requires
    transport, forward the recorded request unchanged. Use `OP|wait` for waiting tasks.
 5. A lane never launches or grants a merger. A standalone queue root alone handles
    its own offers per "Landing supervisor". Recheck the queue on existing wakes.
 6. At the end of a security arc run the arc security round per {{AOS_DOC_PR_REVIEW}}.
-   Pick `security-reader` for each independent read. Confirm the forge state before
+   Use `aos-models.py pick security-reader` for each independent read (`OP|start-read`). Confirm the forge state before
    calling any assignment complete. Never implement, review or merge here.
 
 ## Handoff

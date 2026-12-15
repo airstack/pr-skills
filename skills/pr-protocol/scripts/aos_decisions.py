@@ -17,6 +17,18 @@ from aos_state import Refused
 CLOSED = ("closed", "superseded")
 
 
+def pending(data, owner_id, pr):
+    """A scoped ruling remains open until the requester reconciles the answer."""
+    work = data.get("assignments", {}).get(owner_id, {})
+    return any(
+        row["owner"] == owner_id
+        and row["kind"] == "ruling"
+        and row["status"] not in CLOSED
+        and (row["number"] == pr if row["scope"] == "pr" else row["number"] in work.get("issues", []))
+        for row in data.get("decisions", {}).values()
+    )
+
+
 def checked(value):
     if not re.fullmatch(r"[A-Za-z0-9_.:#/-]{1,160}", value):
         raise Refused("use a short decision reference")

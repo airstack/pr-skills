@@ -338,6 +338,7 @@ def at_of(rec: dict):
 
 def candidates(records: list[dict], skill: str, first) -> list[dict]:
     """The pick records for a role on `skill` made in the MATCH_S before a session's first turn, oldest first."""
+    skill = {"pr-review-subagent": "pr-reviewer", "pr-review-owner": "pr-owner"}.get(skill, skill)
     low = first - M.timedelta(seconds=MATCH_S)
     found = [r for r in records if REPORT_SKILL.get(str(r.get("role"))) == skill and (t := at_of(r)) is not None
              and low <= t <= first]  # fmt: skip

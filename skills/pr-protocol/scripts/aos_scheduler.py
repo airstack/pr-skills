@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import subprocess
 import sys
+import time
 
 import aos_binding as binding
 import aos_mail_store as mail
@@ -60,8 +61,13 @@ def admit(data, kind, issues=(), prs=()):
     if roots and kind in ("director", "queue"):
         return "stop", "drain"
     if kind == "merge":
-        if lease or data.get("landing", {}).get("queue"):
-            return "stop", lease.get("merger") or lease.get("root") or "queue"
+        if lease:
+            return "stop", lease.get("merger") or lease.get("root") or "lease"
+        # An ineligible entry cannot monopolize the standalone path. Its own
+        # PR and linked issues remain reserved, including during recovery.
+        for row in data.get("landing", {}).get("queue", ()):
+            if row["pr"] in prs or set(issues).intersection(row["issues"]):
+                return "stop", row["owner"]
         if binding.legacy_paused():
             raise Refused("director paused")
         mail.check_locked(data, dict(id="-"), ("merge",), pr=prs[0], issues=issues)
@@ -86,7 +92,7 @@ def reserve(data, seat):
     work = {k: seat.get(k, []) for k in WORK}
     if not any(work.values()):
         raise Refused("owner needs reserved work")
-    if row["kind"] == "item" and not overlaps(row, work):
+    if row["kind"] == "item" and any(set(work[k]) - set(row[k]) for k in WORK):
         raise Refused("outside root reservation")
     if any(overlaps(r, work) for sid, r in data["roots"].items() if sid != root):
         raise Refused("other root owns work")
@@ -106,6 +112,8 @@ def permission(data, actor, skill, request, scope):
     role = actor["skill"]
     if skill in ("pr-director", "pr-work-on-issue"):
         raise Refused("root role only")
+    if skill == "pr-designer" and data.get("roots") and role != "pr-director":
+        raise Refused("director assigns designers")
     if skill == "pr-coordinator" and (role != "pr-director" or not scope.get("lane")):
         raise Refused("director assigns a lane")
     if skill == "pr-owner":
@@ -194,6 +202,26 @@ def referral(data, seat, thread, turn, payload):
     return "accepted"
 
 
+def overview(data):
+    from aos_receivers import routes
+
+    route = routes(data["seats"])
+    paused = binding.legacy_paused()
+    with mail.database(data) as db:
+        slots = list(db.execute("SELECT scope,target,slot FROM live WHERE op='control'")) if db else []
+    pending = sum(r["state"] == "pending" for r in data.get("effects", {}).values())
+    asks = sum(r["status"] not in ("closed", "superseded") for r in data.get("decisions", {}).values())
+    age = int(max(0, time.time() - state.path().stat().st_mtime))
+    print(
+        f"OVERVIEW|age_s={age}|paused={int(paused or ('fleet', '*', 'pause') in slots)}|controls={len(slots)}|pending={pending}|decisions={asks}"
+    )
+    for sid, row in list(data.get("roots", {}).items())[:10]:
+        print(f"ROOT|{sid}|{row['kind']}|route={route[sid]}")
+    for sid, a in list(data.get("assignments", {}).items())[:10]:
+        prs = ','.join(map(str, a["prs"][:10])) or '-'
+        print(f"OWNER|{sid}|root={a['root']}|prs={prs}|terminal={a['terminal']}|frozen={int(a.get('frozen', False))}")
+
+
 def main():
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -222,13 +250,28 @@ def main():
             d = {"seats": {}}
             action, sid = admit(d, a.kind, a.issue, a.pr)
         else:
+            # Fetch links only when a standalone merge might overlap an issue
+            # reservation or hold. Re-evaluate after the network call under lock.
             with mail.locked() as d:
                 action, sid = admit(d, a.kind, a.issue, a.pr)
+                need_links = action == "merge" and (
+                    d.get("inbox") or any(r["issues"] for r in d.get("roots", {}).values())
+                )
+            if need_links:
+                issues = sorted(set(a.issue + mail.linked_issues(a.pr[0])))
+                with mail.locked() as d:
+                    action, sid = admit(d, a.kind, issues, a.pr)
         landing = d.get("landing", {})
         lease = landing.get("lease") or {}
+        reason = ""
+        if action == "stop":
+            reason = "|reason=" + ("merger-" + lease["phase"] if lease else "existing-reservation-or-receiver")
         print(
-            f"ADMIT|{action}|seat={sid}|roots={len(d.get('roots', {}))}|owners={len(d.get('assignments', {}))}|queue={len(landing.get('queue', []))}|merger={lease.get('merger') or '-'}|phase={lease.get('phase', 'idle')}"
+            f"ADMIT|{action}|seat={sid}|roots={len(d.get('roots', {}))}|owners={len(d.get('assignments', {}))}|queue={len(landing.get('queue', []))}|merger={lease.get('merger') or '-'}|phase={lease.get('phase', 'idle')}{reason}"
         )
+        if a.kind == "status" and "fleet" in d:
+            with mail.locked() as current:
+                overview(current)
         return int(action == "stop")
     if a.cmd == "recover":
         with state.transaction() as data:

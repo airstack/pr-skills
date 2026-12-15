@@ -83,4 +83,5 @@ Use `aos_scheduler.py admit status` and the assignment's private route.
 For a work request follow `references/scheduling.md`, "Admit a request".
 A board heartbeat is a signal only. Direct work may have no board. Never infer
 authority or start a director from a missing or stale board. Only an explicit
-operator request starts, resumes or replaces the director.
+operator request starts, resumes or replaces the director. Use `board.py title director`
+for an explicitly authorized new thread.

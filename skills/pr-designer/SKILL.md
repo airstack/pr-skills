@@ -65,7 +65,7 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
    1. Only with a board run `board.py show` again (the board may have rotated), then
       `aos-tag.sh <board> design-done --body-file <f>`. Body: `#<n>: spec PR #<m>`, or
       `#<n>: decision comment <id>`.
-   2. With no board send the result on the private director route. Otherwise let the board wake it. Run by the owner: tell the owner.
+   2. With no board send the result on the private director route (`OP|message-seat`). Otherwise let the board wake it. Run by the owner: tell the owner.
 
    Leave `design-wanted` on the issue. It stays open until its last build issue closes. Give each build issue
    you file the parent line {{AOS_DOC_PR_ISSUES}}, "Parent issues" names.

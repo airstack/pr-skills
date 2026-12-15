@@ -90,12 +90,39 @@ class Queue:
     def lease(self):
         return self.store.get("lease", {})
 
+    def mutable(self, row):
+        required(
+            not self.lease or self.lease["phase"] == "offered" or self.lease["pr"] != row["pr"],
+            "reconcile claimed landing first",
+        )
+
+    def withdraw(self, args):
+        row = next((r for r in self.rows if r["pr"] == args.pr and r["head"] == args.head), None)
+        required(row and self.sid in (row["root"], row["owner"]), "wrong owner, root or queued head")
+        self.mutable(row)
+        self.rows.remove(row)
+        self.store["revision"] += 1
+        # Withdrawal does not mean merged. Keep dependents blocked until
+        # their owner corrects the dependency or the prerequisite lands.
+        if not any(r["root"] == row["root"] for r in self.rows) and row["root"] in self.store["skipped"]:
+            self.store["skipped"].remove(row["root"])
+        self.select()
+
     def enqueue(self, args):
         required(self.actor["skill"] == "pr-owner", "only the assigned PR owner may enqueue")
         work = self.data.get("assignments", {}).get(self.sid)
         required(work and args.pr in work["prs"], "unassigned PR")
         required(re.fullmatch("[0-9a-f]{40}", args.head or ""), "need full reviewed head")
         required(all(n > 0 and n != args.pr for n in args.after), "invalid dependency")
+        graph = {r["pr"]: r["after"] for r in self.rows}
+        required(set(args.after) <= graph.keys(), "enqueue unresolved dependencies first")
+        pending = set(args.after)
+        seen = set()
+        while pending:
+            dep = pending.pop()
+            required(dep != args.pr, "cyclic landing dependencies")
+            seen.add(dep)
+            pending.update(set(graph.get(dep, ())) - seen)
         entry = dict(
             owner=self.sid,
             root=work["root"],
@@ -112,7 +139,12 @@ class Queue:
         if prior:
             if prior == entry:
                 return
-            required(prior["owner"] == self.sid and prior["head"] != args.head, "conflicting enqueue")
+            required(prior["owner"] == self.sid, "conflicting enqueue")
+            self.mutable(prior)
+            if prior["head"] == args.head:
+                prior.update(entry)
+                self.store["revision"] += 1
+                return
             self.rows.remove(prior)
         self.rows.append(entry)
         self.store["revision"] += 1
@@ -200,6 +232,15 @@ class Queue:
             self.capture("turn-released")
         self.lease["phase"] = "stopping"
 
+    def completed(self):
+        row = next((r for r in self.rows if self.matches(r)), None)
+        required(row, "queue head changed during landing")
+        self.rows.remove(row)
+        for later in self.rows:
+            if row["pr"] in later["after"]:
+                later["after"].remove(row["pr"])
+        self.store["revision"] += 1
+
     def confirm(self, args):
         lease = self.lease
         required(lease["phase"] in ("launching", "active", "stopping"), "no launch to reconcile")
@@ -207,6 +248,10 @@ class Queue:
             self.sid in self.data["roots"]
             and (self.sid == lease["root"] or any(r["root"] == self.sid for r in self.rows)),
             "only supervisor or queued root may reconcile",
+        )
+        required(
+            self.sid == lease["root"] or not receiver(self.data, lease["root"]),
+            "the live supervisor must confirm its own merger",
         )
         required(
             args.merger == lease["merger"] and args.receiver_disabled and args.reconciled,
@@ -220,6 +265,10 @@ class Queue:
             and args.execution == lease.get("execution", args.execution),
             "wrong merger execution",
         )
+        if lease["phase"] == "active":
+            required(args.observed == (lease["pr"], lease["head"]), "re-read current merger before confirmation")
+            if args.merged:
+                self.completed()
         if last and not last.get("ended"):
             last.update(ended=state.now(), reason="landing-shutdown")
         seat["status"] = "completed"
@@ -266,13 +315,7 @@ class Queue:
         self.reconciled(self.sid)
         if args.op == "done":
             required(args.pr == lease["pr"] and args.head == lease["head"], "wrong completed item")
-            row = next((r for r in self.rows if self.matches(r)), None)
-            required(row, "queue head changed during landing")
-            self.rows.remove(row)
-            for later in self.rows:
-                if args.pr in later["after"]:
-                    later["after"].remove(args.pr)
-            self.store["revision"] += 1
+            self.completed()
             first = next(self.eligible(), None)
             if (
                 not first
@@ -324,6 +367,8 @@ class Queue:
         if args.op == "enqueue":
             self.enqueue(args)
             self.select()
+        elif args.op == "withdraw":
+            self.withdraw(args)
         elif args.op in ("select", "ready"):
             required(self.sid in self.data["roots"], "only a root can select")
             if args.op == "ready" and self.sid in self.store["skipped"]:
@@ -348,6 +393,7 @@ def add_parser(sub):
             "show",
             "guard",
             "enqueue",
+            "withdraw",
             "select",
             "ready",
             "claim",
@@ -393,6 +439,16 @@ def landing(args):
             required(action == "merge", f"ADMIT|{action}|seat={target}")
         return 0
     repository = repo()
+    if args.op == "confirm":
+        # T3 can settle a merger after GitHub accepts the merge but before
+        # the worker reports done. Never offer the merged head a second time.
+        args.observed = None
+        lease = state.read().get("landing", {}).get("lease", {})
+        if lease.get("phase") == "active" and lease["generation"] == args.generation:
+            args.observed = (lease["pr"], lease["head"])
+            observed = gh_json("pr", "view", str(lease["pr"]), "--json", "state")["state"]
+            required(observed in ("OPEN", "MERGED"), "reconcile closed PR before confirmation")
+            args.merged = observed == "MERGED"
     if args.op == "done":
         required(
             args.pr and gh_json("pr", "view", str(args.pr), "--json", "state").get("state") == "MERGED",

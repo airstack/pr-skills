@@ -1,6 +1,5 @@
 """#237: race grants in disposable authorities with no live board, model or forge."""
 import fcntl
-import json
 import os
 from pathlib import Path
 import subprocess
@@ -13,72 +12,7 @@ from merge_land_harness import H0, _status
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
-import aos_review as review  # noqa: E402
-
-
-class Fleet:
-    def __init__(self, path):
-        self.path = path/"fleet.json"
-        self.data = dict(schema=1,epoch=1,fleet="demo",primary="box",machine="box1",repository="acme/widgets",
-                         seats={},requests={},roots={},assignments={},reviews={})
-        for root in ("a","b"):
-            self.add(root,"pr-work-on-issue")
-            self.data["roots"][root]=dict(kind="item",prs=[],issues=[])
-            self.add("owner-"+root,"pr-owner",root)
-            self.data["assignments"]["owner-"+root]=dict(root=root,terminal="land",issues=[],prs=[])
-        for pr,root in [(7,"a"),(8,"b"),(9,"a")]:
-            owner="owner-"+root
-            self.data["roots"][root]["prs"].append(pr)
-            self.data["assignments"][owner]["prs"].append(pr)
-            self.plan(pr,owner)
-        self.save()
-
-    def plan(self,pr,owner):
-        docs,priorities=review.policy()
-        issues=self.data["assignments"][owner]["issues"]
-        revision=review.digest([pr,H0,[("file.md",None,3)],"",[],issues,docs,priorities])
-        self.data["reviews"][str(pr)]=dict(id="plan",owner=owner,pr=pr,head=H0,policy=review.digest((docs,priorities)),issues=issues,readers=[],cold=[],results={},minimum=dict(level="reports",reads=0,cold=0),editors=[],revision=revision)
-
-    def add(self,sid,role,parent=None):
-        run=dict(thread="",session=sid,subagent="",harness="claude",codexThread="",id="exec-"+sid)
-        seat=self.data["seats"].setdefault(sid,dict(id=sid,parent=parent,skill=role,lane=None,scope={}))
-        seat.update(status="active",executions=[run])
-
-    def save(self):
-        self.path.write_text(json.dumps(self.data))
-
-    def read(self):
-        self.data=json.loads(self.path.read_text())
-        return self.data.get("landing",{}).get("lease",{})
-
-    def env(self,sid):
-        return dict(AOS_DIR=str(self.path.parent),AOS_BOARD_HOME=str(self.path.parent),GH_REPO="acme/widgets",
-                    AOS_RUNTIME="claude",CLAUDE_CODE_SESSION_ID=sid,AOS_EXECUTION="exec-"+sid,AOS_AGENT=sid,
-                    AOS_SKILL=self.data["seats"][sid]["skill"])
-
-    def call(self,sid,*args):
-        return subprocess.run([sys.executable,str(SCRIPTS/"board.py"),"landing",*args],cwd=self.path.parent,
-            env=dict(os.environ,**self.env(sid)),capture_output=True,text=True)
-
-    def run(self,sid,*args,rc=0):
-        proc=self.call(sid,*args)
-        assert proc.returncode==rc,proc.stdout+proc.stderr
-        self.read()
-        return proc.stdout
-
-    def enqueue(self,pr,*extra,rc=0):
-        return self.run("owner-b" if pr==8 else "owner-a","enqueue","--pr",str(pr),"--head",H0,*extra,rc=rc)
-
-    def launch(self):
-        lease=self.read()
-        key=lease["generation"]
-        result=self.run(lease["root"],"claim","--generation",key,"--drain")
-        merger=self.read()["merger"]
-        assert f"LAUNCH|{merger}|{key}" in result
-        self.add(merger,"pr-merger",lease["root"])
-        self.save()
-        self.run(merger,"activate","--generation",key)
-        return key,merger
+from landing_fixture import Fleet  # noqa: E402
 
 
 @pytest.fixture
@@ -267,3 +201,73 @@ def test_assignment_issue_alone_cannot_bypass_red_main(fleet):
     (fleet.path.parent/"gh").write_text("#!/bin/sh\necho '{\"closingIssuesReferences\":[{\"number\":42}]}'\n")
     out=fleet.run(m,"renew","--generation",key,"--pr","7","--head",H0,"--revision",H0,rc=1)
     assert "must close" in out and "effects" not in fleet.data
+
+
+def test_settled_immediately_after_merge_no_relaunch(fleet):
+    fleet.enqueue(7)
+    fleet.enqueue(8)
+    key,m=fleet.launch()
+    out=fleet.run("a","confirm","--merger",m,"--generation",key,"--execution","exec-"+m,
+                  "--receiver-disabled","--reconciled")
+    assert "WAKE|b|" in out
+    assert [r["pr"] for r in fleet.data["landing"]["queue"]]==[8]
+
+
+def test_pause_of_work_lane_skips_it_even_with_unlaned_merger(fleet):
+    fleet.data["seats"]["owner-a"]["lane"]="web"
+    fleet.add("director","pr-director")
+    fleet.save()
+    fleet.enqueue(7)
+    fleet.enqueue(8)
+    key,m=fleet.launch()
+    assert not fleet.data["seats"][m]["lane"]
+    proc=subprocess.run([sys.executable,str(SCRIPTS/"aos-fleet.py"),"pause","--lane","web","hold"],
+                        env=dict(os.environ,**fleet.env("director")),capture_output=True,text=True)
+    assert proc.returncode==0,proc.stdout+proc.stderr
+    fleet.run(m,"renew","--generation",key,"--pr","7",rc=1)
+    fleet.run(m,"stop","--generation",key)
+    out=fleet.run("a","confirm","--merger",m,"--generation",key,"--execution","exec-"+m,
+                  "--receiver-disabled","--reconciled")
+    assert "WAKE|b|" in out
+    assert [r["pr"] for r in fleet.data["landing"]["queue"]]==[7,8]
+
+
+def test_live_supervisor_keeps_exclusive_shutdown_authority(fleet):
+    fleet.enqueue(7)
+    fleet.enqueue(8)
+    key,m=fleet.launch()
+    proof=["confirm","--generation",key,"--merger",m,"--execution","exec-"+m,"--receiver-disabled","--reconciled"]
+    for phase in ("active","stopping"):
+        assert "live supervisor" in fleet.run("b",*proof,rc=1)
+        assert fleet.read()["phase"]==phase
+        assert fleet.data["seats"][m]["status"]=="active"
+        if phase=="active":
+            fleet.run(m,"stop","--generation",key)
+    fleet.data["seats"]["a"]["executions"][0]["ended"]="disabled"
+    fleet.save()
+    assert "WAKE|b|" in fleet.run("b",*proof)
+
+
+def test_withdraw_parked_work_and_correct_dependencies_at_same_head(fleet):
+    fleet.enqueue(7,"--after","99",rc=1)
+    fleet.enqueue(7)
+    fleet.enqueue(8,"--after","7")
+    fleet.enqueue(7,"--after","8",rc=1)
+    args=["withdraw","--pr","7","--head",H0]
+    fleet.run("b",*args,rc=1)
+    fleet.run("owner-a",*args[:-1],"b"*40,rc=1)
+    fleet.run("owner-a",*args)
+    assert not fleet.read()
+    assert fleet.data["landing"]["queue"][0]["after"]==[7]
+    assert "WAKE|b|" in fleet.enqueue(8)
+    fleet.data["assignments"]["owner-b"]["frozen"]=True
+    fleet.save()
+    fleet.run("b","withdraw","--pr","8","--head",H0)
+    assert not fleet.read() and not fleet.data["landing"]["queue"]
+
+
+def test_claimed_item_cannot_be_withdrawn(fleet):
+    fleet.enqueue(7)
+    fleet.launch()
+    fleet.run("a","withdraw","--pr","7","--head",H0,rc=1)
+    assert fleet.read()["phase"]=="active"

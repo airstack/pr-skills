@@ -4,13 +4,14 @@
 #   usage: pr-merge-land.sh <pr> [--notes-read] [--bring-forward] [--resume] [--settle-ok] [--gate <cmd>]... [--lane <x>]
 #          [--known-red '<test file>::<test name>::<failure text>']...
 #          pr-merge-land.sh <pr> --preflight [--notes-read] [--bring-forward] [--resume]
-#   env:   AOS_AGENT, AOS_SKILL   — the signature aos-tag.sh signs with
+#   env:   AOS_AGENT, AOS_SKILL, AOS_EXECUTION from the binding
+#          AOS_LANDING_GENERATION from the root grant for scheduled work (#237)
 #
 #   By default a signed-off PR that GitHub reports conflict-free merges AS IT
 #   IS: no update-branch, no verify, no ci-signoff run (the merge policy, AOS_DOC_PR_MERGE,
 #   "Merge economy"). --bring-forward takes the old path for a semantic
-#   dependency the review owner named: merge the base in, verify, one CI run.
-#   With AOS_MERGE_ASIS_CI=yes, as is also needs the review owner's CI run
+#   dependency the PR owner named: merge the base in, verify, one CI run.
+#   With AOS_MERGE_ASIS_CI=yes, as is also needs the PR owner's CI run
 #   green on the signoff head, and no file the base changed since that head's
 #   merge base among the PR's files or AOS_MERGE_RISK_PATHS (step 1b). Either
 #   one missing takes the bring-forward path on its own, and says why. A PR
@@ -30,7 +31,7 @@
 #   `PREFLIGHT|<pr>|instrument|<why>` (exit 2), then the RESULT line
 #   (`RESULT: OK` on exit 0).
 #
-# With `--lane <x>`, the line before it is `MERGE-TURN|keep|lane=<x>|coordinator
+# Without a scheduler and with `--lane <x>`, the line before it is `MERGE-TURN|keep|lane=<x>|coordinator
 # releases` (#80): the merger never releases the turn.
 #
 # The last line is always `RESULT: LANDED|STOP|INSTRUMENT — <why>`, and every
@@ -83,7 +84,7 @@
 # TWO PATHS. The default is AS IS: steps 0 and 1, then 2a (GitHub's own
 # conflict read), then 4b and 6-7 on the signoff head. Main is gated after a
 # wave of merges, not per PR, so steps 2-5 below are skipped. `--bring-forward`
-# runs every step below; it is for a PR the review owner names as needing a
+# runs every step below; it is for a PR the PR owner names as needing a
 # just-merged change (a semantic dependency), and `--resume` implies it,
 # since only a bring-forward leaves a head to resume from.
 #
@@ -109,7 +110,7 @@
 #      generator input, when the PR's file list is cut, or when the base's
 #      list reaches the compare API's 300 files.
 #      A stop posts no reopen: the implementer merges the base, regenerates
-#      and runs the checks that rule names, the review owner signs the new
+#      and runs the checks that rule names, the PR owner signs the new
 #      head, and the next run merges it. THE BRING-FORWARD ROUTE RUNS THE
 #      SAME GUARD before step 2 (#34): update-branch is a text merge. A push
 #      by update-branch is judged again on what it brought in (signoff
@@ -126,7 +127,9 @@
 #
 # THE STEPS, and the reason each is shaped the way it is:
 #
-#   T. With `--lane <x>` only: `board.py merge-turn take --lane <x> --renew
+#   T. With a root grant, renew before work and each write. Verify the
+#      execution, generation, affected lane, PR, head and current controls.
+#      Without a scheduler and with `--lane <x>`: `board.py merge-turn take --lane <x> --renew
 #      --prs <pr>`, before every other step, so before any write. Decided by
 #      its exit code, never its text: 0 goes on; 1 (`lost`, `busy`, `queued`)
 #      STOPs with nothing merged; anything else is INSTRUMENT. The RESULT line
@@ -400,7 +403,7 @@ beat_start() {  # after step T took the turn
       sleep "${PR_MERGE_BEAT_S:-60}" & wait "$!"
       kill -0 "$parent" 2>/dev/null || exit 0
       "$BOARD" merge-turn beat --lane "$LANE" --prs "$PR" --step "$(cat "$TD/beat-step" 2>/dev/null)" >/dev/null 2>&1
-    done ) >/dev/null 2>&1 </dev/null &
+    done ) >/dev/null 2>&1 </dev/null 9<&- &
   TICKER=$!
 }
 beat_end() {  # beat_end <rc>, from the EXIT trap
@@ -454,11 +457,11 @@ reap() {  # remove the worktrees tied to the landed PR: one note line; a failure
   log="$(mktemp "${TMPDIR:-/tmp}/pr-merge-reap.XXXXXX")" || { note "WARN reap: no temp file; not run"; return; }
   set -m
   # shellcheck disable=SC2086 # REAP is a command line: split it into words.
-  $REAP "$PR" >"$log" 2>&1 &
+  $REAP "$PR" >"$log" 2>&1 9<&- &
   pid=$!
   set +m
   ( sleep "$REAP_TIMEOUT"; touch "$log.timeout"; kill -TERM -- "-$pid" || kill -TERM "$pid"
-    sleep 5; kill -KILL -- "-$pid" || kill -KILL "$pid" ) >/dev/null 2>&1 &
+    sleep 5; kill -KILL -- "-$pid" || kill -KILL "$pid" ) >/dev/null 2>&1 9<&- &
   dog=$!
   wait "$pid"; rc=$?
   kill "$dog" 2>/dev/null; wait "$dog" 2>/dev/null
@@ -988,7 +991,7 @@ generated_guard() {  # STOP unless the PR changes no generated path, its head ho
   # The SIGNOFF head, not H0 (#37): on --resume, H0 is a text merge this
   # script (or an older one) pushed above the signoff head. That merge holds
   # the base by construction, so a compare on it reads `ahead` and would pass
-  # a stale generated file. Only the head the review owner signed was
+  # a stale generated file. Only the head the PR owner signed was
   # regenerated, so only it can answer. On every other run H0 IS that head.
   need_signoff_head
   cmp="$(gh api "repos/$REPO/compare/$BASE...$SIGNOFF_HEAD" --jq .status 2>"$TD/err")" \

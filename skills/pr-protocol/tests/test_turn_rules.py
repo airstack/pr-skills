@@ -51,7 +51,9 @@ def test_the_run_end_rule_loads_no_send_text_into_a_role_that_does_not_message()
     sys.path.insert(0, str(SCRIPTS))
     import aos_protocol
 
-    for role in ("pr-implementer", "pr-owner", "pr-merger", "pr-reviewer"):
+    for role in ("pr-owner", "pr-merger"):
+        assert "message-seat" in aos_protocol.role_ops(role), role
+    for role in ("pr-implementer", "pr-reviewer"):
         assert "message-seat" not in aos_protocol.role_ops(role), role
 
 
@@ -72,7 +74,7 @@ def test_bindings_are_explicit_for_children():
     assert "--seat <id>" in core and "Never copy a parent's exports" in core
 
 
-@pytest.mark.parametrize("role", ["pr-coordinator", "pr-director", "pr-work-on-issue"])
+@pytest.mark.parametrize("role", ["pr-coordinator", "pr-director"])
 def test_the_seats_that_run_a_tick_read_the_time_from_it(role):
     text = flat(SKILLS / role / "SKILL.md")
     assert "Do not call `date` for the time: read the newest `TIME|<UTC time>` line" in text

@@ -124,3 +124,17 @@ def test_broken_instrument(work):
     (x.root/"gh").chmod(0o700)
     ask(x,rc=2)
     assert "decisions" not in x.read()
+
+
+@pytest.mark.parametrize("issue",[False, True])
+def test_unreconciled_ruling_blocks_signoff_and_landing(work,issue):
+    x=work
+    x.plan()
+    x.approve()
+    x.comment("verdict")
+    did=ask(x,issue=issue)
+    assert "outstanding ruling" in x.run("owner","post","signoff",rc=1)
+    reply(x,did)
+    assert "outstanding ruling" in x.run("merger","verify",rc=1)
+    decision(x,"owner","close",did,"--ref","checked")
+    x.run("merger","verify")

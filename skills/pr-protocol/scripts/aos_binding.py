@@ -187,6 +187,13 @@ def assign(data, skill, parent, request, **scope):
         **args, id=sid, fleet=data["fleet"], lane=lane, mode=mode, status="assigned", created=state.now(), executions=[]
     )
     if parent:
+        if skill == "pr-implementer" and any(
+            other["skill"] == skill
+            and other.get("status") in ("assigned", "active")
+            and other.get("scope", {}).get("pr") == scope.get("pr")
+            for other in data["seats"].values()
+        ):
+            raise Refused("reconcile existing writer")
         track(seat, issues, [])
     if not parent and skill in scheduler.ROOT:
         track(seat, [*scope.get("additionalIssues", [])], [])
@@ -422,6 +429,8 @@ def cli(argv):
         import aos_scheduler
 
         with state.board_lock(root), state.transaction() as d:
+            if (d.get("landing", {}).get("lease") or {}).get("merger") == a.seat:
+                raise Refused("confirm merger shutdown through board.py landing")
             if a.cmd in ("abandon", "retire", "end") and a.seat in d["seats"]:
                 aos_scheduler.release(d, a.seat)
             if a.cmd == "abandon":

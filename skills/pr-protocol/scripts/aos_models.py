@@ -83,7 +83,7 @@ def _refs(*names: str) -> list[str]:
 BUILTIN_READS: dict[str, list[str]] = {
     "*": [_SKILL, "@runbook"],
     "director": [_SKILL, *_refs("active-board.md", "models.md"), "@runbook"],
-    "designer": [_SKILL, *_refs("active-board.md"), "@runbook"],
+    "designer": [_SKILL, *_refs("active-board.md", "models.md"), "@runbook"],
     "coordinator": [_SKILL, *_refs("lifecycle.md", "tags.md", "active-board.md", "models.md"), "@runbook"],
     # The implementer posts only `hold`, `finding-ack` and `hold-clear`, through aos-tag.sh: no tags.md (#145).
     "implementer": [f"{_SKILL}#{h}" for h in ("Operations", "Script lines", "Signatures", "Posting a tag",
@@ -91,7 +91,7 @@ BUILTIN_READS: dict[str, list[str]] = {
     "review-owner": [_SKILL, *_refs("lifecycle.md", "tags.md", "models.md"), "@runbook"],
     "security-lead": [_SKILL, *_refs("models.md"), "@runbook"],
     "ruler": [_SKILL, *_refs("tags.md"), "@runbook"],
-    "work-on-issue": [_SKILL, *_refs("lifecycle.md", "tags.md", "active-board.md", "models.md"), "@runbook"],
+    "work-on-issue": [_SKILL, *_refs("models.md"), "@runbook"],
     # Not role keys (no route): the setup skills, by skill name.
     "pr-setup": [_SKILL, *_refs("models.md"), "@runbook"],
     "pr-setup-machine": [_SKILL, *_refs("models.md"), "@runbook"],

@@ -183,8 +183,12 @@ def test_edited_reader_cannot_certify_own_commit(sample):
     x.forge["headRefOid"]=FIX
     x.package()
     x.plan()
-    assert "overlaps" in x.approve(rc=1)
+    data=x.read()
+    data["seats"]["reader"]["executions"][0]["session"]="rotated"
+    x.save(data)
+    assert "fresh reader" in x.approve(rc=1)
     x.run("owner","plan","--reader","other","--package","pkg")
+    assert "no reviewer edits" in x.run("other","attest","--verdict","LGTM","--edited",rc=1)
     x.approve("other")
     x.run("owner","verify")
 

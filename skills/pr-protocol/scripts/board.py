@@ -16,6 +16,11 @@
     board.py heartbeat             mark the director alive
     board.py report                print the open board's report so far
     board.py labels --lanes a,b    create the board labels (idempotent)
+    board.py landing show          read the root-owned queue and lease (#237)
+    board.py landing enqueue|withdraw --pr N --head SHA
+    board.py landing select|ready|claim|activate|renew|done|stop|confirm
+                                   use landing --help for grant and shutdown flags.
+    Without a scheduler only:
     board.py merge-turn take|wait|release|show --lane <x> [--prs a,b] [--force] [--renew] [--main-red-fix]
                                    the one merge turn this machine's lanes share:
                                    a take from the holder's lane renews it and adds
@@ -339,7 +344,8 @@ def collect(
     if red:
         out.append(main_red_line(red))
     turn_busy = bool(turn) and not turn_free(turn)
-    if turn_busy:
+    if turn_busy and not turn.get("generation"):
+        # Managed grants use lease expiry and shutdown evidence, no lane heartbeat.
         # #47: a lane holds the turn with no land running. Idle from the newer
         # of its last land beat and its last take or renewal.
         rec = read_land(turn["lane"])

@@ -61,13 +61,28 @@ logical parent on the assignment even if another seat transports a launch.
   forwards the same message ID and destination unchanged. Recheck the recipient execution.
   Only the recipient can ack. A relay grants no authority. If delivery fails, holds still apply.
   Stop with the missing capability when no safe route or independent identity exists.
-- Use the assignment request ID for retries. Where the tool does not journal a harness effect,
-  include `aos_effects.py prepare KIND TARGET --revision REV --round N` with preparation,
-  then `aos_effects.py reconcile ID --outcome done --receipt REF` with the observed result.
-  Keep task IDs and thread routes private. After a lost response check the current receiver,
-  job, queue and forge. Use `--outcome absent` only with proof the action never happened.
-  Retry that key only while still authorized. On uncertainty stop and escalate once.
-  Never duplicate a completion already returned by the harness.
+- Use the assignment request ID for retries. Journal external operations as below.
+  Keep task IDs and thread routes private. Never duplicate automatic completion.
+
+## Effects
+
+For managed work, `aos_events.py commit`, `aos-tag.sh`, draft creation through
+`aos-claim-issue.py` and managed updates and merges through `pr-merge-land.sh`
+journal their own effects. Never wrap them twice. Standalone `ADMIT|merge` needs
+no journal or seat. Never bypass a managed landing grant with a raw merge.
+
+For raw commit, push, ready, launch, cancel, monitor and wake operations, include
+`aos_effects.py prepare KIND TARGET --revision REV --round N --payload HASH`
+before the action in the same tool call. Use a stable destination, expected head
+or order revision and a digest of the complete request. Add `--pr N` where known.
+Only exit 0 with `EFFECT|ID` permits the attempt after authority and control checks.
+Record the actual result with `aos_effects.py reconcile ID --outcome done --receipt REF`
+in the same call or on receipt of the harness result. Never spend a turn only logging.
+
+After loss inspect `aos_effects.py pending` (add `--seat ID` for a child). Verify
+the exact receiver, task, queue, Git ancestry or remote forge state. Use
+`--outcome absent` only with evidence that the action never happened. Retry the same
+key only while still authorized. On uncertainty stop that action and escalate once.
 
 ## Resume supervision
 

@@ -490,7 +490,7 @@ def merge_turn(args) -> int:
                 raise aos_state.Refused("root-owned landing: use board.py landing")
             from board_landing import line
 
-            if not data.get("landing", {}).get("lease") and not data.get("landing", {}).get("queue"):
+            if not data.get("landing", {}).get("lease"):
                 print("MERGE-TURN|free")
                 if mark := read_main_red():
                     print(main_red_line(mark))

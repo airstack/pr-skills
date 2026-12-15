@@ -31,14 +31,14 @@ The forge records public acts. Post each required act there. The canonical seat 
 | :--- | :--- | :--- |
 | director | `pr-director` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle`, `OP\|schedule` |
 | designer | `pr-designer` | `OP\|start-read`, `OP\|message-seat`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` |
-| coordinator | `pr-coordinator` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|stop-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` |
+| coordinator | `pr-coordinator` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|stop-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|settle` |
 | implementer | `pr-implementer` | `OP\|compact` |
 | PR owner | `pr-owner` | `OP\|start-seat`, `OP\|start-read`, `OP\|message-seat`, `OP\|stop-seat`, `OP\|link-pr`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|settle` |
 | security lead | `pr-security-review` | `OP\|start-read`, `OP\|message-seat` |
 | reviewer | `pr-reviewer` | none |
 | ruler | `pr-ruler` | `OP\|message-seat`, `OP\|compact`, `OP\|settle` |
-| merger | `pr-merger` | `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle` |
-| issue seat | `pr-work-on-issue` | `OP\|start-seat`, `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|watch-pr`, `OP\|compact`, `OP\|link-pr`, `OP\|settle` |
+| merger | `pr-merger` | `OP\|message-seat`, `OP\|background`, `OP\|wait`, `OP\|compact`, `OP\|settle` |
+| issue seat | `pr-work-on-issue` | `OP\|start-seat`, `OP\|message-seat`, `OP\|wait`, `OP\|compact`, `OP\|settle` |
 | repo setup | `pr-setup` | `OP\|link-pr` |
 | machine setup | `pr-setup-machine` | `OP\|discover`, `OP\|smoke-test` |
 
@@ -102,8 +102,8 @@ Without a role skill, name the first policy doc on line one ({{AOS_DOC_TESTING}}
 - Run `aos-fleet.py check --pr N --issue I` before dispatch, a batch of edits or ordinary board posts (#215).
   Repeat for each raw commit, push, ready or merge with `--action NAME`. Repeat --issue for all links. Omit unknown
   filters. Recheck after waits or new orders. Stop on nonzero. Safe stop remains available. No check grants approval.
-- Trim each line before you match it. Decide by exit code whenever the script gives one.
-- `T3|…` lines print only under T3: do each, in order, as your runbook's opening part says.
+- Journal managed raw writes before acting and reconcile receipts (`references/scheduling.md`, "Effects", #237).
+- Trim lines, decide by exit code and run each `T3|…` line in order under T3 as the runbook says.
 
 ## Compaction
 

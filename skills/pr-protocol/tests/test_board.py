@@ -1418,14 +1418,15 @@ def test_merge_turn_exits_2_on_a_refusal_or_a_crash(world, tmp_path):
     assert crash.stdout.startswith("INSTRUMENT|merge-turn take: "), crash.stdout
 
 
-def test_the_seats_read_a_take_by_its_exit_code():
+def test_the_merger_honours_the_root_grant_and_lane_coordinators_never_take_it():
     merger = (SKILL.parent / "pr-merger" / "SKILL.md").read_text(encoding="utf-8")
-    # The merger passes --lane; pr-merge-land.sh runs the renew and decides by its exit code.
-    assert "`--lane <x>`" in merger and "decides by its exit code" in merger and '"turn INSTRUMENT"' in merger
+    assert "AOS_LANDING_GENERATION" in merger and "board.py landing activate" in merger
+    assert "board.py landing stop" in merger and '"turn INSTRUMENT"' in merger
     board_mode = (SKILL.parent / "pr-coordinator" / "references" / "board-mode.md").read_text(encoding="utf-8")
-    assert "Decide by its exit code" in board_mode and "2 (`REFUSED` or `INSTRUMENT`)" in board_mode
+    assert "Leave the merger to the director" in board_mode
+    assert "merge-turn take" not in board_mode and "landing claim" not in board_mode
     core = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-    assert "Trim each line before you match it" in core
+    assert "Trim lines" in core and "decide by exit code" in core
 
 
 def queued_lanes(world):
@@ -1695,11 +1696,14 @@ def test_a_plan_line_is_not_a_stop_and_the_coordinator_wakes_it():
     assert 'Never end a turn on a plan or a "next:" line (#84)' in stop, stop
     assert "End a turn only on one of these: a push, an opened or ready PR, a reported blocker" in stop, stop
     assert "named long run with its ETA" in stop, stop
-    assert 'Never end a turn on a plan or a "next:" line' in flat("pr-coordinator", "pr-implementer-prompt.md")
-    coordinator = flat("pr-coordinator", "SKILL.md").split("**Reports that are dispatches.**", 1)[1]
-    assert "with no push, no PR and no blocker, is idle (#84). Resume it at once with that step." in coordinator
-    tick = flat("pr-coordinator", "references", "board-mode.md").split("## Every tick", 1)[1].split("## Merging", 1)[0]
-    assert "Read the thread of each seat you launched that has no PR yet" in tick, tick
+    assert 'Never end a turn on a plan or a "next:" line' in flat("pr-owner", "pr-implementer-prompt.md")
+    owner = flat("pr-owner", "references", "build.md")
+    assert "wake that implementer once to execute the step (#84)" in owner
+    coordinator = flat("pr-coordinator", "SKILL.md").split("## Schedule", 1)[1]
+    assert "An idle PR owner that returned a plan" in coordinator
+    assert "one wake with the next step after the receiver and scope checks (#84)" in coordinator
+    tick = flat("pr-coordinator", "references", "board-mode.md").split("## Every tick", 1)[1].split("## Reports", 1)[0]
+    assert "On a stalled start read that owner's thread once" in tick, tick
 
 
 def migrated_lane(world):

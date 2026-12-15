@@ -136,13 +136,28 @@ def test_scoped_controls(fleet):
     f("i", "check", "--action", "commit")
 
 
+def grant(tmp_path):
+    """Run the actual merger instead of asking an unregistered director to land (#237)."""
+    from landing_fixture import Fleet
+
+    prior = aos_state.read()
+    demo = Fleet(tmp_path)
+    demo.data.update(fleet=prior["fleet"], epoch=prior["epoch"])
+    if "inbox" in prior:
+        demo.data["inbox"] = prior["inbox"]
+    demo.save()
+    demo.enqueue(7)
+    generation, merger = demo.launch()
+    return dict(demo.env(merger), AOS_LANDING_GENERATION=generation)
+
+
 @pytest.mark.parametrize("action", ["pause", "commit", "push", "merge"])
 def test_land(fleet, tmp_path, land, action):
     args = ("pause",) if action == "pause" else ("hold", "--action", action)
     fleet("d", *args, "--issue", 41, "stop")
 
     def run(**kw):
-        p, out, calls, _ = land(guard_env=dict(**fleet.actors["d"], GH_REPO="example/example"), cwd=tmp_path, **kw)
+        p, out, calls, _ = land(guard_env=grant(tmp_path), cwd=tmp_path, **kw)
         assert p.returncode == 1 and "blocked|1" in out, out
         assert not any("pr merge " in line for line in calls)
         return sum("pr update-branch " in line for line in calls)
@@ -152,7 +167,12 @@ def test_land(fleet, tmp_path, land, action):
     else:
         assert run() == 0
         assert run(body="Closes #41 and fixes #42", links=[[42]]) == 0
-        assert run(body="", links=[[42], [41]], update=[{"rc": 1, "out": "network"}]) == 1
+        # A lost response now needs reconciliation before any retry.
+        p, out, calls, _ = land(guard_env=grant(tmp_path), cwd=tmp_path, body="", links=[[42], [41]],
+                                 update=[{"rc": 1, "out": "network"}])
+        assert p.returncode == 2 and "uncertain update-branch" in out, out
+        assert sum("pr update-branch " in line for line in calls) == 1
+        assert not any("pr merge " in line for line in calls)
 
 
 def test_commit(fleet, tmp_path):
@@ -321,7 +341,7 @@ def test_receipts_route_only_requested_ids(fleet):
 
 def test_truncated_final_links(fleet, land, tmp_path):
     p, out, calls, _ = land(
-        guard_env=dict(**fleet.actors["d"], GH_REPO="example/example"), cwd=tmp_path, links=[[42], list(range(1, 101))]
+        guard_env=grant(tmp_path), cwd=tmp_path, links=[[42], list(range(1, 101))]
     )
     assert p.returncode == 2 and "truncated" in out, out
     assert not any("pr merge " in line for line in calls)
@@ -352,7 +372,7 @@ def test_standalone_claim_precedes_pr_assignment():
 def test_mixed_links(fleet, tmp_path, land, action):
     fleet("d", "hold", "--action", action, "--issue", 41, "wait")
     p, out, calls, _ = land(
-        guard_env=dict(**fleet.actors["d"], GH_REPO="example/example"), cwd=tmp_path,
+        guard_env=grant(tmp_path), cwd=tmp_path,
         body="Closes #42\nRefs: #43, #44, and #41", links=[[42]],
     )
     assert p.returncode == 1 and "blocked|1" in out, out

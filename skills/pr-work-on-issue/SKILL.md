@@ -27,7 +27,7 @@ You supervise one assignment. Keep the chat available. No lane coordinator is ne
    Read the required pages and runbook. Follow `PAGE|…|next=`. Stop on refusal.
 4. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-work-on-issue` from BINDING.
    On wake verify `aos_seats.py whoami --seat <id>`, read `aos-message.py inbox`,
-   reconcile controls and follow "Resume supervision". After compaction use `--recover`.
+   reconcile controls and follow "Resume supervision". At a safe point use `OP|compact` after writing the handoff. After compaction use `--recover`.
    Never assume a role's identity to do its work.
 
 **Turns** (#117). Batch independent reads in one turn: parallel tool calls, or one call that reads several files
@@ -36,10 +36,10 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 
 ## Dispatch
 
-- Follow "Allocate work" for one delegated pr-owner. Give the requested phase and
+- Follow "Allocate work" for one delegated pr-owner (`OP|start-seat`). Give the requested phase and
   terminal action. Without T3, tell the user the children end with this session.
 - Verify scope changes before expanding a stack. Stop on overlap. Never extend the
-  assignment into an unrelated queue. Route an operator decision once. The PR owner
+  assignment into an unrelated queue. Route an operator decision once (`OP|message-seat`). The PR owner
   manages implementation, fixes, review and CI. Use existing completion wakes.
   Add no second monitor. Follow `OP|wait` for background work.
 - Only for authorized landing follow "Landing supervisor" on the queue wake.

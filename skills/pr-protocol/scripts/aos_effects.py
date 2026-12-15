@@ -89,6 +89,7 @@ def finish(key, receipt):
 def main():
     p = argparse.ArgumentParser()
     cmd = p.add_subparsers(dest="command", required=True)
+    cmd.add_parser("pending").add_argument("--seat")
     q = cmd.add_parser("prepare")
     q.add_argument("kind", choices=KINDS)
     q.add_argument("target")
@@ -109,6 +110,21 @@ def main():
     q.add_argument("key")
     q.add_argument("receipt")
     a = p.parse_args()
+    if a.command == "pending":
+        from aos_inbox import descendants
+
+        d = state.read()
+        actor, _ = aos_binding.resolve(d, write=True)
+        tree = descendants(d["seats"], actor["id"])
+        if a.seat and a.seat not in tree:
+            raise state.Refused("outside supervision")
+        for key, row in d.get("effects", {}).items():
+            sid = row["seat"]
+            if row["state"] == "pending" and sid in tree and (not a.seat or sid == a.seat):
+                print(
+                    f"PENDING|{key}|seat={sid}|kind={row['kind']}|pr={row.get('pr') or '-'}|round={row['round']}|revision={row['revision']}"
+                )
+        return
     if a.command == "post":
         with open(a.file, "rb") as f:
             payload = hashlib.sha256(f.read()).hexdigest()

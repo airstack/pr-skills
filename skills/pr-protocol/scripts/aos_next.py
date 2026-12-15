@@ -28,6 +28,7 @@ def status(pr):
 
 def decide(data, actor, pr, facts):
     import aos_review
+    import aos_decisions
 
     sid = actor["id"]
     a = data["assignments"][sid]
@@ -35,6 +36,8 @@ def decide(data, actor, pr, facts):
         return "WAIT", "frozen"
     if any(r["owner"] == sid and r["state"] == "pending" for r in data.get("effects", {}).values()):
         return "RECONCILE", "pending-effect"
+    if aos_decisions.pending(data, sid, pr):
+        return "WAIT", "ruling"
     if not pr:
         return "DRAFT", "reserved"
     head, phase = facts["HEAD"].split()
@@ -42,7 +45,7 @@ def decide(data, actor, pr, facts):
         return "CLEANUP", phase
     if facts["HOLD"].startswith("standing"):
         return "WAIT", "hold"
-    if facts["CLAIM"] != "none" and f"agent={sid} " not in facts["CLAIM"]:
+    if facts["CLAIM"] != "none" and any(agent != sid for agent in re.findall(r"agent=(\S+)", facts["CLAIM"])):
         return "WAIT", "other-claim"
     if not facts["FINDINGS"].startswith("open=none "):
         return ("REPORT" if a["terminal"] == "review" else "FIX"), "open-findings"

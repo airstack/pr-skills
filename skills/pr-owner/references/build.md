@@ -25,7 +25,7 @@ review-only use no writer and authorize no reviewer edit.
 4. Bind each draft with `aos_seats.py bind-pr --pr N --branch NAME` and repeat
    `--issue N` for every linked issue. Check the complete scope before assigning a
    writer. A tracked PR alone grants nothing. Add the authorized lane label on adoption.
-   Use `OP|link-pr` for the returned URL on your work thread when supported.
+   Use `OP|link-pr` for the returned URL (UNSUPPORTED: skip it).
    A delegated owner links its own child thread if linkable. Use the supervising
    work thread only if automatic settlement is disabled for the whole assignment.
    Otherwise use the script watch. Never link the director.
@@ -38,7 +38,10 @@ review-only use no writer and authorize no reviewer edit.
    Post `action=assign` with the implementer and your seat. Use the approved test budget.
    Never name an extra suite beyond {{AOS_DOC_TESTING}}, "Test economy".
 2. On a stuck start verify the actual task, tree, unpushed work and tests.
-   A timeout or quiet turn alone proves nothing. After confirmed shutdown preserve
+   A timeout or quiet turn alone proves nothing.
+   On a plan-only result with no push, blocker or running job verify the receiver and
+   current brief, then wake that implementer once to execute the step (#84). Stop a failed receiver with `OP|stop-seat`.
+   After confirmed shutdown preserve
    local commits and reconcile the branch before replacing a worker. Use a fresh
    receiver for a dead task. Never force-push or discard unpublished work.
 3. Check the forge head, scope and ready state. On each stack change run

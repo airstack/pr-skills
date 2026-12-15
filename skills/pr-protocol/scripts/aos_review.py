@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 import aos_binding
+import aos_decisions
 import aos_env
 import aos_mail_store
 import aos_state
@@ -157,6 +158,8 @@ def independent(data, plan):
         ):
             seen.update(identity(run) for run in seat["executions"])
     for sid, result in plan["results"].items():
+        if sid in plan.get("editorSeats", ()):
+            raise Refused("reviewer edit requires a fresh reader")
         reviewer(data, plan["owner"], plan["pr"], sid)
         run = next((e for e in data["seats"][sid]["executions"] if e["id"] == result["execution"]), None)
         if not run or identity(run) in seen or identity(run) != result["actor"]:
@@ -202,6 +205,8 @@ def verdict(data, plan):
 
 def verify(data, owner_id, pr, head):
     """No forge calls. Used by the merger under the fleet lock."""
+    if aos_decisions.pending(data, owner_id, pr):
+        raise Refused("reconcile outstanding ruling")
     plan = current(data, owner_id, pr, head)
     if verdict(data, plan) == "BLOCKS":
         raise Refused("blocking review")
@@ -248,7 +253,7 @@ def create(data, owner, args, info, regular, cold, base):
         package=regular[0] if regular else None,
         coldPackage=cold[0] if cold else None,
     )
-    prior, editors = set(), set()
+    prior, editors, editor_seats = set(), set(), set()
     if previous:
         if all(previous[k] == v for k, v in scope.items()):
             return previous
@@ -256,11 +261,20 @@ def create(data, owner, args, info, regular, cold, base):
             raise Refused("unresolved blocking review at this head")
         prior.update(previous["prior"])
         editors.update(previous["editors"])
-        for result in previous["results"].values():
+        editor_seats.update(previous["editorSeats"])
+        for sid, result in previous["results"].items():
             prior.add(result["actor"])
             if result["edited"]:
                 editors.add(result["actor"])
-    reviews[key] = dict(**scope, id=aos_state.key("review"), results={}, prior=sorted(prior), editors=sorted(editors))
+                editor_seats.add(sid)
+    reviews[key] = dict(
+        **scope,
+        id=aos_state.key("review"),
+        results={},
+        prior=sorted(prior),
+        editors=sorted(editors),
+        editorSeats=sorted(editor_seats),
+    )
     return reviews[key]
 
 
@@ -277,6 +291,8 @@ def attest(data, seat, run, args, pkg):
         expected = plan["package"]
     if pkg != expected:
         raise Refused("wrong review package")
+    if args.edited and (plan["editors"] or data["assignments"][seat["parent"]]["terminal"] == "review"):
+        raise Refused("no reviewer edits during verification or review-only work")
     if args.verdict == "BLOCKS" and not args.finding:
         raise Refused("blocking review needs a finding reference")
     if any(not re.fullmatch(r"[A-Za-z0-9_.:#/-]{1,128}", ref) for ref in args.finding):
@@ -328,6 +344,8 @@ def guard_tag(data, seat, pr, action, head, body_file):
         actor, _ = aos_binding.resolve(locked, write=True)
         if current(locked, owner, pr, head) != plan or actor["id"] != owner:
             raise Refused("review changed before post")
+        if action == "signoff":
+            verify(locked, owner, pr, head)
         aos_binding.check_legacy_pause(actor)
         aos_mail_store.check_locked(locked, actor, pr=pr, issues=plan["issues"])
 
