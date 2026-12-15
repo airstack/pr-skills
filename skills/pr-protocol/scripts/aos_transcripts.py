@@ -42,7 +42,7 @@ HOOK_COMPACT = "<command-args>aos-seat-hook:"
 
 # Roles (#98). One role per transcript, pinned: pick_role() reads the whole transcript, never one window of it.
 # A skill that loads but sets no role: a seat runs these on the side of its own role.
-UTILITY_SKILLS = frozenset({"pr-session-report", "pr-status", "pr-protocol", "pr-session-analyze", "pr-skills-improve",
+UTILITY_SKILLS = frozenset({"pr-assistant", "pr-session-report", "pr-status", "pr-protocol", "pr-session-analyze", "pr-skills-improve",
                             "pr-report"})  # fmt: skip
 # The roles that are not skills: a read-only research seat, and a `Plan` subagent.
 RESEARCH, PLAN = "probe", "plan"
@@ -76,7 +76,7 @@ OWN_AGENT = re.compile(r"\bAOS_AGENT=[\"']?([\w.-]+\[(?:pr-[a-z][a-z-]*|probe)\|
 SKILL_NAMED = re.compile(r"\((pr-[a-z][a-z-]*) skill\)")
 BRIEF = re.compile(r"\bread\s+[`'\"]?([^\s`'\"]+)[`'\"]?\s+and\s+follow\b", re.I)
 # A brief file's name names a fleet role, longest name first: `brief-pr-review-owner-12.md`.
-FLEET_SKILLS = ("pr-work-on-issue", "pr-review-subagent", "pr-security-review", "pr-review-owner", "pr-coordinator",
+FLEET_SKILLS = ("pr-owner", "pr-reviewer", "pr-work-on-issue", "pr-review-subagent", "pr-security-review", "pr-review-owner", "pr-coordinator",
                 "pr-implementer", "pr-designer", "pr-director", "pr-merger", "pr-ruler")  # fmt: skip
 BRIEF_ROLE = re.compile(r"(?<![a-z])(?:" + "|".join([*FLEET_SKILLS, RESEARCH]) + r")(?![a-z])")
 # The last fallback for a top-level session: its title. Never a director: a repo without one must not get one by a

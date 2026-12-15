@@ -408,16 +408,9 @@ def main(argv: list[str]) -> int:
     if seat and name == "pr-coordinator":
         mode = seat["mode"]
         lines.insert(0, f"MODE|{mode}|scope={seat['scope']}")
-        if mode in ("board", "adopt"):
+        if mode == "board":
             rules = Path(__file__).resolve().parents[2] / "pr-coordinator/references/board-mode.md"
-            body = rules.read_text()
-            if mode == "board":
-                body = body.split("## Adopting a PR")[0]
-            else:
-                body = "## Adopting a PR" + body.split("## Adopting a PR", 1)[1]
-            lines += body.splitlines()
-        elif mode == "issue":
-            lines.append("Monitor only the assigned issue PRs. Follow pr-work-on-issue Land.")
+            lines += rules.read_text().splitlines()
     digest = rules_digest(lines)
     if (
         run

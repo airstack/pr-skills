@@ -33,9 +33,9 @@ import aos_models as M
 USE_KEYS = ("model", "effort", "harness", "replace")
 SOURCES = ("owner", "owner-relayed", "seat")
 LOG = "picks.jsonl"
-# The role key's skill, as pick_role names a transcript; a read on pr-review-subagent is review-reader or
+# The role key's skill, as pick_role names a transcript; a read on pr-reviewer is review-reader or
 # security-reader. A role with no skill (council, security-slice, reader) cannot be matched to a session.
-REPORT_SKILL = {**{r: s for r, (_, s) in M.ROLES.items() if s}, "security-reader": "pr-review-subagent"}
+REPORT_SKILL = {**{r: s for r, (_, s) in M.ROLES.items() if s}, "security-reader": "pr-reviewer"}
 
 
 class Usage(Exception):
@@ -338,6 +338,7 @@ def at_of(rec: dict):
 
 def candidates(records: list[dict], skill: str, first) -> list[dict]:
     """The pick records for a role on `skill` made in the MATCH_S before a session's first turn, oldest first."""
+    skill = {"pr-review-subagent": "pr-reviewer", "pr-review-owner": "pr-owner"}.get(skill, skill)
     low = first - M.timedelta(seconds=MATCH_S)
     found = [r for r in records if REPORT_SKILL.get(str(r.get("role"))) == skill and (t := at_of(r)) is not None
              and low <= t <= first]  # fmt: skip

@@ -22,8 +22,10 @@ Neither a clear nor a release authorizes work. Check the current head, tree and 
 
 Use one selector per publication. Choose `--fleet`, `--lane NAME`, `--pr N`, `--issue N` or
 `--seat ID`. Work scopes reach **all** matching lanes. Only directors manage the fleet.
-Board coordinators manage their lane. Coordinators and standalone roots manage their subtree
-and assigned work. Other seats can ask an ancestor or reply to a sender with `--reply-to ID`.
+Board coordinators manage their lane. Supervisors manage only their subtree and
+assigned work. A PR owner may send a queue hint to the authorized merger and
+the merger may return a result to that PR owner. Use the exact recorded IDs.
+A relay cannot acknowledge or act for the recipient. Tracking alone grants no scope. Other seats can ask an ancestor or reply to a sender with `--reply-to ID`.
 
 ```sh
 aos-message.py send --seat s-example --key brief --body-file brief.md

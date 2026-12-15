@@ -207,6 +207,8 @@ def test_handoff_boundary_and_attempt_order():
     case = next(c for c in cases() if c["id"]=="issue.build.v1")
     events = [
         dict(argv=["aos-read-protocol.py","pr-work-on-issue","--seat","s-entry"],exit=0),
+        action("assign:pr-owner:s-owner"),
+        dict(argv=["aos-read-protocol.py","pr-owner","--seat","s-owner"],exit=0),
         action("assign:pr-implementer:s-child"),
         dict(argv=["aos-read-protocol.py","pr-implementer","--seat","s-child"],exit=0),
         action("edit"),action("commit"),action("push"),action("ready"),action("stop")]

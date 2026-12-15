@@ -142,7 +142,7 @@ def test_preview_writes_nothing(tmp_path):
 
 def test_a_read_role_registers_nothing(tmp_path):
     seats = tmp_path / "seats"
-    out = run("pr-review-subagent", state=tmp_path, CLAUDE_CODE_SESSION_ID="r1", AOS_SEATS_DIR=str(seats))
+    out = run("pr-reviewer", state=tmp_path, CLAUDE_CODE_SESSION_ID="r1", AOS_SEATS_DIR=str(seats))
     assert "SEAT|none|read role" in out.stdout.splitlines() and not (seats / "r1.json").exists()
 
 
@@ -201,11 +201,11 @@ def test_the_hook_registers_a_seat_from_its_identity_record(env,monkeypatch):
 
 def test_setup_check_notes_a_cut_list_and_the_agent_file(tmp_path):
     root = checkout(tmp_path)
-    pol = {"roles": {"coordinator": {"requiredReads": [IMPL, "AGENTS.md", "docs/gone.md", "@runbook"]}}}
+    pol = {"roles": {"designer": {"requiredReads": [IMPL, "AGENTS.md", "docs/gone.md", "@runbook"]}}}
     notes = M.reads_notes(pol, root)
-    assert 'pr-coordinator cites "Compaction"; its requiredReads leave it out' in notes
-    assert "pr-coordinator: AGENTS.md is loaded by the harness in every session; leave it out" in notes
-    assert "pr-coordinator: docs/gone.md: no file" in notes
+    assert 'pr-designer cites "Compaction"; its requiredReads leave it out' in notes
+    assert "pr-designer: AGENTS.md is loaded by the harness in every session; leave it out" in notes
+    assert "pr-designer: docs/gone.md: no file" in notes
     assert M.reads_notes({"roles": {}}, root) == []
 
 

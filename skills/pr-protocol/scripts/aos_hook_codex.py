@@ -18,7 +18,7 @@ def handle(event, data):
     runs = [
         (s, r)
         for s in d["seats"].values()
-        if s["skill"] != "pr-review-subagent"
+        if s["skill"] != "pr-reviewer"
         and (r := aos_binding.active(s))
         and r["session"] == data["session_id"]
         and r["harness"] == "codex"

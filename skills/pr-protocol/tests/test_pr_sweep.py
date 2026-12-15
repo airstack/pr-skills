@@ -309,7 +309,7 @@ def test_an_older_coordinator_act_or_another_seats_act_does_not(sweep, taken):
     proc, out, _, _ = sweep([pr_node(7, comments=[
         comment("finding", 100, agent="coord", skill="pr-coordinator"),
         comment(taken, 90, agent="a"),
-        comment("finding", 10, agent="b", skill="pr-review-owner"),
+        comment("finding", 10, agent="b", skill="pr-owner"),
     ])])
     assert "PR|7|TIMEOUT|" in out, out
 

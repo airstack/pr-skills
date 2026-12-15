@@ -6,7 +6,7 @@ from pathlib import Path
 
 SKILLS = Path(__file__).resolve().parents[2]
 IMPLEMENTER = SKILLS / "pr-implementer" / "SKILL.md"
-BRIEF = SKILLS / "pr-coordinator" / "pr-implementer-prompt.md"
+BRIEF = SKILLS / "pr-owner" / "pr-implementer-prompt.md"
 
 
 def flat(path: Path) -> str:

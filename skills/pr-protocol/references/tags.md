@@ -70,5 +70,5 @@ A `reopen` cancels the standing signoff and removes `ci-signoff` where present. 
 
 Fragments, not live tags:
 
-- Claim: `action=review-claim skill=pr-review-owner agent=s-b42 v=2`
+- Claim: `action=review-claim skill=pr-owner agent=s-b42 v=2`
 - Coordinator release for a dead owner: `action=review-release skill=pr-coordinator agent=s-abc for=s-b42 v=2`

@@ -32,6 +32,7 @@ def main():
     choices.add_argument("plans", nargs="+", type=Path)
     coordinator = commands.add_parser("probe-coordinator")
     coordinator.add_argument("--seed", type=int, default=1)
+    commands.add_parser("probe-one-fix")
     commands.add_parser("probe-tools")
     harness = commands.add_parser("probe-harness")
     harness.add_argument("--profiles", default="astra,opus,hydrogen")
@@ -52,6 +53,12 @@ def main():
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
         result, code = probe(args.seed, revision)
         print(json.dumps(result))
+        return code
+    if args.command == "probe-one-fix":
+        from one_fix import probe
+
+        result, code = probe()
+        print(json.dumps(result, indent=2))
         return code
     if args.command == "probe-tools":
         from tool_probe import probe

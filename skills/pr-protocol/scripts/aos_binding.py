@@ -119,8 +119,18 @@ def resolve(data, env=os.environ, seat_id=None, *, write=False):
 
 
 def assign(data, skill, parent, request, **scope):
+    import aos_scheduler as scheduler
+
     if skill not in aos_models.SKILL_ROLES:
         raise Refused("unknown assignment role")
+    extra = scope.get("additionalPrs", [])
+    if extra and (
+        skill not in ("pr-work-on-issue", "pr-owner")
+        or not scope.get("pr")
+        or min(extra) <= 0
+        or len(set([scope["pr"], *extra])) != len(extra) + 1
+    ):
+        raise Refused("declare distinct stack members with a base PR")
     if parent:
         actor, _ = resolve(data, write=True)
         if actor["id"] != parent:
@@ -133,7 +143,8 @@ def assign(data, skill, parent, request, **scope):
             scope["lane"] = actor["lane"]
         import aos_mail_store as mail
 
-        if skill in ("pr-implementer", "pr-merger", "pr-review-owner") and not scope.get("pr"):
+        scheduler.permission(data, actor, skill, request, scope)
+        if skill in ("pr-implementer", "pr-merger") and not scope.get("pr"):
             raise Refused("PR assignment requires --pr")
         supervision = skill == "pr-coordinator" and not (scope.get("pr") or scope.get("issue"))
         issues = [scope["issue"], *scope.get("additionalIssues", [])] if scope.get("issue") else []
@@ -141,6 +152,8 @@ def assign(data, skill, parent, request, **scope):
             raise Refused("invalid work scope")
 
         check_legacy_pause(actor)
+        for number in extra:
+            mail.check_locked(data, actor, pr=number, issues=issues)
         mail.check_locked(
             data,
             actor,
@@ -149,6 +162,8 @@ def assign(data, skill, parent, request, **scope):
             monitor=supervision,
             lane=scope.get("lane"),
         )
+    elif skill in ("pr-owner", "pr-merger", "pr-reviewer"):
+        raise Refused("assigned role requires a parent")
     for name in ("model", "effort"):
         if name in scope and not re.fullmatch(r"[a-zA-Z0-9._:/+-]+", scope[name]):
             raise Refused("invalid model or effort")
@@ -164,7 +179,7 @@ def assign(data, skill, parent, request, **scope):
             raise Refused("lane requires a board")
         if scope.get("board") and not lane:
             raise Refused("board requires a lane")
-        mode = ("adopt" if scope.get("pr") else "board") if lane else ("issue" if scope.get("issue") else "fleet")
+        mode = "board" if lane else ("issue" if scope.get("issue") else "fleet")
     else:
         mode = "role"
     args = dict(skill=skill, parent=parent, scope=scope)
@@ -182,7 +197,19 @@ def assign(data, skill, parent, request, **scope):
         **args, id=sid, fleet=data["fleet"], lane=lane, mode=mode, status="assigned", created=state.now(), executions=[]
     )
     if parent:
-        track(seat, issues, [])
+        if skill == "pr-implementer" and any(
+            other["skill"] == skill
+            and other.get("status") in ("assigned", "active")
+            and other.get("scope", {}).get("pr") == scope.get("pr")
+            for other in data["seats"].values()
+        ):
+            raise Refused("reconcile existing writer")
+        track(seat, issues, extra)
+    if not parent and skill in scheduler.ROOT:
+        track(seat, [*scope.get("additionalIssues", [])], extra)
+        scheduler.register(data, seat)
+    if skill == "pr-owner":
+        scheduler.reserve(data, seat)
     data["seats"][sid] = seat
     if request:
         data["requests"][request] = dict(args=args, id=sid)
@@ -193,13 +220,16 @@ def options(p, *, multiple_issues=False):
     for name in ("lane", "model", "effort"):
         p.add_argument("--" + name)
     p.add_argument("--issue", type=int, action="append" if multiple_issues else "store")
+    p.add_argument("--stack-pr", type=int, action="append", dest="additionalPrs")
     for name in ("board", "pr"):
         p.add_argument("--" + name, type=int)
 
 
 def scope(a):
     return {
-        k: getattr(a, k) for k in ("lane", "model", "effort", "board", "issue", "pr") if getattr(a, k, None) is not None
+        k: getattr(a, k)
+        for k in ("lane", "model", "effort", "board", "issue", "pr", "additionalPrs")
+        if getattr(a, k, None) is not None
     }
 
 
@@ -236,9 +266,21 @@ def bind(a, skill):
     check_receiver(rt)
     known = state.read()["seats"].get(a.seat)
     location = address(rt["thread"]) if a.new or (known and not active(known)) else {}
+    initial = scope(a)
+    if a.new and skill == "pr-work-on-issue" and (initial.get("pr") or initial.get("issue")):
+        from aos_reservation import snapshot
+
+        links, _ = snapshot(
+            [initial["issue"]] if initial.get("issue") else [],
+            [initial["pr"], *initial.get("additionalPrs", [])] if initial.get("pr") else [],
+        )
+        if links:
+            initial["issue"] = links[0]
+            if len(links) > 1:
+                initial["additionalIssues"] = links[1:]
     with state.transaction() as d:
         if a.new:
-            seat = assign(d, skill, None, a.request, **scope(a))
+            seat = assign(d, skill, None, a.request, **initial)
         elif a.seat:
             seat = d["seats"].get(a.seat)
         else:
@@ -285,6 +327,11 @@ def cli(argv):
     child.add_argument("--parent", required=True)
     child.add_argument("--request", required=True)
     options(child, multiple_issues=True)
+    child.add_argument("--terminal", choices=["build", "review", "land"])
+    attach = commands.add_parser("bind-pr")
+    attach.add_argument("--pr", type=int, required=True)
+    attach.add_argument("--branch", required=True)
+    attach.add_argument("--issue", type=int, action="append", default=[])
     add = commands.add_parser("track")
     add.add_argument("--issue", type=int, action="append", default=[])
     add.add_argument("--pr", type=int, action="append", default=[])
@@ -342,8 +389,27 @@ def cli(argv):
             seat, _ = resolve(d, write=True)
             track(seat, a.issue, a.pr)
         print("TRACKED|" + seat["id"])
+    elif a.cmd == "bind-pr":
+        import aos_reservation
+
+        data = state.read()
+        actor, _ = resolve(data, write=True)
+        prior = data.get("assignments", {}).get(actor["id"], {}).get("prs", [])
+        _, rows = aos_reservation.snapshot(a.issue, [*prior, a.pr])
+        with state.transaction() as d:
+            actor, _ = resolve(d, write=True)
+            aos_reservation.bind(d, actor, a.pr, a.branch, a.issue, rows)
+        print(f"BOUND|{actor['id']}|pr={a.pr}")
     elif a.cmd == "assign":
         work = scope(a)
+        if a.terminal:
+            if a.skill != "pr-owner":
+                raise Refused("--terminal requires owner")
+            work["terminal"] = a.terminal
+        if a.skill == "pr-owner" and (a.issue or a.pr):
+            from aos_reservation import snapshot
+
+            a.issue, _ = snapshot(a.issue or [], [a.pr, *work.get("additionalPrs", [])] if a.pr else [])
         if a.issue:
             work["issue"] = a.issue[0]
             if len(a.issue) > 1:
@@ -374,7 +440,13 @@ def cli(argv):
         root = state.path().parent
         state.read()
         (root / "board").mkdir(exist_ok=True)
+        import aos_scheduler
+
         with state.board_lock(root), state.transaction() as d:
+            if (d.get("landing", {}).get("lease") or {}).get("merger") == a.seat:
+                raise Refused("confirm merger shutdown through board.py landing")
+            if a.cmd in ("abandon", "retire", "end") and a.seat in d["seats"]:
+                aos_scheduler.release(d, a.seat)
             if a.cmd == "abandon":
                 seat = d["seats"].get(a.seat)
                 if not seat or seat["status"] != "assigned" or active(seat):
@@ -410,6 +482,12 @@ def cli(argv):
             e.update(ended=state.now(), reason=a.cmd)
             if a.cmd == "continue":
                 replacement = start(d, seat, rt, location)
+                lease = d.get("landing", {}).get("lease") or {}
+                if lease.get("root") == a.seat and lease.get("phase") == "offered":
+                    d["landing"].pop("lease", None)
+                for owner, row in d.get("assignments", {}).items():
+                    if d["seats"][owner]["parent"] == a.seat and seat["skill"] != "pr-director":
+                        row["frozen"] = True
         print("ENDED|" + e["id"])
         if a.cmd == "continue":
             print(line(seat, replacement))

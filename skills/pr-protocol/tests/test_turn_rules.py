@@ -17,7 +17,7 @@ RUNTIME = PROTOCOL / "runtime"
 SCRIPTS = PROTOCOL / "scripts"
 CORE = PROTOCOL / "SKILL.md"
 
-CHILDREN = ("pr-implementer", "pr-review-owner", "pr-merger", "pr-designer", "pr-review-subagent",
+CHILDREN = ("pr-implementer", "pr-owner", "pr-merger", "pr-designer", "pr-reviewer",
             "pr-security-review")  # fmt: skip
 
 
@@ -51,7 +51,9 @@ def test_the_run_end_rule_loads_no_send_text_into_a_role_that_does_not_message()
     sys.path.insert(0, str(SCRIPTS))
     import aos_protocol
 
-    for role in ("pr-implementer", "pr-review-owner", "pr-merger", "pr-review-subagent"):
+    for role in ("pr-owner", "pr-merger"):
+        assert "message-seat" in aos_protocol.role_ops(role), role
+    for role in ("pr-implementer", "pr-reviewer"):
         assert "message-seat" not in aos_protocol.role_ops(role), role
 
 
@@ -72,7 +74,7 @@ def test_bindings_are_explicit_for_children():
     assert "--seat <id>" in core and "Never copy a parent's exports" in core
 
 
-@pytest.mark.parametrize("role", ["pr-coordinator", "pr-director", "pr-work-on-issue"])
+@pytest.mark.parametrize("role", ["pr-coordinator", "pr-director"])
 def test_the_seats_that_run_a_tick_read_the_time_from_it(role):
     text = flat(SKILLS / role / "SKILL.md")
     assert "Do not call `date` for the time: read the newest `TIME|<UTC time>` line" in text
@@ -103,7 +105,7 @@ def test_every_role_skill_has_the_batching_rule_and_it_names_no_tool_or_path():
     import aos_models
 
     # #147: pr-implementer drops the paragraph; #148 moves the rule to the seat hook and the repo instructions.
-    skills = (set(aos_models.SKILL_ROLES) | {"pr-review-subagent"}) - {"pr-implementer"}
+    skills = (set(aos_models.SKILL_ROLES) | {"pr-reviewer"}) - {"pr-implementer"}
     assert len(skills) >= 9
     for skill in sorted(skills):
         assert BATCH_RULE in flat(SKILLS / skill / "SKILL.md"), skill
@@ -117,7 +119,7 @@ STANDING = ("Put a standing rule in the launch brief, once. Do not repeat it in 
             "changes.")  # fmt: skip
 HANDOFF = ("Write a handoff line in the same tool call as the action it records (one shell command that runs the "
            "action and appends the line), or as a parallel call in the same turn. Never in its own turn.")  # fmt: skip
-OWN_THREAD = ("pr-coordinator", "pr-designer", "pr-implementer", "pr-review-owner", "pr-merger", "pr-director",
+OWN_THREAD = ("pr-coordinator", "pr-designer", "pr-implementer", "pr-owner", "pr-merger", "pr-director",
               "pr-ruler", "pr-security-review")  # fmt: skip
 
 
@@ -128,11 +130,11 @@ def test_the_coordinator_and_director_send_standing_rules_once_and_write_handoff
 
 
 def test_each_role_uses_the_execution_from_its_binding():
-    for skill in (*OWN_THREAD,"pr-review-subagent","pr-work-on-issue"):
+    for skill in (*OWN_THREAD,"pr-reviewer","pr-work-on-issue"):
         text=flat(SKILLS / skill / "SKILL.md")
         assert "identity set" not in text and "AOS_EXECUTION" in text and "--seat <id>" in text,skill
     # No brief template carries an export line.
-    for brief in ("pr-coordinator/pr-implementer-prompt.md", "pr-review-owner/review-subagent-prompt.md",
+    for brief in ("pr-owner/pr-implementer-prompt.md", "pr-owner/review-subagent-prompt.md",
                   "pr-director/references/seats.md"):  # fmt: skip
         assert "export AOS_" not in (SKILLS / brief).read_text(encoding="utf-8"), brief
 

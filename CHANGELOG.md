@@ -8,6 +8,18 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Interface
 
+- Fleet roles (#237). Use pr-assistant for questions, pr-work-on-issue for one assignment
+  and pr-director for explicit T3 fleet operations. pr-coordinator schedules a queue.
+  pr-owner runs implementation and independent pr-reviewer rounds.
+- `aos_scheduler.py admit` routes requests without creating seats. An explicit standalone
+  merge can proceed under repository policy without starting a merger. Assigned PRs use
+  `board.py landing` and one shared merger lease. See the scheduling reference for
+  reservation, review evidence, intent recovery and placement. Use `--stack-pr N` per
+  upper PR at work-on-issue registration and owner assignment.
+
+- `board.py landing claim` assigns the only merger. Export `AOS_LANDING_GENERATION`
+  for its land operations. `aos_review.py` computes and verifies the required independent
+  reads. `aos_decisions.py` records scoped questions and replies with their revision.
 - Optional local activity log (#104). `aos-activity.py start|stop|status|recover` manages capture.
   `emit` records progress. `read` and `ack` deliver pages to directors and coordinators.
   `summary`, `export`, `retire` and `prune` support analysis and retention. See the activity reference
@@ -17,19 +29,6 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   `ACTIVITY|gap` on stderr. Preserve successful actions and existing delivery.
 - `aos_seats.py inventory` rows add `last=`, `ended=` and `paused=` after `execution=` (#234). They show the newest
   run, its end reason and the pause that stops the seat. Other fields keep their order.
-
-### Fixed
-
-- `aos_seats.py retire` closes an assigned seat whose only execution is the ended `upgrade` execution
-  from the v0.5.0 migration. Before, it refused with `stale takeover` (#232). The execution stays unchanged.
-  The seat gets a `retired` time. It still prints `ENDED|<execution>`, though that execution ended at the upgrade.
-- Linked worktrees with a separate Git directory can use the recorded primary checkout for fleet
-  settings, state and the telemetry config path (#202).
-
-## v0.7.3 — unreleased
-
-### Interface
-
 - `aos-skills-update.py adapter` diagnoses group and other write access on the fleet adapter directory and its
   direct `*.py` files. It refreshes the upstream cache. It prints `ADAPTER|mode|<path>|<mode>` per path,
   `ADAPTER|refused|<reason>|<path>` for an unsafe set and `DONE|adapter state=<ok|unsafe|refused> paths=<n>`.
@@ -43,9 +42,17 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 - The default `AOS_SIGNATURE` is `{AGENT_SHORT} {SKILL} | {MODEL}:{EFFORT} · {MACHINE}`. New field `{AGENT_SHORT}`
   shows a generated seat ID as `s-` plus its first eight hex characters and other IDs in full. The machine alias
   has no `@`, so GitHub no longer reads it as a mention. Example footer:
-  `s-f7010160 pr-review-owner | gpt-6.3-astra:medium · devops1`. `{AGENT_ID}` keeps the full ID. Custom templates,
+  `s-f7010160 pr-owner | gpt-6.3-astra:medium · devops1`. `{AGENT_ID}` keeps the full ID. Custom templates,
   the empty footer and the signature fences are unchanged. The action tag, state, telemetry and commands keep the
   full ID. No script resolves a seat from the short form (#224).
+
+### Fixed
+
+- `aos_seats.py retire` closes an assigned seat whose only execution is the ended `upgrade` execution
+  from the v0.5.0 migration. Before, it refused with `stale takeover` (#232). The execution stays unchanged.
+  The seat gets a `retired` time. It still prints `ENDED|<execution>`, though that execution ended at the upgrade.
+- Linked worktrees with a separate Git directory can use the recorded primary checkout for fleet
+  settings, state and the telemetry config path (#202).
 
 ## v0.7.2 — 2026-12-15
 

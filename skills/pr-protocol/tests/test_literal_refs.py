@@ -53,7 +53,7 @@ ALLOW: dict[tuple[str, str, str], str] = {
     ("pr-protocol/references/install.md", "Map the doc tokens", "docs/"): (
         "the token table and its example name the old paths that migration 0002-doc-tokens pins"
     ),
-    ("pr-review-owner/SKILL.md", "*", "refs/pull/"): "a git ref on the forge, not a path in the repo",
+    ("pr-owner/SKILL.md", "*", "refs/pull/"): "a git ref on the forge, not a path in the repo",
 }
 OLD = {aos_tokens.split(old)[0] for _, old in aos_tokens.KEYS.values()} | {"docs/agents/"}
 

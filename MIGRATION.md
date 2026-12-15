@@ -5,13 +5,19 @@ line is `auto:` (a migration or the update tool does it) or `manual:` (the repo 
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
 ## v0.8.0
+- manual: for an active fleet, use docs/fleet-cutover.md from the tagged upstream checkout (#239).
+- manual: drain active fleets, pause, preserve handoff and controls, reconcile pending work and
+  disable old receivers before upgrading all writers together. Restore fresh seats while paused.
+  Verify the director, assignments and merger before explicit resume (#237, #239).
+- manual: replace references to pr-status, pr-review-owner and pr-review-subagent with
+  pr-assistant, pr-owner and pr-reviewer respectively. Retain review-owner and review-reader
+  model policy keys. Preserve historic tags and execution records.
 - manual: for clones with `--separate-git-dir`, follow “Separate Git directories” in the install guide
   before using linked worktrees (#202). Ordinary and bare clones need no change.
 - auto: capture defaults to off. Existing fleets and shadow outboxes need no migration (#104).
 - manual: before opting in, update all writers and follow the activity reference in pr-protocol.
   Stop capture before downgrade. Keep the matching database and fleet state together.
 
-## v0.7.3
 - manual: with shadow telemetry on, after an update or pull, run `aos-skills-update.py adapter` from a separate trusted
   release as described in the install guide. Keep the primary checkout as the working directory.
   On `mode` lines run `adapter --repair`, then `aos_telemetry.py register`. Stop on a refusal (#220).

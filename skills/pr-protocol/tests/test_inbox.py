@@ -136,13 +136,28 @@ def test_scoped_controls(fleet):
     f("i", "check", "--action", "commit")
 
 
+def grant(tmp_path):
+    """Run the actual merger instead of asking an unregistered director to land (#237)."""
+    from landing_fixture import Fleet
+
+    prior = aos_state.read()
+    demo = Fleet(tmp_path)
+    demo.data.update(fleet=prior["fleet"], epoch=prior["epoch"])
+    if "inbox" in prior:
+        demo.data["inbox"] = prior["inbox"]
+    demo.save()
+    demo.enqueue(7)
+    generation, merger = demo.launch()
+    return dict(demo.env(merger), AOS_LANDING_GENERATION=generation)
+
+
 @pytest.mark.parametrize("action", ["pause", "commit", "push", "merge"])
 def test_land(fleet, tmp_path, land, action):
     args = ("pause",) if action == "pause" else ("hold", "--action", action)
     fleet("d", *args, "--issue", 41, "stop")
 
     def run(**kw):
-        p, out, calls, _ = land(guard_env=dict(**fleet.actors["d"], GH_REPO="example/example"), cwd=tmp_path, **kw)
+        p, out, calls, _ = land(guard_env=grant(tmp_path), cwd=tmp_path, **kw)
         assert p.returncode == 1 and "blocked|1" in out, out
         assert not any("pr merge " in line for line in calls)
         return sum("pr update-branch " in line for line in calls)
@@ -152,7 +167,12 @@ def test_land(fleet, tmp_path, land, action):
     else:
         assert run() == 0
         assert run(body="Closes #41 and fixes #42", links=[[42]]) == 0
-        assert run(body="", links=[[42], [41]], update=[{"rc": 1, "out": "network"}]) == 1
+        # A lost response now needs reconciliation before any retry.
+        p, out, calls, _ = land(guard_env=grant(tmp_path), cwd=tmp_path, body="", links=[[42], [41]],
+                                 update=[{"rc": 1, "out": "network"}])
+        assert p.returncode == 2 and "uncertain update-branch" in out, out
+        assert sum("pr update-branch " in line for line in calls) == 1
+        assert not any("pr merge " in line for line in calls)
 
 
 def test_commit(fleet, tmp_path):
@@ -293,7 +313,7 @@ def test_dispatch_work_targets(fleet):
 
     assign("pr-implementer", rc=1)
     f("c", "pause", "--issue", 9, "stop")
-    assign("pr-review-subagent", rc=1)
+    assign("pr-reviewer", rc=1)
     work = ["--pr", 7, "--issue", 7, "--issue", 9]
     assign("pr-implementer", *work, rc=1)
     f("c", "resume", "--issue", 9, "--id", 1)
@@ -321,7 +341,7 @@ def test_receipts_route_only_requested_ids(fleet):
 
 def test_truncated_final_links(fleet, land, tmp_path):
     p, out, calls, _ = land(
-        guard_env=dict(**fleet.actors["d"], GH_REPO="example/example"), cwd=tmp_path, links=[[42], list(range(1, 101))]
+        guard_env=grant(tmp_path), cwd=tmp_path, links=[[42], list(range(1, 101))]
     )
     assert p.returncode == 2 and "truncated" in out, out
     assert not any("pr merge " in line for line in calls)
@@ -341,17 +361,18 @@ def test_merger_batch_uses_each_mapping(fleet):
 
 
 def test_standalone_claim_precedes_pr_assignment():
-    build = (S.parents[1] / "pr-work-on-issue" / "SKILL.md").read_text().split("## Build\n")[1]
-    before, after = build.split("aos-claim-issue.py", 1)
-    assert "aos-fleet.py check --issue" in before and "implementer" not in before
-    assert "Assign a separate `pr-implementer` seat with" in after and "--pr <pr> --issue <n>" in after
+    skills=S.parents[1]
+    entry=(skills/"pr-work-on-issue"/"SKILL.md").read_text()
+    assert "admit item" in entry and "pr-owner" in entry
+    build=(skills/"pr-owner"/"references"/"build.md").read_text()
+    assert build.index("aos-claim-issue.py") < build.index("bind-pr") < build.index("Assign one pr-implementer")
 
 
 @pytest.mark.parametrize("action", ["push", "merge"])
 def test_mixed_links(fleet, tmp_path, land, action):
     fleet("d", "hold", "--action", action, "--issue", 41, "wait")
     p, out, calls, _ = land(
-        guard_env=dict(**fleet.actors["d"], GH_REPO="example/example"), cwd=tmp_path,
+        guard_env=grant(tmp_path), cwd=tmp_path,
         body="Closes #42\nRefs: #43, #44, and #41", links=[[42]],
     )
     assert p.returncode == 1 and "blocked|1" in out, out
@@ -424,8 +445,9 @@ esac
     fleet("d","abandon","--seat",unused,"--dispatch-disabled",script="aos_seats.py")
     fleet("d","resume","--fleet","--id",3,"--owner-confirmed")
     fleet("c",*request,script="aos_seats.py",rc=1)
-    fleet("c","end","--seat","c",script="aos_seats.py")
+    fleet("c","end","--seat","c",script="aos_seats.py",rc=1)
     fleet("d","retire","--seat","i","--execution",fleet.actors["i"]["AOS_EXECUTION"],"--receiver-disabled",script="aos_seats.py")
+    fleet("c","end","--seat","c",script="aos_seats.py")
     assert "completed=3" in inventory("d")
     assert "operator-retired" in fleet("d","show","--seat","i",script="aos_seats.py")
     old=fleet.actors["i"]["AOS_EXECUTION"]

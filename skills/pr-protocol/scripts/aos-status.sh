@@ -313,7 +313,7 @@ jq -r "$JQ_TAG"'
   # An ack by ANY agent other than the finder clears — one ack, no per-agent
   # re-certification. A self-ack alone is ignored: a finder cannot clear a
   # finding it raised itself. But a self-signed finding is exactly the shape
-  # a nested subagent forge-post refusal leaves (pr-review-owner,
+  # a nested subagent forge-post refusal leaves (pr-owner,
   # "owner-signed finding") — no OTHER agent can ever post the ack in that
   # case, so a self-ack clears when a later verdict by a DIFFERENT signature
   # stands at the current head: that verdict is the independent read the

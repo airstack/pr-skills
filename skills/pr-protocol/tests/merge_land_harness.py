@@ -24,6 +24,13 @@ state = json.load(open(state_path))
 with open(os.environ["FAKE_LOG"], "a") as log:
     log.write("gh " + " ".join(args) + "\n")
 def save(): json.dump(state, open(state_path, "w"))
+# Full review-plan refresh in managed landing (#237).
+if args[:2] == ["pr", "view"] and "headRefOid,baseRefOid,changedFiles,body,labels,state" in args:
+    print(json.dumps(dict(headRefOid=state["head"], baseRefOid="c"*40, changedFiles=1, body=state["body"],
+                          labels=[], state="OPEN")))
+    sys.exit(0)
+if args[0]=="api" and "/pulls/7/files?" in args[1]:
+    print(json.dumps([[dict(filename="file.md",changes=3)]])); sys.exit(0)
 if args[:2] == ["issue", "list"]:
     print("[]"); sys.exit(0)
 if args[:2] == ["repo", "view"]:
@@ -396,6 +403,9 @@ def land(tmp_path):
         if not identity_env:
             env.pop("AOS_AGENT", None)
             env.pop("AOS_SKILL", None)
+        # Parallel cases must never share a landing lock or inherit a live lease.
+        env["AOS_DIR"] = str(tmp_path)
+        env.pop("AOS_LANDING_GENERATION", None)
         env.update(guard_env or {})
         if shutil.which("gh", path=env["PATH"]) != str(bindir / "gh"):
             raise ValueError("landing fixture requires the fake gh")

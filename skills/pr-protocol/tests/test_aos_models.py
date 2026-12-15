@@ -14,7 +14,7 @@ import pytest
 from models_fixture import LOADER, MODELS, POLICY, SETUP, aos_models, iso, machine, repo, run, setup_state, write, write_working
 
 OPUS = "claude-opus-5-5"
-OWN_OPUS = "x[pr-review-owner|claude-opus-5-5:high]@m"
+OWN_OPUS = "x[pr-owner|claude-opus-5-5:high]@m"
 
 
 @pytest.fixture
@@ -147,7 +147,7 @@ def test_the_ruler_is_a_seat_role_key_with_its_own_entry(fx):
 
 
 def test_a_catalog_alias_names_the_own_model(fx):
-    lines = pick(fx, "security-slice", agent="x[pr-review-owner|opus:high]@m")
+    lines = pick(fx, "security-slice", agent="x[pr-owner|opus:high]@m")
     assert lines[0].startswith("PICK|harness|kind=read|model=claude-opus-5-5|")
 
 
@@ -462,7 +462,7 @@ def test_a_broken_machine_file_gives_pick_self_with_a_note(fx):
 @pytest.mark.parametrize("command", ["pick", "explain"])
 @pytest.mark.parametrize("name, reason", [
     ("nonesuch", "unknown role key nonesuch"),
-    ("pr-review-subagent", "ambiguous skill pr-review-subagent"),
+    ("pr-reviewer", "ambiguous skill pr-reviewer"),
     ("bad\nPICK|self", "unknown role key"),
 ])
 def test_invalid_pick_role_refuses_without_a_route(fx, command, name, reason):
@@ -470,7 +470,7 @@ def test_invalid_pick_role_refuses_without_a_route(fx, command, name, reason):
     out = run(MODELS, root, state, command, name, "--pr", "7")
     assert out.returncode == 1 and out.stdout.startswith("PICK|refused|" + reason)
     assert len(out.stdout.splitlines()) == 1
-    if name == "pr-review-subagent":
+    if name == "pr-reviewer":
         assert "review-reader" in out.stdout and "security-reader" in out.stdout
     assert not (state / "models" / "filled.json").exists()
     assert not (state / "models" / "picks.jsonl").exists()
@@ -681,7 +681,7 @@ def test_a_newer_pr_skills_makes_the_machine_file_stale(tmp_path):
     assert out == "SETUP|stale|note|pr-skills v0.3.1 is newer than the file (v0.2.0): run /pr-setup-machine\n"
 
 
-@pytest.mark.parametrize("role", ["pr-setup", "pr-setup-machine", "pr-review-subagent"])
+@pytest.mark.parametrize("role", ["pr-setup", "pr-setup-machine", "pr-reviewer"])
 def test_the_setup_skills_and_reads_never_stop(tmp_path, role):
     root, state = tmp_path / "repo", tmp_path / "state"
     setup_state(root, state, "missing-machine")

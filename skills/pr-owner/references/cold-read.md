@@ -1,6 +1,6 @@
 # Cold read
 
-The review owner runs it (Stages 2 and 3). The coordinator reads "The bar" to brief an owner.
+The PR owner runs it (Stages 2 and 3).
 
 ## The bar
 
@@ -13,8 +13,8 @@ changed source lines (tests and docs excluded).
 
 ## The round
 
-1. Dispatch a FRESH pr-review-subagent with the Cold read block: whole PR (`review-package.sh <pr>`), brief, issue,
+1. Dispatch a FRESH pr-reviewer with the Cold read block: whole PR (`review-package.sh <pr>`), brief, issue,
    no thread.
 2. Post its verdict per Stage 2, steps 4 and 5.
-3. A BLOCKS gets a fix round with its own `round-start`, read by the cold reader on a resume.
+3. A BLOCKS gets a fix round. Use fresh cold readers for the next plan.
 4. Each NON-BLOCKING finding: a fix round or a follow-up, your choice.

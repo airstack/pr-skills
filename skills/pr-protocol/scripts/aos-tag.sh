@@ -156,7 +156,7 @@ if [ -n "$HEAD" ]; then TAG="$TAG head=$HEAD"; fi
 if [ -n "$IDS" ]; then TAG="$TAG ids=$IDS"; fi
 if [ -n "$FOR_PR" ]; then TAG="$TAG pr=$FOR_PR"; fi
 if [ -n "$FOR" ]; then TAG="$TAG for=$FOR"; fi
-META=$(python3 "$(dirname "$0")/aos_tags.py" write "$TAG" "$FOR" "$REPO" "$PR") || exit $?
+META=$(python3 "$(dirname "$0")/aos_tags.py" write "$TAG" "$FOR" "$REPO" "$PR" "$BODY_FILE") || exit $?
 TAG="${META%%$'\n'*}"
 FOOTER=""
 if [[ "$META" == *$'\n'* ]]; then FOOTER="${META#*$'\n'}"; fi
@@ -174,6 +174,8 @@ BODY="$(cat "$BODY_FILE")"
 printf '%s\n%s\n' "$TAG" "$BODY" > "$TMP"
 if [ -n "$FOOTER" ]; then printf '\n%s\n' "$FOOTER" >> "$TMP"; fi
 
+EFFECTS="$(dirname "$0")/aos_effects.py"
+INTENT=$("${AOS_PYTHON:-python3}" "$EFFECTS" post "$PR" "$ACTION" "$HEAD" "$TMP") || exit $?
 # gh's stderr stays out of the id: a gh can print a hint there on success.
 ID="$(gh api "repos/$REPO/issues/$PR/comments" -F body=@- --jq .id < "$TMP" 2>"$ERR")" || fail "post failed: $(cat "$ERR")"
 case "$ID" in ''|*[!0-9]*) fail "post returned no comment id: $ID" ;; esac
@@ -189,6 +191,9 @@ if ! grep -Fxq -- "$TAG" "$RAW"; then
   exit 1
 fi
 
+if [ "$INTENT" != "-" ]; then
+  "${AOS_PYTHON:-python3}" "$EFFECTS" posted "$INTENT" "$ID" || exit $?
+fi
 # Record only the verified comment. No message text crosses the activity bridge.
 "${AOS_PYTHON:-python3}" "$(dirname "$0")/aos_activity_hooks.py" "$REPO" tag "$PR" "$ACTION" "$ID" "$HEAD" "$FOR_PR" "$LANE" || :
 # shellcheck source=lib/aos-env.sh

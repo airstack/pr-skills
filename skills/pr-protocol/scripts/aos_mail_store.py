@@ -137,12 +137,11 @@ def check(actions=(), **work):
         check_locked(data, seat, actions, **work)
 
 
-def check_write(pr, update):
+def linked_issues(pr):
     """Read GitHub before locking. Include Refs alongside step 6's verified links."""
     import json
     import re
     import subprocess
-    import sys
 
     if pr <= 0:
         raise ValueError("invalid PR")
@@ -172,6 +171,14 @@ def check_write(pr, update):
             issues.extend(map(int, re.findall(r"(?<![\w./-])#([0-9]+)", refs)))
     except (KeyError, TypeError, subprocess.SubprocessError) as exc:
         raise ValueError("cannot verify closing links") from exc
+    return sorted(set(issues))
+
+
+def check_write(pr, update):
+    import sys
+    import re
+
+    issues = linked_issues(pr)
     if not update:
         report = sys.stdin.read()
         match = re.search(r"^OK declared=\[[0-9 ]*\] linked=\[([0-9 ]*)\]", report, re.M)
@@ -181,4 +188,14 @@ def check_write(pr, update):
         issues.extend(linked)
         if len(linked) >= 100 or any(n <= 0 for n in linked):
             raise ValueError("invalid or potentially truncated closing links")
-    check(("commit", "push") if update else ("merge",), pr=pr, issues=issues)
+    import aos_binding
+    import aos_scheduler
+
+    with locked() as data:
+        seat, _ = aos_binding.resolve(data, write=True)
+        aos_binding.check_legacy_pause(seat)
+        if data.get("roots") and not os.environ.get("AOS_LANDING_GENERATION"):
+            action, sid = aos_scheduler.admit(data, "merge", issues, [pr])
+            if action != "merge":
+                raise state.Refused(f"ADMIT|{action}|seat={sid}")
+        check_locked(data, seat, ("commit", "push") if update else ("merge",), pr=pr, issues=issues)

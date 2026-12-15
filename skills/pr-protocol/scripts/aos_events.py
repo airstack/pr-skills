@@ -134,10 +134,22 @@ def main():
             raise state.Refused("invalid or duplicate trailer")
         from aos_mail_store import check
 
+        import aos_effects
+
         check(("commit",), pr=a.number, issues=a.issue)
+        # An unborn branch has no HEAD yet.
+        key = "-"
+        if data.get("roots"):
+            parent = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "HEAD"], capture_output=True, text=True)
+            if parent.returncode not in (0, 1):
+                raise ValueError("cannot resolve commit parent")
+            parent = parent.stdout.strip()
+            key = aos_effects.begin("commit", str(a.number), parent or "unborn", a.m, a.number)
         rc = subprocess.call(["git", "commit", "-m", a.m, "--trailer", f"AOS-Seat-Session: {run}"])
         if rc:
             return rc
+        if key != "-":
+            aos_effects.finish(key, git("rev-parse", "HEAD").decode().strip())
         try:
             record(data, seat, run, a.number, git("rev-parse", "HEAD").decode().strip())
         except Exception:

@@ -1,7 +1,7 @@
 ---
 name: pr-ruler
 description: >
-  Use when a director or coordinator starts you as a ruling seat — a seat that answers asks from other seats
+  Use when an authorized supervisor starts you as a ruling seat — a seat that answers asks from other seats
   (for example security rulings on a large change, written as numbered passes), one ask in and one ruling out.
 ---
 
@@ -37,6 +37,10 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 
 ## Each ask
 
+For assigned decisions follow `../pr-protocol/references/decisions.md` (#237).
+Verify the ID and revision with `aos_decisions.py status`. Record a scoped reply before
+returning. Send only the private `DECISION|<id>` hint. Never approve a dispatch or merge.
+
 1. **Read the ask.** It names the asking seat, the PR or issue, and the question. An ask with no question you can
    rule on: answer the seat with what is missing, and stop.
 2. **Read the record, not your context.** Grep the pass history file for the passes this ask touches, and read
@@ -47,7 +51,7 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 4. **Record.** Post the ruling where your brief says (a PR or issue comment; a tagged act when the brief names a tag:
    `../pr-protocol/references/tags.md`). In the same shell call, append one line to the pass history file:
    `<pass n> | <PR or issue> | <asking seat> | <ruling, one line> | <comment URL>`.
-5. **Answer.** Send the asking seat the ruling's comment URL and the one-line ruling (`OP|message-seat`). When the
+5. **Answer.** For a legacy ask without a decision ID, send the asking seat the ruling's comment URL and the one-line ruling (`OP|message-seat`). When the
    runtime gives your last message to the seat that asked, do not send it again.
 6. **Stop.** End your turn. The next ask wakes you.
 

@@ -73,7 +73,7 @@ def _run_aos_tag(tmp_path, body_text, hint=False, agent=AGENT, signature=None):
     env.pop("AOS_SIGNATURE", None)
     if signature is not None:
         env["AOS_SIGNATURE"] = signature
-    env["AOS_SKILL"] = "pr-review-owner"
+    env["AOS_SKILL"] = "pr-owner"
     env["FAKE_GH_HINT"] = "1" if hint else ""
 
     from seat_fixture import bind
@@ -97,7 +97,7 @@ def test_text_that_looks_like_an_id_is_preserved(tmp_path):
 
 def test_a_gh_hint_on_stderr_is_not_read_as_the_comment_id(tmp_path):
     posted = _run_aos_tag(tmp_path, "Owning this review.\n", hint=True)
-    assert posted.splitlines()[-1] == "<!-- @aos-sig -->s-test pr-review-owner | opus:high · box1<!-- @aos-sig-end -->"
+    assert posted.splitlines()[-1] == "<!-- @aos-sig -->s-test pr-owner | opus:high · box1<!-- @aos-sig-end -->"
 
 
 FULL = "s-f7010160" + "0123456789abcdef"
@@ -107,7 +107,7 @@ def test_default_footer_shows_a_short_generated_id_and_no_mention(tmp_path):
     """The footer shows s- plus eight hex characters; the action tag keeps the full ID (#224)."""
     posted = _run_aos_tag(tmp_path, "Owning this review.\n", agent=FULL)
     lines = posted.splitlines()
-    assert lines[-1] == "<!-- @aos-sig -->s-f7010160 pr-review-owner | opus:high · box1<!-- @aos-sig-end -->"
+    assert lines[-1] == "<!-- @aos-sig -->s-f7010160 pr-owner | opus:high · box1<!-- @aos-sig-end -->"
     assert f" agent={FULL} " in posted
     assert "@box1" not in posted
     assert aos_tags.clean(posted).rstrip().endswith("Owning this review.")
@@ -134,10 +134,10 @@ def test_short_ids_never_resolve_a_seat():
     """Two seats share a display prefix. Attribution uses only the full ID (#224)."""
     a, b = "s-f7010160" + "a" * 16, "s-f7010160" + "b" * 16
     run = dict(model="opus", effort="high", alias="box1", harness="t3", version="v0.7.3")
-    seats = {sid: dict(id=sid, skill="pr-review-owner", lane=None) for sid in (a, b)}
+    seats = {sid: dict(id=sid, skill="pr-owner", lane=None) for sid in (a, b)}
     data = dict(seats=seats, history={})
     assert aos_tags.footer(seats[a], run, aos_tags.DEFAULT) == aos_tags.footer(seats[b], run, aos_tags.DEFAULT)
-    body = f"<!-- @aos action=review-claim skill=pr-review-owner agent={b} v=2 -->\nok"
+    body = f"<!-- @aos action=review-claim skill=pr-owner agent={b} v=2 -->\nok"
     assert f"agent={b} " in aos_tags.normalize(body, data)
     with pytest.raises(aos_tags_v1.Malformed):
         aos_tags.normalize(body.replace(b, "s-f7010160"), data)

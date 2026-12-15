@@ -60,4 +60,4 @@ Start as a seat (`OP|start-seat`), in its own worktree:
 - [WORKERS]: lower while other seats run suites.
 - [RESET_TIME]: the reset fixed at Setup, unchanged until a 429 moves it.
 - [SKILL_FILE]: the pr-implementer SKILL.md path on this machine.
-- [LOADER_LINE]: the brief's loader line, as your runbook's `OP|start-seat` gives it (`--launched-by pr-coordinator`).
+- [LOADER_LINE]: the brief's loader line, as your runbook's `OP|start-seat` gives it (`--launched-by pr-owner`).

@@ -12,8 +12,8 @@ description: >
 One `design-wanted` issue in, one design record out: a spec PR, or a decision comment on the issue. Hand it
 back to the director and stop.
 
-Under a director you are its child seat (its `OP|start-seat`). You draft, return the draft, and hold.
-The director decides the review, runs any council, and sends you the result. You run no council yourself.
+Under a director use your own top-level thread (#237). Own the council reads and
+return one decision to the director. Keep your private route through acceptance.
 
 **First action:** run `../pr-protocol/scripts/aos-read-protocol.py pr-designer` with `--seat <id>` from the brief.
 For a deliberate new root only, use `--new --model <model> --effort <effort>`. On a wake verify the binding
@@ -37,8 +37,7 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
 4. **REQUIRED SUB-SKILL:** sweep the record with the design-sweep skill ({{AOS_DOC_ISSUE_TRACKER}}, "The
    issue skills"). A decision the record already settled is your answer: say `settled by <source>` in the
    draft.
-5. Cut your worktree `design-<n>` ({{AOS_DOC_WORKTREES}}). Under a director, the tree your launch made
-   is your worktree: skip this step. Write nothing in the primary checkout.
+5. Cut your worktree `design-<n>` ({{AOS_DOC_WORKTREES}}). Use a dedicated existing tree if supplied. Write nothing in the primary checkout.
 
 ## Procedure
 
@@ -46,10 +45,10 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
    recommendation. Name the gates and contracts ({{AOS_DOC_DOMAIN}}, "The design record") each option
    crosses. Choose the record's form now (step 4).
 2. **Hold for review.**
-   - **Under a director:** spec form: open the spec PR as a **draft** (step 4) and return its number. Comment
-     form: return the comment text and post nothing. Then stop. The director sends its review to your thread.
+   - **Under a director:** open any spec draft per step 4. Run the council
+     below and fold its votes before posting the record.
    - **Run by the owner (no director):** hold through an independent review. Spec form: open the spec PR
-     (step 4), run `gh pr ready <pr>`, and tell the owner that a review owner must claim it (`pr-review-owner`).
+     (step 4), run `gh pr ready <pr>`, and tell the owner that a PR owner must claim it (`pr-owner`).
      Watch it (`OP|watch-pr`). To wait on a watch that runs in the background: `OP|wait`. Comment form: show the owner the comment
      text; the owner reviews it. When the owner names another reviewer, use that one.
 3. **Fold in the review.** Change the draft for each point you accept. Give each point you reject a reason. Run by
@@ -63,14 +62,37 @@ grep the one line. When a task repeats, use a tool from your runbook's TOOLS lis
    Either form carries the decision, the rejected options with a reason each, the review (the council's vote
    and any dissent, `reviewed by <who>`, or `settled by <source>`), and the PR-sized pieces of work.
 5. **Hand back.**
-   1. Run `board.py show` again (the board may have rotated), then
+   1. Only with a board run `board.py show` again (the board may have rotated), then
       `aos-tag.sh <board> design-done --body-file <f>`. Body: `#<n>: spec PR #<m>`, or
       `#<n>: decision comment <id>`.
-   2. Under a director: end your turn with the same line as your answer. Run by the owner: tell the owner.
+   2. With no board send the result on the private director route (`OP|message-seat`). Otherwise let the board wake it. Run by the owner: tell the owner.
 
    Leave `design-wanted` on the issue. It stays open until its last build issue closes. Give each build issue
    you file the parent line {{AOS_DOC_PR_ISSUES}}, "Parent issues" names.
 6. **Answer the director.** If it sends the record back: revise, hand back again, and stop.
+
+## Council under a director
+
+1. Use the current draft and the approved scope. Assign distinct reads under your seat.
+2. **Council or not.** On the draft, decide the gate size:
+   - None: a small change, or one the record already settled. Ask the director for a bounded independent read.
+   - One member: one contract or gate.
+   - Three members: a new surface, a contract change, a security gate, or a spec PR.
+3. **Council.** Run `../pr-protocol/scripts/aos-models.py pick council`: the policy sets the models, never the size.
+   `pick` gives the default (`../pr-protocol/references/models.md`, "The one rule").
+   - **Size** = the gate size or the number of `PICK|` lines, whichever is larger. Members take the `PICK|` lines in
+     order; with fewer lines than the size, start again at the first line. A line used twice is a second,
+     independent read on that route. A `GAP|` line is held ("Gaps"): the council is done only when it has run, or
+     the owner approved a change.
+   - Send the draft to each member, a read-only council read (`OP|start-read`), all at once, with its
+     line's fields (the built-in council effort is `medium`; a repo raises it in its `config.json`). Same brief
+     for each: "Read-only: change no files, post
+     nothing."; the draft; the gates and contracts it crosses; "grep each new name across the source and the contracts for meanings it already has"; and
+     "accept, change, or reject the recommendation, and why? Could any name or shape change meaning later?".
+     Record `council`.
+   - **Vote.** One member: its answer is the review. Three: two that agree are the decision. More than three: a
+     majority decides. No decision: send the designer back to revise once, and rerun. Still none: **For the
+     owner**.
 
 ## Context
 
@@ -83,7 +105,7 @@ context (#81).
 
 - Build any part of the design, or merge the spec PR.
 - Add `ready` or `lane:` labels, or remove `design-wanted`.
-- Run a council yourself, or post the decision before its review.
+- Post the decision before its review or settle a disputed council by yourself.
 
 ## Then stop
 

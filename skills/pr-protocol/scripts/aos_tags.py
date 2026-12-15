@@ -3,6 +3,7 @@
 import json
 import re
 import sys
+import subprocess
 
 import aos_binding
 import aos_state
@@ -103,7 +104,7 @@ def footer(seat, run, template):
     return "<!-- @aos-sig -->" + value + "<!-- @aos-sig-end -->" if value else ""
 
 
-def write(tag, target, repo, number):
+def write(tag, target, repo, number, body_file=None):
     data = aos_state.read()
     s, e = aos_binding.resolve(data, write=True)
     if data["repository"].lower() != repo.lower():
@@ -126,6 +127,13 @@ def write(tag, target, repo, number):
         " action=(register|stand-down|lane-report|directive|director-claim|design-done) ", tag
     ):
         tag += " seat-lane=" + s["lane"]
+    if action := re.search(r" action=(signoff|verdict) ", tag):
+        import aos_review
+
+        head = re.search(r" head=([a-f0-9]{40})\b", tag)
+        if not head or not body_file:
+            raise aos_state.Refused("review head and body required")
+        aos_review.guard_tag(data, s, int(number), action[1], head[1], body_file)
     template = aos_state.setting("AOS_SIGNATURE", DEFAULT)
     print(tag + " v=2 -->")
     print(footer(s, e, template))
@@ -153,6 +161,6 @@ if __name__ == "__main__":
     except aos_state.Refused as exc:
         print(f"REFUSED|{exc}", file=sys.stderr)
         sys.exit(1)
-    except (KeyError, ValueError, OSError, TimeoutError) as exc:
+    except (KeyError, TypeError, ValueError, OSError, TimeoutError, subprocess.SubprocessError) as exc:
         print(f"INSTRUMENT|{exc}", file=sys.stderr)
         sys.exit(2)

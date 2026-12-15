@@ -42,8 +42,8 @@ ROLES: dict[str, tuple[str, str]] = {
     "coordinator": ("seat", "pr-coordinator"),
     "designer": ("seat", "pr-designer"),
     "implementer": ("seat", "pr-implementer"),
-    "review-owner": ("seat", "pr-review-owner"),
-    "review-reader": ("read", "pr-review-subagent"),
+    "review-owner": ("seat", "pr-owner"),
+    "review-reader": ("read", "pr-reviewer"),
     "security-lead": ("seat", "pr-security-review"),
     "security-slice": ("read", ""),
     "council": ("read", ""),
@@ -51,7 +51,7 @@ ROLES: dict[str, tuple[str, str]] = {
     "merger": ("seat", "pr-merger"),
     "director": ("seat", "pr-director"),
     "work-on-issue": ("seat", "pr-work-on-issue"),
-    # A security review read (per-PR security reads, the arc security round, #113). It runs pr-review-subagent, but
+    # A security review read (per-PR security reads, the arc security round, #113). It runs pr-reviewer, but
     # the hook maps that skill to review-reader: no skill here.
     "security-reader": ("read", ""),
     "ruler": ("seat", "pr-ruler"),  # a seat that rules on asks from other seats (#119)
@@ -83,7 +83,7 @@ def _refs(*names: str) -> list[str]:
 BUILTIN_READS: dict[str, list[str]] = {
     "*": [_SKILL, "@runbook"],
     "director": [_SKILL, *_refs("active-board.md", "models.md"), "@runbook"],
-    "designer": [_SKILL, *_refs("active-board.md"), "@runbook"],
+    "designer": [_SKILL, *_refs("active-board.md", "models.md"), "@runbook"],
     "coordinator": [_SKILL, *_refs("lifecycle.md", "tags.md", "active-board.md", "models.md"), "@runbook"],
     # The implementer posts only `hold`, `finding-ack` and `hold-clear`, through aos-tag.sh: no tags.md (#145).
     "implementer": [f"{_SKILL}#{h}" for h in ("Operations", "Script lines", "Signatures", "Posting a tag",
@@ -91,7 +91,7 @@ BUILTIN_READS: dict[str, list[str]] = {
     "review-owner": [_SKILL, *_refs("lifecycle.md", "tags.md", "models.md"), "@runbook"],
     "security-lead": [_SKILL, *_refs("models.md"), "@runbook"],
     "ruler": [_SKILL, *_refs("tags.md"), "@runbook"],
-    "work-on-issue": [_SKILL, *_refs("lifecycle.md", "tags.md", "active-board.md", "models.md"), "@runbook"],
+    "work-on-issue": [_SKILL, *_refs("models.md"), "@runbook"],
     # Not role keys (no route): the setup skills, by skill name.
     "pr-setup": [_SKILL, *_refs("models.md"), "@runbook"],
     "pr-setup-machine": [_SKILL, *_refs("models.md"), "@runbook"],
@@ -368,7 +368,7 @@ def role_entry(policy: dict | None, role: str) -> dict:
 def reads_key(skill: str) -> str:
     """The key of a role skill's required reads: its role key, else the skill name (the setup skills)."""
     name = skill.split(":")[-1].strip().lstrip("/")
-    return "review-reader" if name == "pr-review-subagent" else SKILL_ROLES.get(name, name)
+    return "review-reader" if name == "pr-reviewer" else SKILL_ROLES.get(name, name)
 
 
 def builtin_reads(key: str) -> list[str]:
@@ -1303,7 +1303,7 @@ def record_fill(ctx: Ctx, role: str, pr: str, picked: Picked) -> None:
 
 # Roles whose session never stops at a setup state: the setup skills fix it, and a review read is always started by
 # a seat (its loader line has no `--launched-by`).
-NEVER_STOP = ("pr-setup", "pr-setup-machine", "pr-review-subagent")
+NEVER_STOP = ("pr-setup", "pr-setup-machine", "pr-reviewer")
 STATE_ORDER = ("missing-machine", "broken", "missing-policy", "policy-changed", "stale", "degraded", "unknown-model",
                "compaction", "tools", "reads")  # fmt: skip
 STOP_STATES = ("missing-machine", "broken")

@@ -47,6 +47,7 @@ def descendants(seats, person):
 class Inbox:
     def __init__(self, data, db, actor, execution):
         self.db = db
+        self.data = data
         self.seats = data["seats"]
         self.actor = actor
         self.sid = actor["id"]
@@ -54,9 +55,28 @@ class Inbox:
         self.director = actor["skill"] == "pr-director"
         self.tree = descendants(self.seats, self.sid)
         self.managed = set()
-        if actor["skill"] == "pr-coordinator" or not actor.get("parent"):
+        self.landing_targets = set()
+        lease = data.get("landing", {}).get("lease") or {}
+        for entry in data.get("landing", {}).get("queue", []):
+            owner = entry["owner"]
+            if data.get("assignments", {}).get(owner, {}).get("root") != lease.get("root"):
+                continue
+            if lease.get("merger") == self.sid:
+                self.landing_targets.add(owner)
+            if self.sid == owner and lease.get("merger"):
+                self.landing_targets.add(lease["merger"])
+        if actor["skill"] in ("pr-coordinator", "pr-owner") or not actor.get("parent"):
             for sid in self.tree:
-                self.managed.update(pair for pair in membership(self.seats[sid]) if pair[0] in ("pr", "issue", "seat"))
+                if data.get("roots"):
+                    self.managed.add(("seat", sid))
+                    record = data.get("assignments", {}).get(sid) or data["roots"].get(sid)
+                    if record:
+                        for kind in ("pr", "issue"):
+                            self.managed.update((kind, str(n)) for n in record[kind + "s"])
+                else:
+                    self.managed.update(
+                        pair for pair in membership(self.seats[sid]) if pair[0] in ("pr", "issue", "seat")
+                    )
             if actor["skill"] == "pr-coordinator" and actor.get("mode") == "board" and actor.get("lane"):
                 self.managed.add(("lane", actor["lane"]))
         self.refresh = set()
@@ -129,12 +149,16 @@ class Inbox:
         if kind == "lane":
             expect(re.fullmatch(r"[a-z0-9-]+", target) and target != "all", "invalid lane")
         if not self.admin(pair):
+            import aos_decisions
+
             expect(
                 kind == "seat"
                 and not key
                 and not control
                 and (
                     self.sid in descendants(self.seats, target)
+                    or target in self.landing_targets
+                    or aos_decisions.delivery(self.data, self.sid, target, body)
                     or (reply and self.find(reply)["sender"] == target and self.recipient(self.find(reply), self.actor))
                 ),
                 "outside sender scope",

@@ -172,8 +172,8 @@ def test_the_runtime_line_names_the_harness(tmp_path, harness, line):
 
 
 def test_an_unknown_role_exits_1(tmp_path):
-    out = run("pr-status", state=tmp_path)
-    assert (out.returncode, out.stdout.splitlines()) == (1, ["RUNTIME|harness=claude|t3=no", "READ|unknown-role|pr-status"])
+    out = run("pr-assistant", state=tmp_path)
+    assert (out.returncode, out.stdout.splitlines()) == (1, ["RUNTIME|harness=claude|t3=no", "READ|unknown-role|pr-assistant"])
 
 
 def test_a_missing_file_or_heading_is_named_and_the_run_goes_on(tmp_path):
@@ -200,8 +200,13 @@ def test_every_fleet_role_skill_is_in_the_roles_table_and_runs_the_command_first
             assert name in roles, f"{name} has compaction limits but no Roles row"
         if name in roles:
             flat = " ".join(text.split())
-            assert f"**First action:** run `../pr-protocol/scripts/aos-read-protocol.py {name}`" in flat, name
-            assert "your runbook" in flat, name
+            loader = f"`../pr-protocol/scripts/aos-read-protocol.py {name}`"
+            if name in ("pr-coordinator","pr-director","pr-work-on-issue"):
+                assert "aos_scheduler.py admit " in flat.split(loader)[0],name
+                assert f"**First seat action:** run {loader}" in flat,name
+            else:
+                assert f"**First action:** run {loader}" in flat,name
+            assert "runbook" in flat,name
             assert not re.search(r"Read `\.\./pr-protocol/SKILL\.md`", text), f"{name} still says it in prose"
 
 

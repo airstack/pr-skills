@@ -1,6 +1,6 @@
 # Director session report
 
-Additions to pr-session-report's sections. The improver reads it as the run's summary: the board's view and
+Additions to pr-session-report's sections. The improver reads it as the run's summary: direct assignments and
 a line per lane.
 
 ## When
@@ -22,18 +22,18 @@ thread id. Never read a lane's transcript yourself.
 
 ## Numbers
 
-Count from the state file, the Log and the board.
+Count from the state file, the Log and any active board. Keep missing evidence explicit.
 
 ```
-board: #<n>
+board: #<n> or none
 goal: <the Plan's goal, short>
 lanes: <names>
-seats_launched: <coordinators>, <adopters>
+seats_launched: <coordinators>, <direct PR owners>, <mergers>
 designers: <count>; councils: <count> (<members each>)
 threads_settled: <count>
 wakes: <count>; heartbeats: <count>
 issues_scheduled: <count>; superseded: <count>; open_issues: <start> -> <end>
-prs_merged: <count across lanes>
+prs_merged: <count across lanes and direct work>
 owner_messages: <count you wrote to the owner>
 dead_seats: <count>; orphans: <count>
 ```

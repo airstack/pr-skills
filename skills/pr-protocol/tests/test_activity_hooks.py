@@ -60,7 +60,7 @@ def post(root, env, action, *args, script=_FAKE_GH):
 @pytest.mark.parametrize(
     "action,args,expected",
     [
-        ("signoff", ["--head", H1], dict(pr=7, head=H1)),
+        ("round-start", ["--head", H1], dict(pr=7, head=H1)),
         ("issue-claim", ["--pr", "8"], dict(issue=7, pr=8)),
         ("lane-report", ["--lane", "web"], dict(board=7, target_lane="web")),
         ("directive", ["--lane", "all"], dict(board=7, target_lane="all")),

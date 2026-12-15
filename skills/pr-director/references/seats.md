@@ -15,7 +15,7 @@ thread: <your thread id>
 session: <your session id>
 project: <the T3 projectId of your thread>
 switch: <scheduledTaskId of the dead-man's switch>
-board: #<n>
+board: #<n> or none
 settled-seen: <ISO time>
 owner-seen: <position of the newest owner message you acted on>
 settled-checked: <ISO time of the last settled-threads answer you acted on>
@@ -24,11 +24,11 @@ titled: <yes once your own thread's title was regenerated (Setup, step 5)>
 wakes: <wakes in this session>
 readers: <the profiles: readers.md, "The profiles">
 kept: <profile> <agentId> <ISO time of last use> <uses>; ...
-designers: #<issue> <task id> <thread id> <ISO time> <drafting|council|folding>; ...
+designers: #<issue> <seat id> <thread id> <ISO time> <drafting|council|folding>; ...
 security: #<issue> <task id> <thread id> <ISO time>; ...
 launched: <title> <thread id> <ISO time> [regen] [done]; ...
 woken: <lane or #pr> <ISO time>; ...
-adopted: #<pr> <thread id> <ISO time>; ...
+direct: #<pr> <thread id> <ISO time>; ...
 orphans-reported: #<pr>; ...
 
 ## Log
@@ -62,7 +62,7 @@ Run `aos_seats.py inventory` before broad wakes. Follow pr-protocol/references/i
 "Reconcile receivers" (#192). Verify each continuing receiver and its original seat (#166). Leave stood-down lanes parked.
 When you stand a lane down, record it with `aos-fleet.py pause --lane LANE "Stood down"`, so inventory shows
 `paused=ID` (#234). Keep an existing lane pause on resume. A second pause on the same lane is refused.
-Message each coordinator to resume, reconcile the inbox and arm one monitor. Re-brief a stopped lane on the
+Message each continuing coordinator and direct owner to resume and reconcile. Rearm only required monitors. Re-brief a stopped lane on the
 same assignment. Check for acknowledgment. Stop on duplicate or ambiguous delivery.
 
 ## The dead-man's switch
@@ -99,45 +99,36 @@ subagent to answer, and act on its answer (SKILL.md, "Context").
 
 ## Launch templates
 
-Launch every thread seat as a top-level seat (`OP|start-seat`). Its model: run
-`../pr-protocol/scripts/aos-models.py pick coordinator` (an adopter too). Start one agent per `PICK|` line, with
-its fields: `pick` gives the default (`../pr-protocol/references/models.md`, "The one rule"). Name the model and
-effort in the message too. Record it under `launched:`.
+Use pr-protocol `references/scheduling.md`, "Launch". For a lane use
+`aos-models.py pick coordinator`. For a direct owner follow "Allocate work".
+For a merger use only the seat returned by a successful claim in "Landing supervisor".
+Record each independent thread and request ID privately.
 
-Take each title from `board.py title` (`TITLE|mode=<m>|<title>`: everything after the second `|`). With
+For supported roles take the title from `board.py title` (`TITLE|mode=<m>|<title>`: everything after the second `|`). With
 `mode=generate`, add `regen` to the entry; once that seat has answered, regenerate its title (`OP|start-seat`,
 "Titles"), then drop `regen`.
 
 Every seat brief opens with `Use the <role> skill.`, a one-off run or probe seat too (pr-protocol SKILL.md, "Seat
 briefs").
 
-For new assignments run `aos_seats.py assign` first (pr-protocol, Identity). Add the returned seat ID to
-every brief. At upgrade, reuse the verified assignment in the handoff. Do not assign a second seat or use
-`--new`. Confirm the old receiver is disabled before handing over. An imported assignment with an ended
-execution binds via the loader. An active execution requires verified continuation (install.md, Restart).
+For new assignments other than the already assigned merger run `aos_seats.py assign` first (pr-protocol, Identity). Add the returned seat ID to
+every brief. For a drained role cutover use fresh seats only after the operator verifies
+all old receivers disabled. Reauthorize work from the handoff. A routine restart of an
+existing assignment uses verified continuation (install guide, Restart).
 Check the picked model and effort against the assignment before launch.
 
 - **Coordinator**, title from `board.py title coordinator --lane <x>`:
 
-  > Use the pr-coordinator skill with `--seat <id>` in board mode. Lane: <x>. Board: #<b>.
-  > Director thread: <your thread id>. Model: <model>, effort <effort>.
-  > Budget: one review owner per PR flagged REVIEW (pr-coordinator Setup step 4). Standing orders: <the lane's
-  > adopted PRs, holds and ordering directives from the state file and the
-  > Plan, or none>.
+  > Use the pr-coordinator skill.
+  > Run aos-read-protocol.py pr-coordinator --launched-by pr-director --seat <id>.
+  > Lane <x>, board #<b>. Model <model>, effort <effort>. Budget <limits>.
+  > Priority, holds, active assignments and ordering constraints <references>.
+  > Delegate PR ownership within this budget.
 
-  Include standing orders. New seats start at now. Reconcile imported orders against both boards and the cut
-  handoff with the coordinator before any dispatch. Send a fleet-wide pause as `lane=all` even if one lane reports it.
+  Reconcile imported directives with the handoff before dispatch. Wake a lane only
+  for a changed order or urgent decision. The director always owns landing.
 
-- **Adopter**, title from `board.py title adopter --pr <p>`:
-
-  > Use the pr-coordinator skill with `--seat <id>` in board mode as an adopter. Lane: <x>.
-  > Board: #<b>. Director thread: <your thread id>. Model: <model>,
-  > effort <effort>. Adopt PR #<p>: it has shown <FLAG> for <m> minutes.
-  > Do not register, and take no queue work. Post your `lane-report`,
-  > and write your session report, before you dispatch the merger: the
-  > merge can settle your thread.
-
-- **Ruling seat** (#119): a seat that only rules on asks from other seats, for example security passes on a large
+- **Ruling seat** (#119): a bounded delegated seat that only rules on asks from other seats, for example security passes on a large
   change. Model from `pick ruler`, never `pick coordinator`: the `ruler` role has its own effort; its compact point is the `"*"` one unless the repo sets one.
   Title: your own, naming the lane and what it rules on.
 
@@ -147,64 +138,39 @@ Check the picked model and effort against the assignment before launch.
 ## Dead seats
 
 Dead = its thread is settled, failed or cancelled (`OP|message-seat`, "Read a seat"). Clear it: `aos-tag.sh <board> stand-down --lane <x> --body-file <f>` under your own
-signature, naming the dead thread. This does not retire its seat row (pr-protocol `references/inbox.md`,
+signature, naming the public seat ID. Keep the thread ID private. This does not retire its seat row (pr-protocol `references/inbox.md`,
 "Retire receivers").
 
 ## Designs
 
-A designer is your child seat (`OP|start-seat`): no launch template, no
-`launched:` entry, no settle. The budget counts each `designers:` entry. Each answer arrives as a wake. It posts
-`design-done` on the board and also returns it: act on the first, and ignore the second.
+A designer runs in its own top-level thread. Keep its route and issue under
+`designers:`. Count it once. Its council reads belong to the designer.
 
-1. **Launch** a child seat (`OP|start-seat`): role design, in a worktree of its own, on the route
-   `../pr-protocol/scripts/aos-models.py pick designer` prints (one seat per `PICK|` line; `NOTE|` and `GAP|` as the
-   runbook says), title from `board.py title designer --issue <n>` (everything after the second `|`). Brief: "Use the pr-designer
-   skill on issue #<n> as the director's child seat. Board: #<b>. Model: <model>, effort <effort>. Return the draft
-   and stop." Record its task id and thread id under `designers:` as `drafting`.
-2. **Council or not.** On the draft, decide the gate size:
-   - None: a small change, or one the record already settled. Review the draft yourself.
-   - One member: one contract or gate.
-   - Three members: a new surface, a contract change, a security gate, or a spec PR.
-3. **Council.** Run `../pr-protocol/scripts/aos-models.py pick council`: the policy sets the models, never the size.
-   `pick` gives the default (`../pr-protocol/references/models.md`, "The one rule").
-   - **Size** = the gate size or the number of `PICK|` lines, whichever is larger. Members take the `PICK|` lines in
-     order; with fewer lines than the size, start again at the first line. A line used twice is a second,
-     independent read on that route. A `GAP|` line is held ("Gaps"): the council is done only when it has run, or
-     the owner approved a change.
-   - Send the draft to each member, a read-only council read (`OP|start-read`), all at once, with its
-     line's fields (the built-in council effort is `medium`; a repo raises it in its `config.json`). Same brief
-     for each: "Read-only: change no files, post
-     nothing."; the draft; the gates and contracts it crosses; "grep each new name across the source and the contracts for meanings it already has"; and
-     "accept, change, or reject the recommendation, and why? Could any name or shape change meaning later?".
-     Record `council`.
-   - **Vote.** One member: its answer is the review. Three: two that agree are the decision. More than three: a
-     majority decides. No decision: send the designer back to revise once, and rerun. Still none: **For the
-     owner**.
-4. **Fold in.** Send the votes (or your review) to the designer: "Fold these in, post the decision, and post
-   `design-done`." (`OP|message-seat`). Record `folding`, and the new task id when the send returns one (a send to a finished child does).
-5. **Review the record.** On `design-done`, give the record to a `check` reader, or read it yourself when
+1. Use `aos-models.py pick designer`, `board.py title designer --issue <n>` and
+   Launch. Give the assigned seat, issue, optional board, scope and private reply
+   route. Tell it to run the council, fold the votes and return the decision once.
+2. **Review the record.** On `design-done`, give the record to a `check` reader, or read it yourself when
    short (never a code diff). It must name the problem, the decision, the rejected options, and the review
    (the council's vote, `reviewed by director`, or "settled by <source>"). Then:
-   - **Accept, spec PR:** remove `design-wanted` from the issue. Label the spec PR `lane:<x>`, and post a
+   - **Accept, spec PR:** remove `design-wanted` from the issue. For direct work assign a PR owner. For a lane label the spec PR `lane:<x>` and post a
      `directive`: "land spec PR #<m>: mark it ready, one docs round." Schedule the build issues when it merges.
    - **Accept, decision comment:** remove `design-wanted`, then schedule.
-   - **Send back:** send the designer what is missing, as in step 4.
+   - **Send back:** send the designer what is missing, on its recorded route.
 
-   On accept, drop its `designers:` entry. A dead designer ("Dead seats"): drop the entry and launch a new one
-   with the record so far.
+   On accept, drop its `designers:` entry. For a lost designer reconcile the existing assignment and record
+   before starting any replacement.
 
 Settling seats (`OP|settle`, another seat's thread):
 
-- When an adopter's PR merges, mark it `done`, and settle once its session report is written:
-  `aos-reports.py has --thread <id>`. Exit 1, and `aos-reports.py required --role pr-coordinator` says
-  `yes`: wake the seat to write it, and settle on a later wake.
+- Verify a direct owner's final report and cleanup before settling its thread.
+- A designer stays up through review. Settle it on acceptance after its handoff.
 - A coordinator stays up while its lane has work; the stop rule clears it.
 - A settle the T3 settings refuse: leave the thread, note it in the Log.
 
 ## Security review
 
 A security review issue (the owner asks for one, or it is due) gets one security lead (#91). It is your child
-seat, like a designer: no `launched:` entry, no settle.
+seat for one investigation. Keep its outcome and unresolved decisions in the state file.
 
 1. **Launch** a child seat (`OP|start-seat`): role review, in a worktree of its own, on the route
    `../pr-protocol/scripts/aos-models.py pick security-lead` prints (the seat on its `PICK|` line; `NOTE|` and

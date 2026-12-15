@@ -18,7 +18,8 @@ Act on `NOTE|` and `GAP|` lines as pr-protocol `references/models.md`, "Notes" a
 3. Name the model and effort from the pick, when the harness takes them.
 4. Record the id the tool returns in your handoff. You need it to message or stop the seat.
 
-A seat that must outlive this session, or start other seats, needs T3.
+No seat here can outlive its session. For a child that needs other seats,
+use parent transport (pr-protocol `references/scheduling.md`, "Launch").
 
 ## OP|start-read
 

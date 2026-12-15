@@ -160,6 +160,36 @@ Only a captured single response with the expected model counts. A failed route o
 capture stops that provider. Unavailable samples cannot pass. Delete the private plan after
 review and expiry. No model replies beyond normalized actions go in the report.
 
+## One-fix routing gate (offline)
+
+Before release, run `benchmarks/bench probe-one-fix > /tmp/one-fix.json` in the
+candidate checkout with the local v0.7.2 tag. The runner installs both commits
+into disposable consumers. Check the reported candidate SHA against the intended
+release commit. A shallow CI checkout may skip the historical integration test.
+In that case fetch the release tag first with `git fetch origin tag v0.7.2` and run
+the command locally. A missing tag or broken fixture exits 2. A budget failure
+exits 1. No providers, live agents, network fetch or credentials are used by the probe.
+
+The script starts at the first blocking verdict on PR 7 and ends with a clean
+re-review after one Git commit. The same writer and independent reader resume
+on both sides, so new launches should stay at zero. It exercises installed
+loader previews, identity checks and the candidate's placement and review CLIs
+with a fake forge. The real review outputs for one pair of heads are reused
+across the placement matrix. Typed messages, simulated harness completions,
+verdict publication and scheduler turns follow the scripted routing rules.
+Automatic notices are distinct from modeled activations, even for empty turns.
+
+For each participating actor charge its skill and full required loader output
+once on first use. Count the fix reference, helper results, package and delivered
+messages in UTF-8 bytes. `bytesByKind` separates this first-use context from
+the smaller message and command results. These are scripted costs. Warm seats
+can already have the reads cached. No model behavior or token savings are inferred.
+
+With nesting and direct delivery the scheduler must stay asleep. Sends, launches
+and total returned bytes must each fit the v0.7.2 control. Without a direct route
+or nesting, the parent relays one request and reply per worker with no decisions.
+The trace also covers serial dispatch, standalone harnesses and unknown capability.
+
 ## Coordinator decisions (offline)
 
 Run `benchmarks/bench probe-coordinator --seed 17 > /tmp/coordinator-17.json` in a clean

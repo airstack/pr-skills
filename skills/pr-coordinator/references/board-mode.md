@@ -1,16 +1,16 @@
 # Board mode
 
-Contents: Setup · Every tick, and on every wake · Merging · Reports · Adopting a PR.
+Contents: Setup · Every tick, and on every wake · Reports.
 
-You run one lane for a director. It changes the PRs you see, where Stage 1 work comes from, how you merge,
+You run one lane for a director. It changes the PRs you see, where work comes from,
 and what you report. Wire format: `../pr-protocol/references/active-board.md`. Scripts are in
 `.agents/skills/pr-protocol/scripts/`.
 
-## Setup, in place of the skill's Setup step 2
+## Setup
 
 1. Take your board, lane and parent from the binding. Resolve the parent privately for urgent messages.
 2. Export `AOS_AGENT`, `AOS_SKILL` and `AOS_EXECUTION` from the binding. Set `AOS_LANE` for pick.
-   Arm one monitor on your lane only, with its own state file (an adopter names it `sweep-adopt-<p>.state`):
+   Arm one monitor on your lane only, with its own state file:
 
    ```sh
    AOS_SWEEP_STATE="$(.agents/skills/pr-protocol/scripts/aos-workspace.sh fleet)/sweep-lane-<x>.state" \
@@ -18,15 +18,13 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
    ```
 
    On a pause or duplicate receiver, stop and alert the owner. Do not retry.
-   On pause stop the background merge wait. Run `board.py merge-turn leave --lane <x>`.
-   If holding, stop new lands. Wait for the live land to exit. The taker runs
-   `board.py merge-turn release` and checks `merge-turn show`. Never force a live turn (#194).
+   Leave the merger to the director. Report any affected queued work once.
    After a pause, wait for the director's resume message. Verify the binding and sole receiver again,
    reconcile the inbox and arm one monitor. Never rearm with a duplicate receiver.
    Run it with `OP|background`. On `WATCH-END|rearm`, arm it again as that section says.
 
 3. Your handoff: SKILL.md, "Handoff" (board mode).
-4. Register, unless you are an adopter:
+4. Register:
 
    ```sh
    echo 'Registered for lane <x>.' > "$f"
@@ -42,87 +40,22 @@ and what you report. Wire format: `../pr-protocol/references/active-board.md`. S
    | `BOARD\|none`, or `live=no` | carry on with your queue; report it in your next `lane-report`. A director wake that says stand down still counts |
    | `ROTATED\|<old>\|<new>` | register again on the new board (Setup, step 4) |
    | `SEAT\|<x>\|none` | register again (Setup, step 4) |
-   | `SEAT\|<x>\|<agent>`, not you | replaced: start nothing new, post a `lane-report`, stop. An adopter ignores this line |
+   | `SEAT\|<x>\|<agent>`, not you | replaced: start nothing new, post a `lane-report`, stop. |
    | `RECONCILE` | pre-upgrade backlog. Do not execute it. Check each order against the handoff with the director. Record which are superseded or complete. Carry forward outstanding orders explicitly in the handoff. Stop on uncertainty |
    | `REVIEW-MARK\|<id>` | only after that review and director confirmation, run `board.py ack <id> --lane <x>`. Read the inbox again before work. Never acknowledge past that id |
-   | `DIRECTIVE` | do it; it outranks your own order. Cannot: say why in a `lane-report`. "PR #<p> is adopted; drop it": stop routing it, and drop it from your thread (`OP\|link-pr`; UNSUPPORTED: nothing to drop) |
-   | `QUEUE` | your Stage 1 work, top first. Take the top item that fits your budget |
+   | `DIRECTIVE` | check scope and controls, then apply it before your own order. On conflict explain in a `lane-report`. Transfer work only after fencing the old assignment |
+   | `QUEUE` | your assigned work, top first. Take the top item that fits your budget |
    | `MARK\|<id>` | after acting on every line: `board.py ack <id> --lane <x>` |
    | `INSTRUMENT` | run it again once. Still failing: say so in a `lane-report` |
 
 2. Start no work outside your `QUEUE`. A follow-up you find gets an issue ({{AOS_DOC_ISSUE_TRACKER}})
    and a line in your next `lane-report`.
-3. Label each PR you open with your lane. A draft: pass `--lane <x>` to `aos-claim-issue.py` (Stage 1 step 2.2).
-   Any other PR: `gh pr edit <p> --add-label lane:<x>`.
-4. Read the thread of each seat you launched that has no PR yet (`OP|message-seat`, "Read a seat"). The sweep
-   cannot see it (#84). A result that names a next step with no push, PR or blocker: resume the seat with that
-   step (SKILL.md, "Reports that are dispatches").
-
-## Merging
-
-Rules: {{AOS_DOC_PR_MERGE}}, "Merge economy" and "Merge turn". Stage 3 changes:
-
-1. Collision matrix over your lane only:
-   `collision-matrix.sh $(gh pr list --label lane:<x> --limit 200 --json number --jq '.[].number')`.
-2. Before you take the turn, run `pr-merge-land.sh <p> --preflight` for each PR of the batch (#57). It takes no
-   turn and writes nothing. A `PREFLIGHT|<p>|stop|...` line: leave that PR out of the batch and route it (a
-   `generated` stop needs a refresh: merge the base, regenerate, run the checks, resolution verify, re-signoff).
-   Do every refresh before the turn, never inside a held turn: a held turn blocks every other lane (#58).
-   Then, before you dispatch the merger: `board.py merge-turn take --lane <x> --prs <a,b>`. Decide by its exit code,
-   never by matching the line:
-   - 0 (`MERGE-TURN|taken`): dispatch the merger. **Hard rule: dispatch it only on exit 0.** Read the exit code
-     first; never dispatch on any other.
-   - 1 (`REFUSED`): stop. On pause follow the cleanup above (#194).
-   - 1 (`busy` or `queued`): your lane is now in the turn's queue (`../pr-protocol/references/active-board.md`,
-     "The merge turn"). Run
-     `board.py merge-turn wait --lane <x> --prs <a,b> --timeout-m 25` in the background. It exits by the same codes;
-     exit 1 (`timeout`): run it again. Never write your own shell loop around `take` (#67): a loop that outlives
-     its land takes the turn again. Exit 2 `MERGE-TURN|landed` says the named PRs already landed in your lane: stop
-     the wait, and take no turn for them.
-   - 2 (`REFUSED` or `INSTRUMENT`): stop, and report the line.
-   - Main is red and this batch holds the fix: add `--main-red-fix` to `take` and `merge-turn wait`. Your lane then queues
-     ahead of lanes without the flag. Use it only for that fix, never to jump the queue for other work.
-   - `merge-turn show` prints the queue (`MERGE-QUEUE|` lines), and `MAIN-RED|set|...` when the director has
-     marked main red. An exit 1 line that contains `|main=red` is a wait, as for `busy`: only a `--main-red-fix`
-     batch lands until the director clears the mark. With no live director (BOARD `director=none`, or its thread
-     is dead) and main's CI green again: `board.py main-red clear --force`, and say so in your handoff.
-   - Your lane held the turn when the director marked main red, and the turn was taken without
-     `--main-red-fix`: the next renewal (yours, or your merger's `STEP T` or `STEP 5b`) reads
-     `MERGE-TURN|queued|...|main=red`. Your lane no longer holds the turn: it is back in the queue at the front
-     of the lanes without the flag, and the turn passed to the fix, or freed. Do not release. Run `merge-turn wait` as for
-     `busy`. One exception (#61): when the mark names an issue (`issue=<n>`) and the PR under land closes it,
-     `STEP 5b` renews with `--main-red-fix` and the land goes on.
-   - Main is red for two independent causes, and your batch fixes one (#63): the gate fails on the other cause's
-     test. Name that test in the merger's brief: `--known-red '<test file>::<test name>::<failure text>'` beside
-     its `--gate`. Use the file path from the repo root, the whole test name, and at least 10 characters of the
-     failure text from the red run on main. Never name a test that this batch could have broken. A gate that did
-     not run is never accepted. Each gate then runs on its own, with its own worktree: N gates take about N times
-     as long. The repo's gate runner must print `GATE-PARTS` and `GATE-PART` lines (`../pr-protocol/references/install.md`,
-     "Give the repo its own scripts"); without them no red is a known red.
-   - The director asks your lane to let another lane go first: `board.py merge-turn yield --lane <x> --to <y>`.
-     Your `merge-turn wait` keeps running and keeps the new place. To leave the queue: stop your `merge-turn wait` first, then
-     `board.py merge-turn leave --lane <x>`. Never edit the queue file by hand (#48).
-   - The flag is for one batch. Once the mark is cleared, a new `take` without `--main-red-fix` drops it from your
-     turn.
-   - Put this line in the merger's brief: "Merge-turn lane: `<x>`. Run `pr-merge-land.sh <pr> --lane <x>`. The
-     turn is mine: run no `merge-turn` write." Each land run prints `MERGE-TURN|keep|lane=<x>|coordinator
-     releases` before its `RESULT:` line (#80). The script renews the turn before each PR; on `MERGE-TURN|lost`
-     it STOPs and merges nothing.
-   - When the merger reports, stop any `merge-turn wait` you started for this batch, release the turn, and check with
-     `merge-turn show` that your lane no longer holds it and is not in the queue (#67).
-   - While the merger runs, `merge-turn show` prints its land run as a `LAND|` line (#47). `state=dead` (the
-     run stopped beating and never ended: its thread settled and killed it) or a `STALL|merge-turn|...` sweep
-     line: wake the merger (`OP|message-seat`) to re-run that PR in the foreground. Its thread is
-     dead: `merge-turn release --lane <x>`, then take the turn again and dispatch a new merger. A dead run's
-     turn frees by itself 10 minutes after its last beat; then `take` again before you dispatch.
-   - When the merger reports: `merge-turn release --lane <x>`, unless its STOP line names
-     `MERGE-TURN|queued|...|main=red` (your lane is queued; run `merge-turn wait`). Only you (the taker) or the director
-     releases. A release while the lane's land run is live is refused (`MERGE-TURN|land-live|...`, exit 1, #58):
-     wait for the run to end. Only a stale turn (a hung run) releases with `--force`. `release` takes no `--to`: to hand the turn to a lane other than the queue's head,
-     `yield` the lanes in front of it first.
-3. A `HELD` sweep line: leave it out of every batch.
-4. When the director asks your lane to gate main after a wave, run the gate as "Merge economy" says. Put the
-   gate's commit and its result line in your next `lane-report`. A red gate: follow that policy's steps for a red.
+3. Check that each PR owner applies the lane label. Use the assignment record for
+   work without a PR. On a stalled start read that owner's thread once before
+   dispatching another owner. For a plan-only result use the Schedule rule (#84).
+4. When the director requests a main gate after a wave, run the gate per
+   {{AOS_DOC_PR_MERGE}}, "Merge economy". Include commit and result in your report.
+   Leave the landing queue and the merger under director control.
 
 ## Reports
 
@@ -144,14 +77,3 @@ Body: three lines or fewer; the last is `followups: #n, #m` or `followups: none`
 - **Queue empty, no PR open:** post it and end the turn. Re-arm your monitor when work arrives.
 - **A directive says stand down:** post `stand-down --lane <x>` (body says why), reap the trees you cut,
   write your session report, and stop as SKILL.md, "Handoff", says.
-
-## Adopting a PR
-
-The launch says "Adopt PR #<p>": that PR, and only it, is yours.
-
-1. Do not register. Ignore `SEAT` and `QUEUE` lines, and every `DIRECTIVE` that does not name PR #<p>.
-2. Read its handoff files under `<state>/pr-<p>/`, run `aos-status.sh <p>`, and link it: `OP|link-pr` (UNSUPPORTED:
-   skip it).
-3. Arm `pr-sweep.sh --poll 300 --pr <p>` with its own sweep-adopt-<p>.state file. Route only that PR by Stage 2.
-4. Before you dispatch the merger, post your `lane-report` and write your session report: the merge can
-   settle your thread. Merge under the merge turn, then stop.

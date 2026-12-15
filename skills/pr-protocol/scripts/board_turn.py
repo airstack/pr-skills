@@ -61,7 +61,7 @@ def turn_landed_m(cur: dict) -> int | None:
 
 
 def turn_free(cur: dict | None) -> bool:
-    return not cur or expiry_reason(cur) is not None
+    return not cur or (not cur.get("generation") and expiry_reason(cur) is not None)
 
 
 def expiry_reason(cur: dict) -> str | None:
@@ -481,6 +481,22 @@ def merge_turn(args) -> int:
     them. It never takes a held turn from its holder. While the director's
     main-red mark is set (`main-red`), the turn goes only to a flagged
     request: see take_turn and pass_turn."""
+    import aos_state
+
+    if aos_state.managed():
+        data = aos_state.read()
+        if data.get("roots") or data.get("landing", {}).get("lease"):
+            if args.op != "show":
+                raise aos_state.Refused("root-owned landing: use board.py landing")
+            from board_landing import line
+
+            if not data.get("landing", {}).get("lease"):
+                print("MERGE-TURN|free")
+                if mark := read_main_red():
+                    print(main_red_line(mark))
+            else:
+                print(line(data["landing"]))
+            return 0
     if args.op == "show":
         with locked():
             cur = read_turn()
