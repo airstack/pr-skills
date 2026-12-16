@@ -136,6 +136,22 @@ def test_merged_pr_leaves_the_reservation_on_rebind(data,monkeypatch):
     assert sched.admit(data,"merge",prs=[6])[0]=="back"
 
 
+def test_rebind_keeps_the_item_roots_other_work(data,monkeypatch):
+    root=register(data,issue=7)
+    use(monkeypatch,root)
+    owner=binding.assign(data,"pr-owner",root["id"],"start",issue=7,terminal="land")
+    binding.start(data,owner,binding.runtime({}),{})
+    use(monkeypatch,owner)
+    reservations.bind(data,owner,5,"first",[7],{5:dict(headRefName="first",refs={7})})
+    row=data["roots"][root["id"]]
+    row["prs"]=sorted(row["prs"]+[8]); row["issues"]=sorted(row["issues"]+[9])
+    reservations.bind(data,owner,6,"second",[7],{6:dict(headRefName="second",refs={7})},[5])
+    assert (row["prs"],row["issues"])==([6,8],[7,9])
+    assert data["assignments"][owner["id"]]["prs"]==[6]
+    assert sched.admit(data,"merge",prs=[8])==("back",root["id"])
+    assert sched.admit(data,"merge",prs=[5])==("merge","-")
+
+
 def test_bind_pr_command_reports_released_prs(data,monkeypatch,capsys):
     root=register(data,issue=7)
     use(monkeypatch,root)
@@ -149,21 +165,28 @@ def test_bind_pr_command_reports_released_prs(data,monkeypatch,capsys):
         seen.append((list(issues),list(owned),list(new)))
         return [7],{6:dict(headRefName="second",refs={7})},[5]
     monkeypatch.setattr(reservations,"snapshot_owned",snapshot)
+    import board_core
+    monkeypatch.setattr(board_core,"_REPO","other/repo")
+    before=state.path().read_bytes()
+    with pytest.raises(state.Refused,match="wrong repository"):
+        binding.cli(["bind-pr","--pr","6","--branch","second","--issue","7"])
+    assert not seen and state.path().read_bytes()==before
+    monkeypatch.setattr(board_core,"_REPO",state.read()["repository"])
     assert binding.cli(["bind-pr","--pr","6","--branch","second","--issue","7"])==0
     assert capsys.readouterr().out.strip()==f"BOUND|{owner['id']}|pr=6|released=5"
     assert seen==[([7],[5],[6])]
     assert state.read()["assignments"][owner["id"]]["prs"]==[6]
 
 
-@pytest.mark.parametrize("state_,refused",[("MERGED",False),("CLOSED",False),("OPEN",True),(None,True)])
-def test_owned_snapshot_releases_only_confirmed_closed_prs(monkeypatch,state_,refused):
+@pytest.mark.parametrize("state_,refused,number",[("MERGED",False,5),("CLOSED",False,5),("OPEN",True,5),(None,True,5),("MERGED",True,4)])
+def test_owned_snapshot_releases_only_confirmed_closed_prs(monkeypatch,state_,refused,number):
     import board_core
     monkeypatch.setattr(board_core,"open_prs",lambda:[dict(number=6,refs={7})])
     monkeypatch.setattr(board_core,"repo",lambda:"o/r")
     asked=[]
     def view(*args):
         asked.append(args)
-        return {"number":5,"state":state_} if state_ else []
+        return {"number":number,"state":state_} if state_ else []
     monkeypatch.setattr(board_core,"gh_json",view)
     if refused:
         with pytest.raises(state.Refused,match="missing open PR"):reservations.snapshot_owned([7],[5],[6])

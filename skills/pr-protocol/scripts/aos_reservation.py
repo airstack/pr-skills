@@ -13,10 +13,23 @@ def snapshot(issues, prs):
     return expand(rows, issues, prs)
 
 
+def check_repository(data):
+    """Refuse before any forge read when gh points at another repository than the fleet's."""
+    import board_core
+
+    try:
+        if board_core.repo().lower() != data["repository"].lower():
+            raise Refused("wrong repository")
+    except board_core.Instrument as exc:
+        raise ValueError(str(exc)) from exc
+
+
 def snapshot_owned(issues, owned, new=()):
     """Like snapshot, for an owner's PRs. Owned PRs that merged or closed are returned as done, not refused (#298).
 
     Each PR missing from the open list must read MERGED or CLOSED on the forge. Any other answer keeps the refusal.
+    The read is a snapshot: a CLOSED PR reopened before the lock leaves the reservation anyway, and its owner can
+    bind it again.
     """
     import board_core
 
@@ -88,8 +101,11 @@ def bind(data, seat, pr, branch, issues, rows, done=()):
         raise Refused("another root")
     aos_mail_store.check_locked(data, seat, pr=pr, issues=work["issues"])
     a.update(work)
-    if data["roots"][a["root"]]["kind"] == "item":
-        data["roots"][a["root"]].update(work)
+    root = data["roots"][a["root"]]
+    if root["kind"] == "item":
+        # The root may hold work beyond this owner: keep it, drop only the released PRs.
+        root["prs"] = sorted((set(root["prs"]) - set(done)) | set(work["prs"]))
+        root["issues"] = sorted(set(root["issues"]) | set(work["issues"]))
     track(seat, work["issues"], work["prs"])
 
 
