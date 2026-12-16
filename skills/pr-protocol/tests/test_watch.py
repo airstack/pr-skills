@@ -33,49 +33,117 @@ class FakeClock:
         self.t += max(0.0, s)
 
 
+SIG = "\n\n<!-- @aos-sig -->– From {skill} | m on e | {agent}@box<!-- @aos-sig-end -->"
+
+
+def tag(action, skill, agent, body="", **fields):
+    """A comment body in the format `aos tag` writes: the v2 tag line, prose, then the signature footer."""
+    extra = "".join(f" {k}={v}" for k, v in fields.items())
+    return f"<!-- @aos action={action} skill={skill} agent={agent}{extra} v=2 -->\n{body}" + SIG.format(
+        skill=skill, agent=agent
+    )
+
+
 class FakeForge:
-    """REST board reads and GraphQL PR evidence from in-memory state. Records every call."""
+    """REST board and comment reads and GraphQL PR evidence from in-memory state, in GitHub's formats.
+    Records every call."""
 
     def __init__(self, fleet_header):
         self.header = fleet_header
-        self.boards = {}  # number -> dict(open, created, comments)
+        self.boards = {}  # number -> dict(open, created, previous)
+        self.comments = {}  # issue or PR number -> comments
         self.prs = {}  # number -> node
+        self.threads = {}  # number -> thread nodes beyond the first page
         self.calls = []
         self.fail = []  # queued SourceError instances
         self.drop = set()  # PR numbers missing from an answer
+        self.errors = set()  # PR numbers that carry a GraphQL error in a partial answer
+        self.stamp = 0
 
-    def board(self, number, created="2026-12-15T00:00:00Z", open_=True):
-        self.boards[number] = dict(open=open_, created=created, comments=[])
+    def time(self):
+        self.stamp += 1
+        return f"2026-12-15T00:{self.stamp // 60:02d}:{self.stamp % 60:02d}Z"
 
-    def directive(self, number, cid, lane, agent="d"):
-        body = f"<!-- @aos action=directive lane={lane} agent={agent} skill=pr-director v=2 -->\norder {cid}"
-        self.boards[number]["comments"].append(dict(id=cid, created_at="2026-12-15T00:00:00Z", body=body))
+    def board(self, number, created="2026-12-15T00:00:00Z", open_=True, previous=None):
+        self.boards[number] = dict(open=open_, created=created, previous=previous)
+        self.comments.setdefault(number, [])
+
+    def body(self, number):
+        previous = self.boards[number]["previous"]
+        return (
+            "<!-- board heartbeat=2026-12-15T00:00:00Z -->\n"
+            f"{self.header}\n# Active board 2026-12-15\n\n"
+            f"Previous board: {('#' + str(previous)) if previous else 'none'}\n\n## Plan\n\nplan\n"
+        )
+
+    def post(self, number, cid, body):
+        at = self.time()
+        self.comments.setdefault(number, []).append(dict(id=cid, created_at=at, updated_at=at, body=body))
+
+    def directive(self, number, cid, lane, agent="d", text=None):
+        self.post(number, cid, tag("directive", "pr-director", agent, text or f"order {cid}", lane=lane))
+
+    def edit(self, number, cid, body):
+        c = next(c for c in self.comments[number] if c["id"] == cid)
+        c.update(body=body, updated_at=self.time())
 
     def _maybe_fail(self):
         if self.fail:
             raise self.fail.pop(0)
 
     def rest(self, path):
+        from urllib.parse import parse_qs, urlsplit
+
         self.calls.append(("rest", path))
         self._maybe_fail()
-        if "/issues?labels=" in path:
+        url = urlsplit(path)
+        q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        if url.path.endswith("/issues"):
+            assert q == dict(labels="active-board", state="open", per_page="10")
             body = [
-                dict(number=n, created_at=b["created"], body=f"Board\n{self.header}\n")
-                for n, b in self.boards.items()
-                if b["open"]
+                dict(number=n, created_at=b["created"], body=self.body(n)) for n, b in self.boards.items() if b["open"]
             ]
         else:
-            number = int(path.split("/issues/")[1].split("/")[0])
-            page = int(path.rsplit("page=", 1)[1])
-            per = sources.PAGE
-            body = self.boards[number]["comments"][(page - 1) * per : page * per]
+            number = int(url.path.split("/issues/")[1].split("/")[0])
+            rows = [c for c in self.comments.get(number, []) if c["updated_at"] >= q.get("since", "")]
+            page, per = int(q["page"]), int(q["per_page"])
+            body = rows[(page - 1) * per : page * per]
         return sources.Response(200, {}, body, len(json.dumps(body)))
 
     def graphql(self, query, variables):
         self.calls.append(("graphql", query.count("pullRequest(")))
         self._maybe_fail()
-        repo = {f"p{n}": node for n, node in self.prs.items() if f"p{n}:" in query and n not in self.drop}
+        if "$after" in query:
+            n = int(query.split("pullRequest(number: ")[1].split(")")[0])
+            rest = self.threads.get(n, [])
+            start = int(variables["after"].split(":")[1])
+            page = rest[start : start + 100]
+            more = start + 100 < len(rest)
+            node = dict(
+                number=n,
+                headRefOid=self.prs[n]["headRefOid"],
+                reviewThreads=dict(pageInfo=dict(hasNextPage=more, endCursor=f"c:{start + 100}"), nodes=page),
+            )
+            body = {"data": {"repository": {f"p{n}": node}}}
+            return sources.Response(200, {}, body, len(json.dumps(body)))
+        repo, errors = {}, []
+        for n, node in self.prs.items():
+            if f"p{n}:" not in query or n in self.drop:
+                continue
+            if n in self.errors:
+                repo[f"p{n}"] = None
+                errors.append(dict(type="NOT_FOUND", path=["repository", f"p{n}"], message="x"))
+                continue
+            rows = self.comments.get(n, [])
+            node = dict(node, comments=dict(totalCount=len(rows), nodes=[dict(databaseId=c["id"]) for c in rows[-1:]]))
+            more = bool(self.threads.get(n))
+            node["reviewThreads"] = dict(
+                pageInfo=dict(hasNextPage=more, endCursor="c:0" if more else None), nodes=node["reviewThreads"]["nodes"]
+            )
+            repo[f"p{n}"] = node
         body = {"data": {"repository": repo}}
+        if errors:
+            body["errors"] = errors
         return sources.Response(200, {}, body, len(json.dumps(body)))
 
     def pr(self, n, head, ci="SUCCESS"):
@@ -85,7 +153,7 @@ class FakeForge:
             headRefOid=head,
             mergeable="MERGEABLE",
             reviewDecision=None,
-            commits={"nodes": [{"commit": {"statusCheckRollup": {"state": ci}}}]},
+            commits={"nodes": [{"commit": {"oid": head, "statusCheckRollup": {"state": ci}}}]},
             reviewThreads={"nodes": []},
         )
 
@@ -145,6 +213,15 @@ def fleet(tmp_path, monkeypatch):
             monkeypatch.setenv("AOS_EXECUTION", runs[sid])
 
         def run(self, sid):
+            return runs[sid]
+
+        def seat(self, sid, role, parent, lane=None, mode="role", **scope):
+            """Add a live seat with one execution after boot."""
+            with aos_state.transaction() as d:
+                seat = dict(id=sid, parent=parent, skill=role, lane=lane, mode=mode, scope=scope, status="active",
+                            fleet=d["fleet"], executions=[])
+                d["seats"][sid] = seat
+                runs[sid] = aos_binding.start(d, seat, aos_binding.runtime(os.environ), {})["id"]
             return runs[sid]
 
         def cli(self, sid, *argv, **kw):
@@ -289,15 +366,30 @@ def test_inbox_reason_carries_ids_only_and_clears_on_inbox_ack(fleet):
     assert not fleet.reasons("i")
 
 
+def review_plan(readers=("rv",), cold=(), head="a" * 40, **extra):
+    """A plan in the shape `aos review plan` records."""
+    return dict(
+        pr=7, owner="o", head=head, revision="rev-1", policy="p", issues=[9],
+        minimum=dict(level="standard", reads=len(readers), cold=len(cold), restricted=False),
+        readers=list(readers), cold=list(cold), package="pkg", coldPackage="cold-pkg" if cold else None,
+        id="review-1", results={}, prior=[], editors=[], editorSeats=[], **extra,
+    )
+
+
+def reader_result(fleet, sid, verdict="LGTM", package="pkg", plan="review-1"):
+    return dict(plan=plan, package=package, execution=fleet.run(sid), actor="x" + sid, verdict=verdict,
+                findings=["c1"] if verdict == "BLOCKS" else [], edited=False)
+
+
 def test_review_signoff_with_unchanged_pr_state_reaches_owner(fleet):
     col = fleet.boot()
-    plan = dict(id="review-1", owner="o", pr=7, head="h1", readers=["ru"], cold=[], results={})
+    fleet.seat("rv", "pr-reviewer", "o", "web", pr=7)
     with fleet.edit() as d:
-        d["reviews"] = {"7": plan}
+        d["reviews"] = {"7": review_plan()}
     col.local_pass()
     assert not fleet.reasons("o")
     with fleet.edit() as d:
-        d["reviews"]["7"]["results"] = {"ru": dict(verdict="LGTM", execution=fleet.run("ru"))}
+        d["reviews"]["7"]["results"] = {"rv": reader_result(fleet, "rv")}
     col.local_pass()
     got = {(r["source"], r["code"]) for r in fleet.reasons("o")}
     assert got == {("review", "signoff"), ("landing", "enqueue")}

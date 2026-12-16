@@ -87,31 +87,33 @@ def inventory(db, seat_id) -> dict:
 
 
 def directives(data, db, home):
-    """Board reasons from stored directive evidence and verified lane acknowledgments."""
+    """Board reasons from stored directive evidence and verified lane acknowledgments.
+
+    A mark is verified when it is no newer than the newest board comment seen. After a complete snapshot, a
+    missing or unverified mark asks the supervisor for one reconciliation per board. Evidence leaves only after every
+    coordinator it targets has a verified mark at or past it. Directives stay in comment order."""
     rows = []
-    marks = {}
     coords = sources.coordinators(data)
+    top = store.flag(db, "board-top") or 0
+    seen = max(top, store.flag(db, "board-seen") or 0)
+    marks = {}
     for seat in coords:
-        marks[seat["id"]] = sources.lane_watermark(home, seat)
-    supervisor = ((store.section(data) or {}).get("supervisor") or {}).get("seat")
-    for subject, ev in sorted(store.evidence(db, "directive").items(), key=lambda kv: kv[1]["id"]):
-        for seat in coords:
-            if ev["lane"] not in (seat["lane"], "all"):
-                continue
+        mark = sources.lane_watermark(home, seat)
+        marks[seat["id"]] = mark if mark is not None and mark <= seen else None
+    supervisor = ((store.section(data) or {}).get("supervisor") or {}).get("seat") or chain_top(data)
+    ordered = sorted(store.evidence(db, "directive").items(), key=lambda kv: kv[1]["id"])
+    for subject, ev in ordered:
+        targets = [seat for seat in coords if ev.get("lane") in (seat["lane"], "all")]
+        for seat in targets:
             mark = marks[seat["id"]]
             if mark is not None and ev["id"] > mark:
                 rows.append((seat["id"], f"directive:{subject}", ev["revision"], "directive", "normal"))
+        if targets and all(marks[seat["id"]] is not None and ev["id"] <= marks[seat["id"]] for seat in targets):
+            db.execute("DELETE FROM evidence WHERE source='directive' AND subject=?", (subject,))
     board = store.flag(db, "board")
     for seat in coords:
-        if marks[seat["id"]] is None and board and supervisor:
+        if marks[seat["id"]] is None and board and top:
             rows.append((supervisor, f"reconcile:{seat['id']}", str(board), "reconcile-directives", "reconcile"))
-    known = [m for m in marks.values()]
-    if known and None not in known:
-        floor = min(known)
-        db.execute(
-            "DELETE FROM evidence WHERE source='directive' AND CAST(json_extract(value,'$.id') AS INTEGER) <= ?",
-            (floor,),
-        )
     return rows
 
 
@@ -646,13 +648,15 @@ class Collector:
     def local_pass(self) -> None:
         now = self.clock.now()
         with store.locked() as data:
+            with store.database(data, write=False) as db:
+                prs = store.evidence(db, "pr")
             inbox_ok = True
             try:
                 with mail.database(data) as inbox:
-                    snap = sources.local(data, inbox, now)
+                    snap = sources.local(data, inbox, now, prs)
             except ValueError:
                 inbox_ok = False
-                snap = sources.local(data, None, now)
+                snap = sources.local(data, None, now, prs)
             with store.database(data) as db:
                 stop = self._check(data, db)
                 if stop:
@@ -724,12 +728,17 @@ class Collector:
             if result is not None:
                 store.count(db, name, calls=result.calls, size=result.size)
                 if name == "board":
-                    for board, cid, lane, revision in result.directives:
+                    for board, cid, lane, revision in sorted(result.directives, key=lambda d: d[1]):
                         store.set_evidence(
                             db, now, "directive", f"{board}:{cid}", dict(id=cid, lane=lane, revision=revision)
                         )
                     if result.board:
                         store.set_flag(db, "board", result.board)
+                    if result.top:
+                        store.set_flag(db, "board-seen", max(result.top, store.flag(db, "board-seen") or 0))
+                    if result.complete and result.board:
+                        # A reconciliation request waits for a complete snapshot, never a partial one.
+                        store.set_flag(db, "board-top", max(result.top, store.flag(db, "board-top") or 0))
                 else:
                     for pr, ev in result.evidence.items():
                         store.set_evidence(db, now, "pr", str(pr), ev)
