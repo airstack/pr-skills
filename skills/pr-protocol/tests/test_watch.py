@@ -20,14 +20,11 @@ import aos_watch_engine as engine  # noqa: E402
 import aos_watch_sources as sources  # noqa: E402
 import aos_watch_store as store  # noqa: E402
 
-T0 = time.time()
-
-
 class FakeClock:
     real = False
 
-    def __init__(self, t=T0):
-        self.t = t
+    def __init__(self, t=None):
+        self.t = time.time() if t is None else t
 
     def now(self):
         return self.t
@@ -127,9 +124,13 @@ def fleet(tmp_path, monkeypatch):
         header = aos_state.header(d)
     (tmp_path / "board").mkdir()
 
+    fake = FakeClock()
+    # Every command reads the same fake wall clock.
+    monkeypatch.setattr(aos_watch, "wall", fake.now)
+
     class Fleet:
         root = tmp_path
-        clock = FakeClock()
+        clock = fake
         forge = FakeForge(header)
 
         def act(self, sid):

@@ -37,6 +37,10 @@ from aos_state import Refused
 SCHEDULERS = ("pr-director",)
 
 
+def wall() -> float:
+    return time.time()
+
+
 def primary_checkout() -> bool:
     here = Path.cwd()
     return aos_env.primary_root(here) == aos_env.checkout_root(here)
@@ -76,7 +80,7 @@ def start(args, clock=None, forge=None, out=None) -> int:
     lock = store.try_lock(store.collector_lock())
     if lock is None:
         w = store.section(data) or {}
-        age = store.heartbeat_age(data, time.time())
+        age = store.heartbeat_age(data, wall())
         print(f"WATCH-BUSY|generation={w.get('generation', 0)}|heartbeat_s={'none' if age is None else int(age)}")
         return 1
     try:
@@ -127,7 +131,7 @@ def stop(args) -> int:
             if (seat["id"], run["id"]) != (sup.get("seat"), sup.get("execution")):
                 raise Refused("only the bound supervisor or a confirmed primary operator stops the collector")
         with store.database(d) as db:
-            store.fence_generation(db, time.time(), w["generation"], "stopped")
+            store.fence_generation(db, wall(), w["generation"], "stopped")
         w.update(mode="off", supervisor=None)
         number = w["generation"]
     released = False
@@ -144,7 +148,7 @@ def stop(args) -> int:
 
 
 def status(args, now=None) -> int:
-    now = time.time() if now is None else now
+    now = wall() if now is None else now
     if not state.managed():
         print("WATCH|mode=off|generation=0|heartbeat_s=none|state=unmanaged")
         return 0
@@ -216,7 +220,7 @@ def degraded_delivery(data, db, now) -> int:
 
 def switch(args, now=None) -> int:
     """Seatless. Respect both pause sources. Alert once per outage. A failed check exits 2."""
-    now = time.time() if now is None else now
+    now = wall() if now is None else now
     with store.locked() as data:
         fleet_paused, _, _ = engine.pause_state(data)
         if fleet_paused:
@@ -361,7 +365,7 @@ def ack(args, clock=None) -> int:
 
 
 def enable(args, now=None) -> int:
-    now = time.time() if now is None else now
+    now = wall() if now is None else now
     if not operator(args):
         raise Refused("only a confirmed primary operator enables managed delivery")
     store.checked_id(args.seat)
@@ -395,7 +399,7 @@ def enable(args, now=None) -> int:
 
 
 def disable(args, now=None) -> int:
-    now = time.time() if now is None else now
+    now = wall() if now is None else now
     if not operator(args):
         raise Refused("only a confirmed primary operator disables managed delivery")
     with state.transaction() as d:
@@ -410,7 +414,7 @@ def disable(args, now=None) -> int:
 
 
 def quiet(args, now=None) -> int:
-    now = time.time() if now is None else now
+    now = wall() if now is None else now
     if args.action == "status":
         with store.locked() as data:
             q = (store.section(data) or {}).get("quiet") or {}
