@@ -327,3 +327,50 @@ def test_refresh_never_jumps_other_waiting_root(fleet):
     fleet.save()
     assert "WAKE|b|" in fleet.run("a", "select")
     assert fleet.read()["root"] == "b"
+
+
+@pytest.mark.parametrize("change,expected",[
+    ("same","PREFLIGHT"),("conflict","RETURN"),("new-head","RETURN"),("policy","RETURN"),
+    ("notes","RETURN"),("pending","WAIT"),("effect","RECONCILE"),("closed","RECONCILE"),
+    ("frozen","WAIT"),("red","WAIT"),("unknown","WAIT"),
+])
+def test_next_merger_is_read_only(fleet,monkeypatch,capsys,change,expected):
+    import aos_next
+    fleet.enqueue(7)
+    generation,m=fleet.launch()
+    for k,v in fleet.env(m).items():
+        monkeypatch.setenv(k,v)
+    monkeypatch.setenv("AOS_LANDING_GENERATION",generation)
+    facts=dict(HEAD=H0+" OPEN",FINDINGS="open=none acked=none",READY="yes",SIGNOFF="ci=SUCCESS",
+               HOLD="none",CLAIM="none",VERDICT="ok",NOTES="none",mergeable="MERGEABLE",
+               revision=fleet.data["reviews"]["7"]["revision"])
+    if change=="new-head": facts["HEAD"]="c"*40+" OPEN"
+    if change=="closed": facts["HEAD"]=H0+" CLOSED"
+    if change=="policy": facts["revision"]="stale"
+    if change=="notes": facts["NOTES"]="1 untagged"
+    if change=="conflict": facts["mergeable"]="CONFLICTING"
+    if change=="unknown": facts["mergeable"]="UNKNOWN"
+    if change=="pending": facts.update(READY="no ci check PENDING",SIGNOFF="ci=PENDING")
+    if change=="red": (fleet.path.parent/"board/main-red.json").write_text('{"issue":1234}')
+    if change=="effect": fleet.data["effects"]={"e":dict(owner="a",seat=m,state="pending")}
+    if change=="frozen": fleet.data["assignments"]["owner-a"]["frozen"]=True
+    fleet.save()
+    before=fleet.path.read_bytes()
+    monkeypatch.setattr(aos_next,"observe",lambda *_:facts)
+    aos_next.show(None)
+    assert f"NEXT|{expected}|pr=7|" in capsys.readouterr().out
+    assert fleet.path.read_bytes()==before
+
+
+def test_next_rejects_wrong_grant_before_forge(fleet,monkeypatch):
+    import aos_next
+    import aos_state
+    fleet.enqueue(7)
+    generation,m=fleet.launch()
+    for k,v in fleet.env(m).items():
+        monkeypatch.setenv(k,v)
+    monkeypatch.setattr(aos_next,"observe",lambda *_:pytest.fail("outside grant"))
+    monkeypatch.setenv("AOS_LANDING_GENERATION","stale")
+    with pytest.raises(aos_state.Refused): aos_next.show(7)
+    monkeypatch.setenv("AOS_LANDING_GENERATION",generation)
+    with pytest.raises(aos_state.Refused): aos_next.show(9)

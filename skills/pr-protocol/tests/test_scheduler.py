@@ -228,3 +228,18 @@ def test_stack_reservation_and_inherited_controls(data,monkeypatch):
         reservations.bind(data,owner,9,"topic",[4],{9:dict(headRefName="topic",refs={4,6})})
     with pytest.raises(state.Refused,match="distinct stack"):
         binding.assign(data,"pr-reviewer",owner["id"],"read",pr=7,additionalPrs=[8])
+
+
+@pytest.mark.parametrize("changed",["head","phase","repository","mergeable"])
+def test_observation_rejects_broken_or_moved_pr(monkeypatch,changed):
+    import aos_review
+    head="b"*40
+    monkeypatch.setattr(aos_next,"status",lambda _:{"HEAD":head+" OPEN"})
+    view=dict(headRefOid=head,state="OPEN",mergeable="MERGEABLE")
+    if changed=="head":view["headRefOid"]="c"*40
+    if changed=="phase":view["state"]="CLOSED"
+    if changed=="mergeable":view.pop("mergeable")
+    monkeypatch.setattr(aos_review,"command",lambda *a: ("wrong" if changed=="repository" else "org/repo")
+                        if a[1]=="repo" else json.dumps(view))
+    with pytest.raises(ValueError if changed=="mergeable" else state.Refused):
+        aos_next.observe({"repository":"org/repo"},{},7)

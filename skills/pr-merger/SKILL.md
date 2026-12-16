@@ -35,6 +35,9 @@ For repeated tasks, use the runbook's TOOLS list.
    once. On recovery check `aos board landing show` for the same active generation, seat and execution.
    Use only the current `LANDING|active` PR and reviewed head. No monitor. Never take a lane turn.
    Missing, stale or refused grant means stop and tell the supervising root.
+   On recovery, run `aos scheduler next --pr N`. Only `PREFLIGHT` suggests running the normal checks.
+   On `RETURN`, reconcile with the owner. On `RECONCILE`, inspect outstanding effects first.
+   On `WAIT`, stop and alert the supervisor. Never hold the lease while waiting.
 3. Verify that `git worktree list | head -1` shows `[main]`.
    Never write to [the primary checkout](../pr-protocol/SKILL.md#the-primary-checkout).
    Use worktrees for every PR, including the version PR.
