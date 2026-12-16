@@ -8,6 +8,12 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Interface
 
+- Add `aos handoff` to replace one live seat without a drain (#167). `begin`, `disable`, `bind`, `attest`
+  and `complete` move through the phases frozen, disabled, bound, reconciled and complete under lock.
+  The freeze covers the seat's subtree and its work, including direct root actions. `disable` fences the old
+  execution and prints a private `CLAIM|` for the successor. `status` and `inventory` are read-only.
+  Ordinary `aos seats continue`, `retire`, `end`, `abandon`, `aos scheduler recover` and release refuse
+  with `handoff|SEAT|PHASE` while a handoff is open.
 - Multi-PR landing claims include ordered `BATCH|pr|head` lines after the single launch instruction (#279).
 - Extend `aos scheduler next` to the active merger grant. Recheck PR and policy evidence before
   suggesting a review, return or preflight. The result grants no write authority (#177).

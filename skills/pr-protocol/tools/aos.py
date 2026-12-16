@@ -13,6 +13,7 @@ COMMANDS = {
     "effects": ("aos_effects.py", "reconcile external actions"),
     "events": ("aos_events.py", "record shadow telemetry"),
     "fleet": ("aos-fleet.py", "check, pause, resume, hold or release"),
+    "handoff": ("aos_handoff.py", "freeze, replace and resume one seat"),
     "issues": ("aos-issues.py", "list issue work"),
     "message": ("aos-message.py", "send, read or acknowledge messages"),
     "models": ("aos-models.py", "pick, explain or lint model policy"),

@@ -1052,7 +1052,7 @@ def main(argv: list[str]) -> int:
                 import aos_binding
 
                 aos_binding.check_monitor()
-            guard(write=args.cmd not in READS, lane=getattr(args, "lane", None))
+            guard(write=args.cmd not in READS, lane=getattr(args, "lane", None), monitor=args.cmd == "watch")
         return fn(args)
     except aos_state.Refused as exc:
         print(f"REFUSED|{exc}")

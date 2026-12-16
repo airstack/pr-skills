@@ -163,6 +163,9 @@ def assign(data, skill, parent, request, **scope):
             raise Refused("invalid work scope")
 
         check_legacy_pause(actor)
+        import aos_handoff
+
+        aos_handoff.check(data, actor)
         for number in extra:
             mail.check_locked(data, actor, pr=number, issues=issues)
         mail.check_locked(
@@ -316,6 +319,10 @@ def bind(a, skill):
             if any(run.get(k) != v for k, v in rt.items()):
                 raise Refused("duplicate execution: verify message routing before takeover")
         else:
+            import aos_handoff
+
+            if r := aos_handoff.covering(d, seat["id"]):
+                raise Refused(aos_handoff.refusal(r) + ". Only aos handoff bind starts the successor")
             run = start(d, seat, rt, location)
         return seat, run
 
@@ -398,6 +405,9 @@ def cli(argv):
             raise Refused("supply positive issue or PR numbers")
         with state.transaction() as d:
             seat, _ = resolve(d, write=True)
+            import aos_handoff
+
+            aos_handoff.check(d, seat)
             track(seat, a.issue, a.pr)
         print("TRACKED|" + seat["id"])
     elif a.cmd == "bind-pr":
@@ -451,9 +461,12 @@ def cli(argv):
         root = state.path().parent
         state.read()
         (root / "board").mkdir(exist_ok=True)
+        import aos_handoff
         import aos_scheduler
 
         with state.board_lock(root), state.transaction() as d:
+            if a.seat in d["seats"]:
+                aos_handoff.check_idle(d, a.seat)
             if (d.get("landing", {}).get("lease") or {}).get("merger") == a.seat:
                 raise Refused("confirm merger shutdown through board.py landing")
             if a.cmd in ("abandon", "retire", "end") and a.seat in d["seats"]:

@@ -44,7 +44,9 @@ def active_target(data, seat_id):
 def scope(data, row):
     owner = row["owner"]
     work = data.get("assignments", {}).get(owner)
-    if not work or work.get("frozen") or row["number"] not in work[row["scope"] + "s"]:
+    import aos_handoff
+
+    if not work or aos_handoff.frozen(data, owner) or row["number"] not in work[row["scope"] + "s"]:
         raise Refused("decision scope changed")
     supervisor = data["seats"][owner]["parent"]
     if row["requester"] not in (owner, supervisor, work["root"]):
