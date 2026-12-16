@@ -26,7 +26,7 @@ MODEL = re.compile(r"[a-zA-Z0-9._:/+-]+")
 NEXT = dict(
     frozen="inventory, reconcile writes, revalidate the pick and placement, verify shutdown, then disable",
     disabled="launch the successor with the claim, then bind",
-    bound="the successor reconciles and attests",
+    bound="the successor reconciles and attests; if it failed, disable it with fresh proof",
     reconciled="the supervisor or operator completes",
 )
 
@@ -105,6 +105,15 @@ def check(data, seat=None, *, pr=None, issues=(), lane=None):
 def frozen(data, owner):
     """True for a legacy frozen assignment or an owner inside an open handoff."""
     return bool(data.get("assignments", {}).get(owner, {}).get("frozen")) or covering(data, owner) is not None
+
+
+def check_mail(data, actor, execution):
+    """A frozen actor neither publishes nor removes messages and controls. Only the bound successor reconciles."""
+    r = data.get("handoffs") and covering(data, actor["id"])
+    if r and not (
+        r["seat"] == actor["id"] and r["phase"] in ("bound", "reconciled") and r.get("successor") == execution
+    ):
+        raise Refused(refusal(r))
 
 
 def check_idle(data, sid):
@@ -229,6 +238,26 @@ def mailbox(data, tree):
     return rows
 
 
+def effects(data, sid):
+    """Pending effects of the subtree, and pending effects by any other seat on the subtree's PRs."""
+    tree = subtree(data["seats"], sid)
+    prs, _, _ = work(data, dict(seat=sid))
+    return sorted(
+        k
+        for k, e in data.get("effects", {}).items()
+        if e["state"] == "pending" and (e["seat"] in tree or e.get("pr") in prs)
+    )
+
+
+def touches(data, sid, external=True):
+    """True when the landing lease is held in the subtree, or covers one of its PRs unless `external` is False."""
+    lease = data.get("landing", {}).get("lease") or {}
+    if {lease.get("root"), lease.get("merger")} & subtree(data["seats"], sid):
+        return True
+    prs = work(data, dict(seat=sid))[0] if external else set()
+    return bool({lease.get("pr"), *(lease.get("prs") or []), *(row[0] for row in lease.get("batch") or [])} & prs)
+
+
 def obligations(data, sid):
     """Everything the successor must have reconciled, as one comparable snapshot of exact IDs and revisions."""
     import aos_binding
@@ -241,7 +270,7 @@ def obligations(data, sid):
     reviews, rulings = data.get("reviews", {}), data.get("classifications", {})
     view = dict(
         children=sorted([s, seats[s]["status"], (aos_binding.active(seats[s]) or {}).get("id")] for s in tree - {sid}),
-        effects=sorted(k for k, e in data.get("effects", {}).items() if e["seat"] in tree and e["state"] == "pending"),
+        effects=effects(data, sid),
         decisions=sorted(
             [k, d["status"], digest(d)]
             for k, d in data.get("decisions", {}).items()
@@ -251,9 +280,7 @@ def obligations(data, sid):
         queue=sorted(
             [q["pr"], q["head"], q["owner"], digest(q)] for q in landing.get("queue", []) if q["owner"] in tree
         ),
-        lease=[lease.get("phase"), lease.get("generation"), digest(lease)]
-        if {lease.get("root"), lease.get("merger")} & tree
-        else [],
+        lease=[lease.get("phase"), lease.get("generation"), digest(lease)] if touches(data, sid) else [],
         assignments=sorted(
             [s, a["prs"], a["issues"], a["terminal"], digest(a)]
             for s, a in data.get("assignments", {}).items()
@@ -281,11 +308,23 @@ def check_route(data, sid, successor):
         raise Refused("successor route missing or shared: verify delivery before continuing")
 
 
-def live_lease(data, tree):
+def live_lease(data, sid, external=True):
     lease = data.get("landing", {}).get("lease") or {}
-    if lease.get("phase") in LIVE_LEASE and {lease.get("root"), lease.get("merger")} & tree:
+    if lease.get("phase") in LIVE_LEASE and touches(data, sid, external):
         return lease
     return None
+
+
+def settled(data, sid):
+    """The successor attests only after every write on the frozen work is settled, by whoever is authorized."""
+    if lease := live_lease(data, sid):
+        raise Refused(f"live merger {lease.get('merger') or '-'}: its root stops or confirms the landing lease")
+    tree = subtree(data["seats"], sid)
+    if pending := effects(data, sid):
+        external = [k for k in pending if data["effects"][k]["seat"] not in tree]
+        if external:
+            raise Refused("pending effects on frozen work: their issuer reconciles: " + ",".join(external[:10]))
+        raise Refused("reconcile pending effects first: " + ",".join(pending[:10]))
 
 
 # --- transitions -----------------------------------------------------------
@@ -337,7 +376,7 @@ def pairs(values, flag):
 def disable(data, a):
     import aos_binding
 
-    r = record(data, a.seat, "frozen", "disabled")
+    r = record(data, a.seat, "frozen", "disabled", "bound", "reconciled")
     who = authority(data, a.seat, a.operator)
     survivors, lost = pairs(a.survivor, "--survivor"), pairs(a.lost, "--lost")
     proof = (a.evidence or "").strip()
@@ -355,13 +394,15 @@ def disable(data, a):
     evidence = dict(execution=a.execution, proof=proof, survivors=survivors, lost=lost, model=a.model, effort=a.effort)
     if same(r, "disabled", evidence):
         return r
+    if r["phase"] in ("bound", "reconciled"):
+        return replace(data, r, a, who, proof, evidence)
     if a.execution != r["execution"]:
         raise Refused("stale execution")
     run = aos_binding.active(seat)
     if not run or run["id"] != a.execution:
         raise Refused("stale execution: the expected receiver is no longer active")
     tree = subtree(seats, a.seat)
-    if lease := live_lease(data, tree):
+    if lease := live_lease(data, a.seat, external=False):
         raise Refused(f"live merger {lease.get('merger') or '-'}: close or reconcile the landing lease first")
     if set(survivors) & set(lost):
         raise Refused("a child is either a survivor or lost")
@@ -382,6 +423,42 @@ def disable(data, a):
     seat["status"] = "assigned"
     r["fenced"] = [*r["fenced"], f"{a.seat}={a.execution}", *(f"{s}={e}" for s, e in lost.items())]
     r.update(survivors=survivors, lost=sorted(lost), claim=secrets.token_hex(16), target=target)
+    r["proofs"] = [*r.get("proofs", []), digest(proof)]
+    advance(r, "disabled", who, evidence)
+    return r
+
+
+def replace(data, r, a, who, proof, evidence):
+    """Fence a failed successor after bind and go back to disabled. The freeze, children and target stay.
+
+    The failed execution joins the fenced list. Its claim, bind and attestation lapse. A new claim replaces them.
+    """
+    import aos_binding
+
+    if a.execution != r.get("successor"):
+        raise Refused("stale execution: name the bound successor")
+    if a.survivor or a.lost or a.model is not None or a.effort is not None:
+        raise Refused("replacing a failed successor keeps the children and the authorized model and effort")
+    if digest(proof) in r.get("proofs", []):
+        raise Refused("give fresh shutdown proof for the failed successor")
+    seat = data["seats"][a.seat]
+    run = aos_binding.active(seat)
+    if run and run["id"] != a.execution:
+        raise Refused("stale execution: the expected receiver is no longer active")
+    if lease := live_lease(data, a.seat, external=False):
+        raise Refused(f"live merger {lease.get('merger') or '-'}: close or reconcile the landing lease first")
+    if run:
+        run.update(ended=state.now(), reason="handoff-failed")
+    seat["status"] = "assigned"
+    history = {k: r["steps"][k] for k in ("disabled", "bound", "reconciled") if k in r["steps"]}
+    for k in ("bound", "reconciled"):
+        r["steps"].pop(k, None)
+    r.setdefault("origin", r["execution"])
+    r.setdefault("failed", []).append(dict(execution=a.execution, at=state.now(), steps=history))
+    r["fenced"] = [*r["fenced"], f"{a.seat}={a.execution}"]
+    r["execution"] = r.pop("successor")
+    r.pop("attestation", None)
+    r.update(claim=secrets.token_hex(16), proofs=[*r.get("proofs", []), digest(proof)])
     advance(r, "disabled", who, evidence)
     return r
 
@@ -408,9 +485,9 @@ def bind(data, a, rt, location):
     key = route_key(rt)
     if not key:
         raise Refused("missing successor route: verify delivery before binding")
-    old = next(e for e in seat["executions"] if e["id"] == r["execution"])
-    if all(old.get(k) == v for k, v in rt.items()):
-        raise Refused("fenced execution cannot rebind: start a new receiver")
+    for old in seat["executions"]:
+        if fenced(data, a.seat, old["id"]) and (route_key(old) == key or all(old.get(k) == v for k, v in rt.items())):
+            raise Refused("fenced execution cannot rebind: start a new receiver")
     for other in data["seats"].values():
         if address(other) == key:
             raise Refused("route already bound to " + other["id"])
@@ -422,7 +499,7 @@ def bind(data, a, rt, location):
     if r["parent"]:
         parent = data["seats"].get(r["parent"])
         if not parent or not aos_binding.active(parent):
-            raise Refused("supervisor unavailable: the primary operator continues the handoff")
+            raise Refused("supervisor has no active execution: bind after the supervisor is restored")
     seat["scope"].update({k: v for k, v in target.items() if v is not None})
     run = aos_binding.start(data, seat, rt, location)
     lease = data.get("landing", {}).get("lease") or {}
@@ -442,11 +519,7 @@ def attest(data, a):
         raise Refused("only the bound successor can attest")
     seats = data["seats"]
     tree = subtree(seats, a.seat)
-    if lease := live_lease(data, tree):
-        raise Refused(f"live merger {lease.get('merger') or '-'}: reconcile the landing lease")
-    pending = sorted(k for k, e in data.get("effects", {}).items() if e["seat"] in tree and e["state"] == "pending")
-    if pending:
-        raise Refused("reconcile pending effects first: " + ",".join(pending[:10]))
+    settled(data, a.seat)
     for sid in tree - {a.seat}:
         child = aos_binding.active(seats[sid])
         if child and r.get("survivors", {}).get(sid) != child["id"]:
@@ -470,6 +543,7 @@ def complete(data, a):
     if r["phase"] == "complete":
         return r
     check_route(data, a.seat, r["successor"])
+    # Writes by other seats on the frozen work and a lease on it count too. The digest catches later changes.
     if digest(obligations(data, a.seat)) != r["attestation"]:
         raise Refused("obligations changed since attestation: the successor attests again")
     for sid in subtree(data["seats"], a.seat) - {a.seat}:
@@ -531,9 +605,11 @@ def inventory(data, a):
             "survivor" if r.get("survivors", {}).get(sid) == execution else "lost" if sid in r.get("lost", []) else "-"
         )
         print(f"CHILD|{sid}|{seats[sid]['skill']}|{status_}|execution={execution or '-'}|route={route[sid]}|{kind}")
+    tree = subtree(seats, a.seat)
     for key in view["effects"]:
         e = data["effects"][key]
-        print(f"EFFECT|{key}|seat={e['seat']}|kind={e['kind']}|pr={e.get('pr') or '-'}")
+        by = "successor" if e["seat"] in tree else "issuer"
+        print(f"EFFECT|{key}|seat={e['seat']}|kind={e['kind']}|pr={e.get('pr') or '-'}|reconcile={by}")
     for key, status_, _ in view["decisions"]:
         print(f"DECISION|{key}|{status_}")
     for pr, head, owner, _ in view["queue"]:

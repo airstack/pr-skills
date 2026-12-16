@@ -360,3 +360,127 @@ def test_board_guard_refuses_a_frozen_lane_but_the_monitor_runs(tree):
     assert "blocked|" in run("aos_seats.py","guard","--monitor",rc=1,**me)
     with state.transaction() as data:
         assert ["pause"]==[row[3] for row in aos_handoff.obligations(data,c)["inbox"] if row[0]==c]
+
+
+def test_frozen_receiver_cannot_release_control(tree):
+    d,c,o=tree["director"],tree["coord"],tree["owner"]
+    boss,lane=as_seat(d),as_seat(c)
+    hold=run("aos-fleet.py","hold","--action","push","--pr","5","pause push",**lane).splitlines()[0].split("|")[1]
+    message(c,"send","--seat",o,"--key","brief","v1")
+    handoff("begin","--seat",c,"--execution",execution(c),"--reason","runtime",**boss)
+    assert "hold.push" in run("aos-message.py","inbox","--all",**as_seat(o))  # reads stay open
+    release=("aos-fleet.py","release","--pr","5","--action","push","--id",hold)
+    # A frozen actor neither removes nor publishes controls and directives.
+    assert "handoff|" in run(*release,rc=1,**lane)
+    assert "handoff|" in run("aos-fleet.py","hold","--action","commit","--pr","5","x",rc=1,**lane)
+    assert "handoff|" in message(c,"send","--seat",o,"hello",rc=1)
+    assert "handoff|" in message(o,"send","--seat",c,"hello",rc=1)
+    # External supervision keeps its controls.
+    run("aos-fleet.py","hold","--action","commit","--pr","5","external",**boss)
+    run(*release,**boss)
+
+
+def test_frozen_lane_allows_unrelated_assignment(tree):
+    d,c=tree["director"],tree["coord"]
+    boss=as_seat(d)
+    handoff("begin","--seat",c,"--execution",execution(c),"--reason","runtime",**boss)
+    args=("aos_seats.py","assign","pr-coordinator","--parent",d,"--board","7")
+    run(*args,"--lane","deploy","--request","other",**boss)
+    for request in ["lane","replacement"]:  # an idempotent retry of the frozen seat's own request too
+        assert "handoff|" in run(*args,"--lane","platform","--request",request,rc=1,**boss)
+
+
+def test_external_work_on_frozen_prs_blocks_attestation(tree):
+    d,c,o=tree["director"],tree["coord"],tree["owner"]
+    boss=as_seat(c)
+    with state.transaction() as data:
+        mine=aos_effects.prepare(data,seat(d),binding.active(seat(d)),"post","comment-5","rev",0,pr=5)
+        other=aos_effects.prepare(data,seat(d),binding.active(seat(d)),"post","comment-9","rev",0,pr=9)
+    old=execution(o)
+    handoff("begin","--seat",o,"--execution",old,"--reason","runtime",**boss)
+    inventory=handoff("inventory","--seat",o,**boss)
+    assert f"EFFECT|{mine}|seat={d}" in inventory and other not in inventory
+    claim=handoff("disable","--seat",o,"--execution",old,"--receiver-disabled","--evidence","stopped",**boss).split("CLAIM|")[1].strip()
+    handoff("bind","--seat",o,"--execution",old,"--claim",claim,"--routing-verified",CODEX_SESSION_ID="owner-2")
+    me=as_seat(o)
+    assert mine in handoff("attest","--seat",o,"--reconciled",rc=1,**me)
+    # Only the issuer reconciles its own write. The successor cannot.
+    assert "outside" in run("aos_effects.py","reconcile",mine,"--outcome","done","--receipt","forge",rc=1,**me)
+    run("aos_effects.py","reconcile",mine,"--outcome","done","--receipt","forge",**as_seat(d))
+    # A live landing lease on a frozen PR blocks too, even when another root holds it. Another PR's does not.
+    lease=dict(phase="active",root=d,merger="m",pr=5,prs=[5],batch=[[5,"h"]],generation="g")
+    with state.transaction() as data:
+        data["landing"]={"queue":[],"skipped":[],"revision":0,"lease":lease}
+    assert "live merger" in handoff("attest","--seat",o,"--reconciled",rc=1,**me)
+    with state.transaction() as data:
+        data["landing"]["lease"]=dict(lease,pr=9,prs=[9],batch=[[9,"h"]])
+    handoff("attest","--seat",o,"--reconciled",**me)
+    # A new external write or lease on the frozen PR after attestation refuses completion.
+    with state.transaction() as data:
+        data["effects"][mine]["state"]="pending"
+    assert "attests again" in handoff("complete","--seat",o,"--successor",execution(o),rc=1,**boss)
+    with state.transaction() as data:
+        data["effects"][mine]["state"]="done"
+        data["landing"]["lease"]=lease
+    assert "attests again" in handoff("complete","--seat",o,"--successor",execution(o),rc=1,**boss)
+    with state.transaction() as data:
+        data["landing"]["lease"]=dict(lease,phase="idle")
+    handoff("attest","--seat",o,"--reconciled",**me)
+    handoff("complete","--seat",o,"--successor",execution(o),**boss)
+
+
+@pytest.mark.parametrize("attested", [False,True])
+def test_lost_replacement_never_reopens_assignment(tree,attested):
+    owner=tree["owner"]
+    boss=as_seat(tree["coord"])
+    old=execution(owner)
+    target=("--seat",owner)
+    handoff("begin",*target,"--execution",old,"--reason","runtime",**boss)
+
+    def disable(expected,proof,rc=0,**actor):
+        out=handoff("disable",*target,"--execution",expected,"--receiver-disabled","--evidence",proof,rc=rc,**actor)
+        return out.split("CLAIM|")[1].strip() if rc==0 else out
+
+    def bind(expected,claim,session,rc=0):
+        return handoff("bind",*target,"--execution",expected,"--routing-verified","--claim",claim,
+                       CODEX_SESSION_ID=session,rc=rc)
+
+    claim=disable(old,"initial",**boss)
+    bind(old,claim,"replacement")
+    failed=execution(owner)
+    failed_actor=as_seat(owner)
+    if attested:
+        handoff("attest",*target,"--reconciled",**failed_actor)
+    # Only the exact supervisor names the exact failed successor with fresh proof.
+    assert "stale" in disable(old,"replacement-dead",rc=1,**boss)
+    assert "logical supervisor" in disable(failed,"replacement-dead",rc=1,**failed_actor)
+    assert "fresh" in disable(failed,"initial",rc=1,**boss)
+    assert "shutdown proof" in disable(failed," ",rc=1,**boss)
+    before=state.path().read_bytes()
+    new_claim=disable(failed,"replacement-dead",**boss)
+    after=state.path().read_bytes()
+    # A crash after the durable write: the same retry is a no-op and prints the same claim.
+    assert new_claim!=claim and new_claim==disable(failed,"replacement-dead",**boss)
+    assert state.path().read_bytes()==after!=before
+    data=state.read()
+    r=data["handoffs"][owner]
+    assert aos_handoff.fenced(data,owner,old) and aos_handoff.fenced(data,owner,failed)
+    assert r["phase"]=="disabled" and not r.get("attestation") and not r.get("successor")
+    assert [f["execution"] for f in r["failed"]]==[failed] and r["origin"]==old
+    assert not binding.active(seat(owner))
+    assert [e.get("reason") for e in seat(owner)["executions"]]==["handoff","handoff-failed"]
+    run("aos-fleet.py","check","--action","push","--pr","5",rc=1,**boss)  # the freeze holds
+    handoff("attest",*target,"--reconciled",rc=1,**failed_actor)
+    assert "wrong handoff claim" in bind(failed,claim,"replacement-2",rc=1)
+    assert "fenced execution" in bind(failed,new_claim,"replacement",rc=1)  # no rebind of a dead runtime
+    assert "fenced execution" in bind(failed,new_claim,"owner",rc=1)
+    bind(failed,new_claim,"replacement-2")
+    final=execution(owner)
+    assert final not in (old,failed)
+    # A stale recovery retry cannot fence the new successor.
+    assert "stale" in disable(failed,"replacement-dead",rc=1,**boss)
+    handoff("complete",*target,"--successor",final,rc=1,**boss)
+    handoff("attest",*target,"--reconciled",**as_seat(owner))
+    handoff("complete",*target,"--successor",failed,rc=1,**boss)
+    handoff("complete",*target,"--successor",final,**boss)
+    run("aos-fleet.py","check","--action","push","--pr","5",**as_seat(owner))

@@ -14,7 +14,11 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   execution, records the authorized successor model and effort and prints a private `CLAIM|` for the successor.
   `bind` refuses another model or effort and any route a live receiver uses. `attest` snapshots the exact
   message, control, receipt, review and landing obligations; `complete` refuses after any change until the
-  successor attests again. `status` and `inventory` are read-only.
+  successor attests again. `status` and `inventory` are read-only. A frozen seat cannot send, replace,
+  clear or release messages and controls, and no assignment enters a frozen lane, not even a retry.
+  Pending writes and live landing leases by other seats on frozen PRs block attestation until their
+  issuer reconciles them. After `bind`, the supervisor or operator can run `disable` again on a failed
+  successor with fresh proof. This fences it, drops its claim and attestation and prints a new claim.
   Ordinary `aos seats continue`, `retire`, `end`, `abandon`, `aos scheduler recover` and release refuse
   with `handoff|SEAT|PHASE` while a handoff is open.
 - Multi-PR landing claims include ordered `BATCH|pr|head` lines after the single launch instruction (#279).

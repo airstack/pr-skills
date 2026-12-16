@@ -165,7 +165,8 @@ def assign(data, skill, parent, request, **scope):
         check_legacy_pause(actor)
         import aos_handoff
 
-        aos_handoff.check(data, actor)
+        # The target lane too: no second dispatch, not even a retry, into a frozen lane.
+        aos_handoff.check(data, actor, lane=scope.get("lane"))
         for number in extra:
             mail.check_locked(data, actor, pr=number, issues=issues)
         mail.check_locked(
