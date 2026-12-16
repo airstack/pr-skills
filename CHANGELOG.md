@@ -12,7 +12,7 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   `help` for the registry. The original script entry points remain available.
   Updater check refuses an incomplete launcher installation.
 
-## v0.8.1 — unreleased
+## v0.8.1 — 2026-12-15
 
 ### Fixed
 
