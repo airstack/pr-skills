@@ -5,7 +5,7 @@
 ## Separate the request from the fact
 
 A command expresses intent. The selected provider decides whether the change
-is allowed. It proposes domain events to synchronous subscribers. Only committed
+is allowed. It runs bundled checks on the proposal. Only committed
 domain changes can trigger publication. A failed command can still produce
 a diagnostic. A GitHub observation records what a reader saw. It has no inherent
 authority to change local policy.
@@ -21,7 +21,7 @@ history is disabled. No history consumer can veto or roll back a commit.
 | Proposed local domain change | Yes, before commit | Required or best effort after commit |
 | External fact, including `pr.review.submitted` | Only the proposed local response can be vetoed | Observe the fact best effort. Bind required work to local acceptance |
 | Delivery and effect receipts | Never suppress evidence of a completed action | Observe after recording. Stage follow-up work through a separate authorized command |
-| CLI, health or experimental diagnostics | No | Best effort only, independent of history retention |
+| CLI, health or experimental diagnostics | No | Best effort only, limited to retained history |
 
 A remote observation cannot be undone by a subscriber. If a hook refuses to
 import a review, leave its source cursor before that change or atomically save
@@ -47,7 +47,7 @@ storage uses compact references.
   "root_id": "01940800-0000-7000-8000-000000000001",
   "parent_id": "01940800-0000-7000-8000-000000000002",
   "depth": 2,
-  "from": "local-board",
+  "from": "github-board",
   "type": "board.directive.created",
   "schema": 1,
   "payload_version": 1,
@@ -73,13 +73,11 @@ private directive text or enough data to reconstruct it.
   A hook invocation with missing or invalid parent context must refuse a
   nested command.
   The core stamps producer, parent, root and depth. Async work retains this
-  context across restart and pruning. Preserve additional contributing IDs for
-  combined inputs without inventing a second parent.
-- Track the handler path for the current causal branch. Refuse a repeated
-  subscription on that branch, direct self-delivery and any emission that
-  would exceed a configured depth or fan-out limit. Independent branches may reach the same subscriber.
-  Detect remote echoes by origin, external revision and operation key even if
-  the transport drops the original trace. Keep live guards outside history.
+  context across restart and pruning.
+- Refuse self-delivery and emissions beyond a bounded depth. Suppress
+  repeated effects by operation key. Detect remote echoes by origin,
+  destination and revision even if the transport drops the original trace.
+  Keep live guards outside history.
 - Sync hooks cannot emit events. An async cycle stops the offending branch
   and records a bounded diagnostic. Do not send failure diagnostics back through
   the failing hook. Trace retained branches and flag known missing ancestors.
@@ -97,7 +95,7 @@ flowchart TD
     Lock -->|Current| Commit[Commit state, wake and required work together]
     Commit --> Unlock[Release writer]
     Unlock --> History[Optional diagnostic append]
-    Unlock --> Async[Deliver independently]
+    Unlock --> Async[Authorized sender checks required work]
     Async --> Receipt[Record result in a new transaction]
 ```
 
@@ -116,16 +114,23 @@ needed. Mark known losses and avoid claiming complete measurements.
 
 | Core state manager owns | Core event store owns |
 |---|---|
-| Current seats, authority, assignments, controls and active board | Lifecycle, board changes and past assignments |
+| Current seats, authority, assignments, controls, board cursor and subject evidence | Lifecycle and assignment summaries |
 | Pending mail, wakes, review plans, decisions, landing leases and unresolved effects | Delivery attempts, previous verdicts, timing and outcomes |
 | Current source cursors, required publication work and bounded recovery evidence | Observations, CLI diagnostics and subscriber results |
 | Fences and deduplication keys still needed to prevent reuse | Bounded completion summaries |
 
-Prune retired state by default. Bound retry validity and expire compact deduplication
-keys only after their last valid use. A stale request beyond that window must
-be refused or reconciled. An elapsed TTL alone cannot prove a pending merge
-failed. Retain only the proof still needed for safety. History readers cannot
-pin state indefinitely.
+**Retention follows the work.** Before deleting a retired seat, retain the
+minimum identity evidence that `aos_review.independent()` needs for each open
+PR or issue. Include retired implementer executions, cold-reader identities,
+package and verdict links, author aliases for public tags and landed-PR
+suppression keys that prevent redispatch. Test retiring
+an implementer, pruning and clearing diagnostics, then attempting to review the
+same PR under a new seat. The same independence rule must still refuse.
+
+Expire proof only after the last dependent subject, outstanding effect and
+valid retry window are closed. Keep compact fences and duplicate keys through
+that point. Never assume an unresolved merge failed because time passed.
+If work reopens without enough evidence, require reconciliation before action.
 
 ### Keep history small and disposable
 
@@ -170,6 +175,16 @@ feed. Fix an upper bound per export so a series of reads cannot chase itself.
 No synchronous call to the companion from the writer. A repo may run an optional
 async observer to compare alternative decisions without authority to act.
 
+### One read contract
+
+Use `aos events read` for all retained AOS diagnostics. Keep `aos activity`
+as a compatibility view while callers migrate. Move its operational wake and
+acknowledgment rules to state. Adapt old `events commit` and `events record`
+callers to private recording functions, then retire the aliases after checking
+external callers. Keep `aos telemetry` for companion registration and reports.
+Test adapter API 1 response fields, unknown coverage and failure behavior
+before changing readers. The 0.8.x spike files are temporary inputs only.
+
 ## Recovery boundary
 
 [Recover operational state](state.md#recovery) from a verified state backup
@@ -180,7 +195,7 @@ replay payloads or a second state journal in the events database.
 
 Run a directive command in a disposable fleet. Assert one committed
 `board.directive.created`, one pending wake for the target lane, and one
-publication per configured required mirror. Check parent IDs and the final
+verified GitHub publication. Check parent IDs and the final
 CLI result. Repeat the request with the same key. Expect a second CLI attempt
 and no second directive, wake or publication. Repeat with history off and compare
 state. Replay synthetic inputs with deterministic time and fake external results

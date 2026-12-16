@@ -3,7 +3,7 @@
 [Design overview](README.md) · [Event rules](events.md) · [Current interfaces and source links](interfaces.md)
 
 This maps the behavior of the `ce818ca` candidate to possible subscriptions.
-The left column proposes a public vocabulary. The other columns describe the
+The left column groups possible names for analysis. The other columns describe the
 signals to cover and where they come from. Some are commands, snapshots or
 harness operations today. Some need new instrumentation. A row does not imply
 that every transition is currently observed or stored.
@@ -20,6 +20,12 @@ event type for every CLI flag, success code, polling tick or text message.
 | Operational | Accepted changes to authority, assignments, inbox, controls, reviews, decisions, landing, external effects, delivery, recovery and current source positions | The responsible domain defines the transition and commits its obligations even with history off. A state change and a notification share one commit. |
 | Baseline diagnostics | CLI attempts and outcomes, observed GitHub revisions, operational changes, delivery results and known failures | Emit bounded records when enabled. Consumers tolerate loss. |
 | Optional detail | Poll timing, intermediate snapshots, comparisons, verbose runtime and provider diagnostics | Aggregate first. Add detail only when a named consumer needs it. |
+
+For v0.9, require only facts with a consumer in the wake path, authorized
+publication, baseline diagnostics or the telemetry read contract. Defer
+mirror events and speculative extensions.
+
+## Research appendix
 
 The rows below are an inventory for review. They do not set the public API. Promote concrete types only for verified consumers. Classify by
 the effect of each fact. For example a hold is operational, a refused write

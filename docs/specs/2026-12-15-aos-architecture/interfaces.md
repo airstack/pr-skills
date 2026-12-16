@@ -1,4 +1,4 @@
-# pr-skills message inventory at ce818ca
+# pr-skills interfaces at ce818ca
 
 [Design overview](README.md) · [Event inventory](inventory.md)
 

@@ -8,9 +8,10 @@
 
 ## Summary
 
-Give users and agents one entry point, `aos`. Give each question one authoritative
-answer. Let any number of plugins react to a fact. A repo should be able to change
-where it publishes board updates without editing a skill or replacing its scheduler.
+Give users and agents one entry point, `aos`. Each domain owns its rules
+and commits pending work with the change that creates it. Keep GitHub as
+the board in v0.9.0. Design the provider interface so a later replacement
+requires no changes to skills or scheduling.
 
 This is a design review. The commands and configuration below illustrate behavior.
 We still need agreement on the [open decisions](#decisions-for-review) before writing
@@ -18,7 +19,7 @@ an implementation spec. Keep v0.9.0 on hold.
 
 | Read next | What to review |
 |---|---|
-| [Plugin contracts](plugins.md) | Routing, Python calls, sync and async hooks, board mirrors and validation |
+| [Plugin contracts](plugins.md) | Routing, Python calls, validation and publication authority |
 | [Events and recovery](events.md) | Names, causality, transactions, retention, diagnostics and telemetry |
 | [Event inventory](inventory.md) | Proposed subscriptions mapped to the messages that flow today |
 | [State management](state.md) | Storage boundary, repair API and recovery without SQL |
@@ -35,14 +36,14 @@ to do ordinary work.
 
 | Example request | Expected behavior |
 |---|---|
-| `aos board show` | Ask the configured board provider. The default reads the local board. |
-| `aos board directive --lane deploy …` | Commit one directive. Notify the lane. Publish to each configured mirror independently. |
+| `aos board show` | Ask the configured board provider. The GitHub provider verifies the coordination issue. |
+| `aos board directive --lane deploy …` | Record intent. Confirm one order on GitHub. Wake the lane. |
 | `aos watch` | Wait for work for this execution. Select the monitoring method from config. |
 | `aos events trace ID` | Show what caused an action, who handled it, what failed and any known gaps. |
 | `aos events read --after CURSOR` | Return a bounded page for an authorized reader, including pr-telemetry. |
 | `aos plugin explain board` | Show the selected provider, pin, source and subscriptions. |
-| `aos plugin run github-board status` | Ask a named plugin about its own sync state. |
-| `aos state describe` | Discover all operational resources and allowed repairs. |
+| `aos plugin run github-board status` | Ask a named plugin about its own publication state. |
+| `aos state describe` | Discover resources and allowed repairs. Use `aos state export` for a scoped snapshot. |
 | `aos state plan FILE` | Preview a validated repair with its preconditions and affected resources. |
 | `aos state apply PLAN` | Apply an authorized plan against the expected state revision. |
 
@@ -62,197 +63,264 @@ the PR monitors. A finished review could also leave the PR head unchanged.
 Local operations should record who needs to act when the operation commits.
 External observations still need reconciliation.
 
+The snapshot establishes a growth problem. It gives no evidence about lock
+latency. Benchmark pruning and the current writer before crediting SQLite
+with a speedup.
+
+## Release boundary
+
+**Proposed v0.9.0 scope — stages A and B, one consumer cutover.** The stages
+are engineering checkpoints. No consumer must operate an intermediate build.
+
+| Stage | Work | Exit test |
+|---|---|---|
+| A. Rules and waits | Wrap existing domain logic behind the CLI and Python API. Define required wakes, subject retention and fallback. | Reproduce the four missing orders and unchanged-head review in fixtures. Exercise the same rules with watch off. |
+| B. Atomic storage | Move current work into one SQLite transaction boundary. Separate optional history. | Crash and restart at every boundary. Verify one state change and its obligations survive together. Rehearse upgrade and rollback. |
+| C. Later extensions | Local board authority, external plugin packages, outbound mirrors, two-way imports and restore tools | Design each against a real consumer after the bundled interfaces settle. |
+
+Keep GitHub as the coordination board in A and B. The existing split files
+cannot guarantee that a domain write and its wake commit together. Shipping A
+alone would leave that failure window open. Ship neither stage until single-machine
+parity holds against the last adopted 0.8.x patch. A future 1.0 could move core
+and the CLI to a machine-wide install while this repo ships skills and plugins.
+
 ## Architecture
+
+These diagrams describe the target design. The first two show where a request
+goes. The rest show what survives failure and who can act.
 
 ```mermaid
 flowchart TD
-    U[User or agent] --> CLI[aos CLI]
-    CLI --> Core[AOS core — routing, contracts and event dispatch]
-    Core --> History[(Optional events database)]
-    Core --> State[Core state manager and single writer]
-    State --> Backend[Storage adapter]
-    Backend --> Current[(Current state and pending obligations)]
-    Core --> Board[Local board provider]
-    Core --> Work[Inbox, review, landing and other plugins]
-    Board --> State
-    Work --> State
-    Core --> Watch[Watch plugin]
-    Core --> Hooks[Async subscribers]
-    Hooks --> GH[GitHub board mirror]
-    Hooks --> Other[Repo plugins and experiments]
-    GH -. external observations .-> Core
-    Telemetry[pr-telemetry] -->|read through CLI| CLI
+    U[Users and agents] --> CLI[Checkout aos CLI]
+    CLI --> Router[Core router]
+    Router --> Tools[Stateless tools]
+    Router --> Domains[Bundled domain plugins]
+    Domains --> Manager[Core state manager]
+    Manager --> Adapter[Private storage adapter]
+    Adapter --> State[(Current SQLite state)]
+    Router -. bounded diagnostics .-> Events[(Optional events SQLite)]
+    Domains -. recorded outcomes .-> Events
+    Domains <-->|Authorized board and PR operations| GH[GitHub]
+    Events --> Read[aos events read]
+    Read --> Reports[External observers and pr-telemetry]
+    Native[Native transcripts] --> Reports
 ```
 
-Core owns routing, schema validation, causal dispatch, the state manager and
-optional diagnostics. Domain plugins own rules. One storage adapter implements
-the core transaction contract. Ship SQLite and prove substitution with a test
-adapter. The watcher and CLI call the same domain APIs as the other plugins.
+Linked worktrees share the primary checkout's two stores. One manager owns
+all state access. Only the diagnostics writer appends history. The telemetry
+companion keeps its own measurements outside AOS.
 
-The default distribution has two databases per fleet. Linked worktrees share the
-primary checkout's state. Plugins use the state API for durable work such as a
-mirror's last remote revision. Adding a plugin must not require another database,
-daemon or writer library. Private configuration and disposable process locks are
-separate from both databases.
+### Routing and composition
 
-### One directive and two destinations
+```mermaid
+flowchart LR
+    CLI[aos board show] --> API[Typed operation]
+    Caller[Another bundled plugin] -->|Python SDK| API
+    API --> Slot[Resolve board slot]
+    Slot --> Board[GitHub board provider]
+    Board --> Result[One typed result]
+    Result --> Caller
+    Result --> Render[CLI output and exit code]
+    Inspect[aos plugin explain board] --> Registry[Bundled registry]
+    Registry --> Slot
+```
+
+A slot has one provider. A fact may have several readers. Keep simple tools
+as direct routes. See the [consumer map](consumers.md) for the proposed split.
+
+### Commit and delivery
+
+```mermaid
+flowchart TD
+    Input[Command or observation] --> Plan[Validate schema and plan with bundled rules]
+    Plan --> Guard{Under writer lock, still authorized and current?}
+    Guard -->|No| Stop[Unlock and refuse]
+    Guard -->|Yes| Commit[Commit state and obligations together]
+    Commit --> Release[Unlock]
+    Release --> Wait[Indexed wait reads pending work]
+    Release --> Publish[Authorized sender checks pending effect]
+    Publish --> Receipt[Reconcile receipt in a new transaction]
+    Release -. best effort .-> Log[Optional trace]
+```
+
+A wake identifies work to recheck. It confers no authority. Local checks
+are synchronous. External delivery follows a commit and may remain pending.
+A crash between databases can lose a trace without losing work.
+
+### Board directive
 
 ```mermaid
 sequenceDiagram
     actor D as Director
-    participant A as aos board
-    participant S as Core state manager
-    participant W as Coordinator wait
-    participant M as Board mirrors
-    D->>A: Issue deploy directive
-    A->>S: Validate proposal before locking
-    alt Refused or failed
-        S-->>A: Roll back the whole change
-        A-->>D: Refusal or failure with recovery guidance
-    else Committed
-        S->>S: Recheck revision and commit directive, wake and publication work
-        S-->>A: Return directive ID and revision
-        A-->>D: Committed locally, publication pending
-        S-->>W: Wake for this revision
-        W->>A: Read directive and acknowledge it
-        A->>M: Deliver after commit
-        M-->>A: Report remote IDs or pending retry
+    participant B as Board provider
+    participant S as State
+    participant G as GitHub
+    participant W as Lane wait
+    D->>B: Order for deploy with operation key
+    B->>S: Record pending intent
+    B->>G: Post under verified director authority
+    alt Confirmed or found by reconciliation
+        G-->>B: Verified comment and revision
+        B->>S: Commit receipt and lane wake once
+        W->>S: Read pending revision
+        W->>B: Read order and advance lane mark
+    else Outcome unknown
+        B->>S: Keep intent for reconciliation
+        B-->>D: Check destination before retry
     end
 ```
 
-The local board is authoritative in this example. A remote outage cannot hide
-the directive from the lane. Publishing it to two destinations cannot create two
-orders. A team that requires confirmed publication before dispatch needs an
-explicit pending condition in state. A background callback cannot retract a commit.
+External orders enter at the same verification step. Neither a lost response
+nor a second observation creates another order. During a GitHub outage the
+director sees pending publication. A direct message can flag the delay.
 
-## Monitoring without a director
+### Review and landing
 
-A seat's normal instruction can be **Run `aos watch` in the background and follow
-its output.** The tool explains the active mode, timeout and recovery reference.
-Keep normal output short. Put failure instructions next to the failure.
+```mermaid
+sequenceDiagram
+    participant R as Reviewer
+    participant S as State
+    participant O as Owner
+    participant A as Assignment root
+    participant M as Delegated merger
+    R->>S: Commit verdict and owner wake at unchanged head
+    O->>S: Check current plan, independence and evidence
+    alt Ready and authorized
+        O->>S: Enqueue once and notify root
+        A->>S: Check controls and claim one exclusive grant
+        A->>M: Delegate one batch
+        M->>S: Recheck grant and head before each effect
+        M->>S: Record results and stop
+        A->>S: Confirm shutdown
+    else Blocked or stale
+        O->>S: Keep unresolved work or replan
+    end
+```
+
+The supervisor confirms shutdown before another grant. Ordinary standalone
+merges retain their existing admission path without creating a merger seat.
+
+### Retention and recovery
 
 ```mermaid
 flowchart LR
-    Seat[Any bound seat] --> Wait[aos watch]
-    Wait --> Choice{Opted in?}
-    Choice -->|No| Existing[Use role fallback]
-    Choice -->|Yes| Ensure[Find or start one collector]
-    Ensure --> Client[Wait locally for this seat]
-    Forge[External PR and board changes] --> Collector[Shared collector]
-    Ensure -. first caller starts .-> Collector
-    Collector --> Queue[Pending wakes in state]
-    Local[Committed local changes] --> Queue
-    Queue --> Client
-    Client -->|Work| Wake[Reconcile, acknowledge and rearm]
-    Client -->|Safety timeout| Check[Check authoritative sources]
-    Client -->|Failure| Existing
+    State[(Current state)] --> Required{Still needed for a live rule or retry?}
+    Required -->|Yes| Keep[Keep minimum proof with subject]
+    Required -->|No| Prune[Prune retired data]
+    State --> Backup[Verified state backup]
+    Backup --> Restore[Restore in isolation]
+    External[External evidence] --> Check[Reconcile and fence old writers]
+    Restore --> Check
+    Check --> Resume[Operator resumes]
+    Events[(Diagnostics)] --> Clear[Prune or clear independently]
 ```
 
-- `AOS_UNIFIED_WATCH=yes` opts in. Otherwise use the role's conventional wait.
-  No separate collector command, per-seat pilot enrollment or calendar gate.
-  An experimental subscriber can observe events without delivering anything.
-- Any eligible seat can start the collector, including a standalone owner or queue.
-  Core state holds a collector lease and fencing token. Simultaneous callers
-  elect one winner. Every publish checks the token. A replacement fences the
-  old collector.
-  The collector holds no seat authority. It survives director rotation and stops
-  when unused. Allow one persistent process per fleet and one lightweight blocked
-  wait per agent. No per-seat polling of fleet state or GitHub.
-- Wake on committed local changes. Share bounded external reads across seats.
-  A slow source cannot delay local delivery. Keep last good evidence on partial
-  reads. Reconcile after restart. No repeated wake for the same acknowledged
-  revision. A changed revision remains pending across acknowledgment and handoff.
-- Recheck execution, scope, pause and holds at delivery and before action.
-  A wake is a hint. Acknowledging it cannot accept a directive, lift a hold,
-  claim a PR or complete a merge. Direct messages remain available for recovery.
-- Propose `AOS_WATCH_TIMEOUT_MINUTES=30` during trials. On expiry, wake the agent
-  once with a role-specific manual check and a recovery link. Quiet time alone
-  does not prove missed work. Let a seat opt out locally and a supervisor opt out
-  for the fleet within its authority. Report a confirmed miss and give the exact
-  fallback action. A local setting of zero removes only the periodic safety wake.
-  Collector failure detection and fallback must still work.
-- If the collector fails, a waiting client must detect the failure on its own.
-  Try bounded recovery and return to conventional monitoring with an explicit
-  diagnostic. Keep undelivered work. When unified watch is off, committed required
-  hook work must still have a drain path through ordinary CLI calls.
-  Best-effort observers never run inline.
+A retired implementer's identity can still disqualify a reviewer. Preserve
+that proof for the PR. Recovery works with an empty history database.
 
-## How to get there
+## Monitoring without a director
 
-First measure 0.8.x with [isolated capture](spike.md). Use the seat and code maps
-to identify necessary behavior. Test undocumented paths before removing any.
-Then wrap existing commands as bundled plugins and make their inputs and
-outcomes observable. Establish one owner for each rule before changing storage.
-Test through the CLI against disposable fleets. Substitute a second board
-provider and run an observer that has no write authority. Use those exercises
-to simplify the Python APIs before stabilizing them.
+The skill instruction can stay short. **Run `aos watch` in the background
+and follow its output.** The tool explains the mode, timeout and fallback.
 
-Rehearse conversion from the last released patch with all old writers stopped.
-Compare effective permissions, controls, assignments and pending deliveries
-before resuming. Refuse a mixed set of writers. Keep a verified pre-cutover
-backup. Do not require consumers to install an intermediate build or operate
-two authorities in parallel.
+```mermaid
+flowchart TD
+    Client[Bound seat starts a wait] --> Mode{Unified watch enabled and supported?}
+    Mode -->|No| Fallback[Conventional role wait and direct hints]
+    Mode -->|Yes| Local[Check own pending work and lease]
+    Local -->|Lease available| Leader[One waiting client also collects]
+    Leader -->|Bounded reads| Forge[Board and PR sources]
+    Forge --> Verify[Domain verifies observations]
+    Verify --> Queue[(Current obligations)]
+    Changes[Committed local work] --> Queue
+    Queue --> Local
+    Local -->|Work| Wake[Harness completion or parent relay]
+    Local -->|Timeout| Manual[Check authoritative sources]
+    Leader -->|Exit or lost lease| Elect[Another waiter takes over]
+    Elect --> Local
+    Local -->|Recovery failed| Fallback
+```
 
-## Release boundary
+- `AOS_UNIFIED_WATCH=yes` opts in. No enrollment, startup command or daemon.
+  Any eligible waiter can collect, including a standalone owner. The winner
+  runs the same pinned code as its wait and uses a configured read identity for this
+  repository. No usable identity means a source gap and fallback. Collection
+  can submit observations only. It cannot publish as a seat.
+- Each waiter checks an indexed slice of its own work and lease metadata
+  about every two seconds. No idle writes except bounded lease renewal.
+  The winner shares bounded forge reads across seats. Slow requests cannot
+  block local delivery. Keep last good evidence on gaps. On lease loss,
+  checkout removal, harness exit or completion, fence late results by generation.
+  Stop collection with the owning task. Remaining clients elect a replacement. With no waits, external reads stop.
+  Resume from durable cursors on the next arm. Keep the independent supervisor
+  safety check for absent waiters.
+- Always commit required work. Conventional and unified paths reconcile the
+  same revision. Choose one delivery route per execution. A busy seat checks
+  pending work on return. A parent forwards only an outstanding hint when
+  direct completion is unavailable or overdue. Recheck scope and execution
+  on delivery and action. An old acknowledgment cannot clear a newer revision,
+  accept an order or release a hold. Handoff fences tokens and preserves work.
+- Pause holds routine delivery and preserves pending work. Keep control and
+  recovery notices visible. Rescan on resume. Stop waits and fence the lease
+  before upgrading. A seat may opt out for its execution. An authorized
+  supervisor may disable unified delivery fleet-wide. Both return to the
+  conventional path immediately.
+- Propose `AOS_WATCH_TIMEOUT_MINUTES=30`. A timeout returns a manual check,
+  recovery link and opt-out command. Report confirmed misses separately from
+  quiet periods. Zero disables only that timer. A failed collector still
+  triggers bounded takeover or fallback without waiting for a model turn.
 
-v0.9.0 must support current single-machine fleets at least as well as the last adopted
-0.8.x patch. Cover linked worktrees, standalone work, parallel lanes, direct assignments,
-review independence, human CI policy, pause and holds, landing exclusivity,
-recovery and reporting. Preserve GitHub PR and issue workflows. A local board can
-replace the coordination issue only if operators can still inspect, direct, hand off
-and recover that work. Identify external board dependencies before removing it.
+| Runtime | How the model gets a turn | Required fallback |
+|---|---|---|
+| T3 | Track the background command and use its completion notice. Wait on its handle only while running. | Forward through a verified supervisor if the notice route is missing. |
+| Claude Code | Use a background Bash task and its completion notice. Return a rearm instruction before the host limit. | Fall back on lost task or unavailable completion. |
+| Codex, Grok, Antigravity and other adapters | Require a demonstrated background handle and post-turn completion before relying on direct wake. | Use a verified parent relay or conventional monitoring with explicit direct hints. |
 
-Keep AOS and the bundled plugins here. Wrap existing behavior where practical.
-Replace duplicate readers and writers behind those wrappers. Iterate on Python
-contracts with bundled and repo-local providers before promising public stability.
-A future 1.0 could move the CLI and core to their own repository and machine-wide
-install. Skills and versioned plugins could stay here. Defer a package registry,
-distributed writers, network consensus, general-purpose message brokers and
-community plugin support.
+The local latency target ends when the waiting process sees the revision.
+Measure harness notification and model scheduling separately.
+Test completion after the model yields, lost handles and parent loss per
+adapter. A passing script test alone establishes no live harness guarantee.
 
-If accepted, this proposal revises the storage and rollout portions of
-[fleet supervision](../2026-12-15-fleet-supervision.md), the persistence choices in
-[operational activity](../2026-12-15-operational-event-log.md) and
-[scoped inboxes](../2026-12-15-scoped-inboxes.md), and the reader boundary in
-[telemetry integration](../2026-12-14-telemetry-integration.md).
-Preserve the [fleet roles](../2026-12-15-fleet-roles.md) and
-[checkout launcher](../2026-12-15-aos-cli.md). The earlier designs remain in force
-while this is a draft.
+## Cutover and acceptance
 
-## Acceptance scenarios
+Use the [spike](spike.md) before cutover. Inventory direct scripts, hooks and
+external callers before removing a route. Rehearse with all old writers stopped.
+Compare controls, review evidence, assignments, unread orders, rulings and
+queued landings. Verify rollback before the first new write and reconcile
+afterward. Test history loss, simultaneous waits, failed publication, lease
+loss, mixed modes, receiver replacement and stale worktrees. Require the
+[parity checks](parity.md) and [repair checks](state.md) with history off.
 
-| Exercise | Evidence required before release |
+### Earlier designs
+
+These changes apply only if this draft is accepted. Keep the [role rules](../2026-12-15-fleet-roles.md)
+and [checkout launcher](../2026-12-15-aos-cli.md).
+
+| Prior sections | Proposed change |
 |---|---|
-| Upgrade a paused fleet from the last 0.8.x release | Inventory every live seat, claim, hold, unread message, ruling, review and queued landing. Reconcile unknown external effects. Preserve authority and refuse old writers after cutover. |
-| Abort the upgrade | Test a matched backup and clean rollback before any new write. After a new write, require reconciliation and a verified recovery plan. Never revive a fenced execution. |
-| Compare a small fleet and one with a long completed history | Measure write latency, lock wait, disk use, idle CPU and external calls. Fixed live work should cost roughly the same after pruning. |
-| Post four directives with unchanged PR heads and finish a review | Each affected seat wakes for its work without manual hints. Other seats stay asleep. Repeat with a busy seat and a replaced receiver. |
-| Start simultaneous waits without a director, then lose the collector | One collector wins. Surviving waits recover or return actionable fallback. No duplicate external write. |
-| Replace a provider and add two mirrors | Same CLI and result contract. One local change, two publications, zero echo orders. Disabling a mirror leaves the other working. |
-| Fail a sync hook or interrupt asynchronous publication | Atomic local refusal or durable pending work. Verify retry against receipts. See [failure cases](plugins.md#failure-cases). |
-| Disable or clear history and exhaust its quota | No lost control, pending wake, required delivery or deduplication guarantee. Reports mark unavailable data. Verify [repair without history](state.md). |
-| Compare CLI traces in a disposable repo | Assert causal events and final state for success, refusal, retry and restart. Confirm telemetry has read-only access and no transcript content enters events. |
+| [Fleet supervision](../2026-12-15-fleet-supervision.md) — Runtime contract, Rollout and acceptance | Replace separate collector startup, `watch.sqlite3` and pilot controls with leased waits and one opt-in. Keep reconciliation, escalation and single-seat handoff. |
+| [Operational event log](../2026-12-15-operational-event-log.md) — Storage and activation, Facts and delivery, Improvement loop and retention | Fold `activity.sqlite` into optional diagnostics. Required deliveries live only in state. |
+| [Scoped inboxes](../2026-12-15-scoped-inboxes.md) — Delivery and cost, Persistence, rollout and verification | Move mail and controls into the state transaction. Preserve scopes and acknowledgments. |
+| [Telemetry integration](../2026-12-14-telemetry-integration.md) — Ownership and failure boundaries, Read contract and rollout | One CLI diagnostic feed. Keep provider analysis external and verify adapter compatibility. |
 
 ## Alternatives
 
 | Alternative | Decision for this draft |
 |---|---|
+| Keep JSON, prune and index | Benchmark it as the baseline. Pruning alone cannot make separate mail and fleet writes atomic. |
+| One database file | Separate history so clearing it or reaching its quota cannot delete live work. |
+| Dedicated collector daemon | Let one tracked wait hold the lease. Accept catch-up on rearm when all seats were busy. |
 | Reconstruct production from event history | Use backups and the repair API. A disposable diagnostic stream can omit entire intervals. |
 | Make each state plugin own locks, authorization and recovery | Centralize those guarantees. Swap storage through a narrow adapter. |
-| Run arbitrary synchronous scripts under the writer lock | Validate proposed changes before locking. Keep external effects asynchronous. |
+| Run arbitrary synchronous scripts under the writer lock | Validate proposed changes before locking. Keep external effects outside the transaction. |
 | Add a public plugin installer and hosted board restore | Use pinned checkout code and a complete local SDK. Defer distribution and external restore. |
 | Require a week of shadow monitoring after upgrade | Measure before cutover. Offer one opt-in watch with immediate fallback. |
 
 ## Decisions for review
 
-- Does any live operator workflow require a GitHub coordination issue at cutover?
-  Start local unless a documented consumer needs the mirror.
-- Which undocumented routes remain necessary after comparing prose, code,
-  external adapters and the 0.8.x observations?
+- Is one A+B cutover with GitHub authority the right release boundary?
+- Is catch-up after the last waiter exits acceptable for every external source?
+- Which routes can become private after checking the last adopted patch?
 - Do the [provisional budgets](spike.md#provisional-budgets) fit a small VPS?
-  Which additional bounded result fields are necessary to explain differences?
-- Does every state resource have a safe, complete repair operation? Which
-  repairs require a paused fleet and an operator?
 
-Agree on these requirements first. The next spec can choose exact schemas,
-flags, packaging, validation library, benchmarks and migration steps.
+Agree on the requirements before drafting schemas, flags and migration steps.

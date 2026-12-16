@@ -19,12 +19,11 @@ flowchart LR
 
 ## What to ship and what to keep local
 
-Prefer the checkout shim and a single local opt-in capture channel in the
-patch line. Keep the observer script and candidate state projector outside
-the distribution. If the patch rules preclude a launcher, direct observation
-still works. Keep the shim separately testable. Resolve version policy before
-publishing. No new dependency on the observer, no general plugin system and
-no mandatory config change in 0.8.x.
+The evidence requirement for 0.8.5 is a local opt-in observation channel at
+existing entry points and writers. No launcher or prose change is required for
+this experiment. Measure any separately shipped shim as its own cohort.
+Keep the observer outside the distribution. Build an offline projector only
+after agreeing on the fields to compare. This design does not change #294.
 
 A local environment setting such as `AOS_CLI_SHADOW` could select a private
 output directory. Use one channel for CLI and writer observations. Keep the
@@ -82,7 +81,27 @@ an unavailable observer and a slow external source.
 | Diagnostic disk use | Start with 24 hours or 128 MiB, whichever comes first. Suspend writes before 512 MiB free space remains. Measure sidecars and peak cleanup space |
 | Historical growth | Less than 10% change in p95 local write time with fixed live work after pruning |
 | Local wake | p95 under 5 seconds from committed change to an armed client's receipt, including during forge delays |
-| Idle fleet | One shared collector at most. No seat polling the database or forge. No model turns before an event or configured safety timeout |
+| Idle fleet | One collector within a wait. At most one indexed check per waiter every two seconds, no per-seat forge sweep. Target under 5% of one CPU core across 100 idle waits |
 
 Tune budgets from measured distributions. A failed budget must not disable
 controls or make a live command depend on successful diagnostics.
+
+## What the measurements decide
+
+Start offline with a synthetic 1.2 MiB fleet matching the observed mix of
+477 seats, 391 completed seats and 322 completed effects. Compare current
+JSON, pruned JSON and a disposable SQLite prototype at fixed live work.
+Measure lock wait separately from time inside the writer. Repeat after growth.
+
+| Decision | Provisional test | When required |
+|---|---|---|
+| Which rules and fields must move together? | Account for every safety-critical writer in the map or mark its coverage unknown and retain it. | Before the implementation spec narrows scope |
+| Can live capture be considered? | Under 5 ms added p95, no changed exit, signal or output behavior, no private payloads in synthetic tests | Before requesting a live run |
+| Is the write path viable? | Meet the lock and growth budgets above. Preserve atomic wakes through every injected crash. | Before committing to the storage implementation |
+| Is polling affordable? | Meet idle CPU and local delivery budgets together under slow forge reads. Otherwise test a different wake transport. | Before selecting the transport |
+| Can a route go? | Zero unresolved consumers in prose, code, configuration, migration and external contracts. Missing observations alone never qualify. | Before removal |
+| Can the fleet cut over? | Zero unexplained differences in authority, pending work and controls across the covered upgrade fixtures. | Before release |
+
+The implementation spec can start after design approval and the offline scope
+check. It need not wait for a live measurement window. Report unmeasured
+budgets as open gates.

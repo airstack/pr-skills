@@ -12,31 +12,26 @@
 | CLI and Python SDK | Call the same authorized operations and return the same typed results |
 
 Ship one local SQLite adapter. Keep its API private to the state manager.
-A test adapter must pass the same transaction and conflict cases without
-changing domain code. Do not make a new backend reimplement seat fencing,
+Test atomicity, contention and crash recovery with real SQLite processes.
+Keep backend calls replaceable without changing domain code. Do not make a new backend reimplement seat fencing,
 review policy or landing. Verify compatibility or migrate offline before
 switching stores. Never treat a missing store as an empty live fleet.
 
 ## Validation
 
-Use one schema validation library at CLI, SDK and plugin boundaries. Reject
-unknown or malformed mutations. Return field paths and stable error codes.
-Reuse validated types across the call. Choose the library after measuring
-startup cost, validation throughput, error quality and packaging on supported
-machines. Include a small standard-library implementation in the comparison.
+Use one standard-library validator for CLI, SDK and plugin inputs. Reject
+unknown fields and malformed mutations before locking. Return field paths
+and stable error codes. Measure startup and validation cost in the spike.
 
 1. Decode the request and verify the actor. Read a committed snapshot and
    identify the affected records. Gather external evidence outside the lock.
 2. The domain proposes one bounded change set, including required deliveries.
-   Run schema checks, domain checks and bundled pure sync hooks before locking.
-3. Acquire the single writer. Recheck fleet identity and epoch, approved pin,
-   relevant revisions, current authority, execution, controls, expiry and
-   duplicate operation key. Include negative reads such as an absent lease.
-   Compare the fleet revision if narrower checks cannot prove consistency.
-4. If anything changed, unlock and refuse or replan with a bounded retry.
-   Never reuse a stale authorization. Otherwise commit all changes together
-   and release the writer. Run no plugin callbacks under the lock.
-5. Notify waiting clients and dispatch required work from committed state.
+   Run pure bundled checks as part of planning.
+3. Acquire the single writer. Check the fleet revision, epoch, approved pin,
+   current authority, execution, controls, expiry and operation key.
+4. If stale, unlock and return a conflict. Otherwise commit once and release.
+   No external calls, plugin callbacks or unbounded work under the lock.
+5. Waiters can now read the work. Only its authorized sender can publish.
    External writes still need current authority and the appropriate head or
    destination precondition at the write boundary.
 
@@ -56,7 +51,7 @@ by editing a row.
 | Board, orders, lanes, inbox, acknowledgments and controls | Import validated facts, correct scope, reconcile an unread order, explicitly release a named control |
 | Plans, attestations, classifications and decisions | Invalidate and replan, supersede or reconcile under the original actor rules. Never manufacture an approval |
 | Queue, offers, leases, effects and deduplication keys | Withdraw, reselect or reconcile against external proof. Refuse an ambiguous retry |
-| Collector lease, subscriptions, waits, pending notifications and mirror cursors | Fence a lost collector, repair delivery, reset a cursor and rescan without repeating an external write |
+| Collector lease, waits, pending notifications and source cursors | Fence a lost collector, repair delivery, reset a cursor and rescan without repeating an external write |
 | Derived data and new plugin resources | Rebuild indexes or cached facts. Each plugin declares inspection and repair operations before it can own state |
 
 An authorized agent can use these operations within its existing scope.
@@ -68,8 +63,8 @@ evidence on refusal.
 ### A repair session
 
 1. Use `aos state describe` to find the resource, schema, revision and supported
-   operations. Inspect just the affected scope. Sensitive fields stay restricted.
-2. Use `aos state plan FILE` to preview typed operations, changes, dependent
+   operations. Use `aos state export` for a read-only snapshot of the authorized scope. Sensitive fields stay restricted.
+2. Use `aos state plan FILE` to dry-run a batch of existing domain operations, changes, dependent
    invalidations, unresolved evidence and notifications. Planning writes nothing
    to operational state. A plan conveys no authority.
 3. Use `aos state apply PLAN` to verify the actor, scope, plan contents and
@@ -91,9 +86,21 @@ location and reconcile external operations, holds and receiver shutdown.
 Require explicit activation and a new fence before resuming. History can be
 absent throughout.
 
-For a fresh rebuild, an operator can use the same SDK to populate an empty,
-paused fleet from external evidence. Start with a separate target. Preserve the
-original until verification succeeds. Missing evidence stays unknown and
-blocks affected actions. Test with a small script that reconstructs a board,
-assignments and a hold without SQL or outgoing publications. No general
-GitHub or Linear restore plugin is required in v0.9.
+The API must cover all resources. Defer a fresh rebuild script and external
+restore providers. If evidence is missing, block the affected actions.
+
+### Fence old writers
+
+Inventory all checkouts, processes, hooks and schedules. Quiesce them before
+conversion. Test the old binaries against a disposable converted fleet.
+
+| Old path | Required refusal |
+|---|---|
+| `fleet.json` | Leave an incompatible schema marker at every old location. Verify that the old loader refuses. |
+| Mail SQLite | Replace the old path with a non-database tombstone after backup. Test open, create and migration paths. |
+| Board JSON, landing files, seat records and independent hooks | No shared schema check exists. Isolate old directories, block recreation and remove old launch paths. Test writes including atomic rename from a linked worktree. |
+
+A marker cannot stop an already open handle or an external GitHub write.
+Require shutdown proof and disable old schedules and receivers before swapping
+paths. If any old writer can still act, stop the cutover. Restore the matched
+backup only before the first new write. After that, reconcile before recovery.

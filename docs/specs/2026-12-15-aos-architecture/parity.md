@@ -3,10 +3,14 @@
 [Design](README.md) · [Seat consumers](consumers.md) · [Route targets](interfaces.md) · [State management](state.md)
 
 Start with the [v0.8.3 distribution](https://github.com/airstack/pr-skills/tree/v0.8.3/skills).
-The [b555cae launcher](https://github.com/airstack/pr-skills/blob/b555cae03b35fc48593a699ffd0d135237bb768d/skills/pr-protocol/tools/aos.py)
+The [ce818ca launcher](https://github.com/airstack/pr-skills/blob/ce818caeeb4120db33132db02e459c8ed8de9c01/skills/pr-protocol/tools/aos.py)
 is a proposed entry point for those callers. A route count alone misses both internal
 writers and work performed outside a command. This is a static source comparison.
 Actual use by consumer scripts, configured commands and people remains unmeasured.
+
+This baseline predates v0.8.4. Include its retirement guidance, review depth
+normalization and prohibition on shared dependency directories in the upgrade
+fixtures. Check the last adopted patch again before cutover.
 
 ## What the registry covers
 
@@ -34,7 +38,7 @@ retries, delivery or recovery depends on its availability.
 | Rule | v0.8.3 owner and evidence | Proposed owner and store | Scope | Target |
 |---|---|---|---|---|
 | Match repository, machine, fleet, epoch and schema before use | `aos_state.py` init, read, transaction, F and lock | Core, state identity and revision | Fleet | Refuse missing, pending or mismatched state. Initialize explicitly. |
-| Bind one live execution and route to a unique receiver | `aos_binding.py`, `aos_receivers.py`, `aos_seats.py`, F seats, requests and aliases | Seats, state bindings and fences | Seat, parent, execution | Preserve continuation, verified retirement and historical identities. Reject stale writes. |
+| Bind one live execution and route to a unique receiver | `aos_binding.py`, `aos_receivers.py`, `aos_seats.py`, F seats, requests and aliases | Seats, state bindings and fences | Seat, parent, execution | Preserve continuation, verified retirement and identities required by live subjects. Reject stale writes. |
 | Admit, refer, dispatch, reserve, expand, bind and release | `aos_scheduler.py`, `aos_reservation.py`, F roots and assignments | Scheduler, state reservations and permissions | Root, lane, issue, PR | Check overlap and terminal permission on retries too. Keep standalone and supervised work. |
 | Send, replace, clear, cancel, read and acknowledge | `aos-message.py` → `aos_mail_cli.py`, `aos_inbox.py`, `aos_mail_store.py`, F token paired with `inbox.sqlite3` | Mail, state bodies, current slots, audiences and receipts | Fleet, lane, seat, issue, PR and receiving execution | Preserve pending recipients and persistent instructions. Reject orphan or mismatched stores. |
 | Pause, resume, hold, release and guard writes | `aos-fleet.py` shares the mail path. `aos_binding.legacy_paused` also reads `fleet/director.md`. | Controls, state effective restrictions | Same selectors plus commit, push, ready, merge | Import the legacy pause before retiring its reader. Recheck every applicable control at the action. |
@@ -43,14 +47,14 @@ retries, delivery or recovery depends on its availability.
 | Prepare briefs and bound file reads | `issue-brief.sh`, `pr-brief.sh`, `review-package.sh`, `tools/read-files.py`, GitHub and local files | Workspace, private artifacts | Issue, PR, head or file range | Preserve folded issues, package identity and truncation markers. Keep file contents out of events. |
 | Check closing intent, stacks, collisions and resolutions | `check-closing-intent.sh`, `stack-check.sh`, `collision-matrix.sh`, `resolution-verify.sh` | PR checks, fresh Git and forge evidence | PR, commits, branch chain or PR set | Preserve both closing channels and distinguish a failed read from a clean result. |
 | Claim work and open or link a draft | `aos-claim-issue.py` checks F, calls effects, GitHub, `aos-tag.sh` and optionally `t3-thread.py start` | Scheduler checks state, issue provider handles GitHub and effect receipts | Owner, assigned issues, lane, PR | Recheck the reservation. Recover partial public writes without a second draft. |
-| Classify, plan, attest and verify review | `aos_review.py` inputs, independent, current, verify, guard_tag, F classifications and reviews, GitHub and package evidence | Review, state plans and attestations plus current forge reads | Owner, reader execution, PR, head, policy, package | Invalidate changed evidence. Reuse the same checks for signoff, monitor, scheduler and landing. |
+| Classify, plan, attest and verify review | `aos_review.py` inputs, independent, current, verify, guard_tag, F classifications and reviews, GitHub and package evidence | Review, state plans and attestations plus current forge reads | Owner, reader execution, PR, head, policy, package | Keep retired implementer evidence through subject closure. Invalidate changed evidence. Reuse the same checks for signoff, monitor, scheduler and landing. |
 | Encode public actions and resolve historical authors | `aos-tag.sh` → `aos_tags.py` → `aos_tags_v1.py`, binding and review checks, GitHub comments and reviews | Tag codec and relevant domain, state identity mappings and remote IDs | Repository, subject, author, action | Preserve [19 actions](interfaces.md#public-github-actions), quarantine and unresolved identity handling. Keep public holds distinct from private controls. |
 
 ## Board, landing and monitoring
 
 | Rule | v0.8.3 owner and evidence | Proposed owner and store | Scope | Target |
 |---|---|---|---|---|
-| Open, rotate and close a board, publish plan, heartbeat and lane orders | `board.py`, `board_core.py`, `aos_state.validate_board`, GitHub issue, labels, comments, `active-board` pointer | Board, state board ID, revision, lanes and directives. Mirror keeps remote mapping in state. | Fleet, director, board, lane | Validate identity and uniqueness. Preserve inspection and late posts across rotation. Inventory outside readers before dropping the issue. |
+| Open, rotate and close a board, publish plan, heartbeat and lane orders | `board.py`, `board_core.py`, `aos_state.validate_board`, GitHub issue, labels, comments, `active-board` pointer | Board, state board ID, revision, lanes and directives. GitHub owns confirmed orders. State holds operation keys and receipts. | Fleet, director, board, lane | Validate identity and uniqueness. Preserve inspection and late posts across rotation. Inventory outside readers before dropping the issue. |
 | Sweep, read inbox and advance marks | `board.py` sweep, inbox, ack and `board_core.mark`, `board/state-{director,lane-…,clocks,watch}.json` | Board, state per-reader cursors and outstanding work. Rebuild derived caches. | Director and lane agent across boards | Preserve unread work and report obligations. Map old comment marks explicitly. Watch acknowledgment cannot advance a board mark. |
 | Derive issue status and publish a project | `aos-issues.py`, `board_core.derive_state`, `aos-project.py`, `status.json`, GitHub Projects | Issues and project integration, forge evidence, disposable cache, state sync progress | Repository, milestone, project item | Retain fresh reads and setup and sync writes. Project sync differs from mirroring the coordination issue. |
 | Mark main red and admit a fix | `board_turn.py`, `board_core.read_main_red`, `board/main-red.json` | Landing, state incident and eligible fix | Fleet and optional issue | Preserve until explicit clearance. Recheck before the write. |
@@ -102,8 +106,8 @@ retries, delivery or recovery depends on its availability.
 |---|---|
 | [Migration bridge](https://github.com/airstack/pr-skills/blob/v0.8.3/skills/pr-protocol/scripts/aos-skills-migrate.py) checks a committed v0.4.0 lock and prepared v0.5.0 state. No installed prose calls the filename. | Candidate for removal from general help after verifying the historical updater path. It cannot migrate a v0.8.3 fleet. |
 | `known-red.py` lacks a direct prose call. `pr-merge-land.sh` invokes it for `--known-red`. | Consider a private CI helper after checking overrides and direct use. Retain the evidence check and its failure cases. |
-| [Handoff](https://github.com/airstack/pr-skills/blob/b555cae03b35fc48593a699ffd0d135237bb768d/skills/pr-protocol/scripts/aos_handoff.py) adds subtree freeze, disable, bind, attest and complete. | The seats plugin owns replacement in state. Fence lost descendants and stale watch tokens. Preserve pending work and invalidate attestations on change. Test direct callers during freeze. |
-| [Unified watch](https://github.com/airstack/pr-skills/blob/b555cae03b35fc48593a699ffd0d135237bb768d/skills/pr-protocol/scripts/aos_watch_store.py) splits F subscriptions and generation, `watch.sqlite3`, heartbeat, switch and locks. `aos_watch_sources.py` separately interprets public tags. | Monitoring owns state reasons, batches, cursors and execution receipts. Use domain readers. Replace pilot controls and separate collector setup with the [opt-in design](README.md). Retain forwarding, fallback and restart tests. |
+| [Handoff](https://github.com/airstack/pr-skills/blob/ce818caeeb4120db33132db02e459c8ed8de9c01/skills/pr-protocol/scripts/aos_handoff.py) adds subtree freeze, disable, bind, attest and complete. | The seats plugin owns replacement in state. Fence lost descendants and stale watch tokens. Preserve pending work and invalidate attestations on change. Test direct callers during freeze. |
+| [Unified watch](https://github.com/airstack/pr-skills/blob/ce818caeeb4120db33132db02e459c8ed8de9c01/skills/pr-protocol/scripts/aos_watch_store.py) splits F subscriptions and generation, `watch.sqlite3`, heartbeat, switch and locks. `aos_watch_sources.py` separately interprets public tags. | Monitoring owns state reasons, batches, cursors and execution receipts. Use domain readers. Replace pilot controls and separate collector setup with the [opt-in design](README.md). Retain forwarding, fallback and restart tests. |
 | Candidate also adds cooperative board takeover, ordered landing batch output, merger suggestions, review input checks and decision activity. | Verify each delta separately against the candidate. Preserve fencing, batch order and validation. Suggestions grant no writes. Decision capture remains optional. |
 
 Before deleting any path, check consumer config, hooks, scheduled tasks and direct
