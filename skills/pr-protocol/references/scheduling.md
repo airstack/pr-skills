@@ -126,7 +126,7 @@ uses `aos board landing ready` when available again. If an earlier sweep skipped
 On T3 a child merge can settle the root. Only pr-work-on-issue may authorize `--settle-ok`
 in the dispatch for its final PR when the merge ends the root’s entire arc.
 Directors and queues always run `aos thread guard` before claiming on T3.
-Work-on-issue runs it too unless it grants that exception.
+Work-on-issue can skip the guard only with that exception for a single PR (`--limit 1`, no `--drain`).
 On `T3|pin`, pin the named root and recheck. Keep the pin until the root runs `done`.
 On `GUARD|stop` without a pin, show the owner the line once. Claim nothing until the guard clears.
 If the child reports this stop, still confirm shutdown. On a broken guard, stop and alert the owner.
