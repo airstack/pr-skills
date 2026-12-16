@@ -462,7 +462,8 @@ def fetch(args, clock=None, out=None) -> int:
             if degraded:
                 print(degraded[1], file=out)
                 return degraded[0]
-            current = engine.own_batch(data, db, now, sid, rid, sub["epoch"], sid in paused, holds)
+            stale = engine.stale_reasons(data, db, now, [sid])
+            current = engine.own_batch(data, db, now, sid, rid, sub["epoch"], sid in paused, holds, stale)
             lines = engine.batch_lines(db, current) if current is not None else []
             if current is not None:
                 db.execute(

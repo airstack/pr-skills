@@ -442,7 +442,8 @@ def test_classification_retries_collapse_and_policy_change_supersedes(fleet):
 def test_decision_transitions_reach_the_waiting_participant(fleet):
     col = fleet.boot()
     with fleet.edit() as d:
-        d["decisions"] = {"q1": dict(owner="o", requester="o", recipient="ru", status="pending")}
+        d["decisions"] = {"q1": dict(owner="o", requester="o", recipient="ru", status="pending",
+                                     execution=fleet.run("ru"), scope="pr", number=7)}
     col.local_pass()
     assert [r["code"] for r in fleet.reasons("ru")] == ["pending"]
     with fleet.edit() as d:

@@ -96,12 +96,21 @@ def inventory(db, seat_id) -> dict:
 
 
 def directives(data, db, home):
-    """Board reasons from stored directive evidence and verified lane acknowledgments.
+    """Board reasons from stored directive evidence and verified lane acknowledgments. Evidence leaves only after
+    every coordinator it targets has a verified mark at or past it."""
+    rows, done = directive_rows(data, db, home)
+    for subject in done:
+        db.execute("DELETE FROM evidence WHERE source='directive' AND subject=?", (subject,))
+    return rows
+
+
+def directive_rows(data, db, home):
+    """(reasons, finished evidence subjects). Read-only.
 
     A mark is verified when it is no newer than the newest board comment seen. After a complete snapshot, a
-    missing or unverified mark asks the supervisor for one reconciliation per board. Evidence leaves only after every
-    coordinator it targets has a verified mark at or past it. Directives stay in comment order."""
-    rows = []
+    missing or unverified mark asks the supervisor for one reconciliation per board. Directives stay in comment
+    order."""
+    rows, done = [], []
     coords = sources.coordinators(data)
     top = store.flag(db, "board-top") or 0
     seen = max(top, store.flag(db, "board-seen") or 0)
@@ -118,12 +127,12 @@ def directives(data, db, home):
             if mark is not None and ev["id"] > mark:
                 rows.append((seat["id"], f"directive:{subject}", ev["revision"], "directive", "normal"))
         if targets and all(marks[seat["id"]] is not None and ev["id"] <= marks[seat["id"]] for seat in targets):
-            db.execute("DELETE FROM evidence WHERE source='directive' AND subject=?", (subject,))
+            done.append(subject)
     board = store.flag(db, "board")
     for seat in coords:
         if marks[seat["id"]] is None and board and top:
             rows.append((supervisor, f"reconcile:{seat['id']}", str(board), "reconcile-directives", "reconcile"))
-    return rows
+    return rows, done
 
 
 def passive_pr(ev):
@@ -492,7 +501,60 @@ def pause_state(data):
     return fleet, paused, {(r["scope"], r["target"], r["slot"]) for r in controls if r["slot"].startswith("hold.")}
 
 
-def eligible(data, row, paused, holds) -> bool:
+# Sources whose reasons delivery checks again. Stall and quiet alerts are supervision and keep their own rules.
+RECHECK = ("control", "inbox", "review", "classification", "decision", "landing", "board", "pr")
+
+
+def stale_reasons(data, db, now, seat_ids, home=None) -> set:
+    """IDs of open reasons of these seats that their source no longer holds now. Caller holds both locks.
+
+    The collector publishes every few seconds, and not at all while it restarts. Delivery reads the same local
+    sources again, so a changed assignment, target, decision, control or message never wakes a seat. No network.
+    Nothing changes here: the next pass retires or supersedes these reasons, and current work stays pending."""
+    seat_ids = sorted(set(seat_ids))
+    if not seat_ids:
+        return set()
+    rows = db.execute(
+        "SELECT id,seat,source,subject,revision FROM reason WHERE state IN ('pending','delivered')"
+        f" AND seat IN ({','.join('?' * len(seat_ids))})",
+        seat_ids,
+    ).fetchall()
+    needed = {r["source"] for r in rows} & set(RECHECK)
+    if not needed:
+        return set()
+    desired = {}
+    if needed & {"review", "classification", "decision", "landing"}:
+        snap = sources.local(data, None, now, store.evidence(db, "pr"))
+        for source in ("review", "classification", "decision", "landing"):
+            desired[source] = snap.desired.get(source, [])
+    if "pr" in needed:
+        desired["pr"] = pull_reasons(data, db)
+    if "board" in needed:
+        desired["board"] = directive_rows(data, db, home or board_home())[0]
+    if needed & {"control", "inbox"}:
+        try:
+            with mail.database(data) as inbox:
+                if inbox is not None:
+                    found = desired.setdefault("inbox", []), desired.setdefault("control", [])
+                    for sid in {r["seat"] for r in rows if r["source"] in ("control", "inbox")}:
+                        seat = data["seats"].get(sid)
+                        for row in sources.messages(data, inbox, seat) if seat and sources.live(seat) else ():
+                            found[row[0] == "control"].append(row[1:])
+        except ValueError:
+            # A broken read never withholds work.
+            desired.pop("inbox", None)
+            desired.pop("control", None)
+    held = {source: {tuple(x[:3]) for x in rows_} for source, rows_ in desired.items()}
+    return {
+        r["id"]
+        for r in rows
+        if r["source"] in held and (r["seat"], r["subject"], r["revision"]) not in held[r["source"]]
+    }
+
+
+def eligible(data, row, paused, holds, stale=()) -> bool:
+    if stale and row["id"] in stale:
+        return False
     if paused or handoff_open(data, row["seat"]):
         if row["class"] not in store.URGENT:
             return False
@@ -547,11 +609,11 @@ def select(rows):
     return chosen
 
 
-def eligible_pending(data, db, seat_id, paused, holds):
+def eligible_pending(data, db, seat_id, paused, holds, stale=()):
     return [
         r
         for r in db.execute("SELECT * FROM reason WHERE seat=? AND state='pending' ORDER BY id", (seat_id,))
-        if eligible(data, r, paused, holds)
+        if eligible(data, r, paused, holds, stale)
     ]
 
 
@@ -562,8 +624,8 @@ def members(db, bid):
     ).fetchall()
 
 
-def make_batch(data, db, now, seat_id, execution, epoch, paused, holds, *, delivered):
-    rows = eligible_pending(data, db, seat_id, paused, holds)
+def make_batch(data, db, now, seat_id, execution, epoch, paused, holds, *, delivered, stale=()):
+    rows = eligible_pending(data, db, seat_id, paused, holds, stale)
     chosen = select(rows)
     if not chosen:
         return None
@@ -578,13 +640,14 @@ def make_batch(data, db, now, seat_id, execution, epoch, paused, holds, *, deliv
     return db.execute("SELECT * FROM batch WHERE id=?", (bid,)).fetchone()
 
 
-def current_batch(data, db, now, seat_id, execution, epoch, paused, holds, *, create=True):
+def current_batch(data, db, now, seat_id, execution, epoch, paused, holds, *, create=True, stale=()):
     """The open batch of this execution after a fresh check of every member, or a new one, or None.
 
     The token stays while every member is still delivered and eligible now and no eligible urgent reason
     waits outside it. Otherwise the batch is replaced: members that are still current return to pending,
     superseded and dropped ones stay closed, and a new batch starts with urgent reasons first. A batch of an
-    older subscription or another execution is fenced first."""
+    older subscription or another execution is fenced first. `stale` holds reasons whose source changed since
+    the last pass: they stay out of every batch."""
     for b in db.execute(
         "SELECT id FROM batch WHERE seat=? AND state='open' AND (execution!=? OR subscription!=?)",
         (seat_id, execution, epoch),
@@ -593,14 +656,14 @@ def current_batch(data, db, now, seat_id, execution, epoch, paused, holds, *, cr
     b = db.execute("SELECT * FROM batch WHERE seat=? AND state='open' ORDER BY id LIMIT 1", (seat_id,)).fetchone()
     if b is not None:
         rows = members(db, b["id"])
-        if rows and all(r["state"] == "delivered" and eligible(data, r, paused, holds) for r in rows):
-            chosen = select(list(rows) + eligible_pending(data, db, seat_id, paused, holds))
+        if rows and all(r["state"] == "delivered" and eligible(data, r, paused, holds, stale) for r in rows):
+            chosen = select(list(rows) + eligible_pending(data, db, seat_id, paused, holds, stale))
             if not any(r["state"] == "pending" and r["class"] in store.URGENT for r in chosen):
                 return b
         store.close_batch(db, now, b["id"], "replaced")
     if not create:
         return None
-    return make_batch(data, db, now, seat_id, execution, epoch, paused, holds, delivered=False)
+    return make_batch(data, db, now, seat_id, execution, epoch, paused, holds, delivered=False, stale=stale)
 
 
 def batch_lines(db, b, more=0) -> list[str]:
@@ -608,8 +671,8 @@ def batch_lines(db, b, more=0) -> list[str]:
     return [head_line(b, len(rows), b["more"] or more), *map(line, rows)]
 
 
-def own_batch(data, db, now, seat_id, execution, epoch, paused, holds):
-    b = current_batch(data, db, now, seat_id, execution, epoch, paused, holds)
+def own_batch(data, db, now, seat_id, execution, epoch, paused, holds, stale=()):
+    b = current_batch(data, db, now, seat_id, execution, epoch, paused, holds, stale=stale)
     if b is not None and b["delivered"] is None:
         db.execute("UPDATE batch SET delivered=? WHERE id=?", (now, b["id"]))
         b = db.execute("SELECT * FROM batch WHERE id=?", (b["id"],)).fetchone()
@@ -659,14 +722,14 @@ def due(db, now, b, pending, waiter, level) -> bool:
     return now >= start + store.GRACE_S * level
 
 
-def forwards(data, db, now, supervisor, paused, holds, *, items, size):
+def forwards(data, db, now, supervisor, paused, holds, *, items, size, children=None, stale=()):
     """Child batches this supervisor must forward unchanged, within `items` lines and `size` bytes.
 
     Returns (lines, deferred). Each batch is checked again first, so suppressed or superseded work is never
     forwarded. Only a child with a unique delivery route is forwarded. Deferred forwards go first next time."""
     candidates = []
     routes = receivers.routes(data["seats"])
-    for sid in subscribed_children(data, supervisor):
+    for sid in subscribed_children(data, supervisor) if children is None else children:
         chain_ = ancestors(data, sid)
         level = chain_.index(supervisor)
         if routes.get(sid) != "unique":
@@ -680,14 +743,16 @@ def forwards(data, db, now, supervisor, paused, holds, *, items, size):
         run = binding.active(data["seats"][sid])
         sub = store.subscription(data, sid, run["id"])
         waiter = store.verified_waiter(data, db, sid, run["id"])
-        b = current_batch(data, db, now, sid, run["id"], sub["epoch"], sid in paused, holds, create=False)
+        b = current_batch(data, db, now, sid, run["id"], sub["epoch"], sid in paused, holds, create=False, stale=stale)
         if b is None:
             if waiter == "self":
                 continue  # The child's own wait takes it.
-            pending = eligible_pending(data, db, sid, sid in paused, holds)
+            pending = eligible_pending(data, db, sid, sid in paused, holds, stale)
             if not due(db, now, None, pending, waiter, level):
                 continue
-            b = make_batch(data, db, now, sid, run["id"], sub["epoch"], sid in paused, holds, delivered=False)
+            b = make_batch(
+                data, db, now, sid, run["id"], sub["epoch"], sid in paused, holds, delivered=False, stale=stale
+            )
             if b is None:
                 continue
         elif (waiter == "self" and b["delivered"] is None) or not due(db, now, b, (), waiter, level):
@@ -714,15 +779,20 @@ def forwards(data, db, now, supervisor, paused, holds, *, items, size):
     return out, 0
 
 
-def wake(data, db, now, seat_id, execution, epoch, paused, holds, *, own=True):
+def wake(data, db, now, seat_id, execution, epoch, paused, holds, *, own=True, home=None):
     """The complete output of one wait, at most PAGE_REASONS lines after the header and PAGE_BYTES in all.
-    Returns (lines, batch). `own=False` is a forward-only wait: no batch of its own."""
-    b = own_batch(data, db, now, seat_id, execution, epoch, seat_id in paused, holds) if own else None
+    Returns (lines, batch). `own=False` is a forward-only wait: no batch of its own. Every reason it delivers or
+    forwards is checked against its source again first."""
+    children = subscribed_children(data, seat_id)
+    stale = stale_reasons(data, db, now, ([seat_id] if own else []) + children, home)
+    b = own_batch(data, db, now, seat_id, execution, epoch, seat_id in paused, holds, stale) if own else None
     lines = batch_lines(db, b) if b is not None else []
     used = sum(len(x.encode()) + 1 for x in lines[1:])
     room_items = store.PAGE_REASONS - max(0, len(lines) - 1)
     room_bytes = store.PAGE_BYTES - HEAD_BYTES - used
-    sent, deferred = forwards(data, db, now, seat_id, paused, holds, items=room_items, size=room_bytes)
+    sent, deferred = forwards(
+        data, db, now, seat_id, paused, holds, items=room_items, size=room_bytes, children=children, stale=stale
+    )
     if b is not None:
         lines = batch_lines(db, b, more=int(bool(deferred))) + sent
     elif sent:

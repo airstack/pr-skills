@@ -222,7 +222,8 @@ def test_report_separates_hypothetical_wakes_from_delivery(fleet):
     col = fleet.boot()
     with fleet.edit() as d:
         d["classifications"] = {"7": dict(revision="r1", level="L1", owner="o")}
-        d["decisions"] = {"q1": dict(status="pending", recipient="c", requester="o")}
+        d["decisions"] = {"q1": dict(status="pending", recipient="c", requester="o", owner="o",
+                                     execution=fleet.run("c"), scope="pr", number=7)}
     col.local_pass()
     fleet.clock.sleep(90)
     with fleet.edit() as d:
@@ -328,6 +329,7 @@ def test_decision_deadline_returns_work_to_requester_once(fleet):
     col = fleet.boot()
     with fleet.edit() as d:
         d["decisions"] = {"q1": dict(owner="o", requester="o", recipient="ru", status="pending",
+                                      execution=fleet.run("ru"), scope="pr", number=7,
                                       deadline=fleet.clock.now()+10)}
     col.local_pass()
     assert [r["code"] for r in open_alerts(fleet, "decision", "ru")] == ["pending"]

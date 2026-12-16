@@ -181,6 +181,18 @@ class Snapshot:
         self.progress.setdefault(seat, []).append(value)
 
 
+def messages(data, inbox_db, seat):
+    """Inbox and control reasons of one live seat: (source, seat, subject, revision, code, class)."""
+    import aos_inbox
+
+    # A seat between executions keeps its pending messages.
+    box = aos_inbox.Inbox(data, inbox_db, seat, binding.active(seat) or {"id": "-"})
+    for row in box.messages(seat):
+        source = "control" if row["op"] == "control" else "inbox"
+        subject = f"{row['scope']}:{row['target']}:{row['slot'] or '-'}" if row["slot"] else f"msg:{row['id']}"
+        yield source, seat["id"], subject, str(row["id"]), source, source if source == "control" else "normal"
+
+
 def local(data, inbox_db, now=None, prs=None) -> Snapshot:
     """Read control, inbox, classification, decision, effect and landing state. No network.
     `prs` holds the last good forge evidence by PR number. It can only withhold a stale review or enqueue."""
@@ -212,19 +224,10 @@ def local(data, inbox_db, now=None, prs=None) -> Snapshot:
 
     # Inbox and controls: opaque message IDs only. Never another seat's text.
     if inbox_db is not None:
-        import aos_inbox
-
         for seat in seats.values():
-            if not live(seat):
-                continue
-            # A seat between executions keeps its pending messages.
-            box = aos_inbox.Inbox(data, inbox_db, seat, binding.active(seat) or {"id": "-"})
-            for row in box.messages(seat):
-                source = "control" if row["op"] == "control" else "inbox"
-                subject = f"{row['scope']}:{row['target']}:{row['slot'] or '-'}" if row["slot"] else f"msg:{row['id']}"
-                snap.add(
-                    source, seat["id"], subject, str(row["id"]), source, source if source == "control" else "normal"
-                )
+            if live(seat):
+                for row in messages(data, inbox_db, seat):
+                    snap.add(*row)
 
     # Reviews: a complete, verified reader set at the current head, even with unchanged PR state.
     for key, plan in data.get("reviews", {}).items():
@@ -253,12 +256,21 @@ def local(data, inbox_db, now=None, prs=None) -> Snapshot:
             snap.add("classification", owner, f"pr:{key}", revision, "classification")
 
     # Decisions: the current transition to the waiting participant.
+    routes = None
     for did, row in data.get("decisions", {}).items():
         status = row.get("status")
         # Expiry changes who can act. Only the decision command can update the ledger.
         if status == "pending" and now is not None and row.get("deadline") is not None and now >= row["deadline"]:
             status = "expired"
+        if status == "pending":
+            if routes is None:
+                import aos_receivers
+
+                routes = aos_receivers.routes(seats)
+            if not decision_current(data, row, routes):
+                status = "stale"  # No reply can arrive. The requester refreshes or escalates now.
         target = {
+            "stale": row.get("requester"),
             "expired": row.get("requester"),
             "pending": row.get("recipient"),
             "answered": row.get("requester"),
@@ -317,6 +329,21 @@ def local(data, inbox_db, now=None, prs=None) -> Snapshot:
         if seat.get("status") == "completed" and seat.get("parent") in seats:
             snap.fact(seat["parent"], "completed", seat["id"])
     return snap
+
+
+def decision_current(data, row, routes) -> bool:
+    """A pending request can still get its reply: the receiver runs the recorded execution on a unique route and
+    the subject is still in the owner's assignment. The same checks as the decision command, which refuses a
+    reply otherwise. A handoff freeze only delays the reply, so it keeps the request current."""
+    seats = data["seats"]
+    work = data.get("assignments", {}).get(row.get("owner")) or {}
+    if row.get("scope") not in ("pr", "issue") or row.get("number") not in work.get(row["scope"] + "s", ()):
+        return False
+    target = seats.get(row.get("recipient"))
+    if not target or not live(target) or routes.get(target["id"]) != "unique":
+        return False
+    run = binding.active(target)
+    return bool(run) and run["id"] == row.get("execution")
 
 
 # --- review and landing evidence -----------------------------------------

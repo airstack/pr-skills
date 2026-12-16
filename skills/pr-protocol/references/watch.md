@@ -57,6 +57,7 @@ The same enable again prints `|unchanged` and keeps the open token.
 3. `WATCH-WAKE|token=<token>`: read each `REASON|` line. It holds IDs and codes only.
    Urgent reasons come first. Check the effect journal and the source before you act. A wake can repeat.
    For `offer-stale` or `offer-expired`, run `aos board landing select`. Only a current offer permits a claim.
+   A `decision` reason with code `stale` means the receiver can no longer reply. Refresh the request or escalate it.
 4. After you reconcile every reason, run `aos watch ack <token>`.
    An ack never acknowledges an inbox message, closes a decision or consumes an offer.
 5. `REFUSED|replaced token` means the batch changed: a pause, a hold, a newer revision or urgent work. Wait again.
