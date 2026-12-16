@@ -69,6 +69,10 @@ def customized(docs, key):
     return bool(text) and (not default.is_file() or text != default.read_text().strip())
 
 
+def needs_cold(depth):
+    return bool(re.search(r"\bcold\b", re.sub(r"\bno cold\b", "", depth)))
+
+
 def inputs(data, assignment, pr, head, *, reviewed=None):
     """Pin complete file evidence to the PR head. Do all forge reads outside the fleet lock."""
     repo = data["repository"]
@@ -88,7 +92,11 @@ def inputs(data, assignment, pr, head, *, reviewed=None):
     priority = next((p for p in priorities if p in labels), "")
     # Fingerprint only the Review depth lines, normalized, so other body edits keep the review inputs.
     lines = re.findall(r"(?im)^Review depth:[ \t]*([^\r\n]*)", view["body"] or "")
-    depth = [" ".join(line.split()).lower() for line in lines]
+    raw = [line.lower() for line in lines]
+    depth = [" ".join(line.split()) for line in raw]
+    # Never turn ambiguous spacing into a cold-read exemption.
+    if needs_cold(" ".join(raw)) != needs_cold(" ".join(depth)):
+        depth = raw
     if command("gh", "pr", "view", str(pr), "-R", repo, "--json", "headRefOid", "--jq", ".headRefOid").strip() != head:
         raise Refused("PR changed during planning")
     return dict(
@@ -125,7 +133,7 @@ def requirements(info, ruling):
     readers = [int(n) for n in re.findall(r"\b(\d+)\s+(?:reads?|readers?|subagents?)\b", depth)]
     reads = max(int(level != "reports"), (ruling or {}).get("reads", 0), *readers)
     cold = max(
-        int(level == "security" or size >= 300 or bool(re.search(r"\bcold\b", re.sub(r"\bno cold\b", "", depth)))),
+        int(level == "security" or size >= 300 or needs_cold(depth)),
         (ruling or {}).get("cold", 0),
     )
     if reads > 64 or cold > 64:

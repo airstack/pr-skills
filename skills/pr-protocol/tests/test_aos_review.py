@@ -399,3 +399,13 @@ def test_new_package_or_head_needs_new_reads(sample):
     x.forge["headRefOid"]=FIX
     assert x.run("owner","status")=="CLASSIFICATION|7|stale\n"
     assert "wrong review head" in x.run("owner","verify","--head",HEAD,rc=1)
+
+
+def test_spacing_cannot_create_a_cold_exemption(sample):
+    x=sample
+    x.forge["body"]="Review depth: standard, no cold"
+    x.plan()
+    x.approve()
+    x.forge["body"]="Review depth: standard, no  cold"
+    assert "review inputs changed" in x.run("owner","verify",rc=1)
+    assert "NEED|class=standard|reads=1|cold=1" in x.plan(rc=1)
