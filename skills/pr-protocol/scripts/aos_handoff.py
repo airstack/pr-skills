@@ -107,15 +107,6 @@ def frozen(data, owner):
     return bool(data.get("assignments", {}).get(owner, {}).get("frozen")) or covering(data, owner) is not None
 
 
-def check_mail(data, actor, execution):
-    """A frozen actor neither publishes nor removes messages and controls. Only the bound successor reconciles."""
-    r = data.get("handoffs") and covering(data, actor["id"])
-    if r and not (
-        r["seat"] == actor["id"] and r["phase"] in ("bound", "reconciled") and r.get("successor") == execution
-    ):
-        raise Refused(refusal(r))
-
-
 def check_idle(data, sid):
     """Ordinary continue, retire, end, abandon, recover and release refuse while a handoff is open."""
     if data.get("handoffs") and (r := overlapping(data, sid)):

@@ -309,8 +309,7 @@ def message(actor,*args,rc=0,script="aos-message.py"):
     return run(script,*map(str,args),rc=rc,**as_seat(actor))
 
 
-@pytest.mark.parametrize("root",[False,True])
-@pytest.mark.parametrize("change",["hold","keyed","swap","review","pause"])
+@pytest.mark.parametrize("root,change",[(False,k) for k in ("hold","keyed","swap","review","pause")]+[(True,"review")])
 def test_late_obligations_block_completion_until_reattested(tree,root,change):
     d,c,o=tree["director"],tree["coord"],tree["owner"]
     sid=d if root else c
@@ -330,17 +329,16 @@ def test_late_obligations_block_completion_until_reattested(tree,root,change):
     new=execution(sid)
     me=as_seat(sid)
     handoff("attest","--seat",sid,"--reconciled",**me)
-    issuer=sid if root else d  # a root successor issues its own late orders
     if change=="hold":
-        message(issuer,"hold","--pr",5,"--action","commit","wait",script="aos-fleet.py")
+        message(d,"hold","--pr",5,"--action","commit","wait",script="aos-fleet.py")
     elif change=="pause":
-        message(issuer,"pause","--fleet","stop",script="aos-fleet.py")
+        message(d,"pause","--fleet","stop",script="aos-fleet.py")
     elif change=="keyed":
-        message(issuer if root else d,"send","--seat",o,"--key","brief","--replace",keyed,"v2")
+        message(d,"send","--seat",o,"--key","brief","--replace",keyed,"v2")
     elif change=="swap":
         # Same pending count for the owner, different obligation.
-        message(d if not root else issuer,"cancel",event)
-        message(d if not root else issuer,"send","--seat",o,"second")
+        message(d,"cancel",event)
+        message(d,"send","--seat",o,"second")
     else:
         with state.transaction() as data:
             data.setdefault("reviews",{})["5"]=dict(pr=5,head="abc",results={})
@@ -484,3 +482,55 @@ def test_lost_replacement_never_reopens_assignment(tree,attested):
     handoff("complete",*target,"--successor",failed,rc=1,**boss)
     handoff("complete",*target,"--successor",final,**boss)
     run("aos-fleet.py","check","--action","push","--pr","5",**as_seat(owner))
+
+
+def test_two_successors_race_one_claim(tree):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    owner=tree["owner"]
+    old=execution(owner)
+    boss=as_seat(tree["coord"])
+    target=("--seat",owner,"--execution",old)
+    handoff("begin",*target,"--reason","runtime",**boss)
+    claim=handoff("disable",*target,"--receiver-disabled","--evidence","verified",**boss).split("CLAIM|")[1].strip()
+    gate=Barrier(2)
+    def attempt(session):
+        gate.wait(timeout=10)
+        return subprocess.run([sys.executable,str(S/"aos_handoff.py"),"bind",*target,"--routing-verified","--claim",claim],
+                              env={**os.environ,"CODEX_SESSION_ID":session},timeout=20,capture_output=True,text=True)
+    sessions=["replacement-A","replacement-B"]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results=list(pool.map(attempt,sessions))
+    assert sorted(p.returncode for p in results)==[0,1]
+    assert all(claim not in p.stdout+p.stderr for p in results)
+    winner=next(session for session,p in zip(sessions,results) if p.returncode==0)
+    assert binding.active(seat(owner))["session"]==winner
+    assert len(seat(owner)["executions"])==2
+    handoff("attest","--seat",owner,"--reconciled",**as_seat(owner))
+    handoff("complete","--seat",owner,"--successor",execution(owner),**boss)
+
+
+def test_root_successor_cannot_remove_hold_or_dispatch_until_complete(tree):
+    d,c,o=tree["director"],tree["coord"],tree["owner"]
+    old=execution(d)
+    hold=message(d,"hold","--pr",5,"--action","push","wait",script="aos-fleet.py").splitlines()[0].split("|")[1]
+    event=json.loads(message(c,"send","--seat",d,"late report","--json"))["id"]
+    args=("--operator","--seat",d,"--execution",old)
+    handoff("begin",*args,"--reason","runtime",**operator())
+    children=[f"--survivor={s}={execution(s)}" for s in (c,o)]
+    out=handoff("disable",*args,"--receiver-disabled","--evidence","verified",*children,**operator())
+    claim=out.split("CLAIM|")[1].strip()
+    handoff("bind","--seat",d,"--execution",old,"--claim",claim,"--routing-verified",CODEX_SESSION_ID="fresh-director")
+    release=("aos-fleet.py","release","--pr","5","--action","push","--id",hold)
+    for phase in ("bound","reconciled"):
+        if phase=="reconciled":
+            handoff("attest","--seat",d,"--reconciled",**as_seat(d))
+        assert "handoff|" in run(*release,rc=1,**as_seat(d))
+        assert "handoff|" in message(d,"send","--seat",c,"dispatch",rc=1)
+    assert "late report" in message(d,"inbox")
+    message(d,"ack",event)
+    complete=("complete","--operator","--seat",d,"--successor",execution(d))
+    assert "attests again" in handoff(*complete,rc=1,**operator())
+    handoff("attest","--seat",d,"--reconciled",**as_seat(d))
+    handoff(*complete,**operator())
+    assert "RELEASED" in run(*release,**as_seat(d))

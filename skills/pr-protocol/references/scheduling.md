@@ -109,8 +109,10 @@ To replace one live seat without a drain, follow [Single-seat handoff](#single-s
 
 Use this to change the runtime, harness, model or effort of one live seat. The seat keeps its ID,
 logical parent, lane, scope and authority. Changing the logical parent needs a drained cutover.
-The seat's supervisor runs each step. For a root, or when the supervisor is unavailable, only
-the primary operator runs it from the primary checkout with `--operator` and no seat exports.
+The supervisor runs steps 1–4 and 7. For a root or an unavailable supervisor,
+the primary operator runs those steps in the primary checkout with `--operator` and no seat exports.
+The successor runs steps 5 and 6. It can read and acknowledge mail while frozen.
+It cannot send orders or lift controls until step 7 succeeds.
 
 1. Run `aos handoff begin --seat ID --execution EXEC --reason REASON`. This freezes the seat
    and its whole subtree. Dispatch, writes, landing claims and direct root actions on that work refuse.
@@ -122,9 +124,10 @@ the primary operator runs it from the primary checkout with `--operator` and no 
    Leave an uncertain effect pending. A live merger must stop or be confirmed through `aos board landing`.
    The inventory also lists pending writes by other seats on the frozen PRs, marked `reconcile=issuer`.
    Only their issuer reconciles them.
-3. Revalidate the successor before you stop anything. Run `aos models pick ROLE` for the seat's role.
-   Then run `aos scheduler placement ROLE` with only verified capability flags for the destination.
-   Without a usable `PICK|` line and route, keep the freeze and use [Models](models.md) for the gap.
+3. Verify the model, effort and route before shutdown. The supervisor runs `aos models pick ROLE`
+   with the role key and `aos scheduler placement SKILL` with the assigned skill name.
+   Supply only verified capability flags. An operator without a seat checks the [model policy](models.md)
+   and destination capabilities directly. A director requires T3. If any check fails, keep the freeze.
 4. Stop the old receiver, its monitors, schedules and queued wakes. Get exact shutdown proof
    or operator confirmation. Age or thread settlement is no proof. Then run
    `aos handoff disable --seat ID --execution EXEC --receiver-disabled --evidence REF`

@@ -144,7 +144,7 @@ class Inbox:
         return mid
 
     def publish(self, pair, key, body, prior=None, notify=False, control=False, reply=None):
-        aos_handoff.check_mail(self.data, self.actor, self.run)
+        aos_handoff.check(self.data, self.actor)
         kind, target = pair
         if kind == "seat":
             expect(target in self.seats and live(self.seats[target]), "unknown or completed recipient")
@@ -202,7 +202,7 @@ class Inbox:
         return dict(seat=seat["id"], execution=(active(seat) or {}).get("id"))
 
     def remove(self, mid, verb, pair=None, key=None, confirmed=False):
-        aos_handoff.check_mail(self.data, self.actor, self.run)
+        aos_handoff.check(self.data, self.actor)
         row = self.find(mid, True)
         self.authorize_change(row)
         if verb in ("resumed", "released"):
