@@ -16,7 +16,7 @@ docs=()
 while [ "$#" -gt 0 ] && [ "$1" != -- ]; do docs+=("$1"); shift; done
 [ "$#" -ge 2 ] || { echo "usage: test-skills.sh [docs ...] -- <pytest command>" >&2; exit 2; }
 shift
-git ls-files -z -- '.agents/skills/pr-*' .aos-pr-skills/config/pr-skills.{lock,env} .aos-pr-skills/config/config.json .aos-pr-skills/policy ${docs[@]+"${docs[@]}"} |
+git ls-files -z -- '.agents/skills/pr-*' .aos-pr-skills/aos .aos-pr-skills/config/pr-skills.{lock,env} .aos-pr-skills/config/config.json .aos-pr-skills/policy ${docs[@]+"${docs[@]}"} |
   tar -cf - --null -T - | tar -xf - -C "$tmp/repo"
 unset AOS_DIR AOS_SKILLS_LOCK AOS_BOARD_HOME AOS_EXECUTION AOS_AGENT AOS_SKILL
 unset T3CODE_HOME CODEX_THREAD_ID CODEX_SESSION_ID T3CODE_THREAD_ID CLAUDE_CODE_SESSION_ID CLAUDECODE

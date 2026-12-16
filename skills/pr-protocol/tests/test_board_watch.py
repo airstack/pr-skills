@@ -1,7 +1,6 @@
 """`board.py watch`: the director's model-free clock."""
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import shutil
@@ -237,7 +236,7 @@ def test_one_watch_at_a_time(world):
     (world.home / "board").mkdir(parents=True, exist_ok=True)
     (world.home / "board" / "watch.json").write_text(json.dumps({"pid": 999999, "session": "S-0"}))
     with open(world.home / "board" / "watch.lock", "a+") as f:
-        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert board_watch.aos_seatrec.acquire(f.fileno())
         busy = watch(world, "--max-polls", "1", env={"AOS_PR_SWEEP_SH": sweep_script(world, "")})
         assert busy.returncode == 4
         assert lines(busy, "WATCH-BUSY")[0].startswith("WATCH-BUSY|pid=999999|session=S-0")
@@ -298,7 +297,7 @@ def test_takeover_stops_the_running_watch(world):
     second = watch(world, "--takeover", "--max-polls", "1", env={"AOS_PR_SWEEP_SH": script,
                                                                    "CLAUDE_CODE_SESSION_ID": "S-new"})
     out, _ = first.communicate(timeout=20)
-    assert first.returncode == 6 and "WATCH-STOPPED|signal=15" in out
+    assert first.returncode == 6 and "WATCH-STOPPED|takeover" in out
     assert second.returncode == 0 and lines(second, "WATCH-HEARTBEAT")
 
 
@@ -538,3 +537,23 @@ def test_a_failed_sync_shows_in_status_but_never_counts(world):
     _go(world)
     out, _ = proc.communicate(timeout=20)
     assert proc.returncode == 0 and "WATCH-HEARTBEAT" in out, out
+
+
+def test_stale_takeover_cannot_stop_new_instance(world,monkeypatch):
+    monkeypatch.setattr(board_watch,"home",lambda **kwargs: world.home)
+    monkeypatch.setattr(board_watch.time,"monotonic",lambda: 10)
+    request=world.home/"board"/"watch.stop"
+    request.parent.mkdir(parents=True,exist_ok=True)
+    request.write_text("old 12")
+    assert board_watch._requested("old")
+    assert not board_watch._requested("new")
+    request.write_text("old 10")
+    assert not board_watch._requested("old")
+
+
+def test_takeover_never_signals_unverified_holder(monkeypatch):
+    monkeypatch.setattr(board_watch,"_try_lock",lambda: None)
+    monkeypatch.setattr(board_watch,"_holder",lambda: {"pid":999999})
+    monkeypatch.setattr(board_watch.time,"sleep",lambda _: None)
+    monkeypatch.setattr(board_watch.os,"kill",lambda *_:pytest.fail("unverified signal"))
+    assert board_watch._take(True) is None

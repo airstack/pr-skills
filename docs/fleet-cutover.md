@@ -131,7 +131,7 @@ fresh restart. A rollback does not undo remote writes.
 
 ## Offline rehearsal
 
-In a trusted pr-skills checkout with v0.7.2 present, run
+In a trusted pr-skills checkout at v0.8.0 with v0.7.2 present, run
 `python3 scripts/rehearse-fleet.py`. The script reads the committed HEAD and
 predecessor, creates a candidate tag only inside a temporary upstream and runs
 the actual installers against a disposable primary and two linked worktrees.

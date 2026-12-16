@@ -145,7 +145,11 @@ def test_a_report_goes_on_one_channel_and_a_wake_message_is_one_line():
     reports = reports.split(" ## ", 1)[0]
     assert "as one line: `lane-report <comment id>: <the urgent point>`" in reports
     assert "Never repeat the report's text in a message." in reports
-    assert "`aos-tag.sh` prints the comment id." in reports
+    assert "`aos tag` prints the comment id." in reports
+    assert "public issue and latest pass number" in reports and "followups: none" in reports
+    wake = flat(SKILLS / "pr-director" / "references" / "wake.md")
+    assert "as a `directive` before you wake the lane" in wake
+    assert "set the control first" in wake and "board and comment ID" in wake
     messages = flat(SKILLS / "pr-director" / "SKILL.md").split("**Messages**", 1)[1].split(" ## ", 1)[0]
     assert "Ask seats for reports on the board, not by message. A standing report order goes on the board too" in (
         messages

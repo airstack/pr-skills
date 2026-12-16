@@ -126,3 +126,4 @@ def test_required_reads_count_whole_reads_and_the_read_command(tmp_path):
 
 def test_a_read_run_with_a_quoted_path_is_seen():
     assert dr.READ_RUN.search('"/r/.agents/skills/pr-protocol/scripts/aos-read-protocol.py" pr-merger').group(1) == "pr-merger"
+    assert dr.READ_RUN.search('"/a b/.aos-pr-skills/aos" protocol pr-owner').group(1) == "pr-owner"

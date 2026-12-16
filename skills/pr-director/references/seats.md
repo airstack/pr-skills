@@ -7,18 +7,18 @@ seats · Designs · Security review.
 
 On a clean setup check, skip setup. Keep notes advisory. On a setup stop, block affected dispatch.
 For a complex warning, delegate one read-only diagnosis. Request affected roles, checks, gaps and the owner decision only.
-Without a reader, use `aos-setup.py check` and `aos-models.py explain <role>` for affected roles only.
+Without a reader, use `aos setup check` and `aos models explain <role>` for affected roles only.
 Keep catalogs and setup pages out of handoffs. Only the owner runs `pr-setup` or `pr-setup-machine`
 in a separate session, including discovery, approvals, tests and changes. Recheck before dispatch.
 
-Directors have no lane. For normal picks use `aos-models.py pick ruler` or `aos-models.py pick merger`
+Directors have no lane. For normal picks use `aos models pick ruler` or `aos models pick merger`
 without scope flags. Only with an owner-approved fleet override add `--use`, `--why`, `--source owner`,
 `--for sitting --scope fleet`
 ([Deviations](../../pr-protocol/references/models.md#deviations)).
 
 ## The state file
 
-`director.md`, in the directory `aos-workspace.sh fleet` prints. Rewrite the State block on every wake; only
+`director.md`, in the directory `aos workspace fleet` prints. Rewrite the State block on every wake; only
 append to the Log.
 
 ```md
@@ -39,6 +39,7 @@ readers: <the profiles: readers.md, "The profiles">
 kept: <profile> <agentId> <ISO time of last use> <uses>; ...
 designers: #<issue> <seat id> <thread id> <ISO time> <drafting|council|folding>; ...
 security: #<issue> <task id> <thread id> <ISO time>; ...
+merger: <generation> <seat id> <task id> <child thread id> (clear after confirmed shutdown)
 launched: <title> <thread id> <ISO time> [regen] [done]; ...
 woken: <lane or #pr> <ISO time>; ...
 direct: #<pr> <thread id> <ISO time>; ...
@@ -52,12 +53,11 @@ At rotation, move the Log to `director-<old board>.md` and keep the State block.
 
 ## The watch
 
-`board.py watch` exits when something you act on changes, and beats the board for you. Its lines:
+`aos board watch` exits when something you act on changes, and beats the board for you. Its lines:
 `board_watch.py` header. Arm it with `OP|background`, at a 55-minute timeout (3300000 ms):
 
 ```sh
-S=.agents/skills/pr-protocol/scripts
-AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL=pr-director $S/board.py watch --max-m 45
+AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL=pr-director .aos-pr-skills/aos board watch --max-m 45
 ```
 
 - Never wait on it in the foreground: the watch is your clock. To keep your thread working on it, or to check it
@@ -65,20 +65,21 @@ AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL=pr-director $S/board.py
 - One watch at a time: a second exits `WATCH-BUSY`. At Resume, arm with `--takeover`.
 - Stop the background task (`OP|background`). A paused director cannot take over the watch.
 - It never acks.
+- A shadow collector never replaces this watch or the switch ([Unified watch](../../pr-protocol/references/watch.md#run-the-collector)).
 
 ## Resume lanes
 
-Run `aos-fleet.py paused --sources` as the bound director. Stop on error.
+Run `aos fleet paused --sources` as the bound director. Stop on error.
 Only on a current explicit owner resume, verify routing and handle both fields:
 
-- `legacy=yes`: change only the State flag in `director.md` to `paused: no`.
-- `fleet=ID`: run `aos-fleet.py resume --fleet --id ID --owner-confirmed`.
+- If the State block in `director.md` says `paused: yes`, change only that flag to `paused: no`.
+- `fleet=ID`: run `aos fleet resume --fleet --id ID --owner-confirmed`.
   For `fleet=-`, skip this command. Never create a pause to get an ID.
 
 On refusal or a new pause, stop and reconcile. Never reuse approval for a replacement.
-Recheck with `aos-fleet.py check` before dispatch or arming monitors. Preserve narrower stops.
-Run `aos_seats.py inventory` before broad wakes. Follow [Reconcile receivers](../../pr-protocol/references/inbox.md#reconcile-receivers). Verify each continuing receiver and its original seat. Leave stood-down lanes parked.
-When you stand a lane down, record it with `aos-fleet.py pause --lane LANE "Stood down"`, so inventory shows
+Recheck with `aos fleet check` before dispatch or arming monitors. Preserve narrower stops.
+Run `aos seats inventory` before broad wakes. Follow [Reconcile receivers](../../pr-protocol/references/inbox.md#reconcile-receivers). Verify each continuing receiver and its original seat. Leave stood-down lanes parked.
+When you stand a lane down, record it with `aos fleet pause --lane LANE "Stood down"`, so inventory shows
 `paused=ID`. Keep an existing lane pause on resume. A second pause on the same lane is refused.
 Message each continuing coordinator and direct owner to resume and reconcile. Rearm only required monitors. Re-brief a stopped lane on the
 same assignment. Check for acknowledgment. Stop on duplicate or ambiguous delivery.
@@ -91,11 +92,11 @@ One scheduled task checks that the watch still runs (`OP|schedule`):
 2. A `Director switch` task bound to this thread exists: write its id as `switch:`. One bound to another
    thread: disable it.
 3. None: create one every 50 minutes (3000000 ms), bound to this thread, not a fresh session, title
-   `Director switch`, with this prompt. Replace `<pr-protocol scripts>` with the absolute scripts path.
+   `Director switch`, with this prompt. Replace `<aos>` with the quoted absolute path to `.aos-pr-skills/aos`.
    Run from the primary checkout. The prompt loads no skill unless the watch is dead:
 
    ```text
-   Director dead-man's switch. Do not load a skill first. Run: `python3 <pr-protocol scripts>/aos-fleet.py paused && python3 <pr-protocol scripts>/board.py watch --status; date -u +%FT%TZ`. If PAUSED|yes, stop. Without PAUSED|no, report the fault and stop. If the status is WATCH-RUNNING (any session) with no last_error= field, or with a last_error= time 10 minutes or more before the date line, reply in one line and stop. A WATCH-RUNNING line with a last_error= time less than 10 minutes old is a fault: load the pr-director skill and follow references/wake.md, the dead-man's switch row. A last_sync_error= field is no fault. Only if the status is WATCH-NONE and the fleet is not paused: load the pr-director skill and follow references/wake.md, the dead-man's switch row. Any other output: load the pr-director skill and follow wake.md.
+   Director dead-man's switch. Do not load a skill first. Run: `<aos> fleet paused && <aos> board watch --status; date -u +%FT%TZ`. If PAUSED|yes, stop. Without PAUSED|no, report the fault and stop. If the status is WATCH-RUNNING (any session) with no last_error= field, or with a last_error= time 10 minutes or more before the date line, reply in one line and stop. A WATCH-RUNNING line with a last_error= time less than 10 minutes old is a fault: load the pr-director skill and follow references/wake.md, the dead-man's switch row. A last_sync_error= field is no fault. Only if the status is WATCH-NONE and the fleet is not paused: load the pr-director skill and follow references/wake.md, the dead-man's switch row. Any other output: load the pr-director skill and follow wake.md.
    ```
 
    Write the returned id as `switch:`.
@@ -109,7 +110,7 @@ no messages, and a `/compact` it sends runs in the first one. First wait for eac
 subagent to answer, and act on its answer ([Context](../SKILL.md#context)).
 
 1. Write the state file and the Log, with `wakes: 0`.
-2. Run `aos-prune.py` and put its `PRUNE|summary` line in the Log. Exit 2: put the
+2. Run `aos prune` and put its `PRUNE|summary` line in the Log. Exit 2: put the
    `PRUNE-ERROR` line there and go on.
 3. Write your session report (pr-session-report, with [session report](session-report.md)). It covers the time since
    the last rotation.
@@ -118,27 +119,27 @@ subagent to answer, and act on its answer ([Context](../SKILL.md#context)).
 ## Launch templates
 
 Use [Launch](../../pr-protocol/references/scheduling.md#launch). For a lane use
-`aos-models.py pick coordinator`. For a direct owner follow "Allocate work".
-For a merger use only the seat returned by a successful claim in "Landing supervisor".
+`aos models pick coordinator`. For a direct owner follow "Allocate work".
+Delegate the merger only after a successful claim. Follow [Landing supervisor](../../pr-protocol/references/scheduling.md#landing-supervisor).
 Record each independent thread and request ID privately.
 
-For supported roles take the title from `board.py title` (`TITLE|mode=<m>|<title>`: everything after the second `|`). With
+For supported roles take the title from `aos board title` (`TITLE|mode=<m>|<title>`: everything after the second `|`). With
 `mode=generate`, add `regen` to the entry; once that seat has answered, regenerate its title (`OP|start-seat`,
 "Titles"), then drop `regen`.
 
 Every seat brief opens with `Use the <role> skill.`, a one-off run or probe seat too ([Seat briefs](../../pr-protocol/SKILL.md#seat-briefs)).
 
-For new assignments other than the already assigned merger run `aos_seats.py assign` first ([Identity](../../pr-protocol/SKILL.md#script-lines)). Add the returned seat ID to
+For new assignments other than the already assigned merger run `aos seats assign` first ([Identity](../../pr-protocol/SKILL.md#script-lines)). Add the returned seat ID to
 every brief. For a drained role cutover use fresh seats only after the operator verifies
 all old receivers disabled. Reauthorize work from the handoff. A routine restart of an
 existing assignment uses verified continuation ([Restart](../../pr-protocol/references/install.md#set-up-the-seat-hook-optional)).
 Check the picked model and effort against the assignment before launch.
 
-- **Coordinator**, title from `board.py title coordinator --lane <x>`:
+- **Coordinator**, title from `aos board title coordinator --lane <x>`:
 
   > ```text
   > Use the pr-coordinator skill.
-  > Run aos-read-protocol.py pr-coordinator --launched-by pr-director --seat <id>.
+  > Run .aos-pr-skills/aos protocol pr-coordinator --launched-by pr-director --seat <id>.
   > Lane <x>, board #<b>. Model <model>, effort <effort>. Budget <limits>.
   > Priority, holds, active assignments and ordering constraints <references>.
   > Delegate PR ownership within this budget.
@@ -158,7 +159,7 @@ Check the picked model and effort against the assignment before launch.
 
 ## Dead seats
 
-Dead = its thread is settled, failed or cancelled (`OP|message-seat`, "Read a seat"). Clear it: `aos-tag.sh <board> stand-down --lane <x> --body-file <f>` under your own
+Dead = its thread is settled, failed or cancelled (`OP|message-seat`, "Read a seat"). Clear it: `aos tag <board> stand-down --lane <x> --body-file <f>` under your own
 signature, naming the public seat ID. Keep the thread ID private. This does not retire its seat row ([Retire receivers](../../pr-protocol/references/inbox.md#retire-receivers)).
 
 ## Designs
@@ -166,7 +167,7 @@ signature, naming the public seat ID. Keep the thread ID private. This does not 
 A designer runs in its own top-level thread. Keep its route and issue under
 `designers:`. Count it once. Its council reads belong to the designer.
 
-1. Use `aos-models.py pick designer`, `board.py title designer --issue <n>` and
+1. Use `aos models pick designer`, `aos board title designer --issue <n>` and
    Launch. Give the assigned seat, issue, optional board, scope and private reply
    route. Tell it to run the council, fold the votes and return the decision once.
 2. **Review the record.** On `design-done`, give the record to a `check` reader, or read it yourself when
@@ -193,8 +194,8 @@ A security review issue (the owner asks for one, or it is due) gets one security
 seat for one investigation. Keep its outcome and unresolved decisions in the state file.
 
 1. **Launch** a child seat (`OP|start-seat`): role review, in a worktree of its own, on the route
-   `aos-models.py pick security-lead` prints (the seat on its `PICK|` line; `NOTE|` and
-   `GAP|` as the runbook says), title from `board.py title security --issue <n>` (everything after the second `|`).
+   `aos models pick security-lead` prints (the seat on its `PICK|` line; `NOTE|` and
+   `GAP|` as the runbook says), title from `aos board title security --issue <n>` (everything after the second `|`).
    Brief: [The lead](../../pr-security-review/references/reviewer-briefs.md#the-lead). Record its task id and thread id
    under `security:`.
 2. **Gaps.** The lead sends a `GAP|` line as `needs-owner`: ask the owner when the owner is here

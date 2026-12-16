@@ -7,26 +7,26 @@ description: >
 
 # Work on one item
 
-Scripts live in `../pr-protocol/scripts/`. Follow [Scheduling](../pr-protocol/references/scheduling.md).
+From the checkout root, `aos` means `.aos-pr-skills/aos`. Follow [Scheduling](../pr-protocol/references/scheduling.md).
 Supervise one assignment without a lane coordinator. Keep the chat available.
 
 ## Entry
 
 1. For an authorized new fix without a number, file the issue per {{AOS_DOC_ISSUE_TRACKER}}.
-   For a new request run `aos_scheduler.py admit item` with the issue or PR and all known links.
-   For an explicit merge request, use `aos_scheduler.py admit merge --pr N`
+   For a new request run `aos scheduler admit item` with the issue or PR and all known links.
+   For an explicit merge request, use `aos scheduler admit merge --pr N`
    with its links first. Follow "Admit a request". On standalone `merge`, finish there.
    A live fleet can accept a referral. A covered PR goes back to its supervisor.
    Never ask for a second merge confirmation when the request and authority are clear.
 2. For `start`, use the user's requested boundary. Build only stops at the ready PR.
    Review only grants no edits or merge. Build then land includes independent review
    and landing. Ask once if the boundary is unclear.
-3. **First seat action:** run `aos-read-protocol.py pr-work-on-issue`
+3. **First seat action:** run `aos protocol pr-work-on-issue`
    with `--new --model <model> --effort <effort>` and `--issue N` or `--pr N` for a
    deliberate new root. For a stack add `--stack-pr N` per upper PR. For a continuing assignment use `--seat <id>` from the brief.
    Read the required pages and runbook. Follow `PAGE|…|next=`. Stop on refusal.
 4. Export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-work-on-issue` from BINDING.
-   On wake verify `aos_seats.py whoami --seat <id>`, read `aos-message.py inbox`,
+   On wake verify `aos seats whoami --seat <id>`, read `aos message inbox`,
    reconcile controls and follow "Resume supervision". At a safe point use `OP|compact` after writing the handoff. After compaction use `--recover`.
    Never assume a role's identity to do its work.
 

@@ -63,7 +63,11 @@ def reconcile(data, seat, run, key, outcome, receipt):
     r = data.get("effects", {}).get(key)
     if not r or not receipt or outcome not in ("absent", "done"):
         raise state.Refused("unknown intent or missing evidence")
-    if seat["id"] != r["seat"] and seat["id"] != data["seats"][r["seat"]].get("parent"):
+    import aos_handoff
+
+    handoff = aos_handoff.covering(data, r["seat"]) or {}
+    successor = handoff.get("seat") == seat["id"] and handoff.get("successor") == run["id"]
+    if seat["id"] != r["seat"] and seat["id"] != data["seats"][r["seat"]].get("parent") and not successor:
         raise state.Refused("outside assignment")
     if r["state"] != "pending":
         if r["state"] == outcome and r["receipt"] == digest(receipt):

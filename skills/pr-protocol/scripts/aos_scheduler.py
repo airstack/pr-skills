@@ -8,6 +8,7 @@ import sys
 import time
 
 import aos_binding as binding
+import aos_handoff
 import aos_mail_store as mail
 import aos_runtime
 import aos_state as state
@@ -151,7 +152,7 @@ def permission(data, actor, skill, request, scope):
             raise Refused("claim the landing offer")
     if role == "pr-owner":
         a = data["assignments"].get(sid)
-        if not a or a.get("frozen"):
+        if not a or aos_handoff.frozen(data, sid):
             raise Refused("owner needs reconciliation")
         if skill in ("pr-implementer", "pr-reviewer"):
             if scope.get("pr") not in a["prs"] or not set(
@@ -176,9 +177,12 @@ def release(data, sid):
     assignments = data.get("assignments", {})
     if sid not in roots and sid not in assignments and data["seats"][sid]["skill"] != "pr-coordinator":
         return
+    aos_handoff.check_idle(data, sid)
     tree = descendants(data["seats"], sid)
-    if any(data["seats"][c].get("status") in ("active", "assigned") for c in tree - {sid}):
-        raise Refused("stop dependent receivers first")
+    for child in sorted(tree - {sid}):
+        row = data["seats"][child]
+        if row.get("status") in ("active", "assigned"):
+            raise Refused("stop dependent receivers first. " + binding.cleanup_hint(row))
     landing = data.get("landing", {})
     if any(row["owner"] in tree for row in landing.get("queue", [])) or (landing.get("lease") or {}).get("root") == sid:
         raise Refused("landing outstanding")
@@ -199,7 +203,7 @@ def placement(role, child, t3, harness, nested, parallel, direct):
     if role == "pr-director":
         if not t3:
             raise Refused("director needs T3")
-        if child in ("pr-coordinator", "pr-owner", "pr-merger", "pr-designer"):
+        if child in ("pr-coordinator", "pr-owner", "pr-designer"):
             return "thread", "direct", "parallel" if parallel else "serial"
     if role == "pr-owner" and not (t3 and nested):
         return "parent", "relay", "serial"
@@ -293,6 +297,7 @@ def main():
             seat = data["seats"].get(a.owner)
             if not seat or seat["parent"] != supervisor["id"] or (binding.active(seat) or {}).get("id") != a.execution:
                 raise Refused("stale or foreign assignment")
+            aos_handoff.check_idle(data, a.owner)
             data["assignments"][a.owner].pop("frozen", None)
         print("RECOVERED|" + a.owner)
     elif a.cmd == "refer":

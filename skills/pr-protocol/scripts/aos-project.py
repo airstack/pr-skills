@@ -42,7 +42,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import fcntl
 import json
 import os
 import re
@@ -52,6 +51,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import aos_seatrec  # noqa: E402
 from board_core import (  # noqa: E402 — after the path insert: -I and -P drop the script directory
     LABEL,
     PRIORITIES,
@@ -833,16 +833,12 @@ def sync_fields(board: dict) -> dict[str, dict]:
 
 @contextlib.contextmanager
 def sync_lock():
-    with open(home() / "board" / "project-sync.lock", "w") as f:
+    with open(home() / "board" / "project-sync.lock", "a+b") as f:
         try:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            acquired = aos_seatrec.acquire(f.fileno())
         except OSError:
-            yield False
-            return
-        try:
-            yield True
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
+            acquired = False
+        yield acquired
 
 
 def cmd_sync(_args) -> int:

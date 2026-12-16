@@ -10,11 +10,11 @@ description: >
 Manage one assignment to its requested boundary. The implementer writes code.
 Independent reviewers read the diff. Only the root grants landing.
 
-Scripts live in `../pr-protocol/scripts/`.
+From the checkout root, `aos` means `.aos-pr-skills/aos`.
 
-**First action:** run `aos-read-protocol.py pr-owner` with `--seat <id>` from the brief.
+**First action:** run `aos protocol pr-owner` with `--seat <id>` from the brief.
 Never open a root.
-On wake, verify the binding with `aos_seats.py whoami --seat <id>` before acting or rearming.
+On wake, verify the binding with `aos seats whoami --seat <id>` before acting or rearming.
 On refusal, alert the owner and stop.
 Read required pages and runbook. Run each `PAGE|…|next=` command.
 Skip only material read since compaction.
@@ -28,7 +28,7 @@ For repeated tasks, use the runbook's TOOLS list.
 ## Setup
 
 1. From BINDING export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-owner` for writes.
-2. Start and resume with `aos_scheduler.py next` (add `--pr N` for one bound PR).
+2. Start and resume with `aos scheduler next` (add `--pr N` for one bound PR).
    Reconcile the inbox, controls, pending effects and current head. Follow the returned
    action only within the assignment. WAIT grants no work. On refusal or broken state
    stop and escalate. Recheck at the write boundary.
@@ -42,7 +42,7 @@ For repeated tasks, use the runbook's TOOLS list.
 
 ## Stage 1: Read once → prescope → claim
 
-1. Read the PR thread once.
+1. Read the PR thread once. Check the body against {{AOS_DOC_PR_MERGE}}, "Merge economy".
 2. Class and tier it from the file list (`gh api --paginate .../pulls/<n>/files`; `--json files` caps at 100):
    {{AOS_DOC_PR_REVIEW}}, "Review classes" and "Review depth". Each brief names the class and the read.
    - The PR body's `Review depth:` line ([The PR plan](../pr-protocol/SKILL.md#the-pr-plan)) sets the rounds, the reads and
@@ -59,9 +59,11 @@ For repeated tasks, use the runbook's TOOLS list.
      reads the whole diff.
    - **Stack**: you own it from its top PR. Claim each; package each on its own base for the same readers; post on
      the PR holding the defect. Once the top is clean, sign off each at its own head, bottom first.
-3. Read the `CLAIM:` row of `aos-status.sh <pr>`. A live competing claim stops dispatch.
+3. Read the `CLAIM:` row of `aos status <pr>`. A live competing claim stops dispatch.
    Reconcile with your supervisor first.
 4. Post `action=review-claim`. Its body IS the prescope: tier, reasoning, planned rounds, cold read planned or not.
+5. If authorized, add missing required body items before the first round.
+   Otherwise, report missing items to the author without editing the PR.
 
 ## Stage 2: Rounds
 
@@ -69,9 +71,9 @@ Per round:
 
 1. Post `action=round-start head=<the head this round reads>` with the round number (without it, the sweep times
    your claim out mid-read: [Rounds](../pr-protocol/references/tags.md#rounds)). Generate
-   `pr-brief.sh <pr>` and the package: round 1 `review-package.sh <pr>`;
-   later rounds `review-package.sh --since <the head your last verdict cited> <pr>`.
-   Run `aos_review.py plan --pr N --head SHA --package FILE`. On missing slots
+   `aos pr brief <pr>` and the package: round 1 `aos pr review-package <pr>`;
+   later rounds `aos pr review-package --since <the head your last verdict cited> <pr>`.
+   Run `aos review plan --pr N --head SHA --package FILE`. On missing slots
    (`REFUSED|NEED|`) assign distinct pr-reviewer seats for the required roster,
    including every policy pick. Repeat plan with `--reader ID` for each regular read
    and `--cold ID` for each fresh cold read plus `--cold-package FILE` for the full PR.
@@ -80,8 +82,8 @@ Per round:
    brief. A changed head, scope, policy or package requires a new plan.
 2. Round 1 starts the pr-reviewer read (`OP|start-read`) with the Dispatch block of
    [Review subagent prompt](review-subagent-prompt.md), verbatim, placeholders filled. Its model and harness: run
-   `aos-models.py pick review-reader --pr <pr>` (a security read:
-   `aos-models.py pick security-reader --pr <pr>`). Start one read per `PICK|` line,
+   `aos models pick review-reader --pr <pr>` (a security read:
+   `aos models pick security-reader --pr <pr>`). Start one read per `PICK|` line,
    with its fields: `pick` gives the default ([The one rule](../pr-protocol/references/models.md#the-one-rule)). Wait for every read (Setup step 2). Exception: a diff over about 800 source lines gets one reader per area,
    all in the same turn ({{AOS_DOC_PR_REVIEW}}, "Review speed").
 3. **A later round resumes each round-1 reader when your runtime can** (Resume block), else starts a fresh one
@@ -99,7 +101,7 @@ Per round:
    - Other fresh reads need a trigger named in the dispatch: a verdict that may have turned on the reviewer's own
      ruling, or the same class back through a new door in two rounds.
 4. After clean regular reads run any required cold reads. Run
-   `aos_review.py verdict --pr N --head SHA`. Only publish the derived `VERDICT|`
+   `aos review verdict --pr N --head SHA`. Only publish the derived `VERDICT|`
    word first in `action=verdict`. Tag findings at that head. Never substitute an
    owner opinion for an absent reader. Stop on incomplete evidence.
 5. On BLOCKS use [Fixes](references/fixes.md) and send one brief directly to the implementer.
@@ -133,9 +135,9 @@ signature obtain the independent ack. Do not clear it yourself.
 ## Stage 3: Signoff
 
 For an explicit reports-only exemption, obtain a zero-reader plan with
-`aos_review.py plan --pr N --head SHA` before skipping rounds. For every signoff
+`aos review plan --pr N --head SHA` before skipping rounds. For every signoff
 require current evidence, no open finding or hold and
-`aos_review.py verify --pr N --head SHA` success. Post `action=signoff` with `head=`.
+`aos review verify --pr N --head SHA` success. Post `action=signoff` with `head=`.
 A signoff alone gives no merge authority.
 
 Check `AOS_MERGE_CI_START` in `pr-skills.env`. For `manual`, ask a human to start or retry required CI.
@@ -155,7 +157,7 @@ A cold read the human owner asks for after signoff is your round:
 At signoff or review release, check landing in the same turn. Never wait for a PR change to trigger it.
 If CI is pending, keep the monitor and recheck on completion. Release alone grants nothing.
 Only with a land grant and eligible head, record pending cleanup and the final report
-before `board.py landing enqueue --pr N --head SHA`. Enqueue dependencies first. Add `--after PR`
+before `aos board landing enqueue --pr N --head SHA`. Enqueue dependencies first. Add `--after PR`
 for each queued dependency still unmerged and `--main-red-fix` only for the named fix.
 For changes see [Landing recovery](references/fixes.md#landing-recovery). Forward a returned
 `WAKE|` hint once to the named root or merger. If the root reports a missed offer, have it select the current queue. Never replay an old generation.
@@ -172,8 +174,8 @@ Keep the prior scope. Verify evidence at the new head.
    ```sh
    B=$(gh pr view <pr> --json baseRefName --jq .baseRefName)
    git fetch -q origin "$B" "refs/pull/<pr>/head"
-   ../pr-protocol/scripts/resolution-verify.sh <signoff head> <merged head> --base "origin/$B" \
-     --out $(../pr-protocol/scripts/aos-workspace.sh <pr>)/resolution-<merged head>.diff
+   .aos-pr-skills/aos pr resolution <signoff head> <merged head> --base "origin/$B" \
+     --out $(.aos-pr-skills/aos workspace <pr>)/resolution-<merged head>.diff
    ```
    A push since signoff needs a fix round. For STOP or INSTRUMENT report the
    reason and stop. Run required integration checks per {{AOS_DOC_PR_MERGE}},
@@ -185,7 +187,12 @@ Keep the prior scope. Verify evidence at the new head.
 
 ## Release
 
-Release a held review claim with `action=review-release`. Stop your monitor and retire finished children. Remove each `rev-<pr>-*` tree your reviewers left: `git worktree remove <tree>` from
+Release a held review claim with `action=review-release`. Stop your monitor.
+For each finished child, run `aos seats inventory --seat ID`. A verdict alone cannot prove shutdown.
+Follow [Retire receivers](../pr-protocol/references/inbox.md#retire-receivers) before ending your seat.
+Use `end` only for yourself and `abandon` only for unstarted assignments.
+
+Remove each `rev-<pr>-*` tree your reviewers left: `git worktree remove <tree>` from
 the primary checkout, never `--force`. A dirty tree or unpushed commits: keep it and name it in your report.
 
 Report ONE line to your dispatcher: PR, verdict, head, rounds used vs prescoped; plus one line per deviation,
@@ -197,7 +204,7 @@ blocker that cannot wait.
 
 ## Handoff
 
-After every round, append to `$(../pr-protocol/scripts/aos-workspace.sh <pr>)/handoff-owner.md`: done, head,
+After every round, append to `$(.aos-pr-skills/aos workspace <pr>)/handoff-owner.md`: done, head,
 next step, open questions, and **the reviewer's agent id** (and the cold reader's).
 
 ## Context

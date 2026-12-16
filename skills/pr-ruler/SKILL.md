@@ -12,11 +12,11 @@ description: >
 One ask in, one ruling out. Post the ruling on the forge, answer the requesting seat and stop.
 Your state lives in the pass history file and the forge comments, not in your context.
 
-Scripts live in `../pr-protocol/scripts/`.
+From the checkout root, `aos` means `.aos-pr-skills/aos`.
 
-**First action:** run `aos-read-protocol.py pr-ruler` with `--seat <id>` from the brief.
+**First action:** run `aos protocol pr-ruler` with `--seat <id>` from the brief.
 For a deliberate new root only, use `--new --model <model> --effort <effort>`.
-On wake, verify the binding with `aos_seats.py whoami --seat <id>` before acting or rearming.
+On wake, verify the binding with `aos seats whoami --seat <id>` before acting or rearming.
 On refusal, alert the owner and stop.
 Read required pages and runbook. Run each `PAGE|…|next=` command.
 Skip only material read since compaction.
@@ -33,13 +33,13 @@ For repeated tasks, use the runbook's TOOLS list.
 2. From your brief, note: what you rule on, the pass history file (its path), where a ruling is posted, the seat
    that started you and its thread id.
 3. A brief that names no pass history file: make `ruler-passes.md` in the dir that
-   `aos-workspace.sh <n>` prints (`<n>` = the issue or PR the brief names), and tell the seat
+   `aos workspace <n>` prints (`<n>` = the issue or PR the brief names), and tell the seat
    that started you its path.
 
 ## Each ask
 
 For assigned decisions follow [Decisions](../pr-protocol/references/decisions.md).
-Verify the ID and revision with `aos_decisions.py status`. Record a scoped reply before
+Verify the ID and revision with `aos decisions status`. Record a scoped reply before
 returning. Send only the private `DECISION|<id>` hint. Never approve a dispatch or merge.
 
 1. **Read the ask.** It names the asking seat, the PR or issue, and the question. An ask with no question you can
@@ -52,7 +52,7 @@ returning. Send only the private `DECISION|<id>` hint. Never approve a dispatch 
 4. **Record.** Post the ruling where your brief says (a PR or issue comment; a tagged act when the brief names a tag:
    [Tags](../pr-protocol/references/tags.md)). In the same shell call, append one line to the pass history file:
    `<pass n> | <PR or issue> | <asking seat> | <ruling, one line> | <comment URL>`.
-5. **Answer.** For a legacy ask without a decision ID, send the asking seat the ruling's comment URL and the one-line ruling (`OP|message-seat`). When the
+5. **Answer.** If the ask has no decision ID, send the asking seat the ruling's comment URL and the one-line ruling (`OP|message-seat`). When the
    runtime gives your last message to the seat that asked, do not send it again.
 6. **Stop.** End your turn. The next ask wakes you.
 

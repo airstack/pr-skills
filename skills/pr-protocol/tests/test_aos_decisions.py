@@ -138,3 +138,155 @@ def test_unreconciled_ruling_blocks_signoff_and_landing(work,issue):
     assert "outstanding ruling" in x.run("merger","verify",rc=1)
     decision(x,"owner","close",did,"--ref","checked")
     x.run("merger","verify")
+
+
+def capture(x,monkeypatch):
+    import aos_activity as log
+    monkeypatch.setenv("AOS_DIR",str(x.root))
+    data=x.read()
+    data["activity"]=dict(enabled=True,generation="log-"+"a"*24)
+    x.save(data)
+    with log.database(data,create=True):
+        pass
+
+    def events():
+        with log.database(x.read(),write=False) as db:
+            return [log.decode(row) for row in db.execute("SELECT * FROM events ORDER BY seq")]
+    return events
+
+
+def test_decision_activity(work,monkeypatch):
+    x=work
+    events=capture(x,monkeypatch)
+    first=ask(x)
+    assert ask(x)==first
+    decision(x,"owner","status",first)
+    x.forge["headRefOid"]=FIX
+    reply(x,first,rc=1)
+    did=ask(x,"2")
+    reply(x,did,"--revision","2")
+    reply(x,did,"--revision","2",rc=1)
+    data=x.read()
+    data["seats"]["owner"]["executions"][-1]["id"]="continued"
+    x.save(data)
+    decision(x,"owner","close",did,"--ref","private-resolution")
+    rows=events()
+    assert [r["transition"] for r in rows]==["pending","superseded","pending","answered","closed"]
+    assert [r["head"] for r in rows]==[HEAD,HEAD,FIX,FIX,FIX]
+    assert [r["revision"] for r in rows]==[1,1,2,2,2]
+    assert rows[0]["decision"]==rows[1]["decision"]!=rows[2]["decision"]
+    assert rows[2]["decision"]==rows[3]["decision"]==rows[4]["decision"]
+    assert rows[3]["seat"]=="other" and rows[4]["execution"]=="continued"
+    assert all(r["kind"]=="decision" and r["pr"]==7 and r["authority"]=="ruling" for r in rows)
+    for private in (did,first,"brief-1","answer-1","private-resolution","question","response"):
+        assert private not in str(rows)
+
+
+def test_issue_abstention_activity(work,monkeypatch):
+    x=work
+    events=capture(x,monkeypatch)
+    did=ask(x,issue=True)
+    reply(x,did,"--abstain")
+    decision(x,"owner","escalate",did,"--ref","operator")
+    rows=events()
+    assert [r["transition"] for r in rows]==["pending","abstained","escalated"]
+    assert all(r["issue"]==42 and "head" not in r for r in rows)
+
+
+def test_capture_failure_keeps_answer(work,monkeypatch):
+    x=work
+    capture(x,monkeypatch)
+    did=ask(x)
+    (x.root/"activity.sqlite").unlink()
+    assert "answered" in reply(x,did)
+    assert (x.root/"activity.gap").exists()
+    assert "response=answer-1" in decision(x,"owner","status",did)
+
+
+def test_concurrent_decision_replies(work,monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    x=work
+    events=capture(x,monkeypatch)
+    did=ask(x)
+    run=x.read()["seats"]["other"]["executions"][-1]
+    env=dict(os.environ,AOS_AGENT="other",AOS_EXECUTION=run["id"],AOS_SKILL="pr-ruler",AOS_RUNTIME="unknown",
+             CLAUDE_CODE_SESSION_ID=run["session"],AOS_DIR=str(x.root),PATH=f"{x.root}:{os.environ['PATH']}")
+
+    def send(ref):
+        return subprocess.run([S/"aos_decisions.py","reply",did,"--revision","1","--kind","ruling","--ref",ref],
+                              cwd=x.root,env=env,capture_output=True,text=True,timeout=15)
+
+    with ThreadPoolExecutor(2) as pool:
+        results=list(pool.map(send,("answer-a","answer-b")))
+    assert sorted(r.returncode for r in results)==[0,1]
+    assert [r["transition"] for r in events()]==["pending","answered"]
+    assert x.read()["decisions"][did]["response"] in next(r.stdout for r in results if not r.returncode)
+
+
+def test_no_activity_without_capture(work):
+    did=ask(work)
+    reply(work,did)
+    assert not (work.root/"activity.sqlite").exists()
+
+
+def test_pause_blocks_new_decision_without_activity(work,monkeypatch):
+    x=work
+    events=capture(x,monkeypatch)
+    env=dict(os.environ,AOS_AGENT="root",AOS_EXECUTION="e-root",AOS_SKILL="pr-director",AOS_RUNTIME="unknown",
+             CLAUDE_CODE_SESSION_ID="root",AOS_DIR=str(x.root),PATH=f"{x.root}:{os.environ['PATH']}")
+
+    def control(*args):
+        subprocess.run([S/"aos-fleet.py",*args],cwd=x.root,env=env,check=True,timeout=10)
+
+    control("pause","--fleet","stop")
+    ask(x,rc=1)
+    assert events()==[] and not x.read().get("decisions")
+    control("resume","--fleet","--id","1","--owner-confirmed")
+    assert ask(x)==ask(x)
+    assert [r["transition"] for r in events()]==["pending"]
+
+
+def handoff(x,cmd,sid):
+    env=dict(os.environ,AOS_AGENT="root",AOS_EXECUTION="e-root",AOS_SKILL="pr-director",
+             AOS_RUNTIME="unknown",CLAUDE_CODE_SESSION_ID="root",AOS_DIR=str(x.root))
+    args=["--reason","runtime"] if cmd=="begin" else []
+    subprocess.run([S/"aos_handoff.py",cmd,"--seat",sid,"--execution","e-"+sid,*args],
+                   cwd=x.root,env=env,check=True,timeout=10)
+
+
+@pytest.mark.parametrize("frozen,action,issue",[
+    ("other","reply",False), ("owner","close",False), ("owner","escalate",True),
+    ("other","close",True), ("other","escalate",False), ("other","abstain",True),
+])
+def test_handoff_stops_decision_writes_until_abort(work,frozen,action,issue):
+    x=work
+    did=ask(x,issue=issue)
+    handoff(x,"begin",frozen)
+    before=x.file.read_bytes()
+
+    def update(rc):
+        if action in ("reply","abstain"):
+            return reply(x,did,*(["--abstain"] if action=="abstain" else []),rc=rc)
+        return decision(x,"owner",action,did,"--ref","checked",rc=rc)
+
+    assert "handoff|" in update(1)
+    assert x.file.read_bytes()==before
+    handoff(x,"abort",frozen)
+    update(0)
+
+
+def test_replacement_question_cannot_supersede_frozen_subject(work):
+    x=work
+    data=x.read()
+    data["seats"]["other"]["scope"]={"pr":7}
+    data["seats"]["cold"].update(skill="pr-ruler",parent="root",scope={"issue":42})
+    x.save(data)
+    did=ask(x)
+    handoff(x,"begin","other")
+    before=x.file.read_bytes()
+    assert ask(x,"2",target="cold",issue=True,rc=1)=="handoff"
+    assert x.file.read_bytes()==before
+    handoff(x,"abort","other")
+    ask(x,"2",target="cold",issue=True)
+    assert x.read()["decisions"][did]["status"]=="superseded"

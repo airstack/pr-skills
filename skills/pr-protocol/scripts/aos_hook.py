@@ -92,8 +92,19 @@ def limits(c: dict) -> dict:
             "autoCompact": c["autoCompact"]}  # fmt: skip
 
 
+def checkout_cmd(cx: Ctx, command: str, script: str) -> str:
+    import shlex
+
+    scripts = cx.own_scripts.resolve()
+    if scripts.parts[-4:] == (".agents", "skills", "pr-protocol", "scripts"):
+        cli = scripts.parents[3] / ".aos-pr-skills/aos"
+        if cli.is_file() and os.access(cli, os.X_OK):
+            return shlex.quote(str(cli)) + " " + command
+    return shlex.quote(str(cx.own_scripts / script))
+
+
 def read_cmd(cx: Ctx) -> str:
-    return (cx.own_scripts / "aos-read-protocol.py").as_posix()
+    return checkout_cmd(cx, "protocol", "aos-read-protocol.py")
 
 
 def set_role(ev: Event, path: Path, notice: bool = False) -> bool:
@@ -341,7 +352,8 @@ def on_tool(ev: Event, path: Path, cx: Ctx) -> Result:
                 if hint.is_file() and rec.get("hintStamp") != hint.stat().st_mtime_ns:
                     rec["hintStamp"] = hint.stat().st_mtime_ns
                     rec_mod.save(path, rec)
-                    return Result("INBOX|pending — read aos-message.py inbox")
+                    command = checkout_cmd(cx, "message", "aos-message.py")
+                    return Result(f"INBOX|pending — run `{command} inbox`")
             cfg = rec.get("readNudge")
             if not isinstance(cfg, dict) or cfg.get("off") is True:
                 return Result()
@@ -394,7 +406,7 @@ def run(harness: str, event: str, stdin, own_scripts: Path | str | None = None, 
         try:
             import aos_hook_codex
 
-            aos_hook_codex.handle(event, json.load(stdin))
+            aos_hook_codex.handle(event, json.load(stdin), read_cmd(Ctx(Path(own_scripts) if own_scripts else HERE)))
         except Exception:
             pass
         return 0

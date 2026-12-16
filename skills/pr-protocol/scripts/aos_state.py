@@ -99,7 +99,7 @@ def read():
 
 
 @contextmanager
-def transaction():
+def transaction(*, activity=None):
     file = path()
     if not file.exists():
         raise Refused("missing fleet state")
@@ -128,6 +128,8 @@ def transaction():
         if capture is not None:
             try:
                 aos_activity_hooks.transitions(data, capture)
+                if activity is not None:
+                    activity(data)
             except Exception:
                 aos_activity.missed(data)
     if shadow:
@@ -152,20 +154,10 @@ def board_lock(root):
     """One writer at a time for the body, the pointer and the merge turn: a
     scheduled tick's heartbeat and a chat turn's plan both read-modify-write
     the same issue body."""
-    import time
-
-    with open(root / "board" / "lock", "w") as f:
-        import fcntl
-
-        deadline = time.monotonic() + 2
-        while not aos_seatrec._try_lock(f.fileno()):
-            if time.monotonic() >= deadline:
-                raise TimeoutError("board lock busy")
-            time.sleep(0.01)
-        try:
-            yield
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
+    with open(root / "board" / "lock", "a+b") as f:
+        if not aos_seatrec.acquire(f.fileno(), 2):
+            raise TimeoutError("board lock busy")
+        yield
 
 
 def write_atomic(path: Path, text: str) -> None:

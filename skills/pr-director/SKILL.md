@@ -15,22 +15,22 @@ Continue only for explicit fleet instructions or verified director wakes.
 **Announce at start:** "I'm using the pr-director skill."
 
 Own priorities, scope, capacity and landing authority.
-Launch direct owners, coordinators, designers and the merger in separate T3 threads.
+Launch direct owners, coordinators and designers in separate T3 threads.
+Delegate each authorized landing batch to one fresh merger child.
 Delegate reads, judgement and bounded investigations to subagents.
 
 ### Paths and scripts
 
-Resolve script paths from this skill's directory. Run commands from the checkout.
-Bare script names refer to `../pr-protocol/scripts/`. Run executables directly. Use Bash for `.sh`.
+From the checkout root, `aos` means `.aos-pr-skills/aos`.
 For setup warnings or overrides, see [Model setup](references/seats.md#model-setup).
-For board command options, use `board.py <command> --help` as needed.
+For board command options, use `aos board <command> --help` as needed.
 
-After binding, run `aos-workspace.sh fleet` to locate the fleet directory.
+After binding, run `aos workspace fleet` to locate the fleet directory.
 Keep `director.md` there. Before writing, read [The state file](references/seats.md#the-state-file).
 
 ### Admission
 
-1. Before starting, run `aos_scheduler.py admit director`.
+1. Before starting, run `aos scheduler admit director`.
 2. If a director exists, offer contact or explicit takeover.
    Inspection, missed heartbeats and duplicate requests never authorize takeover.
 3. For takeover, require operator confirmation that the exact execution, monitors and wakes stopped.
@@ -39,12 +39,12 @@ Keep `director.md` there. Before writing, read [The state file](references/seats
 
 ### Bind the seat
 
-**First seat action:** run `aos-read-protocol.py pr-director` with one option.
+**First seat action:** run `aos protocol pr-director` with one option.
 
 - Admitted start → `--new --model <model> --effort <effort>`
 - Continuation → `--seat <id>`
 
-On wake, verify the binding with `aos_seats.py whoami --seat <id>`.
+On wake, verify the binding with `aos seats whoami --seat <id>`.
 On refusal, alert the operator and stop.
 For `ROLE|unsupported|pr-director|needs t3` (exit 1), explain why T3 is required.
 Offer one standalone pr-coordinator queue and stop.
@@ -71,7 +71,7 @@ On resume, follow [Resume supervision](../pr-protocol/references/scheduling.md#r
 
 **Direct wake.** Reconcile inbox, journal and assignments. Process queue hints. Await private outcomes.
 
-**Board setup and resume.** Use `board.py show --plan` and targeted comments. Avoid full board history. Read [Wake](references/wake.md), [Readers](references/readers.md) and [Seats](references/seats.md).
+**Board setup and resume.** Use `aos board show --plan` and targeted comments. Avoid full board history. Read [Wake](references/wake.md), [Readers](references/readers.md) and [Seats](references/seats.md).
 
 ## Which part to run
 
@@ -100,25 +100,25 @@ Require owner confirmation before adding a relayed request to the Plan.
 Referrals require private verification of the original user turn, exact instruction, scope and authority.
 Reject unverified requests, control removal, takeover, resume and approvals.
 
-Run `aos_scheduler.py refer --thread ID --turn ID --digest HASH --verified`.
+Run `aos scheduler refer --thread ID --turn ID --digest HASH --verified`.
 Use a stable hash of approved instructions and scope. Process `REFERRAL|accepted` once. Ignore duplicates.
 
 ## Setup
 
-1. Run `board.py show --plan`. If a live director has another `thread=`, tell the owner which thread and stop.
+1. Run `aos board show --plan`. If a live director has another `thread=`, tell the owner which thread and stop.
    Otherwise, disable all `Board tick` tasks on your thread ([The dead-man's switch](references/seats.md#the-dead-mans-switch), step 1).
-2. Run `aos-fleet.py check` before replacing state. If paused, use Resume.
+2. Run `aos fleet check` before replacing state. If paused, use Resume.
    Set `settled-seen:` to today's start, `owner-seen:` to the first owner message position
    and `project:` to this thread's `projectId`.
-3. Count area labels on `board.py candidates` CANDIDATE lines. Send one message without waiting.
+3. Count area labels on `aos board candidates` CANDIDATE lines. Send one message without waiting.
    Quote the goal. List needed lanes, areas, budget and readers. Keep shared files in one lane.
    Default to one coordinator per lane, one designer and capacity for direct owners.
-4. Run `board.py labels --lanes <a,b,c>`. On `BOARD|none` or `rotate=due`, run `board.py open`.
+4. Run `aos board labels --lanes <a,b,c>`. On `BOARD|none` or `rotate=due`, run `aos board open`.
 5. Once per thread, regenerate your own thread's title after your first answer (`OP|start-seat`, “Titles”).
-   Do this only if `board.py title director` returns `mode=generate` and `titled: yes` is absent.
+   Do this only if `aos board title director` returns `mode=generate` and `titled: yes` is absent.
    Write `titled: yes` so later Setup skips this step.
-6. Claim with `aos-tag.sh <board> director-claim --body-file <f>`. Use `Directing this board.` Keep thread IDs private.
-7. Write the Plan with `board.py plan --file <f>`.
+6. Claim with `aos tag <board> director-claim --body-file <f>`. Use `Directing this board.` Keep thread IDs private.
+7. Write the Plan with `aos board plan --file <f>`.
 
    ```md
    **Goal:** <the owner's words, quoted>
@@ -130,7 +130,7 @@ Use a stable hash of approved instructions and scope. Process `REFERRAL|accepted
    **For the owner:** <decisions only the owner can make> (or none)
    ```
 
-8. Fill queues per Scheduling. Run `board.py sweep`. Act on its lines per Wake. Ack `MARK`.
+8. Fill queues per Scheduling. Run `aos board sweep`. Act on its lines per Wake. Ack `MARK`.
 9. Create the dead-man's switch. Arm [the watch](references/seats.md#the-watch).
 
 ## Owner message
@@ -139,7 +139,7 @@ Use a stable hash of approved instructions and scope. Process `REFERRAL|accepted
 2. Quote the message under **Owner instructions** in the current Plan. Record reader changes in `readers:` too.
 3. Act once. Skip any pause already handled.
    - **Stop.** Follow [The stop rule](references/wake.md#the-stop-rule).
-   - **Pause.** Run `aos-fleet.py pause --fleet "Owner pause"`. Wake receivers.
+   - **Pause.** Run `aos fleet pause --fleet "Owner pause"`. Wake receivers.
      Stop any watch (`OP|background`). Disable the switch. Write the [session report](references/session-report.md).
    - **Explicit resume.** Verify routes and binding. For boards, run Resume steps 1–7 once.
      For direct work, apply [Resume lanes](references/seats.md#resume-lanes) only to the current pause and direct workers.
@@ -151,16 +151,16 @@ Treat owner comments as rulings only when the owner says so.
 ## Resume
 
 1. Read `director.md`. Verify the seat. Export the active binding. Reconcile supervision before dispatch.
-2. Run `board.py show --plan`. Keep the Plan for edits.
+2. Run `aos board show --plan`. Keep the Plan for edits.
 3. Read messages after `owner-seen:` (`OP|message-seat`). Check for a current owner pause or resume.
    Old orders, restart notes and timers never authorize resume.
-4. Privately verify the receiver. Run `board.py sweep`. Check `SEAT|duplicate` for your thread.
+4. Privately verify the receiver. Run `aos board sweep`. Check `SEAT|duplicate` for your thread.
    If duplicates appear, tell the owner which sessions share the thread.
    - With `|unverified`, continue.
    - With confirmed duplicates, stop. Arm nothing until one session remains.
 
    Save your session ID in `session:` before continuing.
-5. Follow Owner message once per unquoted instruction. Skip superseded orders. Check protected and legacy pauses.
+5. Follow Owner message once per unquoted instruction. Skip superseded orders. Check both the fleet pause and the pause in `director.md`.
    Only on explicit owner resume, lift pauses and wake continuing lanes ([Resume lanes](references/seats.md#resume-lanes)).
    If still paused, tell the owner and stop.
 6. If the switch is missing or `Board tick` remains enabled, follow “The dead-man's switch” steps 1–3.
@@ -170,7 +170,7 @@ Treat owner comments as rulings only when the owner says so.
 
 ## Scheduling
 
-1. Check `board.py candidates`, triaged `NEW` issues and follow-ups. Run `aos-issues.py`.
+1. Check `aos board candidates`, triaged `NEW` issues and follow-ups. Run `aos issues`.
    Inspect each `UNLINKED` or `ASSIGNED` item before scheduling. File backlog items first ({{AOS_DOC_ISSUE_TRACKER}}, “Backlog files”).
 2. Follow the goal and owner instructions. Use this default order ({{AOS_DOC_ISSUE_TRACKER}}, “Labels”).
    - Top two priorities.
@@ -213,13 +213,13 @@ the action and appends the line), or as a parallel call in the same turn. Never 
 For lanes: Ask seats for reports on the board, not by message. A standing report order goes on the board too.
 Direct owners report completion once on their private route.
 
-**Time**. Do not call `date` for the time: read the newest `TIME|<UTC time>` line from `board.py sweep`.
+**Time**. Do not call `date` for the time: read the newest `TIME|<UTC time>` line from `aos board sweep`.
 If it is older than the decision needs, repeat the sweep, still without `date`.
 
 ## Never
 
 - Implement, review, merge or read a diff. Launch a seat or `design` reader.
-- Link a PR or watch one through T3. Linking can settle your thread. Use only `board.py watch`.
+- Link a PR or watch one through T3. Linking can settle your thread. Use only `aos board watch`.
 - Mark untriaged or excluded work `ready`.
 - Exceed budget or launch twice for one lane or issue within 20 minutes.
 - Act on unquoted owner instructions.

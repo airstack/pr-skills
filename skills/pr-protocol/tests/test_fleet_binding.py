@@ -68,7 +68,9 @@ def test_codex_hooks_optional_and_idempotent(fleet):
     def emit(event):
         return fleet("hook","--harness","codex",event,stdin=json.dumps(dict(session_id="codex-session",hook_event_name=event)))
     assert emit("PreCompact")==""
-    assert b["seat"] in emit("PostCompact")
+    hint = json.loads(emit("PostCompact"))["systemMessage"]
+    assert f" pr-implementer --seat {b['seat']} --recover" in hint
+    assert "aos-read-protocol.py" in hint or "aos protocol" in hint
     assert emit("PostCompact")==""
     assert fleet("end","--seat",b["seat"],AOS_AGENT=b["seat"],AOS_EXECUTION=b["execution"],AOS_SKILL=b["skill"])
     assert emit("PostCompact")==""
@@ -306,3 +308,21 @@ print(root)
                           cwd=repo,env=env,capture_output=True,text=True)
     assert result.returncode==0,result.stderr
     assert not Path(result.stdout.strip()).exists()
+
+
+def test_supervisor_retirement_hints(fleet):
+    root=binding(fleet,"pr-director","--new")
+    auth=dict(AOS_AGENT=root["seat"],AOS_SKILL=root["skill"],AOS_EXECUTION=root["execution"])
+    reader=fleet("assign","pr-reviewer","--parent",root["seat"],"--request","read",**auth).strip().split("|")[1]
+    assert "abandon" in fleet("end","--seat",root["seat"],rc=1,**auth)
+    child=binding(fleet,"pr-reviewer","--seat",reader)
+    for args in (["end","--seat",reader],["abandon","--seat",reader,"--dispatch-disabled"],
+                 ["end","--seat",root["seat"]]):
+        line=fleet(*args,rc=1,**auth)
+        assert f"inventory --seat {reader}" in line
+        assert "retire --seat" in line and "--receiver-disabled" in line
+        assert "proof" in line
+    assert json.loads(fleet("show","--seat",reader))["seat"]["status"]=="active"
+    fleet("retire","--seat",reader,"--execution","stale","--receiver-disabled",rc=1,**auth)
+    fleet("retire","--seat",reader,"--execution",child["execution"],"--receiver-disabled",**auth)
+    assert "ENDED|" in fleet("end","--seat",root["seat"],**auth)

@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from _lib import collect_bash_calls, locate, print_calls  # noqa: E402
 
 FILTER = re.compile(
-    r"\bpr-[a-z-]+/scripts/|\.(?:agents|claude)/(?:skills/)?scripts/|aos-status|aos-workspace|pr-merge-land\.sh|aos-tag\.sh|pr-brief\.sh"
+    r"\.aos-pr-skills/aos\b|\bpr-[a-z-]+/scripts/|\.(?:agents|claude)/(?:skills/)?scripts/|aos-status|aos-workspace|pr-merge-land\.sh|aos-tag\.sh|pr-brief\.sh"
 )
 
 

@@ -125,6 +125,11 @@ and CLAUDE.md skip lint and tests. If these changes also include README.md, AGEN
 CONTRIBUTING.md, or only those guides change, run just the doc-token guide checks.
 Any other path triggers full CI. Keep the required tests check enabled for all three cases.
 
+The [portable checks](../.github/workflows/portable-locks.yml) run `test_portable_locks.py` and
+`test_platform_checks.py` on macOS and Windows. Those files start no Bash script or shell stub.
+Linux reads processes from `/proc`. On other systems, the checks expect an unverified record.
+Add a module path to the workflow's path list when one of those files starts to depend on it.
+
 Give each behavior change a regression test that fails without the change. Drive real scripts with
 fake dependencies such as `gh`. Extend fixtures such as `skills/pr-protocol/tests/merge_land_harness.py`
 instead of mocking inside the script. Upstream runs exclude tests marked `consumer`.
@@ -216,8 +221,8 @@ For example, while v0.8.x is live, start `next/0.9` from the current `origin/mai
 
 ## Release
 
-Before tagging v0.8.0, run `python3 scripts/rehearse-fleet.py` on the committed candidate
-with the v0.7.2 tag available. Record all phases from the [cutover rehearsal](fleet-cutover.md).
+Before tagging v0.9.0, follow the [upgrade rehearsal](upgrade-0.9.md) on the committed
+candidate with the v0.8.3 tag available. Record both SHAs and each result.
 
 1. Record changes as they land under `## vX.Y.Z — unreleased` in [CHANGELOG.md](../CHANGELOG.md)
    and `## vX.Y.Z` in [MIGRATION.md](../MIGRATION.md) (#88). Write for updating agents.

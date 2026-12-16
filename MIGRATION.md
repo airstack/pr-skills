@@ -4,6 +4,22 @@ What a target repo must do for each tag, for the agent that updates it. One sect
 line is `auto:` (a migration or the update tool does it) or `manual:` (the repo does it). `aos-skills-update.py
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
+## v0.9.0
+- manual: check active review plans after the upgrade. If a stored depth line used mixed case or
+  extra spacing, its classification can become stale once. Reclassify and replan when required.
+- auto: `aos watch` stays off until a bound director or queue root runs `watch start --shadow`.
+  No existing wait, watch or switch changes. The first start creates `watch.sqlite3` (#105).
+- manual: enable managed delivery only with owner approval of a pilot, one seat at a time.
+  Run `aos watch disable` for each enabled seat before a downgrade. Keep `watch.sqlite3` with fleet state.
+- auto: install `aos handoff`. Fleet state gains a `handoffs` key on first use. No conversion is needed.
+- manual: update all fleet writers together. An older writer does not check an open handoff.
+- manual: confirm shutdown of any active merger before switching. New T3 mergers are delegated children. You can settle finished top-level merger threads if desired.
+- manual: stop old watches before upgrade. A new watch cannot request takeover from an older watch.
+- manual: cross into v0.9 with the target tag's updater. Commit the executable
+  `.aos-pr-skills/aos`, installed skills and lock together. See the install guide.
+- manual: if capture is on, update all readers before recording decisions. Older readers cannot
+  decode these events. Follow the activity guide for rollback with matching history.
+
 ## v0.8.3
 - auto: update the installed skills. Existing classifications and review plans need no conversion.
 

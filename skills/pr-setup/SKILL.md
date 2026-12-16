@@ -14,9 +14,9 @@ description: >
 Agree on a model order for each role with the owner. Ship the team policy by PR.
 Use [pr-setup-machine](../pr-setup-machine/SKILL.md) for local availability.
 
-Scripts live in `../pr-protocol/scripts/`.
+From the checkout root, `aos` means `.aos-pr-skills/aos`.
 
-**First action:** run `aos-read-protocol.py pr-setup`.
+**First action:** run `aos protocol pr-setup`.
 Read required pages and runbook. Run each `PAGE|…|next=` command.
 Skip only material read since compaction.
 
@@ -73,7 +73,7 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
 - `tools`: tools the seats use for repeated multi-turn tasks, `{ "run": <command from the repo root>, "use":
   <one line> }` each. The runbook's TOOLS section lists them, with the built-in `read-files`. An entry with a built-in
   name replaces it (another command, or the same one with other flags); `null` turns it off. Not in the role hashes.
-  `aos-setup.py check` notes a repo tool whose `run` names no file.
+  `aos setup check` notes a repo tool whose `run` names no file.
 - No file, or a role with no entry and no `"*"`: the built-in policy. Every role: `{"models": ["@top"], "need":
   "first", "effort": "medium"}`. `council` and `security-slice`: `{"models": ["@top"], "need": "all", "effort":
   "medium"}`, so their reads run on every top-tier model the harness can run. To raise one to `high`, give it an
@@ -95,7 +95,7 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
    - **Two vendors for security:** `security-slice` with one model per vendor and `need: all`.
 3. Make a worktree ({{AOS_DOC_WORKTREES}}). Never edit the primary checkout. Write the draft there at
    `.aos-pr-skills/config/config.json`.
-4. Run `aos-models.py lint <the draft path>`. Fix each `LINT|error|` line with the owner and
+4. Run `aos models lint <the draft path>`. Fix each `LINT|error|` line with the owner and
    run it again (exit 1 until all are fixed). `need: all` on a seat role is an error. `LINT|unknown-model|` names a
    model in no catalog and on no instance here: add a `catalog` entry with the owner, or fix the name.
 5. `LINT|unmet|<role>|GAP|…` lines name roles this machine cannot meet. Show them to the owner. They inform only:
@@ -103,7 +103,7 @@ This skill asks the owner questions. Only the owner runs it. A seat never runs i
 6. Commit the file (and the instructions line, if the owner wants it), push, and open a docs-only PR. Link it: `OP|link-pr` (UNSUPPORTED: skip it). The policy
    is live only once the PR merges: tools read `config.json` from the primary checkout.
 7. Wait for the PR to merge. Before that, `/pr-setup-machine` would stamp the role hashes from the old `config.json`,
-   and the next check would drop its approvals. Once it merges, run `aos-setup.py check`. If
+   and the next check would drop its approvals. Once it merges, run `aos setup check`. If
    it prints `missing-machine`, `stale` or `policy-changed`, go on into `/pr-setup-machine`.
 
 ## Never

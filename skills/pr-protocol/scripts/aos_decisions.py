@@ -44,7 +44,9 @@ def active_target(data, seat_id):
 def scope(data, row):
     owner = row["owner"]
     work = data.get("assignments", {}).get(owner)
-    if not work or work.get("frozen") or row["number"] not in work[row["scope"] + "s"]:
+    import aos_handoff
+
+    if not work or aos_handoff.frozen(data, owner) or row["number"] not in work[row["scope"] + "s"]:
         raise Refused("decision scope changed")
     supervisor = data["seats"][owner]["parent"]
     if row["requester"] not in (owner, supervisor, work["root"]):
@@ -82,7 +84,25 @@ def delivery(data, sender_id, target_id, body):
     return row["status"] in ("answered", "abstained") and (target_id, sender_id) == pair
 
 
-def ask(data, seat, run, args):
+def check_handoff(data, row):
+    """Protect the same three participants as the handoff inventory, even if the subject moved."""
+    import aos_handoff
+
+    if not data.get("handoffs"):
+        return
+    for key in ("requester", "recipient", "owner"):
+        aos_handoff.check(data, data["seats"].get(row[key]))
+    owner = data["seats"].get(row["owner"], {})
+    work = data.get("assignments", {}).get(row["owner"], {})
+    aos_handoff.check(
+        data,
+        pr=row["number"] if row["scope"] == "pr" else None,
+        issues=[row["number"]] if row["scope"] == "issue" else work.get("issues", ()),
+        lane=owner.get("lane"),
+    )
+
+
+def ask(data, seat, run, args, changes):
     ledger = data.setdefault("decisions", {})
     if args.revision < 1 or not 1 <= args.seconds <= 86400:
         raise Refused("invalid revision or timeout")
@@ -104,6 +124,7 @@ def ask(data, seat, run, args):
         ref=checked(args.ref),
     )
     work = scope(data, row)
+    check_handoff(data, row)
     active_target(data, seat["id"])
     aos_binding.check_legacy_pause(seat)
     mail.check_locked(data, seat, pr=args.pr, issues=work["issues"], lane=data["seats"][args.owner]["lane"])
@@ -123,7 +144,9 @@ def ask(data, seat, run, args):
                 raise Refused("park until escalation reconciled")
             if old["requester"] != seat["id"]:
                 raise Refused("wrong requester")
+            check_handoff(data, old)
             old["status"] = "superseded"
+            changes.append(did)
     did = state.key("d")
     ledger[did] = dict(**row, createdBy=run["id"], status="pending", deadline=int(time.time()) + args.seconds)
     return did, "new"
@@ -134,6 +157,8 @@ def update(data, seat, run, args):
     sid = seat["id"]
     if not row or sid not in (row["requester"], row["recipient"]):
         raise Refused("unknown or inaccessible decision")
+    if args.cmd != "status":
+        check_handoff(data, row)
     if args.cmd in ("escalate", "close"):
         if sid != row["requester"] or row["status"] in CLOSED:
             raise Refused("wrong requester or closed decision")
@@ -204,11 +229,38 @@ def main(argv):
             raise Refused("unknown or inaccessible decision")
         if row["scope"] == "pr":
             check_head(data, row["number"], row["head"])
-    with mail.locked() if args.cmd == "status" else state.transaction() as locked:
+    changes = []
+
+    def capture(committed):
+        import aos_activity as log
+
+        for key in changes:
+            row = committed["decisions"][key]
+            transition = row["status"]
+            log.record(
+                committed,
+                actor,
+                execution,
+                "decision",
+                f"{key}:{transition}",
+                decision=log.digest([committed["activity"]["generation"], key]),
+                transition=transition,
+                authority=row["kind"],
+                revision=row["revision"],
+                head=row["head"],
+                **{row["scope"]: row["number"]},
+            )
+
+    with mail.locked() if args.cmd == "status" else state.transaction(activity=capture) as locked:
         actor, execution = aos_binding.resolve(locked, write=True)
         if run["id"] != execution["id"]:
             raise Refused("execution changed")
-        did, event = (ask if args.cmd == "ask" else update)(locked, actor, execution, args)
+        if args.cmd == "ask":
+            did, event = ask(locked, actor, execution, args, changes)
+        else:
+            did, event = update(locked, actor, execution, args)
+        if args.cmd != "status" and event != "existing":
+            changes.append(did)
         r = locked["decisions"][did]
         line = (
             f"DECISION|{did}|{event}|{r['kind']}|{r['scope']}={r['number']}|revision={r['revision']}"

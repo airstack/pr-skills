@@ -105,12 +105,17 @@ def save(path: Path, rec: dict) -> None:
 
 def _try_lock(fd: int) -> bool:
     if os.name == "nt":
+        import errno
         import msvcrt
+
+        os.lseek(fd, 0, os.SEEK_SET)
 
         try:
             msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
             return True
-        except OSError:
+        except OSError as exc:
+            if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                raise
             return False
     import fcntl
 
@@ -121,6 +126,16 @@ def _try_lock(fd: int) -> bool:
         return False
 
 
+def acquire(fd: int, timeout: float | None = 0) -> bool:
+    """Lock byte zero on Windows or the file on POSIX until close. None waits indefinitely."""
+    deadline = None if timeout is None else time.monotonic() + timeout
+    while not _try_lock(fd):
+        if deadline is not None and time.monotonic() >= deadline:
+            return False
+        time.sleep(0.01)
+    return True
+
+
 @contextmanager
 def locked(path: Path, timeout: float = 2.0):
     """Hold the record's lock for one read-modify-write. Gives up after `timeout` with TimeoutError (the hook fails
@@ -128,11 +143,8 @@ def locked(path: Path, timeout: float = 2.0):
     lock = path.with_suffix(".lock")
     fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o644)
     try:
-        deadline = time.monotonic() + timeout
-        while not _try_lock(fd):
-            if time.monotonic() > deadline:
-                raise TimeoutError(f"lock busy: {lock}")
-            time.sleep(0.01)
+        if not acquire(fd, timeout):
+            raise TimeoutError(f"lock busy: {lock}")
         yield
     finally:
         os.close(fd)

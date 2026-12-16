@@ -6,11 +6,10 @@ Silence proves nothing. A blocked seat still escalates directly.
 
 ## Read on an existing wake
 
-Use this only when the loader prints `ACTIVITY|capture`. Keep your binding exports. Resolve
-`scripts/aos-activity.py` from pr-protocol. Examples below use this shell function from the checkout.
+Use this only when the loader prints `ACTIVITY|capture`. Keep your binding exports. Examples below use this shell function from the checkout.
 
 ```sh
-activity() { python3 .agents/skills/pr-protocol/scripts/aos-activity.py "$@"; }
+activity() { .aos-pr-skills/aos activity "$@"; }
 activity read --compact
 ```
 
@@ -76,6 +75,13 @@ activity summary --lane web --since 2026-12-13T00:00:00Z --until 2026-12-14T00:0
 activity summary --lane web --since 2026-12-14T00:00:00Z --until 2026-12-15T00:00:00Z
 activity export --kind landing --lane web --limit 100
 ```
+
+Use `activity export --kind decision` to pair transitions by the generation-specific
+`decision` digest. Match the PR head or issue, revision and authority. Measure elapsed
+time from `pending` to `answered` or `abstained`. Count escalations and superseded
+requests separately. Record missing starts and ends as incomplete.
+Activity omits questions, private references and replies. A recorded transition proves
+neither wake delivery nor approval. Verify the answer with [Decisions](decisions.md).
 
 Both reports accept `--after` (exclusive), `--through` (inclusive), `--since` (inclusive),
 `--until` (exclusive), `--kind`, `--seat`, `--lane`, `--pr` and `--issue`. Seat means actor.

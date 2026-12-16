@@ -67,6 +67,7 @@ def test_a_launch_prompt_names_the_role_when_no_skill_loads(tmp_path: Path):
     brief = ("Use the pr-merger skill.\nYour first action: .agents/skills/pr-protocol/scripts/aos-read-protocol.py "
              "pr-merger --launched-by pr-director")  # fmt: skip
     assert tx.pick_role(prompt=brief, title="x7") == "pr-merger"
+    assert tx.pick_role(prompt=".aos-pr-skills/aos protocol pr-owner --seat s-a") == "pr-owner"
     # A role named past the head of the prompt is someone else's: never a Director by a mention.
     later = "Land PR 12.\nCheck CI.\nReport back.\nYour director is d1[pr-director|opus:high]@m (pr-director skill)."
     assert tx.pick_role(prompt=later) == tx.OTHER

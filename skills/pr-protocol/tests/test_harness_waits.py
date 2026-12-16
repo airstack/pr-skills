@@ -73,7 +73,7 @@ def test_every_seat_brief_names_its_skill_first():
             brief = _section(piece.name, "start-seat")
             assert "first line: `Use the <role> skill.`" in brief, piece.name
             # #89: the seat's loader names its launcher, so a launched seat skips the owner's setup prompt.
-            assert "aos-read-protocol.py <role> --launched-by <your role>" in brief, piece.name
+            assert ".aos-pr-skills/aos protocol <role> --launched-by <your role>" in brief, piece.name
     tmpl = (SKILLS / "pr-owner" / "pr-implementer-prompt.md").read_text()
     prompt = tmpl.split("prompt: |", 1)[1].lstrip("\n").splitlines()
     assert prompt[0].strip() == "Use the pr-implementer skill. Load it through the harness's skill tool;"

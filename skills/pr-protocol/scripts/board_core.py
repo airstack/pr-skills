@@ -216,7 +216,7 @@ def find_board(*, inspect=False) -> dict | None:
     return data
 
 
-def guard(*, write=True, lane=None):
+def guard(*, write=True, lane=None, monitor=False):
     import aos_state
     import aos_binding
 
@@ -228,6 +228,10 @@ def guard(*, write=True, lane=None):
         raise aos_state.Refused("wrong repository")
     if lane and seat.get("lane") and seat["lane"] != lane:
         raise aos_state.Refused("wrong lane")
+    if write and not monitor:
+        import aos_handoff
+
+        aos_handoff.check(data, seat, lane=lane)
     board = find_board()
     if seat.get("lane") and not board:
         raise aos_state.Refused("no active board for lane")

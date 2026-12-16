@@ -128,9 +128,28 @@ def test_placement(data,harness):
             how,delivery,capacity=sched.placement("pr-owner","pr-implementer",t3,harness,nested,False,False)
             assert how==("delegate_task" if t3 and nested else "parent")
             assert (delivery,capacity)==("relay","serial")
-    assert sched.placement("pr-director","pr-owner",True,harness,False,True,True)[0]=="thread"
+    for worker in ("pr-owner","pr-coordinator","pr-designer"):
+        assert sched.placement("pr-director",worker,True,harness,False,True,True)[0]=="thread"
+    for root in ("pr-director","pr-coordinator","pr-work-on-issue"):
+        assert sched.placement(root,"pr-merger",True,harness,False,False,False)==("delegate_task","relay","serial")
+        assert sched.placement(root,"pr-merger",True,harness,True,True,True)==("delegate_task","direct","parallel")
+    for root in ("pr-coordinator","pr-work-on-issue"):
+        assert sched.placement(root,"pr-merger",False,harness,False,False,False)[0]==("Agent" if harness=="claude" else "subagent")
+    with pytest.raises(state.Refused):sched.placement("pr-director","pr-merger",False,harness,False,False,False)
     assert sched.placement("pr-director","pr-ruler",True,harness,False,True,True)[0]=="delegate_task"
     with pytest.raises(state.Refused):sched.placement("pr-director","pr-owner",False,harness,True,True,True)
+
+
+def test_delegated_merger_protects_the_root():
+    supervisor=(S.parent/"references/scheduling.md").read_text().split("## Landing supervisor")[1]
+    merger=(S.parents[1]/"pr-merger/SKILL.md").read_text()
+    runtime=(S.parent/"runtime/t3.md").read_text()
+    for text in (supervisor,merger,runtime):
+        assert "pr-work-on-issue" in text and "--settle-ok" in text and "final PR" in text
+    assert "Only pr-work-on-issue may authorize" in supervisor
+    assert "Never use it under a director or queue" in merger
+    assert "GUARD|stop" in supervisor and "Claim nothing until the guard clears" in supervisor
+    assert "delegate one child per generation" in supervisor and "verify the task" in supervisor
 
 
 def test_effect_recovery(data):
@@ -228,3 +247,18 @@ def test_stack_reservation_and_inherited_controls(data,monkeypatch):
         reservations.bind(data,owner,9,"topic",[4],{9:dict(headRefName="topic",refs={4,6})})
     with pytest.raises(state.Refused,match="distinct stack"):
         binding.assign(data,"pr-reviewer",owner["id"],"read",pr=7,additionalPrs=[8])
+
+
+@pytest.mark.parametrize("changed",["head","phase","repository","mergeable"])
+def test_observation_rejects_broken_or_moved_pr(monkeypatch,changed):
+    import aos_review
+    head="b"*40
+    monkeypatch.setattr(aos_next,"status",lambda _:{"HEAD":head+" OPEN"})
+    view=dict(headRefOid=head,state="OPEN",mergeable="MERGEABLE")
+    if changed=="head":view["headRefOid"]="c"*40
+    if changed=="phase":view["state"]="CLOSED"
+    if changed=="mergeable":view.pop("mergeable")
+    monkeypatch.setattr(aos_review,"command",lambda *a: ("wrong" if changed=="repository" else "org/repo")
+                        if a[1]=="repo" else json.dumps(view))
+    with pytest.raises(ValueError if changed=="mergeable" else state.Refused):
+        aos_next.observe({"repository":"org/repo"},{},7)

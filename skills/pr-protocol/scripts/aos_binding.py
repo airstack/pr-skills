@@ -55,6 +55,17 @@ def active(seat):
     return runs[-1] if runs and not runs[-1].get("ended") else None
 
 
+def cleanup_hint(seat):
+    sid = seat["id"]
+    inspect = f"run aos seats inventory --seat {sid}"
+    if seat.get("executions"):
+        return (
+            f"{inspect}. Only with supervisor proof or operator confirmation of shutdown, "
+            f"run aos seats retire --seat {sid} --execution EXECUTION --receiver-disabled"
+        )
+    return f"{inspect}. Only after cancelling dispatch, run aos seats abandon --seat {sid} --dispatch-disabled"
+
+
 def imported(seat):
     """The ended upgrade run of an assigned seat that never continued (#232); else None."""
     runs = seat["executions"]
@@ -152,6 +163,10 @@ def assign(data, skill, parent, request, **scope):
             raise Refused("invalid work scope")
 
         check_legacy_pause(actor)
+        import aos_handoff
+
+        # The target lane too: no second dispatch, not even a retry, into a frozen lane.
+        aos_handoff.check(data, actor, lane=scope.get("lane"))
         for number in extra:
             mail.check_locked(data, actor, pr=number, issues=issues)
         mail.check_locked(
@@ -242,6 +257,16 @@ def track(seat, issues, prs):
 
 
 def start(d, seat, rt, location):
+    import aos_handoff
+    from aos_receivers import route_key
+
+    # Lost children restart through the ordinary loader. Continuations must respect the same fence.
+    key = route_key(rt)
+    for old in seat["executions"]:
+        if aos_handoff.fenced(d, seat["id"], old["id"]) and (
+            route_key(old) == key or all(old.get(k) == v for k, v in rt.items())
+        ):
+            raise Refused("fenced execution cannot rebind: start a new receiver")
     track(seat, [], [])
     run = dict(
         **rt,
@@ -305,6 +330,10 @@ def bind(a, skill):
             if any(run.get(k) != v for k, v in rt.items()):
                 raise Refused("duplicate execution: verify message routing before takeover")
         else:
+            import aos_handoff
+
+            if r := aos_handoff.covering(d, seat["id"]):
+                raise Refused(aos_handoff.refusal(r) + ". Only aos handoff bind starts the successor")
             run = start(d, seat, rt, location)
         return seat, run
 
@@ -387,6 +416,9 @@ def cli(argv):
             raise Refused("supply positive issue or PR numbers")
         with state.transaction() as d:
             seat, _ = resolve(d, write=True)
+            import aos_handoff
+
+            aos_handoff.check(d, seat)
             track(seat, a.issue, a.pr)
         print("TRACKED|" + seat["id"])
     elif a.cmd == "bind-pr":
@@ -440,16 +472,21 @@ def cli(argv):
         root = state.path().parent
         state.read()
         (root / "board").mkdir(exist_ok=True)
+        import aos_handoff
         import aos_scheduler
 
         with state.board_lock(root), state.transaction() as d:
+            if a.seat in d["seats"]:
+                aos_handoff.check_idle(d, a.seat)
             if (d.get("landing", {}).get("lease") or {}).get("merger") == a.seat:
                 raise Refused("confirm merger shutdown through board.py landing")
             if a.cmd in ("abandon", "retire", "end") and a.seat in d["seats"]:
                 aos_scheduler.release(d, a.seat)
             if a.cmd == "abandon":
                 seat = d["seats"].get(a.seat)
-                if not seat or seat["status"] != "assigned" or active(seat):
+                if seat and active(seat):
+                    raise Refused("expected an unbound assignment. " + cleanup_hint(seat))
+                if not seat or seat["status"] != "assigned":
                     raise Refused("expected an unbound assignment")
                 seat.update(status="completed", abandoned=state.now())
                 print("ABANDONED|" + seat["id"])
@@ -457,6 +494,9 @@ def cli(argv):
             if a.cmd == "end":
                 seat, e = resolve(d, write=True)
                 if a.seat != seat["id"]:
+                    child = d["seats"].get(a.seat)
+                    if child and child.get("parent") == seat["id"] and active(child):
+                        raise Refused("wrong seat. Only the bound seat can end itself. " + cleanup_hint(child))
                     raise Refused("wrong seat")
                 seat["status"] = "completed"
             elif a.cmd == "retire" and (seat := d["seats"].get(a.seat)) and (e := imported(seat)):

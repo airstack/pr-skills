@@ -7,6 +7,7 @@ import re
 import time
 
 import aos_binding as binding
+import aos_handoff
 import aos_mail_store as mail
 import aos_state as state
 from aos_state import Refused
@@ -38,7 +39,7 @@ def context(data, row, actions=("merge",)):
         work
         and work["root"] == root
         and root in data["roots"]
-        and not work.get("frozen")
+        and not aos_handoff.frozen(data, owner)
         and work["terminal"] == "land"
         and pr in work["prs"]
         and row["issues"] == sorted(work["issues"]),
@@ -224,6 +225,8 @@ class Queue:
         seat = binding.assign(self.data, "pr-merger", self.sid, "landing:" + args.generation, pr=lease["pr"])
         lease["merger"] = seat["id"]
         self.output.append(f"LAUNCH|{seat['id']}|{args.generation}|{lease['pr']}|{lease['head']}")
+        if len(batch) > 1:
+            self.output.extend(f"BATCH|{pr}|{head}" for pr, head in batch)
 
     def capture(self, kind):
         if self.data.get("activity"):
@@ -329,7 +332,8 @@ class Queue:
             self.completed()
             first = next(self.eligible(), None)
             if (
-                not first
+                aos_handoff.covering(self.data, self.sid)
+                or not first
                 or first["root"] != lease["root"]
                 or (not lease["drain"] and [first["pr"], first["head"]] not in lease["batch"])
             ):
@@ -375,6 +379,9 @@ class Queue:
             self.capture("turn-acquired")
 
     def apply(self, args):
+        # A frozen subtree may only withdraw, stop, confirm or record a completed merge.
+        if args.op in ("enqueue", "select", "ready", "claim", "activate", "renew"):
+            aos_handoff.check(self.data, self.actor)
         if args.op == "enqueue":
             self.enqueue(args)
             self.select()
