@@ -52,7 +52,7 @@ returning. Send only the private `DECISION|<id>` hint. Never approve a dispatch 
 4. **Record.** Post the ruling where your brief says (a PR or issue comment; a tagged act when the brief names a tag:
    [Tags](../pr-protocol/references/tags.md)). In the same shell call, append one line to the pass history file:
    `<pass n> | <PR or issue> | <asking seat> | <ruling, one line> | <comment URL>`.
-5. **Answer.** For a legacy ask without a decision ID, send the asking seat the ruling's comment URL and the one-line ruling (`OP|message-seat`). When the
+5. **Answer.** If the ask has no decision ID, send the asking seat the ruling's comment URL and the one-line ruling (`OP|message-seat`). When the
    runtime gives your last message to the seat that asked, do not send it again.
 6. **Stop.** End your turn. The next ask wakes you.
 

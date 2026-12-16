@@ -50,6 +50,16 @@ def test_cross_root_fifo_delayed_shutdown_lost_hint(fleet):
     assert not (fleet.path.parent/"board/merge-turn.json").exists()
 
 
+def test_one_delegated_batch_stops_at_another_root(fleet):
+    for pr in (7,9,8):
+        fleet.enqueue(pr)
+    generation=fleet.read()["generation"]
+    output=fleet.run("a","claim","--generation",generation,"--limit","3")
+    assert output.count("LAUNCH|")==1
+    assert [x for x in output.splitlines() if x.startswith("BATCH|")]==[f"BATCH|7|{H0}",f"BATCH|9|{H0}"]
+    assert fleet.read()["batch"]==[[7,H0],[9,H0]]
+
+
 def test_expiry_keeps_reservation_and_rejects_late_claim(fleet):
     fleet.enqueue(7)
     lease=fleet.read()

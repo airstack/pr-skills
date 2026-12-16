@@ -5,6 +5,7 @@ line is `auto:` (a migration or the update tool does it) or `manual:` (the repo 
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
 ## v0.9.0
+- manual: confirm shutdown of any active merger before switching. New T3 mergers are delegated children. You can settle finished top-level merger threads if desired.
 - manual: stop old watches before upgrade. A new watch cannot request takeover from an older watch.
 - manual: cross into v0.9 with the target tag's updater. Commit the executable
   `.aos-pr-skills/aos`, installed skills and lock together. See the install guide.

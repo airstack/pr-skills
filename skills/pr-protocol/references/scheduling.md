@@ -55,9 +55,9 @@ and `--direct` only for verified capabilities of this launcher and destination.
 Use the returned mechanism and route. Unknown capabilities are unavailable. Keep the
 logical parent on the assignment even if another seat transports a launch.
 
-- On T3 the director gives coordinators, direct PR owners, designers and its merger separate
-  top-level threads. Use delegated children for bounded readers, investigations and rulings.
-  The coordinator and work-on-issue delegate owners. Only a standalone root delegates a merger.
+- On T3 the director gives coordinators, direct PR owners and designers separate top-level threads.
+  Delegate bounded reads, investigations and rulings. Coordinators and work-on-issue delegate owners.
+  Each root delegates its merger as a child.
 - The PR owner delegates implementation and independent review. Without nesting, send
   one launch request with assignment ID, complete brief, role and route to the nearest
   capable launcher. It starts exactly that child and returns its route or result. Never
@@ -123,15 +123,28 @@ Use `aos board landing show` for inspection. Check current eligibility with
 uses `aos board landing ready` when available again. If an earlier sweep skipped your offer,
 `select` alone will leave your work queued. Use `ready` once and inspect the returned lease. Never poll per PR.
 
+On T3 a child merge can settle the root. Only pr-work-on-issue may authorize `--settle-ok`
+in the dispatch for its final PR when the merge ends the root’s entire arc.
+Directors and queues always run `aos thread guard` before claiming on T3.
+Work-on-issue can skip the guard only with that exception for a single PR (`--limit 1`, no `--drain`).
+On `T3|pin`, pin the named root and recheck. Keep the pin until the root runs `done`.
+On `GUARD|stop` without a pin, show the owner the line once. Claim nothing until the guard clears.
+If the child reports this stop, still confirm shutdown. On a broken guard, stop and alert the owner.
+
 1. Consume only an offer to this root. Verify the ordered grant, affected lanes, linked
    issues, collisions, dependencies and {{AOS_DOC_PR_MERGE}}, "Merge economy". Claim once
-   with `aos board landing claim --generation ID --limit N` (one by default). Use
+   with `aos board landing claim --generation ID --limit N` (one by default). Prefer one batch
+   for consecutive eligible PRs under the same grant. Stop at the first other root. Use
    `--drain` only with standing authority. An unanswered offer expires in 60 seconds.
    A refused or late claim launches nothing. Run `aos board landing select` once. If this root
    has the expired offer and no other root is eligible, it gets a fresh generation. Handle your
    own hint here. Forward another root’s hint once. Recheck before claiming the fresh offer.
-2. Use the seat in `LAUNCH|seat|generation|pr|head` with `pick merger` and Launch.
-   Include the generation, eligible PRs and heads, issue links, lane and bring-forward
+2. Use only the seat in `LAUNCH|seat|generation|pr|head` with `aos models pick merger` and [Launch](#launch).
+   On T3 delegate one child per generation (`OP|start-seat`). Never open a top-level thread as a fallback.
+   Record the task ID and child thread ID with the generation. After rotation or a lost reply,
+   verify the task (`OP|message-seat`, "Read a seat") and reconcile the lease before another claim.
+   For a batch, take the ordered PRs and heads from the claim’s `BATCH|pr|head` lines.
+   Include the generation, PRs and heads, issue links, lane and bring-forward
    requirements. Preserve main-red priority. With a live merger use only its current
    queue hint. Never start a replacement because a claimed launch is slow.
 3. On completion verify the forge and actual termination. Check the exact task or thread,

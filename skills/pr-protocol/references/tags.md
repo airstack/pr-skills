@@ -15,7 +15,7 @@ See [Actions](../SKILL.md#actions) and [Rules that stop a merge](../SKILL.md#rul
 - `pr`: `issue-claim` only, required: the open PR that holds the issue.
 - `lane`: board acts only ([Active board](active-board.md)).
 
-Write `v=2`. No `v` means version 1 (legacy composite signatures). The reader normalizes both.
+Write `v=2`.
 `seat-lane` is optional public attribution on PR actions. It never changes a gate. Only board actions use `lane`.
 A `hist-` key can be a target only. Never omit `--for` to work around a failed lookup.
 

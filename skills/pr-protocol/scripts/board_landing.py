@@ -224,6 +224,8 @@ class Queue:
         seat = binding.assign(self.data, "pr-merger", self.sid, "landing:" + args.generation, pr=lease["pr"])
         lease["merger"] = seat["id"]
         self.output.append(f"LAUNCH|{seat['id']}|{args.generation}|{lease['pr']}|{lease['head']}")
+        if len(batch) > 1:
+            self.output.extend(f"BATCH|{pr}|{head}" for pr, head in batch)
 
     def capture(self, kind):
         if self.data.get("activity"):

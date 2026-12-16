@@ -39,6 +39,7 @@ readers: <the profiles: readers.md, "The profiles">
 kept: <profile> <agentId> <ISO time of last use> <uses>; ...
 designers: #<issue> <seat id> <thread id> <ISO time> <drafting|council|folding>; ...
 security: #<issue> <task id> <thread id> <ISO time>; ...
+merger: <generation> <seat id> <task id> <child thread id> (clear after confirmed shutdown)
 launched: <title> <thread id> <ISO time> [regen] [done]; ...
 woken: <lane or #pr> <ISO time>; ...
 direct: #<pr> <thread id> <ISO time>; ...
@@ -70,7 +71,7 @@ AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL=pr-director .aos-pr-ski
 Run `aos fleet paused --sources` as the bound director. Stop on error.
 Only on a current explicit owner resume, verify routing and handle both fields:
 
-- `legacy=yes`: change only the State flag in `director.md` to `paused: no`.
+- If the State block in `director.md` says `paused: yes`, change only that flag to `paused: no`.
 - `fleet=ID`: run `aos fleet resume --fleet --id ID --owner-confirmed`.
   For `fleet=-`, skip this command. Never create a pause to get an ID.
 
@@ -118,7 +119,7 @@ subagent to answer, and act on its answer ([Context](../SKILL.md#context)).
 
 Use [Launch](../../pr-protocol/references/scheduling.md#launch). For a lane use
 `aos models pick coordinator`. For a direct owner follow "Allocate work".
-For a merger use only the seat returned by a successful claim in "Landing supervisor".
+Delegate the merger only after a successful claim. Follow [Landing supervisor](../../pr-protocol/references/scheduling.md#landing-supervisor).
 Record each independent thread and request ID privately.
 
 For supported roles take the title from `aos board title` (`TITLE|mode=<m>|<title>`: everything after the second `|`). With

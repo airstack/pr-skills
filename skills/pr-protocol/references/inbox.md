@@ -111,8 +111,8 @@ a row you did not check. Use `end` and `abandon` as above.
 
 Use the same selectors as send. Pause stops new work. Holds stop only the named action.
 Publish first, then notify. Only the issuer or an authorized superior can lift that exact ID.
-Fleet resume requires a current owner instruction and `--owner-confirmed`. Reconcile any
-legacy director pause separately. A wider stop still wins. Check continuing seats and work
+Fleet resume requires a current owner instruction and `--owner-confirmed`. Check the pause in
+`director.md` separately. A wider stop still wins. Check continuing seats and work
 again before dispatch. Resume only affected monitors. Never infer a resume from a timer.
 
 Check with the PR and every known linked issue (repeat `--issue`). If links are uncertain

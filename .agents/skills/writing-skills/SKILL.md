@@ -29,6 +29,7 @@ to skill prose. Keep exact technical terms.
 - Put each refusal, stop or recovery next to its trigger. Keep required actions out of notes.
 - Never cite PRs or issues in skills or references. Keep the history in commits and PR descriptions.
   Use placeholders such as `<pr>` and `<issue>` for work identifiers.
+- Describe current behavior. Keep upgrade history and one-time cleanup out of skills and references.
 - Remove repeated explanations. Preserve authority, order, exceptions, limits and exact commands.
   Check callers before changing a heading, step number or shared sentence.
 
