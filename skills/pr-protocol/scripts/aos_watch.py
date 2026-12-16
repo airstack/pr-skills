@@ -523,6 +523,7 @@ def enable(args, now=None) -> int:
                 other = d["seats"].get(sid)
                 orun = other and binding.active(other)
                 if not orun or orun["id"] != sub["execution"]:
+                    metrics.switch(d, db, now, sid, "shadow")
                     store.fence_seat(d, db, now, sid, sub["execution"], "fenced")
                     subs.pop(sid)
             if args.pilot and any(k != seat["id"] for k in subs):
@@ -532,6 +533,7 @@ def enable(args, now=None) -> int:
                 same["gate"] = gate
                 print(f"ENABLED|{args.seat}|{args.execution}|gate={gate}|unchanged")
                 return 0
+            metrics.switch(d, db, now, seat["id"], "enabled")
             w["epochs"] = w.get("epochs", 0) + 1
             subs[seat["id"]] = dict(execution=run["id"], epoch=w["epochs"], since=int(now), gate=gate)
             engine.fence_stale(d, db, now)

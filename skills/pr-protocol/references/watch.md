@@ -27,8 +27,11 @@ Then use the existing waits and tell the owner.
 `aos watch report [--hours <1-168>]` needs no seat and writes nothing. It gives shadow evidence by role.
 A `mode=shadow` line counts hypothetical wakes. It never shows a delivery. `cleared` and `clear_p50_s`
 measure when the source cleared, even if no seat acted. `open_notices` counts PR, classification and
-review notices that stay open until the source changes. These do not count as `late`. A `mode=enabled` line shows delivery, ack and missed
-wakes. The `UNKNOWN|` line names what the collector cannot see, such as the wake time of an existing wait.
+review notices that stay open until the source changes. These do not count as `late`.
+
+A `mode=enabled` line shows deliveries, acknowledgments and missed wakes. An enable or disable splits
+open work by mode. `switched` counts parts that ended at a mode change. A split never counts as a repeat.
+The `UNKNOWN|` line names what the collector cannot see, such as when an existing wait woke a seat.
 
 ## Enable a seat
 

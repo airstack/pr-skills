@@ -75,6 +75,7 @@ def fence_for_handoff(data, db, now, seat_id, execution) -> dict:
     w = store.section(data) or {}
     sub = (w.get("subscriptions") or {}).get(seat_id)
     if sub and sub["execution"] == execution:
+        metrics.switch(data, db, now, seat_id, "shadow")
         w["subscriptions"].pop(seat_id)
         w["epochs"] = w.get("epochs", 0) + 1
     fenced = store.fence_seat(data, db, now, seat_id, execution, "fenced")

@@ -40,6 +40,59 @@ def role(data, seat_id) -> str:
     return (data["seats"].get(seat_id) or {}).get("skill") or ("operator" if seat_id == "operator" else "gone")
 
 
+def mode_of(data, seat_id) -> str:
+    return "enabled" if ((store.section(data) or {}).get("subscriptions") or {}).get(seat_id) else "shadow"
+
+
+def repeated(db, r) -> bool:
+    """A reason that opens again after it ended is a repeat wake for the same revision."""
+    return (
+        db.execute(
+            "SELECT 1 FROM reason WHERE seat=? AND source=? AND subject=? AND revision=? AND id<? LIMIT 1",
+            (r["seat"], r["source"], r["subject"], r["revision"], r["id"]),
+        ).fetchone()
+        is not None
+    )
+
+
+def open_sample(data, db, r, mode, seen, *, repeat, eligible=None, waiter=0):
+    db.execute(
+        "INSERT INTO sample(reason,role,source,class,mode,seen,eligible,waiter,repeat) VALUES(?,?,?,?,?,?,?,?,?)",
+        (r["id"], role(data, r["seat"]), r["source"], r["class"], mode, seen, eligible, waiter, int(repeat)),
+    )
+    return db.execute("SELECT * FROM sample WHERE reason=? AND closed IS NULL", (r["id"],)).fetchone()
+
+
+def split(data, db, s, r, at, mode):
+    """End one open sample at a subscription change and continue the same occurrence in the new mode.
+
+    The first part keeps only what happened before the change. The second part is the same work, never a
+    repeat. It stays eligible from the change when the first part was eligible."""
+    at = max(at, s["seen"])
+    db.execute(
+        "UPDATE sample SET closed=?, outcome='switched', delivered=COALESCE(delivered,?) WHERE id=?",
+        (at, delivered(db, r["id"], s["seen"], at), s["id"]),
+    )
+    eligible = at if s["eligible"] is not None else None
+    return open_sample(data, db, r, mode, at, repeat=False, eligible=eligible, waiter=s["waiter"])
+
+
+def switch(data, db, now, seat_id, mode) -> None:
+    """Hook for a subscription change of one seat. Call it before the change, under the fleet lock and the
+    watch database. Every open occurrence of the seat gets a sample in its old mode, then moves to `mode`.
+    So a delivery and an ack between two collector passes count in the mode they happened in."""
+    ensure(db)
+    old = mode_of(data, seat_id)
+    for r in db.execute(
+        "SELECT * FROM reason WHERE seat=? AND state IN ('pending','delivered') ORDER BY id", (seat_id,)
+    ).fetchall():
+        s = db.execute("SELECT * FROM sample WHERE reason=? AND closed IS NULL", (r["id"],)).fetchone()
+        if s is None:
+            s = open_sample(data, db, r, old, r["created"], repeat=repeated(db, r))
+        if s["mode"] != mode:
+            split(data, db, s, r, now, mode)
+
+
 def record(data, db, now, snap, eligible) -> None:
     """Advance samples from the reason table. Caller holds the fleet lock and the watch database."""
     ensure(db)
@@ -61,29 +114,14 @@ def record(data, db, now, snap, eligible) -> None:
         )
     for rid, r in reasons.items():
         s = open_.get(rid)
+        sub = subs.get(r["seat"])
+        mode = "enabled" if sub else "shadow"
         if s is None:
-            # A reason that opens again after it ended is a repeat wake for the same revision.
-            repeat = (
-                db.execute(
-                    "SELECT 1 FROM reason WHERE seat=? AND source=? AND subject=? AND revision=? AND id<? LIMIT 1",
-                    (r["seat"], r["source"], r["subject"], r["revision"], rid),
-                ).fetchone()
-                is not None
-            )
-            sub = subs.get(r["seat"])
-            db.execute(
-                "INSERT INTO sample(reason,role,source,class,mode,seen,repeat) VALUES(?,?,?,?,?,?,?)",
-                (
-                    rid,
-                    role(data, r["seat"]),
-                    r["source"],
-                    r["class"],
-                    "enabled" if sub else "shadow",
-                    r["created"],
-                    int(repeat),
-                ),
-            )
-            s = db.execute("SELECT * FROM sample WHERE reason=? AND closed IS NULL", (rid,)).fetchone()
+            s = open_sample(data, db, r, mode, r["created"], repeat=repeated(db, r))
+        elif s["mode"] != mode:
+            # A change that bypassed the hook. An enabled part starts at the subscription, else now.
+            at = max(sub.get("since") or now, s["seen"]) if sub else now
+            s = split(data, db, s, r, min(at, now), mode)
         if s["eligible"] is None and eligible(data, r, snap.fleet_paused or r["seat"] in snap.paused, snap.held):
             run = binding.active(data["seats"].get(r["seat"]) or {}) if r["seat"] in data["seats"] else None
             waiter = bool(run and store.verified_waiter(data, db, r["seat"], run["id"]) in ("self", "parent"))
@@ -93,14 +131,18 @@ def record(data, db, now, snap, eligible) -> None:
     prune(db, now)
 
 
-def delivered(db, rid, seen):
-    """When a wait first returned this occurrence to its seat, or None. Forwarded-only batches never count."""
-    at = db.execute(
+def delivered(db, rid, seen, until=None):
+    """When a wait first returned this occurrence to its seat in [seen, until], or None. Forwarded-only
+    batches never count."""
+    sql = (
         "SELECT MIN(batch.delivered) FROM member JOIN batch ON batch.id=member.batch"
-        " WHERE member.reason=? AND batch.delivered >= ?",
-        (rid, seen),
-    ).fetchone()[0]
-    return at
+        " WHERE member.reason=? AND batch.delivered >= ?"
+    )
+    args = [rid, seen]
+    if until is not None:
+        sql += " AND batch.delivered <= ?"
+        args.append(until)
+    return db.execute(sql, args).fetchone()[0]
 
 
 def prune(db, now) -> None:
@@ -149,8 +191,10 @@ def report(db, now, window_s) -> list[str]:
         held = sum(1 for r in elig if r["eligible"] > r["seen"])
         open_ = [r for r in rs if r["closed"] is None]
         repeat = sum(r["repeat"] for r in rs)
+        switched = sum(1 for r in rs if r["outcome"] == "switched")
         common = (
-            f"ROLE|{name}|mode={mode}|seen={len(rs)}|eligible={len(elig)}|held={held}|repeat={repeat}|open={len(open_)}"
+            f"ROLE|{name}|mode={mode}|seen={len(rs)}|eligible={len(elig)}|held={held}|repeat={repeat}"
+            f"|switched={switched}|open={len(open_)}"
         )
         if mode == "shadow":
             cleared = [r["closed"] - r["eligible"] for r in elig if r["outcome"] == "retired"]
@@ -165,6 +209,8 @@ def report(db, now, window_s) -> list[str]:
                 f"|clear_p50_s={pct(cleared, 50)}|clear_p90_s={pct(cleared, 90)}|wake=hypothetical"
             )
             continue
+        # Every actual delivery counts. Wake time needs a known eligible time.
+        sent = sum(1 for r in rs if r["delivered"] is not None)
         wake = [r["delivered"] - r["eligible"] for r in elig if r["delivered"] is not None]
         ack = [r["acked"] - r["delivered"] for r in rs if r["acked"] is not None and r["delivered"] is not None]
         missed = sum(
@@ -175,7 +221,7 @@ def report(db, now, window_s) -> list[str]:
             > store.GRACE_S
         )
         out.append(
-            f"{common}|delivered={len(wake)}|acked={len(ack)}|missed={missed}"
+            f"{common}|delivered={sent}|acked={len(ack)}|missed={missed}"
             f"|wake_p50_s={pct(wake, 50)}|wake_p90_s={pct(wake, 90)}|ack_p50_s={pct(ack, 50)}"
         )
     out.append("ALERTS|" + "|".join(f"{k}={v}" for k, v in alerts.items()))
