@@ -1,6 +1,6 @@
 # Stable fleet supervision and seat recovery
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #105 (watch and escalation), #167 (handoff), #177 (next actions), #265 (classification), #179 (release).
 
