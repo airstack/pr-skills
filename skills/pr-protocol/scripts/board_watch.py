@@ -22,12 +22,13 @@ Lines (stdout is the only channel a background command's caller hears):
                                                     in a poll: no retry fixes it (exit 3)
     WATCH-CLAIM|<thread>                            a newer director claim stands: stop
     WATCH-BUSY|pid=<p>|session=<s>                  another watch runs (exit 4)
-    WATCH-STOPPED|signal=<n>                        killed (a takeover, a timeout)
+    WATCH-STOPPED|signal=<n>                        killed (a timeout)
+    WATCH-STOPPED|takeover                          yielded to a replacement
     WATCH-REBASED / WATCH-NONE                      --rebase: done, or no watch runs
 
 Exit 0: a change or a heartbeat. 3: an instrument failed: two failed polls in
 a row, or a command not found (#142). 4: busy. 5: claim lost. 6: stopped by a
-signal.
+signal or cooperative takeover.
 
 Before the first poll, the watch checks that `gh` and `git` resolve. One does
 not: `WATCH-EXIT|instrument|…`, exit 3, and no WATCH-ARMED. So an arm in a
@@ -76,7 +77,8 @@ lock), AOS_PROJECT_PY (a stub for aos-project.py; tests), and board.py's.
 from __future__ import annotations
 
 import argparse
-import fcntl
+import aos_seatrec
+import secrets
 import json
 import os
 import aos_runtime
@@ -171,7 +173,8 @@ def _try_lock():
     path, _ = _lock_paths()
     f = open(path, "a+")
     try:
-        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if not aos_seatrec.acquire(f.fileno()):
+            raise BlockingIOError
     except OSError:
         f.close()
         return None
@@ -260,12 +263,21 @@ def _rebase_asked(since: float) -> bool:
         return False
 
 
-def _sleep(seconds: float, since: float) -> None:
+def _requested(instance):
+    try:
+        request = (home(create=False) / "board" / "watch.stop").read_text()
+        target, _, deadline = request.partition(" ")
+        return target == instance and time.monotonic() < float(deadline)
+    except (OSError, ValueError):
+        return False
+
+
+def _sleep(seconds: float, since: float, instance: str) -> None:
     """Sleep, but wake early when the director asks for a rebase."""
     end = time.monotonic() + seconds
     while True:
         left = end - time.monotonic()
-        if left <= 0 or _rebase_asked(since):
+        if left <= 0 or _requested(instance) or _rebase_asked(since):
             return
         time.sleep(min(5.0, left))
 
@@ -274,7 +286,8 @@ def status() -> int:
     path = home(create=False) / "board" / "watch.lock"
     try:
         with path.open("rb") as f:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if not aos_seatrec.acquire(f.fileno()):
+                raise BlockingIOError
     except FileNotFoundError:
         pass
     except BlockingIOError:
@@ -292,12 +305,13 @@ def _take(takeover: bool):
         time.sleep(0.1)
     if not takeover:
         return None
-    pid = _holder().get("pid")
-    if isinstance(pid, int) and pid != os.getpid():
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
+    # Never signal a PID from stale metadata. Only the matching live instance may yield.
+    instance = _holder().get("instance")
+    if not isinstance(instance, str) or len(instance) != 32:
+        return None
+    from aos_state import write_atomic
+
+    write_atomic(home() / "board" / "watch.stop", f"{instance} {time.monotonic() + 9}")
     for _ in range(50):
         time.sleep(0.2)
         f = _try_lock()
@@ -394,11 +408,13 @@ def watch(
         print(_holder_line("WATCH-BUSY", _holder()))
         return 4
     _, info = _lock_paths()
+    instance = secrets.token_hex(16)
     thread = args.thread or os.environ.get("T3CODE_THREAD_ID", "")
     info.write_text(
         json.dumps(
             {
                 "pid": os.getpid(),
+                "instance": instance,
                 "session": aos_runtime.session_id() or "none",
                 "thread": thread or "none",
                 "started": iso(now()),
@@ -406,16 +422,17 @@ def watch(
         )
     )
     signal.signal(signal.SIGTERM, _stopped)
-    signal.signal(signal.SIGHUP, _stopped)
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, _stopped)
     try:
-        return _loop(args, collect, beat, thread)
+        return _loop(args, collect, beat, thread, instance)
     except Missing as exc:
         return _missing(exc.command)
     finally:
         _forget()
 
 
-def _loop(args, collect, beat, thread: str) -> int:
+def _loop(args, collect, beat, thread: str, instance: str) -> int:
     own = os.environ.get("AOS_AGENT", "")
     sweep_state = str(home() / "board" / "pr-sweep-watch.state")
     wst = load_state("watch")
@@ -431,6 +448,9 @@ def _loop(args, collect, beat, thread: str) -> int:
 
         from aos_binding import check_monitor
 
+        if _requested(instance):
+            print("WATCH-STOPPED|takeover", flush=True)
+            return 6
         check_monitor()
         guard()
         polls += 1
@@ -488,7 +508,7 @@ def _loop(args, collect, beat, thread: str) -> int:
                     return report(added, events, gone)
                 # Settle: one more reading, so a burst of changes is one wake.
                 pending = (added, events, gone)
-                _sleep(args.settle, based_at)
+                _sleep(args.settle, based_at, instance)
                 continue
             # The settled reading came back clean (the director acked, or it
             # rebased): what started the settle no longer stands.
@@ -496,7 +516,7 @@ def _loop(args, collect, beat, thread: str) -> int:
         if time.monotonic() - start >= args.max_m * 60 or (args.max_polls and polls >= args.max_polls):
             print(f"WATCH-HEARTBEAT|{round((time.monotonic() - start) / 60)}", flush=True)
             return 0
-        _sleep(args.poll, based_at)
+        _sleep(args.poll, based_at, instance)
 
 
 def add_parser(sub) -> None:

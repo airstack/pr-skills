@@ -13,6 +13,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   Updater check refuses an incomplete launcher installation.
 - Optional activity capture records decision lifecycle metadata. Filter with
   `aos activity export --kind decision`. No extra wakes or private references (#176).
+- Board takeover now requests a cooperative stop from the exact watch instance.
+  A matching watch exits with `WATCH-STOPPED|takeover` (exit 6). No PID is signaled (#153).
 
 ### Fixed
 
