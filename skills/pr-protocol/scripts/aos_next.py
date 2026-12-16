@@ -51,17 +51,26 @@ def observe(data, work, pr):
     return facts
 
 
-def decide(data, actor, pr, facts):
+def local_block(data, actor, owner, pr):
     import aos_decisions
 
+    if data["assignments"][owner].get("frozen"):
+        return "WAIT", "frozen"
+    if any(
+        (r["owner"] == owner or r["seat"] == actor["id"]) and r["state"] == "pending"
+        for r in data.get("effects", {}).values()
+    ):
+        return "RECONCILE", "pending-effect"
+    if aos_decisions.pending(data, owner, pr):
+        return "WAIT", "ruling"
+    return None
+
+
+def decide(data, actor, pr, facts):
     sid = actor["id"]
     a = data["assignments"][sid]
-    if a.get("frozen"):
-        return "WAIT", "frozen"
-    if any(r["owner"] == sid and r["state"] == "pending" for r in data.get("effects", {}).values()):
-        return "RECONCILE", "pending-effect"
-    if aos_decisions.pending(data, sid, pr):
-        return "WAIT", "ruling"
+    if blocked := local_block(data, actor, sid, pr):
+        return blocked
     if not pr:
         return "DRAFT", "reserved"
     head, phase = facts["HEAD"].split()
@@ -76,7 +85,13 @@ def decide(data, actor, pr, facts):
         return "REVIEW", "changed-head"
     if not facts["FINDINGS"].startswith("open=none "):
         return ("REPORT" if a["terminal"] == "review" else "FIX"), "open-findings"
-    if "ci=FAILURE" in facts["SIGNOFF"]:
+    # aos-status emits "ci=<check name> <state>" when one named check is not green.
+    ci = facts["SIGNOFF"].partition("ci=")[2].partition(" checks=[")[0].split()
+    if not ci:
+        raise ValueError("missing CI state")
+    if ci[-1] in ("PENDING", "IN_PROGRESS", "QUEUED", "WAITING", "REQUESTED"):
+        return "WAIT", "ci"
+    if ci[-1] in ("FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"):
         return "INVESTIGATE", "ci"
     if a["terminal"] == "build":
         return "BUILD", "handoff-when-ready"
@@ -153,8 +168,6 @@ def merger_next(data, seat, run, row, facts, red):
         return "RECONCILE", reason
     if facts["HEAD"].split()[0] != row["head"]:
         return "RETURN", "changed-head"
-    if reason == "verify-gates" and any(v in facts["SIGNOFF"] for v in ("ci=PENDING", "ci=IN_PROGRESS")):
-        return "WAIT", "ci"
     if reason != "queued":
         return "RETURN", reason
     queue = Queue(data, seat, run, red, time.time())
@@ -176,9 +189,10 @@ def show(pr):
         raise state.Refused("assigned owner required")
     output = []
     for n in [pr] if pr else a["prs"] or [None]:
-        facts = observe(d, a, n) if n else {}
+        blocked = local_block(d, actor, owner, n)
+        facts = observe(d, a, n) if n and not blocked else {}
         red = None
-        if merger:
+        if merger and not blocked:
             from board_core import home, Instrument
 
             try:
@@ -200,9 +214,13 @@ def show(pr):
             mail.check_locked(
                 data, seat, ("merge",) if merger else (), pr=n, issues=a["issues"], lane=row["lane"] if row else None
             )
-            if merger:
-                if grant(data, seat, current, n) != row:
-                    raise state.Refused("landing changed during observation")
+            if merger and grant(data, seat, current, n) != row:
+                raise state.Refused("landing changed during observation")
+            if current_block := local_block(data, seat, owner, n):
+                action, reason = current_block
+            elif blocked:
+                raise state.Refused("obligation changed during observation")
+            elif merger:
                 action, reason = merger_next(data, seat, current, row, facts, red)
             else:
                 action, reason = decide(data, seat, n, facts)

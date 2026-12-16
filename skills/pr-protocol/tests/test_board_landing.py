@@ -331,7 +331,7 @@ def test_refresh_never_jumps_other_waiting_root(fleet):
 
 @pytest.mark.parametrize("change,expected",[
     ("same","PREFLIGHT"),("conflict","RETURN"),("new-head","RETURN"),("policy","RETURN"),
-    ("notes","RETURN"),("pending","WAIT"),("effect","RECONCILE"),("closed","RECONCILE"),
+    ("notes","RETURN"),("pending","WAIT"),("failure","RETURN"),("effect","RECONCILE"),("closed","RECONCILE"),
     ("frozen","WAIT"),("red","WAIT"),("unknown","WAIT"),
 ])
 def test_next_merger_is_read_only(fleet,monkeypatch,capsys,change,expected):
@@ -350,13 +350,21 @@ def test_next_merger_is_read_only(fleet,monkeypatch,capsys,change,expected):
     if change=="notes": facts["NOTES"]="1 untagged"
     if change=="conflict": facts["mergeable"]="CONFLICTING"
     if change=="unknown": facts["mergeable"]="UNKNOWN"
-    if change=="pending": facts.update(READY="no ci check PENDING",SIGNOFF="ci=PENDING")
+    if change in ("pending","failure"):
+        status="IN_PROGRESS" if change=="pending" else "FAILURE"
+        facts.update(READY=f"no ci check suites {status}",
+                     SIGNOFF=f"label=yes tag=10 head={H0} state=CURRENT ci=suites {status} checks=[suites={status}] jobs=0")
+        owner=fleet.data["seats"]["owner-a"]
+        assert aos_next.decide(fleet.data,owner,7,facts)==("WAIT" if change=="pending" else "INVESTIGATE","ci")
     if change=="red": (fleet.path.parent/"board/main-red.json").write_text('{"issue":1234}')
     if change=="effect": fleet.data["effects"]={"e":dict(owner="a",seat=m,state="pending")}
     if change=="frozen": fleet.data["assignments"]["owner-a"]["frozen"]=True
     fleet.save()
     before=fleet.path.read_bytes()
-    monkeypatch.setattr(aos_next,"observe",lambda *_:facts)
+    def observe(*_):
+        assert change not in ("effect","frozen")
+        return facts
+    monkeypatch.setattr(aos_next,"observe",observe)
     aos_next.show(None)
     assert f"NEXT|{expected}|pr=7|" in capsys.readouterr().out
     assert fleet.path.read_bytes()==before
