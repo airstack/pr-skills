@@ -52,9 +52,9 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Fixed
 
+- Block decision replies, abstentions, escalation and closure during a handoff of the actor or affected work (#167, #176).
 - Check required PR body items before review. Ignore case and spacing changes in review depth
   when they preserve cold-read requirements (#284). Duplicate depth lines remain distinct.
-
 - Delegate T3 landing batches to fresh merger children so finished mergers do not accumulate in the sidebar (#279).
 - Point supervisors to inventory and verified retirement when a finished reviewer still blocks closure (#274).
 - Record lane orders before waking coordinators and cite external ruler passes in lane reports (#141).

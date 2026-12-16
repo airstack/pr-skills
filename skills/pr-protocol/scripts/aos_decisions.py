@@ -137,6 +137,19 @@ def update(data, seat, run, args):
     sid = seat["id"]
     if not row or sid not in (row["requester"], row["recipient"]):
         raise Refused("unknown or inaccessible decision")
+    if args.cmd != "status":
+        import aos_handoff
+
+        # Closing or escalating a stale request remains possible once the handoff ends.
+        owner = data["seats"].get(row["owner"], {})
+        work = data.get("assignments", {}).get(row["owner"], {})
+        aos_handoff.check(
+            data,
+            seat,
+            pr=row["number"] if row["scope"] == "pr" else None,
+            issues=[row["number"]] if row["scope"] == "issue" else work.get("issues", ()),
+            lane=owner.get("lane"),
+        )
     if args.cmd in ("escalate", "close"):
         if sid != row["requester"] or row["status"] in CLOSED:
             raise Refused("wrong requester or closed decision")
