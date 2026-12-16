@@ -337,3 +337,27 @@ def test_decision_deadline_returns_work_to_requester_once(fleet):
     col.local_pass()
     assert [r["id"] for r in open_alerts(fleet, "decision", "o")] == [notice["id"]]
     assert aos_state.read()["decisions"]["q1"]["status"] == "pending"
+
+
+def test_depth_change_wakes_owner_and_withholds_invalidated_signoff(fleet):
+    col = fleet.boot()
+    fleet.enable("o")
+    fleet.seat("rv", "pr-reviewer", "o", "web", pr=7)
+    with fleet.edit() as d:
+        d["classifications"] = {"7": dict(revision="rev-1", level="standard", owner="o", reads=1, cold=0)}
+        d["reviews"] = {"7": review_plan()}
+        d["reviews"]["7"]["results"] = {"rv": reader_result(fleet, "rv")}
+    col.local_pass()
+    assert open_alerts(fleet, "review", "o")
+    for token in tokens(fleet.wait("o")[1]):
+        assert fleet.cli("o", "ack", token)[0] == 0
+    assert not open_alerts(fleet, "classification", "o")
+    for field in ("reads", "cold"):
+        with fleet.edit() as d:
+            d["classifications"]["7"][field] += 1
+            d["reviews"]["7"]["policy"] = None
+        col.local_pass()
+        assert open_alerts(fleet, "classification", "o")
+        assert not engine.sources.review_outcome(d, "7", d["reviews"]["7"])
+        for token in tokens(fleet.wait("o")[1]):
+            assert fleet.cli("o", "ack", token)[0] == 0

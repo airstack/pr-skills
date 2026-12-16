@@ -231,7 +231,13 @@ def local(data, inbox_db, now=None, prs=None) -> Snapshot:
     for key, ruling in data.get("classifications", {}).items():
         owner = owner_of(data, int(key)) if str(key).isdigit() else None
         if owner and live(seats[owner]):
-            revision = store.digest(ruling.get("revision"), ruling.get("level"), ruling.get("owner"))
+            revision = store.digest(
+                ruling.get("revision"),
+                ruling.get("level"),
+                ruling.get("owner"),
+                ruling.get("reads"),
+                ruling.get("cold"),
+            )
             snap.add("classification", owner, f"pr:{key}", revision, "classification")
 
     # Decisions: the current transition to the waiting participant.
@@ -318,7 +324,7 @@ def review_outcome(data, key, plan, prs=None):
     seats = data["seats"]
     owner = plan.get("owner")
     work = data.get("assignments", {}).get(owner) or {}
-    if owner_of(data, pr) != owner or work.get("frozen"):
+    if owner_of(data, pr) != owner or work.get("frozen") or not plan.get("policy"):
         return None
     if "issues" in plan and plan["issues"] != work.get("issues"):
         return None
