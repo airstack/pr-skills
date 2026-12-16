@@ -45,7 +45,8 @@ def wall() -> float:
 
 def primary_checkout() -> bool:
     here = Path.cwd()
-    return aos_env.primary_root(here) == aos_env.checkout_root(here)
+    root = aos_env.checkout_root(here)
+    return root is not None and aos_env.primary_root(here) == root
 
 
 def operator(args) -> bool:

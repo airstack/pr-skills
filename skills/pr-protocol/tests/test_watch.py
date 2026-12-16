@@ -103,6 +103,7 @@ SEATS = [
 
 @pytest.fixture
 def fleet(tmp_path, monkeypatch):
+    (tmp_path / ".git").mkdir()
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("AOS_DIR", str(tmp_path))
     monkeypatch.setenv("AOS_BOARD_HOME", str(tmp_path))
@@ -981,3 +982,9 @@ def test_queue_root_supervises_and_stalls_escalate_across_roots(fleet, monkeypat
     args = aos_watch.parse(["start", "--shadow", "--max-steps", "1"])
     assert aos_watch.start(args, fleet.clock, fleet.forge, io.StringIO()) == 0
     assert aos_state.read()["watch"]["supervisor"]["seat"] == "q"
+
+def test_no_checkout_is_not_a_primary_checkout(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert not aos_watch.primary_checkout()
+    (tmp_path / ".git").mkdir()
+    assert aos_watch.primary_checkout()
