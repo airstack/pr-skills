@@ -13,6 +13,18 @@ one owner and a past-tense name, for example `pr.review.submitted`.
 Use data for verdicts, provider, reason codes, roles and scopes. Avoid a separate
 event type for every CLI flag, success code, polling tick or text message.
 
+## Required and optional signals
+
+| Tier | Scope | Guarantee |
+|---|---|---|
+| Operational | Accepted changes to authority, assignments, inbox, controls, reviews, decisions, landing, external effects, delivery, recovery and current source positions | The responsible domain defines the transition and commits its obligations even with history off. A state change and a notification share one commit. |
+| Baseline diagnostics | CLI attempts and outcomes, observed GitHub revisions, operational changes, delivery results and known failures | Emit bounded records when enabled. Consumers tolerate loss. |
+| Optional detail | Poll timing, intermediate snapshots, comparisons, verbose runtime and provider diagnostics | Aggregate first. Add detail only when a named consumer needs it. |
+
+The rows below are an inventory for review. They do not set the public API. Promote concrete types only for verified consumers. Classify by
+the effect of each fact. For example a hold is operational, a refused write
+is a diagnostic, and timings of repeated guard checks are optional.
+
 ## CLI, routing and lifecycle
 
 | Family | Signals to account for | Current producer or observation point |
@@ -67,7 +79,7 @@ read a message body. A general trace should contain only its reference.
 | `issue.claim.*` | Acquired, already taken, collision, refused | Issue claim and public tag |
 | `project.*` | Discovered, created, configured, synchronized, milestone selected | Project and release reads |
 | `project.item.*` | Added, retained, updated, conflicted, blocked, queued, in flight, complete | Project synchronization |
-| `mirror.*` | Publication requested, applied, retry due, echo suppressed, conflict, import proposed or applied | Proposed mirror contract |
+| `mirror.*` | Publication requested, applied, retry due, echo suppressed, conflict, external change proposed or accepted | Proposed mirror contract |
 
 Map the public coordination tags `director-claim`, `register`, `directive`,
 `lane-report`, `design-done` and `stand-down` to board operations. Map
@@ -146,7 +158,7 @@ quality. Do not invent transitions between snapshots.
 | `setup.*` | Checked, missing, capabilities discovered, model selected, avoided, approved or failed | Setup and model tools |
 | `installation.*` | Plan, local override, update, conflict, repair, migration, verification | Updater, migration and config tools |
 | `report.*` | Required, created, incomplete, checked | Session and PR reports |
-| `history.*` | Enabled, disabled, gap detected, cursor reset, checkpoint, prune, clear | Activity management and proposed history API |
+| `history.*` | Enabled, disabled, gap detected, cursor reset, prune, clear | Activity management and proposed history API |
 | `telemetry.*` | Registration or adapter status observed, coverage unavailable | AOS-side adapter diagnostics only |
 
 The current candidate also manages pilot subscriptions and shadow measurements.

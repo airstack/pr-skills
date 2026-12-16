@@ -6,17 +6,13 @@
 
 A command expresses intent. The selected provider decides whether the change
 is allowed. It proposes domain events to synchronous subscribers. Only committed
-domain changes can trigger publication or domain replay. A failed command can still produce
+domain changes can trigger publication. A failed command can still produce
 a diagnostic. A GitHub observation records what a reader saw. It has no inherent
 authority to change local policy.
 
-| Class | Examples | Replay into state? |
-|---|---|---|
-| Domain change | `board.directive.created`, `control.hold.applied` | Yes, with complete authorized transition data |
-| External observation | `forge.github.comment.observed` | Only the resulting accepted domain change |
-| Delivery and effect | `delivery.requested`, `effect.reconciled` | Restore outstanding obligations and receipts without sending |
-| Diagnostic | `cli.completed`, `watch.source.failed` | No |
-| Experimental output | `plugin.example.comparison.completed` | No by default |
+History stores diagnostics only. Required work and delivery receipts that
+still protect an operation live in state. The dispatcher operates even when
+history is disabled. No history consumer can veto or roll back a commit.
 
 ### What a hook can affect
 
@@ -64,9 +60,8 @@ storage uses compact references.
 }
 ```
 
-This is a diagnostic view. A reference such as `d-42` alone cannot reconstruct
-a deleted directive. A replayable record must contain the necessary approved
-data or point to an included checkpoint. Declare incomplete coverage explicitly.
+A reference to `d-42` helps trace the change. The event does not contain the
+private directive text or enough data to reconstruct it.
 
 - Use globally unique event IDs such as UUIDs, including for offline producers.
   A local sequence orders commits within one fleet epoch. Never infer causality
@@ -74,6 +69,9 @@ data or point to an included checkpoint. Declare incomplete coverage explicitly.
 - The core creates roots only at recognized ingress, such as CLI invocation,
   scheduled work or a new external observation. A root has no parent, its own
   ID as root and depth zero. A plugin must pass the triggering event to emit.
+  Carry the same cause through SDK calls, spawned CLI commands and retries.
+  A hook invocation with missing or invalid parent context must refuse a
+  nested command.
   The core stamps producer, parent, root and depth. Async work retains this
   context across restart and pruning. Preserve additional contributing IDs for
   combined inputs without inventing a second parent.
@@ -82,51 +80,46 @@ data or point to an included checkpoint. Declare incomplete coverage explicitly.
   would exceed a configured depth or fan-out limit. Independent branches may reach the same subscriber.
   Detect remote echoes by origin, external revision and operation key even if
   the transport drops the original trace. Keep live guards outside history.
-- A sync cycle aborts its mutation. An async cycle stops the offending branch
+- Sync hooks cannot emit events. An async cycle stops the offending branch
   and records a bounded diagnostic. Do not send failure diagnostics back through
-  the failing hook. An operator can trace the root and each branch, including
-  retries, dropped events and missing ancestors.
+  the failing hook. Trace retained branches and flag known missing ancestors.
+  The absence of a diagnostic does not prove that a hook never ran.
 
 ## One local commit
 
 ```mermaid
 flowchart TD
-    Request[Command or accepted input] --> Prepare[Read remote evidence outside the lock]
-    Prepare --> Lock[Acquire fleet writer and verify current revision]
-    Lock --> Validate[Domain checks and synchronous hooks]
-    Validate -->|Refuse or fail| Abort[Roll back staged changes]
-    Validate -->|Allow| Commit[Commit state, wake and required delivery together]
-    Abort --> Unlock[Release writer]
-    Commit --> Unlock
-    Unlock --> History[Append eligible history or signal a gap]
-    Commit -. after unlock .-> Async[Drain independent deliveries]
+    Request[Command or accepted input] --> Prepare[Read snapshot and validate proposal]
+    Prepare --> Validate[Pure synchronous checks]
+    Validate -->|Refuse| Abort[No mutation]
+    Validate -->|Allow| Lock[Acquire writer and recheck preconditions]
+    Lock -->|Stale| Reject[Release and refuse or replan]
+    Lock -->|Current| Commit[Commit state, wake and required work together]
+    Commit --> Unlock[Release writer]
+    Unlock --> History[Optional diagnostic append]
+    Unlock --> Async[Deliver independently]
     Async --> Receipt[Record result in a new transaction]
 ```
 
-The state provider serializes mutations across processes and worktrees. Reads
+The core state manager serializes mutations across processes and worktrees. Reads
 see committed snapshots. Keep the critical section short. Index by affected
 scope. Never scan all past seats, wait for GitHub or run a slow observer under
 the lock. A lock timeout refuses the change. Concurrent retries of one operation
 must converge on one result. A crash may leave an external outcome unknown.
 Reconcile against the destination before repeating it.
 
-History is optional. Do not require atomic commit across two databases. Assign
-a monotonic change number and epoch in the state transaction. Group multiple
-facts of one commit so a reader can identify an incomplete group. History may
-arrive out of order. Compare contiguous coverage with the state high-water mark,
-including the last commit. Report gaps even after a crash before append.
-Keep only current coverage metadata in state. Do not retain a second history
-queue when recording is off. A failure to record history must not turn an
-already committed operation into a failed command.
+A failed or late append cannot change a command result. A crash can lose
+diagnostics. No cross-database commit, history backlog or coverage ledger is
+needed. Mark known losses and avoid claiming complete measurements.
 
 ## Two data lifetimes
 
-| State plugin owns | Core event store owns |
+| Core state manager owns | Core event store owns |
 |---|---|
 | Current seats, authority, assignments, controls and active board | Lifecycle, board changes and past assignments |
 | Pending mail, wakes, review plans, decisions, landing leases and unresolved effects | Delivery attempts, previous verdicts, timing and outcomes |
 | Current source cursors, required publication work and bounded recovery evidence | Observations, CLI diagnostics and subscriber results |
-| Fences and deduplication keys still needed to prevent reuse | Completed details and optional replay data |
+| Fences and deduplication keys still needed to prevent reuse | Bounded completion summaries |
 
 Prune retired state by default. Bound retry validity and expire compact deduplication
 keys only after their last valid use. A stale request beyond that window must
@@ -143,8 +136,7 @@ pin state indefinitely.
   polling iterations are counters, not separate CLI calls.
 - Record observed GitHub changes once per source revision. Keep aggregate read
   cost and failures. Never copy full API responses, transcripts, tool output,
-  raw arguments, private routes or secrets. Expose scope-filtered views. Restrict
-  any replay data containing private fleet content to authorized recovery.
+  raw arguments, private routes or secrets. Expose scope-filtered views. Keep full output out of history.
 - Favor compact relational storage for repeated identifiers and event types.
   Consider binary UUIDs and local integer references. Resolve references again
   for export. Avoid copying ancestor chains and repeated JSON envelopes. Measure
@@ -154,16 +146,9 @@ pin state indefinitely.
   disk space under pressure. Suspend recording before consuming the reserve.
   Surface the gap and resume safely. If the state store itself cannot commit,
   refuse the operation. Never discard live obligations to free space.
-- A clear changes the history generation. Old cursors report a reset or gap.
-  Slow readers cannot defeat retention. Do not silently substitute a zero
-  measurement for missing history.
-
-A reader cursor must include the history generation and reflect append order.
-A later append for an earlier state revision must still appear on a subsequent
-page or produce an explicit gap. Keep state revision order separate for replay.
-Fence pending appends on clear. A writer holding the old generation must not
-repopulate a cleared store. Test by delaying revision 12 until after a reader
-consumes 13, then repeat with a clear between commit and append.
+- Invalidate stale cursors on clear or prune. Read in append order even when
+  state revisions arrive late. A clear must exclude pending older writes.
+  A missing record is never evidence that an action did not happen.
 
 ## Telemetry and observers
 
@@ -185,26 +170,11 @@ feed. Fix an upper bound per export so a series of reads cannot chase itself.
 No synchronous call to the companion from the writer. A repo may run an optional
 async observer to compare alternative decisions without authority to act.
 
-## Reconstruction
+## Recovery boundary
 
-State must run with zero retained history. Reconstruction is a separate capability.
-
-1. Start from a verified empty origin or matching checkpoint. Record fleet identity,
-   epoch, state revision and compatible plugin versions. A checkpoint is a backup
-   artifact, not a third live store.
-2. Require complete, ordered groups of replayable transitions to the requested
-   revision. Reject missing, conflicting, redacted or unsupported required inputs.
-   Collapse exact duplicates. A pruned diagnostic need not invalidate domain replay.
-3. Build an isolated candidate using deterministic state transitions. Do not run
-   live policy hooks, deliver messages, launch seats, contact GitHub or repeat effects.
-   Compare normalized state and outstanding obligations with expected evidence.
-4. Preview differences. Require a separate operator decision before replacing
-   live state. Reconcile uncertain effects, receivers and authority first.
-   Old executions cannot become active by replaying a past binding.
-
-A wipe, recording outage or short retention window can end replay coverage.
-Create a new checkpoint to establish a later baseline. A mirror import follows
-the [separate import policy](plugins.md#multiple-mirrors-and-import).
+[Recover operational state](state.md#recovery) from a verified state backup
+and external evidence. History can be empty. Do not store checkpoints, private
+replay payloads or a second state journal in the events database.
 
 ## Small integration test
 
@@ -213,5 +183,5 @@ Run a directive command in a disposable fleet. Assert one committed
 publication per configured required mirror. Check parent IDs and the final
 CLI result. Repeat the request with the same key. Expect a second CLI attempt
 and no second directive, wake or publication. Repeat with history off and compare
-state. Then replay a complete recorded run into an empty fixture and check
-the same state without any external calls.
+state. Replay synthetic inputs with deterministic time and fake external results
+in an isolated fixture. Compare the resulting state without live effects.

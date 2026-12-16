@@ -13,41 +13,29 @@ who answers a query.
 |---|---|---|
 | `aos board show` | Selected `board` provider | One authoritative view, local by default |
 | `aos board directive` | Same provider | Validate the caller and expected revision, then commit once |
-| `aos plugin github-board status` | Named plugin | Private diagnostics can use provider-specific fields |
-| `aos state restore --plugin linear` | Selected `state` provider | Ask the named importer for evidence, then use the common recovery policy |
+| `aos plugin run github-board status` | Named plugin | Private diagnostics can use provider-specific fields |
+| `aos state plan FILE` | Core state manager | Validate each proposed repair with its domain owner |
 | `aos events read` | Core | Read authorized history without loading observers or starting watch |
 | `board.directive.created` | Every matching subscription | Each receives the same immutable fact and its own delivery identity |
 
-Resolve the longest registered command path. Reserve core verbs and the explicit
-`plugin NAME` path. Bind bare domain verbs to a slot. Require exactly one compatible
-provider for each required slot, including `state`. Bundled defaults count as an
-explicit selection in the resolved configuration. Reject ambiguous bindings,
-unsupported versions, missing dependencies and dependency cycles before writes.
-A failed provider may not silently redirect a write to another store.
-Core diagnostics must still explain a broken installation.
+Reserve `state`, `events` and `plugin` for core. Use `plugin explain` for
+routing and `plugin run NAME` for private commands. The watch slot owns
+`aos watch`. Move the candidate's management actions under explicit
+subcommands. Migrate the earlier `aos events` telemetry writers to internal
+recording. Preserve supported external adapters until clients have switched.
+Reject collisions, missing providers, incompatible versions and cycles before
+dispatch. Core diagnostics must work even if a plugin cannot load.
 
 ### Repository composition
 
-The repo selects a reproducible set of bundled and local packages. Each package
-declares a unique ID, version, supported core API, provided and required interfaces,
-event types, hooks and private commands. Pin the resolved versions and sources.
-Use the same set across participating worktrees. Refuse incompatible writers
-during an upgrade. A changed provider needs an explicit migration or proof it
-can read the existing state. Never auto-initialize an empty replacement.
-
-An illustrative configuration follows. Exact file format, discovery and Python
-signatures belong to the implementation spec.
+Use a single checkout manifest. It selects one bundled default per required
+slot and lists optional checkout modules, their exports and subscriptions.
+No package manager, runtime downloads or discovery by scanning the checkout.
+An illustrative configuration follows.
 
 ```json
 {
-  "plugins": {
-    "fleet": "bundled:state",
-    "local-board": "bundled:board",
-    "github-board": "./plugins/github-board",
-    "policy": "./plugins/policy",
-    "audit": "./plugins/audit"
-  },
-  "slots": { "state": "fleet", "board": "local-board" },
+  "slots": { "board": "local-board", "watch": "fleet-watch" },
   "hooks": [
     {
       "sync": true,
@@ -70,12 +58,13 @@ signatures belong to the implementation spec.
 }
 ```
 
-Here `policy:validate` names an exported Python function in an approved package.
-Treat local Python as trusted executable code. Load only approved definitions
-from the primary checkout. A PR's worktree must not change the active plugin set
-just by editing its manifest. Make package changes inspectable before activation.
-A repo can test a replacement against a disposable fleet and recorded inputs
-without changing the live binding.
+`policy:validate` means an exported Python function in bundled code. Treat
+checkout modules as trusted code requiring approval. Resolve them from the
+same checkout as the launcher. Verify the effective core, manifest, module
+contents and API versions against the fleet's approved pin **before loading
+plugin code**. A mismatch permits core diagnostics and isolated fixture tests
+only. A worktree cannot activate a new plugin or change shared state by editing
+its manifest. Coordinate pin changes across writers during upgrade.
 
 ## Python interfaces
 
@@ -86,7 +75,7 @@ others may react to a fact. Avoid waiting for a chain of subscribers to answer a
 flowchart LR
     Caller[CLI or plugin] --> Router[Resolve slot and operation]
     Router --> Board[Selected board provider]
-    Board --> State[Selected state provider]
+    Board --> State[Core state API]
     Board --> Result[One typed result]
     Result --> Caller
     Board -. committed fact .-> Hooks[Subscriptions]
@@ -106,19 +95,19 @@ result = board.show(context, lane="deploy")
   Plugins do not parse shell output, import another plugin's private code or
   reach into its tables.
 - Context carries the verified actor, scope, invocation, causal parent, deadline
-  and current transaction, if any. A nested call keeps those limits. A plugin
+  and snapshot revision. A nested call keeps those limits. A plugin
   cannot make itself the director by setting an event field.
 - An interface lists its operations, required fields, supported revisions and
   whether each operation reads, changes state or requests an external effect.
   Queries have no domain side effects. Reject recursive calls and nested writers.
-  A cooperating mutation must share the outer transaction or fail.
+  A cooperating mutation must join the proposed change set or fail.
 - Return a common result with outcome, stable code, typed data, revision or cursor
   when applicable, trace ID and optional next action. Distinguish empty data,
   unavailable evidence, refusal and committed work awaiting delivery. Preserve
   exit 0 for success, 1 for a policy stop and 2 for a broken read or operation.
   A caller must never retry an already committed command to fix publication.
 - Require a versioned contract for any plugin capability used by another plugin,
-  including named import sources. Optional fields may be added compatibly.
+  including storage adapters. Optional fields may be added compatibly.
   Reject an incompatible major version before dispatch. A second provider must
   pass the same behavioral tests before it can own a slot.
 
@@ -126,10 +115,10 @@ result = board.show(context, lane="deploy")
 
 | Property | Synchronous | Asynchronous |
 |---|---|---|
-| When | Before local commit, against proposed facts | After commit, against immutable facts |
-| Purpose | Validate or stage state in the same transaction | Publish, notify, analyze or compare |
+| When | Before locking, against proposed facts | After commit, against immutable facts |
+| Purpose | Validate a proposed change set | Publish, notify, analyze or compare |
 | Failure | Abort the whole mutation | Keep committed state. Retry required work or report an observer gap |
-| Allowed work | Bounded local logic through the transaction API | External calls within declared scope and budgets |
+| Allowed work | Pure bundled functions over bounded inputs | External calls within declared scope and budgets |
 | Delivery | Deterministic order, once per match per attempt | Required work is at least once. Best effort may be dropped |
 
 Match exact event names or a trailing `.*` over descendant segments. `pr.*`
@@ -139,12 +128,17 @@ identity. Resolve sync order explicitly and reject ambiguous dependencies.
 Run the same input in the same order on retry. No handler can silently rewrite
 the proposed fact. New facts must identify their cause.
 
-Only trusted transaction participants may run synchronously. A synchronous
-subscriber receives the proposed event and a restricted transaction context.
-It can refuse or stage a bounded change. Forbid network calls, independent file
-writes, external commands and nested commits. If an arbitrary script cannot meet
-this contract, it must run asynchronously. Python code in the same process is
-trusted. The interface alone does not isolate it or guarantee a hard timeout.
+In v0.9 only bundled hooks may participate synchronously. Core passes immutable
+proposals and a bounded snapshot to pure validators. The result is allow or
+refuse with a stable reason. No writes, network, commands, publication, recursion
+or event emission. A failed validator stops the command before locking.
+All related mutations come from the domain planner. Core commits them together
+only after rechecking the snapshot. See [validation](state.md#validation).
+
+Run best-effort subscribers outside the invoking CLI. A collector or explicit
+observer process can consume a bounded feed. Without a consumer the observation
+may be lost. Never create a new persistent process per subscriber or silently
+promote an observer to required delivery.
 
 Required async work becomes an obligation in the same state commit, including
 the minimal payload, stable operation key and destination. Deliver after releasing
@@ -163,9 +157,9 @@ and object. Use conditional writes when available. If an older write may still
 arrive and the target cannot guard revisions, pause that stream until reconciled.
 Do not promise exactly-once publication to an uncooperative destination.
 
-## Multiple mirrors and import
+## Multiple mirrors
 
-A deployment can publish to GitHub and Linear while `aos board show` still reads
+As a substitution test, publish to GitHub and a second fake destination while `aos board show` still reads
 local state. Each mirror owns its external mapping and cursor through the state
 API. Only a designated provider reads a given remote feed for the fleet.
 Record which local revision produced each remote revision.
@@ -179,25 +173,20 @@ Record which local revision produced each remote revision.
    and import policy. A recognized edit can produce a new local revision.
    A stale base or conflicting mirrors require reconciliation. Never use arrival
    time to determine authority.
-4. A restore preview identifies the source, coverage, omissions, conflicts and
-   proposed changes. Applying it requires operator authority, stopped competing
-   writers, a backup and unchanged input revisions. Revalidate on apply. Emit
-   new import events with provenance. Do not repeat external effects or echo the
-   import to its source. Other mirrors follow explicit publication policy.
 
-A board snapshot cannot prove private holds, pending operations, execution fences
-or merge authority. Missing evidence stays unknown. Never let a board restore
-clear these protections or authorize a launch, merge or resume.
+A mirror cannot recreate private controls or grant authority. A one-off script
+can use [the repair API](state.md) to populate a fresh, paused fleet from
+verified data. External restore providers are deferred.
 
 ## Failure cases
 
 | Inject | Required result |
 |---|---|
-| Second sync hook refuses after the first stages a change | No domain mutation, wake, publication or successful domain event |
+| Second sync hook refuses after the first approves | No domain mutation, wake, publication or successful domain event |
 | Process dies after commit and before sending | One pending delivery with the original payload and key survives history deletion |
 | Mirror accepts a post but its reply is lost | Check remote evidence before retry. If uncertain, stop that delivery for reconciliation |
 | Observer fails or emits a recursive event | Bound the failure, diagnose its cause and let unrelated subscribers proceed |
 | Registry changes during a call | Finish under one resolved version or refuse before commit. Never mix providers |
 | Collector and CLI drain the same post to a target without deduplication | One sender wins. An uncertain takeover checks the destination before sending |
 | Delay revision 12 while revision 13 is pending | No late overwrite of revision 13, even without conditional writes |
-| Two restores race | At most one applies against the expected current revision |
+| Two repairs race | At most one applies against the expected current revision |

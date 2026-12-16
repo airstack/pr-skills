@@ -2,7 +2,7 @@
 
 [Design overview](README.md) · [Event inventory](inventory.md)
 
-These are command routes, public actions, journal operations and runtime operations. They are not a list of rows currently persisted. Links point to the inspected revision.
+These are command routes, public actions, journal operations and runtime operations. They are not a list of rows currently persisted. Links point to the inspected revision. See [the seat map](consumers.md) and [parity analysis](parity.md) before proposing removals.
 
 ## CLI entry points
 
@@ -30,7 +30,7 @@ These are command routes, public actions, journal operations and runtime operati
 | `aos pr stack` | check a PR stack | [stack-check.sh](https://github.com/airstack/pr-skills/blob/ce818caeeb4120db33132db02e459c8ed8de9c01/skills/pr-protocol/scripts/stack-check.sh) |
 | `aos pr sweep` | inspect PRs | [pr-sweep.sh](https://github.com/airstack/pr-skills/blob/ce818caeeb4120db33132db02e459c8ed8de9c01/skills/pr-protocol/scripts/pr-sweep.sh) |
 | `aos pr watch` | watch PR threads | [pr-thread-watch.sh](https://github.com/airstack/pr-skills/blob/ce818caeeb4120db33132db02e459c8ed8de9c01/skills/pr-protocol/scripts/pr-thread-watch.sh) |
-| `aos project` | read project status | [aos-project.py](https://github.com/airstack/pr-skills/blob/ce818caeeb4120db33132db02e459c8ed8de9c01/skills/pr-protocol/scripts/aos-project.py) |
+| `aos project` | read project status, set up or sync the project | [aos-project.py](https://github.com/airstack/pr-skills/blob/ce818caeeb4120db33132db02e459c8ed8de9c01/skills/pr-protocol/scripts/aos-project.py) |
 | `aos protocol` | &lt;skill&gt; [options]  load role and runbook | [aos-read-protocol.py](https://github.com/airstack/pr-skills/blob/ce818caeeb4120db33132db02e459c8ed8de9c01/skills/pr-protocol/scripts/aos-read-protocol.py) |
 | `aos prune` | prune inactive worktrees | [aos-prune.py](https://github.com/airstack/pr-skills/blob/ce818caeeb4120db33132db02e459c8ed8de9c01/skills/pr-protocol/scripts/aos-prune.py) |
 | `aos read-files` | batch file reads | [read-files.py](https://github.com/airstack/pr-skills/blob/ce818caeeb4120db33132db02e459c8ed8de9c01/skills/pr-protocol/tools/read-files.py) |
