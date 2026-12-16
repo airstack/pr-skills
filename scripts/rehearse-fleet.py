@@ -505,16 +505,18 @@ class Rehearsal:
             self.cli("aos_seats.py", "whoami", actor=successor, cwd=tree)
         print("PASS operator handoff kept the director seat, queued row, plan, pause and hold; no merger", flush=True)
 
-        armed = self.cli("aos_watch.py", "start", "--shadow", "--max-steps", "2", actor=successor)
+        armed = self.cli("aos_watch.py", "start", "--shadow", "--max-steps", "4", actor=successor)
         require("WATCH-ARMED|generation=1|mode=shadow" in armed, "shadow collector did not arm")
         watch = self.cli("aos_watch.py", "status")
         require(watch.startswith("WATCH|mode=shadow|generation=1|") and "SUBSCRIBED|0" in watch, "unexpected shadow")
         sources = [line for line in watch.splitlines() if line.startswith(("SOURCE|", "CALLS|"))]
         require(
-            "SOURCE|pr|" in watch
-            and re.search(r"^CALLS\|pr\|calls=[1-9]", watch, re.M)
+            all(
+                f"SOURCE|{name}|" in watch and re.search(rf"^CALLS\|{name}\|calls=[1-9]", watch, re.M)
+                for name in ("board", "pr")
+            )
             and all(line.endswith(("|failures=0", "|errors=0")) for line in sources),
-            "shadow forge read failed",
+            f"shadow forge read failed: {sources}",
         )
         stopped = self.cli("aos_watch.py", "stop", actor=successor)
         require(stopped.startswith("WATCH-STOPPED|generation=1|"), "shadow collector did not stop")

@@ -18,9 +18,9 @@ The rehearsal checks that the install and a rollback leave the queue, offer, sea
 pause and hold unchanged. It also checks that watch is off and no handoff is open.
 An operator handoff then gives the director a new execution on the same seat. The
 rehearsal rebinds the children and checks that the queue row, review plan, roots,
-assignments, pause and hold stay the same. It runs the shadow collector for two steps
-against the fake forge. It checks that the collector changes no authority, queue or
-control. After an operator resume, the hold still blocks the queued PR.
+assignments, pause and hold stay the same. The shadow collector must read both the board and
+the PR from the fake forge without changing authority, the queue or controls.
+After an operator resume, the hold still blocks the queued PR.
 Only the fixture releases its test hold. Two selections then produce one fresh offer
 to the successor and no merger.
 
