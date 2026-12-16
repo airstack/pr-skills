@@ -41,6 +41,20 @@ classify, dispatch seats, lift a pause or merge. Use the existing read-only forg
   operator can change modes. A replacement starts only after lock release and recovery of pending work.
   An expired heartbeat alone never proves termination.
 
+Only a primary operator can run `watch enable --seat ID --execution ID` or
+`watch disable --seat ID --execution ID`. Check current binding and supervisor fallback before
+enabling. Enable only during an approved pilot or after parity. Disable fences old tokens, restores
+the legacy wait, and reconciles pending work before removing the subscription. A successor starts
+on fallback. Preserve pending reasons independently of subscription and process generation.
+
+Every supervisor wait includes unacknowledged child batches with no verified waiter or with no
+acknowledgment after 120 seconds, even with a healthy collector. Forward the same child token
+unchanged. Only the child can consume it. If the supervisor wait is also gone, propagate to
+the next supervisor after 120 seconds. The independent switch checks overdue root work even
+when the heartbeat is fresh. Use one pending reminder per level and revision with bounded
+backoff until verified receipt or explicit reconciliation. Keep the existing manual path for
+standalone roots without an independent wake mechanism. They cannot enable managed delivery.
+
 Use a private SQLite database in the fleet state directory for observations, pending batches and
 receipts. Bind it to repository, fleet, epoch and generation. Keep the enabled mode and generation in
 locked fleet state. No per-checkout override. On missing, mismatched or unreadable enabled storage
@@ -76,6 +90,11 @@ execution. Redeliver the same unacknowledged token on rearm. Delivery is at leas
 effect journal and source state before acting, including on duplicate native and manual notices.
 Never infer a missed board report from silence. Require a verified send and complete board evidence.
 
+On first start seed from the verified lane acknowledgment or handoff watermark per board.
+When a watermark is missing, request one bounded reconciliation of unresolved directives from
+the scheduler. Do not mark the current tip as read or replay historical writes. Store the
+confirmed cursor with the board ID before advancing. Carry unresolved items across rotation.
+
 On pause retain work. Permit control, safety and reconciliation notices while suppressing normal
 dispatch. A scoped hold blocks only its action. On resume rescan before waking. Retire obsolete routes,
 preserve unresolved obligations for the current supervisor and revalidate recipients before rebinding.
@@ -83,7 +102,7 @@ Do not restart a settled seat for completed work. Hooks can hint at pending work
 
 ## Stalls and quiet periods
 
-Separate collector health from fleet progress. Write a heartbeat every 15 seconds. After 60 seconds
+Separate collector health from fleet progress. Write a heartbeat every 15 seconds independently of source reads and backoff. After 60 seconds
 without one, waiters exit once to restore fallback supervision. Keep an independent director switch
 for loss of the collector itself. It reads seatless status, respects both pause sources and alerts the
 supervisor once per outage. A failed check is an error, never proof that no watch exists.
@@ -91,6 +110,9 @@ supervisor once per outage. A failed check is an error, never proof that no watc
 Use `watch quiet on --minutes N`, `quiet off` and `status` with operator or supervisor authority for
 changes. Default off. Accept 5–1440 minutes. Count only changed heads, verified findings or verdicts,
 completed effects, decision transitions, delivered orders and completed assignments as progress.
+Track each seat independently. Activity in another lane never resets its timer.
+Use 30 minutes for a stalled seat when fleet quiet alerts are off. Disabling quiet alerts
+does not disable delivery recovery or individual stall detection.
 Exclude polls, heartbeat, repeated posts, status reads and self-generated alerts. With runnable work
 and no recorded wait, escalate one stalled child to its owner, then its scheduler, then the director
 or standalone operator. Advance one level after another interval without progress. A quiet fleet
@@ -110,20 +132,31 @@ evidence. A valid WAIT exits 0. Never issue a write or mutate a queue on a read.
    policy revision and required cold reads. A conflict returns the specific item to its owner.
 3. A verified release or signoff prompts inspection. Recheck CI, review depth, acknowledgments,
    dependencies and terminal authority at the actual write. Keep standalone explicit merges available.
-4. For #265 retain the computed minimum and root-only prose decision by default. Permit an explicit
-   root grant to the assigned supervising lane for one owner, PR, policy digest and exact review
-   input revision. The grant fixes a minimum class and regular and cold reader counts. Only increases
-   are allowed. Never delegate exemptions, findings-only exceptions or policy interpretation.
-   Bind the grant to the supervisor execution. Revoke on reassignment, rotation, policy, head or
-   evidence change. Record issuer and actor. No implicit renewal. Reuse a current classification
-   before requesting a grant. A root can classify directly without a grant. Do not add a mandatory
-   grant round trip. Measure residual relays before recommending this option.
+4. Keep classification of ambiguous prose with the assignment root. Use the existing computed
+   minimum for unambiguous inputs. Check classification status before asking again. Owners can add
+   independent reads without changing class, findings-only restrictions or cold requirements.
+   Recompute on new head, policy, assignment or inputs. Never copy a prior decision across revisions.
+   A per-revision grant would consume the same root round trip as classification. Increasing a
+   class can also remove a findings-only restriction configured for just the original class.
+   Do not add a grant. Reconsider #265 only if a comparable day shows at least ten distinct
+   necessary requests and the median delay from request to decision exceeds two minutes.
+   Exclude duplicate requests and missed delivery. Insufficient coverage leaves authority unchanged.
 
 ## Single-seat handoff
 
 Use the existing supervisor and continuation path. A separate skill would duplicate assignment and
 recovery rules. Freeze only the affected assignment and dependent writes under the fleet lock using
 expected seat and execution. Preserve controls, readers, journal, obligations and queued work.
+
+Store the phase in locked fleet state keyed by seat and expected execution. The current
+logical supervisor initiates and advances the handoff. Only the primary operator may do this
+for a root or an unavailable supervisor. The phases are frozen, disabled, bound, reconciled
+and complete. Compare the expected phase and current identities under lock at each change.
+Retry only the same transition with the same evidence. A failed step keeps the freeze.
+All dispatch and write gates for that subtree must check this state, including direct root
+actions. Ordinary `continue`, `recover`, `retire` and release refuse while a handoff is open.
+Reuse the internal continuation primitive only inside the disabled-to-bound transition.
+Allow only the read, cancellation and evidence operations necessary for recovery.
 
 1. Inventory children, outstanding effects, grants, landing lease, review state, pending decisions,
    inbox receipts, waits, schedules and private route. Reconcile external writes against the forge.
@@ -132,9 +165,11 @@ expected seat and execution. Preserve controls, readers, journal, obligations an
    confirmation. Never treat age, thread settlement or elapsed lease time as proof. Do not resume a
    dead delegated task. Reattach verified survivors and reconcile lost children.
 3. Fence the old execution and bind one successor on the same logical seat. Revalidate the model,
-   harness capabilities, supervisor and route. A replacement supervisor must retain the same authority
-   and scope. Refuse cross-root moves and cycles. Use the existing full cutover for authority changes.
-4. Reconcile status before unfreezing. Keep requester answers. A decision targeting a retired execution
+   harness capabilities, supervisor and route. Preserve the logical parent ID and authority.
+   A supervisor can rotate executions. Changing the logical parent requires a drained cutover.
+4. Only the verified successor can attest reconciliation of the bound execution. Only its
+   verified supervisor or the primary operator can complete and unfreeze after checking this
+   attestation and the obligations again. Keep requester answers. A decision targeting a retired execution
    needs a new revision or escalation. Preserve pending hints but invalidate old delivery tokens.
    A crash resumes at the last durable step. Never reactivate a fenced execution as rollback.
 
@@ -152,7 +187,8 @@ provider, control change or consumer upgrade is part of the offline tests.
   receivers. Verify one effective action per revision and zero stale writes.
 - Exercise partial pages, rate limits, outage recovery, heartbeat-only loops, pause and resume,
   multiple roots, supervisor loss, stale generations, queued child work, missing proof and a crash at
-  each handoff step. Reject unsolicited merger launches, unsafe takeover and weakened review depth.
+  each handoff step. Attempt legacy recover during freeze, lose a wait exit without rearm,
+  and present an old token after rollback. Reject unsolicited merger launches, unsafe takeover and weakened review depth.
 - Measure calls, bytes, eligible-to-wake latency, duplicate and missed wakes, escalation and rework by
   role. Publish unknowns separately. Keep timed measurements in #174. A synthetic replay proves ordering
   and safety only. Retain the v0.8 fallback for any unverified runtime.
