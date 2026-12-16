@@ -51,7 +51,7 @@ signatures belong to the implementation spec.
   "hooks": [
     {
       "sync": true,
-      "match": ["pr.review.*", "board.directive.created"],
+      "match": ["review.plan.*", "board.directive.created"],
       "subscriber": "policy:validate"
     },
     {
@@ -154,6 +154,15 @@ Expose backlog, oldest age, last error, manual drain and retry. No extra daemon
 per plugin. Removing a subscriber with pending required work requires explicit
 reconciliation. Retrying must preserve its original destination and operation key.
 
+A CLI drainer and the collector may race. Require one current sender per
+destination and operation. Claim work under the state writer, send outside
+the lock and accept receipts only for that claim. After loss of the sender,
+reconcile the prior attempt before takeover. A lease timeout alone does not
+prove that a remote write stopped. Serialize dependent revisions per destination
+and object. Use conditional writes when available. If an older write may still
+arrive and the target cannot guard revisions, pause that stream until reconciled.
+Do not promise exactly-once publication to an uncooperative destination.
+
 ## Multiple mirrors and import
 
 A deployment can publish to GitHub and Linear while `aos board show` still reads
@@ -189,4 +198,6 @@ clear these protections or authorize a launch, merge or resume.
 | Mirror accepts a post but its reply is lost | Check remote evidence before retry. If uncertain, stop that delivery for reconciliation |
 | Observer fails or emits a recursive event | Bound the failure, diagnose its cause and let unrelated subscribers proceed |
 | Registry changes during a call | Finish under one resolved version or refuse before commit. Never mix providers |
+| Collector and CLI drain the same post to a target without deduplication | One sender wins. An uncertain takeover checks the destination before sending |
+| Delay revision 12 while revision 13 is pending | No late overwrite of revision 13, even without conditional writes |
 | Two restores race | At most one applies against the expected current revision |

@@ -6,7 +6,7 @@
 
 A command expresses intent. The selected provider decides whether the change
 is allowed. It proposes domain events to synchronous subscribers. Only committed
-facts can reach external subscribers or replay. A failed command can still produce
+domain changes can trigger publication or domain replay. A failed command can still produce
 a diagnostic. A GitHub observation records what a reader saw. It has no inherent
 authority to change local policy.
 
@@ -17,6 +17,21 @@ authority to change local policy.
 | Delivery and effect | `delivery.requested`, `effect.reconciled` | Restore outstanding obligations and receipts without sending |
 | Diagnostic | `cli.completed`, `watch.source.failed` | No |
 | Experimental output | `plugin.example.comparison.completed` | No by default |
+
+### What a hook can affect
+
+| Input | Sync veto | Async delivery |
+|---|---|---|
+| Proposed local domain change | Yes, before commit | Required or best effort after commit |
+| External fact, including `pr.review.submitted` | Only the proposed local response can be vetoed | Observe the fact best effort. Bind required work to local acceptance |
+| Delivery and effect receipts | Never suppress evidence of a completed action | Observe after recording. Stage follow-up work through a separate authorized command |
+| CLI, health or experimental diagnostics | No | Best effort only, independent of history retention |
+
+A remote observation cannot be undone by a subscriber. If a hook refuses to
+import a review, leave its source cursor before that change or atomically save
+a pending reconciliation with enough evidence to retry. Verify that the review
+remains discoverable after restart even with history off. An explicit decision
+to ignore it must identify the authority and source revision.
 
 Use stable lowercase segments, a domain first and a fact last. Reserve public
 families for a single contract owner. Authorized providers can implement that
@@ -142,6 +157,13 @@ pin state indefinitely.
 - A clear changes the history generation. Old cursors report a reset or gap.
   Slow readers cannot defeat retention. Do not silently substitute a zero
   measurement for missing history.
+
+A reader cursor must include the history generation and reflect append order.
+A later append for an earlier state revision must still appear on a subsequent
+page or produce an explicit gap. Keep state revision order separate for replay.
+Fence pending appends on clear. A writer holding the old generation must not
+repopulate a cleared store. Test by delaying revision 12 until after a reader
+consumes 13, then repeat with a clear between commit and append.
 
 ## Telemetry and observers
 
