@@ -69,7 +69,7 @@ private directive text or enough data to reconstruct it.
   sequence orders appends on one producer only. Scope diagnostic cursors by
   fleet, epoch and producer. Never order two machines by wall clock.
   Forwarding preserves the original ID and cause. Distinct observations of
-  one board revision keep their own trace IDs and share a domain operation key.
+  one board order keep their own trace IDs and share one stable order identity.
   Resolve machine aliases for display only.
 - The core creates roots only at recognized ingress, such as CLI invocation,
   scheduled work or a new external observation. A root has no parent, its own
@@ -136,6 +136,20 @@ Expire proof only after the last dependent subject, outstanding effect and
 valid retry window are closed. Keep compact fences and duplicate keys through
 that point. Never assume an unresolved merge failed because time passed.
 If work reopens without enough evidence, require reconciliation before action.
+
+### Retry boundary
+
+Publish the retry window. Bind each operation key to its fleet, epoch,
+authority-issued time and unique ID. Bind the first use to the actor, operation,
+target and input digest. Reject conflicting reuse. A retry retains the original
+key even after a reconnect. Return the stored outcome while valid.
+
+Keep a durable lower bound on accepted issue times in state. Advance it
+atomically with pruning. Reject older keys and previous epochs even when
+their receipts are gone. Return `expired, reconcile first`. Never mint a
+fresh key automatically for an uncertain result. Use authority time, preserve
+the bound across restarts and retain unresolved effects beyond the window.
+The [board order identity](fleet.md#board-identity) survives transport retries.
 
 ### Keep history small and disposable
 

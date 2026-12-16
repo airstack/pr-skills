@@ -14,13 +14,18 @@ fleets. Moving a checkout or renaming a machine cannot create a new fleet.
 | Participant | Stable machine ID, seat ID, execution ID and route generation | Display alias, process ID, harness handle and worktree path |
 | Mutation | Actor, scope, operation key, expected revision and cause | Invocation process and local lock |
 | Subscription | Fleet, execution, scope, opaque cursor and delivery ID | Socket, pipe or other transport |
-| Service | Fleet, service name, instance ID, generation and supported contract | Host, process handle and launch mechanism |
+| Service | Fleet, service name, generation and supported contract | Host, process handle and launch mechanism |
 
 Keep existing seat short codes and machine aliases for people. Resolve them
 to verified identities before acting. A path, hostname or PID cannot prove
-authority. v0.9.0 accepts one enrolled machine only. Reject accidental use
-of a copied store on a different machine. A verified move advances the epoch,
-invalidates old routes and reconciles pending effects before activation.
+authority. Read a host ID from local user state outside the checkout and
+fleet backup. Compare it to the enrollment in the store before writing.
+Refuse missing or mismatched IDs on an existing fleet. Never enroll a copied
+store automatically. v0.9.0 accepts one machine per fleet.
+
+A move is manual. Prove the old authority stopped, verify the destination,
+advance the epoch, invalidate old routes and reconcile pending effects before
+activation. A timeout cannot authorize a move. Defer automatic failover.
 
 ## Service lifecycle
 
@@ -96,47 +101,94 @@ reconnects and inject a late old result. Require one valid replacement,
 no lost work and no duplicate effect. Repeat with a paused lane, a stalled
 forge, a slow client, idle shutdown, history off and incompatible versions.
 
+Kill a seat after delivery but before acknowledgment. Redeliver outstanding
+work to its verified successor and refuse the old token. Also settle a root
+mid-merge. An authorized replacement supervisor or operator must confirm
+shutdown and reconcile the PR before permitting another grant.
+
 ## Future multi-machine fleets
 
-Keep two narrow interfaces available to bundled plugins from the start.
+Both models below come after v0.9.0. Preserve the same commands in each.
 
-- **Operations.** Route a typed request to the fleet authority. It verifies
-  identity, policy, epoch and expected revision and commits changes with
-  obligations. Return a typed result or an explicit unknown outcome. A retry
-  keeps its operation key across machines. Local worktree operations run on
-  the owning machine and return verified evidence through this API.
-- **Subscriptions.** Open a scoped stream, resume from a cursor, acknowledge
-  a delivery or close. A remote transport can forward these calls to the same
-  watcher. Service discovery resolves the configured fleet endpoint. Only the
-  designated host may start the service. A disconnected client must never
-  create a competing fleet or local grant.
+### One distributed fleet
 
-In v0.9.0 both calls stay in the local installation. Keep SQLite private to
-the authority. A future transport plugin can call that authority remotely
-without changing commands, skills, domain rules or opening SQLite over a
-network share. Remote calls require authenticated peers, scoped permissions
-and protected transport. Revalidate on the authority side. Defer network
-protocols, credential provisioning and host failover to a separate design.
+Prioritize one authority with its watcher on the same host. A plugin could
+route calls over a private network such as Tailscale. Use one operations API,
+including blocking `wait(scope, cursor, timeout)` and `ack(delivery)`. The
+authority ensures its watcher is running. Only the authority accesses SQLite.
+A delivery binds the execution, subscription and exact reason revisions.
+A lost connection cannot create a second authority.
 
-A GitHub board plugin can carry directives, reports and acknowledgments.
-Verify repository, board, author, scope and source revision at ingestion.
-Reconcile edits, duplicates, rotation and echoes through the existing domain
-rules. Concurrent machines may observe the same order. Derive one operation
-key from the shared source identity and revision. Each target has its own
-receipt. A comment alone cannot serialize a reservation or merger grant.
-Any alternative authority must prove atomic conditional writes and fencing
-before it can replace the current owner.
+Carry contract version, fleet, epoch, authenticated actor context, scope,
+deadline budget and cause explicitly. Verify identity and permissions at
+the authority. Keep requests independent of the caller's environment and
+filesystem. Use protected transport and authenticated peers. Defer network
+protocols and credential provisioning. Launch children on their supervisor's
+machine until scoped remote execution exists. The owning machine must answer
+liveness probes. An unreachable machine leaves its effects unresolved.
 
-During a partition, label cached views stale. Block new claims, renewals and
-external writes that cannot verify authority. Use the authority's clock for
-lease expiry. Never reclaim an uncertain external effect by timeout alone.
-Reconcile it with the destination on reconnect. A new host must fence the
-old authority before serving writes.
+### Independent fleets in one repository
 
-**v0.9 design check.** Use two simulated machine identities behind a fixture
-transport, with one authority. Run the same command and stream tests locally
-and through the fixture. Race claims, duplicate an order, lose a reply after
-commit, disconnect during a hold, replace a receiver and skew client clocks.
-Require one grant, one effective order, no stale acknowledgment and no write
-during loss of authority. Keep this test isolated from production enrollment.
-No network listener or distributed deployment ships in v0.9.0.
+Two directors can run separate lanes with separate stores and watchers.
+A coordination plugin can exchange orders, reports, landing requests and
+receipts through a GitHub issue. Configure disjoint lane ownership, accepted
+peers and exactly one landing fleet per shared target. Scope discovery,
+tags and board rotation by repository and fleet. A shared board must name
+each intended recipient. Never assume one director per repository.
+
+Only the landing fleet can issue grants for that target. Other fleets submit
+the PR, exact head and evidence for revalidation. Apply this rule to every
+participating merge path, including standalone admission on the shared target.
+Uncoordinated repositories keep ordinary standalone behavior. If ownership
+is ambiguous or the landing fleet is unavailable, keep the request pending.
+Changing owners requires a coordinated stop, reconciliation of outstanding
+grants and agreement on a new ownership epoch. No election by comment or
+timeout. Defer peer trust and enforcement details to the plugin design.
+
+### Board identity
+
+Use the repository and stable comment node ID to identify one order. Keep
+the source revision separately. After acceptance, flag edits for review and
+require a new explicit superseding order to change instructions. Repeated
+observations or board rotation cannot execute an order twice. Track each
+recipient's receipt separately.
+
+A GitHub account can represent several seats. Filter by account, then verify
+the originating fleet, epoch, execution, lane and authority against the
+issuer's records or a trusted peer attestation. A tag alone proves nothing.
+Treat unverifiable orders as hints. Keep local policy and holds in force.
+
+### Lease loss and uncertain writes
+
+Use one injectable clock interface. The authority grants a duration and
+generation. The holder measures from request **send** on its monotonic clock,
+subtracts a safety margin and stops on expiry or uncertain clock continuity.
+Reject delayed grants and writes whose bounded duration exceeds the time left.
+Recheck controls and authority immediately before the effect. Refuse new
+claims, renewals and writes while disconnected. Label cached reads stale.
+
+Only the authority decides expiry. Before replacement require proof of
+shutdown or expiry plus the maximum in-flight interval. In either case
+reconcile every uncertain external effect first. GitHub cannot enforce a
+local lease generation. A client timeout cannot prove a remote merge stopped.
+Without a reliable bound or shutdown proof, hold the grant for operator
+reconciliation. Fence old results while preserving evidence for reconciliation.
+
+### Release gate for v0.9.0
+
+Run two simulated clients and one authority in separate processes. Isolate
+working directories, home directories and environments. Deny clients direct
+access to the authority store. Exchange versioned JSON over pipes. Inject
+independent clocks. Run the same operations locally and through this fixture.
+
+- Mix two supported client versions. Refuse an unsupported request before
+  mutation. Copy the store to another host and verify refusal.
+- Race claims, partition a holder just before expiry and delay its merge
+  response. Require one grant until reconciliation, even with skewed clocks.
+- Lose a reply after commit. Retry before and after pruning. Require one
+  effect. Observe two revisions of one order and require one acceptance.
+- Disconnect during a hold, replace a receiver and reject stale acknowledgments.
+  Check that a client cannot infer authority from its environment.
+
+This gate exercises portable contracts. Production enrollment stays local.
+Defer live networking and cross-fleet coordination to later releases.

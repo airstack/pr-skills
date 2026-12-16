@@ -296,20 +296,37 @@ adapter. A passing script test alone establishes no live harness guarantee.
 
 ```mermaid
 flowchart LR
-    A[Machine A CLI and waits] --> Route[Operation and subscription interfaces]
+    A[Machine A CLI and waits] --> Route[One operations API]
     B[Future machine B CLI and waits] -. remote transport plugin .-> Route
     Route -->|Typed requests| Core[One fleet authority]
     Core --> S[(State and pending work)]
-    Route -->|Scoped subscriptions| W[Watcher service]
+    Core -->|Wait and acknowledge| W[Co-located watcher]
     W -->|Read pending work| Core
     W -->|Observe orders| Board[GitHub issue board]
     Core -->|Authorized board operation| Board
 ```
 
 The solid path runs locally in v0.9.0. A future remote client can use the
-same operations and subscription protocol. Keep one authority for conflicting
+same operations, including waits and acknowledgments. Keep one authority for conflicting
 claims even when board orders travel through GitHub. See the
 [fleet contract and failure tests](fleet.md#future-multi-machine-fleets).
+
+### Independent fleets after v0.9.0
+
+```mermaid
+flowchart LR
+    A[Director A and platform lane] --> PA[Coordination plugin A]
+    B[Director B and deploy lane] --> PB[Coordination plugin B]
+    PA <-->|Requests and receipts| GH[Shared GitHub board]
+    PB <-->|Requests and receipts| GH
+    PA -->|Revalidate requests| L[Fleet A landing queue]
+    L --> M[One merger grant for the target]
+```
+
+One distributed fleet is the first extension to design. Independent fleets
+may be the more common deployment. Each keeps its own authority. Only the
+[designated landing fleet](fleet.md#independent-fleets-in-one-repository)
+grants merges for their shared target.
 
 ## Cutover and acceptance
 
@@ -319,6 +336,7 @@ Compare controls, review evidence, assignments, unread orders, rulings and
 queued landings. Verify rollback before the first new write and reconcile
 afterward. Test history loss, simultaneous waits, failed publication, lease
 loss, mixed modes, receiver replacement and stale worktrees. Require the
+[isolated multi-process gate](fleet.md#release-gate-for-v090),
 [parity checks](parity.md) and [repair checks](state.md) with history off.
 
 ### Earlier designs

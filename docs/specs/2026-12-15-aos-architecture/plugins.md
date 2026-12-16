@@ -83,8 +83,13 @@ contract tests in isolation.
 **Trust boundary.** Cooperating agents share an OS account. Guards prevent
 mistakes and stale writes. They cannot isolate malicious code running as that
 user. Load core and bundled plugins from the same checkout. Compare the
-installed release and registry version with the approved fleet pin before
-writing. Pin changes require a coordinated upgrade.
+installed release and registry version against the writer pin for all code
+that plans or commits authoritative changes. Pin changes require a coordinated
+upgrade. A local CLI that writes directly must satisfy that pin.
+
+Clients send a separate request contract version. The authority publishes
+its supported range and rejects incompatible calls before mutation. Two
+client releases can use one pinned writer during a rolling upgrade.
 
 A stale worktree can still inspect versions. Print the current primary launcher
 path and a retry that explicitly targets the original worktree. The approved
@@ -93,8 +98,8 @@ then loads only its own modules. Test mail acknowledgment and PR tracking from
 a pre-upgrade branch without rebasing or silently changing the target tree.
 Refuse mismatched or unverifiable targets.
 
-For a future remote deployment, resolve the fleet authority and subscription
-endpoint through the [placement contract](fleet.md#future-multi-machine-fleets).
+For a future remote deployment, resolve one fleet endpoint for all
+operations through the [placement contract](fleet.md#future-multi-machine-fleets).
 The local installation owns its worktree. Shared operations keep the same
 typed inputs, authorization checks and result codes across transports.
 
@@ -172,6 +177,25 @@ to its committed facts. Keep a separate acknowledgment per destination.
 An imported revision would enter through the domain API with its original
 operation key. Only the selected provider answers `aos board`. Defer mirror
 conflict policy, external restore and third-party packages until that use case.
+
+## Evidence for external effects
+
+Bind intent to the actor, target, expected revision and operation key before
+dispatch. Keep a destination-visible opaque marker where supported. Check
+the destination before retrying any uncertain operation.
+
+| Effect | Evidence to reconcile |
+|---|---|
+| `launch`, `cancel`, `monitor`, `wake` | Owning harness record for the exact task or delivery, execution and operation. For cancellation verify terminal status. |
+| `draft`, `ready` | Target PR, head and observed draft state. Reconcile intervening changes before retry. |
+| `post` | Destination comment with the operation marker and matching content digest. Keep the marker through edits. |
+| `commit`, `push` | Verified commit and parent in the owning checkout, or exact remote ref and expected SHA for a push. |
+| `update`, `merge` | PR identity, prior head, expected base and resulting head or confirmed merge commit and state. |
+
+Classify outcomes as confirmed, absent or unknown. Absence requires a complete
+authoritative read and proof no attempt can still complete. A missing marker,
+moved ref, partial page or lost host alone leaves the effect unknown. Block
+conflicting retries until reconciled.
 
 ## Failure cases
 
