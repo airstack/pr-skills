@@ -16,6 +16,7 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Fixed
 
+- Point supervisors to inventory and verified retirement when a finished reviewer still blocks closure (#274).
 - Record lane orders before waking coordinators and cite external ruler passes in lane reports (#141).
 
 ## v0.8.3 — 2026-12-15
