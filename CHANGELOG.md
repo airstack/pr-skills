@@ -4,6 +4,18 @@ What each tag changes, for the agent that updates a target repo. One section per
 `aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
 what the repo must do. The release page of a tag is its section here (docs/DEVELOPMENT.md, "Release").
 
+## v0.8.4 — 2026-12-15
+
+### Fixed
+
+- `aos_seats.py end` on an unfinished child seat now names the command that can close it:
+  `inventory --seat ID`, then `retire` with shutdown proof or `abandon` for an unstarted
+  assignment. A refused `abandon` or supervisor `end` with live children gives the same hint.
+  PR owners check finished reviewer seats through inventory before they release (#274, #290).
+- Only the normalized `Review depth:` line enters the review fingerprint. A spacing or case edit
+  on that line no longer requires a new root classification at the same head. PR owners add the
+  body items that the merge policy requires at Stage 1, before the first round (#284).
+
 ## v0.8.3 — 2026-12-15
 
 ### Fixed

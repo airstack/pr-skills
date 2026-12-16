@@ -57,13 +57,13 @@ def active(seat):
 
 def cleanup_hint(seat):
     sid = seat["id"]
-    inspect = f"run aos seats inventory --seat {sid}"
+    inspect = f"run aos_seats.py inventory --seat {sid}"
     if seat.get("executions"):
         return (
             f"{inspect}. Only with supervisor proof or operator confirmation of shutdown, "
-            f"run aos seats retire --seat {sid} --execution EXECUTION --receiver-disabled"
+            f"run aos_seats.py retire --seat {sid} --execution EXECUTION --receiver-disabled"
         )
-    return f"{inspect}. Only after cancelling dispatch, run aos seats abandon --seat {sid} --dispatch-disabled"
+    return f"{inspect}. Only after cancelling dispatch, run aos_seats.py abandon --seat {sid} --dispatch-disabled"
 
 
 def imported(seat):
@@ -471,7 +471,7 @@ def cli(argv):
                 seat, e = resolve(d, write=True)
                 if a.seat != seat["id"]:
                     child = d["seats"].get(a.seat)
-                    if child and child.get("parent") == seat["id"] and active(child):
+                    if child and child.get("parent") == seat["id"] and child.get("status") != "completed":
                         raise Refused("wrong seat. Only the bound seat can end itself. " + cleanup_hint(child))
                     raise Refused("wrong seat")
                 seat["status"] = "completed"

@@ -187,7 +187,7 @@ Keep the prior scope. Verify evidence at the new head.
 ## Release
 
 Release a held review claim with `action=review-release`. Stop your monitor.
-For each finished child, run `aos seats inventory --seat ID`. A verdict alone cannot prove shutdown.
+For each finished child, run `aos_seats.py inventory --seat ID`. A verdict alone cannot prove shutdown.
 Follow [Retire receivers](../pr-protocol/references/inbox.md#retire-receivers) before ending your seat.
 Use `end` only for yourself and `abandon` only for unstarted assignments.
 

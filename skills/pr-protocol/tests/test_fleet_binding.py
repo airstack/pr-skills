@@ -313,12 +313,14 @@ def test_supervisor_retirement_hints(fleet):
     auth=dict(AOS_AGENT=root["seat"],AOS_SKILL=root["skill"],AOS_EXECUTION=root["execution"])
     reader=fleet("assign","pr-reviewer","--parent",root["seat"],"--request","read",**auth).strip().split("|")[1]
     assert "abandon" in fleet("end","--seat",root["seat"],rc=1,**auth)
+    unbound=fleet("end","--seat",reader,rc=1,**auth)
+    assert f"inventory --seat {reader}" in unbound and f"aos_seats.py abandon --seat {reader}" in unbound
     child=binding(fleet,"pr-reviewer","--seat",reader)
     for args in (["end","--seat",reader],["abandon","--seat",reader,"--dispatch-disabled"],
                  ["end","--seat",root["seat"]]):
         line=fleet(*args,rc=1,**auth)
         assert f"inventory --seat {reader}" in line
-        assert "retire --seat" in line and "--receiver-disabled" in line
+        assert "aos_seats.py retire --seat" in line and "--receiver-disabled" in line
         assert "proof" in line
     assert json.loads(fleet("show","--seat",reader))["seat"]["status"]=="active"
     fleet("retire","--seat",reader,"--execution","stale","--receiver-disabled",rc=1,**auth)
