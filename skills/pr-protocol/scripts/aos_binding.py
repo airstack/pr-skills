@@ -93,7 +93,7 @@ def legacy_paused():
 
 def check_legacy_pause(seat):
     if (seat.get("lane") or seat["skill"] == "pr-director") and legacy_paused():
-        raise Refused("director paused: wait for owner resume")
+        raise Refused("director paused: legacy paused: yes in fleet/director.md, wait for owner resume")
 
 
 def resolve(data, env=os.environ, seat_id=None, *, write=False):

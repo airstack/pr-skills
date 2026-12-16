@@ -78,6 +78,7 @@ class Example:
         assert proc.returncode == rc, (proc.args,proc.stdout,proc.stderr)
         if cmd=="plan" and not rc:
             self.plan_id=proc.stdout.split("|")[1]
+        self.stderr = proc.stderr
         return proc.stdout if cmd == "check" or not rc else proc.stderr
 
     def plan(self,*args,**kw):
@@ -112,6 +113,7 @@ def test_reader_to_signoff(sample):
     assert "current owner verdict" in x.run("owner","post","signoff",rc=1)
     x.comment("verdict")
     assert x.run("owner","post","signoff")=="1\n"
+    assert "NEXT|check-landing|pr=7|" in x.stderr
     assert "action=signoff" in (x.root/"posted").read_text()
     assert "VERIFIED" in x.run("merger","verify")
     x.forge["headRefOid"]=FIX

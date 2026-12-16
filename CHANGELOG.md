@@ -4,6 +4,16 @@ What each tag changes, for the agent that updates a target repo. One section per
 `aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
 what the repo must do. The release page of a tag is its section here (docs/DEVELOPMENT.md, "Release").
 
+## v0.8.2 — unreleased
+
+### Fixed
+
+- After verified directives and PR-owner signoff or release, print a `NEXT|` reminder on stderr.
+  Keep the comment ID on stdout. Wake lanes after posting and check landing in the same turn (#262, #263).
+- Refresh an expired offer on selection by the sole eligible root. Stale claims still fail (#264).
+- Let the director switch inspect `board.py watch --status` without a seat or state writes (#266).
+- Clarify director model scope and name the legacy pause file in refusals (#267, #268).
+
 ## v0.8.1 — 2026-12-15
 
 ### Fixed

@@ -115,7 +115,9 @@ uses `board.py landing ready` when available again. Never poll per PR.
    issues, collisions, dependencies and {{AOS_DOC_PR_MERGE}}, "Merge economy". Claim once
    with `board.py landing claim --generation ID --limit N` (one by default). Use
    `--drain` only with standing authority. An unanswered offer expires in 60 seconds.
-   A refused or late claim launches nothing. Reselect without bypassing another root.
+   A refused or late claim launches nothing. Run `board.py landing select` once. If this root
+   has the expired offer and no other root is eligible, it gets a fresh generation. Handle your
+   own hint here. Forward another root’s hint once. Recheck before claiming the fresh offer.
 2. Use the seat in `LAUNCH|seat|generation|pr|head` with `pick merger` and Launch.
    Include the generation, eligible PRs and heads, issue links, lane and bring-forward
    requirements. Preserve main-red priority. With a live merger use only its current

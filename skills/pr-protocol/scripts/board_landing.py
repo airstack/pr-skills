@@ -170,8 +170,14 @@ class Queue:
         if current and current["phase"] != "offered":
             return
         if current and self.now >= current["until"]:
-            self.store["skipped"].append(current["root"])
-            self.output.append(f"SKIPPED|{current['root']}|{current['generation']}")
+            # A root selecting for itself is present. Re-offer under a fresh
+            # generation only if no other eligible root is waiting.
+            if current["root"] == self.sid and not any(r["root"] != self.sid for r in self.eligible()):
+                self.store.pop("lease")
+                current = None
+            else:
+                self.store["skipped"].append(current["root"])
+                self.output.append(f"SKIPPED|{current['root']}|{current['generation']}")
         first = next(self.eligible(), None)
         if current and first and self.matches(first) and current["receiver"] == receiver(self.data, first["root"]):
             current["revision"] = self.store["revision"]
