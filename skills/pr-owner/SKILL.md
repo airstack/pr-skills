@@ -185,7 +185,12 @@ Keep the prior scope. Verify evidence at the new head.
 
 ## Release
 
-Release a held review claim with `action=review-release`. Stop your monitor and retire finished children. Remove each `rev-<pr>-*` tree your reviewers left: `git worktree remove <tree>` from
+Release a held review claim with `action=review-release`. Stop your monitor.
+For each finished child, run `aos seats inventory --seat ID`. A verdict alone cannot prove shutdown.
+Follow [Retire receivers](../pr-protocol/references/inbox.md#retire-receivers) before ending your seat.
+Use `end` only for yourself and `abandon` only for unstarted assignments.
+
+Remove each `rev-<pr>-*` tree your reviewers left: `git worktree remove <tree>` from
 the primary checkout, never `--force`. A dirty tree or unpushed commits: keep it and name it in your report.
 
 Report ONE line to your dispatcher: PR, verdict, head, rounds used vs prescoped; plus one line per deviation,
