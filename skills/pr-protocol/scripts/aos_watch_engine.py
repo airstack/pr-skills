@@ -26,6 +26,9 @@ SWEEP_S = 60
 STALL_S = 1800
 MAX_INTERVAL_S = 86400
 KEEP_S = 7 * 86400
+READ_LATE_S = 150  # A forge read past this bound is stalled: four 30-second requests and slack.
+LOCAL_LATE_S = 30  # No heartbeat while the local pass is this late.
+FORGE_SOURCES = ("board", "pr")
 LOCAL_SOURCES = ("control", "inbox", "review", "classification", "decision", "landing", "board", "pr")
 ROOTS = ("pr-director", "pr-coordinator", "pr-work-on-issue")
 HANDOFFS = "handoffs"
@@ -750,6 +753,53 @@ class Stop(Exception):
         self.line = line
 
 
+class Metered:
+    """The forge for one read. Count every request and the bytes it returned, failures too.
+    Refuse a new request after shutdown."""
+
+    def __init__(self, forge, stopped):
+        self.forge = forge
+        self.stopped = stopped
+        self.calls = 0
+        self.size = 0
+
+    def _call(self, fn, *args):
+        if self.stopped.is_set():
+            raise sources.SourceError("stopped")
+        self.calls += 1
+        try:
+            r = fn(*args)
+        except sources.SourceError as exc:
+            self.size += exc.size
+            raise
+        self.size += r.size
+        return r
+
+    def rest(self, path):
+        return self._call(self.forge.rest, path)
+
+    def graphql(self, query, variables):
+        return self._call(self.forge.graphql, query, variables)
+
+
+class Read:
+    """One forge read of one source, from the cursor it started at."""
+
+    def __init__(self, name, cursor, started, forge):
+        self.name = name
+        self.cursor = cursor
+        self.started = started
+        self.forge = forge
+        self.result = None
+        self.error = None
+        self.late = False
+        self.done = threading.Event()
+
+
+def spawn(work) -> None:
+    threading.Thread(target=work, daemon=True).start()
+
+
 class Collector:
     def __init__(self, generation, instance, supervisor, clock=None, forge=None, out=None, home=None):
         self.generation = generation
@@ -759,9 +809,14 @@ class Collector:
         self.forge = forge
         self.out = out or sys.stdout
         self.home = home or board_home()
-        self.alive = time.monotonic()
+        self.local_done = time.monotonic()
         self.stopped = threading.Event()
+        self.woken = threading.Event()
         self.rotation = 0
+        self.reads = {}  # source -> the Read in flight
+        self.due = {}  # source -> clock time of its next read
+        self.spawn = spawn
+        self.join_s = 5.0
 
     def say(self, text) -> None:
         print(text, file=self.out, flush=True)
@@ -771,11 +826,15 @@ class Collector:
 
     def _beat_thread(self) -> None:
         while not self.stopped.wait(store.HEARTBEAT_S):
-            if time.monotonic() - self.alive < 600:
+            if self.beating():
                 try:
                     self.beat()
                 except OSError:
                     pass
+
+    def beating(self) -> bool:
+        """A live thread is not a healthy loop. Beat only while local passes keep finishing."""
+        return time.monotonic() - self.local_done < LOCAL_LATE_S
 
     def _check(self, data, db):
         """None while this generation may publish. Fence the generation when its supervisor binding ends."""
@@ -816,34 +875,102 @@ class Collector:
         if stop:
             raise stop
 
-    def forge_pass(self) -> None:
-        now = self.clock.now()
+    # --- forge reads ---------------------------------------------------------
+    #
+    # Each forge source has at most one read in flight. A read runs outside every lock, on its own thread in
+    # `run`. It never delays the five-second local pass. The main loop settles a finished read under the locks:
+    # it rechecks the generation, counts every request and commits the pages the read finished.
+
+    def _prepare(self):
         with store.locked() as data, store.database(data, write=False) as db:
             self._check_read(data, db)
-            plan = dict(
-                board=(store.cursor(db, "board"), store.health(db, "board")),
-                pr=(store.cursor(db, "pr"), store.health(db, "pr")),
-            )
-            numbers = sources.outstanding_prs(data)
-            snapshot = data
-        order = ["board", "pr"]
+            plan = {n: (store.cursor(db, n), store.health(db, n)) for n in FORGE_SOURCES}
+            return data, plan, sources.outstanding_prs(data)
+
+    def _read(self, name, forge, data, cur, numbers):
+        """Forge requests only. The caller holds no lock."""
+        if name == "board":
+            return sources.read_board(forge, data, cur, self._pointer())
+        return sources.read_prs(forge, data, cur, numbers) if numbers else None
+
+    def forge_pass(self) -> None:
+        """Read every due source in turn on this thread. `run` uses the same reads on worker threads."""
+        now = self.clock.now()
+        data, plan, numbers = self._prepare()
+        order = list(FORGE_SOURCES)
         order = order[self.rotation % 2 :] + order[: self.rotation % 2]
         self.rotation += 1
         for name in order:
             cur, h = plan[name]
             if now < h["next"]:
                 continue
+            read = Read(name, cur, now, Metered(self.forge, threading.Event()))  # The caller waits; no shutdown.
             try:
-                if name == "board":
-                    result = sources.read_board(self.forge, snapshot, cur, self._pointer())
-                elif numbers:
-                    result = sources.read_prs(self.forge, snapshot, cur, numbers)
-                else:
-                    result = None
-            except sources.SourceError as exc:
-                self._commit_failure(name, str(exc), exc.retry_after)
+                read.result = self._read(name, read.forge, data, cur, numbers)
+            except Exception as exc:
+                read.error = exc
+            self._settle(read)
+
+    def _launch(self, now) -> None:
+        due = [n for n in FORGE_SOURCES if n not in self.reads and now >= self.due.get(n, now)]
+        if not due:
+            return
+        data, plan, numbers = self._prepare()
+        for name in due:
+            cur, h = plan[name]
+            if now < h["next"]:  # A durable backoff, also across a restart.
+                self.due[name] = h["next"]
                 continue
-            self._commit(name, result)
+            read = Read(name, cur, now, Metered(self.forge, self.stopped))
+            self.reads[name] = read
+
+            def work(read=read):
+                try:
+                    read.result = self._read(read.name, read.forge, data, read.cursor, numbers)
+                except Exception as exc:
+                    read.error = exc
+                finally:
+                    read.done.set()
+                    self.woken.set()
+
+            self.spawn(work)
+
+    def _reap(self, now) -> bool:
+        """Settle finished reads. Report a read past its bound once as a gap. It keeps its one slot."""
+        settled = False
+        for name, read in list(self.reads.items()):
+            if read.done.is_set():
+                del self.reads[name]
+                h = self._settle(read)
+                self.due[name] = h["next"] if h["failing"] is not None else read.started + SWEEP_S
+                settled = True
+            elif not read.late and now - read.started >= READ_LATE_S:
+                read.late = True
+                with store.locked() as data, store.database(data) as db:
+                    self._check_read(data, db)
+                    if store.record_failure(db, now, name, "stalled"):
+                        self.say(f"WATCH-GAP|{name}|stalled")
+        return settled
+
+    def _settle(self, read) -> dict:
+        """Count every request, commit the finished pages, then record the source's health."""
+        now = self.clock.now()
+        error = read.error
+        result = read.result if error is None else getattr(error, "partial", None)
+        with store.locked() as data, store.database(data) as db:
+            self._check_read(data, db)
+            store.count(db, read.name, calls=read.forge.calls, size=read.forge.size, errors=int(error is not None))
+            # Compare and set: commit only over the cursor this read started from.
+            if result is not None and store.cursor(db, read.name) == read.cursor:
+                self._apply(db, now, read.name, result)
+            if error is None:
+                if store.record_ok(db, now, read.name):
+                    self.say(f"WATCH-RESTORED|{read.name}")
+            else:
+                detail = str(error) if isinstance(error, sources.SourceError) else f"read error|{type(error).__name__}"
+                if store.record_failure(db, now, read.name, detail, getattr(error, "retry_after", None)):
+                    self.say(f"WATCH-GAP|{read.name}|{detail}")
+            return store.health(db, read.name)
 
     def _check_read(self, data, db) -> None:
         if not store.generation_live(data, db, self.generation):
@@ -856,69 +983,69 @@ class Collector:
         except OSError:
             return None
 
-    def _commit_failure(self, name, detail, retry) -> None:
-        now = self.clock.now()
-        with store.locked() as data, store.database(data) as db:
-            self._check_read(data, db)
-            store.count(db, name, calls=1, errors=1)
-            if store.record_failure(db, now, name, detail, retry):
-                self.say(f"WATCH-GAP|{name}|{detail}")
-
-    def _commit(self, name, result) -> None:
-        now = self.clock.now()
-        with store.locked() as data, store.database(data) as db:
-            self._check_read(data, db)
-            if result is not None:
-                store.count(db, name, calls=result.calls, size=result.size)
-                if name == "board":
-                    for board, cid, lane, revision in sorted(result.directives, key=lambda d: d[1]):
-                        store.set_evidence(
-                            db, now, "directive", f"{board}:{cid}", dict(id=cid, lane=lane, revision=revision)
-                        )
-                    if result.board:
-                        store.set_flag(db, "board", result.board)
-                    if result.top:
-                        store.set_flag(db, "board-seen", max(result.top, store.flag(db, "board-seen") or 0))
-                    if result.complete and result.board:
-                        # A reconciliation request waits for a complete snapshot, never a partial one.
-                        store.set_flag(db, "board-top", max(result.top, store.flag(db, "board-top") or 0))
-                else:
-                    for pr, ev in result.evidence.items():
-                        store.set_evidence(db, now, "pr", str(pr), ev)
-                # The cursor commits with the evidence it covers, never before.
-                store.set_cursor(db, now, name, result.cursor)
-            if store.record_ok(db, now, name):
-                self.say(f"WATCH-RESTORED|{name}")
+    def _apply(self, db, now, name, result) -> None:
+        if name == "board":
+            for board, cid, lane, revision in sorted(result.directives, key=lambda d: d[1]):
+                store.set_evidence(db, now, "directive", f"{board}:{cid}", dict(id=cid, lane=lane, revision=revision))
+            if result.board:
+                store.set_flag(db, "board", result.board)
+            if result.top:
+                store.set_flag(db, "board-seen", max(result.top, store.flag(db, "board-seen") or 0))
+            if result.complete and result.board:
+                # A reconciliation request waits for a complete snapshot, never a partial one.
+                store.set_flag(db, "board-top", max(result.top, store.flag(db, "board-top") or 0))
+        else:
+            for pr, ev in result.evidence.items():
+                store.set_evidence(db, now, "pr", str(pr), ev)
+        # The cursor commits with the evidence it covers, never before.
+        store.set_cursor(db, now, name, result.cursor)
 
     def run(self, max_steps=None) -> int:
         clock = self.clock
+        self.stopped = threading.Event()
+        self.reads, self.due = {}, {}
         thread = None
         if getattr(clock, "real", False):
             thread = threading.Thread(target=self._beat_thread, daemon=True)
             thread.start()
-        next_beat = next_local = next_sweep = clock.now()
+        next_beat = next_local = clock.now()
         steps = 0
         try:
             self.say(f"WATCH-ARMED|generation={self.generation}|mode=shadow")
             while max_steps is None or steps < max_steps:
                 steps += 1
-                self.alive = time.monotonic()
                 now = clock.now()
                 if thread is None and now >= next_beat:
                     self.beat()
                     next_beat = now + store.HEARTBEAT_S
+                if self._reap(now):
+                    next_local = now  # Publish new evidence now.
                 if now >= next_local:
                     self.local_pass()
+                    self.local_done = time.monotonic()
                     next_local = now + LOCAL_S
-                if now >= next_sweep:
-                    self.forge_pass()
-                    next_sweep = now + SWEEP_S
-                    self.local_pass()
-                wake = min(next_local, next_sweep, next_beat if thread is None else next_local)
-                clock.sleep(max(0.0, wake - clock.now()))
+                self._launch(now)
+                wake = [next_local] + [self.due[n] for n in FORGE_SOURCES if n not in self.reads and n in self.due]
+                wake += [r.started + READ_LATE_S for r in self.reads.values() if not r.late]
+                if any(r.done.is_set() for r in self.reads.values()):
+                    wake.append(clock.now())  # Settle a finished read without waiting for the next local pass.
+                if thread is None:
+                    wake.append(next_beat)
+                self._sleep(max(0.0, min(wake) - clock.now()))
             return 0
         except Stop as stop:
             self.say(stop.line)
             return stop.code
         finally:
+            # No request starts after this. A read still in flight is never settled.
             self.stopped.set()
+            for read in self.reads.values():
+                read.done.wait(self.join_s)
+
+    def _sleep(self, seconds) -> None:
+        """A finished read ends the wait early on the real clock."""
+        if getattr(self.clock, "real", False):
+            self.woken.wait(seconds)
+            self.woken.clear()
+        else:
+            self.clock.sleep(seconds)

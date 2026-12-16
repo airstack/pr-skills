@@ -21,9 +21,14 @@ LIVE = ("assigned", "active")
 
 
 class SourceError(Exception):
-    def __init__(self, detail, retry_after=None):
+    """A failed read. `size` holds the bytes the failed request returned. `partial` holds the pages a pass
+    finished before the failure, with the cursor that covers them."""
+
+    def __init__(self, detail, retry_after=None, size=0):
         super().__init__(detail)
         self.retry_after = retry_after
+        self.size = size
+        self.partial = None
 
 
 @dataclass
@@ -83,6 +88,13 @@ class GhForge:
             raise SourceError("gh not found") from exc
         except (OSError, subprocess.SubprocessError) as exc:
             raise SourceError(f"{type(exc).__name__}") from exc
+        try:
+            return self._answer(proc, partial)
+        except SourceError as exc:
+            exc.size = len((proc.stdout or "").encode())
+            raise
+
+    def _answer(self, proc, partial) -> Response:
         status, headers, text = parse_include(proc.stdout or "")
         try:
             body = json.loads(text) if text.strip() else None
@@ -108,11 +120,11 @@ class GhForge:
         response = self._call(args, partial=True)
         body = response.body
         if not isinstance(body, dict) or not isinstance(body.get("data"), dict):
-            raise SourceError("graphql errors")
+            raise SourceError("graphql errors", size=response.size)
         for e in body.get("errors") or ():
             path = e.get("path") if isinstance(e, dict) else None
             if not (isinstance(path, list) and len(path) >= 2 and path[0] == "repository" and str(path[1])[:1] == "p"):
-                raise SourceError("graphql errors")
+                raise SourceError("graphql errors", size=response.size)
             alias = path[1]
             if isinstance(body["data"].get("repository"), dict):
                 body["data"]["repository"][alias] = None
@@ -528,7 +540,16 @@ def read_board(forge, data, cursor, pointer=None, pages=None) -> BoardRead:
     top = max([cur.get("last", 0), cur.get("top", 0)] + [q.get("last", 0) for q in queue])
 
     out.top = top
+    try:
+        return _drain_boards(forge, data, board, cur, out, budget, top)
+    except SourceError as exc:
+        # The cursor already covers each finished page and nothing after it. Keep them; the pass is incomplete.
+        out.complete = False
+        exc.partial = out
+        raise
 
+
+def _drain_boards(forge, data, board, cur, out, budget, top) -> BoardRead:
     def drain(target):
         """Read pages to the tip. True when the tip was reached within the budget."""
         nonlocal budget, top
@@ -758,15 +779,21 @@ def read_prs(forge, data, cursor, numbers, pages=None, page=None) -> PullRead:
         return False
 
     wrapped = False
-    while budget > 0:
-        done = (turn % 2 == 1 or wrapped) and follow_up()
-        if not done and not wrapped and numbers:
-            wrapped = base_page()
-            done = True
-        if not done and not follow_up():
-            break
-        budget -= 1
-        turn += 1
+    try:
+        while budget > 0:
+            done = (turn % 2 == 1 or wrapped) and follow_up()
+            if not done and not wrapped and numbers:
+                wrapped = base_page()
+                done = True
+            if not done and not follow_up():
+                break
+            budget -= 1
+            turn += 1
+    except SourceError as exc:
+        # A failed request changes no cursor state. Keep the evidence and place of every finished request.
+        out.cursor = dict(offset=offset, turn=turn % 2, work=work, scans=scans)
+        exc.partial = out
+        raise
     out.complete = wrapped and not work and not missing
     out.cursor = dict(offset=offset, turn=turn % 2, work=work, scans=scans)
     return out
