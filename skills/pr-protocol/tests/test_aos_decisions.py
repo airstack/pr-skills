@@ -228,3 +228,20 @@ def test_no_activity_without_capture(work):
     did=ask(work)
     reply(work,did)
     assert not (work.root/"activity.sqlite").exists()
+
+
+def test_pause_blocks_new_decision_without_activity(work,monkeypatch):
+    x=work
+    events=capture(x,monkeypatch)
+    env=dict(os.environ,AOS_AGENT="root",AOS_EXECUTION="e-root",AOS_SKILL="pr-director",AOS_RUNTIME="unknown",
+             CLAUDE_CODE_SESSION_ID="root",AOS_DIR=str(x.root),PATH=f"{x.root}:{os.environ['PATH']}")
+
+    def control(*args):
+        subprocess.run([S/"aos-fleet.py",*args],cwd=x.root,env=env,check=True,timeout=10)
+
+    control("pause","--fleet","stop")
+    ask(x,rc=1)
+    assert events()==[] and not x.read().get("decisions")
+    control("resume","--fleet","--id","1","--owner-confirmed")
+    assert ask(x)==ask(x)
+    assert [r["transition"] for r in events()]==["pending"]
