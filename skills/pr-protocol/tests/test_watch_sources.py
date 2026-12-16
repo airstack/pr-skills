@@ -332,6 +332,9 @@ def test_board_directives_follow_the_reader_quarantine_rules(fleet):
     col.local_pass()
     assert subjects(fleet, "c") == ["directive:100:17"]
     assert sorted(evidence("directive")) == ["100:17"]
+    col.forge_pass()
+    alerts = [line for line in col.out.getvalue().splitlines() if line.startswith("WATCH-UNRESOLVED")]
+    assert sorted(alerts) == ["WATCH-UNRESOLVED|board=100|comment=15", "WATCH-UNRESOLVED|board=100|comment=16"]
     with store.locked() as data:
         read = sources.read_board(fleet.forge, data, {})
     assert {d[1] for d in read.directives} == {17}
@@ -352,13 +355,13 @@ def test_a_late_order_on_the_caught_up_predecessor_still_arrives(fleet):
     col.forge_pass()
     col.local_pass()
     assert subjects(fleet, "c") == ["directive:101:21", "directive:100:22"]
-    assert len([c for c in fleet.forge.calls[calls:] if "/issues/100/" in c[1]]) == 1  # one bounded probe
+    assert len([c for c in fleet.forge.calls[calls:] if c[0] == "rest" and "/issues/100/" in c[1]]) == 1  # one bounded probe
     fleet.forge.edit(100, 22, tag("directive", "pr-director", "d", "order 22: hold instead", lane="web"))
     (before,) = [r for r in fleet.reasons("c") if r["subject"] == "directive:100:22"]
     calls = len(fleet.forge.calls)
     col.forge_pass()
     col.local_pass()
-    probes = [c[1] for c in fleet.forge.calls[calls:] if "/issues/100/" in c[1]]
+    probes = [c[1] for c in fleet.forge.calls[calls:] if c[0] == "rest" and "/issues/100/" in c[1]]
     assert len(probes) == 1 and "since=" in probes[0]
     (after,) = [r for r in fleet.reasons("c") if r["subject"] == "directive:100:22"]
     assert after["revision"] != before["revision"]
@@ -376,7 +379,7 @@ def test_a_late_order_on_the_caught_up_predecessor_still_arrives(fleet):
     col.local_pass()
     got = subjects(fleet, "c")
     assert "directive:101:23" in got and "directive:101:25" in got and "directive:100:24" not in got
-    assert not [c for c in fleet.forge.calls[calls:] if "/issues/100/" in c[1]]
+    assert not [c for c in fleet.forge.calls[calls:] if c[0] == "rest" and "/issues/100/" in c[1]]
 
 
 def test_board_reads_stay_in_budget_through_rotation(fleet, monkeypatch):
@@ -677,7 +680,7 @@ def test_a_short_full_rescan_keeps_the_last_good_acts_and_reports_a_gap(fleet, m
             fleet.clock.sleep(5)
             col.forge_pass()
         assert evidence("pr")["7"] == good, channel
-        assert "WATCH-GAP|pr|incomplete PR evidence" in col.out.getvalue()
+        assert "WATCH-GAP|pr-records|incomplete PR evidence" in col.out.getvalue()
         with store.locked() as data, store.database(data, write=False) as db:
             assert store.cursor(db, "pr")["retry"] == ["7"]
         monkeypatch.setattr(fleet.forge, "rest", real)
@@ -686,7 +689,7 @@ def test_a_short_full_rescan_keeps_the_last_good_acts_and_reports_a_gap(fleet, m
         for _ in range(2):
             col.forge_pass()
         assert evidence("pr")["7"]["acts"] == good["acts"]
-        assert "WATCH-RESTORED|pr" in col.out.getvalue()
+        assert "WATCH-RESTORED|pr-records" in col.out.getvalue()
 
 
 def test_an_edited_tag_is_reconciled_in_the_background(fleet, monkeypatch):

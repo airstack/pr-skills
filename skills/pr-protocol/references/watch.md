@@ -16,6 +16,7 @@ AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL='<skill>' .aos-pr-skill
 
 - `WATCH-BUSY|generation=<n>|…` with exit 1 means a collector already runs. Do not start another.
 - `WATCH-GAP|<source>` reports a failed source once per outage. Pending work stays.
+- On `WATCH-UNRESOLVED|board=<id>|comment=<id>`, verify the directive on the board. It wakes no lane.
 - `WATCH-STOPPED|fenced` or `WATCH-EXIT|binding` ends the run. Start it again only from a current binding.
 - To stop it, run `aos watch stop` as the same binding. Stop it before you stand down.
 

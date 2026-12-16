@@ -1011,6 +1011,14 @@ class Collector:
 
     def _apply(self, db, now, name, result) -> None:
         if name == "board":
+            if result.unresolved:
+                seen = store.flag(db, "unresolved-directives", [])
+                for board, cid, _, _ in result.unresolved:
+                    key = f"{board}:{cid}"
+                    if key not in seen:
+                        self.say(f"WATCH-UNRESOLVED|board={board}|comment={cid}")
+                        seen.append(key)
+                store.set_flag(db, "unresolved-directives", seen[-512:])
             for board, cid, lane, revision in sorted(result.directives, key=lambda d: d[1]):
                 store.set_evidence(db, now, "directive", f"{board}:{cid}", dict(id=cid, lane=lane, revision=revision))
             if result.board:

@@ -19,7 +19,9 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   forwarded token with `fetch TOKEN`.
   `report [--hours H]` prints shadow evidence by role: `ROLE|<role>|mode=shadow|enabled|…`,
   `ALERTS|…` and `UNKNOWN|…`. Stalls and quiet alerts count only task progress. The switch and
-  the status `OLDEST|` line count only enabled seats.
+  the status `OLDEST|` line count only enabled seats. Reports separate `open_notices` from late work
+  and count mode changes in `switched`. `PR-GAPS` identifies missing PR evidence without slowing other
+  PRs. `WATCH-UNRESOLVED` names board and comment IDs for directives that need verification.
 - Add `aos handoff` to replace one live seat without a drain (#167). `begin`, `disable`, `bind`, `attest`
   and `complete` move through the phases frozen, disabled, bound, reconciled and complete under lock.
   The freeze covers the seat's subtree and its work, including direct root actions. `disable` fences the old
