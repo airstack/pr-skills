@@ -1104,6 +1104,7 @@ def test_queue_root_supervises_and_stalls_escalate_across_roots(fleet, monkeypat
         d["assignments"]["o2"] = dict(root="q", terminal="build", prs=[12], issues=[])
         assert engine.chain(d, "o2") == ["q", "d"]
         assert engine.chain(d, "o") == ["c", "d"]
+        assert engine.chain(d, "i") == ["o", "c", "d"]
         assert engine.chain(d, "d") == ["operator"]
     for k, v in (("AOS_AGENT", "q"), ("AOS_SKILL", "pr-coordinator"), ("AOS_EXECUTION", qrun)):
         monkeypatch.setenv(k, v)

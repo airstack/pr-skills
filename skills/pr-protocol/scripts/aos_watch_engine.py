@@ -232,17 +232,8 @@ def quiet_setting(data):
 def chain(data, sid):
     """Owner, scheduler, then director or the standalone operator. No repeats."""
     seats = data["seats"]
-    seat = seats[sid]
-    out = []
-    parent = seat.get("parent")
-    if parent in seats:
-        out.append(parent)
+    out = ancestors(data, sid)
     root = (data.get("assignments", {}).get(sid) or {}).get("root")
-    if not root:
-        node = seat
-        while node.get("parent") in seats:
-            node = seats[node["parent"]]
-        root = node["id"] if node["id"] != sid else None
     if root and root in seats and root not in out:
         out.append(root)
     director = next(
