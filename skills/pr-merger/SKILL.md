@@ -13,7 +13,7 @@ For a direct user merge request without a seat grant, use pr-work-on-issue befor
 
 Land only the root’s current grant in order. Report the pending version intents.
 
-From the checkout root, `aos` means `.aos-pr-skills/aos`.
+Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.
 
 **First action:** run `aos protocol pr-merger` with `--seat <id>` from the brief.
 Never open a root.

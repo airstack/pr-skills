@@ -12,10 +12,11 @@ import pytest
 from test_aos_seats import SCRIPTS, env, hook, notice, record, seat, set_compaction  # noqa: F401
 
 sys.path.insert(0, str(SCRIPTS))
+import aos_env  # noqa: E402
 import aos_hook  # noqa: E402
 import aos_models  # noqa: E402
 
-TEXT = "Batch independent reads in one call: `.aos-pr-skills/aos read-files a.ts:10-80 b.ts`, or parallel tool calls."
+TEXT = f"Batch independent reads in one call: `{aos_env.launcher()} read-files a.ts:10-80 b.ts`, or parallel tool calls."
 
 
 def call(tool: str, **inp) -> dict:

@@ -1,6 +1,6 @@
 # Runtime: Claude Code
 
-Your session id is `$CLAUDE_CODE_SESSION_ID` (`.aos-pr-skills/aos runtime session`). A
+Your session id is `$CLAUDE_CODE_SESSION_ID` (`<aos> runtime session`). A
 compaction keeps it; a fresh session gets a new one. A role skill loads with the Skill tool (your skill loader).
 
 ## OP|start-seat
@@ -13,7 +13,7 @@ Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user, as 
 For `NOTE|` and `GAP|`, follow pr-protocol `references/models.md`, "Notes" and "Gaps".
 
 1. The prompt's first line: `Use the <role> skill.` (pr-protocol SKILL.md, "Seat briefs").
-2. Its second line: `Your first action: run .aos-pr-skills/aos protocol <role> --launched-by <your role> --seat <assigned-id>, and read its output.`
+2. Its second line: `Your first action: run <aos> protocol <role> --launched-by <your role> --seat <assigned-id>, and read its output.`
 3. Record the id it returns in your handoff: you message and stop the seat by that id.
 
 A background subagent cannot start seats of its own that outlive it, and cannot watch PRs with T3.

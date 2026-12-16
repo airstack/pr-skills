@@ -1,6 +1,6 @@
 # Scheduling and launch
 
-Run `.aos-pr-skills/aos` from the checkout. Apply these rules to direct work, lanes and standalone queues.
+Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`. Apply these rules to direct work, lanes and standalone queues.
 
 ## Admit a request
 

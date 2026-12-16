@@ -1,6 +1,6 @@
 # Private messages and controls
 
-Run `.aos-pr-skills/aos` from the checkout with your binding exported.
+Export your binding. Replace `<aos>` with the quoted absolute path to the primary checkout’s `.aos-pr-skills/aos`.
 The forge still records every required act. Keep private mail and routing IDs off the board.
 
 ## Receive
@@ -28,13 +28,13 @@ the merger may return a result to that PR owner. Use the exact recorded IDs.
 A relay cannot acknowledge or act for the recipient. Tracking alone grants no scope. Other seats can ask an ancestor or reply to a sender with `--reply-to ID`.
 
 ```sh
-.aos-pr-skills/aos message send --seat s-example --key brief --body-file brief.md
-.aos-pr-skills/aos message send --seat s-example --key brief --replace 41 --body-file revised.md
-.aos-pr-skills/aos message send --seat s-example --notify-ack "Which check failed?"
-.aos-pr-skills/aos message status --children --pending
-.aos-pr-skills/aos message inbox --seat s-example
-.aos-pr-skills/aos message list --tree
-.aos-pr-skills/aos message show 41
+<aos> message send --seat s-example --key brief --body-file brief.md
+<aos> message send --seat s-example --key brief --replace 41 --body-file revised.md
+<aos> message send --seat s-example --notify-ack "Which check failed?"
+<aos> message status --children --pending
+<aos> message inbox --seat s-example
+<aos> message list --tree
+<aos> message show 41
 ```
 
 Use a key for a standing instruction, including future recipients. Replace it in full with
@@ -101,12 +101,12 @@ a row you did not check. Use `end` and `abandon` as above.
 ## Stop and resume
 
 ```sh
-.aos-pr-skills/aos fleet pause --lane web "Awaiting owner"
-.aos-pr-skills/aos message list --lane web
-.aos-pr-skills/aos fleet resume --lane web --id 91
-.aos-pr-skills/aos fleet hold --issue 42 --action push "Awaiting review"
-.aos-pr-skills/aos fleet release --issue 42 --action push --id 94
-.aos-pr-skills/aos fleet check --pr 7 --issue 42 --action push
+<aos> fleet pause --lane web "Awaiting owner"
+<aos> message list --lane web
+<aos> fleet resume --lane web --id 91
+<aos> fleet hold --issue 42 --action push "Awaiting review"
+<aos> fleet release --issue 42 --action push --id 94
+<aos> fleet check --pr 7 --issue 42 --action push
 ```
 
 Use the same selectors as send. Pause stops new work. Holds stop only the named action.

@@ -7,7 +7,7 @@ description: >
 
 # Work on one item
 
-From the checkout root, `aos` means `.aos-pr-skills/aos`. Follow [Scheduling](../pr-protocol/references/scheduling.md).
+Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`. Follow [Scheduling](../pr-protocol/references/scheduling.md).
 Supervise one assignment without a lane coordinator. Keep the chat available.
 
 ## Entry

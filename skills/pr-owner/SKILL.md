@@ -10,7 +10,7 @@ description: >
 Manage one assignment to its requested boundary. The implementer writes code.
 Independent reviewers read the diff. Only the root grants landing.
 
-From the checkout root, `aos` means `.aos-pr-skills/aos`.
+Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.
 
 **First action:** run `aos protocol pr-owner` with `--seat <id>` from the brief.
 Never open a root.
@@ -173,8 +173,8 @@ Keep the prior scope. Verify evidence at the new head.
    ```sh
    B=$(gh pr view <pr> --json baseRefName --jq .baseRefName)
    git fetch -q origin "$B" "refs/pull/<pr>/head"
-   .aos-pr-skills/aos pr resolution <signoff head> <merged head> --base "origin/$B" \
-     --out $(.aos-pr-skills/aos workspace <pr>)/resolution-<merged head>.diff
+   <aos> pr resolution <signoff head> <merged head> --base "origin/$B" \
+     --out $(<aos> workspace <pr>)/resolution-<merged head>.diff
    ```
    A push since signoff needs a fix round. For STOP or INSTRUMENT report the
    reason and stop. Run required integration checks per {{AOS_DOC_PR_MERGE}},
@@ -203,7 +203,7 @@ blocker that cannot wait.
 
 ## Handoff
 
-After every round, append to `$(.aos-pr-skills/aos workspace <pr>)/handoff-owner.md`: done, head,
+After every round, append to `$(<aos> workspace <pr>)/handoff-owner.md`: done, head,
 next step, open questions, and **the reviewer's agent id** (and the cold reader's).
 
 ## Context

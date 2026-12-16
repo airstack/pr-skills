@@ -46,7 +46,7 @@ conflict:    the sweep's CONFLICT on a signed-off PR → PR owner posts
              Both → implementer merges `origin/<base>` onto
              the signoff head (one merge commit, conflicted paths only),
              posts hold-clear → RESOLUTION VERIFY, never a fresh round
-resolution   `.aos-pr-skills/aos pr resolution <signoff head> <merged head> --base
+resolution   `<aos> pr resolution <signoff head> <merged head> --base
 verify:      origin/<base>` (exits 2 without `--base`). CLEAN: owner
              gets plan and fresh reads at the merged head. READ: a
              reader over those hunks only (the last owner with its reviewer;

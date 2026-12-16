@@ -23,6 +23,13 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 - Run `.aos-pr-skills/aos help` from the checkout root. The launcher selects the installed
   command and interpreter in that checkout. Existing scripts still work. The updater installs
   and locks the executable. Its `check` reports `LAUNCHER|` with repair steps (#294, #249).
+- Role skills, references, runtime overlays, briefs, wakes and recovery hints now use
+  `aos <route>`. Use the quoted absolute path to the primary checkout’s launcher and keep
+  the seat in its own worktree, including detached review heads from before the install (#294).
+- The inbox hook prints `INBOX|pending — run <cmd> inbox`. Codex resume says
+  `Read the handoff first. Run <protocol> <skill> --seat <id> --recover`. Both use the
+  launcher when available. The loader’s `ACTIVITY|capture` line now names
+  `<aos> activity read --compact` (#294).
 - For an approved local experiment, `AOS_CLI_SHADOW` names a private directory with a listening
   `cli.sock`. This optional channel sends bounded command and committed write metadata. It is off
   by default and independent of telemetry. See [coverage and removal](docs/cli-shadow.md) (#294).

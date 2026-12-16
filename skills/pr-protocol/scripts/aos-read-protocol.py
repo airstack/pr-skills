@@ -262,7 +262,11 @@ def next_command(argv: list[str], page: int) -> str:
     cmd = Path(sys.argv[0]).as_posix() if sys.argv and sys.argv[0] else "aos-read-protocol.py"
     cli = Path(".aos-pr-skills/aos")
     installed = Path(".agents/skills/pr-protocol/scripts/aos-read-protocol.py")
-    prefix = [str(cli), "protocol"] if cli.is_file() and installed.resolve() == Path(__file__).resolve() else [cmd]
+    prefix = (
+        [str(cli), "protocol"]
+        if cli.is_file() and os.access(cli, os.X_OK) and installed.resolve() == Path(__file__).resolve()
+        else [cmd]
+    )
     return shlex.join([*prefix, *rest, "--page", str(page)])
 
 
@@ -358,7 +362,7 @@ def main(argv: list[str]) -> int:
 
                     if enabled(aos_state.read()):
                         print(
-                            "ACTIVITY|capture|On existing wakes run .aos-pr-skills/aos activity read --compact. "
+                            f"ACTIVITY|capture|On existing wakes run {aos_env.launcher()} activity read --compact. "
                             "Process facts then ack MARK. See pr-protocol/references/activity.md. "
                             "Keep all delivery and verify current state."
                         )

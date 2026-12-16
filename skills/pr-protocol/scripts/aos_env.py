@@ -33,6 +33,16 @@ KEY = r"AOS_[A-Z_]+"
 LINE = re.compile(rf'^({KEY})="([^"]*)"$', re.M)
 
 
+def launcher() -> str:
+    """Shell prefix for hints. Follow the installed scripts even when the seat changes worktrees."""
+    import shlex
+
+    scripts = Path(__file__).resolve().parent
+    if scripts.parts[-4:] == (".agents", "skills", "pr-protocol", "scripts"):
+        return shlex.quote(str(scripts.parents[3] / HOME / "aos"))
+    return f"{HOME}/aos"
+
+
 def checkout_root(here: Path) -> Path | None:
     """The checkout `here` sits in, without a git spawn."""
     here = Path(here).resolve()

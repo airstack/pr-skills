@@ -13,7 +13,7 @@ disable-model-invocation: true
 Contents: [Operations](#operations) · [Roles](#roles) · [Script lines](#script-lines) · [Compaction](#compaction) ·
 [PR plan](#the-pr-plan) · [Actions](#actions) · [Merge rules](#rules-that-stop-a-merge) · [Handoff](#handoff).
 
-From the checkout root, `aos` means `.aos-pr-skills/aos`. Load your reads and runbook with `aos protocol <your role skill>`.
+Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`. Load your reads and runbook with `aos protocol <your role skill>`.
 
 ## Operations
 
@@ -58,8 +58,8 @@ may hold tokens.
 
 ## The primary checkout
 
-**No session writes to the primary checkout; work goes in a worktree.** It owns the repo's `.git` (`git worktree
-list | head -1`). Every seat reads the skills, the scripts and `<state>/` there.
+**No session writes to the primary checkout; work goes in a worktree.** Find the primary in the first
+`worktree` line of `git worktree list --porcelain`. Every seat reads the skills, scripts and `<state>/` there.
 
 1. There, never edit or add a file, never check out a branch or a commit, and never run `git checkout`, `restore`,
    `reset`, `merge`, `pull`, `stash` or `apply`. Work goes in a worktree ({{AOS_DOC_WORKTREES}}).
@@ -78,7 +78,7 @@ list | head -1`). Every seat reads the skills, the scripts and `<state>/` there.
 ## Seat briefs
 
 Each brief and linked brief file opens with `Use the <role> skill.` Include probes and one-off seats.
-Use the harness's skill loader. Read `SKILL.md` directly only if no loader exists. Your runbook adds the loader line.
+Use the harness's skill loader. Read `SKILL.md` directly only if no loader exists. Fill the runbook’s `<aos>` before dispatch.
 Without a role skill, name the first policy doc on line one ({{AOS_DOC_TESTING}} for a suite run).
 
 ## Script lines
@@ -109,8 +109,8 @@ Without a role skill, name the first policy doc on line one ({{AOS_DOC_TESTING}}
 
 A seat compacts at a safe point after a seat notice (end of a wake, between steps; never mid-merge, mid-dispatch or
 mid-test-run), as your runbook says. Repo rules: {{AOS_DOC_PR_SEATS}}, "Compaction". Write your handoff
-first; your skill's "Context" step may say to hand off instead. After it, do not load your skill again: run
-`.aos-pr-skills/aos protocol <role> --seat <id> --recover` and read its output. Tools stay loaded after a compaction. Do not search for
+first. Your skill's "Context" step may say to hand off instead. After compaction, do not load your skill again. Run
+`<aos> protocol <role> --seat <id> --recover` and read its output. Tools stay loaded after a compaction. Do not search for
 or load them again. No seat compacts another.
 
 ## The PR plan

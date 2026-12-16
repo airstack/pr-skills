@@ -8,7 +8,7 @@ description: >
 
 # PR Report
 
-From the checkout root, `aos` means `.aos-pr-skills/aos`.
+Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.
 
 For current status or blockers, use [pr-assistant](../pr-assistant/SKILL.md).
 Only on request, run `aos report` and give the owner the HTML link.
@@ -56,7 +56,7 @@ If unsure, use **Unattended**. Never ask in this mode.
 ## 3. Generate
 
 ```sh
-.aos-pr-skills/aos report generate --since <since> [--until <date>] [--include-today] [--replace <id>]...
+<aos> report generate --since <since> [--until <date>] [--include-today] [--replace <id>]...
 ```
 
 - Add `--replace <id>` only when the owner said yes to it, or asked for it in words ("replace the mid-week

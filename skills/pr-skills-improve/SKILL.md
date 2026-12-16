@@ -12,7 +12,7 @@ description: >
 
 Use fleet evidence to reduce agent time and cost. Review and merge hot fixes in one PR.
 Leave improvements in one draft PR for the owner. Record the run for the next session.
-{{AOS_DOC_PR_IMPROVE}} overrides the defaults. From the checkout root, `aos` means `.aos-pr-skills/aos`.
+{{AOS_DOC_PR_IMPROVE}} overrides the defaults. Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.
 
 ## Before you start
 

@@ -12,7 +12,7 @@ description: >
 
 ## Start
 
-From the checkout root, `aos` means `.aos-pr-skills/aos`.
+Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.
 
 **First action:** run `aos protocol pr-security-review` with `--seat <id>` from the brief.
 For a deliberate new root only, use `--new --model <model> --effort <effort>`.

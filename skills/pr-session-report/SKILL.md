@@ -3,13 +3,13 @@ name: pr-session-report
 description: >
   Use at the end of a sitting, before standing down or before a thread is
   settled — writing the report of what kept biting, what worked, and what
-  could be improved — or when `.aos-pr-skills/aos thread done` prints REPORT|missing or
+  could be improved — or when `aos thread done` prints REPORT|missing or
   REPORT|unfinished.
 ---
 
 # Session Report
 
-From the checkout root, `aos` means `.aos-pr-skills/aos`.
+Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.
 
 Before stopping, check whether `AOS_SESSION_REPORTS` requires a report (Before you write, step 1).
 Other top-level sessions may report useful findings. Dispatched subagents never report.
@@ -26,7 +26,7 @@ Other top-level sessions may report useful findings. Dispatched subagents never 
 1. Make the file (it fills ids and token, cache and compaction counts, and prints its path):
 
    ```sh
-   .aos-pr-skills/aos reports new --role <your role skill> [--lane <x>] --title "<what this sitting did>"
+   <aos> reports new --role <your role skill> [--lane <x>] --title "<what this sitting did>"
    ```
 
 2. Read your role's guide, if any: `../<your skill>/references/session-report.md` (Numbers, and what else to

@@ -57,13 +57,14 @@ def active(seat):
 
 def cleanup_hint(seat):
     sid = seat["id"]
-    inspect = f"run .aos-pr-skills/aos seats inventory --seat {sid}"
+    launcher = aos_env.launcher()
+    inspect = f"run {launcher} seats inventory --seat {sid}"
     if seat.get("executions"):
         return (
             f"{inspect}. Only with supervisor proof or operator confirmation of shutdown, "
-            f"run .aos-pr-skills/aos seats retire --seat {sid} --execution EXECUTION --receiver-disabled"
+            f"run {launcher} seats retire --seat {sid} --execution EXECUTION --receiver-disabled"
         )
-    return f"{inspect}. Only after cancelling dispatch, run .aos-pr-skills/aos seats abandon --seat {sid} --dispatch-disabled"
+    return f"{inspect}. Only after cancelling dispatch, run {launcher} seats abandon --seat {sid} --dispatch-disabled"
 
 
 def imported(seat):

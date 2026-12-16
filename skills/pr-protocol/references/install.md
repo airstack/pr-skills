@@ -5,7 +5,11 @@ Start with [Install](#install-the-skills) or [Update](#update-the-skills). Check
 Skills and scripts are the same in every repo. Repo facts go in `.aos-pr-skills/config/pr-skills.env` (scripts) and
 the dev docs (agents).
 
-From the checkout root, `aos` means `.aos-pr-skills/aos`. Use the full path in scripts and launch briefs.
+For installation and checks, use `.aos-pr-skills/aos` in the checkout you are updating.
+For fleet work, keep the seat’s worktree as the working directory. In commands and briefs,
+replace `aos` or `<aos>` with the shell-quoted absolute path to the primary checkout’s `.aos-pr-skills/aos`.
+Find the primary on the first `worktree` line of `git worktree list --porcelain`.
+This works on older branches and detached review heads. Never change a PR head to install the launcher.
 
 ## Work entry points
 
@@ -128,6 +132,8 @@ against the same tag. Keep the original lock history. Check custom update and ve
 for the new file. Run the installed updater's `check` even if the repo overrides verification.
 
 Commit `.aos-pr-skills/aos` with execute permission, the lock and skills together.
+Before committing, check that `git ls-files -s .aos-pr-skills/aos` starts with `100755`.
+If it shows `100644`, use `git add --chmod=+x .aos-pr-skills/aos` even when `core.fileMode` is false.
 Run `.aos-pr-skills/aos help` from the checkout root. For a missing or non-executable launcher,
 use the original updater path in step 1 with the locked tag. Move aside any unmanaged collision.
 To roll back, stop writers and restore the previous skills, lock and tracked launcher together

@@ -56,7 +56,7 @@ At rotation, move the Log to `director-<old board>.md` and keep the State block.
 `board_watch.py` header. Arm it with `OP|background`, at a 55-minute timeout (3300000 ms):
 
 ```sh
-AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL=pr-director .aos-pr-skills/aos board watch --max-m 45
+AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL=pr-director <aos> board watch --max-m 45
 ```
 
 - Never wait on it in the foreground: the watch is your clock. To keep your thread working on it, or to check it
@@ -90,7 +90,7 @@ One scheduled task checks that the watch still runs (`OP|schedule`):
 2. A `Director switch` task bound to this thread exists: write its id as `switch:`. One bound to another
    thread: disable it.
 3. None: create one every 50 minutes (3000000 ms), bound to this thread, not a fresh session, title
-   `Director switch`, with this prompt. Replace `<aos>` with the quoted absolute path to `.aos-pr-skills/aos`.
+   `Director switch`, with this prompt. Replace `<aos>` with the quoted absolute path to the primary checkout’s `.aos-pr-skills/aos`.
    Run from the primary checkout. The prompt loads no skill unless the watch is dead:
 
    ```text
@@ -137,7 +137,7 @@ Check the picked model and effort against the assignment before launch.
 
   > ```text
   > Use the pr-coordinator skill.
-  > Run .aos-pr-skills/aos protocol pr-coordinator --launched-by pr-director --seat <id>.
+  > Run <aos> protocol pr-coordinator --launched-by pr-director --seat <id>.
   > Lane <x>, board #<b>. Model <model>, effort <effort>. Budget <limits>.
   > Priority, holds, active assignments and ordering constraints <references>.
   > Delegate PR ownership within this budget.

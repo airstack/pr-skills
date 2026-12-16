@@ -14,7 +14,7 @@ description: >
 Agree on a model order for each role with the owner. Ship the team policy by PR.
 Use [pr-setup-machine](../pr-setup-machine/SKILL.md) for local availability.
 
-From the checkout root, `aos` means `.aos-pr-skills/aos`.
+Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.
 
 **First action:** run `aos protocol pr-setup`.
 Read required pages and runbook. Run each `PAGE|…|next=` command.

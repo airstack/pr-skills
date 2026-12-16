@@ -14,7 +14,7 @@ a line per lane.
 List the coordinator reports written since this session started:
 
 ```sh
-.aos-pr-skills/aos reports list --since <this session's start> --role pr-coordinator
+<aos> reports list --since <this session's start> --role pr-coordinator
 ```
 
 One line each under Summary: lane, PRs merged, its worst Biting item. A lane with no report: say so, with its

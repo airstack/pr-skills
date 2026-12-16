@@ -2,7 +2,7 @@
 
 A Grok Build subagent's model slug has the effort in it (for example `grok-4.7-low`). Subagents run fewer models
 than `grok models` lists.
-Your session id and thread id: `.aos-pr-skills/aos runtime session` and `… thread` print
+Your session id and thread id: `<aos> runtime session` and `… thread` print
 them, or `none`.
 
 ## OP|start-seat
@@ -15,7 +15,7 @@ Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user, as 
 For `NOTE|` and `GAP|`, follow pr-protocol `references/models.md`, "Notes" and "Gaps".
 
 1. The brief's first line: `Use the <role> skill.` (pr-protocol SKILL.md, "Seat briefs").
-2. Its second line: `Your first action: run .aos-pr-skills/aos protocol <role> --launched-by <your role> --seat <assigned-id>, and read its output.`
+2. Its second line: `Your first action: run <aos> protocol <role> --launched-by <your role> --seat <assigned-id>, and read its output.`
 3. Record the id it returns in your handoff.
 
 ## OP|start-read

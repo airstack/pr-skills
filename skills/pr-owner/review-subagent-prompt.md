@@ -3,6 +3,7 @@
 Three blocks. Placeholders in [CAPS]. Contents: Dispatch — round 1 · Cold read — the last round · Resume — every
 round after the first.
 
+Replace `<aos>` with the quoted absolute path to the primary checkout’s `.aos-pr-skills/aos`.
 Use the current seat ID and plan ID for every read. A read-only request still
 requires a private attestation. Copy [MODE] from the plan's `edits=` field.
 Use `findings-only` for review-only work. Never widen permission.
@@ -32,7 +33,8 @@ Start a read (`OP|start-read`):
   route: [PICK — REQUIRED: the fields of one `PICK|` line from step 5's `pick`]
   prompt: |
     Use the pr-reviewer skill.
-    Run .aos-pr-skills/aos protocol pr-reviewer --launched-by pr-owner --seat [SEAT].
+    Run <aos> protocol pr-reviewer --launched-by pr-owner --seat [SEAT].
+    In your detached tree, keep using <aos>.
     Edits: [MODE]. Plan [PLAN_ID]. Attest your result before returning. One round only.
     If the skill loader is unavailable read [SKILL_FILE].
 
@@ -75,7 +77,8 @@ Start a read (`OP|start-read`):
   route: [PICK — REQUIRED: the fields of one `PICK|` line from step 5's `pick`]
   prompt: |
     Use the pr-reviewer skill.
-    Run .aos-pr-skills/aos protocol pr-reviewer --launched-by pr-owner --seat [SEAT].
+    Run <aos> protocol pr-reviewer --launched-by pr-owner --seat [SEAT].
+    In your detached tree, keep using <aos>.
     Edits: [MODE]. Plan [PLAN_ID]. Attest your result before returning. One round only.
     If the skill loader is unavailable read [SKILL_FILE].
 
@@ -116,7 +119,7 @@ Resume the read (`OP|start-read`, resume):
     MOVE YOUR WORKTREE FIRST: `cd <your worktree> && git fetch -q origin
     +pull/[N]/head && git checkout -q --detach [HEAD_SHA] && git rev-parse
     HEAD`. Tree gone: make it again at [HEAD_SHA]. A mismatch is a stop.
-    Remove the tree again before you return.
+    For fleet commands in that tree, use <aos>. Remove the tree again before you return.
 
     Package: [DIFF_FILE]  ← the FIX only, [LAST_REVIEWED_HEAD]..[HEAD_SHA].
     Fix-round scope rules: your skill.

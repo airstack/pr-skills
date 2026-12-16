@@ -13,7 +13,7 @@ description: >
 Build one PR to draft scope, mark it ready and stop.
 Each fix round starts on a new wake. Use the supplied finding IDs to read the findings on the forge.
 
-From the checkout root, `aos` means `.aos-pr-skills/aos`.
+Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.
 
 **First action:** run `aos protocol pr-implementer` with `--seat <id>` from the brief.
 Use only the assigned PR owner’s brief. Never open a root.
@@ -88,7 +88,7 @@ Self-review is running the checks; never a review subagent.
 
 ## Handoff
 
-After every push and round, append to `$(.aos-pr-skills/aos workspace <pr>)/handoff-pr-implementer.md`:
+After every push and round, append to `$(<aos> workspace <pr>)/handoff-pr-implementer.md`:
 done, head, next step, open questions.
 
 ## Context

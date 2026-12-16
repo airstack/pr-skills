@@ -7,9 +7,10 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
 ## v0.8.5
 - auto: update the installed skills. Existing reservations need no conversion.
 - manual: for the first launcher install, run the target tag's updater from a temporary clone (#294, #249).
+- manual: if the installed updater stops at `LAUNCHER|missing-or-invalid`, run `.agents/skills/pr-protocol/scripts/aos-skills-update.py run v0.8.5` again. The newly installed updater adds the launcher.
 - auto: install and verify `.aos-pr-skills/aos` with the skills and lock. No state conversion is needed.
 - manual: commit the executable with the updated skills and lock.
-- auto: leave CLI shadow observations disabled. No new configuration keys (#294).
+- auto: nothing to do. Capture stays off unless `AOS_CLI_SHADOW` is set. No new configuration keys (#294).
 
 ## v0.8.4
 - auto: update the installed skills. Existing seats need no conversion.

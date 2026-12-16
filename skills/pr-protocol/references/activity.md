@@ -6,10 +6,10 @@ Silence proves nothing. A blocked seat still escalates directly.
 
 ## Read on an existing wake
 
-Use this only when the loader prints `ACTIVITY|capture`. Keep your binding exports. Examples below use this shell function from the checkout.
+Use this only when the loader prints `ACTIVITY|capture`. Keep your binding exports. Replace `<aos>` with the quoted absolute path to the primary checkout’s `.aos-pr-skills/aos`.
 
 ```sh
-activity() { .aos-pr-skills/aos activity "$@"; }
+activity() { <aos> activity "$@"; }
 activity read --compact
 ```
 

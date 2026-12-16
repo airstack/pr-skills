@@ -9,7 +9,7 @@ description: >
 
 Manage queue priority, capacity and collisions.
 Each pr-owner manages its own PR or stack, including implementation and review.
-From the checkout root, `aos` means `.aos-pr-skills/aos`. Follow [Scheduling](../pr-protocol/references/scheduling.md).
+Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`. Follow [Scheduling](../pr-protocol/references/scheduling.md).
 
 ## Setup
 

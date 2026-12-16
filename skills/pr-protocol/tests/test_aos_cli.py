@@ -1,6 +1,8 @@
 """Checkout-local entry point. No model calls or real upstream."""
 
 import os
+import re
+import shlex
 import runpy
 import shutil
 import signal
@@ -81,6 +83,7 @@ def test_help_never_dispatches(checkout):
     for args in ([], ["--help"], ["help", "merge"], ["help", "merge", "land"], ["merge", "land", "--help"]):
         r = invoke(checkout, *args)
         assert r.returncode == 0 and b"merge land" in r.stdout
+        assert b"AOS_CLI_SHADOW" not in r.stdout
     for args in (["merge"], ["merge", "../land"], ["board", "sweep"], ["no-such-command"]):
         assert invoke(checkout, *args).returncode == 2
     assert not (checkout / "bad").exists()
@@ -89,10 +92,14 @@ def test_help_never_dispatches(checkout):
 
 @pytest.fixture
 def install(tmp_path, monkeypatch):
+    return make_install(tmp_path, monkeypatch)
+
+
+def make_install(tmp_path, monkeypatch, released=None):
     for k in ("AOS_PR_SKILLS_ENV", "AOS_DIR", "AOS_SKILLS_LOCK", "AOS_SKILLS_UPSTREAM", "AOS_SKILLS_LOCAL_EDITS"):
         monkeypatch.delenv(k, raising=False)
     up = tmp_path / "origin"
-    repo = tmp_path / "consumer"
+    repo = tmp_path / "consumer path"
     for d in (up, repo):
         d.mkdir()
         git(d, "init", "-q", "-b", "main")
@@ -100,19 +107,82 @@ def install(tmp_path, monkeypatch):
     write(up, "pr-skills.json", '{"schema":1,"skills":"skills","migrations":"migrations"}')
     write(up, "migrations/README.md", "fixture")
     write(up, "skills/pr-protocol/SKILL.md", "# role")
-    for name in ("aos-skills-update.py", "aos_env.py", "aos_tokens.py"):
-        path = up / "skills/pr-protocol/scripts" / name
-        path.parent.mkdir(exist_ok=True)
-        shutil.copy2(TOOL.parent / name, path)
-    for tag in ("v0.8.3", "v0.8.5"):
+    from test_aos_skills_update_flow import SHIPPED
+
+    for tag in (released or "v0.8.3", "v0.8.5"):
+        for name in SHIPPED:
+            path = up / "skills/pr-protocol/scripts" / name
+            path.parent.mkdir(exist_ok=True)
+            shutil.copy2(TOOL.parent / name, path)
+            if tag == released:
+                path.write_bytes(subprocess.check_output(
+                    ["git", "show", f"{tag}:skills/pr-protocol/scripts/{name}"], cwd=TOOL.parent))
         if tag == "v0.8.5":
             path = up / "skills" / SRC
             path.parent.mkdir()
             shutil.copy2(SOURCE, path)
+            if released:
+                for doc in ("MIGRATION.md", "CHANGELOG.md"):
+                    shutil.copy2(SOURCE.parents[3] / doc, up / doc)
         git(up, "add", "-A")
         git(up, "commit", "-qm", tag)
         git(up, "tag", tag)
     return repo
+
+
+@pytest.mark.parametrize("old", ["v0.8.3", "v0.8.4"])
+def test_installed_release_updater_recovery(tmp_path, monkeypatch, old):
+    from test_aos_skills_update_flow import tool
+
+    if subprocess.run(["git", "cat-file", "-e", f"refs/tags/{old}:skills/pr-protocol/scripts/{TOOL.name}"],
+                      cwd=TOOL.parent, capture_output=True).returncode:
+        pytest.skip(f"{old} not available in this clone")
+    repo = make_install(tmp_path, monkeypatch, old)
+    assert run(repo, "merge", old).returncode == 0
+    updater = repo / SK / "pr-protocol/scripts/aos-skills-update.py"
+    assert updater.read_bytes() != TOOL.read_bytes()
+    first = tool(repo, "run", "v0.8.5", script=updater)
+    assert first.returncode == 1 and "LAUNCHER|missing-or-invalid|fix=" in first.stdout, first
+    assert "run v0.8.5` again" in first.stdout
+    assert updater.read_bytes() == TOOL.read_bytes() and not (repo / CLI).exists()
+    retry = tool(repo, "run", "v0.8.5", script=updater)
+    assert retry.returncode == 0, retry
+    assert os.access(repo / CLI, os.X_OK) and f" {CLI}\n" in (repo / LOCK).read_text()
+    assert tool(repo, "check", script=updater).returncode == 0
+
+
+def test_reviewer_brief_in_detached_preinstall_tree(install):
+    assert run(install, "merge", "v0.8.3").returncode == 0
+    write(install, "a.ts", "original PR head\n" * 10)
+    write(install, "b.ts", "review this version\n")
+    git(install, "add", "-A")
+    git(install, "commit", "-qm", "pre-launcher PR head")
+    tree = install.parent / "detached reviewer"
+    git(install, "worktree", "add", "--detach", str(tree))
+    assert run(install, "merge", "v0.8.5").returncode == 0
+    loader = install / SK / "pr-protocol/scripts/aos-read-protocol.py"
+    loader.write_text("#!/bin/sh\npwd -P\nprintf '%s\\n' \"$@\"\n")
+    loader.chmod(0o755)
+    prompt = (SOURCE.parents[2] / "pr-owner/review-subagent-prompt.md").read_text()
+    assert "quoted absolute path to the primary checkout" in prompt
+    command = re.search(r"Run (<aos> protocol pr-reviewer .+?)\.", prompt)[1]
+    command = command.replace("<aos>", shlex.quote(str(install / CLI))).replace("[SEAT]", "reader")
+    out = subprocess.check_output(["bash", "-c", command], cwd=tree, text=True)
+    assert out.splitlines() == [str(tree.resolve()), "pr-reviewer", "--launched-by", "pr-owner", "--seat", "reader"]
+    # Run a real printed nudge against the old files, even if the primary has moved on.
+    write(install, "b.ts", "new version\n")
+    for name in ("aos_models.py", "aos_runtime.py"):
+        shutil.copy2(TOOL.parent / name, loader.parent / name)
+    shutil.copy2(SOURCE.parent / "read-files.py", install / SK / "pr-protocol/tools/read-files.py")
+    nudge = subprocess.check_output([
+        sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import aos_models; "
+        "print(aos_models.nudges(None)['read-batch']['text'])", str(loader.parent)
+    ], cwd=tree, text=True)
+    command = nudge.split("`")[1]
+    assert shlex.split(command)[0] == str(install / CLI)
+    out = subprocess.check_output(["bash", "-c", command], cwd=tree, text=True)
+    assert "review this version" in out and "new version" not in out
+    assert not (tree / CLI).exists() and not git(tree, "status", "--porcelain")
 
 
 @pytest.mark.parametrize("strict", ["yes", "no"])
@@ -195,15 +265,13 @@ def test_skill_commands_use_installed_launcher():
     commands = runpy.run_path(str(SOURCE))["COMMANDS"]
     for skill in SOURCE.parents[2].glob("pr-*/SKILL.md"):
         doc = skill.read_text().split("\n---\n", 1)[-1]
-        before, marker, body = doc.partition("From the checkout root, `aos` means `.aos-pr-skills/aos`.")
+        before, marker, body = doc.partition("Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.")
         assert marker and "`aos " not in before, skill
         for target, _ in commands.values():
             assert f"`{target.split('/')[-1]} " not in body, skill
 
 
 def test_installed_recovery_and_paging_use_checkout_launcher(checkout, monkeypatch):
-    import shlex
-
     scripts = checkout / SK / "pr-protocol/scripts"
     shutil.copytree(TOOL.parent, scripts)
     monkeypatch.syspath_prepend(str(scripts))
@@ -219,18 +287,51 @@ def test_installed_recovery_and_paging_use_checkout_launcher(checkout, monkeypat
     loader = runpy.run_path(str(scripts / "aos-read-protocol.py"))
     args = ["pr-owner", "--page", "1", "--seat", "a b"]
     assert shlex.split(loader["next_command"](args, 2)) == [CLI, "protocol", "pr-owner", "--seat", "a b", "--page", "2"]
+    (checkout / CLI).chmod(0o644)
+    monkeypatch.setattr(sys, "argv", [str(scripts / "aos-read-protocol.py")])
+    assert shlex.split(loader["next_command"](args, 2))[0] == sys.argv[0]
 
 
 def test_documented_commands_resolve():
-    import re
-
+    """Check each static command against both the route registry and the worker's verbs."""
+    skills = SOURCE.parents[2]
     registry = runpy.run_path(str(SOURCE))["COMMANDS"]
-    commands = [*registry, "help"]
+    shadow = runpy.run_path(str(TOOL.parent / "aos_shadow.py"))
+    verbs = {key: value.split() for key, value in shadow["OPS"].items()}
+    verbs.update({"report": ["generate", "plan"], "session cost-whatif": ["effort", "price"],
+                  "board landing": shadow["LANDING"], "board main-red": ["set", "clear", "show"],
+                  "board merge-turn": "take wait release show leave yield beat".split()})
+    # The parser may be in a shared module instead of the entry point.
+    parsers = {"fleet": "aos_mail_cli.py", "message": "aos_mail_cli.py", "seats": "aos_binding.py",
+               "board landing": "board_landing.py", "board main-red": "board_turn.py", "board merge-turn": "board_turn.py"}
+    sources = {}
+    for key in verbs:
+        name = parsers[key] if key in parsers else registry[key][0]
+        sources[key] = (skills / name if "/" in name else TOOL.parent / name).read_text()
+
     targets = {name.split("/")[-1] for name, _ in registry.values()} - {"aos-skills-update.py"}
-    for doc in SOURCE.parents[2].glob("pr-*/**/*.md"):
-        if "templates" in doc.parts or "tests" in doc.parts:
+    prefix = re.compile(r"(?:`?\.aos-pr-skills/aos|<aos>|`aos|\{launcher\}|\{aos_env.launcher\(\)\}) ")
+    hints = set()
+    for doc in skills.glob("pr-*/**/*"):
+        if doc.suffix not in (".md", ".py", ".sh") or "templates" in doc.parts or "tests" in doc.parts:
             continue
         for number, line in enumerate(doc.read_text().splitlines(), 1):
-            assert not any("`" + name + " " in line for name in targets), (doc, number, line)
-            for call in re.split(r"(?:\.aos-pr-skills/aos|<aos>|`aos) ", line)[1:]:
-                assert any(call == k or call.startswith((k + " ", k + "`")) for k in commands), (doc, number, call)
+            if doc.suffix == ".md":
+                assert not any("`" + name + " " in line for name in targets), (doc, number, line)
+            for call in prefix.split(line)[1:]:
+                if call.startswith(("with the skills and lock.", ".aos-pr-skills/config/")):
+                    continue  # File descriptions in updater help and the test runner's input list.
+                where = (doc, number, call)
+                words = re.split('[`"]', call)[0].split()
+                route = next((k for k in [*registry, "help"] if words[:len(k.split())] == k.split()), None)
+                assert route, where
+                if doc.suffix != ".md":
+                    hints.add(doc.name)
+                rest = words[len(route.split()):]
+                if route == "protocol" and rest and not rest[0].startswith(("<", "-")):
+                    assert (skills / rest[0] / "SKILL.md").is_file(), where
+                while route in verbs and rest and not rest[0].startswith(("<", "-")):
+                    verb = rest.pop(0)
+                    assert verb in verbs[route] and f'"{verb}"' in sources[route], where
+                    route += " " + verb
+    assert {"aos_binding.py", "aos_models.py", "aos-read-protocol.py", "aos.py"} <= hints

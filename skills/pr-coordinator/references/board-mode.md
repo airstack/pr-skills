@@ -1,7 +1,7 @@
 # Board mode
 
 Run one lane for the director. Use the [Active board](../../pr-protocol/references/active-board.md) format.
-Run `.aos-pr-skills/aos` from the checkout.
+Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.
 
 ## Setup
 
@@ -10,8 +10,8 @@ Run `.aos-pr-skills/aos` from the checkout.
    Arm one monitor on your lane only, with its own state file:
 
    ```sh
-   AOS_SWEEP_STATE="$(.aos-pr-skills/aos workspace fleet)/sweep-lane-<x>.state" \
-     .aos-pr-skills/aos pr sweep --poll 300 --label lane:<x>
+   AOS_SWEEP_STATE="$(<aos> workspace fleet)/sweep-lane-<x>.state" \
+     <aos> pr sweep --poll 300 --label lane:<x>
    ```
 
    On a pause or duplicate receiver, stop and alert the owner. Do not retry.
@@ -25,7 +25,7 @@ Run `.aos-pr-skills/aos` from the checkout.
 
    ```sh
    echo 'Registered for lane <x>.' > "$f"
-   .aos-pr-skills/aos tag <board> register --lane <x> --body-file "$f"
+   <aos> tag <board> register --lane <x> --body-file "$f"
    ```
 
 ## Every tick, and on every wake
@@ -59,7 +59,7 @@ Run `.aos-pr-skills/aos` from the checkout.
 Post a `lane-report` when a PR opens, merges, or is stuck on a decision, and when your queue is empty:
 
 ```sh
-.aos-pr-skills/aos tag <board> lane-report --lane <x> --body-file "$f"
+<aos> tag <board> lane-report --lane <x> --body-file "$f"
 ```
 
 Body: three lines or fewer; the last is `followups: #n, #m` or `followups: none`.

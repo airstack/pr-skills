@@ -13,7 +13,7 @@ For a direct user review request without an assigned seat, use pr-work-on-issue 
 
 Review one round and return.
 
-From the checkout root, `aos` means `.aos-pr-skills/aos`.
+Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.
 
 **First action:** run `aos protocol pr-reviewer` with `--seat <id>` from the brief.
 Never open a root.

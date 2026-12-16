@@ -9,7 +9,7 @@ description: >
 
 # Session Analyze
 
-From the checkout root, `aos` means `.aos-pr-skills/aos`.
+Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.
 
 Run `aos session analyze-fleet` across this repo's checkouts. Add findings to the digest for pr-skills-improve.
 Edit only `<reports>/analyze/<YYYY-MM-DDTHHMM>.md`.
@@ -21,7 +21,7 @@ Only Claude Code transcripts are supported. On `ANALYZE|unsupported|<harness>` (
 Paths are from this skill's directory. The window starts at the last digest's end:
 
 ```sh
-.aos-pr-skills/aos reports last --kind analyze --field until
+<aos> reports last --kind analyze --field until
 ```
 
 Exit 1, or a time older than 7 days: use `24h`.
@@ -31,7 +31,7 @@ Exit 1, or a time older than 7 days: use `24h`.
 1. Write the digest (Markdown plus JSON beside it; a `WROTE|` line for each):
 
    ```sh
-   .aos-pr-skills/aos session analyze-fleet --since <the time, or 24h> --write
+   <aos> session analyze-fleet --since <the time, or 24h> --write
    ```
 
    Exit 1 ("none with a turn in the window"): stop.

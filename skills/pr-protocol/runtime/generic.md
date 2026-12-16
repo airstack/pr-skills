@@ -1,6 +1,6 @@
 # Runtime: generic
 
-Your session id and thread id: `.aos-pr-skills/aos runtime session` and `… thread` print
+Your session id and thread id: `<aos> runtime session` and `… thread` print
 them, or `none`.
 
 ## OP|start-seat
@@ -14,7 +14,7 @@ Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user, as 
 For `NOTE|` and `GAP|`, follow pr-protocol `references/models.md`, "Notes" and "Gaps".
 
 1. The brief's first line: `Use the <role> skill.` (pr-protocol SKILL.md, "Seat briefs").
-2. Its second line: `Your first action: run .aos-pr-skills/aos protocol <role> --launched-by <your role> --seat <assigned-id>, and read its output.`
+2. Its second line: `Your first action: run <aos> protocol <role> --launched-by <your role> --seat <assigned-id>, and read its output.`
 3. Name the model and effort from the pick, when the harness takes them.
 4. Record the id the tool returns in your handoff. You need it to message or stop the seat.
 
@@ -69,7 +69,7 @@ Each failed wait costs a turn at full context.
 
 ## OP|watch-pr
 
-Watch with the scripts. One PR: `.aos-pr-skills/aos pr watch --poll 60 <pr>`, in the
+Watch with the scripts. One PR: `<aos> pr watch --poll 60 <pr>`, in the
 background as a tracked task (pr-protocol `references/lifecycle.md`, "Watching"). To wait on a label, use it too.
 Stop the watch before you hand the work back.
 

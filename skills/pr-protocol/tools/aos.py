@@ -75,11 +75,6 @@ INTERPRETERS = {"aos_events.py": sys.executable, "aos_telemetry.py": sys.executa
 HELP = ("--help", "-h")
 
 
-SHADOW_HELP = (
-    "AOS_CLI_SHADOW=/private/dir sends optional local diagnostics to cli.sock. No capture files written by aos."
-)
-
-
 def observe(route, args, result=None):
     if not os.environ.get("AOS_CLI_SHADOW"):
         return
@@ -114,7 +109,6 @@ def main(args):
             if words and not args and not help_only:
                 return usage_error()
             observe("help", [], 0)
-            print(SHADOW_HELP)
             for cmd in sorted(choices):
                 print(f"{cmd:<28} {choices[cmd][1]}")
             return 0
@@ -130,7 +124,6 @@ def main(args):
         if help_only and args:
             return usage_error()
         observe("help", [], 0)
-        print(SHADOW_HELP)
         print(f"aos {key}  {purpose}\nSee {target} for usage.")
         return 0
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -154,7 +147,10 @@ def main(args):
 
 def usage_error():
     observe("unknown", [], 2)
-    print("aos: unknown or incomplete command. Run .aos-pr-skills/aos help", file=sys.stderr)
+    import shlex
+
+    launcher = shlex.quote(os.path.abspath(__file__))
+    print(f"aos: unknown or incomplete command. Run {launcher} help", file=sys.stderr)
     return 2
 
 

@@ -280,7 +280,7 @@ def test_a_harness_intro_replaces_the_generic_one_and_t3_adds_to_it():
     assert intro["claude"] in on and intro["t3"] in on and "`T3|pin`" in on
     assert intro["generic"] in aos_protocol.runbook("pr-implementer", "unknown", False)
     for name in ("codex", "grok", "antigravity"):  # a harness intro keeps the ids line generic.md had
-        assert "aos runtime session" in aos_protocol.runbook("pr-implementer", name, False), name
+        assert "<aos> runtime session" in aos_protocol.runbook("pr-implementer", name, False), name
 
 
 def test_the_runbook_layers_t3_then_the_harness_then_generic():
@@ -444,7 +444,7 @@ def test_a_threaded_review_read_loads_its_skill_so_the_hook_gives_it_a_compact_p
     # pr-reviewer, and so gets the review-reader compact point.
     raw = (SKILLS / "pr-owner" / "review-subagent-prompt.md").read_text(encoding="utf-8")
     text = " ".join(raw.split())
-    assert text.count("Use the pr-reviewer skill. Run .aos-pr-skills/aos protocol pr-reviewer "
+    assert text.count("Use the pr-reviewer skill. Run <aos> protocol pr-reviewer "
                       "--launched-by pr-owner --seat [SEAT].") == 2
     assert text.count("If the skill loader is unavailable read [SKILL_FILE]") == 2
     sys.path.insert(0, str(PROTOCOL / "scripts"))

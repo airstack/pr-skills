@@ -50,7 +50,7 @@ ask before widening scope. Only for an explicit owner request covering every lan
 For a single owner-requested read use `aos models pick reader --use effort=low --why "Use low for this read" --source owner --for dispatch`.
 
 ```
-.aos-pr-skills/aos models pick <role> [--pr N] --use model=<id>,effort=<e>,harness=<h> --why "<the owner's words or your reason>"
+<aos> models pick <role> [--pr N] --use model=<id>,effort=<e>,harness=<h> --why "<the owner's words or your reason>"
     --source owner|owner-relayed|seat [--from <signature>] [--for dispatch|sitting|until=<time>] [--scope lane|fleet]
 ```
 
