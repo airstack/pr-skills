@@ -531,6 +531,30 @@ class Rehearsal:
         require(self.data()["landing"]["queue"] == self.queue_rows and not self.mergers(), "queue drifted on resume")
         print("PASS shadow watch with fake forge changed nothing; after resume the queued PR stays held", flush=True)
 
+        self.cli("board.py", "landing", "select", actor=successor)
+        require(not self.data()["landing"].get("lease"), "held PR received an offer")
+        self.cli("aos-fleet.py", "release", *head[:2], "--action", "merge", "--id", self.hold, actor=successor)
+        selected = self.cli("board.py", "landing", "select", actor=successor)
+        landing = self.data()["landing"]
+        offer = landing["lease"]
+        require(
+            offer["phase"] == "offered"
+            and offer["receiver"] == new
+            and offer["generation"] != self.stopped["landing"]["lease"]["generation"]
+            and offer["pr"] == QUEUED
+            and offer["head"] == QUEUED_HEAD
+            and f"WAKE|{d}|{offer['generation']}" in selected
+            and landing["queue"] == self.queue_rows
+            and not self.mergers(),
+            "expected a fresh unclaimed offer for the successor",
+        )
+        repeated = self.cli("board.py", "landing", "select", actor=successor)
+        require(
+            "WAKE|" not in repeated and self.data()["landing"]["lease"] == offer and not self.mergers(),
+            "selection repeated an offer or started a merger",
+        )
+        print("PASS releasing the test hold produces one fresh offer to the successor without a merger", flush=True)
+
     def mergers(self):
         return [s for s in self.data()["seats"].values() if s["skill"] == "pr-merger"]
 

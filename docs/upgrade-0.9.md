@@ -3,7 +3,7 @@
 ## Prepare the release
 
 In the upstream checkout with the v0.8.3 tag, run `python3 scripts/rehearse-fleet.py`.
-Record the baseline and candidate SHAs and all thirteen PASS lines. Repeat on the final
+Record the baseline and candidate SHAs and all fourteen PASS lines. Repeat on the final
 committed candidate. The script builds two disposable fleets. Each has a temporary
 upstream and a consumer with two linked worktrees. Its v0.9.0 tag exists only in the
 fixture. It uses a fake forge. It makes no network calls and starts no real runtime.
@@ -21,6 +21,8 @@ rehearsal rebinds the children and checks that the queue row, review plan, roots
 assignments, pause and hold stay the same. It runs the shadow collector for two steps
 against the fake forge. It checks that the collector changes no authority, queue or
 control. After an operator resume, the hold still blocks the queued PR.
+Only the fixture releases its test hold. Two selections then produce one fresh offer
+to the successor and no merger.
 
 Verify actual shutdown, backups, external effects and runtime delivery separately.
 
@@ -62,7 +64,7 @@ For a tree kept with a queued row, run `aos handoff begin` with `--reason update
 assignments and reviews with the recorded pending work. Disable the root with each stopped
 child as `--lost`. Bind the successor with the claim, attest and complete. Then bind
 each child again on its seat. The bind withdraws an unclaimed offer. The queue row stays.
-After the resume, the root selects again. This handoff is a v0.9 write.
+After the resume, the root selects again. Leave independent holds in place. This handoff is a v0.9 write.
 
 With operator approval, check [both pause sources](../skills/pr-director/references/seats.md#resume-lanes)
 and resume only the agreed pause. Verify that
