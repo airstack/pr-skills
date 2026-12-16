@@ -41,7 +41,7 @@ ROLES = {
     "pr-work-on-issue",
 }
 OPS = {
-    "activity": "start stop status recover read ack emit prune retire",
+    "activity": "start stop status recover read ack emit prune retire export summary",
     "board": "show sweep candidates offboard inbox ack open plan heartbeat report labels title close watch landing merge-turn main-red",
     "decisions": "ask reply status escalate close",
     "effects": "post posted prepare reconcile pending",
@@ -54,8 +54,10 @@ OPS = {
     "scheduler": "admit placement refer recover next",
     "seats": "init assign bind-pr track guard inventory abandon retire end continue whoami show",
     "setup": "check",
-    "events": "tag landing",
-    "telemetry": "register",
+    "events": "commit record landing confirm tag",
+    "telemetry": "register health capabilities seat execution usage coverage activity lineage",
+    "thread": "guard done start unpinned",
+    "reports": "dir required new check has list digest last",
     "skills update": "plan run check render unrender adapter bootstrap preview merge",
 }
 LANDING = "show guard enqueue withdraw select ready claim activate stop confirm done renew".split()
@@ -140,22 +142,24 @@ def installed_version():
 def start(route, args, launcher=False):
     now = time.monotonic_ns()
     parent = inherited()
+    # An interpreter shim can run several processes before starting the target.
+    # Consume the launcher's marker once. Later children inherit only the parent ID.
     marker = os.environ.pop(EXEC, "").split(":")
-    if (
-        not launcher
-        and parent
-        and len(marker) == 3
-        and marker[1] == route
-        and marker[0] in (str(os.getpid()), str(os.getppid()))
-    ):
+    if not launcher and parent and len(marker) == 3 and marker[1] == route and marker[0] == parent:
         return parent, int(marker[2])
     ident = os.urandom(12).hex()
     os.environ[CALL] = ident
     if launcher:
-        os.environ[EXEC] = f"{os.getpid()}:{route}:{now}"
+        os.environ[EXEC] = f"{ident}:{route}:{now}"
     op = args[0] if args and args[0] in OPS.get(route, "").split() else None
-    if op == "landing" and len(args) > 1 and args[1] in LANDING:
-        op += " " + args[1]
+    if route == "board" and len(args) > 1:
+        choices = {
+            "landing": LANDING,
+            "merge-turn": ("take", "wait", "release", "show", "leave", "yield", "beat"),
+            "main-red": ("set", "clear", "show"),
+        }
+        if args[1] in choices.get(op, ()):
+            op += " " + args[1]
     import aos_runtime
 
     role = os.environ.get("AOS_SKILL", "")

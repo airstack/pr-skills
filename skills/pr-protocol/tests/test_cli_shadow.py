@@ -217,3 +217,25 @@ def test_board_landing_files_and_duplicate_delete(checkout,sink,tmp_path):
     assert [row["store"] for row in rows]==["land","landed","merge-turn.json","land"]
     assert rows[0]["done"]==0 and rows[1]["count"]==1 and rows[-1]["action"]=="delete"
     assert all("board" in row["locks"] for row in rows)
+
+
+def test_uv_interpreter_grandchild_finishes_launcher_call(checkout, sink, monkeypatch):
+    cli, _ = checkout
+    state.init("test/fixture")
+    sink()
+    # The package manager and uv each wait for their child. Neither PID reaches board.py.
+    uv = cli.parent / "uv"
+    uv.write_text(
+        "#!/bin/bash\n"
+        '[[ $1 == run && $2 == --script ]] || exit 95\n'
+        'shift 2\n'
+        f'"/bin/bash" -c \'"$@" && exit 0\' bash "{sys.executable}" "$@"\n'
+        'exit $?\n'
+    )
+    uv.chmod(0o700)
+    monkeypatch.setenv("PATH", str(cli.parent) + os.pathsep + os.environ["PATH"])
+    result = run(cli, "board", "landing", "show")
+    assert result.returncode == 0, result.stderr
+    start, end = sink()
+    assert start["entry"] == "launcher" and start["op"] == "landing show"
+    assert start["id"] == end["id"] and end["exit"] == 0
