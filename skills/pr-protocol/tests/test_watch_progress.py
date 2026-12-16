@@ -371,3 +371,45 @@ def test_merge_hold_uses_the_landing_item_scope(fleet):
         assert not engine.eligible(data, row, False, {(scope, target, "hold.merge")})
         assert engine.eligible(data, row, False, {(scope, target, "hold.commit")})
     assert engine.eligible(data, row, False, {("issue", "7", "hold.merge"), ("pr", "91", "hold.merge")})
+
+
+def test_enabled_owner_waiting_on_ci_only_wakes_on_change(fleet):
+    col = fleet.boot()
+    fleet.enable("o")
+    fleet.forge.pr(7, "a" * 40, ci="PENDING")
+    col.forge_pass()
+    col.local_pass()
+    fleet.clock.sleep(engine.STALL_S + 1)
+    fleet.beat(col)
+    col.local_pass()
+    assert not open_alerts(fleet, "stall", "c")
+    assert not open_alerts(fleet, "pr", "o")
+    # A new head needs delivery even if CI on that head also has not finished.
+    fleet.forge.pr(7, "b" * 40, ci="PENDING")
+    col.forge_pass()
+    col.local_pass()
+    assert open_alerts(fleet, "pr", "o")
+    fleet.clock.sleep(engine.STALL_S + 1)
+    fleet.beat(col)
+    col.local_pass()
+    assert not open_alerts(fleet, "stall", "c")
+    assert switch_lines(fleet.clock.now()) == ["SWITCH|alert|delivery"]
+    fleet.forge.pr(7, "b" * 40, ci="FAILURE")
+    col.forge_pass()
+    col.local_pass()
+    fleet.clock.sleep(engine.STALL_S + 1)
+    col.local_pass()
+    assert open_alerts(fleet, "stall", "c")
+
+
+def test_initial_review_finding_is_runnable_even_with_pending_ci(fleet):
+    col = fleet.boot()
+    fleet.enable("o")
+    fleet.forge.pr(7, "a" * 40, ci="PENDING")
+    fleet.forge.prs[7]["reviewThreads"]["nodes"] = [fleet.forge.thread(17)]
+    col.forge_pass()
+    col.local_pass()
+    assert open_alerts(fleet, "pr", "o")
+    fleet.clock.sleep(engine.STALL_S + 1)
+    col.local_pass()
+    assert open_alerts(fleet, "stall", "c")

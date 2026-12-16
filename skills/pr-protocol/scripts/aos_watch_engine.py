@@ -125,8 +125,23 @@ def directives(data, db, home):
     return rows
 
 
+def passive_pr(ev):
+    """A clean open PR with no review activity needs no startup reconciliation."""
+    return (
+        ev.get("state") == "OPEN"
+        and ev.get("ci") in (None, "PENDING", "EXPECTED", "SUCCESS")
+        and ev.get("mergeable") != "CONFLICTING"
+        and not ev.get("review")
+        and ev.get("unresolved") == 0
+        and not ev.get("acts")
+        and not ev.get("ci_signoff")
+    )
+
+
 def pull_reasons(data, db):
     rows = []
+    previous = store.flag(db, "pr-baselines", {})
+    baselines = {}
     merger, granted = sources.grant(data)
     outstanding = set(sources.outstanding_prs(data))
     for subject, ev in store.evidence(db, "pr").items():
@@ -135,7 +150,16 @@ def pull_reasons(data, db):
             continue
         target = merger if merger and granted == pr else sources.owner_of(data, pr)
         if target and sources.live(data["seats"][target]):
-            rows.append((target, f"pr:{pr}", store.digest(ev), "pr-change", "normal"))
+            revision = store.digest(ev)
+            # Remember a passive baseline only until the first transition. A return to the
+            # original state after a change must still reach the receiver.
+            if passive_pr(ev) and previous.get(subject, revision) == revision:
+                baselines[subject] = revision
+                continue
+            baselines[subject] = None
+            rows.append((target, f"pr:{pr}", revision, "pr-change", "normal"))
+    if baselines != previous:
+        store.set_flag(db, "pr-baselines", baselines)
     return rows
 
 
@@ -317,13 +341,7 @@ def waiting_on_others(data, evidence, a) -> bool:
         if any(r not in results and r in seats and sources.live(seats[r]) for r in roster):
             continue
         ev = evidence.get(str(pr)) or {}
-        if (
-            ev.get("state") == "OPEN"
-            and ev.get("ci") in ("PENDING", "EXPECTED")
-            and ev.get("mergeable") != "CONFLICTING"
-            and ev.get("review") != "CHANGES_REQUESTED"
-            and ev.get("unresolved") == 0
-        ):
+        if passive_pr(ev) and ev.get("ci") in ("PENDING", "EXPECTED"):
             continue
         return False
     return True
@@ -338,6 +356,10 @@ def runnable(data, db, sid, run, snap, evidence) -> str | None:
         "SELECT * FROM reason WHERE seat=? AND state IN ('pending','delivered') ORDER BY id", (sid,)
     ).fetchall():
         if r["source"] in SUPERVISION or not eligible(data, r, False, snap.held):
+            continue
+        # Delivery recovery covers a missed PR notification. The assignment below decides
+        # whether there is runnable work, even if the notification was already acknowledged.
+        if r["source"] == "pr" and sid in data.get("assignments", {}):
             continue
         if subscribed or r["source"] not in NOTICE_ONLY:
             return "hint"

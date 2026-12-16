@@ -543,7 +543,7 @@ def test_pr_evidence_pages_partial_answers_and_rate_limits(fleet, monkeypatch):
     with fleet.edit() as d:
         d["assignments"]["o"]["prs"] = [7, 8, 9, 10, 11]
     for n in (7, 8, 9, 10, 11):
-        fleet.forge.pr(n, "h1")
+        fleet.forge.pr(n, "h1", ci="FAILURE")
     fleet.forge.board(100)
     fleet.forge.calls.clear()
     col.forge_pass()

@@ -412,7 +412,7 @@ def test_tagged_review_acts_reach_the_owner_without_a_pr_state_change(fleet):
     fleet.forge.pr(7, H)
     col.forge_pass()
     col.local_pass()
-    (first,) = [r for r in fleet.reasons("o") if r["source"] == "pr"]
+    assert not codes(fleet, "o", "pr")
     # Unverified acts change nothing: another seat's signoff, a stale head, a role mismatch.
     fleet.forge.post(7, 501, tag("signoff", "pr-owner", "c", head=H))
     fleet.forge.post(7, 502, tag("signoff", "pr-owner", "o", head=H2))
@@ -420,13 +420,13 @@ def test_tagged_review_acts_reach_the_owner_without_a_pr_state_change(fleet):
     col.forge_pass()
     col.local_pass()
     assert evidence("pr")["7"]["acts"] == {}
-    assert [r["revision"] for r in fleet.reasons("o") if r["source"] == "pr"] == [first["revision"]]
+    assert not codes(fleet, "o", "pr")
     fleet.forge.post(7, 504, tag("signoff", "pr-owner", "o", "LGTM", head=H))
     col.forge_pass()
     col.local_pass()
     assert evidence("pr")["7"]["acts"] == {"signoff": [504, H]}
     (now,) = [r for r in fleet.reasons("o") if r["source"] == "pr"]
-    assert now["revision"] != first["revision"]
+    assert now["code"] == "pr-change"
     fleet.forge.post(7, 505, tag("review-release", "pr-owner", "o"))
     fleet.forge.post(7, 506, tag("finding", "pr-reviewer", "o", head=H))  # role mismatch
     col.forge_pass()
@@ -499,11 +499,11 @@ def test_the_ci_signoff_label_is_evidence_and_a_long_label_list_is_unknown(fleet
     col.forge_pass()
     col.local_pass()
     assert evidence("pr")["7"]["ci_signoff"] is False
-    before = pr_revision(fleet)
+    assert not codes(fleet, "o", "pr")
     fleet.forge.prs[7]["labels"] = ["lane:web", "ci-signoff"]
     col.forge_pass()
     col.local_pass()
-    assert evidence("pr")["7"]["ci_signoff"] is True and pr_revision(fleet) != before
+    assert evidence("pr")["7"]["ci_signoff"] is True and pr_revision(fleet)
     fleet.forge.prs[7]["labels"] = [f"x{i}" for i in range(101)]  # the label is past the first page, or absent
     col.forge_pass()
     assert evidence("pr")["7"]["ci_signoff"] is None
@@ -515,12 +515,12 @@ def test_transient_unknown_mergeability_keeps_the_last_known_value_at_the_same_h
     fleet.forge.pr(7, H)
     col.forge_pass()
     col.local_pass()
-    before = pr_revision(fleet)
+    assert not codes(fleet, "o", "pr")
     for value in ("UNKNOWN", "MERGEABLE", "UNKNOWN"):
         fleet.forge.prs[7]["mergeable"] = value
         col.forge_pass()
         col.local_pass()
-        assert evidence("pr")["7"]["mergeable"] == "MERGEABLE" and pr_revision(fleet) == before
+        assert evidence("pr")["7"]["mergeable"] == "MERGEABLE" and not codes(fleet, "o", "pr")
     fleet.forge.prs[7]["mergeable"] = "CONFLICTING"
     col.forge_pass()
     fleet.forge.prs[7]["mergeable"] = "UNKNOWN"
