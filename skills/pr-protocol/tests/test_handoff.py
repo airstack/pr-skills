@@ -122,7 +122,9 @@ def test_supervisor_handoff_keeps_seat_freezes_subtree_and_resumes(tree):
     with state.transaction() as data:
         data["landing"]={"queue":[],"skipped":[],"revision":0,"lease":dict(phase="active",root=d,merger=o,generation="g")}
     survivor=f"{o}={execution(o)}"
-    disable=("disable","--seat",c,"--execution",old,"--receiver-disabled","--evidence","stopped","--survivor",survivor)
+    disable=("disable","--seat",c,"--execution",old,"--receiver-disabled","--evidence","stopped","--model","fable","--survivor",survivor)
+    for empty in (""," "):
+        assert "shutdown proof" in handoff(*disable[:7],empty,*disable[8:],rc=1,**boss)
     assert "live merger" in handoff(*disable,rc=1,**boss)
     with state.transaction() as data:
         data["landing"].pop("lease")
@@ -139,6 +141,9 @@ def test_supervisor_handoff_keeps_seat_freezes_subtree_and_resumes(tree):
     bind=("bind","--seat",c,"--execution",old,"--routing-verified","--model","fable")
     successor=dict(AOS_AGENT=None,AOS_EXECUTION=None,CODEX_SESSION_ID="coord-2")
     assert "claim" in handoff(*bind,"--claim","wrong",rc=1,**successor)
+    # The successor cannot pick its own model or effort: the supervisor authorized them at disable.
+    assert "not authorized" in handoff(*bind[:-1],"other","--claim",claim,rc=1,**successor)
+    assert "not authorized" in handoff(*bind,"--effort","max","--claim",claim,rc=1,**successor)
     assert "fenced execution" in handoff(*bind,"--claim",claim,rc=1,**{**successor,"CODEX_SESSION_ID":"coord"})
     assert "route already bound" in handoff(*bind,"--claim",claim,rc=1,**{**successor,"CODEX_SESSION_ID":"owner"})
     assert "handoff bind" in run("aos-read-protocol.py","pr-coordinator","--seat",c,rc=1,**successor)
@@ -167,7 +172,9 @@ def test_supervisor_handoff_keeps_seat_freezes_subtree_and_resumes(tree):
     assert "attests again" in handoff("complete","--seat",c,"--successor",new,rc=1,**boss)
     with state.transaction() as data:
         data["effects"].pop(late)
+    attested=state.path().read_bytes()
     assert "reconciled" in handoff("attest","--seat",c,"--reconciled",**me)
+    assert state.path().read_bytes()==attested  # an unchanged retry is a no-op
     done=handoff("complete","--seat",c,"--successor",new,**boss)
     assert f"HANDOFF|{c}|complete" in done
     assert done==handoff("complete","--seat",c,"--successor",new,**boss)
@@ -252,3 +259,104 @@ def test_seat_specific_gates(tree):
         for op in ("enqueue","select","claim","renew"):
             with pytest.raises(state.Refused,match="handoff"):
                 board_landing.Queue(data,seat(o),binding.active(seat(o)),None,0).apply(argparse.Namespace(op=op))
+
+
+def fake_t3(tmp_path,monkeypatch):
+    """No live T3: the thread address lookup fails closed."""
+    bin_=tmp_path/"bin"
+    bin_.mkdir()
+    (bin_/"t3").write_text("#!/bin/sh\nexit 1\n")
+    (bin_/"t3").chmod(0o755)
+    monkeypatch.setenv("PATH",f"{bin_}:{os.environ['PATH']}")
+
+
+def test_bind_uses_receiver_addresses_and_the_authorized_target(tree,tmp_path,monkeypatch):
+    d,c,o=tree["director"],tree["coord"],tree["owner"]
+    fake_t3(tmp_path,monkeypatch)
+    with state.transaction() as data:
+        binding.active(data["seats"][o])["thread"]="t-owner"
+    old=execution(c)
+    boss=as_seat(d)
+    handoff("begin","--seat",c,"--execution",old,"--reason","model",**boss)
+    out=handoff("disable","--seat",c,"--execution",old,"--receiver-disabled","--evidence","stopped",
+                "--effort","high",f"--survivor={o}={execution(o)}",**boss)
+    claim=out.split("CLAIM|")[1].strip()
+    bind=("bind","--seat",c,"--execution",old,"--claim",claim,"--routing-verified")
+    # Another session on a thread that already has a receiver still competes for its delivery.
+    shared=dict(AOS_AGENT=None,AOS_EXECUTION=None,T3CODE_THREAD_ID="t-owner",CODEX_SESSION_ID="fresh")
+    assert f"route already bound to {o}" in handoff(*bind,rc=1,**shared)
+    # A delegated subagent keeps its own address in that thread. Omitted flags take the authorized target.
+    sub={**shared,"AOS_SUBAGENT_ID":"sub-1"}
+    handoff(*bind,**sub)
+    s=seat(c)
+    assert s["scope"].get("effort")=="high" and "model" not in s["scope"]
+    me={**sub,"AOS_AGENT":c,"AOS_EXECUTION":execution(c),"AOS_SKILL":"pr-coordinator"}
+
+    def share(on):
+        with state.transaction() as data:
+            binding.active(data["seats"][o])["subagent"]="sub-1" if on else ""
+    share(True)
+    assert "route missing or shared" in handoff("attest","--seat",c,"--reconciled",rc=1,**me)
+    share(False)
+    handoff("attest","--seat",c,"--reconciled",**me)
+    share(True)
+    assert "route missing or shared" in handoff("complete","--seat",c,"--successor",execution(c),rc=1,**boss)
+    share(False)
+    handoff("complete","--seat",c,"--successor",execution(c),**boss)
+
+
+def message(actor,*args,rc=0,script="aos-message.py"):
+    return run(script,*map(str,args),rc=rc,**as_seat(actor))
+
+
+@pytest.mark.parametrize("root",[False,True])
+@pytest.mark.parametrize("change",["hold","keyed","swap","review","pause"])
+def test_late_obligations_block_completion_until_reattested(tree,root,change):
+    d,c,o=tree["director"],tree["coord"],tree["owner"]
+    sid=d if root else c
+    old=execution(sid)
+    boss=operator() if root else as_seat(d)
+    flag=("--operator",) if root else ()
+    # Obligations that exist before the freeze: a keyed brief and an ordinary event for the owner.
+    keyed=message(d,"send","--seat",o,"--key","brief","v1","--json")
+    keyed=json.loads(keyed)["id"]
+    event=json.loads(message(d,"send","--seat",o,"first","--json"))["id"]
+    handoff("begin","--seat",sid,"--execution",old,"--reason","model",*flag,**boss)
+    children=[f"--survivor={s}={execution(s)}" for s in sorted(aos_handoff.subtree(state.read()["seats"],sid)-{sid})]
+    out=handoff("disable","--seat",sid,"--execution",old,"--receiver-disabled","--evidence","stopped",*children,*flag,**boss)
+    claim=out.split("CLAIM|")[1].strip()
+    handoff("bind","--seat",sid,"--execution",old,"--claim",claim,"--routing-verified",
+            AOS_AGENT=None,AOS_EXECUTION=None,CODEX_SESSION_ID="successor")
+    new=execution(sid)
+    me=as_seat(sid)
+    handoff("attest","--seat",sid,"--reconciled",**me)
+    issuer=sid if root else d  # a root successor issues its own late orders
+    if change=="hold":
+        message(issuer,"hold","--pr",5,"--action","commit","wait",script="aos-fleet.py")
+    elif change=="pause":
+        message(issuer,"pause","--fleet","stop",script="aos-fleet.py")
+    elif change=="keyed":
+        message(issuer if root else d,"send","--seat",o,"--key","brief","--replace",keyed,"v2")
+    elif change=="swap":
+        # Same pending count for the owner, different obligation.
+        message(d if not root else issuer,"cancel",event)
+        message(d if not root else issuer,"send","--seat",o,"second")
+    else:
+        with state.transaction() as data:
+            data.setdefault("reviews",{})["5"]=dict(pr=5,head="abc",results={})
+    assert "attests again" in handoff("complete","--seat",sid,"--successor",new,*flag,rc=1,**boss)
+    handoff("attest","--seat",sid,"--reconciled",**me)
+    assert f"HANDOFF|{sid}|complete" in handoff("complete","--seat",sid,"--successor",new,*flag,**boss)
+
+
+def test_board_guard_refuses_a_frozen_lane_but_the_monitor_runs(tree):
+    d,c=tree["director"],tree["coord"]
+    me=dict(as_seat(c),GH_REPO="example/example")
+    handoff("begin","--seat",c,"--execution",execution(c),"--reason","harness",**as_seat(d))
+    assert "handoff|" in run("aos_seats.py","guard","--lane","platform",rc=1,**me)
+    run("aos_seats.py","guard","--monitor",**me)
+    # Controls stay in force and visible during the freeze.
+    message(d,"pause","--lane","platform","stop",script="aos-fleet.py")
+    assert "blocked|" in run("aos_seats.py","guard","--monitor",rc=1,**me)
+    with state.transaction() as data:
+        assert ["pause"]==[row[3] for row in aos_handoff.obligations(data,c)["inbox"] if row[0]==c]

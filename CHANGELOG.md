@@ -11,7 +11,10 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 - Add `aos handoff` to replace one live seat without a drain (#167). `begin`, `disable`, `bind`, `attest`
   and `complete` move through the phases frozen, disabled, bound, reconciled and complete under lock.
   The freeze covers the seat's subtree and its work, including direct root actions. `disable` fences the old
-  execution and prints a private `CLAIM|` for the successor. `status` and `inventory` are read-only.
+  execution, records the authorized successor model and effort and prints a private `CLAIM|` for the successor.
+  `bind` refuses another model or effort and any route a live receiver uses. `attest` snapshots the exact
+  message, control, receipt, review and landing obligations; `complete` refuses after any change until the
+  successor attests again. `status` and `inventory` are read-only.
   Ordinary `aos seats continue`, `retire`, `end`, `abandon`, `aos scheduler recover` and release refuse
   with `handoff|SEAT|PHASE` while a handoff is open.
 - Multi-PR landing claims include ordered `BATCH|pr|head` lines after the single launch instruction (#279).

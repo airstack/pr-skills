@@ -22,8 +22,9 @@ from aos_state import Refused
 
 OPEN = ("frozen", "disabled", "bound", "reconciled")
 LIVE_LEASE = ("launching", "active", "stopping")
+MODEL = re.compile(r"[a-zA-Z0-9._:/+-]+")
 NEXT = dict(
-    frozen="inventory, reconcile writes and verify shutdown, then disable",
+    frozen="inventory, reconcile writes, revalidate the pick and placement, verify shutdown, then disable",
     disabled="launch the successor with the claim, then bind",
     bound="the successor reconciles and attests",
     reconciled="the supervisor or operator completes",
@@ -177,42 +178,107 @@ def same(r, phase, evidence):
 # --- obligations -----------------------------------------------------------
 
 
-def obligations(data, sid):
-    """Everything the successor must have reconciled, as one comparable snapshot."""
+def subjects(data, sid):
+    """The control scopes that apply to one seat, including its reserved assignment or root work."""
+    import aos_mail_store as mail
+
+    found = set(mail.membership(data["seats"][sid]))
+    for row in (data.get("assignments", {}).get(sid), data.get("roots", {}).get(sid)):
+        for kind in ("pr", "issue"):
+            found.update((kind, str(n)) for n in (row or {}).get(kind + "s", []))
+    return found
+
+
+def mailbox(data, tree):
+    """Per seat: each applicable message ID with its op, slot and receipt state. Never bodies or routes."""
     import aos_binding
     import aos_mail_store as mail
+
+    rows = []
+    with mail.database(data) as db:
+        if db is None:
+            return rows
+        marks = ",".join("?" * len(tree))
+        seats = sorted(tree)
+        live = {r["id"]: r for r in db.execute("SELECT id,scope,target,slot,op FROM live")}
+        persistent = [r for r in live.values() if r["op"] in ("control", "keyed")]
+        waiting = {
+            (r["seat"], r["id"])
+            for r in db.execute(f"SELECT id,seat FROM audience WHERE pending=1 AND seat IN ({marks})", seats)
+        }
+        acks = {}
+        for r in db.execute(
+            f"SELECT id,seat,execution FROM receipt WHERE ack IS NOT NULL AND seat IN ({marks})"
+            " AND id IN (SELECT id FROM current)",
+            seats,
+        ):
+            acks.setdefault((r["seat"], r["id"]), set()).add(r["execution"])
+        for sid in seats:
+            pairs_ = subjects(data, sid)
+            run = (aos_binding.active(data["seats"][sid]) or {}).get("id")
+            ids = {m for s, m in waiting if s == sid} | {
+                r["id"] for r in persistent if (r["scope"], r["target"]) in pairs_
+            }
+            for mid in sorted(ids):
+                row = live.get(mid)
+                if row is None:
+                    continue
+                done = acks.get((sid, mid), set())
+                acked = run in done if row["op"] in ("control", "keyed") else bool(done)
+                rows.append([sid, mid, row["op"], row["slot"], "acknowledged" if acked else "open"])
+    return rows
+
+
+def obligations(data, sid):
+    """Everything the successor must have reconciled, as one comparable snapshot of exact IDs and revisions."""
+    import aos_binding
 
     seats = data["seats"]
     tree = subtree(seats, sid)
     landing = data.get("landing", {})
     lease = landing.get("lease") or {}
+    prs, _, _ = work(data, dict(seat=sid))
+    reviews, rulings = data.get("reviews", {}), data.get("classifications", {})
     view = dict(
         children=sorted([s, seats[s]["status"], (aos_binding.active(seats[s]) or {}).get("id")] for s in tree - {sid}),
         effects=sorted(k for k, e in data.get("effects", {}).items() if e["seat"] in tree and e["state"] == "pending"),
         decisions=sorted(
-            [k, d["status"]]
+            [k, d["status"], digest(d)]
             for k, d in data.get("decisions", {}).items()
-            if d["owner"] in tree and d["status"] not in ("closed", "superseded")
+            if {d.get("owner"), d.get("requester"), d.get("recipient")} & tree
+            and d["status"] not in ("closed", "superseded")
         ),
-        queue=sorted([q["pr"], q["head"], q["owner"]] for q in landing.get("queue", []) if q["owner"] in tree),
-        lease=[lease.get("phase"), lease.get("generation")] if {lease.get("root"), lease.get("merger")} & tree else [],
+        queue=sorted(
+            [q["pr"], q["head"], q["owner"], digest(q)] for q in landing.get("queue", []) if q["owner"] in tree
+        ),
+        lease=[lease.get("phase"), lease.get("generation"), digest(lease)]
+        if {lease.get("root"), lease.get("merger")} & tree
+        else [],
         assignments=sorted(
-            [s, a["prs"], a["issues"], a["terminal"]] for s, a in data.get("assignments", {}).items() if s in tree
+            [s, a["prs"], a["issues"], a["terminal"], digest(a)]
+            for s, a in data.get("assignments", {}).items()
+            if s in tree
         ),
         root=data.get("roots", {}).get(sid),
-        inbox=[],
+        reviews=sorted(
+            [n, digest(reviews.get(str(n))), digest(rulings.get(str(n)))]
+            for n in prs
+            if str(n) in reviews or str(n) in rulings
+        ),
+        inbox=mailbox(data, tree),
     )
-    with mail.database(data) as db:
-        if db is not None:
-            marks = ",".join("?" * len(tree))
-            view["inbox"] = [
-                list(row)
-                for row in db.execute(
-                    f"SELECT seat,COUNT(*) FROM audience WHERE pending=1 AND seat IN ({marks}) GROUP BY seat ORDER BY seat",
-                    sorted(tree),
-                )
-            ]
     return view
+
+
+def check_route(data, sid, successor):
+    """The successor stays the active execution, and its delivery address stays unique among live receivers."""
+    import aos_binding
+    from aos_receivers import routes
+
+    if (aos_binding.active(data["seats"][sid]) or {}).get("id") != successor:
+        raise Refused("successor no longer active: alert the operator")
+    if routes(data["seats"]).get(sid) != "unique":
+        raise Refused("successor route missing or shared: verify delivery before continuing")
 
 
 def live_lease(data, tree):
@@ -274,13 +340,23 @@ def disable(data, a):
     r = record(data, a.seat, "frozen", "disabled")
     who = authority(data, a.seat, a.operator)
     survivors, lost = pairs(a.survivor, "--survivor"), pairs(a.lost, "--lost")
-    evidence = dict(execution=a.execution, proof=a.evidence, survivors=survivors, lost=lost)
+    proof = (a.evidence or "").strip()
+    if not proof or len(proof) > 500 or "\n" in proof:
+        raise Refused("give one line of shutdown proof or operator confirmation with --evidence")
+    seats = data["seats"]
+    seat = seats[a.seat]
+    target = r.get("target") or dict(
+        model=a.model if a.model is not None else seat["scope"].get("model"),
+        effort=a.effort if a.effort is not None else seat["scope"].get("effort"),
+    )
+    for value in (a.model, a.effort):
+        if value is not None and not MODEL.fullmatch(value):
+            raise Refused("invalid model or effort")
+    evidence = dict(execution=a.execution, proof=proof, survivors=survivors, lost=lost, model=a.model, effort=a.effort)
     if same(r, "disabled", evidence):
         return r
     if a.execution != r["execution"]:
         raise Refused("stale execution")
-    seats = data["seats"]
-    seat = seats[a.seat]
     run = aos_binding.active(seat)
     if not run or run["id"] != a.execution:
         raise Refused("stale execution: the expected receiver is no longer active")
@@ -305,7 +381,7 @@ def disable(data, a):
     run.update(ended=state.now(), reason="handoff")
     seat["status"] = "assigned"
     r["fenced"] = [*r["fenced"], f"{a.seat}={a.execution}", *(f"{s}={e}" for s, e in lost.items())]
-    r.update(survivors=survivors, lost=sorted(lost), claim=secrets.token_hex(16))
+    r.update(survivors=survivors, lost=sorted(lost), claim=secrets.token_hex(16), target=target)
     advance(r, "disabled", who, evidence)
     return r
 
@@ -317,25 +393,28 @@ def bind(data, a, rt, location):
     r = record(data, a.seat, "disabled", "bound")
     if a.execution != r["execution"] or not secrets.compare_digest(a.claim, r.get("claim") or ""):
         raise Refused("wrong handoff claim or execution")
+    from aos_receivers import address, route_key
+
     seat = data["seats"][a.seat]
-    evidence = dict(runtime=rt, model=a.model, effort=a.effort)
+    target = r.get("target") or {}
+    for name in ("model", "effort"):
+        if getattr(a, name) is not None and getattr(a, name) != target.get(name):
+            raise Refused(f"{name} not authorized: the supervisor sets it at disable")
+    evidence = dict(runtime=rt, model=target.get("model"), effort=target.get("effort"))
     if same(r, "bound", evidence):
         if (aos_binding.active(seat) or {}).get("id") != r["successor"]:
             raise Refused("successor no longer active: alert the operator")
         return r, aos_binding.active(seat)
-    if not (rt["thread"] or rt["session"]):
+    key = route_key(rt)
+    if not key:
         raise Refused("missing successor route: verify delivery before binding")
     old = next(e for e in seat["executions"] if e["id"] == r["execution"])
     if all(old.get(k) == v for k, v in rt.items()):
         raise Refused("fenced execution cannot rebind: start a new receiver")
     for other in data["seats"].values():
-        run = aos_binding.active(other)
-        if run and all(run.get(k) == v for k, v in rt.items()):
+        if address(other) == key:
             raise Refused("route already bound to " + other["id"])
     aos_binding.check_receiver(rt)
-    for value in (a.model, a.effort):
-        if value is not None and not re.fullmatch(r"[a-zA-Z0-9._:/+-]+", value):
-            raise Refused("invalid model or effort")
     if seat["skill"] == "pr-director" and not aos_runtime.t3_on():
         raise Refused("director needs T3")
     if seat["status"] != "assigned" or aos_binding.active(seat) or seat.get("parent") != r["parent"]:
@@ -344,7 +423,7 @@ def bind(data, a, rt, location):
         parent = data["seats"].get(r["parent"])
         if not parent or not aos_binding.active(parent):
             raise Refused("supervisor unavailable: the primary operator continues the handoff")
-    seat["scope"].update({k: v for k, v in (("model", a.model), ("effort", a.effort)) if v is not None})
+    seat["scope"].update({k: v for k, v in target.items() if v is not None})
     run = aos_binding.start(data, seat, rt, location)
     lease = data.get("landing", {}).get("lease") or {}
     if lease.get("root") == a.seat and lease.get("phase") == "offered":
@@ -372,7 +451,10 @@ def attest(data, a):
         child = aos_binding.active(seats[sid])
         if child and r.get("survivors", {}).get(sid) != child["id"]:
             raise Refused(f"unverified child execution {sid}: alert the operator")
+    check_route(data, a.seat, r["successor"])
     view = obligations(data, a.seat)
+    if r["phase"] == "reconciled" and digest(view) == r["attestation"]:
+        return r  # an unchanged retry
     r["attestation"] = digest(view)
     advance(r, "reconciled", dict(kind="successor", execution=run["id"]), view)
     return r
@@ -387,8 +469,7 @@ def complete(data, a):
         raise Refused("wrong successor execution")
     if r["phase"] == "complete":
         return r
-    if (aos_binding.active(data["seats"][a.seat]) or {}).get("id") != r["successor"]:
-        raise Refused("successor no longer active: alert the operator")
+    check_route(data, a.seat, r["successor"])
     if digest(obligations(data, a.seat)) != r["attestation"]:
         raise Refused("obligations changed since attestation: the successor attests again")
     for sid in subtree(data["seats"], a.seat) - {a.seat}:
@@ -453,18 +534,22 @@ def inventory(data, a):
     for key in view["effects"]:
         e = data["effects"][key]
         print(f"EFFECT|{key}|seat={e['seat']}|kind={e['kind']}|pr={e.get('pr') or '-'}")
-    for key, status_ in view["decisions"]:
+    for key, status_, _ in view["decisions"]:
         print(f"DECISION|{key}|{status_}")
-    for pr, head, owner in view["queue"]:
+    for pr, head, owner, _ in view["queue"]:
         print(f"QUEUED|{pr}|{head}|{owner}")
     if view["lease"]:
         print(f"LEASE|{view['lease'][0]}|generation={view['lease'][1]}")
-    for sid, prs, issues, terminal in view["assignments"]:
+    for sid, prs, issues, terminal, _ in view["assignments"]:
         print(
             f"ASSIGNMENT|{sid}|prs={','.join(map(str, prs)) or '-'}|issues={','.join(map(str, issues)) or '-'}|{terminal}"
         )
-    for sid, count in view["inbox"]:
-        print(f"INBOX|{sid}|pending={count}")
+    for n, _, _ in view["reviews"]:
+        print(f"REVIEW|{n}")
+    for sid in sorted({row[0] for row in view["inbox"]}):
+        rows = [row for row in view["inbox"] if row[0] == sid]
+        open_ = [str(row[1]) for row in rows if row[4] == "open"]
+        print(f"INBOX|{sid}|open={','.join(open_[:20]) or '-'}|acknowledged={len(rows) - len(open_)}")
     print("UNVERIFIED|waits,schedules,monitors,tasks: prove these with harness evidence")
 
 
@@ -487,13 +572,15 @@ def parse(argv):
             q.add_argument("--evidence", required=True, help="shutdown proof or operator confirmation reference")
             q.add_argument("--survivor", action="append", default=[], metavar="SEAT=EXECUTION")
             q.add_argument("--lost", action="append", default=[], metavar="SEAT=EXECUTION")
+            q.add_argument("--model", help="the successor's authorized model; default keeps the current one")
+            q.add_argument("--effort", help="the successor's authorized effort; default keeps the current one")
     q = sub.add_parser("bind", allow_abbrev=False)
     q.add_argument("--seat", required=True)
     q.add_argument("--execution", required=True, help="the fenced execution")
     q.add_argument("--claim", required=True)
     q.add_argument("--routing-verified", action="store_true", required=True)
-    q.add_argument("--model")
-    q.add_argument("--effort")
+    q.add_argument("--model", help="must match the model authorized at disable")
+    q.add_argument("--effort", help="must match the effort authorized at disable")
     q = sub.add_parser("attest", allow_abbrev=False)
     q.add_argument("--seat", required=True)
     q.add_argument("--reconciled", action="store_true", required=True)
