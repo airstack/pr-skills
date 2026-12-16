@@ -558,7 +558,11 @@ def test_pr_evidence_pages_partial_answers_and_rate_limits(fleet, monkeypatch):
     col.local_pass()
     assert "pr:7" in [r["subject"] for r in fleet.reasons("o")]
     # Rate limit: one gap line per outage, backoff, last good evidence kept.
+    assert "WATCH-GAP|pr|incomplete PR evidence" in col.out.getvalue()
     fleet.forge.drop.clear()
+    fleet.clock.sleep(5)
+    col.forge_pass()
+    assert "WATCH-RESTORED|pr" in col.out.getvalue()
     fleet.forge.fail = [sources.SourceError("rate limited", 90), sources.SourceError("rate limited", 90)]
     col.out = io.StringIO()
     col.forge_pass()
@@ -580,6 +584,7 @@ def test_pr_evidence_pages_partial_answers_and_rate_limits(fleet, monkeypatch):
 
 def test_backoff_bounds():
     assert store.backoff(1) == 5 and store.backoff(2) == 10 and store.backoff(10) == 300
+    assert store.backoff(2000) == 300
     assert store.backoff(1, 600) == 600
 
 

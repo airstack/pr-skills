@@ -956,6 +956,9 @@ class Collector:
         now = self.clock.now()
         error = read.error
         result = read.result if error is None else getattr(error, "partial", None)
+        if error is None and read.name == "pr" and result is not None and result.cursor.get("retry"):
+            # Commit the good records, but do not report healthy coverage while PRs are missing.
+            error = sources.SourceError("incomplete PR evidence")
         with self._forge_transaction() as (data, db):
             store.count(db, read.name, calls=read.forge.calls, size=read.forge.size, errors=int(error is not None))
             # Compare and set: commit only over the cursor this read started from.

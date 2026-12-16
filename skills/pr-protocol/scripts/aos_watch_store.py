@@ -298,7 +298,7 @@ def record_ok(db, now, source) -> bool:
 
 def backoff(failures: int, retry_after: float | None = None) -> float:
     """Exponential from 5 to 300 seconds. Honor a longer retry-after."""
-    delay = min(300.0, 5.0 * 2 ** max(0, failures - 1))
+    delay = min(300.0, 5.0 * 2 ** min(6, max(0, failures - 1)))
     return max(delay, float(retry_after or 0))
 
 

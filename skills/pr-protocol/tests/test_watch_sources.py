@@ -346,6 +346,7 @@ def test_review_threads_past_the_first_page_are_counted_before_publishing(fleet,
     fleet.forge.prs[7]["commits"]["nodes"][0]["commit"]["oid"] = H2
     col.forge_pass()
     assert "7" not in evidence("pr")
+    fleet.clock.sleep(5)  # Retry the interrupted snapshot after the source backoff.
     monkeypatch.setattr(sources, "PAGES", 4)
     col.forge_pass()
     col.forge_pass()
@@ -549,6 +550,8 @@ def test_a_partial_pr_record_keeps_good_evidence_and_is_retried_first(fleet, mon
     assert evidence("pr")["9"] == good
     with store.locked() as data, store.database(data, write=False) as db:
         assert store.cursor(db, "pr")["retry"] == ["9"]
+        assert store.health(db, "pr")["failing"] is not None
+    fleet.clock.sleep(5)
     fleet.forge.prs[9] = dict(real, headRefOid=H2)
     fleet.forge.prs[9]["commits"] = {"nodes": [{"commit": {"oid": H2, "statusCheckRollup": {"state": "SUCCESS"}}}]}
     fleet.forge.calls.clear()
