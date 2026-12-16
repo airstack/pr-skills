@@ -8,6 +8,20 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Interface
 
+- Add `aos watch` for one shadow collector per fleet (#105). `start --shadow`, `status`,
+  `wait`, `ack TOKEN`, `stop`, `enable`, `disable`, `quiet` and `switch`. A private
+  `watch.sqlite3` in the fleet state directory holds pending reasons, batches and receipts.
+  Fleet state holds the mode, generation and subscriptions under `watch`. Shadow mode wakes
+  no seat. Only a primary operator enables a seat with `--pilot` or `--parity`. Wakes print
+  `WATCH-WAKE|token=…` and `REASON|<source>|<code>|<subject>|<revision>`, with IDs only.
+  Exit 1 or 2 from `wait` means use the existing wait. Existing watches, sweeps and switches are unchanged.
+  An unsubscribed parent relays for an enabled child with `wait --forward`. The child reads a
+  forwarded token with `fetch TOKEN`.
+  `report [--hours H]` prints shadow evidence by role: `ROLE|<role>|mode=shadow|enabled|…`,
+  `ALERTS|…` and `UNKNOWN|…`. Stalls and quiet alerts count only task progress. The switch and
+  the status `OLDEST|` line count only enabled seats. Reports separate `open_notices` from late work
+  and count mode changes in `switched`. `PR-GAPS` identifies missing PR evidence without slowing other
+  PRs. `WATCH-UNRESOLVED` names board and comment IDs for directives that need verification.
 - Add `aos handoff` to replace one live seat without a drain (#167). `begin`, `disable`, `bind`, `attest`
   and `complete` move through the phases frozen, disabled, bound, reconciled and complete under lock.
   The freeze covers the seat's subtree and its work, including direct root actions. `disable` fences the old
@@ -21,6 +35,10 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   successor with fresh proof. This fences it, drops its claim and attestation and prints a new claim.
   Ordinary `aos seats continue`, `retire`, `end`, `abandon`, `aos scheduler recover` and release refuse
   with `handoff|SEAT|PHASE` while a handoff is open.
+- `aos handoff disable` fences the watch tokens, waits and subscriptions of the old execution, each lost
+  child and a failed successor (#167, #105). Pending watch reasons stay for the successor. `inventory`
+  prints `WATCH|SEAT|subscribed=…|batches=N|waits=N|pending=N` or `WATCH|off`. An unreadable watch store
+  makes `disable` and `inventory` exit 2 with no change. An aborted handoff releases watch delivery.
 - Multi-PR landing claims include ordered `BATCH|pr|head` lines after the single launch instruction (#279).
 - Extend `aos scheduler next` to the active merger grant. Recheck PR and policy evidence before
   suggesting a review, return or preflight. The result grants no write authority (#177).

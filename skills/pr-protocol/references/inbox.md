@@ -17,6 +17,7 @@ the whole batch. Reread. Ack records receipt, never completion. Report work once
 Before relying on a brief, confirm `status 42` still says current. Ignore a superseded or
 cancelled instruction even if a late wake quotes it. A removal invalidates the old word.
 Neither a clear nor a release authorizes work. Check the current head, tree and approvals.
+Keep your existing wait unless the operator enabled your seat for the [Unified watch](watch.md#wait-on-an-enabled-seat).
 
 ## Send
 
