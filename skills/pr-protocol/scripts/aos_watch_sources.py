@@ -405,9 +405,35 @@ TAG = re.compile(r"^[ \t]*<!-- @aos action=(\S+) ([^\r\n]*?)-->", re.M)
 PREVIOUS = re.compile(r"^Previous board: #(\d+)", re.M)
 
 
+V1_OWNER = re.compile(r"[^\s\[]+\[[a-z0-9-]+\|[^\]\s]+\]@\S+")
+
+
+def authority(fields, data):
+    """The reader rule of `aos_tags.normalize`, without its identity writes: "ok", "quarantine" or "unresolved".
+
+    A quarantined tag is prose. A v1 owner the fleet has not mapped, or an unknown version, is unresolved: the reader
+    would map it or refuse the read. Only the reader may decide it, so it is never a verified order."""
+    if fields.get("v", "1") not in ("1", "2"):
+        return "unresolved"
+    if not fields.get("agent"):
+        return "quarantine"
+    if fields.get("v") == "2":
+        seat = data["seats"].get(fields["agent"])
+        if not seat or seat["skill"] != fields.get("skill") or fields["agent"].startswith("hist-"):
+            return "quarantine"
+        if "for" in fields and fields["for"] not in data["seats"] and fields["for"] not in data.get("history", {}):
+            return "quarantine"
+        return "ok"
+    aliases = data.get("aliases") or {}
+    owners = [fields[k] for k in ("agent", "for") if k in fields]
+    if not all(V1_OWNER.fullmatch(x) for x in owners):
+        return "quarantine"
+    return "ok" if all(x in aliases for x in owners) else "unresolved"
+
+
 def tagged(rows, data):
-    """Tagged comments, oldest first: (id, action, fields, verified). Read-only: never map or record an owner.
-    A v2 tag is verified when its agent is a known seat with the same skill. A malformed tag is prose."""
+    """Tagged comments, oldest first: (id, action, fields, authority). Read-only: never map or record an owner.
+    A tag with a duplicate field is prose, as the reader quarantines it."""
     out = []
     for c in sorted(rows, key=lambda r: r["id"]):
         m = TAG.search(c.get("body") or "")
@@ -415,11 +441,9 @@ def tagged(rows, data):
             continue
         pairs = [x.split("=", 1) for x in m[2].split() if "=" in x]
         fields = dict(pairs)
-        if len(fields) != len(pairs) or fields.get("v", "1") not in ("1", "2"):
+        if len(fields) != len(pairs):
             continue
-        seat = data["seats"].get(fields.get("agent", ""))
-        verified = fields.get("v") == "2" and bool(seat) and seat["skill"] == fields.get("skill")
-        out.append((c["id"], m[1], fields, verified))
+        out.append((c["id"], m[1], fields, authority(fields, data)))
     return out
 
 
@@ -459,11 +483,16 @@ def coordinators(data):
 class BoardRead:
     board: int | None
     cursor: dict
-    directives: list  # (board, comment id, lane, revision), oldest first
+    directives: list  # verified orders: (board, comment id, lane, revision), oldest first
     complete: bool
     calls: int = 0
     size: int = 0
     top: int = 0  # the newest comment ID seen on any board
+    unresolved: list = field(default_factory=list)  # directives only the reader can resolve, never an order
+
+    def add(self, found):
+        for board, cid, lane, revision, verdict in found:
+            (self.directives if verdict == "ok" else self.unresolved).append((board, cid, lane, revision))
 
 
 def pick_board(forge, data, pointer) -> tuple[int | None, str, int]:
@@ -487,12 +516,13 @@ def pick_board(forge, data, pointer) -> tuple[int | None, str, int]:
 
 
 def board_directives(rows, data, board):
-    """(board, id, lane, revision) for each directive. The revision covers the comment body, so an edit is new."""
+    """(board, id, lane, revision, authority) for each directive the reader would not quarantine. The revision
+    covers the comment body, so an edit is new."""
     bodies = {c["id"]: c["body"] for c in rows}
     return [
-        (board, cid, fields.get("lane"), f"{cid}:{store.digest(bodies[cid])}")
-        for cid, action, fields, _ in tagged(rows, data)
-        if action == "directive" and fields.get("lane")
+        (board, cid, fields.get("lane"), f"{cid}:{store.digest(bodies[cid])}", verdict)
+        for cid, action, fields, verdict in tagged(rows, data)
+        if action == "directive" and fields.get("lane") and verdict != "quarantine"
     ]
 
 
@@ -509,8 +539,10 @@ def read_board(forge, data, cursor, pointer=None, pages=None) -> BoardRead:
     """One bounded pass. Reconcile every predecessor, oldest first, before the current board. Never skip the tip.
 
     The cursor keeps the board ID with its page and newest comment ID. A rotation queues the old board. On a cold
-    start the `Previous board` line queues the predecessor. When the current board is caught up, one probe with
-    `since` finds edited directives. A partial pass keeps its place and reports incomplete."""
+    start the `Previous board` line queues the predecessor. The reader still reads the linked predecessor, so once it
+    is caught up it becomes the prior board: each pass probes it with `since` for late or edited directives. When the
+    current board is caught up, one probe with `since` finds its edited directives. The two probes take turns first.
+    A partial pass keeps its place and reports incomplete."""
     budget = pages or PAGES
     board, body, size = pick_board(forge, data, pointer)
     cur = json.loads(json.dumps(cursor or {}))
@@ -519,28 +551,37 @@ def read_board(forge, data, cursor, pointer=None, pages=None) -> BoardRead:
     if board is None:
         out.complete = True
         return out
+    m = PREVIOUS.search(body)
+    previous = int(m[1]) if m and int(m[1]) != board else None
     queue = [q for q in cur.get("queue") or () if q.get("board") != board]
     if cur.get("previous"):  # cursor from an earlier version
         queue.append(cur.pop("previous"))
     done = list(cur.get("done") or ())
+    prior = cur.get("prior")
     if cur.get("board") != board:
         if cur.get("board") and cur["board"] not in done:
             queue.append(dict(board=cur["board"], page=cur.get("page", 1), last=cur.get("last", 0)))
         for k in ("page", "last", "edits", "updated"):
             cur.pop(k, None)
         cur.update(board=board, page=1, last=0)
-    m = PREVIOUS.search(body)
-    previous = int(m[1]) if m else None
-    if previous and previous != board and previous not in done and all(q["board"] != previous for q in queue):
+    if prior and prior["board"] != previous:  # The reader no longer reads it.
+        done.append(prior["board"])
+        prior = None
+    queue = [q for q in queue if not prior or q["board"] != prior["board"]]
+    if previous and not prior and all(q["board"] != previous for q in queue):
         queue.append(dict(board=previous, page=1, last=0))
     queue.sort(key=lambda q: q["board"])
     cur["queue"] = queue
     cur["done"] = done[-8:]
+    if prior:
+        cur["prior"] = prior
+    else:
+        cur.pop("prior", None)
     top = max([cur.get("last", 0), cur.get("top", 0)] + [q.get("last", 0) for q in queue])
 
     out.top = top
     try:
-        return _drain_boards(forge, data, board, cur, out, budget, top)
+        return _drain_boards(forge, data, board, previous, cur, out, budget, top)
     except SourceError as exc:
         # The cursor already covers each finished page and nothing after it. Keep them; the pass is incomplete.
         out.complete = False
@@ -548,22 +589,26 @@ def read_board(forge, data, cursor, pointer=None, pages=None) -> BoardRead:
         raise
 
 
-def _drain_boards(forge, data, board, cur, out, budget, top) -> BoardRead:
+def _drain_boards(forge, data, board, previous, cur, out, budget, top) -> BoardRead:
+    def read(number, page, since=None):
+        nonlocal budget, top
+        found, n, got, last, updated = comment_page(forge, data, number, page, since)
+        budget -= 1
+        out.calls += 1
+        out.size += got
+        out.add(found)
+        top = max(top, last)
+        out.top = top
+        return n, last, updated
+
     def drain(target):
         """Read pages to the tip. True when the tip was reached within the budget."""
-        nonlocal budget, top
         # Reread the page before the cursor: a deleted comment shifts later comments back one page.
         page = max(1, target.get("page", 1) - 1)
         while budget > 0:
-            found, n, got, last, updated = comment_page(forge, data, target["board"], page)
-            budget -= 1
-            out.calls += 1
-            out.size += got
-            out.directives += found
+            n, last, updated = read(target["board"], page)
             target["last"] = max(target.get("last", 0), last)
             target["updated"] = max(target.get("updated", ""), updated)
-            top = max(top, last)
-            out.top = top
             if n < PAGE:
                 target["page"] = page
                 return True
@@ -571,30 +616,39 @@ def _drain_boards(forge, data, board, cur, out, budget, top) -> BoardRead:
             target["page"] = page
         return False
 
+    def probe(number, edits, empty):
+        """Page through one `since` window before moving it. Comments come in ID order. An empty window reads
+        from the start only when `empty` allows it."""
+        while (edits["since"] or empty) and budget > 0:
+            n, _, updated = read(number, edits["page"], edits["since"] or None)
+            edits["seen"] = max(edits["seen"], updated)
+            if n < PAGE:
+                return dict(since=max(edits["since"], edits["seen"]), page=1, seen="")
+            edits["page"] += 1
+        return edits
+
+    fresh = None
     while cur["queue"]:
         target = cur["queue"][0]
         if not drain(target):
             return out
         cur["queue"].pop(0)
-        cur["done"] = (cur["done"] + [target["board"]])[-8:]
+        if target["board"] == previous:
+            fresh = previous
+            cur["prior"] = dict(board=previous, edits=dict(since=target.get("updated", ""), page=1, seen=""))
+        else:
+            cur["done"] = (cur["done"] + [target["board"]])[-8:]
     if not drain(cur):
         return out
-    # Edited directives on the current board, when the budget allows. Comments come in ID order, so page through
-    # one `since` window before moving it.
     edits = cur.get("edits") or dict(since=cur.get("updated", ""), page=1, seen="")
-    while edits["since"] and budget > 0:
-        found, n, got, last, updated = comment_page(forge, data, board, edits["page"], edits["since"])
-        budget -= 1
-        out.calls += 1
-        out.size += got
-        out.directives += found
-        top = max(top, last)
-        out.top = top
-        edits["seen"] = max(edits["seen"], updated)
-        if n < PAGE:
-            edits = dict(since=max(edits["since"], edits["seen"]), page=1, seen="")
-            break
-        edits["page"] += 1
+    prior = cur.get("prior")
+    order = ["prior", "edits"] if cur.get("turn", 0) % 2 == 0 else ["edits", "prior"]
+    for probe_of in order:
+        if probe_of == "edits":
+            edits = probe(board, edits, False)
+        elif prior and prior["board"] != fresh:  # A predecessor drained in this pass needs no probe yet.
+            prior["edits"] = probe(prior["board"], prior["edits"], True)
+    cur["turn"] = (cur.get("turn", 0) + 1) % 2
     cur["edits"] = edits
     cur["top"] = top
     out.directives.sort(key=lambda d: d[1])
@@ -929,16 +983,37 @@ def read_prs(forge, data, cursor, numbers, pages=None, page=None) -> PullRead:
         if sync and not sync["channels"]:
             settle(key)  # Nothing to read: every channel is empty.
 
+    def short(scan, sync):
+        """True when a channel read fewer rows, or an older newest ID, than the base page counted. New rows past the
+        count are fine: they came after the base page."""
+        new = sync["mode"] == "new"
+        for ch in CHANNELS:
+            count, newest = sync["target"][ch]
+            if new and ch not in sync["end"]:
+                continue  # unchanged since the last scan
+            rows = sync["rows"].get(ch, 0) + (scan["sig"][ch][0] if new else 0)
+            last = max((sync["end"].get(ch) or {}).get("last", 0), scan["sig"][ch][1] if new else 0)
+            if rows < count or last < newest:
+                return True
+        return False
+
     def settle(key):
         """Apply a finished scan. A new act older than the applied state, or fewer rows than counted, means the
-        thread changed under the scan: rescan in full."""
+        thread changed under the scan: rescan in full. A full scan short of the counts keeps the last good acts and
+        evidence, and retries the PR as a gap."""
+        nonlocal missing
         scan = scans[key]
         sync = scan["sync"]
         acts = sorted(sync["acts"], key=lambda a: (a[0], a[1]))
+        if sync["mode"] == "full" and short(scan, sync):
+            scan["sync"] = None
+            work.pop(key, None)
+            missing = True
+            retry.append(key)
+            return
         if sync["mode"] == "new":
             last = scan["state"].get("last")
-            short = any(scan["sig"][ch][0] + sync["rows"][ch] < sync["target"][ch][0] for ch in sync["end"])
-            if short or (last and acts and (acts[0][0], acts[0][1]) <= tuple(last)):
+            if short(scan, sync) or (last and acts and (acts[0][0], acts[0][1]) <= tuple(last)):
                 start(key, full_sync(sync["target"], wait=True))
                 return
             for act in acts:

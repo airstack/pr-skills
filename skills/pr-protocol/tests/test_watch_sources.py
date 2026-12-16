@@ -301,13 +301,82 @@ def test_a_v1_tag_never_makes_the_collector_write_fleet_state(fleet):
     col = fleet.boot()
     fleet.watermark("c", "web", 0)
     fleet.forge.board(100)
-    body = "<!-- @aos action=directive lane=web skill=pr-director agent=bot[web|abc]@box -->\norder\nbot[web|abc]@box"
-    fleet.forge.post(100, 11, body)
+    v1 = "<!-- @aos action=directive lane=web skill=pr-director agent={0} -->\norder\n{0}"
+    fleet.forge.post(100, 11, v1.format("bot[web|abc]@box"))
     before = aos_state.path().read_bytes()
     col.forge_pass()
     assert aos_state.path().read_bytes() == before
     col.local_pass()
-    assert subjects(fleet, "c") == ["directive:100:11"]
+    assert subjects(fleet, "c") == []  # an unmapped owner is for the reader to resolve, never an order
+    with fleet.edit() as d:
+        d["aliases"]["old[web|abc]@box"] = "hist-old"
+        d["history"]["hist-old"] = "old[web|abc]@box"
+    fleet.forge.post(100, 12, v1.format("old[web|abc]@box"))
+    col.forge_pass()
+    col.local_pass()
+    assert subjects(fleet, "c") == ["directive:100:12"]
+
+
+def test_board_directives_follow_the_reader_quarantine_rules(fleet):
+    col = fleet.boot()
+    fleet.watermark("c", "web", 5)
+    fleet.forge.board(100)
+    fleet.forge.directive(100, 11, "web", agent="nonexistent")  # unknown v2 seat
+    fleet.forge.post(100, 12, tag("directive", "pr-owner", "d", "order", lane="web"))  # role mismatch
+    fleet.forge.post(100, 13, tag("directive", "pr-director", "d", "order", lane="web", **{"for": "nobody"}))
+    fleet.forge.post(100, 14, "<!-- @aos action=directive lane=web agent=bad-owner -->\norder")  # invalid v1 owner
+    fleet.forge.post(100, 15, "<!-- @aos action=directive lane=web agent=x[web|abc]@box v=3 -->\norder")
+    fleet.forge.post(100, 16, "<!-- @aos action=directive lane=web agent=x[web|abc]@box -->\norder\nx[web|abc]@box")
+    fleet.forge.directive(100, 17, "web")
+    col.forge_pass()
+    col.local_pass()
+    assert subjects(fleet, "c") == ["directive:100:17"]
+    assert sorted(evidence("directive")) == ["100:17"]
+    with store.locked() as data:
+        read = sources.read_board(fleet.forge, data, {})
+    assert {d[1] for d in read.directives} == {17}
+    assert {d[1] for d in read.unresolved} == {15, 16}  # kept apart: an unknown version and an unmapped owner
+
+
+def test_a_late_order_on_the_caught_up_predecessor_still_arrives(fleet):
+    col = fleet.boot()
+    fleet.watermark("c", "web", 5)
+    fleet.forge.board(100, open_=False)
+    fleet.forge.board(101, created="2026-12-16T00:00:00Z", previous=100)
+    fleet.forge.directive(101, 21, "web")
+    col.forge_pass()
+    col.local_pass()
+    assert subjects(fleet, "c") == ["directive:101:21"]
+    fleet.forge.directive(100, 22, "web")  # after the predecessor was caught up
+    calls = len(fleet.forge.calls)
+    col.forge_pass()
+    col.local_pass()
+    assert subjects(fleet, "c") == ["directive:101:21", "directive:100:22"]
+    assert len([c for c in fleet.forge.calls[calls:] if "/issues/100/" in c[1]]) == 1  # one bounded probe
+    fleet.forge.edit(100, 22, tag("directive", "pr-director", "d", "order 22: hold instead", lane="web"))
+    (before,) = [r for r in fleet.reasons("c") if r["subject"] == "directive:100:22"]
+    calls = len(fleet.forge.calls)
+    col.forge_pass()
+    col.local_pass()
+    probes = [c[1] for c in fleet.forge.calls[calls:] if "/issues/100/" in c[1]]
+    assert len(probes) == 1 and "since=" in probes[0]
+    (after,) = [r for r in fleet.reasons("c") if r["subject"] == "directive:100:22"]
+    assert after["revision"] != before["revision"]
+    # A rotation retires the old predecessor: the reader no longer reads it.
+    fleet.forge.boards[101]["open"] = False
+    fleet.forge.board(102, created="2026-12-17T00:00:00Z", previous=101)
+    fleet.forge.directive(101, 23, "web")
+    for _ in range(2):
+        col.forge_pass()
+    fleet.forge.directive(100, 24, "web")
+    fleet.forge.directive(101, 25, "web")
+    calls = len(fleet.forge.calls)
+    for _ in range(2):
+        col.forge_pass()
+    col.local_pass()
+    got = subjects(fleet, "c")
+    assert "directive:101:23" in got and "directive:101:25" in got and "directive:100:24" not in got
+    assert not [c for c in fleet.forge.calls[calls:] if "/issues/100/" in c[1]]
 
 
 def test_board_reads_stay_in_budget_through_rotation(fleet, monkeypatch):
@@ -582,6 +651,42 @@ def test_a_deleted_signoff_leaves_the_evidence(fleet):
     for _ in range(2):
         col.forge_pass()
     assert evidence("pr")["7"]["acts"] == {}
+
+
+def test_a_short_full_rescan_keeps_the_last_good_acts_and_reports_a_gap(fleet, monkeypatch):
+    monkeypatch.setattr(sources, "RECONCILE", 1)
+    col = fleet.boot()
+    fleet.forge.board(100)
+    fleet.forge.pr(7, H)
+    fleet.forge.post(7, 41, tag("finding", "pr-owner", "o", "1. a defect", head=H))
+    fleet.forge.review(7, 51, tag("hold", "pr-implementer", "i", head=H))
+    col.forge_pass()
+    good = evidence("pr")["7"]
+    assert good["acts"] == {"findings": [41], "holds": ["i"]}
+    real = fleet.forge.rest
+    for channel in ("/issues/7/comments", "/pulls/7/reviews"):
+        # GitHub answers 200 with an empty page while GraphQL still counts the row: the wire form `gh api` reads.
+        def empty(path, channel=channel):
+            if channel in path:
+                return sources.GhForge("example/example", run=gh_run(200, [], 0)).rest(path)
+            return real(path)
+
+        monkeypatch.setattr(fleet.forge, "rest", empty)
+        col.out = io.StringIO()
+        for _ in range(2):
+            fleet.clock.sleep(5)
+            col.forge_pass()
+        assert evidence("pr")["7"] == good, channel
+        assert "WATCH-GAP|pr|incomplete PR evidence" in col.out.getvalue()
+        with store.locked() as data, store.database(data, write=False) as db:
+            assert store.cursor(db, "pr")["retry"] == ["7"]
+        monkeypatch.setattr(fleet.forge, "rest", real)
+        col.out = io.StringIO()
+        fleet.clock.sleep(600)
+        for _ in range(2):
+            col.forge_pass()
+        assert evidence("pr")["7"]["acts"] == good["acts"]
+        assert "WATCH-RESTORED|pr" in col.out.getvalue()
 
 
 def test_an_edited_tag_is_reconciled_in_the_background(fleet, monkeypatch):
