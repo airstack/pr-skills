@@ -171,6 +171,7 @@ def status(args, now=None) -> int:
         try:
             with store.database(data, write=False) as db:
                 live = store.generation_live(data, db, w["generation"])
+                gaps = (store.cursor(db, "pr") or {}).get("retry", [])
                 health = [dict(r) for r in db.execute("SELECT * FROM health ORDER BY source")]
                 # Delivery age covers enabled seats only. Shadow reasons are hypothetical and wake no one.
                 enabled = sorted((w.get("subscriptions") or {}).keys())
@@ -202,6 +203,8 @@ def status(args, now=None) -> int:
         last = "none" if h["ok"] is None else int(now - h["ok"])
         gap = "none" if h["failing"] is None else int(now - h["failing"])
         print(f"SOURCE|{h['source']}|last_ok_s={last}|gap_s={gap}|failures={h['failures']}")
+    if gaps:
+        print(f"PR-GAPS|count={len(gaps)}|prs={','.join(map(str, gaps[:20]))}")
     if oldest:
         print(f"OLDEST|{oldest['source']}|{oldest['code']}|age_s={int(now - oldest['created'])}")
     print("REASONS|" + "|".join(f"{k}={counts.get(k, 0)}" for k in store.OPEN + store.CLOSED))

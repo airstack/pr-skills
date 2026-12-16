@@ -978,14 +978,22 @@ class Collector:
         now = self.clock.now()
         error = read.error
         result = read.result if error is None else getattr(error, "partial", None)
-        if error is None and read.name == "pr" and result is not None and result.cursor.get("retry"):
-            # Commit the good records, but do not report healthy coverage while PRs are missing.
-            error = sources.SourceError("incomplete PR evidence")
         with self._forge_transaction() as (data, db):
             store.count(db, read.name, calls=read.forge.calls, size=read.forge.size, errors=int(error is not None))
             # Compare and set: commit only over the cursor this read started from.
-            if result is not None and store.cursor(db, read.name) == read.cursor:
-                self._apply(db, now, read.name, result)
+            if store.cursor(db, read.name) == read.cursor:
+                if result is not None:
+                    self._apply(db, now, read.name, result)
+                if read.name == "pr" and error is None:
+                    # Missing records rotate through the retry slots on the regular sweep.
+                    # Only transport failures should delay unrelated PRs.
+                    if result is None:
+                        store.set_cursor(db, now, "pr", {})
+                    if result and result.cursor.get("retry"):
+                        if store.record_failure(db, now, "pr-records", "incomplete PR evidence"):
+                            self.say("WATCH-GAP|pr-records|incomplete PR evidence")
+                    elif store.record_ok(db, now, "pr-records"):
+                        self.say("WATCH-RESTORED|pr-records")
             if error is None:
                 if store.record_ok(db, now, read.name):
                     self.say(f"WATCH-RESTORED|{read.name}")

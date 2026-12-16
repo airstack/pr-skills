@@ -330,3 +330,26 @@ def test_supervisor_ends_during_read_before_next_local_pass(fleet):
     assert not read("pr")["evidence"]
     with store.locked() as data, store.database(data, write=False) as db:
         assert not store.generation_live(data, db, 1)
+
+
+def test_one_missing_pr_never_slows_the_shared_sweep(fleet):
+    fleet.forge.board(100)
+    with fleet.edit() as d:
+        d["assignments"]["o"]["prs"] = [7, 8]
+    fleet.forge.pr(7, "a" * 40)
+    fleet.forge.pr(8, "b" * 40)
+    fleet.forge.drop.add(8)
+    col, clock, forge, _ = collector(fleet, threads=False)
+    start = clock.now()
+    clock.at(start + 300, lambda: fleet.forge.pr(7, "c" * 40))
+    assert col.run(max_steps=100) == 0
+    assert [t-start for t in forge.kinds("graphql")][:7] == list(range(0, 361, 60))
+    pr = read("pr")
+    assert pr["evidence"]["7"]["head"] == "c" * 40
+    assert pr["health"]["ok"] >= start + 360 and pr["health"]["failing"] is None
+    assert col.out.getvalue().count("WATCH-GAP|pr-records|") == 1
+    assert "PR-GAPS|count=1|prs=8" in fleet.cli(None, "status")[1]
+    fleet.forge.drop.clear()
+    col.forge_pass()
+    assert "WATCH-RESTORED|pr-records" in col.out.getvalue()
+    assert "PR-GAPS|" not in fleet.cli(None, "status")[1]
