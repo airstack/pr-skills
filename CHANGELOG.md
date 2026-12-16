@@ -12,6 +12,10 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   `help` for the registry. The original script entry points remain available.
   Updater check refuses an incomplete launcher installation.
 
+### Fixed
+
+- Record lane orders before waking coordinators and cite external ruler passes in lane reports (#141).
+
 ## v0.8.1 — 2026-12-15
 
 ### Fixed
