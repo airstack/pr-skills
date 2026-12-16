@@ -245,3 +245,48 @@ def test_pause_blocks_new_decision_without_activity(work,monkeypatch):
     control("resume","--fleet","--id","1","--owner-confirmed")
     assert ask(x)==ask(x)
     assert [r["transition"] for r in events()]==["pending"]
+
+
+def handoff(x,cmd,sid):
+    env=dict(os.environ,AOS_AGENT="root",AOS_EXECUTION="e-root",AOS_SKILL="pr-director",
+             AOS_RUNTIME="unknown",CLAUDE_CODE_SESSION_ID="root",AOS_DIR=str(x.root))
+    args=["--reason","runtime"] if cmd=="begin" else []
+    subprocess.run([S/"aos_handoff.py",cmd,"--seat",sid,"--execution","e-"+sid,*args],
+                   cwd=x.root,env=env,check=True,timeout=10)
+
+
+@pytest.mark.parametrize("frozen,action,issue",[
+    ("other","reply",False), ("owner","close",False), ("owner","escalate",True),
+    ("other","close",True), ("other","escalate",False), ("other","abstain",True),
+])
+def test_handoff_stops_decision_writes_until_abort(work,frozen,action,issue):
+    x=work
+    did=ask(x,issue=issue)
+    handoff(x,"begin",frozen)
+    before=x.file.read_bytes()
+
+    def update(rc):
+        if action in ("reply","abstain"):
+            return reply(x,did,*(["--abstain"] if action=="abstain" else []),rc=rc)
+        return decision(x,"owner",action,did,"--ref","checked",rc=rc)
+
+    assert "handoff|" in update(1)
+    assert x.file.read_bytes()==before
+    handoff(x,"abort",frozen)
+    update(0)
+
+
+def test_replacement_question_cannot_supersede_frozen_subject(work):
+    x=work
+    data=x.read()
+    data["seats"]["other"]["scope"]={"pr":7}
+    data["seats"]["cold"].update(skill="pr-ruler",parent="root",scope={"issue":42})
+    x.save(data)
+    did=ask(x)
+    handoff(x,"begin","other")
+    before=x.file.read_bytes()
+    assert ask(x,"2",target="cold",issue=True,rc=1)=="handoff"
+    assert x.file.read_bytes()==before
+    handoff(x,"abort","other")
+    ask(x,"2",target="cold",issue=True)
+    assert x.read()["decisions"][did]["status"]=="superseded"

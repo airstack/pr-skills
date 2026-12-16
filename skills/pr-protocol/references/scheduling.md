@@ -142,12 +142,14 @@ It cannot send orders or lift controls until step 7 succeeds.
    `aos handoff bind --seat ID --execution EXEC --claim CLAIM --routing-verified`, then reloads
    with `--seat ID`. Bind takes the authorized model and effort and refuses other values.
    It refuses a route that another live receiver uses, including another session on the same T3 thread.
-6. The successor reconciles every pending effect, child, decision, review, landing row,
-   message and control in the subtree. Only then it runs `aos handoff attest --seat ID --reconciled`.
+6. The successor runs `aos handoff inventory --seat ID`. Check each `DECISION|` ID and status.
+   Keep decisions unchanged until step 7 succeeds. Reconcile pending effects, children, reviews,
+   landing rows, messages and controls. Then run `aos handoff attest --seat ID --reconciled`.
    Attest refuses while a write by another seat or a live landing lease on the frozen PRs is open.
 7. Run `aos handoff complete --seat ID --successor NEW`. Any new, replaced, cancelled or acknowledged
    message or control, review change or other obligation change after attestation refuses.
-   If `complete` refuses because obligations changed, the successor attests again.
+   If `complete` refuses because obligations changed, repeat step 6.
+   After success, the requester can close or escalate outstanding decisions.
 
 If the successor dies or its route fails after `bind`, keep the freeze. Get exact shutdown proof
 for that successor. Then run `aos handoff disable --seat ID --execution NEW --receiver-disabled --evidence REF`

@@ -86,6 +86,9 @@ def execution(sid):
 def test_supervisor_handoff_keeps_seat_freezes_subtree_and_resumes(tree):
     d,c,o=tree["director"],tree["coord"],tree["owner"]
     old=execution(c)
+    with state.transaction() as data:
+        data["decisions"]={"q":dict(requester=c,owner=o,recipient="retired-ruler",scope="pr",number=5,
+                                     status="pending",kind="ruling",revision=1,ref="brief",head="a"*40)}
     boss=as_seat(d)
     # Pending owner effect before the freeze: the successor must reconcile it.
     with state.transaction() as data:
@@ -158,6 +161,9 @@ def test_supervisor_handoff_keeps_seat_freezes_subtree_and_resumes(tree):
     assert s["parent"]==d and s["scope"]["model"]=="fable" and s["lane"]=="platform"
     me=as_seat(c)
 
+    assert "DECISION|q|pending" in handoff("inventory","--seat",c,**me)
+    close=("aos_decisions.py","close","q","--ref","checked")
+    assert "handoff|" in run(*close,rc=1,**me)
     # Only the successor attests, after every effect is reconciled.
     assert "only the bound successor" in handoff("attest","--seat",c,"--reconciled",rc=1,**boss)
     assert "pending effects" in handoff("attest","--seat",c,"--reconciled",rc=1,**me)
@@ -165,6 +171,7 @@ def test_supervisor_handoff_keeps_seat_freezes_subtree_and_resumes(tree):
     for k in (key,cancel):
         run("aos_effects.py","reconcile",k,"--outcome","absent","--receipt","forge",**me)
     handoff("attest","--seat",c,"--reconciled",**me)
+    assert "handoff|" in run(*close,rc=1,**me)
     assert "wrong successor" in handoff("complete","--seat",c,"--successor",old,rc=1,**boss)
     with state.transaction() as data:
         late=aos_effects.digest("late")
@@ -179,6 +186,7 @@ def test_supervisor_handoff_keeps_seat_freezes_subtree_and_resumes(tree):
     assert f"HANDOFF|{c}|complete" in done
     assert done==handoff("complete","--seat",c,"--successor",new,**boss)
     assert "claim" not in json.dumps(state.read()["handoffs"])
+    assert "DECISION|q|closed" in run(*close,**me)
     # Normal supervision resumes on the same logical seat with the new execution.
     run("aos_seats.py","track","--pr","9",**me)
     assert "HANDOFF|none" in handoff("status")
