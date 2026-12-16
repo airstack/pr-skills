@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rehearse the v0.7.2 fleet cutover in a private, disposable consumer (#239).
+"""Rehearse the v0.8.3 to v0.9.0 upgrade in a disposable consumer.
 
 Only read the source checkout. Pin HEAD and the released predecessor locally.
 No real fleet, CLI login, upstream tag write, network fetch or provider request.
@@ -16,13 +16,13 @@ from contextlib import closing
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1]
-OLD, NEW = "v0.7.2", "v0.8.0"
+OLD, NEW = "v0.8.3", "v0.9.0"
 SCRIPTS = Path(".agents/skills/pr-protocol/scripts")
 UPDATER = "aos-skills-update.py"
 LOCK = Path(".aos-pr-skills/config/pr-skills.lock")
 REPO = "example/fixture"
 
-# Crash inside the old merge operation, after one real write and before its lock update.
+# Crash inside the target merge operation, after one real write and before its lock update.
 INTERRUPT = """
 import os, runpy, sys
 from pathlib import Path
@@ -157,12 +157,11 @@ class Rehearsal:
             )
             actual = {p.parent.name for p in (tree / ".agents/skills").glob("pr-*/SKILL.md")}
             require(actual == {name for name in expected if name.startswith("pr-")}, "skill inventory differs")
-            for old, new in (
+            for obsolete, wanted in (
                 ("pr-review-owner", "pr-owner"),
                 ("pr-review-subagent", "pr-reviewer"),
                 ("pr-status", "pr-assistant"),
             ):
-                wanted, obsolete = (old, new) if tag == OLD else (new, old)
                 installed = tree / ".agents/skills"
                 require(
                     (installed / wanted / "SKILL.md").is_file() and not (installed / obsolete / "SKILL.md").exists(),
@@ -191,11 +190,10 @@ class Rehearsal:
         self.old_root = self.director("old-director")
         lane = self.assign(self.old_root, "pr-coordinator", "old-lane", "--lane", "web", "--board", "99")
         actor = self.bind("old-lane", "pr-coordinator", "--seat", lane, cwd=self.trees[1])
-        assigned = self.assign(actor, "pr-review-owner", "old-review", "--pr", "7")
+        assigned = self.assign(actor, "pr-owner", "old-owner", "--pr", "7", "--terminal", "land")
         self.cli("aos-message.py", "send", "--seat", lane, "old GO", actor=self.old_root)
         order = self.cli("aos-message.py", "send", "--pr", "7", "--key", "brief", "old GO", actor=self.old_root)
         order_id = order.splitlines()[0].split("|")[1]
-        self.cli("board.py", "merge-turn", "take", "--lane", "web", "--prs", "7", actor=actor)
         self.hold = (
             self.cli("aos-fleet.py", "hold", "--pr", "7", "--action", "merge", "operator hold", actor=self.old_root)
             .splitlines()[0]
@@ -209,13 +207,12 @@ class Rehearsal:
         self.marker.write_text("## State\npaused: yes\n")
         inventory = self.cli("aos_seats.py", "inventory", actor=self.old_root)
         require("active=2|assigned=1" in inventory, "missing active or assigned receiver")
-        pending = self.cli("board.py", "merge-turn", "show", actor=self.old_root)
-        require("prs=7" in pending, "missing pending merge")
+        pending = self.cli("board.py", "landing", "show", actor=self.old_root)
+        require(not self.data().get("landing"), "unexpected pending merge")
         (self.root / "handoff").write_text(
             inventory + "\n" + pending + f"\nhold={self.hold} pause={self.pause} recheck=7\n"
         )
         self.cli("aos-message.py", "clear", order_id, actor=self.old_root)
-        self.cli("board.py", "merge-turn", "release", "--lane", "web", actor=actor)
         self.cli("aos_seats.py", "abandon", "--seat", assigned, "--dispatch-disabled")
         for identity in (actor, self.old_root):
             self.cli(
@@ -230,21 +227,17 @@ class Rehearsal:
         self.stopped = self.data()
         require(all(s["status"] == "completed" for s in self.stopped["seats"].values()), "old receiver still open")
         print(
-            "PASS paused board, two active and one assigned, held PR 7 recorded, old turn released and receivers fenced",
+            "PASS paused board, two active and one assigned, held PR 7 recorded, no lease and receivers fenced",
             flush=True,
         )
 
-    def backup(self):
-        self.backup_dir = self.root / "backup"
-        for tree in self.trees:
-            for folder in (".agents", ".aos-pr-skills"):
-                shutil.copytree(tree / folder, self.backup_dir / tree.name / folder)
-
     def rollback(self):
+        # Restore the installed distribution only. Restoring fleet state
+        # from a backup here would mask a mutation by the installer.
         for tree in self.trees:
-            for folder in (".agents", ".aos-pr-skills"):
-                shutil.rmtree(tree / folder)
-                shutil.copytree(self.backup_dir / tree.name / folder, tree / folder)
+            shutil.rmtree(tree / ".agents/skills")
+            (tree / ".aos-pr-skills/aos").unlink(missing_ok=True)
+            self.git(tree, "restore", "--source=HEAD", "--", ".agents/skills", str(LOCK))
         self.check(OLD)
         require(self.data() == self.stopped, "authority rollback differs")
         self.controls()
@@ -269,29 +262,47 @@ class Rehearsal:
         self.setup()
         self.drain()
         self.controls()
-        self.backup()
-        edited = self.primary / ".agents/skills/pr-review-owner/SKILL.md"
-        original = edited.read_bytes()
-        edited.write_bytes(original + b"\nLocal override\n")
-        preview = self.cli(UPDATER, "preview", NEW)
-        require("reason=upstream-deleted" in preview, "missing conflict in preview")
-        blocked = self.cli(UPDATER, "run", NEW, rc=1)
-        require(
-            "RESULT|stopped|update" in blocked and edited.read_bytes() == original + b"\nLocal override\n",
-            "missing update refusal",
-        )
+        self.git(self.upstream, "checkout", "-q", "--detach", NEW)
+        layout = json.loads((self.upstream / "pr-skills.json").read_text())
+        installer = self.upstream / layout["skills"] / "pr-protocol/scripts" / UPDATER
+        path = ".agents/skills/pr-director/SKILL.md"
+        edited = self.primary / path
+        edited.write_text("Local override\n")
+        preview = self.run(self.primary, sys.executable, installer, "preview", NEW)
+        require(f"CONFLICT|path={path}" in preview, "missing conflict in preview")
+        blocked = self.run(self.primary, sys.executable, installer, "run", NEW, rc=1)
+        require("RESULT|stopped|update" in blocked and "Local override" in edited.read_text(), "missing update refusal")
         self.rollback()
         print("PASS local edit blocked upgrade, strict rollback", flush=True)
-        self.run(self.primary, sys.executable, "-c", INTERRUPT, str(self.primary / SCRIPTS / UPDATER), NEW, rc=86)
-        # The old checker only knows directories in the old lock. The first
-        # write can add a new role while every old, locked file still matches.
-        changed = self.git(self.primary, "status", "--porcelain", "--untracked-files=all", "--", ".agents/skills")
+        self.run(self.primary, sys.executable, "-c", INTERRUPT, str(installer), NEW, rc=86)
+        # The old checker cannot see a newly added launcher outside the old lock.
+        changed = self.git(
+            self.primary, "status", "--porcelain", "--untracked-files=all", "--", ".agents/skills", ".aos-pr-skills/aos"
+        )
         require(changed and f"tag {OLD}" in (self.primary / LOCK).read_text().splitlines(), "missed partial install")
         self.rollback()
         print("PASS interrupted update detected, matched rollback", flush=True)
         for tree in self.trees:
+            self.run(tree, sys.executable, installer, "run", NEW)
+        self.check(NEW)
+        self.rollback()
+        print("PASS complete upgrade rolled back without restoring state", flush=True)
+        for tree in self.trees:
+            self.run(tree, sys.executable, installer, "run", NEW)
+        for tree, fault in zip(self.trees[1:], ("missing", "mode")):
+            launcher = tree / ".aos-pr-skills/aos"
+            if fault == "missing":
+                launcher.unlink()
+            else:
+                launcher.chmod(0o644)
+            out = self.cli(UPDATER, "check", cwd=tree, rc=1)
+            require("LAUNCHER|missing-or-invalid" in out, "undetected launcher fault")
             self.cli(UPDATER, "run", NEW, cwd=tree)
         self.check(NEW)
+        for tree in self.trees:
+            result = self.run(tree, ".aos-pr-skills/aos", "fleet", "paused")
+            require(result == "PAUSED|yes", "launcher missed pause")
+        print("PASS strict upgrade, missing launcher and execute bit repaired, all checkouts paused", flush=True)
         self.controls()
         require(self.data() == self.stopped, "install changed authority")
         self.cli("aos_seats.py", "whoami", actor=self.old_root, rc=1)

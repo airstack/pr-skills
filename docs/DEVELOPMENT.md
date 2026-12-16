@@ -216,8 +216,8 @@ For example, while v0.8.x is live, start `next/0.9` from the current `origin/mai
 
 ## Release
 
-Before tagging v0.8.0, run `python3 scripts/rehearse-fleet.py` on the committed candidate
-with the v0.7.2 tag available. Record all phases from the [cutover rehearsal](fleet-cutover.md).
+Before tagging v0.9.0, follow the [upgrade rehearsal](upgrade-0.9.md) on the committed
+candidate with the v0.8.3 tag available. Record both SHAs and each result.
 
 1. Record changes as they land under `## vX.Y.Z — unreleased` in [CHANGELOG.md](../CHANGELOG.md)
    and `## vX.Y.Z` in [MIGRATION.md](../MIGRATION.md) (#88). Write for updating agents.
