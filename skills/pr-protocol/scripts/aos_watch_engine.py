@@ -215,12 +215,11 @@ NOTICE_ONLY = ("pr", "classification", "review")
 SUPERVISION = ("stall", "quiet")
 
 
-def facts(data, db, sid, seat, snap, home) -> dict:
+def facts(data, evidence, sid, seat, snap, home) -> dict:
     """Authoritative work facts of one seat: kind:key -> value digest. Never receipts, alerts or polls."""
     out = {}
     for kind, key, *value in snap.progress.get(sid, ()):
         out[f"{kind}:{key}"] = store.digest(value)
-    evidence = store.evidence(db, "pr")
     for pr in (data.get("assignments", {}).get(sid) or {}).get("prs", ()):
         head = (evidence.get(str(pr)) or {}).get("head")
         if head:
@@ -244,14 +243,14 @@ def progressed(old: dict, new: dict) -> bool:
     return False
 
 
-def progress(data, db, now, snap, home=None) -> None:
+def progress(data, db, now, snap, home, evidence) -> None:
     """Per seat: restart the timer only on actual task progress. Record fleet progress for quiet periods."""
     for sid, seat in data["seats"].items():
         if not sources.live(seat):
             db.execute("DELETE FROM progress WHERE seat=?", (sid,))
             db.execute("DELETE FROM stall WHERE seat=?", (sid,))
             continue
-        new = facts(data, db, sid, seat, snap, home)
+        new = facts(data, evidence, sid, seat, snap, home)
         row = db.execute("SELECT fingerprint FROM progress WHERE seat=?", (sid,)).fetchone()
         if row is None:
             db.execute("INSERT INTO progress VALUES(?,?,?)", (sid, json.dumps(new, sort_keys=True), now))
@@ -277,8 +276,8 @@ def progress(data, db, now, snap, home=None) -> None:
             )
 
 
-def waiting_on_others(data, sid, a) -> bool:
-    """Every PR of the assignment waits on landing, or on a live reader that has not reported."""
+def waiting_on_others(data, evidence, a) -> bool:
+    """Every PR of the assignment waits on landing, a reader or CI."""
     prs = list(a.get("prs", ()))
     if not prs:
         return False
@@ -295,11 +294,20 @@ def waiting_on_others(data, sid, a) -> bool:
             return False
         if any(r not in results and r in seats and sources.live(seats[r]) for r in roster):
             continue
+        ev = evidence.get(str(pr)) or {}
+        if (
+            ev.get("state") == "OPEN"
+            and ev.get("ci") in ("PENDING", "EXPECTED")
+            and ev.get("mergeable") != "CONFLICTING"
+            and ev.get("review") != "CHANGES_REQUESTED"
+            and ev.get("unresolved") == 0
+        ):
+            continue
         return False
     return True
 
 
-def runnable(data, db, sid, run, snap) -> str | None:
+def runnable(data, db, sid, run, snap, evidence) -> str | None:
     """What the seat can do now without waiting on anyone: 'hint', 'assignment' or None.
     A pending hint counts only when delivery could reach the seat or the seat itself must clear its source.
     An unfinished assignment counts even after every hint about it was acknowledged."""
@@ -312,7 +320,7 @@ def runnable(data, db, sid, run, snap) -> str | None:
         if subscribed or r["source"] not in NOTICE_ONLY:
             return "hint"
     a = data.get("assignments", {}).get(sid)
-    if a and not a.get("frozen") and not waiting_on_others(data, sid, a):
+    if a and not a.get("frozen") and not waiting_on_others(data, evidence, a):
         return "assignment"
     return None
 
@@ -329,7 +337,8 @@ def supervise(data, db, now, snap, home=None) -> None:
         db.execute("DELETE FROM stall")
         store.set_flag(db, "quiet", None)
         store.set_flag(db, "progressed", now)
-    progress(data, db, now, snap, home)
+    evidence = store.evidence(db, "pr")
+    progress(data, db, now, snap, home, evidence)
     quiet = quiet_setting(data)
     interval = quiet["minutes"] * 60 if quiet else STALL_S
     active = False
@@ -343,7 +352,7 @@ def supervise(data, db, now, snap, home=None) -> None:
             and sid not in snap.blocked
             and not handoff_open(data, sid)
         ):
-            work = runnable(data, db, sid, run, snap)
+            work = runnable(data, db, sid, run, snap, evidence)
         if work:
             active = True
         if not work or store.verified_waiter(db, sid, run["id"]):

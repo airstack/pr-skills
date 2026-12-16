@@ -302,3 +302,21 @@ def test_report_is_seatless_read_only_and_bounded(fleet):
     assert lines[0] == "REPORT|window_h=24|samples=0|truncated=0" and lines[-1].startswith("UNKNOWN|")
     code, out = fleet.cli(None, "report", "--hours", "200")
     assert code == 1 and out.startswith("REFUSED|")
+
+
+def test_shadow_ci_wait_excludes_only_the_waiting_pr(fleet):
+    col = fleet.boot()
+    fleet.forge.pr(7, "a" * 40, ci="PENDING")
+    col.forge_pass()
+    col.local_pass()
+    fleet.clock.sleep(2 * engine.STALL_S)
+    col.forge_pass()
+    col.local_pass()
+    assert not open_alerts(fleet, "stall", "c")
+    # The pending check on PR 7 must not hide work on PR 8.
+    with fleet.edit() as d:
+        d["assignments"]["o"]["prs"].append(8)
+    col.local_pass()
+    fleet.clock.sleep(engine.STALL_S)
+    col.local_pass()
+    assert open_alerts(fleet, "stall", "c")
