@@ -532,18 +532,14 @@ def stale_reasons(data, db, now, seat_ids, home=None) -> set:
     if "board" in needed:
         desired["board"] = directive_rows(data, db, home or board_home())[0]
     if needed & {"control", "inbox"}:
-        try:
-            with mail.database(data) as inbox:
-                if inbox is not None:
-                    found = desired.setdefault("inbox", []), desired.setdefault("control", [])
-                    for sid in {r["seat"] for r in rows if r["source"] in ("control", "inbox")}:
-                        seat = data["seats"].get(sid)
-                        for row in sources.messages(data, inbox, seat) if seat and sources.live(seat) else ():
-                            found[row[0] == "control"].append(row[1:])
-        except ValueError:
-            # A broken read never withholds work.
-            desired.pop("inbox", None)
-            desired.pop("control", None)
+        # Propagate a failed recheck so the CLI returns 2 and leaves the batch intact.
+        with mail.database(data) as inbox:
+            if inbox is not None:
+                found = desired.setdefault("inbox", []), desired.setdefault("control", [])
+                for sid in {r["seat"] for r in rows if r["source"] in ("control", "inbox")}:
+                    seat = data["seats"].get(sid)
+                    for row in sources.messages(data, inbox, seat) if seat and sources.live(seat) else ():
+                        found[row[0] == "control"].append(row[1:])
     held = {source: {tuple(x[:3]) for x in rows_} for source, rows_ in desired.items()}
     return {
         r["id"]

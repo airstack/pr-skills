@@ -218,12 +218,15 @@ def status(args, now=None) -> int:
     return 0
 
 
-def degraded_delivery(data, db, now) -> int:
+def degraded_delivery(data, db, now, stale=None) -> int:
     """Subscribed seats whose eligible work is past every supervisor's grace: neither the receiver nor a
     supervisor took it. A delivered batch counts from delivery, other work from its oldest reason."""
     _, paused, holds = engine.pause_state(data)
     n = 0
-    for sid, sub in ((store.section(data) or {}).get("subscriptions") or {}).items():
+    subscriptions = (store.section(data) or {}).get("subscriptions") or {}
+    if stale is None:
+        stale = engine.stale_reasons(data, db, now, subscriptions)
+    for sid, sub in subscriptions.items():
         seat = data["seats"].get(sid)
         run = seat and binding.active(seat)
         if not run or run["id"] != sub["execution"]:
@@ -232,14 +235,14 @@ def degraded_delivery(data, db, now) -> int:
             continue  # Root delivery has its own overdue-root alarm.
         levels = len(engine.ancestors(data, sid))
         b = db.execute("SELECT * FROM batch WHERE seat=? AND state='open' ORDER BY id LIMIT 1", (sid,)).fetchone()
-        rows = engine.eligible_pending(data, db, sid, sid in paused, holds)
+        rows = engine.eligible_pending(data, db, sid, sid in paused, holds, stale)
         active = (
             []
             if b is None
             else [
                 r
                 for r in engine.members(db, b["id"])
-                if r["state"] == "delivered" and engine.eligible(data, r, sid in paused, holds)
+                if r["state"] == "delivered" and engine.eligible(data, r, sid in paused, holds, stale)
             ]
         )
         if active and b["delivered"] is not None:
@@ -254,11 +257,14 @@ def degraded_delivery(data, db, now) -> int:
     return n
 
 
-def overdue_root(data, db, now) -> bool:
+def overdue_root(data, db, now, stale=None) -> bool:
     """Eligible work for an enabled root that no verified wait took within the grace, even with a fresh
     heartbeat. A shadow reason is hypothetical: an unsubscribed seat still runs its existing waits."""
     _, paused, holds = engine.pause_state(data)
-    for sid, sub in ((store.section(data) or {}).get("subscriptions") or {}).items():
+    subscriptions = (store.section(data) or {}).get("subscriptions") or {}
+    if stale is None:
+        stale = engine.stale_reasons(data, db, now, subscriptions)
+    for sid, sub in subscriptions.items():
         seat = data["seats"].get(sid)
         run = seat and binding.active(seat)
         if not run or seat.get("parent") or run["id"] != sub["execution"]:
@@ -269,7 +275,7 @@ def overdue_root(data, db, now) -> bool:
             "SELECT * FROM reason WHERE seat=? AND state IN ('pending','delivered') AND created <= ?",
             (sid, now - store.GRACE_S),
         ):
-            if engine.eligible(data, r, sid in paused, holds):
+            if engine.eligible(data, r, sid in paused, holds, stale):
                 return True
     return False
 
@@ -307,9 +313,10 @@ def switch(args, now=None) -> int:
             age = store.heartbeat_age(data, now)
             if age is None or age > store.STALE_S:
                 problems.append("heartbeat")
-            if overdue_root(data, db, now):
+            stale = engine.stale_reasons(data, db, now, w.get("subscriptions") or {})
+            if overdue_root(data, db, now, stale):
                 problems.append("overdue-root")
-            if degraded_delivery(data, db, now):
+            if degraded_delivery(data, db, now, stale):
                 problems.append("delivery")
     marker = store.directory() / "switch.json"
     import json

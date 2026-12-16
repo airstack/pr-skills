@@ -216,3 +216,39 @@ def test_an_expired_request_never_reaches_the_receiver_after_its_deadline(fleet)
     (r,) = open_reasons(fleet, "ru", "decision")
     with store.locked() as data, store.database(data, write=False) as db:
         assert engine.stale_reasons(data, db, fleet.clock.now(), ["ru"]) == {r["id"]}
+
+
+def test_broken_message_recheck_refuses_delivery_and_preserves_pending(fleet, monkeypatch):
+    fleet.boot()
+    fleet.enable("o")
+    with store.locked() as data, store.database(data) as db:
+        store.observe(db, fleet.clock.now(), "o", "inbox", "msg:1", "1", "inbox")
+
+    def broken(data):
+        raise ValueError("inbox unavailable")
+
+    monkeypatch.setattr(engine.mail, "database", broken)
+    monkeypatch.setattr(engine, "pause_state", lambda data: (False, set(), set()))
+    monkeypatch.setattr(engine, "Clock", lambda: fleet.clock)
+    code, output = fleet.cli("o", "wait", "--max-m", "0")
+    assert code == 2 and "inbox unavailable" in output and "WATCH-WAKE" not in output
+    with store.locked() as data, store.database(data) as db:
+        assert db.execute("SELECT state FROM reason WHERE seat='o'").fetchone()[0] == "pending"
+
+
+def test_switch_ignores_withdrawn_offer_and_reassigned_pr_before_next_pass(fleet):
+    col = fleet.boot()
+    fleet.enable("o")
+    classify(fleet)
+    with fleet.edit() as d:
+        d["landing"] = dict(queue=[], revision=1, lease=dict(phase="offered", root="d", generation="g1", pr=7))
+    col.local_pass()
+    fleet.clock.sleep(store.GRACE_S * 5)
+    with store.locked() as data, store.database(data) as db:
+        assert aos_watch.degraded_delivery(data, db, fleet.clock.now()) == 1
+        data["assignments"]["o"]["prs"] = []
+        assert aos_watch.degraded_delivery(data, db, fleet.clock.now()) == 0
+        data["watch"]["subscriptions"]["d"] = {"execution": engine.binding.active(data["seats"]["d"])["id"]}
+        assert aos_watch.overdue_root(data, db, fleet.clock.now())
+        data["landing"]["lease"] = None
+        assert not aos_watch.overdue_root(data, db, fleet.clock.now())
