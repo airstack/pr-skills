@@ -11,6 +11,7 @@ import os
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import aos_binding as binding
@@ -882,8 +883,7 @@ class Collector:
     # it rechecks the generation, counts every request and commits the pages the read finished.
 
     def _prepare(self):
-        with store.locked() as data, store.database(data, write=False) as db:
-            self._check_read(data, db)
+        with self._forge_transaction() as (data, db):
             plan = {n: (store.cursor(db, n), store.health(db, n)) for n in FORGE_SOURCES}
             return data, plan, sources.outstanding_prs(data)
 
@@ -946,8 +946,7 @@ class Collector:
                 settled = True
             elif not read.late and now - read.started >= READ_LATE_S:
                 read.late = True
-                with store.locked() as data, store.database(data) as db:
-                    self._check_read(data, db)
+                with self._forge_transaction() as (data, db):
                     if store.record_failure(db, now, name, "stalled"):
                         self.say(f"WATCH-GAP|{name}|stalled")
         return settled
@@ -957,8 +956,7 @@ class Collector:
         now = self.clock.now()
         error = read.error
         result = read.result if error is None else getattr(error, "partial", None)
-        with store.locked() as data, store.database(data) as db:
-            self._check_read(data, db)
+        with self._forge_transaction() as (data, db):
             store.count(db, read.name, calls=read.forge.calls, size=read.forge.size, errors=int(error is not None))
             # Compare and set: commit only over the cursor this read started from.
             if result is not None and store.cursor(db, read.name) == read.cursor:
@@ -972,9 +970,15 @@ class Collector:
                     self.say(f"WATCH-GAP|{read.name}|{detail}")
             return store.health(db, read.name)
 
-    def _check_read(self, data, db) -> None:
-        if not store.generation_live(data, db, self.generation):
-            raise Stop(0, f"WATCH-STOPPED|fenced|generation={self.generation}")
+    @contextmanager
+    def _forge_transaction(self):
+        """Check the supervisor as well as the generation. Commit any fence before stopping."""
+        with store.locked() as data, store.database(data) as db:
+            stop = self._check(data, db)
+            if not stop:
+                yield data, db
+                return
+        raise stop
 
     def _pointer(self):
         try:

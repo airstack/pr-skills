@@ -311,3 +311,22 @@ def test_the_heartbeat_needs_finished_local_passes(fleet):
     assert col.beating()
     col.local_done = time.monotonic() - engine.LOCAL_LATE_S - 1
     assert not col.beating()
+
+
+def test_supervisor_ends_during_read_before_next_local_pass(fleet):
+    fleet.forge.pr(7, "a" * 40)
+    col, clock, forge, _ = collector(fleet)
+    forge.gate["graphql"] = threading.Event()
+
+    def end_supervisor():
+        with fleet.edit() as d:
+            d["seats"]["d"]["executions"][-1]["ended"] = "now"
+        forge.gate["graphql"].set()
+        assert col.reads["pr"].done.wait(10)
+
+    clock.at(clock.now() + 5, end_supervisor)
+    assert col.run(max_steps=10) == 1
+    assert "WATCH-EXIT|binding" in col.out.getvalue()
+    assert not read("pr")["evidence"]
+    with store.locked() as data, store.database(data, write=False) as db:
+        assert not store.generation_live(data, db, 1)
