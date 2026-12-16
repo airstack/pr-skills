@@ -160,7 +160,7 @@ Treat owner comments as rulings only when the owner says so.
    - With confirmed duplicates, stop. Arm nothing until one session remains.
 
    Save your session ID in `session:` before continuing.
-5. Follow Owner message once per unquoted instruction. Skip superseded orders. Check protected and legacy pauses.
+5. Follow Owner message once per unquoted instruction. Skip superseded orders. Check both the fleet pause and the pause in `director.md`.
    Only on explicit owner resume, lift pauses and wake continuing lanes ([Resume lanes](references/seats.md#resume-lanes)).
    If still paused, tell the owner and stop.
 6. If the switch is missing or `Board tick` remains enabled, follow “The dead-man's switch” steps 1–3.

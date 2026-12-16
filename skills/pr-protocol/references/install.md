@@ -407,8 +407,8 @@ without hooks. A notice never starts another session.
 
 Restart. A migrated assignment already has an ended execution. Use the original seat ID with
 the loader after routing checks. Reconcile old lane orders against the handoffs before dispatch.
-`aos seats guard --monitor` checks the execution, competing live receivers and the legacy, fleet, lane and seat
-pauses before a poll. Never bypass a refusal. Check protected holds for each action.
+`aos seats guard --monitor` checks the execution, competing live receivers and pauses in `director.md` and at fleet, lane
+and seat scope before a poll. Never bypass a refusal. Check protected holds for each action.
 Update existing switch prompts to use `aos fleet paused`. Reconcile receivers with
 `aos seats inventory` before broad wakes. See [Reconcile receivers](inbox.md#reconcile-receivers).
 

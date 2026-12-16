@@ -156,5 +156,3 @@ If the child reports this stop, still confirm shutdown. On a broken guard, stop 
    Use `--execution none` only for a verified unstarted launch. Forward a returned `WAKE|`
    once. On `RETURN|owner|pr|head` notify that owner. A closed, unmerged PR leaves
    its dependents blocked until their owners reconcile them. Never clear an uncertain launch or write by timeout.
-4. Only for an older independent T3 merger, settle its verified thread after successful confirmation
-   ([Settle](../runtime/t3.md#opsettle)). Never settle the supervisor or a delegated task.

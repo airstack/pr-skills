@@ -71,7 +71,7 @@ AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL=pr-director .aos-pr-ski
 Run `aos fleet paused --sources` as the bound director. Stop on error.
 Only on a current explicit owner resume, verify routing and handle both fields:
 
-- `legacy=yes`: change only the State flag in `director.md` to `paused: no`.
+- If the State block in `director.md` says `paused: yes`, change only that flag to `paused: no`.
 - `fleet=ID`: run `aos fleet resume --fleet --id ID --owner-confirmed`.
   For `fleet=-`, skip this command. Never create a pause to get an ID.
 
