@@ -23,7 +23,9 @@ def test_foreground_recorder(rotate):
         # A one-record segment exercises both rotations with three real datagrams.
         command = [sys.executable, "cli_shadow.py"]
         if rotate:
-            command = [sys.executable, "-c", "import cli_shadow as c; c.LIMIT=64; c.main()"]
+            # Noninteractive runners can pass down an ignored interrupt.
+            command = [sys.executable, "-c", "import signal, cli_shadow as c; "
+                       "signal.signal(signal.SIGINT, signal.SIG_IGN); c.LIMIT=64; c.main()"]
         process = subprocess.Popen([*command, "record", d], cwd=BENCH, stdout=subprocess.PIPE)
         try:
             assert process.stdout.readline().startswith(b"Listening")

@@ -115,6 +115,13 @@ def main():
     ):
         parser.error("use a short absolute path to your private POSIX directory (mode 0700)")
     if args.action == "record":
+        import signal
+
+        # The foreground recorder promises Ctrl-C shutdown even under a job runner
+        # that ignores or blocks SIGINT. Do this only in the standalone command.
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+        if hasattr(signal, "pthread_sigmask"):
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT})
         record(directory)
     else:
         print(json.dumps(report(records(directory)), indent=2))
