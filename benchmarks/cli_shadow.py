@@ -19,10 +19,18 @@ MAX_RECORD = 2048
 def records(directory):
     for name in ("previous.jsonl", "current.jsonl"):
         path = directory / name
-        if path.is_file():
-            with path.open("rb") as stream:
-                for line in stream:
+        if not path.is_file():
+            continue
+        try:
+            stream = path.open("rb")
+        except FileNotFoundError:
+            continue  # The recorder rotated this segment.
+        with stream:
+            for line in stream:
+                try:
                     yield json.loads(line)
+                except (ValueError, RecursionError):
+                    yield None  # A crash or a full disk can truncate the final line.
 
 
 def report(rows):
@@ -30,8 +38,11 @@ def report(rows):
     exits = {}
     writes = Counter()
     routes = Counter()
-    lost = 0
+    lost = invalid = 0
     for row in rows:
+        if row is None:
+            invalid += 1
+            continue
         ident = row["id"]
         lost += row["lost"]
         if row["kind"] == "change":
@@ -49,6 +60,7 @@ def report(rows):
         unknown=sum(exits.get(i) is None for i in starts),
         orphan_ends=len(exits.keys() - starts.keys()),
         reported_lost=lost,
+        invalid_lines=invalid,
     )
 
 

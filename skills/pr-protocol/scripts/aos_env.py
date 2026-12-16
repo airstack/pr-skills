@@ -227,6 +227,10 @@ def shadow():
     # observed_lock loads once before acquiring. Do not retry a missing module inside it.
     if _shadow_channel is None:
         try:
+            # Workers hash identifiers under locks. Warm the module here so the launcher
+            # can skip it when unbound and a worker never needs a cold import under lock.
+            import hashlib  # noqa: F401
+
             import aos_shadow
 
             _shadow_channel = aos_shadow

@@ -4,11 +4,9 @@ The launcher execs. Carry one invocation across that boundary, then let children
 inherit its ID as parent. Only entry points with a result boundary report exits.
 """
 
-import hashlib
 import json
 import os
 import re
-import socket
 import stat
 import sys
 import time
@@ -77,6 +75,8 @@ def optional(fn):
 
 def token(value):
     if isinstance(value, str) and 0 < len(value) <= 128:
+        import hashlib
+
         return hashlib.sha256(value.encode()).hexdigest()[:16]
 
 
@@ -115,6 +115,8 @@ def send(record):
         if len(raw) > MAX_BYTES:
             LOCAL.lost = getattr(LOCAL, "lost", 0) + 1
             return
+        import socket
+
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
             sock.setblocking(False)
             sock.sendto(raw, address)

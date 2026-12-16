@@ -17,9 +17,14 @@ import cli_shadow
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX local socket only")
-def test_foreground_recorder():
+@pytest.mark.parametrize("rotate", [False, True])
+def test_foreground_recorder(rotate):
     with tempfile.TemporaryDirectory(dir="/tmp") as d:
-        process = subprocess.Popen([sys.executable, BENCH/"cli_shadow.py", "record", d], stdout=subprocess.PIPE)
+        # A one-record segment exercises both rotations with three real datagrams.
+        command = [sys.executable, "cli_shadow.py"]
+        if rotate:
+            command = [sys.executable, "-c", "import cli_shadow as c; c.LIMIT=64; c.main()"]
+        process = subprocess.Popen([*command, "record", d], cwd=BENCH, stdout=subprocess.PIPE)
         try:
             assert process.stdout.readline().startswith(b"Listening")
             with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as client:
@@ -28,7 +33,7 @@ def test_foreground_recorder():
             # Wait for the receiver to process the queue before interrupting it.
             import time
             for _ in range(100):
-                if len(list(cli_shadow.records(Path(d))))==3:
+                if [r["id"] for r in cli_shadow.records(Path(d)) if r] == ([1, 2] if rotate else [0, 1, 2]):
                     break
                 time.sleep(0.01)
             process.send_signal(signal.SIGINT)
@@ -38,5 +43,9 @@ def test_foreground_recorder():
                 process.kill()
                 process.wait()
         assert not (Path(d)/"cli.sock").exists()
-        result=cli_shadow.report(cli_shadow.records(Path(d)))
-        assert result["orphan_ends"]==3 and result["reported_lost"]==3
+        assert [r["id"] for r in cli_shadow.records(Path(d))] == ([1, 2] if rotate else [0, 1, 2])
+        with (Path(d) / "current.jsonl").open("ab") as stream:
+            stream.write(b'{"id":')
+        result = cli_shadow.report(cli_shadow.records(Path(d)))
+        assert result["orphan_ends"] == result["reported_lost"] == (2 if rotate else 3)
+        assert result["invalid_lines"] == 1

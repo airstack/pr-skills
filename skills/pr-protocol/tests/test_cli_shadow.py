@@ -239,3 +239,43 @@ def test_uv_interpreter_grandchild_finishes_launcher_call(checkout, sink, monkey
     start, end = sink()
     assert start["entry"] == "launcher" and start["op"] == "landing show"
     assert start["id"] == end["id"] and end["exit"] == 0
+
+
+@pytest.mark.parametrize("case", ["mode", "owner", "symlink", "long"])
+def test_directory_rejection(sink, monkeypatch, case):
+    directory = Path(os.environ["AOS_CLI_SHADOW"])
+    if case == "mode":
+        directory.chmod(0o750)
+    elif case == "owner":
+        other = os.geteuid() + 1
+        monkeypatch.setattr(os, "geteuid", lambda: other)
+    elif case == "symlink":
+        link = directory / "alias"
+        link.symlink_to(directory, target_is_directory=True)
+        monkeypatch.setenv("AOS_CLI_SHADOW", str(link))
+    else:
+        # Same reachable socket, but the encoded path is too long for portable delivery.
+        monkeypatch.setenv("AOS_CLI_SHADOW", str(directory) + "/." * 60)
+    attempts = []
+    monkeypatch.setattr(socket, "socket", lambda *args: attempts.append(args))
+    shadow.send(dict(kind="start"))
+    assert not attempts and not sink()
+
+
+def test_sender_runtime_error_preserves_commit(checkout, sink, monkeypatch):
+    state.init("test/fixture")
+    sink()
+    attempts = []
+
+    def broken(*args):
+        attempts.append(args)
+        raise RuntimeError("broken socket")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(socket, "socket", broken)
+        with state.transaction() as data:
+            data["requests"]["probe"] = "committed"
+    assert len(attempts) == 1 and not sink()
+    assert state.read()["requests"]["probe"] == "committed"
+    shadow.send(dict(kind="start"))
+    assert sink()[0]["lost"] >= 1

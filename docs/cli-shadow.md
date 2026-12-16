@@ -7,8 +7,9 @@ decision reads a record. No config key, migration, daemon, plugin or telemetry s
 ## Start, stop and remove
 
 On Linux or macOS, use a short path on a **local** filesystem. Keep the directory private
-and outside the checkout. Never use a network mount. Run the foreground recorder from the
-upstream checkout in one terminal.
+and outside the checkout. Use a reliable local disk. Nonblocking sends protect against a slow
+receiver. Directory checks and socket path lookup can still block a command on a hung network
+or FUSE mount. Run the foreground recorder from the upstream checkout in one terminal.
 
 ```sh
 capture=$(mktemp -d /tmp/aos.XXXXXXXX)
@@ -37,12 +38,15 @@ unset capture
 ```
 
 The sender makes one nonblocking local datagram attempt per record, at most 2,048 bytes, with
-no retries. It buffers at most 32 changes per outer lock per thread. It sends after unlock, even
-when a later operation fails. The sender creates no capture files. Only a private directory owned
+no retries. It buffers at most 32 changes per outer lock per thread. It sends after releasing
+the outermost in-process fleet or board lock, even when a later operation fails. The separate
+fd 9 run lock in `pr-merge-land.sh` spans child commands, including their sends and forge calls.
+The sender creates no capture files. Only a private directory owned
 by the caller with a socket path under 104 bytes works. Windows and unsupported sockets drop
 observations. The recorder requires an empty directory. It rotates at 4 MiB, retains the current
 and previous segment only, and removes the socket on normal stop. Remove a stale socket with
-the other files after a crash. A full disk can stop recording. Restart in a fresh directory.
+the other files after a crash. A full disk can stop recording. The report skips
+undecodable lines and counts them in `invalid_lines`. Restart in a fresh directory.
 
 ## Coverage matrix
 
@@ -50,11 +54,11 @@ the other files after a crash. A full disk can stop recording. Restart in a fres
 | --- | --- | --- |
 | Checkout launcher | One start per dispatch, help or invalid route. Help and lookup failures have results. | Launcher replaces itself. Only instrumented workers can supply completion. A start alone leaves the exit unknown. |
 | Python entry points | Starts and results for 23 routes in pr-protocol, including board, seats, protocol, message, fleet, review, scheduler and skills update. | Direct pr known-red, read-files, report and session tools are absent. No lifecycle for libraries, hooks, adapters, import failures or process kills. |
-| Shell entry points | Launcher starts. Existing verified tag and merge bridges supply independent forge changes, including from direct scripts. | Direct shell starts, early refusals and shell exits are absent. A Python child of an unobserved shell may appear as a root. |
+| Shell entry points | Launcher starts. The verified tag bridge can report direct calls. A verified merge requires `AOS_EXECUTION` and a zero exit from `gh pr merge`. | Direct shell starts, early refusals and shell exits are absent. A Python child of an unobserved shell may appear as a root. |
 | Fleet | Successful atomic replacements, file bytes, fleet and machine hashes, before/after counts and landing summary. | Initialization and saves outside transactions have no before image. Equal counts can hide edits. A repeat can rewrite identical state. |
 | Inbox | Committed SQLite row changes, up to eight message IDs, operation, prior ID, scope, hashed target and body byte total. | Payload bytes exclude SQLite pages. No text, audience list, cache hints or unchanged receipts. Initial schema creation has no message event. |
 | Board | Atomic pointer, heartbeat, per-seat state, clocks, merge turn, queue, red mark, land and landed replacements and successful removals. Issue create, edit, comment and close on forge success. | State keys are hashed. Counts and land exit are sampled only through 8,192 characters. No watch process files, label operations, issue bodies or complete external history. |
-| Landing | Fleet summary with queue depth, revision, lease phase, PR and head. Accepted operation with observed outcome for done or confirm when available. Verified merge supplies head and merge SHA. | The landing operation describes the same transaction as the fleet row. An idempotent retry can succeed without advancing the revision. No inference of an external merge from an enqueue. |
+| Landing | Fleet summary with queue depth, revision, lease phase, PR and head. Accepted operation with observed outcome for done or confirm when available. The bound merge bridge above supplies head and merge SHA. | The landing operation describes the same transaction as the fleet row. An idempotent retry can succeed without advancing the revision. No inference of an external merge from an enqueue. |
 
 ## Interpret a capture
 
@@ -66,8 +70,9 @@ the other files after a crash. A full disk can stop recording. Restart in a fres
 - `at_ns` is wall time. Durations use the monotonic clock. Direct timing starts after imports.
   `op` uses an allowlist. Scope flags are hints, never authority. Version uses the default installed
   lock header. A custom lock or an unbound invocation can leave fields null. Seat, execution,
-  machine, fleet and target identifiers use the first 16 hex digits of SHA-256. Treat them as
-  private and linkable. No argument list, raw environment, paths, transcripts or output streams.
+  machine, fleet and target identifiers use the first 16 hex digits of unsalted SHA-256.
+  A dictionary of likely seat names or machine aliases can identify them. Treat captures
+  as linkable and keep them local and private. No argument list, raw environment, paths, transcripts or output streams.
 - Apply each command's exit contract. On fleet and message, 1 indicates refusal and 2 a usage
   or instrument error. A nonzero exit can follow a committed change. Count only `change` rows
   as write evidence. A missing invocation ID means the writer ran outside an observed call.
