@@ -15,6 +15,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   no seat. Only a primary operator enables a seat with `--pilot` or `--parity`. Wakes print
   `WATCH-WAKE|token=…` and `REASON|<source>|<code>|<subject>|<revision>`, with IDs only.
   Exit 1 or 2 from `wait` means use the existing wait. Existing watches, sweeps and switches are unchanged.
+  An unsubscribed parent relays for an enabled child with `wait --forward`. The child reads a
+  forwarded token with `fetch TOKEN`.
   `report [--hours H]` prints shadow evidence by role: `ROLE|<role>|mode=shadow|enabled|…`,
   `ALERTS|…` and `UNKNOWN|…`. Stalls and quiet alerts count only task progress. The switch and
   the status `OLDEST|` line count only enabled seats.

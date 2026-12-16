@@ -3,7 +3,10 @@
 
     start --shadow                     run the collector in the foreground (bound director or queue root)
     status                             seatless and read-only: mode, generation, heartbeat, sources, gaps
-    wait [--via-parent] [--max-m M]    the bound execution waits for its pending batch (enabled seats only)
+    wait [--max-m M]                   the bound execution waits for its pending batch (enabled seats only)
+    wait --via-parent                  register the parent as transport, then end the turn (no background)
+    wait --forward [--max-m M]         forward-only wait of an unsubscribed parent for its subscribed children
+    fetch TOKEN                        print the current batch after a forwarded pointer
     ack TOKEN                          accept the exact delivered batch after reconciliation
     stop [--operator]                  fence the generation, then let the collector exit
     enable --seat ID --execution ID --operator (--pilot | --parity)
@@ -29,6 +32,7 @@ from pathlib import Path
 
 import aos_binding as binding
 import aos_env
+import aos_receivers as receivers
 import aos_state as state
 import aos_watch_engine as engine
 import aos_watch_metrics as metrics
@@ -200,10 +204,7 @@ def status(args, now=None) -> int:
         print(f"SOURCE|{h['source']}|last_ok_s={last}|gap_s={gap}|failures={h['failures']}")
     if oldest:
         print(f"OLDEST|{oldest['source']}|{oldest['code']}|age_s={int(now - oldest['created'])}")
-    print(
-        "REASONS|"
-        + "|".join(f"{k}={counts.get(k, 0)}" for k in ("pending", "delivered", "acked", "superseded", "retired"))
-    )
+    print("REASONS|" + "|".join(f"{k}={counts.get(k, 0)}" for k in store.OPEN + store.CLOSED))
     for m in metrics:
         print(f"CALLS|{m['source']}|calls={m['calls']}|bytes={m['bytes']}|errors={m['errors']}")
     q = w.get("quiet") or {}
@@ -215,11 +216,36 @@ def status(args, now=None) -> int:
 
 
 def degraded_delivery(data, db, now) -> int:
-    """Open batches past every supervisor's grace: neither the receiver nor a supervisor took them."""
+    """Subscribed seats whose eligible work is past every supervisor's grace: neither the receiver nor a
+    supervisor took it. A delivered batch counts from delivery, other work from its oldest reason."""
+    _, paused, holds = engine.pause_state(data)
     n = 0
-    for b in db.execute("SELECT * FROM batch WHERE state='open'"):
-        levels = len(engine.ancestors(data, b["seat"]))
-        base = b["delivered"] or b["created"]
+    for sid, sub in ((store.section(data) or {}).get("subscriptions") or {}).items():
+        seat = data["seats"].get(sid)
+        run = seat and binding.active(seat)
+        if not run or run["id"] != sub["execution"]:
+            continue
+        if not seat.get("parent"):
+            continue  # Root delivery has its own overdue-root alarm.
+        levels = len(engine.ancestors(data, sid))
+        b = db.execute("SELECT * FROM batch WHERE seat=? AND state='open' ORDER BY id LIMIT 1", (sid,)).fetchone()
+        rows = engine.eligible_pending(data, db, sid, sid in paused, holds)
+        active = (
+            []
+            if b is None
+            else [
+                r
+                for r in engine.members(db, b["id"])
+                if r["state"] == "delivered" and engine.eligible(data, r, sid in paused, holds)
+            ]
+        )
+        if active and b["delivered"] is not None:
+            base = b["delivered"]
+        else:
+            rows += active
+            if not rows:
+                continue
+            base = min(r["created"] for r in rows)
         if now - base >= store.GRACE_S * (levels + 1):
             n += 1
     return n
@@ -234,7 +260,7 @@ def overdue_root(data, db, now) -> bool:
         run = seat and binding.active(seat)
         if not run or seat.get("parent") or run["id"] != sub["execution"]:
             continue
-        if store.verified_waiter(db, sid, run["id"]):
+        if store.verified_waiter(data, db, sid, run["id"]) in ("self", "parent"):
             continue
         for r in db.execute(
             "SELECT * FROM reason WHERE seat=? AND state IN ('pending','delivered') AND created <= ?",
@@ -280,6 +306,8 @@ def switch(args, now=None) -> int:
                 problems.append("heartbeat")
             if overdue_root(data, db, now):
                 problems.append("overdue-root")
+            if degraded_delivery(data, db, now):
+                problems.append("delivery")
     marker = store.directory() / "switch.json"
     import json
 
@@ -305,28 +333,41 @@ def switch(args, now=None) -> int:
 # --- seat waits and receipts ----------------------------------------------
 
 
+def live_collector(data, db, now):
+    """None while the collector can serve waits, else (exit code, line)."""
+    w = store.section(data) or {}
+    if w.get("mode") != "shadow" or not store.generation_live(data, db, w["generation"]):
+        return 2, "WAIT|degraded|reason=collector"
+    age = store.heartbeat_age(data, now)
+    if age is None or age > store.STALE_S:
+        return 2, "WAIT|degraded|reason=heartbeat"
+    return None
+
+
 def wait(args, clock=None, out=None) -> int:
+    """A direct wait, a forward-only wait or a parent registration. They share one claim per execution, so a
+    direct wait and a parent registration never cover the same execution at once."""
     clock = clock or engine.Clock()
     out = out or sys.stdout
     data = state.read()
     seat, run = binding.resolve(data, write=True)
     sid, rid = seat["id"], run["id"]
+    forward_only = getattr(args, "forward", False)
 
     def check(data, db, now):
-        w = store.section(data) or {}
         s = data["seats"].get(sid)
         r = s and binding.active(s)
         if not r or r["id"] != rid:
             return 1, "WAIT|fallback|reason=execution"
         sub = store.subscription(data, sid, rid)
-        if not sub:
+        if forward_only:
+            if sub:
+                return 1, "WAIT|fallback|reason=subscribed: use aos watch wait"
+            if not engine.subscribed_children(data, sid):
+                return 1, "WAIT|fallback|reason=no-subscribed-child"
+        elif not sub:
             return 1, "WAIT|fallback|reason=not-enabled"
-        if w.get("mode") != "shadow" or not store.generation_live(data, db, w["generation"]):
-            return 2, "WAIT|degraded|reason=collector"
-        age = store.heartbeat_age(data, now)
-        if age is None or age > store.STALE_S:
-            return 2, "WAIT|degraded|reason=heartbeat"
-        return 0, sub
+        return live_collector(data, db, now) or (0, sub)
 
     if args.via_parent:
         with store.locked() as data, store.database(data) as db:
@@ -334,44 +375,56 @@ def wait(args, clock=None, out=None) -> int:
             if code:
                 print(sub, file=out)
                 return code
-            if not seat.get("parent"):
-                raise Refused("a root has no parent transport")
+            parent = data["seats"].get(seat.get("parent") or "")
+            prun = parent and binding.active(parent)
+            if not prun or not sources.live(parent):
+                raise Refused("no active parent transport")
+            routes = receivers.routes(data["seats"])
+            if routes.get(sid) != "unique" or routes.get(parent["id"]) != "unique":
+                raise Refused("no unique delivery route for the relay")
+            if store.held(store.waiter_lock(rid)):
+                print("WAIT|busy|transport=self", file=out)
+                return 1
             db.execute(
-                "INSERT INTO waiter VALUES(?,?,?,?) ON CONFLICT(seat,execution) DO UPDATE SET transport=excluded.transport",
+                "INSERT INTO waiter VALUES(?,?,?,?) ON CONFLICT(seat,execution) DO UPDATE SET transport=excluded.transport,"
+                " since=excluded.since",
                 (sid, rid, "parent", clock.now()),
             )
-        print(f"WAIT|registered|transport=parent|seat={sid}", file=out)
+            covered = store.verified_waiter(data, db, sid, rid) == "parent"
+        print(
+            f"WAIT|registered|transport=parent|seat={sid}|parent={parent['id']}"
+            f"|parent_waiting={'yes' if covered else 'no'}",
+            file=out,
+        )
         return 0
     lock = store.try_lock(store.waiter_lock(rid))
     if lock is None:
         print("WAIT|busy", file=out)
         return 1
     deadline = clock.now() + args.max_m * 60
+    transport = "forward" if forward_only else "self"
     try:
         while True:
             now = clock.now()
             with store.locked() as data:
-                fleet_paused, paused, holds = engine.pause_state(data)
+                _, paused, holds = engine.pause_state(data)
                 with store.database(data) as db:
                     code, sub = check(data, db, now)
                     if code:
                         print(sub, file=out)
                         return code
+                    # A direct wait ends any parent registration of this execution.
                     db.execute(
-                        "INSERT INTO waiter VALUES(?,?,?,?) ON CONFLICT(seat,execution) DO UPDATE SET transport='self'",
-                        (sid, rid, "self", now),
+                        "INSERT INTO waiter VALUES(?,?,?,?) ON CONFLICT(seat,execution) DO UPDATE SET"
+                        " transport=excluded.transport, since=excluded.since",
+                        (sid, rid, transport, now),
                     )
-                    b = engine.own_batch(data, db, now, sid, rid, sub["epoch"], sid in paused, holds)
-                    lines = engine.batch_lines(db, b) if b is not None else []
-                    lines += engine.forwards(data, db, now, sid, paused, holds)
-                    if lines:
-                        if b is not None:
-                            db.execute(
-                                "INSERT OR IGNORE INTO receipt VALUES(?,?,?,?,?)",
-                                (b["token"], sid, rid, "delivered", now),
-                            )
-                        if b is None:
-                            lines.insert(0, f"WATCH-WAKE|token=none|seat={sid}|reasons=0|more=0")
+                    epoch = None if forward_only else sub["epoch"]
+                    lines, b = engine.wake(data, db, now, sid, rid, epoch, paused, holds, own=not forward_only)
+                    if b is not None:
+                        db.execute(
+                            "INSERT OR IGNORE INTO receipt VALUES(?,?,?,?,?)", (b["token"], sid, rid, "delivered", now)
+                        )
             if lines:
                 print("\n".join(lines), file=out, flush=True)
                 return 0
@@ -381,6 +434,43 @@ def wait(args, clock=None, out=None) -> int:
             clock.sleep(min(engine.LOCAL_S, max(0.0, deadline - now)))
     finally:
         os.close(lock)
+
+
+def fetch(args, clock=None, out=None) -> int:
+    """After a forwarded pointer: print this execution's current batch. A replaced token yields its successor.
+    Never sleeps, never changes the transport and never acknowledges."""
+    now = clock.now() if clock else wall()
+    out = out or sys.stdout
+    if not store.TOKEN.fullmatch(args.token):
+        raise Refused("not a delivery token")
+    with store.locked() as data:
+        _, paused, holds = engine.pause_state(data)
+        with store.database(data) as db:
+            seat, run = binding.resolve(data, write=True)
+            sid, rid = seat["id"], run["id"]
+            b = db.execute("SELECT * FROM batch WHERE token=?", (args.token,)).fetchone()
+            if b is None or b["seat"] != sid or b["execution"] != rid:
+                raise Refused("unknown token for this execution")
+            sub = store.subscription(data, sid, rid)
+            if not sub:
+                print("WAIT|fallback|reason=not-enabled", file=out)
+                return 1
+            degraded = live_collector(data, db, now)
+            if degraded:
+                print(degraded[1], file=out)
+                return degraded[0]
+            current = engine.own_batch(data, db, now, sid, rid, sub["epoch"], sid in paused, holds)
+            lines = engine.batch_lines(db, current) if current is not None else []
+            if current is not None:
+                db.execute(
+                    "INSERT OR IGNORE INTO receipt VALUES(?,?,?,?,?)", (current["token"], sid, rid, "delivered", now)
+                )
+    if current is None or current["token"] != args.token:
+        lines.insert(0, f"WATCH-STALE|token={args.token}")
+    if current is None:
+        lines.append("WAIT|empty")
+    print("\n".join(lines), file=out)
+    return 0
 
 
 def ack(args, clock=None) -> int:
@@ -396,11 +486,14 @@ def ack(args, clock=None) -> int:
 
 
 def enable(args, now=None) -> int:
+    """Subscribe one exact execution. Repeating the same enable changes nothing. A subscription of an ended
+    execution is replaced: its tokens fence and its pending work waits for the current one."""
     now = wall() if now is None else now
     if not operator(args):
         raise Refused("only a confirmed primary operator enables managed delivery")
     store.checked_id(args.seat)
     store.checked_id(args.execution)
+    gate = "pilot" if args.pilot else "parity"
     with state.transaction() as d:
         w = store.section(d)
         if not w or not store.collector_fresh(d, now):
@@ -416,16 +509,33 @@ def enable(args, now=None) -> int:
             raise Refused("no active supervisor fallback")
         if engine.handoff_open(d, seat["id"]):
             raise Refused("handoff open")
+        routes = receivers.routes(d["seats"])
+        for sid in (seat["id"], *((parent["id"],) if parent else ())):
+            if routes.get(sid) != "unique":
+                raise Refused(f"no unique delivery route for {sid}: {routes.get(sid)}")
         subs = w.setdefault("subscriptions", {})
-        if args.pilot and any(k != seat["id"] for k in subs):
-            raise Refused("pilot: one receiver at a time")
-        with store.database(d):
-            pass  # Verify the store before recording the subscription.
-        w["epochs"] = w.get("epochs", 0) + 1
-        subs[seat["id"]] = dict(
-            execution=run["id"], epoch=w["epochs"], since=int(now), gate="pilot" if args.pilot else "parity"
-        )
-    print(f"ENABLED|{args.seat}|{args.execution}|gate={'pilot' if args.pilot else 'parity'}")
+        with store.database(d) as db:
+            # Subscriptions of ended executions are stale. Fence their tokens and drop them.
+            for sid, sub in list(subs.items()):
+                other = d["seats"].get(sid)
+                orun = other and binding.active(other)
+                if not orun or orun["id"] != sub["execution"]:
+                    store.fence_seat(d, db, now, sid, sub["execution"], "fenced")
+                    subs.pop(sid)
+            if args.pilot and any(k != seat["id"] for k in subs):
+                raise Refused("pilot: one receiver at a time")
+            same = subs.get(seat["id"])
+            if same is not None:
+                same["gate"] = gate
+                print(f"ENABLED|{args.seat}|{args.execution}|gate={gate}|unchanged")
+                return 0
+            w["epochs"] = w.get("epochs", 0) + 1
+            subs[seat["id"]] = dict(execution=run["id"], epoch=w["epochs"], since=int(now), gate=gate)
+            engine.fence_stale(d, db, now)
+    print(f"ENABLED|{args.seat}|{args.execution}|gate={gate}")
+    if parent is not None and parent["id"] not in subs:
+        # The unsubscribed parent forwards through a forward-only wait. It needs no subscription.
+        print(f"PARENT|{parent['id']}|arm=aos watch wait --forward")
     return 0
 
 
@@ -480,10 +590,13 @@ def parse(argv):
     s = sub.add_parser("report", allow_abbrev=False)
     s.add_argument("--hours", type=float, default=24.0)
     s = sub.add_parser("wait", allow_abbrev=False)
-    s.add_argument("--via-parent", action="store_true")
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--via-parent", action="store_true")
+    g.add_argument("--forward", action="store_true")
     s.add_argument("--max-m", type=float, default=60.0)
-    s = sub.add_parser("ack", allow_abbrev=False)
-    s.add_argument("token")
+    for name in ("ack", "fetch"):
+        s = sub.add_parser(name, allow_abbrev=False)
+        s.add_argument("token")
     s = sub.add_parser("stop", allow_abbrev=False)
     s.add_argument("--operator", action="store_true")
     for name in ("enable", "disable"):
@@ -509,6 +622,7 @@ COMMANDS = dict(
     switch=switch,
     report=report,
     wait=wait,
+    fetch=fetch,
     ack=ack,
     enable=enable,
     disable=disable,

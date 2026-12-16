@@ -361,3 +361,13 @@ def test_depth_change_wakes_owner_and_withholds_invalidated_signoff(fleet):
         assert not engine.sources.review_outcome(d, "7", d["reviews"]["7"])
         for token in tokens(fleet.wait("o")[1]):
             assert fleet.cli("o", "ack", token)[0] == 0
+
+
+def test_merge_hold_uses_the_landing_item_scope(fleet):
+    with fleet.edit() as data:
+        data["landing"] = dict(queue=[dict(pr=7, lane="web", issues=[91])])
+    row = dict(seat="o", source="landing", subject="grant:7", **{"class": "normal"})
+    for scope, target in (("fleet", "*"), ("seat", "o"), ("lane", "web"), ("pr", "7"), ("issue", "91")):
+        assert not engine.eligible(data, row, False, {(scope, target, "hold.merge")})
+        assert engine.eligible(data, row, False, {(scope, target, "hold.commit")})
+    assert engine.eligible(data, row, False, {("issue", "7", "hold.merge"), ("pr", "91", "hold.merge")})

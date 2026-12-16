@@ -15,6 +15,7 @@ from pathlib import Path
 
 import aos_binding as binding
 import aos_mail_store as mail
+import aos_receivers as receivers
 import aos_state as state
 import aos_watch_metrics as metrics
 import aos_watch_sources as sources
@@ -28,6 +29,8 @@ KEEP_S = 7 * 86400
 LOCAL_SOURCES = ("control", "inbox", "review", "classification", "decision", "landing", "board", "pr")
 ROOTS = ("pr-director", "pr-coordinator", "pr-work-on-issue")
 HANDOFFS = "handoffs"
+# Room every wait keeps for child forwards, so a full own batch never starves them.
+FORWARD_SLOTS = 8
 
 
 class Clock:
@@ -148,13 +151,25 @@ def publish(data, db, now, snap, home, *, inbox_ok=True) -> None:
                 (now, row[0]),
             )
     prune(db, now)
-    # Tokens of an execution that is no longer active are invalid. Their reasons return to pending.
-    for b in db.execute("SELECT id,seat,execution FROM batch WHERE state='open'").fetchall():
+    fence_stale(data, db, now)
+
+
+def fence_stale(data, db, now) -> None:
+    """Tokens of an execution that is no longer active, or of an older subscription, are invalid. Their
+    reasons return to pending. Waits registered by an ended execution go too."""
+    for b in db.execute("SELECT id,seat,execution,subscription FROM batch WHERE state='open'").fetchall():
         seat = data["seats"].get(b["seat"])
         run = seat and binding.active(seat)
         sub = store.subscription(data, b["seat"], b["execution"])
         if not run or run["id"] != b["execution"] or not sub:
             store.fence_seat(data, db, now, b["seat"], b["execution"], "fenced")
+        elif sub["epoch"] != b["subscription"]:
+            store.close_batch(db, now, b["id"], "fenced")
+    for w in db.execute("SELECT seat,execution FROM waiter").fetchall():
+        seat = data["seats"].get(w["seat"])
+        run = seat and binding.active(seat)
+        if not run or run["id"] != w["execution"]:
+            db.execute("DELETE FROM waiter WHERE seat=? AND execution=?", (w["seat"], w["execution"]))
 
 
 def prune(db, now) -> None:
@@ -167,12 +182,12 @@ def prune(db, now) -> None:
     db.execute(f"DELETE FROM forward WHERE batch IN ({closed})", (old,))
     db.execute(f"DELETE FROM member WHERE batch IN ({closed})", (old,))
     db.execute("DELETE FROM batch WHERE state != 'open' AND COALESCE(acked, delivered, created) < ?", (old,))
-    # Keep the newest acknowledged revision of a subject: its source may still hold it.
+    # Keep the latest row of a subject while it is acknowledged: its source still holds that revision, and the
+    # row is what stops a redelivery. Cleared, retired and superseded rows carry no identity a return needs.
     db.execute(
-        "DELETE FROM reason WHERE changed < ? AND id NOT IN (SELECT reason FROM member) AND ("
-        " state IN ('superseded','retired') OR (state='acked' AND EXISTS (SELECT 1 FROM reason AS later"
-        " WHERE later.seat=reason.seat AND later.source=reason.source AND later.subject=reason.subject"
-        " AND later.id>reason.id)))",
+        "DELETE FROM reason WHERE changed < ? AND state IN ('acked','superseded','retired','cleared')"
+        " AND id NOT IN (SELECT reason FROM member) AND NOT (state='acked' AND id IN"
+        " (SELECT MAX(id) FROM reason GROUP BY seat, source, subject))",
         (old,),
     )
 
@@ -358,7 +373,7 @@ def supervise(data, db, now, snap, home=None) -> None:
             work = runnable(data, db, sid, run, snap, evidence)
         if work:
             active = True
-        if not work or store.verified_waiter(db, sid, run["id"]):
+        if not work or store.verified_waiter(data, db, sid, run["id"]) in ("self", "parent"):
             # Excluded time never counts: the timer starts when the seat can work and no wait is recorded.
             db.execute("UPDATE progress SET at=? WHERE seat=?", (now, sid))
             db.execute("DELETE FROM stall WHERE seat=?", (sid,))
@@ -468,26 +483,75 @@ def eligible(data, row, paused, holds) -> bool:
             return False
     if row["source"] == "landing" and row["subject"].startswith(("grant:", "enqueue:")):
         pr = row["subject"].split(":", 1)[1]
-        if ("pr", pr, "hold.merge") in holds:
+        seat = data["seats"][row["seat"]]
+        relevant = mail.scopes(seat) | {("pr", pr)}
+        assignment = data.get("assignments", {}).get(row["seat"]) or {}
+        item = next((q for q in data.get("landing", {}).get("queue", ()) if str(q["pr"]) == pr), {})
+        if item.get("lane"):
+            relevant.add(("lane", item["lane"]))
+        issues = item.get("issues") or assignment.get("issues") or mail.targets(seat, "issue")
+        relevant.update(("issue", str(n)) for n in issues)
+        if any((scope, target, "hold.merge") in holds for scope, target in relevant):
             return False
     return True
 
 
-def make_batch(data, db, now, seat_id, execution, epoch, paused, holds, *, delivered):
-    rows = [
+def forward_line(seat, token, level) -> str:
+    return f"FORWARD|seat={seat}|token={token}|level={level}"
+
+
+def head_line(b, count, more) -> str:
+    return f"WATCH-WAKE|token={b['token']}|seat={b['seat']}|reasons={count}|more={int(more)}"
+
+
+def forward_head(seat, count, more) -> str:
+    return f"WATCH-FORWARD|seat={seat}|forwards={count}|more={int(more)}"
+
+
+_TOKEN, _SEAT = "w" + "0" * 24, "x" * 80
+FORWARD_BYTES = len(forward_line(_SEAT, _TOKEN, 99)) + 1
+HEAD_BYTES = max(len(head_line(dict(token=_TOKEN, seat=_SEAT), 99, 1)), len(forward_head(_SEAT, 99, 1))) + 1
+OWN_REASONS = store.PAGE_REASONS - FORWARD_SLOTS
+OWN_BYTES = store.PAGE_BYTES - HEAD_BYTES - FORWARD_SLOTS * FORWARD_BYTES
+
+
+def order(rows):
+    """Urgent reasons first, then the order they arrived."""
+    return sorted(rows, key=lambda r: (r["class"] not in store.URGENT, r["id"]))
+
+
+def select(rows):
+    """The page a batch can hold: at most OWN_REASONS lines and OWN_BYTES, the rest overflows."""
+    chosen, size = [], 0
+    for r in order(rows):
+        n = len(line(r).encode()) + 1
+        if len(chosen) == OWN_REASONS or size + n > OWN_BYTES:
+            break
+        chosen.append(r)
+        size += n
+    return chosen
+
+
+def eligible_pending(data, db, seat_id, paused, holds):
+    return [
         r
         for r in db.execute("SELECT * FROM reason WHERE seat=? AND state='pending' ORDER BY id", (seat_id,))
         if eligible(data, r, paused, holds)
     ]
-    if not rows:
+
+
+def members(db, bid):
+    return db.execute(
+        "SELECT reason.* FROM member JOIN reason ON reason.id=member.reason WHERE member.batch=? ORDER BY reason.id",
+        (bid,),
+    ).fetchall()
+
+
+def make_batch(data, db, now, seat_id, execution, epoch, paused, holds, *, delivered):
+    rows = eligible_pending(data, db, seat_id, paused, holds)
+    chosen = select(rows)
+    if not chosen:
         return None
-    chosen, size = [], 0
-    for r in rows:
-        n = len(line(r).encode()) + 1
-        if len(chosen) == store.PAGE_REASONS or size + n > store.PAGE_BYTES:
-            break
-        chosen.append(r)
-        size += n
     token = store.new_token()
     bid = db.execute(
         "INSERT INTO batch(token,seat,execution,subscription,created,delivered,state,more) VALUES(?,?,?,?,?,?,?,?)",
@@ -499,25 +563,42 @@ def make_batch(data, db, now, seat_id, execution, epoch, paused, holds, *, deliv
     return db.execute("SELECT * FROM batch WHERE id=?", (bid,)).fetchone()
 
 
-def batch_lines(db, b) -> list[str]:
-    rows = db.execute(
-        "SELECT reason.* FROM member JOIN reason ON reason.id=member.reason WHERE member.batch=? ORDER BY reason.id",
-        (b["id"],),
-    ).fetchall()
-    head = f"WATCH-WAKE|token={b['token']}|seat={b['seat']}|reasons={len(rows)}|more={b['more']}"
-    return [head, *map(line, rows)]
+def current_batch(data, db, now, seat_id, execution, epoch, paused, holds, *, create=True):
+    """The open batch of this execution after a fresh check of every member, or a new one, or None.
+
+    The token stays while every member is still delivered and eligible now and no eligible urgent reason
+    waits outside it. Otherwise the batch is replaced: members that are still current return to pending,
+    superseded and dropped ones stay closed, and a new batch starts with urgent reasons first. A batch of an
+    older subscription or another execution is fenced first."""
+    for b in db.execute(
+        "SELECT id FROM batch WHERE seat=? AND state='open' AND (execution!=? OR subscription!=?)",
+        (seat_id, execution, epoch),
+    ).fetchall():
+        store.close_batch(db, now, b[0], "fenced")
+    b = db.execute("SELECT * FROM batch WHERE seat=? AND state='open' ORDER BY id LIMIT 1", (seat_id,)).fetchone()
+    if b is not None:
+        rows = members(db, b["id"])
+        if rows and all(r["state"] == "delivered" and eligible(data, r, paused, holds) for r in rows):
+            chosen = select(list(rows) + eligible_pending(data, db, seat_id, paused, holds))
+            if not any(r["state"] == "pending" and r["class"] in store.URGENT for r in chosen):
+                return b
+        store.close_batch(db, now, b["id"], "replaced")
+    if not create:
+        return None
+    return make_batch(data, db, now, seat_id, execution, epoch, paused, holds, delivered=False)
+
+
+def batch_lines(db, b, more=0) -> list[str]:
+    rows = order(members(db, b["id"]))
+    return [head_line(b, len(rows), b["more"] or more), *map(line, rows)]
 
 
 def own_batch(data, db, now, seat_id, execution, epoch, paused, holds):
-    b = db.execute(
-        "SELECT * FROM batch WHERE seat=? AND execution=? AND subscription=? AND state='open' ORDER BY id LIMIT 1",
-        (seat_id, execution, epoch),
-    ).fetchone()
-    if b is not None:
-        if b["delivered"] is None:
-            db.execute("UPDATE batch SET delivered=? WHERE id=?", (now, b["id"]))
-        return b
-    return make_batch(data, db, now, seat_id, execution, epoch, paused, holds, delivered=True)
+    b = current_batch(data, db, now, seat_id, execution, epoch, paused, holds)
+    if b is not None and b["delivered"] is None:
+        db.execute("UPDATE batch SET delivered=? WHERE id=?", (now, b["id"]))
+        b = db.execute("SELECT * FROM batch WHERE id=?", (b["id"],)).fetchone()
+    return b
 
 
 def ancestors(data, sid):
@@ -530,65 +611,126 @@ def ancestors(data, sid):
     return out
 
 
-def forwards(data, db, now, supervisor, paused, holds) -> list[str]:
-    """Child batches this supervisor must forward unchanged: no verified waiter, or no ack after the grace."""
+def subscribed_children(data, supervisor):
+    """Live descendants of this supervisor whose current execution is subscribed."""
     out = []
     for sid, seat in data["seats"].items():
-        chain_ = ancestors(data, sid)
-        if supervisor not in chain_ or not sources.live(seat):
-            continue
         run = binding.active(seat)
-        sub = run and store.subscription(data, sid, run["id"])
-        if not sub:
-            continue
-        waiter = store.verified_waiter(db, sid, run["id"])
-        b = db.execute(
-            "SELECT * FROM batch WHERE seat=? AND execution=? AND subscription=? AND state='open' ORDER BY id LIMIT 1",
-            (sid, run["id"], sub["epoch"]),
-        ).fetchone()
-        if b is None and waiter != "self":
-            oldest = db.execute("SELECT MIN(created) FROM reason WHERE seat=? AND state='pending'", (sid,)).fetchone()[
-                0
-            ]
-            if oldest is not None and (waiter == "parent" or now - oldest >= store.GRACE_S):
-                b = make_batch(data, db, now, sid, run["id"], sub["epoch"], sid in paused, holds, delivered=False)
-        if b is None:
-            continue
-        base = b["delivered"] if b["delivered"] is not None else b["created"]
+        if (
+            supervisor in ancestors(data, sid)
+            and sources.live(seat)
+            and run
+            and store.subscription(data, sid, run["id"])
+        ):
+            out.append(sid)
+    return out
+
+
+def due(db, now, b, pending, waiter, level) -> bool:
+    """One grace per level, never two. Level 0 is due one grace after delivery, or one grace after the oldest
+    reason of undelivered work, or at once through a verified parent transport. Each later level is due one
+    grace after the first forward of this batch, or after level 0 was due, whichever is earlier."""
+    if b is not None and b["delivered"] is not None:
+        start = b["delivered"] + store.GRACE_S
+    else:
+        rows = members(db, b["id"]) if b is not None else pending
+        if not rows:
+            return False
+        start = min(r["created"] for r in rows) + (0 if waiter == "parent" else store.GRACE_S)
+    if b is not None:
+        first = db.execute("SELECT MIN(first) FROM forward WHERE batch=?", (b["id"],)).fetchone()[0]
+        if first is not None:
+            start = min(start, first)
+    return now >= start + store.GRACE_S * level
+
+
+def forwards(data, db, now, supervisor, paused, holds, *, items, size):
+    """Child batches this supervisor must forward unchanged, within `items` lines and `size` bytes.
+
+    Returns (lines, deferred). Each batch is checked again first, so suppressed or superseded work is never
+    forwarded. Only a child with a unique delivery route is forwarded. Deferred forwards go first next time."""
+    candidates = []
+    routes = receivers.routes(data["seats"])
+    for sid in subscribed_children(data, supervisor):
+        chain_ = ancestors(data, sid)
         level = chain_.index(supervisor)
-        lead = 0 if waiter == "parent" else store.GRACE_S
-        if now - base < lead + store.GRACE_S * level:
+        if routes.get(sid) != "unique":
             continue
         # Skip this level while a closer supervisor still waits.
         if any(
-            store.verified_waiter(db, a, (binding.active(data["seats"][a]) or {}).get("id")) for a in chain_[:level]
+            store.verified_waiter(data, db, a, (binding.active(data["seats"][a]) or {}).get("id"))
+            for a in chain_[:level]
         ):
+            continue
+        run = binding.active(data["seats"][sid])
+        sub = store.subscription(data, sid, run["id"])
+        waiter = store.verified_waiter(data, db, sid, run["id"])
+        b = current_batch(data, db, now, sid, run["id"], sub["epoch"], sid in paused, holds, create=False)
+        if b is None:
+            if waiter == "self":
+                continue  # The child's own wait takes it.
+            pending = eligible_pending(data, db, sid, sid in paused, holds)
+            if not due(db, now, None, pending, waiter, level):
+                continue
+            b = make_batch(data, db, now, sid, run["id"], sub["epoch"], sid in paused, holds, delivered=False)
+            if b is None:
+                continue
+        elif (waiter == "self" and b["delivered"] is None) or not due(db, now, b, (), waiter, level):
             continue
         f = db.execute("SELECT * FROM forward WHERE batch=? AND seat=?", (b["id"], supervisor)).fetchone()
         if f is not None and now < f["next"]:
             continue
+        candidates.append(((f["sent"] if f else 0), sid, b, level, f))
+    out, used = [], 0
+    candidates.sort(key=lambda c: (c[0], c[1]))
+    for n, (_, sid, b, level, f) in enumerate(candidates):
+        text = forward_line(sid, b["token"], level + 1)
+        if len(out) >= items or used + len(text.encode()) + 1 > size:
+            return out, len(candidates) - n
         attempts = (f["attempts"] if f else 0) + 1
         nxt = now + min(store.GRACE_S * 2 ** (attempts - 1), store.FORWARD_MAX_S)
         db.execute(
-            "INSERT INTO forward VALUES(?,?,?,?,?) ON CONFLICT(batch,seat) DO UPDATE SET sent=excluded.sent,"
+            "INSERT INTO forward VALUES(?,?,?,?,?,?) ON CONFLICT(batch,seat) DO UPDATE SET sent=excluded.sent,"
             " attempts=excluded.attempts, next=excluded.next",
-            (b["id"], supervisor, now, attempts, nxt),
+            (b["id"], supervisor, now, attempts, nxt, now),
         )
-        out.append(f"FORWARD|seat={sid}|token={b['token']}|level={level + 1}")
-    return out
+        out.append(text)
+        used += len(text.encode()) + 1
+    return out, 0
+
+
+def wake(data, db, now, seat_id, execution, epoch, paused, holds, *, own=True):
+    """The complete output of one wait, at most PAGE_REASONS lines after the header and PAGE_BYTES in all.
+    Returns (lines, batch). `own=False` is a forward-only wait: no batch of its own."""
+    b = own_batch(data, db, now, seat_id, execution, epoch, seat_id in paused, holds) if own else None
+    lines = batch_lines(db, b) if b is not None else []
+    used = sum(len(x.encode()) + 1 for x in lines[1:])
+    room_items = store.PAGE_REASONS - max(0, len(lines) - 1)
+    room_bytes = store.PAGE_BYTES - HEAD_BYTES - used
+    sent, deferred = forwards(data, db, now, seat_id, paused, holds, items=room_items, size=room_bytes)
+    if b is not None:
+        lines = batch_lines(db, b, more=int(bool(deferred))) + sent
+    elif sent:
+        lines = [forward_head(seat_id, len(sent), bool(deferred)), *sent]
+    return lines, b
 
 
 def acknowledge(data, db, now, seat_id, execution, token) -> str:
+    if token == "none" or not store.TOKEN.fullmatch(token or ""):
+        raise state.Refused("not a delivery token: a forward-only wake has nothing to acknowledge")
     b = db.execute("SELECT * FROM batch WHERE token=?", (token,)).fetchone()
     if b is None or b["seat"] != seat_id or b["execution"] != execution:
         raise state.Refused("unknown token for this execution")
     if b["state"] == "acked":
         return "duplicate"
+    if b["state"] == "replaced":
+        raise state.Refused("replaced token: wait again for the current batch")
     sub = store.subscription(data, seat_id, execution)
     if b["state"] != "open" or not sub or sub["epoch"] != b["subscription"]:
         raise state.Refused("fenced token: wait again")
     db.execute("UPDATE batch SET state='acked', acked=? WHERE id=?", (now, b["id"]))
-    # Only the delivered revisions. A newer revision of the same subject stays pending.
+    # Only the delivered rows of this batch. A newer revision, or a later return of the same revision, is
+    # another row and stays pending.
     db.execute(
         "UPDATE reason SET state='acked', changed=? WHERE state='delivered' AND id IN (SELECT reason FROM member WHERE batch=?)",
         (now, b["id"]),

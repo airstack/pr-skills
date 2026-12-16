@@ -60,7 +60,13 @@ def record(data, db, now, snap, eligible) -> None:
         s = open_.get(rid)
         if s is None:
             # A reason that opens again after it ended is a repeat wake for the same revision.
-            repeat = db.execute("SELECT 1 FROM sample WHERE reason=? LIMIT 1", (rid,)).fetchone() is not None
+            repeat = (
+                db.execute(
+                    "SELECT 1 FROM reason WHERE seat=? AND source=? AND subject=? AND revision=? AND id<? LIMIT 1",
+                    (r["seat"], r["source"], r["subject"], r["revision"], rid),
+                ).fetchone()
+                is not None
+            )
             sub = subs.get(r["seat"])
             db.execute(
                 "INSERT INTO sample(reason,role,source,class,mode,seen,repeat) VALUES(?,?,?,?,?,?,?)",
@@ -77,7 +83,7 @@ def record(data, db, now, snap, eligible) -> None:
             s = db.execute("SELECT * FROM sample WHERE reason=? AND closed IS NULL", (rid,)).fetchone()
         if s["eligible"] is None and eligible(data, r, snap.fleet_paused or r["seat"] in snap.paused, snap.held):
             run = binding.active(data["seats"].get(r["seat"]) or {}) if r["seat"] in data["seats"] else None
-            waiter = bool(run and store.verified_waiter(db, r["seat"], run["id"]))
+            waiter = bool(run and store.verified_waiter(data, db, r["seat"], run["id"]) in ("self", "parent"))
             db.execute("UPDATE sample SET eligible=?, waiter=? WHERE id=?", (now, int(waiter), s["id"]))
         if r["state"] == "delivered" and s["delivered"] is None:
             db.execute("UPDATE sample SET delivered=? WHERE id=?", (delivered(db, rid, s["seen"]), s["id"]))
