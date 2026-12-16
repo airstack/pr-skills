@@ -14,6 +14,12 @@ keep the behavior behind another operation. Removal candidates need the
 [dependency checks](parity.md#candidate-changes-and-removal-tests) first.
 Keep core diagnostic reads public while moving their writers behind the API.
 
+The snapshot predates the proposed `aos service NAME ACTION` namespace.
+In v0.9.0 seats use `aos watch`. A director or assistant can inspect
+`aos service watcher status` for diagnosis. Service administration requires
+separate authority. Apply the [compatibility rules](plugins.md#cli-compatibility)
+before changing any route below.
+
 ## Reading the map
 
 Names below link to the corresponding role instructions. **Bound seats** share the

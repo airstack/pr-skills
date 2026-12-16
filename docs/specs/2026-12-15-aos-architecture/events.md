@@ -53,7 +53,8 @@ storage uses compact references.
   "payload_version": 1,
   "at": "2026-12-16T06:01:40Z",
   "fleet": "example",
-  "machine": "dev1",
+  "epoch": 3,
+  "machine_id": "01940800-0000-7000-8000-000000000004",
   "actor": { "seat": "s-example", "execution": "exec-example" },
   "scope": { "board": 7, "lane": "deploy" },
   "data": { "directive": "d-42", "revision": 12 }
@@ -64,8 +65,12 @@ A reference to `d-42` helps trace the change. The event does not contain the
 private directive text or enough data to reconstruct it.
 
 - Use globally unique event IDs such as UUIDs, including for offline producers.
-  A local sequence orders commits within one fleet epoch. Never infer causality
-  from clocks or assume a global writer across machines.
+  The fleet authority orders state revisions within its epoch. A diagnostic
+  sequence orders appends on one producer only. Scope diagnostic cursors by
+  fleet, epoch and producer. Never order two machines by wall clock.
+  Forwarding preserves the original ID and cause. Distinct observations of
+  one board revision keep their own trace IDs and share a domain operation key.
+  Resolve machine aliases for display only.
 - The core creates roots only at recognized ingress, such as CLI invocation,
   scheduled work or a new external observation. A root has no parent, its own
   ID as root and depth zero. A plugin must pass the triggering event to emit.
@@ -154,6 +159,14 @@ If work reopens without enough evidence, require reconciliation before action.
 - Invalidate stale cursors on clear or prune. Read in append order even when
   state revisions arrive late. A clear must exclude pending older writes.
   A missing record is never evidence that an action did not happen.
+
+## Operational subscriptions
+
+`aos watch` consumes scoped notifications backed by current obligations.
+`aos events read` pages optional history. Their cursors are independent.
+Clearing diagnostics cannot strand a subscriber. A reconnect can repeat
+a hint. Dedupe effects by operation key and acknowledge only the delivered
+revision for the verified execution. See [subscription recovery](fleet.md#service-lifecycle).
 
 ## Telemetry and observers
 

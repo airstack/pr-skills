@@ -1,4 +1,4 @@
-# AOS architecture for single-machine fleets
+# AOS fleet architecture
 
 **Status:** Draft
 
@@ -7,6 +7,9 @@
 **Tag:** v0.9.0
 
 ## Summary
+
+v0.9.0 runs each fleet on one machine. Keep machine placement out of the
+command and subscription contracts so a later plugin can route work remotely.
 
 Give users and agents one entry point, `aos`. Each domain owns its rules
 and commits pending work with the change that creates it. Keep GitHub as
@@ -19,6 +22,7 @@ an implementation spec. Keep v0.9.0 on hold.
 
 | Read next | What to review |
 |---|---|
+| [Fleet boundaries](fleet.md) | Service lifetime, remote subscriptions and authority across machines |
 | [Plugin contracts](plugins.md) | Routing, Python calls, validation and publication authority |
 | [Events and recovery](events.md) | Names, causality, transactions, retention, diagnostics and telemetry |
 | [Event inventory](inventory.md) | Proposed subscriptions mapped to the messages that flow today |
@@ -38,7 +42,9 @@ to do ordinary work.
 |---|---|
 | `aos board show` | Ask the configured board provider. The GitHub provider verifies the coordination issue. |
 | `aos board directive --lane deploy …` | Record intent. Confirm one order on GitHub. Wake the lane. |
-| `aos watch` | Wait for work for this execution. Select the monitoring method from config. |
+| `aos watch` | Subscribe for this execution. Ensure the watcher is running when opted in. |
+| `aos service watcher status` | Inspect the current generation, subscribers and source health without starting anything. |
+| `aos service watcher start` | Explicit, idempotent recovery for an authorized operator. |
 | `aos events trace ID` | Show what caused an action, who handled it, what failed and any known gaps. |
 | `aos events read --after CURSOR` | Return a bounded page for an authorized reader, including pr-telemetry. |
 | `aos plugin explain board` | Show the selected provider, pin, source and subscriptions. |
@@ -46,6 +52,11 @@ to do ordinary work.
 | `aos state describe` | Discover resources and allowed repairs. Use `aos state export` for a scoped snapshot. |
 | `aos state plan FILE` | Preview a validated repair with its preconditions and affected resources. |
 | `aos state apply PLAN` | Apply an authorized plan against the expected state revision. |
+
+Reserve `aos service NAME ACTION` for every service. v0.9.0 ships only
+`watcher`. Normal skills need only `aos watch`. Put diagnostics in an optional
+director or assistant reference. Keep [all released command forms](plugins.md#cli-compatibility)
+usable during a rolling skill update.
 
 The CLI and Python SDK expose the same operations. An operator can build a
 one-off importer with these calls. We defer a general external restore command.
@@ -76,7 +87,7 @@ are engineering checkpoints. No consumer must operate an intermediate build.
 |---|---|---|
 | A. Rules and waits | Wrap existing domain logic behind the CLI and Python API. Define required wakes, subject retention and fallback. | Reproduce the four missing orders and unchanged-head review in fixtures. Exercise the same rules with watch off. |
 | B. Atomic storage | Move current work into one SQLite transaction boundary. Separate optional history. | Crash and restart at every boundary. Verify one state change and its obligations survive together. Rehearse upgrade and rollback. |
-| C. Later extensions | Local board authority, external plugin packages, outbound mirrors, two-way imports and restore tools | Design each against a real consumer after the bundled interfaces settle. |
+| C. Later extensions | Multi-machine transport, local board authority, external plugin packages, outbound mirrors, two-way imports and restore tools | Design each against a real consumer after the bundled interfaces settle. |
 
 Keep GitHub as the coordination board in A and B. The existing split files
 cannot guarantee that a domain write and its wake commit together. Shipping A
@@ -95,6 +106,9 @@ flowchart TD
     CLI --> Router[Core router]
     Router --> Tools[Stateless tools]
     Router --> Domains[Bundled domain plugins]
+    Router -->|Ensure and subscribe| Watcher[Dedicated watcher]
+    Watcher -->|Submit observations| Domains
+    Watcher -->|Scoped hints| Wait[Watch clients]
     Domains --> Manager[Core state manager]
     Manager --> Adapter[Private storage adapter]
     Adapter --> State[(Current SQLite state)]
@@ -137,7 +151,7 @@ flowchart TD
     Guard -->|No| Stop[Unlock and refuse]
     Guard -->|Yes| Commit[Commit state and obligations together]
     Commit --> Release[Unlock]
-    Release --> Wait[Indexed wait reads pending work]
+    Release --> Wait[Watcher reads pending work through core]
     Release --> Publish[Authorized sender checks pending effect]
     Publish --> Receipt[Reconcile receipt in a new transaction]
     Release -. best effort .-> Log[Optional trace]
@@ -225,35 +239,32 @@ and follow its output.** The tool explains the mode, timeout and fallback.
 
 ```mermaid
 flowchart TD
-    Client[Bound seat starts a wait] --> Mode{Unified watch enabled and supported?}
+    Client[Seat runs aos watch] --> Mode{Enabled and supported?}
     Mode -->|No| Fallback[Conventional role wait and direct hints]
-    Mode -->|Yes| Local[Check own pending work and lease]
-    Local -->|Lease available| Leader[One waiting client also collects]
-    Leader -->|Bounded reads| Forge[Board and PR sources]
+    Mode -->|Yes| Ensure[Find or start the fleet watcher]
+    Ensure -->|Subscribe with cursor| Service[One dedicated watcher]
+    Service -->|Bounded reads| Forge[Board and PR sources]
     Forge --> Verify[Domain verifies observations]
-    Verify --> Queue[(Current obligations)]
-    Changes[Committed local work] --> Queue
-    Queue --> Local
-    Local -->|Work| Wake[Harness completion or parent relay]
-    Local -->|Timeout| Manual[Check authoritative sources]
-    Leader -->|Exit or lost lease| Elect[Another waiter takes over]
-    Elect --> Local
-    Local -->|Recovery failed| Fallback
+    Verify --> State[(Current obligations)]
+    Local[Local changes] --> State
+    State -->|Indexed reads through core| Service
+    Service -->|Scoped hint| ClientWake[Wait returns to harness or parent]
+    ClientWake --> Recheck[Seat checks source and acknowledges]
+    Ensure -->|Startup or recovery fails| Fallback
 ```
 
-- `AOS_UNIFIED_WATCH=yes` opts in. No enrollment, startup command or daemon.
-  Any eligible waiter can collect, including a standalone owner. The winner
-  runs the same pinned code as its wait and uses a configured read identity for this
-  repository. No usable identity means a source gap and fallback. Collection
-  can submit observations only. It cannot publish as a seat.
-- Each waiter checks an indexed slice of its own work and lease metadata
-  about every two seconds. No idle writes except bounded lease renewal.
-  The winner shares bounded forge reads across seats. Slow requests cannot
-  block local delivery. Keep last good evidence on gaps. On lease loss,
-  checkout removal, harness exit or completion, fence late results by generation.
-  Stop collection with the owning task. Remaining clients elect a replacement. With no waits, external reads stop.
-  Resume from durable cursors on the next arm. Keep the independent supervisor
-  safety check for absent waiters.
+- `AOS_UNIFIED_WATCH=yes` opts in. Any bound seat can ensure the watcher
+  exists, even without a director. Each wait is a short-lived subscription.
+  The watcher has its own lifecycle and read identity. No agent elects a
+  leader or spends a turn on routine maintenance.
+- The watcher reads pending work through core and shares external reads.
+  Keep slow GitHub requests off the local delivery path. It has no authority
+  to post a directive, grant a merge or act as the seat that started it.
+  Subscriptions work with diagnostic recording disabled.
+- Settling a T3 thread can kill its wait without cleanup. Other subscribers
+  must continue. If the service also dies, surviving clients recover through
+  a fenced restart or return explicit fallback. Require the
+  [service lifecycle tests](fleet.md#service-lifecycle) before enabling a harness.
 - Always commit required work. Conventional and unified paths reconcile the
   same revision. Choose one delivery route per execution. A busy seat checks
   pending work on return. A parent forwards only an outstanding hint when
@@ -261,13 +272,13 @@ flowchart TD
   on delivery and action. An old acknowledgment cannot clear a newer revision,
   accept an order or release a hold. Handoff fences tokens and preserves work.
 - Pause holds routine delivery and preserves pending work. Keep control and
-  recovery notices visible. Rescan on resume. Stop waits and fence the lease
-  before upgrading. A seat may opt out for its execution. An authorized
+  recovery notices visible. Rescan on resume. Inhibit auto-start, stop waits and
+  fence the service before upgrading. A seat may opt out for its execution. An authorized
   supervisor may disable unified delivery fleet-wide. Both return to the
   conventional path immediately.
 - Propose `AOS_WATCH_TIMEOUT_MINUTES=30`. A timeout returns a manual check,
   recovery link and opt-out command. Report confirmed misses separately from
-  quiet periods. Zero disables only that timer. A failed collector still
+  quiet periods. Zero disables only that timer. A failed watcher still
   triggers bounded takeover or fallback without waiting for a model turn.
 
 | Runtime | How the model gets a turn | Required fallback |
@@ -280,6 +291,25 @@ The local latency target ends when the waiting process sees the revision.
 Measure harness notification and model scheduling separately.
 Test completion after the model yields, lost handles and parent loss per
 adapter. A passing script test alone establishes no live harness guarantee.
+
+## Placement across machines
+
+```mermaid
+flowchart LR
+    A[Machine A CLI and waits] --> Route[Operation and subscription interfaces]
+    B[Future machine B CLI and waits] -. remote transport plugin .-> Route
+    Route -->|Typed requests| Core[One fleet authority]
+    Core --> S[(State and pending work)]
+    Route -->|Scoped subscriptions| W[Watcher service]
+    W -->|Read pending work| Core
+    W -->|Observe orders| Board[GitHub issue board]
+    Core -->|Authorized board operation| Board
+```
+
+The solid path runs locally in v0.9.0. A future remote client can use the
+same operations and subscription protocol. Keep one authority for conflicting
+claims even when board orders travel through GitHub. See the
+[fleet contract and failure tests](fleet.md#future-multi-machine-fleets).
 
 ## Cutover and acceptance
 
@@ -298,7 +328,7 @@ and [checkout launcher](../2026-12-15-aos-cli.md).
 
 | Prior sections | Proposed change |
 |---|---|
-| [Fleet supervision](../2026-12-15-fleet-supervision.md) — Runtime contract, Rollout and acceptance | Replace separate collector startup, `watch.sqlite3` and pilot controls with leased waits and one opt-in. Keep reconciliation, escalation and single-seat handoff. |
+| [Fleet supervision](../2026-12-15-fleet-supervision.md) — Runtime contract, Rollout and acceptance | Replace separate collector startup, `watch.sqlite3` and pilot controls with one auto-started watcher service and one opt-in. Keep reconciliation, escalation and single-seat handoff. |
 | [Operational event log](../2026-12-15-operational-event-log.md) — Storage and activation, Facts and delivery, Improvement loop and retention | Fold `activity.sqlite` into optional diagnostics. Required deliveries live only in state. |
 | [Scoped inboxes](../2026-12-15-scoped-inboxes.md) — Delivery and cost, Persistence, rollout and verification | Move mail and controls into the state transaction. Preserve scopes and acknowledgments. |
 | [Telemetry integration](../2026-12-14-telemetry-integration.md) — Ownership and failure boundaries, Read contract and rollout | One CLI diagnostic feed. Keep provider analysis external and verify adapter compatibility. |
@@ -309,7 +339,7 @@ and [checkout launcher](../2026-12-15-aos-cli.md).
 |---|---|
 | Keep JSON, prune and index | Benchmark it as the baseline. Pruning alone cannot make separate mail and fleet writes atomic. |
 | One database file | Separate history so clearing it or reaching its quota cannot delete live work. |
-| Dedicated collector daemon | Let one tracked wait hold the lease. Accept catch-up on rearm when all seats were busy. |
+| Elect one waiting process as collector | A merge can end its thread without warning. Give collection a separate lifetime so one seat can leave without interrupting the rest. |
 | Reconstruct production from event history | Use backups and the repair API. A disposable diagnostic stream can omit entire intervals. |
 | Make each state plugin own locks, authorization and recovery | Centralize those guarantees. Swap storage through a narrow adapter. |
 | Run arbitrary synchronous scripts under the writer lock | Validate proposed changes before locking. Keep external effects outside the transaction. |
@@ -319,7 +349,7 @@ and [checkout launcher](../2026-12-15-aos-cli.md).
 ## Decisions for review
 
 - Is one A+B cutover with GitHub authority the right release boundary?
-- Is catch-up after the last waiter exits acceptable for every external source?
+- How long should the watcher stay warm after its last subscription expires?
 - Which routes can become private after checking the last adopted patch?
 - Do the [provisional budgets](spike.md#provisional-budgets) fit a small VPS?
 

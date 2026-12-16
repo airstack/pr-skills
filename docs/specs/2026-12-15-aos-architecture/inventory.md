@@ -146,7 +146,7 @@ quality. Do not invent transitions between snapshots.
 
 | Family | Signals to account for | Current producer or observation point |
 |---|---|---|
-| `watch.collector.*` | Started, busy, healthy, fenced, stopped, exited | Collector generation and heartbeat |
+| `service.*` | Started, busy, healthy, fenced, stopped, exited | Service name, generation and heartbeat. Only `watcher` in v0.9.0 |
 | `watch.source.*` | Changed, incomplete, unresolved, degraded, recovered | Eight [reconciliation sources](interfaces.md#unified-watch-local-reconciliation-sources) |
 | `watch.wait.*` | Registered, armed, idle, timed out, finished, fallback selected | Waiter and role monitors |
 | `watch.reason.*` | Created, eligible, held, superseded, retired, cleared | Watch engine |

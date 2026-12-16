@@ -19,9 +19,21 @@ switching stores. Never treat a missing store as an empty live fleet.
 
 ## Validation
 
-Use one standard-library validator for CLI, SDK and plugin inputs. Reject
-unknown fields and malformed mutations before locking. Return field paths
-and stable error codes. Measure startup and validation cost in the spike.
+Prefer **msgspec** for typed requests, configuration, event envelopes,
+plugin results and domain records, subject to the [offline comparison](spike.md#validator-comparison).
+Use its typed decoding or strict conversion at input boundaries. Reject unknown
+fields on mutations. Constructing a Python object alone is insufficient.
+Use immutable records for accepted facts. Return stable error codes and field
+paths without echoing private inputs.
+
+Keep the schema contract independent of Python class names, object identity
+and SQLite layout. Specify field types, bounds, required fields, versions and
+unknown-field policy. Older readers may ignore explicitly optional additions.
+Reject unknown versions of authority-bearing inputs. Use JSON examples as
+cross-language fixtures. Defer binary encoding until profiling justifies it.
+
+Validate shape before locking. Domain checks still own scope, eligibility
+and permissions. A remote authority must validate inputs again on receipt.
 
 1. Decode the request and verify the actor. Read a committed snapshot and
    identify the affected records. Gather external evidence outside the lock.
@@ -31,7 +43,7 @@ and stable error codes. Measure startup and validation cost in the spike.
    current authority, execution, controls, expiry and operation key.
 4. If stale, unlock and return a conflict. Otherwise commit once and release.
    No external calls, plugin callbacks or unbounded work under the lock.
-5. Waiters can now read the work. Only its authorized sender can publish.
+5. The watcher can now read committed work. Only its authorized sender can publish.
    External writes still need current authority and the appropriate head or
    destination precondition at the write boundary.
 
@@ -51,7 +63,7 @@ by editing a row.
 | Board, orders, lanes, inbox, acknowledgments and controls | Import validated facts, correct scope, reconcile an unread order, explicitly release a named control |
 | Plans, attestations, classifications and decisions | Invalidate and replan, supersede or reconcile under the original actor rules. Never manufacture an approval |
 | Queue, offers, leases, effects and deduplication keys | Withdraw, reselect or reconcile against external proof. Refuse an ambiguous retry |
-| Collector lease, waits, pending notifications and source cursors | Fence a lost collector, repair delivery, reset a cursor and rescan without repeating an external write |
+| Service lease, subscriptions, pending notifications and source cursors | Fence a lost service, repair delivery, reset a cursor and rescan without repeating an external write |
 | Derived data and new plugin resources | Rebuild indexes or cached facts. Each plugin declares inspection and repair operations before it can own state |
 
 An authorized agent can use these operations within its existing scope.

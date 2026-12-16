@@ -18,13 +18,44 @@ who answers a query.
 | `aos events read` | Core | Read authorized history without loading observers or starting watch |
 | `board.directive.created` | Every matching subscription | Readers see the same fact when history is enabled |
 
-Reserve `state`, `events` and `plugin` for core. Use `plugin explain` for
+Reserve `state`, `events`, `service` and `plugin` for core. Use `plugin explain` for
 routing and `plugin run NAME` for private commands. The watch slot owns
 `aos watch`. Retire pilot and enrollment commands. Keep explicit status and recovery
 operations. Migrate the earlier `aos events` telemetry writers to internal
 recording. Preserve supported external adapters until clients have switched.
 Reject collisions, missing providers, incompatible versions and cycles before
 dispatch. Core diagnostics must work even if a plugin cannot load.
+
+## CLI compatibility
+
+Apply this contract to every released route, including pass-through tools,
+private plugin commands documented for users, and service management.
+
+- Keep existing command paths, positional arguments, flags, defaults, exit
+  codes, stream placement and machine-readable records usable by earlier
+  skills through an upgrade. Add optional flags or explicit new subcommands.
+  Never reinterpret an existing positional argument as a new subcommand.
+  Keep strict output layouts stable. Negotiate a new format explicitly.
+- Route old forms through the same typed operations. Keep aliases through the
+  supported upgrade window and document any later removal in migration notes.
+  Never change a read into a write. Require new capabilities only when the
+  caller asks for them. Unknown mutations fail before side effects.
+- Use `aos service NAME ACTION` from the first release. Register service names
+  uniquely. A provider declares lifecycle operations and compatible protocol
+  versions. `aos watch` ensures `watcher` internally. A service name never
+  occupies an existing verb or changes its default target.
+- Before a bump, replay documented invocations from the last supported skill
+  bundle against the new CLI, including errors and parsers. Test existing
+  background waits and an older worktree. A compatible client can use the
+  approved writer. An incompatible service or reader gets a precise upgrade
+  or fallback action. CLI compatibility never permits stale code to write.
+
+For a rolling update, publish the compatible CLI before skills that use new
+operations. Let the installer verify required routes and protocol versions
+before switching the skill bundle. A partial install must leave a runnable
+matched pair. Rehearse interruption in both orders. Keep old invocations
+working through the bump, including commands retained in compacted sessions.
+A state format change still requires the coordinated cutover.
 
 ### Repository composition
 
@@ -35,6 +66,7 @@ No discovery, downloads or in-process repo scripts. For example,
 ```json
 {
   "slots": {"board": "github-board", "watch": "fleet-watch"},
+  "services": {"watcher": "fleet-watch"},
   "hooks": [
     {"sync": true, "match": ["review.plan.*"], "subscriber": "policy:validate"},
     {"sync": false, "match": ["board.directive.requested"], "subscriber": "github-board:publish"}
@@ -60,6 +92,11 @@ launcher verifies common repository, fleet, worktree, seat and execution,
 then loads only its own modules. Test mail acknowledgment and PR tracking from
 a pre-upgrade branch without rebasing or silently changing the target tree.
 Refuse mismatched or unverifiable targets.
+
+For a future remote deployment, resolve the fleet authority and subscription
+endpoint through the [placement contract](fleet.md#future-multi-machine-fleets).
+The local installation owns its worktree. Shared operations keep the same
+typed inputs, authorization checks and result codes across transports.
 
 ## Python interfaces
 
