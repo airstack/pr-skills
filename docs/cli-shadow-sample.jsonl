@@ -1,0 +1,5 @@
+{"schema":1,"lost":0,"kind":"start","at_ns":1800000000000000000,"id":"111111111111111111111111","parent":null,"entry":"launcher","route":"message","op":"send","version":"v0.8.5","seat":"aaaaaaaaaaaaaaaa","execution":"bbbbbbbbbbbbbbbb","role":"pr-owner","scope":"seat","harness":"codex","machine":null,"exit":null}
+{"schema":1,"lost":0,"kind":"change","source":"inbox","order_ns":8000000,"id":"111111111111111111111111","locks":{"fleet":{"wait_ns":42000,"hold_ns":1300000}},"rows":3,"bytes":12,"messages":[{"id":7,"op":"event","scope":"seat","target":"cccccccccccccccc","prior":null}],"partial":true}
+{"schema":1,"lost":0,"kind":"end","id":"111111111111111111111111","duration_ns":65000000,"exit":0}
+{"schema":1,"lost":0,"kind":"start","at_ns":1800000000100000000,"id":"222222222222222222222222","parent":null,"entry":"direct","route":"message","op":"ack","version":"v0.8.5","seat":"aaaaaaaaaaaaaaaa","execution":"bbbbbbbbbbbbbbbb","role":"pr-owner","scope":null,"harness":"codex","machine":null,"exit":null}
+{"schema":1,"lost":0,"kind":"end","id":"222222222222222222222222","duration_ns":20000000,"exit":1}

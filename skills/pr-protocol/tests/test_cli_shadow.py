@@ -90,7 +90,8 @@ def test_exec_once_nested_direct_refusal_and_secrets(checkout, sink, monkeypatch
 
 def test_disabled_broken_slow_and_full(checkout, sink, monkeypatch, tmp_path):
     cli, scripts = checkout
-    directory = os.environ.pop("AOS_CLI_SHADOW")
+    directory = os.environ["AOS_CLI_SHADOW"]
+    monkeypatch.delenv("AOS_CLI_SHADOW")
     monkeypatch.setenv("AOS_TELEMETRY", "shadow")
     state.init("test/fixture")
     before = state.path().read_bytes()
@@ -120,6 +121,13 @@ def test_outer_unlock_and_rollback(checkout, sink, monkeypatch, tmp_path):
     state.init("test/fixture")
     (tmp_path / "board").mkdir()
     sink()
+    original_send = shadow.send
+    def check_unlock(row):
+        for lock in (tmp_path / "board/lock", tmp_path / "fleet.lock"):
+            with lock.open("a") as f:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        original_send(row)
+    monkeypatch.setattr(shadow, "send", check_unlock)
     with state.board_lock(tmp_path):
         with state.transaction() as d:
             d["requests"]["DO_NOT_LOG"] = "DO_NOT_LOG"
@@ -131,9 +139,6 @@ def test_outer_unlock_and_rollback(checkout, sink, monkeypatch, tmp_path):
     assert fleet_change["bytes"] == state.path().stat().st_size
     assert fleet_change["order_ns"] <= board["order_ns"]
     assert set(fleet_change["locks"]) == {"fleet","board"}
-    for lock in (tmp_path / "board/lock", tmp_path / "fleet.lock"):
-        with lock.open("a") as f:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
     with pytest.raises(RuntimeError), state.transaction() as d:
         d["seats"].clear()
         raise RuntimeError

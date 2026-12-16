@@ -20,6 +20,26 @@ MAX_PENDING = 32
 LOCAL = local()
 CALL = "_AOS_SHADOW_CALL"
 EXEC = "_AOS_SHADOW_EXEC"
+ROLES = {
+    "pr-assistant",
+    "pr-coordinator",
+    "pr-designer",
+    "pr-director",
+    "pr-implementer",
+    "pr-merger",
+    "pr-owner",
+    "pr-protocol",
+    "pr-report",
+    "pr-reviewer",
+    "pr-ruler",
+    "pr-security-review",
+    "pr-session-analyze",
+    "pr-session-report",
+    "pr-setup",
+    "pr-setup-machine",
+    "pr-skills-improve",
+    "pr-work-on-issue",
+}
 OPS = {
     "activity": "start stop status recover read ack emit prune retire",
     "board": "show sweep candidates offboard inbox ack open plan heartbeat report labels title close watch landing merge-turn main-red",
@@ -32,7 +52,7 @@ OPS = {
     "review": "classify status plan attest verdict verify",
     "runtime": "line harness t3 t3-worktrees thread session",
     "scheduler": "admit placement refer recover next",
-    "seats": "init assign bind-pr track guard inventory abandon retire end continue whoami",
+    "seats": "init assign bind-pr track guard inventory abandon retire end continue whoami show",
     "setup": "check",
     "events": "tag landing",
     "telemetry": "register",
@@ -91,6 +111,7 @@ def send(record):
             return
         raw = json.dumps(dict(schema=1, lost=getattr(LOCAL, "lost", 0), **record), separators=(",", ":")).encode()
         if len(raw) > MAX_BYTES:
+            LOCAL.lost = getattr(LOCAL, "lost", 0) + 1
             return
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
             sock.setblocking(False)
@@ -153,7 +174,7 @@ def start(route, args, launcher=False):
             version=installed_version(),
             seat=token(os.environ.get("AOS_AGENT")),
             execution=token(os.environ.get("AOS_EXECUTION")),
-            role=role if re.fullmatch("pr-[a-z-]{1,40}", role) else None,
+            role=role if role in ROLES else None,
             scope=scope,
             harness=aos_runtime.harness(),
             machine=token(os.environ.get("AOS_MACHINE_ALIAS")),
@@ -311,7 +332,7 @@ def board(path, text=None):
         store=name,
         key=token(path.name),
         action="delete" if text is None else "replace",
-        bytes=len(text.encode()) if text is not None else 0,
+        bytes=len(text) if text is not None else 0,  # Board writers emit ASCII JSON, IDs or ISO timestamps.
     )
     if text is not None and len(text) <= 8192:
         data = json.loads(text) if name != "director-alive" else None
@@ -327,7 +348,13 @@ def board(path, text=None):
 @optional
 def board_issue(action, issue, body=""):
     if action in ("create", "close", "comment", "edit"):
-        change("forge", op=action, board=number(int(issue)), bytes=len(body.encode()), outcome="accepted")
+        change(
+            "forge",
+            op=action,
+            board=number(int(issue)),
+            bytes=len(body.encode()) if len(body) <= 65536 else None,
+            outcome="accepted",
+        )
 
 
 @optional
