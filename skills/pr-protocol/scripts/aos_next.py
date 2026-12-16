@@ -63,8 +63,10 @@ def decide(data, actor, pr, facts):
     if facts["READY"] == "yes":
         if a["terminal"] != "land":
             return "REPORT", "review-only"
+        # A fold changes the issues at the same head: the old row is no longer eligible, so enqueue again.
         if any(
-            x["owner"] == sid and x["pr"] == pr and x["head"] == head for x in data.get("landing", {}).get("queue", [])
+            x["owner"] == sid and x["pr"] == pr and x["head"] == head and x["issues"] == sorted(a["issues"])
+            for x in data.get("landing", {}).get("queue", [])
         ):
             return "WAIT", "queued"
         return "ENQUEUE", "verified"

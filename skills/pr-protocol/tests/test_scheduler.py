@@ -309,11 +309,43 @@ def fold(data,monkeypatch):
 def test_fold_respects_supervisor_and_pr_pauses(fold,scope):
     root,owner,_=fold
     fleet_cmd("pause",*(("--seat",root["id"]) if scope=="seat" else ("--pr",5)),"stop")
-    before=state.read()
+    d=state.read()
+    before=json.loads(json.dumps(d))
     with pytest.raises(state.Refused,match="blocked"):
-        reservations.add_issues(before,root,owner["id"],[8],{5:dict(refs={7})},[5])
-    assert state.read()["assignments"][owner["id"]]["issues"]==[7]
-    assert state.read()["seats"][owner["id"]]["issues"]==[7]
+        reservations.add_issues(d,root,owner["id"],[8],{5:dict(refs={7})},[5])
+    assert d==before
+
+
+def test_paused_item_root_does_not_widen(data,monkeypatch):
+    for var in ("T3CODE_THREAD_ID","CLAUDE_CODE_SESSION_ID","CODEX_THREAD_ID","CODEX_SESSION_ID","AOS_SUBAGENT_ID"):
+        monkeypatch.delenv(var,raising=False)
+    root=register(data,issue=7)
+    use(monkeypatch,root)
+    owner=binding.assign(data,"pr-owner",root["id"],"fold",issue=7,terminal="land")
+    state.save(state.path(),data)
+    fleet_cmd("pause","--seat",root["id"],"stop")
+    d=state.read()
+    before=json.loads(json.dumps(d))
+    with pytest.raises(state.Refused,match="blocked"):
+        reservations.add_issues(d,d["seats"][root["id"]],owner["id"],[8],{},[])
+    assert d==before
+
+
+def test_fold_at_the_queued_head_enqueues_again(fold,monkeypatch):
+    import aos_review
+    root,owner,_=fold
+    monkeypatch.setattr(aos_review,"verify",lambda *a:None)
+    head="a"*40
+    facts={"HEAD":head+" OPEN","FINDINGS":"open=none acked=none","READY":"yes","SIGNOFF":"ci=SUCCESS",
+           "HOLD":"none","CLAIM":"none","VERDICT":"ok"}
+    d=state.read()
+    row=dict(owner=owner["id"],pr=5,head=head,issues=[7])
+    d["landing"]={"queue":[row]}
+    assert aos_next.decide(d,d["seats"][owner["id"]],5,facts)==("WAIT","queued")
+    reservations.add_issues(d,d["seats"][root["id"]],owner["id"],[8],{5:dict(refs={7})},[5])
+    assert aos_next.decide(d,d["seats"][owner["id"]],5,facts)==("ENQUEUE","verified")
+    row["issues"]=[7,8]  # the same-head enqueue refreshes the row in place
+    assert aos_next.decide(d,d["seats"][owner["id"]],5,facts)==("WAIT","queued")
 
 
 def test_fold_reaches_a_dispatched_writer(fold):
