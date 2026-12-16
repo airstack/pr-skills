@@ -3,7 +3,7 @@
 ## The lead
 
 The director starts one lead seat ([Security review](../../pr-director/references/seats.md#security-review)): a child seat in a
-worktree of its own, on the seat on the `PICK|` line that `aos-models.py pick security-lead`
+worktree of its own, on the seat on the `PICK|` line that `aos models pick security-lead`
 prints, with its fields: `pick` gives the default ([The one rule](../../pr-protocol/references/models.md#the-one-rule)).
 The brief:
 

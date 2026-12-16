@@ -1,9 +1,9 @@
 # Active board
 
 The director and lanes share one open `active-board` issue per day.
-The final comment on each closed board is the daily report. Scripts live in `scripts/`.
+The final comment on each closed board is the daily report.
 
-**Find it** with `scripts/board.py show` (pointer `<state>/active-board` in
+**Find it** with `aos board show` (pointer `<state>/active-board` in
 the primary checkout, else the open `active-board` issue). It prints:
 
 ```
@@ -11,13 +11,13 @@ BOARD|<n>|opened=<date>|rotate=due|no|director=<seat ID>|thread=<t3 thread id>|h
 ```
 
 `BOARD|none`: no board. `live=yes`: a director claim stands and its
-heartbeat (body line 1) is ≤30 minutes old. `board.py watch` beats for the
+heartbeat (body line 1) is ≤30 minutes old. `aos board watch` beats for the
 director while it touched the board in the last hour.
 
-**The body** is the director's: heartbeat line, then the authority line, then Plan (`board.py plan`,
-`board.py heartbeat`). Others only read it.
+**The body** is the director's: heartbeat line, then the authority line, then Plan (`aos board plan`,
+`aos board heartbeat`). Others only read it.
 
-**Comments** are tagged acts (`aos-tag.sh <board> <action>`):
+**Comments** are tagged acts (`aos tag <board> <action>`):
 
 | action | posted by | fields | means |
 | :--- | :--- | :--- | :--- |
@@ -28,8 +28,8 @@ director while it touched the board in the last hour.
 | `design-done` | designer | — | the issue, and the spec PR or decision comment id |
 | `stand-down` | any seat | `lane` (optional) | nulls the same agent's claim or lane registration. The director's lane stand-down clears that lane's seat, whoever holds it |
 
-`board.py sweep` (director) and `board.py inbox --lane <x>` (coordinator)
-print acts newer than the seat's last `board.py ack`, ending `MARK|<id>`. Ack
+`aos board sweep` (director) and `aos board inbox --lane <x>` (coordinator)
+print acts newer than the seat's last `aos board ack`, ending `MARK|<id>`. Ack
 that id as the tick's last step. The watch never acks. Both start with
 `TIME|<UTC time>`: the tick's time.
 
@@ -45,19 +45,19 @@ Carry unresolved work forward explicitly. Ack the review mark only then and read
 | `lane:<x>` | director on issues and on PRs it hands to a lane; the PR owner on PRs it opens | which lane owns it |
 | `active-board` | director | the open board: one issue each day |
 | `design-wanted` | triage adds it; the director removes it when it accepts a design | needs a design before anyone builds it |
-| `held` | director only | do not start or merge until the board says so. `pr-sweep.sh` shows a held READY PR as `HELD` |
-| `off-board` | the director, for the owner (`board.py offboard <n>`) | the sweep skips it until the label is removed |
+| `held` | director only | do not start or merge until the board says so. `aos pr sweep` shows a held READY PR as `HELD` |
+| `off-board` | the director, for the owner (`aos board offboard <n>`) | the sweep skips it until the label is removed |
 
 **The merge turn.** The fleet has one queue across lanes and direct work.
-Run `board.py landing show` to inspect it. Each PR owner submits a reviewed head.
+Run `aos board landing show` to inspect it. Each PR owner submits a reviewed head.
 Only the responsible root claims the offer and launches a merger
 ([Landing supervisor](scheduling.md#landing-supervisor)). A lane never takes or releases
 a turn. Only the active merger renews its grant. No lease expiry proves shutdown.
 
-**Main is red.** The director sets `board.py main-red set --note <why> [--issue <n>]`.
-Check with `board.py main-red show`. Only the confirmed fix may enter with
+**Main is red.** The director sets `aos board main-red set --note <why> [--issue <n>]`.
+Check with `aos board main-red show`. Only the confirmed fix may enter with
 `--main-red-fix`. Recheck the mark before branch updates and final merge. On green
-the director runs `board.py main-red clear` and rechecks eligibility. A missing
+the director runs `aos board main-red clear` and rechecks eligibility. A missing
 director or a silent board never proves the gate is green.
 
 For two independent causes name the other failing test in the merger's
@@ -68,16 +68,16 @@ have caused or a gate that did not run.
 
 An issue is taken when an open PR body links it ([Issue claims](tags.md#issue-claims)).
 
-**Rotation.** On `rotate=due` the director runs `board.py open` (new board,
+**Rotation.** On `rotate=due` the director runs `aos board open` (new board,
 Plan carried, report posted, old closed). `inbox` prints
 `ROTATED|<old>|<new>`; the coordinator registers again (the roster falls back
 to the old board's registrations until then).
 
 ## Finding the director
 
-Use `aos_scheduler.py admit status` and the assignment's private route.
+Use `aos scheduler admit status` and the assignment's private route.
 For a work request follow [Admit a request](scheduling.md#admit-a-request).
 A board heartbeat is a signal only. Direct work may have no board. Never infer
 authority or start a director from a missing or stale board. Only an explicit
-operator request starts, resumes or replaces the director. Use `board.py title director`
+operator request starts, resumes or replaces the director. Use `aos board title director`
 for an explicitly authorized new thread.

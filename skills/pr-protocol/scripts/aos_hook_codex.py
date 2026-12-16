@@ -9,7 +9,7 @@ import aos_seatrec
 import aos_state
 
 
-def handle(event, data):
+def handle(event, data, protocol):
     if not isinstance(data, dict) or not data.get("session_id") or data.get("hook_event_name") != event:
         return
     if event not in ("SessionStart", "PreCompact", "PostCompact"):
@@ -33,6 +33,7 @@ def handle(event, data):
         or os.environ.get("CODEX_THREAD_ID", run["codexThread"]) != run["codexThread"]
     ):
         return
+    resume = f"Read the handoff first. Run `{protocol} {seat['skill']} --seat {seat['id']} --recover`."
     path = aos_seatrec.record_path(run["session"])
     with aos_seatrec.locked(path):
         rec = aos_seatrec.load(path)
@@ -46,7 +47,7 @@ def handle(event, data):
                     {
                         "hookSpecificOutput": {
                             "hookEventName": event,
-                            "additionalContext": f"Resume {seat['skill']} --seat {seat['id']} --recover",
+                            "additionalContext": resume,
                         }
                     }
                 )
@@ -58,8 +59,4 @@ def handle(event, data):
         rec.update(boundary=marker, recover=event == "PreCompact", execution=run["id"])
         aos_seatrec.save(path, rec)
     if event == "PostCompact":
-        print(
-            json.dumps(
-                {"systemMessage": f"Resume {seat['skill']} --seat {seat['id']} --recover. Read the handoff first."}
-            )
-        )
+        print(json.dumps({"systemMessage": resume}))

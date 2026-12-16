@@ -6,11 +6,10 @@ Silence proves nothing. A blocked seat still escalates directly.
 
 ## Read on an existing wake
 
-Use this only when the loader prints `ACTIVITY|capture`. Keep your binding exports. Resolve
-`scripts/aos-activity.py` from pr-protocol. Examples below use this shell function from the checkout.
+Use this only when the loader prints `ACTIVITY|capture`. Keep your binding exports. Examples below use this shell function from the checkout.
 
 ```sh
-activity() { python3 .agents/skills/pr-protocol/scripts/aos-activity.py "$@"; }
+activity() { .aos-pr-skills/aos activity "$@"; }
 activity read --compact
 ```
 

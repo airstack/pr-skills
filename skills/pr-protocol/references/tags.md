@@ -21,7 +21,7 @@ A `hist-` key can be a target only. Never omit `--for` to work around a failed l
 
 ## How readers match a tag
 
-One anchored pattern: `^[ \t]*<!-- @aos action=\S+ .* -->`. A tag in mid-sentence is prose. `aos-tag.sh` appends the
+One anchored pattern: `^[ \t]*<!-- @aos action=\S+ .* -->`. A tag in mid-sentence is prose. `aos tag` appends the
 signature as the last visible line. Readers remove the generated footer at the end. A malformed owner causes a warning and the reader skips
 that action. An unknown version or a missing cutover mapping stops the read. Restore the verified mapping
 before recovery. Never guess from the short ID.
@@ -40,7 +40,7 @@ before recovery. Never guess from the short ID.
 An issue is taken while an open PR body links it: `Closes`, `Fixes`, `Resolves` or `Refs`, then `#N`. Bare `#N`
 does not count. The body is the only record scripts read.
 
-- Claim with `scripts/aos-claim-issue.py`: it opens a draft (`--branch`) or links an open PR (`--pr`), writes one link
+- Claim with `aos claim-issue`: it opens a draft (`--branch`) or links an open PR (`--pr`), writes one link
   word per issue per line, and posts `issue-claim` on each issue. A stacked draft adds
   `--base <the lower PR's branch>`.
 - A new draft uses `Closes` for all, or `Refs` for all with `--refs`. Mixed: open the draft for the closed ones,
@@ -54,7 +54,7 @@ does not count. The body is the only record scripts read.
   re-run with `--pr <n>` on the PR `LINK|` names.
 - Exit 2: nothing written; follow the `INSTRUMENT|` line (e.g. `pick another --branch`).
 - Release: close the PR or remove the issue from its body.
-- `scripts/aos-issues.py` lists taken issues; `--free` the rest.
+- `aos issues` lists taken issues; `--free` the rest.
 
 ## Rounds
 

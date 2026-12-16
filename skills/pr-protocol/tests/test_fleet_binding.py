@@ -68,7 +68,9 @@ def test_codex_hooks_optional_and_idempotent(fleet):
     def emit(event):
         return fleet("hook","--harness","codex",event,stdin=json.dumps(dict(session_id="codex-session",hook_event_name=event)))
     assert emit("PreCompact")==""
-    assert b["seat"] in emit("PostCompact")
+    hint = json.loads(emit("PostCompact"))["systemMessage"]
+    assert f" pr-implementer --seat {b['seat']} --recover" in hint
+    assert "aos-read-protocol.py" in hint or "aos protocol" in hint
     assert emit("PostCompact")==""
     assert fleet("end","--seat",b["seat"],AOS_AGENT=b["seat"],AOS_EXECUTION=b["execution"],AOS_SKILL=b["skill"])
     assert emit("PostCompact")==""

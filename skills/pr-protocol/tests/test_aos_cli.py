@@ -187,3 +187,45 @@ def test_refuse_before_copy(install, case):
     assert not (repo / SK).exists() and not (repo / LOCK).exists()
     if case == "collision":
         assert path.read_text() == "mine"
+
+
+def test_skill_commands_use_installed_launcher():
+    commands = runpy.run_path(str(SOURCE))["COMMANDS"]
+    for skill in SOURCE.parents[2].glob("pr-*/SKILL.md"):
+        doc = skill.read_text().split("\n---\n", 1)[-1]
+        before, marker, body = doc.partition("From the checkout root, `aos` means `.aos-pr-skills/aos`.")
+        assert marker and "`aos " not in before, skill
+        for target, _ in commands.values():
+            assert f"`{target.split('/')[-1]} " not in body, skill
+
+
+def test_installed_recovery_and_paging_use_checkout_launcher(checkout, monkeypatch):
+    import shlex
+
+    scripts = checkout / SK / "pr-protocol/scripts"
+    shutil.copytree(TOOL.parent, scripts)
+    monkeypatch.syspath_prepend(str(scripts))
+    monkeypatch.chdir(checkout)
+    hook = runpy.run_path(str(scripts / "aos_hook.py"))
+    cmd = hook["read_cmd"](hook["Ctx"](scripts))
+    assert shlex.split(cmd) == [str(checkout / CLI), "protocol"]
+    inbox = hook["checkout_cmd"]
+    assert shlex.split(inbox(hook["Ctx"](scripts), "message", "aos-message.py")) == [str(checkout / CLI), "message"]
+    (checkout / CLI).chmod(0o644)
+    assert shlex.split(inbox(hook["Ctx"](scripts), "message", "aos-message.py")) == [str(scripts / "aos-message.py")]
+    (checkout / CLI).chmod(0o755)
+    loader = runpy.run_path(str(scripts / "aos-read-protocol.py"))
+    args = ["pr-owner", "--page", "1", "--seat", "a b"]
+    assert shlex.split(loader["next_command"](args, 2)) == [CLI, "protocol", "pr-owner", "--seat", "a b", "--page", "2"]
+
+
+def test_documented_commands_resolve():
+    import re
+
+    commands = [*runpy.run_path(str(SOURCE))["COMMANDS"], "help"]
+    for doc in SOURCE.parents[2].glob("pr-*/**/*.md"):
+        if "templates" in doc.parts or "tests" in doc.parts:
+            continue
+        for number, line in enumerate(doc.read_text().splitlines(), 1):
+            for call in re.split(r"(?:\.aos-pr-skills/aos|<aos>|`aos) ", line)[1:]:
+                assert any(call == k or call.startswith((k + " ", k + "`")) for k in commands), (doc, number, call)

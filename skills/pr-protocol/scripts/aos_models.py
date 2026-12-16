@@ -132,7 +132,7 @@ BUILTIN_NUDGES = {
             "shell": r"^\s*(cat|sed -n|head|tail|grep|rg|ls|wc|git (show|diff|log|blame)|type|findstr|Get-Content"
             r"|Select-String)\b",
         },
-        "text": "Batch independent reads in one call: `read-files a.ts:10-80 b.ts`, or parallel tool calls.",
+        "text": "Batch independent reads in one call: `.aos-pr-skills/aos read-files a.ts:10-80 b.ts`, or parallel tool calls.",
     }
 }
 NUDGE_KEYS = ("off", "after", "gapMinutes", "reads", "text")

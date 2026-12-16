@@ -21,8 +21,8 @@
 
 ## Ask once
 
-Use [Decisions](../../pr-protocol/references/decisions.md). Record `aos_decisions.py ask`
-before waking the recipient. Use `aos_decisions.py status` to verify the answer
+Use [Decisions](../../pr-protocol/references/decisions.md). Record `aos decisions ask`
+before waking the recipient. Use `aos decisions status` to verify the answer
 or recover. Send only a private `DECISION|<id>` hint. Close after reconciliation.
 
 Give each decision one ID and revision. State the scope, head, criterion, evidence,
@@ -40,7 +40,7 @@ park. Preserve unresolved asks across supervisor changes. Never ask advisers rec
 ## Landing recovery
 
 - Even while paused the assigned owner or supervising root can use
-  `board.py landing withdraw --pr N --head SHA`. Reconcile a claimed landing
+  `aos board landing withdraw --pr N --head SHA`. Reconcile a claimed landing
   before changing that item. Withdrawal leaves dependents blocked. Recheck each
   dependency and re-enqueue at the same head with the corrected `--after` list.
   Omit only verified merges or dependencies explicitly removed from scope.
