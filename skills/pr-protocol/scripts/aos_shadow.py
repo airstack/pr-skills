@@ -183,7 +183,7 @@ def start(route, args, launcher=False):
             role=role if role in ROLES else None,
             scope=scope,
             harness=aos_runtime.harness(),
-            machine=token(os.environ.get("AOS_MACHINE_ALIAS")),
+            machine_alias=token(os.environ.get("AOS_MACHINE_ALIAS")),
             exit=None,
         )
     )
@@ -282,7 +282,7 @@ def fleet(data, size, before):
     change(
         "fleet",
         bytes=size,
-        machine=token(data.get("machine")),
+        machine_id=token(data.get("machine")),
         fleet=token(data.get("fleet")),
         before=before,
         after=after,
@@ -379,8 +379,35 @@ def landing(args):
 
 
 @optional
+def review(pr, head, plan, reviewer, verdict, changed):
+    if verdict in ("LGTM", "NON-BLOCKING", "BLOCKS"):
+        change(
+            "review",
+            op="attest",
+            pr=number(pr),
+            head=revision(head),
+            plan=token(plan),
+            reviewer=token(reviewer),
+            verdict=verdict,
+            changed=bool(changed),
+        )
+
+
+@optional
 def verified(kind, n, first, second, *rest):
     if kind == "landing":
         change("forge", op="merged", pr=number(int(n)), sha=revision(first), head=revision(second))
     elif kind == "tag":
-        change("forge", op="tag", target=number(int(n)), comment=number(int(second)), head=revision(rest[0]))
+        from aos_activity import ACTIONS
+
+        head, related, lane = rest
+        change(
+            "forge",
+            op="tag",
+            target=number(int(n)),
+            comment=number(int(second)),
+            action=first if first in ACTIONS else None,
+            head=revision(head),
+            related_pr=number(int(related)) if re.fullmatch(r"[0-9]{1,19}", related) else None,
+            target_lane=token(lane),
+        )

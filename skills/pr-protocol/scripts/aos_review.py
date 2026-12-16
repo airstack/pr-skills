@@ -356,10 +356,12 @@ def attest(data, seat, run, args, pkg):
         findings=args.finding,
         edited=args.edited,
     )
-    if sid in plan["results"] and plan["results"][sid] != result:
+    changed = sid not in plan["results"]
+    if not changed and plan["results"][sid] != result:
         raise Refused("reader result already recorded")
     plan["results"][sid] = result
     independent(data, plan)
+    return result["verdict"], changed
 
 
 def check_thread(pr, head, owner, word, *, reports):
@@ -505,7 +507,7 @@ def main(argv):
         aos_binding.check_legacy_pause(actor)
         aos_mail_store.check_locked(locked, actor, pr=pr, issues=assignment["issues"])
         if args.cmd == "attest":
-            attest(locked, actor, active, args, pkg)
+            recorded_verdict, changed = attest(locked, actor, active, args, pkg)
             message = f"ATTESTED|{args.plan}"
         else:
             if locked.get("reviews", {}).get(str(pr)) != previous or info["policy"] != digest(policy()):
@@ -525,6 +527,9 @@ def main(argv):
             else:
                 plan = create(locked, owner, args, info, regular, cold, base)
                 message = f"PLAN|{plan['id']}|class={plan['minimum']['level']}|reads={len(plan['readers'])}|cold={len(plan['cold'])}|edits={edit_mode(locked, plan)}"
+    # Compare under the transaction lock, but emit only after the replacement succeeds.
+    if args.cmd == "attest" and (channel := aos_env.shadow()):
+        channel.review(pr, args.head, args.plan, actor["id"], recorded_verdict, changed)
     print(message)
     if notice:
         print(notice, file=sys.stderr)

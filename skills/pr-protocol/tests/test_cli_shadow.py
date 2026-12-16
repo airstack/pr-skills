@@ -279,3 +279,84 @@ def test_sender_runtime_error_preserves_commit(checkout, sink, monkeypatch):
     assert state.read()["requests"]["probe"] == "committed"
     shadow.send(dict(kind="start"))
     assert sink()[0]["lost"] >= 1
+
+
+def test_verified_board_tag_action_and_destination(tmp_path, monkeypatch, sink):
+    from test_activity_hooks import authority, post
+
+    lane, other = "private-east", "private-west"
+    destinations = []
+    for action, args, target, related in [
+        ("directive", ["--lane", lane], lane, None),
+        ("lane-report", ["--lane", lane], lane, None),
+        ("directive", ["--lane", other], other, None),
+        ("issue-claim", ["--pr", "81"], None, 81),
+    ]:
+        # Only the reporting coordinator is bound to a lane.
+        env = authority(tmp_path, monkeypatch, role="pr-director" if action == "directive" else "pr-coordinator",
+                        lane=lane if action == "lane-report" else None, capture=False)
+        sink()
+        result = post(tmp_path, env, action, *args)
+        assert result.returncode == 0, result.stderr
+        rows = sink()
+        assert not any(text in str(rows) for text in (lane, other, "REDACT_THIS_PRIVATE_BODY"))
+        tag, = [row for row in rows if row.get("source") == "forge"]
+        assert (tag["target"], tag["comment"], tag["action"]) == (7, 1, action)
+        assert tag["target_lane"] == shadow.token(target) and tag["related_pr"] == related
+        if target:
+            destinations.append((tag["action"], tag["target_lane"]))
+    assert len(set(destinations)) == 3
+    shadow.verified("tag", "7", "DO_NOT_LOG", "1", "", "DO_NOT_LOG", "DO_NOT_LOG")
+    unknown, = sink()
+    assert unknown["action"] is None and unknown["related_pr"] is None
+
+
+def test_review_result_commits_and_retries(tmp_path, monkeypatch, sink):
+    from test_aos_review import Example, HEAD
+    import aos_review
+
+    fixture = Example(tmp_path)
+    fixture.plan()
+    sink()
+    # Fail the actual fleet replacement after the first result has been staged.
+    with monkeypatch.context() as patch:
+        patch.chdir(tmp_path)
+        for name, value in dict(AOS_AGENT="reader", AOS_SKILL="pr-reviewer", AOS_EXECUTION="e-reader",
+                                AOS_RUNTIME="unknown", CLAUDE_CODE_SESSION_ID="reader", AOS_DIR=str(tmp_path),
+                                PATH=f"{tmp_path}:{os.environ['PATH']}").items():
+            patch.setenv(name, value)
+
+        def fail_replace(src, dst):
+            assert Path(dst) == fixture.file
+            assert "reader" in json.loads(Path(src).read_text())["reviews"]["7"]["results"]
+            raise OSError("failed fleet commit")
+
+        patch.setattr(os, "replace", fail_replace)
+        with pytest.raises(OSError, match="failed fleet commit"):
+            aos_review.main(["attest", "--pr", "7", "--package", "pkg", "--plan", fixture.plan_id, "--verdict", "LGTM"])
+    assert not sink() and not fixture.read()["reviews"]["7"]["results"]
+
+    for changed in (True, False):
+        assert fixture.approve() == f"ATTESTED|{fixture.plan_id}\n"
+        start, fleet_row, result, end = sink()
+        assert fleet_row["source"] == "fleet" and fleet_row["before"]["reviews"] == fleet_row["after"]["reviews"] == 1
+        assert result["id"] == start["id"] == fleet_row["id"] == end["id"]
+        assert (result["source"], result["op"], result["pr"], result["head"]) == ("review", "attest", 7, HEAD)
+        assert result["plan"] == shadow.token(fixture.plan_id) and result["reviewer"] == shadow.token("reader")
+        assert result["verdict"] == "LGTM" and result["changed"] is changed
+        assert fixture.plan_id not in str(result) and "reader" not in str(result)
+    fixture.run("reader", "attest", "--verdict", "BLOCKS", "--finding", "DO_NOT_LOG", rc=1)
+    assert not any(r["kind"] == "change" for r in sink())
+
+
+def test_machine_alias_and_internal_id_have_separate_fields(checkout, sink, monkeypatch):
+    cli, _ = checkout
+    monkeypatch.setenv("AOS_MACHINE_ALIAS", "private-alias")
+    state.init("test/fixture")
+    row, = sink()
+    assert row["machine_id"] == shadow.token(state.read()["machine"])
+    assert "machine" not in row and "machine_alias" not in row
+    assert run(cli, "fleet", "paused").returncode == 0
+    start, _ = sink()
+    assert start["machine_alias"] == shadow.token("private-alias")
+    assert "machine" not in start and "machine_id" not in start

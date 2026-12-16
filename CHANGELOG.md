@@ -32,7 +32,9 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   `<aos> activity read --compact` (#294).
 - For an approved local experiment, `AOS_CLI_SHADOW` names a private directory with a listening
   `cli.sock`. This optional channel sends bounded command and committed write metadata. It is off
-  by default and independent of telemetry. See [coverage and removal](docs/cli-shadow.md) (#294).
+  by default and independent of telemetry. Verified tags distinguish actions and hash the
+  target lane. Committed review results distinguish new verdicts from identical retries.
+  See [coverage and removal](docs/cli-shadow.md) (#294).
 
 ## v0.8.4 — 2026-12-16
 
