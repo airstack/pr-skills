@@ -23,6 +23,9 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 - Run `.aos-pr-skills/aos help` from the checkout root. The launcher selects the installed
   command and interpreter in that checkout. Existing scripts still work. The updater installs
   and locks the executable. Its `check` reports `LAUNCHER|` with repair steps (#294, #249).
+- For an approved local experiment, `AOS_CLI_SHADOW` names a private directory with a listening
+  `cli.sock`. This optional channel sends bounded command and committed write metadata. It is off
+  by default and independent of telemetry. See [coverage and removal](docs/cli-shadow.md) (#294).
 
 ## v0.8.4 — 2026-12-16
 

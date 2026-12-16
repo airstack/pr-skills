@@ -531,11 +531,12 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    try:
-        main(sys.argv[1:])
-    except Refused as exc:
-        print(f"REFUSED|{exc}", file=sys.stderr)
-        sys.exit(1)
-    except (ValueError, TypeError, KeyError, OSError, TimeoutError, subprocess.SubprocessError) as exc:
-        print(f"INSTRUMENT|{exc}", file=sys.stderr)
-        sys.exit(2)
+    with aos_env.invocation("review"):
+        try:
+            main(sys.argv[1:])
+        except Refused as exc:
+            print(f"REFUSED|{exc}", file=sys.stderr)
+            sys.exit(1)
+        except (ValueError, TypeError, KeyError, OSError, TimeoutError, subprocess.SubprocessError) as exc:
+            print(f"INSTRUMENT|{exc}", file=sys.stderr)
+            sys.exit(2)

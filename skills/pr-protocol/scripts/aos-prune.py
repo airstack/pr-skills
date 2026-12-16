@@ -179,4 +179,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    with aos_env.invocation("prune"):
+        main()

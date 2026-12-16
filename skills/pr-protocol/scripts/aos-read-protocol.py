@@ -456,11 +456,12 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main(sys.argv[1:]))
-    except aos_state.Refused as exc:
-        print(f"REFUSED|{exc}")
-        sys.exit(1)
-    except (KeyError, ValueError, TimeoutError, OSError) as exc:
-        print(f"INSTRUMENT|{exc}")
-        sys.exit(2)
+    with aos_env.invocation("protocol"):
+        try:
+            sys.exit(main(sys.argv[1:]))
+        except aos_state.Refused as exc:
+            print(f"REFUSED|{exc}")
+            sys.exit(1)
+        except (KeyError, ValueError, TimeoutError, OSError) as exc:
+            print(f"INSTRUMENT|{exc}")
+            sys.exit(2)

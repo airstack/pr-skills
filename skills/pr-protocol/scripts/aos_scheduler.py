@@ -318,11 +318,14 @@ def main():
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except Refused as exc:
-        print(f"ADMIT|stop|reason={exc}")
-        sys.exit(1)
-    except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
-        print(f"INSTRUMENT|{exc}")
-        sys.exit(2)
+    import aos_env
+
+    with aos_env.invocation("scheduler"):
+        try:
+            sys.exit(main())
+        except Refused as exc:
+            print(f"ADMIT|stop|reason={exc}")
+            sys.exit(1)
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
+            print(f"INSTRUMENT|{exc}")
+            sys.exit(2)

@@ -285,23 +285,24 @@ def register_quietly(here=None):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] in (["register"], ["register", "--if-enabled"]):
-        sys.exit(register(quiet_off=len(sys.argv) == 3))
-    try:
-        if aos_env.telemetry_mode(Path.cwd()) != "shadow":
-            print("REFUSED|telemetry disabled")
-            sys.exit(1)
-        print(json.dumps(query(sys.argv[1:]), separators=(",", ":"), allow_nan=False))
-    except (
-        Unavailable,
-        KeyError,
-        AttributeError,
-        TypeError,
-        ValueError,
-        OSError,
-        TimeoutError,
-        subprocess.SubprocessError,
-        RecursionError,
-    ):
-        print("INSTRUMENT|telemetry unavailable")
-        sys.exit(2)
+    with aos_env.invocation("telemetry"):
+        if sys.argv[1:] in (["register"], ["register", "--if-enabled"]):
+            sys.exit(register(quiet_off=len(sys.argv) == 3))
+        try:
+            if aos_env.telemetry_mode(Path.cwd()) != "shadow":
+                print("REFUSED|telemetry disabled")
+                sys.exit(1)
+            print(json.dumps(query(sys.argv[1:]), separators=(",", ":"), allow_nan=False))
+        except (
+            Unavailable,
+            KeyError,
+            AttributeError,
+            TypeError,
+            ValueError,
+            OSError,
+            TimeoutError,
+            subprocess.SubprocessError,
+            RecursionError,
+        ):
+            print("INSTRUMENT|telemetry unavailable")
+            sys.exit(2)

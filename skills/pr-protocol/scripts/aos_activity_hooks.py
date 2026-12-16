@@ -53,6 +53,8 @@ def tag(number, action, comment, head, related, lane):
 
 
 def forge(repo, kind, number, *args):
+    if channel := state.aos_env.shadow():
+        channel.verified(kind, number, *args)
     if not os.environ.get("AOS_EXECUTION"):
         return
     file = state.path()

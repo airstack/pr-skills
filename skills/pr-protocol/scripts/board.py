@@ -157,6 +157,7 @@ from board_core import (  # noqa: E402 — after the path insert: -I and -P drop
     taken_by,
     main_red_line,
     turn_line,
+    remove,
     write_atomic,
 )
 from board_turn import turn_free  # noqa: E402 — after the path insert
@@ -685,7 +686,10 @@ def with_file(text: str, *args: str) -> str:
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as f:
         f.write(text)
     try:
-        return gh(*args, "--body-file", f.name)
+        result = gh(*args, "--body-file", f.name)
+        if args[:2] in (("issue", "edit"), ("issue", "comment")) and (channel := aos_state.aos_env.shadow()):
+            channel.board_issue(args[1], args[2], text)
+        return result
     finally:
         os.unlink(f.name)
 
@@ -840,10 +844,14 @@ def cmd_open(args) -> int:
         if not m:
             raise Instrument(f"issue create returned no issue URL: {url[:200]}")
         new = int(m.group(1))
+        if channel := aos_state.aos_env.shadow():
+            channel.board_issue("create", new, body)
         write_atomic(pointer(), f"{new}\n")
         if old:
             with_file(report + f"\nNext board: #{new}\n", "issue", "comment", str(old["number"]))
             gh("issue", "close", str(old["number"]), "--reason", "completed")
+            if channel := aos_state.aos_env.shadow():
+                channel.board_issue("close", old["number"])
     print(f"BOARD|{new}|opened={day}|previous={old['number'] if old else 'none'}")
     return 0
 
@@ -970,8 +978,10 @@ def cmd_close(args) -> int:
         report = build_report(target, acts(comments(n)))
         with_file(report, "issue", "comment", str(n))
         gh("issue", "close", str(n), "--reason", "completed")
+        if channel := aos_state.aos_env.shadow():
+            channel.board_issue("close", n)
         if pointer().exists() and pointer().read_text().strip() == str(n):
-            pointer().unlink()
+            remove(pointer())
     print(f"CLOSED|{n}")
     return 0
 
@@ -1074,4 +1084,7 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    import aos_env
+
+    with aos_env.invocation("board"):
+        sys.exit(main(sys.argv[1:]))

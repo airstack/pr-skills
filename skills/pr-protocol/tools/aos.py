@@ -75,6 +75,34 @@ INTERPRETERS = {"aos_events.py": sys.executable, "aos_telemetry.py": sys.executa
 HELP = ("--help", "-h")
 
 
+SHADOW_HELP = (
+    "AOS_CLI_SHADOW=/private/dir sends optional local diagnostics to cli.sock. No capture files written by aos."
+)
+
+
+def observe(route, args, result=None):
+    if not os.environ.get("AOS_CLI_SHADOW"):
+        return
+    scripts = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".agents/skills/pr-protocol/scripts"
+    )
+    try:
+        if not os.path.isfile(os.path.join(scripts, "aos_shadow.py")):
+            return
+        sys.path.insert(0, scripts)
+        try:
+            import aos_shadow
+
+            call = aos_shadow.start(route, args, launcher=True)
+            if result is not None:
+                aos_shadow.finish(call, result)
+            return aos_shadow, call
+        finally:
+            sys.path.pop(0)
+    except Exception:
+        return
+
+
 def main(args):
     help_only = args[:1] == ["help"]
     if help_only:
@@ -85,6 +113,8 @@ def main(args):
         if not args or args[0] in HELP:
             if words and not args and not help_only:
                 return usage_error()
+            observe("help", [], 0)
+            print(SHADOW_HELP)
             for cmd in sorted(choices):
                 print(f"{cmd:<28} {choices[cmd][1]}")
             return 0
@@ -99,16 +129,22 @@ def main(args):
     if help_only or (args and args[0] in HELP):
         if help_only and args:
             return usage_error()
+        observe("help", [], 0)
+        print(SHADOW_HELP)
         print(f"aos {key}  {purpose}\nSee {target} for usage.")
         return 0
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     path = os.path.join(root, target)
     argv = ([INTERPRETERS[name]] if name in INTERPRETERS else []) + [path, *args]
+    trace = observe(key, args)
     try:
         if os.path.isfile(path):
             os.execvp(argv[0], argv)
     except OSError as exc:
         print(f"aos: {exc}", file=sys.stderr)
+    if trace:
+        channel, call = trace
+        channel.finish(call, 2)
     print(
         f"aos: cannot launch {target}. Check the installation with .agents/skills/pr-protocol/scripts/aos-skills-update.py check",
         file=sys.stderr,
@@ -117,6 +153,7 @@ def main(args):
 
 
 def usage_error():
+    observe("unknown", [], 2)
     print("aos: unknown or incomplete command. Run .aos-pr-skills/aos help", file=sys.stderr)
     return 2
 

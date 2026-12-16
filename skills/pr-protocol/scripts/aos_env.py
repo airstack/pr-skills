@@ -204,3 +204,30 @@ def aos_dir(here: Path, cfg: dict[str, str] | None = None) -> Path:
         return p
     base = primary_root(here) or Path.cwd()
     return base / p
+
+
+_shadow_channel = None
+
+
+def shadow():
+    """Only an explicit process environment switch can enable the local diagnostic channel."""
+    global _shadow_channel
+    if not os.environ.get("AOS_CLI_SHADOW"):
+        return None
+    # observed_lock loads once before acquiring. Do not retry a missing module inside it.
+    if _shadow_channel is None:
+        try:
+            import aos_shadow
+
+            _shadow_channel = aos_shadow
+        except Exception:
+            _shadow_channel = False
+    return _shadow_channel
+
+
+def invocation(route):
+    from contextlib import nullcontext
+
+    if channel := shadow():
+        return channel.invocation(route)
+    return nullcontext()

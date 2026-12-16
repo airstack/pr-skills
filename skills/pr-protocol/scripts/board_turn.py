@@ -38,6 +38,7 @@ from board_core import (  # noqa: E402 — after the path insert: -I and -P drop
     read_turn,
     save_queue,
     turn_line,
+    remove,
     write_atomic,
 )
 
@@ -175,10 +176,10 @@ def pass_turn(queue: list[dict]) -> str:
     requests stand first in the queue, so the head is the only one to check."""
     path = home() / "board" / "merge-turn.json"
     if not queue or (read_main_red() and not queue[0].get("p0")):
-        path.unlink(missing_ok=True)
+        remove(path, missing_ok=True)
         return ""
     head = queue.pop(0)
-    land_path(head["lane"]).unlink(missing_ok=True)
+    remove(land_path(head["lane"]), missing_ok=True)
     write_turn(
         head["lane"], head["agent"], head.get("thread", ""), head.get("prs", []), passed=True, p0=bool(head.get("p0"))
     )
@@ -401,7 +402,7 @@ def take_turn(args, free, capture) -> tuple[int, str]:
         prs = queue.pop(0).get("prs", prs)
         save_queue(queue)
     # A fresh turn: a land record from the lane's last turn says nothing about this one.
-    land_path(args.lane).unlink(missing_ok=True)
+    remove(land_path(args.lane), missing_ok=True)
     write_turn(args.lane, me, os.environ.get("T3CODE_THREAD_ID", ""), prs, p0=p0, capture=capture)
     return 0, f"MERGE-TURN|taken|lane={args.lane}"
 
@@ -637,7 +638,7 @@ def main_red(args) -> int:
         if not mark:
             print("MAIN-RED|clear")
             return 0
-        path.unlink()
+        remove(path)
         # The queue runs in normal order again: a free turn passes to its head
         # now, so a dead head frees after AOS_MERGE_TURN_TAKE_M, not the stale timeout.
         with turn_access():
