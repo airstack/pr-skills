@@ -1,4 +1,6 @@
-name: Portable locks
+name: Portable platform checks
+# macOS and Windows run the offline checks that need no Bash: file locks, linked worktree paths, hook ancestry,
+# process identity and the board watch stop. Native landing stays POSIX-only.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -9,6 +11,17 @@ on:
       - 'skills/pr-protocol/scripts/board_watch.py'
       - 'skills/pr-protocol/scripts/aos_models.py'
       - 'skills/pr-protocol/scripts/aos-project.py'
+      - 'skills/pr-protocol/scripts/aos-seat-hook.py'
+      - 'skills/pr-protocol/scripts/aos_env.py'
+      - 'skills/pr-protocol/scripts/aos_hook.py'
+      - 'skills/pr-protocol/scripts/aos_hook_claude.py'
+      - 'skills/pr-protocol/scripts/aos_protocol.py'
+      - 'skills/pr-protocol/scripts/aos_runtime.py'
+      - 'skills/pr-protocol/scripts/aos_seats.py'
+      - 'skills/pr-protocol/scripts/board_core.py'
+      - 'skills/pr-protocol/tests/conftest.py'
+      - 'skills/pr-protocol/tests/test_aos_seats.py'
+      - 'skills/pr-protocol/tests/test_platform_checks.py'
       - 'skills/pr-protocol/tests/test_portable_locks.py'
 permissions:
   contents: read
@@ -18,7 +31,7 @@ concurrency:
 jobs:
   locks:
     if: '!github.event.pull_request.draft'
-    timeout-minutes: 5
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -29,8 +42,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
-      - name: Verify native file exclusion and process fallback
+      - name: Verify native locks, worktree paths, process identity and the unverified fallback
         shell: bash
         env:
           TEST_BROKER_CPUS: '1'
-        run: bash scripts/test.sh test-file skills/pr-protocol/tests/test_portable_locks.py
+        run: >-
+          bash scripts/test.sh test-file skills/pr-protocol/tests/test_portable_locks.py
+          skills/pr-protocol/tests/test_platform_checks.py

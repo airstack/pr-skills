@@ -125,6 +125,11 @@ and CLAUDE.md skip lint and tests. If these changes also include README.md, AGEN
 CONTRIBUTING.md, or only those guides change, run just the doc-token guide checks.
 Any other path triggers full CI. Keep the required tests check enabled for all three cases.
 
+The [portable checks](../.github/workflows/portable-locks.yml) run `test_portable_locks.py` and
+`test_platform_checks.py` on macOS and Windows. Those files start no Bash script or shell stub.
+Linux reads processes from `/proc`. On other systems, the checks expect an unverified record.
+Add a module path to the workflow's path list when one of those files starts to depend on it.
+
 Give each behavior change a regression test that fails without the change. Drive real scripts with
 fake dependencies such as `gh`. Extend fixtures such as `skills/pr-protocol/tests/merge_land_harness.py`
 instead of mocking inside the script. Upstream runs exclude tests marked `consumer`.
