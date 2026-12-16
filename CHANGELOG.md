@@ -8,6 +8,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Interface
 
+- Extend `aos scheduler next` to the active merger grant. Recheck PR and policy evidence before
+  suggesting a review, return or preflight. The result grants no write authority (#177).
 - Install `.aos-pr-skills/aos` for checkout-local commands (#249). Run it with
   `help` for the registry. The original script entry points remain available.
   Updater check refuses an incomplete launcher installation.
