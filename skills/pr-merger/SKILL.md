@@ -190,8 +190,8 @@ Deviation). Before you report, remove each tree you made (the `release-<date>` t
 `git worktree remove <tree>` from the primary checkout, never `--force`. A dirty tree or unpushed commits: keep it and
 name it. A landed PR that changed `.agents/skills/pr-*`: follow the repo's sync rule ({{AOS_DOC_PR_IMPROVE}},
 "Sync"). A tag bump (the lock's `tag` line moved, no `patch` line added) needs no sync issue. A STOP on a red gate:
-quote each failing test id from the gate output. Do `OP|settle` on your own thread last. End with nothing
-running.
+quote each failing test id from the gate output. End with nothing running.
+Return the report to the root for shutdown confirmation. Never settle the parent thread.
 
 **Run end**. When the runtime gives your last message to your parent (a run-end notice or a subagent
 result), do not also send it to your parent as a message. Send a message during a run only for a question or a
@@ -208,7 +208,7 @@ context.
 - Reorder, add to, or skip ahead in the list. Touch a PR not on it.
 - Merge on a standing hold or open finding. Trust `aos status`'s refusal as you trust its READY.
 - Rebase, squash, or run two merges at once.
-- Pass `--settle-ok`, unless your dispatch says this merge ends the thread's arc.
+- Pass `--settle-ok` as a child. The guard protects the supervising thread.
 - Run local suites in place of CI on a PR you land (the step 6 version PR is the exception).
 - Pass `--bring-forward` with no semantic dependency named by the PR owner and no merge-economy rule that calls
   for it; `--notes-read` without reading the notes; `--resume` on a PR this batch has not brought forward.

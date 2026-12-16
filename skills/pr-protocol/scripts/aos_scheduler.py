@@ -201,7 +201,7 @@ def placement(role, child, t3, harness, nested, parallel, direct):
     if role == "pr-director":
         if not t3:
             raise Refused("director needs T3")
-        if child in ("pr-coordinator", "pr-owner", "pr-merger", "pr-designer"):
+        if child in ("pr-coordinator", "pr-owner", "pr-designer"):
             return "thread", "direct", "parallel" if parallel else "serial"
     if role == "pr-owner" and not (t3 and nested):
         return "parent", "relay", "serial"

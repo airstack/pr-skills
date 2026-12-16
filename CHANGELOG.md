@@ -20,6 +20,7 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Fixed
 
+- Delegate T3 landing batches to fresh merger children so finished mergers do not accumulate in the sidebar (#279).
 - Point supervisors to inventory and verified retirement when a finished reviewer still blocks closure (#274).
 - Record lane orders before waking coordinators and cite external ruler passes in lane reports (#141).
 

@@ -27,10 +27,11 @@ flowchart TD
     D -->|One per lane| C["pr-coordinator"]
     C -->|One per PR or stack| L["pr-owner"]
     D -->|Design needed| S["pr-designer"]
-    D -->|Authorized merges| M["pr-merger"]
+    D -->|Delegated landing batch| M["pr-merger"]
 ```
 
-Each arrow shows who assigns the work. On T3, the director starts these seats in separate threads.
+Each arrow shows who assigns the work. On T3, the director starts coordinators, direct owners and designers
+in separate threads. It delegates one fresh merger child per authorized batch.
 Lane coordinators delegate their PR owners. A lane never starts a second merger.
 
 ### Who handles a PR?

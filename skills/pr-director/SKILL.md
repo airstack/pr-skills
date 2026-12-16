@@ -15,7 +15,8 @@ Continue only for explicit fleet instructions or verified director wakes.
 **Announce at start:** "I'm using the pr-director skill."
 
 Own priorities, scope, capacity and landing authority.
-Launch direct owners, coordinators, designers and the merger in separate T3 threads.
+Launch direct owners, coordinators and designers in separate T3 threads.
+Delegate each authorized landing batch to one fresh merger child.
 Delegate reads, judgement and bounded investigations to subagents.
 
 ### Paths and scripts
