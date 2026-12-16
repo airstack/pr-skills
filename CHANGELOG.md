@@ -15,6 +15,9 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 - PR owners add the body items that the merge policy requires at Stage 1, before the first round.
   The review fingerprint now normalizes the `Review depth:` line. A spacing or case edit on that line
   no longer requires a new root classification at the same head. Other body edits already kept it (#284).
+- Seats never link a worktree's dependency directory, such as `node_modules`, to the primary's.
+  An install through that link rewrote the primary's packages and broke them when the tree was
+  pruned. `AOS_PRIMARY_LINK_CHECK` still detects such links (#291).
 
 ## v0.8.3 — 2026-12-15
 

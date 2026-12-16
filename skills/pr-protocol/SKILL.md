@@ -65,6 +65,8 @@ list | head -1`). Every seat reads the skills, the scripts and `<state>/` there.
    `reset`, `merge`, `pull`, `stash` or `apply`. Work goes in a worktree ({{AOS_DOC_WORKTREES}}).
 2. Allowed there: reads, `git fetch`, `git worktree add|remove`, and gitignored files (`<state>/`, `CLAUDE.local.md`).
    To read a file at another commit, use `git show <sha>:<path>`, never `git checkout <sha> -- <path>`.
+   Never link a worktree's `node_modules` or other dependency directory to the primary's. An install through
+   the link rewrites the primary's packages. Install in the tree, or run `scripts/prepare-worktree.sh` there.
 3. `scripts/primary-dirty.sh` names each uncommitted file there, or a branch other than `main`. `pr-sweep.sh` prints
    its `PRIMARY|DIRTY|` line before the PR lines. `matches=origin/main` means the files are already on main. With
    `AOS_PRIMARY_LINK_CHECK` set, a `PRIMARY|NODE_MODULES|` line says the primary's `node_modules` links point
