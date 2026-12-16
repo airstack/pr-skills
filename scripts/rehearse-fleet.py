@@ -509,12 +509,14 @@ class Rehearsal:
         require("WATCH-ARMED|generation=1|mode=shadow" in armed, "shadow collector did not arm")
         watch = self.cli("aos_watch.py", "status")
         require(watch.startswith("WATCH|mode=shadow|generation=1|") and "SUBSCRIBED|0" in watch, "unexpected shadow")
-        sources = [line for line in watch.splitlines() if line.startswith(("SOURCE|", "CALLS|"))]
+        sources = [line for line in watch.splitlines() if line.startswith(("SOURCE|", "CALLS|", "PR-GAPS|"))]
         require(
             all(
-                f"SOURCE|{name}|" in watch and re.search(rf"^CALLS\|{name}\|calls=[1-9]", watch, re.M)
+                re.search(rf"^SOURCE\|{name}\|last_ok_s=\d+\|gap_s=none\|failures=0$", watch, re.M)
+                and re.search(rf"^CALLS\|{name}\|calls=[1-9]", watch, re.M)
                 for name in ("board", "pr")
             )
+            and "PR-GAPS|" not in watch
             and all(line.endswith(("|failures=0", "|errors=0")) for line in sources),
             f"shadow forge read failed: {sources}",
         )

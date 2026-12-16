@@ -65,8 +65,9 @@ For a tree kept with a queued row, follow the
 Run `aos handoff begin` with `--reason update` and
 `--operator` on its root. Read `aos handoff inventory`. Compare its queue, lease,
 assignments and reviews with the recorded pending work. Disable the root with each stopped
-child as `--lost`. Bind the successor with the claim, attest and complete. Then bind
-each child again on its seat. The bind withdraws an unclaimed offer. The queue row stays.
+child as `--lost`. Bind the root's successor with the claim. This withdraws the unclaimed
+offer and keeps the queue row. After attestation and completion, bind each child
+again on its seat. Bind each coordinator before its PR owners.
 After the resume, the root selects again. Leave independent holds in place. This handoff is a v0.9 write.
 
 With operator approval, check [both pause sources](../skills/pr-director/references/seats.md#resume-lanes)
