@@ -31,11 +31,18 @@ with the target tag's updater. Review and commit the skills, executable
 `.aos-pr-skills/aos` and lock together. Update all participating checkouts to this commit.
 Keep dispatch stopped during the switch.
 
-In each checkout run the installed updater's `check` and `.aos-pr-skills/aos fleet paused`.
-Require the expected tag, strict verification and `PAUSED|yes`. Compare the board, queue,
+Run both commands from the root of each checkout.
+
+```sh
+AOS_SKILLS_LOCAL_EDITS=no .aos-pr-skills/aos skills update check
+.aos-pr-skills/aos fleet paused
+```
+
+Require the expected tag, `strict=yes` and `PAUSED|yes`. Compare the board, queue,
 authority and hold IDs with the handoff. Inspect from a fresh session while paused.
 Reconcile pending effects before authorizing any retry. Start fresh receivers only after
-the checks pass. Resume only the agreed pause with operator approval. Verify that
+the checks pass. With operator approval, check [both pause sources](../skills/pr-director/references/seats.md#resume-lanes)
+and resume only the agreed pause. Verify that
 unrelated holds still apply. Retain existing delivery while evaluating shadow results.
 
 ## Roll back
