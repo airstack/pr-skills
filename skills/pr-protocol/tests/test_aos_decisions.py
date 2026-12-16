@@ -274,3 +274,19 @@ def test_handoff_stops_decision_writes_until_abort(work,frozen,action,issue):
     assert x.file.read_bytes()==before
     handoff(x,"abort",frozen)
     update(0)
+
+
+def test_replacement_question_cannot_supersede_frozen_subject(work):
+    x=work
+    data=x.read()
+    data["seats"]["other"]["scope"]={"pr":7}
+    data["seats"]["cold"].update(skill="pr-ruler",parent="root",scope={"issue":42})
+    x.save(data)
+    did=ask(x)
+    handoff(x,"begin","other")
+    before=x.file.read_bytes()
+    assert ask(x,"2",target="cold",issue=True,rc=1)=="handoff"
+    assert x.file.read_bytes()==before
+    handoff(x,"abort","other")
+    ask(x,"2",target="cold",issue=True)
+    assert x.read()["decisions"][did]["status"]=="superseded"

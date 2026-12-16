@@ -84,6 +84,24 @@ def delivery(data, sender_id, target_id, body):
     return row["status"] in ("answered", "abstained") and (target_id, sender_id) == pair
 
 
+def check_handoff(data, row):
+    """Protect the same three participants as the handoff inventory, even if the subject moved."""
+    import aos_handoff
+
+    if not data.get("handoffs"):
+        return
+    for key in ("requester", "recipient", "owner"):
+        aos_handoff.check(data, data["seats"].get(row[key]))
+    owner = data["seats"].get(row["owner"], {})
+    work = data.get("assignments", {}).get(row["owner"], {})
+    aos_handoff.check(
+        data,
+        pr=row["number"] if row["scope"] == "pr" else None,
+        issues=[row["number"]] if row["scope"] == "issue" else work.get("issues", ()),
+        lane=owner.get("lane"),
+    )
+
+
 def ask(data, seat, run, args, changes):
     ledger = data.setdefault("decisions", {})
     if args.revision < 1 or not 1 <= args.seconds <= 86400:
@@ -106,6 +124,7 @@ def ask(data, seat, run, args, changes):
         ref=checked(args.ref),
     )
     work = scope(data, row)
+    check_handoff(data, row)
     active_target(data, seat["id"])
     aos_binding.check_legacy_pause(seat)
     mail.check_locked(data, seat, pr=args.pr, issues=work["issues"], lane=data["seats"][args.owner]["lane"])
@@ -125,6 +144,7 @@ def ask(data, seat, run, args, changes):
                 raise Refused("park until escalation reconciled")
             if old["requester"] != seat["id"]:
                 raise Refused("wrong requester")
+            check_handoff(data, old)
             old["status"] = "superseded"
             changes.append(did)
     did = state.key("d")
@@ -138,18 +158,7 @@ def update(data, seat, run, args):
     if not row or sid not in (row["requester"], row["recipient"]):
         raise Refused("unknown or inaccessible decision")
     if args.cmd != "status":
-        import aos_handoff
-
-        # Closing or escalating a stale request remains possible once the handoff ends.
-        owner = data["seats"].get(row["owner"], {})
-        work = data.get("assignments", {}).get(row["owner"], {})
-        aos_handoff.check(
-            data,
-            seat,
-            pr=row["number"] if row["scope"] == "pr" else None,
-            issues=[row["number"]] if row["scope"] == "issue" else work.get("issues", ()),
-            lane=owner.get("lane"),
-        )
+        check_handoff(data, row)
     if args.cmd in ("escalate", "close"):
         if sid != row["requester"] or row["status"] in CLOSED:
             raise Refused("wrong requester or closed decision")
