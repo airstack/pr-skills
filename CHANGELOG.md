@@ -4,6 +4,15 @@ What each tag changes, for the agent that updates a target repo. One section per
 `aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
 what the repo must do. The release page of a tag is its section here (docs/DEVELOPMENT.md, "Release").
 
+## v0.8.3 — 2026-12-15
+
+### Fixed
+
+- PR owners, supervising coordinators and assignment roots can check `aos_review.py status --pr N --head SHA`
+  for a current, missing or stale classification. A new decision prints `NEXT|wake-owner` on stderr.
+  Identical retries preserve the decision and omit the reminder. A changed review minimum now
+  invalidates the saved plan (#270).
+
 ## v0.8.2 — 2026-12-15
 
 ### Fixed

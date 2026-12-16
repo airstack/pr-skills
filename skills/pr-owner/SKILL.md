@@ -75,8 +75,7 @@ Per round:
    (`REFUSED|NEED|`) assign distinct pr-reviewer seats for the required roster,
    including every policy pick. Repeat plan with `--reader ID` for each regular read
    and `--cold ID` for each fresh cold read plus `--cold-package FILE` for the full PR.
-   Only the assignment root can classify unresolved prose policy with
-   `aos_review.py classify --pr N --head SHA --class CLASS --reads N --cold N`.
+   For unresolved policy, check [Review classification](../pr-protocol/references/scheduling.md#review-classification) before asking the root.
    On other refusals stop and reconcile. Include `PLAN|` ID, `edits=` mode, seat and package in each
    brief. A changed head, scope, policy or package requires a new plan.
 2. Round 1 starts the pr-reviewer read (`OP|start-read`) with the Dispatch block of

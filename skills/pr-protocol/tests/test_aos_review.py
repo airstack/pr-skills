@@ -276,3 +276,49 @@ def test_findings_only_policy(sample):
     assert "stale review plan" in x.run("reader","check","--action","push",rc=1)
     cfg.write_text('AOS_REVIEW_FINDINGS_ONLY="securty"\n')
     assert "AOS_REVIEW_FINDINGS_ONLY" in x.plan(rc=2)
+
+
+def test_classification_status(sample):
+    x=sample
+    data=x.read()
+    seats=data["seats"]
+    for sid in ("coord","sibling"):
+        seats[sid]=dict(seats["root"],id=sid,skill="pr-coordinator",parent="root",lane="web",
+                        executions=[dict(seats["root"]["executions"][0],id="e-"+sid,session=sid)])
+    seats["owner"].update(parent="coord",lane="web")
+    x.save(data)
+    args=["classify","--class","docs","--reads","1","--cold","0"]
+    before=x.file.stat().st_mtime_ns
+    for sid in ("root","owner","coord"):
+        assert x.run(sid,"status")=="CLASSIFICATION|7|missing\n"
+    for sid in ("reader","sibling","merger"):
+        x.run(sid,"status",rc=1)
+    x.run("coord",*args,rc=1)
+    assert x.file.stat().st_mtime_ns==before
+    assert x.run("root",*args)=="CLASSIFIED|7\n"
+    assert f"NEXT|wake-owner|pr=7|head={HEAD}|owner=owner" in x.stderr
+    x.plan()
+    x.approve()
+    before=x.file.stat().st_mtime_ns
+    for sid in ("owner","coord"):
+        assert x.run(sid,"status")=="CLASSIFICATION|7|current|class=standard|reads=1|cold=0\n"
+        assert x.run("root",*args)=="CLASSIFIED|7\n"
+        assert "NEXT|" not in x.stderr
+    assert x.file.stat().st_mtime_ns==before
+    x.run("owner","verify")
+    x.run("root",*args[:-1],"1")
+    assert "NEXT|wake-owner" in x.stderr
+    x.run("owner","verify",rc=1)
+    x.forge["headRefOid"]=FIX
+    x.run("owner","status","--head",HEAD,rc=1)
+    assert x.run("coord","status")=="CLASSIFICATION|7|stale\n"
+    x.run("root",*args)
+    assert "NEXT|wake-owner" in x.stderr
+    policy=x.root/".aos-pr-skills/policy/pr-review.md"
+    policy.parent.mkdir(parents=True)
+    policy.write_text("Changed review policy")
+    assert x.run("owner","status")=="CLASSIFICATION|7|stale\n"
+    x.run("root",*args)
+    assert "NEXT|wake-owner" in x.stderr
+    x.forge["priority"]=[dict(name="P0")]
+    assert x.run("owner","status")=="CLASSIFICATION|7|stale\n"

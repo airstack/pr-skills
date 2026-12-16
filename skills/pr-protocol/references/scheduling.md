@@ -104,6 +104,17 @@ Every owner starts with `aos_scheduler.py next` on durable state. A handoff can 
 but can be missing. Never resume a dead task or silently promote a child to a thread.
 After early settlement finish outstanding cleanup and the final report exactly once.
 
+## Review classification
+
+When a plan needs a policy decision, the PR owner, its supervising coordinator or the assignment root can run
+`aos_review.py status --pr N --head SHA`. Check before repeating a request or after a missed wake.
+
+- `current` gives the effective class and reader counts. Retry the plan. This is no signoff.
+- On `missing` or `stale`, ask the root once for the current inputs. On refusal, verify the assignment and head.
+- Only the root runs `aos_review.py classify --pr N --head SHA --class CLASS --reads N --cold N`.
+  On `NEXT|wake-owner` on stderr, wake the named PR owner once with the PR and head.
+  If the owner has no direct route, forward through its supervisor. An identical retry needs no wake.
+
 ## Landing supervisor
 
 Only the assignment's root performs this step. A lane coordinator never claims a merger.
