@@ -189,8 +189,9 @@ def runbook(
     body = [
         f"# Runbook: {name} · harness={harness} · t3={'yes' if t3 else 'no'}",
         "",
-        "Each `## OP|<name>` section says how to do that operation in this runtime. Script paths are from your "
-        "checkout root. The last line is `RUNBOOK|end`: if you did not see it, read this file again.",
+        "Each `## OP|<name>` section says how to do that operation in this runtime. Stay in your worktree. "
+        "Copy the value after `AOS|launcher=` from the loader, including any quotes, for `<aos>` in commands, "
+        "briefs and recovery. The last line is `RUNBOOK|end`: if you did not see it, read this file again.",
     ]
     for part in intro:
         body += ["", part]

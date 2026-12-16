@@ -37,7 +37,7 @@ def sync_directory(path):
 
 
 @contextmanager
-def database(data, *, create=False):
+def database(data, *, create=False, changes=None):
     """Caller holds fleet.lock. An incomplete bootstrap must never reset existing controls."""
     path = state.path().with_name("inbox.sqlite3")
     token = data.get("inbox")
@@ -70,7 +70,10 @@ def database(data, *, create=False):
             db.row_factory = sqlite3.Row
             with db:
                 db.execute("BEGIN")
+                baseline = db.total_changes
                 yield db
+            if channel := state.aos_env.shadow():
+                channel.inbox(db.total_changes - baseline, changes or {})
     except sqlite3.Error as exc:
         raise ValueError("inbox database unavailable or invalid") from exc
 
@@ -80,7 +83,7 @@ def locked():
     file = state.path()
     if not file.is_file():
         raise state.Refused("missing fleet state")
-    with aos_seatrec.locked(file):
+    with state.observed_lock("fleet", aos_seatrec.locked(file)):
         yield state.read()
 
 

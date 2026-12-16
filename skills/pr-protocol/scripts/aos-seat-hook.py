@@ -19,8 +19,8 @@ entry picks one copy, then imports the core from it. The setting is `seatHook.ru
   tree              this tree's own copy
   <path>            a fixed pr-protocol/scripts directory (a relative path is from the primary checkout)
 `AOS_SEAT_HOOK_LOCAL=1` in the environment forces this tree's copy. A chosen copy that cannot run (no aos_hook.py, a
-missing path, an import error): this tree's copy runs, with one notice per session. Notices always name this tree's
-commands. No process starts for the choice.
+missing path, an import error): this tree's copy runs, with one notice per session. Notices use the resolved seat
+launcher when available, otherwise this tree's scripts. No process starts for the choice.
 
 Environment read: AOS_SEAT_HOOK_LOCAL, AOS_SKILLS_LOCK, AOS_PR_SKILLS_ENV, AOS_DIR, AOS_SEATS_DIR,
 AOS_COMPACT_GUARD, the T3 variables (aos_runtime.py). Files written: the seat record,

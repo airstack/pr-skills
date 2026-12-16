@@ -24,6 +24,7 @@ What it prints, in order:
   SEAT|registered|role=…|roleKey=…|compactAt=…|compactMax=…|autoCompact=…   this session's seat record
   SEAT|kept|role=<other>                  the record holds another role: nothing changed
   SEAT|none|read role / SEAT|none|no session id / SEAT|none|no t3: … (Claude Code with no T3) / SEAT|preview|…
+  AOS|launcher=<quoted absolute path>     copy this value into briefs and recovery commands when installed
   ==> <path>[#<heading>] (lines a-b of n)  then the numbered lines, for each entry
   READ|missing|<entry>|<why>              an entry whose file or heading is not there (the run goes on)
   PAGE|<n>/<m>|next=<command> --page <n+1>   the text goes on: run the next command
@@ -260,7 +261,14 @@ def next_command(argv: list[str], page: int) -> str:
         elif not a.startswith("--page="):
             rest.append(a)
     cmd = Path(sys.argv[0]).as_posix() if sys.argv and sys.argv[0] else "aos-read-protocol.py"
-    return " ".join([cmd, *(shlex.quote(a) for a in rest), "--page", str(page)])
+    cli = Path(".aos-pr-skills/aos")
+    installed = Path(".agents/skills/pr-protocol/scripts/aos-read-protocol.py")
+    prefix = (
+        [str(cli), "protocol"]
+        if cli.is_file() and os.access(cli, os.X_OK) and installed.resolve() == Path(__file__).resolve()
+        else [cmd]
+    )
+    return shlex.join([*prefix, *rest, "--page", str(page)])
 
 
 def parse(argv: list[str]) -> argparse.Namespace:
@@ -355,7 +363,7 @@ def main(argv: list[str]) -> int:
 
                     if enabled(aos_state.read()):
                         print(
-                            "ACTIVITY|capture|On existing wakes run aos-activity.py read --compact. "
+                            f"ACTIVITY|capture|On existing wakes run {aos_env.launcher()} activity read --compact. "
                             "Process facts then ack MARK. See pr-protocol/references/activity.md. "
                             "Keep all delivery and verify current state."
                         )
@@ -393,6 +401,8 @@ def main(argv: list[str]) -> int:
             )
         except Exception as e:  # noqa: BLE001 - registration never stops the reads
             print(f"SEAT|none|{type(e).__name__}: {e}")
+    if launcher := aos_env.installed_launcher(Path(__file__).parent):
+        print(f"AOS|launcher={shlex.quote(str(launcher))}")
     entries = aos_models.required_reads(pol, name)
     root = aos_env.checkout_root(Path.cwd()) or aos_env.checkout_root(Path(__file__).resolve().parent) or Path.cwd()
     if a.list:
@@ -453,11 +463,12 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main(sys.argv[1:]))
-    except aos_state.Refused as exc:
-        print(f"REFUSED|{exc}")
-        sys.exit(1)
-    except (KeyError, ValueError, TimeoutError, OSError) as exc:
-        print(f"INSTRUMENT|{exc}")
-        sys.exit(2)
+    with aos_env.invocation("protocol"):
+        try:
+            sys.exit(main(sys.argv[1:]))
+        except aos_state.Refused as exc:
+            print(f"REFUSED|{exc}")
+            sys.exit(1)
+        except (KeyError, ValueError, TimeoutError, OSError) as exc:
+            print(f"INSTRUMENT|{exc}")
+            sys.exit(2)

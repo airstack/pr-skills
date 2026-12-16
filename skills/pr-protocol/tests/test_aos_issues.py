@@ -545,7 +545,7 @@ def test_a_folded_issue_is_refused_until_the_supervisor_reserves_it(world, monke
 
     refused = world.run("aos-claim-issue.py", 11, "--pr", 500, "--closes", env=as_owner)
     assert refused.returncode == 1, refused.stdout + refused.stderr
-    assert "11 not reserved" in refused.stdout and f"aos_seats.py reserve --seat {owner['id']}" in refused.stdout
+    assert "11 not reserved" in refused.stdout and f".aos-pr-skills/aos seats reserve --seat {owner['id']}" in refused.stdout
     assert world.logged() == [] and world.tag_calls() == []
 
     other = world.run("aos_seats.py", "reserve", "--seat", owner["id"], "--add-issue", 11, env=as_owner)

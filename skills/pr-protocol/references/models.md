@@ -2,7 +2,7 @@
 
 ## The one rule
 
-`pick` gives the default. Run `aos-models.py pick <role>`. On exit 0, start one agent per `PICK|` line with its fields.
+`pick` gives the default. Run `aos models pick <role>`. On exit 0, start one agent per `PICK|` line with its fields.
 Deviate only for an owner request (direct or relayed verbatim) or a reason you can state in one line.
 Apply [Deviations](#deviations) to model, effort and harness changes.
 For a deviation, run `pick` again with `--use` and use its new line.
@@ -36,7 +36,7 @@ for your harness with no T3 option but `effort`.
 - Exit 1 with `PICK|refused|<why>` means stop. Start no agent. Exit 2 means fix the command.
   Never retry `pick` to get another answer.
 - Name the model and effort in the brief, and record them on the assignment.
-- `aos-models.py explain <role>` shows why: the routes found, the routes dropped, avoids and approvals. Use it to
+- `aos models explain <role>` shows why: the routes found, the routes dropped, avoids and approvals. Use it to
   answer the owner, never to choose.
 
 ## Deviations
@@ -45,12 +45,12 @@ Duration and scope are separate. For one assignment use `--for dispatch` (defaul
 A sitting or timed override defaults to your lane. Without a lane, including as director,
 ask before widening scope. Only for an explicit owner request covering every lane for this role:
 
-`aos-models.py pick reader --use effort=low --why "Use low for all fleet readers this sitting" --source owner --for sitting --scope fleet`
+`aos models pick reader --use effort=low --why "Use low for all fleet readers this sitting" --source owner --for sitting --scope fleet`
 
-For a single owner-requested read use `aos-models.py pick reader --use effort=low --why "Use low for this read" --source owner --for dispatch`.
+For a single owner-requested read use `aos models pick reader --use effort=low --why "Use low for this read" --source owner --for dispatch`.
 
 ```
-aos-models.py pick <role> [--pr N] --use model=<id>,effort=<e>,harness=<h> --why "<the owner's words or your reason>"
+<aos> models pick <role> [--pr N] --use model=<id>,effort=<e>,harness=<h> --why "<the owner's words or your reason>"
     --source owner|owner-relayed|seat [--from <signature>] [--for dispatch|sitting|until=<time>] [--scope lane|fleet]
 ```
 
@@ -74,7 +74,7 @@ aos-models.py pick <role> [--pr N] --use model=<id>,effort=<e>,harness=<h> --why
 - Every `pick` appends to the pick log, `<state>/models/picks.jsonl`: `kind=policy`, `fallback`, `approval` or
   `deviation`. A fallback (`need: first` took a later model) is not a deviation. The digest and pr-report show the
   deviations.
-- Your lane: `aos_seats.py whoami --seat <id>`, or `AOS_LANE`. Your seat ID: the active binding or
+- Your lane: `aos seats whoami --seat <id>`, or `AOS_LANE`. Your seat ID: the active binding or
   `AOS_AGENT`. With none, `--source seat` is refused.
 
 ## Notes
@@ -93,7 +93,7 @@ nothing for that model.
 2. **The owner is not in this chat** (you are a launched seat, or no owner message came this sitting): hold that
    dispatch. Write the `GAP|` line to your handoff and, in board mode, your next `lane-report`, as `needs-owner`. Go
    on with other work. A director that is up asks the owner when the owner comes back.
-3. **Record the answer:** `aos-models.py approve <role> <model> --quote "<owner's words>"`, then run `pick` again.
+3. **Record the answer:** `aos models approve <role> <model> --quote "<owner's words>"`, then run `pick` again.
    Add `--until <time>` for a time limit (default `AOS_APPROVAL_UNTIL`, 24h), or `--machine` to keep it in
    `config.local.json`. "Hold" is no approval: keep holding.
 4. **Never** run `approve` without an owner answer in this chat. The `--quote` is the proof. `approve` refuses a
@@ -104,18 +104,18 @@ nothing for that model.
 ## Quota
 
 The owner says a harness is low on quota ("Claude quota is low until 9am"). The top-level seat the owner talks to
-runs `aos-models.py avoid <harness> --until <time> --quote "<owner's words>"`. Every role resolves again at its next
+runs `aos models avoid <harness> --until <time> --quote "<owner's words>"`. Every role resolves again at its next
 `pick`: a model with another route moves there. A running seat keeps its model. Never switch a seat's model in the
 middle of its session: that rewrites its whole prompt cache.
 
 A dispatch that fails on a usage or plan limit ("not included in your weekly usage", "buy credits"): run
-`aos-models.py mark-failed <instance> <model> --class quota --reason "<the failure text>"`, then `pick` again. Other
+`aos models mark-failed <instance> <model> --class quota --reason "<the failure text>"`, then `pick` again. Other
 classes: `bad-id` (the model id or slug was refused), `disabled` (the instance is off or gone), `not-in-plan` (the
 owner says the plan never covers it). Without T3, `<instance>` is the harness name.
 
 ## Setup lines
 
-The loader prints `SETUP|<state>|…` after `RUNTIME|` (`scripts/aos-setup.py` lists the states).
+The loader prints `SETUP|<state>|…` after `RUNTIME|` (`aos setup` lists the states).
 
 - `SETUP|<state>|stop|<what>` (exit 1): the owner started this session, and the setup is missing or broken. Tell
   the owner the line, and that `/pr-setup-machine` (or `/pr-setup` for a broken `config.json`) fixes it. Then stop.

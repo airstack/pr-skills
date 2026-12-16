@@ -1,6 +1,6 @@
 # Coordinator session report
 
-Additions to pr-session-report's sections. Write it at stand-down, before `t3-thread.py done`.
+Additions to pr-session-report's sections. Write it at stand-down, before `aos thread done`.
 
 ## Numbers
 

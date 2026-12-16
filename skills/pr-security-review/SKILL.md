@@ -12,11 +12,11 @@ description: >
 
 ## Start
 
-Scripts live in `../pr-protocol/scripts/`.
+Stay in your worktree. For `aos` and `<aos>`, use your brief’s path or the skill checkout’s `.aos-pr-skills/aos`. Then use the value after `AOS|launcher=`.
 
-**First action:** run `aos-read-protocol.py pr-security-review` with `--seat <id>` from the brief.
+**First action:** run `aos protocol pr-security-review` with `--seat <id>` from the brief.
 For a deliberate new root only, use `--new --model <model> --effort <effort>`.
-On wake, verify the binding with `aos_seats.py whoami --seat <id>` before acting or rearming.
+On wake, verify the binding with `aos seats whoami --seat <id>` before acting or rearming.
 On refusal, alert the owner and stop.
 Read required pages and runbook. Run each `PAGE|…|next=` command.
 Skip only material read since compaction.
@@ -42,7 +42,7 @@ The repo's facts (system, contract docs, reports, code search, slices, checklist
 - **Pin** `origin/main`'s SHA after a fetch, in every brief and the report. Findings cite `file:line` at it.
 - **Read only.** No code change, call to a live deployment, or full test gate. One package's suite to prove a
   finding is allowed ({{AOS_DOC_TESTING}}, "Which command").
-- **One lead, independent reads**: one lead seat, started from `aos-models.py pick security-lead` (by the
+- **One lead, independent reads**: one lead seat, started from `aos models pick security-lead` (by the
   director, [Reviewer briefs](references/reviewer-briefs.md), or by the owner). The lead runs each slice on every model
   `pick security-slice` prints: by default every top-tier model the harness can run; for a two-vendor review the
   repo's policy lists one model per vendor with `need: all` (`/pr-setup`). The reads never see each other's answers.
@@ -64,7 +64,7 @@ The repo's facts (system, contract docs, reports, code search, slices, checklist
    say what you weighted.
 3. **Fan out:** one read (`OP|start-read`) per slice ({{AOS_DOC_PR_SECURITY}}, "Slices"), all at once, each on
    its sections of "Checklist". Brief: [Reviewer briefs](references/reviewer-briefs.md). Check "Where this repo breaks" first; add a
-   new shape there when you find one. Models: run `aos-models.py pick security-slice`. Start
+   new shape there when you find one. Models: run `aos models pick security-slice`. Start
    one read per slice and `PICK|` line, with its fields: `pick` gives the default ([The one rule](../pr-protocol/references/models.md#the-one-rule)). A `GAP|` line: follow
    `models.md`, "Gaps", item 1 or 2. The owner is in this chat: ask. Else hold that read, and write the `GAP|` line
    as `needs-owner` to your handoff (and, when your brief names a director, send it there: `OP|message-seat`). Go

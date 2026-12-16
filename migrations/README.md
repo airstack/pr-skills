@@ -9,6 +9,9 @@ current state directly. Preserve the backup and audit evidence outside the worki
 - [v0.5.0](v0.5.0/README.md) requires that baseline. Install and verify v0.5.0 before any later update.
 - [v0.6.0](v0.6.0/README.md) upgrades the installer once. No fleet state changes.
 - For v0.8.0, active fleets follow the [drain and fresh-seat cutover](../docs/fleet-cutover.md).
+- For the first install with the launcher, use the target tag's updater from a
+  temporary checkout. Follow [Update the skills](../skills/pr-protocol/references/install.md#update-the-skills).
+  The launcher needs no fleet state migration.
 - From v0.6.0 onward, use `python3 scripts/layout.py migrations` in each tagged checkout.
   Find the version directory under the returned path. Use the same command with `skills` for the source bundle.
 - For later releases visit required transitions in numeric order. Skip tags without a transition. Only install

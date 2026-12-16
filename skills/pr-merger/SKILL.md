@@ -13,11 +13,11 @@ For a direct user merge request without a seat grant, use pr-work-on-issue befor
 
 Land only the root’s current grant in order. Report the pending version intents.
 
-Scripts live in `../pr-protocol/scripts/`.
+Stay in your worktree. For `aos` and `<aos>`, use your brief’s path or the skill checkout’s `.aos-pr-skills/aos`. Then use the value after `AOS|launcher=`.
 
-**First action:** run `aos-read-protocol.py pr-merger` with `--seat <id>` from the brief.
+**First action:** run `aos protocol pr-merger` with `--seat <id>` from the brief.
 Never open a root.
-On wake, verify the binding with `aos_seats.py whoami --seat <id>` before acting or rearming.
+On wake, verify the binding with `aos seats whoami --seat <id>` before acting or rearming.
 On refusal, alert the owner and stop.
 Read required pages and runbook. Run each `PAGE|…|next=` command.
 Skip only material read since compaction.
@@ -31,8 +31,8 @@ For repeated tasks, use the runbook's TOOLS list.
 ## Setup
 
 1. From BINDING export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-merger` for writes.
-2. Export `AOS_LANDING_GENERATION` from the launch brief. Run `board.py landing activate --generation ID`
-   once. On recovery check `board.py landing show` for the same active generation, seat and execution.
+2. Export `AOS_LANDING_GENERATION` from the launch brief. Run `aos board landing activate --generation ID`
+   once. On recovery check `aos board landing show` for the same active generation, seat and execution.
    Use only the current `LANDING|active` PR and reviewed head. No monitor. Never take a lane turn.
    Missing, stale or refused grant means stop and tell the supervising root.
 3. Verify that `git worktree list | head -1` shows `[main]`.
@@ -41,8 +41,8 @@ For repeated tasks, use the runbook's TOOLS list.
 
 ## Per PR, in grant order
 
-Before each PR run `aos_seats.py track --pr N --issue I`, read `aos-message.py inbox` and run
-`aos-fleet.py check --pr N --issue I`. Repeat --issue for this PR’s links only. If uncertain,
+Before each PR run `aos seats track --pr N --issue I`, read `aos message inbox` and run
+`aos fleet check --pr N --issue I`. Repeat --issue for this PR’s links only. If uncertain,
 omit the issue filter on check. Stop the batch on refusal.
 
 Merge rules: {{AOS_DOC_PR_MERGE}}, "Merge economy". The script reads each PR's base off the forge.
@@ -53,7 +53,7 @@ Merge rules: {{AOS_DOC_PR_MERGE}}, "Merge economy". The script reads each PR's b
 2. When done, run `git worktree remove <root>/merge-batch-<date>` from the primary checkout. Do not wait for
    a worktree prune (`AOS_MERGE_REAP`) to reap it, and never report a number of hours.
 
-Run `pr-merge-land.sh <pr>` once per PR:
+Run `aos merge land <pr>` once per PR:
 
 - **Never end your turn while it runs.** Run it in the foreground, one call per PR. A thread that settles
   kills its background tasks and leaves an uncertain grant. A call that can outlast
@@ -61,7 +61,7 @@ Run `pr-merge-land.sh <pr>` once per PR:
   (`OP|wait`), while it still runs.
   Never report "will continue" with a run still going.
   - A run that died (no `RESULT:` line) or an uncertain write needs reconciliation. Inspect the forge
-    and pending effects first. Record verified receipts with `aos_effects.py reconcile`. If uncertain,
+    and pending effects first. Record verified receipts with `aos effects reconcile`. If uncertain,
     stop and alert the root. Never retry a launch or write on silence alone.
 - **Default (as is):** it checks READY on the signoff head and `mergeable`, then merges pinned to that head. No
   `update-branch`, verify or `ci-signoff`. On `CONFLICTING` it posts the reopen. A PR that changes a generated file
@@ -100,7 +100,7 @@ Run `pr-merge-land.sh <pr>` once per PR:
 
 It appends every outcome to the batch handoff and ends in one `RESULT:` line. Never make a local merge. Exits:
 
-- **`LANDED` (0):** run `board.py landing done --generation ID --pr N --head SHA` with the reviewed
+- **`LANDED` (0):** run `aos board landing done --generation ID --pr N --head SHA` with the reviewed
   head. Continue only with the next `LANDING|active` item. At `stopping`, finish the report.
 - **`STOP` (1):** the batch stops. Report the PR, the reason, and the rest as unlanded; re-dispatch is the
   root’s call. Return the head and reason once to the assigned PR owner with `OP|message-seat`.
@@ -129,7 +129,7 @@ It appends every outcome to the batch handoff and ends in one `RESULT:` line. Ne
 A forge conflict stands even when `git merge-tree` says NONE (renames, a criss-cross merge base). A re-run changes
 nothing.
 
-On STOP or INSTRUMENT run `board.py landing stop --generation ID`. Add `--return-owner` only when
+On STOP or INSTRUMENT run `aos board landing stop --generation ID`. Add `--return-owner` only when
 the PR needs new work, after reconciling effects. Otherwise keep the entry. Once stopped, the supervisor
 must verify shutdown before the next launch. Never confirm your own shutdown.
 
@@ -174,7 +174,7 @@ Never force, never skip.
 
 ## Handoff
 
-The script appends each outcome to `<state>/fleet/merge-batch-<date>.md` (`aos-workspace.sh
+The script appends each outcome to `<state>/fleet/merge-batch-<date>.md` (`aos workspace
 fleet`), one signed line each. Every merger on the machine shares that file: a replacement merger reads only the
 lines for its batch's PRs. Append the version PR there as one line in the same shape:
 `- <UTC time> <your signature> VERSION: PR #<m>, <before> -> <after>`. Never make another handoff file.
@@ -203,7 +203,7 @@ context.
 ## Never
 
 - Reorder, add to, or skip ahead in the list. Touch a PR not on it.
-- Merge on a standing hold or open finding. Trust `aos-status.sh`'s refusal as you trust its READY.
+- Merge on a standing hold or open finding. Trust `aos status`'s refusal as you trust its READY.
 - Rebase, squash, or run two merges at once.
 - Pass `--settle-ok`, unless your dispatch says this merge ends the thread's arc.
 - Run local suites in place of CI on a PR you land (the step 6 version PR is the exception).

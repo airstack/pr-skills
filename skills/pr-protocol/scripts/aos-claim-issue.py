@@ -354,6 +354,7 @@ def main(argv: list[str]) -> int:
             ap.error(f"{var} unset: mint your signature first (pr-protocol, Signatures)")
     try:
         import aos_binding
+        import aos_env
         import aos_state
 
         if aos_state.managed():
@@ -367,11 +368,13 @@ def main(argv: list[str]) -> int:
                 if not work or work.get("frozen") or work["terminal"] == "review":
                     raise aos_state.Refused("claim requires an active owner reservation that may build")
                 if args.pr and args.pr not in work["prs"]:
-                    raise aos_state.Refused("claim requires a PR bound to this owner (aos_seats.py bind-pr)")
+                    raise aos_state.Refused(
+                        f"claim requires a PR bound to this owner. Run {aos_env.launcher()} seats bind-pr"
+                    )
                 if missing := sorted(set(args.issues) - set(work["issues"])):
                     raise aos_state.Refused(
                         f"claim requires a matching owner reservation: {','.join(map(str, missing))} not reserved. "
-                        f"Ask your supervisor to run aos_seats.py reserve --seat {seat['id']} --add-issue N"
+                        f"Ask your supervisor to run {aos_env.launcher()} seats reserve --seat {seat['id']} --add-issue N"
                     )
             if args.lane and args.lane != seat["lane"]:
                 raise aos_state.Refused("wrong claim lane")
@@ -394,4 +397,7 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    import aos_env
+
+    with aos_env.invocation("claim-issue"):
+        sys.exit(main(sys.argv[1:]))

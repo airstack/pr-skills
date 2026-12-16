@@ -13,11 +13,11 @@ Resolve one `design-wanted` issue with a spec PR or a decision comment.
 Under a director, use a separate top-level thread. Manage the council reads.
 Return one decision to the director and stop. Keep your private route through acceptance.
 
-Scripts live in `../pr-protocol/scripts/`.
+Stay in your worktree. For `aos` and `<aos>`, use your brief’s path or the skill checkout’s `.aos-pr-skills/aos`. Then use the value after `AOS|launcher=`.
 
-**First action:** run `aos-read-protocol.py pr-designer` with `--seat <id>` from the brief.
+**First action:** run `aos protocol pr-designer` with `--seat <id>` from the brief.
 For a deliberate new root only, use `--new --model <model> --effort <effort>`.
-On wake, verify the binding with `aos_seats.py whoami --seat <id>` before acting or rearming.
+On wake, verify the binding with `aos seats whoami --seat <id>` before acting or rearming.
 On refusal, alert the owner and stop.
 Read required pages and runbook. Run each `PAGE|…|next=` command.
 Skip only material read since compaction.
@@ -31,9 +31,9 @@ For repeated tasks, use the runbook's TOOLS list.
 ## Before designing
 
 1. From BINDING export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-designer` for writes.
-2. Run `board.py show`. Note the board number and the director's `thread=`. Launched
+2. Run `aos board show`. Note the board number and the director's `thread=`. Launched
    by a user with no director: [Finding the director](../pr-protocol/references/active-board.md#finding-the-director).
-3. Run `issue-brief.sh <n>`. Read the body and every comment.
+3. Run `aos issue brief <n>`. Read the body and every comment.
 4. **REQUIRED SUB-SKILL:** sweep the record with the design-sweep skill ({{AOS_DOC_ISSUE_TRACKER}}, "The
    issue skills"). A decision the record already settled is your answer: say `settled by <source>` in the
    draft.
@@ -62,8 +62,8 @@ For repeated tasks, use the runbook's TOOLS list.
    Either form carries the decision, the rejected options with a reason each, the review (the council's vote
    and any dissent, `reviewed by <who>`, or `settled by <source>`), and the PR-sized pieces of work.
 5. **Hand back.**
-   1. Only with a board run `board.py show` again (the board may have rotated), then
-      `aos-tag.sh <board> design-done --body-file <f>`. Body: `#<n>: spec PR #<m>`, or
+   1. Only with a board run `aos board show` again (the board may have rotated), then
+      `aos tag <board> design-done --body-file <f>`. Body: `#<n>: spec PR #<m>`, or
       `#<n>: decision comment <id>`.
    2. With no board send the result on the private director route (`OP|message-seat`). Otherwise let the board wake it. Run by the owner: tell the owner.
 
@@ -78,7 +78,7 @@ For repeated tasks, use the runbook's TOOLS list.
    - None: a small change, or one the record already settled. Ask the director for a bounded independent read.
    - One member: one contract or gate.
    - Three members: a new surface, a contract change, a security gate, or a spec PR.
-3. **Council.** Run `aos-models.py pick council`: the policy sets the models, never the size.
+3. **Council.** Run `aos models pick council`: the policy sets the models, never the size.
    `pick` gives the default ([The one rule](../pr-protocol/references/models.md#the-one-rule)).
    - **Size** = the gate size or the number of `PICK|` lines, whichever is larger. Members take the `PICK|` lines in
      order; with fewer lines than the size, start again at the first line. A line used twice is a second,
@@ -96,7 +96,7 @@ For repeated tasks, use the runbook's TOOLS list.
 
 ## Context
 
-Your handoff is `handoff-designer.md` in `aos-workspace.sh <n>` (the issue number). Append
+Your handoff is `handoff-designer.md` in `aos workspace <n>` (the issue number). Append
 the draft's state after each step. On a large-context seat notice: append to it, then do `OP|compact`
 ([Compaction](../pr-protocol/SKILL.md#compaction)). After a compaction, do not load this skill again: its text is still in
 context.

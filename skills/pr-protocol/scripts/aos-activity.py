@@ -180,4 +180,5 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with aos_env.invocation("activity"):
+        sys.exit(main())

@@ -55,7 +55,7 @@ OTHER = "other"
 PROMPT_HEAD_LINES = 3
 PROMPT_ROLES = (
     re.compile(r"^\s*Use the (pr-[a-z][a-z-]*|probe) skill\b", re.M),
-    re.compile(r"aos-read-protocol\.py\s+(pr-[a-z][a-z-]*)"),
+    re.compile(r"(?:aos-read-protocol\.py|\baos['\"]?\s+protocol)\s+(pr-[a-z][a-z-]*)"),
     re.compile(r"\bAOS_SKILL=[\"']?(pr-[a-z][a-z-]*)"),
 )
 # Fixed phrases rank above a signature (#121): `Act as the implementation sub-agent for <parent signature>`.

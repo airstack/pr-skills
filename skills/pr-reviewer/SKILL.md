@@ -13,11 +13,11 @@ For a direct user review request without an assigned seat, use pr-work-on-issue 
 
 Review one round and return.
 
-Scripts live in `../pr-protocol/scripts/`.
+Stay in your worktree. For `aos` and `<aos>`, use your brief’s path or the skill checkout’s `.aos-pr-skills/aos`. Then use the value after `AOS|launcher=`.
 
-**First action:** run `aos-read-protocol.py pr-reviewer` with `--seat <id>` from the brief.
+**First action:** run `aos protocol pr-reviewer` with `--seat <id>` from the brief.
 Never open a root.
-On wake, verify the binding with `aos_seats.py whoami --seat <id>` before acting or rearming.
+On wake, verify the binding with `aos seats whoami --seat <id>` before acting or rearming.
 On refusal, alert the owner and stop.
 Read required pages and runbook. Run each `PAGE|…|next=` command.
 Skip only material read since compaction.
@@ -38,7 +38,7 @@ do not re-pull body or diff.
    Run `git fetch -q origin +pull/[N]/head && git checkout -q --detach [HEAD_SHA] && git rev-parse HEAD`.
    Stop on a SHA mismatch.
 2. From BINDING export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-reviewer` for writes. Never use the parent's ID.
-   Keep the binding for later rounds. End it with `aos_seats.py end --seat <id>` on final release.
+   Keep the binding for later rounds. End it with `aos seats end --seat <id>` on final release.
 
 ## Review
 
@@ -110,7 +110,7 @@ How to commit:
 ## Attest before returning
 
 For every planned PR read use your own binding and the exact reviewed package:
-`aos_review.py attest --pr N --plan ID --package FILE --verdict WORD`.
+`aos review attest --pr N --plan ID --package FILE --verdict WORD`.
 Use LGTM, NON-BLOCKING or BLOCKS. Repeat `--finding REF` for finding references,
 at least one for BLOCKS. Use `--edited` for your own edit. It requires fresh
 independent verification. Never attest for a different reader, plan or changed head.

@@ -175,6 +175,19 @@ def write_atomic(path, text):
     from aos_state import write_atomic as write
 
     write(path, text)
+    if channel := aos_env.shadow():
+        channel.board(path, text)
+
+
+def remove(path, *, missing_ok=False):
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        if not missing_ok:
+            raise
+    else:
+        if channel := aos_env.shadow():
+            channel.board(path)
 
 
 def save_state(key: str, data: dict) -> None:

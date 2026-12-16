@@ -144,11 +144,14 @@ def main():
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except state.Refused as exc:
-        print(f"REFUSED|{exc}", file=sys.stderr)
-        sys.exit(1)
-    except (OSError, ValueError, TypeError, KeyError) as exc:
-        print(f"INSTRUMENT|{exc}", file=sys.stderr)
-        sys.exit(2)
+    import aos_env
+
+    with aos_env.invocation("effects"):
+        try:
+            main()
+        except state.Refused as exc:
+            print(f"REFUSED|{exc}", file=sys.stderr)
+            sys.exit(1)
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            print(f"INSTRUMENT|{exc}", file=sys.stderr)
+            sys.exit(2)

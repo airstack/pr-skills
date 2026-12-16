@@ -31,7 +31,7 @@ Evidence: a digest figure, a session report bullet with its evidence, or a comma
 
 ## The log
 
-`$(../pr-protocol/scripts/aos-reports.py dir improve)/<YYYY-MM-DDTHHMM>.md`:
+`$(<aos> reports dir improve)/<YYYY-MM-DDTHHMM>.md`:
 
 ```markdown
 ---

@@ -4,8 +4,8 @@ Follow [pr-protocol](../SKILL.md).
 
 ## Watching
 
-- One PR: `OP|watch-pr`. Its scripts: `scripts/pr-thread-watch.sh --poll 60 <pr>`. The coordinator's queue:
-  `scripts/pr-sweep.sh`.
+- One PR: `OP|watch-pr`. Its scripts: `aos pr watch --poll 60 <pr>`. The coordinator's queue:
+  `aos pr sweep`.
 - No event-stream monitor: run the thread watch with `OP|background` and `--until-change --state <file>`; it exits on
   its first new line. Restart it after each wake with the same state file.
 - The sweep exits only on `WATCH-END|rearm` (`OP|background`, long watches). Pair it with a background command that
@@ -46,7 +46,7 @@ conflict:    the sweep's CONFLICT on a signed-off PR → PR owner posts
              Both → implementer merges `origin/<base>` onto
              the signoff head (one merge commit, conflicted paths only),
              posts hold-clear → RESOLUTION VERIFY, never a fresh round
-resolution   `resolution-verify.sh <signoff head> <merged head> --base
+resolution   `<aos> pr resolution <signoff head> <merged head> --base
 verify:      origin/<base>` (exits 2 without `--base`). CLEAN: owner
              gets plan and fresh reads at the merged head. READ: a
              reader over those hunks only (the last owner with its reviewer;
@@ -62,4 +62,4 @@ split:       action=split-request → scheduler re-triages the issues
 ## Coordinator sweep
 
 Each tick is all script; limits are coordinator config. One flag per PR. What each flag means: the
-`scripts/pr-sweep.sh` header. PR owner recovery uses [Fixes](../../pr-owner/references/fixes.md). The scheduler handles only its queue.
+`aos pr sweep` header. PR owner recovery uses [Fixes](../../pr-owner/references/fixes.md). The scheduler handles only its queue.

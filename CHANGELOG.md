@@ -4,7 +4,7 @@ What each tag changes, for the agent that updates a target repo. One section per
 `aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
 what the repo must do. The release page of a tag is its section here (docs/DEVELOPMENT.md, "Release").
 
-## v0.8.5 — unreleased
+## v0.8.5 — 2026-12-16
 
 ### Fixed
 
@@ -24,6 +24,27 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   with `landing outstanding`. `bind-pr` now refuses with `wrong repository`, as `reserve` does, before
   any forge read. On an item root, binding keeps the root's other PRs and issues. `aos_seats.py reserve`
   ignores the owner's merged or closed PRs in the same way (#298).
+
+### Interface
+
+- Run `.aos-pr-skills/aos help` from the checkout root. The launcher selects the installed
+  command and interpreter in that checkout. Existing scripts still work. The updater installs
+  and locks the executable. Its `check` reports `LAUNCHER|` with repair steps (#294, #249).
+- Role skills, references, runtime overlays, briefs, wakes and recovery hints now use
+  `aos <route>`. The installed protocol loader prints `AOS|launcher=<quoted absolute path>`.
+  Copy the value into briefs and recovery commands. It resolves the primary checkout,
+  including a recorded separate Git directory, or the loader’s worktree in a bare clone.
+  The seat stays in its own worktree, including detached review heads from before the install.
+  Launcher help and repair hints show absolute target and updater paths (#294).
+- The inbox hook prints `INBOX|pending — run <cmd> inbox`. Codex resume says
+  `Read the handoff first. Run <protocol> <skill> --seat <id> --recover`. Both use the
+  launcher when available. The loader’s `ACTIVITY|capture` line now names
+  `<aos> activity read --compact` (#294).
+- For an approved local experiment, `AOS_CLI_SHADOW` names a private directory with a listening
+  `cli.sock`. This optional channel sends bounded command and committed write metadata. It is off
+  by default and independent of telemetry. Verified tags distinguish actions and hash the
+  target lane. Committed review results distinguish new verdicts from identical retries.
+  See [coverage and removal](docs/cli-shadow.md) (#294).
 
 ## v0.8.4 — 2026-12-16
 

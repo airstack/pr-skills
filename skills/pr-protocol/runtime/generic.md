@@ -1,6 +1,6 @@
 # Runtime: generic
 
-Your session id and thread id: `.agents/skills/pr-protocol/scripts/aos_runtime.py session` and `… thread` print
+Your session id and thread id: `<aos> runtime session` and `… thread` print
 them, or `none`.
 
 ## OP|start-seat
@@ -8,13 +8,13 @@ them, or `none`.
 A seat runs a role skill for many turns and posts to the forge. It ends with this session: say so when you start
 it.
 
-**From a pick.** One seat per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: pass its `slug` as the
+**From a pick.** One seat per `PICK|` line of `aos models pick <role>`. `PICK|harness`: pass its `slug` as the
 tool's model name, and its `effort`. `PICK|self`: your own model, at its `effort`.
 Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user, as for a `NOTE|`.
 For `NOTE|` and `GAP|`, follow pr-protocol `references/models.md`, "Notes" and "Gaps".
 
 1. The brief's first line: `Use the <role> skill.` (pr-protocol SKILL.md, "Seat briefs").
-2. Its second line: `Your first action: run .agents/skills/pr-protocol/scripts/aos-read-protocol.py <role> --launched-by <your role> --seat <assigned-id>, and read its output.`
+2. Its second line: `Your first action: run <aos> protocol <role> --launched-by <your role> --seat <assigned-id>, and read its output.`
 3. Name the model and effort from the pick, when the harness takes them.
 4. Record the id the tool returns in your handoff. You need it to message or stop the seat.
 
@@ -28,7 +28,7 @@ read-only. Start parallel reads at once. Name the model and effort, when the har
 later round resumes it when your runtime can. Else start a fresh read and brief it with what the first one was told
 and found.
 
-**From a pick.** One read per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: pass its `slug` as the
+**From a pick.** One read per `PICK|` line of `aos models pick <role>`. `PICK|harness`: pass its `slug` as the
 tool's model name, and its `effort`. `PICK|self`: your own model, at its `effort`.
 Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user, as for a `NOTE|`.
 For `NOTE|` and `GAP|`, follow pr-protocol `references/models.md`, "Notes" and "Gaps".
@@ -51,11 +51,11 @@ Stop the seat with your harness's stop tool, by the id you recorded at start. Th
 Run the command as a background task that the harness tracks: you need its id and a notice when it ends. Never use
 `nohup` or a trailing `&`. A background task stops at the harness's longest timeout: run it with that timeout.
 
-- **Long watches.** Run a watch script (`pr-sweep.sh`, `pr-thread-watch.sh`) at that timeout. With `--poll`, it ends
+- **Long watches.** Run a watch script (`aos pr sweep`, `aos pr watch`) at that timeout. With `--poll`, it ends
   on its own first, at `--lifetime-m` minutes (default 115). Its last line is then `WATCH-END|rearm|state=<file>`.
   1. On that line, run the same command again in the background, as a tracked task.
   2. The harness stopped it with no such line: arm it again the same way.
-- `board.py watch` ends on its own heartbeat (pr-director `references/seats.md`, "The watch").
+- `aos board watch` ends on its own heartbeat (pr-director `references/seats.md`, "The watch").
 - To stop a background task: the harness's stop tool, with its id.
 
 ## OP|wait
@@ -69,7 +69,7 @@ Each failed wait costs a turn at full context.
 
 ## OP|watch-pr
 
-Watch with the scripts. One PR: `.agents/skills/pr-protocol/scripts/pr-thread-watch.sh --poll 60 <pr>`, in the
+Watch with the scripts. One PR: `<aos> pr watch --poll 60 <pr>`, in the
 background as a tracked task (pr-protocol `references/lifecycle.md`, "Watching"). To wait on a label, use it too.
 Stop the watch before you hand the work back.
 
@@ -86,7 +86,7 @@ UNSUPPORTED: there is no thread to link a PR to.
 ## OP|settle
 
 There is no thread to settle. At the end of your arc, stop every background task you started, and end with nothing
-running. A merge never settles a session here, so `pr-merge-land.sh` runs no settle guard.
+running. A merge never settles a session here, so `aos merge land` runs no settle guard.
 
 ## OP|schedule
 

@@ -8,8 +8,10 @@ description: >
 
 # PR Report
 
+Stay in your worktree. For `aos` and `<aos>`, use your brief’s path or the skill checkout’s `.aos-pr-skills/aos`. Then use the value after `AOS|launcher=`.
+
 For current status or blockers, use [pr-assistant](../pr-assistant/SKILL.md).
-Only on request, run `scripts/pr-report.py` and give the owner the HTML link.
+Only on request, run `aos report` and give the owner the HTML link.
 The report covers the selected window, with daily charts, totals, PRs and links to past reports.
 
 The script reads `gh` and local Claude Code transcripts. It never writes to the forge.
@@ -37,7 +39,7 @@ If unsure, use **Unattended**. Never ask in this mode.
    - An end date ("for the week up to Friday"): add `--until YYYY-MM-DD` (the end of that day).
 
    The page groups a window of 72 hours or less by hour, one over 45 days by week, and the rest by day.
-2. Else run `scripts/pr-report.py plan`. It prints:
+2. Else run `aos report plan`. It prints:
 
    | line | means |
    | :--- | :--- |
@@ -54,7 +56,7 @@ If unsure, use **Unattended**. Never ask in this mode.
 ## 3. Generate
 
 ```sh
-scripts/pr-report.py generate --since <since> [--until <date>] [--include-today] [--replace <id>]...
+<aos> report generate --since <since> [--until <date>] [--include-today] [--replace <id>]...
 ```
 
 - Add `--replace <id>` only when the owner said yes to it, or asked for it in words ("replace the mid-week
@@ -84,7 +86,7 @@ Do not open the page in a browser unless asked. Do not paste the JSON.
   compares with the average per column of the window.
 - **Tokens** are Claude Code's on this machine only: no other machine, no other agent. The page names the
   machine (the short host name; `--machine <name>` sets another). They are input, output, cache writes and cache
-  reads. Cost is list price per model (pr-session-analyze `scripts/cost_whatif.py`).
+  reads. Cost is list price per model (pr-session-analyze `aos session cost-whatif`).
 - **Incomplete tokens:** Claude Code deletes a transcript `cleanupPeriodDays` after its last write (its
   `settings.json`; default 30). When a window, or the window before it, starts earlier, the page says so and
   hides the token and cost changes. Say so when you report a long window.

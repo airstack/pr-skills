@@ -324,4 +324,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with aos_env.invocation("thread"):
+        sys.exit(main())

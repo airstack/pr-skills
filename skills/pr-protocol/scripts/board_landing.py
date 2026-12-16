@@ -470,13 +470,16 @@ def landing(args):
     if args.op == "renew" and args.revision and read_main_red():
         links = gh_json("pr", "view", str(args.pr), "--json", "closingIssuesReferences")
         fixes = {r["number"] for r in links["closingIssuesReferences"]}
-    with locked(), state.transaction() as data:
-        required(repository.lower() == data["repository"].lower(), "wrong repository")
-        actor, run = binding.resolve(data, write=True)
-        red = read_main_red()
-        if red and args.op == "renew" and args.revision:
-            required(red.get("issue") in fixes, "main-red PR must close the marked issue")
-        output = Queue(data, actor, run, red, int(time.time())).apply(args)
+    with locked():
+        with state.transaction() as data:
+            required(repository.lower() == data["repository"].lower(), "wrong repository")
+            actor, run = binding.resolve(data, write=True)
+            red = read_main_red()
+            if red and args.op == "renew" and args.revision:
+                required(red.get("issue") in fixes, "main-red PR must close the marked issue")
+            output = Queue(data, actor, run, red, int(time.time())).apply(args)
+        if channel := state.aos_env.shadow():
+            channel.landing(args)
     for msg in output:
         print(msg)
     return 0

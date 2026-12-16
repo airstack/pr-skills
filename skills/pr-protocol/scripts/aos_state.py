@@ -8,6 +8,7 @@ import re
 import secrets
 import sys
 import tempfile
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -36,12 +37,36 @@ def managed():
     return path().exists() or aos_env.lock_file(Path.cwd()).is_file()
 
 
-def save(file, data):
+@contextmanager
+def observed_lock(name, lock):
+    channel = aos_env.shadow()
+    if not channel:
+        with lock:
+            yield
+        return
+    began = time.monotonic_ns()
+    acquired = False
+    try:
+        with lock:
+            channel.acquired(name, began)
+            acquired = True
+            yield
+    finally:
+        if acquired:
+            channel.released()
+
+
+def save(file, data, *, before=None):
+    channel = aos_env.shadow()
     with tempfile.NamedTemporaryFile(mode="w", dir=file.parent, delete=False, encoding="utf8") as tmp:
         json.dump(data, tmp, sort_keys=True, indent=2)
         tmp.flush()
         os.fsync(tmp.fileno())
+        if channel:
+            size = channel.written(tmp)
     os.replace(tmp.name, file)
+    if channel:
+        channel.fleet(data, size, before)
 
 
 def setting(name, default=""):
@@ -57,7 +82,7 @@ def init(repository, alias=None):
     alias = alias or setting("AOS_MACHINE_ALIAS") or key("m")
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}", alias) or not re.fullmatch(r"[\w.-]+/[\w.-]+", repository):
         raise Refused("invalid repository or public alias")
-    with aos_seatrec.locked(file):
+    with observed_lock("fleet", aos_seatrec.locked(file)):
         if file.exists() or any((file.parent / p).exists() for p in ("board", "active-board", "fleet/seats")):
             raise Refused("existing state: recover or migrate it")
         fleet = key("f")
@@ -103,7 +128,7 @@ def transaction():
     file = path()
     if not file.exists():
         raise Refused("missing fleet state")
-    with aos_seatrec.locked(file):
+    with observed_lock("fleet", aos_seatrec.locked(file)):
         data = read()
         shadow = aos_env.telemetry_mode(Path.cwd()) == "shadow"
         if shadow:
@@ -123,8 +148,10 @@ def transaction():
                     capture = aos_activity_hooks.snapshot(data)
             except Exception:
                 print("activity: lifecycle snapshot unavailable", file=sys.stderr)
+        channel = aos_env.shadow()
+        summary = channel.summary(data) if channel else None
         yield data
-        save(file, data)
+        save(file, data, before=summary)
         if capture is not None:
             try:
                 aos_activity_hooks.transitions(data, capture)
@@ -147,8 +174,12 @@ def validate_board(board, data):
         raise Refused("board authority mismatch or multiple active boards")
 
 
-@contextmanager
 def board_lock(root):
+    return observed_lock("board", _board_lock(root))
+
+
+@contextmanager
+def _board_lock(root):
     """One writer at a time for the body, the pointer and the merge turn: a
     scheduled tick's heartbeat and a chat turn's plan both read-modify-write
     the same issue body."""

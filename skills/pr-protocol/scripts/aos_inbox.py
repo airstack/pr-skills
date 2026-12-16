@@ -6,6 +6,7 @@ import re
 
 from aos_binding import active, resolve
 from aos_mail_store import database, locked, membership
+import aos_env
 import aos_seatrec
 from aos_state import now, Refused
 
@@ -45,8 +46,9 @@ def descendants(seats, person):
 
 
 class Inbox:
-    def __init__(self, data, db, actor, execution):
+    def __init__(self, data, db, actor, execution, changes=None):
         self.db = db
+        self.changes = changes
         self.data = data
         self.seats = data["seats"]
         self.actor = actor
@@ -139,6 +141,8 @@ class Inbox:
             self.db.executemany("INSERT INTO audience(id,seat) VALUES(?,?)", [(mid, s) for s in recipients])
         if recipients or op in ("keyed", "control"):
             self.db.execute("INSERT INTO current VALUES(?,?)", (mid, op in ("control", "keyed")))
+        if channel := aos_env.shadow():
+            channel.message(self.changes, mid, op, pair, body, prior)
         self.refresh.update(recipients)
         return mid
 
@@ -256,9 +260,11 @@ class Inbox:
             last = cursor
             result.append(dict(row))
             if not other:
-                self.db.execute(
+                receipt = self.db.execute(
                     "INSERT OR IGNORE INTO receipt VALUES(?,?,?,?,NULL)", (row["id"], self.sid, self.run, now())
                 )
+                if receipt.rowcount and (channel := aos_env.shadow()):
+                    channel.message(self.changes, row["id"], "read", scope(row))
         return dict(items=result)
 
     def ack(self, ids):
@@ -275,6 +281,8 @@ class Inbox:
                 self.db.execute(
                     "UPDATE receipt SET ack=? WHERE id=? AND seat=? AND execution=?", (now(), mid, self.sid, self.run)
                 )
+                if channel := aos_env.shadow():
+                    channel.message(self.changes, mid, "ack", scope(row))
                 if not persistent(row):
                     self.db.execute("UPDATE audience SET pending=0 WHERE id=? AND seat=?", (mid, self.sid))
                 if row["notify"]:
@@ -351,8 +359,9 @@ def operate(fn, *, create=False, binding=None):
             expect((active(actor) or {}).get("id") == execution["id"], "stale execution")
         else:
             actor, execution = resolve(data, write=True)
-        with database(data, create=create) as db:
-            box = Inbox(data, db, actor, execution)
+        changes = {}
+        with database(data, create=create, changes=changes) as db:
+            box = Inbox(data, db, actor, execution, changes)
             result = fn(box)
         if box.refresh:
             try:

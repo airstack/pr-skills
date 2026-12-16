@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -11,6 +12,10 @@ import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 HOOK = SCRIPTS / "aos-seat-hook.py"
+LAUNCHER = SCRIPTS.parents[3] / ".aos-pr-skills/aos"
+READ_CMD = (shlex.quote(str(LAUNCHER)) + " protocol"
+            if SCRIPTS.parents[2].name == ".agents" and os.access(LAUNCHER, os.X_OK)
+            else shlex.quote(str(SCRIPTS / "aos-read-protocol.py")))
 sys.path.insert(0, str(SCRIPTS))
 import aos_models  # noqa: E402
 import aos_seats as seats  # noqa: E402
@@ -393,7 +398,7 @@ def test_pre_compact_and_session_compact_speak_only_for_a_role(env):
     assert out["hookSpecificOutput"]["hookEventName"] == "SessionStart"
     assert record(env)["compactions"] == 1
     # a fleet role reads its protocol files again: the summary keeps no rule text (review of #75)
-    assert "aos-read-protocol.py pr-coordinator`" in out["hookSpecificOutput"]["additionalContext"]
+    assert f"{READ_CMD} pr-coordinator`" in out["hookSpecificOutput"]["additionalContext"]
 
 
 def test_session_compact_names_no_read_for_a_role_outside_the_table(env):
@@ -523,7 +528,7 @@ def test_a_fleet_role_gets_the_read_notice_once(env):
     t = write_lines(env["projects"] / "s1.jsonl", [turn("a", 100)])
     base = {"session_id": "s1", "transcript_path": str(t), "cwd": str(env["repo"])}
     text = notice(hook("skill", {**base, "tool_input": {"skill": "pr-implementer"}}))
-    assert "aos-read-protocol.py pr-implementer`" in text
+    assert f"{READ_CMD} pr-implementer`" in text
     assert "read its output: your required reads and your runbook" in text and "PAGE|" in text
     assert notice(hook("skill", {**base, "tool_input": {"skill": "pr-implementer"}})) == ""  # once per session
     assert notice(hook("skill", {**base, "tool_input": {"skill": "pr-coordinator"}})) == ""
@@ -541,4 +546,4 @@ def test_a_typed_role_skill_leaves_the_notice_for_the_skill_tool(env):
     t = write_lines(env["projects"] / "s1.jsonl", [turn("a", 100)])
     base = {"session_id": "s1", "transcript_path": str(t), "cwd": str(env["repo"])}
     assert hook("expansion", {**base, "expansion_type": "slash_command", "command_name": "/pr-implementer"}).stdout == ""
-    assert "aos-read-protocol.py" in notice(hook("skill", {**base, "tool_input": {"skill": "pr-implementer"}}))
+    assert READ_CMD in notice(hook("skill", {**base, "tool_input": {"skill": "pr-implementer"}}))

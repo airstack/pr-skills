@@ -33,15 +33,38 @@ KEY = r"AOS_[A-Z_]+"
 LINE = re.compile(rf'^({KEY})="([^"]*)"$', re.M)
 
 
+def installed_launcher(scripts: Path) -> Path | None:
+    """Resolve the seat launcher from the installation, independently of the seat's cwd."""
+    scripts = scripts.resolve()
+    if scripts.parts[-4:] != (".agents", "skills", "pr-protocol", "scripts"):
+        return None
+    own = scripts.parents[3]
+    primary = primary_root(own, bare_worktree=True) if (own / ".git").is_file() else None
+    for root in (primary, own) if primary and primary != own else (own,):
+        path = root / HOME / "aos"
+        if path.is_file() and os.access(path, os.X_OK):
+            return path
+    return None
+
+
+def launcher() -> str:
+    """Shell prefix for hints. The upstream source tree has no installed launcher."""
+    import shlex
+
+    path = installed_launcher(Path(__file__).parent)
+    return shlex.quote(str(path)) if path else f"{HOME}/aos"
+
+
 def checkout_root(here: Path) -> Path | None:
     """The checkout `here` sits in, without a git spawn."""
     here = Path(here).resolve()
     return next((p for p in (here, *here.parents) if (p / ".git").exists()), None)
 
 
-def primary_root(here: Path) -> Path | None:
+def primary_root(here: Path, *, bare_worktree: bool = False) -> Path | None:
     """The primary checkout of the checkout `here` sits in. A linked worktree's `.git` is a file naming its git dir,
-    whose `commondir` names the shared one."""
+    whose `commondir` names the shared one. Bare clones use the shared parent for state, but an
+    installed command lives in a worktree."""
     root = checkout_root(here)
     if root is None:
         return None
@@ -57,8 +80,12 @@ def primary_root(here: Path) -> Path | None:
         return root
     shared = (gitdir / common.read_text(encoding="utf-8").strip()).resolve()
     marker = shared / "pr-skills-primary"
-    if not (marker.exists() or marker.is_symlink()) and (shared.name == ".git" or _bare(shared)):
-        return shared.parent
+    if not (marker.exists() or marker.is_symlink()):
+        bare = (bare_worktree or shared.name != ".git") and _bare(shared)
+        if bare and bare_worktree:
+            return root
+        if bare or shared.name == ".git":
+            return shared.parent
     try:
         return _recorded_primary(marker)
     except (OSError, ValueError, RuntimeError) as exc:
@@ -204,3 +231,34 @@ def aos_dir(here: Path, cfg: dict[str, str] | None = None) -> Path:
         return p
     base = primary_root(here) or Path.cwd()
     return base / p
+
+
+_shadow_channel = None
+
+
+def shadow():
+    """Only an explicit process environment switch can enable the local diagnostic channel."""
+    global _shadow_channel
+    if not os.environ.get("AOS_CLI_SHADOW"):
+        return None
+    # observed_lock loads once before acquiring. Do not retry a missing module inside it.
+    if _shadow_channel is None:
+        try:
+            # Workers hash identifiers under locks. Warm the module here so the launcher
+            # can skip it when unbound and a worker never needs a cold import under lock.
+            import hashlib  # noqa: F401
+
+            import aos_shadow
+
+            _shadow_channel = aos_shadow
+        except Exception:
+            _shadow_channel = False
+    return _shadow_channel
+
+
+def invocation(route):
+    from contextlib import nullcontext
+
+    if channel := shadow():
+        return channel.invocation(route)
+    return nullcontext()

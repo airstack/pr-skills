@@ -13,11 +13,11 @@ description: >
 Build one PR to draft scope, mark it ready and stop.
 Each fix round starts on a new wake. Use the supplied finding IDs to read the findings on the forge.
 
-Scripts live in `../pr-protocol/scripts/`.
+Stay in your worktree. For `aos` and `<aos>`, use your brief’s path or the skill checkout’s `.aos-pr-skills/aos`. Then use the value after `AOS|launcher=`.
 
-**First action:** run `aos-read-protocol.py pr-implementer` with `--seat <id>` from the brief.
+**First action:** run `aos protocol pr-implementer` with `--seat <id>` from the brief.
 Use only the assigned PR owner’s brief. Never open a root.
-On wake, verify the binding with `aos_seats.py whoami --seat <id>` before acting or rearming.
+On wake, verify the binding with `aos seats whoami --seat <id>` before acting or rearming.
 On refusal, alert the owner and stop.
 Read required pages and runbook. Run each `PAGE|…|next=` command.
 Skip only material read since compaction.
@@ -46,14 +46,14 @@ Skip only material read since compaction.
    never `fix #<n>`, `fixes #<n>` or `closes #<n>`: the forge reads those as a close.
 6. Push the last commit. On that head, run the PR body's `Test plan:` line ([The PR plan](../pr-protocol/SKILL.md#the-pr-plan)); quote each result line. No such line: {{AOS_DOC_TESTING}}, "Test economy". Your diff reached a
    higher class than the line says: run the higher plan, and say so in your stop line.
-7. Run `check-closing-intent.sh <pr> --expect "<the issues the PR closes>"` and fix what it
+7. Run `aos pr closing <pr> --expect "<the issues the PR closes>"` and fix what it
    names. Then `gh pr ready`, and Stop.
 
 A decision you cannot make goes in your report as NEEDS_CONTEXT, never on the thread (nobody routes it).
 
 ## Fix rounds
 
-Post every act with `aos-tag.sh <pr> <action> --body-file <f>` (`--head`, `--ids`).
+Post every act with `aos tag <pr> <action> --body-file <f>` (`--head`, `--ids`).
 
 1. Post `action=hold` before touching anything.
 2. `git switch <the PR's branch>` ("Resumed turns", below).
@@ -88,7 +88,7 @@ Self-review is running the checks; never a review subagent.
 
 ## Handoff
 
-After every push and round, append to `$(../pr-protocol/scripts/aos-workspace.sh <pr>)/handoff-pr-implementer.md`:
+After every push and round, append to `$(<aos> workspace <pr>)/handoff-pr-implementer.md`:
 done, head, next step, open questions.
 
 ## Context

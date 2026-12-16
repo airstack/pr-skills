@@ -399,8 +399,9 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except Exception as exc:  # exit 1 means "no"; a crash must not read as one
-        print(f"aos-reports.py: {type(exc).__name__}: {exc}", file=sys.stderr)
-        sys.exit(2)
+    with aos_env.invocation("reports"):
+        try:
+            sys.exit(main())
+        except Exception as exc:  # exit 1 means "no"; a crash must not read as one
+            print(f"aos-reports.py: {type(exc).__name__}: {exc}", file=sys.stderr)
+            sys.exit(2)

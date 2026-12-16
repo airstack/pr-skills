@@ -49,7 +49,7 @@ def _the_fixture_env(monkeypatch, tmp_path_factory):
     # A test that sets a thread id reads identity records (#103): never the machine's own.
     monkeypatch.setenv("AOS_SEATS_DIR", str(tmp_path_factory.mktemp("seats")))
     # The runtime overrides (aos_runtime.py, #89) are for tests to set, never to inherit.
-    for var in ("AOS_TELEMETRY", "AOS_TELEMETRY_BIN", "AOS_TELEMETRY_CONFIG", "AOS_TELEMETRY_API", "AOS_SUBAGENT_ID", "AOS_AGENT", "AOS_SKILL", "T3CODE_HOME", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "AOS_T3", "AOS_RUNTIME", "CODEX_SESSION_ID", "CODEX_THREAD_ID", "AOS_EXECUTION"):
+    for var in ("AOS_CLI_SHADOW", "_AOS_SHADOW_CALL", "_AOS_SHADOW_EXEC", "AOS_TELEMETRY", "AOS_TELEMETRY_BIN", "AOS_TELEMETRY_CONFIG", "AOS_TELEMETRY_API", "AOS_SUBAGENT_ID", "AOS_AGENT", "AOS_SKILL", "T3CODE_HOME", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "AOS_T3", "AOS_RUNTIME", "CODEX_SESSION_ID", "CODEX_THREAD_ID", "AOS_EXECUTION"):
         monkeypatch.delenv(var, raising=False)
     # A shell that exports a reap would run a real `--pr` reap in a merge test that lands (#3640).
     for reap in ("AOS_MERGE_REAP", "PR_MERGE_REAP", "PR_MERGE_REAP_TIMEOUT", "AOS_PRUNE_WORKTREES_CMD", "AOS_DONE_PRUNE"):

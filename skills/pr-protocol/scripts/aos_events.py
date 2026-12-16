@@ -193,11 +193,14 @@ def main():
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except state.Refused as exc:
-        print("REFUSED|" + str(exc), file=sys.stderr)
-        sys.exit(1)
-    except Exception:
-        print("INSTRUMENT|telemetry observation unavailable", file=sys.stderr)
-        sys.exit(2)
+    import aos_env
+
+    with aos_env.invocation("events"):
+        try:
+            sys.exit(main())
+        except state.Refused as exc:
+            print("REFUSED|" + str(exc), file=sys.stderr)
+            sys.exit(1)
+        except Exception:
+            print("INSTRUMENT|telemetry observation unavailable", file=sys.stderr)
+            sys.exit(2)
