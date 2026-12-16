@@ -9,6 +9,8 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
   No existing wait, watch or switch changes. The first start creates `watch.sqlite3` (#105).
 - manual: enable managed delivery only with owner approval of a pilot, one seat at a time.
   Run `aos watch disable` for each enabled seat before a downgrade. Keep `watch.sqlite3` with fleet state.
+- auto: install `aos handoff`. Fleet state gains a `handoffs` key on first use. No conversion is needed.
+- manual: update all fleet writers together. An older writer does not check an open handoff.
 - manual: confirm shutdown of any active merger before switching. New T3 mergers are delegated children. You can settle finished top-level merger threads if desired.
 - manual: stop old watches before upgrade. A new watch cannot request takeover from an older watch.
 - manual: cross into v0.9 with the target tag's updater. Commit the executable

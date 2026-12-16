@@ -15,6 +15,11 @@ def address(seat):
     run = active(seat)
     if not run or seat["status"] != "active":
         return None
+    return route_key(run)
+
+
+def route_key(run):
+    """The delivery address of one execution or runtime. A subagent keeps its own address in a shared thread."""
     if run.get("thread"):
         # Different sessions on one T3 thread can still compete for delivery.
         return ("thread", run["thread"], run.get("subagent") or "")

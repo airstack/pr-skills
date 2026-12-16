@@ -145,7 +145,9 @@ def owner_of(data, pr):
     matches = [sid for sid, a in data.get("assignments", {}).items() if pr in a["prs"]]
     if len(matches) != 1:
         raise Refused("expected one assigned PR owner")
-    if data["assignments"][matches[0]].get("frozen"):
+    import aos_handoff
+
+    if aos_handoff.frozen(data, matches[0]):
         raise Refused("frozen review assignment")
     return matches[0]
 
