@@ -9,6 +9,7 @@
 #          AOS_SKILL  the skill generating the comment
 #
 #   exit 0  posted and verified; the forge comment id is on stdout
+#           NEXT| on stderr reminds the caller to wake a lane or check landing. It sends nothing.
 #   exit 1  the post failed, or the round-trip did not match
 #   exit 2  usage / environment
 #
@@ -201,4 +202,11 @@ fi
 if [ "$(aos_telemetry_mode)" = shadow ]; then
   "${AOS_PYTHON:-python3}" "$(dirname "$0")/aos_events.py" tag "$PR" "$ACTION" "$ID" "$HEAD" || :
 fi
+case "$ACTION" in
+  directive) printf 'NEXT|wake-lane|%s|board=%s|comment=%s|send one pointer per affected lane\n' "$LANE" "$PR" "$ID" >&2 ;;
+  signoff|review-release)
+    if [ "$AOS_SKILL" = pr-owner ]; then
+      printf 'NEXT|check-landing|pr=%s|verify grant, signoff and CI before enqueue, forward WAKE once\n' "$PR" >&2
+    fi ;;
+esac
 printf '%s\n' "$ID"

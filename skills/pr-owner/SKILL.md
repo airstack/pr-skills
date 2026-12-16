@@ -75,8 +75,7 @@ Per round:
    (`REFUSED|NEED|`) assign distinct pr-reviewer seats for the required roster,
    including every policy pick. Repeat plan with `--reader ID` for each regular read
    and `--cold ID` for each fresh cold read plus `--cold-package FILE` for the full PR.
-   Only the assignment root can classify unresolved prose policy with
-   `aos review classify --pr N --head SHA --class CLASS --reads N --cold N`.
+   For unresolved policy, check [Review classification](../pr-protocol/references/scheduling.md#review-classification) before asking the root.
    On other refusals stop and reconcile. Include `PLAN|` ID, `edits=` mode, seat and package in each
    brief. A changed head, scope, policy or package requires a new plan.
 2. Round 1 starts the pr-reviewer read (`OP|start-read`) with the Dispatch block of
@@ -153,11 +152,13 @@ A cold read the human owner asks for after signoff is your round:
 2. Post `action=review-claim` (one line), then `round-start`.
 3. Dispatch the Cold read block and continue as a cold-read round.
 
+At signoff or review release, check landing in the same turn. Never wait for a PR change to trigger it.
+If CI is pending, keep the monitor and recheck on completion. Release alone grants nothing.
 Only with a land grant and eligible head, record pending cleanup and the final report
 before `aos board landing enqueue --pr N --head SHA`. Enqueue dependencies first. Add `--after PR`
 for each queued dependency still unmerged and `--main-red-fix` only for the named fix.
 For changes see [Landing recovery](references/fixes.md#landing-recovery). Forward a returned
-`WAKE|` hint once to the named root or merger. Respect the queue's current generation.
+`WAKE|` hint once to the named root or merger. If the root reports a missed offer, have it select the current queue. Never replay an old generation.
 Never start the merger. Wait for the outcome, verify it and use [Fixes](references/fixes.md)
 for a reopen. Retain ownership until final cleanup or explicit handoff.
 

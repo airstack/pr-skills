@@ -104,18 +104,32 @@ Every owner starts with `aos scheduler next` on durable state. A handoff can add
 but can be missing. Never resume a dead task or silently promote a child to a thread.
 After early settlement finish outstanding cleanup and the final report exactly once.
 
+## Review classification
+
+When a plan needs a policy decision, the PR owner, its supervising coordinator or the assignment root can run
+`aos review status --pr N --head SHA`. Check before repeating a request or after a missed wake.
+
+- `current` gives the effective class and reader counts. Retry the plan. This is no signoff.
+- On `missing` or `stale`, ask the root once for the current inputs. On refusal, verify the assignment and head.
+- Only the root runs `aos review classify --pr N --head SHA --class CLASS --reads N --cold N`.
+  On `NEXT|wake-owner` on stderr, wake the named PR owner once with the PR and head.
+  If the owner has no direct route, forward through its supervisor. An identical retry needs no wake.
+
 ## Landing supervisor
 
 Only the assignment's root performs this step. A lane coordinator never claims a merger.
 Use `aos board landing show` for inspection. Check current eligibility with
 `aos board landing select` on a queue wake, existing monitor or resume. A skipped root
-uses `aos board landing ready` when available again. Never poll per PR.
+uses `aos board landing ready` when available again. If an earlier sweep skipped your offer,
+`select` alone will leave your work queued. Use `ready` once and inspect the returned lease. Never poll per PR.
 
 1. Consume only an offer to this root. Verify the ordered grant, affected lanes, linked
    issues, collisions, dependencies and {{AOS_DOC_PR_MERGE}}, "Merge economy". Claim once
    with `aos board landing claim --generation ID --limit N` (one by default). Use
    `--drain` only with standing authority. An unanswered offer expires in 60 seconds.
-   A refused or late claim launches nothing. Reselect without bypassing another root.
+   A refused or late claim launches nothing. Run `aos board landing select` once. If this root
+   has the expired offer and no other root is eligible, it gets a fresh generation. Handle your
+   own hint here. Forward another root’s hint once. Recheck before claiming the fresh offer.
 2. Use the seat in `LAUNCH|seat|generation|pr|head` with `pick merger` and Launch.
    Include the generation, eligible PRs and heads, issue links, lane and bring-forward
    requirements. Preserve main-red priority. With a live merger use only its current

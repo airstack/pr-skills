@@ -8,6 +8,12 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
 - manual: cross into v0.9 with the target tag's updater. Commit the executable
   `.aos-pr-skills/aos`, installed skills and lock together. See the install guide.
 
+## v0.8.3
+- auto: update the installed skills. Existing classifications and review plans need no conversion.
+
+## v0.8.2
+- auto: update the installed skills. Existing switch prompts work. Keep stderr separate from tag IDs.
+
 ## v0.8.1
 - auto: update the installed skills. Existing switch prompts keep the plain pause check.
 

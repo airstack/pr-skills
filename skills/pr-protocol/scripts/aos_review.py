@@ -226,11 +226,26 @@ def verify(data, owner_id, pr, head):
         raise Refused("blocking review")
 
 
+def classification(data, owner, pr, info):
+    ruling = data.get("classifications", {}).get(str(pr))
+    if not ruling:
+        return "missing", None
+    if ruling["revision"] != info["revision"] or ruling["owner"] != owner:
+        return "stale", None
+    return "current", ruling
+
+
+def check_observer(data, owner, seat):
+    worker = data["seats"][owner]
+    if seat["id"] in (owner, data["assignments"][owner]["root"]):
+        return
+    if seat["skill"] != "pr-coordinator" or worker["parent"] != seat["id"] or worker["lane"] != seat["lane"]:
+        raise Refused("assigned owner, supervising coordinator or root required")
+
+
 def create(data, owner, args, info, regular, cold, base):
     key = str(args.pr)
-    ruling = data.get("classifications", {}).get(key)
-    if ruling and (ruling["revision"] != info["revision"] or ruling["owner"] != owner):
-        ruling = None
+    _, ruling = classification(data, owner, args.pr, info)
     minimum = requirements(info, ruling)
     roster = args.reader + args.cold
     if len(args.reader) < minimum["reads"] or len(args.cold) < minimum["cold"]:
@@ -386,7 +401,7 @@ def guard_tag(data, seat, pr, action, head, body_file):
 def parse(argv):
     ap = argparse.ArgumentParser(description=__doc__)
     commands = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("classify", "plan", "attest", "verdict", "verify"):
+    for name in ("classify", "status", "plan", "attest", "verdict", "verify"):
         cmd = commands.add_parser(name)
         cmd.add_argument("--pr", type=int, required=True)
         if name != "attest":
@@ -424,6 +439,8 @@ def main(argv):
             raise Refused("only the assignment root can classify prose policy")
         if min(args.reads, args.cold) < 0 or max(args.reads, args.cold) > 64:
             raise Refused("invalid reader count")
+    elif args.cmd == "status":
+        check_observer(data, owner, seat)
     elif args.cmd == "attest":
         reviewer(data, owner, pr, seat["id"])
         if not previous:
@@ -454,7 +471,16 @@ def main(argv):
         regular = package(args.package, pr, args.head) if args.reader else None
         cold = package(args.cold_package or args.package, pr, args.head) if args.cold else None
         base = command("git", "merge-base", info["base"], args.head).strip() if regular or cold else None
-    with aos_state.transaction() as locked:
+    notice = None
+    access = aos_state.transaction
+    if args.cmd == "status":
+        access = aos_mail_store.locked
+    elif args.cmd == "classify":
+        _, prior = classification(data, owner, pr, info)
+        request = dict(level=args.level, reads=args.reads, cold=args.cold)
+        if prior and all(prior[k] == v for k, v in request.items()):
+            access = aos_mail_store.locked
+    with access() as locked:
         actor, active = aos_binding.resolve(locked, write=True)
         if (
             owner_of(locked, pr) != owner
@@ -463,6 +489,17 @@ def main(argv):
             or active["id"] != run["id"]
         ):
             raise Refused("assignment changed during review")
+        if args.cmd == "status":
+            check_observer(locked, owner, actor)
+            if info["policy"] != digest(policy()):
+                raise Refused("review policy changed")
+            state, ruling = classification(locked, owner, pr, info)
+            result = f"CLASSIFICATION|{pr}|{state}"
+            if ruling:
+                minimum = requirements(info, ruling)
+                result += "|class={level}|reads={reads}|cold={cold}".format(**minimum)
+            print(result)
+            return
         aos_binding.check_legacy_pause(actor)
         aos_mail_store.check_locked(locked, actor, pr=pr, issues=assignment["issues"])
         if args.cmd == "attest":
@@ -472,27 +509,23 @@ def main(argv):
             if locked.get("reviews", {}).get(str(pr)) != previous or info["policy"] != digest(policy()):
                 raise Refused("review changed during planning")
             if args.cmd == "classify":
-                ruling = dict(
-                    level=args.level,
-                    reads=args.reads,
-                    cold=args.cold,
-                    owner=owner,
-                    revision=info["revision"],
-                    execution=active["id"],
-                )
-                requirements(info, ruling)
-                locked.setdefault("classifications", {})[str(pr)] = ruling
-                if (
-                    previous
-                    and previous["revision"] == info["revision"]
-                    and previous["minimum"] != requirements(info, ruling)
-                ):
-                    previous["policy"] = None
+                _, saved = classification(locked, owner, pr, info)
+                if not saved or any(saved[k] != v for k, v in request.items()):
+                    if locked.get("classifications", {}).get(str(pr)) != data.get("classifications", {}).get(str(pr)):
+                        raise Refused("classification changed during planning")
+                    ruling = dict(**request, owner=owner, revision=info["revision"], execution=active["id"])
+                    minimum = requirements(info, ruling)
+                    locked.setdefault("classifications", {})[str(pr)] = ruling
+                    if previous and previous["revision"] == info["revision"] and previous["minimum"] != minimum:
+                        locked["reviews"][str(pr)]["policy"] = None
+                    notice = f"NEXT|wake-owner|pr={pr}|head={args.head}|owner={owner}"
                 message = f"CLASSIFIED|{pr}"
             else:
                 plan = create(locked, owner, args, info, regular, cold, base)
                 message = f"PLAN|{plan['id']}|class={plan['minimum']['level']}|reads={len(plan['readers'])}|cold={len(plan['cold'])}|edits={edit_mode(locked, plan)}"
     print(message)
+    if notice:
+        print(notice, file=sys.stderr)
 
 
 if __name__ == "__main__":

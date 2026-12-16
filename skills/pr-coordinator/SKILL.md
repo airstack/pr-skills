@@ -45,6 +45,7 @@ If it is older than the decision needs, refresh the sweep or lane inbox, still w
 
 1. A child notice that needs no decision (a compaction, an empty result, a status already in the sweep): end the turn with no tool call. Otherwise verify
    `aos seats whoami --seat <id>` and reconcile `aos message inbox` on every wake.
+   Check [Review classification](../pr-protocol/references/scheduling.md#review-classification) before relaying a policy request.
    Read only changed sweep lines and the assigned board inbox. Batch independent reads.
    Follow "Resume supervision" after supervisor or receiver loss before any dispatch.
 2. Take the highest priority item that fits. Use "Allocate work" for one delegated
