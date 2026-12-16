@@ -109,7 +109,8 @@ After early settlement finish outstanding cleanup and the final report exactly o
 Only the assignment's root performs this step. A lane coordinator never claims a merger.
 Use `board.py landing show` for inspection. Check current eligibility with
 `board.py landing select` on a queue wake, existing monitor or resume. A skipped root
-uses `board.py landing ready` when available again. Never poll per PR.
+uses `board.py landing ready` when available again. If an earlier sweep skipped your offer,
+`select` alone will leave your work queued. Use `ready` once and inspect the returned lease. Never poll per PR.
 
 1. Consume only an offer to this root. Verify the ordered grant, affected lanes, linked
    issues, collisions, dependencies and {{AOS_DOC_PR_MERGE}}, "Merge economy". Claim once
