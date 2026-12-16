@@ -6,6 +6,7 @@ the forge outside both locks and rechecks its generation before it publishes.
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import threading
@@ -15,6 +16,7 @@ from pathlib import Path
 import aos_binding as binding
 import aos_mail_store as mail
 import aos_state as state
+import aos_watch_metrics as metrics
 import aos_watch_sources as sources
 import aos_watch_store as store
 
@@ -205,25 +207,69 @@ def chain(data, sid):
     return out
 
 
-def progress(data, db, now, snap) -> None:
+# Facts whose first sighting is itself a transition. A first PR head or lane mark is only a baseline.
+FIRST_IS_PROGRESS = ("review", "decision", "effect", "completed")
+# Sources that keep a reason open until the source itself changes, not until the seat acts. Without delivery
+# such a reason shows nothing the seat still has to do.
+NOTICE_ONLY = ("pr", "classification", "review")
+SUPERVISION = ("stall", "quiet")
+
+
+def facts(data, db, sid, seat, snap, home) -> dict:
+    """Authoritative work facts of one seat: kind:key -> value digest. Never receipts, alerts or polls."""
+    out = {}
+    for kind, key, *value in snap.progress.get(sid, ()):
+        out[f"{kind}:{key}"] = store.digest(value)
     evidence = store.evidence(db, "pr")
+    for pr in (data.get("assignments", {}).get(sid) or {}).get("prs", ()):
+        head = (evidence.get(str(pr)) or {}).get("head")
+        if head:
+            out[f"head:{pr}"] = store.digest(head)
+    if home is not None and seat.get("skill") == "pr-coordinator" and seat.get("lane"):
+        mark = sources.lane_watermark(home, seat)
+        if mark is not None:
+            out[f"lane:{seat['lane']}"] = store.digest(mark)
+    return out
+
+
+def progressed(old: dict, new: dict) -> bool:
+    """A changed value, or a new fact that records a transition. A fact that disappears is never progress:
+    pruning, a finished child leaving or a missing read must not restart a timer."""
+    for key, value in new.items():
+        if key in old:
+            if old[key] != value:
+                return True
+        elif key.split(":", 1)[0] in FIRST_IS_PROGRESS:
+            return True
+    return False
+
+
+def progress(data, db, now, snap, home=None) -> None:
+    """Per seat: restart the timer only on actual task progress. Record fleet progress for quiet periods."""
     for sid, seat in data["seats"].items():
         if not sources.live(seat):
             db.execute("DELETE FROM progress WHERE seat=?", (sid,))
             db.execute("DELETE FROM stall WHERE seat=?", (sid,))
             continue
-        facts = list(snap.progress.get(sid, ()))
-        for pr in (data.get("assignments", {}).get(sid) or {}).get("prs", ()):
-            if str(pr) in evidence:
-                facts.append(("head", pr, evidence[str(pr)].get("head")))
-        acked = db.execute("SELECT COUNT(*) FROM reason WHERE seat=? AND state='acked'", (sid,)).fetchone()[0]
-        facts.append(("acked", acked))
-        fp = store.digest(sorted(map(repr, facts)))
+        new = facts(data, db, sid, seat, snap, home)
         row = db.execute("SELECT fingerprint FROM progress WHERE seat=?", (sid,)).fetchone()
         if row is None:
-            db.execute("INSERT INTO progress VALUES(?,?,?)", (sid, fp, now))
-        elif row[0] != fp:
-            db.execute("UPDATE progress SET fingerprint=?, at=? WHERE seat=?", (fp, now, sid))
+            db.execute("INSERT INTO progress VALUES(?,?,?)", (sid, json.dumps(new, sort_keys=True), now))
+            continue
+        try:
+            old = json.loads(row[0])
+        except ValueError:
+            old = None
+        if not isinstance(old, dict):
+            # An older fingerprint: take the current facts as the baseline without counting progress.
+            db.execute("UPDATE progress SET fingerprint=? WHERE seat=?", (json.dumps(new, sort_keys=True), sid))
+            continue
+        if old == new:
+            continue
+        db.execute("UPDATE progress SET fingerprint=? WHERE seat=?", (json.dumps(new, sort_keys=True), sid))
+        if progressed(old, new):
+            db.execute("UPDATE progress SET at=? WHERE seat=?", (now, sid))
+            store.set_flag(db, "progressed", now)
             db.execute("DELETE FROM stall WHERE seat=?", (sid,))
             db.execute(
                 "UPDATE reason SET state='retired', changed=? WHERE source='stall' AND subject=? AND state IN ('pending','delivered')",
@@ -231,7 +277,47 @@ def progress(data, db, now, snap) -> None:
             )
 
 
-def supervise(data, db, now, snap) -> None:
+def waiting_on_others(data, sid, a) -> bool:
+    """Every PR of the assignment waits on landing, or on a live reader that has not reported."""
+    prs = list(a.get("prs", ()))
+    if not prs:
+        return False
+    landing = data.get("landing", {})
+    queued = {row.get("pr") for row in landing.get("queue", ())} | {(landing.get("lease") or {}).get("pr")}
+    seats = data["seats"]
+    for pr in prs:
+        if pr in queued:
+            continue
+        plan = data.get("reviews", {}).get(str(pr)) or {}
+        results = plan.get("results", {})
+        roster = list(plan.get("readers", ())) + list(plan.get("cold", ()))
+        if any(r.get("verdict") == "BLOCKS" for r in results.values()):
+            return False
+        if any(r not in results and r in seats and sources.live(seats[r]) for r in roster):
+            continue
+        return False
+    return True
+
+
+def runnable(data, db, sid, run, snap) -> str | None:
+    """What the seat can do now without waiting on anyone: 'hint', 'assignment' or None.
+    A pending hint counts only when delivery could reach the seat or the seat itself must clear its source.
+    An unfinished assignment counts even after every hint about it was acknowledged."""
+    subscribed = bool(store.subscription(data, sid, run["id"]))
+    for r in db.execute(
+        "SELECT * FROM reason WHERE seat=? AND state IN ('pending','delivered') ORDER BY id", (sid,)
+    ).fetchall():
+        if r["source"] in SUPERVISION or not eligible(data, r, False, snap.held):
+            continue
+        if subscribed or r["source"] not in NOTICE_ONLY:
+            return "hint"
+    a = data.get("assignments", {}).get(sid)
+    if a and not a.get("frozen") and not waiting_on_others(data, sid, a):
+        return "assignment"
+    return None
+
+
+def supervise(data, db, now, snap, home=None) -> None:
     """One escalation per level for each stalled seat, and one director alert for a quiet fleet."""
     if snap.fleet_paused:
         store.set_flag(db, "paused", True)
@@ -242,21 +328,27 @@ def supervise(data, db, now, snap) -> None:
         db.execute("UPDATE progress SET at=?", (now,))
         db.execute("DELETE FROM stall")
         store.set_flag(db, "quiet", None)
-    progress(data, db, now, snap)
+        store.set_flag(db, "progressed", now)
+    progress(data, db, now, snap, home)
     quiet = quiet_setting(data)
     interval = quiet["minutes"] * 60 if quiet else STALL_S
+    active = False
     for sid, seat in data["seats"].items():
         run = binding.active(seat)
-        if seat.get("status") != "active" or not run or sid in snap.paused or sid in snap.blocked:
-            db.execute("DELETE FROM stall WHERE seat=?", (sid,))
-            continue
-        if handoff_open(data, sid):
-            continue
-        runnable = db.execute(
-            "SELECT 1 FROM reason WHERE seat=? AND state IN ('pending','delivered') AND source NOT IN ('stall','quiet') LIMIT 1",
-            (sid,),
-        ).fetchone()
-        if not runnable or store.verified_waiter(db, sid, run["id"]):
+        work = None
+        if (
+            seat.get("status") == "active"
+            and run
+            and sid not in snap.paused
+            and sid not in snap.blocked
+            and not handoff_open(data, sid)
+        ):
+            work = runnable(data, db, sid, run, snap)
+        if work:
+            active = True
+        if not work or store.verified_waiter(db, sid, run["id"]):
+            # Excluded time never counts: the timer starts when the seat can work and no wait is recorded.
+            db.execute("UPDATE progress SET at=? WHERE seat=?", (now, sid))
             db.execute("DELETE FROM stall WHERE seat=?", (sid,))
             continue
         at = db.execute("SELECT at FROM progress WHERE seat=?", (sid,)).fetchone()[0]
@@ -285,14 +377,21 @@ def supervise(data, db, now, snap) -> None:
             "safety",
             supersede=False,
         )
-    if quiet:
+    if quiet and active:
+        if store.flag(db, "idle"):
+            # Work became runnable again. The quiet period starts now, not at the last progress.
+            store.set_flag(db, "idle", False)
+            store.set_flag(db, "progressed", now)
         quiet_alert(data, db, now, quiet)
     else:
+        # Nothing runnable: paused, blocked, waiting or done. A quiet fleet with no work is not a stall.
+        store.set_flag(db, "idle", True)
         store.set_flag(db, "quiet", None)
 
 
 def quiet_alert(data, db, now, quiet) -> None:
-    since = max([quiet.get("since", 0)] + [r[0] for r in db.execute("SELECT at FROM progress")])
+    """Back off from the last fleet progress. Own alerts, receipts and acks never count as progress."""
+    since = max(quiet.get("since", 0), store.flag(db, "progressed") or 0)
     state_ = store.flag(db, "quiet") or {}
     if state_.get("since") != since:
         state_ = dict(since=since, interval=quiet["minutes"] * 60, next=since + quiet["minutes"] * 60)
@@ -556,7 +655,8 @@ class Collector:
                     self.say("WATCH-GAP|local|inbox unreadable")
                 if not stop:
                     publish(data, db, now, snap, self.home, inbox_ok=inbox_ok)
-                    supervise(data, db, now, snap)
+                    supervise(data, db, now, snap, self.home)
+                    metrics.record(data, db, now, snap, eligible)
         if stop:
             raise stop
 

@@ -20,8 +20,13 @@ AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL='<skill>' .aos-pr-skill
 - To stop it, run `aos watch stop` as the same binding. Stop it before you stand down.
 
 `aos watch status` needs no seat and writes nothing. It shows the mode, generation, heartbeat age,
-source reads, the oldest outstanding reason, gaps and quiet settings. Exit 2 means degraded storage.
+source reads, the oldest reason of an enabled seat, gaps and quiet settings. Exit 2 means degraded storage.
 Then use the existing waits and tell the owner.
+
+`aos watch report [--hours <1-168>]` needs no seat and writes nothing. It gives shadow evidence by role.
+A `mode=shadow` line counts hypothetical wakes. It never shows a delivery. `cleared` and `clear_p50_s`
+show when the source cleared the work by any path. A `mode=enabled` line shows delivery, ack and missed
+wakes. The `UNKNOWN|` line names what the collector cannot see, such as the wake time of an existing wait.
 
 ## Enable a seat
 
@@ -58,7 +63,10 @@ Never acknowledge a child's token. Only the child can.
 Quiet alerts default to off. The operator or the supervising seat can change them:
 `aos watch quiet on --minutes <5-1440>`, `aos watch quiet off` or `aos watch quiet status`.
 Stall detection and delivery recovery continue with quiet alerts off.
+Only real task changes count as progress: a changed head, a verdict, a decision change, a done effect,
+a completed child or a lane acknowledgment. Receipts, acks and alerts never count.
+A seat that is paused, blocked, waiting on others or recorded as waiting does not stall.
 
 `aos watch switch` needs no seat. It prints `SWITCH|ok`, `SWITCH|paused`, `SWITCH|off`,
-`SWITCH|alert|<what>` once per outage, or `SWITCH|outage|<what>`. On an alert, follow your
+`SWITCH|alert|<what>` once per outage, or `SWITCH|outage|<what>`. Only enabled seats can make work overdue. On an alert, follow your
 existing switch recovery. Exit 2 is a failed check, never proof that no collector runs.

@@ -10,6 +10,7 @@
     disable --seat ID --execution ID --operator
     quiet on --minutes N | quiet off | quiet status    [--operator]
     switch                             the independent director switch: seatless
+    report [--hours H]                 seatless and read-only: shadow evidence by role (1-168 hours)
 
 Exit 0: done, a wake or a valid state. 6: the collector stopped on a signal. 1: STOP or refusal (`REFUSED|…`, `WATCH-BUSY|…`, `WAIT|fallback|…`).
 2: INSTRUMENT (`INSTRUMENT|…`, `WAIT|degraded|…`): restore the existing wait.
@@ -30,6 +31,7 @@ import aos_binding as binding
 import aos_env
 import aos_state as state
 import aos_watch_engine as engine
+import aos_watch_metrics as metrics
 import aos_watch_sources as sources
 import aos_watch_store as store
 from aos_state import Refused
@@ -165,8 +167,12 @@ def status(args, now=None) -> int:
             with store.database(data, write=False) as db:
                 live = store.generation_live(data, db, w["generation"])
                 health = [dict(r) for r in db.execute("SELECT * FROM health ORDER BY source")]
+                # Delivery age covers enabled seats only. Shadow reasons are hypothetical and wake no one.
+                enabled = sorted((w.get("subscriptions") or {}).keys())
                 oldest = db.execute(
-                    "SELECT source,code,created FROM reason WHERE state IN ('pending','delivered') ORDER BY created LIMIT 1"
+                    "SELECT source,code,created FROM reason WHERE state IN ('pending','delivered')"
+                    f" AND seat IN ({','.join('?' * len(enabled))}) ORDER BY created LIMIT 1",
+                    enabled,
                 ).fetchone()
                 metrics = [dict(r) for r in db.execute("SELECT * FROM metric ORDER BY source")]
                 counts = dict(db.execute("SELECT state, COUNT(*) FROM reason GROUP BY state").fetchall())
@@ -218,6 +224,40 @@ def degraded_delivery(data, db, now) -> int:
     return n
 
 
+def overdue_root(data, db, now) -> bool:
+    """Eligible work for an enabled root that no verified wait took within the grace, even with a fresh
+    heartbeat. A shadow reason is hypothetical: an unsubscribed seat still runs its existing waits."""
+    _, paused, holds = engine.pause_state(data)
+    for sid, sub in ((store.section(data) or {}).get("subscriptions") or {}).items():
+        seat = data["seats"].get(sid)
+        run = seat and binding.active(seat)
+        if not run or seat.get("parent") or run["id"] != sub["execution"]:
+            continue
+        if store.verified_waiter(db, sid, run["id"]):
+            continue
+        for r in db.execute(
+            "SELECT * FROM reason WHERE seat=? AND state IN ('pending','delivered') AND created <= ?",
+            (sid, now - store.GRACE_S),
+        ):
+            if engine.eligible(data, r, sid in paused, holds):
+                return True
+    return False
+
+
+def report(args, now=None) -> int:
+    """Seatless and read-only: shadow evidence by role for comparison with the existing waits."""
+    now = wall() if now is None else now
+    if not 1 <= args.hours <= 168:
+        raise Refused("report hours must be 1 to 168")
+    if not state.managed():
+        print("REPORT|samples=0|state=unmanaged")
+        return 0
+    with store.locked() as data, store.database(data, write=False) as db:
+        lines = metrics.report(db, now, args.hours * 3600)
+    print("\n".join(lines))
+    return 0
+
+
 def switch(args, now=None) -> int:
     """Seatless. Respect both pause sources. Alert once per outage. A failed check exits 2."""
     now = wall() if now is None else now
@@ -237,18 +277,8 @@ def switch(args, now=None) -> int:
             age = store.heartbeat_age(data, now)
             if age is None or age > store.STALE_S:
                 problems.append("heartbeat")
-            # Overdue root work even when the heartbeat is fresh.
-            for row in db.execute(
-                "SELECT DISTINCT seat FROM reason WHERE state IN ('pending','delivered') AND created <= ?",
-                (now - store.GRACE_S,),
-            ):
-                seat = data["seats"].get(row[0])
-                run = seat and binding.active(seat)
-                if row[0] == "operator" or (
-                    seat and not seat.get("parent") and run and not store.verified_waiter(db, row[0], run["id"])
-                ):
-                    problems.append("overdue-root")
-                    break
+            if overdue_root(data, db, now):
+                problems.append("overdue-root")
     marker = store.directory() / "switch.json"
     import json
 
@@ -353,7 +383,7 @@ def wait(args, clock=None, out=None) -> int:
 
 
 def ack(args, clock=None) -> int:
-    now = (clock or engine.Clock()).now()
+    now = clock.now() if clock else wall()
     with store.locked() as data, store.database(data) as db:
         seat, run = binding.resolve(data, write=True)
         result = engine.acknowledge(data, db, now, seat["id"], run["id"], args.token)
@@ -446,6 +476,8 @@ def parse(argv):
     s.add_argument("--max-steps", type=int, default=None, help=argparse.SUPPRESS)
     sub.add_parser("status", allow_abbrev=False)
     sub.add_parser("switch", allow_abbrev=False)
+    s = sub.add_parser("report", allow_abbrev=False)
+    s.add_argument("--hours", type=float, default=24.0)
     s = sub.add_parser("wait", allow_abbrev=False)
     s.add_argument("--via-parent", action="store_true")
     s.add_argument("--max-m", type=float, default=60.0)
@@ -474,6 +506,7 @@ COMMANDS = dict(
     stop=stop,
     status=status,
     switch=switch,
+    report=report,
     wait=wait,
     ack=ack,
     enable=enable,

@@ -712,6 +712,8 @@ def test_quiet_fleet_alerts_director_once_with_doubling(fleet):
     assert fleet.cli("d", "quiet", "on", "--minutes", "4")[0] == 1
     code, out = fleet.cli("d", "quiet", "on", "--minutes", "10")
     assert code == 0 and out.strip() == "QUIET|on|minutes=10"
+    # The owner has runnable work but a recorded wait, so it never stalls and the fleet is only quiet.
+    lock = store.try_lock(store.waiter_lock(fleet.run("o")))
     col.local_pass()
     fleet.clock.sleep(600)
     col.local_pass()
@@ -723,6 +725,7 @@ def test_quiet_fleet_alerts_director_once_with_doubling(fleet):
     fleet.clock.sleep(600)
     col.local_pass()
     assert len([r for r in fleet.reasons("d", states=store.OPEN + ("superseded",)) if r["source"] == "quiet"]) == 2
+    os.close(lock)
     assert fleet.cli(None, "quiet", "off", "--operator") == (0, "QUIET|off|minutes=-\n")
 
 
@@ -776,6 +779,7 @@ def test_switch_reports_a_failed_check_as_an_error(fleet):
 
 def test_switch_reports_overdue_root_work_with_fresh_heartbeat(fleet):
     col = fleet.boot()
+    fleet.enable("d")
     with fleet.edit() as d:
         d["landing"] = dict(queue=[], revision=1, lease=dict(phase="offered", root="d", generation="g1", pr=7))
     col.local_pass()
