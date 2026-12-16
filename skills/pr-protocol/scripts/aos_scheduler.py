@@ -177,8 +177,10 @@ def release(data, sid):
     if sid not in roots and sid not in assignments and data["seats"][sid]["skill"] != "pr-coordinator":
         return
     tree = descendants(data["seats"], sid)
-    if any(data["seats"][c].get("status") in ("active", "assigned") for c in tree - {sid}):
-        raise Refused("stop dependent receivers first")
+    for child in sorted(tree - {sid}):
+        row = data["seats"][child]
+        if row.get("status") in ("active", "assigned"):
+            raise Refused("stop dependent receivers first. " + binding.cleanup_hint(row))
     landing = data.get("landing", {})
     if any(row["owner"] in tree for row in landing.get("queue", [])) or (landing.get("lease") or {}).get("root") == sid:
         raise Refused("landing outstanding")

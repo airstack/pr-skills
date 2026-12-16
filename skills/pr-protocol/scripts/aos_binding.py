@@ -55,6 +55,17 @@ def active(seat):
     return runs[-1] if runs and not runs[-1].get("ended") else None
 
 
+def cleanup_hint(seat):
+    sid = seat["id"]
+    inspect = f"run aos_seats.py inventory --seat {sid}"
+    if seat.get("executions"):
+        return (
+            f"{inspect}. Only with supervisor proof or operator confirmation of shutdown, "
+            f"run aos_seats.py retire --seat {sid} --execution EXECUTION --receiver-disabled"
+        )
+    return f"{inspect}. Only after cancelling dispatch, run aos_seats.py abandon --seat {sid} --dispatch-disabled"
+
+
 def imported(seat):
     """The ended upgrade run of an assigned seat that never continued (#232); else None."""
     runs = seat["executions"]
@@ -449,7 +460,9 @@ def cli(argv):
                 aos_scheduler.release(d, a.seat)
             if a.cmd == "abandon":
                 seat = d["seats"].get(a.seat)
-                if not seat or seat["status"] != "assigned" or active(seat):
+                if seat and active(seat):
+                    raise Refused("expected an unbound assignment. " + cleanup_hint(seat))
+                if not seat or seat["status"] != "assigned":
                     raise Refused("expected an unbound assignment")
                 seat.update(status="completed", abandoned=state.now())
                 print("ABANDONED|" + seat["id"])
@@ -457,6 +470,9 @@ def cli(argv):
             if a.cmd == "end":
                 seat, e = resolve(d, write=True)
                 if a.seat != seat["id"]:
+                    child = d["seats"].get(a.seat)
+                    if child and child.get("parent") == seat["id"] and child.get("status") != "completed":
+                        raise Refused("wrong seat. Only the bound seat can end itself. " + cleanup_hint(child))
                     raise Refused("wrong seat")
                 seat["status"] = "completed"
             elif a.cmd == "retire" and (seat := d["seats"].get(a.seat)) and (e := imported(seat)):

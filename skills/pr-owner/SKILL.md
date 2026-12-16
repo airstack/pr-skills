@@ -42,7 +42,8 @@ For repeated tasks, use the runbook's TOOLS list.
 
 ## Stage 1: Read once → prescope → claim
 
-1. Read the PR thread once.
+1. Read the PR thread once. Check the body for each item that {{AOS_DOC_PR_MERGE}}, "Merge economy", requires.
+   Add a missing item now, before the first round.
 2. Class and tier it from the file list (`gh api --paginate .../pulls/<n>/files`; `--json files` caps at 100):
    {{AOS_DOC_PR_REVIEW}}, "Review classes" and "Review depth". Each brief names the class and the read.
    - The PR body's `Review depth:` line ([The PR plan](../pr-protocol/SKILL.md#the-pr-plan)) sets the rounds, the reads and
@@ -185,7 +186,12 @@ Keep the prior scope. Verify evidence at the new head.
 
 ## Release
 
-Release a held review claim with `action=review-release`. Stop your monitor and retire finished children. Remove each `rev-<pr>-*` tree your reviewers left: `git worktree remove <tree>` from
+Release a held review claim with `action=review-release`. Stop your monitor.
+For each finished child, run `aos_seats.py inventory --seat ID`. A verdict alone cannot prove shutdown.
+Follow [Retire receivers](../pr-protocol/references/inbox.md#retire-receivers) before ending your seat.
+Use `end` only for yourself and `abandon` only for unstarted assignments.
+
+Remove each `rev-<pr>-*` tree your reviewers left: `git worktree remove <tree>` from
 the primary checkout, never `--force`. A dirty tree or unpushed commits: keep it and name it in your report.
 
 Report ONE line to your dispatcher: PR, verdict, head, rounds used vs prescoped; plus one line per deviation,
