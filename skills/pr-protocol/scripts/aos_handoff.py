@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 import sys
+import time
 from pathlib import Path
 
 import aos_state as state
@@ -318,6 +319,60 @@ def settled(data, sid):
         raise Refused("reconcile pending effects first: " + ",".join(pending[:10]))
 
 
+# --- watch -----------------------------------------------------------------
+
+
+class Broken(Exception):
+    """A broken read of watch storage. Exit 2. The transaction rolls back and the freeze stays."""
+
+
+def fence_watch(data, r):
+    """Fence every execution this handoff fenced in the watch store: open tokens, waits and subscriptions.
+
+    Pending reasons stay for the successor. Idempotent, so a retry after a crash finishes the work.
+    Without a watch section there is nothing to fence and nothing is created. The caller holds the board
+    and fleet locks; the watch database commits before fleet state saves.
+    """
+    import aos_watch_store as store
+
+    if store.section(data) is None:
+        return
+    import aos_watch_engine as engine
+
+    try:
+        with store.database(data) as db:
+            now = time.time()
+            for entry in r.get("fenced", []):
+                sid, _, execution = entry.partition("=")
+                engine.fence_for_handoff(data, db, now, sid, execution)
+    except store.Degraded as exc:
+        raise Broken(f"watch store: {exc}: restore it before this step") from exc
+
+
+def watch_view(data, tree):
+    """Per seat: the watch subscription, open batches, registered waits and pending reasons. Counts only."""
+    import aos_watch_store as store
+
+    if store.section(data) is None:
+        return ["WATCH|off"]
+    import aos_watch_engine as engine
+
+    rows = []
+    try:
+        with store.database(data, write=False) as db:
+            for sid in sorted(tree):
+                found = engine.inventory(db, sid)
+                sub = store.subscription(data, sid)
+                if sub or found["batches"] or found["waits"] or found["pending"]:
+                    rows.append(
+                        f"WATCH|{sid}|subscribed={sub['execution'] if sub else '-'}|batches={len(found['batches'])}"
+                        f"|waits={len(found['waits'])}|pending={found['pending']}"
+                    )
+    except store.Degraded as exc:
+        raise Broken(f"watch store: {exc}: restore it before this step") from exc
+    return rows or ["WATCH|idle"]
+
+
 # --- transitions -----------------------------------------------------------
 
 
@@ -384,6 +439,7 @@ def disable(data, a):
             raise Refused("invalid model or effort")
     evidence = dict(execution=a.execution, proof=proof, survivors=survivors, lost=lost, model=a.model, effort=a.effort)
     if same(r, "disabled", evidence):
+        fence_watch(data, r)
         return r
     if r["phase"] in ("bound", "reconciled"):
         return replace(data, r, a, who, proof, evidence)
@@ -415,6 +471,7 @@ def disable(data, a):
     r["fenced"] = [*r["fenced"], f"{a.seat}={a.execution}", *(f"{s}={e}" for s, e in lost.items())]
     r.update(survivors=survivors, lost=sorted(lost), claim=secrets.token_hex(16), target=target)
     r["proofs"] = [*r.get("proofs", []), digest(proof)]
+    fence_watch(data, r)
     advance(r, "disabled", who, evidence)
     return r
 
@@ -450,6 +507,7 @@ def replace(data, r, a, who, proof, evidence):
     r["execution"] = r.pop("successor")
     r.pop("attestation", None)
     r.update(claim=secrets.token_hex(16), proofs=[*r.get("proofs", []), digest(proof)])
+    fence_watch(data, r)
     advance(r, "disabled", who, evidence)
     return r
 
@@ -587,13 +645,14 @@ def inventory(data, a):
     seats = data["seats"]
     route = routes(seats)
     view = obligations(data, a.seat)
+    tree = subtree(seats, a.seat)
+    watch = watch_view(data, tree)
     print(line(r))
     for sid, status_, execution in view["children"]:
         kind = (
             "survivor" if r.get("survivors", {}).get(sid) == execution else "lost" if sid in r.get("lost", []) else "-"
         )
         print(f"CHILD|{sid}|{seats[sid]['skill']}|{status_}|execution={execution or '-'}|route={route[sid]}|{kind}")
-    tree = subtree(seats, a.seat)
     for key in view["effects"]:
         e = data["effects"][key]
         by = "successor" if e["seat"] in tree else "issuer"
@@ -614,6 +673,8 @@ def inventory(data, a):
         rows = [row for row in view["inbox"] if row[0] == sid]
         open_ = [str(row[1]) for row in rows if row[4] == "open"]
         print(f"INBOX|{sid}|open={','.join(open_[:20]) or '-'}|acknowledged={len(rows) - len(open_)}")
+    for row in watch:
+        print(row)
     print("UNVERIFIED|waits,schedules,monitors,tasks: prove these with harness evidence")
 
 
@@ -698,6 +759,6 @@ if __name__ == "__main__":
     except Refused as exc:
         print(f"REFUSED|{exc}")
         sys.exit(1)
-    except (ValueError, KeyError, TypeError, OSError, TimeoutError) as exc:
+    except (Broken, ValueError, KeyError, TypeError, OSError, TimeoutError) as exc:
         print(f"INSTRUMENT|{exc}")
         sys.exit(2)

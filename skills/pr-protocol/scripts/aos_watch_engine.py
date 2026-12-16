@@ -48,14 +48,15 @@ def board_home() -> Path:
 
 
 def handoff_open(data, sid) -> bool:
-    """True while a single-seat handoff holds this seat or an ancestor. The handoff feature owns the record:
-    `data["handoffs"][seat]["phase"]`, with phases frozen, disabled, bound, reconciled and complete."""
+    """True while an open single-seat handoff holds this seat or an ancestor. The handoff feature owns the
+    record and its open phases. Complete and aborted handoffs hold nothing."""
+    import aos_handoff
+
     seats = data["seats"]
     seen = set()
     while sid and sid not in seen:
         seen.add(sid)
-        phase = (data.get(HANDOFFS, {}).get(sid) or {}).get("phase")
-        if phase and phase != "complete":
+        if (data.get(HANDOFFS, {}).get(sid) or {}).get("phase") in aos_handoff.OPEN:
             return True
         sid = (seats.get(sid) or {}).get("parent")
     return False

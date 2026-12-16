@@ -31,6 +31,10 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   successor with fresh proof. This fences it, drops its claim and attestation and prints a new claim.
   Ordinary `aos seats continue`, `retire`, `end`, `abandon`, `aos scheduler recover` and release refuse
   with `handoff|SEAT|PHASE` while a handoff is open.
+- `aos handoff disable` fences the watch tokens, waits and subscriptions of the old execution, each lost
+  child and a failed successor (#167, #105). Pending watch reasons stay for the successor. `inventory`
+  prints `WATCH|SEAT|subscribed=…|batches=N|waits=N|pending=N` or `WATCH|off`. An unreadable watch store
+  makes `disable` and `inventory` exit 2 with no change. An aborted handoff releases watch delivery.
 - Multi-PR landing claims include ordered `BATCH|pr|head` lines after the single launch instruction (#279).
 - Extend `aos scheduler next` to the active merger grant. Recheck PR and policy evidence before
   suggesting a review, return or preflight. The result grants no write authority (#177).

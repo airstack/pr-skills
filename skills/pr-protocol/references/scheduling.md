@@ -123,7 +123,8 @@ It cannot send orders or lift controls until step 7 succeeds.
 2. Run `aos handoff inventory --seat ID`. Reconcile external writes against the forge.
    Leave an uncertain effect pending. A live merger must stop or be confirmed through `aos board landing`.
    The inventory also lists pending writes by other seats on the frozen PRs, marked `reconcile=issuer`.
-   Only their issuer reconciles them.
+   Only their issuer reconciles them. `WATCH|SEAT|…` lines count each seat's watch subscription,
+   open batches, registered waits and pending reasons. `WATCH|off` means the fleet has no watch.
 3. Verify the model, effort and route before shutdown. The supervisor runs `aos models pick ROLE`
    with the role key and `aos scheduler placement SKILL` with the assigned skill name.
    Supply only verified capability flags. An operator without a seat checks the [model policy](models.md)
@@ -134,6 +135,9 @@ It cannot send orders or lift controls until step 7 succeeds.
    with `--survivor CHILD=EXEC` for each verified live child and `--lost CHILD=EXEC` for each lost one.
    Add `--model` and `--effort` from the pick when they change. Omitted values keep the current ones.
    Do not resume a dead delegated task. Keep the printed `CLAIM|` private.
+   Disable also fences the watch tokens, waits and subscriptions of the old execution and each lost child.
+   Their pending reasons stay. The successor starts on the existing wait. After `complete` the operator
+   can enable it with `aos watch enable`.
 5. Start the successor on the picked route with the claim in its brief. The successor runs
    `aos handoff bind --seat ID --execution EXEC --claim CLAIM --routing-verified`, then reloads
    with `--seat ID`. Bind takes the authorized model and effort and refuses other values.
@@ -154,6 +158,7 @@ claim and attestation and prints a new `CLAIM|`. Start a new successor from step
 `aos handoff abort --seat ID --execution EXEC` unfreezes only before `disable`. Never reactivate a fenced execution.
 After a crash run `aos handoff status --seat ID` and retry the printed step with the same evidence.
 On exit 1 read the refusal and keep the freeze. On exit 2 stop and report the broken instrument.
+An unreadable watch store gives exit 2 and changes nothing. Restore the store, then retry the step.
 
 ## Review classification
 
