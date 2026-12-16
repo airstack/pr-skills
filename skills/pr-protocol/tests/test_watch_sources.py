@@ -149,8 +149,22 @@ def offer(fleet, until, root="d", queue=None):
         d["landing"] = dict(
             queue=queue or [dict(owner="o", root=root, pr=7, head=H, lane="web", issues=[9], after=[])],
             revision=1, skipped=[],
-            lease=dict(phase="offered", root=root, generation="g1", pr=7, head=H, receiver="r", until=until),
+            lease=dict(phase="offered", root=root, generation="g1", pr=7, head=H, receiver=fleet.run(root), until=until),
         )
+
+
+def test_stale_receiver_replaces_an_acknowledged_offer_with_one_selection_hint(fleet):
+    col = fleet.boot()
+    offer(fleet, int(fleet.clock.now()) + 60)
+    col.local_pass()
+    ack_all("d")
+    with fleet.edit() as d:
+        d["landing"]["lease"]["receiver"] = "prior-execution"
+    col.local_pass()
+    assert codes(fleet, "d", "landing") == [("landing", "offer-stale")]
+    ack_all("d")
+    col.local_pass()
+    assert not codes(fleet, "d", "landing")
 
 
 def test_an_expired_offer_alerts_its_root_once(fleet):

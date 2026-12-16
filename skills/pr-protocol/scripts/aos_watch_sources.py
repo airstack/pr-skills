@@ -366,20 +366,24 @@ def review_outcome(data, key, plan, prs=None):
 def offer_target(data, lease, now):
     """(seat, revision, code) for an offered lease. A live offer goes to its root. An expired offer goes once
     to the root that can advance the queue: the next eligible other root, else the offered root."""
-    seats = data["seats"]
+    from board_landing import receiver
+
     landing = data.get("landing", {})
     generation = str(lease.get("generation"))
     root = lease.get("root")
+    current = receiver(data, root)
     until = lease.get("until")
-    if type(until) not in (int, float) or now < until:
-        return (root, generation, "offer") if root in seats and live(seats[root]) else (None, None, None)
+    stale = not current or lease.get("receiver", current) != current
+    if not stale and (type(until) not in (int, float) or now < until):
+        return root, generation, "offer"
+    reason = "stale" if stale else "expired"
     skipped = set(landing.get("skipped", ()))
     for row in landing.get("queue", ()):
         other = row.get("root")
-        if other != root and other in seats and live(seats[other]) and other not in skipped and not row.get("after"):
-            return other, f"{generation}:expired", "offer-expired"
-    if root in seats and live(seats[root]):
-        return root, f"{generation}:expired", "offer-expired"
+        if other != root and receiver(data, other) and other not in skipped and not row.get("after"):
+            return other, f"{generation}:{reason}", f"offer-{reason}"
+    if current:
+        return root, f"{generation}:{reason}", f"offer-{reason}"
     return None, None, None
 
 

@@ -38,7 +38,8 @@ Only the primary operator enables or disables a seat. Run it in the primary chec
 ```
 
 Use `--pilot` for one receiver at a time. Use `--parity` only after the owner accepts offline parity.
-Enable refuses without an active parent, or when the seat or its parent has no unique delivery route.
+Only the director can receive managed delivery without a parent. Other seats need an active parent.
+Each receiver needs a unique delivery route.
 A standalone root without an independent wake keeps the manual path. A new execution starts on the existing wait.
 The same enable again prints `|unchanged` and keeps the open token.
 `PARENT|<parent>|arm=…` means the parent is not enabled. Tell that parent to arm a forward-only wait.
@@ -49,6 +50,7 @@ The same enable again prints `|unchanged` and keeps the open token.
 2. Exit 1 or 2: use your existing wait for this wake. Do not loop on the watch.
 3. `WATCH-WAKE|token=<token>`: read each `REASON|` line. It holds IDs and codes only.
    Urgent reasons come first. Check the effect journal and the source before you act. A wake can repeat.
+   For `offer-stale` or `offer-expired`, run `aos board landing select`. Only a current offer permits a claim.
 4. After you reconcile every reason, run `aos watch ack <token>`.
    An ack never acknowledges an inbox message, closes a decision or consumes an offer.
 5. `REFUSED|replaced token` means the batch changed: a pause, a hold, a newer revision or urgent work. Wait again.
