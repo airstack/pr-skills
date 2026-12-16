@@ -21,6 +21,7 @@ SCRIPTS = Path(".agents/skills/pr-protocol/scripts")
 UPDATER = "aos-skills-update.py"
 LOCK = Path(".aos-pr-skills/config/pr-skills.lock")
 REPO = "example/fixture"
+QUEUED, QUEUED_HEAD = 9, "c" * 40
 
 # Crash inside the target merge operation, after one real write and before its lock update.
 INTERRUPT = """
@@ -35,18 +36,39 @@ module["main"].__globals__["put"] = interrupted
 sys.exit(module["main"](["merge",sys.argv[2]]))
 """
 
-FORGE = """#!/usr/bin/env python3
-import json,os,sys
+FORGE = r"""#!/usr/bin/env python3
+import json,os,re,sys
 from pathlib import Path
 args=sys.argv[1:3]
-if args==["issue","list"]: print('[{"number":99,"createdAt":"2026-01-01"}]')
+def pull(n):
+    return dict(number=n,state="OPEN",headRefOid="c"*40 if n==9 else "a"*40,mergeable="MERGEABLE",reviewDecision=None,
+                commits=dict(nodes=[]),reviewThreads=dict(pageInfo=dict(hasNextPage=False,endCursor=None),nodes=[]),
+                comments=dict(totalCount=0,nodes=[]),reviews=dict(totalCount=0,nodes=[]),labels=dict(totalCount=0,nodes=[]))
+if args==["api","--include"]:
+    path=sys.argv[3]
+    if path=="graphql":
+        query=next(a[6:] for a in sys.argv if a.startswith("query="))
+        body=dict(data=dict(repository={"p"+n:pull(int(n)) for n in re.findall(r"p(\d+): pullRequest",query)}))
+    elif re.fullmatch(r"repos/example/fixture/(issues|pulls)/\d+/(comments|reviews)\?.*",path): body=[]
+    elif path.startswith("repos/example/fixture/issues?"):
+        board=json.loads(Path(os.environ["BOARD"]).read_text())
+        body=[dict(number=99,created_at="2026-01-01T00:00:00Z",body=board["body"])]
+    else: sys.exit("Unexpected forge read")
+    print("HTTP/2.0 200 OK\nContent-Type: application/json\n\n"+json.dumps(body))
+elif args==["issue","list"]: print('[{"number":99,"createdAt":"2026-01-01"}]')
 elif args==["issue","view"]: print(Path(os.environ["BOARD"]).read_text())
-elif args==["pr","view"]: print('{"number":7,"state":"OPEN"}')
+elif args==["pr","view"]:
+    n=int(sys.argv[3])
+    pr=dict(pull(n),baseRefOid="d"*40,changedFiles=1,body="Review depth: reports",labels=[])
+    print(pr["headRefOid"] if "--jq" in sys.argv else json.dumps(pr))
+elif args==["api","repos/example/fixture/pulls/9/files?per_page=100"]:
+    print(json.dumps([[dict(filename="docs/guide.md",changes=3)]]))
 elif args==["repo","view"]: print("example/fixture")
 elif args==["api","graphql"]:
     pr=dict(number=7,title="pending",isDraft=False,labels=dict(nodes=[]),body="Closes #42",
             createdAt="2026-01-01",headRefOid="a"*40,headRefName="fix",baseRefName="main")
-    rows=dict(nodes=[pr],pageInfo=dict(hasNextPage=False,endCursor=None))
+    docs=dict(pr,number=9,title="queued",body="Review depth: reports",headRefOid="c"*40,headRefName="docs")
+    rows=dict(nodes=[pr,docs],pageInfo=dict(hasNextPage=False,endCursor=None))
     print(json.dumps(dict(data=dict(repository=dict(pullRequests=rows)))))
 else: sys.exit("Unexpected forge operation")
 """
@@ -65,6 +87,7 @@ class Rehearsal:
         self.state = self.primary / ".aos-pr-skills/state"
         self.upstream = root / "upstream"
         self.board = root / "board.json"
+        self.held = 7
         home = root / "home"
         home.mkdir()
         self.env = dict(
@@ -134,6 +157,9 @@ class Rehearsal:
         cfg.mkdir(parents=True)
         shutil.copy(skills / "pr-protocol/tests/fixture.pr-skills.env", cfg / "pr-skills.env")
         shutil.copytree(skills / "pr-protocol/references/templates", cfg.parent / "policy")
+        # A local docs-only exemption lets a reports-only docs PR pass review with no reader.
+        with (cfg.parent / "policy/docs-only-prs.md").open("a") as exemption:
+            exemption.write("\nFixture: a reports-only documentation PR needs no reader.\n")
         self.run(self.primary, sys.executable, skills / "pr-protocol/scripts" / UPDATER, "run", OLD)
         self.git(self.primary, "add", ".")
         self.git(self.primary, "commit", "-qm", "Install release")
@@ -257,10 +283,8 @@ class Rehearsal:
                 "wrong identity",
             )
             rows = set(db.execute("select id,scope,target,slot from live where op='control'"))
-            require(
-                rows == {(int(self.pause), "fleet", "*", "pause"), (int(self.hold), "pr", "7", "hold.merge")},
-                "control drift",
-            )
+            hold = (int(self.hold), "pr", str(self.held), "hold.merge")
+            require(rows == {(int(self.pause), "fleet", "*", "pause"), hold}, "control drift")
 
     def exercise(self):
         self.setup()
@@ -342,7 +366,180 @@ class Rehearsal:
         require("old GO" not in self.cli("aos-message.py", "inbox", "--all", actor=new), "old owner order leaked")
         print("PASS simulated resume, fresh PR owner, held PR still blocked, unrelated PR clear", flush=True)
 
+    def carry(self):
+        """A second fleet: a v0.8.3 queued landing crosses the upgrade on the same seats.
+
+        v0.8.3 refuses to retire a tree with a queued row, so its seats stay bound and paused.
+        After the upgrade an operator handoff replaces the director execution on the same seat.
+        """
+        self.setup()
+        root = self.director("carry-director")
+        lane = self.assign(root, "pr-coordinator", "carry-lane", "--lane", "web", "--board", "99")
+        coordinator = self.bind("carry-lane", "pr-coordinator", "--seat", lane, cwd=self.trees[1])
+        seat = self.assign(coordinator, "pr-owner", "carry-owner", "--pr", str(QUEUED), "--terminal", "land")
+        owner = self.bind("carry-owner", "pr-owner", "--seat", seat, cwd=self.trees[2])
+        head = ("--pr", str(QUEUED), "--head", QUEUED_HEAD)
+        self.cli("aos_review.py", "classify", *head, "--class", "reports", "--reads", "0", "--cold", "0", actor=root)
+        self.cli("aos_review.py", "plan", *head, actor=owner, cwd=self.trees[2])
+        queued = self.cli("board.py", "landing", "enqueue", *head, actor=owner, cwd=self.trees[2])
+        require(f"WAKE|{root['AOS_AGENT']}|" in queued, "missing offer to the queue root")
+        self.held = QUEUED
+        self.hold = self.first(self.cli("aos-fleet.py", "hold", *head[:2], "--action", "merge", "hold", actor=root))
+        self.pause = self.first(self.cli("aos-fleet.py", "pause", "--fleet", "cutover", actor=root))
+        self.marker = self.state / "fleet/director.md"
+        self.marker.parent.mkdir(exist_ok=True)
+        self.marker.write_text("## State\npaused: yes\n")
+        for actor in (owner, coordinator, root):
+            out = self.cli(
+                "aos_seats.py",
+                "retire",
+                "--seat",
+                actor["AOS_AGENT"],
+                "--execution",
+                actor["AOS_EXECUTION"],
+                "--receiver-disabled",
+                rc=1,
+            )
+            reason = "landing outstanding" if actor is owner else "stop dependent receivers first"
+            require(reason in out, "queued tree retired")
+        self.stopped = self.data()
+        before = self.cli("board.py", "landing", "show")
+        self.queue_rows = self.stopped["landing"]["queue"]
+        lease = self.stopped["landing"]["lease"]
+        require(
+            [r["pr"] for r in self.queue_rows] == [QUEUED]
+            and lease["phase"] == "offered"
+            and lease["root"] == root["AOS_AGENT"]
+            and not lease.get("merger")
+            and not self.mergers(),
+            "expected one queued, unclaimed landing",
+        )
+        print("PASS second fleet: v0.8.3 PR 9 queued and offered, unclaimed, held, paused, tree kept bound", flush=True)
+
+        self.git(self.upstream, "checkout", "-q", "--detach", NEW)
+        layout = json.loads((self.upstream / "pr-skills.json").read_text())
+        installer = self.upstream / layout["skills"] / "pr-protocol/scripts" / UPDATER
+        for tree in self.trees:
+            self.run(tree, sys.executable, installer, "run", NEW)
+        self.check(NEW)
+        # Rollback stays possible before the first v0.9 binding or fleet write.
+        self.rollback()
+        for tree in self.trees:
+            self.run(tree, sys.executable, installer, "run", NEW)
+        self.check(NEW)
+        for tree in self.trees:
+            aos = (tree, ".aos-pr-skills/aos")
+            require(self.run(*aos, "fleet", "paused") == "PAUSED|yes", "launcher missed pause")
+            watch = self.run(*aos, "watch", "status")
+            require(watch == "WATCH|mode=off|generation=0|heartbeat_s=none|state=none", "unexpected watch state")
+            require(self.run(*aos, "handoff", "status") == "HANDOFF|none", "unexpected handoff")
+            require(self.cli("board.py", "landing", "show", cwd=tree) == before, "queue changed during install")
+        require(self.data() == self.stopped, "install changed authority")
+        self.controls()
+        print("PASS upgrade and rollback kept queue, offer, seats, pause and hold; watch off, no handoff", flush=True)
+
+        d, old = root["AOS_AGENT"], root["AOS_EXECUTION"]
+        operator = ("--seat", d, "--operator")
+        self.cli("aos_handoff.py", "begin", *operator, "--execution", old, "--reason", "update")
+        frozen = self.cli("board.py", "landing", "select", actor=root, rc=1)
+        require("handoff|" in frozen, "frozen root still selects")
+        inventory = self.cli("aos_handoff.py", "inventory", *operator)
+        for line in (
+            f"QUEUED|{QUEUED}|{QUEUED_HEAD}|{owner['AOS_AGENT']}",
+            "LEASE|offered|",
+            f"ASSIGNMENT|{owner['AOS_AGENT']}|prs={QUEUED}|",
+            f"REVIEW|{QUEUED}",
+            f"CHILD|{lane}|pr-coordinator|active|",
+            f"CHILD|{owner['AOS_AGENT']}|pr-owner|active|",
+        ):
+            require(line in inventory, "handoff inventory missed " + line)
+        lost = [f"--lost={a['AOS_AGENT']}={a['AOS_EXECUTION']}" for a in (coordinator, owner)]
+        disabled = self.cli(
+            "aos_handoff.py",
+            "disable",
+            *operator,
+            "--execution",
+            old,
+            "--receiver-disabled",
+            "--evidence",
+            "fixture: every v0.8.3 receiver stopped for the upgrade",
+            *lost,
+        )
+        claim = re.search(r"^CLAIM\|(\w+)$", disabled, re.M)[1]
+        route = dict(CLAUDE_CODE_SESSION_ID="carry-successor", T3CODE_THREAD_ID="fixture-carry-successor")
+        bound = self.cli(
+            "aos_handoff.py",
+            "bind",
+            "--seat",
+            d,
+            "--execution",
+            old,
+            "--claim",
+            claim,
+            "--routing-verified",
+            actor=route,
+        )
+        new = re.search(r"^BINDING\|seat=[^|]+\|execution=([^|]+)\|", bound, re.M)[1]
+        successor = dict(**route, AOS_AGENT=d, AOS_EXECUTION=new, AOS_SKILL="pr-director")
+        self.cli("aos_handoff.py", "attest", "--seat", d, "--reconciled", actor=successor)
+        self.cli("aos_handoff.py", "complete", *operator, "--successor", new)
+        for actor in (root, coordinator, owner):
+            self.cli("aos_seats.py", "whoami", actor=actor, rc=1)
+        coordinator = self.bind("carry-lane-new", "pr-coordinator", "--seat", lane, cwd=self.trees[1])
+        owner = self.bind("carry-owner-new", "pr-owner", "--seat", owner["AOS_AGENT"], cwd=self.trees[2])
+        data = self.data()
+        require(data["handoffs"][d]["phase"] == "complete", "handoff incomplete")
+        for key in ("roots", "assignments", "reviews", "classifications"):
+            require(data[key] == self.stopped[key], f"{key} changed across the upgrade")
+        require(
+            {s: v["status"] for s, v in data["seats"].items()} == {s: "active" for s in self.stopped["seats"]},
+            "seats changed",
+        )
+        require(data["landing"]["queue"] == self.queue_rows and not data["landing"].get("lease"), "queue drifted")
+        require(not self.mergers(), "merger launched")
+        verdict = self.cli("aos_review.py", "verdict", *head, actor=owner, cwd=self.trees[2])
+        require(verdict == "VERDICT|LGTM", "v0.8.3 review plan no longer current")
+        self.controls()
+        for tree in self.trees:
+            require(self.cli("aos-fleet.py", "paused", cwd=tree) == "PAUSED|yes", "lost pause")
+            self.cli("aos_seats.py", "whoami", actor=successor, cwd=tree)
+        print("PASS operator handoff kept the director seat, queued row, plan, pause and hold; no merger", flush=True)
+
+        armed = self.cli("aos_watch.py", "start", "--shadow", "--max-steps", "2", actor=successor)
+        require("WATCH-ARMED|generation=1|mode=shadow" in armed, "shadow collector did not arm")
+        watch = self.cli("aos_watch.py", "status")
+        require(watch.startswith("WATCH|mode=shadow|generation=1|") and "SUBSCRIBED|0" in watch, "unexpected shadow")
+        sources = [line for line in watch.splitlines() if line.startswith(("SOURCE|", "CALLS|"))]
+        require(
+            "SOURCE|pr|" in watch
+            and re.search(r"^CALLS\|pr\|calls=[1-9]", watch, re.M)
+            and all(line.endswith(("|failures=0", "|errors=0")) for line in sources),
+            "shadow forge read failed",
+        )
+        stopped = self.cli("aos_watch.py", "stop", actor=successor)
+        require(stopped.startswith("WATCH-STOPPED|generation=1|"), "shadow collector did not stop")
+        self.cli("aos_watch.py", "start", "--shadow", "--max-steps", "1", actor=owner, rc=1)
+        after = self.data()
+        for key in ("roots", "assignments", "reviews", "seats", "handoffs"):
+            require(after[key] == data[key], f"shadow watch changed {key}")
+        require(after["landing"] == data["landing"] and not self.mergers(), "shadow watch changed the landing")
+        self.controls()
+        self.marker.write_text("## State\npaused: no\n")
+        self.cli("aos-fleet.py", "resume", "--fleet", "--id", self.pause, "--owner-confirmed", actor=successor)
+        result = self.cli("aos-fleet.py", "check", "--action", "merge", *head[:2], actor=owner, rc=1, cwd=self.trees[2])
+        require("hold.merge" in result, "missing retained hold on the queued PR")
+        require(self.data()["landing"]["queue"] == self.queue_rows and not self.mergers(), "queue drifted on resume")
+        print("PASS shadow watch with fake forge changed nothing; after resume the queued PR stays held", flush=True)
+
+    def mergers(self):
+        return [s for s in self.data()["seats"].values() if s["skill"] == "pr-merger"]
+
+    @staticmethod
+    def first(output):
+        return output.splitlines()[0].split("|")[1]
+
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="fleet-rehearsal-") as temp:
-        Rehearsal(Path(temp)).exercise()
+    for scenario in (Rehearsal.exercise, Rehearsal.carry):
+        with tempfile.TemporaryDirectory(prefix="fleet-rehearsal-") as temp:
+            scenario(Rehearsal(Path(temp)))

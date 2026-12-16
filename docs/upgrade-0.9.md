@@ -3,20 +3,34 @@
 ## Prepare the release
 
 In the upstream checkout with the v0.8.3 tag, run `python3 scripts/rehearse-fleet.py`.
-Record the baseline and candidate SHAs and all eight PASS lines. Repeat on the final
-committed candidate. The script creates a temporary upstream and a consumer with two
-linked worktrees. Its v0.9.0 tag exists only in the fixture. It uses a fake forge.
+Record the baseline and candidate SHAs and all thirteen PASS lines. Repeat on the final
+committed candidate. The script builds two disposable fleets. Each has a temporary
+upstream and a consumer with two linked worktrees. Its v0.9.0 tag exists only in the
+fixture. It uses a fake forge. It makes no network calls and starts no real runtime.
 
-The rehearsal checks the installer, a conflicting edit, an interrupted update, a full
-rollback before binding, launcher repair, old execution refusal, fresh bindings and
-retained controls. It starts with no merger lease. Verify actual shutdown, backups,
-pending work, external effects and runtime delivery separately.
+The first fleet starts with no merger lease. It checks the installer, a conflicting edit,
+an interrupted update, a full rollback before binding, launcher repair, old execution
+refusal, fresh bindings and retained controls.
+
+The second fleet queues a reviewed PR with the v0.8.3 tools. The root gets an offer and
+never claims it. No merger starts. The tree stays bound and paused across the upgrade.
+The rehearsal checks that the install and a rollback leave the queue, offer, seats,
+pause and hold unchanged. It also checks that watch is off and no handoff is open.
+An operator handoff then gives the director a new execution on the same seat. The
+rehearsal rebinds the children and checks that the queue row, review plan, roots,
+assignments, pause and hold stay the same. It runs the shadow collector for two steps
+against the fake forge. It checks that the collector changes no authority, queue or
+control. After an operator resume, the hold still blocks the queued PR.
+
+Verify actual shutdown, backups, external effects and runtime delivery separately.
 
 ## Before the switch
 
 1. Stop new assignments. Drain work that needs to land. Record pending PR heads,
    reviews, board position, outstanding actions, controls and who must resume them.
    Confirm merger shutdown and inspect the queue. Stop if a claim or write is uncertain.
+   v0.8.3 refuses to retire a queued owner and every seat above it. To keep a queued
+   row, keep that tree bound and paused. Stop its processes and record each execution.
 2. Pause the fleet and record the pause ID and all independent holds. Stop watches,
    scheduled wakes and writers across every checkout. Confirm receivers are disabled
    before retiring them. Cancel unstarted assignments only after disabling dispatch.
@@ -41,7 +55,16 @@ AOS_SKILLS_LOCAL_EDITS=no .aos-pr-skills/aos skills update check
 Require the expected tag, `strict=yes` and `PAUSED|yes`. Compare the board, queue,
 authority and hold IDs with the handoff. Use a seatless, read-only session for this inspection.
 Reconcile pending effects before authorizing any retry. Start fresh receivers only after
-the checks pass. With operator approval, check [both pause sources](../skills/pr-director/references/seats.md#resume-lanes)
+the checks pass.
+
+For a tree kept with a queued row, run `aos handoff begin` with `--reason update` and
+`--operator` on its root. Read `aos handoff inventory`. Compare its queue, lease,
+assignments and reviews with the recorded pending work. Disable the root with each stopped
+child as `--lost`. Bind the successor with the claim, attest and complete. Then bind
+each child again on its seat. The bind withdraws an unclaimed offer. The queue row stays.
+After the resume, the root selects again. This handoff is a v0.9 write.
+
+With operator approval, check [both pause sources](../skills/pr-director/references/seats.md#resume-lanes)
 and resume only the agreed pause. Verify that
 unrelated holds still apply. Retain existing delivery while evaluating shadow results.
 
