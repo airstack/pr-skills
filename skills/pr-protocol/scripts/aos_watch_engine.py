@@ -649,10 +649,10 @@ class Collector:
             inbox_ok = True
             try:
                 with mail.database(data) as inbox:
-                    snap = sources.local(data, inbox)
+                    snap = sources.local(data, inbox, now)
             except ValueError:
                 inbox_ok = False
-                snap = sources.local(data, None)
+                snap = sources.local(data, None, now)
             with store.database(data) as db:
                 stop = self._check(data, db)
                 if stop:

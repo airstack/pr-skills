@@ -320,3 +320,21 @@ def test_shadow_ci_wait_excludes_only_the_waiting_pr(fleet):
     fleet.clock.sleep(engine.STALL_S)
     col.local_pass()
     assert open_alerts(fleet, "stall", "c")
+
+
+def test_decision_deadline_returns_work_to_requester_once(fleet):
+    col = fleet.boot()
+    with fleet.edit() as d:
+        d["decisions"] = {"q1": dict(owner="o", requester="o", recipient="ru", status="pending",
+                                      deadline=fleet.clock.now()+10)}
+    col.local_pass()
+    assert [r["code"] for r in open_alerts(fleet, "decision", "ru")] == ["pending"]
+    fleet.clock.sleep(10)
+    col.local_pass()
+    assert not open_alerts(fleet, "decision", "ru")
+    notice, = open_alerts(fleet, "decision", "o")
+    assert notice["code"] == "expired"
+    fleet.clock.sleep(5)
+    col.local_pass()
+    assert [r["id"] for r in open_alerts(fleet, "decision", "o")] == [notice["id"]]
+    assert aos_state.read()["decisions"]["q1"]["status"] == "pending"

@@ -157,7 +157,7 @@ class Snapshot:
         self.progress.setdefault(seat, []).append(value)
 
 
-def local(data, inbox_db) -> Snapshot:
+def local(data, inbox_db, now=None) -> Snapshot:
     """Read control, inbox, classification, decision, effect and landing state. No network."""
     import aos_mail_store as mail
 
@@ -227,7 +227,11 @@ def local(data, inbox_db) -> Snapshot:
     # Decisions: the current transition to the waiting participant.
     for did, row in data.get("decisions", {}).items():
         status = row.get("status")
+        # Expiry changes who can act. Only the decision command can update the ledger.
+        if status == "pending" and now is not None and row.get("deadline") is not None and now >= row["deadline"]:
+            status = "expired"
         target = {
+            "expired": row.get("requester"),
             "pending": row.get("recipient"),
             "answered": row.get("requester"),
             "abstained": row.get("requester"),
@@ -235,7 +239,7 @@ def local(data, inbox_db) -> Snapshot:
         }.get(status)
         for sid in (row.get("requester"), row.get("owner")):
             if sid in seats:
-                snap.fact(sid, "decision", did, status)
+                snap.fact(sid, "decision", did, row.get("status"))
         if status == "pending" and row.get("requester") in seats:
             snap.blocked.add(row["requester"])
         if target in seats and live(seats[target]):
