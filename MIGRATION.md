@@ -8,6 +8,8 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
 - auto: update the installed skills. Existing seats need no conversion.
 - manual: update between review rounds. An open PR whose `Review depth:` line has capitals or extra
   spaces needs one new classification and plan at its current head (#284).
+- manual: a repo with `node_modules` should set `AOS_PRIMARY_LINK_CHECK` in pr-skills.env, so the sweep reports
+  primary links into a worktree (#291).
 
 ## v0.8.3
 - auto: update the installed skills. Existing classifications and review plans need no conversion.

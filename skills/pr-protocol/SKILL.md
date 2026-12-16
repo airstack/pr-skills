@@ -68,7 +68,7 @@ list | head -1`). Every seat reads the skills, the scripts and `<state>/` there.
    `node_modules` or other dependency directory to the primary's. An install through it rewrites the primary's packages.
 3. `scripts/primary-dirty.sh` names each uncommitted file there, or a branch other than `main`. `pr-sweep.sh` prints
    its `PRIMARY|DIRTY|` line before the PR lines. `matches=origin/main` means the files are already on main. With
-   `AOS_PRIMARY_LINK_CHECK` set, `PRIMARY|NODE_MODULES|` reports primary `node_modules` links into a worktree. Its `fix=` repairs them.
+   `AOS_PRIMARY_LINK_CHECK` set, `PRIMARY|NODE_MODULES|` reports primary `node_modules` links into a worktree. Its `fix=` names the repair.
 4. Report either line once to the director or owner. Never clean up another seat’s work.
 5. With T3's auto-pull on (`defaultAutoPull`), T3 runs `git pull --ff-only` there when the tree is clean, on the
    default branch and behind its upstream: after each merge. A pull can fail after it writes the files and before it
