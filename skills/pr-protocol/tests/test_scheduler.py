@@ -140,6 +140,18 @@ def test_placement(data,harness):
     with pytest.raises(state.Refused):sched.placement("pr-director","pr-owner",False,harness,True,True,True)
 
 
+def test_delegated_merger_protects_the_root():
+    supervisor=(S.parent/"references/scheduling.md").read_text().split("## Landing supervisor")[1]
+    merger=(S.parents[1]/"pr-merger/SKILL.md").read_text()
+    runtime=(S.parent/"runtime/t3.md").read_text()
+    for text in (supervisor,merger,runtime):
+        assert "pr-work-on-issue" in text and "--settle-ok" in text and "final PR" in text
+    assert "Only pr-work-on-issue may authorize" in supervisor
+    assert "Never use it under a director or queue" in merger
+    assert "GUARD|stop" in supervisor and "Claim nothing until the guard clears" in supervisor
+    assert "delegate one child per generation" in supervisor and "verify the task" in supervisor
+
+
 def test_effect_recovery(data):
     root=register(data,issue=7)
     args=(data,root,binding.active(root))

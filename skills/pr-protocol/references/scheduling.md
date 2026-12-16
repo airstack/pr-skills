@@ -123,6 +123,14 @@ Use `aos board landing show` for inspection. Check current eligibility with
 uses `aos board landing ready` when available again. If an earlier sweep skipped your offer,
 `select` alone will leave your work queued. Use `ready` once and inspect the returned lease. Never poll per PR.
 
+On T3 a child merge can settle the root. Only pr-work-on-issue may authorize `--settle-ok`
+in the dispatch for its final PR when the merge ends the root’s entire arc.
+Directors and queues always run `aos thread guard` before claiming on T3.
+Work-on-issue runs it too unless it grants that exception.
+On `T3|pin`, pin the named root and recheck. Keep the pin until the root runs `done`.
+On `GUARD|stop` without a pin, show the owner the line once. Claim nothing until the guard clears.
+If the child reports this stop, still confirm shutdown. On a broken guard, stop and alert the owner.
+
 1. Consume only an offer to this root. Verify the ordered grant, affected lanes, linked
    issues, collisions, dependencies and {{AOS_DOC_PR_MERGE}}, "Merge economy". Claim once
    with `aos board landing claim --generation ID --limit N` (one by default). Prefer one batch
@@ -132,10 +140,11 @@ uses `aos board landing ready` when available again. If an earlier sweep skipped
    has the expired offer and no other root is eligible, it gets a fresh generation. Handle your
    own hint here. Forward another root’s hint once. Recheck before claiming the fresh offer.
 2. Use only the seat in `LAUNCH|seat|generation|pr|head` with `aos models pick merger` and [Launch](#launch).
-   On T3 use `delegate_task` once per generation. Never open a top-level thread as a fallback.
+   On T3 delegate one child per generation (`OP|start-seat`). Never open a top-level thread as a fallback.
    Record the task ID and child thread ID with the generation. After rotation or a lost reply,
-   reconcile that task and the lease before dispatch.
-   Include the generation, eligible PRs and heads, issue links, lane and bring-forward
+   verify the task (`OP|message-seat`, "Read a seat") and reconcile the lease before another claim.
+   For a batch, take the ordered PRs and heads from the claim’s `BATCH|pr|head` lines.
+   Include the generation, PRs and heads, issue links, lane and bring-forward
    requirements. Preserve main-red priority. With a live merger use only its current
    queue hint. Never start a replacement because a claimed launch is slow.
 3. On completion verify the forge and actual termination. Check the exact task or thread,

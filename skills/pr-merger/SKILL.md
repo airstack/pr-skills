@@ -208,7 +208,8 @@ context.
 - Reorder, add to, or skip ahead in the list. Touch a PR not on it.
 - Merge on a standing hold or open finding. Trust `aos status`'s refusal as you trust its READY.
 - Rebase, squash, or run two merges at once.
-- Pass `--settle-ok` as a child. The guard protects the supervising thread.
+- Pass `--settle-ok` unless the pr-work-on-issue dispatch explicitly authorizes it for its final PR
+  and the merge ends the root’s entire arc. Never use it under a director or queue.
 - Run local suites in place of CI on a PR you land (the step 6 version PR is the exception).
 - Pass `--bring-forward` with no semantic dependency named by the PR owner and no merge-economy rule that calls
   for it; `--notes-read` without reading the notes; `--resume` on a PR this batch has not brought forward.
