@@ -252,3 +252,17 @@ def test_switch_ignores_withdrawn_offer_and_reassigned_pr_before_next_pass(fleet
         assert aos_watch.overdue_root(data, db, fleet.clock.now())
         data["landing"]["lease"] = None
         assert not aos_watch.overdue_root(data, db, fleet.clock.now())
+
+
+def test_pending_decision_requires_current_ruler_scope_parent_and_requester(fleet):
+    col = fleet.boot()
+    ask(fleet)
+    col.local_pass()
+    assert open_reasons(fleet, "ru", "decision")
+    for field, value in (("scope", {"pr": 8}), ("parent", "c2"), ("requester", "i")):
+        with store.locked() as data, store.database(data, write=False) as db:
+            record = data["decisions"]["q"] if field == "requester" else data["seats"]["ru"]
+            old = record[field]
+            record[field] = value
+            assert engine.stale_reasons(data, db, fleet.clock.now(), ["ru"])
+            record[field] = old

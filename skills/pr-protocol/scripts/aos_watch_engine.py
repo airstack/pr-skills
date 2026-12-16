@@ -148,7 +148,7 @@ def passive_pr(ev):
     )
 
 
-def pull_reasons(data, db):
+def pull_reasons(data, db, *, publish_baselines=False):
     rows = []
     previous = store.flag(db, "pr-baselines", {})
     baselines = {}
@@ -168,14 +168,14 @@ def pull_reasons(data, db):
                 continue
             baselines[subject] = None
             rows.append((target, f"pr:{pr}", revision, "pr-change", "normal"))
-    if baselines != previous:
+    if publish_baselines and baselines != previous:
         store.set_flag(db, "pr-baselines", baselines)
     return rows
 
 
 def publish(data, db, now, snap, home, *, inbox_ok=True) -> None:
     snap.desired["board"] = directives(data, db, home)
-    snap.desired["pr"] = pull_reasons(data, db)
+    snap.desired["pr"] = pull_reasons(data, db, publish_baselines=True)
     live = {sid for sid, s in data["seats"].items() if sources.live(s)}
     for source in LOCAL_SOURCES:
         if source in ("control", "inbox") and not inbox_ok:
@@ -1077,6 +1077,12 @@ class Collector:
 
     def _apply(self, db, now, name, result) -> None:
         if name == "board":
+            # An edit can turn a directive into prose. Never infer removal from an unseen comment.
+            verified = {row[:2] for row in result.directives}
+            db.executemany(
+                "DELETE FROM evidence WHERE source='directive' AND subject=?",
+                ((f"{board}:{cid}",) for board, cid in result.observed - verified),
+            )
             if result.unresolved:
                 seen = store.flag(db, "unresolved-directives", [])
                 for board, cid, _, _ in result.unresolved:

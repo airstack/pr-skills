@@ -342,6 +342,12 @@ def decision_current(data, row, routes) -> bool:
     target = seats.get(row.get("recipient"))
     if not target or not live(target) or routes.get(target["id"]) != "unique":
         return False
+    owner = seats.get(row.get("owner"))
+    if not owner or target["skill"] != "pr-ruler" or target["scope"].get(row["scope"]) != row["number"]:
+        return False
+    authority = (owner["id"], owner["parent"], work.get("root"))
+    if not row.get("requester") or row["requester"] not in authority or target["parent"] not in authority:
+        return False
     run = binding.active(target)
     return bool(run) and run["id"] == row.get("execution")
 
@@ -517,7 +523,15 @@ class BoardRead:
     top: int = 0  # the newest comment ID seen on any board
     unresolved: list = field(default_factory=list)  # directives only the reader can resolve, never an order
 
-    def add(self, found):
+    observed: set = field(default_factory=set)
+
+    def add(self, board, ids, found):
+        # Repeated reads in one pass can see an edit. Only the last complete observation counts.
+        seen = {(board, cid) for cid in ids}
+        if self.observed & seen:
+            for rows in (self.directives, self.unresolved):
+                rows[:] = [row for row in rows if row[:2] not in seen]
+        self.observed.update(seen)
         for board, cid, lane, revision, verdict in found:
             (self.directives if verdict == "ok" else self.unresolved).append((board, cid, lane, revision))
 
@@ -557,9 +571,11 @@ def comment_page(forge, data, board, page, since=None):
     query = f"per_page={PAGE}&page={page}" + (f"&since={since}" if since else "")
     r = forge.rest(f"repos/{data['repository']}/issues/{board}/comments?{query}")
     rows = comment_rows(r, board)
+    if any(not isinstance(c.get("body"), str) for c in r.body):
+        raise SourceError("board comment body unreadable")
     top = max((c["id"] for c in rows), default=0)
     updated = max((c["updated"] for c in rows), default="")
-    return board_directives(rows, data, board), len(rows), r.size, top, updated
+    return board_directives(rows, data, board), [c["id"] for c in rows], r.size, top, updated
 
 
 def read_board(forge, data, cursor, pointer=None, pages=None) -> BoardRead:
@@ -619,14 +635,14 @@ def read_board(forge, data, cursor, pointer=None, pages=None) -> BoardRead:
 def _drain_boards(forge, data, board, previous, cur, out, budget, top) -> BoardRead:
     def read(number, page, since=None):
         nonlocal budget, top
-        found, n, got, last, updated = comment_page(forge, data, number, page, since)
+        found, ids, got, last, updated = comment_page(forge, data, number, page, since)
         budget -= 1
         out.calls += 1
         out.size += got
-        out.add(found)
+        out.add(number, ids, found)
         top = max(top, last)
         out.top = top
-        return n, last, updated
+        return len(ids), last, updated
 
     def drain(target):
         """Read pages to the tip. True when the tip was reached within the budget."""
@@ -936,6 +952,8 @@ def read_prs(forge, data, cursor, numbers, pages=None, page=None) -> PullRead:
     missing = False
     turn = int(cur.get("turn", 0))
 
+    follow = cur.get("follow") or {}
+
     def waits(key):
         sync = scans[key].get("sync")
         return bool(sync and sync["wait"])
@@ -1104,35 +1122,44 @@ def read_prs(forge, data, cursor, numbers, pages=None, page=None) -> PullRead:
         return r
 
     def follow_up():
-        """One request for the oldest unfinished PR, then for a background rescan. False when nothing waits."""
+        """Rotate within each priority, reserving every fourth contested slot for background scans."""
         nonlocal missing
         fore = [k for k in work if work[k].get("threads") or waits(k)]
         back = [k for k in scans if scans[k].get("sync") and not waits(k)]
-        for key in sorted(fore, key=int) + sorted(back, key=int):
-            item = work.get(key)
-            if item and item.get("threads"):
-                r = forge.graphql(
-                    THREADS.format(n=int(key)), dict(owner=owner_name, name=name, after=item["threads"]["after"])
-                )
-                node = ((r.body.get("data") or {}).get("repository") or {}).get(f"p{key}")
-                more = None
-                if isinstance(node, dict) and node.get("headRefOid") == item["base"]["head"]:
-                    more = thread_page(node.get("reviewThreads"))
-                if more is None:  # The head moved or the answer is partial: the next base page starts over.
-                    work.pop(key)
-                    missing = True
-                    retry.append(key)
-                else:
-                    item["base"]["unresolved"] += len(more[0])
-                    item["base"]["threads"] = thread_mark(item["base"]["threads"], more[0])
-                    item["threads"] = dict(after=more[1]) if more[1] else None
+        if not fore and not back:
+            return False
+        slot = follow.get("slot", 0)
+        priority = "back" if back and (not fore or slot == 3) else "fore"
+        if fore and back:
+            follow["slot"] = (slot + 1) % 4
+        last = follow.get(priority, 0)
+        keys = back if priority == "back" else fore
+        key = min(keys, key=lambda k: (int(k) <= last, int(k)))
+        # Advance only the scheduling pointer on failure. Keep that PR's page for the next attempt.
+        follow[priority] = int(key)
+        item = work.get(key)
+        if item and item.get("threads"):
+            r = forge.graphql(
+                THREADS.format(n=int(key)), dict(owner=owner_name, name=name, after=item["threads"]["after"])
+            )
+            node = ((r.body.get("data") or {}).get("repository") or {}).get(f"p{key}")
+            more = None
+            if isinstance(node, dict) and node.get("headRefOid") == item["base"]["head"]:
+                more = thread_page(node.get("reviewThreads"))
+            if more is None:  # The head moved or the answer is partial: the next base page starts over.
+                work.pop(key)
+                missing = True
+                retry.append(key)
             else:
-                r = read_acts(key)
-            out.calls += 1
-            out.size += r.size
-            finish(key)
-            return True
-        return False
+                item["base"]["unresolved"] += len(more[0])
+                item["base"]["threads"] = thread_mark(item["base"]["threads"], more[0])
+                item["threads"] = dict(after=more[1]) if more[1] else None
+        else:
+            r = read_acts(key)
+        out.calls += 1
+        out.size += r.size
+        finish(key)
+        return True
 
     wrapped = False
     try:
@@ -1146,12 +1173,18 @@ def read_prs(forge, data, cursor, numbers, pages=None, page=None) -> PullRead:
             budget -= 1
             turn += 1
     except SourceError as exc:
-        # A failed request changes no cursor state. Keep the evidence and place of every finished request.
+        # A failed request never advances its page. Keep the evidence and place of every finished request.
         exc.partial = out
         raise
     finally:
         out.cursor = dict(
-            offset=offset, turn=turn % 2, round=round_, work=work, scans=scans, retry=list(dict.fromkeys(retry))
+            offset=offset,
+            turn=turn % 2,
+            round=round_,
+            work=work,
+            scans=scans,
+            follow=follow,
+            retry=list(dict.fromkeys(retry)),
         )
     out.complete = wrapped and not work and not missing and not retry
     return out

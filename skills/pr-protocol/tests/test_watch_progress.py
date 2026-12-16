@@ -222,16 +222,16 @@ def test_report_separates_hypothetical_wakes_from_delivery(fleet):
     col = fleet.boot()
     with fleet.edit() as d:
         d["classifications"] = {"7": dict(revision="r1", level="L1", owner="o")}
-        d["decisions"] = {"q1": dict(status="pending", recipient="c", requester="o", owner="o",
-                                     execution=fleet.run("c"), scope="pr", number=7)}
+        d["decisions"] = {"q1": dict(status="pending", recipient="ru", requester="o", owner="o",
+                                     execution=fleet.run("ru"), scope="pr", number=7)}
     col.local_pass()
     fleet.clock.sleep(90)
     with fleet.edit() as d:
-        d["decisions"]["q1"]["status"] = "answered"  # c handled it through its existing wait.
+        d["decisions"]["q1"]["status"] = "answered"  # The ruler handled it through its existing wait.
     col.local_pass()
     lines = report(fleet)
-    c = role_line(lines, "pr-coordinator", "shadow")
-    assert c["cleared"] == "1" and c["clear_p50_s"] == "90" and c["wake"] == "hypothetical"
+    ruler = role_line(lines, "pr-ruler", "shadow")
+    assert ruler["cleared"] == "1" and ruler["clear_p50_s"] == "90" and ruler["wake"] == "hypothetical"
     o = role_line(lines, "pr-owner", "shadow")
     assert o["open"] == "2" and o["cleared"] == "0" and o["clear_p50_s"] == "-"
     fleet.clock.sleep(engine.STALL_S + 1)

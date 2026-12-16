@@ -24,6 +24,7 @@ AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL='<skill>' .aos-pr-skill
 source reads, the oldest reason of an enabled seat, gaps and quiet settings. Exit 2 means degraded storage.
 Then use the existing waits and tell the owner.
 `PR-GAPS` lists up to 20 PRs with missing evidence. Other PRs stay on the normal sweep.
+If a gap persists, check comments and reviews directly on that PR. Keep its existing wait until coverage recovers.
 
 `aos watch report [--hours <1-168>]` needs no seat and writes nothing. It gives shadow evidence by role.
 A `mode=shadow` line counts hypothetical wakes. It never shows a delivery. `cleared` and `clear_p50_s`

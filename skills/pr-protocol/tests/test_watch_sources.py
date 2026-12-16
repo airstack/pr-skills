@@ -801,3 +801,62 @@ def test_pr_act_follows_the_reader_quarantine_rules():
     assert sources.pr_act(row("see <!-- @aos action=signoff skill=pr-owner agent=o v=2 --> inline"), data) is None
     legacy = sources.pr_act(row("<!-- @aos action=finding agent=bot head=x -->\nbody\nbot"), data)
     assert legacy[2] == "finding" and legacy[-1] is False  # a v1 act counts, but never as authority
+
+
+def test_edited_directive_loses_authority_without_clearing_unread_work(fleet):
+    col = fleet.boot()
+    fleet.watermark("c", "web", 5)
+    fleet.forge.board(100)
+    fleet.forge.directive(100, 11, "web")
+    fleet.forge.directive(100, 12, "web")
+    col.forge_pass()
+    col.local_pass()
+    assert subjects(fleet, "c") == ["directive:100:11", "directive:100:12"]
+    fleet.forge.edit(100, 11, None)  # A partial record is not a withdrawal.
+    col.forge_pass()
+    col.local_pass()
+    assert subjects(fleet, "c") == ["directive:100:11", "directive:100:12"]
+    fleet.clock.sleep(60)  # Respect the failed page retry deadline.
+    fleet.forge.edit(100, 11, tag("directive", "pr-director", "nonexistent", lane="web"))
+    col.forge_pass()
+    col.local_pass()
+    assert subjects(fleet, "c") == ["directive:100:12"]
+    fleet.forge.edit(100, 12, "withdrawn")
+    col.forge_pass()
+    col.local_pass()
+    assert not subjects(fleet, "c")
+
+
+def test_switch_read_after_pr_reassignment_keeps_baseline_for_collector(fleet):
+    col = fleet.boot()
+    fleet.enable("o")
+    fleet.forge.pr(7, H, ci="FAILURE")
+    col.forge_pass()
+    col.local_pass()
+    assert subjects(fleet, "o", "pr")
+    with fleet.edit() as d:
+        d["assignments"]["o"]["prs"] = []
+    assert fleet.cli(None, "switch")[0] == 0
+    with store.locked() as data, store.database(data, write=False) as db:
+        assert "7" in store.flag(db, "pr-baselines")
+
+
+def test_short_scans_cannot_starve_later_prs(fleet, monkeypatch):
+    col = fleet.boot()
+    with fleet.edit() as d:
+        d["assignments"]["o"]["prs"] = [7, 8, 9, 10]
+    for n in (7, 8, 9, 10):
+        fleet.forge.pr(n, H)
+        fleet.forge.post(n, 41 + n, tag("finding", "pr-owner", "o", head=H))
+    rest = fleet.forge.rest
+
+    def short(path):
+        if any(f"/{n}/comments" in path for n in (7, 8, 9)):
+            return sources.Response(200, {}, [], 2)
+        return rest(path)
+
+    monkeypatch.setattr(fleet.forge, "rest", short)
+    for _ in range(2):
+        col.forge_pass()
+        fleet.clock.sleep(60)
+    assert evidence("pr")["10"]["acts"]["findings"] == [51]
