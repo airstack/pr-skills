@@ -233,6 +233,9 @@ def test_report_separates_hypothetical_wakes_from_delivery(fleet):
     assert c["cleared"] == "1" and c["clear_p50_s"] == "90" and c["wake"] == "hypothetical"
     o = role_line(lines, "pr-owner", "shadow")
     assert o["open"] == "2" and o["cleared"] == "0" and o["clear_p50_s"] == "-"
+    fleet.clock.sleep(engine.STALL_S + 1)
+    o = role_line(report(fleet), "pr-owner", "shadow")
+    assert o["open_notices"] == "1" and o["late"] == "1"  # Only the answered decision needs action.
     assert lines[-1] == "UNKNOWN|existing-wait-wake|source-change-time|shadow-delivery"
     assert not [x for x in lines if "mode=enabled" in x]
 

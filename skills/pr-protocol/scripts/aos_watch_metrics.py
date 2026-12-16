@@ -3,7 +3,7 @@
 A sample keeps the receiving role, source, class, delivery mode and collector times. It never keeps a seat,
 subject, revision, token or text. The collector observes when work appears, when it becomes eligible, when an
 enabled seat takes and acknowledges it, and when the source clears it. The existing waits leave no record
-here: their wake time is always unknown. A cleared source shows that the seat handled the work by some path.
+here: their wake time is always unknown. A source can clear without a seat acting.
 It never shows when the seat woke. A shadow sample is a hypothetical wake, never a delivery.
 """
 
@@ -17,6 +17,9 @@ import aos_watch_store as store
 KEEP_S = 7 * 86400
 MAX_ROWS = 20000
 LATE_S = 1800
+# Sources that keep a reason open until the source itself changes, not until the seat acts. Without delivery
+# such a reason shows nothing the seat still has to do.
+NOTICE_ONLY = ("pr", "classification", "review")
 SUPERVISION = ("stall", "quiet")
 UNKNOWN = "UNKNOWN|existing-wait-wake|source-change-time|shadow-delivery"
 
@@ -151,10 +154,14 @@ def report(db, now, window_s) -> list[str]:
         )
         if mode == "shadow":
             cleared = [r["closed"] - r["eligible"] for r in elig if r["outcome"] == "retired"]
-            late = sum(1 for r in open_ if r["eligible"] is not None and now - r["eligible"] >= LATE_S)
+            notices = sum(r["source"] in NOTICE_ONLY for r in open_)
+            late = sum(
+                r["source"] not in NOTICE_ONLY and r["eligible"] is not None and now - r["eligible"] >= LATE_S
+                for r in open_
+            )
             superseded = sum(1 for r in rs if r["outcome"] == "superseded")
             out.append(
-                f"{common}|late={late}|cleared={len(cleared)}|superseded={superseded}"
+                f"{common}|open_notices={notices}|late={late}|cleared={len(cleared)}|superseded={superseded}"
                 f"|clear_p50_s={pct(cleared, 50)}|clear_p90_s={pct(cleared, 90)}|wake=hypothetical"
             )
             continue

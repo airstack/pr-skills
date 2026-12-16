@@ -255,9 +255,6 @@ def chain(data, sid):
 
 # Facts whose first sighting is itself a transition. A first PR head or lane mark is only a baseline.
 FIRST_IS_PROGRESS = ("review", "decision", "effect", "completed")
-# Sources that keep a reason open until the source itself changes, not until the seat acts. Without delivery
-# such a reason shows nothing the seat still has to do.
-NOTICE_ONLY = ("pr", "classification", "review")
 SUPERVISION = ("stall", "quiet")
 
 
@@ -361,7 +358,7 @@ def runnable(data, db, sid, run, snap, evidence) -> str | None:
         # whether there is runnable work, even if the notification was already acknowledged.
         if r["source"] == "pr" and sid in data.get("assignments", {}):
             continue
-        if subscribed or r["source"] not in NOTICE_ONLY:
+        if subscribed or r["source"] not in metrics.NOTICE_ONLY:
             return "hint"
     a = data.get("assignments", {}).get(sid)
     if a and not a.get("frozen") and not waiting_on_others(data, evidence, a):

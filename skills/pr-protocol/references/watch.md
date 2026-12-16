@@ -22,10 +22,12 @@ AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL='<skill>' .aos-pr-skill
 `aos watch status` needs no seat and writes nothing. It shows the mode, generation, heartbeat age,
 source reads, the oldest reason of an enabled seat, gaps and quiet settings. Exit 2 means degraded storage.
 Then use the existing waits and tell the owner.
+`PR-GAPS` lists up to 20 PRs with missing evidence. Other PRs stay on the normal sweep.
 
 `aos watch report [--hours <1-168>]` needs no seat and writes nothing. It gives shadow evidence by role.
 A `mode=shadow` line counts hypothetical wakes. It never shows a delivery. `cleared` and `clear_p50_s`
-show when the source cleared the work by any path. A `mode=enabled` line shows delivery, ack and missed
+measure when the source cleared, even if no seat acted. `open_notices` counts PR, classification and
+review notices that stay open until the source changes. These do not count as `late`. A `mode=enabled` line shows delivery, ack and missed
 wakes. The `UNKNOWN|` line names what the collector cannot see, such as the wake time of an existing wait.
 
 ## Enable a seat
