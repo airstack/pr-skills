@@ -7,6 +7,12 @@ the dev docs (agents).
 
 From the checkout root, `aos` means `.aos-pr-skills/aos`. Use the full path in scripts and launch briefs.
 
+The launcher still needs Bash for shell commands. Use a POSIX environment for landing.
+Its lock relies on a directory descriptor shared by Bash and Python. On Windows, use
+one WSL environment for the checkout, state and all writers. Do not mix native and WSL locks.
+Native Python lock tests cover file exclusion only. Outside Linux, an unknown process
+remains unverified. Confirm shutdown before replacing a receiver.
+
 ## Work entry points
 
 Use pr-assistant for a read-only progress or planning conversation. Use pr-work-on-issue for a

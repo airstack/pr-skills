@@ -17,7 +17,6 @@ The role kinds, the driver table and the shipped catalog are fixed here, not in 
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
@@ -29,6 +28,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import aos_env
+import aos_seatrec
 import aos_runtime
 
 HERE = Path(__file__).resolve().parent
@@ -287,7 +287,7 @@ def locked_update(path: Path, change: Callable[[dict], dict | None], read: Calla
     """Under `<path>.lock`: read the file, apply `change`, write a temp file and rename it over the file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.with_name(path.name + ".lock"), "a+") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        aos_seatrec.acquire(lock.fileno(), None)
         data = read(path)
         new = change(data)
         data = data if new is None else new

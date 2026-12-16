@@ -1,0 +1,36 @@
+name: Portable locks
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/portable-locks.yml'
+      - 'skills/pr-protocol/scripts/aos_seatrec.py'
+      - 'skills/pr-protocol/scripts/aos_state.py'
+      - 'skills/pr-protocol/scripts/board_watch.py'
+      - 'skills/pr-protocol/scripts/aos_models.py'
+      - 'skills/pr-protocol/scripts/aos-project.py'
+      - 'skills/pr-protocol/tests/test_portable_locks.py'
+permissions:
+  contents: read
+concurrency:
+  group: portable-locks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  locks:
+    if: '!github.event.pull_request.draft'
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
+      - name: Verify native file exclusion and process fallback
+        shell: bash
+        env:
+          TEST_BROKER_CPUS: '1'
+        run: bash scripts/test.sh test-file skills/pr-protocol/tests/test_portable_locks.py
