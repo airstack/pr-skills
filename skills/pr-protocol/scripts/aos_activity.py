@@ -41,7 +41,17 @@ ACTIONS = set(
 )
 REASONS = {"stale", "grace", "untaken", "dead-land", "main-red", "paused", "unknown"}
 STATES = ("working", "waiting", "blocked", "done")
-KINDS = {"started", "ended", "tag", "landing", "progress", "turn-acquired", "turn-released", "turn-invalidated"}
+KINDS = {
+    "decision",
+    "started",
+    "ended",
+    "tag",
+    "landing",
+    "progress",
+    "turn-acquired",
+    "turn-released",
+    "turn-invalidated",
+}
 TOKEN = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}"
 
 
@@ -130,6 +140,7 @@ def validate(event):
     if kind not in KINDS or event["source"] != source(kind) or event["schema"] != 1:
         raise ValueError("invalid event")
     required = {
+        "decision": {"decision", "transition", "authority", "revision"},
         "started": {"time"},
         "ended": {"time"},
         "progress": {"status"},
@@ -139,7 +150,19 @@ def validate(event):
     }
     if not (required.get(kind, {"turn"}) | {"at", "id", "lane"}) <= event.keys():
         raise ValueError("missing activity field")
+    if kind == "decision":
+        if ("pr" in event) == ("issue" in event) or ("head" in event) != ("pr" in event):
+            raise ValueError("invalid decision scope")
     for k, v in event.items():
+        if kind == "decision":
+            if k == "decision" and re.fullmatch("[0-9a-f]{64}", v):
+                continue
+            if k == "revision" and number(v):
+                continue
+            if k == "authority" and v in ("advice", "ruling"):
+                continue
+            if k == "transition" and v in ("pending", "answered", "abstained", "escalated", "closed", "superseded"):
+                continue
         if k in ("seat", "execution", "skill", "schema", "kind", "source"):
             continue
         if k == "at" and type(v) in (float, int) and math.isfinite(v) and v > 0:
@@ -162,9 +185,14 @@ def validate(event):
 
 
 def source(kind):
-    return {"started": "fleet", "ended": "fleet", "tag": "github", "landing": "github", "progress": "seat"}.get(
-        kind, "board"
-    )
+    return {
+        "decision": "fleet",
+        "started": "fleet",
+        "ended": "fleet",
+        "tag": "github",
+        "landing": "github",
+        "progress": "seat",
+    }.get(kind, "board")
 
 
 def decode(row):

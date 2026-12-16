@@ -7,6 +7,8 @@ plan` and `run` print the sections after the repo's tag, up to the new one. `CHA
 ## v0.9.0
 - manual: cross into v0.9 with the target tag's updater. Commit the executable
   `.aos-pr-skills/aos`, installed skills and lock together. See the install guide.
+- manual: if capture is on, update all readers before recording decisions. Older readers cannot
+  decode these events. Follow the activity guide for rollback with matching history.
 
 ## v0.8.3
 - auto: update the installed skills. Existing classifications and review plans need no conversion.

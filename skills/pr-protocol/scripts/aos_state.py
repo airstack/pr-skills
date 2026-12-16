@@ -99,7 +99,7 @@ def read():
 
 
 @contextmanager
-def transaction():
+def transaction(*, activity=None):
     file = path()
     if not file.exists():
         raise Refused("missing fleet state")
@@ -128,6 +128,8 @@ def transaction():
         if capture is not None:
             try:
                 aos_activity_hooks.transitions(data, capture)
+                if activity is not None:
+                    activity(data)
             except Exception:
                 aos_activity.missed(data)
     if shadow:
