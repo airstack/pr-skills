@@ -452,7 +452,7 @@ def _loop(args, collect, beat, thread: str, instance: str) -> int:
             print("WATCH-STOPPED|takeover", flush=True)
             return 6
         check_monitor()
-        guard()
+        guard(monitor=True)
         polls += 1
         if baseline is not None and _rebase_asked(based_at):
             # Mark the request seen now, so a failed reading below cannot

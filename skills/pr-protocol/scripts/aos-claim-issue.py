@@ -354,6 +354,7 @@ def main(argv: list[str]) -> int:
             ap.error(f"{var} unset: mint your signature first (pr-protocol, Signatures)")
     try:
         import aos_binding
+        import aos_handoff
         import aos_state
 
         if aos_state.managed():
@@ -366,7 +367,7 @@ def main(argv: list[str]) -> int:
                 work = data.get("assignments", {}).get(seat["id"])
                 if (
                     not work
-                    or work.get("frozen")
+                    or aos_handoff.frozen(data, seat["id"])
                     or work["terminal"] == "review"
                     or not set(args.issues).issubset(work["issues"])
                     or (args.pr and args.pr not in work["prs"])

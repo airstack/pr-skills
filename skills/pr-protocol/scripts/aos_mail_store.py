@@ -108,6 +108,10 @@ def check_locked(data, seat, actions=(), *, pr=None, issues=(), monitor=False, l
         from aos_review import check_reader_write
 
         check_reader_write(data, seat, pr)
+    if not monitor:
+        import aos_handoff
+
+        aos_handoff.check(data, seat, pr=pr, issues=issues, lane=lane)
     relevant = scopes(seat)
     if lane:
         relevant.add(("lane", lane))

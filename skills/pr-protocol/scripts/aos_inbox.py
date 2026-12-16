@@ -6,6 +6,7 @@ import re
 
 from aos_binding import active, resolve
 from aos_mail_store import database, locked, membership
+import aos_handoff
 import aos_seatrec
 from aos_state import now, Refused
 
@@ -143,6 +144,7 @@ class Inbox:
         return mid
 
     def publish(self, pair, key, body, prior=None, notify=False, control=False, reply=None):
+        aos_handoff.check(self.data, self.actor)
         kind, target = pair
         if kind == "seat":
             expect(target in self.seats and live(self.seats[target]), "unknown or completed recipient")
@@ -200,6 +202,7 @@ class Inbox:
         return dict(seat=seat["id"], execution=(active(seat) or {}).get("id"))
 
     def remove(self, mid, verb, pair=None, key=None, confirmed=False):
+        aos_handoff.check(self.data, self.actor)
         row = self.find(mid, True)
         self.authorize_change(row)
         if verb in ("resumed", "released"):

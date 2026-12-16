@@ -54,7 +54,9 @@ def observe(data, work, pr):
 def local_block(data, actor, owner, pr):
     import aos_decisions
 
-    if data["assignments"][owner].get("frozen"):
+    import aos_handoff
+
+    if aos_handoff.frozen(data, owner):
         return "WAIT", "frozen"
     if any(
         (r["owner"] == owner or r["seat"] == actor["id"]) and r["state"] == "pending"

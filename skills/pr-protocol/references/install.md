@@ -412,7 +412,8 @@ and seat scope before a poll. Never bypass a refusal. Check protected holds for 
 Update existing switch prompts to use `aos fleet paused`. Reconcile receivers with
 `aos seats inventory` before broad wakes. See [Reconcile receivers](inbox.md#reconcile-receivers).
 
-For a live execution: Pause watches and schedules. Save the handoff. Disable the old process and prove it cannot
+In an active fleet, replace one live seat with [Single-seat handoff](scheduling.md#single-seat-handoff).
+For any other live execution: Pause watches and schedules. Save the handoff. Disable the old process and prove it cannot
 receive messages. Verify delivery in the new runtime after a server restart. If ambiguous, stay paused and alert
 the owner privately. Never schedule a fresh session as a restart. In the verified replacement run
 `aos seats continue --seat <id> --execution <previous> --routing-verified` and reload with --seat.

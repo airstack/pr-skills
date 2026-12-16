@@ -103,6 +103,57 @@ execution under the new supervisor. Never certify a partial reconciliation.
 Every owner starts with `aos scheduler next` on durable state. A handoff can add context
 but can be missing. Never resume a dead task or silently promote a child to a thread.
 After early settlement finish outstanding cleanup and the final report exactly once.
+To replace one live seat without a drain, follow [Single-seat handoff](#single-seat-handoff).
+
+## Single-seat handoff
+
+Use this to change the runtime, harness, model or effort of one live seat. The seat keeps its ID,
+logical parent, lane, scope and authority. Changing the logical parent needs a drained cutover.
+The supervisor runs steps 1–4 and 7. For a root or an unavailable supervisor,
+the primary operator runs those steps in the primary checkout with `--operator` and no seat exports.
+The successor runs steps 5 and 6. It can read and acknowledge mail while frozen.
+It cannot send orders or lift controls until step 7 succeeds.
+
+1. Run `aos handoff begin --seat ID --execution EXEC --reason REASON`. This freezes the seat
+   and its whole subtree. Dispatch, writes, landing claims and direct root actions on that work refuse.
+   This includes a new assignment into a frozen lane. A frozen seat cannot send, replace, clear or release
+   messages and controls. Seats outside the subtree keep their controls. Readers, the journal,
+   decisions and queued work stay. Ordinary `continue`, `recover`,
+   `retire`, `end` and `abandon` refuse until the handoff completes.
+2. Run `aos handoff inventory --seat ID`. Reconcile external writes against the forge.
+   Leave an uncertain effect pending. A live merger must stop or be confirmed through `aos board landing`.
+   The inventory also lists pending writes by other seats on the frozen PRs, marked `reconcile=issuer`.
+   Only their issuer reconciles them.
+3. Verify the model, effort and route before shutdown. The supervisor runs `aos models pick ROLE`
+   with the role key and `aos scheduler placement SKILL` with the assigned skill name.
+   Supply only verified capability flags. An operator without a seat checks the [model policy](models.md)
+   and destination capabilities directly. A director requires T3. If any check fails, keep the freeze.
+4. Stop the old receiver, its monitors, schedules and queued wakes. Get exact shutdown proof
+   or operator confirmation. Age or thread settlement is no proof. Then run
+   `aos handoff disable --seat ID --execution EXEC --receiver-disabled --evidence REF`
+   with `--survivor CHILD=EXEC` for each verified live child and `--lost CHILD=EXEC` for each lost one.
+   Add `--model` and `--effort` from the pick when they change. Omitted values keep the current ones.
+   Do not resume a dead delegated task. Keep the printed `CLAIM|` private.
+5. Start the successor on the picked route with the claim in its brief. The successor runs
+   `aos handoff bind --seat ID --execution EXEC --claim CLAIM --routing-verified`, then reloads
+   with `--seat ID`. Bind takes the authorized model and effort and refuses other values.
+   It refuses a route that another live receiver uses, including another session on the same T3 thread.
+6. The successor reconciles every pending effect, child, decision, review, landing row,
+   message and control in the subtree. Only then it runs `aos handoff attest --seat ID --reconciled`.
+   Attest refuses while a write by another seat or a live landing lease on the frozen PRs is open.
+7. Run `aos handoff complete --seat ID --successor NEW`. Any new, replaced, cancelled or acknowledged
+   message or control, review change or other obligation change after attestation refuses.
+   If `complete` refuses because obligations changed, the successor attests again.
+
+If the successor dies or its route fails after `bind`, keep the freeze. Get exact shutdown proof
+for that successor. Then run `aos handoff disable --seat ID --execution NEW --receiver-disabled --evidence REF`
+with new proof and no child, model or effort flags. This fences the failed successor, drops its
+claim and attestation and prints a new `CLAIM|`. Start a new successor from step 5 with
+`--execution NEW`. Never restart a fenced runtime.
+
+`aos handoff abort --seat ID --execution EXEC` unfreezes only before `disable`. Never reactivate a fenced execution.
+After a crash run `aos handoff status --seat ID` and retry the printed step with the same evidence.
+On exit 1 read the refusal and keep the freeze. On exit 2 stop and report the broken instrument.
 
 ## Review classification
 

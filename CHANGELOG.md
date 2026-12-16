@@ -8,6 +8,19 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Interface
 
+- Add `aos handoff` to replace one live seat without a drain (#167). `begin`, `disable`, `bind`, `attest`
+  and `complete` move through the phases frozen, disabled, bound, reconciled and complete under lock.
+  The freeze covers the seat's subtree and its work, including direct root actions. `disable` fences the old
+  execution, records the authorized successor model and effort and prints a private `CLAIM|` for the successor.
+  `bind` refuses another model or effort and any route a live receiver uses. `attest` snapshots the exact
+  message, control, receipt, review and landing obligations; `complete` refuses after any change until the
+  successor attests again. `status` and `inventory` are read-only. A frozen seat cannot send, replace,
+  clear or release messages and controls, and no assignment enters a frozen lane, not even a retry.
+  Pending writes and live landing leases by other seats on frozen PRs block attestation until their
+  issuer reconciles them. After `bind`, the supervisor or operator can run `disable` again on a failed
+  successor with fresh proof. This fences it, drops its claim and attestation and prints a new claim.
+  Ordinary `aos seats continue`, `retire`, `end`, `abandon`, `aos scheduler recover` and release refuse
+  with `handoff|SEAT|PHASE` while a handoff is open.
 - Multi-PR landing claims include ordered `BATCH|pr|head` lines after the single launch instruction (#279).
 - Extend `aos scheduler next` to the active merger grant. Recheck PR and policy evidence before
   suggesting a review, return or preflight. The result grants no write authority (#177).

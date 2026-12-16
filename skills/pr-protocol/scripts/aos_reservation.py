@@ -33,7 +33,9 @@ def bind(data, seat, pr, branch, issues, rows):
 
     sid = seat["id"]
     a = data.get("assignments", {}).get(sid)
-    if not a or a.get("frozen") or seat["skill"] != "pr-owner":
+    import aos_handoff
+
+    if not a or aos_handoff.frozen(data, sid) or seat["skill"] != "pr-owner":
         raise Refused("active owner required")
     if rows[pr]["headRefName"] != branch or not branch or not rows[pr]["refs"].issuperset(issues):
         raise Refused("branch or issue links changed")
