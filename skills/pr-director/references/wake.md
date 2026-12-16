@@ -89,8 +89,10 @@ a line that stays.
 | `ORPHAN … age_m≥30` | check active reservations and route unowned work to a direct owner or its lane once authorized. Owner keeps it off: `aos board offboard <p>`. Otherwise **For the owner** once, recorded in the state file |
 | `INSTRUMENT` | run the sweep again once. Still failing: tell the owner |
 
-"Wake" = `OP|message-seat` to the lane's `thread=`, in its default form. Name the board and
-what changed. Post the act it announces on the board too, and follow every `directive` with a wake of its lane.
+"Wake" = `OP|message-seat` to the lane's `thread=`, in its default form. Post each order that changes lane work
+as a `directive` before you wake the lane. For a hold, set the control first. Wake each affected
+lane once with the board and comment ID. Keep the order on the board. For other wakes, name the
+board and the change you posted.
 
 Post a directive with `aos tag <board> directive --lane <x> --body-file <f>`, or `--lane all`.
 

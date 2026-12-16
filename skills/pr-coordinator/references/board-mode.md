@@ -62,7 +62,8 @@ Post a `lane-report` when a PR opens, merges, or is stuck on a decision, and whe
 .aos-pr-skills/aos tag <board> lane-report --lane <x> --body-file "$f"
 ```
 
-Body: three lines or fewer; the last is `followups: #n, #m` or `followups: none`.
+Use at most three lines. If a ruling on another issue changed work, cite the public issue and latest pass number
+in the next report. Keep private briefs off the board. End with `followups: #n, #m` or `followups: none`.
 
 - **Before the merge that can settle your thread** (your last open linked PR): post the `lane-report`, and
   write your session report (pr-session-report, with [Session report](session-report.md)) when owed
