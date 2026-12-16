@@ -29,7 +29,7 @@ exit 1
 """
 
 
-def _run(tmp_path, *args):
+def _run(tmp_path, *args, role="pr-coordinator"):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     gh = bin_dir / "gh"
@@ -39,7 +39,7 @@ def _run(tmp_path, *args):
     body.write_text("clearing a stopped seat\n")
     env = os.environ.copy()
     env.update(PATH=f"{bin_dir}:{env['PATH']}", FAKE_GH_STORE=str(tmp_path / "posted"),
-               AOS_AGENT=AGENT, AOS_SKILL="pr-coordinator")
+               AOS_AGENT=AGENT, AOS_SKILL=role)
     from seat_fixture import bind
     bind(env,tmp_path)
     return subprocess.run(["bash", str(SCRIPT), "1", *args, "--body-file", str(body)],
@@ -92,3 +92,10 @@ def test_for_rejects_unknown_keys(tmp_path):
     assert proc.returncode == 1
     assert "unknown --for owner" in proc.stderr
     assert not (tmp_path / "posted").exists()
+
+def test_owner_release_prompts_for_landing_without_changing_comment_id(tmp_path):
+    proc = _run(tmp_path, "review-release", role="pr-owner")
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == "1\n"
+    assert "NEXT|check-landing|pr=1|" in proc.stderr
+    assert "NEXT|" not in _run(tmp_path, "review-release", "--for", DEAD).stderr

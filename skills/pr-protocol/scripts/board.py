@@ -1033,6 +1033,15 @@ def main(argv: list[str]) -> int:
         "title": cmd_title,
         "watch": cmd_watch,
     }[args.cmd]
+    if args.cmd == "watch" and args.status:
+        # The switch runs outside a bound turn. Never dispatch a writer here.
+        from board_watch import status
+
+        try:
+            return status()
+        except (Instrument, OSError, ValueError) as exc:
+            print(f"INSTRUMENT|{exc}")
+            return 2
     if args.cmd in READS:
         aos_seats.fill_read()  # a read may use this session's identity record; a write never does (#103)
     try:

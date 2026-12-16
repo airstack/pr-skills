@@ -185,7 +185,8 @@ Treat owner comments as rulings only when the owner says so.
    - At or above the size target or large-wave limit, create a batch issue. Label only that issue.
 5. **For lanes only.** Keep two or three items per lane. Run `gh issue edit <n> --add-label ready --add-label lane:<x>`.
    On moves, add `--remove-label lane:<old>`.
-6. Each lane takes items by priority, then issue number. Use a `directive` for exceptions. After labeling a lane, wake its coordinator.
+6. Each lane takes items by priority, then issue number. Use a `directive` for exceptions.
+   After each directive or label change, wake the affected coordinator once. The PR monitor misses board orders.
 7. At daily rotation ([Wake](references/wake.md#the-loop), step 2), ask a `summary` reader for open issues by area (`OPEN|<count>`).
    Preserve issues claimed by coordinators or named by open PRs. Close moot issues with the command that proves it.
    Supersede small issues to stay below the policy target. When all children close, close the parent.

@@ -11,7 +11,9 @@ Without a reader, use `aos-setup.py check` and `aos-models.py explain <role>` fo
 Keep catalogs and setup pages out of handoffs. Only the owner runs `pr-setup` or `pr-setup-machine`
 in a separate session, including discovery, approvals, tests and changes. Recheck before dispatch.
 
-Directors have no lane. Use one dispatch unless the owner explicitly authorizes fleet scope
+Directors have no lane. For normal picks use `aos-models.py pick ruler` or `aos-models.py pick merger`
+without scope flags. Only with an owner-approved fleet override add `--use`, `--why`, `--source owner`,
+`--for sitting --scope fleet`
 ([Deviations](../../pr-protocol/references/models.md#deviations)).
 
 ## The state file
@@ -171,7 +173,7 @@ A designer runs in its own top-level thread. Keep its route and issue under
    short (never a code diff). It must name the problem, the decision, the rejected options, and the review
    (the council's vote, `reviewed by director`, or `settled by <source>`). Then:
    - **Accept, spec PR:** remove `design-wanted` from the issue. For direct work assign a PR owner. For a lane label the spec PR `lane:<x>` and post a
-     `directive`: `land spec PR #<m>: mark it ready, one docs round.` Schedule the build issues when it merges.
+     `directive`: `land spec PR #<m>: mark it ready, one docs round.` Wake its coordinator once. Schedule the build issues when it merges.
    - **Accept, decision comment:** remove `design-wanted`, then schedule.
    - **Send back:** send the designer what is missing, on its recorded route.
 
@@ -198,7 +200,7 @@ seat for one investigation. Keep its outcome and unresolved decisions in the sta
 2. **Gaps.** The lead sends a `GAP|` line as `needs-owner`: ask the owner when the owner is here
    ([Gaps](../../pr-protocol/references/models.md#gaps)), and send the lead the answer (`OP|message-seat`).
 3. **Done.** Its answer arrives as a wake: `SECURITY REVIEW DONE: PR #<m>, …`. Drop its `security:` entry. The
-   report PR is a docs PR: label it `lane:<x>` and post a `directive` to land it. Its fix issues wait for you to
+   report PR is a docs PR: label it `lane:<x>` and post a `directive` to land it. Wake its coordinator once. Its fix issues wait for you to
    schedule them.
 
 A dead lead ("Dead seats"): drop the entry and launch a new one on the same issue.

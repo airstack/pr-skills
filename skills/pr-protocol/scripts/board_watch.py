@@ -179,7 +179,7 @@ def _try_lock():
 
 
 def _holder() -> dict:
-    _, info = _lock_paths()
+    info = home(create=False) / "board" / "watch.json"
     try:
         return json.loads(info.read_text())
     except (OSError, json.JSONDecodeError):
@@ -271,12 +271,16 @@ def _sleep(seconds: float, since: float) -> None:
 
 
 def status() -> int:
-    f = _try_lock()
-    if f is not None:
-        f.close()
-        print("WATCH-NONE")
+    path = home(create=False) / "board" / "watch.lock"
+    try:
+        with path.open("rb") as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except FileNotFoundError:
+        pass
+    except BlockingIOError:
+        print(_holder_line("WATCH-RUNNING", _holder()))
         return 0
-    print(_holder_line("WATCH-RUNNING", _holder()))
+    print("WATCH-NONE")
     return 0
 
 

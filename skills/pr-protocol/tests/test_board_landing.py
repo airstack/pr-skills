@@ -302,3 +302,28 @@ echo '{"closingIssuesReferences":[],"body":"Refs #42"}'
 """)
     fleet.run("a","guard","--pr","12")
     fleet.run("a","guard","--pr","7",rc=1)
+
+
+@pytest.mark.parametrize("op", ["select", "ready"])
+def test_present_root_can_refresh_its_late_offer_without_another_relay(fleet, op):
+    fleet.enqueue(7)
+    old = fleet.read()["generation"]
+    fleet.data["landing"]["lease"]["until"] = 0
+    fleet.save()
+    fleet.run("a", "claim", "--generation", old, rc=1)
+    result = fleet.run("a", op)
+    fresh = fleet.read()["generation"]
+    assert old != fresh and "SKIPPED|" not in result
+    assert f"WAKE|a|{fresh}" in result
+    fleet.run("a", "claim", "--generation", old, rc=1)
+    assert "LAUNCH|" in fleet.run("a", "claim", "--generation", fresh)
+    assert "WAKE|" not in fleet.run("a", op)
+
+
+def test_refresh_never_jumps_other_waiting_root(fleet):
+    fleet.enqueue(7)
+    fleet.enqueue(8)
+    fleet.data["landing"]["lease"]["until"] = 0
+    fleet.save()
+    assert "WAKE|b|" in fleet.run("a", "select")
+    assert fleet.read()["root"] == "b"

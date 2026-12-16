@@ -109,13 +109,16 @@ After early settlement finish outstanding cleanup and the final report exactly o
 Only the assignment's root performs this step. A lane coordinator never claims a merger.
 Use `board.py landing show` for inspection. Check current eligibility with
 `board.py landing select` on a queue wake, existing monitor or resume. A skipped root
-uses `board.py landing ready` when available again. Never poll per PR.
+uses `board.py landing ready` when available again. If an earlier sweep skipped your offer,
+`select` alone will leave your work queued. Use `ready` once and inspect the returned lease. Never poll per PR.
 
 1. Consume only an offer to this root. Verify the ordered grant, affected lanes, linked
    issues, collisions, dependencies and {{AOS_DOC_PR_MERGE}}, "Merge economy". Claim once
    with `board.py landing claim --generation ID --limit N` (one by default). Use
    `--drain` only with standing authority. An unanswered offer expires in 60 seconds.
-   A refused or late claim launches nothing. Reselect without bypassing another root.
+   A refused or late claim launches nothing. Run `board.py landing select` once. If this root
+   has the expired offer and no other root is eligible, it gets a fresh generation. Handle your
+   own hint here. Forward another root’s hint once. Recheck before claiming the fresh offer.
 2. Use the seat in `LAUNCH|seat|generation|pr|head` with `pick merger` and Launch.
    Include the generation, eligible PRs and heads, issue links, lane and bring-forward
    requirements. Preserve main-red priority. With a live merger use only its current

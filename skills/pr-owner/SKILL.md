@@ -153,11 +153,13 @@ A cold read the human owner asks for after signoff is your round:
 2. Post `action=review-claim` (one line), then `round-start`.
 3. Dispatch the Cold read block and continue as a cold-read round.
 
+At signoff or review release, check landing in the same turn. Never wait for a PR change to trigger it.
+If CI is pending, keep the monitor and recheck on completion. Release alone grants nothing.
 Only with a land grant and eligible head, record pending cleanup and the final report
 before `board.py landing enqueue --pr N --head SHA`. Enqueue dependencies first. Add `--after PR`
 for each queued dependency still unmerged and `--main-red-fix` only for the named fix.
 For changes see [Landing recovery](references/fixes.md#landing-recovery). Forward a returned
-`WAKE|` hint once to the named root or merger. Respect the queue's current generation.
+`WAKE|` hint once to the named root or merger. If the root reports a missed offer, have it select the current queue. Never replay an old generation.
 Never start the merger. Wait for the outcome, verify it and use [Fixes](references/fixes.md)
 for a reopen. Retain ownership until final cleanup or explicit handoff.
 
