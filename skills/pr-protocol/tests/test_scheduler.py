@@ -113,6 +113,116 @@ def test_reserve_then_bind_and_fence(data,monkeypatch):
     with pytest.raises(state.Refused):binding.assign(data,"pr-reviewer",owner["id"],"read",pr=5)
 
 
+def test_merged_pr_leaves_the_reservation_on_rebind(data,monkeypatch):
+    """#298: an owner reused for a follow-up PR on the same issue binds it once the first PR merged."""
+    root=register(data,issue=7)
+    use(monkeypatch,root)
+    owner=binding.assign(data,"pr-owner",root["id"],"start",issue=7,terminal="land")
+    binding.start(data,owner,binding.runtime({}),{})
+    use(monkeypatch,owner)
+    reservations.bind(data,owner,5,"first",[7],{5:dict(headRefName="first",refs={7})})
+    rows={6:dict(headRefName="second",refs={7})}
+    with pytest.raises(state.Refused,match="changed"):reservations.bind(data,owner,6,"second",[7],rows,[9])
+    data["landing"]={"queue":[dict(pr=5,owner=owner["id"])]}
+    with pytest.raises(state.Refused,match="landing outstanding"):reservations.bind(data,owner,6,"second",[7],rows,[5])
+    data["landing"]={"queue":[],"lease":dict(pr=5)}
+    with pytest.raises(state.Refused,match="landing outstanding"):reservations.bind(data,owner,6,"second",[7],rows,[5])
+    data["landing"]={"queue":[]}
+    reservations.bind(data,owner,6,"second",[7],rows,[5])
+    a=data["assignments"][owner["id"]]
+    assert a["prs"]==[6] and a["issues"]==[7]
+    assert data["roots"][root["id"]]["prs"]==[6]
+    assert sched.admit(data,"merge",prs=[5])==("merge","-")
+    assert sched.admit(data,"merge",prs=[6])[0]=="back"
+
+
+def test_rebind_keeps_the_item_roots_other_work(data,monkeypatch):
+    root=register(data,issue=7)
+    use(monkeypatch,root)
+    owner=binding.assign(data,"pr-owner",root["id"],"start",issue=7,terminal="land")
+    binding.start(data,owner,binding.runtime({}),{})
+    use(monkeypatch,owner)
+    reservations.bind(data,owner,5,"first",[7],{5:dict(headRefName="first",refs={7})})
+    row=data["roots"][root["id"]]
+    row["prs"]=sorted(row["prs"]+[8]); row["issues"]=sorted(row["issues"]+[9])
+    reservations.bind(data,owner,6,"second",[7],{6:dict(headRefName="second",refs={7})},[5])
+    assert (row["prs"],row["issues"])==([6,8],[7,9])
+    assert data["assignments"][owner["id"]]["prs"]==[6]
+    assert sched.admit(data,"merge",prs=[8])==("back",root["id"])
+    assert sched.admit(data,"merge",prs=[5])==("merge","-")
+
+
+def test_bind_pr_command_reports_released_prs(data,monkeypatch,capsys):
+    root=register(data,issue=7)
+    use(monkeypatch,root)
+    owner=binding.assign(data,"pr-owner",root["id"],"start",issue=7,terminal="land")
+    binding.start(data,owner,binding.runtime({}),{})
+    use(monkeypatch,owner)
+    reservations.bind(data,owner,5,"first",[7],{5:dict(headRefName="first",refs={7})})
+    state.save(state.path(),data)
+    seen=[]
+    def snapshot(issues,owned,new=()):
+        seen.append((list(issues),list(owned),list(new)))
+        return [7],{6:dict(headRefName="second",refs={7})},[5]
+    monkeypatch.setattr(reservations,"snapshot_owned",snapshot)
+    import board_core
+    monkeypatch.setattr(board_core,"_REPO","other/repo")
+    before=state.path().read_bytes()
+    with pytest.raises(state.Refused,match="wrong repository"):
+        binding.cli(["bind-pr","--pr","6","--branch","second","--issue","7"])
+    assert not seen and state.path().read_bytes()==before
+    monkeypatch.setattr(board_core,"_REPO",state.read()["repository"])
+    assert binding.cli(["bind-pr","--pr","6","--branch","second","--issue","7"])==0
+    assert capsys.readouterr().out.strip()==f"BOUND|{owner['id']}|pr=6|released=5"
+    assert seen==[([7],[5],[6])]
+    assert state.read()["assignments"][owner["id"]]["prs"]==[6]
+
+
+@pytest.mark.parametrize("state_,refused,number",[("MERGED",False,5),("CLOSED",False,5),("OPEN",True,5),(None,True,5),("MERGED",True,4)])
+def test_owned_snapshot_releases_only_confirmed_closed_prs(monkeypatch,state_,refused,number):
+    import board_core
+    monkeypatch.setattr(board_core,"open_prs",lambda:[dict(number=6,refs={7})])
+    monkeypatch.setattr(board_core,"repo",lambda:"o/r")
+    asked=[]
+    def view(*args):
+        asked.append(args)
+        return {"number":number,"state":state_} if state_ else []
+    monkeypatch.setattr(board_core,"gh_json",view)
+    if refused:
+        with pytest.raises(state.Refused,match="missing open PR"):reservations.snapshot_owned([7],[5],[6])
+    else:
+        issues,rows,done=reservations.snapshot_owned([7],[5],[6])
+        assert (issues,set(rows),done)==([7],{6},[5])
+    assert [a[:3] for a in asked]==[("pr","view","5")]
+    asked.clear()
+    # Open owned PRs and the PR being bound are never looked up.
+    assert reservations.snapshot_owned([7],[6],[6])[2]==[] and not asked
+    with pytest.raises(state.Refused,match="missing open PR"):reservations.snapshot_owned([7],[],[8])
+
+
+def test_owned_snapshot_reports_a_broken_forge_read(monkeypatch):
+    import board_core
+    monkeypatch.setattr(board_core,"open_prs",lambda:[])
+    monkeypatch.setattr(board_core,"repo",lambda:"o/r")
+    def fail(*args):raise board_core.Instrument("down")
+    monkeypatch.setattr(board_core,"gh_json",fail)
+    with pytest.raises(ValueError,match="PR 5"):reservations.snapshot_owned([7],[5])
+
+
+def test_reserve_tolerates_a_merged_owner_pr(data,monkeypatch):
+    root=register(data,issue=7)
+    use(monkeypatch,root)
+    owner=binding.assign(data,"pr-owner",root["id"],"start",issue=7,terminal="land")
+    binding.start(data,owner,binding.runtime({}),{})
+    use(monkeypatch,owner)
+    reservations.bind(data,owner,5,"first",[7],{5:dict(headRefName="first",refs={7})})
+    use(monkeypatch,root)
+    with pytest.raises(state.Refused,match="changed"):reservations.add_issues(data,root,owner["id"],[8],{},[])
+    assert reservations.add_issues(data,root,owner["id"],[8],{},[],[5])==[8]
+    assert data["assignments"][owner["id"]]["issues"]==[7,8]
+    assert data["assignments"][owner["id"]]["prs"]==[5]
+
+
 def test_bidirectional_claims():
     rows=[dict(number=10,refs={5,8}),dict(number=11,refs={8})]
     with pytest.raises(state.Refused):reservations.expand(rows,[5],[])
@@ -257,11 +367,11 @@ def test_supervisor_folds_issue_into_owner_reservation(data,monkeypatch,capsys):
     # Through the command: the forge snapshot refuses an issue another open PR links.
     state.save(state.path(),data)
     seen=[]
-    def snapshot(issues,prs):
+    def snapshot(issues,prs,new=()):
         seen.append((list(issues),list(prs)))
         if 11 in issues:raise state.Refused("reconcile linked PRs 6")
-        return sorted(set(issues)|{7}),rows
-    monkeypatch.setattr(reservations,"snapshot",snapshot)
+        return sorted(set(issues)|{7}),rows,[]
+    monkeypatch.setattr(reservations,"snapshot_owned",snapshot)
     import board_core
     monkeypatch.setattr(board_core,"_REPO","example/example")
     assert binding.cli(["reserve","--seat",owner["id"],"--add-issue","10"])==0
@@ -364,7 +474,7 @@ def test_fold_refuses_a_wrong_repository_before_the_forge_read(fold,monkeypatch)
     import board_core
     root,owner,_=fold
     monkeypatch.setattr(board_core,"_REPO","other/repo")
-    monkeypatch.setattr(reservations,"snapshot",lambda *a:pytest.fail("forge read"))
+    monkeypatch.setattr(reservations,"snapshot_owned",lambda *a:pytest.fail("forge read"))
     with pytest.raises(state.Refused,match="wrong repository"):
         binding.cli(["reserve","--seat",owner["id"],"--add-issue","8"])
     assert state.read()["assignments"][owner["id"]]["issues"]==[7]
