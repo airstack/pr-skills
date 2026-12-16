@@ -14,12 +14,12 @@ prev="$(git describe --tags --abbrev=0 --match 'v*' "$tag^" 2>/dev/null || true)
 changelog="$(git show "$tag:CHANGELOG.md" 2>/dev/null)" || { echo "release-notes: $tag has no CHANGELOG.md" >&2; exit 1; }
 # The section runs from its `## <tag>` heading (alone, or followed by a space and a date) to the next `## ` heading.
 # $(...) drops the trailing blank lines; the sed drops the leading ones.
-section="$(printf '%s\n' "$changelog" | awk -v tag="$tag" '
+section="$(awk -v tag="$tag" '
   /^## / { if (on) exit; if ($0 == "## " tag || index($0, "## " tag " ") == 1) { on = 1; next } }
   on { print }
-' | sed '/./,$!d')"
+' <<< "$changelog" | sed '/./,$!d')"
 [ -n "$section" ] || { echo "release-notes: CHANGELOG.md at $tag has no \"## $tag\" section" >&2; exit 1; }
-heading="$(printf '%s\n' "$changelog" | awk -v tag="$tag" '$0 == "## " tag || index($0, "## " tag " ") == 1 { print; exit }')"
+heading="$(awk -v tag="$tag" '$0 == "## " tag || index($0, "## " tag " ") == 1 { print; exit }' <<< "$changelog")"
 case "$heading" in
   *unreleased*) echo "release-notes: the \"## $tag\" heading still says unreleased: write the tag date" >&2; exit 1 ;;
 esac

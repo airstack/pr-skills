@@ -16,6 +16,25 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - Record lane orders before waking coordinators and cite external ruler passes in lane reports (#141).
 
+## v0.8.3 — 2026-12-15
+
+### Fixed
+
+- PR owners, supervising coordinators and assignment roots can check `aos_review.py status --pr N --head SHA`
+  for a current, missing or stale classification. A new decision prints `NEXT|wake-owner` on stderr.
+  Identical retries preserve the decision and omit the reminder. A changed review minimum now
+  invalidates the saved plan (#270).
+
+## v0.8.2 — 2026-12-15
+
+### Fixed
+
+- After verified directives and PR-owner signoff or release, print a `NEXT|` reminder on stderr.
+  Keep the comment ID on stdout. Wake lanes after posting and check landing in the same turn (#262, #263).
+- Refresh an expired offer on selection by the sole eligible root. Stale claims still fail (#264).
+- Let the director switch inspect `board.py watch --status` without a seat or state writes (#266).
+- Clarify director model scope and name the legacy pause file in refusals (#267, #268).
+
 ## v0.8.1 — 2026-12-15
 
 ### Fixed

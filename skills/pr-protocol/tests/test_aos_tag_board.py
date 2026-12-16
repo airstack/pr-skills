@@ -50,6 +50,8 @@ def _run(tmp_path, *args):
 def test_lane_actions_carry_the_lane_in_the_tag(tmp_path, action):
     proc = _run(tmp_path, action, "--lane", "a")
     assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == "1\n"
+    assert ("NEXT|wake-lane|a|board=7|comment=1|" in proc.stderr) == (action == "directive")
     first = (tmp_path / "posted").read_text().split("\n")[0]
     assert first == f"<!-- @aos action={action} skill=pr-coordinator agent={AGENT} lane=a v=2 -->"
 

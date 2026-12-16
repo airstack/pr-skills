@@ -117,3 +117,12 @@ def test_a_tag_is_not_a_prefix_of_a_longer_version(repo):
     retag(repo, "v0.4.0", "# Changelog\n\n## v0.4.0-rc1 — 2027-01-01\n- rc\n")
     p = notes(repo, "v0.4.0")
     assert p.returncode == 1 and 'no "## v0.4.0" section' in p.stderr
+
+
+def test_long_history_does_not_break_the_release_pipe(repo):
+    history = CHANGELOG.split("\n", 2)[2] + "- old entry\n" * 100000
+    retag(repo, "v0.3.0", "## v0.3.0 — 2026-12-15\n- new entry\n\n" + history)
+    p = notes(repo, "v0.3.0")
+    assert p.returncode == 0, p.stderr
+    assert p.stdout.startswith("- new entry\n\n## Commits since v0.2.0\n")
+    assert "old entry" not in p.stdout

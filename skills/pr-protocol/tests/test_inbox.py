@@ -508,6 +508,7 @@ def test_director_pause_sources(fleet, tmp_path):
     assert sources() == "PAUSED|yes|legacy=yes|fleet=2"
     fleet("d", "resume", "--fleet", "--id", 2, "--owner-confirmed")
     assert sources() == "PAUSED|yes|legacy=yes|fleet=-"
+    assert "fleet/director.md" in fleet("d", "check", rc=1)
     fleet("d", "pause", "--fleet", "again")
     fleet("d", "resume", "--fleet", "--id", 2, "--owner-confirmed", rc=1)
     assert sources() == "PAUSED|yes|legacy=yes|fleet=4"

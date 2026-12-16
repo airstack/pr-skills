@@ -1851,3 +1851,15 @@ def test_watch_stops_after_pause_during_first_poll(world):
     p=world.run("watch","--poll","0","--max-polls","3",env=env)
     assert p.returncode==1 and "director paused" in p.stdout,p.stdout+p.stderr
     assert (world.tmp/"ticks").read_text()=="tick\n"
+
+
+def test_switch_status_without_seat_is_local_and_read_only(world):
+    env = migrated_lane(world)
+    env.update(AOS_AGENT="", AOS_EXECUTION="", AOS_SKILL="")
+    before = {p: p.read_bytes() for p in world.home.rglob("*") if p.is_file()}
+    p = world.run("watch", "--status", env=env)
+    assert (p.returncode, p.stdout.strip()) == (0, "WATCH-NONE"), p.stdout + p.stderr
+    assert before == {p: p.read_bytes() for p in world.home.rglob("*") if p.is_file()}
+    for opt in ("--takeover", "--rebase"):
+        p = world.run("watch", opt, env=env)
+        assert p.returncode == 1 and "REFUSED|" in p.stdout
