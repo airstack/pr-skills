@@ -64,6 +64,8 @@ if args[:2] == ["issue", "view"]:
     out(next(i for i in world["issues"] + world.get("closed", []) if i["number"] == int(args[2])))
 if args[:2] == ["label", "list"]:
     out([])
+if args[:2] == ["issue", "list"]:
+    out([])
 if args[:2] == ["pr", "list"]:
     rows = pr_rows()
     if "--head" in args:
@@ -515,3 +517,43 @@ def test_a_closed_issue_is_not_claimed(world):
     proc = world.run("aos-claim-issue.py", 10, "--branch", "pr/x")
     assert proc.returncode == 2
     assert world.logged() == []
+
+
+def test_a_folded_issue_is_refused_until_the_supervisor_reserves_it(world, monkeypatch):
+    sys.path.insert(0, str(SCRIPTS))
+    import aos_binding as binding
+    import aos_state as state
+
+    for var in ("T3CODE_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "AOS_SUBAGENT_ID"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("AOS_DIR", str(world.tmp / "fleet"))
+    monkeypatch.setenv("AOS_RUNTIME", "unknown")
+    monkeypatch.setenv("AOS_T3", "0")
+    state.init("acme/w", "local")
+    with state.transaction() as d:
+        root = binding.assign(d, "pr-coordinator", None, None)
+        binding.start(d, root, binding.runtime({}), {})
+        monkeypatch.setenv("AOS_AGENT", root["id"])
+        monkeypatch.setenv("AOS_EXECUTION", binding.active(root)["id"])
+        monkeypatch.setenv("AOS_SKILL", "pr-coordinator")
+        owner = binding.assign(d, "pr-owner", root["id"], "fold", issue=10, pr=500, terminal="land")
+        run = binding.start(d, owner, binding.runtime({}), {})
+    as_root = {"AOS_AGENT": root["id"], "AOS_EXECUTION": binding.active(root)["id"], "AOS_SKILL": "pr-coordinator"}
+    as_owner = {"AOS_AGENT": owner["id"], "AOS_EXECUTION": run["id"], "AOS_SKILL": "pr-owner"}
+    world.data["issues"] = [issue(10, "P2"), issue(11, "P2")]
+    world.data["prs"] = [dict(pr(500, "Closes #10\n"), headRefName="pr/fold")]
+
+    refused = world.run("aos-claim-issue.py", 11, "--pr", 500, "--closes", env=as_owner)
+    assert refused.returncode == 1, refused.stdout + refused.stderr
+    assert "11 not reserved" in refused.stdout and f"aos_seats.py reserve --seat {owner['id']}" in refused.stdout
+    assert world.logged() == [] and world.tag_calls() == []
+
+    other = world.run("aos_seats.py", "reserve", "--seat", owner["id"], "--add-issue", 11, env=as_owner)
+    assert other.returncode == 1 and "supervisor" in other.stdout
+    reserved = world.run("aos_seats.py", "reserve", "--seat", owner["id"], "--add-issue", 11, env=as_root)
+    assert reserved.stdout.strip() == f"RESERVED|{owner['id']}|issues=10,11", reserved.stdout + reserved.stderr
+
+    claimed = world.run("aos-claim-issue.py", 11, "--pr", 500, "--closes", env=as_owner)
+    assert claimed.returncode == 0, claimed.stdout + claimed.stderr
+    assert kinds(claimed, "CLAIMED") == ["CLAIMED|11|pr=500|tag=7001"]
+    assert world.data["prs"][0]["body"] == "Closes #10\n\nCloses #11\n"

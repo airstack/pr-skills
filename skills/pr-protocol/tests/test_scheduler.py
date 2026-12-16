@@ -228,3 +228,160 @@ def test_stack_reservation_and_inherited_controls(data,monkeypatch):
         reservations.bind(data,owner,9,"topic",[4],{9:dict(headRefName="topic",refs={4,6})})
     with pytest.raises(state.Refused,match="distinct stack"):
         binding.assign(data,"pr-reviewer",owner["id"],"read",pr=7,additionalPrs=[8])
+
+
+def test_supervisor_folds_issue_into_owner_reservation(data,monkeypatch,capsys):
+    root=register(data,"pr-coordinator")
+    data["roots"]["s-other"]=dict(kind="item",issues=[30],prs=[])
+    use(monkeypatch,root)
+    owner=binding.assign(data,"pr-owner",root["id"],"fold",issue=7,terminal="land")
+    rival=binding.assign(data,"pr-owner",root["id"],"rival",issue=9,terminal="land")
+    binding.start(data,owner,binding.runtime({}),{})
+    data["assignments"][owner["id"]]["prs"]=[5]
+    rows={5:dict(headRefName="topic",refs={7})}
+    assert reservations.add_issues(data,root,owner["id"],[7,8],rows,[5])==[8]
+    assert data["assignments"][owner["id"]]["issues"]==[7,8] and owner["issues"]==[7,8]
+    assert reservations.add_issues(data,root,owner["id"],[8],rows,[5])==[]
+    with pytest.raises(state.Refused,match="another assignment"):reservations.add_issues(data,root,owner["id"],[9],rows,[5])
+    with pytest.raises(state.Refused,match="another root"):reservations.add_issues(data,root,owner["id"],[30],rows,[5])
+    with pytest.raises(state.Refused,match="supervisor"):reservations.add_issues(data,rival,owner["id"],[10],rows,[5])
+    with pytest.raises(state.Refused,match="owner PRs changed"):reservations.add_issues(data,root,owner["id"],[10],rows,[])
+    with pytest.raises(state.Refused,match="active owner"):reservations.add_issues(data,root,root["id"],[10],rows,[5])
+    data["assignments"][owner["id"]]["frozen"]=True
+    with pytest.raises(state.Refused,match="reconciliation"):reservations.add_issues(data,root,owner["id"],[10],rows,[5])
+    data["assignments"][owner["id"]].pop("frozen")
+    data["assignments"][rival["id"]]["terminal"]="review"
+    with pytest.raises(state.Refused,match="review only"):reservations.add_issues(data,root,rival["id"],[10],rows,[])
+    data["assignments"][rival["id"]]["terminal"]="land"
+    assert data["assignments"][owner["id"]]["issues"]==[7,8]
+    # Through the command: the forge snapshot refuses an issue another open PR links.
+    state.save(state.path(),data)
+    seen=[]
+    def snapshot(issues,prs):
+        seen.append((list(issues),list(prs)))
+        if 11 in issues:raise state.Refused("reconcile linked PRs 6")
+        return sorted(set(issues)|{7}),rows
+    monkeypatch.setattr(reservations,"snapshot",snapshot)
+    import board_core
+    monkeypatch.setattr(board_core,"_REPO","example/example")
+    assert binding.cli(["reserve","--seat",owner["id"],"--add-issue","10"])==0
+    assert capsys.readouterr().out.strip()==f"RESERVED|{owner['id']}|issues=7,8,10"
+    assert seen==[([10],[5])]
+    with pytest.raises(state.Refused,match="reconcile linked"):
+        binding.cli(["reserve","--seat",owner["id"],"--add-issue","11"])
+    assert state.read()["assignments"][owner["id"]]["issues"]==[7,8,10]
+
+
+def test_item_root_widens_with_a_fold(data,monkeypatch):
+    root=register(data,issue=7)
+    use(monkeypatch,root)
+    owner=binding.assign(data,"pr-owner",root["id"],"fold",issue=7,terminal="land")
+    assert reservations.add_issues(data,root,owner["id"],[8],{},[])==[8]
+    assert data["roots"][root["id"]]["issues"]==[7,8]
+    assert sched.admit(data,"item",[8])==("back",root["id"])
+
+
+def fleet_cmd(*args,code=0):
+    r=subprocess.run([sys.executable,S/"aos-fleet.py",*map(str,args)],text=True,capture_output=True)
+    assert r.returncode==code,(args,r.stdout,r.stderr)
+    return r.stdout.strip()
+
+
+@pytest.fixture
+def fold(data,monkeypatch):
+    for var in ("T3CODE_THREAD_ID","CLAUDE_CODE_SESSION_ID","CODEX_THREAD_ID","CODEX_SESSION_ID","AOS_SUBAGENT_ID"):
+        monkeypatch.delenv(var,raising=False)
+    root=register(data,"pr-coordinator")
+    use(monkeypatch,root)
+    owner=binding.assign(data,"pr-owner",root["id"],"fold",issue=7,terminal="land")
+    binding.start(data,owner,binding.runtime({}),{})
+    data["assignments"][owner["id"]]["prs"]=[5]
+    owner["prs"]=[5]
+    use(monkeypatch,owner)
+    writer=binding.assign(data,"pr-implementer",owner["id"],"write",pr=5)
+    binding.start(data,writer,binding.runtime({}),{})
+    use(monkeypatch,root)
+    state.save(state.path(),data)
+    return root,owner,writer
+
+
+@pytest.mark.parametrize("scope",["seat","pr"])
+def test_fold_respects_supervisor_and_pr_pauses(fold,scope):
+    root,owner,_=fold
+    fleet_cmd("pause",*(("--seat",root["id"]) if scope=="seat" else ("--pr",5)),"stop")
+    d=state.read()
+    before=json.loads(json.dumps(d))
+    with pytest.raises(state.Refused,match="blocked"):
+        reservations.add_issues(d,root,owner["id"],[8],{5:dict(refs={7})},[5])
+    assert d==before
+
+
+def test_paused_item_root_does_not_widen(data,monkeypatch):
+    for var in ("T3CODE_THREAD_ID","CLAUDE_CODE_SESSION_ID","CODEX_THREAD_ID","CODEX_SESSION_ID","AOS_SUBAGENT_ID"):
+        monkeypatch.delenv(var,raising=False)
+    root=register(data,issue=7)
+    use(monkeypatch,root)
+    owner=binding.assign(data,"pr-owner",root["id"],"fold",issue=7,terminal="land")
+    state.save(state.path(),data)
+    fleet_cmd("pause","--seat",root["id"],"stop")
+    d=state.read()
+    before=json.loads(json.dumps(d))
+    with pytest.raises(state.Refused,match="blocked"):
+        reservations.add_issues(d,d["seats"][root["id"]],owner["id"],[8],{},[])
+    assert d==before
+
+
+def test_fold_at_the_queued_head_enqueues_again(fold,monkeypatch):
+    import aos_review
+    root,owner,_=fold
+    monkeypatch.setattr(aos_review,"verify",lambda *a:None)
+    head="a"*40
+    facts={"HEAD":head+" OPEN","FINDINGS":"open=none acked=none","READY":"yes","SIGNOFF":"ci=SUCCESS",
+           "HOLD":"none","CLAIM":"none","VERDICT":"ok"}
+    d=state.read()
+    row=dict(owner=owner["id"],pr=5,head=head,issues=[7])
+    d["landing"]={"queue":[row]}
+    assert aos_next.decide(d,d["seats"][owner["id"]],5,facts)==("WAIT","queued")
+    reservations.add_issues(d,d["seats"][root["id"]],owner["id"],[8],{5:dict(refs={7})},[5])
+    assert aos_next.decide(d,d["seats"][owner["id"]],5,facts)==("ENQUEUE","verified")
+    row["issues"]=[7,8]  # the same-head enqueue refreshes the row in place
+    assert aos_next.decide(d,d["seats"][owner["id"]],5,facts)==("WAIT","queued")
+
+
+def test_fold_reaches_a_dispatched_writer(fold):
+    root,owner,writer=fold
+    with state.transaction() as d:
+        reservations.add_issues(d,d["seats"][root["id"]],owner["id"],[8],{5:dict(refs={7})},[5])
+    assert state.read()["seats"][writer["id"]]["issues"]==[7,8]
+    fleet_cmd("hold","--issue",8,"--action","commit","wait")
+    d=state.read()
+    with pytest.raises(state.Refused,match="blocked"):
+        aos_effects.prepare(d,d["seats"][writer["id"]],binding.active(d["seats"][writer["id"]]),"commit","t","r",1,pr=5)
+    aos_effects.prepare(d,d["seats"][writer["id"]],binding.active(d["seats"][writer["id"]]),"push","t","r",1,pr=5)
+
+
+def test_fold_refuses_a_wrong_repository_before_the_forge_read(fold,monkeypatch):
+    import board_core
+    root,owner,_=fold
+    monkeypatch.setattr(board_core,"_REPO","other/repo")
+    monkeypatch.setattr(reservations,"snapshot",lambda *a:pytest.fail("forge read"))
+    with pytest.raises(state.Refused,match="wrong repository"):
+        binding.cli(["reserve","--seat",owner["id"],"--add-issue","8"])
+    assert state.read()["assignments"][owner["id"]]["issues"]==[7]
+
+
+def test_fold_refuses_a_completed_owner(fold):
+    root,owner,_=fold
+    d=state.read()
+    d["seats"][owner["id"]]["status"]="completed"
+    with pytest.raises(state.Refused,match="active owner"):
+        reservations.add_issues(d,root,owner["id"],[8],{5:dict(refs={7})},[5])
+
+
+def test_fold_refuses_when_the_owner_bound_a_pr_after_the_snapshot(fold):
+    root,owner,_=fold
+    d=state.read()
+    d["assignments"][owner["id"]]["prs"]=[5,6]
+    rows={5:dict(refs={7}),6:dict(refs={7})}
+    with pytest.raises(state.Refused,match="owner PRs changed"):
+        reservations.add_issues(d,root,owner["id"],[8],rows,[5])

@@ -4,6 +4,9 @@ What a target repo must do for each tag, for the agent that updates it. One sect
 line is `auto:` (a migration or the update tool does it) or `manual:` (the repo does it). `aos-skills-update.py
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
+## v0.8.5
+- auto: update the installed skills. Existing reservations need no conversion.
+
 ## v0.8.4
 - auto: update the installed skills. Existing seats need no conversion.
 - manual: update between review rounds. An open PR whose `Review depth:` line has capitals or extra

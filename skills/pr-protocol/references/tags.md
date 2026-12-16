@@ -49,9 +49,11 @@ does not count. The body is the only record scripts read.
   tell that seat on its PR. Your own `AOS_AGENT` never stops you; for your own work under another signature, use
   `--takeover`.
 - `COLLISION` (exit 3): a simultaneous claim won; the script took its write back. Re-run if still free.
+- `REFUSED|claim requires …` (exit 1): nothing written. If the line names unreserved issues, ask your supervisor
+  to reserve them, then re-run. Otherwise report the line to your supervisor. Never add a link to the PR body by hand.
 - Exit 1 after `COLLISION`: the take-back failed. Remove the issue from that PR body by hand, or close the draft.
-- Exit 1, no `COLLISION`: a later write failed. `--branch` with no `LINK|` line: re-run the same command. Otherwise
-  re-run with `--pr <n>` on the PR `LINK|` names.
+- Exit 1, no `COLLISION` or `REFUSED`: a later write failed. `--branch` with no `LINK|` line: re-run the same
+  command. Otherwise re-run with `--pr <n>` on the PR `LINK|` names.
 - Exit 2: nothing written; follow the `INSTRUMENT|` line (e.g. `pick another --branch`).
 - Release: close the PR or remove the issue from its body.
 - `scripts/aos-issues.py` lists taken issues; `--free` the rest.
