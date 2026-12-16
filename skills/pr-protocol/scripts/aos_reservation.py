@@ -13,6 +13,56 @@ def snapshot(issues, prs):
     return expand(rows, issues, prs)
 
 
+def check_repository(data):
+    """Refuse before any forge read when gh points at another repository than the fleet's."""
+    import board_core
+
+    try:
+        if board_core.repo().lower() != data["repository"].lower():
+            raise Refused("wrong repository")
+    except board_core.Instrument as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def snapshot_owned(issues, owned, new=()):
+    """Like snapshot, for an owner's PRs. Owned PRs that merged or closed are returned as done, not refused (#298).
+
+    Each PR missing from the open list must read MERGED or CLOSED on the forge. Any other answer keeps the refusal.
+    The read is a snapshot: a CLOSED PR reopened before the lock leaves the reservation anyway, and its owner can
+    bind it again.
+    """
+    import board_core
+
+    try:
+        rows = board_core.open_prs()
+        repo = board_core.repo()
+    except board_core.Instrument as exc:
+        raise ValueError("cannot verify open PR links") from exc
+    open_numbers = {r["number"] for r in rows}
+    done = []
+    for n in sorted(set(owned) - open_numbers - set(new)):
+        try:
+            row = board_core.gh_json("pr", "view", str(n), "--repo", repo, "--json", "number,state")
+        except board_core.Instrument as exc:
+            raise ValueError(f"cannot verify the state of PR {n}") from exc
+        if not isinstance(row, dict) or row.get("number") != n or row.get("state") not in ("MERGED", "CLOSED"):
+            raise Refused("missing open PR")
+        done.append(n)
+    live = [n for n in owned if n not in done]
+    issues, by_pr = expand(rows, issues, [*live, *new])
+    return issues, by_pr, done
+
+
+def check_done(data, a, done):
+    """Done PRs must still be on the assignment and out of landing before they leave the reservation."""
+    if set(done) - set(a["prs"]):
+        raise Refused("owner PRs changed: re-run")
+    landing = data.get("landing", {})
+    pending = {row.get("pr") for row in landing.get("queue", [])} | {(landing.get("lease") or {}).get("pr")}
+    if pending.intersection(done):
+        raise Refused("landing outstanding")
+
+
 def expand(rows, issues, prs):
     by_pr = {r["number"]: r for r in rows}
     if set(prs) - by_pr.keys():
@@ -26,7 +76,7 @@ def expand(rows, issues, prs):
     return sorted(linked), by_pr
 
 
-def bind(data, seat, pr, branch, issues, rows):
+def bind(data, seat, pr, branch, issues, rows, done=()):
     from aos_binding import track
     import aos_mail_store
     from aos_scheduler import overlaps
@@ -41,19 +91,25 @@ def bind(data, seat, pr, branch, issues, rows):
         raise Refused("unrelated PR")
     if data["roots"][a["root"]]["kind"] == "item" and rows[pr]["refs"] - set(data["roots"][a["root"]]["issues"]):
         raise Refused("outside root reservation")
-    work = dict(prs=sorted(set(a["prs"] + [pr])), issues=sorted(set(a["issues"]) | rows[pr]["refs"]))
+    check_done(data, a, done)
+    # A merged or closed PR leaves the reservation; its issues stay with the owner (#298).
+    kept = set(a["prs"]) - set(done)
+    work = dict(prs=sorted(kept | {pr}), issues=sorted(set(a["issues"]) | rows[pr]["refs"]))
     if any(overlaps(other, work) for key, other in data["assignments"].items() if key != sid):
         raise Refused("another assignment")
     if any(overlaps(other, work) for key, other in data["roots"].items() if key != a["root"]):
         raise Refused("another root")
     aos_mail_store.check_locked(data, seat, pr=pr, issues=work["issues"])
     a.update(work)
-    if data["roots"][a["root"]]["kind"] == "item":
-        data["roots"][a["root"]].update(work)
+    root = data["roots"][a["root"]]
+    if root["kind"] == "item":
+        # The root may hold work beyond this owner: keep it, drop only the released PRs.
+        root["prs"] = sorted((set(root["prs"]) - set(done)) | set(work["prs"]))
+        root["issues"] = sorted(set(root["issues"]) | set(work["issues"]))
     track(seat, work["issues"], work["prs"])
 
 
-def add_issues(data, actor, sid, issues, rows, prs):
+def add_issues(data, actor, sid, issues, rows, prs, done=()):
     """A supervisor's scope ruling: add issues to its owner's reservation so the owner can claim them.
 
     `rows` and `prs` come from the forge snapshot taken before the lock: `prs` is the owner's PR set it checked.
@@ -73,8 +129,9 @@ def add_issues(data, actor, sid, issues, rows, prs):
         raise Refused("owner needs reconciliation")
     if a["terminal"] == "review":
         raise Refused("review only")
-    if sorted(a["prs"]) != sorted(prs) or set(prs) - rows.keys():
+    if sorted(set(a["prs"]) - set(done)) != sorted(prs) or set(prs) - rows.keys():
         raise Refused("owner PRs changed: re-run")
+    check_done(data, a, done)
     new = sorted(set(issues) - set(a["issues"]))
     if not new:
         return []

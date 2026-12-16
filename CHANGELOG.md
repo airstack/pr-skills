@@ -17,6 +17,13 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   Live children of the owner track the new issue, so its holds apply to their writes.
   A landing row queued before the fold no longer reads as queued. Once review verifies and the PR
   is ready, `aos_scheduler.py next` says `ENQUEUE` until the row carries the new issue set (#295).
+- An owner seat reused for a follow-up PR on the same issue can bind it. `aos_seats.py bind-pr` confirms
+  on the forge that each of the owner's PRs missing from the open list is merged or closed. It then drops
+  those PRs from the reservation, keeps their issues and prints `BOUND|<seat>|pr=N|released=<list>`.
+  Any other answer still refuses with `missing open PR`. A PR still in the landing queue or lease refuses
+  with `landing outstanding`. `bind-pr` now refuses with `wrong repository`, as `reserve` does, before
+  any forge read. On an item root, binding keeps the root's other PRs and issues. `aos_seats.py reserve`
+  ignores the owner's merged or closed PRs in the same way (#298).
 
 ## v0.8.4 — 2026-12-16
 

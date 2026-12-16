@@ -405,7 +405,6 @@ def cli(argv):
         print("TRACKED|" + seat["id"])
     elif a.cmd == "reserve":
         import aos_reservation
-        import board_core
 
         if min(a.add_issue) <= 0:
             raise Refused("supply positive issue numbers")
@@ -414,17 +413,13 @@ def cli(argv):
         owner = data.get("assignments", {}).get(a.seat)
         if not owner:
             raise Refused("active owner required")
-        try:
-            if board_core.repo().lower() != data["repository"].lower():
-                raise Refused("wrong repository")
-        except board_core.Instrument as exc:
-            raise ValueError(str(exc)) from exc
+        aos_reservation.check_repository(data)
         # Forge links before the lock: an issue that another open PR links needs reconciliation first.
-        prs = list(owner["prs"])
-        _, rows = aos_reservation.snapshot(a.add_issue, prs)
+        _, rows, done = aos_reservation.snapshot_owned(a.add_issue, owner["prs"])
+        prs = [n for n in owner["prs"] if n not in done]
         with state.transaction() as d:
             actor, _ = resolve(d, write=True)
-            aos_reservation.add_issues(d, actor, a.seat, a.add_issue, rows, prs)
+            aos_reservation.add_issues(d, actor, a.seat, a.add_issue, rows, prs, done)
             issues = d["assignments"][a.seat]["issues"]
         print(f"RESERVED|{a.seat}|issues={','.join(map(str, issues))}")
     elif a.cmd == "bind-pr":
@@ -432,12 +427,13 @@ def cli(argv):
 
         data = state.read()
         actor, _ = resolve(data, write=True)
+        aos_reservation.check_repository(data)
         prior = data.get("assignments", {}).get(actor["id"], {}).get("prs", [])
-        _, rows = aos_reservation.snapshot(a.issue, [*prior, a.pr])
+        _, rows, done = aos_reservation.snapshot_owned(a.issue, prior, [a.pr])
         with state.transaction() as d:
             actor, _ = resolve(d, write=True)
-            aos_reservation.bind(d, actor, a.pr, a.branch, a.issue, rows)
-        print(f"BOUND|{actor['id']}|pr={a.pr}")
+            aos_reservation.bind(d, actor, a.pr, a.branch, a.issue, rows, done)
+        print(f"BOUND|{actor['id']}|pr={a.pr}" + (f"|released={','.join(map(str, done))}" if done else ""))
     elif a.cmd == "assign":
         work = scope(a)
         if a.terminal:
