@@ -24,6 +24,7 @@ For review only, assign no writer and allow no reviewer edits.
 4. Bind each draft with `aos_seats.py bind-pr --pr N --branch NAME` and repeat
    `--issue N` for every linked issue. Check the complete scope before assigning a
    writer. A tracked PR alone grants nothing. Add the authorized lane label on adoption.
+   A merged or closed PR of yours leaves the reservation then (`released=` on the `BOUND|` line).
    Use `OP|link-pr` for the returned URL (UNSUPPORTED: skip it).
    A delegated owner links its own child thread if linkable. Use the supervising
    work thread only if automatic settlement is disabled for the whole assignment.
