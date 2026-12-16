@@ -86,7 +86,9 @@ def inputs(data, assignment, pr, head, *, reviewed=None):
         info = json.loads(command("gh", "issue", "view", str(issue), "-R", repo, "--json", "labels"))
         labels.update(label["name"] for label in info["labels"])
     priority = next((p for p in priorities if p in labels), "")
-    depth = re.findall(r"(?im)^Review depth:[ \t]*([^\r\n]*)", view["body"] or "")
+    # Fingerprint only the Review depth lines, normalized, so other body edits keep the review inputs.
+    lines = re.findall(r"(?im)^Review depth:[ \t]*([^\r\n]*)", view["body"] or "")
+    depth = [" ".join(line.split()).lower() for line in lines]
     if command("gh", "pr", "view", str(pr), "-R", repo, "--json", "headRefOid", "--jq", ".headRefOid").strip() != head:
         raise Refused("PR changed during planning")
     return dict(
@@ -95,7 +97,7 @@ def inputs(data, assignment, pr, head, *, reviewed=None):
         base=view["baseRefOid"],
         files=files,
         urgent=bool(priority and priority == priorities[0]),
-        depth=" ".join(depth).lower(),
+        depth=" ".join(depth),
         restricted=docs.get("AOS_REVIEW_FINDINGS_ONLY", []),
         custom=customized(docs, "AOS_DOC_PR_REVIEW"),
         exemption=customized(docs, "AOS_DOC_DOCS_ONLY_PRS"),

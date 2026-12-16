@@ -42,7 +42,8 @@ For repeated tasks, use the runbook's TOOLS list.
 
 ## Stage 1: Read once → prescope → claim
 
-1. Read the PR thread once.
+1. Read the PR thread once. Check the body for each item that {{AOS_DOC_PR_MERGE}}, "Merge economy", requires.
+   Add a missing item now, before the first round.
 2. Class and tier it from the file list (`gh api --paginate .../pulls/<n>/files`; `--json files` caps at 100):
    {{AOS_DOC_PR_REVIEW}}, "Review classes" and "Review depth". Each brief names the class and the read.
    - The PR body's `Review depth:` line ([The PR plan](../pr-protocol/SKILL.md#the-pr-plan)) sets the rounds, the reads and
