@@ -12,9 +12,9 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   `inventory --seat ID`, then `retire` with shutdown proof or `abandon` for an unstarted
   assignment. A refused `abandon` or supervisor `end` with live children gives the same hint.
   PR owners check finished reviewer seats through inventory before they release (#274, #290).
-- Only the normalized `Review depth:` line enters the review fingerprint. A spacing or case edit
-  on that line no longer requires a new root classification at the same head. PR owners add the
-  body items that the merge policy requires at Stage 1, before the first round (#284).
+- PR owners add the body items that the merge policy requires at Stage 1, before the first round.
+  The review fingerprint now normalizes the `Review depth:` line. A spacing or case edit on that line
+  no longer requires a new root classification at the same head. Other body edits already kept it (#284).
 
 ## v0.8.3 — 2026-12-15
 
