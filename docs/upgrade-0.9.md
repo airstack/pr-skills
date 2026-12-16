@@ -31,12 +31,13 @@ Verify actual shutdown, backups, external effects and runtime delivery separatel
 1. Stop new assignments. Drain work that needs to land. Record pending PR heads,
    reviews, board position, outstanding actions, controls and who must resume them.
    Confirm merger shutdown and inspect the queue. Stop if a claim or write is uncertain.
-   v0.8.3 refuses to retire a queued owner and every seat above it. To keep a queued
-   row, keep that tree bound and paused. Stop its processes and record each execution.
-2. Pause the fleet and record the pause ID and all independent holds. Stop watches,
-   scheduled wakes and writers across every checkout. Confirm receivers are disabled
-   before retiring them. Cancel unstarted assignments only after disabling dispatch.
-3. Record the previous consumer commit. Back up private state, including the databases
+2. Have the director pause the fleet and record the pause ID and all independent
+   holds before stopping its process.
+3. Stop watches, scheduled wakes and writers across every checkout. Record each
+   execution and confirm receiver shutdown. To retain a queued row, leave its
+   tree bound and paused. v0.8.3 refuses to retire a queued owner or its ancestors.
+   Retire other disabled receivers. Cancel unstarted assignments only after disabling dispatch.
+4. Record the previous consumer commit. Back up private state, including the databases
    and their sidecars, while writers are stopped. Keep the backup outside version control.
    Check every checkout for local changes and resolve them before installing.
 
@@ -59,7 +60,9 @@ authority and hold IDs with the handoff. Use a seatless, read-only session for t
 Reconcile pending effects before authorizing any retry. Start fresh receivers only after
 the checks pass.
 
-For a tree kept with a queued row, run `aos handoff begin` with `--reason update` and
+For a tree kept with a queued row, follow the
+[single-seat handoff procedure](../skills/pr-protocol/references/scheduling.md#single-seat-handoff).
+Run `aos handoff begin` with `--reason update` and
 `--operator` on its root. Read `aos handoff inventory`. Compare its queue, lease,
 assignments and reviews with the recorded pending work. Disable the root with each stopped
 child as `--lost`. Bind the successor with the claim, attest and complete. Then bind
