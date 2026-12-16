@@ -371,7 +371,10 @@ def main(argv: list[str]) -> int:
                     or not set(args.issues).issubset(work["issues"])
                     or (args.pr and args.pr not in work["prs"])
                 ):
-                    raise aos_state.Refused("claim requires a matching owner reservation")
+                    raise aos_state.Refused(
+                        "claim requires a matching owner reservation. For an unreserved issue ask your "
+                        f"supervisor to run aos_seats.py reserve --seat {seat['id']} --add-issue N"
+                    )
             if args.lane and args.lane != seat["lane"]:
                 raise aos_state.Refused("wrong claim lane")
         rc = claim(args)

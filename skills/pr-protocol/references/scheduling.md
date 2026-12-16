@@ -47,6 +47,9 @@ On success, follow `ADMIT|`. For `status`, return the overview only.
    dependencies, policy exceptions, resource limits and handoff references. Explicitly allow
    delegated implementers and independent readers. The PR owner runs the fix loop.
    Resume from the current assignment when the next step changes. No per-round routing.
+5. To fold an approved issue into an owner's open work, run `aos_seats.py reserve --seat OWNER
+   --add-issue N` (repeat `--add-issue`). Only the owner's supervisor can. It refuses an issue
+   that another seat reserves or another open PR links. Then the owner claims it with `--pr`.
 
 ## Launch
 

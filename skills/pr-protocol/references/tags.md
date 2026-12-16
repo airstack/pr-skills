@@ -53,6 +53,8 @@ does not count. The body is the only record scripts read.
 - Exit 1, no `COLLISION`: a later write failed. `--branch` with no `LINK|` line: re-run the same command. Otherwise
   re-run with `--pr <n>` on the PR `LINK|` names.
 - Exit 2: nothing written; follow the `INSTRUMENT|` line (e.g. `pick another --branch`).
+- `REFUSED|claim requires a matching owner reservation`: nothing written. Ask your supervisor to reserve the issue.
+  Never add a link to the PR body by hand.
 - Release: close the PR or remove the issue from its body.
 - `scripts/aos-issues.py` lists taken issues; `--free` the rest.
 

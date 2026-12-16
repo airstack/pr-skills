@@ -343,6 +343,9 @@ def cli(argv):
     attach.add_argument("--pr", type=int, required=True)
     attach.add_argument("--branch", required=True)
     attach.add_argument("--issue", type=int, action="append", default=[])
+    widen = commands.add_parser("reserve", allow_abbrev=False)
+    widen.add_argument("--seat", required=True)
+    widen.add_argument("--add-issue", type=int, action="append", required=True)
     add = commands.add_parser("track")
     add.add_argument("--issue", type=int, action="append", default=[])
     add.add_argument("--pr", type=int, action="append", default=[])
@@ -400,6 +403,23 @@ def cli(argv):
             seat, _ = resolve(d, write=True)
             track(seat, a.issue, a.pr)
         print("TRACKED|" + seat["id"])
+    elif a.cmd == "reserve":
+        import aos_reservation
+
+        if min(a.add_issue) <= 0:
+            raise Refused("supply positive issue numbers")
+        data = state.read()
+        resolve(data, write=True)
+        owner = data.get("assignments", {}).get(a.seat)
+        if not owner:
+            raise Refused("active owner required")
+        # Forge links before the lock: an issue that another open PR links needs reconciliation first.
+        _, rows = aos_reservation.snapshot(a.add_issue, owner["prs"])
+        with state.transaction() as d:
+            actor, _ = resolve(d, write=True)
+            aos_reservation.add_issues(d, actor, a.seat, a.add_issue, rows)
+            issues = d["assignments"][a.seat]["issues"]
+        print(f"RESERVED|{a.seat}|issues={','.join(map(str, issues))}")
     elif a.cmd == "bind-pr":
         import aos_reservation
 

@@ -228,3 +228,52 @@ def test_stack_reservation_and_inherited_controls(data,monkeypatch):
         reservations.bind(data,owner,9,"topic",[4],{9:dict(headRefName="topic",refs={4,6})})
     with pytest.raises(state.Refused,match="distinct stack"):
         binding.assign(data,"pr-reviewer",owner["id"],"read",pr=7,additionalPrs=[8])
+
+
+def test_supervisor_folds_issue_into_owner_reservation(data,monkeypatch,capsys):
+    root=register(data,"pr-coordinator")
+    data["roots"]["s-other"]=dict(kind="item",issues=[30],prs=[])
+    use(monkeypatch,root)
+    owner=binding.assign(data,"pr-owner",root["id"],"fold",issue=7,terminal="land")
+    rival=binding.assign(data,"pr-owner",root["id"],"rival",issue=9,terminal="land")
+    binding.start(data,owner,binding.runtime({}),{})
+    data["assignments"][owner["id"]]["prs"]=[5]
+    rows={5:dict(headRefName="topic",refs={7})}
+    assert reservations.add_issues(data,root,owner["id"],[7,8],rows)==[8]
+    assert data["assignments"][owner["id"]]["issues"]==[7,8] and owner["issues"]==[7,8]
+    assert reservations.add_issues(data,root,owner["id"],[8],rows)==[]
+    with pytest.raises(state.Refused,match="another assignment"):reservations.add_issues(data,root,owner["id"],[9],rows)
+    with pytest.raises(state.Refused,match="another root"):reservations.add_issues(data,root,owner["id"],[30],rows)
+    with pytest.raises(state.Refused,match="supervisor"):reservations.add_issues(data,rival,owner["id"],[10],rows)
+    with pytest.raises(state.Refused,match="owner PRs changed"):reservations.add_issues(data,root,owner["id"],[10],{})
+    with pytest.raises(state.Refused,match="active owner"):reservations.add_issues(data,root,root["id"],[10],rows)
+    data["assignments"][owner["id"]]["frozen"]=True
+    with pytest.raises(state.Refused,match="reconciliation"):reservations.add_issues(data,root,owner["id"],[10],rows)
+    data["assignments"][owner["id"]].pop("frozen")
+    data["assignments"][rival["id"]]["terminal"]="review"
+    with pytest.raises(state.Refused,match="review only"):reservations.add_issues(data,root,rival["id"],[10],rows)
+    data["assignments"][rival["id"]]["terminal"]="land"
+    assert data["assignments"][owner["id"]]["issues"]==[7,8]
+    # Through the command: the forge snapshot refuses an issue another open PR links.
+    state.save(state.path(),data)
+    seen=[]
+    def snapshot(issues,prs):
+        seen.append((list(issues),list(prs)))
+        if 11 in issues:raise state.Refused("reconcile linked PRs 6")
+        return sorted(set(issues)|{7}),rows
+    monkeypatch.setattr(reservations,"snapshot",snapshot)
+    assert binding.cli(["reserve","--seat",owner["id"],"--add-issue","10"])==0
+    assert capsys.readouterr().out.strip()==f"RESERVED|{owner['id']}|issues=7,8,10"
+    assert seen==[([10],[5])]
+    with pytest.raises(state.Refused,match="reconcile linked"):
+        binding.cli(["reserve","--seat",owner["id"],"--add-issue","11"])
+    assert state.read()["assignments"][owner["id"]]["issues"]==[7,8,10]
+
+
+def test_item_root_widens_with_a_fold(data,monkeypatch):
+    root=register(data,issue=7)
+    use(monkeypatch,root)
+    owner=binding.assign(data,"pr-owner",root["id"],"fold",issue=7,terminal="land")
+    assert reservations.add_issues(data,root,owner["id"],[8],{})==[8]
+    assert data["roots"][root["id"]]["issues"]==[7,8]
+    assert sched.admit(data,"item",[8])==("back",root["id"])

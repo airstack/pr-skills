@@ -4,6 +4,16 @@ What each tag changes, for the agent that updates a target repo. One section per
 `aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
 what the repo must do. The release page of a tag is its section here (docs/DEVELOPMENT.md, "Release").
 
+## v0.8.5 — unreleased
+
+### Fixed
+
+- A supervisor can fold an issue into its PR owner's reservation with
+  `aos_seats.py reserve --seat OWNER --add-issue N` (repeat `--add-issue`). It prints
+  `RESERVED|<seat>|issues=<list>`. It refuses an issue that another seat reserves or another open
+  PR links. The owner then claims it with `aos-claim-issue.py N --pr P`. A refused claim names
+  the command (#295).
+
 ## v0.8.4 — 2026-12-16
 
 ### Fixed
