@@ -19,7 +19,7 @@ from pathlib import Path
 import aos_seatrec
 import aos_state as state
 
-VERSION = 1
+VERSION = 2
 PAGE_REASONS = 32
 PAGE_BYTES = 4096
 GRACE_S = 120
@@ -29,7 +29,14 @@ STALE_S = 60
 # Reasons a pause never suppresses.
 URGENT = ("control", "safety", "reconcile")
 OPEN = ("pending", "delivered")
+# Reason states: pending, delivered, acked, superseded (a newer revision), retired (the source dropped open work),
+# cleared (the source dropped acknowledged work), replaced (a batch revision returned it). Each observation of a
+# revision is its own row, so an old token or fence can never touch a later occurrence of the same revision.
+CLOSED = ("acked", "superseded", "retired", "cleared")
 ID = re.compile(r"[\w-]{1,80}")
+TOKEN = re.compile(r"w[0-9a-f]{24}")
+# Subjects and revisions longer than this are replaced by a digest so one reason line always fits a page.
+FIELD_MAX = 96
 
 SCHEMA = """
 CREATE TABLE identity(repository TEXT NOT NULL, fleet TEXT NOT NULL, epoch INTEGER NOT NULL,
@@ -38,8 +45,9 @@ CREATE TABLE generation(id INTEGER PRIMARY KEY, seat TEXT NOT NULL, execution TE
  started REAL NOT NULL, fenced REAL, reason TEXT);
 CREATE TABLE reason(id INTEGER PRIMARY KEY AUTOINCREMENT, seat TEXT NOT NULL, source TEXT NOT NULL,
  subject TEXT NOT NULL, revision TEXT NOT NULL, code TEXT NOT NULL, class TEXT NOT NULL,
- state TEXT NOT NULL, created REAL NOT NULL, changed REAL NOT NULL, UNIQUE(seat, source, subject, revision));
+ state TEXT NOT NULL, created REAL NOT NULL, changed REAL NOT NULL);
 CREATE INDEX open_reason ON reason(seat, state, id);
+CREATE INDEX subject_reason ON reason(seat, source, subject, id);
 CREATE TABLE batch(id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT UNIQUE NOT NULL, seat TEXT NOT NULL,
  execution TEXT NOT NULL, subscription INTEGER NOT NULL, created REAL NOT NULL, delivered REAL,
  acked REAL, state TEXT NOT NULL, more INTEGER NOT NULL);
@@ -49,7 +57,7 @@ CREATE TABLE member(batch INTEGER NOT NULL REFERENCES batch(id), reason INTEGER 
 CREATE TABLE receipt(token TEXT NOT NULL, seat TEXT NOT NULL, execution TEXT NOT NULL, kind TEXT NOT NULL,
  at REAL NOT NULL, PRIMARY KEY(token, seat, execution, kind));
 CREATE TABLE forward(batch INTEGER NOT NULL REFERENCES batch(id), seat TEXT NOT NULL, sent REAL NOT NULL,
- attempts INTEGER NOT NULL, next REAL NOT NULL, PRIMARY KEY(batch, seat));
+ attempts INTEGER NOT NULL, next REAL NOT NULL, first REAL NOT NULL, PRIMARY KEY(batch, seat));
 CREATE TABLE waiter(seat TEXT NOT NULL, execution TEXT NOT NULL, transport TEXT NOT NULL, since REAL NOT NULL,
  PRIMARY KEY(seat, execution));
 CREATE TABLE cursor(source TEXT PRIMARY KEY, value TEXT NOT NULL, updated REAL NOT NULL);
@@ -168,30 +176,36 @@ def locked():
 # --- reasons --------------------------------------------------------------
 
 
-def observe(db, now, seat, source, subject, revision, code, cls="normal", *, supersede=True) -> bool:
-    """Record one pending reason. Collapse repeats. Replace superseded revisions of the same subject.
-    A revision that returns after a different one, or after its source cleared it, is pending again."""
-    row = db.execute(
-        "SELECT id,state FROM reason WHERE seat=? AND source=? AND subject=? AND revision=?",
-        (seat, source, subject, revision),
+def bounded(text) -> str:
+    text = str(text)
+    return text if len(text) <= FIELD_MAX and "|" not in text and "\n" not in text else "h:" + digest(text)
+
+
+def latest(db, seat, source, subject):
+    return db.execute(
+        "SELECT * FROM reason WHERE seat=? AND source=? AND subject=? ORDER BY id DESC LIMIT 1", (seat, source, subject)
     ).fetchone()
-    if row is not None:
-        if row[1] in OPEN:
-            return False
-        later = db.execute(
-            "SELECT 1 FROM reason WHERE seat=? AND source=? AND subject=? AND id>?", (seat, source, subject, row[0])
-        ).fetchone()
-        if row[1] == "acked" and not later:
-            return False
-        if supersede:
-            retire(db, now, seat, source, subject, "superseded")
-        db.execute("UPDATE reason SET state='pending', changed=?, created=? WHERE id=?", (now, now, row[0]))
-        return True
+
+
+def observe(db, now, seat, source, subject, revision, code, cls="normal", *, supersede=True) -> bool:
+    """Record one pending reason. Collapse repeats of the latest revision while it is open or acknowledged.
+    Supersede other open revisions of the subject. A revision that returns after a different one, or after its
+    source dropped it, gets a new row: an old batch, token or fence never reaches the new occurrence."""
+    subject, revision = bounded(subject), bounded(revision)
     if supersede:
+        row = latest(db, seat, source, subject)
+        if row is not None and row["revision"] == revision and row["state"] in OPEN + ("acked",):
+            return False
         retire(db, now, seat, source, subject, "superseded")
+    elif db.execute(
+        "SELECT 1 FROM reason WHERE seat=? AND source=? AND subject=? AND revision=? AND state IN"
+        " ('pending','delivered','acked')",
+        (seat, source, subject, revision),
+    ).fetchone():
+        return False
     db.execute(
         "INSERT INTO reason(seat,source,subject,revision,code,class,state,created,changed) VALUES(?,?,?,?,?,?,?,?,?)",
-        (seat, source, subject, revision, code, cls, "pending", now, now),
+        (seat, source, subject, revision, bounded(code), cls, "pending", now, now),
     )
     return True
 
@@ -221,16 +235,21 @@ def open_reasons(db, seat=None, source=None):
 def reconcile_source(db, now, source, desired, *, seats=None) -> None:
     """A complete local snapshot. Add what is new. Retire open reasons that the source no longer holds.
     `desired` holds (seat, subject, revision, code, class) rows. `seats` limits retirement."""
+    # One revision per subject: two would supersede each other on every pass.
     want = {}
     for seat, subject, revision, code, cls in desired:
-        want[(seat, subject, revision)] = (code, cls)
-    for (seat, subject, revision), (code, cls) in want.items():
+        want[(seat, bounded(subject))] = (bounded(revision), code, cls)
+    for (seat, subject), (revision, code, cls) in want.items():
         observe(db, now, seat, source, subject, revision, code, cls)
-    for row in open_reasons(db, source=source):
+    for row in db.execute(
+        "SELECT * FROM reason WHERE source=? AND state IN ('pending','delivered','acked')", (source,)
+    ).fetchall():
         if seats is not None and row["seat"] not in seats:
             continue
-        if (row["seat"], row["subject"], row["revision"]) not in want:
-            db.execute("UPDATE reason SET state='retired', changed=? WHERE id=?", (now, row["id"]))
+        if want.get((row["seat"], row["subject"]), (None,))[0] != row["revision"]:
+            # Open work the source dropped retires. Acknowledged work it dropped clears, so a return is new work.
+            how = "cleared" if row["state"] == "acked" else "retired"
+            db.execute("UPDATE reason SET state=?, changed=? WHERE id=?", (how, now, row["id"]))
 
 
 # --- cursors, evidence, health -------------------------------------------
@@ -416,14 +435,28 @@ def waiter_lock(execution) -> Path:
     return directory() / "wait" / f"{checked_id(execution)}.lock"
 
 
-def verified_waiter(db, seat, execution) -> str | None:
-    """'self' when a live process holds the execution's wait, 'parent' for a registered relay, else None."""
+def verified_waiter(data, db, seat, execution) -> str | None:
+    """How a live wait covers this execution now, else None.
+
+    'self': the execution holds its own wait. 'forward': it holds a forward-only wait for its children and
+    covers none of its own work. 'parent': it registered its parent as transport and the parent's current
+    execution holds a wait. A registration alone never counts."""
     if not execution:
         return None
     row = db.execute("SELECT transport FROM waiter WHERE seat=? AND execution=?", (seat, execution)).fetchone()
-    if row and row[0] == "parent":
-        return "parent"
-    return "self" if held(waiter_lock(execution)) else None
+    transport = row[0] if row else "self"
+    if transport == "parent":
+        parent = data["seats"].get((data["seats"].get(seat) or {}).get("parent") or "")
+        run = parent and active_run(parent)
+        return "parent" if run and held(waiter_lock(run["id"])) else None
+    if not held(waiter_lock(execution)):
+        return None
+    return "forward" if transport == "forward" else "self"
+
+
+def active_run(seat):
+    runs = seat.get("executions") or []
+    return runs[-1] if runs and not runs[-1].get("ended") else None
 
 
 # --- subscriptions and tokens ---------------------------------------------
@@ -440,6 +473,17 @@ def new_token() -> str:
     return "w" + secrets.token_hex(12)
 
 
+def close_batch(db, now, bid, why) -> None:
+    """End one open batch. Its delivered reasons return to pending. Its token can no longer be acknowledged."""
+    db.execute("UPDATE batch SET state=? WHERE id=? AND state='open'", (why, bid))
+    db.execute(
+        "UPDATE reason SET state='pending', changed=? WHERE state='delivered' AND id IN"
+        " (SELECT reason FROM member WHERE batch=?)",
+        (now, bid),
+    )
+    db.execute("DELETE FROM forward WHERE batch=?", (bid,))
+
+
 def fence_seat(data, db, now, seat_id, execution=None, why="fenced") -> int:
     """Fence open batches of one seat. Their reasons return to pending. Pending reasons survive."""
     sql = "SELECT id FROM batch WHERE seat=? AND state='open'"
@@ -449,13 +493,7 @@ def fence_seat(data, db, now, seat_id, execution=None, why="fenced") -> int:
         args.append(execution)
     ids = [r[0] for r in db.execute(sql, args)]
     for bid in ids:
-        db.execute("UPDATE batch SET state=? WHERE id=?", (why, bid))
-        db.execute(
-            "UPDATE reason SET state='pending', changed=? WHERE state='delivered' AND id IN"
-            " (SELECT reason FROM member WHERE batch=?)",
-            (now, bid),
-        )
-        db.execute("DELETE FROM forward WHERE batch=?", (bid,))
+        close_batch(db, now, bid, why)
     if execution is not None:
         db.execute("DELETE FROM waiter WHERE seat=? AND execution=?", (seat_id, execution))
     else:

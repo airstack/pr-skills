@@ -108,6 +108,7 @@ def fleet(tmp_path, monkeypatch):
     monkeypatch.setenv("AOS_BOARD_HOME", str(tmp_path))
     monkeypatch.setenv("AOS_RUNTIME", "unknown")
     monkeypatch.setenv("AOS_T3", "1")
+    monkeypatch.delenv("T3CODE_THREAD_ID", raising=False)
     aos_state.init("example/example", "test")
     runs = {}
     with aos_state.transaction() as d:
@@ -118,7 +119,7 @@ def fleet(tmp_path, monkeypatch):
                 fleet=d["fleet"], executions=[],
             )
             d["seats"][sid] = seat
-            runs[sid] = aos_binding.start(d, seat, aos_binding.runtime(os.environ), {})["id"]
+            runs[sid] = aos_binding.start(d, seat, dict(aos_binding.runtime(os.environ), thread=f"thread-{sid}"), {})["id"]
         d["roots"] = {"d": dict(kind="director", issues=[], prs=[])}
         d["assignments"] = {"o": dict(root="d", terminal="land", prs=[7], issues=[9])}
         header = aos_state.header(d)
@@ -135,10 +136,12 @@ def fleet(tmp_path, monkeypatch):
 
         def act(self, sid):
             if sid is None:
-                for k in ("AOS_AGENT", "AOS_SKILL", "AOS_EXECUTION"):
+                for k in ("AOS_AGENT", "AOS_SKILL", "AOS_EXECUTION", "T3CODE_THREAD_ID"):
                     monkeypatch.delenv(k, raising=False)
                 return
             role = next(r for s, r, *_ in SEATS if s == sid)
+            # Each seat has its own delivery route.
+            monkeypatch.setenv("T3CODE_THREAD_ID", f"thread-{sid}")
             monkeypatch.setenv("AOS_AGENT", sid)
             monkeypatch.setenv("AOS_SKILL", role)
             monkeypatch.setenv("AOS_EXECUTION", runs[sid])
@@ -544,10 +547,12 @@ def test_batches_are_bounded_and_overflow_is_kept(fleet):
             store.observe(db, fleet.clock.now(), "o", "inbox", f"msg:{n}", str(n), "inbox")
     code, out = fleet.wait("o")
     lines = out.splitlines()
-    assert "|reasons=32|more=1" in lines[0] and len(lines) == 33 and len(out.encode()) <= 4096 + 200
+    # The own page keeps room for child forwards. The whole output stays within 32 lines and 4 KiB.
+    assert f"|reasons={engine.OWN_REASONS}|more=1" in lines[0] and len(lines) == engine.OWN_REASONS + 1
+    assert len(out.encode()) <= store.PAGE_BYTES
     fleet.cli("o", "ack", tokens(out)[0])
     code, out = fleet.wait("o")
-    assert "|reasons=8|more=0" in out
+    assert f"|reasons={40 - engine.OWN_REASONS}|more=0" in out
     assert not col.out.getvalue()
 
 
@@ -892,7 +897,7 @@ def test_cli_process_runs_reports_and_stops(fleet, tmp_path_factory):
 
     env = fake_gh_env(tmp_path_factory)
     fleet.act("d")
-    env.update({k: os.environ[k] for k in ("AOS_AGENT", "AOS_SKILL", "AOS_EXECUTION")})
+    env.update({k: os.environ[k] for k in ("AOS_AGENT", "AOS_SKILL", "AOS_EXECUTION", "T3CODE_THREAD_ID")})
     script = str(S / "aos_watch.py")
     proc = subprocess.Popen(
         [sys.executable, script, "start", "--shadow"], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
@@ -977,3 +982,338 @@ def test_queue_root_supervises_and_stalls_escalate_across_roots(fleet, monkeypat
     args = aos_watch.parse(["start", "--shadow", "--max-steps", "1"])
     assert aos_watch.start(args, fleet.clock, fleet.forge, io.StringIO()) == 0
     assert aos_state.read()["watch"]["supervisor"]["seat"] == "q"
+
+
+# --- revisions, rechecks, one-seat pilots and page limits -----------------------
+
+
+def rev(label):
+    """The published revision of a classification label."""
+    return store.digest(label, "L1", "o")
+
+
+def classify(fleet, col, revision):
+    """Set or drop the classification revision the owner waits on, then publish."""
+    with fleet.edit() as d:
+        if revision is None:
+            d.setdefault("classifications", {}).pop("7", None)
+        else:
+            d["classifications"] = {"7": dict(revision=revision, level="L1", owner="o")}
+    col.local_pass()
+
+
+def revisions(out):
+    return [line.rsplit("|", 1)[1] for line in out.splitlines() if line.startswith("REASON|")]
+
+
+def all_rows(fleet, seat):
+    return fleet.reasons(seat, states=store.OPEN + store.CLOSED)
+
+
+def control(fleet, op):
+    import aos_inbox
+
+    fleet.act("d")
+    if op == "pause":
+        aos_inbox.operate(lambda b: b.publish(("fleet", "*"), "pause", "stop", control=True), create=True)
+    else:
+        aos_inbox.operate(lambda b: b.remove(1, "resumed", ("fleet", "*"), "pause", True))
+
+
+def add_child(fleet, sid, parent="o"):
+    with fleet.edit() as d:
+        seat = dict(id=sid, parent=parent, skill="pr-implementer", lane="web", mode="role", scope={}, prs=[],
+                    issues=[], status="active", fleet=d["fleet"], executions=[])
+        d["seats"][sid] = seat
+        rt = dict(aos_binding.runtime(os.environ), thread=f"thread-{sid}")
+        return aos_binding.start(d, seat, rt, {})["id"]
+
+
+def test_a_b_a_gets_a_new_row_and_the_old_token_never_consumes_it(fleet):
+    col = fleet.boot()
+    fleet.enable("o")
+    classify(fleet, col, "A")
+    (t1,) = tokens(fleet.wait("o")[1])
+    classify(fleet, col, "B")
+    classify(fleet, col, "A")
+    rows = all_rows(fleet, "o")
+    a, b = rev("A"), rev("B")
+    assert [(r["revision"], r["state"]) for r in rows] == [(a, "superseded"), (b, "superseded"), (a, "pending")]
+    code, out = fleet.wait("o")
+    (t2,) = tokens(out)
+    assert t2 != t1 and revisions(out) == [a]
+    code, out = fleet.cli("o", "ack", t1)
+    assert code == 1 and "replaced token" in out
+    assert fleet.cli("o", "ack", t2)[0] == 0
+    # No endless redelivery: the return is acknowledged and nothing else waits.
+    assert fleet.wait("o")[1].startswith("WAIT|idle")
+    assert [r["state"] for r in all_rows(fleet, "o")][-1] == "acked"
+
+
+def test_a_stale_ack_before_rearm_leaves_the_return_pending(fleet):
+    col = fleet.boot()
+    fleet.enable("o")
+    classify(fleet, col, "A")
+    (t1,) = tokens(fleet.wait("o")[1])
+    classify(fleet, col, "B")
+    classify(fleet, col, "A")
+    assert fleet.cli("o", "ack", t1)[0] == 0
+    assert [r["state"] for r in all_rows(fleet, "o")] == ["superseded", "superseded", "pending"]
+    code, out = fleet.wait("o")
+    assert tokens(out) != [t1] and revisions(out) == [rev("A")]
+
+
+def test_disappearance_then_return_and_prune_keep_the_latest_identity(fleet):
+    col = fleet.boot()
+    fleet.enable("o")
+    classify(fleet, col, "A")
+    (t1,) = tokens(fleet.wait("o")[1])
+    # Delivered work the source drops is not replayed. The old token cannot be acknowledged.
+    classify(fleet, col, None)
+    assert fleet.wait("o")[1].startswith("WAIT|idle")
+    assert "replaced token" in fleet.cli("o", "ack", t1)[1]
+    # It returns: a new occurrence under a new token.
+    classify(fleet, col, "A")
+    (t2,) = tokens(fleet.wait("o")[1])
+    assert t2 != t1 and fleet.cli("o", "ack", t2)[0] == 0
+    # Acknowledged work the source still holds never repeats, even after prune.
+    classify(fleet, col, "A")
+    fleet.clock.sleep(engine.KEEP_S + 3600)
+    fleet.beat(col)
+    col.local_pass()
+    col.local_pass()
+    assert [(r["revision"], r["state"]) for r in all_rows(fleet, "o")] == [(rev("A"), "acked")]
+    assert fleet.wait("o")[1].startswith("WAIT|idle")
+    # Acknowledged work the source drops clears. Its return is new work, delivered once.
+    classify(fleet, col, None)
+    assert [r["state"] for r in all_rows(fleet, "o")] == ["cleared"]
+    classify(fleet, col, "A")
+    (t3,) = tokens(fleet.wait("o")[1])
+    assert fleet.cli("o", "ack", t3)[0] == 0
+    classify(fleet, col, "A")
+    assert fleet.wait("o")[1].startswith("WAIT|idle")
+
+
+def test_rearm_rechecks_pause_and_never_replays_suppressed_work(fleet):
+    col = fleet.boot()
+    fleet.enable("o")
+    classify(fleet, col, "A")
+    (t1,) = tokens(fleet.wait("o")[1])
+    control(fleet, "pause")
+    col.local_pass()
+    code, out = fleet.wait("o")
+    (t2,) = tokens(out)
+    assert t2 != t1 and "REASON|control|" in out and "classification" not in out
+    assert "replaced token" in fleet.cli("o", "ack", t1)[1]
+    assert fleet.cli("o", "ack", t2)[0] == 0
+    assert fleet.wait("o")[1].startswith("WAIT|idle")
+    control(fleet, "resume")
+    col.local_pass()
+    code, out = fleet.wait("o")
+    assert rev("A") in revisions(out) and tokens(out) not in ([t1], [t2])
+
+
+def test_rearm_keeps_the_token_until_urgent_work_or_supersession(fleet):
+    col = fleet.boot()
+    fleet.enable("o")
+    classify(fleet, col, "A")
+    (t1,) = tokens(fleet.wait("o")[1])
+    # Newer normal work waits behind the same token.
+    with store.locked() as data, store.database(data) as db:
+        store.observe(db, fleet.clock.now(), "o", "inbox", "msg:1", "1", "inbox")
+    assert tokens(fleet.wait("o")[1]) == [t1]
+    # An urgent reason never starves behind an open batch. Newer work joins the new token.
+    with store.locked() as data, store.database(data) as db:
+        store.observe(db, fleet.clock.now(), "o", "stall", "seat:i", "1", "stall", "safety")
+    code, out = fleet.wait("o")
+    (t2,) = tokens(out)
+    assert t2 != t1 and [x.split("|")[1] for x in out.splitlines()[1:]] == ["stall", "classification", "inbox"]
+    assert tokens(fleet.wait("o")[1]) == [t2]
+    # A superseded member is never replayed. Its successor is delivered instead.
+    classify(fleet, col, "B")
+    code, out = fleet.wait("o")
+    assert tokens(out) != [t2] and rev("B") in revisions(out) and rev("A") not in revisions(out)
+
+
+def test_aborted_handoff_no_longer_holds_delivery(fleet):
+    col = fleet.boot()
+    fleet.enable("o")
+    classify(fleet, col, "A")
+    (t1,) = tokens(fleet.wait("o")[1])
+    with fleet.edit() as d:
+        d["handoffs"] = {"c": dict(seat="c", phase="frozen")}
+    assert fleet.wait("o")[1].startswith("WAIT|idle")
+    with fleet.edit() as d:
+        d["handoffs"]["c"]["phase"] = "aborted"
+    code, out = fleet.wait("o")
+    assert revisions(out) == [rev("A")] and tokens(out) != [t1]
+
+
+def test_one_seat_pilot_relays_through_a_forward_only_parent(fleet):
+    col = fleet.boot()
+    out = fleet.enable("i")
+    assert "PARENT|o|arm=aos watch wait --forward" in out
+    assert fleet.wait("o")[1].strip() == "WAIT|fallback|reason=not-enabled"
+    with store.locked() as data, store.database(data) as db:
+        store.observe(db, fleet.clock.now(), "i", "inbox", "msg:1", "1", "inbox")
+    code, out = fleet.wait("i", "--via-parent")
+    assert code == 0 and out.strip() == "WAIT|registered|transport=parent|seat=i|parent=o|parent_waiting=no"
+    # The parent arms a forward-only wait. It needs no subscription and forwards at once.
+    code, out = fleet.wait("o", "--forward")
+    lines = out.splitlines()
+    assert code == 0 and lines[0] == "WATCH-FORWARD|seat=o|forwards=1|more=0"
+    (tok,) = tokens(out)
+    assert lines[1] == f"FORWARD|seat=i|token={tok}|level=1"
+    # The child reads its batch with fetch, which keeps the parent transport, then acknowledges.
+    code, out = fleet.cli("i", "fetch", tok)
+    assert code == 0 and out.startswith(f"WATCH-WAKE|token={tok}|seat=i|reasons=1") and "REASON|inbox|" in out
+    code, out = fleet.cli("i", "ack", "none")
+    assert code == 1 and "not a delivery token" in out
+    assert fleet.cli("i", "ack", tok)[0] == 0
+    assert fleet.wait("o", "--forward")[1].startswith("WAIT|idle")
+    with store.locked() as data, store.database(data, write=False) as db:
+        assert db.execute("SELECT transport FROM waiter WHERE seat='i'").fetchone()[0] == "parent"
+    assert not col.out.getvalue()
+
+
+def test_direct_wait_and_parent_relay_are_mutually_exclusive(fleet):
+    fleet.boot()
+    fleet.enable("i")
+    with pytest.raises(SystemExit):
+        aos_watch.parse(["wait", "--via-parent", "--forward"])
+    lock = store.try_lock(store.waiter_lock(fleet.run("i")))
+    try:
+        assert fleet.wait("i", "--via-parent") == (1, "WAIT|busy|transport=self\n")
+    finally:
+        os.close(lock)
+    assert fleet.wait("i", "--via-parent")[0] == 0
+    # A direct wait ends the parent registration.
+    assert fleet.wait("i")[1].startswith("WAIT|idle")
+    with store.locked() as data, store.database(data, write=False) as db:
+        assert db.execute("SELECT transport FROM waiter WHERE seat='i'").fetchone()[0] == "self"
+    # A forward-only wait is for an unsubscribed parent with a subscribed child.
+    assert fleet.wait("i", "--forward")[1].strip() == "WAIT|fallback|reason=subscribed: use aos watch wait"
+    assert fleet.wait("c2", "--forward")[1].strip() == "WAIT|fallback|reason=no-subscribed-child"
+
+
+def test_unwaited_child_work_escalates_one_grace_per_level(fleet):
+    col = fleet.boot()
+    fleet.enable("i")
+    t0 = fleet.clock.now()
+    with store.locked() as data, store.database(data) as db:
+        store.observe(db, t0, "i", "inbox", "msg:1", "1", "inbox")
+    fleet.clock.sleep(store.GRACE_S - 1)
+    fleet.beat(col)
+    assert fleet.wait("o", "--forward")[1].startswith("WAIT|idle")
+    fleet.clock.sleep(1)
+    fleet.beat(col)
+    code, out = fleet.wait("o", "--forward")
+    (tok,) = tokens(out)
+    assert "|level=1" in out
+    fleet.clock.sleep(store.GRACE_S - 1)
+    fleet.beat(col)
+    assert fleet.wait("c", "--forward")[1].startswith("WAIT|idle")
+    fleet.clock.sleep(1)
+    fleet.beat(col)
+    assert f"FORWARD|seat=i|token={tok}|level=2" in fleet.wait("c", "--forward")[1]
+
+
+def test_repeated_enable_keeps_the_epoch_and_the_open_token(fleet):
+    col = fleet.boot()
+    fleet.enable("o")
+    classify(fleet, col, "A")
+    (t1,) = tokens(fleet.wait("o")[1])
+    epoch = aos_state.read()["watch"]["subscriptions"]["o"]["epoch"]
+    assert fleet.enable("o").strip() == f"ENABLED|o|{fleet.run('o')}|gate=pilot|unchanged"
+    assert aos_state.read()["watch"]["subscriptions"]["o"]["epoch"] == epoch
+    col.local_pass()
+    assert tokens(fleet.wait("o")[1]) == [t1]
+    assert fleet.cli("o", "ack", t1)[0] == 0
+
+
+def test_disable_reenable_and_execution_change_lose_no_work(fleet):
+    col = fleet.boot()
+    fleet.enable("i")
+    import aos_inbox
+
+    fleet.act("o")
+    aos_inbox.operate(lambda b: b.publish(("seat", "i"), "", "brief"), create=True)
+    col.local_pass()
+    fleet.wait("i", "--via-parent")
+    (t1,) = tokens(fleet.wait("o", "--forward")[1])
+    code, out = fleet.cli(None, "disable", "--seat", "i", "--execution", fleet.run("i"), "--operator")
+    assert code == 0 and "fenced=1|pending=1" in out
+    fleet.enable("i")
+    assert fleet.cli("i", "ack", t1)[0] == 1
+    code, out = fleet.wait("i")
+    (t2,) = tokens(out)
+    assert t2 != t1 and "REASON|inbox|" in out
+    # The child restarts on a new execution. Its subscription is stale. The pilot can move to another seat.
+    with fleet.edit() as d:
+        seat = d["seats"]["i"]
+        seat["executions"][-1]["ended"] = "now"
+        aos_binding.start(d, seat, dict(aos_binding.runtime(os.environ), thread="thread-i2"), {})
+    col.local_pass()
+    fleet.enable("o")
+    assert list(aos_state.read()["watch"]["subscriptions"]) == ["o"]
+    (r,) = fleet.reasons("i")
+    assert r["state"] == "pending"
+    with store.locked() as data, store.database(data, write=False) as db:
+        assert db.execute("SELECT state FROM batch WHERE token=?", (t2,)).fetchone()[0] == "fenced"
+        assert not db.execute("SELECT 1 FROM waiter WHERE seat='i'").fetchone()
+
+
+def test_enable_requires_unique_routes_and_a_live_supervisor(fleet):
+    fleet.boot()
+    with fleet.edit() as d:
+        d["seats"]["i"]["executions"][-1]["thread"] = "thread-o"
+    code, out = fleet.cli(None, "enable", "--seat", "i", "--execution", fleet.run("i"), "--operator", "--pilot")
+    assert code == 1 and "no unique delivery route for i: ambiguous" in out
+    with fleet.edit() as d:
+        d["seats"]["i"]["executions"][-1]["thread"] = "thread-i"
+        d["seats"]["o"]["executions"][-1]["ended"] = "now"
+    code, out = fleet.cli(None, "enable", "--seat", "i", "--execution", fleet.run("i"), "--operator", "--pilot")
+    assert code == 1 and "no active supervisor fallback" in out
+
+
+def test_output_limits_hold_with_forwards_and_no_child_starves(fleet):
+    col = fleet.boot()
+    fleet.enable("o", "--parity")
+    kids = [f"k{n}" for n in range(12)]
+    for k in kids:
+        run = add_child(fleet, k)
+        code, out = fleet.cli(None, "enable", "--seat", k, "--execution", run, "--operator", "--parity")
+        assert code == 0, out
+    with store.locked() as data, store.database(data) as db:
+        now = fleet.clock.now()
+        for n in range(40):
+            store.observe(db, now, "o", "inbox", f"msg:{n}", "r" * 500 + str(n), "inbox")
+        for k in kids:
+            store.observe(db, now, k, "inbox", "msg:1", "1", "inbox")
+    fleet.clock.sleep(store.GRACE_S)
+    fleet.beat(col)
+    seen = set()
+    for _ in range(2):
+        code, out = fleet.wait("o")
+        lines = out.splitlines()
+        assert len(out.encode()) <= store.PAGE_BYTES
+        assert len(lines) - 1 <= store.PAGE_REASONS
+        assert all(len(x.split("|")[-1]) <= store.FIELD_MAX for x in lines if x.startswith("REASON|"))
+        seen |= {x.split("|")[1].split("=")[1] for x in lines if x.startswith("FORWARD|")}
+        assert any(x.startswith("FORWARD|") for x in lines)
+        fleet.cli("o", "ack", tokens(out)[0])
+    assert seen == set(kids)
+    assert not col.out.getvalue()
+
+
+def test_switch_reports_degraded_delivery(fleet):
+    col = fleet.boot()
+    fleet.enable("i")
+    with store.locked() as data, store.database(data) as db:
+        store.observe(db, fleet.clock.now(), "i", "inbox", "msg:1", "1", "inbox")
+    fleet.clock.sleep(store.GRACE_S * 4 - 1)
+    fleet.beat(col)
+    assert switch_lines(fleet.clock.now()) == ["SWITCH|ok"]
+    fleet.clock.sleep(1)
+    fleet.beat(col)
+    assert switch_lines(fleet.clock.now()) == ["SWITCH|alert|delivery"]
