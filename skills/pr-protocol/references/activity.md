@@ -76,6 +76,13 @@ activity summary --lane web --since 2026-12-14T00:00:00Z --until 2026-12-15T00:0
 activity export --kind landing --lane web --limit 100
 ```
 
+Use `activity export --kind decision` to pair transitions by the generation-specific
+`decision` digest. Match the PR head or issue, revision and authority. Measure elapsed
+time from `pending` to `answered` or `abstained`. Count escalations and superseded
+requests separately. Record missing starts and ends as incomplete.
+Activity omits questions, private references and replies. A recorded transition proves
+neither wake delivery nor approval. Verify the answer with [Decisions](decisions.md).
+
 Both reports accept `--after` (exclusive), `--through` (inclusive), `--since` (inclusive),
 `--until` (exclusive), `--kind`, `--seat`, `--lane`, `--pr` and `--issue`. Seat means actor.
 Lane uses the affected turn or directive lane before the actor lane. PR includes turn members.

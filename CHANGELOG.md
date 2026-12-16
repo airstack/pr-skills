@@ -11,6 +11,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 - Install `.aos-pr-skills/aos` for checkout-local commands (#249). Run it with
   `help` for the registry. The original script entry points remain available.
   Updater check refuses an incomplete launcher installation.
+- Optional activity capture records decision lifecycle metadata. Filter with
+  `aos activity export --kind decision`. No extra wakes or private references (#176).
 
 ### Fixed
 
