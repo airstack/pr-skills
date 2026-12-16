@@ -164,7 +164,7 @@ def test_reviewer_brief_in_detached_preinstall_tree(install):
     loader.write_text("#!/bin/sh\npwd -P\nprintf '%s\\n' \"$@\"\n")
     loader.chmod(0o755)
     prompt = (SOURCE.parents[2] / "pr-owner/review-subagent-prompt.md").read_text()
-    assert "quoted absolute path to the primary checkout" in prompt
+    assert "value after `AOS|launcher=`, including any quotes" in prompt
     command = re.search(r"Run (<aos> protocol pr-reviewer .+?)\.", prompt)[1]
     command = command.replace("<aos>", shlex.quote(str(install / CLI))).replace("[SEAT]", "reader")
     out = subprocess.check_output(["bash", "-c", command], cwd=tree, text=True)
@@ -261,11 +261,68 @@ def test_refuse_before_copy(install, case):
         assert path.read_text() == "mine"
 
 
+@pytest.mark.parametrize("layout", ["separate", "bare"])
+def test_loader_supplies_copyable_launcher_in_linked_tree(tmp_path, monkeypatch, layout):
+    for name in ("AOS_PR_SKILLS_ENV", "AOS_SKILLS_DIR", "AOS_AGENT", "AOS_EXECUTION", "AOS_SKILL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AOS_DIR", str(tmp_path / "state"))
+    primary = tmp_path / "team's main checkout"
+    common = tmp_path / "git files"
+    linked = tmp_path / "reader's detached tree"
+    opts = ["--separate-git-dir", str(common)] if layout == "separate" else []
+    git(tmp_path, "init", "-q", "-b", "main", *opts, str(primary))
+    git(primary, "commit", "--allow-empty", "-qm", "pre-install PR")
+    if layout == "separate":
+        (common / "pr-skills-primary").write_text(f"{primary}\n")
+        git(primary, "worktree", "add", "--detach", str(linked))
+        expected = primary
+    else:
+        git(tmp_path, "clone", "--bare", str(primary), str(common))
+        git(common, "worktree", "add", "--detach", str(linked))
+        expected = linked
+        # The shared state parent can contain an unrelated installation.
+        write(tmp_path, CLI, "#!/bin/sh\nexit 99\n")
+        (tmp_path / CLI).chmod(0o755)
+    for root in {linked, expected}:
+        shutil.copytree(SOURCE.parents[1], root / SK / "pr-protocol",
+                        ignore=shutil.ignore_patterns("tests", "__pycache__"))
+    (expected / CLI).parent.mkdir()
+    shutil.copy2(SOURCE, expected / CLI)
+    write(primary, "probe", "primary file")
+    write(linked, "probe", "review head file")
+    # The linked script also works as the fallback without a linked launcher.
+    direct = linked / SK / "pr-protocol/scripts/aos-read-protocol.py"
+    for prefix in ([expected / CLI, "protocol"], [direct]):
+        output = subprocess.check_output(
+            [*prefix, "pr-reviewer", "--launched-by", "pr-owner", "--preview", "--max-chars", "100000"],
+            cwd=linked, text=True, timeout=15)
+        hint, = [line.removeprefix("AOS|launcher=") for line in output.splitlines() if line.startswith("AOS|launcher=")]
+        assert shlex.split(hint) == [str(expected.resolve() / CLI)]
+        assert "READ|done|" in output and "AOS|launcher=" in output.split("# Runbook:")[-1]
+        read = subprocess.check_output(["bash", "-c", hint + " read-files probe"], cwd=linked, text=True)
+        assert "review head file" in read and "primary file" not in read
+    hook = runpy.run_path(str(direct.parent / "aos_hook.py"))
+    recover = hook["read_cmd"](hook["Ctx"](direct.parent))
+    assert shlex.split(recover) == [str(expected.resolve() / CLI), "protocol"]
+    if layout == "separate":
+        assert not (linked / CLI).exists()
+
+
+def test_help_and_repair_name_launchers_own_files(checkout, tmp_path):
+    scripts = checkout / SK / "pr-protocol/scripts"
+    help_text = subprocess.check_output([checkout / CLI, "help", "review"], cwd=tmp_path, text=True)
+    assert f"See {scripts / 'aos_review.py'} for usage." in help_text
+    error = subprocess.run([checkout / CLI, "review", "plan"], cwd=tmp_path, text=True, capture_output=True)
+    assert error.returncode == 2 and f"cannot launch {scripts / 'aos_review.py'}." in error.stderr
+    assert shlex.split(error.stderr.split("Check the installation with ")[1]) == [
+        str(scripts / "aos-skills-update.py"), "check"]
+
+
 def test_skill_commands_use_installed_launcher():
     commands = runpy.run_path(str(SOURCE))["COMMANDS"]
     for skill in SOURCE.parents[2].glob("pr-*/SKILL.md"):
         doc = skill.read_text().split("\n---\n", 1)[-1]
-        before, marker, body = doc.partition("Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.")
+        before, marker, body = doc.partition("Stay in your worktree. For `aos` and `<aos>`, use your brief’s path or the skill checkout’s `.aos-pr-skills/aos`. Then use the value after `AOS|launcher=`.")
         assert marker and "`aos " not in before, skill
         for target, _ in commands.values():
             assert f"`{target.split('/')[-1]} " not in body, skill

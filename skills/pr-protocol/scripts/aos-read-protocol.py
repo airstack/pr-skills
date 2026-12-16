@@ -24,6 +24,7 @@ What it prints, in order:
   SEAT|registered|role=…|roleKey=…|compactAt=…|compactMax=…|autoCompact=…   this session's seat record
   SEAT|kept|role=<other>                  the record holds another role: nothing changed
   SEAT|none|read role / SEAT|none|no session id / SEAT|none|no t3: … (Claude Code with no T3) / SEAT|preview|…
+  AOS|launcher=<quoted absolute path>     copy this value into briefs and recovery commands when installed
   ==> <path>[#<heading>] (lines a-b of n)  then the numbered lines, for each entry
   READ|missing|<entry>|<why>              an entry whose file or heading is not there (the run goes on)
   PAGE|<n>/<m>|next=<command> --page <n+1>   the text goes on: run the next command
@@ -400,6 +401,8 @@ def main(argv: list[str]) -> int:
             )
         except Exception as e:  # noqa: BLE001 - registration never stops the reads
             print(f"SEAT|none|{type(e).__name__}: {e}")
+    if launcher := aos_env.installed_launcher(Path(__file__).parent):
+        print(f"AOS|launcher={shlex.quote(str(launcher))}")
     entries = aos_models.required_reads(pol, name)
     root = aos_env.checkout_root(Path.cwd()) or aos_env.checkout_root(Path(__file__).resolve().parent) or Path.cwd()
     if a.list:

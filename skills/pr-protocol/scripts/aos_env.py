@@ -33,14 +33,26 @@ KEY = r"AOS_[A-Z_]+"
 LINE = re.compile(rf'^({KEY})="([^"]*)"$', re.M)
 
 
+def installed_launcher(scripts: Path) -> Path | None:
+    """Resolve the seat launcher from the installation, independently of the seat's cwd."""
+    scripts = scripts.resolve()
+    if scripts.parts[-4:] != (".agents", "skills", "pr-protocol", "scripts"):
+        return None
+    own = scripts.parents[3]
+    primary = primary_root(own, bare_worktree=True) if (own / ".git").is_file() else None
+    for root in (primary, own) if primary and primary != own else (own,):
+        path = root / HOME / "aos"
+        if path.is_file() and os.access(path, os.X_OK):
+            return path
+    return None
+
+
 def launcher() -> str:
-    """Shell prefix for hints. Follow the installed scripts even when the seat changes worktrees."""
+    """Shell prefix for hints. The upstream source tree has no installed launcher."""
     import shlex
 
-    scripts = Path(__file__).resolve().parent
-    if scripts.parts[-4:] == (".agents", "skills", "pr-protocol", "scripts"):
-        return shlex.quote(str(scripts.parents[3] / HOME / "aos"))
-    return f"{HOME}/aos"
+    path = installed_launcher(Path(__file__).parent)
+    return shlex.quote(str(path)) if path else f"{HOME}/aos"
 
 
 def checkout_root(here: Path) -> Path | None:
@@ -49,9 +61,10 @@ def checkout_root(here: Path) -> Path | None:
     return next((p for p in (here, *here.parents) if (p / ".git").exists()), None)
 
 
-def primary_root(here: Path) -> Path | None:
+def primary_root(here: Path, *, bare_worktree: bool = False) -> Path | None:
     """The primary checkout of the checkout `here` sits in. A linked worktree's `.git` is a file naming its git dir,
-    whose `commondir` names the shared one."""
+    whose `commondir` names the shared one. Bare clones use the shared parent for state, but an
+    installed command lives in a worktree."""
     root = checkout_root(here)
     if root is None:
         return None
@@ -67,8 +80,12 @@ def primary_root(here: Path) -> Path | None:
         return root
     shared = (gitdir / common.read_text(encoding="utf-8").strip()).resolve()
     marker = shared / "pr-skills-primary"
-    if not (marker.exists() or marker.is_symlink()) and (shared.name == ".git" or _bare(shared)):
-        return shared.parent
+    if not (marker.exists() or marker.is_symlink()):
+        bare = (bare_worktree or shared.name != ".git") and _bare(shared)
+        if bare and bare_worktree:
+            return root
+        if bare or shared.name == ".git":
+            return shared.parent
     try:
         return _recorded_primary(marker)
     except (OSError, ValueError, RuntimeError) as exc:

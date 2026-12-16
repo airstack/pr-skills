@@ -20,7 +20,7 @@ Delegate reads, judgement and bounded investigations to subagents.
 
 ### Paths and scripts
 
-Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.
+Stay in your worktree. For `aos` and `<aos>`, use your brief’s path or the skill checkout’s `.aos-pr-skills/aos`. Then use the value after `AOS|launcher=`.
 For setup warnings or overrides, see [Model setup](references/seats.md#model-setup).
 For board command options, use `aos board <command> --help` as needed.
 

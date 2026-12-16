@@ -1,7 +1,7 @@
 # Board mode
 
 Run one lane for the director. Use the [Active board](../../pr-protocol/references/active-board.md) format.
-Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.
+Stay in your worktree. For `aos` and `<aos>`, use your brief’s path or the skill checkout’s `.aos-pr-skills/aos`. Then use the value after `AOS|launcher=`.
 
 ## Setup
 

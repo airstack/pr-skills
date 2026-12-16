@@ -12,7 +12,7 @@ description: >
 One ask in, one ruling out. Post the ruling on the forge, answer the requesting seat and stop.
 Your state lives in the pass history file and the forge comments, not in your context.
 
-Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.
+Stay in your worktree. For `aos` and `<aos>`, use your brief’s path or the skill checkout’s `.aos-pr-skills/aos`. Then use the value after `AOS|launcher=`.
 
 **First action:** run `aos protocol pr-ruler` with `--seat <id>` from the brief.
 For a deliberate new root only, use `--new --model <model> --effort <effort>`.

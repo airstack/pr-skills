@@ -1,6 +1,6 @@
 # Scheduling and launch
 
-Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`. Apply these rules to direct work, lanes and standalone queues.
+Stay in your worktree. For `aos` and `<aos>`, use your brief’s path or the skill checkout’s `.aos-pr-skills/aos`. Then use the value after `AOS|launcher=`. Apply these rules to direct work, lanes and standalone queues.
 
 ## Admit a request
 

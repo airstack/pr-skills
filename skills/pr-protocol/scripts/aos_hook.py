@@ -73,7 +73,7 @@ class Result:
 
 class Ctx:
     def __init__(self, own_scripts: Path, notice: str = "") -> None:
-        self.own_scripts = own_scripts  # the tree's pr-protocol/scripts: notices name its commands (#149)
+        self.own_scripts = own_scripts  # the tree's scripts for launcher lookup and direct fallback (#149)
         self.notice = notice  # a one-time notice from the entry (the chosen copy could not run)
 
 
@@ -94,12 +94,14 @@ def limits(c: dict) -> dict:
 
 def checkout_cmd(cx: Ctx, command: str, script: str) -> str:
     import shlex
+    import aos_env
 
-    scripts = cx.own_scripts.resolve()
-    if scripts.parts[-4:] == (".agents", "skills", "pr-protocol", "scripts"):
-        cli = scripts.parents[3] / ".aos-pr-skills/aos"
-        if cli.is_file() and os.access(cli, os.X_OK):
-            return shlex.quote(str(cli)) + " " + command
+    try:
+        cli = aos_env.installed_launcher(cx.own_scripts)
+    except (OSError, ValueError):
+        cli = None
+    if cli:
+        return shlex.quote(str(cli)) + " " + command
     return shlex.quote(str(cx.own_scripts / script))
 
 

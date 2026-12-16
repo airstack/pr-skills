@@ -10,7 +10,7 @@ description: >
 Manage one assignment to its requested boundary. The implementer writes code.
 Independent reviewers read the diff. Only the root grants landing.
 
-Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.
+Stay in your worktree. For `aos` and `<aos>`, use your brief’s path or the skill checkout’s `.aos-pr-skills/aos`. Then use the value after `AOS|launcher=`.
 
 **First action:** run `aos protocol pr-owner` with `--seat <id>` from the brief.
 Never open a root.

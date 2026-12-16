@@ -24,8 +24,11 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   command and interpreter in that checkout. Existing scripts still work. The updater installs
   and locks the executable. Its `check` reports `LAUNCHER|` with repair steps (#294, #249).
 - Role skills, references, runtime overlays, briefs, wakes and recovery hints now use
-  `aos <route>`. Use the quoted absolute path to the primary checkout’s launcher and keep
-  the seat in its own worktree, including detached review heads from before the install (#294).
+  `aos <route>`. The installed protocol loader prints `AOS|launcher=<quoted absolute path>`.
+  Copy the value into briefs and recovery commands. It resolves the primary checkout,
+  including a recorded separate Git directory, or the loader’s worktree in a bare clone.
+  The seat stays in its own worktree, including detached review heads from before the install.
+  Launcher help and repair hints show absolute target and updater paths (#294).
 - The inbox hook prints `INBOX|pending — run <cmd> inbox`. Codex resume says
   `Read the handoff first. Run <protocol> <skill> --seat <id> --recover`. Both use the
   launcher when available. The loader’s `ACTIVITY|capture` line now names

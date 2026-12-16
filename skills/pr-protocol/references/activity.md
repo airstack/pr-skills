@@ -6,7 +6,7 @@ Silence proves nothing. A blocked seat still escalates directly.
 
 ## Read on an existing wake
 
-Use this only when the loader prints `ACTIVITY|capture`. Keep your binding exports. Replace `<aos>` with the quoted absolute path to the primary checkout’s `.aos-pr-skills/aos`.
+Use this only when the loader prints `ACTIVITY|capture`. Keep your binding exports. Replace `<aos>` with the value after `AOS|launcher=`, including any quotes.
 
 ```sh
 activity() { <aos> activity "$@"; }

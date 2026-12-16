@@ -6,10 +6,13 @@ Skills and scripts are the same in every repo. Repo facts go in `.aos-pr-skills/
 the dev docs (agents).
 
 For installation and checks, use `.aos-pr-skills/aos` in the checkout you are updating.
-For fleet work, keep the seat’s worktree as the working directory. In commands and briefs,
-replace `aos` or `<aos>` with the shell-quoted absolute path to the primary checkout’s `.aos-pr-skills/aos`.
-Find the primary on the first `worktree` line of `git worktree list --porcelain`.
-This works on older branches and detached review heads. Never change a PR head to install the launcher.
+For fleet work, stay in the seat’s worktree. Start with the path in the brief or the launcher
+in the checkout that supplied the skill. Both `aos protocol <role>` and the installed
+`.agents/skills/pr-protocol/scripts/aos-read-protocol.py` print `AOS|launcher=<quoted absolute path>`.
+Copy the value after `=`, including any quotes, for `aos` and `<aos>` in commands, briefs and recovery.
+The loader prefers the primary checkout’s launcher. For a separate Git directory it uses the
+verified record below. In a bare clone it uses the launcher in the worktree that supplied the loader.
+Never change a PR head to install the launcher.
 
 ## Work entry points
 
@@ -556,7 +559,7 @@ the references it needs, then `@runbook`. A repo sets its own list in a role ent
 
 The runbook's `## TOOLS` section lists the tools seats use for a repeated task, so a task that takes several turns
 takes one call. Each line: `TOOL|<name>|<use>|<command>`. The built-in tool is `read-files`
-(`.aos-pr-skills/aos read-files`): several files, line ranges or regex matches in one call, with
+(`<aos> read-files`): several files, line ranges or regex matches in one call, with
 line numbers, under a 25k-character cap. Add the repo's own tools in `config.json`:
 
 ```json

@@ -8,7 +8,7 @@ description: >
 
 # PR Report
 
-Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.
+Stay in your worktree. For `aos` and `<aos>`, use your brief’s path or the skill checkout’s `.aos-pr-skills/aos`. Then use the value after `AOS|launcher=`.
 
 For current status or blockers, use [pr-assistant](../pr-assistant/SKILL.md).
 Only on request, run `aos report` and give the owner the HTML link.

@@ -43,8 +43,8 @@ to skill prose. Keep exact technical terms.
 - Put placeholders such as `#<b>` in code spans. Fence multi-line templates so GitHub shows each field literally.
 - Escape literal pipes as `\|` in table cells, even inside code spans. Check the rendered columns.
 - Resolve local script links from the document. Keep commands and runtime files in code spans.
-- Define `aos` and `<aos>` as the primary checkout’s absolute `.aos-pr-skills/aos` path before use. Use `aos board sweep` in prose.
-  Substitute the quoted absolute path for `<aos>` in commands, briefs, recovery steps and wakes. Keep bootstrap,
+- Define `aos` and `<aos>` before use. Start with the brief’s path or the skill checkout’s `.aos-pr-skills/aos`.
+  Copy the loader’s `AOS|launcher=` value with its quotes for `<aos>` in commands, briefs, recovery steps and wakes. Keep bootstrap,
   external adapters and configured hook entry points independent of the launcher.
 - Keep the checkout as the working directory. In shell blocks, give executable paths or define the path variables.
 - Define each state file's location before use. Name the reference and section for its format.

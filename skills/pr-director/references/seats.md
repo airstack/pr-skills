@@ -90,7 +90,7 @@ One scheduled task checks that the watch still runs (`OP|schedule`):
 2. A `Director switch` task bound to this thread exists: write its id as `switch:`. One bound to another
    thread: disable it.
 3. None: create one every 50 minutes (3000000 ms), bound to this thread, not a fresh session, title
-   `Director switch`, with this prompt. Replace `<aos>` with the quoted absolute path to the primary checkout’s `.aos-pr-skills/aos`.
+   `Director switch`, with this prompt. Replace `<aos>` with the value after `AOS|launcher=`, including any quotes.
    Run from the primary checkout. The prompt loads no skill unless the watch is dead:
 
    ```text

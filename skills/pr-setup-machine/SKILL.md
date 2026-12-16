@@ -20,7 +20,7 @@ Test each route with the owner. Write `.aos-pr-skills/config/config.local.json` 
 Never commit it. `pick` reads it to start agents.
 Only this skill uses the runbook's runtime configuration tools.
 
-Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.
+Stay in your worktree. For `aos` and `<aos>`, use your brief’s path or the skill checkout’s `.aos-pr-skills/aos`. Then use the value after `AOS|launcher=`.
 
 **First action:** run `aos protocol pr-setup-machine`.
 Read required pages and runbook. Run each `PAGE|…|next=` command.

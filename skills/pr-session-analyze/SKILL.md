@@ -9,7 +9,7 @@ description: >
 
 # Session Analyze
 
-Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.
+Stay in your worktree. For `aos` and `<aos>`, use your brief’s path or the skill checkout’s `.aos-pr-skills/aos`. Then use the value after `AOS|launcher=`.
 
 Run `aos session analyze-fleet` across this repo's checkouts. Add findings to the digest for pr-skills-improve.
 Edit only `<reports>/analyze/<YYYY-MM-DDTHHMM>.md`.

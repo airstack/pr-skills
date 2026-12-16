@@ -9,7 +9,7 @@ description: >
 
 Manage queue priority, capacity and collisions.
 Each pr-owner manages its own PR or stack, including implementation and review.
-Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`. Follow [Scheduling](../pr-protocol/references/scheduling.md).
+Stay in your worktree. For `aos` and `<aos>`, use your brief’s path or the skill checkout’s `.aos-pr-skills/aos`. Then use the value after `AOS|launcher=`. Follow [Scheduling](../pr-protocol/references/scheduling.md).
 
 ## Setup
 

@@ -1,6 +1,6 @@
 # Private messages and controls
 
-Export your binding. Replace `<aos>` with the quoted absolute path to the primary checkout’s `.aos-pr-skills/aos`.
+Export your binding. Replace `<aos>` with the value after `AOS|launcher=`, including any quotes.
 The forge still records every required act. Keep private mail and routing IDs off the board.
 
 ## Receive

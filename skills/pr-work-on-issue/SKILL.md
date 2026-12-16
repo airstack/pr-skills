@@ -7,7 +7,7 @@ description: >
 
 # Work on one item
 
-Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`. Follow [Scheduling](../pr-protocol/references/scheduling.md).
+Stay in your worktree. For `aos` and `<aos>`, use your brief’s path or the skill checkout’s `.aos-pr-skills/aos`. Then use the value after `AOS|launcher=`. Follow [Scheduling](../pr-protocol/references/scheduling.md).
 Supervise one assignment without a lane coordinator. Keep the chat available.
 
 ## Entry

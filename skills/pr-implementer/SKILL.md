@@ -13,7 +13,7 @@ description: >
 Build one PR to draft scope, mark it ready and stop.
 Each fix round starts on a new wake. Use the supplied finding IDs to read the findings on the forge.
 
-Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.
+Stay in your worktree. For `aos` and `<aos>`, use your brief’s path or the skill checkout’s `.aos-pr-skills/aos`. Then use the value after `AOS|launcher=`.
 
 **First action:** run `aos protocol pr-implementer` with `--seat <id>` from the brief.
 Use only the assigned PR owner’s brief. Never open a root.

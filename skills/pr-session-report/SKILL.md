@@ -9,7 +9,7 @@ description: >
 
 # Session Report
 
-Stay in your worktree. For `aos` and `<aos>`, use the quoted absolute path to the primary checkout's `.aos-pr-skills/aos`.
+Stay in your worktree. For `aos` and `<aos>`, use your brief’s path or the skill checkout’s `.aos-pr-skills/aos`. Then use the value after `AOS|launcher=`.
 
 Before stopping, check whether `AOS_SESSION_REPORTS` requires a report (Before you write, step 1).
 Other top-level sessions may report useful findings. Dispatched subagents never report.

@@ -61,4 +61,4 @@ Start as a seat (`OP|start-seat`), in its own worktree:
 - [RESET_TIME]: the reset fixed at Setup, unchanged until a 429 moves it.
 - [SKILL_FILE]: the pr-implementer SKILL.md path on this machine.
 - [LOADER_LINE]: the brief's loader line, as your runbook's `OP|start-seat` gives it (`--launched-by pr-owner`).
-  Replace `<aos>` with the quoted absolute path to the primary checkout’s `.aos-pr-skills/aos`.
+  Replace `<aos>` with the value after `AOS|launcher=`, including any quotes.

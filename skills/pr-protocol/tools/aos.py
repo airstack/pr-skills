@@ -119,15 +119,14 @@ def main(args):
             return usage_error()
     name, purpose = COMMANDS[key]
     rel = name if "/" in name else "pr-protocol/scripts/" + name
-    target = ".agents/skills/" + rel
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    path = os.path.join(root, ".agents/skills", rel)
     if help_only or (args and args[0] in HELP):
         if help_only and args:
             return usage_error()
         observe("help", [], 0)
-        print(f"aos {key}  {purpose}\nSee {target} for usage.")
+        print(f"aos {key}  {purpose}\nSee {path} for usage.")
         return 0
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    path = os.path.join(root, target)
     argv = ([INTERPRETERS[name]] if name in INTERPRETERS else []) + [path, *args]
     trace = observe(key, args)
     try:
@@ -138,8 +137,11 @@ def main(args):
     if trace:
         channel, call = trace
         channel.finish(call, 2)
+    import shlex
+
+    updater = os.path.join(root, ".agents/skills/pr-protocol/scripts/aos-skills-update.py")
     print(
-        f"aos: cannot launch {target}. Check the installation with .agents/skills/pr-protocol/scripts/aos-skills-update.py check",
+        f"aos: cannot launch {path}. Check the installation with {shlex.quote(updater)} check",
         file=sys.stderr,
     )
     return 2

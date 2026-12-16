@@ -3,7 +3,7 @@
 Three blocks. Placeholders in [CAPS]. Contents: Dispatch — round 1 · Cold read — the last round · Resume — every
 round after the first.
 
-Replace `<aos>` with the quoted absolute path to the primary checkout’s `.aos-pr-skills/aos`.
+Replace `<aos>` with the value after `AOS|launcher=`, including any quotes.
 Use the current seat ID and plan ID for every read. A read-only request still
 requires a private attestation. Copy [MODE] from the plan's `edits=` field.
 Use `findings-only` for review-only work. Never widen permission.
