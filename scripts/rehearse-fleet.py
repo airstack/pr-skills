@@ -129,6 +129,7 @@ class Rehearsal:
         skills = self.upstream / json.loads((self.upstream / "pr-skills.json").read_text())["skills"]
         self.git(self.root, "init", "-q", "-b", "main", str(self.primary))
         (self.primary / "AGENTS.md").write_text("Fixture fleet for offline upgrade.\n")
+        (self.primary / ".gitignore").write_text("/.aos-pr-skills/state/\n")
         cfg = self.primary / ".aos-pr-skills/config"
         cfg.mkdir(parents=True)
         shutil.copy(skills / "pr-protocol/tests/fixture.pr-skills.env", cfg / "pr-skills.env")
@@ -239,6 +240,9 @@ class Rehearsal:
             (tree / ".aos-pr-skills/aos").unlink(missing_ok=True)
             self.git(tree, "restore", "--source=HEAD", "--", ".agents/skills", str(LOCK))
         self.check(OLD)
+        for tree in self.trees:
+            residue = self.git(tree, "status", "--porcelain", "--untracked-files=all")
+            require(not residue, f"rollback left changes in {tree.name}: {residue}")
         require(self.data() == self.stopped, "authority rollback differs")
         self.controls()
 
@@ -270,10 +274,12 @@ class Rehearsal:
         edited.write_text("Local override\n")
         preview = self.run(self.primary, sys.executable, installer, "preview", NEW)
         require(f"CONFLICT|path={path}" in preview, "missing conflict in preview")
+        require(edited.read_bytes() == b"Local override\n", "preview changed local edit")
         blocked = self.run(self.primary, sys.executable, installer, "run", NEW, rc=1)
-        require("RESULT|stopped|update" in blocked and "Local override" in edited.read_text(), "missing update refusal")
+        require("RESULT|stopped|update" in blocked and f"CONFLICT|path={path}" in blocked, "missing conflict stop")
+        require("<<<<<<< local\nLocal override\n=======\n" in edited.read_text(), "lost local side of conflict")
         self.rollback()
-        print("PASS local edit blocked upgrade, strict rollback", flush=True)
+        print("PASS local edit preserved in conflict, clean rollback", flush=True)
         self.run(self.primary, sys.executable, "-c", INTERRUPT, str(installer), NEW, rc=86)
         # The old checker cannot see a newly added launcher outside the old lock.
         changed = self.git(

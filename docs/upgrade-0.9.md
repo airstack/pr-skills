@@ -8,7 +8,7 @@ committed candidate. The script creates a temporary upstream and a consumer with
 linked worktrees. Its v0.9.0 tag exists only in the fixture. It uses a fake forge.
 
 The rehearsal checks the installer, a conflicting edit, an interrupted update, a full
-rollback before restart, launcher repair, old execution refusal, fresh bindings and
+rollback before binding, launcher repair, old execution refusal, fresh bindings and
 retained controls. It starts with no merger lease. Verify actual shutdown, backups,
 pending work, external effects and runtime delivery separately.
 
@@ -39,7 +39,7 @@ AOS_SKILLS_LOCAL_EDITS=no .aos-pr-skills/aos skills update check
 ```
 
 Require the expected tag, `strict=yes` and `PAUSED|yes`. Compare the board, queue,
-authority and hold IDs with the handoff. Inspect from a fresh session while paused.
+authority and hold IDs with the handoff. Use a seatless, read-only session for this inspection.
 Reconcile pending effects before authorizing any retry. Start fresh receivers only after
 the checks pass. With operator approval, check [both pause sources](../skills/pr-director/references/seats.md#resume-lanes)
 and resume only the agreed pause. Verify that
@@ -47,11 +47,16 @@ unrelated holds still apply. Retain existing delivery while evaluating shadow re
 
 ## Roll back
 
-Keep writers stopped. Restore the prior skills and lock from the recorded consumer
+**Before the first v0.9 binding or fleet write**, keep writers stopped.
+Restore the prior skills and lock from the recorded consumer
 commit in each checkout. Remove only the launcher added by this upgrade. Keep private
-state and local configuration in place. Verify the prior installation and controls again.
+state and local configuration in place. If the upgrade was committed, commit the revert
+and sync all checkouts. Require a clean `git status --porcelain --untracked-files=all`
+and verify the prior installation and controls again.
 
-If new seats have acted, stop and reconcile new writes, receipts, holds and activity
-before rollback. Older readers may reject new events. Follow the
+**After any v0.9 binding or fleet write**, including a director that only inspected
+the fleet, stop. The rehearsal does not prove the old version can read that state.
+Keep the fleet paused. Reconcile writes, receipts, holds and activity. Test the old
+readers against a private copy before an operator approves recovery. Follow the
 [activity guide](../skills/pr-protocol/references/activity.md) and keep the newer history.
 Never overwrite newer decisions or reactivate a fenced execution from a backup.
