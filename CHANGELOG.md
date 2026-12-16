@@ -11,8 +11,10 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 - A supervisor can fold an issue into its PR owner's reservation with
   `aos_seats.py reserve --seat OWNER --add-issue N` (repeat `--add-issue`). It prints
   `RESERVED|<seat>|issues=<list>`. It refuses an issue that another seat reserves or another open
-  PR links. The owner then claims it with `aos-claim-issue.py N --pr P`. A refused claim names
-  the command (#295).
+  PR links, and honors pauses on the supervisor, the owner and its PRs. Live children of the owner
+  track the new issue, so its holds apply to their writes. The owner then claims it with
+  `aos-claim-issue.py N --pr P`. A refused claim now says why: no active owner reservation, an
+  unbound PR, or the unreserved issues with the command to reserve them (#295).
 
 ## v0.8.4 — 2026-12-16
 

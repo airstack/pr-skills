@@ -53,9 +53,13 @@ def bind(data, seat, pr, branch, issues, rows):
     track(seat, work["issues"], work["prs"])
 
 
-def add_issues(data, actor, sid, issues, rows):
-    """A supervisor's scope ruling: add issues to its owner's reservation so the owner can claim them."""
+def add_issues(data, actor, sid, issues, rows, prs):
+    """A supervisor's scope ruling: add issues to its owner's reservation so the owner can claim them.
+
+    `rows` and `prs` come from the forge snapshot taken before the lock: `prs` is the owner's PR set it checked.
+    """
     from aos_binding import check_legacy_pause, track
+    from aos_inbox import descendants
     import aos_mail_store
     from aos_scheduler import overlaps
 
@@ -69,7 +73,7 @@ def add_issues(data, actor, sid, issues, rows):
         raise Refused("owner needs reconciliation")
     if a["terminal"] == "review":
         raise Refused("review only")
-    if set(a["prs"]) - rows.keys():
+    if sorted(a["prs"]) != sorted(prs) or set(prs) - rows.keys():
         raise Refused("owner PRs changed: re-run")
     new = sorted(set(issues) - set(a["issues"]))
     if not new:
@@ -79,11 +83,17 @@ def add_issues(data, actor, sid, issues, rows):
         raise Refused("another assignment")
     if any(overlaps(other, work) for key, other in data.get("roots", {}).items() if key != a["root"]):
         raise Refused("another root")
+    full = sorted(set(a["issues"]) | set(new))
     check_legacy_pause(actor)
-    aos_mail_store.check_locked(data, seat, issues=new)
-    a["issues"] = sorted(set(a["issues"]) | set(new))
+    aos_mail_store.check_locked(data, actor, issues=full)
+    for pr in a["prs"] or [None]:
+        aos_mail_store.check_locked(data, seat, pr=pr, issues=full)
+    a["issues"] = full
     root = data["roots"][a["root"]]
     if root["kind"] == "item":
-        root["issues"] = sorted(set(root["issues"]) | set(a["issues"]))
-    track(seat, a["issues"], [])
+        root["issues"] = sorted(set(root["issues"]) | set(full))
+    # Live children track the new issues too, so a hold on one applies to their writes.
+    for child in descendants(data["seats"], sid):
+        if data["seats"][child].get("status") in ("assigned", "active"):
+            track(data["seats"][child], new, [])
     return new

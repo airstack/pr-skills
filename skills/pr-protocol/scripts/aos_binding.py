@@ -405,6 +405,7 @@ def cli(argv):
         print("TRACKED|" + seat["id"])
     elif a.cmd == "reserve":
         import aos_reservation
+        import board_core
 
         if min(a.add_issue) <= 0:
             raise Refused("supply positive issue numbers")
@@ -413,11 +414,17 @@ def cli(argv):
         owner = data.get("assignments", {}).get(a.seat)
         if not owner:
             raise Refused("active owner required")
+        try:
+            if board_core.repo().lower() != data["repository"].lower():
+                raise Refused("wrong repository")
+        except board_core.Instrument as exc:
+            raise ValueError(str(exc)) from exc
         # Forge links before the lock: an issue that another open PR links needs reconciliation first.
-        _, rows = aos_reservation.snapshot(a.add_issue, owner["prs"])
+        prs = list(owner["prs"])
+        _, rows = aos_reservation.snapshot(a.add_issue, prs)
         with state.transaction() as d:
             actor, _ = resolve(d, write=True)
-            aos_reservation.add_issues(d, actor, a.seat, a.add_issue, rows)
+            aos_reservation.add_issues(d, actor, a.seat, a.add_issue, rows, prs)
             issues = d["assignments"][a.seat]["issues"]
         print(f"RESERVED|{a.seat}|issues={','.join(map(str, issues))}")
     elif a.cmd == "bind-pr":
