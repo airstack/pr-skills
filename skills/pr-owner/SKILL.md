@@ -42,7 +42,7 @@ For repeated tasks, use the runbook's TOOLS list.
 
 ## Stage 1: Read once → prescope → claim
 
-1. Read the PR thread once.
+1. Read the PR thread once. Check the body against {{AOS_DOC_PR_MERGE}}, "Merge economy".
 2. Class and tier it from the file list (`gh api --paginate .../pulls/<n>/files`; `--json files` caps at 100):
    {{AOS_DOC_PR_REVIEW}}, "Review classes" and "Review depth". Each brief names the class and the read.
    - The PR body's `Review depth:` line ([The PR plan](../pr-protocol/SKILL.md#the-pr-plan)) sets the rounds, the reads and
@@ -62,6 +62,8 @@ For repeated tasks, use the runbook's TOOLS list.
 3. Read the `CLAIM:` row of `aos status <pr>`. A live competing claim stops dispatch.
    Reconcile with your supervisor first.
 4. Post `action=review-claim`. Its body IS the prescope: tier, reasoning, planned rounds, cold read planned or not.
+5. If authorized, add missing required body items before the first round.
+   Otherwise, report missing items to the author without editing the PR.
 
 ## Stage 2: Rounds
 

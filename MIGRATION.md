@@ -5,6 +5,8 @@ line is `auto:` (a migration or the update tool does it) or `manual:` (the repo 
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
 ## v0.9.0
+- manual: check active review plans after the upgrade. If a stored depth line used mixed case or
+  extra spacing, its classification can become stale once. Reclassify and replan when required.
 - auto: `aos watch` stays off until a bound director or queue root runs `watch start --shadow`.
   No existing wait, watch or switch changes. The first start creates `watch.sqlite3` (#105).
 - manual: enable managed delivery only with owner approval of a pilot, one seat at a time.

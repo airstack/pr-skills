@@ -322,3 +322,90 @@ def test_classification_status(sample):
     assert "NEXT|wake-owner" in x.stderr
     x.forge["priority"]=[dict(name="P0")]
     assert x.run("owner","status")=="CLASSIFICATION|7|stale\n"
+
+
+def classified_clean_round(x):
+    policy=x.root/".aos-pr-skills/policy/pr-review.md"
+    policy.parent.mkdir(parents=True)
+    policy.write_text("Ask the root.")
+    x.forge["body"]="Test plan: unit\nReview depth: standard row"
+    x.run("root","classify","--class","standard","--reads","1","--cold","0")
+    x.plan()
+    x.approve()
+    x.run("owner","verify")
+    return policy
+
+
+@pytest.mark.parametrize("body", [
+    "Test plan: unit\nReview depth: standard row\n\n## Gates\n- lint\n- tests\n\nCloses #42",
+    "Test plan: unit\r\nreview depth:  Standard\trow  \r\n## Gates\r\n- lint",
+])
+def test_merge_body_edit_keeps_classification_and_reads(sample,body):
+    x=sample
+    classified_clean_round(x)
+    plan=x.plan_id
+    x.forge["body"]=body
+    assert x.run("owner","status")=="CLASSIFICATION|7|current|class=standard|reads=1|cold=0\n"
+    assert "VERIFIED|"+plan in x.run("owner","verify")
+    x.plan()
+    assert x.plan_id==plan
+    x.run("owner","verify")
+
+
+def change_depth(x, policy):
+    x.forge["body"]="Test plan: unit\nReview depth: standard row, 2 readers"
+
+
+def change_policy(x, policy):
+    policy.write_text("Ask the root twice.")
+
+
+def change_priority(x, policy):
+    x.forge["priority"]=[dict(name="P1")]
+
+
+def change_files(x, policy):
+    x.forge["pages"][0].append(dict(filename="more.py",changes=1))
+    x.forge["changedFiles"]=2
+
+
+def change_issues(x, policy):
+    data=x.read()
+    data["assignments"]["owner"]["issues"].append(43)
+    x.save(data)
+
+
+@pytest.mark.parametrize("change", [change_depth, change_policy, change_priority, change_files, change_issues])
+def test_meaningful_review_input_change_needs_root_and_new_reads(sample,change):
+    x=sample
+    policy=classified_clean_round(x)
+    change(x, policy)
+    assert x.run("owner","status")=="CLASSIFICATION|7|stale\n"
+    assert x.run("owner","verify",rc=1).startswith("REFUSED|")
+    assert "classification required" in x.plan(rc=1)
+
+
+def test_new_package_or_head_needs_new_reads(sample):
+    x=sample
+    classified_clean_round(x)
+    plan=x.plan_id
+    with (x.root/"pkg").open("a") as f:
+        f.write("\n+regenerated")
+    x.plan()
+    assert x.plan_id!=plan
+    x.run("owner","verify",rc=1)
+    x.approve()
+    x.run("owner","verify")
+    x.forge["headRefOid"]=FIX
+    assert x.run("owner","status")=="CLASSIFICATION|7|stale\n"
+    assert "wrong review head" in x.run("owner","verify","--head",HEAD,rc=1)
+
+
+def test_spacing_cannot_create_a_cold_exemption(sample):
+    x=sample
+    x.forge["body"]="Review depth: standard, no cold"
+    x.plan()
+    x.approve()
+    x.forge["body"]="Review depth: standard, no  cold"
+    assert "review inputs changed" in x.run("owner","verify",rc=1)
+    assert "NEED|class=standard|reads=1|cold=1" in x.plan(rc=1)
