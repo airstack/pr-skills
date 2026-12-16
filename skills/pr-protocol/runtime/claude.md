@@ -1,19 +1,19 @@
 # Runtime: Claude Code
 
-Your session id is `$CLAUDE_CODE_SESSION_ID` (`.agents/skills/pr-protocol/scripts/aos_runtime.py session`). A
+Your session id is `$CLAUDE_CODE_SESSION_ID` (`.aos-pr-skills/aos runtime session`). A
 compaction keeps it; a fresh session gets a new one. A role skill loads with the Skill tool (your skill loader).
 
 ## OP|start-seat
 
 Without T3, a seat is a background subagent. It ends with this session: say so when you start it.
 
-**From a pick.** One seat per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: `model` = its `slug`,
+**From a pick.** One seat per `PICK|` line of `aos models pick <role>`. `PICK|harness`: `model` = its `slug`,
 `effort` = its `effort`. `PICK|self`: your own model, `effort` = its `effort`.
 Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user, as for a `NOTE|`.
 For `NOTE|` and `GAP|`, follow pr-protocol `references/models.md`, "Notes" and "Gaps".
 
 1. The prompt's first line: `Use the <role> skill.` (pr-protocol SKILL.md, "Seat briefs").
-2. Its second line: `Your first action: run .agents/skills/pr-protocol/scripts/aos-read-protocol.py <role> --launched-by <your role> --seat <assigned-id>, and read its output.`
+2. Its second line: `Your first action: run .aos-pr-skills/aos protocol <role> --launched-by <your role> --seat <assigned-id>, and read its output.`
 3. Record the id it returns in your handoff: you message and stop the seat by that id.
 
 A background subagent cannot start seats of its own that outlive it, and cannot watch PRs with T3.
@@ -22,7 +22,7 @@ A background subagent cannot start seats of its own that outlive it, and cannot 
 
 Start parallel reads at once.
 
-**From a pick.** One read per `PICK|` line of `aos-models.py pick <role>`. `PICK|harness`: `model` = its `slug`,
+**From a pick.** One read per `PICK|` line of `aos models pick <role>`. `PICK|harness`: `model` = its `slug`,
 `effort` = its `effort`. `PICK|self`: your own model, `effort` = its `effort`.
 Without T3, a `PICK|t3` line cannot start: start nothing, and tell the user, as for a `NOTE|`.
 For `NOTE|` and `GAP|`, follow pr-protocol `references/models.md`, "Notes" and "Gaps".
@@ -56,11 +56,11 @@ This section covers two acts: send a message to a seat, and read a seat.
 The Bash tool with `run_in_background: true` and `timeout: 7200000` (2 h, the longest). Never `nohup` or a trailing
 `&`. Read its output file on every wake. To stop it: `TaskStop` with its id.
 
-- **Long watches.** Run a watch script (`pr-sweep.sh`, `pr-thread-watch.sh`) this way. With `--poll`, it ends on its
+- **Long watches.** Run a watch script (`aos pr sweep`, `aos pr watch`) this way. With `--poll`, it ends on its
   own first, at `--lifetime-m` minutes (default 115). Its last line is then `WATCH-END|rearm|state=<file>`.
   1. On that line, run the same command again in the background.
   2. Claude Code stopped it at 2 h with no such line: arm it again the same way.
-- `board.py watch` ends on its own heartbeat (pr-director `references/seats.md`, "The watch").
+- `aos board watch` ends on its own heartbeat (pr-director `references/seats.md`, "The watch").
 
 ## OP|wait
 

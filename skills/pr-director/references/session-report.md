@@ -6,7 +6,7 @@ a line per lane.
 ## When
 
 - At each daily rotation, before the compaction ([Rotation](seats.md#rotation)).
-- At the stop rule, before `board.py close`.
+- At the stop rule, before `aos board close`.
 - When the owner says Pause.
 
 ## The lanes
@@ -14,7 +14,7 @@ a line per lane.
 List the coordinator reports written since this session started:
 
 ```sh
-../pr-protocol/scripts/aos-reports.py list --since <this session's start> --role pr-coordinator
+.aos-pr-skills/aos reports list --since <this session's start> --role pr-coordinator
 ```
 
 One line each under Summary: lane, PRs merged, its worst Biting item. A lane with no report: say so, with its

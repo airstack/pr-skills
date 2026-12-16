@@ -12,13 +12,13 @@ description: >
 
 Use fleet evidence to reduce agent time and cost. Review and merge hot fixes in one PR.
 Leave improvements in one draft PR for the owner. Record the run for the next session.
-{{AOS_DOC_PR_IMPROVE}} overrides the defaults. Scripts live in `../pr-protocol/scripts/`.
+{{AOS_DOC_PR_IMPROVE}} overrides the defaults. From the checkout root, `aos` means `.aos-pr-skills/aos`.
 
 ## Before you start
 
 1. Read fleet reports without a seat. For operational work start pr-work-on-issue with its own binding.
 2. Read {{AOS_DOC_PR_IMPROVE}}, then [Run](references/run.md).
-3. `aos-reports.py last --kind improve`. A path: read it; the window starts at its `until`;
+3. `aos reports last --kind improve`. A path: read it; the window starts at its `until`;
    skip its Declined targets unless new evidence came in. No path: the last 7 days.
 4. `gh pr list --state open --search "head:improve/"`. An open draft gets your new commits; never open a second.
 
@@ -26,8 +26,8 @@ Leave improvements in one draft PR for the owner. Record the run for the next se
 
 Read summaries, never transcripts or whole JSON.
 
-1. Session reports by target: `aos-reports.py digest --since <window start>`.
-2. Analyze reports: `aos-reports.py list --kind analyze --since <window start>`; from each, only
+1. Session reports by target: `aos reports digest --since <window start>`.
+2. Analyze reports: `aos reports list --kind analyze --since <window start>`; from each, only
    `sed -n '/^## Findings/,/^## By role/p' <path>`. None in the last 24 hours: do pr-session-analyze's "Daily run"
    first.
 3. Each report the policy's "Reports to read" names.
@@ -37,7 +37,7 @@ Read summaries, never transcripts or whole JSON.
 Give each target one disposition ([Dispositions](references/run.md#dispositions)). For each hot fix and improvement:
 
 1. Prove the claim with one command at `origin/main`. For a model or effort change, use
-   `../pr-session-analyze/scripts/cost_whatif.py`.
+   `aos session cost-whatif`.
 2. Edit the one file that owns the fact; point to it elsewhere.
    A file the skills lock lists (`.aos-pr-skills/config/pr-skills.lock`, or the file `AOS_SKILLS_LOCK` names), or a
    new file in a skill dir that holds one, is upstream's. Read `AOS_SKILLS_LOCAL_EDITS`: the environment, else

@@ -365,7 +365,7 @@ def test_standalone_claim_precedes_pr_assignment():
     entry=(skills/"pr-work-on-issue"/"SKILL.md").read_text()
     assert "admit item" in entry and "pr-owner" in entry
     build=(skills/"pr-owner"/"references"/"build.md").read_text()
-    assert build.index("aos-claim-issue.py") < build.index("bind-pr") < build.index("Assign one pr-implementer")
+    assert build.index("aos claim-issue") < build.index("bind-pr") < build.index("Assign one pr-implementer")
 
 
 @pytest.mark.parametrize("action", ["push", "merge"])

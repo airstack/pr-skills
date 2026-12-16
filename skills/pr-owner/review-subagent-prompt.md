@@ -10,12 +10,12 @@ Use `findings-only` for review-only work. Never widen permission.
 Before round 1:
 
 1. Generate [BRIEF_FILE] and [DIFF_FILE] (pr-owner, Stage 2 step 1).
-2. Generate [ISSUE_FILE] with `issue-brief.sh <n>` (`<n>` = the PR's `Closes #N`). Fix rounds
+2. Generate [ISSUE_FILE] with `aos issue brief <n>` (`<n>` = the PR's `Closes #N`). Fix rounds
    reuse it.
 3. Make [REVIEWER_WORKTREE], one per read: a detached tree `rev-<pr>-r<n>-<k>` at [HEAD_SHA], where `<k>` is the
    read's `PICK|` line (1, 2, …) ({{AOS_DOC_WORKTREES}}). Two reads never share a tree.
 4. Fill [SKILL_FILE] with this machine's pr-reviewer SKILL.md path.
-5. Fill [PICK]: run `aos-models.py pick review-reader --pr [N]`; for a security read (one
+5. Fill [PICK]: run `aos models pick review-reader --pr [N]`; for a security read (one
    the PR's `Review depth:` line or {{AOS_DOC_PR_REVIEW}} names a security read), `pick security-reader --pr [N]`
    instead. Start one read per `PICK|`
    line, with its fields, as your runbook's `OP|start-read` says: `pick` gives the default ([The one rule](../pr-protocol/references/models.md#the-one-rule)). Several `PICK|`
@@ -32,7 +32,7 @@ Start a read (`OP|start-read`):
   route: [PICK — REQUIRED: the fields of one `PICK|` line from step 5's `pick`]
   prompt: |
     Use the pr-reviewer skill.
-    Run aos-read-protocol.py pr-reviewer --launched-by pr-owner --seat [SEAT].
+    Run .aos-pr-skills/aos protocol pr-reviewer --launched-by pr-owner --seat [SEAT].
     Edits: [MODE]. Plan [PLAN_ID]. Attest your result before returning. One round only.
     If the skill loader is unavailable read [SKILL_FILE].
 
@@ -66,7 +66,7 @@ Start a read (`OP|start-read`):
 
 ## Cold read — the last round, when the prescope names one
 
-A fresh dispatch from a new `pick`, never a resume. [DIFF_FILE] from `review-package.sh <pr>` (no `--since`) at the
+A fresh dispatch from a new `pick`, never a resume. [DIFF_FILE] from `aos pr review-package <pr>` (no `--since`) at the
 last fix round's head; round-1 [ISSUE_FILE]; for each read, its own detached tree `rev-<pr>-cold-<k>` at [HEAD_SHA].
 
 ```
@@ -75,7 +75,7 @@ Start a read (`OP|start-read`):
   route: [PICK — REQUIRED: the fields of one `PICK|` line from step 5's `pick`]
   prompt: |
     Use the pr-reviewer skill.
-    Run aos-read-protocol.py pr-reviewer --launched-by pr-owner --seat [SEAT].
+    Run .aos-pr-skills/aos protocol pr-reviewer --launched-by pr-owner --seat [SEAT].
     Edits: [MODE]. Plan [PLAN_ID]. Attest your result before returning. One round only.
     If the skill loader is unavailable read [SKILL_FILE].
 

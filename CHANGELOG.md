@@ -18,6 +18,12 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   A landing row queued before the fold no longer reads as queued. Once review verifies and the PR
   is ready, `aos_scheduler.py next` says `ENQUEUE` until the row carries the new issue set (#295).
 
+### Interface
+
+- Run `.aos-pr-skills/aos help` from the checkout root. The launcher selects the installed
+  command and interpreter in that checkout. Existing scripts still work. The updater installs
+  and locks the executable. Its `check` reports `LAUNCHER|` with repair steps (#294, #249).
+
 ## v0.8.4 — 2026-12-16
 
 ### Fixed

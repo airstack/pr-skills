@@ -1276,13 +1276,13 @@ def test_title_reports_the_configured_mode(world, tmp_path, mode, code):
 
 
 def test_every_launch_takes_its_title_from_the_script():
-    """A launch template never types a thread title: `board.py title` makes it."""
+    """A launch template never types a thread title: `aos board title` makes it."""
     skills = Path(__file__).resolve().parents[2]
     for f in (skills / "pr-director" / "references" / "seats.md", skills / "pr-protocol" / "references" / "active-board.md"):
         text = " ".join(f.read_text(encoding="utf-8").split())
         # Scheduled tasks (`Director switch`, `Director resume`) are not seat threads.
         assert not re.search(r"\btitled? `(?!Director (?:switch|resume)`)", text), f  # any literal, not only the old ones
-        assert "board.py title" in text, f
+        assert "aos board title" in text, f
 
 
 def test_the_director_regenerates_its_own_title_once_per_thread():
@@ -1433,8 +1433,8 @@ def test_merge_turn_exits_2_on_a_refusal_or_a_crash(world, tmp_path):
 
 def test_the_merger_honours_the_root_grant_and_lane_coordinators_never_take_it():
     merger = (SKILL.parent / "pr-merger" / "SKILL.md").read_text(encoding="utf-8")
-    assert "AOS_LANDING_GENERATION" in merger and "board.py landing activate" in merger
-    assert "board.py landing stop" in merger and '"turn INSTRUMENT"' in merger
+    assert "AOS_LANDING_GENERATION" in merger and "aos board landing activate" in merger
+    assert "aos board landing stop" in merger and '"turn INSTRUMENT"' in merger
     board_mode = (SKILL.parent / "pr-coordinator" / "references" / "board-mode.md").read_text(encoding="utf-8")
     assert "Leave the merger to the director" in board_mode
     assert "merge-turn take" not in board_mode and "landing claim" not in board_mode
