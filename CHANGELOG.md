@@ -8,6 +8,13 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Interface
 
+- Add `aos watch` for one shadow collector per fleet (#105). `start --shadow`, `status`,
+  `wait`, `ack TOKEN`, `stop`, `enable`, `disable`, `quiet` and `switch`. A private
+  `watch.sqlite3` in the fleet state directory holds pending reasons, batches and receipts.
+  Fleet state holds the mode, generation and subscriptions under `watch`. Shadow mode wakes
+  no seat. Only a primary operator enables a seat with `--pilot` or `--parity`. Wakes print
+  `WATCH-WAKE|token=…` and `REASON|<source>|<code>|<subject>|<revision>`, with IDs only.
+  Exit 1 or 2 from `wait` means use the existing wait. Existing watches, sweeps and switches are unchanged.
 - Multi-PR landing claims include ordered `BATCH|pr|head` lines after the single launch instruction (#279).
 - Extend `aos scheduler next` to the active merger grant. Recheck PR and policy evidence before
   suggesting a review, return or preflight. The result grants no write authority (#177).

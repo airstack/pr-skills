@@ -65,6 +65,7 @@ AOS_AGENT='<seat>' AOS_EXECUTION='<execution>' AOS_SKILL=pr-director .aos-pr-ski
 - One watch at a time: a second exits `WATCH-BUSY`. At Resume, arm with `--takeover`.
 - Stop the background task (`OP|background`). A paused director cannot take over the watch.
 - It never acks.
+- A shadow collector never replaces this watch or the switch ([Unified watch](../../pr-protocol/references/watch.md#run-the-collector)).
 
 ## Resume lanes
 

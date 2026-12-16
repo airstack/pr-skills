@@ -31,6 +31,7 @@ COMMANDS = {
     "tag": ("aos-tag.sh", "<number> <action> --body-file FILE  post a tagged comment"),
     "telemetry": ("aos_telemetry.py", "register or inspect telemetry"),
     "thread": ("t3-thread.py", "manage T3 threads"),
+    "watch": ("aos_watch.py", "collect, wait for and acknowledge pending work"),
     "workspace": ("aos-workspace.sh", "<number>|fleet  locate private state"),
     "issue brief": ("issue-brief.sh", "prepare an issue brief"),
     "merge land": ("pr-merge-land.sh", "<pr> [options]  verify and land"),

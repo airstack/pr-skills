@@ -1,0 +1,497 @@
+#!/usr/bin/env python3
+"""aos watch: one shadow collector per fleet, seat waits, receipts, quiet periods and the director switch.
+
+    start --shadow                     run the collector in the foreground (bound director or queue root)
+    status                             seatless and read-only: mode, generation, heartbeat, sources, gaps
+    wait [--via-parent] [--max-m M]    the bound execution waits for its pending batch (enabled seats only)
+    ack TOKEN                          accept the exact delivered batch after reconciliation
+    stop [--operator]                  fence the generation, then let the collector exit
+    enable --seat ID --execution ID --operator (--pilot | --parity)
+    disable --seat ID --execution ID --operator
+    quiet on --minutes N | quiet off | quiet status    [--operator]
+    switch                             the independent director switch: seatless
+
+Exit 0: done, a wake or a valid state. 6: the collector stopped on a signal. 1: STOP or refusal (`REFUSED|…`, `WATCH-BUSY|…`, `WAIT|fallback|…`).
+2: INSTRUMENT (`INSTRUMENT|…`, `WAIT|degraded|…`): restore the existing wait.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import secrets
+import signal
+import sys
+import threading
+import time
+from pathlib import Path
+
+import aos_binding as binding
+import aos_env
+import aos_state as state
+import aos_watch_engine as engine
+import aos_watch_sources as sources
+import aos_watch_store as store
+from aos_state import Refused
+
+SCHEDULERS = ("pr-director",)
+
+
+def primary_checkout() -> bool:
+    here = Path.cwd()
+    return aos_env.primary_root(here) == aos_env.checkout_root(here)
+
+
+def operator(args) -> bool:
+    """A confirmed primary operator: an explicit flag, the primary checkout and no seat exports."""
+    if not getattr(args, "operator", False):
+        return False
+    if os.environ.get("AOS_AGENT") or os.environ.get("AOS_EXECUTION"):
+        raise Refused("operator commands run without seat exports")
+    if not primary_checkout():
+        raise Refused("run operator changes in the primary checkout")
+    return True
+
+
+def scheduler(data, seat) -> bool:
+    if seat["skill"] in SCHEDULERS:
+        return True
+    return seat["skill"] == "pr-coordinator" and data.get("roots", {}).get(seat["id"], {}).get("kind") == "queue"
+
+
+# --- start and stop -------------------------------------------------------
+
+
+def start(args, clock=None, forge=None, out=None) -> int:
+    if not args.shadow:
+        raise Refused("only shadow collection is available: add --shadow")
+    if not state.managed():
+        raise Refused("setup required")
+    if not primary_checkout():
+        raise Refused("run the collector in the primary checkout")
+    data = state.read()
+    seat, run = binding.resolve(data, write=True)
+    if not scheduler(data, seat):
+        raise Refused("a director or queue root supervises the collector")
+    lock = store.try_lock(store.collector_lock())
+    if lock is None:
+        w = store.section(data) or {}
+        age = store.heartbeat_age(data, time.time())
+        print(f"WATCH-BUSY|generation={w.get('generation', 0)}|heartbeat_s={'none' if age is None else int(age)}")
+        return 1
+    try:
+        clock = clock or engine.Clock()
+        with state.transaction() as d:
+            seat, run = binding.resolve(d, write=True)
+            w = store.section(d) or store.initialize(d)
+            with store.database(d) as db:
+                now = clock.now()
+                number = store.begin_generation(d, db, now, seat["id"], run["id"])
+                # Recover before the new generation runs: invalid tokens fenced, pending reasons kept.
+                for b in db.execute("SELECT seat,execution FROM batch WHERE state='open'").fetchall():
+                    s = d["seats"].get(b["seat"])
+                    r = s and binding.active(s)
+                    if not r or r["id"] != b["execution"] or not store.subscription(d, b["seat"], b["execution"]):
+                        store.fence_seat(d, db, now, b["seat"], b["execution"])
+            w.update(mode="shadow", generation=number, supervisor=dict(seat=seat["id"], execution=run["id"]))
+        instance = secrets.token_hex(16)
+        store.write_heartbeat(number, instance, clock.now())
+        repository = d["repository"]
+        collector = engine.Collector(
+            number, instance, (seat["id"], run["id"]), clock, forge or sources.GhForge(repository), out
+        )
+        if getattr(clock, "real", False) and threading.current_thread() is threading.main_thread():
+            for name in ("SIGTERM", "SIGHUP"):
+                if hasattr(signal, name):
+                    signal.signal(getattr(signal, name), stopped)
+        return collector.run(getattr(args, "max_steps", None))
+    finally:
+        os.close(lock)
+
+
+def stopped(signum, _frame):
+    """Release the lock through the normal exit path. The generation stays until a successor fences it."""
+    print(f"WATCH-STOPPED|signal={signum}", flush=True)
+    raise SystemExit(6)
+
+
+def stop(args) -> int:
+    with state.transaction() as d:
+        w = store.section(d)
+        if not w or w.get("mode") != "shadow":
+            print(f"WATCH-STOPPED|none|generation={(w or {}).get('generation', 0)}")
+            return 0
+        if not operator(args):
+            seat, run = binding.resolve(d, write=True)
+            sup = w.get("supervisor") or {}
+            if (seat["id"], run["id"]) != (sup.get("seat"), sup.get("execution")):
+                raise Refused("only the bound supervisor or a confirmed primary operator stops the collector")
+        with store.database(d) as db:
+            store.fence_generation(db, time.time(), w["generation"], "stopped")
+        w.update(mode="off", supervisor=None)
+        number = w["generation"]
+    released = False
+    for _ in range(50):
+        if not store.held(store.collector_lock()):
+            released = True
+            break
+        time.sleep(0.2)
+    print(f"WATCH-STOPPED|generation={number}|released={'yes' if released else 'no'}")
+    return 0
+
+
+# --- status and the switch ------------------------------------------------
+
+
+def status(args, now=None) -> int:
+    now = time.time() if now is None else now
+    if not state.managed():
+        print("WATCH|mode=off|generation=0|heartbeat_s=none|state=unmanaged")
+        return 0
+    with store.locked() as data:
+        w = store.section(data)
+        if w is None:
+            if store.db_path().exists():
+                print("WATCH|mode=unknown|generation=0|heartbeat_s=none|state=degraded")
+                return 2
+            print("WATCH|mode=off|generation=0|heartbeat_s=none|state=none")
+            return 0
+        age = store.heartbeat_age(data, now)
+        try:
+            with store.database(data, write=False) as db:
+                live = store.generation_live(data, db, w["generation"])
+                health = [dict(r) for r in db.execute("SELECT * FROM health ORDER BY source")]
+                oldest = db.execute(
+                    "SELECT source,code,created FROM reason WHERE state IN ('pending','delivered') ORDER BY created LIMIT 1"
+                ).fetchone()
+                metrics = [dict(r) for r in db.execute("SELECT * FROM metric ORDER BY source")]
+                counts = dict(db.execute("SELECT state, COUNT(*) FROM reason GROUP BY state").fetchall())
+                degraded = degraded_delivery(data, db, now)
+        except store.Degraded:
+            print(f"WATCH|mode={w.get('mode')}|generation={w.get('generation')}|heartbeat_s=none|state=degraded")
+            return 2
+    condition = (
+        "off"
+        if w.get("mode") != "shadow"
+        else "fenced"
+        if not live
+        else "stale"
+        if age is None or age > store.STALE_S
+        else "live"
+    )
+    print(
+        f"WATCH|mode={w.get('mode')}|generation={w.get('generation')}"
+        f"|heartbeat_s={'none' if age is None else int(age)}|state={condition}"
+    )
+    for h in health:
+        last = "none" if h["ok"] is None else int(now - h["ok"])
+        gap = "none" if h["failing"] is None else int(now - h["failing"])
+        print(f"SOURCE|{h['source']}|last_ok_s={last}|gap_s={gap}|failures={h['failures']}")
+    if oldest:
+        print(f"OLDEST|{oldest['source']}|{oldest['code']}|age_s={int(now - oldest['created'])}")
+    print(
+        "REASONS|"
+        + "|".join(f"{k}={counts.get(k, 0)}" for k in ("pending", "delivered", "acked", "superseded", "retired"))
+    )
+    for m in metrics:
+        print(f"CALLS|{m['source']}|calls={m['calls']}|bytes={m['bytes']}|errors={m['errors']}")
+    q = w.get("quiet") or {}
+    print(f"QUIET|{'on' if q.get('on') else 'off'}|minutes={q.get('minutes', '-') if q.get('on') else '-'}")
+    print(f"SUBSCRIBED|{len(w.get('subscriptions') or {})}")
+    if degraded:
+        print(f"DELIVERY|degraded|batches={degraded}")
+    return 0
+
+
+def degraded_delivery(data, db, now) -> int:
+    """Open batches past every supervisor's grace: neither the receiver nor a supervisor took them."""
+    n = 0
+    for b in db.execute("SELECT * FROM batch WHERE state='open'"):
+        levels = len(engine.ancestors(data, b["seat"]))
+        base = b["delivered"] or b["created"]
+        if now - base >= store.GRACE_S * (levels + 1):
+            n += 1
+    return n
+
+
+def switch(args, now=None) -> int:
+    """Seatless. Respect both pause sources. Alert once per outage. A failed check exits 2."""
+    now = time.time() if now is None else now
+    with store.locked() as data:
+        fleet_paused, _, _ = engine.pause_state(data)
+        if fleet_paused:
+            print("SWITCH|paused")
+            return 0
+        w = store.section(data)
+        if not w or w.get("mode") != "shadow":
+            print("SWITCH|off")
+            return 0
+        problems = []
+        with store.database(data, write=False) as db:
+            if not store.generation_live(data, db, w["generation"]):
+                problems.append("fenced")
+            age = store.heartbeat_age(data, now)
+            if age is None or age > store.STALE_S:
+                problems.append("heartbeat")
+            # Overdue root work even when the heartbeat is fresh.
+            for row in db.execute(
+                "SELECT DISTINCT seat FROM reason WHERE state IN ('pending','delivered') AND created <= ?",
+                (now - store.GRACE_S,),
+            ):
+                seat = data["seats"].get(row[0])
+                run = seat and binding.active(seat)
+                if row[0] == "operator" or (
+                    seat and not seat.get("parent") and run and not store.verified_waiter(db, row[0], run["id"])
+                ):
+                    problems.append("overdue-root")
+                    break
+    marker = store.directory() / "switch.json"
+    import json
+
+    try:
+        known = json.loads(marker.read_text())
+    except (OSError, ValueError):
+        known = {}
+    if not problems:
+        if known:
+            marker.unlink(missing_ok=True)
+        print("SWITCH|ok")
+        return 0
+    key = ",".join(problems)
+    if known.get("key") == key:
+        print(f"SWITCH|outage|{key}|since={known.get('since')}")
+        return 0
+    store.directory().mkdir(exist_ok=True)
+    state.write_atomic(marker, json.dumps(dict(key=key, since=int(now))))
+    print(f"SWITCH|alert|{key}")
+    return 0
+
+
+# --- seat waits and receipts ----------------------------------------------
+
+
+def wait(args, clock=None, out=None) -> int:
+    clock = clock or engine.Clock()
+    out = out or sys.stdout
+    data = state.read()
+    seat, run = binding.resolve(data, write=True)
+    sid, rid = seat["id"], run["id"]
+
+    def check(data, db, now):
+        w = store.section(data) or {}
+        s = data["seats"].get(sid)
+        r = s and binding.active(s)
+        if not r or r["id"] != rid:
+            return 1, "WAIT|fallback|reason=execution"
+        sub = store.subscription(data, sid, rid)
+        if not sub:
+            return 1, "WAIT|fallback|reason=not-enabled"
+        if w.get("mode") != "shadow" or not store.generation_live(data, db, w["generation"]):
+            return 2, "WAIT|degraded|reason=collector"
+        age = store.heartbeat_age(data, now)
+        if age is None or age > store.STALE_S:
+            return 2, "WAIT|degraded|reason=heartbeat"
+        return 0, sub
+
+    if args.via_parent:
+        with store.locked() as data, store.database(data) as db:
+            code, sub = check(data, db, clock.now())
+            if code:
+                print(sub, file=out)
+                return code
+            if not seat.get("parent"):
+                raise Refused("a root has no parent transport")
+            db.execute(
+                "INSERT INTO waiter VALUES(?,?,?,?) ON CONFLICT(seat,execution) DO UPDATE SET transport=excluded.transport",
+                (sid, rid, "parent", clock.now()),
+            )
+        print(f"WAIT|registered|transport=parent|seat={sid}", file=out)
+        return 0
+    lock = store.try_lock(store.waiter_lock(rid))
+    if lock is None:
+        print("WAIT|busy", file=out)
+        return 1
+    deadline = clock.now() + args.max_m * 60
+    try:
+        while True:
+            now = clock.now()
+            with store.locked() as data:
+                fleet_paused, paused, holds = engine.pause_state(data)
+                with store.database(data) as db:
+                    code, sub = check(data, db, now)
+                    if code:
+                        print(sub, file=out)
+                        return code
+                    db.execute(
+                        "INSERT INTO waiter VALUES(?,?,?,?) ON CONFLICT(seat,execution) DO UPDATE SET transport='self'",
+                        (sid, rid, "self", now),
+                    )
+                    b = engine.own_batch(data, db, now, sid, rid, sub["epoch"], sid in paused, holds)
+                    lines = engine.batch_lines(db, b) if b is not None else []
+                    lines += engine.forwards(data, db, now, sid, paused, holds)
+                    if lines:
+                        if b is not None:
+                            db.execute(
+                                "INSERT OR IGNORE INTO receipt VALUES(?,?,?,?,?)",
+                                (b["token"], sid, rid, "delivered", now),
+                            )
+                        if b is None:
+                            lines.insert(0, f"WATCH-WAKE|token=none|seat={sid}|reasons=0|more=0")
+            if lines:
+                print("\n".join(lines), file=out, flush=True)
+                return 0
+            if now >= deadline:
+                print(f"WAIT|idle|minutes={args.max_m:g}", file=out)
+                return 0
+            clock.sleep(min(engine.LOCAL_S, max(0.0, deadline - now)))
+    finally:
+        os.close(lock)
+
+
+def ack(args, clock=None) -> int:
+    now = (clock or engine.Clock()).now()
+    with store.locked() as data, store.database(data) as db:
+        seat, run = binding.resolve(data, write=True)
+        result = engine.acknowledge(data, db, now, seat["id"], run["id"], args.token)
+    print(f"ACK|{result}|token={args.token}")
+    return 0
+
+
+# --- activation gates -----------------------------------------------------
+
+
+def enable(args, now=None) -> int:
+    now = time.time() if now is None else now
+    if not operator(args):
+        raise Refused("only a confirmed primary operator enables managed delivery")
+    store.checked_id(args.seat)
+    store.checked_id(args.execution)
+    with state.transaction() as d:
+        w = store.section(d)
+        if not w or not store.collector_fresh(d, now):
+            raise Refused("no live shadow collector")
+        seat = d["seats"].get(args.seat)
+        run = seat and binding.active(seat)
+        if not seat or seat.get("status") != "active" or not run or run["id"] != args.execution:
+            raise Refused("stale or unbound seat")
+        parent = d["seats"].get(seat.get("parent") or "")
+        if parent is None and seat["skill"] != "pr-director":
+            raise Refused("standalone root: keep the manual path")
+        if parent is not None and not (sources.live(parent) and binding.active(parent)):
+            raise Refused("no active supervisor fallback")
+        if engine.handoff_open(d, seat["id"]):
+            raise Refused("handoff open")
+        subs = w.setdefault("subscriptions", {})
+        if args.pilot and any(k != seat["id"] for k in subs):
+            raise Refused("pilot: one receiver at a time")
+        with store.database(d):
+            pass  # Verify the store before recording the subscription.
+        w["epochs"] = w.get("epochs", 0) + 1
+        subs[seat["id"]] = dict(
+            execution=run["id"], epoch=w["epochs"], since=int(now), gate="pilot" if args.pilot else "parity"
+        )
+    print(f"ENABLED|{args.seat}|{args.execution}|gate={'pilot' if args.pilot else 'parity'}")
+    return 0
+
+
+def disable(args, now=None) -> int:
+    now = time.time() if now is None else now
+    if not operator(args):
+        raise Refused("only a confirmed primary operator disables managed delivery")
+    with state.transaction() as d:
+        w = store.section(d)
+        sub = ((w or {}).get("subscriptions") or {}).get(args.seat)
+        if not sub or sub["execution"] != args.execution:
+            raise Refused("no matching subscription")
+        with store.database(d) as db:
+            result = engine.fence_for_handoff(d, db, now, args.seat, args.execution)
+    print(f"DISABLED|{args.seat}|{args.execution}|fenced={result['fenced']}|pending={result['pending']}")
+    return 0
+
+
+def quiet(args, now=None) -> int:
+    now = time.time() if now is None else now
+    if args.action == "status":
+        with store.locked() as data:
+            q = (store.section(data) or {}).get("quiet") or {}
+        print(f"QUIET|{'on' if q.get('on') else 'off'}|minutes={q.get('minutes', '-') if q.get('on') else '-'}")
+        return 0
+    if args.action == "on" and not (args.minutes and 5 <= args.minutes <= 1440):
+        raise Refused("quiet minutes must be 5 to 1440")
+    with state.transaction() as d:
+        w = store.section(d)
+        if not w:
+            raise Refused("watch not initialized")
+        if not operator(args):
+            seat, run = binding.resolve(d, write=True)
+            sup = w.get("supervisor") or {}
+            if seat["skill"] != "pr-director" and (seat["id"], run["id"]) != (sup.get("seat"), sup.get("execution")):
+                raise Refused("operator or supervisor authority required")
+        w["quiet"] = dict(on=True, minutes=args.minutes, since=int(now)) if args.action == "on" else None
+    return quiet(argparse.Namespace(action="status"))
+
+
+# --- the command line -----------------------------------------------------
+
+
+def parse(argv):
+    p = argparse.ArgumentParser(prog="aos watch", allow_abbrev=False)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("start", allow_abbrev=False)
+    s.add_argument("--shadow", action="store_true")
+    s.add_argument("--max-steps", type=int, default=None, help=argparse.SUPPRESS)
+    sub.add_parser("status", allow_abbrev=False)
+    sub.add_parser("switch", allow_abbrev=False)
+    s = sub.add_parser("wait", allow_abbrev=False)
+    s.add_argument("--via-parent", action="store_true")
+    s.add_argument("--max-m", type=float, default=60.0)
+    s = sub.add_parser("ack", allow_abbrev=False)
+    s.add_argument("token")
+    s = sub.add_parser("stop", allow_abbrev=False)
+    s.add_argument("--operator", action="store_true")
+    for name in ("enable", "disable"):
+        s = sub.add_parser(name, allow_abbrev=False)
+        s.add_argument("--seat", required=True)
+        s.add_argument("--execution", required=True)
+        s.add_argument("--operator", action="store_true")
+        if name == "enable":
+            g = s.add_mutually_exclusive_group(required=True)
+            g.add_argument("--pilot", action="store_true")
+            g.add_argument("--parity", action="store_true")
+    s = sub.add_parser("quiet", allow_abbrev=False)
+    s.add_argument("action", choices=["on", "off", "status"])
+    s.add_argument("--minutes", type=int)
+    s.add_argument("--operator", action="store_true")
+    return p.parse_args(argv)
+
+
+COMMANDS = dict(
+    start=start,
+    stop=stop,
+    status=status,
+    switch=switch,
+    wait=wait,
+    ack=ack,
+    enable=enable,
+    disable=disable,
+    quiet=quiet,
+)
+
+
+def main(argv=None) -> int:
+    args = parse(sys.argv[1:] if argv is None else argv)
+    try:
+        return COMMANDS[args.cmd](args)
+    except Refused as exc:
+        print(f"REFUSED|{exc}")
+        return 1
+    except store.Degraded as exc:
+        print(f"INSTRUMENT|{exc}: restore the existing wait")
+        return 2
+    except (OSError, ValueError, KeyError, TypeError, TimeoutError) as exc:
+        print(f"INSTRUMENT|{type(exc).__name__}: {exc}")
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

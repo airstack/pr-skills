@@ -1,0 +1,663 @@
+"""Watch engine: publish reasons, supervise stalls and quiet periods, deliver batches and run the collector.
+
+Every function that takes `db` runs under the fleet lock with the watch database open. The collector reads
+the forge outside both locks and rechecks its generation before it publishes.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+
+import aos_binding as binding
+import aos_mail_store as mail
+import aos_state as state
+import aos_watch_sources as sources
+import aos_watch_store as store
+
+LOCAL_S = 5
+SWEEP_S = 60
+STALL_S = 1800
+MAX_INTERVAL_S = 86400
+KEEP_S = 7 * 86400
+LOCAL_SOURCES = ("control", "inbox", "review", "classification", "decision", "landing", "board", "pr")
+ROOTS = ("pr-director", "pr-coordinator", "pr-work-on-issue")
+HANDOFFS = "handoffs"
+
+
+class Clock:
+    real = True
+
+    def now(self) -> float:
+        return time.time()
+
+    def sleep(self, seconds: float) -> None:
+        time.sleep(max(0.0, seconds))
+
+
+def board_home() -> Path:
+    return Path(os.environ.get("AOS_BOARD_HOME") or state.path().parent)
+
+
+# --- the handoff seam -----------------------------------------------------
+
+
+def handoff_open(data, sid) -> bool:
+    """True while a single-seat handoff holds this seat or an ancestor. The handoff feature owns the record:
+    `data["handoffs"][seat]["phase"]`, with phases frozen, disabled, bound, reconciled and complete."""
+    seats = data["seats"]
+    seen = set()
+    while sid and sid not in seen:
+        seen.add(sid)
+        phase = (data.get(HANDOFFS, {}).get(sid) or {}).get("phase")
+        if phase and phase != "complete":
+            return True
+        sid = (seats.get(sid) or {}).get("parent")
+    return False
+
+
+def fence_for_handoff(data, db, now, seat_id, execution) -> dict:
+    """The disable step of a handoff. Caller holds the fleet lock and the watch database. Fence delivery tokens
+    of the old execution, drop its waiter and subscription, and keep every pending reason for the successor."""
+    w = store.section(data) or {}
+    sub = (w.get("subscriptions") or {}).get(seat_id)
+    if sub and sub["execution"] == execution:
+        w["subscriptions"].pop(seat_id)
+        w["epochs"] = w.get("epochs", 0) + 1
+    fenced = store.fence_seat(data, db, now, seat_id, execution, "fenced")
+    pending = len(store.open_reasons(db, seat=seat_id))
+    return dict(fenced=fenced, pending=pending, subscribed=bool(sub))
+
+
+def inventory(db, seat_id) -> dict:
+    """Waits, open batches and pending reasons of one seat, for a handoff inventory. IDs and counts only."""
+    batches = [
+        dict(r) for r in db.execute("SELECT token,execution,state FROM batch WHERE seat=? AND state='open'", (seat_id,))
+    ]
+    waits = [dict(r) for r in db.execute("SELECT execution,transport FROM waiter WHERE seat=?", (seat_id,))]
+    return dict(batches=batches, waits=waits, pending=len(store.open_reasons(db, seat=seat_id)))
+
+
+# --- publishing -----------------------------------------------------------
+
+
+def directives(data, db, home):
+    """Board reasons from stored directive evidence and verified lane acknowledgments."""
+    rows = []
+    marks = {}
+    coords = sources.coordinators(data)
+    for seat in coords:
+        marks[seat["id"]] = sources.lane_watermark(home, seat)
+    supervisor = ((store.section(data) or {}).get("supervisor") or {}).get("seat")
+    for subject, ev in sorted(store.evidence(db, "directive").items(), key=lambda kv: kv[1]["id"]):
+        for seat in coords:
+            if ev["lane"] not in (seat["lane"], "all"):
+                continue
+            mark = marks[seat["id"]]
+            if mark is not None and ev["id"] > mark:
+                rows.append((seat["id"], f"directive:{subject}", ev["revision"], "directive", "normal"))
+    board = store.flag(db, "board")
+    for seat in coords:
+        if marks[seat["id"]] is None and board and supervisor:
+            rows.append((supervisor, f"reconcile:{seat['id']}", str(board), "reconcile-directives", "reconcile"))
+    known = [m for m in marks.values()]
+    if known and None not in known:
+        floor = min(known)
+        db.execute(
+            "DELETE FROM evidence WHERE source='directive' AND CAST(json_extract(value,'$.id') AS INTEGER) <= ?",
+            (floor,),
+        )
+    return rows
+
+
+def pull_reasons(data, db):
+    rows = []
+    merger, granted = sources.grant(data)
+    outstanding = set(sources.outstanding_prs(data))
+    for subject, ev in store.evidence(db, "pr").items():
+        pr = int(subject)
+        if pr not in outstanding:
+            continue
+        target = merger if merger and granted == pr else sources.owner_of(data, pr)
+        if target and sources.live(data["seats"][target]):
+            rows.append((target, f"pr:{pr}", store.digest(ev), "pr-change", "normal"))
+    return rows
+
+
+def publish(data, db, now, snap, home, *, inbox_ok=True) -> None:
+    snap.desired["board"] = directives(data, db, home)
+    snap.desired["pr"] = pull_reasons(data, db)
+    live = {sid for sid, s in data["seats"].items() if sources.live(s)}
+    for source in LOCAL_SOURCES:
+        if source in ("control", "inbox") and not inbox_ok:
+            continue  # A broken read never clears work.
+        store.reconcile_source(db, now, source, snap.desired.get(source, []))
+    # Reasons of a finished seat leave with the seat.
+    for row in db.execute("SELECT DISTINCT seat FROM reason WHERE state IN ('pending','delivered')").fetchall():
+        if row[0] not in live and row[0] != "operator":
+            db.execute(
+                "UPDATE reason SET state='retired', changed=? WHERE seat=? AND state IN ('pending','delivered')",
+                (now, row[0]),
+            )
+    prune(db, now)
+    # Tokens of an execution that is no longer active are invalid. Their reasons return to pending.
+    for b in db.execute("SELECT id,seat,execution FROM batch WHERE state='open'").fetchall():
+        seat = data["seats"].get(b["seat"])
+        run = seat and binding.active(seat)
+        sub = store.subscription(data, b["seat"], b["execution"])
+        if not run or run["id"] != b["execution"] or not sub:
+            store.fence_seat(data, db, now, b["seat"], b["execution"], "fenced")
+
+
+def prune(db, now) -> None:
+    """Drop closed history after a week, at most hourly. Keep receipts and anything an open batch holds."""
+    if now - (store.flag(db, "pruned") or 0) < 3600:
+        return
+    store.set_flag(db, "pruned", now)
+    old = now - KEEP_S
+    closed = "SELECT id FROM batch WHERE state != 'open' AND COALESCE(acked, delivered, created) < ?"
+    db.execute(f"DELETE FROM forward WHERE batch IN ({closed})", (old,))
+    db.execute(f"DELETE FROM member WHERE batch IN ({closed})", (old,))
+    db.execute("DELETE FROM batch WHERE state != 'open' AND COALESCE(acked, delivered, created) < ?", (old,))
+    # Keep the newest acknowledged revision of a subject: its source may still hold it.
+    db.execute(
+        "DELETE FROM reason WHERE changed < ? AND id NOT IN (SELECT reason FROM member) AND ("
+        " state IN ('superseded','retired') OR (state='acked' AND EXISTS (SELECT 1 FROM reason AS later"
+        " WHERE later.seat=reason.seat AND later.source=reason.source AND later.subject=reason.subject"
+        " AND later.id>reason.id)))",
+        (old,),
+    )
+
+
+# --- stalls and quiet periods ---------------------------------------------
+
+
+def quiet_setting(data):
+    q = (store.section(data) or {}).get("quiet") or {}
+    return q if q.get("on") else None
+
+
+def chain(data, sid):
+    """Owner, scheduler, then director or the standalone operator. No repeats."""
+    seats = data["seats"]
+    seat = seats[sid]
+    out = []
+    parent = seat.get("parent")
+    if parent in seats:
+        out.append(parent)
+    root = (data.get("assignments", {}).get(sid) or {}).get("root")
+    if not root:
+        node = seat
+        while node.get("parent") in seats:
+            node = seats[node["parent"]]
+        root = node["id"] if node["id"] != sid else None
+    if root and root in seats and root not in out:
+        out.append(root)
+    director = next(
+        (s["id"] for s in seats.values() if s["skill"] == "pr-director" and sources.live(s) and binding.active(s)), None
+    )
+    top = director if director and director != sid else "operator"
+    if top not in out:
+        out.append(top)
+    return out
+
+
+def progress(data, db, now, snap) -> None:
+    evidence = store.evidence(db, "pr")
+    for sid, seat in data["seats"].items():
+        if not sources.live(seat):
+            db.execute("DELETE FROM progress WHERE seat=?", (sid,))
+            db.execute("DELETE FROM stall WHERE seat=?", (sid,))
+            continue
+        facts = list(snap.progress.get(sid, ()))
+        for pr in (data.get("assignments", {}).get(sid) or {}).get("prs", ()):
+            if str(pr) in evidence:
+                facts.append(("head", pr, evidence[str(pr)].get("head")))
+        acked = db.execute("SELECT COUNT(*) FROM reason WHERE seat=? AND state='acked'", (sid,)).fetchone()[0]
+        facts.append(("acked", acked))
+        fp = store.digest(sorted(map(repr, facts)))
+        row = db.execute("SELECT fingerprint FROM progress WHERE seat=?", (sid,)).fetchone()
+        if row is None:
+            db.execute("INSERT INTO progress VALUES(?,?,?)", (sid, fp, now))
+        elif row[0] != fp:
+            db.execute("UPDATE progress SET fingerprint=?, at=? WHERE seat=?", (fp, now, sid))
+            db.execute("DELETE FROM stall WHERE seat=?", (sid,))
+            db.execute(
+                "UPDATE reason SET state='retired', changed=? WHERE source='stall' AND subject=? AND state IN ('pending','delivered')",
+                (now, f"seat:{sid}"),
+            )
+
+
+def supervise(data, db, now, snap) -> None:
+    """One escalation per level for each stalled seat, and one director alert for a quiet fleet."""
+    if snap.fleet_paused:
+        store.set_flag(db, "paused", True)
+        return
+    if store.flag(db, "paused"):
+        # Resume: rescan and start every timer again. Never count the pause as a stall.
+        store.set_flag(db, "paused", False)
+        db.execute("UPDATE progress SET at=?", (now,))
+        db.execute("DELETE FROM stall")
+        store.set_flag(db, "quiet", None)
+    progress(data, db, now, snap)
+    quiet = quiet_setting(data)
+    interval = quiet["minutes"] * 60 if quiet else STALL_S
+    for sid, seat in data["seats"].items():
+        run = binding.active(seat)
+        if seat.get("status") != "active" or not run or sid in snap.paused or sid in snap.blocked:
+            db.execute("DELETE FROM stall WHERE seat=?", (sid,))
+            continue
+        if handoff_open(data, sid):
+            continue
+        runnable = db.execute(
+            "SELECT 1 FROM reason WHERE seat=? AND state IN ('pending','delivered') AND source NOT IN ('stall','quiet') LIMIT 1",
+            (sid,),
+        ).fetchone()
+        if not runnable or store.verified_waiter(db, sid, run["id"]):
+            db.execute("DELETE FROM stall WHERE seat=?", (sid,))
+            continue
+        at = db.execute("SELECT at FROM progress WHERE seat=?", (sid,)).fetchone()[0]
+        targets = chain(data, sid)
+        row = db.execute("SELECT * FROM stall WHERE seat=?", (sid,)).fetchone()
+        if row is None:
+            if now - at < interval:
+                continue
+            level, step = 0, interval
+            db.execute("INSERT INTO stall VALUES(?,?,?,?,?)", (sid, at, 0, step, now + step))
+        elif now >= row["next"]:
+            level = min(row["level"] + 1, len(targets) - 1)
+            step = row["interval"] if row["level"] + 1 < len(targets) else min(row["interval"] * 2, MAX_INTERVAL_S)
+            db.execute("UPDATE stall SET level=?, interval=?, next=? WHERE seat=?", (level, step, now + step, sid))
+        else:
+            continue
+        target = targets[level]
+        store.observe(
+            db,
+            now,
+            target,
+            "stall",
+            f"seat:{sid}",
+            f"{int(row['since'] if row else at)}:{level}:{int(now)}",
+            "stall",
+            "safety",
+            supersede=False,
+        )
+    if quiet:
+        quiet_alert(data, db, now, quiet)
+    else:
+        store.set_flag(db, "quiet", None)
+
+
+def quiet_alert(data, db, now, quiet) -> None:
+    since = max([quiet.get("since", 0)] + [r[0] for r in db.execute("SELECT at FROM progress")])
+    state_ = store.flag(db, "quiet") or {}
+    if state_.get("since") != since:
+        state_ = dict(since=since, interval=quiet["minutes"] * 60, next=since + quiet["minutes"] * 60)
+    if now < state_["next"]:
+        store.set_flag(db, "quiet", state_)
+        return
+    top = chain_top(data)
+    coalesced = db.execute(
+        "SELECT 1 FROM reason WHERE seat=? AND source='stall' AND state IN ('pending','delivered')", (top,)
+    ).fetchone()
+    if not coalesced:
+        store.observe(db, now, top, "quiet", "fleet", f"{int(since)}:{int(now)}", "quiet", "safety", supersede=False)
+    state_["interval"] = min(state_["interval"] * 2, MAX_INTERVAL_S)
+    state_["next"] = now + state_["interval"]
+    store.set_flag(db, "quiet", state_)
+
+
+def chain_top(data):
+    return next(
+        (
+            s["id"]
+            for s in data["seats"].values()
+            if s["skill"] == "pr-director" and sources.live(s) and binding.active(s)
+        ),
+        "operator",
+    )
+
+
+# --- delivery -------------------------------------------------------------
+
+
+def line(row) -> str:
+    return f"REASON|{row['source']}|{row['code']}|{row['subject']}|{row['revision']}"
+
+
+def pause_state(data):
+    """(fleet paused, paused seats, holds) from both pause sources. Caller holds the fleet lock."""
+    with mail.database(data) as inbox:
+        controls = []
+        if inbox is not None:
+            controls = list(
+                inbox.execute(
+                    "SELECT id,scope,target,slot FROM current CROSS JOIN message USING(id)"
+                    " WHERE persistent=1 AND op='control' ORDER BY id"
+                )
+            )
+    legacy = binding.legacy_paused()
+    fleet = legacy or any(r["scope"] == "fleet" and r["slot"] == "pause" for r in controls)
+    paused = set()
+    for seat in data["seats"].values():
+        member = mail.membership(seat)
+        if any(r["slot"] == "pause" and (r["scope"], r["target"]) in member for r in controls) or (
+            legacy and (seat.get("lane") or seat["skill"] == "pr-director")
+        ):
+            paused.add(seat["id"])
+    return fleet, paused, {(r["scope"], r["target"], r["slot"]) for r in controls if r["slot"].startswith("hold.")}
+
+
+def eligible(data, row, paused, holds) -> bool:
+    if paused or handoff_open(data, row["seat"]):
+        if row["class"] not in store.URGENT:
+            return False
+    if row["source"] == "landing" and row["subject"].startswith(("grant:", "enqueue:")):
+        pr = row["subject"].split(":", 1)[1]
+        if ("pr", pr, "hold.merge") in holds:
+            return False
+    return True
+
+
+def make_batch(data, db, now, seat_id, execution, epoch, paused, holds, *, delivered):
+    rows = [
+        r
+        for r in db.execute("SELECT * FROM reason WHERE seat=? AND state='pending' ORDER BY id", (seat_id,))
+        if eligible(data, r, paused, holds)
+    ]
+    if not rows:
+        return None
+    chosen, size = [], 0
+    for r in rows:
+        n = len(line(r).encode()) + 1
+        if len(chosen) == store.PAGE_REASONS or size + n > store.PAGE_BYTES:
+            break
+        chosen.append(r)
+        size += n
+    token = store.new_token()
+    bid = db.execute(
+        "INSERT INTO batch(token,seat,execution,subscription,created,delivered,state,more) VALUES(?,?,?,?,?,?,?,?)",
+        (token, seat_id, execution, epoch, now, now if delivered else None, "open", int(len(rows) > len(chosen))),
+    ).lastrowid
+    for r in chosen:
+        db.execute("INSERT INTO member VALUES(?,?)", (bid, r["id"]))
+        db.execute("UPDATE reason SET state='delivered', changed=? WHERE id=?", (now, r["id"]))
+    return db.execute("SELECT * FROM batch WHERE id=?", (bid,)).fetchone()
+
+
+def batch_lines(db, b) -> list[str]:
+    rows = db.execute(
+        "SELECT reason.* FROM member JOIN reason ON reason.id=member.reason WHERE member.batch=? ORDER BY reason.id",
+        (b["id"],),
+    ).fetchall()
+    head = f"WATCH-WAKE|token={b['token']}|seat={b['seat']}|reasons={len(rows)}|more={b['more']}"
+    return [head, *map(line, rows)]
+
+
+def own_batch(data, db, now, seat_id, execution, epoch, paused, holds):
+    b = db.execute(
+        "SELECT * FROM batch WHERE seat=? AND execution=? AND subscription=? AND state='open' ORDER BY id LIMIT 1",
+        (seat_id, execution, epoch),
+    ).fetchone()
+    if b is not None:
+        if b["delivered"] is None:
+            db.execute("UPDATE batch SET delivered=? WHERE id=?", (now, b["id"]))
+        return b
+    return make_batch(data, db, now, seat_id, execution, epoch, paused, holds, delivered=True)
+
+
+def ancestors(data, sid):
+    seats = data["seats"]
+    out = []
+    node = seats.get(sid, {}).get("parent")
+    while node in seats and node not in out:
+        out.append(node)
+        node = seats[node].get("parent")
+    return out
+
+
+def forwards(data, db, now, supervisor, paused, holds) -> list[str]:
+    """Child batches this supervisor must forward unchanged: no verified waiter, or no ack after the grace."""
+    out = []
+    for sid, seat in data["seats"].items():
+        chain_ = ancestors(data, sid)
+        if supervisor not in chain_ or not sources.live(seat):
+            continue
+        run = binding.active(seat)
+        sub = run and store.subscription(data, sid, run["id"])
+        if not sub:
+            continue
+        waiter = store.verified_waiter(db, sid, run["id"])
+        b = db.execute(
+            "SELECT * FROM batch WHERE seat=? AND execution=? AND subscription=? AND state='open' ORDER BY id LIMIT 1",
+            (sid, run["id"], sub["epoch"]),
+        ).fetchone()
+        if b is None and waiter != "self":
+            oldest = db.execute("SELECT MIN(created) FROM reason WHERE seat=? AND state='pending'", (sid,)).fetchone()[
+                0
+            ]
+            if oldest is not None and (waiter == "parent" or now - oldest >= store.GRACE_S):
+                b = make_batch(data, db, now, sid, run["id"], sub["epoch"], sid in paused, holds, delivered=False)
+        if b is None:
+            continue
+        base = b["delivered"] if b["delivered"] is not None else b["created"]
+        level = chain_.index(supervisor)
+        lead = 0 if waiter == "parent" else store.GRACE_S
+        if now - base < lead + store.GRACE_S * level:
+            continue
+        # Skip this level while a closer supervisor still waits.
+        if any(
+            store.verified_waiter(db, a, (binding.active(data["seats"][a]) or {}).get("id")) for a in chain_[:level]
+        ):
+            continue
+        f = db.execute("SELECT * FROM forward WHERE batch=? AND seat=?", (b["id"], supervisor)).fetchone()
+        if f is not None and now < f["next"]:
+            continue
+        attempts = (f["attempts"] if f else 0) + 1
+        nxt = now + min(store.GRACE_S * 2 ** (attempts - 1), store.FORWARD_MAX_S)
+        db.execute(
+            "INSERT INTO forward VALUES(?,?,?,?,?) ON CONFLICT(batch,seat) DO UPDATE SET sent=excluded.sent,"
+            " attempts=excluded.attempts, next=excluded.next",
+            (b["id"], supervisor, now, attempts, nxt),
+        )
+        out.append(f"FORWARD|seat={sid}|token={b['token']}|level={level + 1}")
+    return out
+
+
+def acknowledge(data, db, now, seat_id, execution, token) -> str:
+    b = db.execute("SELECT * FROM batch WHERE token=?", (token,)).fetchone()
+    if b is None or b["seat"] != seat_id or b["execution"] != execution:
+        raise state.Refused("unknown token for this execution")
+    if b["state"] == "acked":
+        return "duplicate"
+    sub = store.subscription(data, seat_id, execution)
+    if b["state"] != "open" or not sub or sub["epoch"] != b["subscription"]:
+        raise state.Refused("fenced token: wait again")
+    db.execute("UPDATE batch SET state='acked', acked=? WHERE id=?", (now, b["id"]))
+    # Only the delivered revisions. A newer revision of the same subject stays pending.
+    db.execute(
+        "UPDATE reason SET state='acked', changed=? WHERE state='delivered' AND id IN (SELECT reason FROM member WHERE batch=?)",
+        (now, b["id"]),
+    )
+    db.execute("DELETE FROM forward WHERE batch=?", (b["id"],))
+    db.execute("INSERT OR IGNORE INTO receipt VALUES(?,?,?,?,?)", (token, seat_id, execution, "ack", now))
+    return "acked"
+
+
+# --- the collector --------------------------------------------------------
+
+
+class Stop(Exception):
+    def __init__(self, code, line):
+        super().__init__(line)
+        self.code = code
+        self.line = line
+
+
+class Collector:
+    def __init__(self, generation, instance, supervisor, clock=None, forge=None, out=None, home=None):
+        self.generation = generation
+        self.instance = instance
+        self.supervisor = supervisor  # (seat, execution)
+        self.clock = clock or Clock()
+        self.forge = forge
+        self.out = out or sys.stdout
+        self.home = home or board_home()
+        self.alive = time.monotonic()
+        self.stopped = threading.Event()
+        self.rotation = 0
+
+    def say(self, text) -> None:
+        print(text, file=self.out, flush=True)
+
+    def beat(self) -> None:
+        store.write_heartbeat(self.generation, self.instance, self.clock.now())
+
+    def _beat_thread(self) -> None:
+        while not self.stopped.wait(store.HEARTBEAT_S):
+            if time.monotonic() - self.alive < 600:
+                try:
+                    self.beat()
+                except OSError:
+                    pass
+
+    def _check(self, data, db):
+        """None while this generation may publish. Fence the generation when its supervisor binding ends."""
+        if not store.generation_live(data, db, self.generation):
+            return Stop(0, f"WATCH-STOPPED|fenced|generation={self.generation}")
+        seat = data["seats"].get(self.supervisor[0])
+        run = seat and binding.active(seat)
+        if not run or run["id"] != self.supervisor[1]:
+            store.fence_generation(db, self.clock.now(), self.generation, "binding")
+            return Stop(1, f"WATCH-EXIT|binding|generation={self.generation}")
+        return None
+
+    def local_pass(self) -> None:
+        now = self.clock.now()
+        with store.locked() as data:
+            inbox_ok = True
+            try:
+                with mail.database(data) as inbox:
+                    snap = sources.local(data, inbox)
+            except ValueError:
+                inbox_ok = False
+                snap = sources.local(data, None)
+            with store.database(data) as db:
+                stop = self._check(data, db)
+                if stop:
+                    pass
+                elif inbox_ok:
+                    if store.record_ok(db, now, "local"):
+                        self.say("WATCH-RESTORED|local")
+                elif store.record_failure(db, now, "local", "inbox unreadable"):
+                    self.say("WATCH-GAP|local|inbox unreadable")
+                if not stop:
+                    publish(data, db, now, snap, self.home, inbox_ok=inbox_ok)
+                    supervise(data, db, now, snap)
+        if stop:
+            raise stop
+
+    def forge_pass(self) -> None:
+        now = self.clock.now()
+        with store.locked() as data, store.database(data, write=False) as db:
+            self._check_read(data, db)
+            plan = dict(
+                board=(store.cursor(db, "board"), store.health(db, "board")),
+                pr=(store.cursor(db, "pr"), store.health(db, "pr")),
+            )
+            numbers = sources.outstanding_prs(data)
+            snapshot = data
+        order = ["board", "pr"]
+        order = order[self.rotation % 2 :] + order[: self.rotation % 2]
+        self.rotation += 1
+        for name in order:
+            cur, h = plan[name]
+            if now < h["next"]:
+                continue
+            try:
+                if name == "board":
+                    result = sources.read_board(self.forge, snapshot, cur, self._pointer())
+                elif numbers:
+                    result = sources.read_prs(self.forge, snapshot, cur, numbers)
+                else:
+                    result = None
+            except sources.SourceError as exc:
+                self._commit_failure(name, str(exc), exc.retry_after)
+                continue
+            self._commit(name, result)
+
+    def _check_read(self, data, db) -> None:
+        if not store.generation_live(data, db, self.generation):
+            raise Stop(0, f"WATCH-STOPPED|fenced|generation={self.generation}")
+
+    def _pointer(self):
+        try:
+            text = (self.home / "active-board").read_text().strip()
+            return int(text) if text.isdigit() else None
+        except OSError:
+            return None
+
+    def _commit_failure(self, name, detail, retry) -> None:
+        now = self.clock.now()
+        with store.locked() as data, store.database(data) as db:
+            self._check_read(data, db)
+            store.count(db, name, calls=1, errors=1)
+            if store.record_failure(db, now, name, detail, retry):
+                self.say(f"WATCH-GAP|{name}|{detail}")
+
+    def _commit(self, name, result) -> None:
+        now = self.clock.now()
+        with store.locked() as data, store.database(data) as db:
+            self._check_read(data, db)
+            if result is not None:
+                store.count(db, name, calls=result.calls, size=result.size)
+                if name == "board":
+                    for board, cid, lane, revision in result.directives:
+                        store.set_evidence(
+                            db, now, "directive", f"{board}:{cid}", dict(id=cid, lane=lane, revision=revision)
+                        )
+                    if result.board:
+                        store.set_flag(db, "board", result.board)
+                else:
+                    for pr, ev in result.evidence.items():
+                        store.set_evidence(db, now, "pr", str(pr), ev)
+                # The cursor commits with the evidence it covers, never before.
+                store.set_cursor(db, now, name, result.cursor)
+            if store.record_ok(db, now, name):
+                self.say(f"WATCH-RESTORED|{name}")
+
+    def run(self, max_steps=None) -> int:
+        clock = self.clock
+        thread = None
+        if getattr(clock, "real", False):
+            thread = threading.Thread(target=self._beat_thread, daemon=True)
+            thread.start()
+        next_beat = next_local = next_sweep = clock.now()
+        steps = 0
+        try:
+            self.say(f"WATCH-ARMED|generation={self.generation}|mode=shadow")
+            while max_steps is None or steps < max_steps:
+                steps += 1
+                self.alive = time.monotonic()
+                now = clock.now()
+                if thread is None and now >= next_beat:
+                    self.beat()
+                    next_beat = now + store.HEARTBEAT_S
+                if now >= next_local:
+                    self.local_pass()
+                    next_local = now + LOCAL_S
+                if now >= next_sweep:
+                    self.forge_pass()
+                    next_sweep = now + SWEEP_S
+                    self.local_pass()
+                wake = min(next_local, next_sweep, next_beat if thread is None else next_local)
+                clock.sleep(max(0.0, wake - clock.now()))
+            return 0
+        except Stop as stop:
+            self.say(stop.line)
+            return stop.code
+        finally:
+            self.stopped.set()
