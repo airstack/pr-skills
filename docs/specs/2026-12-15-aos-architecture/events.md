@@ -139,17 +139,25 @@ If work reopens without enough evidence, require reconciliation before action.
 
 ### Retry boundary
 
-Publish the retry window. Bind each operation key to its fleet, epoch,
-authority-issued time and unique ID. Bind the first use to the actor, operation,
-target and input digest. Reject conflicting reuse. A retry retains the original
-key even after a reconnect. Return the stored outcome while valid.
+Derive duplicate identity inside the domain from fleet, epoch, logical actor,
+operation, target, intended revision or round and a normalized input digest.
+Use the original intent revision across retries. Exclude invocation ID,
+execution ID and wall time. An agent can repeat a released command after
+compaction without remembering a token. Recheck the current actor's authority
+before returning an outcome or continuing the work.
 
-Keep a durable lower bound on accepted issue times in state. Advance it
-atomically with pruning. Reject older keys and previous epochs even when
-their receipts are gone. Return `expired, reconcile first`. Never mint a
-fresh key automatically for an uncertain result. Use authority time, preserve
-the bound across restarts and retain unresolved effects beyond the window.
-The [board order identity](fleet.md#board-identity) survives transport retries.
+Record intent before an external write. Return the known result for an
+identical retry. Reconcile pending attempts against [destination evidence](plugins.md#evidence-for-external-effects).
+Require a distinct domain round or explicit new intent for a deliberate
+repeat. If the command cannot distinguish a repeat from a retry, stop for
+reconciliation. Never infer a new round from elapsed time.
+
+Publish the retry window. Use authority time only for retention. Keep a
+compact per-subject revision or round boundary when pruning receipts.
+Reject earlier epochs and retired rounds even after pruning. If the original
+revision is unavailable, verify the destination before treating the request
+as new. Preserve uncertain effects until resolved. Test lost replies before
+and after compaction, pruning and restart with diagnostics disabled.
 
 ### Keep history small and disposable
 
@@ -174,13 +182,13 @@ The [board order identity](fleet.md#board-identity) survives transport retries.
   state revisions arrive late. A clear must exclude pending older writes.
   A missing record is never evidence that an action did not happen.
 
-## Operational subscriptions
+## Operational waits
 
 `aos watch` consumes scoped notifications backed by current obligations.
 `aos events read` pages optional history. Their cursors are independent.
-Clearing diagnostics cannot strand a subscriber. A reconnect can repeat
+Clearing diagnostics cannot strand a waiter. A reconnect can repeat
 a hint. Dedupe effects by operation key and acknowledge only the delivered
-revision for the verified execution. See [subscription recovery](fleet.md#service-lifecycle).
+revision for the verified execution. See [wait recovery](fleet.md#service-lifecycle).
 
 ## Telemetry and observers
 

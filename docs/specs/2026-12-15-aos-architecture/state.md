@@ -39,13 +39,19 @@ and permissions. A remote authority must validate inputs again on receipt.
    identify the affected records. Gather external evidence outside the lock.
 2. The domain proposes one bounded change set, including required deliveries.
    Run pure bundled checks as part of planning.
-3. Acquire the single writer. Check the fleet revision, epoch, approved pin,
-   current authority, execution, controls, expiry and operation key.
+3. Acquire the single writer. Check the epoch, approved pin, authority,
+   execution, controls, expiry, operation key and revisions of affected
+   records. Recheck absence and membership predicates such as no active
+   merger or no hold on this PR. The fleet revision orders commits only.
 4. If stale, unlock and return a conflict. Otherwise commit once and release.
    No external calls, plugin callbacks or unbounded work under the lock.
 5. The watcher can now read committed work. Only its authorized sender can publish.
    External writes still need current authority and the appropriate head or
    destination precondition at the write boundary.
+
+Test a slow landing plan while unrelated seats commit continuously. It must
+still commit. Inserting a relevant hold or competing grant during that same
+read must block it. Return a typed conflict or lock timeout before mutation.
 
 ## Complete access without SQL
 
@@ -63,7 +69,7 @@ by editing a row.
 | Board, orders, lanes, inbox, acknowledgments and controls | Import validated facts, correct scope, reconcile an unread order, explicitly release a named control |
 | Plans, attestations, classifications and decisions | Invalidate and replan, supersede or reconcile under the original actor rules. Never manufacture an approval |
 | Queue, offers, leases, effects and deduplication keys | Withdraw, reselect or reconcile against external proof. Refuse an ambiguous retry |
-| Service lease, subscriptions, pending notifications and source cursors | Fence a lost service, repair delivery, reset a cursor and rescan without repeating an external write |
+| Service lease, waits, pending notifications and source cursors | Fence a lost service, repair delivery, reset a cursor and rescan without repeating an external write |
 | Derived data and new plugin resources | Rebuild indexes or cached facts. Each plugin declares inspection and repair operations before it can own state |
 
 An authorized agent can use these operations within its existing scope.
@@ -73,6 +79,10 @@ must not silently expand a seat's powers. Return the missing permission or
 evidence on refusal.
 
 ### A repair session
+
+Use existing domain commands for ordinary repairs. Reserve plan and apply
+for operator interventions such as rotating the epoch or breaking a lease.
+Every resource supports inspection and a safe repair through one of these paths.
 
 1. Use `aos state describe` to find the resource, schema, revision and supported
    operations. Use `aos state export` for a read-only snapshot of the authorized scope. Sensitive fields stay restricted.
@@ -110,9 +120,11 @@ conversion. Test the old binaries against a disposable converted fleet.
 |---|---|
 | `fleet.json` | Leave an incompatible schema marker at every old location. Verify that the old loader refuses. |
 | Mail SQLite | Replace the old path with a non-database tombstone after backup. Test open, create and migration paths. |
-| Board JSON, landing files, seat records and independent hooks | No shared schema check exists. Isolate old directories, block recreation and remove old launch paths. Test writes including atomic rename from a linked worktree. |
+| Board JSON, landing files, seat records and independent hooks | No shared schema check exists. Isolate old directories and disable unguarded writers. Test writes including atomic rename from a linked worktree. |
 
 A marker cannot stop an already open handle or an external GitHub write.
 Require shutdown proof and disable old schedules and receivers before swapping
-paths. If any old writer can still act, stop the cutover. Restore the matched
-backup only before the first new write. After that, reconcile before recovery.
+paths. Apply the [old writer gate](parity.md#old-writer-gate) per reachable
+entry point. An open branch with a proven refusal can remain. Restore the
+matched backup only before the first new write. After that, reconcile before
+recovery.

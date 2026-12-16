@@ -24,7 +24,7 @@ before changing any route below.
 
 Names below link to the corresponding role instructions. **Bound seats** share the
 [identity, inbox, control and journal rules](../../../skills/pr-protocol/SKILL.md#script-lines)
-when the operation applies. The [scheduler](../../../skills/pr-protocol/scripts/aos_scheduler.py#L17) recognizes three **roots**. These are the [director](../../../skills/pr-director/SKILL.md),
+when the operation applies. The [scheduler](https://github.com/airstack/pr-skills/blob/ce818caeeb4120db33132db02e459c8ed8de9c01/skills/pr-protocol/scripts/aos_scheduler.py#L17) recognizes three **roots**. These are the [director](../../../skills/pr-director/SKILL.md),
 a standalone [coordinator](../../../skills/pr-coordinator/SKILL.md) or
 [work-on-issue](../../../skills/pr-work-on-issue/SKILL.md). A lane coordinator can allocate work
 but cannot claim a merger. **Allocators** are roots and lane coordinators.
@@ -41,9 +41,9 @@ also includes the two user-run skills [setup](../../../skills/pr-setup/SKILL.md)
 [session-analyze](../../../skills/pr-session-analyze/SKILL.md) and
 [skills-improve](../../../skills/pr-skills-improve/SKILL.md) are workflows outside that table.
 
-The [built-in reads](../../../skills/pr-protocol/scripts/aos_models.py#L83-L100) include the shared
+The [built-in reads](https://github.com/airstack/pr-skills/blob/ce818caeeb4120db33132db02e459c8ed8de9c01/skills/pr-protocol/scripts/aos_models.py#L83-L100) include the shared
 protocol or selected sections and a runbook. [Local configuration](../../../skills/pr-protocol/references/install.md#set-the-required-reads-optional)
-can replace them. The [renderer](../../../skills/pr-protocol/scripts/aos_protocol.py#L174-L211) combines
+can replace them. The [renderer](https://github.com/airstack/pr-skills/blob/ce818caeeb4120db33132db02e459c8ed8de9c01/skills/pr-protocol/scripts/aos_protocol.py#L174-L211) combines
 the runtime introduction with just the role's operations. It selects [T3](../../../skills/pr-protocol/runtime/t3.md),
 then harness sections ([Claude](../../../skills/pr-protocol/runtime/claude.md),
 [Grok](../../../skills/pr-protocol/runtime/grok.md), [Codex](../../../skills/pr-protocol/runtime/codex.md),
@@ -88,11 +88,11 @@ Seeing a watch example in a background section does not assign that watch to eve
 | `aos pr review-package` | Owner prepares full first and cold reads, then deltas with `--since` for subsequent rounds. Reviewer receives the file. | [Rounds](../../../skills/pr-owner/SKILL.md#stage-2-rounds), [cold read](../../../skills/pr-owner/references/cold-read.md) | Pass-through |
 | `aos review` | Owner plans, derives verdict and verifies. Reviewer attests. Owner, supervising coordinator or root checks status. Root alone classifies. | [Classification](../../../skills/pr-protocol/references/scheduling.md#review-classification), [attestation](../../../skills/pr-reviewer/SKILL.md#attest-before-returning) | Domain |
 | `aos pr resolution` | Owner verifies a conflict merge against the signed head and base. | [Resolution verify](../../../skills/pr-owner/SKILL.md#resolution-verify) | Pass-through |
-| `aos pr sweep` | Coordinator polls its standalone queue or filters a lane. Director gets sweep data indirectly through board operations. | [Lane](../../../skills/pr-coordinator/references/board-mode.md), [board collector](../../../skills/pr-protocol/scripts/board.py#L180-L205) | Pass-through |
+| `aos pr sweep` | Coordinator polls its standalone queue or filters a lane. Director gets sweep data indirectly through board operations. | [Lane](../../../skills/pr-coordinator/references/board-mode.md), [board collector](https://github.com/airstack/pr-skills/blob/ce818caeeb4120db33132db02e459c8ed8de9c01/skills/pr-protocol/scripts/board.py#L180-L205) | Pass-through |
 | `aos pr watch` | Owner and designer use the single-PR script where needed, including T3 fallback. Coordinator receives the operation section but uses sweep for its queue. | [Lifecycle](../../../skills/pr-protocol/references/lifecycle.md#watching), [T3 watch](../../../skills/pr-protocol/runtime/t3.md#opwatch-pr) | Pass-through |
-| `aos status` | Owner reads CLAIM. Merger receives readiness through landing. | [Owner](../../../skills/pr-owner/SKILL.md), [landing checks](../../../skills/pr-protocol/scripts/pr-merge-land.sh#L730-L787) | Pass-through |
+| `aos status` | Owner reads CLAIM. Merger receives readiness through landing. | [Owner](../../../skills/pr-owner/SKILL.md), [landing checks](https://github.com/airstack/pr-skills/blob/ce818caeeb4120db33132db02e459c8ed8de9c01/skills/pr-protocol/scripts/pr-merge-land.sh#L730-L787) | Pass-through |
 | `aos merge land` | Merger runs once per granted PR with conditional recovery and gate options. Standalone admitted merge starts no merger seat. | [Merger](../../../skills/pr-merger/SKILL.md), [admission](../../../skills/pr-protocol/references/scheduling.md#admit-a-request) | Domain |
-| `aos pr known-red` | No direct seat instruction. Merger's `merge land --gate … --known-red …` invokes the checker indirectly on a red gate. | [Gate check](../../../skills/pr-protocol/scripts/pr-merge-land.sh#L1320-L1340) | Private |
+| `aos pr known-red` | No direct seat instruction. Merger's `merge land --gate … --known-red …` invokes the checker indirectly on a red gate. | [Gate check](https://github.com/airstack/pr-skills/blob/ce818caeeb4120db33132db02e459c8ed8de9c01/skills/pr-protocol/scripts/pr-merge-land.sh#L1320-L1340) | Private |
 
 **Board landing.** The [owner](../../../skills/pr-owner/SKILL.md#stage-3-signoff) enqueues and can
 [withdraw](../../../skills/pr-owner/references/fixes.md#landing-recovery). [Roots](../../../skills/pr-protocol/references/scheduling.md#landing-supervisor)

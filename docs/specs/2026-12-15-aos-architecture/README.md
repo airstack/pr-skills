@@ -9,7 +9,7 @@
 ## Summary
 
 v0.9.0 runs each fleet on one machine. Keep machine placement out of the
-command and subscription contracts so a later plugin can route work remotely.
+operation contracts so a later plugin can route work remotely.
 
 Give users and agents one entry point, `aos`. Each domain owns its rules
 and commits pending work with the change that creates it. Keep GitHub as
@@ -17,12 +17,12 @@ the board in v0.9.0. Design the provider interface so a later replacement
 requires no changes to skills or scheduling.
 
 This is a design review. The commands and configuration below illustrate behavior.
-We still need agreement on the [open decisions](#decisions-for-review) before writing
-an implementation spec. Keep v0.9.0 on hold.
+The [implementation gates](#implementation-gates) separate release requirements
+from tuning decisions. Keep v0.9.0 on hold pending design approval.
 
 | Read next | What to review |
 |---|---|
-| [Fleet boundaries](fleet.md) | Service lifetime, remote subscriptions and authority across machines |
+| [Fleet boundaries](fleet.md) | Service lifetime, remote waits and authority across machines |
 | [Plugin contracts](plugins.md) | Routing, Python calls, validation and publication authority |
 | [Events and recovery](events.md) | Names, causality, transactions, retention, diagnostics and telemetry |
 | [Event inventory](inventory.md) | Proposed subscriptions mapped to the messages that flow today |
@@ -42,16 +42,14 @@ to do ordinary work.
 |---|---|
 | `aos board show` | Ask the configured board provider. The GitHub provider verifies the coordination issue. |
 | `aos board directive --lane deploy …` | Record intent. Confirm one order on GitHub. Wake the lane. |
-| `aos watch` | Subscribe for this execution. Ensure the watcher is running when opted in. |
-| `aos service watcher status` | Inspect the current generation, subscribers and source health without starting anything. |
+| `aos watch` | Wait for work scoped to this execution. Ensure the watcher is running when opted in. |
+| `aos service watcher status` | Inspect the current generation, active waits and source health without starting anything. |
 | `aos service watcher start` | Explicit, idempotent recovery for an authorized operator. |
 | `aos events trace ID` | Show what caused an action, who handled it, what failed and any known gaps. |
 | `aos events read --after CURSOR` | Return a bounded page for an authorized reader, including pr-telemetry. |
-| `aos plugin explain board` | Show the selected provider, pin, source and subscriptions. |
-| `aos plugin run github-board status` | Ask a named plugin about its own publication state. |
 | `aos state describe` | Discover resources and allowed repairs. Use `aos state export` for a scoped snapshot. |
 | `aos state plan FILE` | Preview a validated repair with its preconditions and affected resources. |
-| `aos state apply PLAN` | Apply an authorized plan against the expected state revision. |
+| `aos state apply PLAN` | Apply an authorized plan against the affected resource revisions. |
 
 Reserve `aos service NAME ACTION` for every service. v0.9.0 ships only
 `watcher`. Normal skills need only `aos watch`. Put diagnostics in an optional
@@ -80,13 +78,13 @@ with a speedup.
 
 ## Release boundary
 
-**Proposed v0.9.0 scope — stages A and B, one consumer cutover.** The stages
+**v0.9.0 scope — stages A and B, one consumer cutover.** The stages
 are engineering checkpoints. No consumer must operate an intermediate build.
 
 | Stage | Work | Exit test |
 |---|---|---|
 | A. Rules and waits | Wrap existing domain logic behind the CLI and Python API. Define required wakes, subject retention and fallback. | Reproduce the four missing orders and unchanged-head review in fixtures. Exercise the same rules with watch off. |
-| B. Atomic storage | Move current work into one SQLite transaction boundary. Separate optional history. | Crash and restart at every boundary. Verify one state change and its obligations survive together. Rehearse upgrade and rollback. |
+| B. Atomic storage | Move current work into one SQLite transaction boundary. Separate optional history. | Crash and restart at every boundary. Verify one state change and its obligations survive together. Rehearse upgrade and rollback. Pass the [isolated operations gate](fleet.md#release-gate-for-v090). |
 | C. Later extensions | Multi-machine transport, local board authority, external plugin packages, outbound mirrors, two-way imports and restore tools | Design each against a real consumer after the bundled interfaces settle. |
 
 Keep GitHub as the coordination board in A and B. The existing split files
@@ -105,10 +103,10 @@ flowchart TD
     U[Users and agents] --> CLI[Checkout aos CLI]
     CLI --> Router[Core router]
     Router --> Tools[Stateless tools]
-    Router --> Domains[Bundled domain plugins]
-    Router -->|Ensure and subscribe| Watcher[Dedicated watcher]
-    Watcher -->|Submit observations| Domains
-    Watcher -->|Scoped hints| Wait[Watch clients]
+    Authority --> Domains[Bundled domain plugins]
+    Router -->|Typed operations| Authority[Fleet authority]
+    Authority -->|Ensure and wait| Watcher[Dedicated watcher]
+    Watcher -->|Observations and hints| Authority
     Domains --> Manager[Core state manager]
     Manager --> Adapter[Private storage adapter]
     Adapter --> State[(Current SQLite state)]
@@ -135,8 +133,7 @@ flowchart LR
     Board --> Result[One typed result]
     Result --> Caller
     Result --> Render[CLI output and exit code]
-    Inspect[aos plugin explain board] --> Registry[Bundled registry]
-    Registry --> Slot
+    Registry[Bundled registry] --> Slot
 ```
 
 A slot has one provider. A fact may have several readers. Keep simple tools
@@ -169,14 +166,16 @@ sequenceDiagram
     participant B as Board provider
     participant S as State
     participant G as GitHub
-    participant W as Lane wait
-    D->>B: Order for deploy with operation key
-    B->>S: Record pending intent
+    participant C as Core wait API
+    participant W as Lane coordinator
+    D->>B: Order for deploy
+    B->>S: Derive operation key and record pending intent
     B->>G: Post under verified director authority
     alt Confirmed or found by reconciliation
         G-->>B: Verified comment and revision
         B->>S: Commit receipt and lane wake once
-        W->>S: Read pending revision
+        W->>C: Wait for work
+        C-->>W: Return pending revision
         W->>B: Read order and advance lane mark
     else Outcome unknown
         B->>S: Keep intent for reconciliation
@@ -241,27 +240,28 @@ and follow its output.** The tool explains the mode, timeout and fallback.
 flowchart TD
     Client[Seat runs aos watch] --> Mode{Enabled and supported?}
     Mode -->|No| Fallback[Conventional role wait and direct hints]
-    Mode -->|Yes| Ensure[Find or start the fleet watcher]
-    Ensure -->|Subscribe with cursor| Service[One dedicated watcher]
+    Mode -->|Yes| Ensure[Fleet authority ensures watcher]
+    Ensure -->|Blocking wait with cursor| Service[One dedicated watcher]
     Service -->|Bounded reads| Forge[Board and PR sources]
     Forge --> Verify[Domain verifies observations]
     Verify --> State[(Current obligations)]
     Local[Local changes] --> State
     State -->|Indexed reads through core| Service
-    Service -->|Scoped hint| ClientWake[Wait returns to harness or parent]
+    Service -->|Scoped hint| Return[Authority returns wait result]
+    Return --> ClientWake[Harness completion or parent relay]
     ClientWake --> Recheck[Seat checks source and acknowledges]
     Ensure -->|Startup or recovery fails| Fallback
 ```
 
 - `AOS_UNIFIED_WATCH=yes` opts in. Any bound seat can ensure the watcher
-  exists, even without a director. Each wait is a short-lived subscription.
+  exists, even without a director. Each client calls `wait` and `ack` through core.
   The watcher has its own lifecycle and read identity. No agent elects a
   leader or spends a turn on routine maintenance.
 - The watcher reads pending work through core and shares external reads.
   Keep slow GitHub requests off the local delivery path. It has no authority
   to post a directive, grant a merge or act as the seat that started it.
-  Subscriptions work with diagnostic recording disabled.
-- Settling a T3 thread can kill its wait without cleanup. Other subscribers
+  Waits work with diagnostic recording disabled.
+- Settling a T3 thread can kill its wait without cleanup. Other waits
   must continue. If the service also dies, surviving clients recover through
   a fenced restart or return explicit fallback. Require the
   [service lifecycle tests](fleet.md#service-lifecycle) before enabling a harness.
@@ -298,9 +298,9 @@ adapter. A passing script test alone establishes no live harness guarantee.
 flowchart LR
     A[Machine A CLI and waits] --> Route[One operations API]
     B[Future machine B CLI and waits] -. remote transport plugin .-> Route
-    Route -->|Typed requests| Core[One fleet authority]
+    Route -->|Requests including wait and ack| Core[One fleet authority]
     Core --> S[(State and pending work)]
-    Core -->|Wait and acknowledge| W[Co-located watcher]
+    Core -->|Ensure and wait| W[Co-located watcher]
     W -->|Read pending work| Core
     W -->|Observe orders| Board[GitHub issue board]
     Core -->|Authorized board operation| Board
@@ -311,22 +311,9 @@ same operations, including waits and acknowledgments. Keep one authority for con
 claims even when board orders travel through GitHub. See the
 [fleet contract and failure tests](fleet.md#future-multi-machine-fleets).
 
-### Independent fleets after v0.9.0
-
-```mermaid
-flowchart LR
-    A[Director A and platform lane] --> PA[Coordination plugin A]
-    B[Director B and deploy lane] --> PB[Coordination plugin B]
-    PA <-->|Requests and receipts| GH[Shared GitHub board]
-    PB <-->|Requests and receipts| GH
-    PA -->|Revalidate requests| L[Fleet A landing queue]
-    L --> M[One merger grant for the target]
-```
-
-One distributed fleet is the first extension to design. Independent fleets
-may be the more common deployment. Each keeps its own authority. Only the
-[designated landing fleet](fleet.md#independent-fleets-in-one-repository)
-grants merges for their shared target.
+Prioritize one distributed fleet after v0.9.0. Independent fleets sharing
+a repository need a separate design. Keep IDs portable now. Defer their
+triage, lane ownership, landing policy and GitHub coordination protocol.
 
 ## Cutover and acceptance
 
@@ -346,7 +333,7 @@ and [checkout launcher](../2026-12-15-aos-cli.md).
 
 | Prior sections | Proposed change |
 |---|---|
-| [Fleet supervision](../2026-12-15-fleet-supervision.md) — Runtime contract, Rollout and acceptance | Replace separate collector startup, `watch.sqlite3` and pilot controls with one auto-started watcher service and one opt-in. Keep reconciliation, escalation and single-seat handoff. |
+| [Fleet supervision](../2026-12-15-fleet-supervision.md) — Runtime contract, Rollout and acceptance | Replace separate collector startup, `watch.sqlite3` and pilot controls with one auto-started watcher service and one opt-in. Keep reconciliation, the 120-second escalation chain, the independent safety switch and single-seat handoff. |
 | [Operational event log](../2026-12-15-operational-event-log.md) — Storage and activation, Facts and delivery, Improvement loop and retention | Fold `activity.sqlite` into optional diagnostics. Required deliveries live only in state. |
 | [Scoped inboxes](../2026-12-15-scoped-inboxes.md) — Delivery and cost, Persistence, rollout and verification | Move mail and controls into the state transaction. Preserve scopes and acknowledgments. |
 | [Telemetry integration](../2026-12-14-telemetry-integration.md) — Ownership and failure boundaries, Read contract and rollout | One CLI diagnostic feed. Keep provider analysis external and verify adapter compatibility. |
@@ -364,11 +351,12 @@ and [checkout launcher](../2026-12-15-aos-cli.md).
 | Add a public plugin installer and hosted board restore | Use pinned checkout code and a complete local SDK. Defer distribution and external restore. |
 | Require a week of shadow monitoring after upgrade | Measure before cutover. Offer one opt-in watch with immediate fallback. |
 
-## Decisions for review
+## Implementation gates
 
-- Is one A+B cutover with GitHub authority the right release boundary?
-- How long should the watcher stay warm after its last subscription expires?
-- Which routes can become private after checking the last adopted patch?
-- Do the [provisional budgets](spike.md#provisional-budgets) fit a small VPS?
-
-Agree on the requirements before drafting schemas, flags and migration steps.
+| Gate | Decision required |
+|---|---|
+| Validation | Run the [msgspec comparison](spike.md#validator-comparison) before choosing the runtime dependency. Use one validation path. |
+| Watch lifecycle | Measure cold starts, idle cost and typical rearm gaps. Set a bounded idle grace and verify racing waits during shutdown. |
+| Compatibility | Keep released paths until the [writer inventory](parity.md#old-writer-gate) and consumer checks justify a change. |
+| Performance | Publish p95 latency, memory and disk results against the [provisional budgets](spike.md#provisional-budgets). Resolve exceptions before rollout. |
+| Release | Pass the local operation, recovery, parity and cutover tests. Remote networking and independent-fleet policy are outside the gate. |

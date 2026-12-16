@@ -26,6 +26,28 @@ a printed instruction from a program that actually invokes a helper.
 | Released prose | 54 of 56 filenames appear in installed Markdown after expanding `analyze_{sed,echo,aos}_calls.py` in [session analysis](https://github.com/airstack/pr-skills/blob/v0.8.3/skills/pr-session-analyze/SKILL.md). | Trace the two exceptions below. A mention does not establish a public interface or actual use. |
 | Routing | `os.execvp` replaces the launcher. Installed scripts can still run directly. | Instrument the domain operation and its result. A launcher-only log misses nested calls, completion and direct invocation. |
 
+## Old writer gate
+
+The v0.8.3 and v0.8.4 skills use script paths directly. Updating the primary
+checkout leaves old copies in linked trees. For each released path in the
+[route map](interfaces.md#cli-entry-points) and each indirect writer below,
+record its first effect and check the actual installed version. Preserve
+read-only tools. In the upgraded distribution, forward supported old writer
+paths to the same typed operation or refuse unsupported use with exit 2
+and the approved replacement command before any side effect.
+
+| Path or class | Old state loader before first write? | Cutover evidence |
+|---|---|---|
+| Fleet transactions and locked mailbox operations | Yes on the managed transaction paths | Exercise the incompatible marker from an old tree. Check that both stores stay unchanged. |
+| `aos-tag.sh` | Its post intent checks existing fleet state before the forge call | Retain the marker. Verify zero forge writes with a stub, including direct script invocation. |
+| Landing, board, setup, hooks, schedules and external adapters | Verify each branch separately. A later guard cannot cover an earlier effect. | Trace local and external effects. Disable or isolate every unguarded path and reroute active callers. |
+
+This table sets the test criteria. Produce the per-path results in the upgrade
+rehearsal against the last installed patch. Treat unknown coverage as unguarded.
+Block conversion while any reachable writer lacks a verified refusal or an
+approved route. A pre-upgrade script may have its own refusal code. Never
+rewrite a user's open branch to install a shim.
+
 ## Operational rules
 
 Current owners below are files in [the released scripts directory](https://github.com/airstack/pr-skills/tree/v0.8.3/skills/pr-protocol/scripts)

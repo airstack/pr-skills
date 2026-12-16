@@ -13,15 +13,22 @@ fleets. Moving a checkout or renaming a machine cannot create a new fleet.
 | Fleet | Fleet and repository IDs, authority epoch, contract version | Primary checkout, database paths and installed release |
 | Participant | Stable machine ID, seat ID, execution ID and route generation | Display alias, process ID, harness handle and worktree path |
 | Mutation | Actor, scope, operation key, expected revision and cause | Invocation process and local lock |
-| Subscription | Fleet, execution, scope, opaque cursor and delivery ID | Socket, pipe or other transport |
+| Wait | Fleet, execution, scope, opaque cursor and delivery ID | Socket, pipe or other transport |
 | Service | Fleet, service name, generation and supported contract | Host, process handle and launch mechanism |
 
 Keep existing seat short codes and machine aliases for people. Resolve them
 to verified identities before acting. A path, hostname or PID cannot prove
-authority. Read a host ID from local user state outside the checkout and
-fleet backup. Compare it to the enrollment in the store before writing.
+authority. Resolve the enrolled host ID from a machine-local location configured
+at setup, outside checkout and fleet backups. Pass the same absolute location
+to sandboxed callers regardless of their home directory. Compare the ID
+with the enrollment in the store before writing.
 Refuse missing or mismatched IDs on an existing fleet. Never enroll a copied
-store automatically. v0.9.0 accepts one machine per fleet.
+store automatically. v0.9.0 accepts one machine per fleet. A full host
+clone can copy the ID too. Treat clones as offline until re-enrollment.
+When a board is active, verify its fleet and authority epoch before resuming
+writes. Standalone work requires no board.
+A conflicting claim blocks activation. Identical clones cannot be distinguished
+by copied data alone. Require shutdown proof before activating a restored copy.
 
 A move is manual. Prove the old authority stopped, verify the destination,
 advance the epoch, invalidate old routes and reconcile pending effects before
@@ -46,53 +53,53 @@ affected clients only.
    fleet-scoped read identity. Never depend on the caller's terminal, seat
    exports or cleanup callback. Prove survival in each harness. If unsupported,
    use conventional monitoring and explain why.
-3. **Subscribe.** Verify the bound execution and derive its permitted scope.
-   Cover outstanding work and new changes without a gap between initial read
-   and registration. Use a cursor tied to the fleet epoch and scope. If it
-   expires, rescan pending work. Coalesce repeated hints for the same revision.
-   A full client buffer must never stall other subscribers.
-4. **Deliver.** Waits block on the subscription and check service health.
-   Only the watcher checks indexed local changes and shares forge reads.
-   Never send a client the whole fleet stream. Pass bounded IDs and reason
-   codes. An authorized seat rereads the source. Distinguish transport receipt
-   from completing a domain action. An interrupted or unacknowledged delivery
-   remains recoverable, even if its wait already exited.
+3. **Wait.** All callers use `wait(scope, cursor, timeout)` through core.
+   Verify the execution and derive its permitted scope. Check pending work
+   and arm the wait without a gap. Return bounded hints and a cursor, a
+   timeout or a typed failure. A stale cursor causes a rescan. Never hold
+   the writer while waiting. The watcher shares forge reads and checks
+   indexed changes. A slow client cannot delay another wait.
+4. **Acknowledge.** Call `ack(delivery)` on the same API. Bind the delivery
+   to the fleet epoch, execution, scope and exact reason revisions. Repeating
+   an acknowledgment is harmless. Acknowledging a hint cannot complete the
+   domain action. Keep unacknowledged work recoverable after a lost reply.
 5. **Recover.** State holds the current service generation and expiring lease.
    Renew only while the local loop progresses. On loss, clients race through
    the same ensure operation with bounded backoff. A replacement gets a new
    generation. Reject old publications, cursor advances and stale connections.
    Resume from committed cursors. No shutdown signal or final write is assumed.
-6. **Idle.** Drop disconnected subscriptions or expire them after missed
-   heartbeats. Keep collecting through a bounded idle grace while agents
-   work. Recheck active subscribers before exit. A simultaneous new wait must
-   either attach or restart. After idle shutdown, catch up on the next arm.
-   Retain the independent safety check for seats that never rearm.
+6. **Idle.** Release a wait when it returns, disconnects or reaches its
+   deadline. Keep collecting for a bounded grace after the last wait.
+   Recheck active waits before exit. A racing call attaches or restarts.
+   Catch up on the next arm. Keep the independent safety check.
 
 ```mermaid
 sequenceDiagram
-    participant A as First wait
-    participant W as Fleet watcher
-    participant B as Second wait
-    participant S as Core state
-    A->>W: Ensure and subscribe
-    B->>W: Subscribe
+    participant A as Seat A
+    participant B as Seat B
+    participant C as Fleet authority
+    participant W as Watcher
+    A->>C: Wait
+    C->>W: Ensure and wait
+    B->>C: Wait
+    C->>W: Wait
     Note over A: T3 settles the thread without warning
-    W->>S: Read pending work for B
-    W-->>B: Deliver scoped hint
-    Note over W: Separate failure kills watcher before acknowledgment
-    B->>S: Ensure replacement on rearm
-    S-->>B: New service generation
-    B->>W: Reconnect to replacement with cursor
-    W->>S: Recheck outstanding work
-    W-->>B: Redeliver if still pending
+    W-->>C: Pending work for B
+    C-->>B: Return scoped hint
+    Note over W: Watcher dies before acknowledgment
+    B->>C: Wait again with cursor
+    C->>W: Ensure replacement and check pending work
+    W-->>C: Unacknowledged revision
+    C-->>B: Redeliver
+    B->>C: Acknowledge revision
 ```
 
 `aos service watcher status` is read-only. Report generation, version,
-heartbeat age, subscriber count, gaps and next action. Hide private routes.
+heartbeat age, active wait count, gaps and next action. Hide private routes.
 `aos service watcher start` uses the same ensure path. An authorized
 `aos service watcher stop` fences that generation and informs clients.
-A normal stop sends current waits to fallback and permits the next wait to restart it. For an upgrade or sustained
-opt-out, inhibit starts first. An explicit start cannot override that control.
+A normal stop sends current waits to fallback and permits the next wait to
+restart it. For an upgrade or sustained opt-out, inhibit starts first. An explicit start cannot override that control.
 
 **Acceptance.** Race first starts, kill the initiating T3 thread without a
 signal, then delete its linked worktree. The other wait must receive a new
@@ -104,7 +111,8 @@ forge, a slow client, idle shutdown, history off and incompatible versions.
 Kill a seat after delivery but before acknowledgment. Redeliver outstanding
 work to its verified successor and refuse the old token. Also settle a root
 mid-merge. An authorized replacement supervisor or operator must confirm
-shutdown and reconcile the PR before permitting another grant.
+shutdown and reconcile the PR before permitting another grant. Alert the
+next supervisor or, for a lost root, the operator. Keep queued owners informed.
 
 ## Future multi-machine fleets
 
@@ -112,51 +120,31 @@ Both models below come after v0.9.0. Preserve the same commands in each.
 
 ### One distributed fleet
 
-Prioritize one authority with its watcher on the same host. A plugin could
-route calls over a private network such as Tailscale. Use one operations API,
-including blocking `wait(scope, cursor, timeout)` and `ack(delivery)`. The
-authority ensures its watcher is running. Only the authority accesses SQLite.
-A delivery binds the execution, subscription and exact reason revisions.
-A lost connection cannot create a second authority.
-
-Carry contract version, fleet, epoch, authenticated actor context, scope,
-deadline budget and cause explicitly. Verify identity and permissions at
-the authority. Keep requests independent of the caller's environment and
-filesystem. Use protected transport and authenticated peers. Defer network
-protocols and credential provisioning. Launch children on their supervisor's
-machine until scoped remote execution exists. The owning machine must answer
-liveness probes. An unreachable machine leaves its effects unresolved.
+A future transport plugin can route the same typed operations to one
+authority over a private network. The watcher stays with that authority.
+The authority handles mutations. Local worktree actions run where the
+checkout lives and return verified evidence through the API. Authenticate
+peers and verify permissions at the authority. A disconnected caller can
+inspect stale views and report the outage. It cannot issue local grants
+or use fallback monitoring to bypass an authority check.
 
 ### Independent fleets in one repository
 
-Two directors can run separate lanes with separate stores and watchers.
-A coordination plugin can exchange orders, reports, landing requests and
-receipts through a GitHub issue. Configure disjoint lane ownership, accepted
-peers and exactly one landing fleet per shared target. Scope discovery,
-tags and board rotation by repository and fleet. A shared board must name
-each intended recipient. Never assume one director per repository.
-
-Only the landing fleet can issue grants for that target. Other fleets submit
-the PR, exact head and evidence for revalidation. Apply this rule to every
-participating merge path, including standalone admission on the shared target.
-Uncoordinated repositories keep ordinary standalone behavior. If ownership
-is ambiguous or the landing fleet is unavailable, keep the request pending.
-Changing owners requires a coordinated stop, reconciliation of outstanding
-grants and agreement on a new ownership epoch. No election by comment or
-timeout. Defer peer trust and enforcement details to the plugin design.
+Scope portable IDs by repository, fleet and epoch. Treat board issues and
+tags that cannot be bound to this fleet as hints. A comment alone cannot
+serialize a reservation or merger grant. Defer the coordination model,
+including whether one director handles triage, to a later design.
 
 ### Board identity
 
-Use the repository and stable comment node ID to identify one order. Keep
-the source revision separately. After acceptance, flag edits for review and
-require a new explicit superseding order to change instructions. Repeated
-observations or board rotation cannot execute an order twice. Track each
-recipient's receipt separately.
+Identify an order by its verified operation marker within the repository
+and originating fleet. Preserve the marker across retries and board rotation.
+For unmarked orders use the original comment node ID and retain that mapping
+on rotation. Treat a conflicting payload as a discrepancy. Flag edits after
+acceptance and require an explicit superseding order. Keep receipts per target.
 
-A GitHub account can represent several seats. Filter by account, then verify
-the originating fleet, epoch, execution, lane and authority against the
-issuer's records or a trusted peer attestation. A tag alone proves nothing.
-Treat unverifiable orders as hints. Keep local policy and holds in force.
+An account can represent multiple seats. Verify the issuing execution,
+epoch and scope against fleet state. An author name alone grants nothing.
 
 ### Lease loss and uncertain writes
 
@@ -176,19 +164,14 @@ reconciliation. Fence old results while preserving evidence for reconciliation.
 
 ### Release gate for v0.9.0
 
-Run two simulated clients and one authority in separate processes. Isolate
-working directories, home directories and environments. Deny clients direct
-access to the authority store. Exchange versioned JSON over pipes. Inject
-independent clocks. Run the same operations locally and through this fixture.
+Run a client and authority in isolated processes with separate working
+directories, homes and environments. Deny the client direct store access.
+Round-trip typed operations, including blocking waits and acknowledgments,
+over a JSON pipe. Compare results with local calls. Carry version, actor,
+scope, deadline budget, cause and expected revisions explicitly. Verify
+permissions at the authority. Never depend on ambient client state.
 
-- Mix two supported client versions. Refuse an unsupported request before
-  mutation. Copy the store to another host and verify refusal.
-- Race claims, partition a holder just before expiry and delay its merge
-  response. Require one grant until reconciliation, even with skewed clocks.
-- Lose a reply after commit. Retry before and after pruning. Require one
-  effect. Observe two revisions of one order and require one acceptance.
-- Disconnect during a hold, replace a receiver and reject stale acknowledgments.
-  Check that a client cannot infer authority from its environment.
-
-This gate exercises portable contracts. Production enrollment stays local.
-Defer live networking and cross-fleet coordination to later releases.
+Test a sandboxed home, incompatible request, copied store, lost reply,
+duplicate order, stale acknowledgment and retry after pruning. Keep local
+lease, crash and concurrent writer tests. Defer network partitions, simulated
+remote clocks, multi-host upgrades and cross-fleet policy to a later spec.

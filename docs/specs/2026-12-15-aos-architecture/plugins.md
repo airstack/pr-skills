@@ -5,21 +5,19 @@
 ## Route a request
 
 A **slot** names a capability with one selected provider. A **subscription**
-selects events for a handler. A plugin can provide a slot, subscribe, expose
-private commands, or combine those roles. Installing a subscriber never changes
+selects events for a handler. A bundled plugin can provide a slot, subscribe or do both. Installing a subscriber never changes
 who answers a query.
 
 | Request | Who answers | Rule |
 |---|---|---|
 | `aos board show` | Selected `board` provider | GitHub coordination issue and verified local cursor |
 | `aos board directive` | Same provider | Validate the caller and expected revision, then commit once |
-| `aos plugin run github-board status` | Named plugin | Private diagnostics can use provider-specific fields |
 | `aos state plan FILE` | Core state manager | Validate each proposed repair with its domain owner |
 | `aos events read` | Core | Read authorized history without loading observers or starting watch |
 | `board.directive.created` | Every matching subscription | Readers see the same fact when history is enabled |
 
-Reserve `state`, `events`, `service` and `plugin` for core. Use `plugin explain` for
-routing and `plugin run NAME` for private commands. The watch slot owns
+Reserve `state`, `events` and `service` for core. Defer public plugin
+management commands. The watch slot owns
 `aos watch`. Retire pilot and enrollment commands. Keep explicit status and recovery
 operations. Migrate the earlier `aos events` telemetry writers to internal
 recording. Preserve supported external adapters until clients have switched.
@@ -29,7 +27,7 @@ dispatch. Core diagnostics must work even if a plugin cannot load.
 ## CLI compatibility
 
 Apply this contract to every released route, including pass-through tools,
-private plugin commands documented for users, and service management.
+documented adapters and service management.
 
 - Keep existing command paths, positional arguments, flags, defaults, exit
   codes, stream placement and machine-readable records usable by earlier
@@ -80,7 +78,7 @@ Both can use ordinary Python functions. Defer a runtime registration system.
 To test a replacement, bind a fixture provider to the same slot and run its
 contract tests in isolation.
 
-**Trust boundary.** Cooperating agents share an OS account. Guards prevent
+**Local trust boundary.** Cooperating agents may share an OS account. Guards prevent
 mistakes and stale writes. They cannot isolate malicious code running as that
 user. Load core and bundled plugins from the same checkout. Compare the
 installed release and registry version against the writer pin for all code
@@ -120,7 +118,7 @@ result = board.show(context, lane="deploy")
   Plugins do not parse shell output, import another plugin's private code or
   reach into its tables.
 - Context carries the verified actor, scope, invocation, causal parent, deadline
-  and snapshot revision. A nested call keeps those limits. A plugin
+  and the affected revisions. A nested call keeps those limits. A plugin
   cannot make itself the director by setting an event field.
 - An interface lists its operations, required fields, supported revisions and
   whether each operation reads, changes state or requests an external effect.
@@ -130,7 +128,9 @@ result = board.show(context, lane="deploy")
   when applicable, trace ID and optional next action. Distinguish empty data,
   unavailable evidence, refusal and committed work awaiting delivery. Preserve
   exit 0 for success, 1 for a policy stop and 2 for a broken read or operation.
-  A caller must never retry an already committed command to fix publication.
+  For new operations use exit 2 with distinct codes for lock timeout and
+  revision conflict. Re-read before retrying. Preserve existing command exit
+  contracts. Reconcile an unknown outcome before repeating a write.
 - Require a versioned contract for any plugin capability used by another plugin,
   excluding the private storage seam. Optional fields may be added compatibly.
   Reject an incompatible major version before dispatch. A second provider must

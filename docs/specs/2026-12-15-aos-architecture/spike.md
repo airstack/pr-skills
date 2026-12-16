@@ -117,9 +117,9 @@ Measure lock wait separately from time inside the writer. Repeat after growth.
 | Decision | Provisional test | When required |
 |---|---|---|
 | Which rules and fields must move together? | Account for every safety-critical writer in the map or mark its coverage unknown and retain it. | Before the implementation spec narrows scope |
-| Can live capture be considered? | Under 5 ms added p95, no changed exit, signal or output behavior, no private payloads in synthetic tests | Before requesting a live run |
+| Can live capture be considered? | Target under 5 ms added p95. Report slower cases and their impact when requesting trial approval. Require unchanged behavior and no private payloads | Before requesting a live run |
 | Is the write path viable? | Meet the lock and growth budgets above. Preserve atomic wakes through every injected crash. | Before committing to the storage implementation |
-| Is the subscription transport affordable? | Meet idle CPU and local delivery budgets together under slow forge reads. Otherwise test a different wake transport. | Before selecting the transport |
+| Is blocking wait affordable? | Meet idle CPU and local delivery budgets together under slow forge reads. Otherwise test a different wake transport. | Before selecting the transport |
 | Can a route go? | Zero unresolved consumers in prose, code, configuration, migration and external contracts. Missing observations alone never qualify. | Before removal |
 | Can the fleet cut over? | Zero unexplained differences in authority, pending work and controls across the covered upgrade fixtures. | Before release |
 
