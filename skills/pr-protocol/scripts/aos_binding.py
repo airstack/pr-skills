@@ -257,6 +257,16 @@ def track(seat, issues, prs):
 
 
 def start(d, seat, rt, location):
+    import aos_handoff
+    from aos_receivers import route_key
+
+    # Lost children restart through the ordinary loader. Continuations must respect the same fence.
+    key = route_key(rt)
+    for old in seat["executions"]:
+        if aos_handoff.fenced(d, seat["id"], old["id"]) and (
+            route_key(old) == key or all(old.get(k) == v for k, v in rt.items())
+        ):
+            raise Refused("fenced execution cannot rebind: start a new receiver")
     track(seat, [], [])
     run = dict(
         **rt,

@@ -209,8 +209,14 @@ def test_root_handoff_needs_operator_and_lost_children_stay_fenced(tree):
     handoff("attest","--seat",d,"--reconciled",**as_seat(d))
     assert "primary operator" in handoff("complete","--seat",d,"--successor",new,rc=1,**as_seat(d))
     handoff("complete","--seat",d,"--successor",new,"--operator",**operator())
+    assert "fenced execution" in run("aos-read-protocol.py","pr-coordinator","--seat",c,rc=1,CODEX_SESSION_ID="coord",AOS_AGENT=None)
+    assert not binding.active(seat(c))
     run("aos-read-protocol.py","pr-coordinator","--seat",c,CODEX_SESSION_ID="coord-2",AOS_AGENT=None)
     assert len(seat(c)["executions"])==2 and seat(c)["executions"][0]["reason"]=="handoff-lost"
+    successor=execution(c)
+    assert "fenced execution" in run("aos_seats.py","continue","--seat",c,"--execution",successor,
+                                     "--routing-verified",rc=1,CODEX_SESSION_ID="coord",AOS_AGENT=None)
+    assert execution(c)==successor
 
 
 def test_crash_at_each_step_resumes_and_abort_only_before_fencing(tree):

@@ -476,9 +476,6 @@ def bind(data, a, rt, location):
     key = route_key(rt)
     if not key:
         raise Refused("missing successor route: verify delivery before binding")
-    for old in seat["executions"]:
-        if fenced(data, a.seat, old["id"]) and (route_key(old) == key or all(old.get(k) == v for k, v in rt.items())):
-            raise Refused("fenced execution cannot rebind: start a new receiver")
     for other in data["seats"].values():
         if address(other) == key:
             raise Refused("route already bound to " + other["id"])
