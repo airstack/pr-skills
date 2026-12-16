@@ -62,6 +62,7 @@ Follow [Scheduling and launch](../pr-protocol/references/scheduling.md).
 - **Mixed.** Keep assignments disjoint. Handle direct wakes separately.
 
 Follow [Landing supervisor](../pr-protocol/references/scheduling.md#landing-supervisor) to every authorized offer. Verify settlement and outstanding obligations before closure.
+For policy requests, follow [Review classification](../pr-protocol/references/scheduling.md#review-classification). Wake the owner once on `NEXT|wake-owner`.
 Do not wake for each fix.
 
 **Direct only.** Check controls. Save goal, instructions and assignments in `director.md`.

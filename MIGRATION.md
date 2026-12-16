@@ -4,6 +4,9 @@ What a target repo must do for each tag, for the agent that updates it. One sect
 line is `auto:` (a migration or the update tool does it) or `manual:` (the repo does it). `aos-skills-update.py
 plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
 
+## v0.8.3
+- auto: update the installed skills. Existing classifications and review plans need no conversion.
+
 ## v0.8.2
 - auto: update the installed skills. Existing switch prompts work. Keep stderr separate from tag IDs.
 
