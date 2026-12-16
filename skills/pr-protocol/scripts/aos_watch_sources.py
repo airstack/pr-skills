@@ -402,7 +402,6 @@ def offer_target(data, lease, now):
 # --- forge: tagged comments -----------------------------------------------
 
 TAG = re.compile(r"^[ \t]*<!-- @aos action=(\S+) ([^\r\n]*?)-->", re.M)
-HEX40 = re.compile(r"[0-9a-f]{40}")
 PREVIOUS = re.compile(r"^Previous board: #(\d+)", re.M)
 
 
@@ -609,16 +608,26 @@ def _drain_boards(forge, data, board, cur, out, budget, top) -> BoardRead:
 PR_FIELDS = (
     "number state headRefOid mergeable reviewDecision "
     "commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } } "
-    "reviewThreads(first: 100) { pageInfo { hasNextPage endCursor } nodes { isResolved } } "
-    "comments(last: 1) { totalCount nodes { databaseId } }"
+    "reviewThreads(first: 100) { pageInfo { hasNextPage endCursor } nodes { id isResolved } } "
+    "comments(last: 1) { totalCount nodes { databaseId } } "
+    "reviews(last: 1) { totalCount nodes { databaseId } } "
+    "labels(first: 100) { totalCount nodes { name } }"
 )
 THREADS = (
     "query($owner: String!, $name: String!, $after: String!) {{ repository(owner: $owner, name: $name) {{ "
     "p{n}: pullRequest(number: {n}) {{ number headRefOid reviewThreads(first: 100, after: $after) {{ "
-    "pageInfo {{ hasNextPage endCursor }} nodes {{ isResolved }} }} }} }} }}"
+    "pageInfo {{ hasNextPage endCursor }} nodes {{ id isResolved }} }} }} }} }}"
 )
-# Tagged PR acts that change what an owner or merger must check, with no change to PR state.
-PR_ACTIONS = ("verdict", "finding", "finding-ack", "signoff", "review-release", "hold", "hold-clear", "reopen")
+STATES = ("OPEN", "CLOSED", "MERGED")
+MERGEABLE = ("MERGEABLE", "CONFLICTING", "UNKNOWN")
+SIGNOFF_LABEL = "ci-signoff"
+# Tagged acts come from both channels that `aos-status.sh` reads: PR comments and PR reviews.
+CHANNELS = ("comments", "reviews")
+# Full base sweeps between two full rescans of one PR's tagged acts. A rescan finds edited tags. Counts find deletions.
+RECONCILE = 30
+MAX_ACTS = 1000  # acts buffered by one scan; past this the PR's acts read as unknown
+RELEASES = {"review-release": ("claims", "claimed"), "hold-clear": ("holds", "held")}
+TAKES = {"review-claim": ("claims", "claimed"), "hold": ("holds", "held")}
 
 
 @dataclass
@@ -630,50 +639,207 @@ class PullRead:
     size: int = 0
 
 
+def thread_page(threads):
+    """(unresolved thread IDs, next cursor) of one `reviewThreads` page, or None when the page is malformed."""
+    if not isinstance(threads, dict) or not isinstance(threads.get("nodes"), list):
+        return None
+    info = threads.get("pageInfo")
+    if not isinstance(info, dict) or type(info.get("hasNextPage")) is not bool:
+        return None
+    if not all(
+        isinstance(t, dict) and isinstance(t.get("id"), str) and type(t.get("isResolved")) is bool
+        for t in threads["nodes"]
+    ):
+        return None
+    more = info.get("endCursor") if info["hasNextPage"] else None
+    if info["hasNextPage"] and not isinstance(more, str):
+        return None
+    return [t["id"] for t in threads["nodes"] if not t["isResolved"]], more
+
+
+def thread_mark(mark, ids):
+    """Add unresolved thread IDs to an order-free identity mark. Page splits never change it. A replaced thread does."""
+    value = int(mark or "0", 16)
+    for i in ids:
+        value = (value + int(store.digest(i), 16)) % (1 << 64)
+    return f"{value:016x}"
+
+
+def tail(conn):
+    """[totalCount, newest databaseId] of a `last: 1` connection, or None."""
+    if not isinstance(conn, dict) or type(conn.get("totalCount")) is not int or not isinstance(conn.get("nodes"), list):
+        return None
+    last = conn["nodes"][-1].get("databaseId") if conn["nodes"] and isinstance(conn["nodes"][-1], dict) else 0
+    if type(last) is not int or (conn["totalCount"] and not last):
+        return None
+    return [conn["totalCount"], last]
+
+
 def node_facts(node):
-    """Base facts of one PR node. CI counts only for the head commit. An unknown count is never zero."""
-    commit = ((((node.get("commits") or {}).get("nodes") or [{}])[-1] or {}).get("commit")) or {}
+    """The facts of one PR node, or None when a field is missing or malformed. A partial record never replaces good
+    evidence. CI counts only for the head commit. A label list past one page reads as unknown, never as absent."""
     head = node.get("headRefOid")
-    ci = (commit.get("statusCheckRollup") or {}).get("state") if commit.get("oid", head) == head else None
-    threads = node.get("reviewThreads") or {}
-    nodes = threads.get("nodes")
-    comments = node.get("comments") or {}
-    last = ((comments.get("nodes") or [{}])[-1] or {}).get("databaseId")
+    if not isinstance(head, str) or not head or node.get("state") not in STATES:
+        return None
+    if node.get("mergeable") not in MERGEABLE or "reviewDecision" not in node:
+        return None
+    commits = (node.get("commits") or {}).get("nodes") if isinstance(node.get("commits"), dict) else None
+    labels = node.get("labels")
+    if not isinstance(commits, list) or not isinstance(labels, dict) or type(labels.get("totalCount")) is not int:
+        return None
+    names = labels.get("nodes")
+    if not isinstance(names, list) or not all(isinstance(x, dict) and isinstance(x.get("name"), str) for x in names):
+        return None
+    threads, comments, reviews = (
+        thread_page(node.get("reviewThreads")),
+        tail(node.get("comments")),
+        tail(node.get("reviews")),
+    )
+    if threads is None or comments is None or reviews is None:
+        return None
+    commit = ((commits[-1] if commits else None) or {}).get("commit") or {}
+    ci = (commit.get("statusCheckRollup") or {}).get("state") if commit.get("oid") == head else None
+    label = any(x["name"] == SIGNOFF_LABEL for x in names) or (None if labels["totalCount"] > len(names) else False)
     return dict(
         head=head,
-        state=node.get("state"),
-        mergeable=node.get("mergeable"),
-        review=node.get("reviewDecision"),
+        state=node["state"],
+        mergeable=node["mergeable"],
+        review=node["reviewDecision"],
         ci=ci,
-        unresolved=None if nodes is None else sum(1 for t in nodes if isinstance(t, dict) and not t.get("isResolved")),
-        more=(threads.get("pageInfo") or {}).get("endCursor")
-        if (threads.get("pageInfo") or {}).get("hasNextPage")
-        else None,
-        comments=[comments.get("totalCount"), last] if "totalCount" in comments else None,
+        label=label,
+        threads=threads,
+        comments=comments,
+        reviews=reviews,
     )
 
 
-def summarize(acts, head, owner):
-    """Newest verified act per kind. A signoff counts only from the assigned owner at the current head."""
+def pr_act(row, data):
+    """One tagged PR act as `board_core.acts` reads it after `aos_tags.normalize`, or None for prose or a quarantined
+    tag. Read-only: a v1 owner is never mapped. Only a v2 act from a known seat with the same skill is verified."""
+    m = TAG.search(row.get("body") or "")
+    if not m:
+        return None
+    pairs = [x.split("=", 1) for x in m[2].split() if "=" in x]
+    fields = dict(pairs)
+    agent = fields.get("agent", "")
+    if len(fields) != len(pairs) or fields.get("v", "1") not in ("1", "2") or not agent:
+        return None
+    verified = False
+    if fields.get("v") == "2":
+        seat = data["seats"].get(agent)
+        named = fields.get("for")
+        if not seat or seat["skill"] != fields.get("skill") or agent.startswith("hist-"):
+            return None
+        if named and named not in data["seats"] and named not in data.get("history", {}):
+            return None
+        verified = True
+    ids = sorted({int(x) for x in fields.get("ids", "").split(",") if x.strip().isdigit()})
+    return [
+        row["at"],
+        row["id"],
+        m[1],
+        agent,
+        fields.get("skill"),
+        fields.get("head"),
+        fields.get("for"),
+        ids,
+        verified,
+    ]
+
+
+def empty_review():
+    return dict(claims={}, claimed=[], holds={}, held=[], findings=[], signoff=None, last=None)
+
+
+def fold(state, act):
+    """Apply one act in order, the rule of `board_core.pr_review`. Any later act but a release voids a signoff.
+    The state is bounded by seats and open findings, never by the length of the thread."""
+    at, cid, action, agent, skill, head, named, ids, verified = act
+    if state["signoff"] and action != "review-release":
+        state["signoff"] = None
+    if action in TAKES:
+        standing, ever = TAKES[action]
+        state[standing][agent] = cid
+        state[ever] = sorted(set(state[ever]) | {agent})
+    elif action in RELEASES:
+        standing, ever = RELEASES[action]
+        if named:
+            state[standing].pop(named, None)
+        elif agent in state[ever]:
+            state[standing].pop(agent, None)
+        else:
+            state[standing].clear()
+        if action == "review-release":
+            state["release"] = cid
+    elif action == "finding":
+        state["findings"].append(cid)
+    elif action == "finding-ack":
+        state["findings"] = [i for i in state["findings"] if i not in ids]
+    elif action == "signoff":
+        state["signoff"] = [cid, head, agent, skill, verified]
+    elif action in ("verdict", "reopen"):
+        state[action] = [cid, head]
+    state["last"] = [at, cid]
+
+
+def review_state(state, head, owner):
+    """The PR's review facts. A signoff counts only from the verified assigned owner at the current head."""
+    if state.get("overflow"):
+        return dict(overflow=True)
     out = {}
-    for cid, action, fields, verified in acts:
-        if action not in PR_ACTIONS or not verified:
-            continue
-        if action == "signoff" and (fields.get("agent") != owner or fields.get("head") != head):
-            continue
-        if action in ("verdict", "finding", "finding-ack", "signoff") and not HEX40.fullmatch(fields.get("head", "")):
-            continue
-        n = out.get(action, [0, 0, None])[1] + 1
-        out[action] = [cid, n, fields.get("head")]
+    s = state.get("signoff")
+    if s and s[1] == head and s[2] == owner and s[3] == "pr-owner" and s[4]:
+        out["signoff"] = s[:2]
+    for key in ("findings", "holds", "claims"):
+        if state.get(key):
+            out[key] = sorted(state[key])
+    for key in ("release", "verdict", "reopen"):
+        if state.get(key):
+            out[key] = state[key]
     return out
+
+
+def act_rows(r, channel):
+    if not isinstance(r.body, list) or not all(isinstance(c, dict) and type(c.get("id")) is int for c in r.body):
+        raise SourceError(f"{channel} page unreadable")
+    stamp = "created_at" if channel == "comments" else "submitted_at"
+    return [dict(id=c["id"], body=c.get("body") or "", at=c.get(stamp) or "") for c in r.body]
+
+
+def new_scan(round_):
+    return dict(
+        state=empty_review(),
+        sig={ch: [0, 0] for ch in CHANNELS},
+        pos={ch: dict(page=1, last=0) for ch in CHANNELS},
+        checked=round_,
+    )
+
+
+def plan_sync(scan, target, round_):
+    """The follow-up reads that bring the PR's acts up to its counts, or None. A count or newest ID that went down
+    means a deletion: rescan in full. A due reconciliation rescans in the background."""
+    sig = scan["sig"]
+    shrank = any(target[ch][0] < sig[ch][0] or target[ch][1] < sig[ch][1] for ch in CHANNELS)
+    changed = [ch for ch in CHANNELS if target[ch] != sig[ch]]
+    if shrank or round_ - scan.get("checked", round_) >= RECONCILE:
+        return full_sync(target, wait=bool(changed))
+    if changed:
+        return dict(mode="new", channels=changed, wait=True, target=target, at={}, end={}, rows={}, acts=[])
+    return None
+
+
+def full_sync(target, wait):
+    channels = [ch for ch in CHANNELS if target[ch][0] > 0]
+    return dict(mode="full", channels=channels, wait=wait, target=target, at={}, end={}, rows={}, acts=[])
 
 
 def read_prs(forge, data, cursor, numbers, pages=None, page=None) -> PullRead:
     """One bounded pass over outstanding PRs. Alternate base pages with follow-up work so neither starves.
 
     Follow-up work finishes a PR's evidence before it is published: review threads past the first 100, and the
-    tagged comments since the last scan. Until then the last good evidence stands. A partial GraphQL answer drops
-    only the PRs it names. Durable state lives in the cursor."""
+    tagged comments and reviews since the last scan. Until then the last good evidence stands. A periodic full
+    rescan runs behind newer work and never holds evidence back. A missing or partial PR record is retried first on
+    the next base page. Durable state lives in the cursor."""
     budget, page = pages or PAGES, page or PAGE
     owner_name, name = data["repository"].split("/", 1)
     cur = json.loads(json.dumps(cursor or {}))
@@ -681,97 +847,185 @@ def read_prs(forge, data, cursor, numbers, pages=None, page=None) -> PullRead:
     offset = int(cur.get("offset", 0))
     if offset >= len(numbers):
         offset = 0
-    work = {k: v for k, v in (cur.get("work") or {}).items() if k in wanted}
-    scans = {k: v for k, v in (cur.get("scans") or {}).items() if k in wanted}
+    round_ = int(cur.get("round", 0))
+    scans = {k: v for k, v in (cur.get("scans") or {}).items() if k in wanted and "sig" in v}
+    work = {k: v for k, v in (cur.get("work") or {}).items() if k in scans}
+    retry = [k for k in cur.get("retry") or () if k in wanted]
     out = PullRead({}, cur, False)
     missing = False
     turn = int(cur.get("turn", 0))
 
+    def waits(key):
+        sync = scans[key].get("sync")
+        return bool(sync and sync["wait"])
+
+    def publish(key, base):
+        scans[key]["base"] = base
+        out.evidence[int(key)] = dict(
+            base, acts=review_state(scans[key]["state"], base["head"], owner_of(data, int(key)))
+        )
+
     def finish(key):
         item = work.get(key)
-        if item and item.get("threads") is None and not item.get("scan"):
-            facts = dict(item["base"])
-            log = [tuple(x) for x in scans.get(key, {}).get("log", ())]
-            facts["acts"] = summarize(log, facts["head"], owner_of(data, int(key)))
-            out.evidence[int(key)] = facts
+        if item and not item.get("threads") and not waits(key):
+            publish(key, item["base"])
             work.pop(key)
 
     def base_page():
-        nonlocal offset, missing
-        chunk = numbers[offset : offset + page]
-        fields = " ".join(f"p{n}: pullRequest(number: {int(n)}) {{ {PR_FIELDS} }}" for n in chunk)
+        nonlocal offset, missing, retry, round_
+        first = retry[: max(1, page // 2)]
+        chunk = list(first)
+        end = offset
+        while end < len(numbers) and len(chunk) < page:
+            if str(numbers[end]) not in chunk:
+                chunk.append(str(numbers[end]))
+            end += 1
+        fields = " ".join(f"p{int(k)}: pullRequest(number: {int(k)}) {{ {PR_FIELDS} }}" for k in chunk)
         query = f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {fields} }} }}"
         r = forge.graphql(query, dict(owner=owner_name, name=name))
+        offset = end
+        retry = [k for k in retry if k not in chunk]
         out.calls += 1
         out.size += r.size
         repo = (r.body.get("data") or {}).get("repository") or {}
-        for n in chunk:
-            node = repo.get(f"p{n}")
-            if not isinstance(node, dict) or node.get("number") != n or not node.get("headRefOid"):
+        for key in chunk:
+            node = repo.get(f"p{key}")
+            facts = node_facts(node) if isinstance(node, dict) and node.get("number") == int(key) else None
+            if facts is None:
                 missing = True
-                continue  # Never clear work from a missing or partial answer.
-            facts = node_facts(node)
-            key = str(n)
-            scan = scans.setdefault(key, dict(page=1, last=0, seen=None, log=[]))
+                retry.append(key)
+                continue  # Never clear work or evidence from a missing or partial answer.
+            scan = scans.setdefault(key, new_scan(round_))
+            # GitHub answers UNKNOWN while it computes. Keep the last known value at the same head.
+            known = scan.get("mergeable")
+            if facts["mergeable"] != "UNKNOWN":
+                scan["mergeable"] = [facts["head"], facts["mergeable"]]
+            elif known and known[0] == facts["head"]:
+                facts["mergeable"] = known[1]
+            base = {k: facts[k] for k in ("head", "state", "mergeable", "review", "ci")}
+            base["ci_signoff"] = facts["label"]
+            ids, more = facts["threads"]
             prior = work.get(key)
             if prior and prior["base"]["head"] == facts["head"]:
-                # Keep a pager in progress. A base page never restarts it.
-                prior["base"].update((k, v) for k, v in facts.items() if k not in ("more", "comments", "unresolved"))
-                if facts["comments"] is not None and facts["comments"] != scan["seen"]:
-                    prior["scan"] = facts["comments"]
-                continue
-            item = dict(base={k: v for k, v in facts.items() if k not in ("more", "comments")})
-            item["threads"] = dict(after=facts["more"], unresolved=facts["unresolved"]) if facts["more"] else None
-            if facts["unresolved"] is None:
-                missing = True
-                continue
-            if facts["comments"] is None:
-                item["base"]["acts_unknown"] = True  # No comment count: never report a clean thread.
-            elif facts["comments"][0] == 0:
-                scan.update(seen=facts["comments"], log=[])  # Nothing to scan.
-            elif facts["comments"] != scan["seen"]:
-                item["scan"] = facts["comments"]
-            work[key] = item
+                prior["base"].update(base)  # Keep a pager in progress. A base page never restarts it.
+            else:
+                base.update(unresolved=len(ids), threads=thread_mark(None, ids))
+                work[key] = dict(base=base, threads=dict(after=more) if more else None)
+            target = {ch: facts[ch] for ch in CHANNELS}
+            sync = scan.get("sync")
+            if sync is None:
+                start(key, plan_sync(scan, target, round_))
+            elif not sync["wait"] and any(target[ch] != scan["sig"][ch] for ch in CHANNELS):
+                sync["wait"] = True  # New acts during a background rescan: the rescan reads them, so wait for it.
             finish(key)
-        offset += len(chunk)
         if offset >= len(numbers):
             offset = 0
+            round_ += 1
             return True
         return False
 
-    def follow_up():
-        """One request for the oldest unfinished PR. Returns False when nothing waits."""
-        for key in sorted(work, key=int):
-            item = work[key]
-            if item.get("threads"):
-                t = item["threads"]
-                r = forge.graphql(THREADS.format(n=int(key)), dict(owner=owner_name, name=name, after=t["after"]))
-                node = ((r.body.get("data") or {}).get("repository") or {}).get(f"p{key}")
-                if not isinstance(node, dict) or node.get("headRefOid") != item["base"]["head"]:
-                    work.pop(key)  # The head moved or the answer is partial: the next base page starts over.
-                else:
-                    more = node_facts(node)
-                    if more["unresolved"] is None:
-                        work.pop(key)
-                    else:
-                        t["unresolved"] += more["unresolved"]
-                        item["base"]["unresolved"] = t["unresolved"]
-                        item["threads"] = dict(after=more["more"], unresolved=t["unresolved"]) if more["more"] else None
+    def start(key, sync):
+        scans[key]["sync"] = sync
+        if sync and not sync["channels"]:
+            settle(key)  # Nothing to read: every channel is empty.
+
+    def settle(key):
+        """Apply a finished scan. A new act older than the applied state, or fewer rows than counted, means the
+        thread changed under the scan: rescan in full."""
+        scan = scans[key]
+        sync = scan["sync"]
+        acts = sorted(sync["acts"], key=lambda a: (a[0], a[1]))
+        if sync["mode"] == "new":
+            last = scan["state"].get("last")
+            short = any(scan["sig"][ch][0] + sync["rows"][ch] < sync["target"][ch][0] for ch in sync["end"])
+            if short or (last and acts and (acts[0][0], acts[0][1]) <= tuple(last)):
+                start(key, full_sync(sync["target"], wait=True))
+                return
+            for act in acts:
+                fold(scan["state"], act)
+            for ch, end in sync["end"].items():
+                scan["sig"][ch] = [scan["sig"][ch][0] + sync["rows"][ch], max(scan["sig"][ch][1], end["last"])]
+                scan["pos"][ch] = dict(page=end["page"], last=max(scan["pos"][ch]["last"], end["last"]))
+        else:
+            base = scan.get("base") or {}
+            before = review_state(scan["state"], base.get("head"), owner_of(data, int(key)))
+            state = empty_review()
+            if sync.get("overflow"):
+                state["overflow"] = True
             else:
-                scan = scans[key]
-                # A new scan rereads the page before its place once: a deleted comment shifts later ones back.
-                q = scan.get("at") or max(1, scan["page"] - 1)
-                r = forge.rest(f"repos/{data['repository']}/issues/{key}/comments?per_page={PAGE}&page={q}")
-                rows = comment_rows(r, int(key))
-                fresh = [list(x) for x in tagged(rows, data) if x[0] > scan["last"] and x[1] in PR_ACTIONS]
-                scan["log"] = (scan["log"] + fresh)[-64:]
-                scan["last"] = max([scan["last"]] + [c["id"] for c in rows])
-                if len(rows) < PAGE:
-                    scan["page"] = q
-                    scan["seen"] = item.pop("scan")
-                    scan.pop("at", None)
+                for act in acts:
+                    fold(state, act)
+            scan["state"] = state
+            for ch in CHANNELS:
+                end = sync["end"].get(ch, dict(page=1, last=0))
+                scan["sig"][ch] = [sync["rows"].get(ch, 0), end["last"]]
+                scan["pos"][ch] = dict(end)
+            scan["checked"] = round_
+            if (
+                not sync["wait"]
+                and key not in work
+                and base
+                and before != review_state(state, base["head"], owner_of(data, int(key)))
+            ):
+                publish(key, base)  # A background rescan changed the acts: publish them on the last base.
+        scan["sync"] = None
+
+    def read_acts(key):
+        scan = scans[key]
+        sync = scan["sync"]
+        ch = sync["channels"][0]
+        if sync["mode"] == "full":
+            q = sync["at"].get(ch, 1)
+        else:  # Reread the page before the place once: a deleted comment shifts later ones back.
+            q = sync["at"].get(ch) or max(1, scan["pos"][ch]["page"] - 1)
+        path = f"issues/{key}/comments" if ch == "comments" else f"pulls/{key}/reviews"
+        r = forge.rest(f"repos/{data['repository']}/{path}?per_page={PAGE}&page={q}")
+        rows = act_rows(r, ch)
+        floor = 0 if sync["mode"] == "full" else scan["pos"][ch]["last"]
+        fresh = [row for row in rows if row["id"] > floor]
+        sync["rows"][ch] = sync["rows"].get(ch, 0) + len(fresh)
+        sync["acts"] += [a for a in (pr_act(row, data) for row in fresh) if a]
+        if len(sync["acts"]) > MAX_ACTS:
+            sync["acts"], sync["overflow"] = [], True
+            if sync["mode"] == "new":
+                scan["sync"] = dict(full_sync(sync["target"], wait=True), overflow=True)
+                return r
+        end = sync["end"].setdefault(ch, dict(page=q, last=floor))
+        end["last"] = max([end["last"]] + [row["id"] for row in rows])
+        if len(rows) < PAGE:
+            end["page"] = q
+            sync["channels"].pop(0)
+        else:
+            sync["at"][ch] = q + 1
+        if not sync["channels"]:
+            settle(key)
+        return r
+
+    def follow_up():
+        """One request for the oldest unfinished PR, then for a background rescan. False when nothing waits."""
+        nonlocal missing
+        fore = [k for k in work if work[k].get("threads") or waits(k)]
+        back = [k for k in scans if scans[k].get("sync") and not waits(k)]
+        for key in sorted(fore, key=int) + sorted(back, key=int):
+            item = work.get(key)
+            if item and item.get("threads"):
+                r = forge.graphql(
+                    THREADS.format(n=int(key)), dict(owner=owner_name, name=name, after=item["threads"]["after"])
+                )
+                node = ((r.body.get("data") or {}).get("repository") or {}).get(f"p{key}")
+                more = None
+                if isinstance(node, dict) and node.get("headRefOid") == item["base"]["head"]:
+                    more = thread_page(node.get("reviewThreads"))
+                if more is None:  # The head moved or the answer is partial: the next base page starts over.
+                    work.pop(key)
+                    missing = True
+                    retry.append(key)
                 else:
-                    scan["at"] = q + 1
+                    item["base"]["unresolved"] += len(more[0])
+                    item["base"]["threads"] = thread_mark(item["base"]["threads"], more[0])
+                    item["threads"] = dict(after=more[1]) if more[1] else None
+            else:
+                r = read_acts(key)
             out.calls += 1
             out.size += r.size
             finish(key)
@@ -791,9 +1045,11 @@ def read_prs(forge, data, cursor, numbers, pages=None, page=None) -> PullRead:
             turn += 1
     except SourceError as exc:
         # A failed request changes no cursor state. Keep the evidence and place of every finished request.
-        out.cursor = dict(offset=offset, turn=turn % 2, work=work, scans=scans)
         exc.partial = out
         raise
-    out.complete = wrapped and not work and not missing
-    out.cursor = dict(offset=offset, turn=turn % 2, work=work, scans=scans)
+    finally:
+        out.cursor = dict(
+            offset=offset, turn=turn % 2, round=round_, work=work, scans=scans, retry=list(dict.fromkeys(retry))
+        )
+    out.complete = wrapped and not work and not missing and not retry
     return out

@@ -54,6 +54,7 @@ class FakeForge:
         self.comments = {}  # issue or PR number -> comments
         self.prs = {}  # number -> node
         self.threads = {}  # number -> thread nodes beyond the first page
+        self.reviews = {}  # PR number -> REST review rows
         self.calls = []
         self.fail = []  # queued SourceError instances
         self.drop = set()  # PR numbers missing from an answer
@@ -87,6 +88,14 @@ class FakeForge:
         c = next(c for c in self.comments[number] if c["id"] == cid)
         c.update(body=body, updated_at=self.time())
 
+    def delete(self, number, cid):
+        self.comments[number] = [c for c in self.comments[number] if c["id"] != cid]
+
+    def review(self, number, rid, body, state="COMMENTED"):
+        """A PR review in the REST format: `submitted_at`, never `created_at`."""
+        row = dict(id=rid, body=body, state=state, submitted_at=self.time(), commit_id=self.prs[number]["headRefOid"])
+        self.reviews.setdefault(number, []).append(row)
+
     def _maybe_fail(self):
         if self.fail:
             raise self.fail.pop(0)
@@ -103,6 +112,10 @@ class FakeForge:
             body = [
                 dict(number=n, created_at=b["created"], body=self.body(n)) for n, b in self.boards.items() if b["open"]
             ]
+        elif url.path.endswith("/reviews"):
+            number = int(url.path.split("/pulls/")[1].split("/")[0])
+            page, per = int(q["page"]), int(q["per_page"])
+            body = self.reviews.get(number, [])[(page - 1) * per : page * per]
         else:
             number = int(url.path.split("/issues/")[1].split("/")[0])
             rows = [c for c in self.comments.get(number, []) if c["updated_at"] >= q.get("since", "")]
@@ -134,8 +147,16 @@ class FakeForge:
                 repo[f"p{n}"] = None
                 errors.append(dict(type="NOT_FOUND", path=["repository", f"p{n}"], message="x"))
                 continue
-            rows = self.comments.get(n, [])
-            node = dict(node, comments=dict(totalCount=len(rows), nodes=[dict(databaseId=c["id"]) for c in rows[-1:]]))
+            if "labels" not in node:  # a partial record, as written
+                repo[f"p{n}"] = node
+                continue
+            rows, reviews = self.comments.get(n, []), self.reviews.get(n, [])
+            node = dict(
+                node,
+                comments=dict(totalCount=len(rows), nodes=[dict(databaseId=c["id"]) for c in rows[-1:]]),
+                reviews=dict(totalCount=len(reviews), nodes=[dict(databaseId=c["id"]) for c in reviews[-1:]]),
+                labels=dict(totalCount=len(node["labels"]), nodes=[dict(name=x) for x in node["labels"][:100]]),
+            )
             more = bool(self.threads.get(n))
             node["reviewThreads"] = dict(
                 pageInfo=dict(hasNextPage=more, endCursor="c:0" if more else None), nodes=node["reviewThreads"]["nodes"]
@@ -155,7 +176,12 @@ class FakeForge:
             reviewDecision=None,
             commits={"nodes": [{"commit": {"oid": head, "statusCheckRollup": {"state": ci}}}]},
             reviewThreads={"nodes": []},
+            labels=[],
         )
+
+    @staticmethod
+    def thread(i, resolved=False):
+        return dict(id=f"PRRT_kwDO{i:08d}", isResolved=resolved)
 
 
 SEATS = [

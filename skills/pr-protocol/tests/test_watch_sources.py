@@ -336,8 +336,8 @@ def test_review_threads_past_the_first_page_are_counted_before_publishing(fleet,
     col = fleet.boot()
     fleet.forge.board(100)
     fleet.forge.pr(7, H)
-    fleet.forge.prs[7]["reviewThreads"]["nodes"] = [dict(isResolved=True)] * 100
-    fleet.forge.threads[7] = [dict(isResolved=False)] * 130
+    fleet.forge.prs[7]["reviewThreads"]["nodes"] = [fleet.forge.thread(i, True) for i in range(100)]
+    fleet.forge.threads[7] = [fleet.forge.thread(i) for i in range(100, 230)]
     monkeypatch.setattr(sources, "PAGES", 1)
     col.forge_pass()
     assert "7" not in evidence("pr")  # no false green from the first page
@@ -423,13 +423,13 @@ def test_tagged_review_acts_reach_the_owner_without_a_pr_state_change(fleet):
     fleet.forge.post(7, 504, tag("signoff", "pr-owner", "o", "LGTM", head=H))
     col.forge_pass()
     col.local_pass()
-    assert evidence("pr")["7"]["acts"] == {"signoff": [504, 1, H]}
+    assert evidence("pr")["7"]["acts"] == {"signoff": [504, H]}
     (now,) = [r for r in fleet.reasons("o") if r["source"] == "pr"]
     assert now["revision"] != first["revision"]
     fleet.forge.post(7, 505, tag("review-release", "pr-owner", "o"))
     fleet.forge.post(7, 506, tag("finding", "pr-reviewer", "o", head=H))  # role mismatch
     col.forge_pass()
-    assert set(evidence("pr")["7"]["acts"]) == {"signoff", "review-release"}
+    assert evidence("pr")["7"]["acts"] == {"signoff": [504, H], "release": 505}
     # A public tag never manufactures landing authority.
     col.local_pass()
     assert codes(fleet, "o", "landing") == [] and codes(fleet, "o", "review") == []
@@ -450,5 +450,243 @@ def test_pr_reads_share_one_budget_and_resume_comment_scans(fleet, monkeypatch):
         col.forge_pass()
         mine = [c for c in fleet.forge.calls[before:] if c[0] == "graphql" or "/issues/7/" in c[1]]
         assert len(mine) <= sources.PAGES
-    assert evidence("pr")["7"]["acts"] == {"finding": [606, 7, H]}
+    assert evidence("pr")["7"]["acts"] == {"findings": list(range(600, 607))}
     assert {"8", "9"} <= set(evidence("pr"))
+
+
+# --- pull request evidence: identity, labels, mergeability, deletions --------
+
+
+def pr_revision(fleet, seat="o"):
+    (r,) = [r for r in fleet.reasons(seat) if r["source"] == "pr"]
+    return r["revision"]
+
+
+def test_a_replaced_review_thread_at_equal_count_is_new_evidence(fleet):
+    col = fleet.boot()
+    fleet.forge.board(100)
+    fleet.forge.pr(7, H)
+    t = fleet.forge.thread
+    fleet.forge.prs[7]["reviewThreads"]["nodes"] = [t(i, True) for i in range(99)] + [t(99)]
+    fleet.forge.threads[7] = [t(i) for i in range(100, 130)]
+    for _ in range(2):
+        col.forge_pass()
+    col.local_pass()
+    first = evidence("pr")["7"]
+    assert first["unresolved"] == 31
+    # One thread on the second page is resolved and a new one opens: the same count, another identity.
+    fleet.forge.threads[7][5] = t(105, True)
+    fleet.forge.threads[7].append(t(500))
+    for _ in range(2):
+        col.forge_pass()
+    col.local_pass()
+    second = evidence("pr")["7"]
+    assert second["unresolved"] == 31 and second["threads"] != first["threads"]
+    revision = pr_revision(fleet)
+    # A resolved thread that moves the page split changes nothing.
+    fleet.forge.prs[7]["reviewThreads"]["nodes"].insert(0, t(900, True))
+    for _ in range(2):
+        col.forge_pass()
+    col.local_pass()
+    assert evidence("pr")["7"]["threads"] == second["threads"] and pr_revision(fleet) == revision
+
+
+def test_the_ci_signoff_label_is_evidence_and_a_long_label_list_is_unknown(fleet):
+    col = fleet.boot()
+    fleet.forge.board(100)
+    fleet.forge.pr(7, H)
+    col.forge_pass()
+    col.local_pass()
+    assert evidence("pr")["7"]["ci_signoff"] is False
+    before = pr_revision(fleet)
+    fleet.forge.prs[7]["labels"] = ["lane:web", "ci-signoff"]
+    col.forge_pass()
+    col.local_pass()
+    assert evidence("pr")["7"]["ci_signoff"] is True and pr_revision(fleet) != before
+    fleet.forge.prs[7]["labels"] = [f"x{i}" for i in range(101)]  # the label is past the first page, or absent
+    col.forge_pass()
+    assert evidence("pr")["7"]["ci_signoff"] is None
+
+
+def test_transient_unknown_mergeability_keeps_the_last_known_value_at_the_same_head(fleet):
+    col = fleet.boot()
+    fleet.forge.board(100)
+    fleet.forge.pr(7, H)
+    col.forge_pass()
+    col.local_pass()
+    before = pr_revision(fleet)
+    for value in ("UNKNOWN", "MERGEABLE", "UNKNOWN"):
+        fleet.forge.prs[7]["mergeable"] = value
+        col.forge_pass()
+        col.local_pass()
+        assert evidence("pr")["7"]["mergeable"] == "MERGEABLE" and pr_revision(fleet) == before
+    fleet.forge.prs[7]["mergeable"] = "CONFLICTING"
+    col.forge_pass()
+    fleet.forge.prs[7]["mergeable"] = "UNKNOWN"
+    col.forge_pass()
+    assert evidence("pr")["7"]["mergeable"] == "CONFLICTING"
+    # A new head has no known value yet: UNKNOWN stands, and the old head's value never carries over.
+    fleet.forge.pr(7, H2)
+    fleet.forge.prs[7]["mergeable"] = "UNKNOWN"
+    col.forge_pass()
+    assert evidence("pr")["7"]["mergeable"] == "UNKNOWN"
+
+
+def test_a_partial_pr_record_keeps_good_evidence_and_is_retried_first(fleet, monkeypatch):
+    monkeypatch.setattr(sources, "PAGE", 2)
+    col = fleet.boot()
+    with fleet.edit() as d:
+        d["assignments"]["o"]["prs"] = [7, 8, 9, 10]
+    fleet.forge.board(100)
+    for n in (7, 8, 9, 10):
+        fleet.forge.pr(n, H)
+    col.forge_pass()
+    good = evidence("pr")["9"]
+    real = fleet.forge.prs[9]
+    fleet.forge.prs[9] = dict(number=9, headRefOid=H2)  # an answer with only the matching number and a head
+    fleet.forge.calls.clear()
+    col.forge_pass()
+    assert evidence("pr")["9"] == good
+    with store.locked() as data, store.database(data, write=False) as db:
+        assert store.cursor(db, "pr")["retry"] == ["9"]
+    fleet.forge.prs[9] = dict(real, headRefOid=H2)
+    fleet.forge.prs[9]["commits"] = {"nodes": [{"commit": {"oid": H2, "statusCheckRollup": {"state": "SUCCESS"}}}]}
+    fleet.forge.calls.clear()
+    col.forge_pass()
+    assert evidence("pr")["9"]["head"] == H2
+    # The retried PR leads the next base page, ahead of the rotation.
+    first = next(c for c in fleet.forge.calls if c[0] == "graphql")
+    assert first == ("graphql", 2)
+
+
+def test_a_deleted_signoff_leaves_the_evidence(fleet):
+    col = fleet.boot()
+    fleet.forge.board(100)
+    fleet.forge.pr(7, H)
+    fleet.forge.post(7, 700, "plain prose")
+    fleet.forge.post(7, 701, tag("signoff", "pr-owner", "o", "LGTM", head=H, **{"seat-lane": "web"}))
+    col.forge_pass()
+    assert evidence("pr")["7"]["acts"] == {"signoff": [701, H]}
+    fleet.forge.delete(7, 701)
+    col.forge_pass()
+    assert evidence("pr")["7"]["acts"] == {}
+    # A deletion hidden by a new comment at an equal count is found on the next read.
+    fleet.forge.post(7, 702, tag("signoff", "pr-owner", "o", "LGTM", head=H))
+    col.forge_pass()
+    assert evidence("pr")["7"]["acts"] == {"signoff": [702, H]}
+    fleet.forge.delete(7, 702)
+    fleet.forge.post(7, 703, "more prose")
+    for _ in range(2):
+        col.forge_pass()
+    assert evidence("pr")["7"]["acts"] == {}
+
+
+def test_an_edited_tag_is_reconciled_in_the_background(fleet, monkeypatch):
+    monkeypatch.setattr(sources, "RECONCILE", 2)
+    col = fleet.boot()
+    fleet.forge.board(100)
+    fleet.forge.pr(7, H)
+    fleet.forge.post(7, 701, tag("signoff", "pr-owner", "o", "LGTM", head=H))
+    col.forge_pass()
+    assert evidence("pr")["7"]["acts"] == {"signoff": [701, H]}
+    fleet.forge.edit(7, 701, "withdrawn")  # the same count and newest ID
+    col.forge_pass()
+    assert evidence("pr")["7"]["acts"] == {"signoff": [701, H]}
+    for _ in range(3):
+        col.forge_pass()
+    assert evidence("pr")["7"]["acts"] == {}
+
+
+def test_a_background_rescan_never_holds_back_new_base_evidence(fleet, monkeypatch):
+    monkeypatch.setattr(sources, "RECONCILE", 1)
+    monkeypatch.setattr(sources, "PAGE", 2)
+    monkeypatch.setattr(sources, "PAGES", 2)
+    col = fleet.boot()
+    fleet.forge.board(100)
+    fleet.forge.pr(7, H)
+    for cid in range(700, 709):
+        fleet.forge.post(7, cid, "prose")
+    for _ in range(6):
+        before = len(fleet.forge.calls)
+        col.forge_pass()
+        assert len([c for c in fleet.forge.calls[before:] if c[0] == "graphql" or "/7/" in c[1]]) <= sources.PAGES
+    fleet.forge.prs[7]["commits"]["nodes"][0]["commit"]["statusCheckRollup"] = {"state": "FAILURE"}
+    col.forge_pass()  # a rescan of five pages is due, but the base page publishes at once
+    assert evidence("pr")["7"]["ci"] == "FAILURE"
+
+
+def test_tagged_acts_in_pr_reviews_count_in_time_order(fleet):
+    col = fleet.boot()
+    fleet.forge.board(100)
+    fleet.forge.pr(7, H)
+    fleet.forge.post(7, 900, tag("signoff", "pr-owner", "o", "LGTM", head=H))
+    fleet.forge.review(7, 50, tag("finding", "pr-owner", "o", "1. a defect", head=H), state="CHANGES_REQUESTED")
+    col.forge_pass()
+    # The review is newer than the signoff although its ID is smaller: it voids the signoff.
+    assert evidence("pr")["7"]["acts"] == {"findings": [50]}
+    fleet.forge.post(7, 901, tag("finding-ack", "pr-owner", "o", ids="50", head=H))
+    col.forge_pass()
+    assert evidence("pr")["7"]["acts"] == {}
+
+
+def test_a_coordinator_release_wakes_the_owner_without_landing_authority(fleet):
+    col = fleet.boot()
+    fleet.forge.board(100)
+    fleet.forge.pr(7, H)
+    fleet.forge.post(7, 800, tag("review-claim", "pr-owner", "o", **{"seat-lane": "web"}))
+    col.forge_pass()
+    col.local_pass()
+    assert evidence("pr")["7"]["acts"] == {"claims": ["o"]}
+    before = pr_revision(fleet)
+    fleet.forge.post(7, 801, tag("review-release", "pr-coordinator", "c", "owner gone", **{"for": "o"}))
+    col.forge_pass()
+    col.local_pass()
+    assert evidence("pr")["7"]["acts"] == {"release": 801}
+    assert pr_revision(fleet) != before
+    assert codes(fleet, "o", "landing") == [] and codes(fleet, "o", "review") == []
+
+
+def test_the_act_fold_matches_board_core():
+    import board_core
+
+    data = {"seats": {s: {"skill": k} for s, k in [("o", "pr-owner"), ("c", "pr-coordinator"), ("i", "pr-implementer")]},
+            "history": {}}
+    script = [
+        ("review-claim", "pr-owner", "o", {}),
+        ("finding", "pr-owner", "o", dict(head=H)),
+        ("finding", "pr-owner", "o", dict(head=H)),
+        ("hold", "pr-implementer", "i", {}),
+        ("finding-ack", "pr-implementer", "i", dict(ids="2", head=H)),
+        ("hold-clear", "pr-implementer", "i", dict(head=H)),
+        ("signoff", "pr-owner", "o", dict(head=H)),
+        ("review-release", "pr-owner", "o", {}),
+        ("review-claim", "pr-coordinator", "c", {}),
+        ("review-release", "pr-coordinator", "c", {}),
+        ("signoff", "pr-owner", "o", dict(head=H)),
+    ]
+    for cut in range(1, len(script) + 1):
+        state = sources.empty_review()
+        acts = []
+        for i, (action, skill, agent, fields) in enumerate(script[:cut], 1):
+            body = tag(action, skill, agent, **fields)
+            act = sources.pr_act(dict(id=i, at=f"t{i:02d}", body=body), data)
+            sources.fold(state, act)
+            acts.append(dict(id=i, at=act[0], action=action, fields=dict(fields, agent=agent, skill=skill), agent=agent, lines=[]))
+        want = board_core.pr_review(acts, H)
+        got = sources.review_state(state, H, "o")
+        assert sorted(state["claims"]) == want["claims"] and sorted(state["holds"]) == want["holds"], cut
+        assert got.get("findings", []) == want["findings"], cut
+        assert ("signoff" in got) == want["signed_off"], cut
+
+
+def test_pr_act_follows_the_reader_quarantine_rules():
+    data = {"seats": {"o": {"skill": "pr-owner"}}, "history": {"hist-x": {}}}
+    row = lambda body: dict(id=1, at="t", body=body)  # noqa: E731
+    assert sources.pr_act(row(tag("signoff", "pr-owner", "o", head=H)), data)[-1] is True
+    assert sources.pr_act(row(tag("signoff", "pr-reviewer", "o", head=H)), data) is None  # role mismatch
+    assert sources.pr_act(row(tag("signoff", "pr-owner", "ghost", head=H)), data) is None  # unknown seat
+    assert sources.pr_act(row(tag("review-release", "pr-owner", "o", **{"for": "nobody"})), data) is None
+    assert sources.pr_act(row(tag("review-release", "pr-owner", "o", **{"for": "hist-x"})), data)[6] == "hist-x"
+    assert sources.pr_act(row("see <!-- @aos action=signoff skill=pr-owner agent=o v=2 --> inline"), data) is None
+    legacy = sources.pr_act(row("<!-- @aos action=finding agent=bot head=x -->\nbody\nbot"), data)
+    assert legacy[2] == "finding" and legacy[-1] is False  # a v1 act counts, but never as authority
