@@ -50,7 +50,7 @@ OPS = {
     "review": "classify status plan attest verdict verify",
     "runtime": "line harness t3 t3-worktrees thread session",
     "scheduler": "admit placement refer recover next",
-    "seats": "init assign bind-pr track guard inventory abandon retire end continue whoami show",
+    "seats": "init assign bind-pr reserve track guard inventory abandon retire end continue whoami show",
     "setup": "check",
     "events": "commit record landing confirm tag",
     "telemetry": "register health capabilities seat execution usage coverage activity lineage",

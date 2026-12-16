@@ -334,4 +334,4 @@ def test_documented_commands_resolve():
                     verb = rest.pop(0)
                     assert verb in verbs[route] and f'"{verb}"' in sources[route], where
                     route += " " + verb
-    assert {"aos_binding.py", "aos_models.py", "aos-read-protocol.py", "aos.py"} <= hints
+    assert {"aos_binding.py", "aos_models.py", "aos-read-protocol.py", "aos-claim-issue.py", "aos.py"} <= hints
