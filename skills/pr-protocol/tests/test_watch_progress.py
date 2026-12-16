@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 
-from test_watch import aos_state, engine, fleet, store, switch_lines, tokens  # noqa: F401 — the fixture registers here
+from test_watch import aos_state, engine, fleet, reader_result, review_plan, store, switch_lines, tokens  # noqa: F401 — the fixture registers here
 
 import aos_inbox  # noqa: E402
 
@@ -155,11 +155,10 @@ def test_work_waiting_on_landing_or_live_readers_never_stalls(fleet):
 
 def test_notice_hints_stall_only_a_seat_that_delivery_reaches(fleet):
     col = fleet.boot()
+    fleet.seat("rv", "pr-reviewer", "o", "web", pr=7)
     with fleet.edit() as d:
-        d["reviews"] = {
-            "7": dict(id="rv", owner="o", pr=7, head="h", readers=["ru"], cold=[],
-                      results={"ru": dict(verdict="LGTM", execution="x")})
-        }
+        d["reviews"] = {"7": review_plan(head="h")}
+        d["reviews"]["7"]["results"] = {"rv": reader_result(fleet, "rv")}
         d["landing"] = dict(queue=[dict(pr=7, owner="o", head="h")], revision=1, lease=None)
     col.local_pass()
     assert [r["source"] for r in fleet.reasons("o")] == ["review"]
