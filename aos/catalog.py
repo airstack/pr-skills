@@ -121,9 +121,9 @@ class Watch(CatalogGroup):
         return super().parse_args(ctx, args)
 
     def resolve_command(self, ctx, args):
-        for key in ("scope", "timeout"):
+        for key in ctx.params:
             if ctx.get_parameter_source(key) == click.core.ParameterSource.COMMANDLINE:
-                ctx.fail("Use --scope and --timeout only with the default wait.")
+                ctx.fail("Use wait options only with the default wait.")
         return super().resolve_command(ctx, args)
 
 
@@ -131,7 +131,9 @@ def watch_group(watch):
     @click.pass_context
     def arm(ctx, **params):
         if ctx.invoked_subcommand is None:
-            return ctx.invoke(watch, **params)
+            # Invoking the Command would create a new Click context and
+            # lose whether the caller supplied --timeout (including zero).
+            return ctx.invoke(watch.callback, **params)
 
     return Watch(
         "watch",
@@ -139,7 +141,7 @@ def watch_group(watch):
         invoke_without_command=True,
         params=[
             click.Option(["--scope"], help="Use seat/NAME, lane/NAME or pr/NUMBER."),
-            *[param for param in watch.params if param.name == "timeout"],
+            *[param for param in watch.params if isinstance(param, click.Option)],
         ],
         help="Wait for work. Omit --scope for your own seat and coordinator lane. "
         "The shared watcher starts as needed. Use --timeout 0 to check once."

@@ -8,6 +8,11 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - Final release pending the isolated T3 fleet exercise.
 
+## v0.9.0-rc.9 — 2026-12-17
+
+- Preserve timeout zero and all local overrides on the public watch command (#319).
+- Verify the live target branch when both PR views still name an older base. Keep policy, diff and CI checks against the live branch (#319).
+
 ## v0.9.0-rc.8 — 2026-12-17
 
 - Batch inbox wakes by priority, show executable continuation commands and separate source failures from overdue delivery (#319).

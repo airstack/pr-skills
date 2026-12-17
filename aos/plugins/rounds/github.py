@@ -150,6 +150,7 @@ class Observation:
     files: tuple[File, ...]
     default: str
     policy_tip: str
+    pr_base: str
 
 
 def observe(forge, pr, issues, head):
@@ -168,14 +169,24 @@ def observation(forge, pr, issues, head):
         # The PR base cannot grant itself landing authority. Select it from
         # the default branch policy before reading any branch-specific files.
         policy_tip = tip(forge, default)
-        if target == default and policy_tip != base:
-            raise Refused("landing.refresh_base_and_review")
         cfg = _config(forge, policy_tip)
         allowed = target == (cfg.get("AOS_BASE_BRANCH") or default)
-        if allowed and target != default:
-            if tip(forge, target) != base:
-                raise Refused("landing.refresh_base_and_review")
+        pr_base = base
+        if target == default:
+            base = policy_tip
+        elif allowed:
+            base = tip(forge, target)
             cfg = _config(forge, base)
+        if base != pr_base:
+            # REST and GraphQL can agree on a cached base after main moves.
+            # Only accept a proven fast-forward with an unchanged review diff.
+            delta = forge.api(f"{prefix}/compare/{pr_base}...{base}?per_page=1")
+            if (
+                delta.get("status") != "ahead"
+                or delta.get("base_commit", {}).get("sha") != pr_base
+                or delta.get("merge_base_commit", {}).get("sha") != pr_base
+            ):
+                raise Refused("landing.refresh_base_and_review")
         # Stacked and review-only PRs can still be reviewed under the default
         # branch policy. Their base cannot override it or authorize a landing.
         policy, priorities, restricted, exempt, rules = _policy(
@@ -187,6 +198,13 @@ def observation(forge, pr, issues, head):
             ]["sha"],
             Head,
         )
+        if base != pr_base:
+            cached = forge.api(f"{prefix}/compare/{pr_base}...{head}?per_page=1")
+            if (
+                cached["merge_base_commit"]["sha"] != merge_base
+                or tip(forge, target) != base
+            ):
+                raise Refused("landing.refresh_base_and_review")
         files = []
         for page in range(1, (count + 99) // 100 + 1):
             rows = forge.api(f"{path}/files?per_page=100&page={page}")
@@ -235,7 +253,7 @@ def observation(forge, pr, issues, head):
             },
             Evidence,
         )
-        return Observation(evidence, base, tuple(files), default, policy_tip)
+        return Observation(evidence, base, tuple(files), default, policy_tip, pr_base)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise Refused("review.invalid_observation") from exc
 

@@ -24,7 +24,7 @@ class AsIs(PublicationFixture):
 
         def api(path, *args, **kwargs):
             if "pr-skills.env" in path:
-                self.assertTrue(path.endswith("?ref=" + self.tip))
+                self.assertTrue(path.endswith("?ref=" + self.forge.branch_tip))
                 values = {**self.config, "AOS_REVIEW_FINDINGS_ONLY": "security"}
                 raw = "\n".join(
                     f'{name}="{value}"' for name, value in values.items()
@@ -45,7 +45,7 @@ class AsIs(PublicationFixture):
                 }
             row = original(path, *args, **kwargs)
             if path.endswith("/pulls/7") and not self.forge.closed:
-                row["base"]["sha"] = self.tip
+                row["base"]["sha"] = getattr(self, "cached", self.tip)
             if "/files?" in path and self.old_name is not None:
                 row[0].update(status="renamed", previous_filename=self.old_name)
             return row
@@ -56,6 +56,27 @@ class AsIs(PublicationFixture):
         with self.assertRaisesRegex(Refused, reason):
             self.run_merge(True)
         self.assertEqual(self.forge.put_count, 0)
+
+    def test_cached_pr_views_use_live_policy_and_delta(self):
+        self.cached = self.forge.row["baseRefOid"] = BASE
+        self.claim()
+        self.changed = [{"filename": "file100.md"}]
+        self.blocked("refresh_base_and_review")
+        self.changed = [{"filename": "independent"}]
+        self.assertEqual(self.run_merge(True).code, "merged_pending_reconciliation")
+
+    def test_changed_merge_base_requires_refresh(self):
+        self.cached = self.forge.row["baseRefOid"] = BASE
+        original = self.forge.api
+
+        def api(path, *args, **kwargs):
+            if path.endswith(f"/compare/{BASE}...{HEAD}?per_page=1"):
+                return {"merge_base_commit": {"sha": "8" * 40}}
+            return original(path, *args, **kwargs)
+
+        self.forge.api = api
+        self.claim()
+        self.blocked("refresh_base_and_review")
 
     def test_matching_pr_views_cannot_override_newer_branch_tip(self):
         self.claim()

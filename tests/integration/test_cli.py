@@ -147,6 +147,42 @@ class CLI(unittest.TestCase):
                 self.assertEqual(cmd.aos_path, path)
                 self.assertEqual(cmd.aos_write, leaf.aos_write)
 
+    def test_public_watch_forwards_overrides_and_preserves_explicit_zero(self):
+        runner = CliRunner()
+        with patch("aos.plugins.watch.commands._wait.arm") as arm:
+            arm.return_value.immediate = {}
+            result = runner.invoke(
+                cli,
+                [
+                    "watch",
+                    "--scope",
+                    "pr/7",
+                    "--timeout",
+                    "0",
+                    "--unified",
+                    "--batch",
+                    "1",
+                    "--low-batch",
+                    "2",
+                    "--no-fallback",
+                    "--fallback-after",
+                    "5",
+                ],
+                catch_exceptions=False,
+            )
+            self.assertEqual(result.exit_code, 0, result.output)
+            self.assertEqual(arm.call_args.args[2:], ("pr/7", 0))
+            self.assertEqual(arm.call_args.kwargs, {"unified": True, "explicit": True})
+            result = runner.invoke(cli, ["watch", "--scope", "pr/7", "--no-unified"])
+            self.assertEqual(result.exit_code, 0, result.output)
+            self.assertEqual(
+                arm.call_args.kwargs, {"unified": False, "explicit": False}
+            )
+        self.assertIn("--unified", runner.invoke(cli, ["watch", "--help"]).output)
+        self.assertEqual(
+            runner.invoke(cli, ["watch", "--batch", "2", "status"]).exit_code, 2
+        )
+
     def test_watch_supports_explicit_and_legacy_scope_without_eating_actions(self):
         runner = CliRunner()
         with patch("aos.plugins.watch.commands.watch.run") as wait:
