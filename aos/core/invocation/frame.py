@@ -147,7 +147,11 @@ class Frame:
             raise Refused("invalid_child_route")
         if fields.get("publish") and not self.original_args.get("publish"):
             raise Refused("publication_consent_required")
-        if not self._writes and cmd.aos_write and not self.dry_run:
+        if (
+            not self._writes
+            and (cmd.aos_write or fields.get("publish"))
+            and not self.dry_run
+        ):
             raise Refused("read_only_step")
         with click.Context(cmd, parent=self._ctx, info_name=path) as ctx:
             if self.dry_run and hasattr(cmd, "entry"):

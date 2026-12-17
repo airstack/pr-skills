@@ -129,11 +129,6 @@ def run(workspace, generation, wait, publish, verbose):
         if child.code == "merged_pending_reconciliation":
             answer["data"] = {**identity, **answer["data"]}
             break
-        if child.code == "landing.manual_ci_required":
-            ctx.instruct(
-                "Ask a human to start CI on this head. Only the repository owner can change the target branch's merge-as-is policy. Do not push a bring-forward commit to trigger CI."
-            )
-            return answer
         if child.code in {
             "landing.local_gate_evidence_required",
             "landing.gate_approval_required",
@@ -142,7 +137,10 @@ def run(workspace, generation, wait, publish, verbose):
                 "Return the unused grant to the supervisor. Have the operator verify the queued head with aos --operator pr landing gates before a new claim."
             )
             return answer
-        if child.code not in ("landing.checks_pending", "landing.green_ci_required"):
+        if child.code not in (
+            "landing.checks_pending",
+            "landing.green_ci_required.pending",
+        ):
             return answer
         _, remaining = grant(workspace, generation)
         if remaining <= 0:

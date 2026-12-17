@@ -9,7 +9,7 @@ from aos.core.context import deliver
 from aos.core.registry import digest
 from aos.plugins.board.github import GitHub
 from aos.plugins.rounds.github import observe
-from aos.plugins.tags.signature import signed
+from aos.plugins.tags.signature import attributed
 
 
 @click.command()
@@ -49,7 +49,7 @@ def signoff(workspace, pr, repo, issues, head, plan, gates, after_comment, publi
             fields += f" after={after_comment}"
         tag = f"<!-- @aos action=signoff skill=pr-owner agent={actor} head={head} plan={plan}{fields} v=2 -->"
         text = f"Review complete at {head}.\n\n{tag}"
-        text = signed(authority, "pr-owner", text)
+        text = attributed(authority, "pr-owner", text, pr, "signoff")
         payload = {
             "pr": pr,
             "after_comment": after_comment,

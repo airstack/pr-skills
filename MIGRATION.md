@@ -1,7 +1,12 @@
 # Migration
 
 ## v0.9.0
+- manual: review release candidate migration steps below before updating.
 
+## v0.9.0-rc.8
+
+- manual: before updating RC7, pause the fleet and stop old receivers and the watcher. Preserve state. Preview and apply `aos --operator fleet upgrade` after installing. Reread current role skills before resuming (#319).
+- manual: check [watch, manual CI and public attribution settings](docs/configuration.md#local-switches). HTML metadata is public by default. Set AOS_TAG_MODEL_FIELDS="" to omit model data from tags (#319).
 - manual: review any existing `AOS_SIGNATURE` before publishing PR comments. Use `{RUNTIME}` for T3 or native attribution, or set `AOS_SIGNATURE=""` to hide the footer.
 
 - manual: in existing checkouts run `aos --operator setup check` and follow [Claude skill discovery](skills/pr-protocol/setup/install.md#restore-claude-skill-discovery) if needed. Commit the relative link so linked worktrees inherit it.

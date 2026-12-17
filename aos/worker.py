@@ -1,10 +1,12 @@
 """Assemble the watcher sources once per enrolled workspace."""
 
+import os
 import sys
 from pathlib import Path
 
 from .core.watcher.server import run
 from .plugins import decode
+from .plugins.inbox import watch_page
 
 
 def sources(root, generation):
@@ -43,7 +45,7 @@ def sources(root, generation):
             raise ValueError("repository mismatch")
         return recover(authority, GitHub(repo), pending)
 
-    if not settings(root).enabled:
+    if not settings(root).enabled and not os.getenv("AOS_TEMPORARY_WATCH"):
         raise ValueError("watcher disabled")
     with connect(root) as authority:
         claim = authority.provider_call("watch.start", {"generation": generation})
@@ -75,4 +77,5 @@ if __name__ == "__main__":
         decode,
         int(sys.argv[2]) if len(sys.argv) > 2 else None,
         sources,
+        watch_page,
     )

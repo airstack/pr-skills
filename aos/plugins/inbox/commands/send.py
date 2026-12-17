@@ -21,12 +21,19 @@ def body(params):
 send = command(
     "inbox.send",
     "Send MESSAGE to a seat, lane, PR, issue or fleet. Use a key for a persistent instruction.",
-    "--as d d1 inbox send note7 --target lane/platform --subject followup --body-file -",
+    "inbox send note7 --target lane/platform --subject followup --body-file -",
     click.argument("message"),
     required(
         "target", "Audience such as seat/o, lane/platform, pr/7, issue/42 or fleet."
     ),
     required("subject", "Short subject ID."),
+    click.option(
+        "--priority",
+        type=click.Choice(["urgent", "normal", "low"]),
+        default="normal",
+        show_default=True,
+        help="Delivery priority.",
+    ),
     click.option(
         "--body-file", type=click.File("rb"), help="UTF-8 message file or - for stdin."
     ),

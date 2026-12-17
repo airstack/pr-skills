@@ -68,8 +68,10 @@ def check_queue(ctx, pr, row):
     if fix and ctx.production and fix not in observed.get("issues", ()):
         raise Refused("landing.unlinked_repair")
     signals = observed.get("signals") or {}
+    if signals.get("ci") in ("FAILURE", "ERROR"):
+        raise Refused("landing.checks_failed")
     if (
-        signals.get("ci") in ("FAILURE", "ERROR", "PENDING", "EXPECTED")
+        signals.get("ci") in ("PENDING", "EXPECTED")
         or signals.get("mergeable") == "CONFLICTING"
         or signals.get("decision") == "CHANGES_REQUESTED"
     ):

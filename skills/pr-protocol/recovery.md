@@ -11,7 +11,7 @@ Run `.aos-pr-skills/aos` for `aos`. Start with the [shared procedure](protocol.m
    agree on direct wake messages and a bounded independent check with the supervisor.
    Use `aos watch mode manual` for this execution. Avoid loops that immediately rearm a manual wait.
 3. For a private instruction, send `aos inbox send <id> --target seat/<seat> --subject <topic> --body-file <file> --notify-ack`.
-   Keep the message ID. Wake the verified receiver directly. A direct nudge grants no authority.
+   Keep the message ID. Only after confirmed delivery failure send one direct wake to the verified receiver. A direct nudge grants no authority.
    If the receiver is missing, tell its supervisor. Never replace a seat solely because of silence.
 4. For an overdue alert, verify the original recipient handled the work.
    Acknowledging the reminder does not clear the recipient's obligation.

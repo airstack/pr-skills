@@ -117,7 +117,11 @@ class Session:
     def step(self, frame, phase, entry, result=None):
         command = frame._ctx.command
         component = entry or command
-        write = entry.write if entry else command.aos_write
+        write = (
+            entry.write
+            if entry
+            else (command.aos_write or bool(frame._ctx.params.get("publish")))
+        )
         supports = entry.dry_run if entry else getattr(command, "aos_dry_run", False)
         frame._phase_start(phase, entry, write)
         self.check_budget()

@@ -1,12 +1,17 @@
 """Private messages. A wake acknowledgment never consumes an instruction."""
 
+from time import time_ns
 from typing import Annotated, Literal
 
 import msgspec
 
-from aos.core.api import Name, Operation, Refused, Wire
-from aos.core.identity import active_seats, ancestors, retired, selectors
+from aos.core.api import Context, Name, Operation, Refused, Wire
+from aos.core.delivery import paused
+from aos.core.identity import active_seats, actor_for, ancestors, retired, selectors
 from aos.core.registry import digest
+from aos.core.state import State
+
+from .paging import ListMail, Page, Priority, mailbox
 
 Selector = Annotated[
     str,
@@ -38,6 +43,7 @@ class Send(Wire):
     key: Name | None = None
     replace: Name | None = None
     notify_ack: bool = False
+    priority: Priority = "normal"
 
 
 class MessageRef(Wire):
@@ -52,24 +58,14 @@ class Acknowledged(Wire):
     messages: list[Name]
 
 
-class ListMail(Wire):
-    after: Name | None = None
-    limit: Annotated[int, msgspec.Meta(ge=1, le=50)] = 20
-    include_acked: bool = False
-
-
 class Header(Wire):
     message: Name
     subject: Name
     state: Literal["pending", "read", "acked", "cleared", "cancelled", "superseded"]
 
 
-class Page(Wire):
-    items: list[Header]
-    after: Name | None
-
-
 class Content(Header):
+    ack_command: str | None
     body: Body | None
     sender: Name
     target: Selector
@@ -125,7 +121,14 @@ def receipt_path(seat, message):
 
 def deliver(ctx, row, seat):
     key = receipt_path(seat, row["message"])
-    ctx.put(key, {"state": "pending", "execution": seat_execution(ctx, seat)})
+    ctx.put(
+        key,
+        {
+            "state": "pending",
+            "execution": seat_execution(ctx, seat),
+            "priority": row.get("priority", "normal"),
+        },
+    )
     ctx.notify("seat/" + seat, "inbox.unread", key)
 
 
@@ -238,8 +241,13 @@ def send(ctx, p):
         ctx.put(path, {"message": p.message})
     elif p.replace:
         raise Refused("inbox.key_required")
+    # The writer checks the counter revision alongside the receipts and wakes.
+    sequence = (ctx.get("inbox-clock/sequence") or 0) + 1
+    ctx.put("inbox-clock/sequence", sequence)
     row = {
         **msgspec.to_builtins(p),
+        "sequence": sequence,
+        "at_ms": ctx.now_ms,
         "intent": intent,
         "target": target,
         "sender": ctx.actor.seat,
@@ -267,6 +275,9 @@ def read(ctx, p):
     return {
         "message": p.message,
         "state": entry["state"],
+        "ack_command": f"aos inbox ack {p.message}"
+        if entry["state"] == "read"
+        else None,
         **{k: row[k] for k in ("body", "subject", "sender", "target", "key")},
     }
 
@@ -295,24 +306,21 @@ def ack(ctx, p):
     return {"messages": p.messages}
 
 
-def mailbox(ctx, p):
-    items = []
-    for key, entry in ctx.scan("inbox-to/" + ctx.actor.seat + "/").items():
-        name = key.rsplit("/", 1)[1]
-        if (p.after and name <= p.after) or (
-            not p.include_acked and entry["state"] == "acked"
-        ):
-            continue
-        row = ctx.get("inbox/" + name)
-        items.append(
-            {"message": name, "subject": row["subject"], "state": entry["state"]}
-        )
-        if len(items) > p.limit:
-            break
-    return {
-        "items": items[: p.limit],
-        "after": items[p.limit - 1]["message"] if len(items) > p.limit else None,
-    }
+def watch_page(db, caller):
+    """Preview mail inside the watcher's authenticated receiver snapshot."""
+    state = State.reader(db)
+    ctx = Context(None, time_ns() // 1_000_000, state.read, state.scan)
+    ctx.fleet, ctx.epoch = state.fleet, state.epoch
+    ctx.actor = actor_for(ctx, caller)
+    if ctx.actor.role not in roles:
+        raise Refused("role_denied")
+    seat = ctx.get("seat/" + caller.seat)
+    scopes = ["fleet", "seat/" + caller.seat]
+    if seat.get("lane"):
+        scopes.append("lane/" + seat["lane"])
+    if any(paused(ctx, scope) for scope in scopes):
+        return {}
+    return mailbox(ctx, ListMail(pending_only=True))
 
 
 def status(ctx, p):

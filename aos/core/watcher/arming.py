@@ -17,7 +17,7 @@ class Arm:
     immediate: dict | None = None
 
 
-def arm(store, receiver, scope, timeout):
+def arm(store, receiver, scope, timeout, *, unified=None, explicit=False):
     if not scope and not receiver:
         raise Refused("bound_seat_required")
     if not isfinite(timeout) or not 0 <= timeout <= 86400:
@@ -26,7 +26,11 @@ def arm(store, receiver, scope, timeout):
     caller = msgspec.to_builtins(receiver)
     if store.production:
         cfg = settings(store.directory)
-        if not cfg.enabled or store.manual(receiver):
+        if (
+            unified is False
+            or (unified is None and (not cfg.enabled or store.manual(receiver)))
+            or store.manual()
+        ):
             return Arm(
                 scope,
                 0,
@@ -37,7 +41,8 @@ def arm(store, receiver, scope, timeout):
                     "next": "Check the board, inbox and PRs directly. Unified watch is disabled.",
                 },
             )
-        timeout = min(timeout, cfg.timeout)
+        if not explicit:
+            timeout = min(timeout, cfg.timeout)
     if receiver:
         store._check(receiver, "seat/" + receiver.seat if scope == "@self" else scope)
     return Arm(scope, timeout, caller)

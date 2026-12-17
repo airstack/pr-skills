@@ -8,6 +8,7 @@ from aos.plugins.rounds.rules import verify_current
 from aos.plugins.scheduler.signals import notify
 
 from . import feedback
+from .signature import remember
 
 
 class Signoff(Wire):
@@ -60,6 +61,7 @@ def prepare(ctx, p):
         != {"plan": p.plan, "comment": p.after_comment}
     ):
         raise Refused("tag.wrong_prior_signoff")
+    remember(ctx, p.pr, "signoff")
     effect = effects.prepare(
         ctx,
         effects.Prepare(

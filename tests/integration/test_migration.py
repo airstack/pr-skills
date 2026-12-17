@@ -111,7 +111,10 @@ class Migration(unittest.TestCase):
         )
         with connect(self.dest, Caller("o", "e-o")) as owner:
             self.assertEqual(
-                owner.call("inbox.list", {}).data["items"],
+                [
+                    {key: item[key] for key in ("message", "subject", "state")}
+                    for item in owner.call("inbox.list", {}).data["items"]
+                ],
                 [{"message": "m-1", "subject": "imported-keyed", "state": "read"}],
             )
             self.assertEqual(

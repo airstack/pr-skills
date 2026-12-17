@@ -33,13 +33,12 @@ AOS_REPORT_PUBLIC_NAME=""
 AOS_REVIEW_FINDINGS_ONLY=""
 AOS_MERGE_ASIS_CI="yes"
 AOS_MERGE_CI_START="auto"
-AOS_UNIFIED_WATCH="no"
-AOS_WATCH_TIMEOUT="1800"
+AOS_MERGE_CI_WORKFLOW=""
+AOS_MERGE_CI_JOBS=""
 """,
     "policy/pr-review.md": """# Review policy
 
-Use the built-in review minimums. Ask the assignment root to classify the
-current head. Record any additional required reads on the Review depth line.
+Use the built-in review minimums. Classify the current head as owner unless a root decision is required. Record any additional required reads on the Review depth line.
 Read the entire diff during a cold review. Resolve all blocking findings
 and verify the current plan before signing off.
 """,

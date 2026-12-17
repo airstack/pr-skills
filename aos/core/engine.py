@@ -153,6 +153,10 @@ class Authority:
             production=getattr(self.store, "production", False),
             repository_id=getattr(self.store, "node", None),
         )
+        ctx.epoch = state.epoch
+        ctx.fleet = state.fleet
+        if ctx.production:
+            ctx.watch_root = self.store.directory
         ctx.read_pending = state.pending
         ctx.read_keys = state.keys
         ctx.read_deliveries = state.deliveries

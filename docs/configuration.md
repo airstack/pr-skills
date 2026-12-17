@@ -101,16 +101,49 @@ committed policy from trusted branches.
 
 In ignored `.aos-pr-skills/config/pr-skills.local.env`, set
 `AOS_MACHINE_ALIAS` before enrollment if using [telemetry](telemetry.md).
-Set `AOS_HISTORY="yes"` for [local diagnostics](history.md). To try
-[unified watch](supervision.md), add the following two lines.
+Set `AOS_HISTORY="yes"` for [local diagnostics](history.md). For [unified watch](supervision.md), merge the following into
+`.aos-pr-skills/config/config.json`. Override individual fields in ignored
+`config.local.json`. Values are seconds.
 
-```sh
-AOS_UNIFIED_WATCH="yes"
-AOS_WATCH_TIMEOUT="1800"
+```json
+{"watch":{"unified":true,"timeout":1800,"batch":{"normal":10,"low":300},
+          "fallback":true,"fallbackAfter":120}}
 ```
 
-Restart the watcher after changing its settings. A timeout returns control
-for a manual check. Local switches cannot grant authority to merge a PR.
+Use `aos watch --unified --timeout 30 --batch 0 --low-batch 0` for a short
+diagnostic. Flags override execution preferences for one wait. Fleet holds
+still apply. Use `--no-unified` for manual inspection. Legacy AOS_UNIFIED_WATCH
+and AOS_WATCH_TIMEOUT apply when JSON omits those settings.
+`--fallback-after 30` returns an alert after 30 seconds of persistent source
+failure. `--no-fallback` disables that alert only. The supervisor grace period
+starts when delivery becomes eligible. Service restarts retain pending work.
+Use `aos inbox list --order chronological` to reconstruct message order.
+Follow printed next commands. Urgent arrivals appear above the saved page.
+
+## Public PR comments
+
+Shared or local pr-skills env files accept the following defaults.
+
+```sh
+AOS_SIGNATURE="– From {SKILL} | {MODEL} on {EFFORT} | {AGENT_SHORT}"
+AOS_TAG_MODEL_FIELDS="runtime,harness,model,effort"
+AOS_TAG_CONTRIBUTORS="yes"
+```
+
+Add `{RUNTIME}` to the footer for t3 or native. Empty AOS_SIGNATURE hides
+the footer only. HTML comments remain public. Empty AOS_TAG_MODEL_FIELDS
+omits both model fields. Selecting just model emits `model=::name:`.
+Set AOS_TAG_CONTRIBUTORS to no to omit the roster alone.
+
+## Manual CI
+
+Only maintainers on the default branch can opt into workflow dispatch proof.
+In `.aos-pr-skills/config/pr-skills.env` set AOS_MERGE_CI_START to "manual",
+AOS_MERGE_CI_WORKFLOW to the exact path such as ".github/workflows/checks.yml"
+and AOS_MERGE_CI_JOBS to comma-separated job names such as "tests".
+Keep AOS_MERGE_ASIS_CI="yes". Verify the latest successful run on the same
+repository, branch, unchanged workflow and reviewed commit. Missing or
+conflicting evidence stops landing. Branch protections still apply.
 
 ## Report upstream issues
 

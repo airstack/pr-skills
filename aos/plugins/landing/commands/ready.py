@@ -2,7 +2,10 @@ import click
 
 from aos.core.context import deliver
 from aos.plugins.board.github import GitHub
-from aos.plugins.rounds.github import landing_policy
+from aos.plugins.rounds.github import landing_policy, observation
+
+from ..preflight import readiness
+from ._ci import diagnostic
 
 
 @click.command()
@@ -12,6 +15,7 @@ from aos.plugins.rounds.github import landing_policy
     help="Check all your queued plans against the current target policy in OWNER/REPO.",
 )
 @click.pass_obj
+@diagnostic
 def ready(workspace, limit, repo):
     """Inspect the first eligible run or grant. Only --repo reads GitHub.
 
@@ -21,6 +25,13 @@ def ready(workspace, limit, repo):
     params = {"limit": limit}
     if repo:
         workspace.verify_repository(repo)
-        params.update(landing_policy(GitHub(repo)))
+        forge = GitHub(repo)
+        params.update(landing_policy(forge))
     with workspace.authority(readonly=True) as authority:
-        deliver(authority.provider_call("landing.ready", params))
+        result = authority.provider_call("landing.ready", params)
+    if repo and result.data.get("phase") in ("ready", "offered"):
+        for item in result.data["batch"]:
+            pr, head = item["pr"], item["head"]
+            view = observation(forge, pr, [item["issue"]], head)
+            _, _, item["ci"] = readiness(forge, pr, head, view)
+    deliver(result)

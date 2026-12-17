@@ -21,7 +21,7 @@ operations = (
         "review.classify",
         c.Classify,
         rules.classify,
-        rules.ROOTS,
+        ("owner", *rules.ROOTS),
         "review.classification.recorded",
         c.Classified,
         replay="resource",

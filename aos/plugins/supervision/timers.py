@@ -2,6 +2,8 @@
 
 from aos.core.delivery import held_subject, paused
 from aos.core.identity import ancestors, retired
+from aos.core.watcher.config import settings
+from aos.core.watcher.timing import eligible_ms
 
 GRACE_MS = 120_000
 CAP_MS = 86_400_000
@@ -57,17 +59,12 @@ def alerts(ctx, scope, clock, now):
         due = clock["start"] + (i + 1) * GRACE_MS
         if due > now:
             break
-        if i == len(clock["levels"]):
-            clock["levels"].append({"due": due, "delay": GRACE_MS})
-        level = clock["levels"][i]
-        if level["due"] > now:
+        if i < len(clock["levels"]):
             continue
+        clock["levels"].append({"due": due})
         key = f"{ALERT}{scope}/{chain[i]}"
-        if key in ctx.changes or not ctx.pending(key):
-            ctx.put(key, {"scope": scope, "since_ms": clock["start"]})
-            ctx.notify("seat/" + chain[i], "supervision.overdue", key)
-        level["delay"] = min(CAP_MS, 2 * level["delay"])
-        level["due"] = now + level["delay"]
+        ctx.put(key, {"scope": scope, "since_ms": clock["start"]})
+        ctx.notify("seat/" + chain[i], "supervision.overdue", key)
 
 
 def clear(ctx, scope, clock):
@@ -78,6 +75,13 @@ def clear(ctx, scope, clock):
 def evaluate(ctx, *, write):
     """The switch reads the same obligations even if no worker has run."""
     grouped = {}
+    cfg = None
+    if getattr(ctx, "watch_root", None):
+        try:
+            cfg = settings(ctx.watch_root)
+        except (ValueError, OSError):
+            pass  # A broken configuration must not suppress the independent switch.
+
     for row in ctx.deliveries():
         scope = row["scope"]
         if row["subject"].startswith("supervision/") or not scope.startswith(
@@ -86,6 +90,14 @@ def evaluate(ctx, *, write):
             continue
         if scope.startswith("seat/") and retired(ctx, scope[5:]):
             continue
+        if cfg and row["reason"] == "inbox.unread" and 0 < row["at_ms"] <= ctx.now_ms:
+            receipt = ctx.get(row["subject"])
+            row = {
+                **row,
+                "due": eligible_ms(
+                    row["reason"], row["at_ms"], receipt, cfg.normal, cfg.low
+                ),
+            }
         grouped.setdefault(scope, []).append(row)
     clocks = {k[len(CLOCK) :]: v for k, v in ctx.scan(CLOCK).items()}
     if write:
@@ -106,7 +118,7 @@ def evaluate(ctx, *, write):
         )
         pending += len(ready)
         held += len(rows) - len(ready)
-        row = min(ready or rows, key=lambda r: (r["at_ms"], r["id"]))
+        row = min(ready or rows, key=lambda r: (r.get("due", r["at_ms"]), r["id"]))
         old = clocks.get(scope)
         if old and (
             old["token"] != row["id"]
@@ -125,6 +137,7 @@ def evaluate(ctx, *, write):
         else:
             stamp = row["at_ms"]
             start = now if reset or not 0 < stamp <= now else stamp
+            start = max(start, row.get("due", 0))
             clock = {
                 "start": start,
                 "token": row["id"],
