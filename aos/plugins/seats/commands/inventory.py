@@ -2,6 +2,8 @@ import click
 
 from aos.core.context import deliver
 
+from ..inventory import public_inventory
+
 
 @click.command()
 @click.option("--lane", help="Limit results to this lane within your subtree.")
@@ -15,4 +17,7 @@ def inventory(workspace, **params):
       aos seat inventory --lane deploy
     """
     with workspace.authority(readonly=True) as authority:
-        deliver(authority.call("seat.inventory", params))
+        result = authority.call("seat.inventory", params)
+        if workspace.observer and not result.exit_code:
+            result.data.update(public_inventory(result.data))
+        deliver(result)

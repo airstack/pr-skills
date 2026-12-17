@@ -8,7 +8,9 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - Final release pending the isolated T3 fleet exercise.
 
-## v0.9.0-rc.4 — unreleased
+## v0.9.0-rc.4 — 2026-12-17
+
+- Inspect fleet status without claiming a seat or using operator mode. Add `--live` to compare the saved snapshot with current GitHub counts.
 
 - Preview and confirm an operator-only [fleet reset](docs/managed.md#reset-a-local-fleet). Archive the old state and history before starting fresh on the same machine (#312).
 

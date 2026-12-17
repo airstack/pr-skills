@@ -1,7 +1,7 @@
 # Fleet commands
 
 Run `aos GROUP COMMAND --help` to see the arguments, flags and an
-example. Global options work anywhere before the forwarding separator `--`. Use `--option=VALUE` for literal values resembling flags. The installed launcher supplies the checkout and reads the assigned AOS_SEAT and AOS_EXECUTION. Use `--operator` from an unbound shell. The development entry point accepts `--repo-root .` and `--as SEAT EXECUTION`.
+example. Global options work anywhere before the forwarding separator `--`. Use `--option=VALUE` for literal values resembling flags. The installed launcher supplies the checkout and reads the assigned AOS_SEAT and AOS_EXECUTION. Unbound readers can run `aos fleet status`, `aos seat inventory` and `aos service watcher status` without operator mode. These calls skip repository hooks and history. Add `--live` to fleet status for GitHub counts without refreshing fleet state. The roster shows up to 32 registrations. Continue with `aos seat inventory --after SEAT`. Reserve `--operator` for explicit operator tasks. The development entry point accepts `--repo-root .` and `--as SEAT EXECUTION`.
 Use `--workspace NAME` for an isolated offline example. Commands print readable text by default, including when piped. Use
 `aos --json setup check` for the result envelope and inspect its exit code,
 `code` and `data`. Existing scripts that parse the original payload can use

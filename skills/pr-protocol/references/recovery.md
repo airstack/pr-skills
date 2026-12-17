@@ -42,4 +42,5 @@ For a live merger lease follow [landing supervision](../landing.md) first.
 4. The successor checks inventory, assignments, controls, mail and pending work.
    Run `aos seat handoff attest` with the current snapshot. On changes, inspect and attest again.
    The supervisor runs `aos seat handoff complete` naming the successor.
+   After completion, the successor runs the full startup command from its role skill, including `--bind-seat`.
    Close or escalate decisions only after completion. Restore lost children with `aos seat continue`, parents first.

@@ -47,6 +47,7 @@ class Workspace:
     repository: str | None = None
     node: str | None = None
     lookup: Callable | None = None
+    observer: bool = False
 
     def verify_repository(self, repo):
         if self.managed and (
@@ -60,6 +61,8 @@ class Workspace:
 
     @contextmanager
     def authority(self, *, readonly=False):
+        if self.observer and not readonly:
+            raise Refused("fleet.read_only")
         if not readonly:
             self.root.parent.mkdir(exist_ok=True, mode=0o700)
         config = self.root / "plugins.json"
@@ -73,6 +76,8 @@ class Workspace:
 
     @contextmanager
     def session(self):
+        if self.observer:
+            raise Refused("fleet.read_only")
         try:
             self.root.parent.mkdir(mode=0o700, exist_ok=True)
             with closing(Store(self.root, self.decode, self.history)) as store:
