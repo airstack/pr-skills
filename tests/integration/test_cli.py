@@ -12,6 +12,14 @@ from tests.fixtures import SAMPLE
 
 
 class CLI(unittest.TestCase):
+    def test_watch_names_fleet_totals(self):
+        from aos.core.output import render
+
+        for route in ("watch", "watch.status", "watch.ack"):
+            result = render(route, {"pending": {"seat": 4}, "delivery": None})
+            self.assertIn("fleet_pending:", result)
+            self.assertIn("delivery: none", result)
+
     def test_setup_formats_and_exit_codes(self):
         run = CliRunner(env={"AOS_RAW_JSON": None})
         args = ["--workspace", "absentforoutput", "setup", "check"]

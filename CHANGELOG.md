@@ -8,6 +8,10 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - Final release pending the isolated T3 fleet exercise.
 
+## v0.9.0-rc.11 — 2026-12-17
+
+- Check both creation and closure against delayed GitHub board listings. Label fleet-wide watch totals and clarify operator recovery and grant generation (#319).
+
 ## v0.9.0-rc.10 — 2026-12-17
 
 - Batch up to 16 non-mail hints with one exact acknowledgment command. Recheck the GitHub label index after board creation without repeating the write (#319).

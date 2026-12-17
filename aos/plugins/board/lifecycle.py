@@ -1,6 +1,6 @@
 """Serialize issue creation and rotation. Retry by observing the exact public marker."""
 
-from time import sleep
+from time import monotonic, sleep
 
 from aos.core.api import Name, Operation, Refused, Wire
 from aos.core.registry import digest
@@ -207,7 +207,7 @@ def _rotate(authority, forge, previous, intent, title):
         "fingerprint": digest([login, title, text, forge.repo, prior]),
     }
 
-    def inspect():
+    def inspect(*, closing=False):
         issues = forge.api(endpoint + "?labels=active-board&state=open&per_page=3")
         if not isinstance(issues, list) or len(issues) > 2:
             raise Refused("board.ambiguous_active_issues")
@@ -216,7 +216,10 @@ def _rotate(authority, forge, previous, intent, title):
             n = verify(row, state)
             if (
                 n in active
-                or row.get("state") != "open"
+                or (
+                    row.get("state") != "open"
+                    and not (closing and n == previous and row.get("state") == "closed")
+                )
                 or row.get("url", "").lower()
                 != f"https://api.github.com/{endpoint}/{n}"
             ):
@@ -230,6 +233,29 @@ def _rotate(authority, forge, previous, intent, title):
             active[n] = row
         return active
 
+    def visible(new=None):
+        # A label search may omit a new issue or include a just-closed
+        # predecessor. Wait for positive evidence. Never repeat a write.
+        deadline = monotonic() + 30
+        for delay in (0, 0.5, 1, 2, 3, 5, 7, 10):
+            if delay:
+                if monotonic() + delay > deadline:
+                    break
+                sleep(delay)
+            active = inspect(closing=new is not None)
+            matches = set(active) - {previous}
+            if len(matches) > 1 or (new and matches and matches != {new}):
+                raise Refused("board.ambiguous_active_issues")
+            if not matches:
+                continue
+            if new is None:
+                return active
+            if set(active) == {new}:
+                if version(active[new]) != payload["version"]:
+                    raise Refused("board.stale_board")
+                return active
+        raise Refused("board.reconcile_closure" if new else "board.reconcile_creation")
+
     active = inspect()
     if previous and previous not in active and not active:
         raise Refused("board.predecessor_required")
@@ -239,17 +265,8 @@ def _rotate(authority, forge, previous, intent, title):
     if started.code == "committed" and not set(active) - {previous}:
         # Only the process that acquired the transition may create an issue.
         forge.api(endpoint, {"title": title, "body": text, "labels": ["active-board"]})
-    # The label index may lag a successful write. Only repeat reads.
-    active = inspect()
-    for delay in (0.25, 0.75, 1.5, 2.5):
-        if set(active) - {previous}:
-            break
-        sleep(delay)
-        active = inspect()
-    matches = set(active) - {previous}
-    if len(matches) != 1:
-        raise Refused("board.reconcile_creation")
-    new = matches.pop()
+    active = visible()
+    new = (set(active) - {previous}).pop()
     payload["board"] = new
     payload["version"] = version(active[new])
     if previous:
@@ -268,6 +285,5 @@ def _rotate(authority, forge, previous, intent, title):
             or old.get("state") != "closed"
         ):
             raise Refused("board.reconcile_closure")
-    if set(inspect()) != {new}:
-        raise Refused("board.ambiguous_active_issues")
+    visible(new)
     return authority.provider_call("board.activate", payload)

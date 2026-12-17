@@ -181,4 +181,12 @@ def render(route, value):
             if value.get(field) and not (field == "retry" and value.get("ok")):
                 result.extend(lines({field: value[field]}))
         return "\n".join(result)
+    if (
+        route in ("watch", "watch.status", "watch.ack")
+        and isinstance(value, dict)
+        and "pending" in value
+    ):
+        value = {
+            ("fleet_pending" if k == "pending" else k): v for k, v in value.items()
+        }
     return "\n".join(lines(value))

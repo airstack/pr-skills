@@ -13,7 +13,7 @@ The root supervises the merger. Only the bound merger publishes the merge.
    Bind its verified receiver. Keep the supervisor alive through reconciliation.
 5. Run `aos pr landing guard <pr> --merger <child>`. If clearance is unavailable, stop before claiming.
    Run `aos pr landing claim` with the repository, head, plan, every issue, merger and its execution.
-   Pass the offered `--ticket` and the last `--after-generation` (initially zero).
+   Pass the offered `--ticket` and the fleet-wide `--after-generation` from `landing ready`, even for a new PR.
    Send the new generation immediately. Clearance and the grant each last sixty seconds.
 6. Check `aos pr landing status <pr>` after the result. Refresh clearance when needed.
    To advance a batch claimed with `--limit`, verify the prior receipt and the next PR's eligibility.

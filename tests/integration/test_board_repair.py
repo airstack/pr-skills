@@ -62,7 +62,10 @@ class Recovery(unittest.TestCase):
     def test_absent_create_and_plan_retire_intents(self):
         self.interrupt("POST", self.create)
         marker = self.pending()["marker"]
-        with self.assertRaisesRegex(Refused, "reconcile_creation"):
+        with (
+            patch("aos.plugins.board.lifecycle.sleep"),
+            self.assertRaisesRegex(Refused, "reconcile_creation"),
+        ):
             self.create()
         self.assertEqual(self.create("second").code, "board.reconcile_first")
         self.assertEqual(self.settle().data["phase"], "absent")

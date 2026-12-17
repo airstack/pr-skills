@@ -7,6 +7,7 @@ Run `.aos-pr-skills/aos` for `aos`. Follow the [shared write procedure](protocol
 1. The director checks `aos board show --plan` against the current goal and repository.
    If multiple boards exist or identity cannot be verified, resolve that before publishing.
    Confirm absence independently before opening a new board.
+   If the plan is missing, run `aos board plan <board> --expect <version> --intent <id> --file <plan.md> --publish`.
 2. Publish one public directive with
    `aos board directive --repo <repo> --lane <lane> --intent <id> --body-file <file> --publish`.
    Include scope, dependencies, priority, capacity and the stopping condition.
@@ -23,7 +24,8 @@ Run `.aos-pr-skills/aos` for `aos`. Follow the [shared write procedure](protocol
 ## Recover publication
 
 Keep the original command, intent and content. An interrupted directive or report can be retried unchanged.
-If the result is still unclear, ask the unbound operator to run `aos --operator board pending`.
+On `board.reconcile_creation` or an uncertain close, stop and keep the original intent.
+A bound director must not switch to operator mode to resolve its own write. Ask the unbound operator to run `aos --operator board pending`.
 Match the sender, marker, board and pending step. Verify the sender and its in-flight requests stopped.
 
 - For an applied board creation, edit, terminal report or close, use
