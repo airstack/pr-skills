@@ -80,21 +80,47 @@ class Lifecycle(unittest.TestCase):
         from unittest.mock import patch
 
         api = self.forge.api
-        stale = [True, True]
+        stale = [True] * 6
+        closing = ["open", "closed"]
 
         def delayed(path, *args, **kwargs):
             rows = api(path, *args, **kwargs)
             if "?labels=" in path and len(rows) == 2 and stale:
                 stale.pop()
                 return rows[:1]
+            if (
+                "?labels=" in path
+                and self.forge.rows[1]["state"] == "closed"
+                and closing
+            ):
+                return [*rows, {**self.forge.rows[1], "state": closing.pop()}]
             return rows
 
         self.forge.api = delayed
         with patch("aos.plugins.board.lifecycle.sleep") as pause:
             result = rotate(self.director, self.forge, 1, "rotate", "New")
         self.assertEqual(result.exit_code, 0)
-        self.assertEqual(pause.call_count, 2)
+        self.assertEqual(pause.call_count, 8)
         self.assertEqual(self.forge.writes.count(("POST", 2)), 1)
+
+    def test_missing_successor_stops_after_bounded_reads(self):
+        from unittest.mock import patch
+
+        api = self.forge.api
+
+        def hidden(path, *args, **kwargs):
+            rows = api(path, *args, **kwargs)
+            return rows[:1] if "?labels=" in path else rows
+
+        self.forge.api = hidden
+        with (
+            patch("aos.plugins.board.lifecycle.sleep") as pause,
+            self.assertRaisesRegex(Refused, "board.reconcile_creation"),
+        ):
+            rotate(self.director, self.forge, 1, "rotate", "New")
+        self.assertEqual(pause.call_count, 7)
+        self.assertEqual(self.forge.writes.count(("POST", 2)), 1)
+        self.assertEqual(self.forge.issue(1)["state"], "open")
 
     def test_plan_retry_heartbeat_rotation_and_old_order(self):
         self.assertEqual(
