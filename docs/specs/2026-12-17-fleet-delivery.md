@@ -1,6 +1,6 @@
 # Actionable fleet delivery and visible review evidence
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #319
 
@@ -157,7 +157,8 @@ rollout until evidence and remaining gaps have been reviewed.
    here. Supervision independently starts its 120s grace at eligibility.
 3. Truncate a batch, add urgent mail and follow the printed next command.
    The urgent item appears immediately and every original unread item remains
-   reachable. Another execution cannot reuse the cursor. One write produces one wake and no duplicate turn after receipt. Ten messages
+   reachable. Another execution cannot reuse the cursor.
+   One write produces one wake and no duplicate turn after receipt. Ten messages
    in one batch produce no direct T3 reminders.
 4. A verified delta starts at the prior reviewed head, an ancestor of the
    new head with unchanged owner and scope. Each returning regular reader
