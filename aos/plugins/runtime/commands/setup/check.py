@@ -1,0 +1,40 @@
+import click
+
+from aos.core.context import emit
+
+from ...inspection import readiness
+
+
+@click.command()
+@click.option(
+    "--role",
+    "roles",
+    multiple=True,
+    help="Check this role. Repeat for several. Defaults to every role.",
+)
+@click.option(
+    "--harness",
+    type=click.Choice(["claude", "codex"]),
+    help="Check a native inventory instead of T3 instances.",
+)
+@click.pass_context
+def check(ctx, roles, harness):
+    """Check file-based readiness. Exit 1 for installation or route gaps.
+
+    An old or undated inventory is advisory. This command never contacts a provider.
+
+    Example
+      aos setup check --role implementer --harness codex
+    """
+    report = readiness(ctx.obj, ctx.find_root().params.get("repo_root"), roles, harness)
+    repo = ctx.find_root().params.get("repo_root")
+    if repo and (repo / ".aos-pr-skills/config/pr-skills.json").exists():
+        from aos.core.extensions import check as candidate
+        from aos.core.invocation.mount import bundled
+
+        report["extensions"] = candidate(
+            repo, bundled(ctx.find_root().command.commands)
+        )
+    emit(report)
+    if not report["ready"]:
+        raise click.exceptions.Exit(1)

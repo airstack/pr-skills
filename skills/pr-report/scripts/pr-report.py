@@ -66,11 +66,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SKILLS = HERE.parents[1]
-sys.path.insert(0, str(SKILLS / "pr-protocol" / "scripts"))
+
 sys.path.insert(0, str(SKILLS / "pr-session-analyze" / "scripts"))
 import aos_env  # noqa: E402
 import aos_transcripts as tx  # noqa: E402
-import aos_picks  # noqa: E402
+
 from cost_whatif import PRICES, model_key  # noqa: E402
 
 TEMPLATE = HERE.parent / "assets" / "report.html"
@@ -494,29 +494,6 @@ def sub_role(res: dict, parent: str | None) -> str:
     return tx.pick_role(skills, agent_type=agent_type, description=description, parent=parent)
 
 
-def deviation_counts(root: Path, since: datetime, until: datetime, results: list[dict]) -> list[list[float]]:
-    """Per role bucket, [deviated seats, their millions of tokens] (#125): each `pick --use` record in the window, and
-    the tokens of the top-level session it started (its role, first turn within aos_picks.MATCH_S after the pick)."""
-    out = [[0, 0.0] for _ in ROLES]
-    log = [r for r in aos_picks.read_log(root) if r.get("kind") == "deviation"
-           and (t := aos_picks.at_of(r)) and since <= t < until]  # fmt: skip
-    used: set[int] = set()
-    for rec in log:
-        skill = aos_picks.REPORT_SKILL.get(str(rec.get("role")), "")
-        g = role_group(skill) if skill else len(ROLES) - 1
-        out[g][0] += 1
-        at = aos_picks.at_of(rec).timestamp()
-        for i, res in enumerate(results):
-            if i in used or res["subagent"] or res["role"] != skill or not res["msgs"]:
-                continue
-            first = min(m[0] for m in res["msgs"])
-            if at <= first <= at + aos_picks.MATCH_S:
-                used.add(i)
-                out[g][1] += sum(m[1] for m in res["msgs"]) / 1e6
-                break
-    return [[n, round(t, 4)] for n, t in out]
-
-
 def role_group(role: str) -> int:
     for i, (_, names) in enumerate(ROLES):
         if role in names:
@@ -720,7 +697,7 @@ def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int
                 elif res["role"] in OVERHEAD:
                     overhead += n
         link_t = clock.monotonic() - t2
-        deviations = deviation_counts(root, since, until, results)
+        deviations = None  # 0.9 has no legacy model deviation log.
 
         cur = [p for p in prs_all if keep(p, since, until, pr_tok)]
         t3 = clock.monotonic()

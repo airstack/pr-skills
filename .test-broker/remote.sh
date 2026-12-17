@@ -4,15 +4,14 @@
 # ("The remote script contract" in test-broker's DEVELOPMENT.md; docs/getting-started.md, "A remote.sh that works"):
 #
 #   remote.sh <sha> <mode> [args...]
-#   mode: pytest <path>...   the CI pytest command (.github/workflows/ci.yml) on these test dirs or files, with
-#                            -n CIB_CPUS workers (else -n auto)
+#   mode: unittest       run the release suites
 #         setup              the checkout only
 #   env:  CIB_REPO CIB_SHA CIB_SLOT CIB_BUNDLE CIB_BASE CIB_DIRTY CIB_CPUS CIB_MEM_MB (test-broker sets them)
 #
-# The box brings git and uv (with Python 3.13, or uv may fetch it). uv's cache stays in the login's home, warm
+# The box brings git and uv (with Python 3.14, or uv may fetch it). uv's cache stays in the login's home, warm
 # across runs; only TMPDIR goes to RAM.
 #
-# Exit codes: pytest's own (0: passed). These mean "the box failed, not the code", and .test-broker.json lists them
+# Exit codes: unittest's own (0: passed). These mean "the box failed, not the code", and .test-broker.json lists them
 # in remote.infraExitCodes, so test-broker runs the shard on another box:
 #   89 no uv or no git    90 no clone or worktree    91 the bundle does not fetch
 #   92 the checkout fails 96 not enough free disk
@@ -21,7 +20,7 @@
 # Lines `=== [<n>s] <step>` give the time of each step (test-broker reads them for its run report).
 set -uo pipefail
 SHA=${1:?usage: remote.sh <sha> <mode> [args...]}
-MODE=${2:-pytest}
+MODE=${2:-unittest}
 shift 2 || shift $#
 : "${CIB_REPO:?CIB_REPO (owner/name) must be set}"
 SLOT=${CIB_SLOT:-0}
@@ -111,12 +110,12 @@ export CI=1 FORCE_COLOR=0 NO_COLOR=1
 # --- the tests
 case "$MODE" in
   setup) RC=0 ;;
-  pytest)
-    [ $# -ge 1 ] || { echo "pytest: no test path given"; exit 2; }
-    for p in "$@"; do [ -e "$p" ] || { echo "pytest: $p is not in the checkout"; exit 2; }; done
-    phase "pytest -n $CPUS ($*)"
-    uv run --no-project --python 3.13 --with pytest --with pytest-xdist \
-      python -m pytest -q -n "$CPUS" -p no:cacheprovider -m "not consumer" "$@"
+  unittest)
+    phase "unittest"
+    TMPDIR=$(mktemp -d "$WT/../.pr-skills-tests.XXXXXXXX") || exit 96
+    export TMPDIR
+    trap 'rm -rf "$TMPDIR"' EXIT
+    uv sync --locked --python 3.14 && scripts/test.sh test
     RC=$?
     ;;
   *) echo "unknown mode: $MODE"; exit 2 ;;

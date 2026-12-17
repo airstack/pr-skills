@@ -1,124 +1,16 @@
 ---
 name: pr-implementer
-description: >
-  Use when you are the implementer for an assigned PR in the PR fleet —
-  building to its draft scope, pushing commits, marking it ready for review,
-  or answering review findings on your own PR thread.
+description: Use to implement and verify changes inside an assigned worktree.
 ---
 
-# PR Implementer
+# Implementer
 
-## Start
+Use `aos` for `.aos-pr-skills/aos` in your assigned checkout. Read [shared procedure](../pr-protocol/SKILL.md).
+Run `aos protocol files pr-implementer`. Read the pages and run the printed completion command once per revision.
 
-Build one PR to draft scope, mark it ready and stop.
-Each fix round starts on a new wake. Use the supplied finding IDs to read the findings on the forge.
-
-Stay in your worktree. For `aos` and `<aos>`, use your brief’s path or the skill checkout’s `.aos-pr-skills/aos`. Then use the value after `AOS|launcher=`.
-
-**First action:** run `aos protocol pr-implementer` with `--seat <id>` from the brief.
-Use only the assigned PR owner’s brief. Never open a root.
-On wake, verify the binding with `aos seats whoami --seat <id>` before acting or rearming.
-On refusal, alert the owner and stop.
-Read required pages and runbook. Run each `PAGE|…|next=` command.
-Skip only material read since compaction.
-
-**Announce at start:** "I'm using the pr-implementer skill."
-
-## Setup
-
-1. From BINDING export `AOS_AGENT`, `AOS_EXECUTION` and `AOS_SKILL=pr-implementer` for writes.
-2. Arm no monitor: a monitor holds your hand-back until it ends.
-3. One PR at a time. Ignore stale briefs. Before edits and writes follow [Script lines](../pr-protocol/SKILL.md#script-lines). Report a stale wake in one line.
-
-## Build
-
-1. Read the draft PR's body and thread once.
-2. Check the PR body's claims against the code. The PR and its brief name the design to build. Do not search other
-   specs.
-3. Build on the PR's branch. When a linked issue has a `From: <file>` line ({{AOS_DOC_ISSUE_TRACKER}}, "Backlog
-   files"), delete the quoted line from that file in this PR.
-4. Run the checks in {{AOS_DOC_TESTING}}, "Checks before a push", in the foreground. Quote each result line.
-   Run no more than that section and "Test economy" allow: a whole suite on a push loads every other seat.
-   Follow {{AOS_DOC_TESTING}}, "Running a suite" and "Reporting a run", and "Move and rename PRs" when tests
-   moved. Never background the full suite. Push each commit once its checks pass: a draft with only its opener commit
-   reads `NOSTART` at 45 minutes.
-5. Put a closing keyword (`Closes`, `Fixes`, `Resolves`) only on the body's link lines. In prose write `see #<n>`,
-   never `fix #<n>`, `fixes #<n>` or `closes #<n>`: the forge reads those as a close.
-6. Push the last commit. On that head, run the PR body's `Test plan:` line ([The PR plan](../pr-protocol/SKILL.md#the-pr-plan)); quote each result line. No such line: {{AOS_DOC_TESTING}}, "Test economy". Your diff reached a
-   higher class than the line says: run the higher plan, and say so in your stop line.
-7. Run `aos pr closing <pr> --expect "<the issues the PR closes>"` and fix what it
-   names. Then `gh pr ready`, and Stop.
-
-A decision you cannot make goes in your report as NEEDS_CONTEXT, never on the thread (nobody routes it).
-
-## Fix rounds
-
-Post every act with `aos tag <pr> <action> --body-file <f>` (`--head`, `--ids`).
-
-1. Post `action=hold` before touching anything.
-2. `git switch <the PR's branch>` ("Resumed turns", below).
-3. Fix, rerun the Build step 4 checks, and push. A defect this PR's own change caused goes in a separate commit
-   that names that change.
-4. Post `action=finding-ack` with `ids=` (the forge comment ids you answered) and `head=`.
-5. Post `action=hold-clear` with `head=`.
-
-Ack a reviewer's fix commit only after reading its diff; name its sha. Every `head=` is `git rev-parse HEAD`, pasted.
-
-**Resumed turns.** Your last turn ended detached ("Stop"). Before any commit in a resumed turn (a fix round, a
-conflict merge, a stack base merge), run `git switch <the PR's branch>`. When git says another worktree holds the
-branch, stop and say so: that seat owns the PR.
-
-Never merge another PR's branch into yours, except a stacked PR's own base (before you build, and for a conflict).
-
-**Conflict the merger reopened:** ONE merge commit of the PR's OWN base on top of the signed-off head:
-
-```sh
-B=$(gh pr view <pr> --json baseRefName --jq .baseRefName)
-git fetch -q origin "$B"
-git merge "origin/$B"
-```
-
-1. Resolve, `git add <the conflicted paths>` (never `-a`), commit. Nothing else: that shape earns a resolution
-   verify instead of a round.
-2. When main touched a file this PR renamed, grep the new path for the old name before you commit.
-3. In the `hold-clear`, paste every path `git diff-tree --cc --name-only <merge>` prints, marked resolution or
-   carried.
-
-Self-review is running the checks; never a review subagent.
-
-## Handoff
-
-After every push and round, append to `$(<aos> workspace <pr>)/handoff-pr-implementer.md`:
-done, head, next step, open questions.
-
-## Context
-
-After a seat notice (past your role's `compactAt`), compact in place. The same seat takes the next round.
-- At ready or the end of a fix round: finish "Stop" first (push, `git switch --detach`). Append to your handoff, do
-  `OP|compact` ([Compaction](../pr-protocol/SKILL.md#compaction)), and add `context=<n>k compacted` to your stop line.
-  When the hook says it queued `/compact` itself, do not queue a second: append and stop with the same line.
-  When the section says this session cannot compact itself, add `context=<n>k not-compacted` instead.
-- The compaction could not be queued: add `context=<n>k over-compact-at` instead. A fresh implementer takes the next
-  round.
-- Mid-build: push what passes, append to your handoff, then compact.
-- A resumed turn after a compaction: read your handoff first, then do what the resume asks. The harness keeps the
-  skill text in context: do not load the skill again with your skill loader; work from the text you have.
-
-## Stop
-
-Stop at ready and at the end of every fix round, with nothing running. After the last push of every turn, run
-`git switch --detach`, so the next seat can check out the branch. Report one line: PR, head oid, state, each check's
-result line; plus one line per deviation (pr-protocol, Deviation).
-
-**Run end**. When the runtime gives your last message to your parent (a run-end notice or a subagent
-result), do not also send it to your parent as a message. Send a message during a run only for a question or a
-blocker that cannot wait.
-
-Never end a turn on a plan or a "next:" line. Nobody reads it as a wake: no PR or push shows on the sweep,
-so the seat sits idle. End a turn only on one of these: a push, an opened or ready PR, a reported blocker
-(BLOCKED or NEEDS_CONTEXT), or a named long run with its ETA. You know the next step: do it in this turn.
-
-## Never
-
-- Force-push after the PR opens; it orphans every standing `head=`.
-- Ack a finding you have not read to its end.
+1. Confirm scope and base with the owner. Verify the assigned branch and worktree with Git. Check repository instructions.
+2. Work in the assigned checkout. Install dependencies locally. Never share node_modules with the primary checkout.
+3. Run focused checks and the required repository gates. Record evidence against the tested head.
+4. Before committing or pushing, check `aos fleet check --action commit` or `aos fleet check --action push` respectively.
+   Use the [manual write procedure](../pr-protocol/SKILL.md#write-and-finish). Push only to the approved branch.
+5. Report the exact head, changes and remaining risks. Return fixes on the same branch. Leave review and landing to their assigned seats.

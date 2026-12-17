@@ -4,6 +4,43 @@ What each tag changes, for the agent that updates a target repo. One section per
 `aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
 what the repo must do. The release page of a tag is its section here (docs/DEVELOPMENT.md, "Release").
 
+## v0.9.0 — 2026-12-17
+
+### Breaking
+
+- Use the paired checkout launcher and skills on Linux. Retire direct fleet scripts,
+  the old release updater and the legacy fleet and document-read analyzers. Read
+  [migration actions](MIGRATION.md) before changing any existing fleet (#179, #249).
+- Store live authority in the Git common directory and optional history separately.
+  A stopped v0.8.5 import supports a limited set of recoverable seats and queued work.
+  Managed landing requires verified T3 placement. Multiple machines remain out of scope.
+
+### Interface
+
+- Preview or file a versioned upstream issue with `aos setup report`.
+  Configure the tracker with `AOS_SKILLS_UPSTREAM` and optional public
+  attribution with `AOS_REPORT_PUBLIC_NAME`.
+
+- Group owner, review, publication and landing actions under `aos pr`. Use text by
+  default, `--json` for an envelope, `--dry-run` for previews and `--trace` for diagnostics.
+- Add repository commands and before/after hooks by explicit, ordered registration.
+  Use `setup check`, `setup activate`, `setup explain` and `setup doctor` to inspect
+  approved extensions separately from release updates.
+- Set `AOS_UNIFIED_WATCH="yes"` to try the shared watcher. Use `AOS_WATCH_TIMEOUT`
+  for fallback. Enable disposable diagnostics with `AOS_HISTORY="yes"` (#262–264, #266).
+- Configure review floors, model routes and landing checks per repository. See
+  [configuration](docs/configuration.md) for the gate manifest and machine inventory.
+
+### Fixed
+
+- Check reviewer independence before reading, retain plans across cosmetic edits,
+  resolve blockers after a body fix and expose policy drift in the queue (#301–304).
+- Recover interrupted board writes during director handoff with `board pending`,
+  `board reconcile` and `board abandon`. Verify the destination before retrying.
+- Promote a dispatched build assignment to landing without replacing the owner or losing review attestations (#305).
+- Support parent retirement, scoped issue folds, follow-up PRs and isolated worktrees
+  (#274, #290, #291, #295, #298). See [coverage and limits](docs/cutover.md).
+
 ## v0.8.5 — 2026-12-16
 
 ### Fixed

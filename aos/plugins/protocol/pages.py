@@ -1,0 +1,131 @@
+"""Resolve required pages in the primary checkout before opening a read snapshot."""
+
+import re
+from hashlib import blake2b
+from pathlib import Path
+
+import msgspec
+
+from aos.core.api import Refused, Wire, encode
+from aos.core.local_config import primary
+from aos.core.types import Head
+from aos.distribution.release import file_at, skill_files
+
+
+class Page(Wire):
+    path: str
+    digest: Head
+    text: str
+
+
+def fingerprint(value):
+    return blake2b(encode(value), digest_size=20).hexdigest()
+
+
+def section(body, heading):
+    """Select one unambiguous ATX section, ignoring headings inside code fences."""
+    lines = body.splitlines(keepends=True)
+    start = end = level = fence = None
+    for index, line in enumerate(lines):
+        if fence:
+            if re.fullmatch(r" {0,3}" + fence[0] + f"{{{len(fence)},}}" + r"\s*", line):
+                fence = None
+            continue
+        if mark := re.match(r" {0,3}(```+|~~~+)", line):
+            fence = mark[1]
+            continue
+        if title := re.match(r" {0,3}(#{1,6})\s+(.+)", line):
+            if level and len(title[1]) <= level and end is None:
+                end = index
+            if re.sub(r"\s+#+\s*$", "", title[2]).strip() == heading:
+                if start is not None:
+                    raise Refused("protocol.ambiguous_heading")
+                start, level = index, len(title[1])
+    if start is None:
+        raise Refused("protocol.missing_page")
+    return "".join(lines[start:end])
+
+
+def required(home, role):
+    for filename in ("config.local.json", "config.json"):
+        if (names := configured(home, role, filename)) is not None:
+            return names
+    return []
+
+
+def configured(home, role, filename):
+    config = file_at(home, ".aos-pr-skills/config/" + filename)
+    if not config.exists():
+        return None
+    policy = msgspec.json.decode(config.read_bytes(), type=dict)
+    roles = policy.get("roles", {})
+    if not isinstance(roles, dict):
+        raise Refused("protocol.invalid_policy")
+    for key in (role, "*"):
+        entry = roles.get(key, {})
+        if not isinstance(entry, dict):
+            raise Refused("protocol.invalid_policy")
+        if "requiredReads" in entry:
+            names = entry["requiredReads"]
+            if not isinstance(names, list) or not all(
+                isinstance(x, str) for x in names
+            ):
+                raise Refused("protocol.invalid_policy")
+            return names
+    return None
+
+
+def load(root, role):
+    """An unpaired development runtime has no installed reading policy."""
+    try:
+        common = root.parent
+        home = primary(common)
+        if (common / "aos-install/pending").exists():
+            raise Refused("protocol.install_pending")
+        tag, locked = skill_files(home)
+        skill = f".agents/skills/pr-{role}/SKILL.md"
+        if not tag and not file_at(home, skill).exists():
+            return ()
+        # Queue is a coordination identity without a distributed role skill.
+        names = [] if role == "queue" and skill not in locked else [skill]
+        shared = ".agents/skills/pr-protocol/"
+        if names and shared + "SKILL.md" in locked:
+            names.append(shared + "SKILL.md")
+            if (
+                role in {"director", "work-on-issue"}
+                and shared + "landing.md" in locked
+            ):
+                names.append(shared + "landing.md")
+        names.extend(required(home, role))
+        pages = []
+        for name in dict.fromkeys(names):
+            if name == "@builtin":
+                continue  # The role skill is always first.
+            if name == "@runbook":
+                name = f".aos-pr-skills/policy/{role}.md"
+            path, sep, heading = name.partition("#")
+            rel = Path(path)
+            if (
+                rel.is_absolute()
+                or ".." in rel.parts
+                or path != rel.as_posix()
+                or rel.suffix.lower() != ".md"
+                or (sep and not heading)
+            ):
+                raise Refused("protocol.invalid_page")
+            if tag and path.startswith(".agents/skills/"):
+                if path not in locked:
+                    raise Refused("protocol.missing_page")
+                text = locked[path][0].decode()
+            else:
+                text = file_at(home, path).read_text(encoding="utf-8")
+            if heading:
+                text = section(text, heading)
+            if not text.strip():
+                raise Refused("protocol.missing_page")
+            pages.append(Page(name, fingerprint([name, text]), text))
+        return tuple(pages)
+    except FileNotFoundError as error:
+        raise Refused("protocol.missing_page") from error
+    except (ValueError, OSError) as error:
+        raise Refused("protocol.invalid_install") from error

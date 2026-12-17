@@ -85,134 +85,45 @@ Without that permission, use a same-provider reviewer or the designated human re
 
 These are ordinary PR comments and reviews. No fleet roles, tags or automation are needed.
 
-## Repository layout and implementation
+## Repository layout
 
-Read [pr-skills.json](../pr-skills.json) for the distribution and migration roots. Resolve them with
-`python3 scripts/layout.py skills` and `python3 scripts/layout.py migrations` (#181).
-
-- `skills/pr-*/` holds the installed roles. `skills/pr-protocol/` holds shared scripts, references
-  and role tests. Reserve upstream `.agents/skills/` for development skills.
-- [Migrations](../migrations/README.md) and their tests stay upstream. Keep each transition contained.
-- Do not run `pr-work-on-issue`, the board or `pr-merge-land.sh` against this repo. Use disposable
-  consumer fixtures for fleet behavior.
-- External consumers call only adapter scripts. An adapter is one file with an `--api N` flag and fixture
-  tests. Adapters are the only pr-skills files with a stability promise. Core scripts can change freely.
-  `scripts/pr-telemetry-fleet.py` serves pr-telemetry; its expected output is in
-  `tests/fixtures/telemetry-fleet/v1/`. `aos_telemetry.py` is the only file that calls pr-telemetry (#197).
-- Decide script outcomes by exit code. Zero continues, 1 means STOP or refusal, 2 means INSTRUMENT
-  (a broken read). Never branch on output prose. Update every current caller and reference when
-  changing a flag or output line. Search the distribution for the old contract.
-
-## Write skills and references
-
-Start with the upstream [writing-skills](../.agents/skills/writing-skills/SKILL.md) workflow.
-
-Use short sentences and one idea per sentence, close to ASD-STE100. Never cite PRs or issues in
-skills or references. Put the history in commits and PR descriptions. Use placeholders for work identifiers.
-Resolve scripts from the skill directory and Markdown links from the file that contains them. Check `test_skill_paths.py`.
-
-Follow the [doc token rules](../CONTRIBUTING.md#cite-a-repo-doc-with-a-token). A skill cites
-a consumer document with a standalone token such as {{AOS_DOC_TESTING}}, "Which command".
-Use tokens only in Markdown, never in backticks, never in a code block with a language (shell,
-Python, JSON…); a plain fence that holds a prose template may hold tokens. Scripts use `aos_env.doc`
-or `aos_doc` in `lib/aos-env.sh`. Add new keys to `aos_tokens.py`, both token tables in the install
-guide and the policy templates. Check `test_doc_tokens.py` and `test_literal_refs.py`.
+- `aos/core` holds authority, delivery, transactions and diagnostic history.
+- `aos/plugins` owns domain operations. Use the [CLI guide](commands.md) and [contracts](contracts.md).
+- `skills/pr-*` holds role guides and private reporting tools. The installed runtime lives under
+  `.aos-pr-skills/runtime`. Use the checkout launcher from the consumer root.
+- `scripts/` holds package builders, upgrade tooling and offline rehearsal drivers.
+  Migrations stay upstream. Keep historical migrations with their original release documentation.
+- `tests/` separates unit, integration and installation suites. Check the [test map](test-map.md)
+  when moving a behavior from an older release.
+- Use [writing-skills](../.agents/skills/writing-skills/SKILL.md) for installed procedures.
+  Keep them short. Keep repo policy in config files and optional approved plugins.
+  Check skill links, headings, examples, route names and options against the installed launcher.
 
 ## Tests
 
-For PRs and pushes to main, changes confined to `docs/`, CHANGELOG.md, MIGRATION.md, LICENSE
-and CLAUDE.md skip lint and tests. If these changes also include README.md, AGENTS.md or
-CONTRIBUTING.md, or only those guides change, run just the doc-token guide checks.
-Any other path triggers full CI. Keep the required tests check enabled for all three cases.
-
-Give each behavior change a regression test that fails without the change. Drive real scripts with
-fake dependencies such as `gh`. Extend fixtures such as `skills/pr-protocol/tests/merge_land_harness.py`
-instead of mocking inside the script. Upstream runs exclude tests marked `consumer`.
-
-Use [scripts/test.sh](../scripts/test.sh) on the shared dev box. Run focused tests while editing.
-Run the heavy suite once when done. The remote shard checks out the commit, so push the tested head.
+Use a fresh full clone with v0.8.5 available and run the following from its root.
 
 ```sh
-scripts/test.sh test-file skills/pr-protocol/tests/test_board.py -k watch
+uv sync --locked --python 3.14
+scripts/test.sh test-file tests/integration/test_cli.py
 scripts/test.sh test
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+.venv/bin/python scripts/rehearse.py --upstream .
 ```
 
-Pass one or more repo-relative paths and optional pytest arguments to `test-file`. The broker admits
-work by load. The file suite uses two local CPUs. The full suite normally uses a four-CPU remote
-shard on devops2, with a local lease when available. Add new test directories
-to [.test-broker.json](../.test-broker.json). Keep `.test-broker/remote.sh` and `test_test_broker.py` in sync.
+The wrapper uses test-broker on shared development hosts. Push the current commit
+for a remote run. Respect busy and duplicate-run responses. Never override a busy
+decision. CI also checks the stopped-fleet rehearsal independently of the suites.
+Run the [boundary and performance probes](implementation.md) where supported.
+Do not run a fleet against upstream. Use disposable, offline consumer fixtures.
+Get explicit owner approval for live harnesses or tests that spend provider quota.
 
-- Exit 75 means busy. Nothing ran. Do other work and retry at the advised time.
-- Exit 76 means the broker advised against the run. Nothing ran. Read its advice. Cite a matching
-  earlier pass or narrow the selection as directed.
-- Otherwise use pytest’s exit code. Exit 0 means the tests passed. Never bypass admission with `--here` or
-  `TEST_BROKER_OFF`. Avoid parallel unleased runs. The wrapper runs directly in CI or when the
-  broker is unavailable. Consult [CI](../.github/workflows/ci.yml) and the wrapper for the exact command.
+## Branches
 
-Run lint and formatting checks before pushing code. Ruff uses 120 columns and preserves quotes.
-
-```sh
-uvx ruff check skills migrations scripts/layout.py benchmarks benchmarks/bench
-uvx ruff format --check skills migrations scripts/layout.py benchmarks benchmarks/bench
-```
-
-## Benchmarks
-
-The [benchmark design](specs/2026-12-14-skill-benchmarks.md) separates offline tests from
-live evidence. The offline runner requires Python 3.10+ on Linux or macOS.
-
-### Offline checks
-
-Run gates during editing. Commit the candidate before planning. Fetch missing release refs separately.
-
-```sh
-benchmarks/bench gates
-benchmarks/bench plan --release v0.6.0 --compare v0.5.1 HEAD --preset smoke
-benchmarks/bench plan --profiles astra --suite compliance --skill pr-implementer --reps 3
-benchmarks/bench report PLAN
-benchmarks/bench replay PLAN --evidence EVENTS.json
-benchmarks/bench probe-harness --profiles astra,opus,hydrogen > HARNESS.json
-benchmarks/bench replay-tools HARNESS.json
-```
-
-Use the printed directory for PLAN. See [profiles and replay](../benchmarks/README.md).
-Gates run through test-broker. Plans and replay need neither a model nor pr-telemetry.
-
-### Live runs
-
-Use the [Codex smoke procedure](../benchmarks/README.md#codex-smoke) for the first live comparison.
-For inbox decisions use the [multi-harness diagnostic](../benchmarks/README.md#inbox-decisions). Other plans stay offline. Ask for explicit user approval before any live harness
-test, including baselines, smoke tests and retries. Present profiles, cases, repetitions, limits and
-estimated usage first. Offer the [T3 choice card](../benchmarks/README.md#live-approval)
-for one run or a session covering the named plans. Provider review permission does not authorize a benchmark.
-
-### Release evidence
-
-Record tested profiles, skipped cases and known gaps. Offline replay gives no live coverage.
-For v0.6.0, discuss benchmark results with the owner before cutting the release.
-
-## Keep a patch line open
-
-When the next release needs several PRs, keep `main` ready for patches until promotion.
-For example, while v0.8.x is live, start `next/0.9` from the current `origin/main`.
-
-1. Send fixes that apply to v0.8.x to `main`. Use the next patch section in both release
-   files. Cut a patch from main with the usual release procedure when needed.
-2. Branch features and specs from `next/0.9`. Set that branch as each PR's base.
-   Use the v0.9.0 sections there. Link a draft promotion PR from `next/0.9` to `main`
-   after the first change. Track issues until promotion. GitHub closes linked issues
-   automatically only on the default branch.
-3. Bring main forward into the integration branch after patches and before promotion.
-   Fast-forward when possible. Otherwise merge main on a sync branch and open a PR
-   into `next/0.9`. Keep both release histories in version order. Avoid duplicate
-   commits from cherry-picks. Never rebase a shared integration branch.
-4. Test candidates in disposable fixtures using local tags. Never push a candidate
-   `v*` tag. A pushed tag triggers publication. Consumers install only released tags.
-5. Before promotion, reconcile any unreleased patch notes. If those fixes will ship
-   first in v0.9.0, fold their notes and actions into that release. Verify the upgrade
-   from the last published patch. Mark the promotion PR ready, review the combined
-   diff and wait for CI. Merge with a merge commit to preserve ancestry. Cut the
-   release from main and retire the integration branch after verification.
+Keep 0.8 fixes on main until the owner promotes `release/0.9.0`. Check for
+new fixes before promotion and port their intent to the new implementation.
+Use the previous `next/0.9` branch as historical design evidence only.
 
 ## Release
 
@@ -223,21 +134,14 @@ with the v0.7.2 tag available. Record all phases from the [cutover rehearsal](fl
    and `## vX.Y.Z` in [MIGRATION.md](../MIGRATION.md) (#88). Write for updating agents.
    Use `### Breaking`, `### Interface` or `### Fixed`. Cite each issue. Include new commands,
    flags, keys and output lines. Write one action per migration line with `auto:` or `manual:`.
-   The updater prints the intervening sections during plan and run.
+   Check migration guidance for each intervening release.
 2. Breaking changes or new config keys require a minor bump. Fixes alone use a patch. The release PR
    replaces `unreleased` with the tag date. Check the release evidence and get any required owner
    approval. Merge after review and CI.
 3. On the verified release commit on main, create an annotated tag with a one-line message such as
    `git tag -a vX.Y.Z -m "vX.Y.Z: <summary> (#<issues>)"`. Push only that tag with `git push origin vX.Y.Z`.
-   Never move tags. Fixes after release require a new version. There is no version file.
+   Never move tags. Fixes after release require a new version. Keep pyproject.toml and uv.lock aligned with the release.
 4. Verify the [release workflow](../.github/workflows/release.yml) published the GitHub release.
    [release-notes.sh](../.github/scripts/release-notes.sh) reads the dated changelog section and adds
    commits and a compare link. Missing or unreleased sections fail the build.
-5. Update consumers from the tag with `aos-skills-update.py run vX.Y.Z` following the install guide
-   and upgrade index. Use the v0.4.0 bootstrap for v0.1.x and the one-time v0.6.0 installer for v0.5.x.
-
-## Operational event log
-
-Use disposable consumer fixtures for the [operational event log](specs/2026-12-15-operational-event-log.md).
-Exercise capture with shadow telemetry both enabled and disabled. Keep the companion outbox independent.
-Do not activate capture in a live repository during development.
+5. Follow the [tagged install guide](../skills/pr-protocol/references/install.md) and [upgrade index](../migrations/README.md).

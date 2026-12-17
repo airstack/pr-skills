@@ -8,12 +8,8 @@ Start with the [README](README.md). Follow the [install guide](skills/pr-protoco
 for the full procedure and the [upgrade index](migrations/README.md) for required transitions.
 Install and update only from a released `v*` tag. Never install from `main`.
 
-The updater reads the tagged distribution and installs it under the consumer’s `.agents/skills/`.
-This file stays upstream. References to `AGENTS.md` in installed skills refer to the consumer’s own file.
-
-> `{{AOS_DOC_X}}` means the path set for `AOS_DOC_X` in `.aos-pr-skills/config/pr-skills.env`. If the key is not set,
-> the path is `.aos-pr-skills/policy/<x>.md`. `<x>` is the key's suffix in lower case with dashes
-> (`AOS_DOC_ISSUE_TRACKER` → `issue-tracker.md`). One exception: `AOS_DOC_AGENTS` defaults to `AGENTS.md`.
+The release installs roles under `.agents/skills/` and a paired runtime under
+`.aos-pr-skills/runtime/`. The launcher is `.aos-pr-skills/aos`. This file stays upstream.
 
 ## Change pr-skills itself
 

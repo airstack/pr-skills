@@ -1,61 +1,34 @@
 name: ci
-
-# A draft PR does not run CI: the job is skipped, and "Ready for review" starts it.
-# PRs and pushes confined to docs/ and listed root docs skip lint and tests. Root guides get focused checks.
-# Both still report the required "tests" check, so the PR can merge.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
-
 permissions:
   contents: read
-
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
   tests:
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 0  # Exercise the tagged v0.4.0 updater in the migration test.
+          fetch-depth: 0
           persist-credentials: false
-      - name: Scope
-        id: scope
-        # Compare the PR merge tree with its base, or the full push with the previous main.
-        env:
-          BEFORE: ${{ github.event.before }}
-        shell: bash
-        run: |
-          base=$BEFORE
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then base=HEAD^1; fi
-          if [ -n "$base" ] && git diff --no-renames --name-only "$base" HEAD -- > "$RUNNER_TEMP/paths" &&
-              .github/scripts/ci-docs-only.sh "$GITHUB_OUTPUT" < "$RUNNER_TEMP/paths"; then
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
-        if: steps.scope.outputs.run == 'true' || steps.scope.outputs.guides == 'true'
-      - name: Check root guide conventions
-        if: steps.scope.outputs.guides == 'true'
-        run: |
-          skills=$(python3 scripts/layout.py skills)
-          scripts/test.sh test-file "${skills#"$PWD"/}/pr-protocol/tests/test_doc_tokens.py" \
-            -k 'test_the_rule_is_in_the_core_and_this_repos_front_docs or test_the_code_block_rule_reads_the_same_in_every_text'
-      - name: Lint
-        if: steps.scope.outputs.run == 'true'
-        run: |
-          skills=$(python3 scripts/layout.py skills)
-          migrations=$(python3 scripts/layout.py migrations)
-          uvx ruff check "$skills" "$migrations" scripts/layout.py benchmarks benchmarks/bench
-          uvx ruff format --check "$skills" "$migrations" scripts/layout.py benchmarks benchmarks/bench
-      - name: Run tests
-        if: steps.scope.outputs.run == 'true'
-        run: scripts/test.sh test
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
+      - run: uv sync --locked --python 3.14
+      - run: .venv/bin/ruff check . && .venv/bin/ruff format --check .
+      - run: scripts/test.sh test
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
+      - run: uv sync --locked --python 3.14
+      - run: .venv/bin/python scripts/rehearse.py --upstream .

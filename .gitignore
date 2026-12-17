@@ -8,3 +8,7 @@ __pycache__/
 .claude/settings.local.json
 .DS_Store
 /benchmarks/config.local.json
+local/
+*.sqlite*
+*.db*
+.env*

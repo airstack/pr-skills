@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   release:
@@ -33,3 +34,11 @@ jobs:
           else
             gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
           fi
+
+      - name: Ensure the release label exists for upstream reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh label create "$TAG" --color 315B92 --description "Reported on $TAG" ||
+            gh api "repos/$GITHUB_REPOSITORY/labels/$TAG" --silent
