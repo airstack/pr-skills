@@ -43,7 +43,7 @@ def github_counts(ws):
 @click.option(
     "--live",
     is_flag=True,
-    help="Also read GitHub counts without changing the snapshot.",
+    help="Check GitHub counts and root threads without changing fleet state.",
 )
 @click.pass_obj
 def summary(ws, live):
@@ -73,4 +73,9 @@ def summary(ws, live):
             result.data["watcher"] = {"state": "unavailable"}
     if live:
         result.data["github"] = github_counts(ws)
+        if ws.managed:
+            from aos.plugins.threads.receivers import receivers
+
+            with ws.authority(readonly=True) as authority:
+                result.data["roots"] = receivers(authority)
     deliver(result)
