@@ -127,7 +127,10 @@ def _metadata(record, config, run, caller, pr, action):
 def attributed(authority, skill, text, pr, action):
     """Add independently configurable public metadata and a visible footer."""
     home = primary(authority.store.directory.parent)
-    config = settings(home, home)
+    try:
+        config = settings(home, home, public_tags=True)
+    except ValueError as exc:
+        raise Refused("tag.invalid_config") from exc
     template = config.get("AOS_SIGNATURE", DEFAULT_SIGNATURE)
 
     def record(key):

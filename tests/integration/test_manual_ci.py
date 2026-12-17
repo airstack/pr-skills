@@ -116,6 +116,14 @@ class ManualCI(PublicationFixture):
             self.run_merge(True)
         self.assertEqual(self.forge.put_count, 0)
 
+    def test_empty_success_rollup_requires_manual_proof(self):
+        self.commit["statusCheckRollup"] = self.rollup
+        self.rollup["contexts"]["nodes"] = []
+        self.rollup["contexts"]["totalCount"] = 0
+        self.assertEqual(self.ready(0)["data"]["batch"][0]["ci"]["run"], 12)
+        self.runs.clear()
+        self.ready(1)
+
     def test_ready_and_merge_require_same_latest_success(self):
         self.assertEqual(
             self.ready(0)["data"]["batch"][0]["ci"],

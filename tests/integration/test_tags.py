@@ -383,6 +383,15 @@ class Attribution(unittest.TestCase):
         self.assertIn("successor", self.comment("verdict"))
         self.assertIn("test%3Awith", self.comment("signoff"))
 
+    def test_privacy_override_is_not_silently_ignored(self):
+        self.local.write_text("AOS_SIGNATURE='' # private\nAOS_TAG_MODEL_FIELDS=\n")
+        body = self.comment("signoff")
+        self.assertTrue(body.endswith("-->"))
+        self.assertNotIn("model=", body)
+        self.local.write_text("AOS_SIGNATURE='broken")
+        with self.assertRaisesRegex(Refused, "invalid_config"):
+            self.comment("signoff")
+
     def test_missing_evidence_and_unsupported_fields(self):
         del self.records["execution/private-owner"]
         self.assertIn(" model=::: ", self.comment("finding"))

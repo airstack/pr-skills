@@ -35,7 +35,7 @@ roles = (
 )
 
 
-class Send(Wire):
+class _LegacySend(Wire):
     target: Selector
     subject: Name
     message: Name
@@ -43,6 +43,9 @@ class Send(Wire):
     key: Name | None = None
     replace: Name | None = None
     notify_ack: bool = False
+
+
+class Send(_LegacySend):
     priority: Priority = "normal"
 
 
@@ -215,6 +218,12 @@ def send(ctx, p):
     prior = ctx.get("inbox/" + p.message)
     intent = digest([ctx.actor.seat, p])
     if prior:
+        if "priority" not in prior and p.priority == "normal":
+            # Keep the original Struct field order when comparing pre-RC8 mail.
+            legacy = _LegacySend(
+                *(getattr(p, k) for k in _LegacySend.__struct_fields__)
+            )
+            intent = digest([ctx.actor.seat, legacy])
         if prior["intent"] == intent and prior["state"] == "current":
             return {"message": p.message}
         raise Refused("inbox.message_exists")

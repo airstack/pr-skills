@@ -77,6 +77,40 @@ class Batch(unittest.TestCase):
             self.assertIsNone(watcher.degraded_source(req, 1))
             self.assertEqual(watcher.degraded_source(req, 1)["source"], "board")
 
+    def test_rc7_retry(self):
+        from aos.core.api import Refused
+        from aos.core.registry import digest
+        from aos.plugins.inbox import Send, _LegacySend, send
+
+        ctx = Mock()
+        ctx.actor.seat = "d"
+        old = _LegacySend("r", "subject", "mail")
+        ctx.get.return_value = {"state": "current", "intent": digest(["d", old])}
+        with patch("aos.plugins.inbox.authorized"):
+            self.assertEqual(
+                send(ctx, Send("r", "subject", "mail")), {"message": "mail"}
+            )
+            for changes in ({"priority": "urgent"}, {"body": "edit"}):
+                with self.assertRaisesRegex(Refused, "message_exists"):
+                    send(ctx, Send("r", "subject", "mail", **changes))
+        ctx.put.assert_not_called()
+
+    def test_enabled_service_outlives_override(self):
+        import os
+
+        from aos.worker import sources
+
+        with (
+            patch.dict(os.environ, AOS_TEMPORARY_WATCH="1"),
+            patch("aos.core.watcher.config.settings") as config,
+            patch("aos.sdk.connect", side_effect=RuntimeError("stop")),
+        ):
+            for enabled in (False, True):
+                config.return_value.enabled = enabled
+                with self.assertRaisesRegex(RuntimeError, "stop"):
+                    sources(self.root, 1)
+                self.assertEqual("AOS_TEMPORARY_WATCH" in os.environ, not enabled)
+
     def test_config(self):
         home = Path(self.enterContext(TemporaryDirectory()))
         config = home / ".aos-pr-skills/config"

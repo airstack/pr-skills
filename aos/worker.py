@@ -45,7 +45,10 @@ def sources(root, generation):
             raise ValueError("repository mismatch")
         return recover(authority, GitHub(repo), pending)
 
-    if not settings(root).enabled and not os.getenv("AOS_TEMPORARY_WATCH"):
+    # A one-call override must not shorten an enabled service's lifetime.
+    if settings(root).enabled:
+        os.environ.pop("AOS_TEMPORARY_WATCH", None)
+    elif not os.getenv("AOS_TEMPORARY_WATCH"):
         raise ValueError("watcher disabled")
     with connect(root) as authority:
         claim = authority.provider_call("watch.start", {"generation": generation})

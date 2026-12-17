@@ -130,6 +130,7 @@ AOS_TAG_MODEL_FIELDS="runtime,harness,model,effort"
 AOS_TAG_CONTRIBUTORS="yes"
 ```
 
+Including `{MACHINE}` publishes the machine alias. Omit it for privacy.
 Add `{RUNTIME}` to the footer for t3 or native. Empty AOS_SIGNATURE hides
 the footer only. HTML comments remain public. Empty AOS_TAG_MODEL_FIELDS
 omits both model fields. Selecting just model emits `model=::name:`.
@@ -143,7 +144,8 @@ AOS_MERGE_CI_WORKFLOW to the exact path such as ".github/workflows/checks.yml"
 and AOS_MERGE_CI_JOBS to comma-separated job names such as "tests".
 Keep AOS_MERGE_ASIS_CI="yes". Verify the latest successful run on the same
 repository, branch, unchanged workflow and reviewed commit. Missing or
-conflicting evidence stops landing. Branch protections still apply.
+conflicting evidence stops landing. The workflow comparison covers only the
+entry file. Protect any reusable workflows and local actions separately. Branch protections still apply.
 
 ## Report upstream issues
 

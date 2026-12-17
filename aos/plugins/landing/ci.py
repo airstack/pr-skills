@@ -212,12 +212,14 @@ def verify(forge, row, cfg, view, required):
             raise Blocked(
                 manual, "pending", inspect, "Wait for checks to finish on this head."
             )
-        if not checks:
+        if not checks and not manual:
             raise Blocked(
                 manual, "missing", inspect, "Verify the check contexts on this head."
             )
-        if not manual or not (
-            cfg.get("AOS_MERGE_CI_WORKFLOW") or cfg.get("AOS_MERGE_CI_JOBS")
+        if (
+            not manual
+            or checks
+            and not (cfg.get("AOS_MERGE_CI_WORKFLOW") or cfg.get("AOS_MERGE_CI_JOBS"))
         ):
             return {"state": "success"}
     elif not required:
