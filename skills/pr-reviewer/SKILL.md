@@ -18,4 +18,4 @@ Once bound, run `.aos-pr-skills/aos protocol pr-reviewer --skill-version {{AOS_S
 4. Run `aos pr review attest` with the exact head, plan, checked package and verdict.
    Use `approved`, `nonblocking` or `blocked`. Supply a `--finding` for each blocker.
    For a body-only correction on the same plan, reread the fix and name each resolved blocker with `--resolve-finding`.
-5. Return findings privately unless authorized to publish. Send the owner the verdict, evidence and limitations. Leave fixes to the implementer.
+5. Return findings privately. The owner handles public feedback. Send the owner the verdict, evidence and limitations. Leave fixes to the implementer.

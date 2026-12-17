@@ -31,8 +31,9 @@ Use `.aos-pr-skills/aos` for `aos`. Follow [the owner procedure](../SKILL.md#rev
 ## Publish feedback
 
 When authorized, use `aos pr publish finding` for numbered blockers and `aos pr publish verdict` for the aggregate.
-For a blocked verdict include the verified finding comment ID. Use `aos pr publish finding-ack`
-to acknowledge another seat's findings by comment ID. Verify the fix first. Acknowledging a finding does not remove a hold.
+For a blocked verdict include the verified finding comment ID. Send your published comment IDs to the assigned [implementer](../../pr-implementer/SKILL.md)
+for verification and `aos pr publish finding-ack`. Never acknowledge your own findings.
+Check the returned receipt and any separate hold clearance before signoff.
 
 For each publication use the exact head, public body, stable intent and `--publish`.
 After a lost reply, use identical inputs to check the original post. Investigate missing or ambiguous receipts before continuing.
@@ -43,6 +44,8 @@ Keep private mail, credentials and harness identifiers out of comments.
 Honor the assignment terminal. A supervisor can promote a dispatched build on unchanged scope without transferring the owner.
 Check the assignment again before signing. For landing, check draft status, unresolved threads, CI and outstanding decisions.
 Follow repository policy to mark the PR ready. Use gate IDs approved for the target branch.
+If a later comment invalidates signoff, read it and address any new work. For the same verified head and plan,
+repeat `aos pr publish signoff` with `--after-comment <prior-signoff-comment-id>` and the original scope.
 Repeat `--after <pr>` on `aos pr landing enqueue` for prerequisites. Withdrawal does not satisfy a dependency.
 
 If the head changes while queued, tell the supervisor. Check the grant with `aos pr landing status <pr>`.
