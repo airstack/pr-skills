@@ -131,7 +131,8 @@ class Scheduler(unittest.TestCase):
         self.assign()
         promote = {**self.intent, "prs": [7]}
         self.assertEqual(
-            self.director.call("scheduler.promote", promote).code, "scheduler.wrong_actor"
+            self.director.call("scheduler.promote", promote).code,
+            "scheduler.wrong_actor",
         )
         self.assertEqual(
             self.lane.call("scheduler.promote", {**promote, "prs": [8]}).code,
