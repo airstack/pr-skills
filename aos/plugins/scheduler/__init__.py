@@ -86,6 +86,9 @@ operations = (
     operation(
         "expand", c.Expand, assignments.expand, supervisors, "assignment.expanded"
     ),
+    operation(
+        "promote", c.Promote, assignments.promote, supervisors, "assignment.promoted"
+    ),
     operation("bind", c.Bind, assignments.bind, ("owner",), "assignment.bound"),
     operation(
         "release", c.Intent, assignments.release, supervisors, "assignment.released"

@@ -94,3 +94,19 @@ The ruler answers and the requester closes. Advice changes no permissions.
 For a binding decision use `--kind ruling` on both ask and answer.
 Send new scope to the director. The runtime checks assignment, ruler,
 execution and head. It cannot infer the boundaries of a prose grant.
+
+## Change a build assignment to landing
+
+When authorized to land, keep the build owner and its readers. Before
+releasing the assignment, the direct supervisor checks its scope and
+promotes it in place. Include every current PR, repeating `--pr`.
+
+```sh
+aos fleet assignment status owner7
+aos fleet assignment promote owner7 --request work42 --pr 7
+```
+
+The owner can now sign off and enqueue after the usual checks. This does
+not authorize a merge or transfer reviews to a different owner. A changed
+head or policy still needs verification. Review-only assignments cannot
+be promoted.

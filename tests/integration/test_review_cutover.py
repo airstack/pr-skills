@@ -271,3 +271,29 @@ class Policy(fixture.PublicationFixture):
             self.assertEqual(result["phase"], "idle")
             self.assertEqual(result["ineligible"][0]["pr"], 7)
             self.assertTrue(result["ineligible"][0]["reason"])
+
+
+class BuildToLand(fixture.PublicationFixture):
+    terminal = "build"
+
+    def before_signoff(self, pr, owner, scope):
+        args = {"owner": "o", "request": "req", "prs": [pr]}
+        old = self.root.state.read(f"review/{pr}")
+        self.assertEqual(owner.call("scheduler.promote", args).code, "role_denied")
+        self.assertEqual(
+            self.root.call("scheduler.promote", {**args, "prs": [8]}).code,
+            "scheduler.scope_changed",
+        )
+        self.assertEqual(
+            self.root.call("scheduler.promote", {**args, "request": "stale"}).code,
+            "scheduler.stale_request",
+        )
+        for _ in range(2):
+            result = self.root.call("scheduler.promote", args)
+            self.assertEqual(result.data["terminal"], "land")
+        self.assertEqual(old, self.root.state.read(f"review/{pr}"))
+
+    def test_original_attestations_still_allow_verified_landing(self):
+        self.claim()
+        self.assertEqual(self.run_merge(True).code, "merged_pending_reconciliation")
+        self.assertEqual(self.forge.put_count, 1)

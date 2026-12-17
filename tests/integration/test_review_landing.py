@@ -469,6 +469,7 @@ class MergeForge(FakeForge):
 
 class PublicationFixture(unittest.TestCase):
     prs = (7,)
+    terminal = "land"
     forge_type = MergeForge
     lane = None
 
@@ -546,7 +547,7 @@ class PublicationFixture(unittest.TestCase):
             "scheduler.reserve",
             owner="o",
             request="req",
-            terminal="land",
+            terminal=self.terminal,
             prs=list(self.prs),
         )
         self.ok(supervisor, "scheduler.dispatch", owner="o", request="req")
@@ -595,6 +596,7 @@ class PublicationFixture(unittest.TestCase):
                 package=COLD if index == 2 else PACKAGE,
                 verdict="approved",
             )
+        self.before_signoff(pr, owner, scope)
         signoff = {
             **scope,
             "login": "person",
@@ -606,6 +608,9 @@ class PublicationFixture(unittest.TestCase):
         self.ok(owner, "landing.enqueue", **scope, evidence=self.evidence, issue=42)
 
         return plan
+
+    def before_signoff(self, pr, owner, scope):
+        pass
 
     def claim(self, **options):
         scope = {"pr": 7, "head": HEAD, "plan": self.plan}

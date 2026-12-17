@@ -137,6 +137,20 @@ def dispatch(ctx, p):
     return save(ctx, {**old, "phase": "dispatched"}, old)
 
 
+def promote(ctx, p):
+    """Grant the landing terminal without transferring ownership or review evidence."""
+    old = existing(ctx, p)
+    if old["phase"] != "dispatched" or old["terminal"] not in ("build", "land"):
+        raise Refused("scheduler.build_assignment_required")
+    if sorted(p.prs) != old["prs"]:
+        raise Refused("scheduler.scope_changed")
+    issues, _ = scope(ctx, old["issues"], old["prs"])
+    if issues != old["issues"]:
+        raise Refused("scheduler.scope_changed")
+    check_controls(ctx, issues, old["prs"], old["lane"], "merge", p.owner)
+    return save(ctx, {**old, "terminal": "land"}, old)
+
+
 def expand(ctx, p):
     old = existing(ctx, p)
     if old["phase"] == "released" or old["terminal"] == "review":

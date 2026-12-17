@@ -126,6 +126,30 @@ class Scheduler(unittest.TestCase):
         self.ok(self.lane, "scheduler.reserve", **self.reserve)
         self.ok(self.lane, "scheduler.dispatch", **self.intent)
 
+    def test_promotion_requires_build_scope_and_supervisor(self):
+        self.reserve["terminal"] = "build"
+        self.assign()
+        promote = {**self.intent, "prs": [7]}
+        self.assertEqual(
+            self.director.call("scheduler.promote", promote).code, "scheduler.wrong_actor"
+        )
+        self.assertEqual(
+            self.lane.call("scheduler.promote", {**promote, "prs": [8]}).code,
+            "scheduler.scope_changed",
+        )
+        self.ok(self.director, "control.hold", issue=42, token="test")
+        self.assertEqual(
+            self.lane.call("scheduler.promote", promote).code, "issue_held"
+        )
+
+    def test_review_only_does_not_promote(self):
+        self.reserve["terminal"] = "review"
+        self.assign()
+        self.assertEqual(
+            self.lane.call("scheduler.promote", {**self.intent, "prs": [7]}).code,
+            "scheduler.build_assignment_required",
+        )
+
     def test_scope_and_retry_guards(self):
         self.assign()
         self.bind(self.lane, "owner", "other")

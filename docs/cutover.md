@@ -61,12 +61,13 @@ approval or a missing manifest leaves the head unverified.
 ## Recent upstream reports
 
 The review covers issues filed around the 0.8 rollout through
-[#304](https://github.com/airstack/pr-skills/issues/304), with selected older
+[#305](https://github.com/airstack/pr-skills/issues/305), with selected older
 reports for the same paths. Numbers refer to [pr-skills issues](https://github.com/airstack/pr-skills/issues).
 The evidence below applies to this branch. Upstream issue status is separate.
 
 | Reports | What the candidate covers | Evidence or outstanding difference |
 | --- | --- | --- |
+| 305 | Promote the same build owner before releasing the assignment. Preserve the roster and all attestations. | [Build to landing](../tests/integration/test_review_cutover.py). A different logical owner still needs a new plan. |
 | 301, 303 | Validate reviewer independence before the read. Allow the same reader to clear every recorded blocker after a body-only fix. | [Review cases](../tests/integration/test_review_cutover.py). A shared execution still cannot attest. |
 | 284, 302, 304 | Preserve plans across cosmetic edits. Report policy drift in the queue. Only the root can carry a verified signoff across equivalent prose. | [Recovery procedure](review-cutover.md). Tests advance the target while keeping the merge base. |
 | 246, 265, 270 | Enforce findings-only roles, expose current classification and avoid repeat requests. | [Review tests](../tests/integration/test_review_landing.py). Classification stays with the root. Delegation remains open. |

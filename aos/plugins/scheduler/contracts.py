@@ -88,6 +88,10 @@ class Reserve(Intent):
     prs: Numbers = ()
 
 
+class Promote(Intent):
+    prs: Annotated[Numbers, msgspec.Meta(min_length=1)]
+
+
 class Expand(Intent):
     issues: Annotated[Numbers, msgspec.Meta(min_length=1)]
     prs: Numbers = ()

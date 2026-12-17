@@ -6,6 +6,7 @@ from .dispatch import dispatch
 from .expand import expand
 from .inspect_pr import inspect_pr
 from .observe import observe
+from .promote import promote
 from .receive import receive
 from .refer import refer
 from .release import release
@@ -32,6 +33,7 @@ for subcommand in (
     reserve,
     dispatch,
     expand,
+    promote,
     bind,
     release,
     status,

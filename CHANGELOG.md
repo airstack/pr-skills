@@ -31,6 +31,7 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - Check reviewer independence before reading, retain plans across cosmetic edits,
   resolve blockers after a body fix and expose policy drift in the queue (#301–304).
+- Promote a dispatched build assignment to landing without replacing the owner or losing review attestations (#305).
 - Support parent retirement, scoped issue folds, follow-up PRs and isolated worktrees
   (#274, #290, #291, #295, #298). See [coverage and limits](docs/cutover.md).
 
