@@ -120,5 +120,37 @@ One transaction closes the journal entry, removes the pending reservation
 and retires the marker. Repeating the repair with the same evidence is
 safe. A delayed confirmation or a retry of the old post is refused. If
 the work is still needed, the authorized sender can publish a new intent.
-This command never changes GitHub and does not resolve rotation or terminal
-close operations.
+For rotation, edits and terminal close, use the procedure below.
+
+## Recover an interrupted board change
+
+Use the original director command first if the director is still available.
+If the director is gone or the same intent cannot finish, run
+`aos --operator board pending`. The `transition` entry names the sender,
+execution, marker, phase and known issue numbers. Stop the publisher and
+any in-flight request. Verify the outcome independently before choosing
+**one** of these commands, including during a director handoff.
+
+| Verified outcome of the pending step | Operator command |
+| --- | --- |
+| GitHub applied it | `aos --operator board reconcile MARKER --publisher-stopped --evidence incident-42` |
+| It never reached GitHub | `aos --operator board abandon MARKER --publisher-stopped --evidence incident-42` |
+
+Both commands read GitHub twice and require consistent destination evidence.
+Creation checks the issue marker, author, title, body and predecessor. An
+absence check also scans closed issues carrying the board label. Edits
+require the exact saved version before or after the change. Terminal
+reports require the complete comment list and a unique final report.
+If the evidence is ambiguous or a request could still arrive, leave the
+transition pending. Neither command writes to GitHub.
+
+- `confirmed` completes the transition locally. A lost response needs no
+  further publication.
+- `absent` retires an unapplied creation, body edit or report. Choose a
+  new intent if the work is still needed.
+- `retry_close` means the successor issue or final report exists. The
+  old effect is settled so handoff can complete. The director on the same
+  seat must repeat the original rotate or close command with the same
+  intent and inputs. Only the outstanding close can be sent, once. An
+  additional failed close needs new evidence. A repeated evidence reference
+  cannot grant a second retry.

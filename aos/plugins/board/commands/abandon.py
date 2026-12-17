@@ -17,11 +17,11 @@ from ..github import GitHub
 @click.option(
     "--evidence",
     required=True,
-    help="Reference to independent proof the post never reached GitHub.",
+    help="Reference to independent proof the pending write never reached GitHub.",
 )
 @click.pass_obj
 def abandon(workspace, marker, publisher_stopped, evidence):
-    """Close a verified absent directive or lane report. Never repost it.
+    """Retire a verified absent write or authorize one exact close retry.
 
     Read board pending first. A timeout or a missing comment alone is insufficient.
 

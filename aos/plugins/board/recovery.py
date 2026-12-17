@@ -7,6 +7,7 @@ from aos.core.registry import digest
 from aos.core.types import Number
 
 from .github import verify
+from .lifecycle import LOCK
 
 
 class ListPending(Wire):
@@ -23,8 +24,59 @@ class Pending(Wire):
     execution: Name
 
 
+class Interrupted(Wire):
+    marker: Name
+    phase: Name
+    sender: Name
+    execution: Name
+    repo: Name
+    fingerprint: Name
+    board: Number | None
+    previous: Number | None
+    before: Name | None
+    after: Name | None
+    comment: Number | None
+    report: Name | None
+    retry_close: bool
+    revision: Name
+
+
 class Outstanding(Wire):
     entries: list[Pending]
+    transition: Interrupted | None = None
+
+
+def interrupted(ctx):
+    lock = ctx.get(LOCK)
+    if not lock:
+        return None
+    edit = "edit" in lock
+    marker = lock["edit" if edit else "marker"]
+    key = ("board-edit/" if edit else "board-transition/") + marker
+    row = ctx.get(key)
+    effect = ctx.get("effect/" + row["effect"]["key"])
+    phase = row["phase"] if edit else ("archive" if row["board"] else "create")
+    return {
+        "marker": marker,
+        "phase": phase,
+        "execution": effect["execution"],
+        "revision": digest(row),
+        "retry_close": row.get("retry_close", False),
+        **{
+            k: row.get(k)
+            for k in (
+                "sender",
+                "repo",
+                "fingerprint",
+                "board",
+                "previous",
+                "before",
+                "after",
+                "comment",
+                "report",
+            )
+        },
+    }
 
 
 def list_pending(ctx, p):
@@ -35,7 +87,10 @@ def list_pending(ctx, p):
         entries.append(
             {**item, "sender": row["sender"], "execution": effect["execution"]}
         )
-    return {"entries": entries}
+    result = {"entries": entries}
+    if item := interrupted(ctx):
+        result["transition"] = item
+    return result
 
 
 def recover(authority, forge, pending=None):

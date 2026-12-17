@@ -7,6 +7,7 @@ from aos.plugins import effects
 from .body import checked
 from .github import publication_guard
 from .publication import Attempt
+from .repair import repair
 
 
 class Abandon(Wire):
@@ -104,6 +105,17 @@ def observation(forge, state, entry):
 
 
 def abandon(authority, forge, marker, *, publisher_stopped, evidence):
+    return resolve_pending(
+        authority,
+        forge,
+        marker,
+        publisher_stopped=publisher_stopped,
+        evidence=evidence,
+        applied=False,
+    )
+
+
+def resolve_pending(authority, forge, marker, *, publisher_stopped, evidence, applied):
     if getattr(authority, "service_generation", None):
         raise Refused("board.operator_required")
     if (
@@ -117,6 +129,19 @@ def abandon(authority, forge, marker, *, publisher_stopped, evidence):
         pending = authority.provider_call("board.outstanding", {})
         if pending.exit_code:
             return pending
+        item = pending.data.get("transition")
+        if item and item["marker"] == marker:
+            return repair(authority, forge, item, digest(evidence), applied)
+        # A retry after a successful transition repair has no live lock.
+        if applied or not any(
+            entry["marker"] == marker for entry in pending.data["entries"]
+        ):
+            prior = authority.provider_call(
+                "board.resolve_transition",
+                {"marker": marker, "evidence": digest(evidence), "applied": applied},
+            )
+            if applied or prior.code != "board.not_pending":
+                return prior
         repo = digest(forge.repo)
         proof = None
         for entry in pending.data["entries"]:

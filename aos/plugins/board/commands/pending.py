@@ -6,7 +6,7 @@ from aos.core.context import deliver
 @click.command()
 @click.pass_obj
 def pending(workspace):
-    """List interrupted directives and lane reports with their original publishers.
+    """List interrupted publications and board transitions with their publishers.
 
     Example
       aos --operator board pending

@@ -18,7 +18,7 @@ Run `aos protocol files pr-director`. Read the pages and run the printed complet
    Follow [child dispatch](../pr-protocol/SKILL.md#dispatch-a-child). Give each lane explicit scope, capacity and terminal permission.
 3. For lane work verify `aos board show --plan`. On first use, confirm no active board and check the active-board label.
    Open with `aos board rotate --intent <id> --publish`. Send orders with `aos board directive` and `--publish`. Use a stable intent ID for each order.
-   Check `aos board pending` on uncertainty. Process reports from `aos board orders` with `aos board read <order> --ack`.
+   If a write is uncertain, ask the unbound operator to run `aos --operator board pending` before retrying. Process reports from `aos board orders` with `aos board read <order> --ack`.
 4. Use `aos pr review classify` with the owner, exact head, all assigned issues and policy minima. Return the classification ID and counts.
    On policy drift, inspect the policy diff. Use `--carry-plan` only for equivalent prose after checking the signed plan.
 5. Follow [landing supervision](../pr-protocol/landing.md) for ready PRs. Delegate fit questions inside a grant to a scoped ruler.

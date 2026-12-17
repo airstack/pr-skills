@@ -4,6 +4,7 @@ from aos.core.api import Refused
 from aos.core.registry import digest
 
 from .body import PLAN, checked, edit, version
+from .github import publication_guard
 
 
 def unique_report(forge, board, tag, text, login):
@@ -28,6 +29,11 @@ def unique_report(forge, board, tag, text, login):
 
 
 def maintain(authority, forge, board, action, intent, expected=None, content=None):
+    with publication_guard(authority):
+        return _maintain(authority, forge, board, action, intent, expected, content)
+
+
+def _maintain(authority, forge, board, action, intent, expected, content):
     if not intent.strip() or len(intent.encode()) > 256:
         raise Refused("board.invalid_intent")
     if action != "heartbeat":
@@ -52,6 +58,7 @@ def maintain(authority, forge, board, action, intent, expected=None, content=Non
     opened = issue["state"] == "open"
     marker = digest(["edit", state.fleet, state.epoch, authority.caller.seat, intent])
     payload = {
+        "repo": digest(forge.repo),
         "board": board,
         "marker": marker,
         "fingerprint": digest([forge.repo, board, login, action, content, expected]),
@@ -83,6 +90,7 @@ def maintain(authority, forge, board, action, intent, expected=None, content=Non
             "before": before,
             "after": after,
             "opened": opened,
+            "report": digest([login, text]) if closing else None,
             "expected": expected,
         },
     )
@@ -107,7 +115,7 @@ def maintain(authority, forge, board, action, intent, expected=None, content=Non
         )
         if permit.exit_code or permit.data["phase"] == "confirmed":
             return permit
-        if permit.code == "committed":
+        if opened and permit.code == "committed":
             forge.api(
                 endpoint,
                 {"state": "closed", "state_reason": "completed"},

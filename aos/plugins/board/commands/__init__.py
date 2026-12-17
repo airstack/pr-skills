@@ -8,6 +8,7 @@ from .inbox import inbox
 from .pending import pending
 from .plan import plan
 from .read import read
+from .reconcile import reconcile
 from .report import report
 from .rotate import rotate
 from .show import show
@@ -23,6 +24,7 @@ def board():
 
 
 board.add_command(abandon)
+board.add_command(reconcile)
 board.add_command(pending)
 board.add_command(directive)
 board.add_command(show)

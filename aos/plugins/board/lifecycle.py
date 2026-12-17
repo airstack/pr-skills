@@ -7,10 +7,11 @@ from aos.plugins import effects
 from aos.plugins.controls import guard
 
 from .body import PLAN, checked, sections, version
-from .github import header, verify
+from .github import header, publication_guard, verify
 
 
 class Change(Wire):
+    repo: Name
     marker: Name
     fingerprint: Name
     previous: Number | None
@@ -32,6 +33,8 @@ LOCK = "board-state/transition"
 
 def current(ctx, p):
     row = ctx.get("board-transition/" + p.marker)
+    if row and row.get("absent"):
+        raise Refused("board.intent_abandoned")
     if row and (
         row["sender"] != ctx.actor.seat
         or row["fingerprint"] != p.fingerprint
@@ -69,6 +72,8 @@ def begin(ctx, p):
         {
             **result,
             "previous": p.previous,
+            "before": p.previous_version,
+            "repo": p.repo,
             "sender": ctx.actor.seat,
             "fingerprint": p.fingerprint,
             "effect": token,
@@ -89,8 +94,24 @@ def update(ctx, p, *, complete):
     if not complete:
         guard(ctx, action="update")
         if row["board"]:
-            return result
+            if row["after"] != p.version:
+                raise Refused("board.destination_mismatch")
+            if not row.pop("retry_close", False):
+                return result
+            row["effect"] = effects.prepare(
+                ctx,
+                effects.Prepare(
+                    kind="post",
+                    target="board-archive",
+                    revision=p.marker,
+                    fingerprint=p.fingerprint,
+                    issue=p.previous,
+                ),
+            )
+        row["after"] = p.version
     else:
+        if row.get("retry_close"):
+            raise Refused("board.reconcile_closure")
         token = row["effect"]
         effects.reconcile(
             ctx,
@@ -128,6 +149,11 @@ operations = tuple(
 
 def rotate(authority, forge, previous, intent, title):
     """Pass the previous issue explicitly so a retry cannot rotate a second time."""
+    with publication_guard(authority):
+        return _rotate(authority, forge, previous, intent, title)
+
+
+def _rotate(authority, forge, previous, intent, title):
     if (
         not intent.strip()
         or not title.strip()
@@ -156,6 +182,7 @@ def rotate(authority, forge, previous, intent, title):
         if plan:
             text += f"\n\n{PLAN}\n\n{plan}"
     payload = {
+        "repo": digest(forge.repo),
         "previous": previous,
         "previous_version": prior,
         "marker": marker,

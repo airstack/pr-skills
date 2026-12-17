@@ -12,6 +12,7 @@ from .lifecycle import LOCK
 
 
 class Request(Wire):
+    repo: Name
     board: Number
     marker: Name
     fingerprint: Name
@@ -23,6 +24,7 @@ class Edit(Request):
     before: Name
     after: Name
     opened: bool
+    report: Name | None
 
 
 class Report(Request):
@@ -43,6 +45,8 @@ def status(row):
 
 def lookup(ctx, p):
     row = ctx.get("board-edit/" + p.marker)
+    if row and row.get("absent"):
+        raise Refused("board.intent_abandoned")
     if row and (row["sender"], row["board"], row["fingerprint"]) != (
         ctx.actor.seat,
         p.board,
@@ -87,8 +91,10 @@ def start(ctx, p):
     step = "report" if p.action == "close" else "edit"
     row = {
         "sender": ctx.actor.seat,
+        "repo": p.repo,
         "board": p.board,
         "before": p.before,
+        "report": p.report,
         "after": p.after,
         "fingerprint": p.fingerprint,
         "phase": step,
@@ -120,6 +126,9 @@ def reported(ctx, p):
     if row["phase"] == "report":
         resolve(ctx, row, [p.board, p.marker, p.comment])
         row.update(phase="close", comment=p.comment, effect=prepare(ctx, p, "close"))
+        ctx.put("board-edit/" + p.marker, row)
+    elif row.pop("retry_close", False):
+        row["effect"] = prepare(ctx, p, "close")
         ctx.put("board-edit/" + p.marker, row)
     return status(row)
 
