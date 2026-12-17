@@ -16,8 +16,12 @@ The owner and landing supervisor disagreed about manual CI.
 A routine director dispatches, handles any required landing decision and verifies
 completion. Aim for two or three substantive turns per simple PR. Measure turns,
 elapsed time, commands and duplicate wakes separately from genuine exceptions.
-Keep the granular CLI available for recovery. This changes only notification and escalation in
+Keep the granular CLI available for recovery. This changes notification and escalation in
 [fleet supervision](2026-12-15-fleet-supervision.md) and CI evidence in [merger](0.9-cli/merger.md).
+It supersedes the [seat identity](2026-12-13-seat-identity.md) exclusion of
+model information from action tags and the signature default. New public PR
+comments default to role, model, effort and short seat, with optional runtime.
+A cold read means an independent full read by a fresh reviewer.
 
 ## One delivery path
 
@@ -153,7 +157,7 @@ rollout until evidence and remaining gaps have been reviewed.
    here. Supervision independently starts its 120s grace at eligibility.
 3. Truncate a batch, add urgent mail and follow the printed next command.
    The urgent item appears immediately and every original unread item remains
-   reachable. Another execution cannot reuse the cursor. Ten messages
+   reachable. Another execution cannot reuse the cursor. One write produces one wake and no duplicate turn after receipt. Ten messages
    in one batch produce no direct T3 reminders.
 4. A verified delta starts at the prior reviewed head, an ancestor of the
    new head with unchanged owner and scope. Each returning regular reader
@@ -163,7 +167,7 @@ rollout until evidence and remaining gaps have been reviewed.
    information leaks through either field.
 5. Maintainers opt in via the reviewed default branch's
    .aos-pr-skills/config/pr-skills.env at the validated tip, specifying
-   manual CI, exact workflow and required jobs. A PR cannot approve itself
+   `AOS_MERGE_CI_START="manual"`, `AOS_MERGE_CI_WORKFLOW` and `AOS_MERGE_CI_JOBS`. A PR cannot approve itself
    through its own changes. A null rollup plus matching manual success
    passes only under this policy. Reject a success shadowed by failure,
    wrong branch, wrong SHA, wrong workflow or missing job.
