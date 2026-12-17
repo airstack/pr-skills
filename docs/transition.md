@@ -12,6 +12,27 @@ the [stopped-fleet procedure](migration.md). Stop receivers, schedules and
 other writers in **all** checkouts before changing the distribution. Do
 not resume until every checkout has a compatible launcher and skills.
 
+## Starting fresh after a full drain
+
+A stopped fleet may still contain unsupported records. Never delete them to
+pass inventory. If any work must survive, resolve the inventory findings
+on v0.8.5 and use the stopped-fleet procedure. This includes review
+independence evidence for open work, pending messages and uncertain writes.
+
+For a deliberate fresh start, the operator must verify that every assignment,
+queue entry, review, message and external write is settled. Record controls
+to reapply. Retire the old board and verify the destination before creating
+another. Stop writers in every clone and worktree and archive the entire
+old checkout and private state, including external state directories. Verify
+the archive and leave the old installation offline.
+
+Use a separate full clone of the consumer at the verified v0.8.5 installation
+commit. Check that local configuration and environment paths do not refer
+back to the archived store. Follow the no-store preview below, then perform
+first enrollment with a new fleet identity. Verify repository identity,
+gate policy and restored controls before dispatching work. Never run the
+old and new fleets together.
+
 ## Prepare and preview
 
 1. Use the [locked environment](packaging.md) in a separate checkout of the

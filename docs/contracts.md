@@ -1,6 +1,6 @@
 # AOS runtime contracts
 
-Start with the [directive example](../README.md#follow-a-directive).
+Start with the [command guide](commands.md).
 Run `aos schema` for the current manifest, operations, hook bindings and
 wire types. Use `aos schema review.plan` to see just one payload, its
 result schema, allowed roles, event and retry rule. Both commands work without a database.

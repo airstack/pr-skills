@@ -16,8 +16,7 @@ shows the pages before enrollment and gives no completion command.
 The primary checkout supplies the locked role skill first. In
 `.aos-pr-skills/config/config.json`, `roles.merger.requiredReads` or the
 fallback `roles.*.requiredReads` can add repository Markdown paths or a
-specific section such as `policy.md#Landing`. Use `@builtin` for the role
-skill and `@runbook` for `.aos-pr-skills/policy/merger.md`. On a changed
+specific section such as `policy.md#Landing`. The default includes the role skill and shared protocol. Use `@runbook` for `.aos-pr-skills/policy/merger.md`. On a changed
 page or new execution, repeat the read and completion steps. The receipt
 stores the digest for that execution. It cannot prove comprehension.
 Development runtimes without paired skills keep the offline receipt API.
@@ -26,8 +25,9 @@ Development runtimes without paired skills keep the offline receipt API.
 
 The runtime changes the default reading list. In 0.8, `@builtin` could
 expand to protocol sections, references and a runbook. In this runtime it
-means only the role skill. Before switching, explicitly add the protocol
-pages, references and `@runbook` that each role still needs. Check the
+adds nothing beyond the default pages. Directors and work-on-issue
+seats also read the shared landing procedure. Before switching, explicitly
+add any other references and `@runbook` that each role still needs. Check the
 result with `aos --operator protocol files pr-merger`. A matching
 `requiredReads` list in `config.local.json` takes precedence over
 `config.json`. Each file checks the exact role before the wildcard.

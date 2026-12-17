@@ -12,7 +12,7 @@ targets one Linux machine and a GitHub coordination board.
 | Rule ownership and wire formats | [Architecture](../ARCHITECTURE.md), [command coverage](parity.md), `aos schema` and [cross-provider authority tests](../tests/integration/test_authority.py) |
 | Wake on local work and observed GitHub changes | [Watcher tests](../tests/integration/test_watcher.py), [supervision tests](../tests/integration/test_supervision.py) and [scheduler tests](../tests/integration/test_scheduler.py) |
 | Publication and landing | [Lost replies](../tests/integration/test_publication.py), [long evidence reads](../tests/integration/test_landing_pages.py) and [landing checks](../tests/integration/test_review_landing.py) with offline adapters |
-| Diagnostics and attribution | [Optional history](history.md), [telemetry adapter](telemetry.md) and [offline captures](../README.md#replay-the-public-capture) |
+| Diagnostics and attribution | [Optional history](history.md), [telemetry adapter](telemetry.md) and [offline captures](../tests/integration/test_capture.py) |
 | Package and writer compatibility | [Installed launcher](../tests/installation/test_install.py) and [stopped-fleet transition](migration.md) from v0.8.5 |
 
 Beyond the three CI suites, run these from the runtime root on Linux.
