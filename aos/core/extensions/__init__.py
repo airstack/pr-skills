@@ -71,8 +71,13 @@ def _handler(package, binding):
             f"{binding.provider}: cannot load {binding.phase} from {binding.source}"
         ) from exc
     if binding.phase == "command":
+        from aos.cli import cli
+        from aos.core.global_options import options
+
         if not isinstance(fn, click.Command) or isinstance(fn, click.Group):
             raise ValueError(f"{binding.route} must export one Click command")
+        if overlap := options(fn).keys() & options(cli).keys():
+            raise ValueError(f"{binding.route} shadows global option {min(overlap)}")
     elif not callable(fn):
         raise ValueError(f"{binding.source} must export {binding.phase}")
     try:

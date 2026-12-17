@@ -6,7 +6,7 @@ description: Use for a scoped ruling or advice on a reserved issue or PR.
 # Ruler
 
 From the checkout root, use `.aos-pr-skills/aos` for `aos`. After binding, set your assigned `AOS_SEAT` and `AOS_EXECUTION` for each call.
-Once bound, run `.aos-pr-skills/aos protocol pr-ruler --skill-version {{AOS_SKILLS_VERSION}}` and read the returned instructions.
+Once bound, run `.aos-pr-skills/aos protocol pr-ruler --skill-version {{AOS_SKILLS_VERSION}} --bind-seat` and read the returned instructions.
 
 Read `aos fleet decision status <id>`. Check the requester, grant, revision, affected work and current head.
 Resolve details inside the existing grant. Refer changes to scope or authority to its issuer.

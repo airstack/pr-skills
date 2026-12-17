@@ -10,6 +10,7 @@ import msgspec
 from .core.api import Caller, Refused
 from .core.context import Workspace
 from .core.enrollment import inspect, location
+from .core.global_options import normalize, route_help
 from .core.identity import OPERATOR
 from .core.local_config import diagnostics
 from .plugins import decode
@@ -19,6 +20,9 @@ from .routes import CatalogGroup, Routes, help_all, source_root
 
 class Root(CatalogGroup):
     """Resolve command-only help before opening a checkout or authenticating."""
+
+    def parse_args(self, ctx, args):
+        return super().parse_args(ctx, normalize(self, args))
 
     def _selected(self, ctx, *, recovery=False):
         repo = ctx.params.get("repo_root")
@@ -95,7 +99,11 @@ class Root(CatalogGroup):
             else:
                 click.echo(context.get_help())
                 ctx.exit()
+        ctx.meta["route_help"] = route_help(ctx.command, args)
         name, cmd, rest = CatalogGroup.resolve_command(ctx.command, ctx, args)
+        if name == "protocol" and "--bind-seat" in rest:
+            with cmd.make_context(name, rest.copy(), parent=ctx) as parsed:
+                ctx.meta["seat_start"] = parsed.params.get("bind_seat", False)
         return name, prepare(cmd, rest, ctx), rest
 
 
@@ -171,7 +179,8 @@ def cli(
 ):
     """Run fleet operations. The default workspace is offline.
 
-    Global options go before the command. Run COMMAND --help for examples.
+    Global options can go anywhere before --. Use --option=VALUE for
+    literal values that look like flags. Run COMMAND --help for examples.
     GitHub board publication requires --publish. Captures are never executed.
 
     \b
@@ -214,8 +223,11 @@ def cli(
         raise click.UsageError("choose --workspace or --repo-root")
     source = ctx.meta["source_root"]
     hook = source == "hook"
-    if not operator and not actor and not hook:
-        raise click.UsageError("select --as SEAT EXECUTION or --operator")
+    if not operator and not actor and not hook and not ctx.meta.get("seat_start"):
+        raise click.UsageError(
+            "Supply AOS_SEAT and AOS_EXECUTION for your assigned seat, or use --operator for unbound inspection. "
+            f"See {ctx.meta['route_help']}."
+        )
     repo = node = None
     try:
         root = location(repo_root)

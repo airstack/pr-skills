@@ -154,6 +154,33 @@ class Candidate(TestCase):
         self.assertEqual(directory.stat().st_mode & 0o777, 0o755)
         self.assertNotIn("telemetry_warning", run("setup", "doctor"))
 
+        def inspect_director(*args):
+            return subprocess.run(
+                [".aos-pr-skills/aos", *args],
+                check=False,
+                cwd=repo,
+                env={**os.environ, "T3CODE_THREAD_ID": ""},
+                text=True,
+                capture_output=True,
+                timeout=10,
+            )
+
+        leading = inspect_director("--operator", "protocol", "pr-director")
+        trailing = inspect_director("protocol", "pr-director", "--operator")
+        self.assertEqual(leading.returncode, 0, leading.stderr)
+        self.assertEqual(trailing.returncode, 0, trailing.stderr)
+        self.assertEqual(trailing.stdout, leading.stdout)
+        missing = inspect_director("protocol", "pr-director")
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn("--operator", missing.stderr)
+        self.assertIn("aos protocol --help", missing.stderr)
+        self.assertNotIn("--as ", missing.stderr)
+        reserved = inspect_director("protocol", "pr-director", "--as", "s", "private")
+        self.assertEqual(reserved.returncode, 2)
+        self.assertIn("remove --as", reserved.stderr)
+        self.assertNotIn("private", reserved.stderr)
+        self.assertFalse((repo / ".git/aos").exists())
+
         merger = run("protocol", "pr-merger")
         self.assertNotIn("command", merger)
         self.assertNotIn(

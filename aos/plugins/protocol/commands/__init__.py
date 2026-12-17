@@ -47,8 +47,13 @@ def warn_stale(workspace):
 @click.option(
     "--skill-version", help="Version printed in the role skill. Omit to inspect only."
 )
+@click.option(
+    "--bind-seat",
+    is_flag=True,
+    help="Resume the assigned T3 seat or start an authorized director or queue.",
+)
 @click.pass_context
-def protocol(ctx, role, skill_version):
+def protocol(ctx, role, skill_version, bind_seat):
     """Show supplementary instructions for ROLE after reading its SKILL.md.
 
     Bound calls record a matching skill version automatically. An operator
@@ -61,6 +66,28 @@ def protocol(ctx, role, skill_version):
     workspace = ctx.obj
     name = role_name(role)
     preview = ctx.find_root().params["dry_run"]
+    startup = None
+    if bind_seat:
+        from ..startup import start
+
+        if ctx.find_root().params["operator"]:
+            raise click.UsageError(
+                "Operator inspection cannot bind. Omit --operator to start your own seat."
+            )
+        if not skill_version:
+            raise click.UsageError(
+                "Read your role skill and include its --skill-version."
+            )
+        instructions(name, resolve(workspace.root, name))
+        workspace, startup = start(
+            workspace, name, ctx.find_root().params["repo_root"], preview
+        )
+    elif (
+        workspace.managed
+        and not workspace.receiver
+        and not ctx.find_root().params["operator"]
+    ):
+        raise click.UsageError("Use --operator to inspect a role without binding.")
     if workspace.managed and not workspace.receiver:
         result = instructions(name, resolve(workspace.root, name))
     else:
@@ -69,6 +96,12 @@ def protocol(ctx, role, skill_version):
         if response.exit_code:
             deliver(response)
         result = response.data
+    if startup:
+        if not preview and name in ("director", "queue"):
+            from ..startup import refresh
+
+            refresh(workspace, startup)
+        result["startup"] = startup
     version = result["version"]
     seen = skill_version.removeprefix("v") if skill_version else None
     if seen is not None and seen != version:

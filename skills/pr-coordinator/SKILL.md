@@ -11,7 +11,7 @@ For a standalone queue, follow [queue startup](references/queue.md) instead of t
 
 ## Assigned lane
 
-Once bound, run `.aos-pr-skills/aos protocol pr-coordinator --skill-version {{AOS_SKILLS_VERSION}}` and read the returned instructions.
+Once bound, run `.aos-pr-skills/aos protocol pr-coordinator --skill-version {{AOS_SKILLS_VERSION}} --bind-seat` and read the returned instructions.
 
 1. Follow [board coordination](../pr-protocol/references/board.md). Check `aos board orders` after binding or a wake. Read each verified directive with `aos board read <order> --ack`.
 2. Check lane scope and capacity. Run `aos fleet sync --repo <repo>`. [Dispatch owners](../pr-protocol/SKILL.md#dispatch-a-child) within the grant.

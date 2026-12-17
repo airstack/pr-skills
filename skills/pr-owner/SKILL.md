@@ -6,7 +6,7 @@ description: Use to own a dispatched PR or issue through the assigned build, rev
 # Owner
 
 From the checkout root, use `.aos-pr-skills/aos` for `aos`. After binding, set your assigned `AOS_SEAT` and `AOS_EXECUTION` for each call.
-Once bound, run `.aos-pr-skills/aos protocol pr-owner --skill-version {{AOS_SKILLS_VERSION}}` and read the returned instructions.
+Once bound, run `.aos-pr-skills/aos protocol pr-owner --skill-version {{AOS_SKILLS_VERSION}} --bind-seat` and read the returned instructions.
 
 ## Establish the head
 

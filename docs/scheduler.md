@@ -9,7 +9,12 @@ a retry. Each planner checks current scope, authority and restrictions.
 ## Required reads
 
 Read the assigned role's SKILL.md first. Run its startup command, for
-example `.aos-pr-skills/aos protocol pr-merger --skill-version 0.9.0-rc.1`.
+example `.aos-pr-skills/aos protocol pr-merger --skill-version 0.9.0-rc.3 --bind-seat`.
+On a trusted T3 host this resolves the current thread against the assigned receiver.
+Only a new director or standalone queue can start without a prior binding. The command checks admission,
+binds the root, and returns setup and sync results. Retry in the same thread to resume.
+A supervisor must bind children first. Outside T3 supply the verified binding in the environment.
+Use `aos --operator protocol pr-director` to inspect without binding.
 The response includes the shared procedure, the T3 runbook for a T3 route
 and any configured readings. Directors, standalone queues and work-on-issue seats also
 receive the landing procedure. The response never repeats the role skill.

@@ -63,6 +63,34 @@ class CLI(unittest.TestCase):
                     self.assertNotIn("aos --repo-root . ", result.output)
                     self.assertNotIn("aos --as ", result.output)
 
+    def test_global_flags_at_any_depth(self):
+        run = CliRunner(env={"AOS_RAW_JSON": None})
+        for args in (
+            ["--workspace", "test", "--dry-run", "--json", "fleet", "hold", "reason"],
+            ["fleet", "--workspace=test", "--json", "hold", "reason", "--dry-run"],
+            ["fleet", "hold", "reason", "--dry-run", "--as", "owner", "e1", "--json"],
+        ):
+            with (
+                self.subTest(args=args),
+                patch("aos.core.context.Store", side_effect=AssertionError),
+            ):
+                result = run.invoke(cli, args)
+                self.assertEqual(result.exit_code, 0, result.output)
+                self.assertEqual(json.loads(result.stdout)["execution"], "skipped")
+        result = run.invoke(
+            cli, ["fleet", "hold", "reason", "--as", "seat", "--dry-run"]
+        )
+        self.assertEqual(result.exit_code, 2)
+        self.assertIn("Missing value", result.output)
+
+    def test_argument_boundaries(self):
+        from aos.core.global_options import normalize
+
+        forwarded = ["pr", "report", "--", "--as", "s", "e", "--json", "--dry-run"]
+        self.assertEqual(normalize(cli, forwarded), forwarded)
+        opts = ["setup", "report", "--title=--trace", "--body-file", "two words"]
+        self.assertEqual(normalize(cli, [*opts, "--json"]), ["--json", *opts])
+
     def test_profile_pairs_calls_and_keeps_lock_samples_separate(self):
         result = CliRunner().invoke(
             cli, ["--raw-json", "inspect", "--profile", str(SAMPLE)]

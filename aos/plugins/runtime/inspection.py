@@ -11,6 +11,7 @@ import msgspec
 from aos.core import enrollment
 from aos.core.api import Refused
 from aos.core.local_config import primary, settings
+from aos.core.watcher.config import settings as watch_settings
 
 from .contracts import Role
 from .models import select_routes
@@ -132,6 +133,12 @@ def readiness(workspace, checkout, roles, harness):
     report = capabilities(workspace, checkout)
     errors = [value for value in report["checks"].values() if value != "ok"]
     report.update(errors=errors, inventory="unknown", roles=[], source=harness or "t3")
+    if workspace.managed:
+        try:
+            watch = watch_settings(workspace.root)
+            report["watch"] = {"enabled": watch.enabled, "timeout": watch.timeout}
+        except (OSError, ValueError):
+            report["watch"] = None
     try:
         days = 14
         if workspace.managed:

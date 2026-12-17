@@ -8,6 +8,12 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - Final release pending the isolated T3 fleet exercise.
 
+## v0.9.0-rc.3 — 2026-12-17
+
+- Try one-command director startup in the isolated T3 test fleet. Use the binding printed with the protocol. Children still require the assigned receiver.
+- Show on-demand watcher settings and omit activation guidance for an empty plugin list.
+- Accept global options before, between or after command names and arguments, up to the forwarding separator (#310).
+
 ## v0.9.0-rc.2 — 2026-12-17
 
 - Use this candidate for the isolated T3 test. Keep existing installations on their stable release.
