@@ -6,7 +6,7 @@ description: Use to implement and verify changes inside an assigned worktree.
 # Implementer
 
 From the checkout root, use `.aos-pr-skills/aos` for `aos`. After binding, set your assigned `AOS_SEAT` and `AOS_EXECUTION` for each call.
-Once bound, run `.aos-pr-skills/aos protocol pr-implementer --skill-version {{AOS_SKILLS_VERSION}}` and read the returned instructions.
+Once bound, run `.aos-pr-skills/aos protocol pr-implementer --skill-version {{AOS_SKILLS_VERSION}} --bind-seat` and read the returned instructions.
 
 1. Confirm scope and base with the owner. Verify the assigned branch and worktree with Git. Check repository instructions.
 2. Work in the assigned checkout. Install dependencies locally. Never share node_modules with the primary checkout.

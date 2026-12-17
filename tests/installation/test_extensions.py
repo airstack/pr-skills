@@ -93,6 +93,13 @@ class Extensions(unittest.TestCase):
         activate(self.home, self.bundled, digest, operator=True)
         return load(self.home, self.bundled)
 
+    def test_extension_cannot_capture_global_flags(self):
+        (self.local / "commands/list_items.py").write_text(
+            COMMAND.replace('"--word"', '"--dry-run", "word"')
+        )
+        with self.assertRaisesRegex(ValueError, "shadows global option --dry-run"):
+            self.approve()
+
     def test_generation_is_shared_by_worktrees_and_survives_changed_sources(self):
         self.plugin("undeclared", api=12)
         self.git("add", ".")

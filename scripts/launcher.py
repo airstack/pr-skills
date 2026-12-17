@@ -57,24 +57,24 @@ def launch(args):
     with open(os.path.join(root, "ready"), encoding="ascii") as f:
         if f.read(66) != pin + "\n":
             stop("incorrect runtime pin")
-    if any(a.split("=", 1)[0] in ("--as", "--repo-root", "--workspace") for a in args):
-        stop("the launcher selects the checkout and execution")
+    own = args[: args.index("--")] if "--" in args else args
+    for arg in own:
+        flag = arg.partition("=")[0]
+        if flag in ("--as", "--repo-root", "--workspace"):
+            stop(
+                f"remove {flag}. Run from your checkout with AOS_SEAT and AOS_EXECUTION, or use --operator in an unbound shell."
+            )
     seat = os.environ.get("AOS_SEAT")
     execution = os.environ.get("AOS_EXECUTION")
     if bool(seat) != bool(execution):
         stop("AOS_SEAT and AOS_EXECUTION must be supplied together")
     flags = ["--repo-root", checkout]
     if seat:
-        if "--operator" in args:
-            stop("operator mode requires an unbound environment")
+        if "--operator" in own:
+            stop(
+                "remove --operator for a bound seat, or use an unbound shell for operator commands"
+            )
         flags.extend(("--as", seat, execution))
-    elif (
-        not hook(args)
-        and "--operator" not in args
-        and args
-        and args[-1] not in ("--help", "-h")
-    ):
-        stop("use an assigned execution or explicit --operator")
     command = [python, "-I", "-B", "-m", "aos", *flags, *args]
     if hook(args):
         # Advisory harness observations must never prevent a user turn.

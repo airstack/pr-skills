@@ -1,6 +1,7 @@
 """Resolve local routes and send lifecycle events through the ordinary authority."""
 
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -290,6 +291,36 @@ class Runtime(unittest.TestCase):
         self.assertEqual(result.exit_code, 1)
         self.assertIn("runtime.invalid_machine", result.output)
         self.assertEqual(list(self.root.iterdir()), [self.config])
+
+    def test_installed_setup_shows_watch_defaults_and_skips_empty_activation(self):
+        from aos.cli import cli
+
+        repo = self.root
+
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        directory = repo / ".aos-pr-skills/config"
+        directory.mkdir(parents=True)
+        (directory / "pr-skills.json").write_text(
+            json.dumps({"schema": 1, "aos": {"path": "runtime"}, "plugins": []})
+        )
+        runner = CliRunner(env={"AOS_RAW_JSON": None})
+        args = ["--repo-root", str(repo), "--operator", "setup", "check"]
+
+        def check():
+            return runner.invoke(cli, args, catch_exceptions=False).stdout
+
+        self.assertIn("Unified watch disabled", check())
+        local = directory / "pr-skills.local.env"
+        local.write_text('AOS_UNIFIED_WATCH="yes"\nAOS_WATCH_TIMEOUT="900"\n')
+        text = check()
+        self.assertIn("aos watch starts the service on demand", text)
+        self.assertIn("900s", text)
+        self.assertIn("Plugins: none", text)
+        self.assertNotIn("setup activate", text)
+        self.assertNotIn("Candidate:", text)
+        local.write_text("AOS_WATCH_TIMEOUT=bogus")
+        self.assertIn("Watch settings unavailable", check())
+        self.assertFalse((repo / ".git/aos").exists())
 
     def test_setup_and_pick_for_every_seat_alias_and_harness_block(self):
         from typing import get_args

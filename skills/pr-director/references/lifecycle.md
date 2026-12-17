@@ -3,6 +3,12 @@
 Run `.aos-pr-skills/aos` for `aos` from the assigned checkout.
 Follow the [director procedure](../SKILL.md). Coordinators apply these steps within their lanes and escalate fleet controls to the director.
 
+## Manual startup
+
+For a new root the unbound operator checks `aos --operator fleet assignment admit director`.
+Only on `start`, use `aos --operator seat bind <seat> --role director --identity <identity> --execution <execution> --route <route> --routing-verified` with the verified receiver.
+Set the assigned binding and run the startup command from the director skill.
+
 ## Reconcile on resume
 
 1. Verify the original binding and latest user instructions. If another execution owns the seat,

@@ -38,6 +38,14 @@ def setup(report):
     yield f"Mode: {report['mode']}   Harness: {report['harness']}   Inventory: {report['inventory']} ({report['source']})"
     yield "Checks: " + ", ".join(f"{k} {v}" for k, v in report["checks"].items())
     yield "Services: " + (", ".join(report["services"]) or "none")
+    if "watch" in report:
+        watch = report["watch"]
+        if watch is None:
+            yield "Watch settings unavailable. Check AOS_UNIFIED_WATCH and AOS_WATCH_TIMEOUT."
+        elif watch["enabled"]:
+            yield f"Unified watch enabled. aos watch starts the service on demand. Fallback timeout {watch['timeout']}s."
+        else:
+            yield "Unified watch disabled. Check sources manually."
     for name, available in report["commands"].items():
         if not available:
             yield f"Missing operation: {name}"
@@ -80,6 +88,8 @@ def setup(report):
         yield "Have the owner resolve setup changes, then rerun aos setup check."
     if ext := report.get("extensions"):
         yield f"Plugins: {', '.join(ext['plugins']) or 'none'}"
+        if not ext["plugins"] and not ext["active"]:
+            return
         yield f"Active: {ext['active'] or 'none'}"
         yield f"Candidate: {ext['digest']}"
         if ext["digest"] != ext["active"]:
@@ -87,6 +97,39 @@ def setup(report):
 
 
 def render(route, value):
+    if route == "protocol" and isinstance(value, dict) and "startup" in value:
+        startup = value["startup"]
+        rows = [f"{value['role']} · {value['version']} · {startup['action']}"]
+        if "binding" in startup:
+            rows.append(startup["binding"])
+        if report := startup.get("setup"):
+            if report["ready"]:
+                rows.append(f"Setup ready · {report['roles']} model routes checked")
+            else:
+                rows.append(
+                    "Setup needs attention. Run aos setup check before dispatch."
+                )
+                rows.extend(report["errors"])
+            watch = report.get("watch")
+            if watch and watch["enabled"]:
+                rows.append(
+                    f"Watcher starts on demand with aos watch. Fallback after {watch['timeout']}s."
+                )
+            elif watch is not None:
+                rows.append("Unified watch disabled. Check sources manually.")
+            else:
+                rows.append("Watch settings unavailable. Check local configuration.")
+        if "sync" in startup:
+            rows.append("Fleet sync: " + startup["sync"])
+        if "retry" in startup:
+            rows.append("Sync incomplete. Retry before dispatch: " + startup["retry"])
+        if "fleet" in startup:
+            rows.extend(lines(startup["fleet"]))
+        if "warning" in value:
+            rows.append(value["warning"])
+        for page in value["pages"]:
+            rows.extend(("", page["path"], page["text"]))
+        return "\n".join(rows)
     if route == "setup.check" and isinstance(value, dict) and "ready" in value:
         return "\n".join(setup(value))
     if route == "setup.explain" and isinstance(value, dict) and "commands" in value:

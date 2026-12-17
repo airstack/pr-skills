@@ -6,7 +6,7 @@ description: Use to independently review an assigned package and attest its disp
 # Reviewer
 
 From the checkout root, use `.aos-pr-skills/aos` for `aos`. After binding, set your assigned `AOS_SEAT` and `AOS_EXECUTION` for each call.
-Once bound, run `.aos-pr-skills/aos protocol pr-reviewer --skill-version {{AOS_SKILLS_VERSION}}` and read the returned instructions.
+Once bound, run `.aos-pr-skills/aos protocol pr-reviewer --skill-version {{AOS_SKILLS_VERSION}} --bind-seat` and read the returned instructions.
 
 1. Before reading, confirm your distinct seat, execution, route and identity. Do not share the owner's session.
    Run `aos pr review status <pr> --repo <repo> --head <sha> --plan <id>` with every assigned `--issue`.
