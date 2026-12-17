@@ -97,17 +97,62 @@ class Startup(TestCase):
         with (
             patch("aos.cli.Root._selected", side_effect=AssertionError),
             patch(
+                "aos.plugins.threads.t3.show",
+                return_value={
+                    "threadId": "test-thread",
+                    "settled": True,
+                    "status": "interrupted",
+                    "link": "https://app.t3.codes/threads/local/test-thread",
+                },
+            ) as show,
+            patch(
                 "aos.plugins.board.github.GitHub.api",
                 return_value={"data": {"repository": repo}},
             ) as api,
         ):
             before = json.loads(run("fleet", "status"))
             api.assert_not_called()
+            show.assert_not_called()
             data = json.loads(run("fleet", "status", "--live"))["data"]
             self.assertEqual(
                 data["github"], {"state": "live", "open_prs": 2, "open_issues": 3}
             )
             self.assertEqual(data["watcher"]["state"], "off")
+            self.assertEqual(show.call_args.args, ("test-thread",))
+            receiver = data["roots"][0]["receiver"]
+            self.assertTrue(receiver["settled"])
+            self.assertEqual(receiver["status"], "interrupted")
+            self.assertEqual(
+                receiver["link"], "https://app.t3.codes/threads/local/test-thread"
+            )
+            self.assertNotIn("execution", str(data))
+            live = json.loads(run("seat", "inventory", "--live"))["data"]["seats"][0]
+            self.assertEqual(live["state"], "active")
+            self.assertEqual(live["receiver"], receiver)
+            with patch(
+                "aos.plugins.threads.receivers.binding",
+                side_effect=["t3:test-thread", None],
+            ):
+                changed = json.loads(run("seat", "inventory", "--live"))["data"][
+                    "seats"
+                ][0]
+                self.assertEqual(changed["receiver"], {"status": "unknown"})
+            show.return_value["link"] = "https://app.t3.codes/threads/local/other"
+            self.assertNotIn(
+                "link",
+                json.loads(run("seat", "inventory", "--live"))["data"]["seats"][0][
+                    "receiver"
+                ],
+            )
+            from aos.core.api import Refused
+
+            show.side_effect = Refused("thread.read_failed")
+            self.assertEqual(
+                json.loads(run("seat", "inventory", "--live"))["data"]["seats"][0][
+                    "receiver"
+                ],
+                {"status": "unknown"},
+            )
             self.assertEqual(data["inventory"]["seats"][0]["role"], "director")
             inventory = run("seat", "inventory")
             self.assertNotIn("execution", inventory)

@@ -8,14 +8,14 @@ from pathlib import Path
 from aos.core.api import Refused
 
 
-def show(thread):
+def show(thread, *, timeout=5):
     if not thread or thread.startswith("-"):
         raise Refused("thread.invalid_route")
     try:
         output = subprocess.run(
             ["t3", "thread", "show", thread, "--json", "--messages", "0"],
             capture_output=True,
-            timeout=5,
+            timeout=timeout,
             check=True,
         )
         row = json.loads(output.stdout)["thread"]

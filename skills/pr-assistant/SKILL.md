@@ -9,7 +9,11 @@ From the checkout root, use `.aos-pr-skills/aos` wherever these instructions say
 
 For fleet status, run `aos fleet status --live`. Omit `--live` for a local check.
 Report registered seats, assigned work, pauses, pending actions and watcher health.
-A registered seat does not prove its thread is running. An on-demand watcher can be idle.
+Link the director using the verified receiver link in private replies. Report settlement separately from seat registration.
+If the thread is settled, say so before suggesting a resume or takeover. Never infer liveness from registration.
+If the receiver is unknown, say it is unverified. Do not search messages for old bindings.
+For child thread status or links, run `aos seat inventory --live`. Keep thread links out of public reports.
+An on-demand watcher can be idle.
 Distinguish live GitHub counts from the saved snapshot. Flag stale or unavailable evidence.
 
 If the inventory returns `after`, continue with `aos seat inventory --after <seat>`. Ask the director for facts you cannot verify.

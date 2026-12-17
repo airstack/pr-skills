@@ -8,6 +8,10 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - Final release pending the isolated T3 fleet exercise.
 
+## v0.9.0-rc.7 — 2026-12-17
+
+- Show T3 settlement, run status and verified private links for root receivers in `aos fleet status --live` and for listed receivers in `aos seat inventory --live`. Leave seat registration unchanged.
+
 ## v0.9.0-rc.6 — 2026-12-17
 
 - List protocol pages, line counts and short digests before startup results. Mark the end of the required reading.
