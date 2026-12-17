@@ -11,8 +11,8 @@ For a standalone queue, follow [queue startup](references/queue.md) instead of t
 
 ## Assigned lane
 
-From your assigned checkout, run `.aos-pr-skills/aos protocol pr-coordinator --skill-version {{AOS_SKILLS_VERSION}}`.
-Read the returned instructions and use the printed binding for subsequent calls.
+In your assigned checkout, first run `.aos-pr-skills/aos protocol pr-coordinator --skill-version {{AOS_SKILLS_VERSION}}`.
+Read the full output through `END PROTOCOL` without filtering or truncating it. Use the printed binding for subsequent calls.
 If your thread has no assignment, ask your supervisor to bind it before retrying.
 
 1. Follow [board coordination](../pr-protocol/board.md). Check `aos board orders` after binding or a wake. Read each verified directive with `aos board read <order> --ack`.

@@ -110,3 +110,26 @@ The owner can now sign off and enqueue after the usual checks. This does
 not authorize a merge or transfer reviews to a different owner. A changed
 head or policy still needs verification. Review-only assignments cannot
 be promoted.
+
+## Retire a confirmed batch
+
+For a drain, the unbound operator can collect exact seat and execution
+pairs from `aos --operator seat inventory`. Verify each receiver has stopped
+in its harness. A completed turn, an old timestamp or a verdict alone
+does not prove shutdown. Keep the evidence private.
+
+```sh
+aos --operator seat retire-batch --pair owner7 o1 --pair reader7 r1 --evidence stopped-17
+```
+
+Inspect the preview. If the evidence covers every listed execution, repeat
+the command with `--confirm-shutdown`. The command never adds unlisted
+seats. It checks children before parents, even if the parent appears first.
+Other seats in the same lane do not count as children.
+
+Each eligible seat commits separately through the ordinary retirement
+checks. An unlisted active child, changed execution, open assignment or
+unresolved effect can still block retirement. Review the per-seat results
+even on a nonzero exit. Resolve outstanding work separately. After an
+interruption, preview the same pairs again. Already retired seats are
+harmless. Never substitute a newer execution without fresh shutdown proof.

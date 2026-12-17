@@ -213,3 +213,63 @@ class Lifecycle(unittest.TestCase):
                 )
                 self.ok(self.op, "control.release", **hold)
         self.ok(d, "seat.bind", **self.binding("child", issue=9, pr=23, lane="blue"))
+
+    def test_batch_retirement(self):
+        import json
+
+        from click.testing import CliRunner
+
+        from aos.cli import cli
+
+        self.enterContext(patch.dict(os.environ, AOS_SEAT="", AOS_EXECUTION=""))
+        self.ok(self.root_actor, "seat.bind", **self.binding("c", role="coordinator"))
+        self.ok(
+            self.session("c"),
+            "seat.bind",
+            **self.binding("o", role="owner", parent="c"),
+        )
+        self.ok(self.root_actor, "seat.bind", **self.binding("other"))
+
+        def batch(execution="e-o", *flags, expected=0):
+            result = CliRunner().invoke(
+                cli,
+                [
+                    "--repo-root",
+                    str(self.root.parent),
+                    "--operator",
+                    "--raw-json",
+                    "seat",
+                    "retire-batch",
+                    "--pair",
+                    "c",
+                    "e-c",
+                    "--pair",
+                    "o",
+                    execution,
+                    "--evidence",
+                    "checked",
+                    *flags,
+                ],
+                catch_exceptions=False,
+            )
+            self.assertEqual(result.exit_code, expected, result.output)
+            data = json.loads(result.stdout)
+            return [
+                (row["seat"], row["code"]) for row in data.get("data", data)["seats"]
+            ]
+
+        self.assertEqual(batch(), [("o", "eligible"), ("c", "eligible")])
+        self.assertEqual(batch("e-o", "--confirm-shutdown", "--dry-run"), batch())
+        self.assertEqual(
+            batch("old", "--confirm-shutdown", expected=1),
+            [("o", "stale_execution"), ("c", "seat.active_children")],
+        )
+        self.assertTrue(self.ok(self.op, "seat.status", seat="o")["active"])
+        self.assertEqual(
+            batch("e-o", "--confirm-shutdown"), [("o", "retired"), ("c", "retired")]
+        )
+        self.assertTrue(self.ok(self.op, "seat.status", seat="other")["active"])
+        self.assertFalse(self.ok(self.op, "seat.status", seat="c")["active"])
+        self.assertEqual(
+            dict(batch("e-o", "--confirm-shutdown"))["o"], "seat_already_retired"
+        )

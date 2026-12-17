@@ -1,14 +1,16 @@
 ---
 name: pr-director
-description: Use on explicit instructions to run or resume fleet supervision, or on a verified director wake. For status use pr-assistant.
+description: Start or resume fleet supervision only on explicit instruction or a verified director wake.
 ---
 
 # Director
 
 Use `.aos-pr-skills/aos` for `aos`.
 Delegate implementation, independent review and merging to separate seats. Do not perform those tasks yourself.
-On T3, start or resume with `.aos-pr-skills/aos protocol pr-director --skill-version {{AOS_SKILLS_VERSION}}`.
-Read the returned instructions and use the printed binding for subsequent calls.
+For a status question alone, use pr-assistant.
+On T3, first run `.aos-pr-skills/aos protocol pr-director --skill-version {{AOS_SKILLS_VERSION}}`.
+Startup can bind the director, record the version and refresh the fleet snapshot. It supplies the required pages.
+Read the full output through `END PROTOCOL` without filtering or truncating it. Use the printed binding for subsequent calls.
 Outside T3, follow [manual startup](references/lifecycle.md#manual-startup) first.
 For an existing director, [reconcile on resume](references/lifecycle.md#reconcile-on-resume).
 On a user stop request distinguish [immediate pause](references/lifecycle.md#pause-immediately) from [drain](references/lifecycle.md#drain-before-an-upgrade).

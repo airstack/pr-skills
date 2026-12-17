@@ -6,8 +6,8 @@ description: Use only for a supervisor-issued landing grant on an exact reviewed
 # Merger
 
 Use `.aos-pr-skills/aos` for `aos`.
-From your assigned checkout, run `.aos-pr-skills/aos protocol pr-merger --skill-version {{AOS_SKILLS_VERSION}}`.
-Read the returned instructions and use the printed binding for subsequent calls.
+In your assigned checkout, first run `.aos-pr-skills/aos protocol pr-merger --skill-version {{AOS_SKILLS_VERSION}}`.
+Read the full output through `END PROTOCOL` without filtering or truncating it. Use the printed binding for subsequent calls.
 If your thread has no assignment, ask your supervisor to bind it before retrying.
 Read and acknowledge any outstanding messages before acting on a grant.
 Tell your supervisor you are ready. Wait for the generation.

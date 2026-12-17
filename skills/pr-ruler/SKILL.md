@@ -6,8 +6,8 @@ description: Use for a scoped ruling or advice on a reserved issue or PR.
 # Ruler
 
 Use `.aos-pr-skills/aos` for `aos`.
-From your assigned checkout, run `.aos-pr-skills/aos protocol pr-ruler --skill-version {{AOS_SKILLS_VERSION}}`.
-Read the returned instructions and use the printed binding for subsequent calls.
+In your assigned checkout, first run `.aos-pr-skills/aos protocol pr-ruler --skill-version {{AOS_SKILLS_VERSION}}`.
+Read the full output through `END PROTOCOL` without filtering or truncating it. Use the printed binding for subsequent calls.
 If your thread has no assignment, ask your supervisor to bind it before retrying.
 
 Read `aos fleet decision status <id>`. Check the requester, grant, revision, affected work and current head.

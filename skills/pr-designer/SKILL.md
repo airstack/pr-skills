@@ -6,8 +6,8 @@ description: Use to translate assigned requirements into a proposal before imple
 # Designer
 
 Use `.aos-pr-skills/aos` for `aos`.
-From your assigned checkout, run `.aos-pr-skills/aos protocol pr-designer --skill-version {{AOS_SKILLS_VERSION}}`.
-Read the returned instructions and use the printed binding for subsequent calls.
+In your assigned checkout, first run `.aos-pr-skills/aos protocol pr-designer --skill-version {{AOS_SKILLS_VERSION}}`.
+Read the full output through `END PROTOCOL` without filtering or truncating it. Use the printed binding for subsequent calls.
 If your thread has no assignment, ask your supervisor to bind it before retrying.
 
 Read the assigned issue with `aos issue brief issue <issue> --repo <repo>`. Check the current architecture and constraints.

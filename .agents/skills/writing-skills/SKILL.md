@@ -16,6 +16,8 @@ Find the distribution with `python3 scripts/layout.py skills`. Keep development 
 
 ## Write instructions
 
+Keep the description narrow. State when to invoke this skill. Put redirects and exclusions in the body.
+
 Adapt [ASD-STE100, section 5](https://www.asd-ste100.org/assets/files/ASD-STE100_ISSUE9.pdf#page=87)
 to skill prose. Keep exact technical terms.
 

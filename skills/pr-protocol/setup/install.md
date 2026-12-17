@@ -40,6 +40,10 @@ cd "$consumer"
 git status --short
 ```
 
+The preview shows the Claude discovery link. Setup creates
+`.claude/skills -> ../.agents/skills` only when the path is free.
+Commit the relative link so each Git worktree uses its own installed skills.
+
 Review the shared defaults and the ignore rules before creating any
 machine settings. See `docs/configuration.md` in the release checkout.
 Commit the launcher, runtime, locks, shared config, policies and
@@ -67,3 +71,12 @@ Apply only the reviewed digest. Verify the installation before dispatch.
 
 For an interrupted update or a writer contract change, use `docs/packaging.md`
 in the release checkout. Reverting the package does not revert fleet state.
+
+
+## Restore Claude skill discovery
+
+From the checkout root run `.aos-pr-skills/aos --operator setup check`.
+If the link is missing, preview `.aos-pr-skills/aos --operator setup repair-skills`.
+After approval, repeat with `--apply` and commit `.claude/skills`.
+For a conflict or broken link, preserve local content and ask the owner to reconcile the paths.
+Setup never replaces a file, directory or unexpected link.

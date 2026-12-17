@@ -8,6 +8,13 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - Final release pending the isolated T3 fleet exercise.
 
+## v0.9.0-rc.6 — 2026-12-17
+
+- List protocol pages, line counts and short digests before startup results. Mark the end of the required reading.
+- Narrow director discovery and show verified receiver routes in operator seat status.
+- Restore Claude skill discovery on safe installs and diagnose missing or conflicting links (#314).
+- Preview and retire confirmed stopped receivers in child-first order (#307).
+
 ## v0.9.0-rc.5 — 2026-12-17
 
 - Start assigned seats with the versioned protocol command. Operator inspection stays read-only.
