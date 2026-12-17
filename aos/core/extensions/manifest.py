@@ -168,7 +168,7 @@ def read(root, *, validate=True):
 def _route(name):
     if not re.fullmatch(rf"{SEGMENT}(\.{SEGMENT})*", name):
         raise ValueError(f"invalid extension route: {name}")
-    if name.split(".")[0] in PROTECTED:
+    if name.split(".")[0] in PROTECTED or name == "fleet.reset":
         raise ValueError(f"protected route: {name}")
     return name
 
