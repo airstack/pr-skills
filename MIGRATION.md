@@ -2,6 +2,8 @@
 
 ## v0.9.0
 
+- manual: review any existing `AOS_SIGNATURE` before publishing PR comments. Use `{RUNTIME}` for T3 or native attribution, or set `AOS_SIGNATURE=""` to hide the footer.
+
 - manual: in existing checkouts run `aos --operator setup check` and follow [Claude skill discovery](skills/pr-protocol/setup/install.md#restore-claude-skill-discovery) if needed. Commit the relative link so linked worktrees inherit it.
 
 - manual: replace direct test-broker-usage.py paths with `.aos-pr-skills/aos --operator events session test-broker-usage -- --runs` in operator jobs.

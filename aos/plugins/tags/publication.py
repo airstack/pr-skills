@@ -10,6 +10,7 @@ from aos.core.types import Head, Number
 from aos.plugins.rounds.github import observe
 
 from .feedback import SKILLS
+from .signature import signed
 
 HEAD_ACTIONS = {"verdict", "finding", "finding-ack", "hold-clear"}
 VERDICTS = {"approved": "LGTM", "nonblocking": "NON-BLOCKING", "blocked": "BLOCKS"}
@@ -40,16 +41,7 @@ def _body(actor, role, action, head, intent, body, ids, plan, verdict):
     if action in ("review-release", "hold-clear"):
         fields.append("for=" + actor)
     fields.extend([f"intent={intent}", "v=2"])
-    return (
-        "<!-- @aos "
-        + " ".join(fields)
-        + " -->\n"
-        + body
-        + "\n\n– From "
-        + SKILLS[role]
-        + " | "
-        + actor
-    )
+    return "<!-- @aos " + " ".join(fields) + " -->\n" + body
 
 
 def _comment(forge, pr, row, expected=None):
@@ -124,6 +116,7 @@ def publish(
         raise Refused("tag.invalid_sources")
     ids = sorted(ids)
     text = _body(actor, role, action, head, intent, body, ids, plan, verdict)
+    text = signed(authority, SKILLS[role], text, default="– From {SKILL} | {AGENT_ID}")
     sources = [
         _comment(forge, pr, forge.api(f"repos/{forge.repo}/issues/comments/{cid}"), cid)
         for cid in ids

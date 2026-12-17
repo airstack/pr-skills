@@ -59,6 +59,26 @@ class Feedback(unittest.TestCase):
             self.actor(name), self.forge, action, 7, review.HEAD, intent, body, **kwargs
         )
 
+    def test_signature_config_and_local_opt_out(self):
+        from aos.core.local_config import primary
+
+        config = (
+            primary(self.fixture.root.store.directory.parent) / ".aos-pr-skills/config"
+        )
+        config.mkdir(parents=True, exist_ok=True)
+        (config / "pr-skills.env").write_text(
+            'AOS_SIGNATURE="From {SKILL} via {RUNTIME}"\n'
+        )
+        first = self.send("o", "finding", "first", "1. First")
+        self.assertIn(
+            "From pr-owner via ", self.forge.posts[first.data["comment"]]["body"]
+        )
+        (config / "pr-skills.local.env").write_text('AOS_SIGNATURE=""\n')
+        second = self.send("o", "finding", "second", "1. Second")
+        self.assertTrue(
+            self.forge.posts[second.data["comment"]]["body"].endswith("1. Second")
+        )
+
     def test_assigned_owner_publishes_the_actual_aggregate(self):
         check = {"issues": [42], "plan": self.fixture.plan, "verdict": "approved"}
         with self.assertRaisesRegex(Refused, "tag.invalid_agent"):
@@ -183,3 +203,28 @@ class Feedback(unittest.TestCase):
         self.assertEqual(preview().code, "read")
         comments["nodes"][-1]["body"] += " changed"
         self.assertEqual(preview().code, "landing.unverified_ack")
+
+
+class Signature(unittest.TestCase):
+    def test_runtime_is_separate_from_harness_and_private_route(self):
+        from aos.plugins.tags.signature import render
+
+        for route, runtime in (
+            ("t3:private", "t3"),
+            ("claude:private", "native"),
+            ("codex:private", "native"),
+            ("other:private", "-"),
+        ):
+            harness = "codex" if route.startswith("codex:") else "claude"
+            self.assertEqual(
+                render(
+                    "{RUNTIME}/{HARNESS}",
+                    "pr-owner",
+                    "o",
+                    {},
+                    {"route": route, "harness": harness},
+                ),
+                f"{runtime}/{harness}",
+            )
+        with self.assertRaisesRegex(Refused, "invalid_signature"):
+            render("{ROUTE}", "pr-owner", "o", {}, {})

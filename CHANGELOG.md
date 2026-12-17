@@ -6,6 +6,7 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ## v0.9.0 — unreleased
 
+- Support `{RUNTIME}` in configurable `AOS_SIGNATURE` footers for PR feedback and signoff.
 - Final release pending the isolated T3 fleet exercise.
 
 ## v0.9.0-rc.7 — 2026-12-17
