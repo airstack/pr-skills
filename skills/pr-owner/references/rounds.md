@@ -44,8 +44,11 @@ Keep private mail, credentials and harness identifiers out of comments.
 Honor the assignment terminal. A supervisor can promote a dispatched build on unchanged scope without transferring the owner.
 Check the assignment again before signing. For landing, check draft status, unresolved threads, CI and outstanding decisions.
 Follow repository policy to mark the PR ready. Use gate IDs approved for the target branch.
-If a later comment invalidates signoff, read it and address any new work. For the same verified head and plan,
-repeat `aos pr publish signoff` with `--after-comment <prior-signoff-comment-id>` and the original scope.
+If activity after signoff blocks landing, alert the supervisor and reconcile any grant first.
+Read the new activity and resolve any new work. An external comment can block landing while the signoff still stands.
+If the signoff still stands, confirm the `ci-signoff` label is absent and, when authorized, use
+`aos pr publish reopen` with the reason and `--publish`. Skip reopening if AOS feedback already invalidated it.
+After invalidation, for the same verified head and plan, repeat `aos pr publish signoff` with `--after-comment <prior-signoff-comment-id>` and the original scope.
 Repeat `--after <pr>` on `aos pr landing enqueue` for prerequisites. Withdrawal does not satisfy a dependency.
 
 If the head changes while queued, tell the supervisor. Check the grant with `aos pr landing status <pr>`.
