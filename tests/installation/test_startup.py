@@ -50,7 +50,6 @@ class Startup(TestCase):
                 "pr-" + role,
                 "--skill-version",
                 "0.9.0",
-                "--bind-seat",
                 *args,
             ],
             catch_exceptions=False,
@@ -66,7 +65,7 @@ class Startup(TestCase):
         self.assertEqual(data["action"], "start")
         self.assertTrue(data["fleet"]["fresh"])
         self.assertIn("Role mismatch", self.invoke(role="queue", expected=1))
-        again = json.loads(self.invoke())["data"]["startup"]
+        again = json.loads(self.invoke("--bind-seat"))["data"]["startup"]
         self.assertEqual(again["binding"], data["binding"])
         self.assertEqual(again["action"], "resume")
         os.environ["T3CODE_THREAD_ID"] = "different"

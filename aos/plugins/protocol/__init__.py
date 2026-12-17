@@ -21,6 +21,10 @@ class Receipt(Wire):
     version: Name | None = None
 
 
+class Record(Receipt):
+    role: Name | None = None
+
+
 class Instructions(Receipt, kw_only=True):
     role: Name
     pages: tuple[Page, ...]
@@ -32,14 +36,21 @@ class Current(Wire):
 
 def role_name(value):
     role = value.removeprefix("pr-")
-    if role not in roles:
+    if role not in roles and role != "security-reviewer":
         raise Refused("protocol.unknown_role")
     return role
 
 
+def assigned_role(seat):
+    if seat["role"] == "reviewer" and seat.get("profile") == "security-reader":
+        return "security-reviewer"
+    return seat["role"]
+
+
 def prepare(root, actor, params):
-    role = role_name(params.role) if isinstance(params, Files) else actor.role
-    if actor.role not in ("operator", role):
+    role = role_name(params.role or actor.role)
+    seat_role = "reviewer" if role == "security-reviewer" else role
+    if actor.role not in ("operator", seat_role):
         raise Refused("protocol.role_mismatch")
     return resolve(root, role)
 
@@ -75,7 +86,10 @@ def instructions(role, prepared, actor=None, prior=None, *, t3=True):
 
 def files(ctx, p):
     actor = ctx.actor if ctx.actor.role != "operator" else None
-    route = (ctx.get("seat/" + actor.seat) or {}).get("route", "") if actor else ""
+    seat = ctx.get("seat/" + actor.seat) if actor else None
+    if actor and assigned_role(seat) != role_name(p.role):
+        raise Refused("protocol.role_mismatch")
+    route = seat.get("route", "") if seat else ""
     return instructions(
         role_name(p.role),
         ctx.prepared,
@@ -90,7 +104,7 @@ def record(ctx, p):
     prior = ctx.get(key)
     current = {"digest": p.digest, "generation": p.generation}
     if ctx.production:
-        expected = files(ctx, Files(ctx.actor.role))
+        expected = files(ctx, Files(p.role or ctx.actor.role))
         current["version"] = p.version
         if any(expected[k] != v for k, v in current.items()):
             raise Refused("protocol.stale_pages")
@@ -105,7 +119,7 @@ def record(ctx, p):
 operations = (
     Operation(
         "protocol.record",
-        Receipt,
+        Record,
         record,
         roles,
         "protocol.pages.presented",

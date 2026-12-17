@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Bash tool-call inventory for one Claude Code session.
 
 Walks a session's top-level transcript plus every subagent transcript it
@@ -35,10 +34,8 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
-from _lib import config_heavy_runs, locate
-
-
-import aos_env  # noqa: E402
+from . import aos_env
+from ._lib import config_heavy_runs, locate
 
 
 def _verify_cmd() -> str:
@@ -48,7 +45,9 @@ def _verify_cmd() -> str:
 
 
 VERIFY_CMD = _verify_cmd()
-HEAVY = config_heavy_runs()  # the repo's test commands (`AOS_HEAVY_RECIPES`, #93): one group each
+HEAVY = (
+    config_heavy_runs()
+)  # the repo's test commands (`AOS_HEAVY_RECIPES`, #93): one group each
 
 # Ordered (pattern, label) rules, first match wins. Patterns match against
 # the command's first line, after leading whitespace. Add new rules near
@@ -67,10 +66,16 @@ GROUPS = [
     (r"^git worktree\b", "git worktree"),
     (r"^git\b", "git (other)"),
     *([(re.escape(VERIFY_CMD) + r"(?![\w-])", VERIFY_CMD)] if VERIFY_CMD else []),
-    *[("^" + r"\s+".join(re.escape(w) for w in h.split()) + r"(?![\w-])", h) for h in HEAVY],
+    *[
+        ("^" + r"\s+".join(re.escape(w) for w in h.split()) + r"(?![\w-])", h)
+        for h in HEAVY
+    ],
     (r"aos-status\b", "aos-status"),
     (r"pr-merge-land\.sh\b", "pr-merge-land.sh"),
-    (r"\bpr-[a-z-]+/scripts/|\.(?:agents|claude)/(?:skills/)?scripts/", "aos script (other)"),
+    (
+        r"\bpr-[a-z-]+/scripts/|\.(?:agents|claude)/(?:skills/)?scripts/",
+        "aos script (other)",
+    ),
     (r"^uv run\b", "uv run"),
     (r"^ruff\b", "ruff"),
     (r"^pytest\b", "pytest"),
@@ -127,7 +132,7 @@ def parse_ts(entry: dict):
     if not ts:
         return None
     try:
-        return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        return datetime.fromisoformat(ts)
     except ValueError:
         return None
 
@@ -136,7 +141,11 @@ def result_text(content) -> str:
     if isinstance(content, str):
         return content
     if isinstance(content, list):
-        return "\n".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
+        return "\n".join(
+            b.get("text", "")
+            for b in content
+            if isinstance(b, dict) and b.get("type") == "text"
+        )
     return ""
 
 
@@ -145,7 +154,15 @@ def approx_tokens(text: str) -> int:
 
 
 class BashCall:
-    __slots__ = ("ts", "command", "description", "is_error", "input_tokens", "output_tokens", "group")
+    __slots__ = (
+        "command",
+        "description",
+        "group",
+        "input_tokens",
+        "is_error",
+        "output_tokens",
+        "ts",
+    )
 
     def __init__(self, ts, command, description, is_error, input_tokens, output_tokens):
         self.ts = ts
@@ -234,12 +251,23 @@ def render_history(sources) -> str:
             when = c.ts.strftime("%H:%M:%S") if c.ts else "??:??:??"
             err = " ERR" if c.is_error else "    "
             snippet = " ".join(c.command.split())[:90]
-            lines.append(f"  {when}{err}  {c.group:<20} in={c.input_tokens:>6} out={c.output_tokens:>7}  {snippet}")
+            lines.append(
+                f"  {when}{err}  {c.group:<20} in={c.input_tokens:>6} out={c.output_tokens:>7}  {snippet}"
+            )
     return "\n".join(lines)
 
 
 def render_summary(sources, top: int) -> str:
-    by_group = defaultdict(lambda: {"calls": 0, "input": 0, "output": 0, "errors": 0, "max_output": 0, "max_cmd": ""})
+    by_group = defaultdict(
+        lambda: {
+            "calls": 0,
+            "input": 0,
+            "output": 0,
+            "errors": 0,
+            "max_output": 0,
+            "max_cmd": "",
+        }
+    )
     total_calls = total_input = total_output = 0
 
     for _, calls in sources:
@@ -261,7 +289,9 @@ def render_summary(sources, top: int) -> str:
     lines.append(f"Total input (command text) tokens (approx): {total_input:,}")
     lines.append(f"Total output (stdout/stderr) tokens (approx): {total_output:,}")
     if total_input + total_output:
-        lines.append(f"Output share of Bash token volume: {total_output / (total_input + total_output):.0%}")
+        lines.append(
+            f"Output share of Bash token volume: {total_output / (total_input + total_output):.0%}"
+        )
     lines.append("")
     lines.append(f"Top {top} command families by output tokens:")
     header = f"  {'group':<22} {'calls':>6} {'errs':>5} {'input':>10} {'output':>10} {'avg out':>8}"
@@ -279,7 +309,11 @@ def render_summary(sources, top: int) -> str:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("session", help="session id (the .jsonl filename stem)")
-    ap.add_argument("--dir", type=Path, help="look for the session in this transcript dir first (default: every dir)")
+    ap.add_argument(
+        "--dir",
+        type=Path,
+        help="look for the session in this transcript dir first (default: every dir)",
+    )
     ap.add_argument("--top", type=int, default=15)
     ap.add_argument("--no-history", action="store_true", help="print only the summary")
     args = ap.parse_args(argv)

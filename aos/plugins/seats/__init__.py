@@ -50,6 +50,7 @@ class Bind(Wire):
     execution: Name
     role: Role
     identity: Name
+    profile: Literal["security-reader"] | None = None
     parent: Name | None = None
     lane: Name | None = None
     pr: Number | None = None
@@ -206,6 +207,10 @@ def bind(ctx, p):
         raise Refused("seat.route_required")
     row = {**msgspec.to_builtins(p), "active": True, "route": p.route or p.execution}
     # Session association belongs to this execution and must never carry to a successor.
+    if p.profile and p.role != "reviewer":
+        raise Refused("seat.profile_requires_reviewer")
+    if not p.profile:
+        row.pop("profile")
     row.pop("native")
     row.pop("harness")
     current = ctx.get(key)

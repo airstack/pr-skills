@@ -5,15 +5,15 @@ description: Use to supervise one issue, feature or PR through the requested bui
 
 # Work on one item
 
-From the checkout root, use `.aos-pr-skills/aos` for `aos`. After binding, set your assigned `AOS_SEAT` and `AOS_EXECUTION` for each call.
+Use `.aos-pr-skills/aos` for `aos`.
 
 1. For a new request, identify the issue or PR and the permitted endpoint. For an authorized new fix, file the required issue first.
    The unbound operator runs `aos --operator fleet sync --repo <repo>` and `aos --operator fleet assignment admit item` with the issue or PR.
    On `refer`, use `aos --operator fleet assignment refer`. On `back`, return to the existing supervisor.
    Only on `start`, have the operator bind the verified root with `aos --operator seat bind`, role `work-on-issue`, and the issue or PR.
-2. For a bound or resumed root, run `.aos-pr-skills/aos protocol pr-work-on-issue --skill-version {{AOS_SKILLS_VERSION}} --bind-seat` and read the returned instructions.
+2. For a bound or resumed root, run `.aos-pr-skills/aos protocol pr-work-on-issue --skill-version {{AOS_SKILLS_VERSION}}` and use the returned instructions and binding.
 3. Inspect `aos issue brief issue <issue> --repo <repo>` or `aos pr brief <pr> --repo <repo>`.
-   [Dispatch one owner](../pr-protocol/SKILL.md#dispatch-a-child) within the approved boundary.
+   [Dispatch one owner](../pr-protocol/protocol.md#dispatch-a-child) within the approved boundary.
 4. For a scope change, check the reservation before dispatching more work. Never replace the owner to change terminal permission.
    To authorize landing for a dispatched build, use `aos fleet assignment promote <owner> --request <id> --pr <pr>`.
    Repeat `--pr` for every assigned PR. A review-only assignment cannot be promoted.

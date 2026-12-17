@@ -1,6 +1,6 @@
 # Coordinate lanes
 
-Run `.aos-pr-skills/aos` for `aos`. Follow the [shared write procedure](../SKILL.md#write-and-finish).
+Run `.aos-pr-skills/aos` for `aos`. Follow the [shared write procedure](protocol.md#write-and-finish).
 
 ## Give and receive orders
 

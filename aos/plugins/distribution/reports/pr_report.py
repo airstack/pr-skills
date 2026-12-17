@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """pr-report.py — the owner's PR report: one HTML page with charts, tables and a summary for a time window.
 
     pr-report.py plan     [--repo R]                       what exists, and the window to use when nobody says
@@ -55,25 +54,19 @@ import re
 import shutil
 import socket
 import statistics
-import time as clock
-from bisect import bisect_right
 import subprocess
 import sys
+import time as clock
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-SKILLS = HERE.parents[1]
+from . import aos_env
+from . import aos_transcripts as tx
+from .cost_whatif import PRICES, model_key
 
-sys.path.insert(0, str(SKILLS / "pr-session-analyze" / "scripts"))
-import aos_env  # noqa: E402
-import aos_transcripts as tx  # noqa: E402
-
-from cost_whatif import PRICES, model_key  # noqa: E402
-
-TEMPLATE = HERE.parent / "assets" / "report.html"
 KIND = "pr-reports"
 ROUND_START = re.compile(r"@aos action=round-start\b")
 # The chart's buckets, by the role aos_transcripts.pick_role gives each transcript (#98). Other: everything else
@@ -81,16 +74,30 @@ ROUND_START = re.compile(r"@aos action=round-start\b")
 ROLES = (
     ("Planner", {"pr-designer", tx.PLAN}),
     ("Implementer", {"pr-implementer", "pr-work-on-issue"}),
-    ("Reviewer", {"pr-owner", "pr-reviewer", "pr-review-owner", "pr-review-subagent", "pr-security-review"}),
+    (
+        "Reviewer",
+        {
+            "pr-owner",
+            "pr-reviewer",
+            "pr-review-owner",
+            "pr-review-subagent",
+            "pr-security-review",
+        },
+    ),
     ("Merger", {"pr-merger"}),
     ("Researcher", {tx.RESEARCH}),
-    ("Coordinator", {"pr-coordinator", "pr-ruler"}),  # a ruling seat ran as a coordinator before #119
+    (
+        "Coordinator",
+        {"pr-coordinator", "pr-ruler"},
+    ),  # a ruling seat ran as a coordinator before #119
     ("Director", {"pr-director"}),
     ("Other", set()),
 )
 ROLE_NAMES = [r for r, _ in ROLES]
 # Fleet overhead: work across many PRs, never linked to one. By bucket name, not by position.
-OVERHEAD = set().union(*(names for r, names in ROLES if r in ("Coordinator", "Director")))
+OVERHEAD = set().union(
+    *(names for r, names in ROLES if r in ("Coordinator", "Director"))
+)
 
 # Command linking ("Tokens per PR"). The branch rules link a message by its head branch, or a number in its branch,
 # worktree or a `#N` in its session title. With COMMAND_LINKING on, a message they leave unlinked is linked, in order,
@@ -105,8 +112,8 @@ GH_THREADS = 6  # gh calls at once (the PR, issue and review-round reads)
 PR_MENTIONS = tuple(re.compile(p) for p in (
     r"\bgh pr (?:view|diff|checks|comment|review|edit|merge|ready|checkout|close)\s+(\d+)",
     r"\bgh api \S*/(?:pulls|issues)/(\d+)",
-    r"(?:pr-brief|review-package|pr-merge-land|stack-check|resolution-verify|pr-thread-watch|check-closing-intent)"
-    r"\.sh\s+(?:--?\S+\s+(?:\S+\s+)?)*?(\d+)\b",
+    (r"(?:pr-brief|review-package|pr-merge-land|stack-check|resolution-verify|pr-thread-watch|check-closing-intent)"
+    r"\.sh\s+(?:--?\S+\s+(?:\S+\s+)?)*?(\d+)\b"),
     r"--pr[= ](\d+)\b",
 ))  # fmt: skip
 
@@ -124,7 +131,7 @@ class Refuse(Exception):
 
 def primary_root(repo: Path) -> Path:
     out = subprocess.run(["git", "-C", str(repo), "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                         capture_output=True, text=True)  # fmt: skip
+                         check=False, capture_output=True, text=True)  # fmt: skip
     if out.returncode != 0:
         raise Instrument(f"git: {repo} is not a checkout: {out.stderr.strip()}")
     return Path(out.stdout.strip()).parent
@@ -163,7 +170,9 @@ def reports(d: Path) -> list[dict]:
 
 def write_manifest(d: Path) -> None:
     rows = reports(d)
-    (d / "manifest.js").write_text("window.PR_REPORTS = " + json.dumps(rows, indent=1) + ";\n")
+    (d / "manifest.js").write_text(
+        "window.PR_REPORTS = " + json.dumps(rows, indent=1) + ";\n"
+    )
     if rows:
         shutil.copyfile(d / rows[0]["file"], d / "index.html")
     elif (d / "index.html").exists():
@@ -181,7 +190,11 @@ def parse_when(value: str, tz, end: bool = False) -> datetime:
     if re.fullmatch(r"\d{4}-\d\d-\d\d", value):
         d = date.fromisoformat(value) + timedelta(days=1 if end else 0)
         return datetime.combine(d, time(), tz)
-    ts = tx.parse_ts(value) if value.endswith("Z") or re.search(r"[+-]\d\d:?\d\d$", value) else None
+    ts = (
+        tx.parse_ts(value)
+        if value.endswith("Z") or re.search(r"[+-]\d\d:?\d\d$", value)
+        else None
+    )
     if ts is None:
         try:
             ts = datetime.fromisoformat(value).replace(tzinfo=tz)
@@ -217,7 +230,9 @@ def window(spec: str, until_spec: str | None, now: datetime, last_until: datetim
         if n < 1:
             raise Refuse("--since wants at least 1d")
         u = until.astimezone(tz)
-        end_day = u.date() if u == midnight(u.date(), tz) else u.date() + timedelta(days=1)
+        end_day = (
+            u.date() if u == midnight(u.date(), tz) else u.date() + timedelta(days=1)
+        )
         return midnight(end_day - timedelta(days=n), tz), until
     if hours:
         if int(hours.group(1)) < 1:
@@ -241,14 +256,19 @@ def buckets(since: datetime, until: datetime, unit: str, tz) -> list[dict]:
     elif unit == "day":
         start, step = midnight(s.date(), tz), timedelta(days=1)
     else:
-        start, step = midnight(s.date() - timedelta(days=s.weekday()), tz), timedelta(days=7)
+        start, step = (
+            midnight(s.date() - timedelta(days=s.weekday()), tz),
+            timedelta(days=7),
+        )
     out = []
     while start < until:
         b0, b1 = max(start, since), min(start + step, until)
         a, z = b0.astimezone(tz), b1.astimezone(tz)
         partial = b0 > start or b1 < start + step
         if unit == "hour":
-            short = a.strftime("%b %-d") if a.hour == 0 or not out else a.strftime("%H:%M")
+            short = (
+                a.strftime("%b %-d") if a.hour == 0 or not out else a.strftime("%H:%M")
+            )
             top, mid, long = (
                 a.strftime("%a %b %-d"),
                 a.strftime("%H:%M"),
@@ -264,7 +284,11 @@ def buckets(since: datetime, until: datetime, unit: str, tz) -> list[dict]:
             if partial:
                 long += f" ({a.strftime('%H:%M')}–{z.strftime('%H:%M') if b1 < start + step else '24:00'})"
         else:
-            short, top, mid = start.strftime("%b %-d"), "Week of", start.strftime("%b %-d")
+            short, top, mid = (
+                start.strftime("%b %-d"),
+                "Week of",
+                start.strftime("%b %-d"),
+            )
             long = f"{a.strftime('%b %-d')} – {(z - timedelta(microseconds=1)).strftime('%b %-d')}"
         out.append({"start": b0.isoformat(timespec="seconds"), "end": b1.isoformat(timespec="seconds"),
                     "short": short, "top": top, "mid": mid, "long": long + (" (partial)" if partial else ""),
@@ -287,7 +311,9 @@ def range_text(since: datetime, until: datetime, unit: str, tz) -> str:
     if unit == "hour":
         return f"{a.strftime('%b %-d %H:%M')} – {z.strftime('%b %-d %H:%M')}"
     last = (z - timedelta(microseconds=1)) if z == midnight(z.date(), tz) else z
-    end = last.strftime("%b %-d, %Y") + ("" if z == midnight(z.date(), tz) else z.strftime(" (to %H:%M)"))
+    end = last.strftime("%b %-d, %Y") + (
+        "" if z == midnight(z.date(), tz) else z.strftime(" (to %H:%M)")
+    )
     return f"{a.strftime('%b %-d')} – {end}"
 
 
@@ -296,7 +322,11 @@ def transcript_floor(now: datetime) -> tuple[datetime, int]:
     `cleanupPeriodDays` (settings.json; default 30) after its last write."""
     days = 30
     try:
-        days = int(json.loads((tx.projects_dir().parent / "settings.json").read_text()).get("cleanupPeriodDays", 30))
+        days = int(
+            json.loads((tx.projects_dir().parent / "settings.json").read_text()).get(
+                "cleanupPeriodDays", 30
+            )
+        )
     except (OSError, ValueError, TypeError, AttributeError):
         pass
     return now - timedelta(days=max(days, 1)), days
@@ -314,17 +344,27 @@ def plan(rows: list[dict], now: datetime) -> list[str]:
         age = (now - end).total_seconds() / 3600
         out.append(f"LAST|{last['id']}|{last['since']}|{last['until']}|{age:.1f}")
         if end >= u7:
-            out.append("DEFAULT|7d|the newest report already reaches today: the 7 days before today")
+            out.append(
+                "DEFAULT|7d|the newest report already reaches today: the 7 days before today"
+            )
         elif end < u7 - timedelta(days=7):
-            out.append("DEFAULT|7d|the newest report ended over 7 days ago: the 7 days before today")
+            out.append(
+                "DEFAULT|7d|the newest report ended over 7 days ago: the 7 days before today"
+            )
         else:
-            out.append(f"DEFAULT|last|since the newest report ended ({last['until']}) to today")
+            out.append(
+                f"DEFAULT|last|since the newest report ended ({last['until']}) to today"
+            )
     for r in rows:
         a, z = datetime.fromisoformat(r["since"]), datetime.fromisoformat(r["until"])
         if (a, z) == (s7, u7):
-            out.append(f"REPLACE|{r['id']}|it has the same window: the 7 days before today")
+            out.append(
+                f"REPLACE|{r['id']}|it has the same window: the 7 days before today"
+            )
         elif a >= s7 and z <= now:
-            out.append(f"REPLACE|{r['id']}|its window ({r['since']} to {r['until']}) is inside the last 7 days")
+            out.append(
+                f"REPLACE|{r['id']}|its window ({r['since']} to {r['until']}) is inside the last 7 days"
+            )
     return out
 
 
@@ -333,7 +373,14 @@ def plan(rows: list[dict], now: datetime) -> list[str]:
 
 def gh(*args: str, repo: Path) -> str:
     try:
-        out = subprocess.run(["gh", *args], cwd=repo, capture_output=True, text=True, timeout=300)
+        out = subprocess.run(
+            ["gh", *args],
+            cwd=repo,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Instrument(f"gh {args[0]}: {e}") from None
     if out.returncode != 0:
@@ -361,11 +408,15 @@ issues(first:100,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInf
 nodes{number title state createdAt updatedAt closedAt}}}}"""
 
 
-def paged(query: str, key: str, stop: datetime, owner: str, name: str, repo: Path) -> list[dict]:
+def paged(
+    query: str, key: str, stop: datetime, owner: str, name: str, repo: Path
+) -> list[dict]:
     """Rows updated at or after `stop`, newest update first."""
     rows, after = [], None
     while True:
-        conn = graphql(query, repo, owner=owner, name=name, after=after)["repository"][key]
+        conn = graphql(query, repo, owner=owner, name=name, after=after)["repository"][
+            key
+        ]
         for n in conn["nodes"]:
             if tx.parse_ts(n["updatedAt"]) < stop:
                 return rows
@@ -375,7 +426,9 @@ def paged(query: str, key: str, stop: datetime, owner: str, name: str, repo: Pat
         after = conn["pageInfo"]["endCursor"]
 
 
-def open_counts(owner: str, name: str, parked: list[str], repo: Path) -> tuple[int, list[dict]]:
+def open_counts(
+    owner: str, name: str, parked: list[str], repo: Path
+) -> tuple[int, list[dict]]:
     labels = json.dumps(parked)
     q = f"""query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{
 open:issues(states:OPEN){{totalCount}}
@@ -388,7 +441,10 @@ totalCount nodes{{number title createdAt}}}}}}}}"""
 def review_rounds(part: list[int], owner: str, name: str, repo: Path) -> dict[int, int]:
     """Per PR (up to 15 in one query): the `action=round-start` comments the review owner posted (pr-review-owner,
     "Per round")."""
-    body = " ".join(f"p{n}:pullRequest(number:{n}){{comments(first:100){{nodes{{body}}}}}}" for n in part)
+    body = " ".join(
+        f"p{n}:pullRequest(number:{n}){{comments(first:100){{nodes{{body}}}}}}"
+        for n in part
+    )
     q = f"query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{{body}}}}}"
     r = graphql(q, repo, owner=owner, name=name)["repository"]
     out = {}
@@ -468,9 +524,21 @@ def scan_file(args: tuple[str, float, float, bool]) -> dict:
             for blk in msg.get("content") or []:
                 if not isinstance(blk, dict) or blk.get("type") != "tool_use":
                     continue
-                tx.note_tool_role(st, str(blk.get("name") or ""), blk.get("input") or {})
-                if blk.get("name") != "Skill" and mentions and ts is not None and ts.timestamp() < end:
-                    named += [(ts.timestamp(), n) for n in mentions_in(str(blk.get("name")), blk.get("input") or {})]
+                tx.note_tool_role(
+                    st, str(blk.get("name") or ""), blk.get("input") or {}
+                )
+                if (
+                    blk.get("name") != "Skill"
+                    and mentions
+                    and ts is not None
+                    and ts.timestamp() < end
+                ):
+                    named += [
+                        (ts.timestamp(), n)
+                        for n in mentions_in(
+                            str(blk.get("name")), blk.get("input") or {}
+                        )
+                    ]
             mid = msg.get("id") or e.get("uuid")
             if mid in seen:
                 continue
@@ -491,7 +559,9 @@ def scan_file(args: tuple[str, float, float, bool]) -> dict:
 def sub_role(res: dict, parent: str | None) -> str:
     """A subagent's role: pick_role with its parent's (None when the parent is not in the scan)."""
     skills, agent_type, description = res["sub_role"]
-    return tx.pick_role(skills, agent_type=agent_type, description=description, parent=parent)
+    return tx.pick_role(
+        skills, agent_type=agent_type, description=description, parent=parent
+    )
 
 
 def role_group(role: str) -> int:
@@ -503,7 +573,9 @@ def role_group(role: str) -> int:
 
 def transcript_files(root: Path, cfg: dict[str, str], start: float) -> list[Path]:
     out = []
-    for d in tx.repo_project_dirs(root, cfg.get("AOS_WORKTREE_ROOT") or ".claude/worktrees"):
+    for d in tx.repo_project_dirs(
+        root, cfg.get("AOS_WORKTREE_ROOT") or ".claude/worktrees"
+    ):
         for f in d.rglob("*.jsonl"):
             try:
                 if f.stat().st_mtime >= start:
@@ -526,7 +598,9 @@ class Linker:
         for p in sorted(prs, key=lambda p: p["createdAt"]):
             self.head.setdefault(p["headRefName"], p["number"])
             for i in p["closingIssuesReferences"]["nodes"]:
-                self.issue[i["number"]] = p["number"]  # the newest PR that closes the issue wins
+                self.issue[i["number"]] = p[
+                    "number"
+                ]  # the newest PR that closes the issue wins
 
     def resolve(self, n: int) -> int | None:
         """A PR number as is, an issue number as the PR that closes it."""
@@ -550,10 +624,16 @@ class Linker:
     def __call__(self, branch: str, cwd: str, title: str) -> int | None:
         if branch in self.head:
             return self.head[branch]
-        return self.by_number(branch) or self.by_number(cwd) or self.by_number(" ".join(re.findall(r"#\d+", title)))
+        return (
+            self.by_number(branch)
+            or self.by_number(cwd)
+            or self.by_number(" ".join(re.findall(r"#\d+", title)))
+        )
 
 
-def link_session(res: dict, link: Linker, parent: list[tuple[float, int]] | None, extended: bool) -> list:
+def link_session(
+    res: dict, link: Linker, parent: list[tuple[float, int]] | None, extended: bool
+) -> list:
     """The PR (or None) of each of a session's messages: the branch rules, then the command rules (COMMAND_LINKING)."""
     out = [link(b, c, res["title"]) for _, _, _, _, b, c in res["msgs"]]
     if not extended or res["role"] in OVERHEAD:
@@ -580,7 +660,9 @@ def link_session(res: dict, link: Linker, parent: list[tuple[float, int]] | None
 # ---------------------------------------------------------------- build
 
 
-def bucket_index(ts: datetime | None, since: datetime, until: datetime, starts: list[float]) -> int | None:
+def bucket_index(
+    ts: datetime | None, since: datetime, until: datetime, starts: list[float]
+) -> int | None:
     """The column `ts` falls in: -1 before the window, len(starts) at or after its end."""
     if ts is None:
         return None
@@ -630,8 +712,10 @@ def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int
 
     def keep(p, a, b, toks):
         created = ts(p["createdAt"])
-        st, at = state_at(p)
-        return created < b and (in_win(created, a, b) or (at and in_win(at, a, b)) or toks.get(p["number"]))
+        _st, at = state_at(p)
+        return created < b and (
+            in_win(created, a, b) or (at and in_win(at, a, b)) or toks.get(p["number"])
+        )
 
     view = json.loads(gh("repo", "view", "--json", "nameWithOwner,url", repo=repo))
     nwo = view["nameWithOwner"]
@@ -640,19 +724,33 @@ def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int
     start, end = p_since.timestamp(), until.timestamp()
     files = transcript_files(root, cfg, start)
     link_t = rounds_t = 0.0
-    with ProcessPoolExecutor(max_workers=max(1, jobs)) as px, ThreadPoolExecutor(GH_THREADS) as tp:
-        scanning = px.map(scan_file, [(str(f), start, end, extended) for f in files], chunksize=8)
+    with (
+        ProcessPoolExecutor(max_workers=max(1, jobs)) as px,
+        ThreadPoolExecutor(GH_THREADS) as tp,
+    ):
+        scanning = px.map(
+            scan_file, [(str(f), start, end, extended) for f in files], chunksize=8
+        )
         f_prs = tp.submit(paged, PR_QUERY, "pullRequests", p_since, owner, name, repo)
         f_iss = tp.submit(paged, ISSUE_QUERY, "issues", p_since, owner, name, repo)
         f_open = tp.submit(open_counts, owner, name, parked_labels, repo)
-        prs_all, issues_all, (open_now, parked) = f_prs.result(), f_iss.result(), f_open.result()
+        prs_all, issues_all, (open_now, parked) = (
+            f_prs.result(),
+            f_iss.result(),
+            f_open.result(),
+        )
         t_gh = clock.monotonic() - t0
 
         def ask_rounds(nums):
-            return [tp.submit(review_rounds, nums[i : i + 15], owner, name, repo) for i in range(0, len(nums), 15)]
+            return [
+                tp.submit(review_rounds, nums[i : i + 15], owner, name, repo)
+                for i in range(0, len(nums), 15)
+            ]
 
         early = [p["number"] for p in prs_all if keep(p, since, until, {})]
-        round_futs = ask_rounds(early)  # the PRs the window keeps by date; those it keeps by tokens follow
+        round_futs = ask_rounds(
+            early
+        )  # the PRs the window keeps by date; those it keeps by tokens follow
         results = list(scanning)
         t_scan = clock.monotonic() - t0
 
@@ -668,14 +766,23 @@ def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int
         prior = {"tok": 0.0, "cost": 0.0, "pr_tok": defaultdict(float)}
         cache_read = total = linked = overhead = 0.0
         timeline: dict[str, list[tuple[float, int]]] = {}
-        for res in sorted(results, key=lambda r: r["subagent"]):  # each parent session before its subagents
+        for res in sorted(
+            results, key=lambda r: r["subagent"]
+        ):  # each parent session before its subagents
             if res["subagent"]:
                 res["role"] = sub_role(res, session_role.get(res["session"]))
             else:
                 session_role[res["session"]] = res["role"]
-            prs_of = link_session(res, link, timeline.get(res["session"]) if res["subagent"] else None, extended)
+            prs_of = link_session(
+                res,
+                link,
+                timeline.get(res["session"]) if res["subagent"] else None,
+                extended,
+            )
             if not res["subagent"]:
-                timeline[res["session"]] = sorted((m[0], pr) for m, pr in zip(res["msgs"], prs_of) if pr)
+                timeline[res["session"]] = sorted(
+                    (m[0], pr) for m, pr in zip(res["msgs"], prs_of) if pr
+                )
             g = role_group(res["role"])
             for (t, n, cr, c, _branch, _cwd), pr in zip(res["msgs"], prs_of):
                 if t < since.timestamp():
@@ -711,7 +818,9 @@ def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int
     for p in cur:
         created = ts(p["createdAt"])
         st, at = state_at(p)
-        ttm = round((at - created).total_seconds() / 3600, 2) if st == "merged" else None
+        ttm = (
+            round((at - created).total_seconds() / 3600, 2) if st == "merged" else None
+        )
         out_prs.append({
             "n": p["number"], "title": p["title"], "url": p["url"], "state": st, "draft": p["isDraft"],
             "opened": col(created), "openedAt": p["createdAt"],
@@ -742,9 +851,14 @@ def build(repo: Path, since: datetime, until: datetime, now: datetime, jobs: int
 
     # The window before, for the comparisons.
     p_prs = [p for p in prs_all if keep(p, p_since, since, prior["pr_tok"])]
-    p_merged = [p for p in p_prs if p["mergedAt"] and in_win(ts(p["mergedAt"]), p_since, since)]
+    p_merged = [
+        p for p in p_prs if p["mergedAt"] and in_win(ts(p["mergedAt"]), p_since, since)
+    ]
     p_touched = [p for p in p_prs if prior["pr_tok"].get(p["number"])]
-    p_ttm = [(ts(p["mergedAt"]) - ts(p["createdAt"])).total_seconds() / 3600 for p in p_merged]
+    p_ttm = [
+        (ts(p["mergedAt"]) - ts(p["createdAt"])).total_seconds() / 3600
+        for p in p_merged
+    ]
     p_total_pr_tok = sum(prior["pr_tok"].get(p["number"], 0) for p in p_touched)
     prior_out = {
         "opened": sum(1 for p in p_prs if in_win(ts(p["createdAt"]), p_since, since)),
@@ -812,7 +926,9 @@ def numbers(data: dict) -> dict:
 
 
 def render(data: dict) -> str:
-    return TEMPLATE.read_text().replace("__DATA__", json.dumps(data).replace("</", "<\\/"))
+    from .template import HTML
+
+    return HTML.replace("__DATA__", json.dumps(data).replace("</", "<\\/"))
 
 
 # ---------------------------------------------------------------- commands
@@ -830,7 +946,15 @@ def cmd_generate(a, repo: Path, now: datetime) -> int:
     since, until = window(a.since, a.until, now, last_until, a.include_today)
     if since >= until:
         raise Refuse(f"empty window: {since.isoformat()} to {until.isoformat()}")
-    data = build(repo, since, until, now, a.jobs, a.machine or machine_name(), a.command_linking == "on")
+    data = build(
+        repo,
+        since,
+        until,
+        now,
+        a.jobs,
+        a.machine or machine_name(),
+        a.command_linking == "on",
+    )
     rid = now.strftime("%Y-%m-%dT%H%M")
     k = 2
     while (d / f"{rid}.json").exists() and rid not in a.replace:
@@ -858,21 +982,32 @@ def cmd_generate(a, repo: Path, now: datetime) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="pr-report.py", description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(
+        prog="pr-report.py", description=__doc__.splitlines()[0]
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("plan", "generate", "list"):
         p = sub.add_parser(name)
-        p.add_argument("--repo", default=".", help="any checkout of the repo (default: the cwd)")
+        p.add_argument(
+            "--repo", default=".", help="any checkout of the repo (default: the cwd)"
+        )
         p.add_argument("--now", help=argparse.SUPPRESS)  # tests: a fixed clock
         if name == "generate":
             p.add_argument("--since", default="7d")
             p.add_argument("--until")
-            p.add_argument("--include-today", action="store_true", help="end at now (a partial last column)")
+            p.add_argument(
+                "--include-today",
+                action="store_true",
+                help="end at now (a partial last column)",
+            )
             p.add_argument("--replace", action="append", default=[], metavar="ID")
             p.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 2))
             p.add_argument("--command-linking", choices=("on", "off"), default="on" if COMMAND_LINKING else "off",
                            help="override COMMAND_LINKING for this run")  # fmt: skip
-            p.add_argument("--machine", help="the name the report gives this machine (default: the short host name)")
+            p.add_argument(
+                "--machine",
+                help="the name the report gives this machine (default: the short host name)",
+            )
     a = ap.parse_args(argv)
     tz = local_tz()
     now = (parse_when(a.now, tz) if a.now else datetime.now(tz)).astimezone(tz)
@@ -887,7 +1022,9 @@ def main(argv: list[str] | None = None) -> int:
             print("\n".join(plan(rows, now)))
         else:
             for r in rows:
-                print(f"{r['id']}|{r['since']}|{r['until']}|{r['label']}|{d / r['file']}")
+                print(
+                    f"{r['id']}|{r['since']}|{r['until']}|{r['label']}|{d / r['file']}"
+                )
         return 0
     except Refuse as e:
         print(f"pr-report: {e}", file=sys.stderr)

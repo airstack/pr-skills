@@ -7,7 +7,7 @@ from aos.core.context import deliver, emit
 from aos.core.local_config import primary
 from aos.distribution.release import LOCK, file_at
 
-from .. import instructions, resolve, role_name
+from .. import assigned_role, instructions, resolve, role_name
 
 
 def warning(role, seen, installed):
@@ -24,7 +24,7 @@ def warn_stale(workspace):
     try:
         with workspace.authority(readonly=True) as auth, auth.snapshot() as view:
             prior = view.get("protocol/" + view.actor.execution) or {}
-            role = view.actor.role
+            role = assigned_role(view.get("seat/" + view.actor.seat))
         if seen := prior.get("version"):
             path = file_at(primary(workspace.root.parent), LOCK)
             with path.open() as stream:
@@ -50,14 +50,15 @@ def warn_stale(workspace):
 @click.option(
     "--bind-seat",
     is_flag=True,
-    help="Resume the assigned T3 seat or start an authorized director or queue.",
+    hidden=True,
 )
 @click.pass_context
 def protocol(ctx, role, skill_version, bind_seat):
     """Show supplementary instructions for ROLE after reading its SKILL.md.
 
-    Bound calls record a matching skill version automatically. An operator
-    can inspect any role without enrollment.
+    Include --skill-version to resume your assigned seat or start an
+    authorized T3 director or queue. A matching version is recorded.
+    Use --operator to inspect without binding or recording.
 
     \b
     Example
@@ -67,13 +68,11 @@ def protocol(ctx, role, skill_version, bind_seat):
     name = role_name(role)
     preview = ctx.find_root().params["dry_run"]
     startup = None
-    if bind_seat:
+    if (
+        bind_seat or (workspace.managed and skill_version)
+    ) and not ctx.find_root().params["operator"]:
         from ..startup import start
 
-        if ctx.find_root().params["operator"]:
-            raise click.UsageError(
-                "Operator inspection cannot bind. Omit --operator to start your own seat."
-            )
         if not skill_version:
             raise click.UsageError(
                 "Read your role skill and include its --skill-version."
@@ -110,7 +109,7 @@ def protocol(ctx, role, skill_version, bind_seat):
         with workspace.authority() as auth:
             saved = auth.call(
                 "protocol.record",
-                {k: result[k] for k in ("generation", "digest", "version")},
+                {k: result[k] for k in ("generation", "digest", "version", "role")},
             )
         if saved.exit_code:
             result["warning"] = (

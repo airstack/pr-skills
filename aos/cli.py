@@ -119,9 +119,11 @@ class Root(CatalogGroup):
                 ctx.exit()
         ctx.meta["route_help"] = route_help(ctx.command, args)
         name, cmd, rest = CatalogGroup.resolve_command(ctx.command, ctx, args)
-        if name == "protocol" and "--bind-seat" in rest:
+        if name == "protocol":
             with cmd.make_context(name, rest.copy(), parent=ctx) as parsed:
-                ctx.meta["seat_start"] = parsed.params.get("bind_seat", False)
+                ctx.meta["seat_start"] = bool(
+                    parsed.params.get("bind_seat") or parsed.params.get("skill_version")
+                )
         return name, prepare(cmd, rest, ctx), rest
 
 

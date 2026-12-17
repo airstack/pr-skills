@@ -16,7 +16,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-PROJECTS_DIR = Path(os.environ.get("CLAUDE_PROJECTS_DIR") or Path.home() / ".claude" / "projects")
+PROJECTS_DIR = Path(
+    os.environ.get("CLAUDE_PROJECTS_DIR") or Path.home() / ".claude" / "projects"
+)
 
 
 def heavy_runs(value: str | None) -> list[str]:
@@ -35,7 +37,7 @@ def heavy_runs(value: str | None) -> list[str]:
 
 def config_heavy_runs() -> list[str]:
     """`heavy_runs` of `AOS_HEAVY_RECIPES` in the fleet config (`aos_env.config`)."""
-    import aos_env
+    from . import aos_env
 
     return heavy_runs(aos_env.config(Path.cwd()).get("AOS_HEAVY_RECIPES"))
 
@@ -44,7 +46,7 @@ def heavy_match(segment: str, runs: list[str]) -> tuple[str, str] | None:
     """(entry, rest) when one simple command starts with a heavy-run entry, the longest entry first."""
     for entry in sorted(runs, key=len, reverse=True):
         words = r"\s+".join(re.escape(w) for w in entry.split())
-        if m := re.match(rf"{words}(?=[\s<>]|$)(.*)$", segment, re.S):
+        if m := re.match(rf"{words}(?=[\s<>]|$)(.*)$", segment, re.DOTALL):
             return entry, m.group(1)
     return None
 
@@ -63,13 +65,18 @@ def locate(session: str, project_dir: Path | None) -> tuple[Path, str]:
     """
     if project_dir and (project_dir / f"{session}.jsonl").is_file():
         return project_dir, session
-    hits = sorted(PROJECTS_DIR.glob(f"*/{session}*.jsonl")) if PROJECTS_DIR.is_dir() else []
+    hits = (
+        sorted(PROJECTS_DIR.glob(f"*/{session}*.jsonl"))
+        if PROJECTS_DIR.is_dir()
+        else []
+    )
     if len(hits) == 1:
         return hits[0].parent, hits[0].stem
     if not hits:
         raise SystemExit(f"no session transcript named {session}* under {PROJECTS_DIR}")
     raise SystemExit(
-        f"{session} names {len(hits)} sessions; give more of the id: " + ", ".join(h.stem for h in hits[:5])
+        f"{session} names {len(hits)} sessions; give more of the id: "
+        + ", ".join(h.stem for h in hits[:5])
     )
 
 
@@ -91,7 +98,7 @@ def parse_ts(entry: dict):
     if not ts:
         return None
     try:
-        return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        return datetime.fromisoformat(ts)
     except ValueError:
         return None
 
@@ -100,7 +107,11 @@ def result_text(content) -> str:
     if isinstance(content, str):
         return content
     if isinstance(content, list):
-        return "\n".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
+        return "\n".join(
+            b.get("text", "")
+            for b in content
+            if isinstance(b, dict) and b.get("type") == "text"
+        )
     return ""
 
 
@@ -257,8 +268,14 @@ def print_calls(calls: list[BashCall], *, output_lines: int = 6, file=None) -> N
         for out_line in out_lines[:output_lines]:
             print(f"  {out_line}", file=file)
         if len(out_lines) > output_lines:
-            print(f"  ... ({len(out_lines) - output_lines} more line(s), {c.output_tokens:,} tok total)", file=file)
+            print(
+                f"  ... ({len(out_lines) - output_lines} more line(s), {c.output_tokens:,} tok total)",
+                file=file,
+            )
         print(file=file)
         total_tokens += c.input_tokens + c.output_tokens
 
-    print(f"--- {len(calls)} call(s), {total_tokens:,} tok total (input + output, approx) ---", file=file)
+    print(
+        f"--- {len(calls)} call(s), {total_tokens:,} tok total (input + output, approx) ---",
+        file=file,
+    )

@@ -75,7 +75,11 @@ class Candidate(TestCase):
         subprocess.run(["git", "init", "-q", repo], check=True)
         prepare(repo)
         self.assertEqual(release(repo).tag, "v0.9.0")
-        for role in get_args(Role):
+        skills = repo / ".agents/skills"
+        self.assertEqual(len(list(skills.glob("pr-*/SKILL.md"))), 13)
+        self.assertFalse(list(skills.rglob("*.py")))
+        self.assertFalse(list(skills.rglob("*.html")))
+        for role in (*get_args(Role), "security-reviewer"):
             startup = (
                 "pr-coordinator/references/queue.md"
                 if role == "queue"
@@ -87,7 +91,7 @@ class Candidate(TestCase):
             )
             pages = load(repo / ".git/aos", role)
             paths = [page.path for page in pages]
-            self.assertIn(".agents/skills/pr-protocol/SKILL.md", paths)
+            self.assertIn(".agents/skills/pr-protocol/protocol.md", paths)
             self.assertNotIn(f".agents/skills/pr-{role}/SKILL.md", paths)
 
         def run(*args, expected=0):

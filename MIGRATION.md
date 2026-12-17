@@ -2,11 +2,18 @@
 
 ## v0.9.0
 
+- manual: replace direct test-broker-usage.py paths with `.aos-pr-skills/aos --operator events session test-broker-usage -- --runs` in operator jobs.
+
+- manual: for an enrolled RC4 fleet, pause with `aos --operator fleet hold rc5` before updating. Stop receivers and watcher, reconcile open effects and follow [writer upgrade](docs/packaging.md) after installation. Release only your own hold after verification. The security reader profile changes the writer contract.
+
+- manual: preserve edits to removed skills before upgrading. Replace scheduled setup, machine setup and PR report prompts with explicit requests to pr-assistant. Replace pr-security-review with pr-security-reviewer for assigned PR reads. Keep security-lead separate.
+- manual: point shared reads to `.agents/skills/pr-protocol/protocol.md` and session reports to its sibling `session-report.md`. Move board and recovery links up from references. Replace direct script invocations with `aos --operator pr report` or `aos --operator events session`. Inspect current protocol with `--operator`.
+
 - manual: after each update the director or user must tell every continuing receiver to read its installed role skill again and run its startup command. Replace old references to `aos-read-protocol.py` and runtime runbooks in consumer instructions. Verify role-specific policy with `aos --operator protocol ROLE`.
 
 - manual: check `AOS_SKILLS_UPSTREAM` before filing reports. Set `AOS_REPORT_PUBLIC_NAME` only if the consumer name may appear in public.
 
-- manual: use the tagged [install guide](skills/pr-protocol/references/install.md) for a fresh checkout. Use the [0.8.5 transition](docs/transition.md) for an upgrade.
+- manual: use the tagged [install guide](skills/pr-protocol/setup/install.md) for a fresh checkout. Use the [0.8.5 transition](docs/transition.md) for an upgrade.
 - manual: drain and stop the old fleet, account for every receiver, inventory the complete private backup and resolve unsupported state before switching. Never overwrite a live store.
 - manual: review the new protocol pages, model inventory, approval requirements, hook paths, T3 landing placement, gate manifest and repository overrides. Replace old script calls and schedules.
 - manual: remove old capture configuration when retiring the old runtime. Configure history and the unified watcher independently. Both default off.

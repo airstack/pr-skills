@@ -1,7 +1,7 @@
 # Developing pr-skills
 
 This guide is for work on the upstream repository. For a consumer install or upgrade, follow the
-[install guide](../skills/pr-protocol/references/install.md).
+[install guide](../skills/pr-protocol/setup/install.md).
 
 ## Choose the change path
 
@@ -146,4 +146,4 @@ For a fresh test installation, publish an annotated candidate such as `v0.9.0-rc
 4. Verify the [release workflow](../.github/workflows/release.yml) published the GitHub release.
    [release-notes.sh](../.github/scripts/release-notes.sh) reads the dated changelog section and adds
    commits and a compare link. Missing or unreleased sections fail the build.
-5. Follow the [tagged install guide](../skills/pr-protocol/references/install.md) and [upgrade index](../migrations/README.md).
+5. Follow the [tagged install guide](../skills/pr-protocol/setup/install.md) and [upgrade index](../migrations/README.md).

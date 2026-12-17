@@ -12,6 +12,11 @@ bind = command(
     click.argument("seat"),
     required("execution", "Exact execution ID."),
     required("role", "Seat role.", type=click.Choice(get_args(Role))),
+    click.option(
+        "--profile",
+        type=click.Choice(["security-reader"]),
+        help="Assign the security protocol to a reviewer.",
+    ),
     required("identity", "Stable identity used for review independence."),
     click.option("--parent", help="Supervising seat for a child."),
     *scope(),

@@ -70,7 +70,8 @@ class Runtime(unittest.TestCase):
     def test_approved_override_is_scoped_and_policy_bound(self):
         selected = self.command("pick", "implementer", "--pr", "9")["data"]
         self.assertEqual(selected["choices"][0]["model"], "astra")
-        reader = self.command("pick", "security-reader", "--pr", "9")["data"]
+        reader = self.command("pick", "pr-security-reviewer", "--pr", "9")["data"]
+        self.assertIn("inherited_review_reader", reader["notes"])
         self.assertEqual(reader["choices"][0]["instance"], "claudeAgent")
         self.assertIn("proxy_excluded", reader["notes"])
         self.command(

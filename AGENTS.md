@@ -4,7 +4,7 @@ This repository publishes the pr-* skills. Other repositories install and run th
 
 ## Install or update a consumer
 
-Start with the [README](README.md). Follow the [install guide](skills/pr-protocol/references/install.md)
+Start with the [README](README.md). Follow the [install guide](skills/pr-protocol/setup/install.md)
 for the full procedure and the [upgrade index](migrations/README.md) for required transitions.
 Install and update only from a released `v*` tag. Never install from `main`.
 

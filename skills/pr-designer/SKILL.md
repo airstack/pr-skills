@@ -5,8 +5,10 @@ description: Use to translate assigned requirements into a proposal before imple
 
 # Designer
 
-From the checkout root, use `.aos-pr-skills/aos` for `aos`. After binding, set your assigned `AOS_SEAT` and `AOS_EXECUTION` for each call.
-Once bound, run `.aos-pr-skills/aos protocol pr-designer --skill-version {{AOS_SKILLS_VERSION}} --bind-seat` and read the returned instructions.
+Use `.aos-pr-skills/aos` for `aos`.
+From your assigned checkout, run `.aos-pr-skills/aos protocol pr-designer --skill-version {{AOS_SKILLS_VERSION}}`.
+Read the returned instructions and use the printed binding for subsequent calls.
+If your thread has no assignment, ask your supervisor to bind it before retrying.
 
 Read the assigned issue with `aos issue brief issue <issue> --repo <repo>`. Check the current architecture and constraints.
 Document the smallest viable change, alternatives, risks and verifiable acceptance cases.

@@ -1,8 +1,3 @@
----
-name: pr-session-report
-description: Use to finish the local report for the current receiver.
----
-
 # Session Report
 
 From the checkout root, use `.aos-pr-skills/aos` wherever these instructions say `aos`.

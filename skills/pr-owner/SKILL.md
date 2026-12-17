@@ -5,8 +5,10 @@ description: Use to own a dispatched PR or issue through the assigned build, rev
 
 # Owner
 
-From the checkout root, use `.aos-pr-skills/aos` for `aos`. After binding, set your assigned `AOS_SEAT` and `AOS_EXECUTION` for each call.
-Once bound, run `.aos-pr-skills/aos protocol pr-owner --skill-version {{AOS_SKILLS_VERSION}} --bind-seat` and read the returned instructions.
+Use `.aos-pr-skills/aos` for `aos`.
+From your assigned checkout, run `.aos-pr-skills/aos protocol pr-owner --skill-version {{AOS_SKILLS_VERSION}}`.
+Read the returned instructions and use the printed binding for subsequent calls.
+If your thread has no assignment, ask your supervisor to bind it before retrying.
 
 ## Establish the head
 
@@ -14,7 +16,7 @@ For a new issue, overlapping scope or a lost draft response, follow [scope and b
 
 1. Check `aos fleet assignment status <owner>` for dispatch, scope and terminal permission. Return mismatches to the supervisor.
    Read `aos pr brief <pr> --repo <repo>` or `aos issue brief issue <issue> --repo <repo>`.
-2. For review only, skip edits and builds. Otherwise [dispatch an implementer](../pr-protocol/SKILL.md#dispatch-a-child) in an isolated worktree.
+2. For review only, skip edits and builds. Otherwise [dispatch an implementer](../pr-protocol/protocol.md#dispatch-a-child) in an isolated worktree.
    Give it the branch, target, allowed writes and required checks. Keep its seat ID for the plan.
 3. For a new PR, confirm the branch is pushed. Use `aos issue draft` with the request, exact head, base and `--publish`.
    It adds the closing line and binds the PR. Use `aos issue link` for an existing PR that already references a reserved issue.
@@ -28,6 +30,8 @@ For cold reads, fixes, public findings or queue changes, follow [review rounds a
 1. For review and signoff use the current `--repo`, exact `--head` and every assigned `--issue` where supported.
    Run `aos pr review classification <pr>` with these inputs. Ask the root for missing or stale decisions.
 2. Fetch the commits. Use `aos pr review package <pr> --repo <repo> --head <sha>` for a full package.
+   Choose `pr-reviewer` with `review-reader` or `pr-security-reviewer` with `security-reader` for each reader.
+   Follow [reader dispatch](references/rounds.md#prepare-the-readers).
    Bind the required independent readers before they read. Give each a distinct identity, receiver and clean checkout.
 3. Run `aos pr review plan` with the classification and head. Supply `--implementer` except for review-only assignments.
    Pair regular `--reader` seats with `--package` and fresh `--cold` seats with `--cold-package`.

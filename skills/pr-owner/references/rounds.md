@@ -10,7 +10,11 @@ Use `.aos-pr-skills/aos` for `aos`. Follow [the owner procedure](../SKILL.md#rev
    Check the base, head and diff against Git. Never trim a package to fit a limit.
    For an authorized fix review, `aos pr review package` accepts `--since` with the previous reviewed ancestor.
    Use the complete package for every cold reader.
-3. Bind distinct readers who did not contribute changes. Include no earlier verdicts or conclusions in a cold brief.
+3. Use `aos fleet models pick review-reader` for ordinary reads and `aos fleet models pick security-reader` for security reads.
+   Verify the selected model and effort against policy before dispatch. Report unexpected fallback to the root.
+   Launch the matching skill. Bind both as `reviewer`. For security add `--profile security-reader` to `aos seat bind`.
+   Security readers can take either phase. Use the same independence checks and package rules for both profiles.
+   Bind distinct readers who did not contribute changes. Include no earlier verdicts or conclusions in a cold brief.
    Give the PR, target, scope, exact head, policy, phase and checkout. Have readers wait for the plan.
 4. After planning, send each reader the plan ID and its package path. Pass on any findings-only restriction.
    The owner and every reader must use identical bytes for that phase.

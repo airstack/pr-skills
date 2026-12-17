@@ -1,45 +1,61 @@
+"""Runtime-only auxiliary tools work before enrollment and without skill files."""
+
+import os
 import subprocess
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from click.testing import CliRunner
-
-from aos.cli import cli
-from aos.core.api import Refused
+from aos.distribution.packaging import prepare
+from aos.plugins.distribution.commands import session
+from scripts.package import build
 
 
 class Distribution(unittest.TestCase):
-    def test_locked_auxiliary_tool_before_enrollment(self):
-        root = Path(self.enterContext(TemporaryDirectory())).resolve()
+    def test_reporting_without_skill_tree(self):
+        base = Path(self.enterContext(TemporaryDirectory())).resolve()
+        root = base / "checkout"
+        cache = base / "private"
+        pin = build(root)
+        self.assertFalse((root / ".agents").exists())
+        with patch.dict(os.environ, AOS_RUNTIME_CACHE=str(cache)):
+            prepare(root)
         subprocess.run(["git", "init", "-q", root], check=True)
-        script = root / ".agents/skills/pr-session-analyze/scripts/analyze_aos_calls.py"
-        script.parent.mkdir(parents=True)
-        body = b'#!/bin/sh\n[ "$1" = "--help" ] && exit 17\nexit 8\n'
-        script.write_bytes(body)
-        script.chmod(0o700)
-        lock = root / ".aos-pr-skills/config/pr-skills.lock"
-        lock.parent.mkdir(parents=True)
-        digest = subprocess.check_output(
-            ["git", "hash-object", script], text=True
-        ).strip()
-        lock.write_text(f"tag v0.9.0\nfile {digest} {script.relative_to(root)}\n")
 
-        def go():
-            return CliRunner().invoke(
-                cli,
-                [
-                    "--repo-root",
-                    str(root),
-                    "--operator",
-                    "session",
-                    "analyze-aos-calls",
-                    "--",
-                    "--help",
-                ],
+        def run(*args, code=0):
+            result = subprocess.run(
+                args,
+                cwd=root,
+                capture_output=True,
+                text=True,
+                check=False,
+                env={
+                    "PATH": os.environ["PATH"],
+                    "AOS_RUNTIME_CACHE": str(cache),
+                    "HOME": str(base),
+                },
+                timeout=10,
             )
+            self.assertEqual(result.returncode, code, result.stderr)
+            return result.stdout
 
-        self.assertEqual(go().exit_code, 17)
-        script.write_bytes(body + b"# edit\n")
-        self.assertIsInstance(go().exception, Refused)
+        launcher = (root / ".aos-pr-skills/aos", "--operator")
+        self.assertIn("generate", run(*launcher, "pr", "report", "--", "--help"))
+        self.assertEqual(len(session.commands), 9)
+        for name in session.commands:
+            with self.subTest(name=name):
+                self.assertIn(
+                    "usage:", run(*launcher, "events", "session", name, "--", "--help")
+                )
+        run(*launcher, "pr", "report", "--", "invalid", code=2)
+        html = run(
+            cache / pin / "bin/python",
+            "-I",
+            "-B",
+            "-c",
+            "from aos.plugins.distribution.reports.pr_report import render; print(render({'repo':'fixture</script>'}))",
+        )
+        self.assertNotIn("__DATA__", html)
+        self.assertIn(r'const D = {"repo": "fixture<\/script>"};', html)
         self.assertFalse((root / ".git/aos").exists())

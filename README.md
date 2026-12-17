@@ -12,7 +12,7 @@ Until v0.9.0 ships, follow the instructions **at the installed tag**.
 The 0.9 runtime targets one Linux machine. It uses Git, Python, uv and GitHub CLI.
 Managed landing needs a verified T3 merger and supervisor. Unified watch is opt-in.
 
-- [Install a tagged release](skills/pr-protocol/references/install.md)
+- [Install a tagged release](skills/pr-protocol/setup/install.md)
 - [Upgrade from v0.8.5](docs/transition.md) and [move a stopped fleet](docs/migration.md)
 - [Configure roles and policy](docs/configuration.md)
 - [Check changes](CHANGELOG.md) and [required actions](MIGRATION.md)

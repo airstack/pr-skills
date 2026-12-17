@@ -31,6 +31,13 @@ def build(checkout, skills=None):
     files = {"aos": (SOURCE / "scripts/launcher.py").read_bytes()}
     files[ADAPTER] = (SOURCE / "scripts" / ADAPTER).read_bytes()
     files.update(("runtime/" + k, v) for k, v in payload(SOURCE))
+    # RC4's updater verifies Python payloads only. Keep the editable template
+    # upstream and lock its exact text into the prepared runtime.
+    template = SOURCE / "aos/plugins/distribution/reports/report.html"
+    require(not template.is_symlink(), "linked report template")
+    files["runtime/aos/plugins/distribution/reports/template.py"] = (
+        "HTML = " + repr(template.read_text(encoding="utf-8")) + "\n"
+    ).encode()
     lock = manifest(files)
     pin = sha(lock)
     with tempfile.TemporaryDirectory(dir=checkout.parent) as temp:

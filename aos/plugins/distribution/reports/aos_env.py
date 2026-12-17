@@ -34,7 +34,9 @@ def config(root):
     ):
         path = checkout / ".aos-pr-skills/config" / filename
         if path.is_file():
-            result.update(re.findall(r'^([A-Z_]+)="([^"]*)"$', path.read_text(), re.M))
+            result.update(
+                re.findall(r'^([A-Z_]+)="([^"]*)"$', path.read_text(), re.MULTILINE)
+            )
     return result
 
 
