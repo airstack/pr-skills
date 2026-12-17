@@ -11,9 +11,12 @@ from .. import instructions, resolve, role_name
 
 
 def warning(role, seen, installed):
-    if role == "pr-queue":
-        role = "pr-coordinator"
-    return f"Skill update required ({seen} -> {installed}). Re-read .agents/skills/{role}/SKILL.md in the primary checkout and run its protocol command from your assigned checkout."
+    page = (
+        "pr-coordinator/references/queue.md"
+        if role == "pr-queue"
+        else f"{role}/SKILL.md"
+    )
+    return f"Skill update required ({seen} -> {installed}). Re-read .agents/skills/{page} in the primary checkout and run its protocol command from your assigned checkout."
 
 
 def warn_stale(workspace):

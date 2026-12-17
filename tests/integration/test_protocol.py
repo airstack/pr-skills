@@ -48,6 +48,29 @@ class Protocol(PublicationFixture):
         self.page = self.home / "policy.md"
         self.page.write_text("# Landing\nCheck CI\n# Other\nUnrelated")
 
+    def test_queue_warning_and_route_supplements(self):
+        from types import SimpleNamespace
+
+        from aos.core.api import Actor
+        from aos.plugins.protocol import files
+        from aos.plugins.protocol.commands import warning
+
+        self.assertIn(
+            "pr-coordinator/references/queue.md", warning("pr-queue", "1", "2")
+        )
+        prepared = pages.resolve(self.operator.store.directory, "merger")
+        for route in ("t3:thread", "codex:session"):
+            ctx = SimpleNamespace(
+                actor=Actor(role="merger", seat="m", execution="e-m"),
+                prepared=prepared,
+                get={"seat/m": {"route": route}}.get,
+            )
+
+            result = files(ctx, SimpleNamespace(role="merger"))
+            self.assertEqual(
+                "T3 details" in str(result["pages"]), route.startswith("t3:")
+            )
+
     def test_queue_and_local_policy(self):
         root = self.operator.store.directory
         self.assertEqual(pages.load(root, "queue")[0].text, "Shared procedure")

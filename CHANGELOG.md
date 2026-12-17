@@ -8,6 +8,12 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - Final release pending the isolated T3 fleet exercise.
 
+## v0.9.0-rc.2 — 2026-12-17
+
+- Use this candidate for the isolated T3 test. Keep existing installations on their stable release.
+- Route owner-published findings to an independent implementer for acknowledgment. Explain repeat signoff after a comment and how to request a receiver when nested delegation is unavailable.
+- Direct stale standalone queue sessions to the queue startup page.
+
 ## v0.9.0-rc.1 — 2026-12-17
 
 - Use this candidate only in a fresh test repository. Keep existing fleets on their current release.

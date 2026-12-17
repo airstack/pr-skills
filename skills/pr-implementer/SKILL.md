@@ -16,5 +16,8 @@ Once bound, run `.aos-pr-skills/aos protocol pr-implementer --skill-version {{AO
 5. For a fix round, verify the expected head and all finding IDs. Report unrelated changes before editing.
    If assigned a public hold, use `aos pr publish hold`. Save its comment ID.
    After verifying the fix, clear your own hold with `aos pr publish hold-clear` and `--hold <id>` at the final head.
-   Use the original seat and login. Give the owner evidence for any finding acknowledgment.
+   Use the original seat and login. For owner-published findings, verify each fix and run
+   `aos pr publish finding-ack <pr> --finding <comment-id> --repo <repo> --head <sha> --intent <id> --body-file <evidence> --publish`.
+   Repeat `--finding` for each verified comment. Your seat and contributor identity must differ from the publisher's.
+   Send the acknowledgment receipt to the owner. Clearing a hold alone leaves findings open.
 6. Report the exact head, changes and remaining risks. Return fixes on the same branch. Leave review and landing to their assigned seats.
