@@ -76,6 +76,26 @@ class Lifecycle(unittest.TestCase):
     def change(self, *args):
         return maintain(self.director, self.forge, 1, *args)
 
+    def test_delayed_label_index_does_not_repeat_post(self):
+        from unittest.mock import patch
+
+        api = self.forge.api
+        stale = [True, True]
+
+        def delayed(path, *args, **kwargs):
+            rows = api(path, *args, **kwargs)
+            if "?labels=" in path and len(rows) == 2 and stale:
+                stale.pop()
+                return rows[:1]
+            return rows
+
+        self.forge.api = delayed
+        with patch("aos.plugins.board.lifecycle.sleep") as pause:
+            result = rotate(self.director, self.forge, 1, "rotate", "New")
+        self.assertEqual(result.exit_code, 0)
+        self.assertEqual(pause.call_count, 2)
+        self.assertEqual(self.forge.writes.count(("POST", 2)), 1)
+
     def test_plan_retry_heartbeat_rotation_and_old_order(self):
         self.assertEqual(
             publish(

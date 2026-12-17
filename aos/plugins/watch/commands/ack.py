@@ -8,8 +8,14 @@ from aos.core.context import deliver, emit
 @click.command()
 @click.argument("scope_or_id")
 @click.argument("id", type=click.UUID, required=False)
+@click.option(
+    "--also",
+    type=click.UUID,
+    multiple=True,
+    help="Another checked notification in this batch.",
+)
 @click.pass_obj
-def ack(workspace, scope_or_id, id):
+def ack(workspace, scope_or_id, id, also):
     """Acknowledge a delivery by ID, optionally preceded by its scope.
 
     Copy delivery.id from wait. A repeated ID or a different scope returns
@@ -27,12 +33,19 @@ def ack(workspace, scope_or_id, id):
             raise click.BadParameter("expected a delivery ID") from exc
         scope = None
     with workspace.authority() as authority:
-        result = authority.call("watch.ack", {"scope": scope, "delivery": id})
-        if result.exit_code:
-            deliver(result)
+        if len(also) > 15:
+            raise click.UsageError("At most 16 notifications per batch.")
+        outcomes = []
+        for token in (id, *also):
+            result = authority.call("watch.ack", {"scope": scope, "delivery": token})
+            if result.exit_code:
+                deliver(result)
+            outcomes.append(result.data)
         store = authority.store
         emit(
             dict(
-                result.data, pending=store.counts(), history_drops=store.history.dropped
+                ({"results": outcomes} if also else result.data),
+                pending=store.counts(),
+                history_drops=store.history.dropped,
             )
         )

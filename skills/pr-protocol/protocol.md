@@ -34,7 +34,7 @@ Send `aos inbox send` for decisions, blockers or handoffs. Keep routine progress
 Use `--priority urgent` for immediate intervention and `--priority low` for background updates.
 When idle, run one `aos watch` in the background and end the turn. Never sleep or poll for progress.
 Process the batch together. Follow printed commands to read mail and record receipt with `aos inbox ack`.
-For other wakes check the source and run `aos watch ack <delivery>`. A mail receipt clears its own wake.
+Check the sources of other hints together, then run the printed `ack_command` once. Mail receipts clear their own wakes.
 On timeout or degraded service, follow the recovery command. Check the source before repeating any action.
 For unreliable delivery follow [missed wake recovery](recovery.md#recover-a-missed-wake).
 Never spin on a manual response.

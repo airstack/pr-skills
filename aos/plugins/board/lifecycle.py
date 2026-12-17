@@ -1,5 +1,7 @@
 """Serialize issue creation and rotation. Retry by observing the exact public marker."""
 
+from time import sleep
+
 from aos.core.api import Name, Operation, Refused, Wire
 from aos.core.registry import digest
 from aos.core.types import Number
@@ -237,7 +239,13 @@ def _rotate(authority, forge, previous, intent, title):
     if started.code == "committed" and not set(active) - {previous}:
         # Only the process that acquired the transition may create an issue.
         forge.api(endpoint, {"title": title, "body": text, "labels": ["active-board"]})
+    # The label index may lag a successful write. Only repeat reads.
     active = inspect()
+    for delay in (0.25, 0.75, 1.5, 2.5):
+        if set(active) - {previous}:
+            break
+        sleep(delay)
+        active = inspect()
     matches = set(active) - {previous}
     if len(matches) != 1:
         raise Refused("board.reconcile_creation")
