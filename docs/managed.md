@@ -93,7 +93,7 @@ or worktrees. Old receivers must stay stopped. For history alone use
    `.aos-pr-skills/aos --operator fleet reset`. Check the repository, fleet
    ID, current records and pending wakes. Reconcile all external work,
    especially publication attempts and merger grants.
-2. Stop receivers, scheduled jobs and writers, including older clients.
+2. Stop receivers, background waits, scheduled jobs and writers, including older clients.
    Run `.aos-pr-skills/aos --operator service watcher stop` if running.
    Preview again after changes. A paused fleet alone is insufficient.
 3. Only when ready, run the printed confirmation with the full digest.

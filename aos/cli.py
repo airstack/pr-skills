@@ -243,7 +243,7 @@ def cli(
         if ctx.meta.get("fleet_reset"):
             history = False
         else:
-            ctx.with_resource(lock(root.parent))
+            ctx.meta["fleet_lock_fd"] = ctx.with_resource(lock(root.parent))
         if (
             ctx.meta.get("repo_command")
             and operator

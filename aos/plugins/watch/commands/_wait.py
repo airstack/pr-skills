@@ -1,5 +1,7 @@
 """Release SQLite and plugin memory before entering a long background wait."""
 
+import os
+
 import click
 
 from aos.core.context import deliver, emit
@@ -40,7 +42,12 @@ def run(workspace, scope, timeout, *, background):
             err=True,
         )
     arming(workspace)
-    opts = click.get_current_context().find_root().params
+    root = click.get_current_context().find_root()
+    opts = root.params
+    # Keep the shared reset lock across exec so a reconnect cannot start
+    # another watcher after the operator has replaced the fleet.
+    if workspace.managed:
+        os.set_inheritable(root.meta["fleet_lock_fd"], True)
     return client.background_wait(
         *args, text=not (opts.get("json_output") or opts.get("raw_json"))
     )

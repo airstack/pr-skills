@@ -16,7 +16,7 @@ from aos.bundle import registry
 from aos.cli import cli
 from aos.core.api import Refused
 from aos.core.enrollment import host, initialize, inspect
-from aos.core.reset import lock
+from aos.core.reset import _exchange, lock
 from aos.plugins import decode
 
 
@@ -27,6 +27,7 @@ class Reset(TestCase):
         self.enterContext(
             patch.dict(
                 os.environ,
+                GIT_CONFIG_GLOBAL=os.devnull,
                 AOS_HOST_FILE=str(base / "host"),
                 AOS_SEAT="",
                 AOS_EXECUTION="",
@@ -143,3 +144,63 @@ class Reset(TestCase):
             self.apply(plan)
         self.assertEqual(self.preview(), plan)
         self.assertEqual(self.apply(plan)["previous"], self.old["fleet"])
+
+    def test_lost_reply_and_restore_before_new_work(self):
+        plan = self.preview()
+
+        def lose_reply(root, backup):
+            _exchange(root, backup)
+            raise OSError("lost reply")
+
+        with (
+            patch("aos.core.reset._exchange", side_effect=lose_reply),
+            self.assertRaisesRegex(OSError, "lost reply"),
+        ):
+            self.apply(plan)
+        self.assertNotEqual(self.preview()["fleet"], plan["fleet"])
+        with self.assertRaisesRegex(Refused, "reset.preview_changed"):
+            self.apply(plan)
+        (saved,) = self.root.parent.glob("aos-backup-*/aos")
+        self.assertEqual((saved / "managed").read_text().strip(), plan["fleet"])
+        self.root.rename(self.root.parent / "unused-fresh")
+        saved.rename(self.root)
+        self.assertEqual(self.preview(), plan)
+
+    def test_linked_checkout_cannot_reset_shared_fleet(self):
+        original = self.repo
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                original,
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "commit",
+                "-qm",
+                "Empty",
+                "--allow-empty",
+            ],
+            check=True,
+        )
+        self.repo = original.parent / "linked"
+        subprocess.run(
+            ["git", "-C", original, "worktree", "add", "-q", "--detach", self.repo],
+            check=True,
+        )
+        self.assertIn("primary checkout", self.command("fleet", "reset", expected=2))
+
+    def test_background_wait_keeps_reset_lock_across_exec(self):
+        (self.root / "watch.env").write_text("AOS_UNIFIED_WATCH=yes\n")
+
+        def exec_probe(*_):
+            import click
+
+            fd = click.get_current_context().find_root().meta["fleet_lock_fd"]
+            self.assertTrue(os.get_inheritable(fd))
+            self.assertTrue(os.path.samefile(fd, self.root.parent))
+
+        with patch("os.execv", side_effect=exec_probe) as launch:
+            self.command("watch", bound=True)
+            launch.assert_called_once()
