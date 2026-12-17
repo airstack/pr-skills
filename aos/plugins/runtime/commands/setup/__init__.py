@@ -6,6 +6,7 @@ from .doctor import doctor
 from .explain import explain
 from .init import init
 from .repair_adapter import repair_adapter
+from .report import report
 from .update import update
 from .version import version
 
@@ -26,6 +27,7 @@ for command in (
     explain,
     init,
     repair_adapter,
+    report,
     update,
     version,
 ):

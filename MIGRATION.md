@@ -2,6 +2,8 @@
 
 ## v0.9.0
 
+- manual: check `AOS_SKILLS_UPSTREAM` before filing reports. Set `AOS_REPORT_PUBLIC_NAME` only if the consumer name may appear in public.
+
 - manual: use the tagged [install guide](skills/pr-protocol/references/install.md) for a fresh checkout. Use the [0.8.5 transition](docs/transition.md) for an upgrade.
 - manual: drain and stop the old fleet, account for every receiver, inventory the complete private backup and resolve unsupported state before switching. Never overwrite a live store.
 - manual: review the new protocol pages, model inventory, approval requirements, hook paths, T3 landing placement, gate manifest and repository overrides. Replace old script calls and schedules.

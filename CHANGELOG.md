@@ -17,6 +17,10 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Interface
 
+- Preview or file a versioned upstream issue with `aos setup report`.
+  Configure the tracker with `AOS_SKILLS_UPSTREAM` and optional public
+  attribution with `AOS_REPORT_PUBLIC_NAME`.
+
 - Group owner, review, publication and landing actions under `aos pr`. Use text by
   default, `--json` for an envelope, `--dry-run` for previews and `--trace` for diagnostics.
 - Add repository commands and before/after hooks by explicit, ordered registration.

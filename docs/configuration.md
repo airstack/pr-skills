@@ -111,3 +111,47 @@ AOS_WATCH_TIMEOUT="1800"
 
 Restart the watcher after changing its settings. A timeout returns control
 for a manual check. Local switches cannot grant authority to merge a PR.
+
+## Report upstream issues
+
+The installed launcher reads the release tag from the checkout's skills lock.
+In the primary checkout, set these optional entries in
+`.aos-pr-skills/config/pr-skills.env`. Machine-local entries in
+`pr-skills.local.env` override them. A fork can choose its own issue tracker.
+
+```sh
+AOS_SKILLS_UPSTREAM="airstack/pr-skills"
+AOS_REPORT_PUBLIC_NAME="airship"
+```
+
+The public name is optional. Use a public alias of up to 63 letters, digits,
+dots, underscores or hyphens, starting with a letter or digit. Leave it
+empty to omit the consumer name. AOS never derives it from a Git remote.
+The destination defaults to `airstack/pr-skills`. Use `owner/repository`
+or a GitHub HTTPS or SSH URL. For a local mirror or another host, the
+command prints a report to file manually.
+
+Prepare a short Markdown file with reproduction steps, expected behavior
+and actual results. Omit private information. A bound seat runs these
+commands from the checkout. An unbound operator adds `--operator` before
+`setup`.
+
+```sh
+.aos-pr-skills/aos setup report --title "Watch missed a wake" --body-file issue.md
+.aos-pr-skills/aos setup report --title "Watch missed a wake" --body-file issue.md --publish
+```
+
+The preview compares titles locally against the 100 most recent tracker
+entries. Use `--dry-run` before `setup` to skip GitHub entirely. Only publish
+after checking the destination, duplicates and public content. The command
+sends the title and supplied Markdown with the installed version and a footer
+such as “– From airship pr-director on v0.9.0”. If the binding cannot be
+verified, the footer says “unverified reporter”. The footer is attribution,
+not proof of identity.
+
+Use `--kind enhancement` for a feature request. The default is `bug`.
+The command tries to attach existing version and kind labels after filing.
+A missing label or insufficient permission does not invalidate the issue.
+If the create response is lost, check GitHub before trying again.
+When history is enabled and available, the local event identifies the
+upstream issue without retaining its title or body.

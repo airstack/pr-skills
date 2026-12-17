@@ -51,3 +51,8 @@ Finish children first. Complete any required [session report](../pr-session-repo
 Ask your supervisor to release finished assignments before `aos seat done`. For a merger follow the grant shutdown procedure instead.
 The supervisor verifies shutdown before `aos seat retire <child> --execution <execution> --evidence <proof>`.
 For unfinished work preserve the seat. Use `aos seat handoff inventory` during replacement.
+
+## Report a pr-skills defect
+
+When authorized to report upstream, run `aos setup report --help`. Include steps, expected behavior and the actual result.
+Review the destination, version, public signature and possible duplicates before adding `--publish`. Keep private data out.

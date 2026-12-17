@@ -82,7 +82,7 @@ def arming(workspace):
         record(workspace, str(parent.root), "watch", time_ns() // 1_000_000, None, 0)
 
 
-def record(workspace, root, name, stamp, status, elapsed):
+def record(workspace, root, name, stamp, status, elapsed, *, scope="fleet"):
     # Never create a workspace or change a command's outcome for diagnostics.
     if not workspace.root.is_dir():
         return
@@ -109,7 +109,7 @@ def record(workspace, root, name, stamp, status, elapsed):
             "epoch": epoch,
             "producer": producer,
             "actor": msgspec.to_builtins(workspace.caller),
-            "scope": "fleet",
+            "scope": scope,
         }
         History(workspace.root / "events.sqlite").append(
             [

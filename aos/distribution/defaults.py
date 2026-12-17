@@ -28,6 +28,8 @@ DEFAULTS = {
 # Leave the branch empty to use the repository's default branch.
 AOS_BASE_BRANCH=""
 AOS_PRIORITIES="P0 P1 P2"
+AOS_SKILLS_UPSTREAM="airstack/pr-skills"
+AOS_REPORT_PUBLIC_NAME=""
 AOS_REVIEW_FINDINGS_ONLY=""
 AOS_MERGE_ASIS_CI="yes"
 AOS_MERGE_CI_START="auto"
