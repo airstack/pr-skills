@@ -151,8 +151,9 @@ class Store:
         return self._pending(scope)
 
     def _pending(self, *scopes, paused=False, windows=None, preview=None):
-        # Stop at the first eligible row per scope. A held PR does not block
-        # later mail, and its token becomes visible again after release.
+        # Watch previews collect bounded non-mail hints from this same snapshot.
+        # Mail has its own priority-ordered preview and receipt protocol.
+        hints = []
         ctx = Context(None, 0, lambda key: read_resource(self.db, key))
 
         def first(scope):
@@ -179,16 +180,23 @@ class Store:
                     else 0
                 )
                 candidate = due, seq, token, signal, scope
-                if not due:
-                    return candidate
                 if not best or candidate[:2] < best[:2]:
                     best = candidate
+                if not due:
+                    if not preview:
+                        return candidate
+                    if signal.reason != "inbox.unread":
+                        hints.append(candidate)
+                        if len(hints) >= 16:
+                            return best
             return best
 
         row = min(filter(None, map(first, scopes)), default=None)
         if row:
             due, _, token, signal, scope = row
-            if preview and not preview(due, paused):
+            if preview and not preview(
+                due, paused, sorted(hints, key=lambda h: h[1])[:16]
+            ):
                 return None
             if self.production:
                 epoch = self.db.execute("SELECT epoch FROM authority").fetchone()[0]

@@ -3,6 +3,10 @@
 ## v0.9.0
 - manual: review release candidate migration steps below before updating.
 
+## v0.9.0-rc.10
+
+- manual: restart the watcher when idle to use batched acknowledgments. Older single-ID acknowledgments remain valid (#319).
+
 ## v0.9.0-rc.9
 
 - manual: restart any RC8 background waits after updating. Reread the installed skill. No fleet reset is needed (#319).

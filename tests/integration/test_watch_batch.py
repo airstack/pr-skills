@@ -49,6 +49,40 @@ class Batch(unittest.TestCase):
         self.ok(self.r, "inbox.ack", messages=["now", "soon", "later"])
         self.assertIsNone(watcher.batch(req, True))
 
+    def test_batch_non_mail_with_exact_tokens(self):
+        for name in ("one", "two"):
+            self.ok(
+                self.d,
+                "inbox.send",
+                target="r",
+                message=name,
+                subject="job",
+                notify_ack=True,
+            )
+            self.ok(self.r, "inbox.read", message=name)
+            self.ok(self.r, "inbox.ack", messages=[name])
+        watcher = Watcher(self.d.store, watch_page)
+        req = WatchRequest(1, "wait", "@self", 600, self.d.caller, 10, 300)
+        batch = watcher.batch(req)
+        self.assertEqual(len(batch["other_hints"]), 1)
+        command = batch["ack_command"].split()
+        self.assertEqual(command[4], "--also")
+        from contextlib import nullcontext
+
+        from click.testing import CliRunner
+
+        from aos.plugins.watch.commands.ack import ack
+
+        workspace = Mock()
+        workspace.authority.return_value = nullcontext(self.d)
+        with patch("aos.plugins.watch.commands.ack.emit"):
+            for _ in range(2):
+                result = CliRunner().invoke(
+                    ack, command[3:], obj=workspace, catch_exceptions=False
+                )
+                self.assertEqual(result.exit_code, 0, result.output)
+        self.assertIsNone(watcher.batch(req))
+
     def test_low_grace(self):
         self.mail("later", "low")
         context = self.op._context

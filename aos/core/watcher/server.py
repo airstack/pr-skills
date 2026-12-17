@@ -9,7 +9,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 from time import monotonic, time_ns
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import msgspec
 
@@ -52,7 +52,7 @@ class Watcher:
     def batch(self, req, flush=False):
         page = {}
 
-        def ready(due, paused):
+        def ready(due, paused, hints):
             delay = (due - time_ns() // 1_000_000) / 1000
             if not flush and delay > 0:
                 self.next_due = min(self.next_due, monotonic() + delay)
@@ -65,6 +65,16 @@ class Watcher:
                 mail = self.page(self.store.db, req.caller)
                 if mail.get("items"):
                     page["inbox"] = mail
+            if hints:
+                page["hints"] = [
+                    {
+                        "id": str(UUID(bytes=token)),
+                        "reason": signal.reason,
+                        "subject": signal.subject,
+                        "scope": scope,
+                    }
+                    for _, _, token, signal, scope in hints
+                ]
             return True
 
         delivery = self.store.wait(
@@ -72,11 +82,15 @@ class Watcher:
         )
         if not delivery:
             return None
-        return {
-            **page,
-            **answer(delivery, self.store.counts()),
-            "ack_command": f"aos watch ack {delivery.id}",
-        }
+        hints = page.pop("hints", [])
+        if hints:
+            page["ack_command"] = "aos watch ack " + " --also ".join(
+                h["id"] for h in hints
+            )
+            others = [h for h in hints if h["id"] != str(delivery.id)]
+            if others:
+                page["other_hints"] = others
+        return {**page, **answer(delivery, self.store.counts())}
 
     def degraded_source(self, req, future):
         if not req.fallback_after or not self.sources:
