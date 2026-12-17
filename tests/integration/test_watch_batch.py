@@ -73,7 +73,7 @@ class Batch(unittest.TestCase):
 
         from aos.plugins.watch.commands.ack import ack
 
-        workspace = Mock()
+        workspace = Mock(history=False)
         workspace.authority.return_value = nullcontext(self.d)
         with patch("aos.plugins.watch.commands.ack.emit"):
             for _ in range(2):
@@ -82,6 +82,45 @@ class Batch(unittest.TestCase):
                 )
                 self.assertEqual(result.exit_code, 0, result.output)
         self.assertIsNone(watcher.batch(req))
+
+    def test_lane_overflow_preserves_unread_mail(self):
+        from uuid import uuid4
+
+        from aos.core.api import encode
+        from aos.core.types import Notification
+
+        self.ok(
+            self.d,
+            "inbox.send",
+            target="c",
+            message="urgent",
+            subject="job",
+            priority="urgent",
+        )
+        store = self.c.store
+        with store.db as db:
+            for i in range(18):
+                scope = "seat/c" if i % 2 else "lane/ops"
+                key = f"wake/test/{i}"
+                signal = Notification("test", f"subject/{i}", uuid4(), key)
+                db.execute(
+                    "INSERT INTO fact(key,body) VALUES(?,?)", (key, encode(signal))
+                )
+                db.execute(
+                    "INSERT INTO pending VALUES(?,?,?)", (uuid4().bytes, key, scope)
+                )
+        watcher = Watcher(store, watch_page)
+        req = WatchRequest(1, "wait", "@self", 600, self.c.caller, 10, 300)
+        for count in (16, 2):
+            batch = watcher.batch(req)
+            self.assertEqual(batch["inbox"]["urgent"], 1)
+            tokens = batch["ack_command"].split()[3::2]
+            self.assertEqual(len(tokens), count)
+            for token in tokens:
+                self.ok(self.c, "watch.ack", delivery=token)
+        batch = watcher.batch(req, True)
+        self.assertNotIn("ack_command", batch)
+        self.assertEqual(batch["inbox"]["urgent"], 1)
 
     def test_low_grace(self):
         self.mail("later", "low")
