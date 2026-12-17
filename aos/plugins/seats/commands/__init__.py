@@ -4,6 +4,7 @@ from .bind import bind
 from .continue_ import continue_
 from .inventory import inventory
 from .retire import retire
+from .retire_batch import retire_batch
 from .status import status
 
 
@@ -22,5 +23,6 @@ for subcommand in (
     status,
     continue_,
     retire,
+    retire_batch,
 ):
     seat.add_command(subcommand)

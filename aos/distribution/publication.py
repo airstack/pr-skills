@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 from aos.core.local_config import primary
 
+from . import discovery
 from .packaging import HOME, cache, check_routes, prepare, require
 from .release import LOCK, PIN, digest, file_at, read, release
 
@@ -161,6 +162,9 @@ def _plan(root, home, source, action):
         "interrupted": bool(pending),
         "guidance": "Review the release notes and migration guide. The director decides whether to pause. After changing versions, the director or user must tell every continuing agent to reread its role skill and run the startup command. Check compatibility separately with aos --operator fleet upgrade.",
     }
+    if action == "init" and after.skills:
+        report["claude_skills"] = discovery.inspect(root, installing=True)
+        report["digest"] = digest((report["digest"], report["claude_skills"]))
     return report, transition, before, after, changes
 
 
@@ -210,6 +214,8 @@ def install(root, common, source, action, apply=None):
                 from .defaults import seed
 
                 report["created"] = seed(root)
+                if after.skills:
+                    report["claude_skills"] = discovery.create(root)
             require(
                 release(root).id == after.id,
                 "installation changed, inspect and recover",

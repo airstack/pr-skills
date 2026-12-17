@@ -10,7 +10,7 @@ their machine formats. Trace steps go to stderr in text mode.
 
 | Group | Commands | Purpose |
 | --- | --- | --- |
-| `seat` | `bind`, `status`, `retire`, `continue` | Bind or replace a verified receiver under its supervisor. |
+| `seat` | `bind`, `status`, `retire`, `retire-batch`, `continue` | Bind or replace a verified receiver under its supervisor. |
 | `fleet assignment` | `admit`, `refer`, `receive` | Route incoming work and acknowledge referrals. |
 | `fleet` | `reset` | [Preview and confirm a fresh local fleet](managed.md#reset-a-local-fleet) with a private backup. |
 | `fleet` | `sync` | Refresh scheduler evidence. |
@@ -23,6 +23,8 @@ their machine formats. Trace steps go to stderr in text mode.
 | `seat handoff` | `begin`, `inventory`, `disable`, `bind`, `attest`, `complete`, `abort` | Replace one receiver while its work stays frozen. |
 | `protocol` | `ROLE --skill-version VERSION` | Show [supplementary pages](scheduler.md#required-reads) and record the matching version for a bound execution. |
 | `state prune` | `preview`, `apply` | Inspect cleanup of terminal work and confirm the exact preview digest. |
+
+For a verified receiver lookup use `aos --operator seat status SEAT`. Treat the route as private and verify the thread before sending anything. For multiple confirmed shutdowns, follow [seat recovery](seat-cutover.md).
 
 ## Assign work offline
 

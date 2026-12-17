@@ -8,8 +8,13 @@ a retry. Each planner checks current scope, authority and restrictions.
 
 ## Required reads
 
+Text output starts with a page list, line counts and abbreviated digests. The final
+`END PROTOCOL` marker repeats the protocol digest. If absent, check the command result
+and read the entire output. A recorded version alone cannot prove the caller read it.
+JSON retains the full digests. Director and queue startup can commit a fleet sync.
+
 Read the assigned role's SKILL.md first. Run its startup command, for
-example `.aos-pr-skills/aos protocol pr-merger --skill-version 0.9.0-rc.5`.
+example `.aos-pr-skills/aos protocol pr-merger --skill-version 0.9.0-rc.6`.
 On a trusted T3 host this resolves the current thread against the assigned receiver.
 Only a new director or standalone queue can start without a prior binding. The command checks admission,
 binds the root, and returns setup and sync results. Retry in the same thread to resume.

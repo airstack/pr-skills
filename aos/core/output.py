@@ -36,6 +36,10 @@ def lines(value):
 def setup(report):
     yield "Setup ready" if report["ready"] else "Setup not ready"
     yield f"Mode: {report['mode']}   Harness: {report['harness']}   Inventory: {report['inventory']} ({report['source']})"
+    if link := report.get("claude_skills"):
+        yield f"Claude skills: {link['state']} ({link['path']} -> {link['target']})"
+        if "next" in link:
+            yield link["next"]
     yield "Checks: " + ", ".join(f"{k} {v}" for k, v in report["checks"].items())
     yield "Services: " + (", ".join(report["services"]) or "none")
     if "watch" in report:
@@ -97,9 +101,21 @@ def setup(report):
 
 
 def render(route, value):
-    if route == "protocol" and isinstance(value, dict) and "startup" in value:
-        startup = value["startup"]
-        rows = [f"{value['role']} · {value['version']} · {startup['action']}"]
+    if route == "protocol" and isinstance(value, dict) and "pages" in value:
+        startup = value.get("startup", {})
+        pages = value["pages"]
+        digest = value["digest"][:8]
+        counts = [len(page["text"].splitlines()) for page in pages]
+        rows = [
+            f"{value['role']} · {value['version']} · {startup.get('action', 'protocol')}",
+            f"Protocol digest: {digest}",
+            f"Required reading: {len(pages)} pages, {sum(counts)} lines",
+        ]
+        for page, count in zip(pages, counts):
+            rows.append(f"  {page['path']}  {count} lines  [{page['digest'][:8]}]")
+        rows.extend(
+            [f"Read through the final END PROTOCOL [{digest}] before proceeding.", ""]
+        )
         if "binding" in startup:
             rows.append(startup["binding"])
         if report := startup.get("setup"):
@@ -127,8 +143,16 @@ def render(route, value):
             rows.extend(lines(startup["fleet"]))
         if "warning" in value:
             rows.append(value["warning"])
-        for page in value["pages"]:
-            rows.extend(("", page["path"], page["text"]))
+        for index, page in enumerate(pages, 1):
+            rows.extend(
+                (
+                    "",
+                    f"--- {index}/{len(pages)} {page['path']} [{page['digest'][:8]}] ---",
+                    "",
+                    page["text"].removesuffix("\n"),
+                )
+            )
+        rows.extend(("", f"END PROTOCOL [{digest}]"))
         return "\n".join(rows)
     if route == "setup.check" and isinstance(value, dict) and "ready" in value:
         return "\n".join(setup(value))

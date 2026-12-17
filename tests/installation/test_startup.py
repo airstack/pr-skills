@@ -131,3 +131,42 @@ class Startup(TestCase):
             ("state", "export"),
         ):
             self.assertIn("--operator", run(*args, expected=2))
+
+    def test_protocol_bookends_and_operator_route(self):
+        def run(*args):
+            result = CliRunner().invoke(
+                cli, ["--repo-root", str(self.repo), *args], catch_exceptions=False
+            )
+            self.assertEqual(result.exit_code, 0, result.output[:300])
+            return result.output
+
+        args = ("protocol", "pr-director", "--skill-version", "0.9.0")
+        raw = json.loads(run("--operator", "--raw-json", *args))
+        preview = run("--operator", *args)
+        self.read.assert_not_called()
+        self.assertEqual(len(raw["digest"]), 40)
+        self.assertTrue(preview.endswith(f"END PROTOCOL [{raw['digest'][:8]}]\n"))
+        bound = run(*args)
+        self.assertIn("Fleet sync:", bound)
+        head = bound.split("Fleet sync:")[0]
+        self.assertIn("Required reading: 3 pages", head)
+        for n, page in enumerate(raw["pages"], 1):
+            self.assertIn(
+                f"{page['path']}  {len(page['text'].splitlines())} lines  [{page['digest'][:8]}]",
+                head,
+            )
+            self.assertIn(f"--- {n}/3 {page['path']}", bound)
+            self.assertIn(page["text"].rstrip(), bound)
+        self.assertTrue(
+            bound.endswith(
+                "END PROTOCOL ["
+                + head.split("Protocol digest: ")[1].splitlines()[0]
+                + "]\n"
+            )
+        )
+        binding = json.loads(self.invoke())["data"]["startup"]["binding"].split()
+        seat, execution = [field.split("=")[1] for field in binding[1:]]
+        self.assertIn(
+            "route: t3:test-thread", run("--operator", "seat", "status", seat)
+        )
+        self.assertNotIn("route:", run("--as", seat, execution, "seat", "status", seat))

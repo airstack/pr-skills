@@ -2,6 +2,8 @@
 
 ## v0.9.0
 
+- manual: in existing checkouts run `aos --operator setup check` and follow [Claude skill discovery](skills/pr-protocol/setup/install.md#restore-claude-skill-discovery) if needed. Commit the relative link so linked worktrees inherit it.
+
 - manual: replace direct test-broker-usage.py paths with `.aos-pr-skills/aos --operator events session test-broker-usage -- --runs` in operator jobs.
 
 - manual: for an enrolled RC4 fleet, pause with `aos --operator fleet hold rc5` before updating. Stop receivers and watcher, reconcile open effects and follow [writer upgrade](docs/packaging.md) after installation. Release only your own hold after verification. The security reader profile changes the writer contract.

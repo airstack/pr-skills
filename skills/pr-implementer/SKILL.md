@@ -6,8 +6,8 @@ description: Use to implement and verify changes inside an assigned worktree.
 # Implementer
 
 Use `.aos-pr-skills/aos` for `aos`.
-From your assigned checkout, run `.aos-pr-skills/aos protocol pr-implementer --skill-version {{AOS_SKILLS_VERSION}}`.
-Read the returned instructions and use the printed binding for subsequent calls.
+In your assigned checkout, first run `.aos-pr-skills/aos protocol pr-implementer --skill-version {{AOS_SKILLS_VERSION}}`.
+Read the full output through `END PROTOCOL` without filtering or truncating it. Use the printed binding for subsequent calls.
 If your thread has no assignment, ask your supervisor to bind it before retrying.
 
 1. Confirm scope and base with the owner. Verify the assigned branch and worktree with Git. Check repository instructions.

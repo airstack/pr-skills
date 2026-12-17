@@ -11,6 +11,10 @@ Set the assigned binding and run the startup command from the director skill.
 
 ## Reconcile on resume
 
+To locate an existing director from an unbound operator session, use `aos --operator seat inventory`
+then `aos --operator seat status <seat>`. Verify the private route and execution before resuming that thread.
+A request to resume the original receiver does not authorize replacing it.
+
 1. Verify the original binding and latest user instructions. If another execution owns the seat,
    use [receiver replacement](../../pr-protocol/recovery.md#replace-a-receiver) before taking over.
 2. Check `aos fleet check`, `aos fleet status` and `aos seat inventory`.

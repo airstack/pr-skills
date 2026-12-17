@@ -176,3 +176,77 @@ class Setup(unittest.TestCase):
         (self.candidate / self.skill).write_text("tampered")
         with self.assertRaisesRegex(ValueError, "skill file mismatch"):
             self.invoke(*args)
+
+    def test_claude_discovery_and_repair(self):
+        self.enterContext(
+            patch.dict(
+                os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"
+            )
+        )
+        self.pair("v0.9.0")
+        link = self.repo / ".claude/skills"
+        args = ("setup", "init", "--from", self.candidate)
+        plan = self.invoke(*args)
+        self.assertEqual(plan["claude_skills"]["state"], "missing")
+        self.assertFalse(link.parent.exists())
+        self.invoke(*args, "--apply", plan["digest"])
+        self.assertEqual(os.readlink(link), "../.agents/skills")
+        inode = link.lstat().st_ino
+        self.assertEqual(self.installed("repair-skills", "--apply")["state"], "ok")
+        self.assertEqual(inode, link.lstat().st_ino)
+        link.unlink()
+        check = subprocess.run(
+            [self.launcher, "--operator", "setup", "check"],
+            check=False,
+            cwd=self.repo,
+            capture_output=True,
+            text=True,
+        )
+        self.assertIn("aos --operator setup repair-skills", check.stdout)
+        self.assertEqual(self.installed("repair-skills")["state"], "missing")
+        self.invoke("--dry-run", "setup", "repair-skills", "--apply")
+        self.assertFalse(link.is_symlink())
+        self.installed("repair-skills", "--apply")
+
+        def git(*args):
+            subprocess.run(["git", "-C", self.repo, *args], check=True)
+
+        git("add", ".agents/skills", ".claude/skills")
+        git(
+            "-c",
+            "user.name=fixture",
+            "-c",
+            "user.email=test@example.org",
+            "commit",
+            "-qm",
+            "skills",
+        )
+        other = self.repo.parent / "other"
+        git("worktree", "add", "--detach", "-q", other)
+        self.assertTrue((other / ".claude/skills").samefile(other / ".agents/skills"))
+        self.assertFalse((other / ".claude/skills").samefile(link))
+
+    def test_claude_discovery_preserves_conflicts(self):
+        from aos.distribution.discovery import create
+
+        (self.repo / ".agents/skills").mkdir(parents=True)
+        link = self.repo / ".claude/skills"
+        outside = self.repo.parent / "outside"
+        outside.mkdir()
+        link.parent.symlink_to(outside)
+        self.assertEqual(create(self.repo)["state"], "conflict")
+        self.assertEqual(list(outside.iterdir()), [])
+        link.parent.unlink()
+        link.parent.mkdir()
+        for target, state in ((outside, "conflict"), ("missing", "broken")):
+            link.symlink_to(target)
+            self.assertEqual(create(self.repo)["state"], state)
+            self.assertEqual(os.readlink(link), str(target))
+            link.unlink()
+        link.write_text("keep")
+        self.assertEqual(create(self.repo)["state"], "conflict")
+        self.assertEqual(link.read_text(), "keep")
+        link.unlink()
+        link.mkdir()
+        self.assertEqual(create(self.repo)["state"], "conflict")
+        self.assertFalse(link.is_symlink())

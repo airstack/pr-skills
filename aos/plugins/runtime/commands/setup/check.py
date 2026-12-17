@@ -35,6 +35,10 @@ def check(ctx, roles, harness):
         report["extensions"] = candidate(
             repo, bundled(ctx.find_root().command.commands)
         )
+    if repo:
+        from aos.distribution.discovery import inspect
+
+        report["claude_skills"] = inspect(repo.resolve())
     emit(report)
     if not report["ready"]:
         raise click.exceptions.Exit(1)

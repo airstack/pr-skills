@@ -5,6 +5,7 @@ For inspection, report gaps without changing files, enrollment or fleet state.
 
 1. If the launcher is absent, follow [installation](install.md) from the approved release.
    Otherwise run `aos --operator setup doctor` and `aos --operator setup check`.
+   For a Claude discovery warning, follow [link repair](install.md#restore-claude-skill-discovery).
 2. Skip repository setup when shared policy is ready unless the user requested changes.
    Agree on role priorities and required reads before proposing changes to `.aos-pr-skills/config/config.json` through a PR.
 3. Check [this machine](machine.md) even when the repository is ready.
