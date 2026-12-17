@@ -16,7 +16,8 @@ For child thread status or links, run `aos seat inventory --live`. Keep thread l
 An on-demand watcher can be idle.
 Distinguish live GitHub counts from the saved snapshot. Flag stale or unavailable evidence.
 
-If the inventory returns `after`, continue with `aos seat inventory --after <seat>`. Ask the director for facts you cannot verify.
+If the inventory returns `after`, continue with `aos seat inventory --after <seat>`. Keep `--live` for thread checks.
+Ask the director for facts you cannot verify.
 Stay unbound. Do not use `--operator`, start a watcher or change state for a status request.
 
 For a specific PR, use the [PR report procedure](references/pr-report.md).
