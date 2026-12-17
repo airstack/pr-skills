@@ -12,7 +12,7 @@ def init(ctx, source, apply):
     This never creates a fleet, contacts a forge or fetches dependencies.
 
     Example
-      aos --repo-root . --operator setup init --from /tmp/release
+      .venv/bin/aos --repo-root /path/to/consumer --operator setup init --from /tmp/release
     """
     run(ctx, "init", source, apply)
 

@@ -23,7 +23,7 @@ git init -q "$scratch/repo"
 (
     cd "$scratch/repo"
     .aos-pr-skills/aos --operator setup doctor
-    .aos-pr-skills/aos --operator protocol files pr-merger
+    .aos-pr-skills/aos --operator protocol pr-merger
 )
 .venv/bin/python scripts/rehearse.py --upstream .
 ```

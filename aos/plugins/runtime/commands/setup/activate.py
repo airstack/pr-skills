@@ -12,7 +12,7 @@ def activate(ctx, digest):
     """Activate exactly the reviewed plugin selection for this repository.
 
     Example
-      aos --repo-root . --operator setup activate DIGEST
+      aos --operator setup activate DIGEST
     """
     root = ctx.find_root()
     if not root.params["repo_root"] or not root.params["operator"]:

@@ -9,7 +9,7 @@ def fleet():
     """Initialize an enrolled repository shared by its linked worktrees.
 
     Example
-      aos --repo-root . --operator fleet init --repo example/project
+      aos --operator fleet init --repo example/project
     """
 
 

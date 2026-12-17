@@ -40,7 +40,7 @@ class Candidate(TestCase):
                         [h.lower().replace(" ", "-") for h in headings],
                         (page, link),
                     )
-            for command in re.findall(r"`aos ([^`]+)`", text):
+            for command in re.findall(r"`(?:\.aos-pr-skills/)?aos ([^`]+)`", text):
                 words = command.removeprefix("--operator ")
                 if words == "--dry-run":
                     continue
@@ -76,10 +76,19 @@ class Candidate(TestCase):
         prepare(repo)
         self.assertEqual(release(repo).tag, "v0.9.0")
         for role in get_args(Role):
+            startup = (
+                "pr-coordinator/references/queue.md"
+                if role == "queue"
+                else f"pr-{role}/SKILL.md"
+            )
+            self.assertIn(
+                f".aos-pr-skills/aos protocol pr-{role} --skill-version 0.9.0",
+                (repo / ".agents/skills" / startup).read_text(),
+            )
             pages = load(repo / ".git/aos", role)
-            if role != "queue":
-                self.assertEqual(pages[0].path, f".agents/skills/pr-{role}/SKILL.md")
-                self.assertIn("pr-protocol/SKILL.md", pages[1].path)
+            paths = [page.path for page in pages]
+            self.assertIn(".agents/skills/pr-protocol/SKILL.md", paths)
+            self.assertNotIn(f".agents/skills/pr-{role}/SKILL.md", paths)
 
         def run(*args, expected=0):
             result = subprocess.run(
@@ -145,9 +154,11 @@ class Candidate(TestCase):
         self.assertEqual(directory.stat().st_mode & 0o777, 0o755)
         self.assertNotIn("telemetry_warning", run("setup", "doctor"))
 
-        merger = run("protocol", "files", "pr-merger")
-        self.assertIn("pr landing run", merger["pages"][0]["text"])
-        self.assertIsNone(merger["command"])
+        merger = run("protocol", "pr-merger")
+        self.assertNotIn("command", merger)
+        self.assertNotIn(
+            "pr-merger/SKILL.md", str([p["path"] for p in merger["pages"]])
+        )
         prefix = repo / ".aos-pr-skills"
         shutil.copytree(
             SOURCE / "examples/version-intents",

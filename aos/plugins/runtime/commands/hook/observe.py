@@ -87,7 +87,7 @@ def observe(workspace, harness, event):
     """Observe a bound session from stdin. Ignore unknown sessions and malformed events.
 
     Example
-      aos --repo-root . hook observe codex PreCompact
+      aos hook observe codex PreCompact
     """
     try:
         handle(workspace, harness, event, sys.stdin.buffer.read(65537))

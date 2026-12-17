@@ -53,7 +53,7 @@ behavior. Captured children can be implementation details.
 
 | Released route | Candidate entry | Port check |
 | --- | --- | --- |
-| `protocol ROLE` | `protocol files` | [Merger pages and validated completion](scheduler.md#required-reads) protect publication. Check the other roles and legacy generated runbooks during the port. |
+| `protocol ROLE` | `protocol ROLE` | [Supplementary reads](scheduler.md#required-reads) follow the role skill. Version warnings do not grant or revoke authority. |
 | `seats whoami`, `seats inventory` | `seat whoami`, `seat inventory` | Preserve self-identification and scoped receiver inventory. The launcher injects the bound execution. Only operators can use full state export. |
 | `seats guard`, `fleet check`, `fleet paused` | — | Check each protected action at the authority. Provide a read-only preflight for work done outside domain commands. A snapshot of a pause cannot grant permission to write. |
 | `seats assign`, `seats reserve`, `seats track`, `seats bind-pr` | `seat bind`, `scheduler reserve`, `scheduler dispatch`, `scheduler bind`, `issue link` | Preserve reservation before external dispatch and check the resulting receiver. |

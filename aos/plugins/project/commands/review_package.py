@@ -19,7 +19,7 @@ def review_package(ws, forge, pr, head, since):
     The commits must already be available in the enrolled repository.
 
     Example
-      aos --repo-root . --operator pr review-package 7 --repo org/repo --head SHA
+      aos --operator pr review-package 7 --repo org/repo --head SHA
     """
     local = Local(ws)
     repo = local.primary()

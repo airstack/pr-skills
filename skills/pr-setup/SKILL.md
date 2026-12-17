@@ -5,7 +5,7 @@ description: Use to configure repository model policy, verify an installation or
 
 # Setup
 
-Use `aos` for `.aos-pr-skills/aos` in your assigned checkout.
+From the checkout root, use `.aos-pr-skills/aos` wherever these instructions say `aos`.
 
 1. Use the primary checkout and an unbound operator. Install only from a released tag.
 2. Run `aos --operator setup doctor` to check installed files. Use `aos --operator setup check` to inspect model routes and enrollment.
@@ -15,3 +15,4 @@ Use `aos` for `.aos-pr-skills/aos` in your assigned checkout.
    For an existing fleet, follow its upgrade procedure. Never initialize over unresolved work.
 5. Review the release notes and migration instructions with the director. Preview `aos --operator setup update --from <directory>`.
    Apply only the approved digest with `--apply`. Recheck plugins and compatibility. Installation leaves fleet data unchanged.
+6. After each update, have the director or user tell continuing agents to reread their role skill and repeat startup.

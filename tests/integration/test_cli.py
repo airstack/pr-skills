@@ -60,6 +60,8 @@ class CLI(unittest.TestCase):
                     self.assertEqual(result.exit_code, 0, result.output)
                     self.assertIn("Example", result.output)
                     self.assertNotIn("aos pr pr ", result.output)
+                    self.assertNotIn("aos --repo-root . ", result.output)
+                    self.assertNotIn("aos --as ", result.output)
 
     def test_profile_pairs_calls_and_keeps_lock_samples_separate(self):
         result = CliRunner().invoke(
@@ -88,7 +90,7 @@ class CLI(unittest.TestCase):
         for path, expected in (
             ("pr", ["Inspect:", "Act:", "review", "publish", "landing", "report"]),
             ("pr landing", ["Queue:", "Grant and pull request:", "select", "merge"]),
-            ("pr review attest", ["aos --as r r1 pr review attest"]),
+            ("pr review attest", ["aos pr review attest"]),
             ("fleet hold", ["aos fleet hold"]),
             ("watch", ["--scope", "ack", "overdue"]),
         ):

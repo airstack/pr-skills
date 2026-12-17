@@ -19,7 +19,7 @@ request returns its receipt.
 
 - A retired seat needs both its execution and route fenced. Its identity,
   parent, role, scopes and fences remain. Only duplicate routing information,
-  model settings and the execution's protocol completion are disposable.
+  model settings and the execution's protocol revision are disposable.
   An active or lost child, open assignment, outstanding effect or unresolved
   decision blocks compaction.
 - A PR needs a completed landing and a matching merged observation at the exact
@@ -34,7 +34,7 @@ request returns its receipt.
 ## Measure
 
 Run `python -m benchmarks.retention` to create an isolated temporary workspace.
-The probe binds and retires 128 owners with protocol completions and compacts
+The probe binds and retires 128 owners with protocol revisions and compacts
 them in batches of eight. It checks the reported byte change against SQLite.
 
 ## Automatic maintenance

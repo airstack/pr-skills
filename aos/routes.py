@@ -1,5 +1,6 @@
 """Static CLI ownership. Only import the command bundle selected by Click."""
 
+import re
 from collections.abc import Mapping
 from copy import copy
 from functools import cache
@@ -128,7 +129,6 @@ READ_ONLY = frozenset(
         "pr.collisions",
         "pr.known-red",
         "pr.stack",
-        "protocol.files",
         "pr.status",
         "pr.sweep",
         "pr.review.classification",
@@ -180,6 +180,8 @@ def annotate(command, source):
         original = source.replace(".", " ")
         canonical_words = path.replace(".", " ")
         help_text = command.help.replace(r"\b" + "\n", "\b\n")
+        # Installed launchers derive the binding from the session environment.
+        help_text = re.sub(r"\baos --as \S+ \S+ ", "aos ", help_text)
         command.help = "\n".join(
             line.replace(original, canonical_words, 1)
             if line.lstrip().startswith("aos ") and canonical_words not in line
@@ -286,7 +288,7 @@ class Routes(Mapping):
         return self.loaded[name]
 
     def build(self, name):
-        if name in ("inspect", "import", "hook"):
+        if name in ("inspect", "import", "hook", "protocol"):
             return self.original(name)
         if name == "watch":
             parent = watch_group(self.original(name))

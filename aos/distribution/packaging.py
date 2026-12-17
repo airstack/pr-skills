@@ -176,7 +176,7 @@ def check_routes(checkout, pin):
         "setup.activate",
         "setup.explain",
         "service.watcher.status",
-        "protocol.complete",
+        "protocol",
         "pr.landing.run",
     }
     require(

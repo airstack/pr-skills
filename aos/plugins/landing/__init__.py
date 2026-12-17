@@ -1,7 +1,6 @@
 """One fleet-wide merger grant. No operation here contacts a forge."""
 
 from aos.core.api import Operation
-from aos.plugins.protocol import prepare
 
 from . import inputs, outputs, publication, rules, selection, validation
 
@@ -101,7 +100,6 @@ operations = (
         ("merger",),
         "landing.publication.checked",
         outputs.Publication,
-        prepare=prepare,
         kind="read",
         internal=True,
     ),
@@ -112,7 +110,6 @@ operations = (
         ("merger",),
         "landing.publication.prepared",
         outputs.Publication,
-        prepare=prepare,
         replay="verify",
         internal=True,
     ),
@@ -169,7 +166,6 @@ operations = (
         ("merger",),
         "landing.lease.renewed",
         outputs.Renewed,
-        prepare=prepare,
         replay="resource",
     ),
     Operation(
@@ -179,7 +175,6 @@ operations = (
         ("merger",),
         "landing.merge.prepared",
         outputs.Begun,
-        prepare=prepare,
         replay="verify",
     ),
     Operation(

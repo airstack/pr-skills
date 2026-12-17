@@ -13,6 +13,10 @@ LOCK = f"{HOME}/config/pr-skills.lock"
 PIN = f"{HOME}/runtime.sha256"
 
 
+def valid_tag(tag):
+    return bool(re.fullmatch(r"v0\.9\.\d+(?:-rc\.[1-9]\d*)?", tag))
+
+
 def file_at(root, name):
     path = root / name
     require(
@@ -37,7 +41,7 @@ def skill_files(root):
     lines = lock[0].decode().splitlines()
     tags = [s[4:] for s in lines if s.startswith("tag ")]
     require(
-        len(tags) == 1 and re.fullmatch(r"v0\.9\.\d+", tags[0]),
+        len(tags) == 1 and valid_tag(tags[0]),
         "expected one v0.9.x skills tag",
     )
     for line in lines:

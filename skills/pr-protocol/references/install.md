@@ -2,6 +2,7 @@
 
 Use this guide from the upstream release checkout. Choose a published,
 annotated v0.9 tag. Never install a development branch or rehearsal package.
+Use a release candidate only in a fresh test repository.
 Use Linux with Git, uv, CPython 3.14 and an authenticated GitHub CLI.
 
 ## Prepare the release
@@ -22,7 +23,7 @@ uv sync --locked --python 3.14
 .venv/bin/python scripts/package.py verify "$candidate"
 ```
 
-For an existing 0.8.5 checkout, stop here. Follow `docs/transition.md` in
+For an existing 0.8.5 checkout, stop here. Wait for the stable release. Follow `docs/transition.md` in
 the release checkout. For earlier versions follow `migrations/README.md`.
 Never initialize a second fleet over an older store.
 

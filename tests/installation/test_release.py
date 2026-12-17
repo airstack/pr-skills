@@ -43,6 +43,9 @@ class TaggedRelease(TestCase):
         (source / "CHANGELOG.md").write_text(
             "# Releases\n## v0.9.0 — 2026-12-17\nNew\n## v0.8.5\n" + "old\n" * 50000
         )
+        (source / "skills/pr-director/SKILL.md").write_text(
+            "Installed {{AOS_SKILLS_VERSION}}"
+        )
         git("add", ".")
         git("commit", "-qm", "Fixture")
         git("tag", "-a", "v0.9.0", "-m", "Release")
@@ -72,5 +75,28 @@ class TaggedRelease(TestCase):
         self.assertNotIn(".agents/skills/pr-merger/untracked.md", bundle.files)
         self.assertEqual(
             bundle.files[".agents/skills/pr-merger/SKILL.md"][0],
-            (SOURCE / "skills/pr-merger/SKILL.md").read_bytes(),
+            (SOURCE / "skills/pr-merger/SKILL.md")
+            .read_bytes()
+            .replace(b"{{AOS_SKILLS_VERSION}}", b"0.9.0"),
+        )
+
+        git("tag", "-a", "v0.9.0-rc.1", "-m", "Candidate")
+        rc = home / "candidate"
+        subprocess.run(
+            [
+                sys.executable,
+                source / "scripts/candidate.py",
+                rc,
+                "--tag",
+                "v0.9.0-rc.1",
+            ],
+            cwd=home,
+            check=True,
+            capture_output=True,
+        )
+        packaged = release(rc)
+        self.assertEqual(packaged.tag, "v0.9.0-rc.1")
+        self.assertEqual(
+            packaged.files[".agents/skills/pr-director/SKILL.md"][0],
+            b"Installed 0.9.0-rc.1",
         )

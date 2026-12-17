@@ -35,9 +35,7 @@ def run(history):
         sdk = stack.enter_context(connect(root, Caller("d", "run"), history=history))
 
         def complete(n):
-            return sdk.call(
-                "protocol.complete", {"generation": n, "digest": f"{n:040x}"}
-            )
+            return sdk.call("protocol.record", {"generation": n, "digest": f"{n:040x}"})
 
         writes = measure(250, lambda i: complete(i + 1))
         before = sdk.store.db.total_changes

@@ -11,7 +11,7 @@ def init(workspace, repo):
     """Enroll an empty Git checkout after verifying GitHub repository identity.
 
     Example
-      aos --repo-root . --operator fleet init --repo example/project
+      aos --operator fleet init --repo example/project
     """
     if workspace.receiver or not workspace.managed:
         raise click.UsageError("use --repo-root PATH --operator")

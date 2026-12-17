@@ -51,6 +51,11 @@ class DomainCommands(unittest.TestCase):
             for name, op in registry().operations.items()
             if name.partition(".")[0] in groups and not op.internal
         }
+        # One startup command presents the pages and records a matching read.
+        # protocol.current is an SDK inspection, not a second agent command.
+        self.assertIn("protocol", actual)
+        actual.remove("protocol")
+        actual.update({"protocol.files", "protocol.record", "protocol.current"})
         self.assertEqual(actual, expected | {"scheduler.sync", "seat.whoami"})
 
     def test_mail_and_assignment(self):

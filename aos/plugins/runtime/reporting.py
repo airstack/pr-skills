@@ -9,7 +9,7 @@ from typing import get_args
 from aos.core.api import Context, Refused
 from aos.core.identity import actor_for
 from aos.core.local_config import FIELD, primary
-from aos.distribution.release import LOCK, file_at
+from aos.distribution.release import LOCK, file_at, valid_tag
 from aos.plugins.seats import Role
 
 DEFAULT = "airstack/pr-skills"
@@ -75,7 +75,7 @@ def draft(workspace, checkout, title, body, kind):
         for s in file_at(checkout, LOCK).read_text().splitlines()
         if s.startswith("tag ")
     ]
-    if len(tags) != 1 or not re.fullmatch(r"v0\.9\.\d+", tags[0]):
+    if len(tags) != 1 or not valid_tag(tags[0]):
         raise Refused("report.invalid_release")
     tag = tags[0]
     signature = " ".join(filter(None, [name, reporter(workspace)]))

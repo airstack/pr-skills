@@ -5,7 +5,7 @@ description: Use to summarize PR progress, outstanding work and verification gap
 
 # Report
 
-Use `aos` for `.aos-pr-skills/aos` in your assigned checkout.
+From the checkout root, use `.aos-pr-skills/aos` wherever these instructions say `aos`.
 
 Use an authorized binding for `aos pr brief <pr> --repo <repo>` and `aos pr review status`.
 Include the plan, head and every assigned `--issue`. Ask the owner or root for `aos pr landing status <pr>` if outside your scope.

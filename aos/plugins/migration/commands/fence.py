@@ -9,7 +9,7 @@ def fence(workspace, checkout, boundary):
     """Replace the paused v0.8.5 authority with a reversible writer fence.
 
     Example
-      aos --repo-root . --operator migration fence BACKUP --expect DIGEST --receivers-stopped --confirm-cutover
+      aos --operator migration fence BACKUP --expect DIGEST --receivers-stopped --confirm-cutover
     """
     from ..operator import prepare
 

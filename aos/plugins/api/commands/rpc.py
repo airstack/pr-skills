@@ -8,7 +8,7 @@ from aos.core.api import encode
 def rpc(workspace):
     """Serve one JSON request per line from stdin. Flush each reply.
 
-    Bind the caller with --as before rpc. Transport success uses exit 0.
+    Use the assigned execution for the caller. Transport success uses exit 0.
     Inspect each response's outcome and code for the operation result.
     Lines over 64 KiB close the stream.
 

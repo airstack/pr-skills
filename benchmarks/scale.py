@@ -62,7 +62,7 @@ def run():
         for n in range(1, 1101):
             for _, director, data in fleets[:: (-1 if n % 2 else 1)]:
                 start = perf_counter_ns()
-                call(director, "protocol.complete", generation=n, digest=f"{n:040x}")
+                call(director, "protocol.record", generation=n, digest=f"{n:040x}")
                 mid = perf_counter_ns()
                 status = call(director, "project.status")
                 end = perf_counter_ns()

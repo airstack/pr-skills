@@ -5,7 +5,7 @@ description: Use to finish the local report for the current receiver.
 
 # Session Report
 
-Use `aos` for `.aos-pr-skills/aos` in your assigned checkout.
+From the checkout root, use `.aos-pr-skills/aos` wherever these instructions say `aos`.
 
 1. Run `aos seat report required`. Exit 1 with `no` means the report is optional.
 2. Check `aos seat report has`. Finish an incomplete report before starting another with `aos seat report new`.

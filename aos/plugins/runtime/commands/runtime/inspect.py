@@ -13,6 +13,6 @@ def inspect(ctx):
     Prints no session IDs, machine identifiers or paths. Does not probe providers.
 
     Example
-      aos --repo-root . --operator runtime inspect
+      aos --operator runtime inspect
     """
     emit(capabilities(ctx.obj, ctx.find_root().params.get("repo_root")))

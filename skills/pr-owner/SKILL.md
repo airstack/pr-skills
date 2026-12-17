@@ -5,10 +5,12 @@ description: Use to own a dispatched PR or issue through the assigned build, rev
 
 # Owner
 
-Use `aos` for `.aos-pr-skills/aos` in your assigned checkout. Read [shared procedure](../pr-protocol/SKILL.md).
-Run `aos protocol files pr-owner`. Read the pages and run the printed completion command once per revision.
+From the checkout root, use `.aos-pr-skills/aos` for `aos`. After binding, set your assigned `AOS_SEAT` and `AOS_EXECUTION` for each call.
+Once bound, run `.aos-pr-skills/aos protocol pr-owner --skill-version {{AOS_SKILLS_VERSION}}` and read the returned instructions.
 
 ## Establish the head
+
+For a new issue, overlapping scope or a lost draft response, follow [scope and build](references/build.md).
 
 1. Check `aos fleet assignment status <owner>` for dispatch, scope and terminal permission. Return mismatches to the supervisor.
    Read `aos pr brief <pr> --repo <repo>` or `aos issue brief issue <issue> --repo <repo>`.
@@ -20,6 +22,8 @@ Run `aos protocol files pr-owner`. Read the pages and run the printed completion
    Refresh stale evidence with `aos fleet sync --repo <repo> --pr <pr>`.
 
 ## Review and return
+
+For cold reads, fixes, public findings or queue changes, follow [review rounds and recovery](references/rounds.md).
 
 1. For review and signoff use the current `--repo`, exact `--head` and every assigned `--issue` where supported.
    Run `aos pr review classification <pr>` with these inputs. Ask the root for missing or stale decisions.

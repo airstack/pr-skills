@@ -75,7 +75,7 @@ def configured(home, role, filename):
     return None
 
 
-def load(root, role):
+def resolve(root, role):
     """An unpaired development runtime has no installed reading policy."""
     try:
         common = root.parent
@@ -85,14 +85,18 @@ def load(root, role):
         tag, locked = skill_files(home)
         skill = f".agents/skills/pr-{role}/SKILL.md"
         if not tag and not file_at(home, skill).exists():
-            return ()
+            return None, ()
         # Queue is a coordination identity without a distributed role skill.
-        names = [] if role == "queue" and skill not in locked else [skill]
+        names = []
+        if tag and role != "queue" and skill not in locked:
+            raise Refused("protocol.missing_page")
         shared = ".agents/skills/pr-protocol/"
-        if names and shared + "SKILL.md" in locked:
+        if shared + "SKILL.md" in locked:
             names.append(shared + "SKILL.md")
+            if shared + "runtime/t3.md" in locked:
+                names.append(shared + "runtime/t3.md")
             if (
-                role in {"director", "work-on-issue"}
+                role in {"director", "work-on-issue", "queue"}
                 and shared + "landing.md" in locked
             ):
                 names.append(shared + "landing.md")
@@ -100,10 +104,14 @@ def load(root, role):
         pages = []
         for name in dict.fromkeys(names):
             if name == "@builtin":
-                continue  # The role skill is always first.
+                continue  # Built-in supplements are already included.
             if name == "@runbook":
                 name = f".aos-pr-skills/policy/{role}.md"
             path, sep, heading = name.partition("#")
+            if path == skill or (
+                role == "queue" and path == ".agents/skills/pr-coordinator/SKILL.md"
+            ):
+                continue
             rel = Path(path)
             if (
                 rel.is_absolute()
@@ -124,8 +132,13 @@ def load(root, role):
             if not text.strip():
                 raise Refused("protocol.missing_page")
             pages.append(Page(name, fingerprint([name, text]), text))
-        return tuple(pages)
+        return tag.removeprefix("v") if tag else None, tuple(pages)
     except FileNotFoundError as error:
         raise Refused("protocol.missing_page") from error
     except (ValueError, OSError) as error:
         raise Refused("protocol.invalid_install") from error
+
+
+def load(root, role):
+    """Inspect the default (T3) reading list without an execution."""
+    return resolve(root, role)[1]

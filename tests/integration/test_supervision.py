@@ -234,7 +234,7 @@ class Supervision(unittest.TestCase):
         self.ack(self.o)
         self.assertEqual(self.tick(0)["runnable"], 1)
         self.assertEqual(self.tick(1799)["stalled"], 0)
-        self.ok(self.o, "protocol.complete", generation=1, digest="a" * 40)
+        self.ok(self.o, "protocol.record", generation=1, digest="a" * 40)
         status = self.tick(1800)
         self.assertEqual(status["stalled"], 1)
         self.assertEqual(status["stalls"][0]["supervisor"], "c")
