@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """compact_payback.py — did each compaction cost less than its smaller context saved?
 
 For each compaction (a `compact_boundary` entry) in this repo's main-session transcripts:
@@ -30,11 +29,10 @@ import re
 import statistics as st
 import sys
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-
-import aos_transcripts as tx  # noqa: E402
+from . import aos_transcripts as tx
 
 
 @dataclass(frozen=True)
@@ -60,14 +58,24 @@ def payback(entries, w: Weights, since: datetime | None = None, until: datetime 
     marks: list[tuple] = []  # (index of the next turn, ts, meta)
     for e in entries:
         if e.get("type") == "system" and e.get("subtype") == "compact_boundary":
-            marks.append((len(turns), tx.parse_ts(e.get("timestamp")), e.get("compactMetadata") or {}))
+            marks.append(
+                (
+                    len(turns),
+                    tx.parse_ts(e.get("timestamp")),
+                    e.get("compactMetadata") or {},
+                )
+            )
         elif e.get("type") == "assistant":
             msg = e.get("message") or {}
             mid = msg.get("id") or e.get("uuid")
             if mid in seen or not msg.get("usage"):
                 continue
             seen.add(mid)
-            ttl = tx.LONG_TTL_S if e.get("promptCacheRequested") == "1h" else tx.SHORT_TTL_S
+            ttl = (
+                tx.LONG_TTL_S
+                if e.get("promptCacheRequested") == "1h"
+                else tx.SHORT_TTL_S
+            )
             turns.append((tx.parse_ts(e.get("timestamp")), msg["usage"], ttl))
     rows = []
     for k, (i, ts, meta) in enumerate(marks):
@@ -82,7 +90,9 @@ def payback(entries, w: Weights, since: datetime | None = None, until: datetime 
         pre, post = meta.get("preTokens") or 0, meta.get("postTokens") or 0
         first = after[0][1]
         dropped = max(pre - _ctx(first), 0)
-        write0 = (first.get("cache_creation_input_tokens") or 0) * w.write - pre * w.read
+        write0 = (
+            first.get("cache_creation_input_tokens") or 0
+        ) * w.write - pre * w.read
         cost_lo = write0 + pre * w.read + post * w.out
         cost_hi = write0 + pre * w.inp + post * w.out
         saved, rebuilds, prev = 0.0, 0, after[0][0]
@@ -105,7 +115,9 @@ def _since(value: str) -> datetime:
     m = re.fullmatch(r"(\d+)([hd])", value)
     if m:
         n = int(m.group(1))
-        return datetime.now(timezone.utc) - (timedelta(hours=n) if m.group(2) == "h" else timedelta(days=n))
+        return datetime.now(UTC) - (
+            timedelta(hours=n) if m.group(2) == "h" else timedelta(days=n)
+        )
     ts = tx.parse_ts(value)
     if ts is None:
         raise SystemExit(f"bad --since: {value}")
@@ -118,7 +130,9 @@ def _k(x: float) -> str:
 
 def _line(tag: str, rows: list[dict]) -> str:
     be = [r["break_even"] for r in rows if r["break_even"] != float("inf")]
-    cost_lo, cost_hi, saved = (sum(r[f] for r in rows) for f in ("cost_lo", "cost_hi", "saved"))
+    cost_lo, cost_hi, saved = (
+        sum(r[f] for r in rows) for f in ("cost_lo", "cost_hi", "saved")
+    )
     return (f"{tag}|compactions={len(rows)}|cost={_k(cost_lo)}-{_k(cost_hi)}|saved={_k(saved)}"
             f"|net={_k(saved - cost_hi)}..{_k(saved - cost_lo)}|losers={sum(r['saved'] < r['cost_lo'] for r in rows)}"
             f"|median_turns_after={st.median(r['turns'] for r in rows):.0f}"
@@ -130,7 +144,9 @@ def main(argv=None) -> int:
     ap.add_argument("--repo", default=".")
     ap.add_argument("--since", default="7d")
     ap.add_argument("--until")
-    ap.add_argument("--read", type=float, default=Weights.read, help="cache read weight (input = 1)")
+    ap.add_argument(
+        "--read", type=float, default=Weights.read, help="cache read weight (input = 1)"
+    )
     ap.add_argument("--rows", type=int, default=10)
     args = ap.parse_args(argv)
     w = Weights(read=args.read)
@@ -139,9 +155,15 @@ def main(argv=None) -> int:
     rows, no_data = [], []
     for d in tx.repo_project_dirs(Path(args.repo)):
         for f in d.glob("*.jsonl"):  # main sessions; a subagent is never compacted
-            if f.stat().st_mtime < since.timestamp() or b'"compact_boundary"' not in f.read_bytes():
+            if (
+                f.stat().st_mtime < since.timestamp()
+                or b'"compact_boundary"' not in f.read_bytes()
+            ):
                 continue
-            rows += [{**r, "session": f.stem[:8]} for r in payback(tx.iter_entries(f), w, since, until, no_data)]
+            rows += [
+                {**r, "session": f.stem[:8]}
+                for r in payback(tx.iter_entries(f), w, since, until, no_data)
+            ]
     if not rows:
         print(f"TOTAL|compactions=0|no_data={len(no_data)}")
         return 0

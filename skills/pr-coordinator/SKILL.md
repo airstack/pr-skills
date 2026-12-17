@@ -5,16 +5,18 @@ description: Use to supervise an authorized standalone queue or coordinate one a
 
 # Coordinator
 
-From the checkout root, use `.aos-pr-skills/aos` for `aos`. After binding, set your assigned `AOS_SEAT` and `AOS_EXECUTION` for each call.
+Use `.aos-pr-skills/aos` for `aos`.
 Delegate implementation, independent review and merging to separate seats. Do not perform those tasks yourself.
 For a standalone queue, follow [queue startup](references/queue.md) instead of the lane procedure.
 
 ## Assigned lane
 
-Once bound, run `.aos-pr-skills/aos protocol pr-coordinator --skill-version {{AOS_SKILLS_VERSION}} --bind-seat` and read the returned instructions.
+From your assigned checkout, run `.aos-pr-skills/aos protocol pr-coordinator --skill-version {{AOS_SKILLS_VERSION}}`.
+Read the returned instructions and use the printed binding for subsequent calls.
+If your thread has no assignment, ask your supervisor to bind it before retrying.
 
-1. Follow [board coordination](../pr-protocol/references/board.md). Check `aos board orders` after binding or a wake. Read each verified directive with `aos board read <order> --ack`.
-2. Check lane scope and capacity. Run `aos fleet sync --repo <repo>`. [Dispatch owners](../pr-protocol/SKILL.md#dispatch-a-child) within the grant.
+1. Follow [board coordination](../pr-protocol/board.md). Check `aos board orders` after binding or a wake. Read each verified directive with `aos board read <order> --ack`.
+2. Check lane scope and capacity. Run `aos fleet sync --repo <repo>`. [Dispatch owners](../pr-protocol/protocol.md#dispatch-a-child) within the grant.
    Inspect active work with `aos fleet assignment status <owner>`.
 3. For an approved fold, use `aos fleet assignment expand` before asking the owner to link the issue.
    Use `aos fleet decision ask` for fit questions inside a ruler's scope. Refer expanded authority to the director.

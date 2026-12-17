@@ -1,6 +1,6 @@
 # Recover a seat or delivery
 
-Run `.aos-pr-skills/aos` for `aos`. Start with the [shared procedure](../SKILL.md).
+Run `.aos-pr-skills/aos` for `aos`. Start with the [shared procedure](protocol.md).
 
 ## Recover a missed wake
 
@@ -27,7 +27,7 @@ If uncertain, preserve the key and evidence and escalate. Use each managed comma
 ## Replace a receiver
 
 The direct supervisor handles a child. An unbound operator handles a root.
-For a live merger lease follow [landing supervision](../landing.md) first.
+For a live merger lease follow [landing supervision](landing.md) first.
 
 1. Run `aos seat handoff begin` with the current execution, reason and a unique transfer ID.
    Inspect every page of `aos seat handoff inventory <seat>`.
@@ -42,5 +42,5 @@ For a live merger lease follow [landing supervision](../landing.md) first.
 4. The successor checks inventory, assignments, controls, mail and pending work.
    Run `aos seat handoff attest` with the current snapshot. On changes, inspect and attest again.
    The supervisor runs `aos seat handoff complete` naming the successor.
-   After completion, the successor runs the full startup command from its role skill, including `--bind-seat`.
+   After completion, the successor runs the full startup command from its role skill.
    Close or escalate decisions only after completion. Restore lost children with `aos seat continue`, parents first.

@@ -1,6 +1,6 @@
 # Supervise landing
 
-Use `.aos-pr-skills/aos` for `aos`. Follow [shared dispatch and recovery](SKILL.md).
+Use `.aos-pr-skills/aos` for `aos`. Follow [shared dispatch and recovery](protocol.md).
 The root supervises the merger. Only the bound merger publishes the merge.
 
 1. Run `aos pr landing ready --repo <repo>`. Check the actual destination, reviewed head, plan, issues, checks and blockers.

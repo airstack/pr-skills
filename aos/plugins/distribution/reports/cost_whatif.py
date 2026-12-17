@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """cost_whatif.py — what a model or effort change would have cost, from a digest's JSON.
 
 Two questions, both answered from `analyze_fleet.py --write`'s JSON (never the transcripts):
@@ -80,7 +79,9 @@ def rows(digest: dict) -> list[dict]:
     return out
 
 
-def swap(rs: list[dict], role: str, model: str, effort: str | None = None) -> tuple[int, float, float]:
+def swap(
+    rs: list[dict], role: str, model: str, effort: str | None = None
+) -> tuple[int, float, float]:
     """(sessions, $ now, $ at `model`) for `role`'s sessions not already on `model`."""
     hit = [
         s
@@ -111,12 +112,16 @@ def parse_prices(items: list[str]) -> dict:
 
 
 def pr_number(text: str) -> int | None:
-    m = re.search(r"\bPR[ #-]*(\d{2,6})\b", text or "", re.I)
+    m = re.search(r"\bPR[ #-]*(\d{2,6})\b", text or "", re.IGNORECASE)
     return int(m.group(1)) if m else None
 
 
 def is_first_build(text: str) -> bool:
-    return not re.search(r"fix round|round [2-9]|conflict|merge[- ]of[- ]main|resolution|rebase", text or "", re.I)
+    return not re.search(
+        r"fix round|round [2-9]|conflict|merge[- ]of[- ]main|resolution|rebase",
+        text or "",
+        re.IGNORECASE,
+    )
 
 
 def diff_lines(numstat: str, exclude: list[str]) -> int:
@@ -138,13 +143,19 @@ def buckets(builds: list[tuple[str, int, int]], sizes=SIZES) -> list:
         for e in dict.fromkeys(b[0] for b in builds):
             sel = [b for b in builds if b[0] == e and lo <= b[2] < hi]
             if sel:
-                cell[e] = (len(sel), st.median(b[1] for b in sel), st.median(b[2] for b in sel))
+                cell[e] = (
+                    len(sel),
+                    st.median(b[1] for b in sel),
+                    st.median(b[2] for b in sel),
+                )
         table.append(((lo, hi), cell))
     return table
 
 
 def git(repo: str, *args: str) -> str:
-    return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=True).stdout
+    return subprocess.run(
+        ["git", "-C", repo, *args], capture_output=True, text=True, check=True
+    ).stdout
 
 
 def cmd_price(a, digest) -> None:
@@ -157,19 +168,29 @@ def cmd_price(a, digest) -> None:
     )
     groups: dict = {}
     for s in rs:
-        k = (s["role"], model_key(main_of(s.get("models") or {})), main_of(s.get("efforts") or {}) or "?")
+        k = (
+            s["role"],
+            model_key(main_of(s.get("models") or {})),
+            main_of(s.get("efforts") or {}) or "?",
+        )
         g = groups.setdefault(k, [0, 0.0, 0])
         g[0] += 1
         g[1] += cost(s)
         g[2] += s.get("turns", 0)
-    print("\n| role | model | effort | sessions | $ | $ per session | turns per session |")
+    print(
+        "\n| role | model | effort | sessions | $ | $ per session | turns per session |"
+    )
     print("| :--- | :--- | :--- | ---: | ---: | ---: | ---: |")
-    for (r, m, e), (n, c, t) in sorted(groups.items(), key=lambda kv: -kv[1][1])[: a.top]:
+    for (r, m, e), (n, c, t) in sorted(groups.items(), key=lambda kv: -kv[1][1])[
+        : a.top
+    ]:
         print(f"| {r} | {m} | {e} | {n} | {c:,.0f} | {c / n:.2f} | {t / n:.0f} |")
     for sw in a.swap:
         role, model, effort = parse_swap(sw)
         if model not in PRICES:
-            sys.exit(f"unknown model {model}: one of {', '.join(PRICES)}, or add it with --price")
+            sys.exit(
+                f"unknown model {model}: one of {', '.join(PRICES)}, or add it with --price"
+            )
         n, now, new = swap(rs, role, model, effort or None)
         pct = 100 * (now - new) / total if total else 0
         print(
@@ -183,7 +204,13 @@ def cmd_price(a, digest) -> None:
 def cmd_effort(a, digest) -> None:
     merges = {}
     for line in git(
-        a.repo, "log", a.base, "--merges", "--first-parent", f"--since={a.since}", "--format=%H %s"
+        a.repo,
+        "log",
+        a.base,
+        "--merges",
+        "--first-parent",
+        f"--since={a.since}",
+        "--format=%H %s",
     ).splitlines():
         m = re.match(r"(\w+) Merge pull request #(\d+)", line)
         if m:
@@ -196,18 +223,29 @@ def cmd_effort(a, digest) -> None:
         pr = pr_number(text)
         if pr not in merges or model_key(main_of(s.get("models") or {})) != a.model:
             continue
-        lines = diff_lines(git(a.repo, "diff", "--numstat", merges[pr] + "^1", merges[pr]), a.exclude)
+        lines = diff_lines(
+            git(a.repo, "diff", "--numstat", merges[pr] + "^1", merges[pr]), a.exclude
+        )
         if lines >= SIZES[0][0]:
-            builds.append((main_of(s.get("efforts") or {}) or "?", s.get("turns", 0), lines))
+            builds.append(
+                (main_of(s.get("efforts") or {}) or "?", s.get("turns", 0), lines)
+            )
     efforts = list(dict.fromkeys(b[0] for b in builds))
     print(f"{a.role} first builds on {a.model} matched to a merged PR: {len(builds)}")
-    print("\n| changed lines | " + " | ".join(f"{e}: n, turns, lines" for e in efforts) + " |")
+    print(
+        "\n| changed lines | "
+        + " | ".join(f"{e}: n, turns, lines" for e in efforts)
+        + " |"
+    )
     print("| :--- |" + " ---: |" * len(efforts))
     for (lo, hi), cell in buckets(builds):
         label = f"{lo}+" if hi >= 10**9 else f"{lo}-{hi}"
         print(
             f"| {label} | "
-            + " | ".join("{}, {:.0f}, {:.0f}".format(*cell[e]) if e in cell else "-" for e in efforts)
+            + " | ".join(
+                "{}, {:.0f}, {:.0f}".format(*cell[e]) if e in cell else "-"
+                for e in efforts
+            )
             + " |"
         )
 
@@ -218,7 +256,9 @@ def main(argv=None) -> int:
     pp = sub.add_parser("price")
     pp.add_argument("digest")
     pp.add_argument("--swap", action="append", default=[], help="ROLE=MODEL[:EFFORT]")
-    pp.add_argument("--price", action="append", default=[], help="MODEL=IN,OUT,READ ($/MTok)")
+    pp.add_argument(
+        "--price", action="append", default=[], help="MODEL=IN,OUT,READ ($/MTok)"
+    )
     pp.add_argument("--top", type=int, default=15)
     pe = sub.add_parser("effort")
     pe.add_argument("digest")
@@ -227,7 +267,9 @@ def main(argv=None) -> int:
     pe.add_argument("--repo", default=".")
     pe.add_argument("--base", default="origin/main")
     pe.add_argument("--since", default="21 days ago")
-    pe.add_argument("--exclude", action="append", default=[], help="path regex to leave out")
+    pe.add_argument(
+        "--exclude", action="append", default=[], help="path regex to leave out"
+    )
     a = p.parse_args(argv)
     with open(a.digest) as f:
         digest = json.load(f)

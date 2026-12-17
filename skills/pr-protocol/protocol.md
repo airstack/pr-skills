@@ -1,8 +1,3 @@
----
-name: pr-protocol
-description: Use for shared seat binding, dispatch, waiting, evidence and recovery in a managed PR fleet.
----
-
 # Protocol
 
 From the checkout root, use `.aos-pr-skills/aos` wherever these instructions say `aos`. Replace placeholders before running commands.
@@ -11,7 +6,7 @@ If a help example uses `--as`, omit it with the installed launcher. Use your own
 
 ## Start or resume
 
-Your supervisor gives you `AOS_SEAT` and `AOS_EXECUTION` after binding your receiver. An operator binds a root.
+Use the returned binding for subsequent calls. Outside T3, use the binding supplied by your supervisor or operator.
 Set both variables for each shell call. Never inherit another seat's binding or switch to operator mode to bypass a refusal.
 Check `aos seat whoami` on resume. If it disagrees with the brief, ask your supervisor to correct it.
 On a version warning reread the assigned skill in the primary checkout. Repeat its startup command from your assigned checkout.
@@ -38,7 +33,7 @@ Run `aos watch` in the background when waiting. Check the current source of each
 Read mail with `aos inbox list` and `aos inbox read <id>`. Record receipt with `aos inbox ack <id>`.
 After checking the source, run `aos watch ack <delivery>`. This leaves message and order receipts separate.
 On timeout, manual mode or service failure, inspect the sources directly. Tell your supervisor about missed work.
-For unreliable delivery follow [missed wake recovery](references/recovery.md#recover-a-missed-wake).
+For unreliable delivery follow [missed wake recovery](recovery.md#recover-a-missed-wake).
 Never spin on a manual response.
 
 ## Write and finish
@@ -49,12 +44,12 @@ Record the intent with `aos fleet effect prepare <kind> --target <target> --revi
 Include the affected scope. Keep the key and attempt.
 After acting, use `aos fleet effect reconcile` with both values and destination evidence.
 A clear check never expands your assignment. Respect holds and freezes. Report a refusal or incomplete read with the needed decision.
-For uncertain results follow [write recovery](references/recovery.md#recover-an-interrupted-write). Never retry with a new intent.
+For uncertain results follow [write recovery](recovery.md#recover-an-interrupted-write). Never retry with a new intent.
 
-Finish children first. Complete any required [session report](../pr-session-report/SKILL.md). Stop background work.
+Finish children first. Complete any required [session report](session-report.md). Stop background work.
 Ask your supervisor to release finished assignments before `aos seat done`. For a merger follow the grant shutdown procedure instead.
 The supervisor verifies shutdown before `aos seat retire <child> --execution <execution> --evidence <proof>`.
-For unfinished work preserve the seat. Follow [receiver replacement](references/recovery.md#replace-a-receiver).
+For unfinished work preserve the seat. Follow [receiver replacement](recovery.md#replace-a-receiver).
 
 ## Report a pr-skills defect
 

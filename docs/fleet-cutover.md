@@ -2,7 +2,7 @@
 
 Use this procedure for [#239](https://github.com/airstack/pr-skills/issues/239).
 The operator chooses the time, the fleet and the resume point. Use a released
-tag for any real install. Use the [install guide](../skills/pr-protocol/references/install.md)
+tag for any real install. Use the [install guide](../skills/pr-protocol/setup/install.md)
 and [migration index](../migrations/README.md) for repository-specific steps.
 Commands below run from the consumer checkout. Prefix each script name with
 `.agents/skills/pr-protocol/scripts/`. Keep all handoff material private.

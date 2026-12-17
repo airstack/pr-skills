@@ -1,6 +1,18 @@
-# Independent read
+# Review an assigned package
 
-Use `.aos-pr-skills/aos` for `aos`. Start with [the reviewer procedure](../SKILL.md).
+1. Before reading, confirm your distinct seat, execution, route and identity. Do not share the owner's session.
+   Run `aos pr review status <pr> --repo <repo> --head <sha> --plan <id>` with every assigned `--issue`.
+   Verify the package header and scope against your brief. Wait for your assigned phase. Return mismatches to the owner.
+2. Use the independent read checklist below for cold reads, scope checks and corrections.
+   Inspect the assigned diff and relevant callers. Cold readers use the full diff.
+   Isolate dependencies in your own worktree. Never link node_modules to the primary checkout.
+3. Identify concrete consequences and verification gaps. Report a need for specialist review to the owner.
+4. Run `aos pr review attest` with the exact head, plan, checked package and verdict.
+   Use `approved`, `nonblocking` or `blocked`. Supply a `--finding` for each blocker.
+   For a body-only correction on the same plan, reread the fix and name each resolved blocker with `--resolve-finding`.
+5. Return findings privately. The owner handles public feedback. Send the owner the verdict, evidence and limitations. Leave fixes to the implementer.
+
+## Independent read checklist
 
 1. Check the package's PR and full commit range against the assigned plan and local Git objects.
    For a cold read, inspect the entire PR before reading other verdicts. Do not accept a fix-only range.

@@ -1,6 +1,6 @@
 ---
 name: pr-assistant
-description: Use to answer repository or fleet questions without taking a seat.
+description: Answer fleet status, queue, assignment and repository questions. Handle explicit requests to set up or update pr-skills.
 ---
 
 # Assistant
@@ -12,7 +12,10 @@ Report registered seats, assigned work, pauses, pending actions and watcher heal
 A registered seat does not prove its thread is running. An on-demand watcher can be idle.
 Distinguish live GitHub counts from the saved snapshot. Flag stale or unavailable evidence.
 
-Use `aos seat inventory` for more seats. Ask the director for facts you cannot verify.
+If the inventory returns `after`, continue with `aos seat inventory --after <seat>`. Ask the director for facts you cannot verify.
 Stay unbound. Do not use `--operator`, start a watcher or change state for a status request.
+
+For a specific PR, use the [PR report procedure](references/pr-report.md).
+For explicit setup or update requests, follow [setup](../pr-protocol/setup/setup.md) as an unbound operator.
 Route a new issue or PR request to [work on one item](../pr-work-on-issue/SKILL.md).
 Use [director](../pr-director/SKILL.md) only for explicit fleet supervision.

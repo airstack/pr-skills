@@ -14,7 +14,7 @@ Use `.aos-pr-skills/aos` for `aos`. Follow [owner startup](../SKILL.md#establish
 
 ## Brief one writer
 
-Use [child dispatch](../../pr-protocol/SKILL.md#dispatch-a-child). Give the implementer a private checkout and one approved branch.
+Use [child dispatch](../../pr-protocol/protocol.md#dispatch-a-child). Give the implementer a private checkout and one approved branch.
 Include these details in the brief.
 
 - Issue numbers, target branch and starting commit. Include the PR and expected head for an existing PR.

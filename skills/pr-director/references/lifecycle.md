@@ -12,7 +12,7 @@ Set the assigned binding and run the startup command from the director skill.
 ## Reconcile on resume
 
 1. Verify the original binding and latest user instructions. If another execution owns the seat,
-   use [receiver replacement](../../pr-protocol/references/recovery.md#replace-a-receiver) before taking over.
+   use [receiver replacement](../../pr-protocol/recovery.md#replace-a-receiver) before taking over.
 2. Check `aos fleet check`, `aos fleet status` and `aos seat inventory`.
    Continue with `--after` until the inventory is complete. Match each seat to its actual receiver.
    Check paused scopes, unresolved mail, assignment requests and remaining landing grants.
@@ -47,11 +47,11 @@ For a scoped hold repeat its exact scope and action. Never infer consent from a 
 3. Reconcile decisions, mail, board reports and pending writes. Finish children before their parents.
    Check every page of `aos seat inventory` against actual receivers, including older children.
    Release settled assignments with `aos fleet assignment release <owner> --request <id>`.
-   Each supervisor verifies shutdown and retires its own children using [the finish procedure](../../pr-protocol/SKILL.md#write-and-finish).
+   Each supervisor verifies shutdown and retires its own children using [the finish procedure](../../pr-protocol/protocol.md#write-and-finish).
 4. Collect lane reports, acknowledge them and verify all lanes have stood down.
    For a completed board, get its current version and run
    `aos board close <board> --expect <version> --intent <id> --report-file <file> --publish`.
-   Keep private details in the [session report](../../pr-session-report/SKILL.md).
+   Keep private details in the [session report](../../pr-protocol/session-report.md).
 5. Apply the fleet pause last. Stop all waits, monitors and independent schedules across checkouts.
    Ask the unbound operator to stop the shared service with `aos --operator service watcher stop` if running.
    Recheck inventory, holds and outstanding obligations. Report every exception before declaring a drain complete.
@@ -63,4 +63,4 @@ Arrange an authorized operator schedule outside the director's thread for `aos -
 During automatic operation escalation advances one supervisor every 120 seconds.
 Check the reported state even on exit zero. Manual mode needs separate direct checks.
 On an alarm inspect the source, receiver and service. On an inspection failure report the gap to the operator.
-Use [missed wake recovery](../../pr-protocol/references/recovery.md#recover-a-missed-wake).
+Use [missed wake recovery](../../pr-protocol/recovery.md#recover-a-missed-wake).

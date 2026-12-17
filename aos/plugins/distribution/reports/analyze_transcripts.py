@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Token usage report over local Claude Code session transcripts.
 
 Reads the JSONL transcripts Claude Code keeps under
@@ -22,13 +21,15 @@ import json
 import subprocess
 import sys
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from analyze_fleet import repo_dirs  # noqa: E402
-
-USAGE_FIELDS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
+USAGE_FIELDS = (
+    "input_tokens",
+    "cache_creation_input_tokens",
+    "cache_read_input_tokens",
+    "output_tokens",
+)
 
 
 def iter_entries(path: Path):
@@ -48,7 +49,7 @@ def parse_ts(entry: dict):
     if not ts:
         return None
     try:
-        return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        return datetime.fromisoformat(ts)
     except ValueError:
         return None
 
@@ -57,7 +58,11 @@ def extract_text(content) -> str:
     if isinstance(content, str):
         return content
     if isinstance(content, list):
-        return " ".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
+        return " ".join(
+            b.get("text", "")
+            for b in content
+            if isinstance(b, dict) and b.get("type") == "text"
+        )
     return ""
 
 
@@ -107,7 +112,9 @@ class Totals:
             self.subagent_calls_by_type[k] += n
 
 
-def parse_transcript(path: Path, since: datetime, until: datetime, *, tool_bucket: str, totals: Totals):
+def parse_transcript(
+    path: Path, since: datetime, until: datetime, *, tool_bucket: str, totals: Totals
+):
     """Walk one transcript (top-level session OR one subagent's file),
     filing every in-range assistant turn's usage under `tool_bucket`
     (unless a skill was active, which takes priority), plus by model.
@@ -132,7 +139,10 @@ def parse_transcript(path: Path, since: datetime, until: datetime, *, tool_bucke
             msg = entry.get("message", {})
             for block in msg.get("content") or []:
                 if block.get("type") == "tool_use":
-                    tool_by_id[block.get("id")] = (block.get("name"), block.get("input") or {})
+                    tool_by_id[block.get("id")] = (
+                        block.get("name"),
+                        block.get("input") or {},
+                    )
 
             # One line per content block, each repeating the message's usage:
             # count a message id once, or every sum reads ~1.7x too high.
@@ -162,7 +172,14 @@ def parse_transcript(path: Path, since: datetime, until: datetime, *, tool_bucke
             uuid = entry.get("uuid")
             content = entry.get("message", {}).get("content")
             tool_result = (
-                next((b for b in content if isinstance(b, dict) and b.get("type") == "tool_result"), None)
+                next(
+                    (
+                        b
+                        for b in content
+                        if isinstance(b, dict) and b.get("type") == "tool_result"
+                    ),
+                    None,
+                )
                 if isinstance(content, list)
                 else None
             )
@@ -192,12 +209,19 @@ class SessionStats:
         return self.totals.grand_total()
 
 
-def analyze_session(session_file: Path, session_dir: Path, since: datetime, until: datetime):
+def analyze_session(
+    session_file: Path, session_dir: Path, since: datetime, until: datetime
+):
     stats = SessionStats(session_file.stem)
     touched, num_prompts, first_ts, last_ts, first_prompt = parse_transcript(
         session_file, since, until, tool_bucket="user-turn", totals=stats.totals
     )
-    stats.num_prompts, stats.first_ts, stats.last_ts, stats.first_prompt = num_prompts, first_ts, last_ts, first_prompt
+    stats.num_prompts, stats.first_ts, stats.last_ts, stats.first_prompt = (
+        num_prompts,
+        first_ts,
+        last_ts,
+        first_prompt,
+    )
 
     if session_dir.is_dir():
         for agent_path in sorted(session_dir.rglob("agent-*.jsonl")):
@@ -232,9 +256,15 @@ def analyze_session(session_file: Path, session_dir: Path, since: datetime, unti
                 for field, n in agent_totals.items():
                     stats.totals.subagent_by_type[agent_type][field] += n
                 if s_first:
-                    stats.first_ts = s_first if stats.first_ts is None else min(stats.first_ts, s_first)
+                    stats.first_ts = (
+                        s_first
+                        if stats.first_ts is None
+                        else min(stats.first_ts, s_first)
+                    )
                 if s_last:
-                    stats.last_ts = s_last if stats.last_ts is None else max(stats.last_ts, s_last)
+                    stats.last_ts = (
+                        s_last if stats.last_ts is None else max(stats.last_ts, s_last)
+                    )
 
     return stats if touched else None
 
@@ -264,7 +294,9 @@ def render(sessions: list, top: int) -> str:
 
     lines = []
     lines.append(f"Sessions in range: {len(sessions)}")
-    lines.append(f"Total tokens (input + cache_read + cache_creation + output): {grand_total:,}")
+    lines.append(
+        f"Total tokens (input + cache_read + cache_creation + output): {grand_total:,}"
+    )
     lines.append(
         f"  of which spent inside dispatched subagents: {subagent_total:,} ({subagent_total / grand_total:.0%})"
     )
@@ -279,7 +311,9 @@ def render(sessions: list, top: int) -> str:
     lines.append(
         f"  {'bucket':<34} {'calls':>7} {'total':>14} {'cache_r':>13} {'cache_w':>12} {'output':>11} {'avg/call':>10}"
     )
-    ranked = sorted(run.by_tool.items(), key=lambda kv: sum(kv[1].values()), reverse=True)
+    ranked = sorted(
+        run.by_tool.items(), key=lambda kv: sum(kv[1].values()), reverse=True
+    )
     for bucket, fields in ranked[:top]:
         total = sum(fields.values())
         calls = run.tool_calls[bucket]
@@ -292,29 +326,47 @@ def render(sessions: list, top: int) -> str:
     lines.append("")
 
     if run.by_skill:
-        lines.append("Token usage by active skill (attributionSkill; any session, top-level or subagent):")
-        ranked_skill = sorted(run.by_skill.items(), key=lambda kv: sum(kv[1].values()), reverse=True)
+        lines.append(
+            "Token usage by active skill (attributionSkill; any session, top-level or subagent):"
+        )
+        ranked_skill = sorted(
+            run.by_skill.items(), key=lambda kv: sum(kv[1].values()), reverse=True
+        )
         for skill, fields in ranked_skill[:top]:
             lines.append(f"  {skill:<34} {sum(fields.values()):>14,}")
         lines.append("")
 
     if run.by_model:
         lines.append("Token usage by model:")
-        ranked_model = sorted(run.by_model.items(), key=lambda kv: sum(kv[1].values()), reverse=True)
+        ranked_model = sorted(
+            run.by_model.items(), key=lambda kv: sum(kv[1].values()), reverse=True
+        )
         for model, fields in ranked_model:
             lines.append(f"  {model:<34} {sum(fields.values()):>14,}")
         lines.append("")
 
     if run.subagent_by_type:
-        lines.append("Subagents: dispatch count and REAL internal token cost, by agent type")
-        lines.append("(from each agent's own persisted transcript, not the parent's proxy cost):")
-        ranked_sub = sorted(run.subagent_by_type.items(), key=lambda kv: sum(kv[1].values()), reverse=True)
+        lines.append(
+            "Subagents: dispatch count and REAL internal token cost, by agent type"
+        )
+        lines.append(
+            "(from each agent's own persisted transcript, not the parent's proxy cost):"
+        )
+        ranked_sub = sorted(
+            run.subagent_by_type.items(),
+            key=lambda kv: sum(kv[1].values()),
+            reverse=True,
+        )
         for agent_type, fields in ranked_sub:
             total = sum(fields.values())
             n = run.subagent_calls_by_type[agent_type]
             avg = total // n if n else 0
-            lines.append(f"  {agent_type:<34} {n:>4} dispatch(es)  {total:>14,} tok  {avg:>12,} tok/dispatch")
-        lines.append(f"  {'TOTAL':<34} {run.subagent_dispatches:>4} dispatch(es)  {subagent_total:>14,} tok")
+            lines.append(
+                f"  {agent_type:<34} {n:>4} dispatch(es)  {total:>14,} tok  {avg:>12,} tok/dispatch"
+            )
+        lines.append(
+            f"  {'TOTAL':<34} {run.subagent_dispatches:>4} dispatch(es)  {subagent_total:>14,} tok"
+        )
         lines.append("")
 
     lines.append(f"Most expensive sessions, subagent cost included (top {top}):")
@@ -324,7 +376,9 @@ def render(sessions: list, top: int) -> str:
         if s.first_ts and s.last_ts:
             span = f"{s.first_ts.isoformat(timespec='minutes')} .. {s.last_ts.isoformat(timespec='minutes')}"
         sub_n = s.totals.subagent_dispatches
-        per_task = s.total_tokens() // s.num_prompts if s.num_prompts else s.total_tokens()
+        per_task = (
+            s.total_tokens() // s.num_prompts if s.num_prompts else s.total_tokens()
+        )
         lines.append(
             f"  {s.session_id}  {s.total_tokens():>13,} tok  {s.num_prompts:>3} task(s)  "
             f"{sub_n:>3} subagent(s)  {per_task:>10,} tok/task  {span}"
@@ -336,34 +390,61 @@ def render(sessions: list, top: int) -> str:
 
 
 def parse_date(s: str, end_of_day: bool = False) -> datetime:
-    dt = datetime.strptime(s, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    dt = datetime.strptime(s, "%Y-%m-%d").replace(tzinfo=UTC)
     return dt + timedelta(days=1, microseconds=-1) if end_of_day else dt
+
+
+def repo_dirs(repo):
+    from . import aos_env, aos_transcripts
+
+    root = aos_env.common(repo).parent
+    cfg = aos_env.config(root)
+    return aos_transcripts.repo_project_dirs(
+        root, cfg.get("AOS_WORKTREE_ROOT") or ".claude/worktrees"
+    )
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--since", help="YYYY-MM-DD, inclusive (default: 7 days ago)")
     ap.add_argument("--until", help="YYYY-MM-DD, inclusive (default: today)")
-    ap.add_argument("--dir", type=Path, help="read only this transcript dir (default: every checkout of --repo)")
-    ap.add_argument("--repo", type=Path, default=Path.cwd(), help="any checkout of the repo (default: the cwd)")
+    ap.add_argument(
+        "--dir",
+        type=Path,
+        help="read only this transcript dir (default: every checkout of --repo)",
+    )
+    ap.add_argument(
+        "--repo",
+        type=Path,
+        default=Path.cwd(),
+        help="any checkout of the repo (default: the cwd)",
+    )
     ap.add_argument("--top", type=int, default=15)
     args = ap.parse_args(argv)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     since = parse_date(args.since) if args.since else now - timedelta(days=7)
     until = parse_date(args.until, end_of_day=True) if args.until else now
 
     try:
-        dirs = [args.dir] if args.dir else repo_dirs(args.repo)[2]
+        dirs = [args.dir] if args.dir else repo_dirs(args.repo)
     except subprocess.CalledProcessError:
-        print(f"{args.repo} is not inside a git checkout; pass --repo or --dir", file=sys.stderr)
+        print(
+            f"{args.repo} is not inside a git checkout; pass --repo or --dir",
+            file=sys.stderr,
+        )
         return 1
     if not dirs or not all(d.is_dir() for d in dirs):
-        print(f"no transcript directory found for {args.dir or args.repo}", file=sys.stderr)
+        print(
+            f"no transcript directory found for {args.dir or args.repo}",
+            file=sys.stderr,
+        )
         return 1
 
     sessions = collect(dirs, since, until)
-    print(f"analyze_transcripts: {len(dirs)} dir(s) — {since.date()} .. {until.date()}\n")
+    print(
+        f"analyze_transcripts: {len(dirs)} dir(s) — {since.date()} .. {until.date()}\n"
+    )
     print(render(sessions, args.top))
     return 0
 

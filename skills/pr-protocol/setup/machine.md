@@ -1,8 +1,3 @@
----
-name: pr-setup-machine
-description: Use to check local host registration and available model routes for an operator.
----
-
 # Setup Machine
 
 From the checkout root, use `.aos-pr-skills/aos` wherever these instructions say `aos`.

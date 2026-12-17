@@ -8,6 +8,13 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - Final release pending the isolated T3 fleet exercise.
 
+## v0.9.0-rc.5 — 2026-12-17
+
+- Start assigned seats with the versioned protocol command. Operator inspection stays read-only.
+- Use 13 discoverable skills. Ask the assistant for setup, updates and status. Shared procedures stay with the skills.
+- Dispatch security reviewers with their own model policy and protocol under the same review and attestation rules.
+- Package the private report and session utilities with AOS. Check [migration steps](MIGRATION.md) for old prompts and customizations.
+
 ## v0.9.0-rc.4 — 2026-12-17
 
 - Inspect fleet status without claiming a seat or using operator mode. Add `--live` to compare the saved snapshot with current GitHub counts.

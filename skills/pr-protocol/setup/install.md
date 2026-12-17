@@ -1,0 +1,69 @@
+# Install pr-skills
+
+Use this guide from the upstream release checkout. Choose a published,
+annotated v0.9 tag. Never install a development branch or rehearsal package.
+Use a release candidate only in a fresh test repository.
+Use Linux with Git, uv, CPython 3.14 and an authenticated GitHub CLI.
+
+## Prepare the release
+
+Use a clean unbound shell. Set `consumer` to the absolute path of the
+primary consumer checkout. Run these commands outside it. Replace the
+example tag with the approved release.
+
+```sh
+tag=v0.9.0
+scratch=$(mktemp -d)
+upstream="$scratch/upstream"
+candidate="$scratch/package"
+git clone --branch "$tag" https://github.com/airstack/pr-skills.git "$upstream"
+cd "$upstream"
+uv sync --locked --python 3.14
+.venv/bin/python scripts/candidate.py "$candidate" --tag "$tag"
+.venv/bin/python scripts/package.py verify "$candidate"
+```
+
+For an existing 0.8.5 checkout, stop here. Wait for the stable release. Follow `docs/transition.md` in
+the release checkout. For earlier versions follow `migrations/README.md`.
+Never initialize a second fleet over an older store.
+
+## First install
+
+Use the release checkout's CLI to preview the change. Inspect the proposed
+files and digest. Use that digest as `approval` in the second command.
+
+```sh
+.venv/bin/aos --repo-root "$consumer" --operator setup init --from "$candidate"
+.venv/bin/aos --repo-root "$consumer" --operator setup init --from "$candidate" --apply "$approval"
+cd "$consumer"
+.aos-pr-skills/aos --operator setup doctor
+git status --short
+```
+
+Review the shared defaults and the ignore rules before creating any
+machine settings. See `docs/configuration.md` in the release checkout.
+Commit the launcher, runtime, locks, shared config, policies and
+`.agents/skills/pr-*` files. Keep local files private. On each machine
+prepare the runtime from the matching release with
+`"$upstream/.venv/bin/python" "$upstream/scripts/package.py" prepare "$consumer"`.
+Keep the private cache outside the checkout.
+
+Use the [machine setup procedure](machine.md) for host
+enrollment. For a new fleet, follow [setup](setup.md).
+Use `docs/managed.md` for the identity and storage requirements.
+
+## Update an installed 0.9 pair
+
+Review the changelog and migration actions. The director decides whether to
+pause. From the consumer's primary checkout, preview the new package.
+Apply only the reviewed digest. Verify the installation before dispatch.
+
+```sh
+.aos-pr-skills/aos --operator setup update --from "$candidate"
+.aos-pr-skills/aos --operator setup update --from "$candidate" --apply "$approval"
+.aos-pr-skills/aos --operator setup doctor
+.aos-pr-skills/aos --operator setup check
+```
+
+For an interrupted update or a writer contract change, use `docs/packaging.md`
+in the release checkout. Reverting the package does not revert fleet state.

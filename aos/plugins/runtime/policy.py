@@ -19,6 +19,7 @@ ALIASES = {
     "owner": "review-owner",
     "reviewer": "review-reader",
     "security-review": "security-lead",
+    "security-reviewer": "security-reader",
 }
 CATALOG = {
     f"claude-{model}": {
@@ -260,6 +261,13 @@ def compile_policy(policy, machine, name, harness=None):
         routes, notes = _routes(
             machine, catalog, aliases, policy.get("allowProxy"), via, harness
         )
+        roles = policy.get("roles", {})
+        if (
+            role == "security-reader"
+            and "models" not in roles.get(role, {})
+            and "models" in roles.get("review-reader", {})
+        ):
+            notes.add("inherited_review_reader")
         models = []
         for model in entry["models"]:
             if model == "@top":

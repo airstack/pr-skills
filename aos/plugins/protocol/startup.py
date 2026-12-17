@@ -13,6 +13,8 @@ from aos.plugins.board.github import GitHub
 from aos.plugins.runtime.inspection import readiness
 from aos.plugins.scheduler.github import synchronize
 
+from . import assigned_role
+
 
 def start(workspace, role, checkout, preview):
     """Resolve an assigned T3 route. Only an unassigned root can create a seat."""
@@ -38,7 +40,7 @@ def start(workspace, role, checkout, preview):
             caller = assigned
         if caller:
             seat = view.get("seat/" + caller.seat)
-            if not seat or seat["role"] != role:
+            if not seat or assigned_role(seat) != role:
                 raise click.ClickException(
                     "Role mismatch. Read the assigned role skill or ask the supervisor to reconcile the binding."
                 )

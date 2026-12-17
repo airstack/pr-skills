@@ -61,7 +61,16 @@ def configured(home, role, filename):
     roles = policy.get("roles", {})
     if not isinstance(roles, dict):
         raise Refused("protocol.invalid_policy")
-    for key in (role, "*"):
+    keys = {
+        "security-reviewer": (
+            "security-reader",
+            "security-reviewer",
+            "review-reader",
+            "reviewer",
+        ),
+        "reviewer": ("review-reader", "reviewer"),
+    }.get(role, (role,))
+    for key in (*keys, "*"):
         entry = roles.get(key, {})
         if not isinstance(entry, dict):
             raise Refused("protocol.invalid_policy")
@@ -91,15 +100,14 @@ def resolve(root, role):
         if tag and role != "queue" and skill not in locked:
             raise Refused("protocol.missing_page")
         shared = ".agents/skills/pr-protocol/"
-        if shared + "SKILL.md" in locked:
-            names.append(shared + "SKILL.md")
-            if shared + "runtime/t3.md" in locked:
-                names.append(shared + "runtime/t3.md")
-            if (
-                role in {"director", "work-on-issue", "queue"}
-                and shared + "landing.md" in locked
-            ):
+        if tag:
+            names.extend([shared + "protocol.md", shared + "runtime/t3.md"])
+            if role in {"director", "work-on-issue", "queue"}:
                 names.append(shared + "landing.md")
+            if role in {"reviewer", "security-reviewer"}:
+                names.append(shared + "review/reviewer.md")
+            if role == "security-reviewer":
+                names.append(shared + "review/security.md")
         names.extend(required(home, role))
         pages = []
         for name in dict.fromkeys(names):
@@ -108,6 +116,11 @@ def resolve(root, role):
             if name == "@runbook":
                 name = f".aos-pr-skills/policy/{role}.md"
             path, sep, heading = name.partition("#")
+            if role in {"reviewer", "security-reviewer"} and path in {
+                ".agents/skills/pr-reviewer/SKILL.md",
+                ".agents/skills/pr-security-reviewer/SKILL.md",
+            }:
+                continue
             if path == skill or (
                 role == "queue" and path == ".agents/skills/pr-coordinator/SKILL.md"
             ):

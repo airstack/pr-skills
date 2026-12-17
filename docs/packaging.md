@@ -72,7 +72,7 @@ and Git blob entries of the form `file SHA1 .agents/skills/pr-ROLE/PATH`.
 The packager copies just the listed files and lock. Check the pair with
 `scripts/package.py verify DEST`. The runtime and skills have separate
 digests within one approval. Updating a paired installation requires a
-paired candidate. Use the [install procedure](../skills/pr-protocol/references/install.md) for the paired release.
+paired candidate. Use the [install procedure](../skills/pr-protocol/setup/install.md) for the paired release.
 
 ## Update and recover
 
