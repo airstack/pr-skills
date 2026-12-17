@@ -20,7 +20,7 @@ their machine formats. Trace steps go to stderr in text mode.
 | `fleet effect` | `prepare`, `status`, `reconcile` | Reserve a manual external action, then record the destination's proof. |
 | `fleet decision` | `ask`, `answer`, `status`, `close`, `escalate` | Track revision-specific questions and rulings. |
 | `seat handoff` | `begin`, `inventory`, `disable`, `bind`, `attest`, `complete`, `abort` | Replace one receiver while its work stays frozen. |
-| `protocol` | `files`, `current`, `complete` | Read the [required pages](scheduler.md#required-reads) and verify completion for this execution. |
+| `protocol` | `ROLE --skill-version VERSION` | Show [supplementary pages](scheduler.md#required-reads) and record the matching version for a bound execution. |
 | `state prune` | `preview`, `apply` | Inspect cleanup of terminal work and confirm the exact preview digest. |
 
 ## Assign work offline

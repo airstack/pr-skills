@@ -130,6 +130,8 @@ Use the previous `next/0.9` branch as historical design evidence only.
 Before tagging v0.8.0, run `python3 scripts/rehearse-fleet.py` on the committed candidate
 with the v0.7.2 tag available. Record all phases from the [cutover rehearsal](fleet-cutover.md).
 
+For a fresh test installation, publish an annotated candidate such as `v0.9.0-rc.1` with its own dated changelog section. The workflow marks it as a prerelease and keeps the latest stable release unchanged. Before tagging stable, include all changes since the previous stable tag in the stable section, including breaking changes and migration steps from the candidates.
+
 1. Record changes as they land under `## vX.Y.Z — unreleased` in [CHANGELOG.md](../CHANGELOG.md)
    and `## vX.Y.Z` in [MIGRATION.md](../MIGRATION.md) (#88). Write for updating agents.
    Use `### Breaking`, `### Interface` or `### Fixed`. Cite each issue. Include new commands,

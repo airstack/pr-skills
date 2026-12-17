@@ -14,7 +14,7 @@ If a help example uses `--as`, omit it with the installed launcher. Use your own
 Your supervisor gives you `AOS_SEAT` and `AOS_EXECUTION` after binding your receiver. An operator binds a root.
 Set both variables for each shell call. Never inherit another seat's binding or switch to operator mode to bypass a refusal.
 Check `aos seat whoami` on resume. If it disagrees with the brief, ask your supervisor to correct it.
-On a version warning reread the assigned skill and repeat its startup command.
+On a version warning reread the assigned skill in the primary checkout. Repeat its startup command from your assigned checkout.
 After compaction check your binding, scope, inbox and outstanding attempts before resuming.
 
 ## Dispatch a child

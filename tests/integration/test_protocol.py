@@ -94,6 +94,7 @@ class Protocol(PublicationFixture):
         self.assertIn("Re-read .agents/skills/pr-merger/SKILL.md", self.stderr)
         stale = self.invoke(*read, "0.9.0")["data"]
         self.assertIn("0.9.1", stale["warning"])
+        self.assertIn("primary checkout", stale["warning"])
         self.assertEqual(
             self.merger.call("protocol.current", {}).data["version"], "0.9.0"
         )

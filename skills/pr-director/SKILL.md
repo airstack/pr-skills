@@ -6,12 +6,13 @@ description: Use on explicit instructions to run or resume fleet supervision, or
 # Director
 
 From the checkout root, use `.aos-pr-skills/aos` for `aos`. After binding, set your assigned `AOS_SEAT` and `AOS_EXECUTION` for each call.
+Delegate implementation, independent review and merging to separate seats. Do not perform those tasks yourself.
 For a new root the unbound operator checks `aos --operator fleet assignment admit director`.
 Only on `start`, have the operator bind the verified director with no parent.
 Use `aos --operator seat bind <seat> --role director --identity <identity> --execution <execution> --route <route> --routing-verified`.
+Once bound, run `.aos-pr-skills/aos protocol pr-director --skill-version {{AOS_SKILLS_VERSION}}` and read the returned instructions.
 For an existing director, [reconcile on resume](references/lifecycle.md#reconcile-on-resume).
 On a user stop request distinguish [immediate pause](references/lifecycle.md#pause-immediately) from [drain](references/lifecycle.md#drain-before-an-upgrade).
-Once bound, run `.aos-pr-skills/aos protocol pr-director --skill-version {{AOS_SKILLS_VERSION}}` and read the returned instructions.
 
 1. Check `aos setup check`. Leave discovery and configuration gaps with [machine setup](../pr-setup-machine/SKILL.md).
    Use `aos fleet status`, `aos seat inventory` and `aos fleet sync --repo <repo>` to reconcile work and controls.

@@ -6,6 +6,7 @@ description: Use to supervise an authorized standalone queue or coordinate one a
 # Coordinator
 
 From the checkout root, use `.aos-pr-skills/aos` for `aos`. After binding, set your assigned `AOS_SEAT` and `AOS_EXECUTION` for each call.
+Delegate implementation, independent review and merging to separate seats. Do not perform those tasks yourself.
 For a standalone queue, follow [queue startup](references/queue.md) instead of the lane procedure.
 
 ## Assigned lane

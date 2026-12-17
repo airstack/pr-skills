@@ -13,7 +13,7 @@ from .. import instructions, resolve, role_name
 def warning(role, seen, installed):
     if role == "pr-queue":
         role = "pr-coordinator"
-    return f"Skill update required ({seen} -> {installed}). Re-read .agents/skills/{role}/SKILL.md and run its protocol command."
+    return f"Skill update required ({seen} -> {installed}). Re-read .agents/skills/{role}/SKILL.md in the primary checkout and run its protocol command from your assigned checkout."
 
 
 def warn_stale(workspace):
@@ -51,6 +51,7 @@ def protocol(ctx, role, skill_version):
     Bound calls record a matching skill version automatically. An operator
     can inspect any role without enrollment.
 
+    \b
     Example
       aos --operator protocol pr-merger
     """
