@@ -4,9 +4,9 @@
 
 **Issues:** #319
 
-**Target release:** v0.9.0-rc.8
+**Tag:** v0.9.0-rc.8
 
-## Problem and outcome
+## Summary
 
 In the RC7 trial a single inbox write woke the director twice. Several T3 turns
 ran after the mail had been handled. A one-line test repair repeated supervision
@@ -16,8 +16,8 @@ The owner and landing supervisor disagreed about manual CI.
 A routine director dispatches, handles any required landing decision and verifies
 completion. Aim for two or three substantive turns per simple PR. Measure turns,
 elapsed time, commands and duplicate wakes separately from genuine exceptions.
-Keep the granular CLI available for recovery. This design supersedes earlier
-watch and review guidance where they conflict.
+Keep the granular CLI available for recovery. This changes only notification and escalation in
+[fleet supervision](2026-12-15-fleet-supervision.md) and CI evidence in [merger](0.9-cli/merger.md).
 
 ## One delivery path
 
@@ -137,3 +137,33 @@ Upgrade a private RC7 consumer without resetting it. Verify pending work and
 reconcile the existing PR before a small new cycle and a coordinator trial.
 Bound live sessions and stop repeated failures. No stable tag or production
 rollout until evidence and remaining gaps have been reviewed.
+
+## Acceptance criteria and authority
+
+1. With a fake clock, low mail at t=0 cannot alert a supervisor at t=120.
+   At t=300 it is eligible. The first overdue alarm is due at t=420.
+   Restart must preserve the deadline and suppress duplicates. Ack before
+   expiry prevents escalation. Normal at t=1 and urgent at t=2 instead flush
+   the whole batch at t=2. Use fleet settings for supervision even when one
+   wait requests a shorter window.
+2. Fallback is a per-wait degraded-source warning to the waiting seat.
+   If a source stays unhealthy for fallbackAfter seconds during a wait,
+   return its name and recovery commands once for that wait. With fallback
+   off healthy sources still deliver and timeout applies. Never send T3 mail
+   here. Supervision independently starts its 120s grace at eligibility.
+3. Truncate a batch, add urgent mail and follow the printed next command.
+   The urgent item appears immediately and every original unread item remains
+   reachable. Another execution cannot reuse the cursor. Ten messages
+   in one batch produce no direct T3 reminders.
+4. A verified delta starts at the prior reviewed head, an ancestor of the
+   new head with unchanged owner and scope. Each returning regular reader
+   must have reviewed that base. Otherwise require a full package. A profile
+   alone never increases the cold count. Repeat publication and verify one
+   comment per intent. Disable both attribution settings and verify no model
+   information leaks through either field.
+5. Maintainers opt in via the reviewed default branch's
+   .aos-pr-skills/config/pr-skills.env at the validated tip, specifying
+   manual CI, exact workflow and required jobs. A PR cannot approve itself
+   through its own changes. A null rollup plus matching manual success
+   passes only under this policy. Reject a success shadowed by failure,
+   wrong branch, wrong SHA, wrong workflow or missing job.
