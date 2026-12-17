@@ -77,3 +77,58 @@ class Startup(TestCase):
         data = json.loads(self.invoke())["data"]["startup"]
         self.assertIn("fleet sync", data["retry"])
         self.assertIn("resume", self.invoke())
+
+    def test_unbound_inspection(self):
+        self.invoke()
+
+        def run(*args, expected=0):
+            result = CliRunner().invoke(
+                cli,
+                ["--repo-root", str(self.repo), "--raw-json", *args],
+                catch_exceptions=False,
+            )
+            self.assertEqual(result.exit_code, expected, result.output[:500])
+            return result.output
+
+        repo = {
+            "id": "node",
+            "issues": {"totalCount": 3},
+            "pullRequests": {"totalCount": 2},
+        }
+        with (
+            patch("aos.cli.Root._selected", side_effect=AssertionError),
+            patch(
+                "aos.plugins.board.github.GitHub.api",
+                return_value={"data": {"repository": repo}},
+            ) as api,
+        ):
+            before = json.loads(run("fleet", "status"))
+            api.assert_not_called()
+            data = json.loads(run("fleet", "status", "--live"))["data"]
+            self.assertEqual(
+                data["github"], {"state": "live", "open_prs": 2, "open_issues": 3}
+            )
+            self.assertEqual(data["watcher"]["state"], "off")
+            self.assertEqual(data["inventory"]["seats"][0]["role"], "director")
+            inventory = run("seat", "inventory")
+            self.assertNotIn("execution", inventory)
+            self.assertEqual(json.loads(inventory)["data"], data["inventory"])
+            self.assertEqual(
+                json.loads(run("service", "watcher", "status"))["state"], "off"
+            )
+            repo["id"] = "another"
+            self.assertEqual(
+                json.loads(run("fleet", "status", "--live"))["data"]["github"],
+                {"state": "unavailable"},
+            )
+            api.side_effect = OSError()
+            after = json.loads(run("fleet", "status", "--live"))
+            self.assertEqual(before["rev"], after["rev"])
+            self.assertEqual(after["data"]["github"], {"state": "unavailable"})
+        for args in (
+            ("fleet", "hold", "maintenance"),
+            ("seat", "retire"),
+            ("service", "watcher", "start"),
+            ("state", "export"),
+        ):
+            self.assertIn("--operator", run(*args, expected=2))

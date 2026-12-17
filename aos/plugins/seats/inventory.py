@@ -75,6 +75,21 @@ def describe(ctx, row):
     }
 
 
+def public_inventory(data):
+    """Expose registration and work without execution IDs or pause tokens."""
+    return {
+        "seats": [
+            {
+                **{k: row[k] for k in ("seat", "role", "parent", "lane", "state")},
+                "paused": sorted(row["paused"]),
+                "assigned": bool(row["request"]),
+            }
+            for row in data["seats"]
+        ],
+        "after": data["after"],
+    }
+
+
 def inventory(ctx, p):
     rows = sorted(
         (

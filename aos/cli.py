@@ -69,10 +69,22 @@ class Root(CatalogGroup):
             ["state", "describe"],
             ["state", "export"],
         )
+        # Unbound inspection always uses bundled readers, without repository hooks.
+        ctx.meta["observer"] = bool(
+            ctx.params.get("repo_root")
+            and not ctx.params.get("actor")
+            and not ctx.params.get("operator")
+            and not os.getenv("AOS_SEAT")
+            and (
+                args[:2] in (["fleet", "status"], ["seat", "inventory"])
+                or args[:3] == ["service", "watcher", "status"]
+            )
+        )
         ctx.meta["fleet_reset"] = args[:2] == ["fleet", "reset"]
         if (
             args
             and not ctx.meta["fleet_reset"]
+            and not ctx.meta["observer"]
             and args[0]
             not in {
                 "setup",
@@ -229,7 +241,14 @@ def cli(
         raise click.UsageError("choose --workspace or --repo-root")
     source = ctx.meta["source_root"]
     hook = source == "hook"
-    if not operator and not actor and not hook and not ctx.meta.get("seat_start"):
+    observer = ctx.meta["observer"]
+    if (
+        not observer
+        and not operator
+        and not actor
+        and not hook
+        and not ctx.meta.get("seat_start")
+    ):
         raise click.UsageError(
             "Supply AOS_SEAT and AOS_EXECUTION for your assigned seat, or use --operator for unbound inspection. "
             f"See {ctx.meta['route_help']}."
@@ -273,7 +292,16 @@ def cli(
             ctx.exit(0)
         raise
     ctx.obj = Workspace(
-        root, decode, history, registry, caller, True, repo, node, lookup
+        root,
+        decode,
+        history and not observer,
+        registry,
+        caller,
+        True,
+        repo,
+        node,
+        lookup,
+        observer,
     )
 
     if actor and source not in {"hook", "protocol", "setup"}:
