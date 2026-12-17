@@ -107,7 +107,8 @@ class Reports(unittest.TestCase):
         self.caller = ["--as", "d", "private-exec"]
         self.api.side_effect = [
             self.issue,
-            [{"name": "v0.9.2"}, {"name": "enhancement"}],
+            {"name": "v0.9.2"},
+            {"name": "enhancement"},
             OSError(),
         ]
         result = self.report("--publish", "--kind", "enhancement")["data"]
@@ -150,3 +151,34 @@ class Reports(unittest.TestCase):
         self.assertEqual(result["retry"], "after-reconcile")
         self.assertEqual(self.api.call_count, 1)
         self.assertEqual(self.api.call_args.args[0], "repos/fork/project/issues")
+
+    def test_reject_oversize_before_stripping(self):
+        result = self.runner.invoke(
+            cli,
+            [
+                "--repo-root",
+                str(self.root),
+                "--operator",
+                "setup",
+                "report",
+                "--title",
+                "test",
+                "--body-file",
+                "-",
+                "--publish",
+            ],
+            input="A" + " " * 65536 + "missing",
+        )
+        self.assertEqual(result.exit_code, 2, result.output)
+        self.api.assert_not_called()
+
+    def test_missing_kind_label_still_applies_version(self):
+        self.api.side_effect = [
+            self.issue,
+            {"name": "v0.9.2"},
+            OSError(),
+            [{"name": "v0.9.2"}],
+        ]
+        result = self.report("--publish")["data"]
+        self.assertEqual(result["unapplied_labels"], ["bug"])
+        self.assertEqual(self.api.call_args.args[1], {"labels": ["v0.9.2"]})

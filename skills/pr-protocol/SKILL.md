@@ -54,5 +54,6 @@ For unfinished work preserve the seat. Use `aos seat handoff inventory` during r
 
 ## Report a pr-skills defect
 
-When authorized to report upstream, run `aos setup report --help`. Include steps, expected behavior and the actual result.
+When authorized to report upstream, include steps, expected behavior and the actual result in a public Markdown file.
+Preview with `aos setup report --title "<summary>" --body-file <file>`.
 Review the destination, version, public signature and possible duplicates before adding `--publish`. Keep private data out.

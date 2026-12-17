@@ -95,6 +95,20 @@ class Candidate(TestCase):
             )
             return json.loads(result.stdout)
 
+        (repo / "issue.md").write_text("Reproduction steps")
+        preview = run(
+            "--dry-run",
+            "setup",
+            "report",
+            "--title",
+            "Example",
+            "--body-file",
+            "issue.md",
+            "--publish",
+        )
+        self.assertIn("From operator on v0.9.0", preview["data"]["body"])
+        self.assertFalse((repo / ".git/aos").exists())
+
         for route in (
             ["pr", "report"],
             ["events", "session", "analyze-aos-calls"],

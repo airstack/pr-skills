@@ -47,7 +47,12 @@ def report(ctx, title, body_file, kind, publish):
     workspace = ctx.obj
     start = time_ns()
     try:
-        body = body_file.read(65537).decode()
+        raw = body_file.read(65537)
+        if len(raw) > 65536:
+            raise click.BadParameter(
+                "maximum input size is 64 KiB", param_hint="--body-file"
+            )
+        body = raw.decode()
     except UnicodeError as e:
         raise click.BadParameter(
             "expected UTF-8 Markdown", param_hint="--body-file"

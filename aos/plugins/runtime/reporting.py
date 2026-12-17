@@ -125,9 +125,15 @@ def publish(forge, report):
     ):
         raise OSError("unverified issue")
     labels = set()
+    requested = []
+    for label in report["labels"]:
+        try:
+            item = forge.api(f"repos/{forge.repo}/labels/{label}")
+            if isinstance(item, dict) and item.get("name") == label:
+                requested.append(label)
+        except OSError:
+            continue
     try:
-        available = forge.api(f"repos/{forge.repo}/labels?per_page=100")
-        requested = set(report["labels"]) & {item["name"] for item in available}
         if requested:
             rows = forge.api(f"{path}/{number}/labels", {"labels": sorted(requested)})
             labels = {item["name"] for item in rows}
