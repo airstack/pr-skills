@@ -114,7 +114,7 @@ def render(route, value):
         for page, count in zip(pages, counts):
             rows.append(f"  {page['path']}  {count} lines  [{page['digest'][:8]}]")
         rows.extend(
-            [f"Read through the final END PROTOCOL [{digest}] before proceeding.", ""]
+            [f"Read every page through the closing marker before proceeding.", ""]
         )
         if "binding" in startup:
             rows.append(startup["binding"])

@@ -56,7 +56,9 @@ class DomainCommands(unittest.TestCase):
         self.assertIn("protocol", actual)
         actual.remove("protocol")
         actual.update({"protocol.files", "protocol.record", "protocol.current"})
-        self.assertEqual(actual, expected | {"scheduler.sync", "seat.whoami"})
+        self.assertEqual(
+            actual, expected | {"scheduler.sync", "seat.whoami", "seat.retire-batch"}
+        )
 
     def test_mail_and_assignment(self):
         self.execute("seat bind d --execution d1 --role director --identity lead")

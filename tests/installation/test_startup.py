@@ -148,6 +148,7 @@ class Startup(TestCase):
         self.assertTrue(preview.endswith(f"END PROTOCOL [{raw['digest'][:8]}]\n"))
         bound = run(*args)
         self.assertIn("Fleet sync:", bound)
+        self.assertEqual(bound.count("END PROTOCOL"), 1)
         head = bound.split("Fleet sync:")[0]
         self.assertIn("Required reading: 3 pages", head)
         for n, page in enumerate(raw["pages"], 1):
