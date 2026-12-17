@@ -152,7 +152,24 @@ class Recovery(unittest.TestCase):
         self.assertEqual(result.exit_code, 0, result.output)
         self.assertTrue(self.pending()["retry_close"])
         self.assertIsNone(self.op.state.read("effects/seat/d")[1])
+        ready = {"execution": "e", "report": "verified"}
+        retire = {"seat": "d", "execution": "e"}
+        self.assertEqual(
+            self.d.provider_call("thread.ready", ready).code,
+            "seat.board_transition_open",
+        )
+        self.assertEqual(
+            self.op.call("seat.retire", retire).code, "seat.board_transition_open"
+        )
+        step = {"seat": "d", "transfer": "check"}
+        self.ok(self.op, "handoff.begin", **step, execution="e", reason="lost")
+        inventory = self.ok(self.op, "handoff.inventory", seat="d")
+        self.assertIn("board-transition/" + marker, inventory["obligations"])
+        self.assertFalse(inventory["blocked"])
+        self.ok(self.op, "handoff.abort", **step)
         self.assertEqual(rotate(*args).exit_code, 0)
+        self.assertTrue(self.d.provider_call("thread.ready", ready).data["ready"])
+        self.ok(self.op, "seat.retire", **retire)
         self.assertEqual(self.f.writes, [("POST", 1), ("POST", 2), ("PATCH", 1)])
 
     def test_report_absence_needs_complete_stable_scan(self):

@@ -27,6 +27,10 @@ def ready(ctx, p):
         raise Refused("seat.active_children")
     if ctx.get("effects/seat/" + seat):
         raise Refused("seat.effects_open")
+    if ctx.actor.role == "director":
+        from ..board.lifecycle import check_completion
+
+        check_completion(ctx)
     if ctx.get("decisions/open/" + seat):
         raise Refused("seat.decision_open")
     work = ctx.get("assignment/" + seat)

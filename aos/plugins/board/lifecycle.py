@@ -31,6 +31,22 @@ class Transition(Wire):
 LOCK = "board-state/transition"
 
 
+def transition_key(ctx):
+    lock = ctx.get(LOCK)
+    if not lock:
+        return None
+    if "edit" in lock:
+        return "board-edit/" + lock["edit"]
+    return "board-transition/" + lock["marker"]
+
+
+def check_completion(ctx):
+    # A verified missing close can leave a seat-bound reservation without
+    # an in-flight effect. Only this logical director can finish the close.
+    if ctx.get(LOCK):
+        raise Refused("seat.board_transition_open")
+
+
 def current(ctx, p):
     row = ctx.get("board-transition/" + p.marker)
     if row and row.get("absent"):

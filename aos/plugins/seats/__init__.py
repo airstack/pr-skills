@@ -312,6 +312,9 @@ def retire(ctx, p):
         if not item or p.seat in (item["owner"], item["requester"]):
             raise Refused("seat.decision_open")
     if seat["role"] == "director":
+        from ..board.lifecycle import check_completion
+
+        check_completion(ctx)
         # A transport ack does not consume a report or accept a referral.
         # Only this director can resolve those subjects. Handoff keeps its ID.
         if any(

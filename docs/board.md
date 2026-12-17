@@ -149,7 +149,8 @@ transition pending. Neither command writes to GitHub.
 - `absent` retires an unapplied creation, body edit or report. Choose a
   new intent if the work is still needed.
 - `retry_close` means the successor issue or final report exists. The
-  old effect is settled so handoff can complete. The director on the same
+  old effect is settled so handoff can complete. The reservation appears in
+  handoff inventory and prevents thread settlement and seat retirement. The director on the same
   seat must repeat the original rotate or close command with the same
   intent and inputs. Only the outstanding close can be sent, once. An
   additional failed close needs new evidence. A repeated evidence reference

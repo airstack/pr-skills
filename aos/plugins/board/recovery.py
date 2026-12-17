@@ -7,7 +7,7 @@ from aos.core.registry import digest
 from aos.core.types import Number
 
 from .github import verify
-from .lifecycle import LOCK
+from .lifecycle import transition_key
 
 
 class ListPending(Wire):
@@ -47,12 +47,11 @@ class Outstanding(Wire):
 
 
 def interrupted(ctx):
-    lock = ctx.get(LOCK)
-    if not lock:
+    key = transition_key(ctx)
+    if not key:
         return None
-    edit = "edit" in lock
-    marker = lock["edit" if edit else "marker"]
-    key = ("board-edit/" if edit else "board-transition/") + marker
+    edit = key.startswith("board-edit/")
+    marker = key.split("/", 1)[1]
     row = ctx.get(key)
     effect = ctx.get("effect/" + row["effect"]["key"])
     phase = row["phase"] if edit else ("archive" if row["board"] else "create")

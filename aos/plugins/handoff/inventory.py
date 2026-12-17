@@ -58,6 +58,13 @@ def snapshot(ctx, rows):
         scope = key.removeprefix("control/")
         if scope in scopes or scope.rpartition("/")[0] in scopes:
             keys.add(key)
+    if any(row["role"] == "director" for row in rows.values()):
+        from ..board.lifecycle import transition_key
+
+        # The same seat may inherit a close retry once the effect is settled.
+        transition = transition_key(ctx)
+        if transition:
+            keys.add(transition)
     for key, row in ctx.scan("board/").items():
         if "lane/" + str(row.get("lane")) in scopes and not row.get("read"):
             keys.add(key)
