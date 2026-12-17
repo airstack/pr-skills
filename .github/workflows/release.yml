@@ -29,10 +29,12 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           .github/scripts/release-notes.sh "$TAG" "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/notes.md"
+          flags=()
+          if [[ "$TAG" == *-rc.* ]]; then flags+=(--prerelease --latest=false); fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+            gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
           else
-            gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+            gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
           fi
 
       - name: Ensure the release label exists for upstream reports

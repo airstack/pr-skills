@@ -88,7 +88,7 @@ class CLI(unittest.TestCase):
         for path, expected in (
             ("pr", ["Inspect:", "Act:", "review", "publish", "landing", "report"]),
             ("pr landing", ["Queue:", "Grant and pull request:", "select", "merge"]),
-            ("pr review attest", ["aos --as r r1 pr review attest"]),
+            ("pr review attest", ["aos pr review attest"]),
             ("fleet hold", ["aos fleet hold"]),
             ("watch", ["--scope", "ack", "overdue"]),
         ):

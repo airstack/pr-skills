@@ -64,7 +64,7 @@ class ProviderSwap(TestCase):
                 ]:
                     self.assertEqual(
                         actor.call(
-                            "protocol.complete",
+                            "protocol.record",
                             {"generation": generation, "digest": "b" * 40},
                         ).code,
                         code,

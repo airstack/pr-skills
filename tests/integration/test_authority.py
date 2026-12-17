@@ -123,11 +123,11 @@ class Fleet(unittest.TestCase):
     def test_protocol_retry_does_no_state_write(self):
         params = {"generation": 1, "digest": HEAD}
         self.assertEqual(
-            self.director.call("protocol.complete", params).code, "committed"
+            self.director.call("protocol.record", params).code, "committed"
         )
         changes = self.director.store.db.total_changes
         self.assertEqual(
-            self.director.call("protocol.complete", params).code, "unchanged"
+            self.director.call("protocol.record", params).code, "unchanged"
         )
         self.assertEqual(self.director.call("protocol.current", {}).data, params)
         self.assertEqual(self.director.store.db.total_changes, changes)

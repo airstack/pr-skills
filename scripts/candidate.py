@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -17,10 +18,18 @@ else:
     from package import SOURCE, build
 
 
-def candidate(destination, *, released=False):
+def checked_version(version, tag):
+    if not re.fullmatch("v" + re.escape(version) + r"(?:-rc\.[1-9]\d*)?", tag):
+        raise ValueError("tag does not match runtime version")
+    return tag[1:]
+
+
+def candidate(destination, *, released=False, tag=None):
     version = tomllib.loads((SOURCE / "pyproject.toml").read_text())["project"][
         "version"
     ]
+    if tag:
+        version = checked_version(version, tag)
     with TemporaryDirectory() as path:
         stage = Path(path)
         lock = stage / ".aos-pr-skills/config/pr-skills.lock"
@@ -35,6 +44,8 @@ def candidate(destination, *, released=False):
                 continue
             name = ".agents/" + source.relative_to(SOURCE).as_posix()
             data = source.read_bytes()
+            if source.suffix == ".md":
+                data = data.replace(b"{{AOS_SKILLS_VERSION}}", version.encode("ascii"))
             blob = sha1(f"blob {len(data)}\0".encode() + data, usedforsecurity=False)
             target = stage / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -63,16 +74,16 @@ def tagged(destination, tag):
         version = tomllib.loads((source / "pyproject.toml").read_text())["project"][
             "version"
         ]
-        if tag != "v" + version:
-            raise ValueError("tag does not match runtime version")
+        checked_version(version, tag)
         subprocess.run(
             [
                 sys.executable,
                 "-I",
                 "-c",
-                "import sys;sys.path.insert(0,sys.argv[1]);from scripts.candidate import candidate;from pathlib import Path;print(candidate(Path(sys.argv[2]),released=True))",
+                "import sys;sys.path.insert(0,sys.argv[1]);from scripts.candidate import candidate;from pathlib import Path;print(candidate(Path(sys.argv[2]),released=True,tag=sys.argv[3]))",
                 os.fspath(source),
                 destination,
+                tag,
             ],
             cwd=source,
             check=True,

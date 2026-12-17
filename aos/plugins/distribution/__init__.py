@@ -1,11 +1,11 @@
 """Delegate auxiliary tools to their installed, matched skill bundle."""
 
-import re
 import subprocess
 from hashlib import sha1
 from pathlib import Path
 
 from aos.core.api import Refused
+from aos.distribution.release import valid_tag
 
 
 def resolve(checkout: Path, skill: str, name: str):
@@ -16,7 +16,7 @@ def resolve(checkout: Path, skill: str, name: str):
         raise Refused("distribution.lock_required")
     lines = lock.read_text().splitlines()
     tags = [s[4:] for s in lines if s.startswith("tag ")]
-    if len(tags) != 1 or not re.fullmatch(r"v0\.9\.\d+", tags[0]):
+    if len(tags) != 1 or not valid_tag(tags[0]):
         raise Refused("distribution.matched_skills_required")
     if not path.is_file() or path.resolve() != path or path.stat().st_size > 4194304:
         raise Refused("distribution.tool_unavailable")

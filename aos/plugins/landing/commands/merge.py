@@ -1,10 +1,10 @@
 import click
 
+from aos.core.api import Refused
 from aos.core.cli_fields import NUMBER, observed
 from aos.core.context import deliver
 from aos.core.invocation import active
 from aos.plugins.board.github import GitHub
-from aos.plugins.protocol import validate_merger
 
 from ..publication import merge as publish_merge
 
@@ -40,4 +40,14 @@ def merge(workspace, pr, head, repo, issues, plan, generation, publish):
 
 
 merge.aos_dry_run = True
-merge.aos_validate = validate_merger
+
+
+def validate(workspace, params):
+    """Check the actor before any publication hooks, independent of skill reads."""
+    if workspace.managed:
+        with workspace.authority(readonly=True) as auth, auth.snapshot() as view:
+            if view.actor.role != "merger":
+                raise Refused("role_denied")
+
+
+merge.aos_validate = validate

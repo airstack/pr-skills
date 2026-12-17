@@ -4,7 +4,15 @@ What each tag changes, for the agent that updates a target repo. One section per
 `aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
 what the repo must do. The release page of a tag is its section here (docs/DEVELOPMENT.md, "Release").
 
-## v0.9.0 — 2026-12-17
+## v0.9.0 — unreleased
+
+- Final release pending the isolated T3 fleet exercise.
+
+## v0.9.0-rc.1 — 2026-12-17
+
+- Use this candidate only in a fresh test repository. Keep existing fleets on their current release.
+- Load supplementary instructions with `aos protocol ROLE --skill-version VERSION`.
+  The installer supplies the version. Existing sessions need to reread their updated role skill.
 
 ### Breaking
 

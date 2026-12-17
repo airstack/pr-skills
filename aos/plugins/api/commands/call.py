@@ -19,8 +19,8 @@ from aos.core.context import argument, deliver
 def call(workspace, operation, payload, intent, expect):
     """Run one local operation with a JSON payload or '-' for stdin.
 
-    See aos schema OPERATION for required fields. Use --as before call for a
-    bound seat. The default operator can bootstrap a director.
+    See aos api schema OPERATION for required fields. Use the assigned binding.
+    An unbound operator can bootstrap a director.
 
     \b
     Example

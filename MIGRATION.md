@@ -2,6 +2,8 @@
 
 ## v0.9.0
 
+- manual: after each update the director or user must tell every continuing receiver to read its installed role skill again and run its startup command. Replace old references to `aos-read-protocol.py` and runtime runbooks in consumer instructions. Verify role-specific policy with `aos --operator protocol ROLE`.
+
 - manual: check `AOS_SKILLS_UPSTREAM` before filing reports. Set `AOS_REPORT_PUBLIC_NAME` only if the consumer name may appear in public.
 
 - manual: use the tagged [install guide](skills/pr-protocol/references/install.md) for a fresh checkout. Use the [0.8.5 transition](docs/transition.md) for an upgrade.

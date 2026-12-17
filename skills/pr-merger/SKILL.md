@@ -5,13 +5,14 @@ description: Use only for a supervisor-issued landing grant on an exact reviewed
 
 # Merger
 
-Use `aos` for `.aos-pr-skills/aos` in your assigned checkout. Read [shared procedure](../pr-protocol/SKILL.md).
-Run `aos protocol files pr-merger`. Read the pages and run the printed completion command once per revision.
+From the checkout root, use `.aos-pr-skills/aos` for `aos`. After binding, set your assigned `AOS_SEAT` and `AOS_EXECUTION` for each call.
+Once bound, run `.aos-pr-skills/aos protocol pr-merger --skill-version {{AOS_SKILLS_VERSION}}` and read the returned instructions.
+Read and acknowledge any outstanding messages before acting on a grant.
 Tell your supervisor you are ready. Wait for the generation.
 
 1. Match the granted PR, head, plan and target against your brief. Check `aos pr landing ready` if uncertain.
    Run `aos pr landing run --generation <generation> --wait 25 --publish`.
-2. For pending checks, follow the returned instruction within the grant. If interrupted, confirm the call ended before resuming.
+2. For interruptions or refusals, follow [grant recovery](references/recovery.md). For pending checks, follow the returned instruction within the grant. If interrupted, confirm the call ended before resuming.
    Before the first attempt, use `aos pr landing renew` with the current renewal counter if needed.
    Ask your supervisor to refresh expired thread clearance. Never use an expired grant.
 3. On an unknown outcome, stop. Send the generation and reconciliation instruction to the supervisor. Never issue a second merge.

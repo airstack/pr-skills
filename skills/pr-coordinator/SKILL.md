@@ -1,14 +1,18 @@
 ---
 name: pr-coordinator
-description: Use to coordinate one assigned lane, receive board orders and supervise PR owners.
+description: Use to supervise an authorized standalone queue or coordinate one assigned lane, receive board orders and supervise PR owners.
 ---
 
 # Coordinator
 
-Use `aos` for `.aos-pr-skills/aos` in your assigned checkout. Read [shared procedure](../pr-protocol/SKILL.md).
-Run `aos protocol files pr-coordinator`. Read the pages and run the printed completion command once per revision.
+From the checkout root, use `.aos-pr-skills/aos` for `aos`. After binding, set your assigned `AOS_SEAT` and `AOS_EXECUTION` for each call.
+For a standalone queue, follow [queue startup](references/queue.md) instead of the lane procedure.
 
-1. Check `aos board orders` after binding or a wake. Read each verified directive with `aos board read <order> --ack`.
+## Assigned lane
+
+Once bound, run `.aos-pr-skills/aos protocol pr-coordinator --skill-version {{AOS_SKILLS_VERSION}}` and read the returned instructions.
+
+1. Follow [board coordination](../pr-protocol/references/board.md). Check `aos board orders` after binding or a wake. Read each verified directive with `aos board read <order> --ack`.
 2. Check lane scope and capacity. Run `aos fleet sync --repo <repo>`. [Dispatch owners](../pr-protocol/SKILL.md#dispatch-a-child) within the grant.
    Inspect active work with `aos fleet assignment status <owner>`.
 3. For an approved fold, use `aos fleet assignment expand` before asking the owner to link the issue.
@@ -17,4 +21,5 @@ Run `aos protocol files pr-coordinator`. Read the pages and run the printed comp
    Report blockers and results with `aos board report` and `--publish`.
 5. If authorized to land a build, keep its owner. Use `aos fleet assignment promote <owner> --request <request> --pr <pr>` for the full PR set.
 6. Release finished work with `aos fleet assignment release`. After verified shutdown retire your direct child.
-   Preserve unresolved work for handoff.
+   Preserve unresolved work for handoff. On a stand-down order follow the [lane drain steps](../pr-director/references/lifecycle.md#drain-before-an-upgrade).
+   Send the final lane report before stopping. The director controls fleet pause and board closure.

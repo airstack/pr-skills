@@ -5,7 +5,7 @@ description: Use to check local host registration and available model routes for
 
 # Setup Machine
 
-Use `aos` for `.aos-pr-skills/aos` in your assigned checkout.
+From the checkout root, use `.aos-pr-skills/aos` wherever these instructions say `aos`.
 
 1. In an unbound operator session, inspect `aos --operator machine inspect`. Enroll a new approved host with `aos --operator machine enroll`.
 2. Check the primary checkout's `.aos-pr-skills/config/config.local.json` against local availability. Keep machine inventory private and untracked.

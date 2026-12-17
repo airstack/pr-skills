@@ -50,7 +50,7 @@ class Retention(unittest.TestCase):
         self.assertEqual(
             self.op.call("retention.preview", target).code, "retention.not_retired"
         )
-        self.ok(self.i, "protocol.complete", generation=1, digest=HEAD)
+        self.ok(self.i, "protocol.record", generation=1, digest=HEAD)
         self.ok(self.o, "seat.retire", seat="i", execution="exec-i")
         self.assertEqual(
             self.op.call("retention.preview", {"pr": 7}).code,
@@ -153,7 +153,7 @@ class Retention(unittest.TestCase):
 
         from aos.plugins.retention.maintenance import WINDOW_MS
 
-        self.ok(self.i, "protocol.complete", generation=1, digest=HEAD)
+        self.ok(self.i, "protocol.record", generation=1, digest=HEAD)
         self.ok(self.o, "seat.retire", seat="i", execution="exec-i")
         ended = msgspec.json.decode(self.op.state.read("execution/exec-i")[1])[
             "ended_ms"

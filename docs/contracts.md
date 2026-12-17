@@ -169,7 +169,7 @@ deliberate new intent. A request uses one of three rules.
 - **Receipt** returns the recorded result while the written resources
   still have that revision. Later writes cause `intent_superseded`.
 - **Resource** lets the domain compare current values. Repeating
-  `protocol.complete` at the same generation and digest writes nothing.
+  `protocol.record` at the same generation and digest writes nothing.
 - **Verify** returns `verify_existing_grant` on a matching receipt.
   A retry must never extend a grant's lifetime.
 

@@ -5,7 +5,7 @@ description: Use to answer repository or fleet questions without taking a seat.
 
 # Assistant
 
-Use `aos` for `.aos-pr-skills/aos` in your assigned checkout.
+From the checkout root, use `.aos-pr-skills/aos` wherever these instructions say `aos`.
 
 Answer from repository guidance and current evidence. Ask the director for missing fleet facts.
 Do not assume operator authority, start a seat or change state for a status request.

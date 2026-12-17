@@ -39,7 +39,7 @@ def seed(root, op):
                 effort="high",
             )
             with connect(root, Caller(sid, execution)) as actor:
-                call(actor, "protocol.complete", generation=1, digest="a" * 40)
+                call(actor, "protocol.record", generation=1, digest="a" * 40)
             call(director, "seat.retire", seat=sid, execution=execution)
 
 

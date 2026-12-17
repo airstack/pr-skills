@@ -57,7 +57,9 @@ class Root(CatalogGroup):
         from .core.invocation.mount import prepare
 
         ctx.meta["source_root"] = source_root(args)
-        if args[:2] == ["protocol", "files"] and ctx.params.get("operator"):
+        if args[:2] == ["protocol", "files"]:
+            del args[1]  # Compatibility with the pre-release command.
+        if args[:1] == ["protocol"] and ctx.params.get("operator"):
             ctx.meta["source_root"] = "setup"
         ctx.meta["inspection"] = args[:2] in (
             ["state", "describe"],
@@ -248,6 +250,11 @@ def cli(
     ctx.obj = Workspace(
         root, decode, history, registry, caller, True, repo, node, lookup
     )
+
+    if actor and source not in {"hook", "protocol", "setup"}:
+        from .plugins.protocol.commands import warn_stale
+
+        warn_stale(ctx.obj)
 
 
 cli.commands = Routes()

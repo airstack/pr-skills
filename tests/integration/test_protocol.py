@@ -2,14 +2,13 @@
 
 import hashlib
 import json
-import shlex
 from unittest.mock import patch
 
 from click.testing import CliRunner
 
 from aos.cli import cli
 from aos.plugins.protocol import pages
-from tests.integration.test_review_landing import HEAD, PublicationFixture
+from tests.integration.test_review_landing import PublicationFixture
 
 
 class Protocol(PublicationFixture):
@@ -17,17 +16,25 @@ class Protocol(PublicationFixture):
         super().setUp()
         self.claim()
         self.home = self.operator.store.directory.parent.parent
-        path = ".agents/skills/pr-merger/SKILL.md"
-        skill = self.home / path
-        skill.parent.mkdir(parents=True)
-        text = b"# Merger\nRead the policy."
-        skill.write_bytes(text)
-        sha = hashlib.sha1(
-            f"blob {len(text)}\0".encode() + text, usedforsecurity=False
-        ).hexdigest()
         config = self.home / ".aos-pr-skills/config"
         config.mkdir(parents=True)
-        (config / "pr-skills.lock").write_text(f"tag v0.9.0\nfile {sha} {path}\n")
+        self.lock = config / "pr-skills.lock"
+        lines = ["tag v0.9.0"]
+        for name, body in (
+            ("pr-merger/SKILL.md", "Never echo this skill."),
+            ("pr-protocol/SKILL.md", "Shared procedure"),
+            ("pr-protocol/runtime/t3.md", "T3 details"),
+        ):
+            path = ".agents/skills/" + name
+            skill = self.home / path
+            skill.parent.mkdir(parents=True, exist_ok=True)
+            text = body.encode()
+            skill.write_bytes(text)
+            sha = hashlib.sha1(
+                f"blob {len(text)}\0".encode() + text, usedforsecurity=False
+            ).hexdigest()
+            lines.append(f"file {sha} {path}")
+        self.lock.write_text("\n".join(lines) + "\n")
         (config / "config.json").write_text(
             json.dumps(
                 {
@@ -43,7 +50,7 @@ class Protocol(PublicationFixture):
 
     def test_queue_and_local_policy(self):
         root = self.operator.store.directory
-        self.assertEqual(pages.load(root, "queue"), ())
+        self.assertEqual(pages.load(root, "queue")[0].text, "Shared procedure")
         (self.home / ".aos-pr-skills/config/config.local.json").write_text(
             json.dumps({"roles": {"merger": {"requiredReads": ["policy.md#Local"]}}})
         )
@@ -69,39 +76,50 @@ class Protocol(PublicationFixture):
                 cli, args, catch_exceptions=False
             )
         self.assertEqual(reply.exit_code, code, reply.output)
-        return json.loads(reply.output)
+        self.stderr = reply.stderr
+        return json.loads(reply.stdout)
 
-    def test_recompute_required_reads_for_workflow_and_sdk(self):
-        run = ["pr", "landing", "run", "--generation", "1", "--publish"]
-        refused = self.invoke(*run, code=1)
-        self.assertEqual(refused["code"], "protocol.required")
-        self.assertEqual(refused["next"]["cmd"], "aos protocol files pr-merger")
-        self.assertEqual(self.run_merge(True).code, "protocol.required")
-        self.assertEqual(self.forge.put_count, 0)
-        instructions = self.invoke("protocol", "files", "pr-merger")["data"]
-        self.assertEqual(instructions["pages"][1]["text"], "# Landing\nCheck CI\n")
-        command = shlex.split(instructions["command"])[1:]
+    def test_automatic_record_and_change_warning(self):
+        read = ["protocol", "pr-merger", "--skill-version"]
+        fresh = self.invoke(*read, "0.9.0")["data"]
+        self.assertNotIn("command", fresh)
+        self.assertNotIn("Never echo", str(fresh))
+        self.assertEqual(fresh["pages"][0]["text"], "Shared procedure")
+        self.assertEqual(fresh["pages"][-1]["text"], "# Landing\nCheck CI\n")
         self.assertEqual(
-            self.invoke(*command[:-2], code=1)["code"], "protocol.incomplete_coverage"
+            self.merger.call("protocol.current", {}).data["version"], "0.9.0"
         )
-        self.invoke(*command)
-        self.invoke(*command)
-        self.page.write_text("# Landing\nCheck CI and issue links.")
-        self.assertEqual(self.invoke(*command, code=1)["code"], "protocol.stale_pages")
-        self.assertEqual(self.run_merge(True).code, "protocol.required")
-        self.assertEqual(self.forge.put_count, 0)
-        updated = self.invoke("protocol", "files", "pr-merger")["data"]
-        self.assertEqual(updated["generation"], 2)
-        self.invoke(*shlex.split(updated["command"])[1:])
+        self.lock.write_text(self.lock.read_text().replace("v0.9.0", "v0.9.1"))
+        self.invoke("seat", "whoami")
+        self.assertIn("Re-read .agents/skills/pr-merger/SKILL.md", self.stderr)
+        stale = self.invoke(*read, "0.9.0")["data"]
+        self.assertIn("0.9.1", stale["warning"])
+        self.assertEqual(
+            self.merger.call("protocol.current", {}).data["version"], "0.9.0"
+        )
+        self.invoke(*read, "0.9.1")
+        self.assertEqual(
+            self.merger.call("protocol.current", {}).data["version"], "0.9.1"
+        )
+        self.invoke("seat", "whoami")
+        self.assertNotIn("Re-read", self.stderr)
+
+    def test_inspection_and_dry_run_leave_no_record(self):
+        self.invoke("protocol", "files", "pr-merger")
+        self.invoke("--dry-run", "protocol", "pr-merger", "--skill-version", "0.9.0")
+        self.assertEqual(self.merger.call("protocol.current", {}).data, {})
+
+    def test_landing_does_not_require_a_protocol_receipt(self):
+        run = ["pr", "landing", "run", "--generation", "1", "--publish"]
         self.assertEqual(self.invoke(*run)["code"], "merged_pending_reconciliation")
         self.assertEqual(self.forge.put_count, 1)
 
     def test_no_read_transaction_during_preparation_and_missing_page(self):
         def checked(*args):
             self.assertFalse(self.merger.state.db.in_transaction)
-            return pages.load(*args)
+            return pages.resolve(*args)
 
-        with patch("aos.plugins.protocol.load", side_effect=checked):
+        with patch("aos.plugins.protocol.resolve", side_effect=checked):
             self.assertEqual(
                 self.merger.call("protocol.files", {"role": "owner"}).code,
                 "protocol.role_mismatch",
@@ -110,17 +128,7 @@ class Protocol(PublicationFixture):
             self.assertEqual(fresh.exit_code, 0)
             self.page.unlink()
             self.assertEqual(
-                self.merger.call(
-                    "protocol.complete",
-                    {"generation": 1, "digest": fresh.data["digest"]},
-                ).code,
-                "protocol.missing_page",
-            )
-            self.assertEqual(
-                self.merger.call(
-                    "landing.begin",
-                    {"generation": 1, "pr": 7, "head": HEAD, "plan": self.plan},
-                ).code,
+                self.merger.call("protocol.files", {"role": "merger"}).code,
                 "protocol.missing_page",
             )
 
@@ -143,15 +151,13 @@ class Protocol(PublicationFixture):
         )
         self.assertEqual(result.exit_code, 0, result.output)
         preview = json.loads(result.output)
-        self.assertIsNone(preview["command"])
+        self.assertNotIn("command", preview)
+        self.assertIn("T3 details", str(preview))
         self.assertFalse((new_repo / "aos/state.sqlite").exists())
-        bound = self.invoke("protocol", "files", "pr-merger")["data"]
+        bound = self.invoke("protocol", "pr-merger", "--skill-version", "0.9.0")["data"]
         self.assertNotEqual(preview["digest"], bound["digest"])
-        self.invoke(*shlex.split(bound["command"])[1:])
-        (self.home / ".aos-pr-skills/config/config.json").write_text(
-            json.dumps(
-                {"schema": 1, "roles": {"*": {"requiredReads": ["policy.md#Other"]}}}
-            )
-        )
-        self.assertEqual(self.run_merge(True).code, "protocol.required")
-        self.assertEqual(self.forge.put_count, 0)
+        self.page.write_text("# Landing\nMore checks")
+        changed = self.invoke("protocol", "pr-merger", "--skill-version", "0.9.0")[
+            "data"
+        ]
+        self.assertEqual(changed["generation"], 2)

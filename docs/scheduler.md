@@ -8,30 +8,36 @@ a retry. Each planner checks current scope, authority and restrictions.
 
 ## Required reads
 
-In a checkout with installed skills, a bound merger runs
-`aos protocol files pr-merger`, reads the returned pages, then runs the
-printed `aos protocol complete` command. A preview with `--operator`
-shows the pages before enrollment and gives no completion command.
+Read the assigned role's SKILL.md first. Run its startup command, for
+example `.aos-pr-skills/aos protocol pr-merger --skill-version 0.9.0-rc.1`.
+The response includes the shared procedure, the T3 runbook for a T3 route
+and any configured readings. Directors, standalone queues and work-on-issue seats also
+receive the landing procedure. The response never repeats the role skill.
 
-The primary checkout supplies the locked role skill first. In
-`.aos-pr-skills/config/config.json`, `roles.merger.requiredReads` or the
-fallback `roles.*.requiredReads` can add repository Markdown paths or a
-specific section such as `policy.md#Landing`. The default includes the role skill and shared protocol. Use `@runbook` for `.aos-pr-skills/policy/merger.md`. On a changed
-page or new execution, repeat the read and completion steps. The receipt
-stores the digest for that execution. It cannot prove comprehension.
-Development runtimes without paired skills keep the offline receipt API.
+The installed launcher compares the supplied version with the primary
+checkout's installed tag. A match automatically records the version and
+page digest for the bound execution. This records presentation only.
+A mismatch returns the current pages and a reminder to reload the skill.
+Later bound commands warn on stderr when the recorded version is stale.
+An update still needs the operator or director to tell existing sessions
+to reload. The reminder never grants or withholds permission to write.
+
+Inspect the T3 defaults and repository policy with
+`.aos-pr-skills/aos --operator protocol pr-merger`, even before enrollment.
+Operator inspection, dry runs and calls without a version never update
+the execution's record.
 
 ### Migrating required reads from 0.8
 
-The runtime changes the default reading list. In 0.8, `@builtin` could
-expand to protocol sections, references and a runbook. In this runtime it
-adds nothing beyond the default pages. Directors and work-on-issue
-seats also read the shared landing procedure. Before switching, explicitly
-add any other references and `@runbook` that each role still needs. Check the
-result with `aos --operator protocol files pr-merger`. A matching
-`requiredReads` list in `config.local.json` takes precedence over
-`config.json`. Each file checks the exact role before the wildcard.
-Queue identities have no required role skill.
+In `.aos-pr-skills/config/config.json`, use `roles.merger.requiredReads`
+or the fallback `roles.*.requiredReads` to add repository Markdown paths
+or a section such as `policy.md#Landing`. A matching list in
+`config.local.json` takes precedence. Each file checks the exact role
+before the wildcard. The default pages are always included. The
+`@builtin` placeholder adds nothing. `@runbook` now reads
+`.aos-pr-skills/policy/merger.md` for a merger. Explicitly add any
+repository procedures that used to be referenced by the old skill.
+Check the preview for every role before the switch.
 
 ## Walk through a local assignment
 
