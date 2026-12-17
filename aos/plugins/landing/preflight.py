@@ -196,7 +196,7 @@ def readiness(forge, pr, head, view):
         if (
             branch != view.default
             or row["baseRefName"] != target
-            or row["baseRefOid"] != view.tip
+            or row["baseRefOid"] != view.pr_base
             or (branch != target and tip(forge, branch) != view.policy_tip)
             or tip(forge, target) != view.tip
         ):

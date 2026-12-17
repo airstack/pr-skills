@@ -3,6 +3,10 @@
 ## v0.9.0
 - manual: review release candidate migration steps below before updating.
 
+## v0.9.0-rc.9
+
+- manual: restart any RC8 background waits after updating. Reread the installed skill. No fleet reset is needed (#319).
+
 ## v0.9.0-rc.8
 
 - manual: before updating RC7, pause the fleet and stop old receivers and the watcher. Preserve state. Preview and apply `aos --operator fleet upgrade` after installing. Reread current role skills before resuming (#319).
