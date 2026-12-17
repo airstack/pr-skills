@@ -37,14 +37,14 @@ from pathlib import Path
 
 from _lib import config_heavy_runs, locate
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pr-protocol" / "scripts"))
+
 import aos_env  # noqa: E402
 
 
 def _verify_cmd() -> str:
     """The repo's pre-merge verify (`AOS_VERIFY_CMD`): the file AOS_PR_SKILLS_ENV names, else this checkout's
     .aos-pr-skills/config/pr-skills.env. Empty when neither sets it."""
-    return aos_env.config(Path(__file__).resolve().parent).get("AOS_VERIFY_CMD", "").strip()
+    return aos_env.config(Path.cwd()).get("AOS_VERIFY_CMD", "").strip()
 
 
 VERIFY_CMD = _verify_cmd()

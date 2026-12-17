@@ -1,0 +1,7 @@
+{
+  "name": "example/version-intents",
+  "version": "1.0.0",
+  "api": 1,
+  "commands": {"release": "commands/"},
+  "hooks": [{"command": "pr.landing.run", "after": "hooks/landing.py"}]
+}

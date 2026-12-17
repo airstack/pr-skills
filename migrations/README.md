@@ -1,3 +1,12 @@
+# Upgrade to v0.9
+
+For v0.8.5 use the [distribution transition](../docs/transition.md) and
+[stopped-fleet guide](../docs/migration.md). For an earlier release,
+first follow the [v0.8.5 upgrade index](https://github.com/airstack/pr-skills/blob/v0.8.5/migrations/README.md).
+For a later v0.9 patch use the [paired updater](../skills/pr-protocol/references/install.md).
+
+## Historical instructions through v0.8.5
+
 # Upgrade index (#168)
 
 Use a temporary checkout of each target tag. Review its instructions and customize a private copy if needed.

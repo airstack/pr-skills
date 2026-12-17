@@ -1,8 +1,13 @@
 # Migration
 
-What a target repo must do for each tag, for the agent that updates it. One section per tag, newest first. Each
-line is `auto:` (a migration or the update tool does it) or `manual:` (the repo does it). `aos-skills-update.py
-plan` and `run` print the sections after the repo's tag, up to the new one. `CHANGELOG.md` says what changed.
+## v0.9.0
+
+- manual: use the tagged [install guide](skills/pr-protocol/references/install.md) for a fresh checkout. Use the [0.8.5 transition](docs/transition.md) for an upgrade.
+- manual: drain and stop the old fleet, account for every receiver, inventory the complete private backup and resolve unsupported state before switching. Never overwrite a live store.
+- manual: review the new protocol pages, model inventory, approval requirements, hook paths, T3 landing placement, gate manifest and repository overrides. Replace old script calls and schedules.
+- manual: remove old capture configuration when retiring the old runtime. Configure history and the unified watcher independently. Both default off.
+- auto: install the runtime, launcher and roles together. A fresh init seeds only missing shared defaults.
+- manual: after explicit promotion, verify assignments and controls while paused. Recheck every carried PR and collect fresh reviews. Only then authorize resume.
 
 ## v0.8.5
 - auto: update the installed skills. Existing reservations need no conversion.

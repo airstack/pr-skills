@@ -1,0 +1,103 @@
+"""Check paired upgrades from the released 0.8.5 tree, including both crash directions."""
+
+import os
+import subprocess
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from aos.distribution.packaging import HOME, prepare
+from aos.distribution.release import LOCK, release
+from scripts import transition as move
+from scripts.candidate import candidate
+from scripts.package import SOURCE
+from scripts.rehearse import legacy_fixture
+
+
+class Transition(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                AOS_RUNTIME_CACHE=str(root / "cache"),
+                AOS_AGENT="",
+                AOS_SEAT="",
+                AOS_EXECUTION="",
+                AOS_DIR="",
+                AOS_PR_SKILLS_ENV="",
+                GIT_CONFIG_GLOBAL=os.devnull,
+            )
+        )
+        self.repo = root / "consumer"
+        self.package = root / "package"
+        legacy_fixture(self.repo, SOURCE)
+        subprocess.run(["git", "init", "-q", self.repo], check=True)
+        candidate(self.package)
+
+    def switch(self, **kwargs):
+        return move.transition(self.repo, self.package, **kwargs)
+
+    def test_changed_or_unmanaged_paths_and_stores_stop_before_writes(self):
+        lock = self.repo / LOCK
+        saved = lock.read_bytes()
+        launcher = self.repo / HOME / "aos"
+        expected = launcher.read_bytes()
+        launcher.write_text("local override")
+        with self.assertRaisesRegex(ValueError, "changed legacy file"):
+            self.switch()
+        launcher.write_bytes(expected)
+        lock.write_bytes(saved + b"patch .agents/skills/pr-owner/SKILL.md local\n")
+        with self.assertRaisesRegex(ValueError, "patches"):
+            self.switch()
+        lock.write_bytes(saved)
+        collision = self.repo / HOME / "runtime.lock"
+        collision.write_text("local")
+        with self.assertRaisesRegex(ValueError, "unmanaged"):
+            self.switch()
+        self.assertEqual(collision.read_text(), "local")
+        collision.unlink()
+        state = self.repo / HOME / "state/fleet.json"
+        state.parent.mkdir()
+        state.write_text("{}")
+        with self.assertRaisesRegex(ValueError, "stage the migration fence"):
+            self.switch()
+        self.assertEqual(lock.read_bytes(), saved)
+        self.assertFalse((self.repo / ".git/aos-install").exists())
+
+    def test_interrupted_install_and_rollback_keep_custom_files_and_direction(self):
+        prepare(self.package)
+        previous = move.legacy(self.repo)
+        custom = self.repo / ".agents/skills/pr-owner/custom.md"
+        custom.write_text("retain")
+        env = self.repo / HOME / "config/pr-skills.env"
+        env.write_text("# custom")
+        publish = move._publish
+
+        def interrupt(root, tmp, changes):
+            publish(root, tmp, changes[:8])
+            raise OSError("simulated interruption")
+
+        for rollback in [False, True]:
+            start = self.switch(rollback=rollback)
+            with (
+                patch.object(move, "_publish", interrupt),
+                self.assertRaisesRegex(OSError, "simulated"),
+            ):
+                self.switch(rollback=rollback, apply=start["digest"])
+            if rollback:
+                with self.assertRaisesRegex(ValueError, "interrupted --rollback"):
+                    self.switch()
+            plan = self.switch(rollback=rollback)
+            self.assertTrue(plan["interrupted"])
+            self.assertNotEqual(plan["digest"], start["digest"])
+            self.switch(rollback=rollback, apply=plan["digest"])
+            self.assertEqual(custom.read_text(), "retain")
+            self.assertEqual(env.read_text(), "# custom")
+            self.assertFalse((self.repo / ".git/aos-install/pending").exists())
+            if rollback:
+                self.assertEqual(move.legacy(self.repo).files, previous.files)
+            else:
+                self.assertEqual(release(self.repo).id, release(self.package).id)
+        self.assertFalse(self.switch()["interrupted"])

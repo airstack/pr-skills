@@ -1,0 +1,113 @@
+# Configure the first checkout
+
+Run the following commands in the consumer's primary checkout after applying
+`setup init`. For a running 0.8.5 fleet, follow [migration](migration.md)
+before starting a new authority.
+
+## Shared files
+
+Initialization creates missing starter files under `.aos-pr-skills/`.
+It preserves existing files, including an existing ignore file. Review and
+commit the shared files with the installed runtime and skills. The repository
+owns its configuration. Later runtime updates leave these files alone.
+
+| Path | Initial behavior |
+| --- | --- |
+| `config/pr-skills.env` | Use the repository's default branch, require green CI and keep unified watch off. |
+| `config/config.json` | Use available top-tier models. Prefer a different vendor for the reviewer when an implementer choice exists for the same PR. |
+| `config/pr-skills.json` | Use the bundled runtime. The ordered list of [repository plugins](extensions.md) starts empty. |
+| `policy/pr-review.md` | Apply the built-in review minimums. |
+| `policy/docs-only-prs.md` | Keep normal review requirements for documentation changes. |
+| `config/.gitignore` | Exclude local inventory and machine settings. |
+
+If the consumer ignores the whole `.aos-pr-skills/` directory, correct that
+rule before committing. Keep only the machine files below private. Verify
+both ignore rules **before** adding any machine data. Each command should
+print the corresponding ignored path.
+
+```sh
+git check-ignore .aos-pr-skills/config/config.local.json
+git check-ignore .aos-pr-skills/config/pr-skills.local.env
+```
+
+## Give the machine its own inventory
+
+Create `.aos-pr-skills/config/config.local.json` in the primary checkout.
+Linked worktrees share it. Use the actual local instance ID, driver and
+approved model IDs. The example below uses illustrative IDs. Replace
+`team` and every occurrence of `chosen`. Include only options supported
+by that instance. Credentials stay with the provider.
+
+```json
+{
+  "schema": 1,
+  "catalog": {"chosen": {"vendor": "openai", "tier": "top"}},
+  "instances": {"team": {"driver": "codex", "models": ["chosen"]}},
+  "options": {"team/chosen": {"reasoningEffort": "{effort}"}}
+}
+```
+
+To use a native harness instead of a T3 instance, supply a model list in
+the same file. Replace the example model and effort values with those
+the harness accepts.
+
+```json
+{
+  "schema": 1,
+  "catalog": {"chosen": {"vendor": "openai", "tier": "top"}},
+  "harnessModels": {"codex": [{"model": "chosen", "efforts": ["medium"]}]}
+}
+```
+
+The installer never invents a machine inventory. Before configuration,
+`runtime.invalid_machine` means to check this local file. Run the check
+for your environment. Host and fleet checks also report missing enrollment
+until you complete [enrollment](managed.md). An empty plugin list needs
+no activation.
+
+```sh
+# T3
+.aos-pr-skills/aos --operator setup check
+# Native Codex
+.aos-pr-skills/aos --operator setup check --harness codex
+```
+
+Model checks read local files only. Confirm the actual route before
+dispatch. See [model choices](runtime.md) for panels, approval scopes
+and temporary overrides.
+
+## Set repository policy
+
+Write one literal `AOS_KEY="value"` per line in `config/pr-skills.env`.
+The CLI reads these assignments as data. GitHub review and landing use
+committed policy from trusted branches.
+
+- To land on a development branch, set `AOS_BASE_BRANCH="develop"` on
+  the repository's default branch. Keep the config and policy files on
+  the target branch too. Its tip supplies the review and landing inputs.
+- If a person starts CI, use `AOS_MERGE_CI_START="manual"`. Keep
+  `AOS_MERGE_ASIS_CI="yes"` to require a successful run. When setting
+  `AOS_GATE_RUNNER`, also commit the [gate manifest](review.md).
+- To use existing policy, set `AOS_DOC_PR_REVIEW` or `AOS_DOC_DOCS_ONLY_PRS`
+  to a repository-relative Markdown path. Append `#Heading` to select a
+  unique section by title. Leave the docs-only template unchanged unless
+  you intend to make the reports exemption available. A nonempty custom
+  policy enables the root to grant that exemption on eligible PRs.
+- Use `AOS_REVIEW_FINDINGS_ONLY="security"` to prohibit edited reader
+  attestations in that class. See [review recovery](review-cutover.md)
+  before changing policy with signed work in the queue.
+
+## Local switches
+
+In ignored `.aos-pr-skills/config/pr-skills.local.env`, set
+`AOS_MACHINE_ALIAS` before enrollment if using [telemetry](telemetry.md).
+Set `AOS_HISTORY="yes"` for [local diagnostics](history.md). To try
+[unified watch](supervision.md), add the following two lines.
+
+```sh
+AOS_UNIFIED_WATCH="yes"
+AOS_WATCH_TIMEOUT="1800"
+```
+
+Restart the watcher after changing its settings. A timeout returns control
+for a manual check. Local switches cannot grant authority to merge a PR.

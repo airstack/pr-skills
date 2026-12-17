@@ -35,10 +35,9 @@ def heavy_runs(value: str | None) -> list[str]:
 
 def config_heavy_runs() -> list[str]:
     """`heavy_runs` of `AOS_HEAVY_RECIPES` in the fleet config (`aos_env.config`)."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pr-protocol" / "scripts"))
     import aos_env
 
-    return heavy_runs(aos_env.config(Path(__file__).resolve().parent).get("AOS_HEAVY_RECIPES"))
+    return heavy_runs(aos_env.config(Path.cwd()).get("AOS_HEAVY_RECIPES"))
 
 
 def heavy_match(segment: str, runs: list[str]) -> tuple[str, str] | None:
