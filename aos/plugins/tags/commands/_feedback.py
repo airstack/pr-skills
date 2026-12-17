@@ -43,7 +43,7 @@ def feedback(action, summary, example, *options):
         submit = option(submit)
     return click.command(
         action,
-        help=f"{summary}\n\n\\b\nExample\n  aos --repo-root . --as {example} --repo org/repo --head HEAD --intent note7 --body-file - --publish",
+        help=f"{summary}\n\n\\b\nExample\n  aos --as {example} --repo org/repo --head HEAD --intent note7 --body-file - --publish",
     )(submit)
 
 

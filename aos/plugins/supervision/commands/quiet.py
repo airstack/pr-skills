@@ -8,7 +8,7 @@ def quiet():
     """Configure fleet-wide inactivity alerts.
 
     Example
-      aos --repo-root . --operator quiet on --minutes 30
+      aos --operator quiet on --minutes 30
     """
 
 

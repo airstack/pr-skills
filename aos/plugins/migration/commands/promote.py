@@ -22,7 +22,7 @@ def promote(workspace, checkout, boundary, repo, node, recheck_queued):
     Sealing ends rollback. An interrupted publication requires the same plan.
 
     Example
-      aos --repo-root . --operator migration promote BACKUP --expect DIGEST --receivers-stopped --confirm-cutover --repo OWNER/REPO --node NODE < replacements.json
+      aos --operator migration promote BACKUP --expect DIGEST --receivers-stopped --confirm-cutover --repo OWNER/REPO --node NODE < replacements.json
     """
     from ..operator import activate
 

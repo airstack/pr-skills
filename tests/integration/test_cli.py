@@ -60,6 +60,8 @@ class CLI(unittest.TestCase):
                     self.assertEqual(result.exit_code, 0, result.output)
                     self.assertIn("Example", result.output)
                     self.assertNotIn("aos pr pr ", result.output)
+                    self.assertNotIn("aos --repo-root . ", result.output)
+                    self.assertNotIn("aos --as ", result.output)
 
     def test_profile_pairs_calls_and_keeps_lock_samples_separate(self):
         result = CliRunner().invoke(

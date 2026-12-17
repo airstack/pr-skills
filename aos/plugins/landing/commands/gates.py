@@ -19,7 +19,7 @@ def gates(workspace, pr, repo, head, issues, plan, approve):
     """Preview checks on a queued PR. Only an enrolled operator can approve them.
 
     Example
-      aos --repo-root . --operator landing gates 7 --repo org/repo --head HEAD --plan ID --issue 42
+      aos --operator landing gates 7 --repo org/repo --head HEAD --plan ID --issue 42
     """
     if not workspace.managed or workspace.receiver:
         raise click.UsageError("use --operator in an enrolled checkout")
