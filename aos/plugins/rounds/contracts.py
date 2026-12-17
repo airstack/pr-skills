@@ -56,9 +56,9 @@ class Classify(Wire):
     pr: Number
     owner: Name
     evidence: Evidence
-    level: Level
-    reads: Count
-    cold: Count
+    level: Level | None = None
+    reads: Count | None = None
+    cold: Count | None = None
     previous: Name | None = None
     carry_plan: Name | None = None
     reviewed_policy: Hash | None = None
@@ -97,6 +97,7 @@ class Plan(Wire):
     package: Hash | None = None
     cold_package: Hash | None = None
     package_base: Head | None = None
+    verified_base: Head | None = None
     cold_base: Head | None = None
     previous: Name | None = None
 

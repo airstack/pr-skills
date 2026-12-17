@@ -7,6 +7,7 @@ from aos.core.invocation import active
 from aos.plugins.board.github import GitHub
 
 from ..publication import merge as publish_merge
+from ._ci import diagnostic
 
 
 @click.command()
@@ -19,6 +20,7 @@ from ..publication import merge as publish_merge
     help="Submit exactly one SHA-pinned merge after the checks.",
 )
 @click.pass_obj
+@diagnostic
 def merge(workspace, pr, head, repo, issues, plan, generation, publish):
     """Check the granted landing. Publication requires an enrolled merger and explicit opt-in.
 

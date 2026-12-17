@@ -19,6 +19,7 @@ After compaction check your binding, scope, inbox and outstanding attempts befor
 2. Use the [manual write procedure](#write-and-finish) for launch. Launch a distinct receiver in the harness. Tell it to wait for binding. Verify the actual route.
    Run `aos seat bind <child> --parent <your-seat> --role <role> --identity <identity> --execution <execution> --route <route> --routing-verified`.
    Use fresh IDs. For public seats use letters, digits, hyphens and underscores. Keep contributor identities stable. For T3 use `t3:<child-thread-id>`.
+   Include verified `--model`, `--effort` and `--harness` when available. These can appear in public PR comments.
    Include the assigned lane, issue or PR as applicable. Never reuse your own session for an independent reader.
 3. For one open issue, run `aos issue claim <issue> --repo <repo> --owner <child> --request <id> --terminal <permission>`.
    This reserves and dispatches the owner. Include `--pr` for an existing linked PR.
@@ -29,10 +30,12 @@ After compaction check your binding, scope, inbox and outstanding attempts befor
 
 ## Wait and recover
 
-Run `aos watch` in the background when waiting. Check the current source of each notification.
-Read mail with `aos inbox list` and `aos inbox read <id>`. Record receipt with `aos inbox ack <id>`.
-After checking the source, run `aos watch ack <delivery>`. This leaves message and order receipts separate.
-On timeout, manual mode or service failure, inspect the sources directly. Tell your supervisor about missed work.
+Send `aos inbox send` for decisions, blockers or handoffs. Keep routine progress in status.
+Use `--priority urgent` for immediate intervention and `--priority low` for background updates.
+When idle, run one `aos watch` in the background and end the turn. Never sleep or poll for progress.
+Process the batch together. Follow printed commands to read mail and record receipt with `aos inbox ack`.
+For other wakes check the source and run `aos watch ack <delivery>`. A mail receipt clears its own wake.
+On timeout or degraded service, follow the recovery command. Check the source before repeating any action.
 For unreliable delivery follow [missed wake recovery](recovery.md#recover-a-missed-wake).
 Never spin on a manual response.
 

@@ -8,6 +8,7 @@ Use `.aos-pr-skills/aos` for `aos`. Follow [the owner procedure](../SKILL.md#rev
    Use the returned regular and cold reader counts even if the brief requested fewer.
 2. Use the package producer's `file` path. The `package` value is a digest.
    Check the base, head and diff against Git. Never trim a package to fit a limit.
+   Resume the original regular readers for a verified fix against their prior head. Otherwise use a full package.
    For an authorized fix review, `aos pr review package` accepts `--since` with the previous reviewed ancestor.
    Use the complete package for every cold reader.
 3. Use `aos fleet models pick review-reader` for ordinary reads and `aos fleet models pick security-reader` for security reads.
@@ -34,7 +35,9 @@ Use `.aos-pr-skills/aos` for `aos`. Follow [the owner procedure](../SKILL.md#rev
 
 ## Publish feedback
 
-When authorized, use `aos pr publish finding` for numbered blockers and `aos pr publish verdict` for the aggregate.
+For a blocked round publish numbered findings with `aos pr publish finding`.
+Run `aos pr review status --publish` with the PR, head, plan and `--finding` for each published ID.
+Recover a missing start with `aos pr review status --publish --round-start` on the same plan.
 For a blocked verdict include the verified finding comment ID. Send your published comment IDs to the assigned [implementer](../../pr-implementer/SKILL.md)
 for verification and `aos pr publish finding-ack`. Never acknowledge your own findings.
 Check the returned receipt and any separate hold clearance before signoff.

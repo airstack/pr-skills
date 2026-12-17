@@ -44,7 +44,7 @@ def request(root, op, *, io_limit=IO_LIMIT, **fields):
         )
         conn.settimeout(io_limit + fields.get("timeout", 0))
         with conn.makefile("rb") as stream:
-            line = stream.readline(8192)
+            line = stream.readline(65536)
     if not line:
         raise ConnectionResetError("watcher exited")
     reply = json.loads(line)
@@ -62,7 +62,7 @@ def status(root, io_limit=IO_LIMIT):
         return {"state": "off"}
 
 
-def launch(root, lock):
+def launch(root, lock, *, temporary=False):
     # The worker inherits the reservation immediately, even if we are killed
     # before it starts listening. Only the worker keeps the lock after return.
     import os
@@ -84,6 +84,8 @@ def launch(root, lock):
         env["GH_PROMPT_DISABLED"] = "1"
     if "AOS_HOST_FILE" in os.environ:
         env["AOS_HOST_FILE"] = os.environ["AOS_HOST_FILE"]
+    if temporary:
+        env["AOS_TEMPORARY_WATCH"] = "1"
     fd = lock.fileno()
     child = subprocess.Popen(
         [sys.executable, "-I", "-m", "aos.worker", str(root), str(fd)],
@@ -99,7 +101,7 @@ def launch(root, lock):
     return child
 
 
-def ensure(root, budget=START_LIMIT):
+def ensure(root, budget=START_LIMIT, *, temporary=False):
     root = root.absolute()
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     until = monotonic() + budget
@@ -115,7 +117,7 @@ def ensure(root, budget=START_LIMIT):
                 except BlockingIOError:
                     pass
                 else:
-                    child = launch(root, lock)
+                    child = launch(root, lock, temporary=temporary)
             elif child.poll() is not None:
                 raise OSError(
                     "watcher failed to start. Check the workspace and installed environment"
@@ -124,7 +126,7 @@ def ensure(root, budget=START_LIMIT):
     raise TimeoutError("watcher startup timed out")
 
 
-def wait(root, scope, timeout, caller=None):
+def wait(root, scope, timeout, caller=None, **options):
     if not math.isfinite(timeout) or not 0 <= timeout <= 86400:
         raise ValueError("timeout must be finite and between 0 and 86400 seconds")
     # A warm wait needs one request. All attempts share a single deadline
@@ -139,21 +141,26 @@ def wait(root, scope, timeout, caller=None):
                 scope=scope,
                 caller=caller,
                 timeout=max(0, deadline - monotonic()),
+                **options,
             )
             reply.setdefault("mode", "watch")
             if reply["delivery"] is None:
                 reply.setdefault(
                     "next",
-                    "Check the source manually and run aos service watcher status. Use aos watch-mode manual to opt out for this execution.",
+                    "Run aos inbox list and aos service watcher status. Use aos watch mode manual to opt out for this execution.",
                 )
             return reply
         except (FileNotFoundError, ConnectionError):
             if attempt == 2:
                 raise
-            ensure(root, min(START_LIMIT, hard_limit - monotonic()))
+            ensure(
+                root,
+                min(START_LIMIT, hard_limit - monotonic()),
+                temporary=options.get("unified", False),
+            )
 
 
-def background_wait(root, scope, timeout, caller=None, *, text=False):
+def background_wait(root, scope, timeout, caller=None, *, text=False, options=None):
     """Replace the CLI with this stdlib-only client so idle waits release plugin memory."""
     import os
 
@@ -169,6 +176,7 @@ def background_wait(root, scope, timeout, caller=None, *, text=False):
             str(timeout),
             json.dumps(caller),
             "text" if text else "json",
+            json.dumps(options or {}),
         ],
     )
 
@@ -181,13 +189,15 @@ if __name__ == "__main__":
             sys.argv[2],
             float(sys.argv[3]),
             json.loads(sys.argv[4]) if len(sys.argv) > 4 else None,
+            **(json.loads(sys.argv[6]) if len(sys.argv) > 6 else {}),
         )
     except (ValueError, OSError) as exc:
         print(
-            f"Watcher unavailable: {exc}. Check the source manually.", file=sys.stderr
+            f"Watcher unavailable: {exc}. Run aos inbox list and aos service watcher status.",
+            file=sys.stderr,
         )
         raise SystemExit(2) from exc
-    if sys.argv[5:] == ["text"]:
+    if sys.argv[5:6] == ["text"]:
         import runpy
 
         render = runpy.run_path(str(Path(__file__).resolve().parents[1] / "output.py"))[

@@ -753,7 +753,7 @@ esac
         )
         require(
             current["inbox-to/" + owner + "/recheck-7"]
-            == {"execution": "new-owner", "state": "pending"},
+            == {"execution": "new-owner", "state": "pending", "priority": "normal"},
             "missing recheck for new owner",
         )
         # Propagate tracked deletions and the complete pair as a real upgrade PR would.

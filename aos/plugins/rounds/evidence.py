@@ -69,7 +69,9 @@ def minimum(p):
     revision, depth, details = normalized(p.pr, evidence)
     docs = details.docs
     level = "docs" if docs else "standard"
-    declared = [c for c in LEVELS if re.search(rf"\b{c}\b", depth)]
+    # Reader specializations describe staffing, not the risk of the change.
+    risk = re.sub(r"\bsecurity[- ]reader(s)?\b|\bsecurity profile\b", "", depth)
+    declared = [c for c in LEVELS if re.search(rf"\b{c}\b", risk)]
     if p.level == "reports":
         if not docs or not evidence.reports_exempt or "reports" not in declared:
             raise Refused("review.reports_exemption_required")

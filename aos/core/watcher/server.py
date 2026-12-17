@@ -8,7 +8,7 @@ import signal
 import sqlite3
 from contextlib import closing
 from pathlib import Path
-from time import monotonic
+from time import monotonic, time_ns
 from uuid import uuid4
 
 import msgspec
@@ -36,7 +36,10 @@ def answer(delivery, counts):
 
 
 class Watcher:
-    def __init__(self, store):
+    def __init__(self, store, page=None):
+        self.page = page
+        self.next_due = float("inf")
+        self.degraded = {}
         self.store = store
         self.generation = uuid4().hex
         self.clients = set()
@@ -45,6 +48,56 @@ class Watcher:
         self.last = monotonic()
         self.version = None
         self.sources = None
+
+    def batch(self, req, flush=False):
+        page = {}
+
+        def ready(due, paused):
+            delay = (due - time_ns() // 1_000_000) / 1000
+            if not flush and delay > 0:
+                self.next_due = min(self.next_due, monotonic() + delay)
+                return False
+            if (
+                not paused
+                and self.page
+                and req.scope in ("@self", "seat/" + req.caller.seat)
+            ):
+                mail = self.page(self.store.db, req.caller)
+                if mail.get("items"):
+                    page["inbox"] = mail
+            return True
+
+        delivery = self.store.wait(
+            req.scope, req.caller, windows=(req.normal, req.low), preview=ready
+        )
+        if not delivery:
+            return None
+        return {
+            **page,
+            **answer(delivery, self.store.counts()),
+            "ack_command": f"aos watch ack {delivery.id}",
+        }
+
+    def degraded_source(self, req, future):
+        if not req.fallback_after or not self.sources:
+            return None
+        now = monotonic()
+        bad = {
+            k
+            for k, v in self.sources.status().items()
+            if v["state"] in {"stalled", "degraded"}
+        }
+        ages = self.degraded.setdefault(future, {})
+        for name in set(ages) - bad:
+            del ages[name]
+        for name in sorted(bad):
+            if now - ages.setdefault(name, now) >= req.fallback_after:
+                return {
+                    "delivery": None,
+                    "mode": "degraded",
+                    "source": name,
+                    "next": "Run aos service watcher status and aos inbox list. Check the affected source directly. Use aos watch mode manual to opt out.",
+                }
 
     def resolve(self, result):
         for future in self.waits:
@@ -57,13 +110,18 @@ class Watcher:
         return self.store.wait(target)
 
     def manual(self, target):
+        if isinstance(target, WatchRequest):
+            return self.store.manual(None if target.unified else target.caller)
         return self.store.manual(target[1] if isinstance(target, tuple) else None)
 
     def refresh(self):
         """Share lookups for one version change. Never reuse a result on a new arm."""
         version = self.store.db.execute("PRAGMA data_version").fetchone()[0]
-        if version == self.version:
+        changed = version != self.version or monotonic() >= self.next_due
+        if not changed and not self.degraded:
             return
+        if changed:
+            self.next_due = float("inf")
         if self.store.manual():
             self.resolve(
                 {
@@ -88,6 +146,17 @@ class Watcher:
                     }
                 )
                 continue
+            if isinstance(scope, WatchRequest):
+                try:
+                    reply = self.batch(scope) if changed else None
+                    reply = reply or self.degraded_source(scope, future)
+                except (ValueError, Refused) as exc:
+                    reply = {"error": str(exc)}
+                if reply:
+                    future.set_result(reply)
+                continue
+            if not changed:
+                continue
             if scope not in ready:
                 try:
                     delivery = self.lookup(scope)
@@ -109,7 +178,7 @@ class Watcher:
         while not self.stop.is_set():
             await asyncio.sleep(TICK)
             if (
-                not self.store.production
+                (not self.store.production or os.getenv("AOS_TEMPORARY_WATCH"))
                 and not self.clients
                 and monotonic() - self.last >= IDLE
             ):
@@ -138,9 +207,15 @@ class Watcher:
         disconnected = None
         try:
             try:
-                delivery = self.lookup(scope)
-                if delivery or timeout == 0:
-                    return answer(delivery, self.store.counts())
+                if isinstance(scope, WatchRequest):
+                    reply = self.batch(scope, timeout == 0)
+                    if reply or not timeout:
+                        return reply or answer(None, self.store.counts())
+                    self.degraded_source(scope, result)
+                else:
+                    delivery = self.lookup(scope)
+                    if delivery or timeout == 0:
+                        return answer(delivery, self.store.counts())
             except sqlite3.Error as exc:
                 if not busy(exc) or timeout == 0:
                     return READ_ERROR
@@ -156,6 +231,8 @@ class Watcher:
             if result.done():
                 return result.result()
             # The timeout can land between a commit and the next watcher tick.
+            if isinstance(scope, WatchRequest):
+                return self.batch(scope, True) or answer(None, self.store.counts())
             return answer(self.lookup(scope), self.store.counts())
         except Refused as exc:
             return {"error": str(exc)}
@@ -164,6 +241,7 @@ class Watcher:
         finally:
             if disconnected is not None:
                 disconnected.cancel()
+            self.degraded.pop(result, None)
             del self.waits[result]
 
     async def handle(self, reader, writer):
@@ -195,7 +273,9 @@ class Watcher:
                 else:
                     response = await self.pending(
                         reader,
-                        (req.scope, req.caller) if req.caller else req.scope,
+                        req
+                        if req.caller and self.store.production
+                        else ((req.scope, req.caller) if req.caller else req.scope),
                         req.timeout,
                     )
             else:
@@ -238,7 +318,7 @@ class Watcher:
         path.unlink(missing_ok=True)
 
 
-def run(root, decode, owner_fd=None, source_factory=None):
+def run(root, decode, owner_fd=None, source_factory=None, page=None):
     # A spawned watcher inherits the launcher's exclusive lock across exec.
     # A foreground worker takes the same lock itself.
     lock_path = root / "owner.lock"
@@ -252,7 +332,7 @@ def run(root, decode, owner_fd=None, source_factory=None):
             store.db.execute("PRAGMA query_only=ON")
             # Never sleep on the event loop waiting for a writer.
             store.db.execute("PRAGMA busy_timeout=0")
-            watcher = Watcher(store)
+            watcher = Watcher(store, page)
             if store.production:
                 if source_factory is None:
                     raise ValueError("managed watcher needs a source registry")

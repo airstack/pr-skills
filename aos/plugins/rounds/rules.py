@@ -147,8 +147,18 @@ def _carry(ctx, p, old, body, prior, ident):
 def classify(ctx, p):
     require_provider(ctx)
     root, assignment = _scope(ctx, p.owner, p.pr, mutate=True)
-    if root != ctx.actor.seat:
+    ordinary = ctx.actor.seat == p.owner
+    if ordinary:
+        if any(
+            value is not None
+            for value in (p.level, p.reads, p.cold, p.carry_plan, p.reviewed_policy)
+        ):
+            raise Refused("review.root_ruling_required")
+        p = replace(p, level="docs", reads=0, cold=0)
+    elif root != ctx.actor.seat:
         raise Refused("review.wrong_root")
+    elif None in (p.level, p.reads, p.cold):
+        raise Refused("review.explicit_ruling_required")
     _head(ctx, p.pr, p.evidence.head)
     if assignment and sorted(assignment["issues"]) != sorted(p.evidence.issues):
         raise Refused("review.issues_changed")
@@ -188,8 +198,13 @@ def classify(ctx, p):
         return {"pr": p.pr, "classification": old["id"], **values}
     if old.get("id") != p.previous:
         raise Refused("review.stale_classification")
+    if ordinary and (
+        values["level"] not in ("docs", "standard")
+        or (old and (not old.get("ordinary") or old["body"]["owner"] != p.owner))
+    ):
+        raise Refused("review.root_ruling_required")
     ident = digest([p.pr, body, p.previous])
-    record = {"id": ident, "head": evidence.head, "body": body}
+    record = {"ordinary": ordinary, "id": ident, "head": evidence.head, "body": body}
     prior = ctx.get(f"review/{p.pr}")
     if p.carry_plan:
         record["carry"] = _carry(ctx, p, old, body, prior, ident)
@@ -197,6 +212,8 @@ def classify(ctx, p):
         _cancel_requests(ctx, p.pr, prior)
         ctx.put(f"review/{p.pr}", {**prior, "status": "stale", "waiting": []})
     ctx.put(key, record)
+    if ordinary:
+        return {"pr": p.pr, "classification": ident, **values}
     ctx.notify("seat/" + p.owner, "review.classified", f"review/{p.pr}")
     supervisor = ctx.get("seat/" + p.owner)["parent"]
     if supervisor != root:
@@ -227,7 +244,21 @@ def _classification(ctx, pr, owner, head, classification, assignment):
     return body
 
 
-def _packages(p, regular, cold, policy, previous):
+def _delta_scope(policy, assignment):
+    keys = (
+        "owner",
+        "repository_id",
+        "target",
+        "base",
+        "issues",
+        "policy",
+        "level",
+        "restricted",
+    )
+    return digest([assignment, {key: policy.get(key) for key in keys}])
+
+
+def _packages(p, regular, cold, policy, previous, candidates, scope):
     if not p.classification:
         if (
             p.readers
@@ -245,9 +276,17 @@ def _packages(p, regular, cold, policy, previous):
         regular
         and p.package_base != policy["base"]
         and (
-            previous.get("head") != p.package_base
+            p.verified_base != p.package_base
+            or p.package_base == p.head
+            or previous.get("scope") != scope
+            or previous.get("head") != p.package_base
             or previous.get("owner") != policy["owner"]
-            or not set(previous.get("readers", ())) <= set(previous.get("results", ()))
+            or any(
+                sid not in previous["readers"]
+                or sid not in previous["results"]
+                or candidates[sid] != previous["bindings"][sid]
+                for sid in regular
+            )
         )
     ):
         raise Refused("review.incomplete_package")
@@ -369,7 +408,8 @@ def plan(ctx, p):
         raise Refused("review.stale_plan")
     if p.head in prior.get("blocked_heads", ()):
         raise Refused("review.unresolved_blocker")
-    _packages(p, regular, cold, policy, prior)
+    scope = _delta_scope(policy, assignment)
+    _packages(p, regular, cold, policy, prior, candidates, scope)
     seen = set(prior.get("seen", ()))
     if any(candidates[s]["identity"] in seen for s in cold):
         raise Refused("review.fresh_cold_reader_required")
@@ -378,6 +418,7 @@ def plan(ctx, p):
         ctx.delete(f"review/{p.pr}/result/{sid}")
     review = dict(
         **spec,
+        scope=scope,
         id=digest([p.pr, fingerprint, prior.get("id")]),
         fingerprint=fingerprint,
         authors=sorted(authors),

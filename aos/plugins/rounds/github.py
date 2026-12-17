@@ -26,7 +26,7 @@ KEYS = {
 }
 
 
-def _file(forge, base, path):
+def _file(forge, base, path, *, strip=True):
     if any(part in ("", ".", "..") for part in path.split("/")):
         raise Refused("review.invalid_policy_path")
     row = forge.api(f"repos/{forge.repo}/contents/{quote(path)}?ref={base}")
@@ -35,7 +35,7 @@ def _file(forge, base, path):
     raw = base64.b64decode(row["content"].replace("\n", ""), validate=True)
     if len(raw) != row["size"]:
         raise Refused("review.incomplete_policy")
-    return raw.decode().strip()
+    return raw.decode().strip() if strip else raw.decode()
 
 
 def _config(forge, base):

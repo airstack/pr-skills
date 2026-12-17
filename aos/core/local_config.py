@@ -63,7 +63,7 @@ def primary(common):
         ) from exc
 
 
-def settings(home, checkout):
+def settings(home, checkout, *, public_tags=False):
     rel = ".aos-pr-skills/config/pr-skills.env"
     shared = checkout / rel
     if not shared.is_file():
@@ -73,7 +73,25 @@ def settings(home, checkout):
         if path.is_symlink():
             raise ValueError("invalid config")
         if path.is_file():
-            result.update(FIELD.findall(path.read_text(encoding="utf8")))
+            text = path.read_text(encoding="utf8")
+            result.update(FIELD.findall(text))
+            if public_tags:
+                # An ignored privacy setting could expose default attribution.
+                import shlex
+
+                for line in text.splitlines():
+                    match = re.match(
+                        r"^\s*(?:export\s+)?(AOS_SIGNATURE|AOS_TAG_MODEL_FIELDS|AOS_TAG_CONTRIBUTORS)\b(.*)",
+                        line,
+                    )
+                    if match:
+                        raw = match[2].strip()
+                        if not raw.startswith("="):
+                            raise ValueError("invalid public attribution setting")
+                        parts = shlex.split(raw[1:], comments=True)
+                        if len(parts) > 1:
+                            raise ValueError("invalid public attribution setting")
+                        result[match[1]] = parts[0] if parts else ""
     return result
 
 

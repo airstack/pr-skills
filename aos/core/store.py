@@ -12,6 +12,7 @@ from .history import History
 from .identity import check_scope
 from .state import read_resource
 from .types import Delivery, Signal
+from .watcher.timing import eligible_ms
 
 
 class Store:
@@ -124,7 +125,7 @@ class Store:
             if (raw := read_resource(self.db, "control/" + selector)[1])
         )
 
-    def wait(self, scope: str, caller=None):
+    def wait(self, scope: str, caller=None, *, windows=None, preview=None):
         if caller is not None:
             with self.db as db:
                 db.execute("BEGIN")
@@ -135,19 +136,27 @@ class Store:
                     row = msgspec.json.decode(read_resource(db, own)[1])
                     if row["role"] == "coordinator" and row.get("lane"):
                         scopes.append("lane/" + row["lane"])
-                    return self._pending(*scopes, paused=self.paused(caller))
+                    return self._pending(
+                        *scopes,
+                        paused=self.paused(caller),
+                        windows=windows,
+                        preview=preview,
+                    )
                 self._check(caller, scope)
-                return self._pending(scope, paused=self.paused(caller))
+                return self._pending(
+                    scope, paused=self.paused(caller), windows=windows, preview=preview
+                )
         if scope == "@self":
             raise Refused("bound_seat_required")
         return self._pending(scope)
 
-    def _pending(self, *scopes, paused=False):
+    def _pending(self, *scopes, paused=False, windows=None, preview=None):
         # Stop at the first eligible row per scope. A held PR does not block
         # later mail, and its token becomes visible again after release.
         ctx = Context(None, 0, lambda key: read_resource(self.db, key))
 
         def first(scope):
+            best = None
             for seq, token, raw in self.db.execute(
                 """SELECT pending.rowid, id, body FROM pending JOIN fact USING(key)
                 WHERE scope=? AND (?=0 OR key GLOB 'wake/control/*' OR key GLOB 'wake/handoff/*')
@@ -157,11 +166,30 @@ class Store:
                 signal = self.decode(raw)
                 if self.production and held_subject(ctx, signal.subject, signal.reason):
                     continue
-                return seq, token, signal, scope
+                if not windows:
+                    return 0, seq, token, signal, scope
+                receipt = (
+                    ctx.get(signal.subject) if signal.reason == "inbox.unread" else None
+                )
+                if receipt and receipt.get("state") != "pending":
+                    continue
+                due = (
+                    eligible_ms(signal.reason, signal.at_ms, receipt, *windows)
+                    if receipt
+                    else 0
+                )
+                candidate = due, seq, token, signal, scope
+                if not due:
+                    return candidate
+                if not best or candidate[:2] < best[:2]:
+                    best = candidate
+            return best
 
         row = min(filter(None, map(first, scopes)), default=None)
         if row:
-            _, token, signal, scope = row
+            due, _, token, signal, scope = row
+            if preview and not preview(due, paused):
+                return None
             if self.production:
                 epoch = self.db.execute("SELECT epoch FROM authority").fetchone()[0]
                 return Delivery(

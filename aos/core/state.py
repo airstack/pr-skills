@@ -54,6 +54,14 @@ class State:
                 )
         self.load()
 
+    @classmethod
+    def reader(cls, db):
+        """Attach to an existing authority snapshot without initializing a writer."""
+        state = cls.__new__(cls)
+        state.db = db
+        state.load()
+        return state
+
     def load(self):
         row = self.db.execute(
             "SELECT fleet,producer,epoch,pin FROM authority"

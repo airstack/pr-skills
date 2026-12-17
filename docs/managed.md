@@ -34,14 +34,7 @@ Seat binding requires verified route evidence in managed mode.
 
 ## Waits
 
-Set these literal settings in the primary checkout's
-`.aos-pr-skills/config/pr-skills.env` or the machine-local
-`<git-common-dir>/aos/watch.env`. Local settings override the checkout.
-
-```sh
-AOS_UNIFIED_WATCH=yes
-AOS_WATCH_TIMEOUT=1800
-```
+Enable `watch.unified` in [configuration](configuration.md#local-switches).
 
 With the opt-in off, a managed wait returns the current hint and manual
 checks. With it on, `aos watch` starts one shared service as needed. The

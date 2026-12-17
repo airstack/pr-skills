@@ -59,6 +59,43 @@ class Feedback(unittest.TestCase):
             self.actor(name), self.forge, action, 7, review.HEAD, intent, body, **kwargs
         )
 
+    def test_signature_config_and_local_opt_out(self):
+        from aos.core.local_config import primary
+
+        config = (
+            primary(self.fixture.root.store.directory.parent) / ".aos-pr-skills/config"
+        )
+        config.mkdir(parents=True, exist_ok=True)
+        (config / "pr-skills.env").write_text(
+            'AOS_SIGNATURE="From {SKILL} via {RUNTIME}"\n'
+        )
+        first = self.send("o", "finding", "first", "1. First")
+        self.assertIn(
+            "From pr-owner via ", self.forge.posts[first.data["comment"]]["body"]
+        )
+        (config / "pr-skills.local.env").write_text('AOS_SIGNATURE=""\n')
+        second = self.send("o", "finding", "second", "1. Second")
+        self.assertTrue(
+            self.forge.posts[second.data["comment"]]["body"].endswith("1. Second")
+        )
+
+    def test_round_start_is_signed_and_reconciled_once(self):
+        from aos.plugins.landing.preflight import _tag
+
+        scope = {"issues": [42], "plan": self.fixture.plan}
+        self.forge.lose_reply = True
+        with self.assertRaises(TimeoutError):
+            self.send("o", "round-start", "start7", **scope)
+        receipt = self.send("o", "round-start", "start7", **scope)
+        self.assertEqual(receipt.data["phase"], "confirmed")
+        self.assertEqual(len(self.forge.posts), 1)
+        body = self.forge.posts[receipt.data["comment"]]["body"]
+        self.assertTrue(body.endswith("– From pr-owner | - on - | o"))
+        tag = _tag(body)
+        self.assertEqual(tag["plan"], self.fixture.plan)
+        self.assertEqual(tag["head"], review.HEAD)
+        self.assertEqual(tag["contributors"].split(","), ["reviewer::::"] * 3)
+
     def test_assigned_owner_publishes_the_actual_aggregate(self):
         check = {"issues": [42], "plan": self.fixture.plan, "verdict": "approved"}
         with self.assertRaisesRegex(Refused, "tag.invalid_agent"):
@@ -183,3 +220,181 @@ class Feedback(unittest.TestCase):
         self.assertEqual(preview().code, "read")
         comments["nodes"][-1]["body"] += " changed"
         self.assertEqual(preview().code, "landing.unverified_ack")
+
+
+class Signature(unittest.TestCase):
+    def test_runtime_is_separate_from_harness_and_private_route(self):
+        from aos.plugins.tags.signature import render
+
+        for route, runtime in (
+            ("t3:private", "t3"),
+            ("claude:private", "native"),
+            ("codex:private", "native"),
+            ("other:private", "-"),
+        ):
+            harness = "codex" if route.startswith("codex:") else "claude"
+            self.assertEqual(
+                render(
+                    "{RUNTIME}/{HARNESS}",
+                    "pr-owner",
+                    "o",
+                    {},
+                    {"route": route, "harness": harness},
+                ),
+                f"{runtime}/{harness}",
+            )
+        with self.assertRaisesRegex(Refused, "invalid_signature"):
+            render("{ROUTE}", "pr-owner", "o", {}, {})
+
+
+class Attribution(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+
+        import msgspec
+
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        home = Path(directory.name)
+        config = home / ".aos-pr-skills/config"
+        config.mkdir(parents=True)
+        self.shared = config / "pr-skills.env"
+        self.local = config / "pr-skills.local.env"
+        self.seat = "s-" + "a" * 24
+        run = {
+            "route": "t3:private-thread",
+            "native": "private-session",
+            "alias": "private-machine",
+            "harness": "claude",
+            "model": "claude-opus-5-5",
+            "effort": "medium",
+        }
+        self.records = {
+            "execution/private-owner": run,
+            "execution/private-first": run,
+            "execution/private-second": run,
+            "execution/private-cold": {
+                "route": "codex:private-session",
+                "model": "gpt-6.3-astra",
+            },
+            "execution/private-edit": {"model": "test:with,delimiters%"},
+            "seat/editor": {"role": "implementer", "execution": "private-edit"},
+            "seat/c": {"profile": "security-reader"},
+            "review/7": {
+                "id": "plan7",
+                "readers": ["a", "b"],
+                "cold": ["c"],
+                "implementer": "editor",
+                "bindings": {
+                    "a": {"execution": "private-first"},
+                    "b": {"execution": "private-second"},
+                    "c": {"execution": "private-cold"},
+                },
+                "results": {"a": "approved", "b": "blocked"},
+            },
+            "tag/contributors/7": {
+                "private-first": "reviewer",
+                "private-earlier": "reviewer",
+            },
+            "execution/private-earlier": {"model": "earlier-model"},
+        }
+
+        def read(key):
+            return (0, msgspec.json.encode(self.records.get(key, {})))
+
+        self.authority = SimpleNamespace(
+            store=SimpleNamespace(directory=home / ".git/aos"),
+            caller=Caller(self.seat, "private-owner"),
+            state=SimpleNamespace(read=read),
+        )
+
+    def comment(self, action):
+        from aos.plugins.tags.signature import attributed
+
+        text = f"Summary.\n\n<!-- @aos action={action} agent={self.seat} skill=pr-owner v=2 -->"
+        return attributed(self.authority, "pr-owner", text, 7, action)
+
+    def test_roster_per_action_and_private_fields(self):
+        from aos.plugins.landing.preflight import _tag
+
+        start = self.comment("round-start")
+        self.assertTrue(
+            start.endswith("– From pr-owner | claude-opus-5-5 on medium | s-aaaaaaaa")
+        )
+        owner = "t3:claude:claude-opus-5-5:medium"
+        readers = ["reviewer:" + owner] * 2
+        self.assertEqual(_tag(start)["model"], owner)
+        self.assertEqual(
+            _tag(start)["contributors"].split(","),
+            [*readers, "security-reader:native::gpt-6.3-astra:"],
+        )
+        verdict = self.comment("verdict")
+        reviewed = [*readers, "implementer:::test%3Awith%2Cdelimiters%25:"]
+        self.assertEqual(_tag(verdict)["contributors"].split(","), reviewed)
+        signoff = self.comment("signoff")
+        self.assertEqual(
+            _tag(signoff)["contributors"].split(","),
+            [*reviewed, "reviewer:::earlier-model:"],
+        )
+        self.assertNotIn("private-", start + verdict + signoff)
+        self.assertNotIn("contributors=", self.comment("finding"))
+
+    def test_independent_local_controls_and_fixed_positions(self):
+        from aos.plugins.landing.preflight import _tag
+
+        self.shared.write_text(
+            'AOS_TAG_MODEL_FIELDS="effort,harness"\nAOS_TAG_CONTRIBUTORS="yes"\n'
+        )
+        self.local.write_text('AOS_SIGNATURE=""\n')
+        body = self.comment("verdict")
+        self.assertTrue(body.endswith("-->"))
+        self.assertEqual(_tag(body)["model"], ":claude::medium")
+        self.assertIn("reviewer::claude::medium", _tag(body)["contributors"])
+        self.assertNotIn("opus", body)
+        self.local.write_text('AOS_TAG_CONTRIBUTORS="no"\n')
+        body = self.comment("signoff")
+        self.assertNotIn("contributors=", body)
+        self.assertIn("model=:claude::medium", body)
+        self.assertIn("claude-opus-5-5", body)
+        self.local.write_text('AOS_SIGNATURE=""\nAOS_TAG_MODEL_FIELDS=""\n')
+        for action in ("round-start", "verdict", "signoff"):
+            body = self.comment(action)
+            self.assertEqual(
+                body,
+                f"Summary.\n\n<!-- @aos action={action} agent={self.seat} skill=pr-owner v=2 -->",
+            )
+
+    def test_handoff_does_not_rewrite_the_round_on_retry(self):
+        from types import SimpleNamespace
+
+        from aos.plugins.tags.signature import remember
+
+        ctx = SimpleNamespace(get=self.records.get, put=self.records.__setitem__)
+        remember(ctx, 7, "round-start")
+        original = self.comment("verdict")
+        self.records["seat/editor"]["execution"] = "private-successor"
+        self.records["execution/private-successor"] = {"model": "successor"}
+        remember(ctx, 7, "verdict")
+        self.assertEqual(original, self.comment("verdict"))
+        self.assertNotIn("successor", self.comment("signoff"))
+        self.records["review/7"]["id"] = "next-plan"
+        self.assertIn("successor", self.comment("verdict"))
+        self.assertIn("test%3Awith", self.comment("signoff"))
+
+    def test_privacy_override_is_not_silently_ignored(self):
+        self.local.write_text("AOS_SIGNATURE='' # private\nAOS_TAG_MODEL_FIELDS=\n")
+        body = self.comment("signoff")
+        self.assertTrue(body.endswith("-->"))
+        self.assertNotIn("model=", body)
+        self.local.write_text("AOS_SIGNATURE='broken")
+        with self.assertRaisesRegex(Refused, "invalid_config"):
+            self.comment("signoff")
+
+    def test_missing_evidence_and_unsupported_fields(self):
+        del self.records["execution/private-owner"]
+        self.assertIn(" model=::: ", self.comment("finding"))
+        self.local.write_text('AOS_TAG_MODEL_FIELDS="route"\n')
+        with self.assertRaisesRegex(Refused, "invalid_model_fields"):
+            self.comment("signoff")

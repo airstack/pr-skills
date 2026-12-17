@@ -14,12 +14,15 @@ from tests.integration import test_review_landing as fixture
 from tests.integration import test_scheduler as lanes
 
 
-class EditForge(fixture.FakeForge):
+class EditForge(fixture.MergeForge):
     body = "Review depth: 2 reads"
     policy = b"compiled policy"
     tip = fixture.BASE
 
-    def api(self, path):
+    def api(self, path, body=None):
+        if path == "graphql":
+            self.signed("preview")
+            return super().api(path, body)
         if path == "repos/" + self.repo:
             return {"default_branch": self.default}
         row = super().api(path)
@@ -175,7 +178,7 @@ class Policy(fixture.PublicationFixture):
             invoke(command, "landing", "ready", "--repo", forge.repo)["phase"], "stale"
         )
         observed = invoke(
-            "aos.plugins.rounds.commands.classification",
+            "aos.plugins.rounds.submission",
             "review",
             "classification",
             "7",

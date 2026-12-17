@@ -10,8 +10,9 @@ from aos.core.types import Head, Number
 from aos.plugins.rounds.github import observe
 
 from .feedback import SKILLS
+from .signature import attributed
 
-HEAD_ACTIONS = {"verdict", "finding", "finding-ack", "hold-clear"}
+HEAD_ACTIONS = {"round-start", "verdict", "finding", "finding-ack", "hold-clear"}
 VERDICTS = {"approved": "LGTM", "nonblocking": "NON-BLOCKING", "blocked": "BLOCKS"}
 
 
@@ -30,6 +31,10 @@ def _body(actor, role, action, head, intent, body, ids, plan, verdict):
     fields = [f"action={action}", f"skill={SKILLS[role]}", f"agent={actor}"]
     if action in HEAD_ACTIONS:
         fields.append(f"head={head}")
+    if action == "round-start":
+        if not plan:
+            raise Refused("tag.invalid_round")
+        fields.append(f"plan={plan}")
     if action == "verdict":
         if verdict not in VERDICTS or not plan or len(body.splitlines()) != 1:
             raise Refused("tag.verdict_required")
@@ -40,16 +45,7 @@ def _body(actor, role, action, head, intent, body, ids, plan, verdict):
     if action in ("review-release", "hold-clear"):
         fields.append("for=" + actor)
     fields.extend([f"intent={intent}", "v=2"])
-    return (
-        "<!-- @aos "
-        + " ".join(fields)
-        + " -->\n"
-        + body
-        + "\n\n– From "
-        + SKILLS[role]
-        + " | "
-        + actor
-    )
+    return "<!-- @aos " + " ".join(fields) + " -->\n" + body
 
 
 def _comment(forge, pr, row, expected=None):
@@ -108,6 +104,7 @@ def publish(
     issues=(),
     plan=None,
     verdict=None,
+    evidence=None,
 ):
     actor = authority.caller.seat
     raw = authority.state.read("seat/" + actor)[1]
@@ -124,6 +121,7 @@ def publish(
         raise Refused("tag.invalid_sources")
     ids = sorted(ids)
     text = _body(actor, role, action, head, intent, body, ids, plan, verdict)
+    text = attributed(authority, SKILLS[role], text, pr, action)
     sources = [
         _comment(forge, pr, forge.api(f"repos/{forge.repo}/issues/comments/{cid}"), cid)
         for cid in ids
@@ -143,8 +141,8 @@ def publish(
     if status.exit_code or status.data.get("comment"):
         return status
     if status.data["phase"] == "new":
-        if action == "verdict":
-            payload["evidence"] = observe(forge, pr, issues, head)
+        if action in {"round-start", "verdict"}:
+            payload["evidence"] = evidence or observe(forge, pr, issues, head)
         _current(forge, pr, head, action)
         status = authority.provider_call("tag.reserve", payload)
         if status.exit_code or status.data.get("comment"):

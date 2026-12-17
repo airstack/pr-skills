@@ -20,7 +20,7 @@ FIELDS = {
     "contexts": "__typename ... on CheckRun {id status conclusion} ... on StatusContext {id state}",
 }
 HEADER = """
-    id updatedAt number state isDraft headRefOid baseRefOid baseRefName
+    id updatedAt number state isDraft headRefOid headRefName headRepository {id} baseRefOid baseRefName
     mergeable mergeStateStatus reviewDecision body autoMergeRequest {enabledAt}
 """
 

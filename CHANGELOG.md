@@ -8,6 +8,12 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - Final release pending the isolated T3 fleet exercise.
 
+## v0.9.0-rc.8 — 2026-12-17
+
+- Batch inbox wakes by priority, show executable continuation commands and separate source failures from overdue delivery (#319).
+- Restore signed public review starts and verdicts. Configure public model fields and contributors separately from the signature (#319).
+- Let owners classify ordinary reviews and reuse eligible readers for verified fixes. Diagnose CI gaps and verify trusted manual workflows (#319).
+
 ## v0.9.0-rc.7 — 2026-12-17
 
 - Show T3 settlement, run status and verified private links for root receivers in `aos fleet status --live` and for listed receivers in `aos seat inventory --live`. Leave seat registration unchanged.

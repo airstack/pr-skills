@@ -6,7 +6,7 @@ from aos.core.api import Refused
 from aos.core.registry import digest
 from aos.plugins.rounds.github import ENV, _file, tip
 
-from . import asis, gates, pagination, resolutions
+from . import asis, ci, gates, pagination, resolutions
 
 CLOSE = re.compile(
     r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?\s*(?:([\w.-]+/[\w.-]+|https?://github\.com/[\w.-]+/[\w.-]+/issues/))?(?:#|(?<=/))(\d+)\b",
@@ -66,37 +66,6 @@ def closing(row, repo, expected, *, integration=False):
         or (not integration and linked != declared)
     ):
         raise Refused("landing.closing_intent_mismatch")
-
-
-def ci(row, manual, *, required):
-    nodes = row["last"]["nodes"]
-    if len(nodes) != 1 or nodes[0]["commit"]["oid"] != row["headRefOid"]:
-        raise Refused("landing.unknown_ci_head")
-    rollup = nodes[0]["commit"]["statusCheckRollup"]
-    if rollup is None and not required:
-        return
-    checks = _nodes(rollup["contexts"]) if rollup is not None else []
-    if (
-        not checks
-        or rollup["state"] != "SUCCESS"
-        or any(
-            not (
-                (
-                    check["__typename"] == "CheckRun"
-                    and check["status"] == "COMPLETED"
-                    and check["conclusion"] == "SUCCESS"
-                )
-                or (
-                    check["__typename"] == "StatusContext"
-                    and check["state"] == "SUCCESS"
-                )
-            )
-            for check in checks
-        )
-    ):
-        raise Refused(
-            "landing.manual_ci_required" if manual else "landing.green_ci_required"
-        )
 
 
 def _tag(body):
@@ -168,6 +137,8 @@ OPTIONS = {
 }
 FIELDS = {
     *OPTIONS,
+    "AOS_MERGE_CI_WORKFLOW",
+    "AOS_MERGE_CI_JOBS",
     "AOS_GATE_RUNNER",
     "AOS_VERIFY_CMD",
     "AOS_MERGE_NOCI_PATHS",
@@ -193,12 +164,15 @@ def policy(forge, base):
     return cfg
 
 
-def inspect(forge, pr, head, plan, view, *, details=None):
+def readiness(forge, pr, head, view):
     try:
         if not view.evidence.target_allowed:
             raise Refused("landing.target_not_allowed")
         cfg = policy(forge, view.tip)
         need_run = asis.require_run(forge, view, cfg)
+        trusted = cfg if view.tip == view.policy_tip else policy(forge, view.policy_tip)
+        # A missing CI setting never grants an exemption.
+        need_run = need_run or cfg.get("AOS_MERGE_ASIS_CI") not in ("yes", "no")
         # Read the mutable refs last. Policy and deltas above use immutable SHAs.
         branch, row = pagination.read(
             forge, pr, head, repository_id=view.evidence.repository_id
@@ -211,6 +185,13 @@ def inspect(forge, pr, head, plan, view, *, details=None):
             or row["headRefOid"] != head
         ):
             raise Refused("landing.stale_head")
+        proof = ci.verify(forge, row, trusted, view, need_run)
+        # Actions evidence takes several extra requests. Reconfirm the PR and
+        # protections, including a rollup that appeared during that interval.
+        if proof["state"] == "manual" and pagination.read(
+            forge, pr, head, repository_id=view.evidence.repository_id
+        ) != (branch, row):
+            raise Refused("landing.changed_during_read")
         target = view.evidence.target
         if (
             branch != view.default
@@ -220,7 +201,6 @@ def inspect(forge, pr, head, plan, view, *, details=None):
             or tip(forge, target) != view.tip
         ):
             raise Refused("landing.refresh_base_and_review")
-        ci(row, cfg.get("AOS_MERGE_CI_START") == "manual", required=need_run)
         if (
             row["mergeable"] != "MERGEABLE"
             or row["mergeStateStatus"] != "CLEAN"
@@ -228,7 +208,20 @@ def inspect(forge, pr, head, plan, view, *, details=None):
             or row["autoMergeRequest"] is not None
         ):
             raise Refused("landing.not_ready")
-        closing(row, forge.repo, view.evidence.issues, integration=branch != target)
+        return row, cfg, proof
+    except (KeyError, IndexError, ValueError, TypeError, AttributeError) as exc:
+        raise Refused("landing.invalid_github_evidence") from exc
+
+
+def inspect(forge, pr, head, plan, view, *, details=None):
+    row, cfg, _ = readiness(forge, pr, head, view)
+    try:
+        closing(
+            row,
+            forge.repo,
+            view.evidence.issues,
+            integration=view.default != view.evidence.target,
+        )
         signed, required, proof = signoff(row, plan)
         job = gates.build(forge, view, pr, plan, signed, cfg, required, proof)
         if job:

@@ -12,7 +12,7 @@ verification in the target environment.
 | [#264](https://github.com/airstack/pr-skills/issues/264) | Offers remain valid for five minutes. A four-minute relay can claim the same ticket once scheduler evidence is fresh. The worker reminds once at expiry. The separate merger lease is still 60 seconds. | [Delayed claim and expiry](../tests/integration/test_review_landing.py), [queue rotation](../tests/unit/test_landing.py) |
 | [#266](https://github.com/airstack/pr-skills/issues/266) | An independent schedule can run `aos --operator watch overdue` from the checkout with no seat binding. The check reports an unavailable service without starting it or consuming pending work. | [Unbound installed-mode switch](../tests/integration/test_cutover_wakes.py), [supervision and alarms](../tests/integration/test_supervision.py) |
 
-Use the unified watcher only where `AOS_UNIFIED_WATCH=yes` is set. In
+Use the unified watcher with [watch.unified](configuration.md#local-switches). In
 manual mode, an ordinary watch checks current deliveries and returns
 immediately. Keep checking the original sources. A new hint replaces the
 pending hint for that same PR. A later forge observation can wake an

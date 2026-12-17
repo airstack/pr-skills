@@ -48,6 +48,10 @@ class WatchRequest(Wire):
     scope: str = ""
     timeout: Annotated[float, msgspec.Meta(ge=0, le=86400)] = 0
     caller: Caller | None = None
+    normal: Annotated[int, msgspec.Meta(ge=0, le=86400)] = 0
+    low: Annotated[int, msgspec.Meta(ge=0, le=86400)] = 0
+    fallback_after: Annotated[int, msgspec.Meta(ge=0, le=86400)] = 0
+    unified: bool = False
 
 
 def schemas():

@@ -73,7 +73,7 @@ class Supervision(unittest.TestCase):
         delivery = self.pending(a)
         self.assertEqual(a.store.ack(None, delivery.id, a.caller), "acked")
 
-    def test_levels_backoff_no_cascade_and_cleanup(self):
+    def test_one_alert_per_level_no_cascade_and_cleanup(self):
         self.send("r")
         original = self.pending(self.r)
         self.assertEqual(self.tick(119)["overdue"], 0)
@@ -90,7 +90,7 @@ class Supervision(unittest.TestCase):
         self.assertIsNone(self.pending(self.d))
         self.assertEqual(self.tick(360)["operator_due"], 0)
         self.assertIsNotNone(self.pending(self.d))
-        self.assertIsNotNone(self.pending(self.o))
+        self.assertIsNone(self.pending(self.o))
         health = self.tick(480)
         self.assertEqual((health["pending"], health["operator_due"]), (1, 1))
         self.assertEqual(self.pending(self.c), first)

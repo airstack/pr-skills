@@ -61,3 +61,17 @@ See [assignment and decision rules](scheduler.md).
 - Use `aos schema GROUP.COMMAND` to inspect operation types. The
   [operation API](contracts.md) and these commands share the same
   authorization and transaction rules.
+
+### PR comment signatures
+
+Set this in the primary checkout’s `.aos-pr-skills/config/pr-skills.env` or
+`pr-skills.local.env` to append a public footer to PR feedback and signoff.
+
+```bash
+AOS_SIGNATURE="– From {SKILL} | {RUNTIME}/{HARNESS} | {MODEL} on {EFFORT}"
+```
+
+`{RUNTIME}` prints `t3` for a T3 route and `native` for a direct Claude or Codex
+route. Missing values print `-`. This never prints the route address.
+An empty template disables the footer. See [configuration](configuration.md#public-pr-comments) for default attribution.
+The footer is independent of the hidden v2 tag.

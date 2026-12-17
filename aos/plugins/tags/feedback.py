@@ -14,7 +14,10 @@ from aos.plugins.rounds.rules import _matching, verify_current
 from aos.plugins.scheduler import guard
 from aos.plugins.scheduler.signals import notify
 
+from .signature import remember
+
 Action = Literal[
+    "round-start",
     "verdict",
     "finding",
     "finding-ack",
@@ -25,7 +28,14 @@ Action = Literal[
 ]
 SKILLS = {"owner": "pr-owner", "ruler": "pr-ruler", "implementer": "pr-implementer"}
 ALLOWED = {
-    "owner": {"verdict", "finding", "finding-ack", "review-release", "reopen"},
+    "owner": {
+        "round-start",
+        "verdict",
+        "finding",
+        "finding-ack",
+        "review-release",
+        "reopen",
+    },
     "ruler": {"finding", "reopen"},
     "implementer": {"hold", "hold-clear", "finding-ack", "reopen"},
 }
@@ -116,7 +126,17 @@ def _scope(ctx, p):
 
 
 def _verify(ctx, p, owner):
-    if p.action == "verdict":
+    if p.action == "round-start":
+        if not p.plan or not p.evidence or p.verdict or p.sources:
+            raise Refused("tag.invalid_round")
+        review, _, policy = _matching(ctx, p.pr, p.head, p.plan)
+        if (
+            review["owner"] != owner
+            or not review["classification"]
+            or normalized(p.pr, p.evidence)[0] != policy["revision"]
+        ):
+            raise Refused("tag.round_mismatch")
+    elif p.action == "verdict":
         if not p.plan or not p.verdict or not p.evidence:
             raise Refused("tag.verdict_required")
         review, _, policy = _matching(ctx, p.pr, p.head, p.plan)
@@ -178,6 +198,8 @@ def prepare(ctx, p):
         return current
     owner = _scope(ctx, p)
     _verify(ctx, p, owner)
+    if p.action in {"round-start", "verdict"}:
+        remember(ctx, p.pr, p.action)
     path = key(ctx, p)
     for index in _pending(p, ctx.actor.seat):
         existing = ctx.get(index)

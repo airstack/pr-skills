@@ -5,7 +5,8 @@ The root supervises the merger. Only the bound merger publishes the merge.
 
 1. Run `aos pr landing ready --repo <repo>`. Check the actual destination, reviewed head, plan, issues, checks and blockers.
    On stale evidence refresh `aos fleet sync`. On policy drift inspect the affected plan before requesting new reads.
-2. For local checks or resolved public findings ask the unbound operator to preview `aos --operator pr landing gates`.
+   Use the returned CI proof. If blocked, follow the diagnostic once and report unresolved policy or access issues.
+2. Only for local checks or resolved public findings ask the unbound operator to preview `aos --operator pr landing gates`.
    Have the operator approve only the reviewed commands, exact head and resolutions with `--approve`. Complete this before claiming.
 3. Run `aos pr landing select`. Only proceed for your root's offer. Reselect if the five-minute ticket expires.
 4. On T3 pin the supervising thread or verify automatic settlement is disabled. Delegate the merger as a child of that thread.

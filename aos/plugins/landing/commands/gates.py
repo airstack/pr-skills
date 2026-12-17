@@ -5,6 +5,7 @@ from aos.core.context import deliver
 from aos.plugins.board.github import GitHub
 
 from ..validation import validate
+from ._ci import diagnostic
 
 
 @click.command()
@@ -15,6 +16,7 @@ from ..validation import validate
     help="Run only the exact previewed commands and approve listed resolutions.",
 )
 @click.pass_obj
+@diagnostic
 def gates(workspace, pr, repo, head, issues, plan, approve):
     """Preview checks on a queued PR. Only an enrolled operator can approve them.
 
