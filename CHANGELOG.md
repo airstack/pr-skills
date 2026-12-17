@@ -8,6 +8,10 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - Final release pending the isolated T3 fleet exercise.
 
+## v0.9.0-rc.4 — unreleased
+
+- Preview and confirm an operator-only [fleet reset](docs/managed.md#reset-a-local-fleet). Archive the old state and history before starting fresh on the same machine (#312).
+
 ## v0.9.0-rc.3 — 2026-12-17
 
 - Try one-command director startup in the isolated T3 test fleet. Use the binding printed with the protocol. Children still require the assigned receiver.

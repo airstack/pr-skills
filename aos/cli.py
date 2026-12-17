@@ -69,14 +69,20 @@ class Root(CatalogGroup):
             ["state", "describe"],
             ["state", "export"],
         )
-        if args and args[0] not in {
-            "setup",
-            "service",
-            "state",
-            "events",
-            "api",
-            "hook",
-        }:
+        ctx.meta["fleet_reset"] = args[:2] == ["fleet", "reset"]
+        if (
+            args
+            and not ctx.meta["fleet_reset"]
+            and args[0]
+            not in {
+                "setup",
+                "service",
+                "state",
+                "events",
+                "api",
+                "hook",
+            }
+        ):
             recovery = args[-1] in ("--help", "-h") or ctx.meta["source_root"] in (
                 "control",
                 "switch",
@@ -231,6 +237,13 @@ def cli(
     repo = node = None
     try:
         root = location(repo_root)
+        from .core.reset import lock
+
+        # A reset takes the exclusive lock. Hold other calls through external I/O.
+        if ctx.meta.get("fleet_reset"):
+            history = False
+        else:
+            ctx.with_resource(lock(root.parent))
         if (
             ctx.meta.get("repo_command")
             and operator

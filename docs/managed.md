@@ -79,3 +79,48 @@ retains ordinary hints and still delivers control notices. Follow the
 See [board rotation](board.md), [issue work](issues.md), [review and landing](review.md),
 [model routing](runtime.md), [private workspaces](workspace.md) and
 [packaging](packaging.md) for the corresponding operations.
+
+## Reset a local fleet
+
+Use reset for a deliberate clean start, for example between isolated trials.
+It replaces the local authority for **all linked worktrees** with a new fleet
+ID, no seats, no assignments and no holds. It does not stop agents, undo
+external actions, close a board, or change GitHub, installed files, branches
+or worktrees. Old receivers must stay stopped. For history alone use
+`aos events clear`.
+
+1. From an unbound shell in the primary checkout, run
+   `.aos-pr-skills/aos --operator fleet reset`. Check the repository, fleet
+   ID, current records and pending wakes. Reconcile all external work,
+   especially publication attempts and merger grants.
+2. Stop receivers, scheduled jobs and writers, including older clients.
+   Run `.aos-pr-skills/aos --operator service watcher stop` if running.
+   Preview again after changes. A paused fleet alone is insufficient.
+3. Only when ready, run the printed confirmation with the full digest.
+   Replace `DIGEST` below with the value you reviewed.
+
+   ```sh
+   .aos-pr-skills/aos --operator fleet reset --apply DIGEST --stopped
+   .aos-pr-skills/aos --operator seat inventory
+   ```
+
+The command preserves the enrolled repository, host, provider configuration
+and local watcher settings. It requires Linux atomic directory exchange.
+A changed plan requires a new preview. If busy, finish other calls and stop
+the watcher before retrying. The command cannot detect idle sessions or
+other tools that may write later.
+
+The private backup contains the entire previous fleet directory including
+diagnostics. Keep it local. Backups are never automatically pruned.
+If the result is lost, run the preview again and compare fleet IDs. Under
+the Git common directory, `aos/managed` identifies the current fleet.
+Only an `aos-backup-OLD_ID-*/aos` directory whose `managed` file contains
+the old ID is a completed backup. A failed attempt before the swap may
+leave unpublished staging files there. If the old ID is still current,
+the reset did not take effect. If it changed, do not reset again.
+
+For recovery before any new work, stop all writers, verify both IDs and
+move the entire new `aos` directory aside before moving the verified backup's
+`aos` directory back to its original location. Never combine SQLite files
+from different directories. Reconcile external work and old bindings before
+resuming. Restoring an old authority can revive grants and seats.

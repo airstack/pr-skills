@@ -12,6 +12,7 @@ their machine formats. Trace steps go to stderr in text mode.
 | --- | --- | --- |
 | `seat` | `bind`, `status`, `retire`, `continue` | Bind or replace a verified receiver under its supervisor. |
 | `fleet assignment` | `admit`, `refer`, `receive` | Route incoming work and acknowledge referrals. |
+| `fleet` | `reset` | [Preview and confirm a fresh local fleet](managed.md#reset-a-local-fleet) with a private backup. |
 | `fleet` | `sync` | Refresh scheduler evidence. |
 | `fleet assignment` | `snapshot`, `inspect`, `observe` | Refresh and read PR evidence. Manual observation is offline only. |
 | `fleet assignment` | `reserve`, `dispatch`, `expand`, `bind`, `status`, `release` | Manage assignments under a stable request ID. |
