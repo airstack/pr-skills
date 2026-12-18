@@ -264,23 +264,6 @@ def recorded_cwd(project_dir: Path) -> str:
     return ""
 
 
-def repo_rel(path: str, root: Path, worktree_root: str = ".claude/worktrees") -> str:
-    """A file path as the repo names it, whatever checkout it was read in (`worktree_root`: AOS_WORKTREE_ROOT)."""
-    p = path
-    r = str(root.resolve()) + "/"
-    # The repo's own worktree root, anchored at the primary checkout: a bare `/trees/` would also
-    # match a file such as `docs/trees/guide.md`.
-    trees = r + worktree_root.strip("/") + "/"
-    if p.startswith(trees):
-        rest = p[len(trees) :]
-        return rest.split("/", 1)[1] if "/" in rest else rest
-    t3 = _t3_prefix(root)
-    if t3 and p.startswith(t3):
-        rest = p[len(t3) :]
-        return rest.split("/", 1)[1] if "/" in rest else rest
-    return p.removeprefix(r)
-
-
 READ_CMDS = {"cat", "sed", "head", "tail", "nl", "bat", "less"}
 READ_EXT = re.compile(r"\.(md|py|sh|json|jsonc|toml|ya?ml|ts|tsx|js|txt|env|cfg|ini)$")
 
@@ -651,33 +634,3 @@ def read_meta(agent_path: Path) -> dict:
         return json.loads(meta.read_text())
     except (OSError, ValueError):
         return {}
-
-
-def find_session(session_id: str) -> Path | None:
-    base = projects_dir()
-    hits = list(base.glob(f"*/{session_id}.jsonl")) if base.is_dir() else []
-    return hits[0] if hits else None
-
-
-def session_summary(path: Path) -> dict:
-    """The numbers a session report's front matter carries, top-level and subagents."""
-    st = read_stats(path)
-    subs = [read_stats(p) for p in subagent_paths(path)]
-    sub_usage = Counter()
-    for s in subs:
-        sub_usage.update(s.usage)
-    return {
-        "started": st.first.strftime("%Y-%m-%dT%H:%MZ") if st.first else "",
-        "turns": st.turns,
-        "tokens_input": st.usage["input_tokens"],
-        "tokens_cache_write": st.usage["cache_creation_input_tokens"],
-        "tokens_cache_read": st.usage["cache_read_input_tokens"],
-        "tokens_output": st.usage["output_tokens"],
-        "cache_hit": f"{st.cache_hit:.3f}",
-        "peak_context": st.peak_context,
-        "compactions": len(st.compactions),
-        "cache_rebuilds": len(st.rebuilds),
-        "subagents": len(subs),
-        "subagent_tokens_output": sub_usage["output_tokens"],
-        "subagent_tokens_cache_read": sub_usage["cache_read_input_tokens"],
-    }

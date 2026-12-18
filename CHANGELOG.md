@@ -26,7 +26,7 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - Record local Claude Code and Codex sessions, reviewer aliases and roles, and issue observations in PR traces (#345).
 
-- In checkouts without extensions, scoped commands no longer load managed enrollment, seat, mail, scheduler or authority modules. Command behavior and output are unchanged (#345).
+- In checkouts without extensions or with only scoped hooks, scoped commands no longer load managed enrollment, seat, mail, scheduler or authority modules. Command behavior and output are unchanged (#345).
 
 ## v0.9.0-rc.22 — 2026-12-18
 

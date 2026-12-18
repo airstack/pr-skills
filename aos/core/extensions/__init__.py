@@ -17,7 +17,8 @@ from ..api import encode
 from ..local_config import primary
 from ..location import location
 from . import manifest
-from .catalog import Binding, contract, resolve
+from .catalog import Binding, contract, providers
+from .catalog import bindings as plugin_bindings
 from .modules import Package
 
 
@@ -123,9 +124,14 @@ def _describe(value):
     return str(value)
 
 
-def _candidate(root, bundled, *, validate=True):
+def _candidate(root, bundled, *, validate=True, remaining=None):
     config, packages, files = manifest.read(root, validate=validate)
-    commands, hooks = resolve(config, packages, bundled)
+    commands, hooks = plugin_bindings(packages)
+    # New commands need the full collision check. Hooks on known scoped
+    # leaves already have every target contract needed for the digest.
+    if remaining is not None and (commands or hooks.keys() - bundled.keys()):
+        bundled = dict(remaining()) | bundled
+    providers(commands, hooks, bundled, config.replace)
     for name, (_, contents) in packages.items():
         files.update(
             {f"plugins/{name}/{path}": data for path, data in contents.items()}
@@ -307,7 +313,7 @@ def activate(checkout, bundled, digest, *, operator):
     return dict(info, active=digest)
 
 
-def load(checkout, bundled):
+def load(checkout, bundled, *, remaining=None):
     """Read the pointer once. Never consult source files in a PR worktree."""
     home = _home(checkout)
     raw = _selection(home)
@@ -317,7 +323,9 @@ def load(checkout, bundled):
     root = home / manifest.relative(pointer["snapshot"])
     if not root.is_dir() or root.is_symlink():
         raise ValueError("approved extension copy missing, run aos setup activate")
-    info, files, commands, hooks = _candidate(root, bundled, validate=False)
+    info, files, commands, hooks = _candidate(
+        root, bundled, validate=False, remaining=remaining
+    )
     if info["digest"] != pointer["digest"]:
         raise ValueError("approved extension copy changed, run aos setup check")
     packages = _packages(root, files, info["plugins"])

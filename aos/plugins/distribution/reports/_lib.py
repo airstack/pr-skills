@@ -51,12 +51,6 @@ def heavy_match(segment: str, runs: list[str]) -> tuple[str, str] | None:
     return None
 
 
-def names_heavy_run(command: str, runs: list[str]) -> bool:
-    """A heavy-run entry appears anywhere in `command` as whole words."""
-    return any(re.search(r"(?<![\w-])" + r"\s+".join(re.escape(w) for w in e.split()) + r"(?![\w-])", command)
-               for e in runs)  # fmt: skip
-
-
 def locate(session: str, project_dir: Path | None) -> tuple[Path, str]:
     """The project dir and full id of a session, from a full id or a prefix.
 
@@ -117,34 +111,6 @@ def result_text(content) -> str:
 
 def approx_tokens(text: str) -> int:
     return len(text) // 4
-
-
-# Wrapper prefixes that carry no information about WHAT ran — a worktree
-# `cd`, a `W=<path>` scratch-var assignment — stripped in a loop so a
-# filter regex can match the real subcommand. See analyze_bash_tools.py
-# for the fuller version this is copied from; kept here too so each
-# dumper script has no import outside this one small file.
-_STRIP_CD = re.compile(r"^cd\s+\S+\s*(?:&&|;)?\s*")
-_STRIP_ASSIGN = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*=\S*[;\s]+)+(?:&&\s*)?")
-
-
-def strip_wrapper(text: str) -> str:
-    prev = None
-    while text != prev:
-        prev = text
-        text = _STRIP_CD.sub("", text)
-        text = _STRIP_ASSIGN.sub("", text)
-    return text
-
-
-def core_command(command: str) -> str:
-    """The command with any `cd <dir> &&` / `VAR=x` wrapper peeled off,
-    first line only — what a filter regex should match against."""
-    stripped = command.strip()
-    if not stripped:
-        return ""
-    core = strip_wrapper(stripped).strip() or stripped
-    return core.splitlines()[0]
 
 
 @dataclass
