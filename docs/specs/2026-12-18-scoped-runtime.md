@@ -29,9 +29,9 @@ arguments for identity options and the CLI selects extensions and inspects
 enrollment before invoking most handlers. Wrapping those handlers in a shorter
 script would retain their refusals and often their repeated forge reads.
 
-Use one lightweight route manifest for launcher classification, runtime dispatch,
+Extend the route table in `aos/routes.py` and `aos/catalog.py` for launcher classification, runtime dispatch,
 help and installed command tests. Generate the launcher subset at packaging and
-check it against the runtime during rehearsal. Route by command tokens, respecting
+check it against the runtime during rehearsal. Apply seat checks and `--as` injection only on legacy routes. Route by command tokens, respecting
 global option values and the native argument boundary. No import of the full
 legacy catalog on the native path.
 
@@ -71,6 +71,8 @@ only for the new path. Existing legacy callers can migrate incrementally.
   number, head and base identifiers, target, links, changed paths, authors,
   comments, reviews and coverage of each read. Page to completion or mark the
   affected collection partial. Batch list summaries and hydrate changed items.
+  Count every transport request including pages, retries and conditional reads
+  by operation and purpose. Separate monitoring from writes and user actions.
 - The CI component returns attempts, expected requirements and completeness
   independently. Normalize checks, statuses and jobs once. Preserve the native
   identity and URL. Pin dispatch observations to the actual workflow and head.
@@ -106,8 +108,14 @@ revision, deliveries by scope and decision fingerprint. Store local timers,
 private routing, pending write receipts and redacted activity separately from
 public facts. No synchronous dependency on the old writer pin or watcher.
 
-Use a configured board issue for shared planning across machines. Reuse the board
-marker and comment transport. Append versioned decision records with unique IDs,
+For shared planning use a dedicated scoped board issue, separate from the legacy
+board. Reuse only the comment transport. Never copy legacy discovery labels,
+issue markers or directive tags. Encode each decision as a leading
+`<!-- scoped-work:v1 BASE64URL -->` comment containing UTF-8 JSON. This keeps
+even quoted legacy markers out of substring searches. Ignore unrelated comments
+and report unknown record versions. Legacy readers must never select, edit or
+delete these records. Leave both issues intact on rollback.
+Append decision records with unique IDs,
 scope, subject, expected prior decision and public-safe fields. Rebuild from
 ordered comments, deduplicate IDs, surface concurrent choices and recommend the
 first valid claim. Preserve manual prose. Keep private message bodies and override
@@ -203,9 +211,9 @@ tests and updates the coverage map in current developer documentation.
 
 | Slice | Deliverable | Exit evidence |
 | --- | --- | --- |
-| A | Dispatch seam, adapter, wrappers, observation store and plugin bridge | Native parity and privacy, legacy routing, partial read and failure injection |
+| A | Dispatch seam, adapter, wrappers, observation store and plugin bridge | Native parity and privacy, ≤50 ms added p95 for light reads, request counters, legacy routing and fault injection |
 | B | Issue and PR actions, review and test evidence, ordinary merge | Installed five-call flow with one account, error recovery and policy matrix |
-| C | Board, scheduling, report, watch, message and optional supervised coverage | Shared fake forge, linked checkouts, loss, drain, parallel lanes and moving targets |
+| C | Board, scheduling, report, watch, message and optional supervised coverage | Shared fake forge, RC11 board coexistence, linked checkouts, loss, drain, parallel lanes and moving targets |
 | D | Switch launcher and skills, migration, docs and candidate | Complete design test map, packaged upgrade and rollback, CI and independent code review |
 
 Use separate worktrees and Opus review for code PRs. Update role skills and
@@ -215,6 +223,11 @@ fallback discoverable. Exercise every printed next command against installed hel
 Run the repository test wrapper, lint, formatting, boundary checks and stopped
 upgrade rehearsal. Record changelog and migration steps before tagging.
 
+Test AOS dry-run before a native verb and native dry-run after it.
+In C and again after D rollback, run the RC11 board reader against a fixture
+with both issues and a scoped decision quoting a legacy directive. Assert
+unchanged legacy discovery, reconciliation and absence checks, and no edits
+to scoped records. Repeat legacy discovery with 0.8.5.
 Test fresh install, RC11 update and the tagged 0.8.5 transition. Preserve local
 configuration and approved plugins. Report incompatible bindings with a remount
 or reactivation path. Document old watch scripts, signature key migration to
@@ -225,6 +238,7 @@ work before resuming any old automation. No automatic fleet reset or resume.
 
 ## 7. Release evidence
 
+Require explicit user approval for live runs and cross-provider reviews.
 Use only the private test repository for live T3 work. Install a released candidate,
 record the tag, commit, policy, model, effort and fixture inputs. Start with one
 owner implementing and merging with one independent reader. Verify the actual
