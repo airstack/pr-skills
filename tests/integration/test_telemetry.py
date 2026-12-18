@@ -173,6 +173,13 @@ class Telemetry(TestCase):
         self.assertEqual(status["coverage"]["diagnostics"], "unsupported")
         self.assertFalse((self.root / "state.sqlite").exists())
 
+        legacy = self.repo / ".aos-pr-skills/state"
+        legacy.mkdir()
+        (legacy / "fleet.json").write_text("{}")
+        self.assertEqual(
+            self.invoke("status", "--api", "1", code=2)["error"], "pending_migration"
+        )
+
     def test_api_negotiation_pending_and_absent_events(self):
         self.assertEqual(
             self.invoke("status", "--api", "2", code=1),

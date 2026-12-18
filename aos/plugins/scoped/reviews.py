@@ -134,7 +134,7 @@ def _options(fn):
 @click.argument("number", type=click.IntRange(min=1))
 def reviews(number):
     """Show submitted revisions, active readers, findings and signoff."""
-    trace.work("pr", number)
+    trace.work("pr", number, observed=True)
     api = forge()
     pr, state, _, _ = _read(api, number)
     return {

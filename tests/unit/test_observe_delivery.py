@@ -151,7 +151,7 @@ class TestBriefWork(unittest.TestCase):
             ),
         ):
             workflow.brief(api, PR)
-        mock_work.assert_called_with("pr", 203)
+        mock_work.assert_called_with("pr", 203, observed=True)
 
 
 class TestVerdictEvent(unittest.TestCase):

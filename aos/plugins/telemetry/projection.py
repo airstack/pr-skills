@@ -246,6 +246,8 @@ def status(checkout, ended_after=None, *, expected=None):
         and not marker.is_symlink()
         and not (directory / "state.sqlite").exists()
     ):
+        if (home / ".aos-pr-skills/state/fleet.json").exists():
+            raise Pending()
         # A scoped trace store is independent of API 1 enrollment.
         with reader(directory / "events.sqlite") as db:
             require(

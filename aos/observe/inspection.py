@@ -61,6 +61,8 @@ def status(root):
                 source=meta["source"],
                 generation=meta["generation"],
                 coverage="local",
+                lost_records=int(meta.get("lost_records", 0)),
+                floor=int(meta["floor"]),
             )
     except (KeyError, OSError, ValueError, sqlite3.Error):
         report["next"] = "Check the local store format, permissions and availability."

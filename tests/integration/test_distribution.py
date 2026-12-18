@@ -40,15 +40,15 @@ class Distribution(unittest.TestCase):
             self.assertEqual(result.returncode, code, result.stderr)
             return result.stdout
 
-        launcher = (root / ".aos-pr-skills/aos", "--operator")
-        self.assertIn("generate", run(launcher[0], "pr", "report", "--", "--help"))
+        launcher = root / ".aos-pr-skills/aos"
+        self.assertIn("generate", run(launcher, "pr", "report", "--", "--help"))
         self.assertEqual(len(session.commands), 9)
         for name in session.commands:
             with self.subTest(name=name):
                 self.assertIn(
-                    "usage:", run(*launcher, "events", "session", name, "--", "--help")
+                    "usage:", run(launcher, "events", "session", name, "--", "--help")
                 )
-        run(launcher[0], "pr", "report", "--", "invalid", code=2)
+        run(launcher, "pr", "report", "--", "invalid", code=2)
         html = run(
             cache / pin / "bin/python",
             "-I",
@@ -58,4 +58,5 @@ class Distribution(unittest.TestCase):
         )
         self.assertNotIn("__DATA__", html)
         self.assertIn(r'const D = {"repo": "fixture<\/script>"};', html)
-        self.assertFalse((root / ".git/aos").exists())
+        self.assertFalse((root / ".git/aos/managed").exists())
+        self.assertTrue((root / ".git/aos/events.sqlite").is_file())

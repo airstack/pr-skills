@@ -625,12 +625,19 @@ class StoreFailSoft(unittest.TestCase):
         blocker.execute("BEGIN EXCLUSIVE")
         try:
             s.write([{"type": "heartbeat", "at_us": 1}])
-            # _flush will get OperationalError; losses counter should be non-negative
-            self.assertGreaterEqual(s.losses, 0)
+            self.assertEqual(s.losses, 1)
+            self.assertGreater(s.busy, 0)
         finally:
             blocker.execute("ROLLBACK")
             blocker.close()
+        s.write([{"type": "heartbeat", "at_us": 2}])
+        s.write([{"type": "heartbeat", "at_us": 3}])
         s.close()
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(
+                db.execute("SELECT v FROM meta WHERE k='lost_records'").fetchone(),
+                ("1",),
+            )
 
 
 class StoreContext(unittest.TestCase):

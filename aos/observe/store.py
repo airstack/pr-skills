@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS traces(
     last_seen_us INTEGER
 ) STRICT;
 CREATE TABLE IF NOT EXISTS retired_aliases(alias BLOB PRIMARY KEY) STRICT, WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS traces_age ON traces(started_us);
 CREATE INDEX IF NOT EXISTS traces_resource ON traces(resource_id);
 CREATE INDEX IF NOT EXISTS traces_context ON traces(context_id);
 CREATE INDEX IF NOT EXISTS traces_operation ON traces(operation_id);
@@ -167,8 +168,11 @@ class Store:
         self._root_span_key: int | None = None
         self._buffer: list[dict] = []
         self.losses: int = 0
+        self._reported = 0
+        self.busy = 0
+        self.directory = Path(directory)
         self.wait_ns = 0
-        self._open(Path(directory), resource, context)
+        self._open(self.directory, resource, context)
 
     # -- setup ----------------------------------------------------------------
 
@@ -199,15 +203,6 @@ class Store:
             self._db = db
             self._resource = resource
             self._context = context
-            if (
-                resource.get("repository")
-                and not db.execute("SELECT 1 FROM meta WHERE k='repository'").fetchone()
-            ):
-                db.execute(
-                    "INSERT OR IGNORE INTO meta(k, v) VALUES('repository', ?)",
-                    (str(resource["repository"]),),
-                )
-
         except (sqlite3.Error, OSError, ValueError, OverflowError):
             if db is not None:
                 db.close()
@@ -291,14 +286,20 @@ class Store:
         db = self._db
         try:
             now = _now_us()
-            self._resource_id = self._setup_resource(self._resource)
-            self._context_id = self._setup_context(self._context)
-            op_id = _str_id(db, operation)
+            batch = _prepare(batch)
             busy = False
             for _ in range(3):
                 alias = os.urandom(6)
                 try:
                     self._acquire()
+                    if self._resource.get("repository"):
+                        db.execute(
+                            "INSERT OR IGNORE INTO meta(k,v) VALUES('repository',?)",
+                            (self._resource["repository"],),
+                        )
+                    self._resource_id = self._setup_resource(self._resource)
+                    self._context_id = self._setup_context(self._context)
+                    op_id = _str_id(db, operation)
                     if db.execute(
                         "SELECT 1 FROM retired_aliases WHERE alias=? UNION ALL SELECT 1 FROM traces WHERE alias=?",
                         (alias, alias),
@@ -338,27 +339,30 @@ class Store:
                     )
                     self._trace_key = trace_key
                     self._root_span_key = span_key
-                    self._records(batch, now)
-                    db.execute("COMMIT")
+                    self._commit(batch, now)
                     return alias
                 except sqlite3.IntegrityError:
                     _rollback(db)
-                    return None  # trace_id conflict is not a retriable error
+                    self._trace_key = self._root_span_key = None
+                    break  # trace_id conflict is not a retriable error
                 except sqlite3.OperationalError:
                     _rollback(db)
+                    self._trace_key = self._root_span_key = None
                     if not busy:
                         busy = True
                         continue
-                    self.losses += 1
-                    return None
-            return None
+                    break
         except (sqlite3.Error, OSError):
-            return None
+            pass
+        self.losses += len(batch) + 1
+        return None
 
     def write(self, records: list[dict]) -> None:
         """Buffer records. Flush automatically when the buffer is full."""
         if self._db is None or self._trace_key is None:
             return
+        if any(r.get("type") == "heartbeat" for r in records):
+            self.wait_ns = 0
         self._buffer.extend(records)
         if len(self._buffer) >= _MAX_BUFFER or any(
             r.get("type") == "heartbeat" for r in records
@@ -371,6 +375,13 @@ class Store:
         start = time.monotonic_ns()
         try:
             self._db.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as exc:
+            if getattr(exc, "sqlite_errorcode", None) in (
+                sqlite3.SQLITE_BUSY,
+                sqlite3.SQLITE_LOCKED,
+            ):
+                self.busy += 1
+            raise
         finally:
             self.wait_ns += time.monotonic_ns() - start
 
@@ -389,6 +400,10 @@ class Store:
         except sqlite3.Error:
             pass
         self._db = None
+        if (self.directory / "logs").is_dir():
+            from .segments import expire
+
+            expire(self.directory)
 
     # -- internal flush -------------------------------------------------------
 
@@ -406,7 +421,7 @@ class Store:
             return
         victims = db.execute(
             """SELECT id FROM traces WHERE id != ? AND
-           (? OR (started_us<? AND (duration_us IS NOT NULL OR last_seen_us<?)))
+           (? OR started_us<?) AND (duration_us IS NOT NULL OR last_seen_us<?)
            ORDER BY started_us LIMIT 16""",
             (self._trace_key or 0, full, now - _RETENTION_US, now - 120_000_000),
         ).fetchall()
@@ -414,13 +429,10 @@ class Store:
             return
         self._acquire()
         for (key,) in victims:
-            if (
-                not full
-                and not db.execute(
-                    "SELECT 1 FROM traces WHERE id=? AND (duration_us IS NOT NULL OR last_seen_us<?)",
-                    (key, now - 120_000_000),
-                ).fetchone()
-            ):
+            if not db.execute(
+                "SELECT 1 FROM traces WHERE id=? AND (duration_us IS NOT NULL OR last_seen_us<?)",
+                (key, now - 120_000_000),
+            ).fetchone():
                 continue
             db.execute(
                 "INSERT OR IGNORE INTO retired_aliases SELECT alias FROM traces WHERE id=?",
@@ -438,18 +450,29 @@ class Store:
                 "INSERT INTO changes(entity,entity_key,change,at_us) VALUES(?,?,?,?)",
                 (_E_TRACE, key, _TOMBSTONE, now),
             )
-        db.execute(
-            "UPDATE meta SET v=CAST((SELECT MAX(seq) FROM changes) AS TEXT) WHERE k='floor'"
-        )
-        db.execute(
-            "DELETE FROM changes WHERE seq IN (SELECT seq FROM changes ORDER BY seq LIMIT 1024)"
-        )
+        # Only retire the prefix that actually expired. A current reader can
+        # consume tombstones incrementally even after a full day of writes.
+        # Inspect a bounded prefix, even for a very large feed. At capacity,
+        # retain at least the newest half of this page for live collectors.
+        prefix = db.execute(
+            "SELECT seq,at_us FROM changes ORDER BY seq LIMIT 1024"
+        ).fetchall()
+        cutoff = None
+        for index, (seq, at) in enumerate(prefix):
+            if at >= now - _RETENTION_US and not (
+                full and len(prefix) == 1024 and index < 512
+            ):
+                break
+            cutoff = seq
+        if cutoff:
+            db.execute("UPDATE meta SET v=? WHERE k='floor'", (str(cutoff),))
+            db.execute("DELETE FROM changes WHERE seq<=?", (cutoff,))
         db.execute("COMMIT")
 
     def _flush(self) -> None:
         if not self._buffer or self._db is None or self._trace_key is None:
             return
-        batch = self._buffer[:_MAX_BUFFER]
+        batch = _prepare(self._buffer[:_MAX_BUFFER])
         self._buffer = self._buffer[_MAX_BUFFER:]
         retries = 1
         while True:
@@ -469,13 +492,26 @@ class Store:
         db = self._db
         self._acquire()
         try:
-            self._records(batch, _now_us())
-            db.execute("COMMIT")
+            self._commit(batch, _now_us())
         except BaseException:
             _rollback(db)
             raise
 
+    def _commit(self, batch, now):
+        missing = self._records(batch, now)
+        delta = self.losses - self._reported + missing
+        if delta:
+            self._db.execute(
+                "INSERT INTO meta(k,v) VALUES('lost_records',?) "
+                "ON CONFLICT(k) DO UPDATE SET v=CAST(v AS INTEGER)+excluded.v",
+                (str(delta),),
+            )
+        self._db.execute("COMMIT")
+        self.losses += missing
+        self._reported = self.losses
+
     def _records(self, batch, now):
+        missing = 0
         db = self._db
         tk = self._trace_key
         for rec in batch:
@@ -483,7 +519,7 @@ class Store:
             if rtype == "span":
                 _do_span(db, tk, rec, now)
             elif rtype == "event":
-                _do_event(db, tk, rec, now)
+                missing += _do_event(db, tk, rec, now)
             elif rtype == "work":
                 _do_work(db, tk, rec, now)
             elif rtype == "heartbeat":
@@ -491,14 +527,31 @@ class Store:
             elif rtype == "finish":
                 _do_finish(db, tk, rec, now, self._root_span_key)
             elif rtype == "log":
-                _do_log(db, tk, rec, now)
+                missing += _do_log(db, tk, rec, now)
+        return missing
 
 
 # -- record writers (module-level for clarity) --------------------------------
 
 
-def _attrs(val) -> str | None:
-    return json.dumps(val) if isinstance(val, dict) else None
+def _prepare(batch):
+    # Serialize and coalesce span starts/finishes before taking the writer lock.
+    result = []
+    spans = {}
+    for rec in batch:
+        if rec.get("type") in ("event", "span"):
+            attrs = rec.get("attributes")
+            rec = dict(
+                rec, attributes=json.dumps(attrs) if isinstance(attrs, dict) else None
+            )
+        if rec.get("type") == "span":
+            key = rec["span_id"]
+            if key in spans:
+                result[spans[key]] = rec
+                continue
+            spans[key] = len(result)
+        result.append(rec)
+    return result
 
 
 def _do_span(db: sqlite3.Connection, trace_key: int, rec: dict, now: int) -> None:
@@ -521,7 +574,7 @@ def _do_span(db: sqlite3.Connection, trace_key: int, rec: dict, now: int) -> Non
             rec.get("duration_us"),
             rec.get("status"),
             rec.get("outcome"),
-            _attrs(rec.get("attributes")),
+            rec.get("attributes"),
         ),
     )
     span_key = db.execute(
@@ -534,13 +587,13 @@ def _do_span(db: sqlite3.Connection, trace_key: int, rec: dict, now: int) -> Non
     )
 
 
-def _do_event(db: sqlite3.Connection, trace_key: int, rec: dict, now: int) -> None:
+def _do_event(db: sqlite3.Connection, trace_key: int, rec: dict, now: int) -> int:
     row = db.execute(
         "SELECT id FROM spans WHERE trace_key=? AND span_id=?",
         (trace_key, rec["span_id"]),
     ).fetchone()
     if not row:
-        return
+        return 1
     span_key = row[0]
     type_id = _str_id(db, rec.get("name"))
     cur = db.execute(
@@ -551,13 +604,14 @@ def _do_event(db: sqlite3.Connection, trace_key: int, rec: dict, now: int) -> No
             rec["at_us"],
             type_id,
             rec.get("severity", 0),
-            _attrs(rec.get("attributes")),
+            rec.get("attributes"),
         ),
     )
     db.execute(
         "INSERT INTO changes(entity,entity_key,change,at_us) VALUES(?,?,?,?)",
         (_E_EVENT, cur.lastrowid, _UPSERT, now),
     )
+    return 0
 
 
 def _do_work(db: sqlite3.Connection, trace_key: int, rec: dict, now: int) -> None:
@@ -614,13 +668,13 @@ def _do_finish(
         )
 
 
-def _do_log(db: sqlite3.Connection, trace_key: int, rec: dict, now: int) -> None:
+def _do_log(db: sqlite3.Connection, trace_key: int, rec: dict, now: int) -> int:
     row = db.execute(
         "SELECT id FROM spans WHERE trace_key=? AND span_id=?",
         (trace_key, rec["span_id"]),
     ).fetchone()
     if not row:
-        return
+        return 1
     span_key = row[0]
     cur = db.execute(
         "INSERT INTO log_refs(span_key,segment,offset,length) VALUES(?,?,?,?)",
@@ -630,6 +684,7 @@ def _do_log(db: sqlite3.Connection, trace_key: int, rec: dict, now: int) -> None
         "INSERT INTO changes(entity,entity_key,change,at_us) VALUES(?,?,?,?)",
         (_E_LOG, cur.lastrowid, _UPSERT, now),
     )
+    return 0
 
 
 def _rollback(db: sqlite3.Connection) -> None:

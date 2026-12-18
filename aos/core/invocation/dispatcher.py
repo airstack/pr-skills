@@ -294,7 +294,7 @@ def dispatch(ctx):
         root.obj = ctx.obj = replace(root.obj, history=False)
     if not root.meta.get("scoped") or path.startswith("events."):
         return _dispatch(ctx, root, opts, path, preview)
-    mode = "json" if opts["json_output"] else "text"
+    mode = "relay" if path == "pr.report" else "json" if opts["json_output"] else "text"
     with observation.invocation(root.obj.root, path, output_mode=mode):
         if path.startswith(("issue.", "pr.")):
             observation.work(
@@ -302,7 +302,14 @@ def dispatch(ctx):
                 ctx.params.get("number"),
                 observed=not ctx.command.aos_write,
             )
-        log.trace("cli.input", route=path, params=ctx.params)
+        log.trace(
+            "cli.input",
+            route=path,
+            params=ctx.params,
+            number=ctx.params.get("number"),
+            head=ctx.params.get("head"),
+            enabled=preview,
+        )
         return _dispatch(ctx, root, opts, path, preview)
 
 
@@ -327,7 +334,13 @@ def _dispatch(ctx, root, opts, path, preview):
             attach(root.obj.root, result["data"])
     if root.meta.get("scoped"):
         observation.event("cli.result", code=result["code"], exit_code=result["exit"])
-        log.trace("cli.output", route=path, result=result)
+        log.trace(
+            "cli.output",
+            route=path,
+            result=result,
+            code=result["code"],
+            exit_code=result["exit"],
+        )
     marker = observation.complete(result["exit"])
     repo_command = session.selection and path in session.selection.commands
     if repo_command and ctx.obj.history and not preview:
@@ -364,7 +377,7 @@ def _dispatch(ctx, root, opts, path, preview):
                 f"{step['route']}  {step['phase']}  {step['action']}  {step.get('reason', '')}".rstrip(),
                 err=True,
             )
-        if marker:
+        if marker and path != "pr.report":
             click.echo(f"[aos:trace:{marker}]", err=bool(result["exit"]))
     elif (
         opts["json_output"]

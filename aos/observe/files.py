@@ -13,6 +13,9 @@ def prepare(directory):
         or info.st_mode & 0o077
     ):
         raise ValueError("Private directory required")
+    for name in ("managed", "state.sqlite"):
+        if os.path.lexists(directory / name):
+            raise ValueError("Archive the previous managed installation first")
     path = directory / "events.sqlite"
     for suffix in ("", "-wal", "-shm", "-journal"):
         try:

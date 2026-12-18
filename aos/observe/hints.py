@@ -72,21 +72,16 @@ def _read_cap(aos_dir: Path, uuid: str | None) -> dict:
     cap_path = aos_dir / _CAP_FILE
 
     try:
-        linfo = cap_path.lstat()
-    except OSError:
-        return _unavailable_cap()
-
-    if stat.S_ISLNK(linfo.st_mode):
-        return _unavailable_cap()
-
-    if not stat.S_ISREG(linfo.st_mode):
-        return _unavailable_cap()
-
-    if linfo.st_uid != os.getuid():
-        return _unavailable_cap()
-
-    try:
-        with cap_path.open("rb") as f:
+        fd = os.open(cap_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as f:
+            info = os.fstat(fd)
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_uid != os.getuid()
+                or info.st_mode & 0o077
+                or info.st_nlink != 1
+            ):
+                return _unavailable_cap()
             raw = f.read(4097)
     except OSError:
         return _unavailable_cap()

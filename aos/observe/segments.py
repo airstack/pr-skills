@@ -91,6 +91,12 @@ def _segment_name() -> str:
     return f"{_PREFIX}{ts:020d}_{pid:x}_{rand:06x}.jsonl"
 
 
+def expire(directory):
+    logs = directory / "logs"
+    if _private(logs):
+        _prune(logs)
+
+
 def _prune(logs: Path) -> None:
     """Remove segments older than max age or when total exceeds size limit."""
     try:
@@ -100,7 +106,7 @@ def _prune(logs: Path) -> None:
                 continue
             path = logs / name
             try:
-                st = os.stat(str(path))
+                st = path.lstat()
                 if stat.S_ISREG(st.st_mode):
                     entries.append((st.st_mtime, path, st.st_size))
             except OSError:

@@ -95,6 +95,14 @@ class HintsEnabledTest(unittest.TestCase):
         self.assertEqual(tel["freshness"], "unavailable")
         self.assertEqual(tel["next"], ["aos", "events", "status"])
 
+    def test_shared_file_unavailable(self):
+        payload = _valid_payload()
+        _write_cap(self.cap, payload, 0o640)
+        self.assertEqual(
+            hints._read_cap(self.cap.parent, payload["source"])["freshness"],
+            "unavailable",
+        )
+
     def test_symlink_unavailable(self):
         target = Path(self.tmp) / "real.json"
         _write_cap(target, _valid_payload())

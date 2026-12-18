@@ -72,3 +72,63 @@ class Inspection(unittest.TestCase):
         with trace.invocation(self.root, "pr.ready"):
             self.assertIsNone(trace.alias())
         self.assertEqual(self.path.read_bytes(), before)
+
+    def test_preserves_managed_store_even_before_history_exists(self):
+        self.directory.mkdir(mode=0o700)
+        for name in ("managed", "state.sqlite"):
+            marker = self.directory / name
+            marker.write_bytes(b"protected")
+            with trace.invocation(self.root, "pr.ready") as call:
+                pass
+            self.assertIsNone(call.alias)
+            self.assertFalse(self.path.exists())
+            self.assertEqual(marker.read_bytes(), b"protected")
+            marker.unlink()
+
+    def test_pressure_keeps_live_watch_and_retires_old_alias(self):
+        with trace.invocation(self.root, "pr.status") as old:
+            pass
+        with trace.invocation(self.root, "watch") as live:
+            with (
+                patch("aos.observe.store._MAX_BYTES", 1),
+                trace.invocation(self.root, "report"),
+            ):
+                pass
+            with closing(sqlite3.connect(self.path)) as db:
+                self.assertEqual(
+                    db.execute("SELECT count(*) FROM retired_aliases").fetchone()[0], 1
+                )
+                self.assertEqual(int(inspection.metadata(db)["floor"]), 0)
+                self.assertFalse(
+                    db.execute(
+                        "SELECT 1 FROM traces WHERE trace_id=?", (old.trace_id,)
+                    ).fetchone()
+                )
+                self.assertTrue(
+                    db.execute(
+                        "SELECT 1 FROM traces WHERE trace_id=?", (live.trace_id,)
+                    ).fetchone()
+                )
+
+    def test_age_prune_leaves_recent_cursor_and_deletion_visible(self):
+        with trace.invocation(self.root, "pr.status") as old:
+            pass
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("UPDATE traces SET started_us=1,last_seen_us=2")
+            db.execute("UPDATE changes SET at_us=1")
+            expired = db.execute("SELECT max(seq) FROM changes").fetchone()[0]
+        with trace.invocation(self.root, "report") as current:
+            pass
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(int(inspection.metadata(db)["floor"]), expired)
+            self.assertTrue(
+                db.execute(
+                    "SELECT 1 FROM changes WHERE seq>? AND change=2", (expired,)
+                ).fetchone()
+            )
+            self.assertEqual(
+                db.execute("SELECT trace_id FROM traces").fetchall(),
+                [(current.trace_id,)],
+            )
+        with self.assertRaises((ValueError, KeyError)):
+            inspection.detail(self.root, old.alias)

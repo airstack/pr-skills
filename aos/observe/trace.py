@@ -195,11 +195,12 @@ class Invocation:
         return resource.get("warning")
 
     def reserve(self, batch):
+        started = time.monotonic_ns()
         value = self.store.begin(*self.args, batch=batch)
         if value:
             self.alias = urlsafe_b64encode(value).decode("ascii")
             self.deferred = False
-            self.reserved_ns = time.monotonic_ns()
+            self.reserve_duration_ns = time.monotonic_ns() - started
 
     def add(self, record, flush=False):
         with self.lock:

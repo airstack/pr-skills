@@ -43,7 +43,7 @@ class _BriefReads:
 
 
 def brief(api, pr, comments=None):
-    trace.work("pr", pr.number)
+    trace.work("pr", pr.number, observed=True)
     # Queue issue reads before their consumer. Join all workers before policy
     # extensions can fork, and discard the snapshot before any further writes.
     with ThreadPoolExecutor(max_workers=3) as pool:

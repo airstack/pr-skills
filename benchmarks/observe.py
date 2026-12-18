@@ -32,8 +32,10 @@ def _writer(root, gate, results, count, pace):
         samples.append(
             (
                 bool(call.alias),
-                getattr(call, "reserved_ns", start) - start,
+                getattr(call, "reserve_duration_ns", 0),
                 time.perf_counter_ns() - start,
+                call.store.busy,
+                call.store.losses,
             )
         )
     results.put(samples)
@@ -78,8 +80,10 @@ def run(root, writers, count, pace):
         "finished": finished,
         "lost": len(samples) - finished,
         "logs": logs,
-        "alias_p95_ms": p95(a for ok, a, _ in samples if ok),
-        "total_p95_ms": p95(b for _, _, b in samples),
+        "busy": sum(s[3] for s in samples),
+        "discarded_records": sum(s[4] for s in samples),
+        "alias_p95_ms": p95(s[1] for s in samples if s[0]),
+        "total_p95_ms": p95(s[2] for s in samples),
     }
 
 

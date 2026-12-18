@@ -2,8 +2,10 @@
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 from statistics import quantiles
 from tempfile import TemporaryDirectory
@@ -62,10 +64,20 @@ def main():
             for _ in range(50):
                 baseline = measure(repo, env, *args)
                 samples.append(measure(repo, env, *wrapped) - baseline)
+            path = repo / ".git/aos/events.sqlite"
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+                recorded = db.execute(
+                    "SELECT count(duration_us) FROM traces"
+                ).fetchone()[0]
+            if recorded != 51:
+                raise RuntimeError(
+                    f"Expected 51 completed native traces, got {recorded}"
+                )
             print(
                 json.dumps(
                     {
                         "events": events,
+                        "cumulative_traces": recorded,
                         "first_ms": cold,
                         "p95_added_ms": quantiles(samples, n=20, method="inclusive")[
                             -1

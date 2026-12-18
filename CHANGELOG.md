@@ -12,7 +12,7 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Interface
 
-- Scoped commands now return a trace alias when locally recorded. Use `aos events status` and `aos events trace <alias>` to inspect activity. Native Git and gh streams remain unchanged. Run `aos events session` utilities without `--operator` (#345).
+- Scoped commands now return a trace alias when locally recorded. JSON includes `trace`, and enabled reports include a `telemetry` investigation hint. Set `AOS_EVENT_TAG` for comparisons and `AOS_LOG_LEVEL` or `AOS_LOG_<COMPONENT>` for optional private diagnostics. Use `aos events status` and `aos events trace <alias>` to inspect activity. Native Git and gh streams remain unchanged. Run `aos events session` utilities without `--operator` (#345).
 
 ### Fixed
 
