@@ -33,7 +33,11 @@ def read(ctx, specs, context, max_chars):
         raise click.UsageError(
             "Use up to 64 printable specs of at most 1024 characters each."
         )
-    root = ctx.obj.root if ctx.obj is not None else Path.cwd()
+    root = (
+        ctx.obj.root
+        if ctx.meta.get("scoped")
+        else ctx.find_root().params.get("repo_root") or Path.cwd()
+    )
     output, failed = render(root.resolve(), specs, context, max_chars)
     click.echo(output)
     if failed:

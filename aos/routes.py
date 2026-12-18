@@ -286,6 +286,10 @@ class Routes(Mapping):
         return self.loaded[name]
 
     def build(self, name):
+        if name == "read":
+            from .plugins.scoped.read import read
+
+            return read
         if name in ("inspect", "import", "hook", "protocol"):
             return self.original(name)
         if name == "watch":
