@@ -6,6 +6,10 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ## v0.9.0 — unreleased
 
+### Fixed
+
+- Omit the managed-only `AOS_REVIEW_FINDINGS_ONLY` setting from new starter files. Scoped review ignores it. Existing consumer files are unchanged (#246).
+
 ## v0.9.0-rc.20 — 2026-12-18
 
 ### Fixed

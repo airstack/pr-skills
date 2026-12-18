@@ -275,6 +275,50 @@ class Workflow(unittest.TestCase):
             self.call("ready", "203")["openings"], {"regular": 1, "security": 1}
         )
 
+    def test_draft_alone_prompts_before_submission(self):
+        self.create()
+        self.call("review", "203", "--agent", "reader")
+        self.call("approve", "203", "--agent", "reader")
+        result = self.call("merge", "203", "--head", PR.head)
+        self.assertEqual(result["concerns"], ["draft"])
+        self.assertFalse(result["submitted"])
+        self.assertIn(PR.head, result["proceed"])
+        self.assertTrue(self.api.pr.draft)
+        self.assertFalse(self.api.merges)
+
+    def test_board_advice_before_submitting_an_approved_pr(self):
+        self.call("create", "--ready", "--closes", "1")
+        self.call("review", "203", "--agent", "reader")
+        self.call("approve", "203", "--agent", "reader")
+        for flag, value, reason in (
+            ("held", True, "Landing paused"),
+            ("draining", True, "Draining"),
+            ("deferred", True, "Landing deferred"),
+            ("depends", [201], "Waiting for"),
+        ):
+            plan = {
+                "rows": [{"pr": 203, flag: value}],
+                "warnings": [],
+                "complete": True,
+            }
+            with (
+                self.subTest(flag=flag),
+                patch.object(workflow.landing, "plan", return_value=plan),
+            ):
+                result = self.call("merge", "203", "--head", PR.head)
+                self.assertFalse(result["submitted"])
+                self.assertEqual(len(result["concerns"]), 1)
+                self.assertIn(reason, result["concerns"][0])
+                self.assertFalse(self.api.merges)
+                if flag == "held":
+                    self.assertEqual(result["next"], "aos board landing")
+                    self.assertNotIn("proceed", result)
+                else:
+                    self.assertIn("--override", result["proceed"])
+                    self.assertIn(PR.head, result["proceed"])
+        self.call("merge", "203", "--head", PR.head)
+        self.assertEqual(self.api.merges, [PR.head])
+
     def test_unreported_required_check_asks_before_merge(self):
         self.create()
         self.call("ready", "203")
