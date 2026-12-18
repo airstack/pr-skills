@@ -1,4 +1,4 @@
-"""Fleet adapter API 1. Keep this callable from a Python 3.10 stdlib interpreter."""
+"""Managed API 1 and scoped API 2. Keep this callable from a Python 3.10 stdlib interpreter."""
 
 import argparse
 import json
@@ -16,13 +16,37 @@ class Parser(argparse.ArgumentParser):
 
 def parse(argv):
     parser = Parser(add_help=False, allow_abbrev=False)
-    parser.add_argument("command", choices=["status", "events"])
+    parser.add_argument("command", choices=["status", "events", "state"])
     parser.add_argument("--api", type=int, required=True)
     parser.add_argument("--ended-after", type=float)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--max-bytes", type=int)
     parser.add_argument("--after", type=int)
+    parser.add_argument("--source")
+    parser.add_argument("--generation")
+    parser.add_argument("--through", type=int)
+    parser.add_argument("--scan", type=int)
     args = parser.parse_args(argv)
+    if args.command == "status" or args.api != 2:
+        if (
+            any(
+                v is not None
+                for v in (args.source, args.generation, args.through, args.scan)
+            )
+            or args.command == "state"
+        ):
+            raise ValueError()
+    elif (
+        not args.source
+        or not args.generation
+        or (args.through is not None and not 0 <= args.through < 2**63)
+        or (
+            args.scan is not None
+            and not 1 <= args.scan <= (5 if args.command == "events" else 8)
+        )
+        or (args.after and args.scan and args.through is None)
+    ):
+        raise ValueError()
     if args.command == "status":
         if any(
             value is not None for value in (args.limit, args.max_bytes, args.after)
@@ -35,7 +59,7 @@ def parse(argv):
         or args.max_bytes is None
         or args.max_bytes < 1
         or args.after is None
-        or args.after < 0
+        or not 0 <= args.after < 2**63
     ):
         raise ValueError()
     return args
@@ -60,9 +84,13 @@ def respond(argv):
         args = parse(argv)
     except ValueError:
         return 1, {"api": None, "error": "bad_arguments"}
-    if args.api != 1:
-        return 1, {"api": None, "error": "unsupported_api", "supported": [1]}
+    if args.api not in (1, 2):
+        return 1, {"api": None, "error": "unsupported_api", "supported": [1, 2]}
     try:
+        if args.api == 2:
+            from .feeds import respond as scoped
+
+            return scoped(args)
         if args.command == "events":
             return outbox(args.after, args.max_bytes)
         return 0, status(Path.cwd(), args.ended_after)
@@ -74,7 +102,7 @@ def respond(argv):
         error = "state_unreadable"
     except Exception:  # noqa: BLE001 - isolate all failures at the API boundary
         error = "internal_error"
-    return 2, {"api": 1, "error": error}
+    return 2, {"api": args.api, "error": error}
 
 
 def dump(result):

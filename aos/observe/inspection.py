@@ -6,10 +6,13 @@ import os
 import re
 import sqlite3
 import stat
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from pathlib import Path
 
 from aos.native.accounts import directories
+
+from .files import validate
+from .reader import reader as snapshot
 
 
 def location(root):
@@ -27,12 +30,8 @@ def reader(directory):
             or info.st_mode & 0o077
         ):
             raise ValueError("Expected a private local events store")
-    with closing(
-        sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True, timeout=0.01)
-    ) as db:
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA trusted_schema=OFF")
-        db.execute("BEGIN")
+    validate(path)
+    with snapshot(path) as db:
         yield db
 
 

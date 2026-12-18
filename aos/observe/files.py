@@ -3,13 +3,13 @@
 import os
 import stat
 
-
 STATE_ID = 1095717681
 
 
 def prepare(directory, name="events.sqlite"):
     if name not in ("events.sqlite", "state.sqlite", "cache.sqlite3"):
         raise ValueError("Unexpected database name")
+    require_local(os.path.dirname(os.fspath(directory)))
     try:
         os.mkdir(directory, mode=0o700)
     except FileExistsError:
@@ -57,3 +57,25 @@ def validate(path):
             or info.st_nlink != 1
         ):
             raise ValueError("Private database required")
+
+
+_REMOTE = frozenset(
+    {b"nfs", b"nfs4", b"smb2", b"smb3", b"cifs", b"fuse.sshfs", b"9p", b"afs", b"ceph"}
+)
+
+
+def require_local(directory):
+    """Reject known shared Linux mounts before SQLite creates sidecars."""
+    try:
+        device = os.stat(directory).st_dev
+        target = f"{os.major(device)}:{os.minor(device)}".encode()
+        with open("/proc/self/mountinfo", "rb") as mounts:
+            for line in mounts:
+                fields = line.split(None, 3)
+                if len(fields) == 4 and fields[2] == target:
+                    if fields[3].partition(b" - ")[2].partition(b" ")[0] in _REMOTE:
+                        raise ValueError("SQLite capture requires a local filesystem")
+                    return
+    except FileNotFoundError:
+        # No Linux mount table on macOS.
+        return
