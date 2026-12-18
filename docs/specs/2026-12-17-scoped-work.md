@@ -407,7 +407,9 @@ provider-specific operations without expanding the common interface.
 
 The GitHub adapter’s CI component reads check runs,
 commit statuses, required checks, workflow runs, jobs and rerun attempts.
-It also handles explicit dispatch and rerun requests. Return only what callers
+Only an explicit command or a repository automation plugin can request
+dispatch or rerun. Report, watch, test reads and landing never initiate them.
+Return only what callers
 use, including source, stable identity, revision, candidate when known,
 attempt, outcome, required status when known and a link. Expose unsupported
 capabilities and unavailable data explicitly.
@@ -426,7 +428,11 @@ Defer a public adapter SDK and dynamic discovery until another provider needs th
 ### One account by default, optional accounts by role
 
 With no mapping use the caller's existing identity. No seat or special setup is
-needed. A repository can map roles to logical accounts in its project config.
+needed. With one shared account, the author field cannot distinguish a
+runner from another agent. Treat a test tag as a claim. Workflows needing
+independent verification can use a hosted check or a plugin signature.
+
+A repository can map roles to logical accounts in its project config.
 Illustrative configuration:
 
 ```json
@@ -704,6 +710,11 @@ change. No custom match language or extra agent command is needed. Evaluate
 on relevant changes and use the same result in ready, review briefs, report,
 watch and landing. Reading a report never launches a reviewer or triggers CI.
 
+Give each of these two evaluation hooks a finite time budget and a read-only
+forge interface. A timeout follows the hook failure rule below. Record the
+plugin name and version or revision with the decision. Publication hooks run
+separately and can write comments.
+
 For example, a repository plugin compares the public RPC contract before
 and after a change. Reformatting the schema preserves the existing security
 review. Adding an unauthenticated method requests a final cold security read.
@@ -819,7 +830,7 @@ when a result changes what they need to do.
 
 Keep run outcome separate from current applicability. A passing run stays in
 history after a new push even when it no longer covers the candidate. Distinguish
-failed, pending, skipped, missing and unavailable results. Never turn an absent
+failed, pending, skipped, missing and unknown results. Never turn an absent
 test into a pass or count the same run twice.
 
 #### Publish a PR comment from the runner
@@ -830,10 +841,13 @@ runs. Report missing results without running tests. The same operation can run
 from a repository test recipe or the hooks below. The plugin hands
 one structured result per suite and attempt to the shared AOS comment writer,
 which publishes through the forge adapter.
-Other test providers use the same writer and reader. A runner hook may post
-a pending record at start and update it on completion. Hooks on `aos pr ready`, `aos pr approve` and `aos pr request-changes`
-also attach matching results automatically, without starting tests. Use the
-revision the runner actually tested. Never relabel an older run with the current
+
+Prefer publishing from the runner on completion, including failures and runs
+that finish after review starts. A runner can also post pending at start.
+Hooks on `aos pr ready`, `aos pr approve` and `aos pr request-changes` backfill
+missing results without starting tests. Other providers use the same writer
+and reader. Always use the revision the runner actually tested.
+Never relabel an older run with the current
 head. No empty commit, branch push or change to the reviewed head is involved.
 
 For example, a PR comment with optional attribution fields omitted looks like this.
@@ -843,19 +857,26 @@ For example, a PR comment with optional attribution fields omitted looks like th
 Unit tests passed · 1,284 passed · test-broker run 4821 · a13be42
 ```
 
-Use the normal public attribution settings. Keep the structured tag on its
-own first line. Encode field values so whitespace and comment delimiters cannot
+Use the normal public attribution settings. Start the comment with one
+structured tag line per retained result, followed by the readable summary. Encode field values so whitespace and comment delimiters cannot
 break the tag. Include environment and input identifiers where relevant, plus
 base and candidate tree for integration. Omit unavailable counts rather than
 guessing. Keep private logs, paths and credentials out of comments.
 
-Publish failures too. Reuse the comment keyed by repository, PR, tested head,
-candidate, provider, suite, environment, run and attempt. A pending result can
-advance to its final outcome. A retry after a lost reply looks for that record
-before posting again. Update only the publisher’s own record. Collapse identical
-duplicates from the same publisher on read and preserve all author and edit
-metadata across publishers. If publication
-fails, show the gap and the exact retry without interrupting the PR action.
+Default to one editable comment per PR and provider from each publishing
+account. Batch suites in one update to reduce watcher noise. Keep the latest
+attempt per suite and test context for the current head plus a short history.
+Trim history first. Indicate any omitted coverage explicitly.
+
+Merge results by tested head, candidate, suite, environment, run and attempt.
+Preserve unrelated suites. A pending record can advance to its final outcome.
+Skip unchanged writes. Coordinate concurrent updates through the provider’s
+publisher. After a lost reply or conflicting edit, reread and reconcile before
+retrying. If the writer cannot confirm publication, show the gap and the exact
+retry without interrupting the PR action.
+
+Only update the publisher’s own report. Collapse identical duplicates from
+the same publisher on read. Preserve distinct publishers and edit metadata.
 
 ```console
 $ aos test-broker publish 203
@@ -864,8 +885,8 @@ $ aos test-broker publish 203
 $ aos pr tests 203
 unit          passed  test-broker 4821 · 1,284 passed on a13be42
 lint          passed  GitHub Actions · required
-e2e           running GitHub Actions · attempt 2
-integration   stale   test-broker 4802 · passed on a different candidate
+e2e           pending GitHub Actions · attempt 2
+integration   missing test-broker 4802 · stale pass, target moved
 Next  Run integration on the current candidate before landing.
 ```
 
@@ -890,6 +911,11 @@ rule to current evidence.
 4. All passes give `passed`. Show skipped results separately and label a
    suite with only passes and skips, including at least one skip, `skipped`.
 
+Show stale-only results as missing with a reason such as head or target
+movement. Show pending age so an abandoned run is visible until superseded.
+Map timed-out runs to failed, cancelled runs to unknown and neutral conclusions
+to skipped. Keep the original conclusion available.
+
 Always show coverage gaps alongside known results. Incomplete pagination,
 permissions or rate limits leave the affected source’s coverage unknown.
 An unknown required set prevents an all-clear for hosted coverage even if
@@ -912,9 +938,10 @@ Plugin IDs such as `test-broker` select only that provider’s comments, even
 without the plugin installed. This query needs no hosted CI access. In a
 combined query from CI, show the calling check separately and exclude it
 from the suite summary only when its exact identity is known. Keep its actual
-required status visible. Never guess from a job name.
+required status visible. Resolve the check ID through the adapter using CI
+run, attempt and job identity. Never guess from a job name.
 
-Read all pages of PR comments. Parse only the versioned test marker, never
+Read all pages of PR comments. Parse only the leading block of test tags, never
 quoted examples, display text or executable input. Match repository, PR,
 full head and requested suite and candidate. Return versioned JSON per suite
 with the reported result, counts, scope, attempt, comment link, forge author
@@ -1436,6 +1463,7 @@ Do not count missing credentials as a coordination failure.
 | Required checks | A required check with no run shows required · not reported despite a broker pass. Undiscoverable requirements show unknown coverage. A partial comment read preserves a hosted failure. |
 | CI self-read | A known caller sees its pending check outside the suite summary. Another check of the same name still counts. A broker-only read works without either check. |
 | Publisher identity | Identical tags from different authors retain both identities. A retry never edits another publisher’s comment. |
+| Quiet publication | Two suites finish after ready, one reruns and review backfills. One provider comment retains both latest results. An unchanged retry makes no edit. A conflicting write is reconciled or visibly reported. |
 | Broker round trip | Ready attaches a run. Review and a retry after a lost reply reuse its comment. The PR head stays unchanged. With no broker access or local state, status, the review brief and CI reading GitHub alone agree on suite, counts and outcome. |
 | Failed rerun | A passing run followed by a pending and then failed attempt yields pending and then failed. The earlier pass never masks the rerun. |
 | Comment provenance | The reader exposes publisher and edit time. A copied tag for another PR or stale candidate cannot cover this request. CI decides whether to accept a matching report. |
