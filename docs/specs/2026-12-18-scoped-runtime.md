@@ -1,6 +1,6 @@
 # Implement scoped work in the installed AOS runtime
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #326 (tracking).
 
