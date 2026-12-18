@@ -14,7 +14,7 @@ Honor its endpoint: `build` stops at a checked PR, `review` publishes findings w
 
 ## Build
 
-1. When the brief gives the issue, scope and acceptance criteria, go straight to code and tests. Fetch issue or PR details only to fill gaps.
+1. When the brief gives the issue, scope and acceptance criteria, check the premise directly against code and tests. Only for missing details, use `aos issue view <issue>` or `aos pr status <pr>`.
    With several issues or overlapping work, [check the scope](references/build.md#check-the-scope) before you edit.
    When your team shares a board, record intent with `aos issue claim <issue>...` or `aos pr claim <pr>`.
 2. Implement in this worktree or [brief one implementer](references/build.md#brief-an-implementer).
