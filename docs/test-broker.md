@@ -36,7 +36,7 @@ interrupted, released, infra and not-started runs are not test results.
 | `environment` | `where`: `local` or `remote` |
 | `inputs` | `tree:<tested tree>` |
 | `total`, `passed`, `failed`, `skipped` | sum of shard log counts. Omitted unless every shard has them |
-| `skill`, `agent` | only from `--skill` and `--agent` |
+| `skill`, `agent` | `--skill` and `--agent`, falling back to `AOS_SKILL` and `AOS_PUBLIC_AGENT` |
 
 `base`, `candidate` and `definition` are not set. The broker does not record them.
 The newest three runs per suite are sent. The evidence publisher keeps the latest attempt and a short history.
@@ -55,10 +55,10 @@ publication, the command fails and names the retry: `aos test-broker publish 203
 
 ## Backfill
 
-`aos.plugins.scoped.broker.backfill(api, pr)` does the same work for a hook on `pr.ready`,
+`aos.plugins.scoped.broker.backfill(api, pr)` runs automatically on `pr.ready`,
 `pr.approve` or `pr.request-changes`. It never raises. A broker, git or writer failure becomes a
 warning plus the retry command, so the PR action continues.
-Add the hook module to the plugin manifest to enable it. Without the hook, nothing backfills.
+Enable backfill with `"testBroker": {"enabled": true}` in trusted `config.json`. It defaults to off.
 
 ## Limits
 

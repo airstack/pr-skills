@@ -139,12 +139,12 @@ def concerns(state):
         warnings.append("draft")
     if state["review_coverage"] == "complete" and not state["signoff"]:
         warnings.append("outstanding review or findings")
-    if state.get("missing_required"):
-        warnings.append(
-            "Missing required tests: " + ", ".join(state["missing_required"])
-        )
     if state["test_state"] in {"failed", "pending"}:
         warnings.append("tests " + state["test_state"])
+    if state.get("missing_required"):
+        warnings.append(
+            "required checks missing: " + ", ".join(state["missing_required"])
+        )
     return warnings
 
 

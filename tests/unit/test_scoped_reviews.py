@@ -3,6 +3,7 @@
 import subprocess
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -181,6 +182,21 @@ class ScopedReviews(unittest.TestCase):
                 self.assertFalse(verdict["signoff"])
                 self.assertEqual({"security": 1}, verdict["openings"])
         self.assertTrue(verdict["signoff"])
+
+    def test_editing_old_approval_cannot_clear_newer_finding(self):
+        self.invoke(reviews.review, "--agent", "reader")
+        self.invoke(reviews.approve, "--agent", "reader")
+        posts = self.api.posts
+        old = posts[1]
+        path = self.root / "findings"
+        path.write_text("New blocker")
+        self.invoke(
+            reviews.request_changes, "--agent", "reader", "--body-file", str(path)
+        )
+        posts[1] = replace(old, created=old.updated, updated="9999")
+        result = self.invoke(reviews.reviews)
+        self.assertTrue(result["findings"])
+        self.assertFalse(result["signoff"])
 
     def test_prior_findings_survive_until_reviewed_again(self):
         self.invoke(reviews.review, "--agent", "reader")
