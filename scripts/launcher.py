@@ -6,6 +6,7 @@ if [ -x /usr/bin/python3 ]; then
 fi
 exec python3 -I -S "$0" "$@"
 ":"""
+
 """Portable .aos-pr-skills/aos. No dependency resolution or script discovery here."""
 
 import os
