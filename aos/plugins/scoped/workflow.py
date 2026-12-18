@@ -118,10 +118,18 @@ def status(number):
 @action("pr.ready", write=True)
 @click.argument("number", type=_number)
 @click.option("--new", is_flag=True)
-def ready(number, new):
+@click.option("--head", help="Expected full tested head.")
+@click.option("--target", help="Expected destination branch.")
+def ready(number, new, head=None, target=None):
     """Publish the current revision for review and show missing evidence."""
     api = forge()
     pr = api.pull(number)
+    if (head is not None and head != pr.head) or (
+        target is not None and target != pr.target
+    ):
+        raise click.ClickException(
+            f"Head or destination changed. Inspect aos pr status {number}."
+        )
     if pr.state != "open":
         return brief(api, pr)
     if pr.draft:

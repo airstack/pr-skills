@@ -123,7 +123,7 @@ def review_receipt(route, value):
         visible["tests"] = tests["detail"]
     elif tests:
         visible["tests"] = tests
-    if (route == "pr.review" or not value.get("signoff")) and value.get("next"):
+    if value.get("next"):
         visible["next"] = value["next"]
     if "diff" in value:
         visible["diff"] = value["diff"]

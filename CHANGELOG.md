@@ -6,6 +6,16 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ## v0.9.0 — unreleased
 
+## v0.9.0-rc.18 — 2026-12-18
+
+### Interface
+
+- Use `aos pr create --ready` for tested work. It creates or reuses the draft and runs `pr ready` with the tested `--head` and `--target`. Without the flag, creation still defaults to draft. Activity records nested operations as `step` events (#326).
+
+### Fixed
+
+- Show the merge handoff in text after signoff. Keep the assigned worktree branch and offer a safe alternate branch when a new push collides with an existing remote branch (#326).
+
 ## v0.9.0-rc.17 — 2026-12-18
 
 ### Fixed

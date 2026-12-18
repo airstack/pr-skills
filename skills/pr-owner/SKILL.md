@@ -17,17 +17,18 @@ Honor its endpoint: `build` stops at a checked PR, `review` publishes findings w
 1. When the brief gives the issue, scope and acceptance criteria, check the premise directly against code and tests. Only for missing details, use `aos issue view <issue>` or `aos pr status <pr>`.
    With several issues or overlapping work, [check the scope](references/build.md#check-the-scope) before you edit.
    When your team shares a board, record intent with `aos issue claim <issue>...` or `aos pr claim <pr>`.
-2. Implement in this worktree or [brief one implementer](references/build.md#brief-an-implementer).
+2. Keep the assigned worktree branch. If starting on the default branch, use `aos git switch -c issue-<issue>-<topic>`.
+   Implement in this worktree or [brief one implementer](references/build.md#brief-an-implementer).
 3. Run focused checks and the repository's required gates. Stage changed files with `aos git add <paths>` before `aos git commit`.
-4. If this PR resolves the issue, run `aos pr create --closes <issue>`.
-   Otherwise run `aos pr create --refs <issue>`. Use each issue number once.
+4. For tested work ready for review, run `aos pr create --ready --closes <issue>`.
+   Use `--refs` for related issues that stay open. Use each issue number once. Omit `--ready` for a draft.
    AOS pushes the branch and opens or reuses the draft. For batches, group numbers under each flag.
    To change links later, use `aos pr link-issues <pr>` with the same flags.
    Read the full output of create, ready and merge. Each includes the current head and issue states.
 
 ## Review
 
-1. When the head is tested, run `aos pr ready <pr>`. It publishes the head, attaches test results and lists needed reviews.
+1. `create --ready` already publishes the head, attaches test results and lists needed reviews. Only for an existing draft or a new fix, run `aos pr ready <pr>` after testing.
 2. For one regular opening, ask one independent reader to use `pr-reviewer` on the PR and exact head.
    On T3, use `delegate_task` for a different model or effort. A native child shares your thread settings.
    For multiple or specialist openings, follow [readers](references/rounds.md#start-readers).

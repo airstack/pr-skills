@@ -159,8 +159,10 @@ class ScopedIssues(unittest.TestCase):
             click.ClickException("rejected"),
             "c" * 40 + "\trefs/heads/topic",
         ]
-        with self.assertRaisesRegex(click.ClickException, "Push unconfirmed"):
+        with self.assertRaisesRegex(click.ClickException, "Origin already has") as ctx:
             issues._publish("topic", PR.head, REPO, creating=True)
+        self.assertIn(f"aos git switch -c aos-work-{PR.head[:12]}", str(ctx.exception))
+        self.assertIn("aos git ls-remote origin refs/heads/topic", str(ctx.exception))
         self.assertEqual(
             [call.args[0] for call in git.call_args_list],
             ["remote", "remote", "push", "ls-remote"],
