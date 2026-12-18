@@ -272,3 +272,28 @@ class Snapshot(unittest.TestCase):
         )
         _, resource, _, _ = snapshot(self.root)
         self.assertEqual(resource["skills_version"], "v0.9.0-rc.20")
+
+
+class PatternParity(unittest.TestCase):
+    """The hand-written checks replace regular expressions on the native path."""
+
+    def test_event_tag_and_log_component_match_their_patterns(self):
+        import random
+        import re
+
+        from aos.observe import settings
+
+        tag = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+        component = re.compile(r"[a-z][a-z0-9_]*")
+        alphabet = "aZ09._- _\n\u00e9\u0661\u0130\"'"
+        rng = random.Random(7)
+        samples = ["", "a", "a" * 64, "a" * 65, "9a", "_a", "a\n", "\u00e9", "ab c"]
+        samples += [
+            "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 6)))
+            for _ in range(3000)
+        ]
+        for value in samples:
+            self.assertEqual(settings._tag(value), bool(tag.fullmatch(value)), value)
+            self.assertEqual(
+                settings._component(value), bool(component.fullmatch(value)), value
+            )

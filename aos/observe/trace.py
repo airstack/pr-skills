@@ -1,12 +1,14 @@
 """One invocation owns the writer. Child contexts contain only immutable IDs."""
 
-import hashlib
 import os
 import time
-from base64 import urlsafe_b64encode
+
+# The native launcher path imports this module on every call. Take the lock
+# from its C module and keep optional dependencies out of the import graph.
+from _thread import RLock
+from binascii import b2a_base64
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar, copy_context
-from threading import RLock
 
 _current = ContextVar("aos_trace", default=None)
 _LEVELS = ("off", "error", "warn", "info", "debug", "trace")
@@ -154,6 +156,14 @@ def _id(size):
     return value if any(value) else bytes(size - 1) + b"\x01"
 
 
+_URLSAFE = bytes.maketrans(b"+/", b"-_")
+
+
+def _alias(value):
+    """URL-safe Base64 with padding, without importing the base64 module."""
+    return b2a_base64(value, newline=False).translate(_URLSAFE).decode("ascii")
+
+
 def _now():
     return time.time_ns() // 1000
 
@@ -182,6 +192,8 @@ def file_key(path):
     source = store.source() if store is not None else None
     if not source:
         return None
+    import hashlib
+
     return hashlib.sha256(f"{source}\0{path}".encode()).hexdigest()[:24]
 
 
@@ -247,7 +259,7 @@ class Invocation:
         started = time.monotonic_ns()
         value = self.store.begin(*self.args, batch=batch)
         if value:
-            self.alias = urlsafe_b64encode(value).decode("ascii")
+            self.alias = _alias(value)
             self.deferred = False
             self.reserve_duration_ns = time.monotonic_ns() - started
 

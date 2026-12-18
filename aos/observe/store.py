@@ -7,9 +7,14 @@ an internal loss counter and never propagate to the caller.
 from __future__ import annotations
 
 import os
-import sqlite3
 import time
-from pathlib import Path
+
+# The sqlite3 package adds Python wrappers, date adapters and collections.abc
+# on every native call. The store uses only the C connection API.
+try:
+    import _sqlite3 as sqlite3
+except ImportError:
+    import sqlite3
 
 from .files import prepare
 from .settings import version_tuple
@@ -211,7 +216,12 @@ class Store:
             if not create and not os.path.isfile(path):
                 raise OSError("No events store")
             prepare(directory)
-            target = str(path) if create else Path(path).resolve().as_uri() + "?mode=rw"
+            if create:
+                target = str(path)
+            else:
+                from pathlib import Path
+
+                target = Path(path).resolve().as_uri() + "?mode=rw"
             db = sqlite3.connect(
                 target,
                 uri=not create,

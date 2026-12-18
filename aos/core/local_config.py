@@ -1,9 +1,38 @@
 """File-only enrollment settings shared by setup and the stdlib fleet adapter."""
 
 import os
-import re
 
-FIELD = re.compile(r'^(AOS_[A-Z_]+)="([^"\n]*)"$', re.MULTILINE)
+# Native calls read these files on every run. They must not import re, so
+# the pattern compiles on first access and the settings reader scans by hand.
+_UPPER = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ_")
+
+
+def __getattr__(name):
+    if name == "FIELD":
+        import re
+
+        value = globals()["FIELD"] = re.compile(
+            r'^(AOS_[A-Z_]+)="([^"\n]*)"$', re.MULTILINE
+        )
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def fields(text):
+    """Equivalent to FIELD.findall(text), without the regular-expression engine."""
+    found = []
+    for line in text.split("\n"):
+        name, sep, rest = line.partition('="')
+        if (
+            sep
+            and name.startswith("AOS_")
+            and len(name) > 4
+            and _UPPER.issuperset(name)
+            and rest.endswith('"')
+            and '"' not in rest[:-1]
+        ):
+            found.append((name, rest[:-1]))
+    return found
 
 
 def bare(common):
@@ -53,6 +82,8 @@ def primary(common):
         dot = home / ".git"
         if dot.is_symlink() or not dot.is_file():
             raise ValueError
+        import re
+
         match = re.fullmatch(
             r"gitdir: (.+)", dot.read_text(encoding="utf-8").rstrip("\r\n")
         )
@@ -80,9 +111,10 @@ def settings(home, checkout, *, public_tags=False):
         if os.path.isfile(path):
             with open(path, encoding="utf8") as stream:
                 text = stream.read()
-            result.update(FIELD.findall(text))
+            result.update(fields(text))
             if public_tags:
                 # An ignored privacy setting could expose default attribution.
+                import re
                 import shlex
 
                 for line in text.splitlines():

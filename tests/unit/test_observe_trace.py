@@ -92,3 +92,15 @@ class TraceTest(unittest.TestCase):
             self.assertIsNone(trace.alias())
             raise SystemExit(17)
         self.assertEqual(raised.exception.code, 17)
+
+
+class AliasTest(unittest.TestCase):
+    def test_alias_matches_padded_urlsafe_base64(self):
+        import base64
+        import os
+
+        for size in (1, 15, 16, 17, 32):
+            for value in (os.urandom(size), b"\xfb\xff\xbe" * size):
+                self.assertEqual(
+                    trace._alias(value), base64.urlsafe_b64encode(value).decode()
+                )

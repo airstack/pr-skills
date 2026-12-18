@@ -262,3 +262,31 @@ class Native(unittest.TestCase):
                 accounts.environment(
                     self.root, "gh", host="elsewhere.example", trusted_role="pr-owner"
                 )
+
+    def test_fast_path_keeps_heavy_modules_out(self):
+        """The launcher pays for every import. Keep rarely needed ones lazy."""
+        source = Path(__file__).resolve().parents[2]
+        # The first call parses the new version strings. Later calls only read them.
+        self.assertEqual(self.invoke("git", "rev-parse", "--git-dir").returncode, 0)
+        code = (
+            "import sys\n"
+            f"sys.path.insert(0, {str(source)!r})\n"
+            "from aos.native import run\n"
+            f"code = run({str(self.root)!r}, 'git', ['rev-parse', '--git-dir'])\n"
+            "heavy = ('hashlib', 'pathlib', 'base64', 'threading', 're', 'enum',"
+            " 'signal', 'subprocess', 'sqlite3', 'datetime')\n"
+            "print(code, [m for m in heavy if m in sys.modules])\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-I", "-S", "-c", code],
+            cwd=self.root,
+            env=self.env,
+            text=True,
+            capture_output=True,
+            check=False,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines()[-1], "0 []")
+        # Capture still ran: the trace completed in the store.
+        self.assertEqual(self._latest_trace()["exit_code"], 0)
