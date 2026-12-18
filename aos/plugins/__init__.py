@@ -6,6 +6,7 @@ loading the managed board and review signals.
 
 
 def __getattr__(name):
+    # AttributeError lets Python continue resolving ordinary submodule imports.
     if name not in ("Signal", "decode", "Directive", "Attestation"):
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     import msgspec

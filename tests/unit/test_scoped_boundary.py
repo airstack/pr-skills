@@ -55,6 +55,7 @@ def loaded(checkout, *args):
         timeout=60,
         check=False,
     )
+    result.check_returncode()
     return json.loads(result.stderr.strip().splitlines()[-1])
 
 
