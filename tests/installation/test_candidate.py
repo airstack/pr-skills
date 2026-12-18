@@ -88,7 +88,15 @@ class Candidate(TestCase):
         for page in skills.glob("pr-*/**/*.md"):
             text = page.read_text()
             # Scoped roles start from the brief without startup or binding.
-            for stale in ("aos protocol", "--skill-version", "seat bind", "{{"):
+            for stale in (
+                "aos setup report",
+                "fleet models pick",
+                "repeat startup",
+                "aos protocol",
+                "--skill-version",
+                "seat bind",
+                "{{",
+            ):
                 self.assertNotIn(stale, text, page)
             if page.name == "SKILL.md" and page.parent.name not in (
                 "pr-session-analyze",
@@ -208,7 +216,28 @@ class Candidate(TestCase):
                 }
             )
         )
+        for filename, script in (
+            (".claude/settings.json", "aos-seat-hook.py"),
+            ("t3.json", "prepare-worktree.sh"),
+            (".codex/hooks.json", "aos-seat-hook.py"),
+        ):
+            config = repo / filename
+            config.parent.mkdir(exist_ok=True)
+            config.write_text(
+                json.dumps(
+                    {
+                        "command": f".agents/skills/pr-protocol/scripts/{script} private-value"
+                    }
+                )
+            )
         info = run("setup", "check", expected=1)
+        self.assertEqual(len(info["hook_warnings"]), 3)
+        self.assertNotIn("private-value", str(info))
+        output = inspect_director("--operator", "setup", "check").stdout
+        for name in ("t3.json", ".claude/settings.json", ".codex/hooks.json"):
+            self.assertIn(name, output)
+            (repo / name).unlink()
+        self.assertNotIn("hook_warnings", run("setup", "check", expected=1))
         run("setup", "activate", info["extensions"]["digest"])
         self.assertEqual(
             run("setup", "explain", "pr.merge")["commands"]["pr.merge"]["hooks"][0][

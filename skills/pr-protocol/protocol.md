@@ -53,8 +53,7 @@ Use your harness reply for a delegated result.
 
 ## Start a participant
 
-1. Use the model and effort in your brief. Only when the repository uses a model routing policy and the brief leaves the choice open, run `aos fleet models pick <role>` with the role you will start, such as `implementer`, `reviewer` or `security-reviewer`.
-   Add `--pr <pr>` for a reader. Use the returned model, effort and options. Report a gap before you substitute.
+1. Use the model and effort in the brief or repository policy. If neither specifies a model, use the harness default.
 2. Launch a fresh session through your harness. On T3 follow [T3 delegation](runtime/t3.md). Give each writer its own worktree.
 3. Brief the role skill, checkout, issue or PR, exact head, scope, endpoint, exclusions and the first command.
    Give a public alias when one is configured. Include no binding, exports or startup commands.
@@ -71,5 +70,5 @@ Use your harness reply for a delegated result.
 ## Report a pr-skills defect
 
 When authorized to report upstream, include steps, expected behavior and the actual result in a public Markdown file.
-Preview with `aos setup report --title "<summary>" --body-file <file>`.
+Preview with `aos --operator setup report --title "<summary>" --body-file <file>`.
 Review the destination, version, public signature and possible duplicates before adding `--publish`. Keep private data out.

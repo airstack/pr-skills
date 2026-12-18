@@ -353,6 +353,13 @@ def smoke(workload, usable):
     _, rows = budget_rows(workload, usable)
     ok = trial_ok(obs, workload)
     checks = [{"check": "evidence and nothing missed", "result": _word(ok)}]
+    tokens = metric(obs, "total_tokens")
+    checks.append(
+        {
+            "check": "participant token counts available",
+            "result": _word(None if tokens is None else tokens > 0),
+        }
+    )
     checks += [
         {"check": f"{r['metric']} {r['op']} {r['limit']}", "result": r["result"]}
         for r in rows

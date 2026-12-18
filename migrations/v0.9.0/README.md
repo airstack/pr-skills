@@ -28,7 +28,15 @@ once and keep the old store as an archive.
    watcher and notes in `AGENTS.md`. The old scripts under
    `.agents/skills/pr-protocol/scripts/` do not exist in v0.9.
    Replace each call with a `.aos-pr-skills/aos` command after the cutover.
-   Rollback restores the old scripts.
+   Save copies of the following settings outside the checkout. While paused,
+   remove only the entries that call the retired scripts before replacing the installation.
+
+   - Check `.claude/settings.json`, `.claude/settings.local.json` and Codex project
+     hooks for `aos-seat-hook.py`, including absolute paths.
+   - Remove the `prepare-worktree.sh` action from `t3.json` and check recipes it
+     calls. Remove the imported run-on-create action in T3 on every machine.
+     Keep unrelated actions. Check a fresh worktree before resuming.
+   - Inspect user-level settings separately. Setup checks only project files.
 3. Prepare the pinned runtime and set the variables. Use one cache for the whole
    cutover. Then change to the consumer's primary checkout.
 
@@ -59,7 +67,8 @@ Use an unbound operator shell in the primary checkout. Remove `AOS_AGENT`,
    Set `backup` to the absolute path of the copy.
 
 ```sh
-cp -a .aos-pr-skills/state "$backup"
+state=.aos-pr-skills/state  # Set state=.aos instead if configured there.
+cp -a "$state" "$backup"
 ```
 
 5. Inventory the backup. Set `digest` to the full `digest` value.
@@ -129,8 +138,9 @@ git status --short
    [link repair](../../skills/pr-protocol/setup/install.md#restore-claude-skill-discovery).
 5. Update each linked checkout to the same commit. Check its launcher with
    `.aos-pr-skills/aos --help`. Keep old receivers stopped.
-6. Replace the old jobs that you listed. Tell each running agent session to
-   read its role skill again and to repeat its startup command.
+6. Replace the old jobs that you listed. Check for retired script warnings with
+   `.aos-pr-skills/aos --operator setup check`. End old sessions and start fresh
+   ones with the new role skills when you resume.
 
 ```json
 {"schema": 1, "roles": {"review-reader": {"models": ["@top"], "differFrom": "implementer"}}}
@@ -160,7 +170,8 @@ receivers stopped. Set `undo` to the `digest` of the rollback preview.
   --expect "$digest" --receivers-stopped --confirm-cutover
 ```
 
-3. Expect `rolled_back`. Verify the v0.8.5 files, the store digest and the
+3. Restore the saved hook entries and imported T3 actions after the old scripts are back.
+   Expect `rolled_back`. Verify the v0.8.5 files, the store digest and the
    controls. Run `git status --porcelain` in every checkout. It must show no
    residue. If you committed the cutover, the old files appear as a change.
    Review it and commit the restoration.

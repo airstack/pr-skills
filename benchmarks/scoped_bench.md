@@ -77,6 +77,10 @@ holds all of them. So no arm uses that checkout. Instead:
 clean git state, one visible commit, refs other than `main`, and context files in
 parents and home. It cannot see harness plugins. Check the session's own skill list.
 
+Confirm token counts for every smoke participant before the matched trials.
+Count only commands actually executed as tool violations. A suggestion printed
+by report or watch does not count as a call.
+
 ## One trial arm
 
 ```sh

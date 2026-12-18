@@ -36,6 +36,7 @@ def lines(value):
 def setup(report):
     yield "Setup ready" if report["ready"] else "Setup not ready"
     yield f"Mode: {report['mode']}   Harness: {report['harness']}   Inventory: {report['inventory']} ({report['source']})"
+    yield from report.get("hook_warnings", ())
     if link := report.get("claude_skills"):
         yield f"Claude skills: {link['state']} ({link['path']} -> {link['target']})"
         if "next" in link:
