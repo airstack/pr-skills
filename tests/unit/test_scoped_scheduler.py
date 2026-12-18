@@ -28,6 +28,44 @@ def decision(action, **fields):
 
 
 class Schedule(unittest.TestCase):
+    def test_order_by_last_write_and_live_pause_notice(self):
+        records = [
+            decision("priority", pr=1, priority=3),
+            decision("plan", pr=1, priority=0),
+            decision("priority", pr=1, priority=2),
+            decision("pause", pr=1, until=55),
+        ]
+        result = schedule([pull()], records, now=5)[0]
+        self.assertEqual(result["priority"], 2)
+        notice = result["attention"][0]
+        self.assertEqual(notice["priority"], 0)
+        self.assertIsNone(notice["recipient"])
+        self.assertNotIn("deferred_until", notice)
+        self.assertNotEqual(
+            notice["id"], schedule([pull()], records, now=55)[0]["attention"][0]["id"]
+        )
+
+    def test_stale_request_and_rejected_front_yield_to_live_request(self):
+        rows = [pull(n, repo="org/repo", head="a" * 40) for n in (1, 2, 3)]
+        records = [decision("assign", role="landing", owner="lander", until=300)]
+        for n in (1, 2, 3):
+            records.append(
+                decision(
+                    "queue",
+                    pr=n,
+                    repo="org/repo",
+                    target="main",
+                    method="merge",
+                    auto=True,
+                    owner="lander",
+                    head=("b" if n == 1 else "a") * 40,
+                )
+            )
+        records.append(decision("dequeue", pr=2))
+        result = schedule(rows, records, now=20)
+        self.assertEqual([r["queue_position"] for r in result], [None, None, 1])
+        self.assertIn("aos pr merge 3", result[2]["attention"][0]["next"])
+
     def test_failed_front_releases_independent_work_per_target(self):
         rows = [
             pull(5),

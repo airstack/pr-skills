@@ -222,7 +222,7 @@ def merge(number, head, target, method, override, queue, auto, next_request):
     row = next((r for r in plan["rows"] if r["pr"] == number), {})
     state = brief(api, pr)
     state["warnings"].extend(plan["warnings"])
-    reasons = [*concerns(state), *landing.order(row)]
+    reasons = [*concerns(state), *landing.order(row, automatic=next_request)]
     if request and (
         not state["signoff"] or state["test_state"] not in {"passed", "not-required"}
     ):
@@ -235,7 +235,7 @@ def merge(number, head, target, method, override, queue, auto, next_request):
             earlier = api.pull(previous["pr"])
         except ForgeError:
             earlier = None
-        if earlier and earlier.merged_at:
+        if earlier and (earlier.merged_at or earlier.state == "closed"):
             previous = None
             cache.save_receipt(pending, {})
         else:
@@ -255,7 +255,7 @@ def merge(number, head, target, method, override, queue, auto, next_request):
             **fields,
             "concerns": reasons,
             "submitted": False,
-            "position": row.get("position"),
+            "position": landing.position(row, next_request),
             "next": join(
                 ["aos", "watch", "--pr", str(number), "--repo", fields["repo"]]
             ),
@@ -264,7 +264,7 @@ def merge(number, head, target, method, override, queue, auto, next_request):
             result["next"] = "aos board landing"
         else:
             result["proceed"] = pinned(pr, method) + ' --override "<reason>"'
-        if not request and not row.get("held") and not previous:
+        if (queue or auto) and not row.get("held") and not previous:
             result.update(landing.enqueue(api, fields, row, auto, state["warnings"]))
         return result
     try:
@@ -273,6 +273,17 @@ def merge(number, head, target, method, override, queue, auto, next_request):
                 f"override/{number}/{pr.head}/{time()}",
                 {"reason": override, "concerns": reasons},
             )
+        if request:
+            fresh = landing.plan(api)
+            if landing.select(fresh) != request:
+                return {
+                    "submitted": False,
+                    "warnings": [
+                        *fresh["warnings"],
+                        "Landing order or request changed.",
+                    ],
+                    "next": "aos board landing",
+                }
         queued = row.get("queue")
         if queued and not landing.consume(api, queued, state["warnings"]):
             state["warnings"].append("Could not confirm queue removal.")

@@ -11,9 +11,10 @@ from unittest.mock import patch
 import click
 
 from aos.forge.facts import Outcome
-from aos.plugins.scoped import board, decisions, landing, workflow
+from aos.plugins.scoped import board, decisions, landing, scheduler, workflow
 from tests.integration.test_scoped_workflow import Destination
 from tests.unit.test_scoped_issues import PR
+from tests.unit.test_scoped_scheduler import decision, pull
 
 
 class Landing(unittest.TestCase):
@@ -22,7 +23,11 @@ class Landing(unittest.TestCase):
         subprocess.run(["git", "init", "-q"], cwd=root, check=True)
         self.api = Destination(root)
         self.api.pr = replace(PR, draft=False)
-        self.row = {"pr": 203, "position": 1, "assignments": {"landing": "lander"}}
+        self.row = {
+            **landing.intent(self.api.pr, "squash"),
+            "position": 1,
+            "assignments": {"landing": "lander"},
+        }
         self.records = []
         self.enterContext(patch.dict(os.environ, AOS_PUBLIC_AGENT="lander"))
         self.enterContext(patch.object(workflow, "checkout", return_value=root))
@@ -94,12 +99,82 @@ class Landing(unittest.TestCase):
                 self.call("--next")
         self.assertFalse(self.api.merges)
 
+    def test_no_unrequested_queue_write_or_duplicate(self):
+        self.row["position"] = 2
+        self.assertFalse(self.call("203")["submitted"])
+        self.assertFalse(self.records)
+        for _ in range(2):
+            self.assertTrue(self.call("203", "--auto")["automatic"])
+        self.assertEqual(len(self.records), 1)
+        self.assertTrue(self.call("203", "--queue")["queued"])
+        self.assertEqual(len(self.records), 2)
+
+    def test_stale_request_skipped_and_successor_can_land(self):
+        self.call("203", "--queue", "--auto")
+        stale = dict(self.row, queue=self.records[0], queue_position=1)
+        self.api.pr = replace(self.api.pr, number=204)
+        self.row.update(pr=204, position=2, queue_position=1)
+        self.call("204", "--queue", "--auto")
+        for change in ({"head": "c" * 40}, {"target": "other"}):
+            plan = self.snapshot(self.api)
+            plan["rows"].insert(0, dict(stale, **change))
+            self.assertEqual(landing.select(plan)["pr"], 204)
+        self.assertEqual(self.call("--next")["merged"], "merged")
+
+    def test_recheck_under_reservation_before_dequeue(self):
+        self.call("203", "--queue", "--auto")
+        plan = self.snapshot(self.api)
+        moved = dict(plan, rows=[dict(self.row, queue_position=2)])
+        with patch.object(landing, "plan", side_effect=[plan, moved]):
+            self.assertFalse(self.call("--next")["submitted"])
+        self.assertEqual(len(self.records), 1)
+        self.assertFalse(self.api.merges)
+
+    def test_rejected_front_releases_second_ready_request(self):
+        self.records.append(
+            decision("assign", role="landing", owner="lander", until=300)
+        )
+        pulls = [pull(n, repo=PR.repository.name, head=PR.head) for n in (203, 204)]
+
+        def scheduled(api):
+            rows = scheduler.schedule(pulls, self.records, now=100)
+            return {"complete": True, "warnings": [], "rows": rows}
+
+        with patch.object(landing, "plan", side_effect=scheduled):
+            for number in (204, 203):
+                self.api.pr = replace(self.api.pr, number=number)
+                self.call(str(number), "--queue", "--auto")
+            with (
+                patch.object(
+                    self.api, "merge", return_value=Outcome("rejected", "inspect")
+                ),
+                self.assertRaisesRegex(click.ClickException, "rejected"),
+            ):
+                self.call("--next")
+            self.assertEqual(self.records[-1]["action"], "dequeue")
+            self.assertEqual(self.records[-1]["pr"], 203)
+            self.api.pr = replace(self.api.pr, number=204)
+            self.assertEqual(self.call("--next")["merged"], "merged")
+
+    def test_closed_unmerged_releases_uncertain_target(self):
+        with patch.object(
+            self.api, "merge", return_value=Outcome("uncertain", "inspect")
+        ):
+            self.assertEqual(self.call("203")["submitted"], "uncertain")
+        closed = replace(self.api.pr, state="closed")
+        self.api.pr = replace(self.api.pr, number=204)
+        self.row.update(pr=204)
+        with patch.object(
+            self.api, "pull", side_effect=lambda n: closed if n == 203 else self.api.pr
+        ):
+            self.assertEqual(self.call("204")["merged"], "merged")
+
     def test_queue_storage_lost_and_override(self):
         self.row["position"] = 2
         with patch.object(
             board, "append", return_value={"recorded": False, "warnings": []}
         ):
-            result = self.call("203")
+            result = self.call("203", "--queue")
         self.assertFalse(result["queued"])
         self.assertIn("watch", result["next"])
         self.assertIn(PR.head, result["proceed"])

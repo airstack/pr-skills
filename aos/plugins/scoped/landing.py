@@ -61,6 +61,12 @@ def executor(row):
         return name
 
 
+def position(row, automatic):
+    return (
+        row.get("queue_position", row["position"]) if automatic else row.get("position")
+    )
+
+
 def select(plan):
     name = actor().get("agent")
     if not name or not plan["complete"]:
@@ -68,9 +74,11 @@ def select(plan):
     for row in plan["rows"]:
         request = row.get("queue")
         if (
-            row["position"] == 1
+            position(row, True) == 1
             and request
-            and request["pr"] == row["pr"]
+            and all(
+                request[key] == row.get(key) for key in ("pr", "repo", "target", "head")
+            )
             and request["auto"]
             and request["method"] in METHODS
             and request.get("owner") == name == executor(row)
@@ -78,7 +86,7 @@ def select(plan):
             return request
 
 
-def order(row):
+def order(row, *, automatic=False):
     if row.get("held"):
         yield "Landing paused. Contact the person who set the hold."
     if row.get("draining") and not row.get("queue"):
@@ -89,8 +97,8 @@ def order(row):
         yield f"Waiting for {row['depends']}"
     if row.get("conflict"):
         yield "Merge conflict"
-    if (position := row.get("position")) and position > 1:
-        yield f"Queue position {position}. Going ahead may invalidate earlier integration runs."
+    if (rank := position(row, automatic)) and rank > 1:
+        yield f"Queue position {rank}. Going ahead may invalidate earlier integration runs."
 
 
 def _record(api, fields, warnings):
@@ -115,9 +123,12 @@ def enqueue(api, fields, row, auto, warnings):
         warnings.append(
             "No landing executor available. Requester must resubmit when ready."
         )
-    saved = _record(
-        api, dict(action="queue", **fields, auto=bool(owner), owner=owner), warnings
+    fields = dict(action="queue", **fields, auto=bool(owner), owner=owner)
+    existing = row.get("queue") or {}
+    same = existing.get("setter") == actor().get("agent", "unknown") and all(
+        existing.get(key) == value for key, value in fields.items()
     )
+    saved = same or _record(api, fields, warnings)
     if not saved:
         warnings.append("Not queued. Watch and resubmit manually.")
     return {
