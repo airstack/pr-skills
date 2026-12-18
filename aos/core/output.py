@@ -100,7 +100,43 @@ def setup(report):
             yield f"After review: aos --operator setup activate {ext['digest']}"
 
 
+def review_receipt(route, value):
+    """Keep the whole history in JSON and pr reviews. Show the current decision here."""
+    visible = {
+        k: v
+        for k, v in value.items()
+        if v not in (None, [], {})
+        and k
+        not in {
+            "policy",
+            "history",
+            "rounds",
+            "native_approvals",
+            "next",
+            "diff",
+            "tests",
+        }
+    }
+    tests = value.get("tests")
+    if isinstance(tests, dict) and "detail" in tests:
+        visible["tests"] = tests["detail"]
+    elif tests:
+        visible["tests"] = tests
+    if (route == "pr.review" or not value.get("signoff")) and value.get("next"):
+        visible["next"] = value["next"]
+    if "diff" in value:
+        visible["diff"] = value["diff"]
+    return "\n".join(lines(visible))
+
+
 def render(route, value):
+    if (
+        route in ("pr.approve", "pr.request-changes", "pr.review")
+        and isinstance(value, dict)
+        and "pr" in value
+        and "url" in value
+    ):
+        return review_receipt(route, value)
     if route == "protocol" and isinstance(value, dict) and "pages" in value:
         startup = value.get("startup", {})
         pages = value["pages"]

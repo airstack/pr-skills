@@ -14,7 +14,7 @@ Honor its endpoint: `build` stops at a checked PR, `review` publishes findings w
 
 ## Build
 
-1. Read the work with `aos issue view <issue>` or `aos pr status <pr>`. Check the premise against code and tests.
+1. Use the supplied issue scope. If details are missing, read the work with `aos issue view <issue>` or `aos pr status <pr>`. Check the premise against code and tests.
    With several issues or overlapping work, [check the scope](references/build.md#check-the-scope) before you edit.
    When your team shares a board, record intent with `aos issue claim <issue>...` or `aos pr claim <pr>`.
 2. Implement in this worktree or [brief one implementer](references/build.md#brief-an-implementer).
