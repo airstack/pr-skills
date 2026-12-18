@@ -2,7 +2,7 @@
 
 **Status:** Draft
 
-**Issues:** #326
+**Issues:** #326 (tracking)
 
 **Tag:** Unscheduled
 
@@ -80,7 +80,8 @@ Never imply a hosted check exists simply because the board names a rule.
   records alone are advice. All other coordination warnings are inline. Show all known concerns
   together, the consequence and one exact command to proceed immediately with
   `--override "reason"`. Also give a concrete alternative to wait, inspect or correct.
-  Never require a second confirmation, supervisor token or state repair.
+  Lead with the recommended action. For deliberate holds follow §3 instead
+  of printing a bypass. Never require a second confirmation or state repair.
 - **An override applies to the requested action and its constituent steps.**
   It covers even a live lease, pause, hold, spending limit or missing AOS evidence.
   It works on the first invocation and with no board. It never clears a fleet-wide
@@ -95,13 +96,16 @@ $ aos pr merge 203
 Queue position 3 · platform merger preparing #201
 Moving development now may invalidate #201's integration run.
 Security 1/2 verified · second required review still pending
-Proceed  aos pr merge 203 --head a13be427aa9fe203dc346d113a3c3c6894fbce26 --override "<your reason>"
 Wait     aos watch --pr 203
+Proceed  aos pr merge 203 --head a13be427aa9fe203dc346d113a3c3c6894fbce26 --override "<your reason>"
 ```
 
-The caller fills in the reason only. Keep it private. The exception receipt is local. Never suggest a fact the tool has not verified. Report the actual
-outcome separately, for example “Merged · security 1/2 verified · exception recorded”.
-A user can override the recommendation, never the truth of a report.
+The caller supplies the reason. Always show the concerns encountered, even
+on a first-call override. Record the reason and affected checks on the private
+board for the supervisor's next report. If unavailable, retain a local receipt
+where possible. On the public landing record include only an exception marker,
+revision and evidence status, never private reasons or hold text. Reporting
+failure cannot veto the action. Overrides never change the evidence itself.
 
 If the destination refuses, show its reason and the available next step. Never
 retry with elevated privileges or drop a requested precondition. If an action
@@ -195,7 +199,10 @@ takes that work. No delegation hierarchy needs to be configured.
 ### When a participant disappears
 
 Every assignment, including delivery ownership, has a visible progress deadline.
-Meaningful progress renews it automatically. A confirmed session end or a missed
+A new revision, finding, verdict or test milestone renews it automatically.
+On first expiry during a live silent read, extend once and report the delay.
+Repeated silence calls for inspection before recommending duplicate work.
+A confirmed session end or a missed extended
 deadline makes unfinished work immediately actionable for the scheduler, even
 when the last observed state was active. A timeout alone cannot prove shutdown.
 
@@ -315,13 +322,20 @@ status text in pipelines, confirmation, retry or output rewriting. AOS supplies
 the invocation environment. Attribution is additive when a supported commit
 path can attach it safely. Otherwise leave the command alone.
 
+Before steering agents to wrappers, prove the native fallback. On an internal
+failure before invocation, run the native command once with a diagnostic on
+stderr when the intended identity is preserved. If identity is uncertain,
+show the direct explicit current-account command. Never retry after possible
+execution. Provide the native executable path even when the wrapper cannot
+start. A broken wrapper must not strand agents behind a shim.
+
 A repository may opt into harness PATH shims that direct bare invocations to
 `.aos-pr-skills/aos git` or `.aos-pr-skills/aos gh`. This is local steering.
 Resolve real tools for wrapped calls and their children, including Git launched
 by gh. Never recurse into a shim or silently change the user's global PATH.
 
 The core speaks in issues, changes, revisions, reviews, checks and landing
-outcomes. The **forge adapter** translates those operations and observations,
+outcomes. The internal **forge adapter** translates those operations and observations,
 including links, identity selection, capabilities, evidence publication and
 provider errors. Domain plugins consume that shared contract. Keep GitHub API
 fields, check names specific to the provider, CLI parsing and authentication
@@ -360,6 +374,14 @@ then the existing identity when no default exists. A deferred operation keeps
 its intended acting role. Never borrow a merger's account just because the
 requested action is a merge. Show the effective account in the action receipt
 or on inspection. Keep credentials outside tracked configuration and logs.
+
+Use a role supplied by the trusted launch context for this invocation, then
+its own assignment if available. Never infer a role from the requested verb,
+a parent session or an inherited role variable. Without a reliable role, use
+the default account. Explicit `aos --account current gh …` or the equivalent
+Git or PR action uses existing credentials. Machine-local credential managers
+resolve logical accounts. Never make extra credentials available to a caller
+merely because it declares a role.
 
 Account selection is per invocation. Distinguish commit author and committer,
 remote Git authentication and forge API identity. Respect explicit authorship
@@ -403,7 +425,7 @@ continuation command. New arrivals cannot indefinitely hide older work.
    decisions, including older work missed by the current participant.
 2. Running `aos watch` again means “keep waiting”. No acknowledgment, reason,
    deferral or board write is necessary. Suppress unchanged decisions already
-   delivered to this participant until meaningful change or the next reminder.
+   delivered to this harness session (no seat lookup) until meaningful change or the next reminder.
    Reports always show them. Rearming never resets age or escalation.
 3. Redeliver a known lost result on the next watch. If delivery is uncertain,
    surface it by the existing progress deadline. A fresh participant sees all
@@ -417,7 +439,7 @@ continuation command. New arrivals cannot indefinitely hide older work.
    Distinguish known inactivity from unavailable observations. A wait never
    requires a separate action to prove progress.
 
-Unattended coverage is a responsibility of the fleet independent of individual
+A fleet monitoring service tracks deadlines and alerts independently of agent
 waits. While a scope has open work, a supervisor must receive an alert if coverage
 is lost or the next progress deadline passes with no watcher. Include the affected
 scope and recovery action. If independent alerting is unavailable, apply the
@@ -446,12 +468,17 @@ until its condition changes or review comes due. Keep other obligations visible.
 
 Every hold and pause, including a drain pause, has a finite review deadline.
 Surface it to the responsible party or the enclosing scope on loss of coverage.
-Expiry prompts reassessment and never silently resumes automation. Anyone may
-lift the AOS hold or resume the scope with a reason, even if the original
-participant is gone. Show the concrete recovery command, for example
-`aos board resume --fleet --reason "Upgrade complete"`. Record it best effort.
-An individual override leaves the wider hold intact. Explicit user instructions
-and external restrictions still apply.
+Show who set it, when, the affected actions, the stated condition and whether
+it reflects a user instruction. Recommend contacting the setter first, or the
+initiating user if the setter is gone. Never print a one-click bypass for a
+deliberate freeze. AOS permits explicit overrides and reasoned resume without
+the original session, but neither supersedes user instructions. A single
+exception leaves the wider pause intact. Expiry prompts review, never resume.
+
+During a fleet pause, suppress automated dispatch, publication, validation starts
+and landing. Do the same for existing unattended work when its board cannot be
+read and pause status is unknown. Keep inspection, alerts and explicit actions
+available. A standalone owner with no configured shared board needs no board.
 
 A scope owner can request a drain in one action, for example
 `aos board drain --fleet --until 18:00Z`. Show the absolute cutoff and scope.
@@ -498,7 +525,7 @@ history and estimated cache data. Never infer zero waste from missing observatio
 
 Track warnings by cause, explicit overrides with reasons, repeated warnings and
 observable actions taken despite advice. Record actor when known, scope, time,
-evidence gaps and outcome on a best-effort basis. Keep private reasons local.
+evidence gaps and outcome on a best-effort basis. Keep reasons private to the fleet.
 Distinguish observed outside actions from known overrides. Never guess motives
 or treat incomplete logging as zero exceptions.
 
@@ -687,6 +714,12 @@ what they establish. When requested by policy, surface a regression test
 failing before the fix and passing after it, or relevant mutation results
 including surviving mutations. Reuse existing evidence. No blanket retest.
 
+Recommend a peer check for a behavioral correction. A repository may request
+it with one policy choice, `independentReviewerEdits: true`. Show the owner
+the exact delta command. A reviewer retains judgment about small corrections.
+Use actual contribution evidence, never the review interval alone, to name an
+author. Uncertain attribution stays visible.
+
 The reader can return findings, make a correction and approve it, ask a
 subagent for a quick delta read, or request a broader assessment. Apply the
 repository's guidance on risk and editing. A comment correction ordinarily
@@ -704,9 +737,11 @@ signoff and remains distinguishable from an independent check of that correction
 Show uncertain attribution to supervisors. Do not dispatch another reader just
 because a reviewer edited the PR.
 
-Editing ends cold status. Repeat a required final cold phase for substantive
-changes in its scope. For other changes apply §6. Compute signoff automatically
-from the applicable requirements and outstanding findings.
+Editing ends cold status. A returning cold reader can verify a narrow fix to
+their own finding as a delta. Preserve the original cold verdict and record the
+follow-up separately. Request a new full cold read for a substantive change in
+scope, an explicit policy requirement or the reader's recommendation. Compute
+signoff from applicable evidence and unresolved findings.
 
 ### Contribution history and review evidence
 
@@ -765,12 +800,16 @@ credentials, private routes or local execution identifiers. Accept older
 supported tags during mixed-version work. Preserve unknown evidence as unknown.
 
 Publish approvals and requests for changes as native reviews where supported.
-When a shared account cannot review its own PR, publish the attributed verdict
+If the caller is a known contributor approving their own work, recommend
+a signed comment and a peer review. Never automatically switch accounts to
+obtain approval. When a shared account cannot review its own PR, publish its verdict
 as a signed comment. Label the result as a comment and show any unsatisfied
 native requirement. Never substitute a comment for a required forge approval.
 Check an uncertain result before posting again. Native passthrough commands
 keep their native behavior. Use the PR actions for automatic signed publication.
 
+Include reviewed revisions, contributor references and correction summaries
+in the published verdict so squash merges do not erase the review record.
 A round records the submitted head and comparison base. Each verdict records
 the actual reviewed head, scope, contributor references and outcome. A later
 correction does not move an earlier verdict. A new submission starts a round.
@@ -850,10 +889,17 @@ with the exact pinned merge command. Never silently enable later submission.
 If queue storage fails, say “not queued” and offer immediate submission and
 a watch command. A changed PR head always needs a new merge request.
 
-AOS prepares the candidate, evaluates applicable checks and reuses or starts
-validation on the ordinary path. An override skips starting or waiting for
-AOS-recommended validation. Show pending or absent evidence and submit directly
-to the forge. External checks still apply.
+When only a designated lander can submit, route the pinned request to that
+role and name it in the result. Do not try the builder's credentials first.
+When a hosted merge queue is enabled it owns final order. Report enqueue and
+actual landing separately.
+
+Prepare the candidate and reuse validation. Configured local or broker tests
+may start automatically within the repository's cost policy. By default only
+recommend hosted or paid runs. Dispatch requires explicit instruction or trusted
+opt-in naming who may trigger which workflow. Route a director-only trigger to
+the director. A merge override never implies permission to spend. Distinguish
+runs triggered independently by the forge. External checks still apply.
 
 Recheck the head, target and evidence before submission. Pass the
 expected PR head to the forge. This protects that head, not the target tip.
@@ -920,14 +966,18 @@ requirement. Never let an unchanged patch mask a relevant base change.
 | Same patch and unaffected context | Carry valid verdicts. No reader turn. |
 | Base moved inside the boundary | Route the affected base delta and its interaction with the PR to a qualified returning reader. Retain cold approval unless the boundary is cold-sensitive. |
 | Conflict resolution | Isolate the resolution and affected behavior for independent delta review. Only a verified mechanical resolution explicitly permitted by policy is exempt. |
-| Author change | Route the affected delta to previous qualified readers. Repeat a required cold read in full if its scope is affected. |
+| Author change | Prefer returning readers for the delta. Apply the cold follow-up rules in §5. |
 
 A narrow delta requires a verified comparison. A patch fingerprint alone cannot
-establish equivalence. When a boundary is unspecified, default to the whole tree.
-For a changed base ask for focused assessment of the base delta first. Require
-a full review only if the affected scope cannot be isolated or policy requires
-one. For cold requirements with unknown dependencies, treat an unresolved
-interaction as cold-sensitive. A repository may declare a narrower boundary.
+establish equivalence. Without declared boundaries, estimate review scope from
+changed packages (otherwise top-level directories), root inputs and known shared
+contracts. Show this as an inferred boundary. Carry an unchanged patch across
+unrelated clean target movement. Batch uncertain interactions into a focused
+base delta at landing. Never infer cold sensitivity from missing configuration.
+Request a fresh full read only for substantive affected changes, explicit policy
+or reader judgment. A repository may declare whole-tree sensitivity. This
+heuristic cannot establish test equivalence. Validation still uses the evidence
+rules below.
 
 A permitted mechanical resolution, such as reproducible regeneration from
 unchanged inputs, does not make the merger an author. A filename alone cannot
@@ -1008,6 +1058,11 @@ The following scenarios judge the proposed experience regardless of implementati
 | Native passthrough | Preserve stdin, output, exit status and native flags, including Git called by gh under optional PATH shims. No recursion or implicit retry. |
 | Account routing | Run concurrent builder and reviewer calls. Verify intended API and remote identities, unchanged shared login, and no credential fallback when a mapped account is missing. |
 | Shared login | An attributed comment records the verdict when native self-approval is unavailable. A required native approval remains outstanding. |
+| Unconfigured queue | Five unrelated target merges, unchanged security patch, two approvals plus a cold read. At most one focused delta and zero new cold reads. |
+| Paid workflows | On an opt-in CI repository a normal merge request and an override dispatch zero hosted runs without explicit authorization. |
+| Pause origin | Show the user pause and condition. Recommend asking the setter. An exception appears privately to supervisors and never resumes the fleet. |
+| Wrapper failure | Fail before native invocation with the intended account available. Native command runs exactly once. Never silently substitute another account. |
+| Active forge cost | For three lanes, ten active PRs and one update per PR every five minutes, target at most 1,000 monitoring requests per hour. Measure writes separately. |
 | Signature parity | Render a commit and comment from one actor. With model and machine selected both show the same four-slot tuple and public alias. Hide the footer, remove the alias, then disable optional fields. Neither surface leaks omitted values. |
 | Commit evidence | Ignore examples in prose. Keep unrelated trailers. Recover round heads after board loss and report missing diffs after history loss. |
 | Correction | A trivial reviewer edit needs no extra agent. A peer checks a behavioral fix directly. Report both commits and credit only the latter with peer review. |
@@ -1047,7 +1102,7 @@ PR awaiting review. In the three-PR example with no failures, one required
 candidate suite and no compulsory head refresh, expect three runs total and
 zero full rereads caused solely by queue movement.
 
-Compare repeated matched runs with ordinary agent tools under the same models,
+Compare at least five matched pairs per scenario with ordinary agent tools under the same models,
 review requirements, CI and task complexity. Include failed attempts, all agents,
 supervisor turns, paid keepalives, recovery and cleanup. Report calls, tokens and
 cost, elapsed time to merge, interventions and missed obligations. For simple work
