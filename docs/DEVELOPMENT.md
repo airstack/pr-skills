@@ -115,6 +115,7 @@ scripts/test.sh test
 The wrapper uses test-broker on shared development hosts. Push the current commit
 for a remote run. Respect busy and duplicate-run responses. Never override a busy
 decision. CI also checks the stopped-fleet rehearsal independently of the suites.
+CI skips both for a change limited to `docs/`, root Markdown files and `LICENSE`.
 Run the [boundary and performance probes](implementation.md) where supported.
 Do not run a fleet against upstream. Use disposable, offline consumer fixtures.
 Get explicit owner approval for live harnesses or tests that spend provider quota.
