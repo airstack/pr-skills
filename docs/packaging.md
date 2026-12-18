@@ -169,7 +169,7 @@ status pass through. Inputs and reports stay local.
 
 ```sh
 .aos-pr-skills/aos --operator events session analyze-aos-calls -- --help
-.aos-pr-skills/aos --operator pr report -- --help
+.aos-pr-skills/aos pr report -- --help
 ```
 
 The previous fleet and document-read analyzers depend on retired files.

@@ -52,9 +52,16 @@ class InstalledWork(TestCase):
             self.assertIn(name, help_text)
         self.assertNotIn("policy", help_text)
         self.assertIn("service", self.invoke("--help-all").stdout)
-        self.assertIn(
-            "No such option", self.invoke("--operator", "pr", "status", code=2).stderr
-        )
+        for args in (
+            ("--operator", "pr", "status"),
+            ("protocol", "pr-merger", "--operator"),
+            ("--raw-json", "report"),
+            ("board", "--raw-json", "pause", "--fleet"),
+        ):
+            error = self.invoke(*args, code=2).stderr
+            self.assertIn("Remove --operator", error)
+            self.assertIn("use --json", error)
+        self.assertIn("pr-merger", self.invoke("protocol", "pr-merger").stdout)
         self.assertIn("aos pr review", self.invoke("pr", "review", "--help").stdout)
         self.assertIn("together", self.invoke("fleet", "status", code=2).stderr)
         self.assertIn(

@@ -94,6 +94,24 @@ class Workflow(unittest.TestCase):
         self.assertEqual(result["closes"], [1, 2])
         self.assertEqual(result["refs"], [3])
 
+    def test_review_includes_issue_context_without_duplicate_reads(self):
+        self.create()
+        with patch.object(
+            self.api,
+            "issue",
+            side_effect=lambda n: (
+                replace(issue(n), body="x" * 1100) if n == 3 else issue(n)
+            ),
+        ) as lookup:
+            result = self.call("review", "203", "--agent", "reader")
+        self.assertEqual(lookup.call_count, 3)
+        first, second, ref = result["issues"]
+        self.assertEqual(first["body"], "Requirements")
+        self.assertEqual(second["intent"], "closes")
+        self.assertEqual(ref["intent"], "refs")
+        self.assertEqual(ref["inspect"], "aos issue view 3")
+        self.assertEqual(len(ref["body"]), 1000)
+
     def test_linked_security_label(self):
         self.create()
         self.api.issue = lambda n: replace(issue(n), labels=("security",))

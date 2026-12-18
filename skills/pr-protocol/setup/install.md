@@ -31,6 +31,11 @@ Never initialize a second fleet over an older store.
 
 ## First install
 
+If Git stores its directory separately, record the primary checkout first.
+Follow the marker procedure in `docs/workspace.md` in the release checkout.
+If you copied skills by hand without a lock, back up those folders outside the checkout.
+Move only the copied `.agents/skills/pr-*` folders aside. Preserve custom changes for review.
+
 Use the release checkout's CLI to preview the change. Inspect the proposed
 files and digest. Use that digest as `approval` in the second command.
 
@@ -41,6 +46,10 @@ cd "$consumer"
 .aos-pr-skills/aos --operator setup doctor
 git status --short
 ```
+
+If doctor reports group or other write access, inspect the adapter permissions.
+To remove those write bits, run `.aos-pr-skills/aos --operator setup repair-adapter`.
+Run `.aos-pr-skills/aos --operator setup doctor` again to verify.
 
 Native, issue and PR commands work as soon as this install is ready. They need
 no host enrollment, seat or fleet. Enrollment is only for a managed fleet.

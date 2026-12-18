@@ -160,7 +160,7 @@ def _plan(root, home, source, action):
         "candidate": after.summary,
         "changed": len(changes),
         "interrupted": bool(pending),
-        "guidance": "Review the release notes and migration guide. The director decides whether to pause. After changing versions, the director or user must tell every continuing agent to reread its role skill and run the startup command. Check compatibility separately with aos --operator fleet upgrade.",
+        "guidance": "Review the release notes and migration guide. Pause the entire fleet before a hard cutover. End old sessions and start fresh ones with the installed skills. Scoped work needs no enrollment or binding.",
     }
     if action == "init" and after.skills:
         report["claude_skills"] = discovery.inspect(root, installing=True)

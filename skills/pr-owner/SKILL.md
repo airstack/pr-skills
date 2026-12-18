@@ -26,13 +26,16 @@ Honor its endpoint: `build` stops at a checked PR, `review` publishes findings w
 ## Review
 
 1. When the head is tested, run `aos pr ready <pr>`. It publishes the head, attaches test results and lists needed reviews.
-2. Start a reader for each opening the result names. Follow [readers](references/rounds.md#start-readers).
+2. For one regular opening, ask one independent reader to use `pr-reviewer` on the PR and exact head.
+   For multiple or specialist openings, follow [readers](references/rounds.md#start-readers).
 3. If the harness wakes you on the delegated result, end the turn. Otherwise run `aos watch --pr <pr>` in the background and end the turn.
 4. For requested changes, follow [findings](references/rounds.md#handle-findings). Run `aos pr ready <pr>` again after the fix.
 
 ## Merge
 
-Only for the `land` endpoint, run `aos pr merge <pr>` when signoff is complete. Follow [landing](../pr-protocol/landing.md).
+For `land`, after approval run `aos pr merge <pr> --head <approved-sha>` directly.
+It checks signoff, tests and issue closures. Skip the separate status call.
+For concerns or queued work, follow [landing](../pr-protocol/landing.md).
 When the brief reserves landing for a merger or the user, report readiness with the result of `aos pr status <pr>`.
 
 ## Finish

@@ -1,5 +1,7 @@
 # GitHub board lifecycle
 
+> Historical managed workflow. Its board recovery and watch commands are unavailable in the scoped launcher. For current procedures see [scoped commands](commands.md) and [board guidance](../skills/pr-protocol/board.md).
+
 The director creates one coordination issue in the enrolled repository.
 Create the `active-board` label first. Each public operation requires
 `--publish`. Use the same intent and content after a timeout.

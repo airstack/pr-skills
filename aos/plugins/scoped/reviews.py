@@ -8,11 +8,13 @@ from aos.core.api import Refused
 from aos.forge import ForgeError
 from aos.native.accounts import trusted
 from aos.native.attribution import tag_fields
+from aos.native.t3 import public_actor
 from aos.plugins.tags.signature import DEFAULT_SIGNATURE, render
 
 from .context import actor, forge
 from .diff import PUBLIC, SHA, commits, delta, diff
 from .evidence import summary
+from .policy import review_issues
 from .review_history import review_summary
 from .runtime import action, checkout
 
@@ -36,6 +38,8 @@ def _publish(api, pr, person, fields, message, event=None, *, history):
         )
     if settings.get("contributors") is False or config is None:
         fields.pop("contributors", None)
+    if config is not None:
+        person = public_actor(person)
     signature = tag_fields(config, person)
     marker = (
         "<!-- aos v2 "
@@ -209,6 +213,7 @@ def review(number, agent, kind, cold, new, follow_up):
         "pr": number,
         **fields,
         "url": link,
+        "issues": review_issues(api, pr),
         "requirements": state["requirements"],
         "instructions": policy["decisions"],
         "final": final,

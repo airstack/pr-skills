@@ -45,6 +45,8 @@ class Defaults(unittest.TestCase):
         subprocess.run(["git", "init", "-q", target], check=True)
         args = (target, target / ".git", source, "init")
         preview = install(*args)
+        self.assertIn("start fresh", preview["guidance"])
+        self.assertNotIn("startup command", preview["guidance"])
         self.assertFalse((target / HOME).exists())
         report = install(*args, apply=preview["digest"])
         self.assertIn(f"{HOME}/config/config.json", report["created"])

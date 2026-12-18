@@ -95,5 +95,9 @@ def prepare(root, args, config):
         for k in (*MODEL, "machine", "agent", "round")
     }
     actor["skill"] = os.getenv("AOS_SKILL", "")
+    if config is not None and actor["skill"]:
+        from .t3 import public_actor
+
+        actor = public_actor(actor)
     extra = ["--trailer=" + value for value in trailers(config, actor)]
     return args[:pos] + extra + args[pos:]

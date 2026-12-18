@@ -1,5 +1,7 @@
 # Wake and offer checks for 0.8 fleets
 
+> Historical managed workflow. Its board recovery and watch commands are unavailable in the scoped launcher. For current procedures see [scoped commands](commands.md) and [board guidance](../skills/pr-protocol/board.md).
+
 These checks use a disposable enrolled store and a simulated forge. They
 exercise the watcher’s delivery lookup and the production confirmation
 paths. A harness turning the returned hint into a model turn still needs
