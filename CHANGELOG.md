@@ -6,6 +6,12 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ## v0.9.0 — unreleased
 
+## v0.9.0-rc.15 — 2026-12-18
+
+### Fixed
+
+- Distinguish the configured thread model from a declared reviewer model with `modelSource=thread`. Use separate T3 delegation for different models or effort. Honor `{RUNTIME}` in scoped signatures (#326).
+
 ## v0.9.0-rc.14 — 2026-12-18
 
 ### Fixed

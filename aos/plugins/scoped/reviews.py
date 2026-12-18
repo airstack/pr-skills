@@ -51,12 +51,15 @@ def _publish(api, pr, person, fields, message, event=None, *, history):
     footer = settings.get("footer", DEFAULT_SIGNATURE) if config is not None else ""
     if isinstance(footer, str) and footer:
         try:
+            display = dict(person, alias=person.get("machine"))
+            if person.get("modelSource") == "thread":
+                display["model"] += " (thread setting)"
             message += "\n\n" + render(
                 footer,
                 person["skill"],
                 person["agent"],
                 {},
-                dict(person, alias=person.get("machine")),
+                display,
             )
         except Refused:
             click.echo("Invalid signature template. Footer omitted.", err=True)

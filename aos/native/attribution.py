@@ -30,6 +30,12 @@ def fields(config, actor):
         result["model"] = ":".join(
             _public(actor.get(key, "")) if key in selected else "" for key in MODEL
         )
+    if (
+        "model" in selected
+        and actor.get("modelSource") == "thread"
+        and _public(actor.get("model", ""))
+    ):
+        result["modelSource"] = "thread"
     if "machine" in selected and (machine := _public(actor.get("machine", ""))):
         result["machine"] = machine
     return result

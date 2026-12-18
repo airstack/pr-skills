@@ -53,4 +53,6 @@ def public_actor(person):
         and isinstance(v, str)
         and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}", v)
     }
+    if "model" in hints:
+        hints["modelSource"] = "thread"
     return {**person, **hints}
