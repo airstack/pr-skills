@@ -22,7 +22,8 @@ or explain individual retries from those counts. See the [rollout tracker](../sc
 This extends [scoped work](2026-12-17-scoped-work.md) and replaces the storage
 and diagnostic choices in the [runtime plan](2026-12-18-scoped-runtime.md)
 where they conflict. Observation never authorizes, delays indefinitely or vetoes
-work. No registration, binding, agent export or extra turn is required.
+work. AOS work requires no registration, binding, agent export or extra turn.
+Operators opt clones into companion collection separately.
 
 ## 1. The command contract
 
@@ -42,6 +43,8 @@ For AOS JSON envelopes, add one top-level field on success and failure.
 {"ok":true,"trace":"K7m2X9qa","data":{"pr":203}}
 ```
 
+Put the footer on stdout for normal text and stderr for handled text errors.
+JSON errors retain their existing envelope stream without a text footer.
 Preserve the payload, exit code and stream. Emit no duplicate header. A missing
 footer is measurable. Do not pollute a pipe to compensate for truncation.
 Never annotate native Git or gh stdout **or stderr**, including JSON, failures
@@ -60,10 +63,45 @@ database and generation. Never guess across resets, retention or machines.
 
 ## 2. From the agent to the trace
 
-Extend the existing Claude and Codex tool-result readers in pr-telemetry,
-including T3 framing. Extract references before discarding output. Store links
-from (source, session, tool call, result occurrence) to zero or more traces.
-Preserve repeated observations separately from invocation counts.
+### Scoped discovery and private links
+
+Add scoped registration and session discovery to the companion, including
+its improvement report. Operators register the primary clone and approved
+harness roots once. Discover linked worktrees through the registered clone.
+Use the existing source reader's canonical working directory and ownership
+checks to select sessions in those checkouts. Require one unambiguous owner.
+Separate clones need separate registrations. Report absent, conflicting or
+out-of-scope evidence without importing unrelated content. Recheck ownership
+on refresh. Keep the managed binding filter only for managed history.
+Neither scoped registration nor analysis depends on managed fleet identity.
+
+Extend the Claude and Codex tool-result readers, including T3 framing.
+Pair calls and results in memory. Raw call IDs, step IDs and process-keyed
+fingerprints stay in memory. Persist a private occurrence locator consisting
+of the registered source, existing pseudonymous session key, local transcript
+generation, row byte offset and block ordinal. Link it to zero or more full
+trace IDs. Keep the generation stable for verified append-only growth.
+Invalidate affected locators and re-evaluate on rewrite, replacement or loss
+of ownership. Never reattach by offset alone. Retain links only for the
+session retention window and restrict access to the local operator. Retrieve
+text on demand through the existing reader while the source is available.
+
+### Matching rules
+
+Unwrap recognized transport framing before extraction. Support plain tool
+results, Codex output/metadata JSON, chunk and exit headers, T3's two-block
+frame and individual command envelopes inside multi-command results.
+Top-level means the outer AOS object in each decoded command stream.
+Inspect the appropriate stdout and error streams. Do not recursively search
+user JSON. Scan the final 4 KiB for complete footer lines independently of
+the 1 MiB content cap. Mark possibly truncated streams, including partial
+JSON, and never infer absence from an incomplete scan.
+
+Pass call and result timestamps through normalization. Require the invocation
+start inside the call-to-result interval with a two-second tolerance at
+either end for exact or inferred attribution. Reject stale aliases outside
+that interval even after pruning. Missing bounds, suspected clock skew or
+competing generations leave the association unconfirmed.
 
 1. Recognize a complete marker line or a top-level trace field in an AOS
    envelope. Ignore arbitrary substrings, nested payload fields and quoted
@@ -89,6 +127,8 @@ command can appear only in the transcript. Flag direct Git or gh when wrappers
 were expected, repeated failures, successive narrow reads, custom polling and
 loops over issues, PRs or references. Show the supporting calls and legitimate
 fallbacks for inspection. These are leads, never automatic grades.
+Add distinct direct Git and gh categories and bounded literal loop detection
+to the companion. Dynamic scripts can remain unknown.
 
 ## 3. Storage and ownership
 
@@ -139,7 +179,7 @@ CREATE TABLE traces(
   alias BLOB UNIQUE NOT NULL CHECK(length(alias)=6),
   resource_id INTEGER NOT NULL, context_id INTEGER,
   operation_id INTEGER NOT NULL, started_us INTEGER NOT NULL,
-  duration_us INTEGER, status INTEGER, exit_code INTEGER
+  duration_us INTEGER, status INTEGER, exit_code INTEGER, last_seen_us INTEGER
 ) STRICT;
 CREATE TABLE spans(
   id INTEGER PRIMARY KEY, trace_key INTEGER NOT NULL,
@@ -158,12 +198,17 @@ CREATE TABLE events(
 CREATE TABLE trace_work(
   trace_key INTEGER, work_type INTEGER, number INTEGER, relationship INTEGER,
   PRIMARY KEY(trace_key,work_type,number,relationship)
-) WITHOUT ROWID;
+) STRICT, WITHOUT ROWID;
 CREATE TABLE changes(
   seq INTEGER PRIMARY KEY AUTOINCREMENT, entity INTEGER NOT NULL,
-  entity_key INTEGER NOT NULL, change INTEGER NOT NULL
+  entity_key INTEGER NOT NULL, change INTEGER NOT NULL, at_us INTEGER NOT NULL
 ) STRICT;
 ```
+
+Use null-safe unique expression indexes on all resource and context fields
+when interning them. Reserve zero for missing positive lookup IDs and an
+empty blob for missing fixed-length hashes. Change kinds are 1 (upsert)
+and 2 (tombstone). A tombstone carries the deleted key and time.
 
 The trace row indexes the invocation. Its one root span has no parent.
 Every other span names a parent within that trace. Each event inherits its
@@ -202,8 +247,11 @@ A long-running watch starts a linked observation trace each cycle and reloads
 the tag there. Count the original watch as one CLI invocation. Record optional
 policy and plugin fingerprints to expose drift without copying configuration.
 
-Parse versions into numeric components with alpha, beta, rc and stable in
-that order. Compare tuples, never local IDs or version strings. Preserve
+Normalize optional v prefixes and equivalent rc spellings such as
+0.9.0rc20 and v0.9.0-rc.20. Keep build and local suffixes for display and
+ignore them for ordering. Use alpha=0, beta=1, rc=2 and stable=3.
+Use dev plus revision for untagged checkouts and exclude them from ranges.
+Filter AOS with `--version` and skills with `--skills-version`. Compare tuples, never local IDs or version strings. Preserve
 unrecognized versions for exact lookup and report exclusions from ranges.
 Support `0.9.x` including prereleases and inclusive `0.9.0-rc.19..0.9.0-rc.21`.
 Show both versions and the tag in trace, session, PR and comparison reports.
@@ -268,8 +316,16 @@ of routine collection and fetch it only on explicit local inspection.
 
 ## 6. Bounded storage and collection
 
-Use WAL on local disk, short batched transactions and a bounded contention
-budget. Never hold a write transaction across a network call. Flush starts
+Use WAL on local disk and short batched transactions. On unsupported
+shared filesystems disable local SQLite capture and report missing coverage.
+Start with a 2 ms busy timeout and one retry per flush. Cap cumulative lock
+wait at 10 ms per invocation or watch cycle, including alias allocation.
+Buffer up to 256 pending records in memory and try a final flush within
+that budget. Count discarded records on the next successful transaction.
+Loss at process exit may be unmeasurable. Never retry business operations.
+Update watch last_seen_us at least once per minute. Preserve live roots
+during age pruning. Report stale heartbeats after two missed intervals as
+unknown liveness. If size limits force eviction, disclose the gap. Never hold a write transaction across a network call. Flush starts
 for long operations and periodically flush long watches. Short spans may
 be batched. Avoid dropping complete bursts on transient contention. Measure
 write latency, busy counts, committed rows and losses. Reuse bounded pruning
@@ -280,8 +336,13 @@ the companion. Report actual coverage when caps shorten retention.
 
 Expose a versioned read-only scoped adapter independent of managed enrollment.
 Return source identity, generation, capabilities, freshness, retention floor
-and bounded pages after a cursor. Include changed state observations separately
-from trace data. Do not claim the legacy verified outbox contract.
+and bounded pages for two independent feeds. Each store owns its own changes
+table, generation, cursor, retention floor and high-water mark. State changes
+and their cursor entries commit in state.sqlite. Trace changes and their
+cursor entries commit in events.sqlite. Take one consistent read per store.
+Expose both observation times. A crash after a state commit can leave no
+corresponding diagnostic event. Preserve the state observation and show
+incomplete correlation. There is no atomic cross-store snapshot. Do not claim the legacy verified outbox contract.
 Commit change entries atomically with each insert or update including
 completions, work links and log references. Return current entity snapshots
 with referenced dictionaries from one consistent read. Bound pages by bytes
@@ -356,7 +417,12 @@ Ship the companion reader first or explicitly report unsupported coverage.
 
 ### Exit evidence
 
-1. Parse Claude, Codex and T3 fixtures with success, error, JSON, spoofed
+1. Test every framing in §2, including a footer past the content cap,
+   stderr, and session replay after restart and transcript replacement.
+   Verify persisted links contain no raw call IDs or process fingerprints.
+   Exercise the installed entry, candidate, scoped flow, runtime, receipt,
+   watch and JSON consumers, benchmark readers and companion parser.
+   Parse Claude, Codex and T3 fixtures with success, error, JSON, spoofed
    markers, collisions, truncated output, pipes, compound calls and hidden
    loops. Confirm native byte and exit parity. Verify ten hidden traces remain
    visible and a direct gh call is flagged without inventing an AOS trace.
@@ -367,9 +433,11 @@ Ship the companion reader first or explicitly report unsupported coverage.
    downgrade, a long watch and a mixed PR. Verify totals against known fixtures.
 4. Exercise linked worktrees, independent clones, concurrent readers and
    1, 10, 25 and 50 writers. Preserve the 50 ms added p95 native-read budget.
+   Measure alias commit latency separately at 50 writers.
    Measure losses and latency with logging off and trace enabled. Test
    interrupted writes, retention, read-only storage, disk exhaustion, lock
-   contention, collector restart, replay and stale cursors. No silent
+   contention, collector restart, replay and stale cursors. Crash between
+   the two store commits and reset each feed independently. No silent
    double counting or workflow failure due to instrumentation.
 5. Rehearse a paused upgrade and rollback. On a fresh test repo with zero
    managed seats, diagnose an injected failure through the companion without
