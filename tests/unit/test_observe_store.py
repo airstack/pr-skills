@@ -657,26 +657,3 @@ class StoreContext(unittest.TestCase):
         with _db(self.d) as db:
             count = db.execute("SELECT count(*) FROM contexts").fetchone()[0]
         self.assertEqual(count, 1)
-
-
-class StoreBeginLinked(unittest.TestCase):
-    def setUp(self):
-        self._td = tempfile.TemporaryDirectory()
-        self.d = Path(self._td.name) / "aos"
-        self.addCleanup(self._td.cleanup)
-
-    def test_begin_linked_returns_alias(self):
-        s = _store(self.d)
-        alias = s.begin_linked(TRACE_ID, "watch.cycle", 1_000_000, ROOT_ID, bytes(16))
-        s.close()
-        self.assertIsNotNone(alias)
-        self.assertEqual(len(alias), 6)
-
-    def test_begin_linked_inserts_trace(self):
-        s = _store(self.d)
-        s.begin_linked(TRACE_ID, "watch.cycle", 1_000_000, ROOT_ID, bytes(16))
-        s.close()
-        with _db(self.d) as db:
-            row = db.execute("SELECT trace_id FROM traces").fetchone()
-        self.assertIsNotNone(row)
-        self.assertEqual(row["trace_id"], TRACE_ID)

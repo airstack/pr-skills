@@ -228,7 +228,15 @@ def review(number, agent, kind, cold, new, follow_up):
         f"Reviewing {fields['kind']} on {pr.head}.",
         history=[] if new else state["history"],
     )
-    trace.event("pr.round_start", phase=fields["phase"], scope=fields["scope"])
+    trace.event(
+        "pr.round_start",
+        pr=number,
+        head=pr.head,
+        base=pr.base,
+        review_kind="+".join(kind),
+        phase=fields["phase"],
+        scope=fields["scope"],
+    )
     return {
         "pr": number,
         **fields,
@@ -362,7 +370,17 @@ def _verdict(
         history=[] if new else state["history"],
         viewer=viewer,
     )
-    trace.event("pr.verdict", result=result, phase=phase, scope=scope)
+    trace.event(
+        "pr.verdict",
+        pr=number,
+        head=head,
+        base=base,
+        review_kind="+".join(kind),
+        verdict=result,
+        result=result,
+        phase=phase,
+        scope=scope,
+    )
     broker_config = (trusted(checkout()) or {}).get("testBroker", {})
     tests = None
     if isinstance(broker_config, dict) and broker_config.get("enabled") is True:

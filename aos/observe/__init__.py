@@ -3,4 +3,4 @@
 from . import trace
 from .trace import log
 
-__all__ = ["trace", "log"]
+__all__ = ["log", "trace"]

@@ -240,6 +240,24 @@ def status(checkout, ended_after=None, *, expected=None):
             raise Pending()
         return result
     marker = directory / "managed"
+    if (
+        not directory.is_symlink()
+        and not marker.exists()
+        and not marker.is_symlink()
+        and not (directory / "state.sqlite").exists()
+    ):
+        # A scoped trace store is independent of API 1 enrollment.
+        with reader(directory / "events.sqlite") as db:
+            require(
+                db.execute("SELECT 1 FROM meta WHERE k='schema' AND v='1'").fetchone()
+            )
+            require(
+                db.execute(
+                    "SELECT 1 FROM sqlite_schema WHERE name='traces' AND type='table'"
+                ).fetchone()
+            )
+        coverage["diagnostics"] = "unsupported"
+        return result
     require(not directory.is_symlink() and not marker.is_symlink() and marker.is_file())
     fleet = marker.read_text().strip()
     with reader(directory / "state.sqlite") as db:

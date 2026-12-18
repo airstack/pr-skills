@@ -153,5 +153,9 @@ def consume(api, request, warnings):
         {"action": "dequeue", "pr": request["pr"], "prior": request["id"]},
         warnings,
     )
-    trace.event("landing.dequeue", pr=request.get("pr", 0), result="committed" if result else "skipped")
+    trace.event(
+        "landing.dequeue",
+        pr=request.get("pr", 0),
+        result="committed" if result else "skipped",
+    )
     return result

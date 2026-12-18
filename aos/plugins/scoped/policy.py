@@ -475,7 +475,9 @@ def _describe(api, pr, state):
         except PolicyError:
             failure = "invalid"
         plugins.append({"provider": hook.provider, "result": failure or "ok"})
-        trace.event("policy.hook.requirements", provider=hook.provider, result=failure or "ok")
+        trace.event(
+            "policy.hook.requirements", provider=hook.provider, result=failure or "ok"
+        )
         if failure:
             uncertain = True
             warnings.append(
@@ -628,7 +630,9 @@ def carry_decision(api, pr, previous_head, kind, old_base=None):
                 parsed = None if failure else _hook_carry(answer)
             except PolicyError:
                 failure = "invalid"
-            trace.event("policy.hook.carry", provider=hook.provider, result=failure or "ok")
+            trace.event(
+                "policy.hook.carry", provider=hook.provider, result=failure or "ok"
+            )
             if failure or (parsed and parsed[0] == "unknown"):
                 decision.setdefault("warnings", []).append(
                     f"Carry hook {hook.provider} {failure or 'uncertain'}. Coverage unknown for {kind}. Showing built-in recommendation."

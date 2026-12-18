@@ -2,13 +2,11 @@
 
 import os
 import unittest
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import RLock
 from unittest.mock import MagicMock, patch
 
-from aos.forge.transport import Client, Collection, ForgeError
-from aos.observe import trace
+from aos.forge.transport import Client, ForgeError
 from aos.observe.trace import Invocation, _current
 
 
@@ -90,7 +88,8 @@ class RequestSpans(unittest.TestCase):
         close_records = [
             s
             for s in _spans(call)
-            if s.get("operation") == "forge.request" and s.get("duration_us") is not None
+            if s.get("operation") == "forge.request"
+            and s.get("duration_us") is not None
         ]
         statuses = [r["status"] for r in close_records]
         self.assertIn(2, statuses)  # first attempt errored
@@ -116,7 +115,8 @@ class RequestSpans(unittest.TestCase):
         close_records = [
             s
             for s in _spans(call)
-            if s.get("operation") == "forge.request" and s.get("duration_us") is not None
+            if s.get("operation") == "forge.request"
+            and s.get("duration_us") is not None
         ]
         self.assertEqual(len(close_records), 1)
         attrs = close_records[0].get("attributes", {})
@@ -128,11 +128,14 @@ class RequestSpans(unittest.TestCase):
         """Write requests record purpose='write' in the span attributes."""
         with _TraceContext() as call:
             client, _ = _make_client({"html_url": "u"})
-            client.request("write", "issues", method="POST", data={"title": "T", "body": "B"})
+            client.request(
+                "write", "issues", method="POST", data={"title": "T", "body": "B"}
+            )
         close_records = [
             s
             for s in _spans(call)
-            if s.get("operation") == "forge.request" and s.get("duration_us") is not None
+            if s.get("operation") == "forge.request"
+            and s.get("duration_us") is not None
         ]
         attrs = close_records[0].get("attributes", {})
         self.assertEqual(attrs.get("purpose"), "write")
@@ -150,7 +153,9 @@ class RequestSpans(unittest.TestCase):
             attrs = record.get("attributes", {})
             for v in attrs.values():
                 self.assertNotIn("secret", str(v))
-                self.assertNotIn("token", str(v).lower().replace("route", "").replace("output_", ""))
+                self.assertNotIn(
+                    "token", str(v).lower().replace("route", "").replace("output_", "")
+                )
 
 
 class PagesSpans(unittest.TestCase):
@@ -234,12 +239,11 @@ class ContextPropagation(unittest.TestCase):
             method, endpoint
         )
 
-        with _TraceContext() as call:
-            with patch("aos.forge.ci.trace.submit", side_effect=_capturing_submit):
-                try:
-                    ci.observe(client, HEAD, "main")
-                except Exception:
-                    pass  # partial results are fine; we only care about submit calls
+        with (
+            _TraceContext() as call,
+            patch("aos.forge.ci.trace.submit", side_effect=_capturing_submit),
+        ):
+            ci.observe(client, HEAD, "main")
 
         self.assertTrue(
             len(seen_contexts) > 0,

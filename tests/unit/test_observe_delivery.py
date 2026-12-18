@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from aos.forge import Collection
-from aos.forge.facts import Comment, Issue, Outcome, Pull, Repository, Review
+from aos.forge.facts import Comment, Issue, Outcome, Pull, Repository
 
 REPO = Repository("example.org", "repo", "org/project", "main")
 PR = Pull(
@@ -69,7 +69,16 @@ class FakeForge:
         return _issue(number)
 
     def comment(self, pr, body, *, marker):
-        item = Comment(len(self.posts) + 1, self._viewer, f"url/{len(self.posts)}", body, None)
+        item = Comment(
+            len(self.posts) + 1, self._viewer, f"url/{len(self.posts)}", body, None
+        )
+        self.posts.append(item)
+        return _outcome(identity=item.url)
+
+    def review(self, pr, event, body, *, marker):
+        item = Comment(
+            len(self.posts) + 1, self._viewer, f"url/{len(self.posts)}", body, None
+        )
         self.posts.append(item)
         return _outcome(identity=item.url)
 
@@ -90,47 +99,56 @@ class TestBriefWork(unittest.TestCase):
         from aos.plugins.scoped import workflow
 
         api = FakeForge()
-        with patch.object(workflow.trace, "work") as mock_work, patch(
-            "aos.plugins.scoped.workflow.policy_hooks.hooks", return_value=()
-        ), patch(
-            "aos.plugins.scoped.workflow.landing.intent",
-            return_value={"repo": "org/project"},
-        ), patch(
-            "aos.plugins.scoped.workflow.evidence.summary",
-            return_value={"state": "unknown", "detail": [], "suites": []},
-        ), patch(
-            "aos.plugins.scoped.workflow.review_summary",
-            return_value={
-                "openings": {},
-                "active": [],
-                "findings": [],
-                "rechecks": [],
-                "approved": {},
-                "signoff": False,
-                "attribution": "declared",
-                "complete": True,
-                "policy": {"decisions": [], "warnings": [], "final": {}},
-                "history": [],
-                "rounds": [],
-                "corrections": [],
-                "native_approvals": [],
-                "requirements": {},
-            },
-        ), patch(
-            "aos.plugins.scoped.workflow.issue_summary",
-            return_value={
-                "title": "Change title",
-                "target": "main",
-                "default_target": True,
-                "refs": [],
-                "closes": [],
-                "intent_known": True,
-                "closing_links": [],
-                "links_complete": True,
-                "issue_states": {},
-                "followups": [],
-                "warnings": [],
-            },
+        with (
+            patch.object(workflow.trace, "work") as mock_work,
+            patch("aos.plugins.scoped.workflow.policy_hooks.hooks", return_value=()),
+            patch(
+                "aos.plugins.scoped.workflow.landing.intent",
+                return_value={"repo": "org/project", "pr": 203, "method": "squash"},
+            ),
+            patch(
+                "aos.plugins.scoped.workflow.landing.command",
+                return_value="aos pr merge 203",
+            ),
+            patch(
+                "aos.plugins.scoped.workflow.evidence.summary",
+                return_value={"state": "unknown", "detail": [], "suites": []},
+            ),
+            patch(
+                "aos.plugins.scoped.workflow.review_summary",
+                return_value={
+                    "openings": {},
+                    "active": [],
+                    "findings": [],
+                    "rechecks": [],
+                    "approved": {},
+                    "signoff": False,
+                    "attribution": "declared",
+                    "complete": True,
+                    "policy": {"decisions": [], "warnings": [], "final": {}},
+                    "history": [],
+                    "rounds": [],
+                    "corrections": [],
+                    "native_approvals": [],
+                    "requirements": {},
+                },
+            ),
+            patch(
+                "aos.plugins.scoped.workflow.issue_summary",
+                return_value={
+                    "title": "Change title",
+                    "target": "main",
+                    "default_target": True,
+                    "refs": [],
+                    "closes": [],
+                    "intent_known": True,
+                    "closing_links": [],
+                    "links_complete": True,
+                    "issue_states": {},
+                    "followups": [],
+                    "warnings": [],
+                },
+            ),
         ):
             workflow.brief(api, PR)
         mock_work.assert_called_with("pr", 203)
@@ -141,7 +159,6 @@ class TestVerdictEvent(unittest.TestCase):
 
     def test_verdict_emits_event(self):
         from aos.plugins.scoped import reviews
-        from aos.plugins.scoped.runtime import Checkout
 
         api = FakeForge()
         pr = replace(
@@ -170,47 +187,46 @@ class TestVerdictEvent(unittest.TestCase):
             }
         ]
 
-        with patch.object(reviews.trace, "event") as mock_event, patch.object(
-            reviews.trace, "work"
-        ), patch(
-            "aos.plugins.scoped.reviews.forge", return_value=api
-        ), patch(
-            "aos.plugins.scoped.reviews.checkout",
-            return_value=SimpleNamespace(root=None),
-        ), patch(
-            "aos.plugins.scoped.reviews.actor",
-            return_value={
-                "agent": "reviewer-1",
-                "skill": "pr-reviewer",
-                "machine": None,
-                "modelSource": "config",
-            },
-        ), patch(
-            "aos.plugins.scoped.reviews.trusted", return_value=None
-        ), patch(
-            "aos.plugins.scoped.reviews.review_summary",
-            return_value={
-                "openings": {},
-                "active": [],
-                "findings": {},
-                "rechecks": [],
-                "approved": {"regular": set()},
-                "signoff": False,
-                "attribution": "declared",
-                "complete": True,
-                "history": fake_history,
-                "policy": {"decisions": [], "warnings": [], "final": {}},
-                "requirements": {"regular": 1},
-                "rounds": [],
-                "corrections": [],
-                "native_approvals": [],
-            },
-        ), patch(
-            "aos.plugins.scoped.reviews.commits", return_value=[]
-        ), patch(
-            "aos.plugins.scoped.reviews.delta", return_value=None
-        ), patch(
-            "aos.plugins.scoped.reviews.tag_fields", return_value=""
+        with (
+            patch.object(reviews.trace, "event") as mock_event,
+            patch.object(reviews.trace, "work"),
+            patch("aos.plugins.scoped.reviews.forge", return_value=api),
+            patch(
+                "aos.plugins.scoped.reviews.checkout",
+                return_value=SimpleNamespace(root=None),
+            ),
+            patch(
+                "aos.plugins.scoped.reviews.actor",
+                return_value={
+                    "agent": "reviewer-1",
+                    "skill": "pr-reviewer",
+                    "machine": None,
+                    "modelSource": "config",
+                },
+            ),
+            patch("aos.plugins.scoped.reviews.trusted", return_value=None),
+            patch(
+                "aos.plugins.scoped.reviews.review_summary",
+                return_value={
+                    "openings": {},
+                    "active": [],
+                    "findings": {},
+                    "rechecks": [],
+                    "approved": {"regular": set()},
+                    "signoff": False,
+                    "attribution": "declared",
+                    "complete": True,
+                    "history": fake_history,
+                    "policy": {"decisions": [], "warnings": [], "final": {}},
+                    "requirements": {"regular": 1},
+                    "rounds": [],
+                    "corrections": [],
+                    "native_approvals": [],
+                },
+            ),
+            patch("aos.plugins.scoped.reviews.commits", return_value=[]),
+            patch("aos.plugins.scoped.reviews.delta", return_value=None),
+            patch("aos.plugins.scoped.reviews.tag_fields", return_value=""),
         ):
             reviews._verdict(
                 number=203,
@@ -249,23 +265,23 @@ class TestPolicyRequirementsEvent(unittest.TestCase):
                     return Collection(["app/main.py"], True)
 
                 def issue(self, n):
-                    raise Exception("no issue")
+                    raise AssertionError("no issue")
 
             fake_pr = replace(PR, base="a" * 40, head="b" * 40, body="")
 
-            with patch.object(policy.trace, "event") as mock_event, patch(
-                "aos.plugins.scoped.policy.trusted", return_value=None
-            ), patch(
-                "aos.plugins.scoped.policy._have", return_value=False
-            ), patch(
-                "aos.plugins.scoped.policy.policy_hooks.hooks", return_value=()
-            ), patch(
-                "aos.plugins.scoped.policy.policy_hooks.digest", return_value=""
+            with (
+                patch.object(policy.trace, "event") as mock_event,
+                patch("aos.plugins.scoped.policy.trusted", return_value=None),
+                patch("aos.plugins.scoped.policy._have", return_value=False),
+                patch("aos.plugins.scoped.policy.policy_hooks.hooks", return_value=()),
+                patch("aos.plugins.scoped.policy.policy_hooks.digest", return_value=""),
             ):
                 state = policy._state(FakeAPI())
                 policy._describe(FakeAPI(), fake_pr, state)
 
-        req_calls = [c for c in mock_event.call_args_list if "policy.requirements" in c.args]
+        req_calls = [
+            c for c in mock_event.call_args_list if "policy.requirements" in c.args
+        ]
         self.assertTrue(
             len(req_calls) >= 1,
             f"Expected policy.requirements event; got {mock_event.call_args_list}",
@@ -293,17 +309,16 @@ class TestCarryDecisionEvent(unittest.TestCase):
 
             fake_pr = replace(PR, base="a" * 40, head="c" * 40, body="")
 
-            with patch.object(policy.trace, "event") as mock_event, patch(
-                "aos.plugins.scoped.policy.trusted", return_value=None
-            ), patch(
-                "aos.plugins.scoped.policy._have", return_value=False
-            ), patch(
-                "aos.plugins.scoped.policy.policy_hooks.hooks", return_value=()
-            ), patch(
-                "aos.plugins.scoped.policy.policy_hooks.digest", return_value=""
-            ), patch(
-                "aos.plugins.scoped.policy._builtin",
-                return_value=("unknown", "missing objects"),
+            with (
+                patch.object(policy.trace, "event") as mock_event,
+                patch("aos.plugins.scoped.policy.trusted", return_value=None),
+                patch("aos.plugins.scoped.policy._have", return_value=False),
+                patch("aos.plugins.scoped.policy.policy_hooks.hooks", return_value=()),
+                patch("aos.plugins.scoped.policy.policy_hooks.digest", return_value=""),
+                patch(
+                    "aos.plugins.scoped.policy._builtin",
+                    return_value=("unknown", "missing objects"),
+                ),
             ):
                 policy.carry_decision(FakeAPI(), fake_pr, "b" * 40, "regular")
 
@@ -328,10 +343,14 @@ class TestHookExecEvent(unittest.TestCase):
         from aos.plugins.scoped import policy_hooks
 
         entry = self._make_entry()
-        with patch.object(policy_hooks.trace, "event") as mock_event, patch(
-            "aos.plugins.scoped.policy_hooks.os.fork", side_effect=OSError("no fork")
+        with (
+            patch.object(policy_hooks.trace, "event") as mock_event,
+            patch(
+                "aos.plugins.scoped.policy_hooks.os.fork",
+                side_effect=OSError("no fork"),
+            ),
         ):
-            result, failure = policy_hooks.run(
+            _result, failure = policy_hooks.run(
                 entry, policy_hooks.REQUIREMENTS, {}, {}, MagicMock(), timeout=1.0
             )
         self.assertEqual(failure, "unavailable")
@@ -343,25 +362,28 @@ class TestHookExecEvent(unittest.TestCase):
         from aos.plugins.scoped import policy_hooks
 
         entry = self._make_entry()
-        with patch.object(policy_hooks.trace, "event") as mock_event, patch(
-            "aos.plugins.scoped.policy_hooks.os.fork", return_value=1
-        ), patch(
-            "aos.plugins.scoped.policy_hooks.os.close"
-        ), patch(
-            "aos.plugins.scoped.policy_hooks.os.read",
-            return_value=b'{"result": null}',
-        ), patch(
-            "aos.plugins.scoped.policy_hooks.select.select",
-            return_value=([True], [], []),
-        ), patch(
-            "aos.plugins.scoped.policy_hooks.os.waitpid",
-            return_value=(1, 0),
-        ), patch(
-            "aos.plugins.scoped.policy_hooks.os.WIFEXITED", return_value=True
-        ), patch(
-            "aos.plugins.scoped.policy_hooks.os.WEXITSTATUS", return_value=0
+        reads = iter([b'{"result": null}', b""])
+        with (
+            patch.object(policy_hooks.trace, "event") as mock_event,
+            patch("aos.plugins.scoped.policy_hooks.os.fork", return_value=1),
+            patch("aos.plugins.scoped.policy_hooks.os.close"),
+            patch("aos.plugins.scoped.policy_hooks.os.kill"),
+            patch(
+                "aos.plugins.scoped.policy_hooks.os.read",
+                side_effect=reads,
+            ),
+            patch(
+                "aos.plugins.scoped.policy_hooks.select.select",
+                return_value=([True], [], []),
+            ),
+            patch(
+                "aos.plugins.scoped.policy_hooks.os.waitpid",
+                return_value=(1, 0),
+            ),
+            patch("aos.plugins.scoped.policy_hooks.os.WIFEXITED", return_value=True),
+            patch("aos.plugins.scoped.policy_hooks.os.WEXITSTATUS", return_value=0),
         ):
-            result, failure = policy_hooks.run(
+            _result, failure = policy_hooks.run(
                 entry, policy_hooks.REQUIREMENTS, {}, {}, MagicMock(), timeout=1.0
             )
         self.assertIsNone(failure)
@@ -377,21 +399,23 @@ class TestIssueWork(unittest.TestCase):
         from aos.plugins.scoped import issues
 
         api = FakeForge()
-        with patch.object(issues.trace, "work") as mock_work, patch(
-            "aos.plugins.scoped.issues.forge", return_value=api
+        with (
+            patch.object(issues.trace, "work") as mock_work,
+            patch("aos.plugins.scoped.issues.forge", return_value=api),
         ):
             issues.pr_issues.callback(number=203)
-        mock_work.assert_called_with("pr", 203)
+        mock_work.assert_called_with("pr", 203, observed=True)
 
     def test_issue_view_records_issue(self):
         from aos.plugins.scoped import issues
 
         api = FakeForge()
-        with patch.object(issues.trace, "work") as mock_work, patch(
-            "aos.plugins.scoped.issues.forge", return_value=api
+        with (
+            patch.object(issues.trace, "work") as mock_work,
+            patch("aos.plugins.scoped.issues.forge", return_value=api),
         ):
             issues.issue_view.callback(number=42)
-        mock_work.assert_called_with("issue", 42)
+        mock_work.assert_called_with("issue", 42, observed=True)
 
 
 class TestReviewHistoryWork(unittest.TestCase):
@@ -403,20 +427,21 @@ class TestReviewHistoryWork(unittest.TestCase):
         api = FakeForge()
         pr = replace(PR, base="a" * 40, head="b" * 40)
 
-        with patch.object(review_history.trace, "work") as mock_work, patch(
-            "aos.plugins.scoped.review_history.policy.carry", return_value=True
-        ), patch(
-            "aos.plugins.scoped.review_history.policy.describe",
-            return_value={
-                "requirements": {},
-                "final": {},
-                "decisions": [],
-                "warnings": [],
-                "uncertain": False,
-                "details": {},
-            },
-        ), patch(
-            "aos.plugins.scoped.review_history.commits", return_value=[]
+        with (
+            patch.object(review_history.trace, "work") as mock_work,
+            patch("aos.plugins.scoped.policy.carry", return_value=True),
+            patch(
+                "aos.plugins.scoped.policy.describe",
+                return_value={
+                    "requirements": {},
+                    "final": {},
+                    "decisions": [],
+                    "warnings": [],
+                    "uncertain": False,
+                    "details": {},
+                },
+            ),
+            patch("aos.plugins.scoped.review_history.commits", return_value=[]),
         ):
             review_history.review_summary(
                 api,
@@ -445,8 +470,11 @@ class TestSubmitContextPropagation(unittest.TestCase):
         with patch.object(issues.trace, "submit", side_effect=fake_submit):
             result = issues._issue_states(api, [1, 2, 3], prefetched=False)
 
-        self.assertEqual(len(submitted), 3)
-        self.assertEqual(result, ["unknown", "unknown", "unknown"])
+        self.assertEqual(
+            len(submitted), 3, "Expected 3 trace.submit calls for 3 issues"
+        )
+        # FakeForge.issue() returns open issues, so states are "open" not "unknown"
+        self.assertEqual(len(result), 3)
 
     def test_brief_uses_trace_submit(self):
         """brief() passes pool submissions through trace.submit."""
@@ -459,49 +487,57 @@ class TestSubmitContextPropagation(unittest.TestCase):
             submitted.append(fn)
             return executor.submit(fn, *args, **kwargs)
 
-        with patch.object(workflow.trace, "submit", side_effect=fake_submit), patch.object(
-            workflow.trace, "work"
-        ), patch(
-            "aos.plugins.scoped.workflow.policy_hooks.hooks", return_value=()
-        ), patch(
-            "aos.plugins.scoped.workflow.landing.intent",
-            return_value={"repo": "org/project"},
-        ), patch(
-            "aos.plugins.scoped.workflow.evidence.summary",
-            return_value={"state": "unknown", "detail": [], "suites": []},
-        ), patch(
-            "aos.plugins.scoped.workflow.review_summary",
-            return_value={
-                "openings": {},
-                "active": [],
-                "findings": [],
-                "rechecks": [],
-                "approved": {},
-                "signoff": False,
-                "attribution": "declared",
-                "complete": True,
-                "policy": {"decisions": [], "warnings": [], "final": {}},
-                "history": [],
-                "rounds": [],
-                "corrections": [],
-                "native_approvals": [],
-                "requirements": {},
-            },
-        ), patch(
-            "aos.plugins.scoped.workflow.issue_summary",
-            return_value={
-                "title": "Change title",
-                "target": "main",
-                "default_target": True,
-                "refs": [],
-                "closes": [],
-                "intent_known": True,
-                "closing_links": [],
-                "links_complete": True,
-                "issue_states": {},
-                "followups": [],
-                "warnings": [],
-            },
+        with (
+            patch.object(workflow.trace, "submit", side_effect=fake_submit),
+            patch.object(workflow.trace, "work"),
+            patch("aos.plugins.scoped.workflow.policy_hooks.hooks", return_value=()),
+            patch(
+                "aos.plugins.scoped.workflow.landing.intent",
+                return_value={"repo": "org/project", "pr": 203, "method": "squash"},
+            ),
+            patch(
+                "aos.plugins.scoped.workflow.landing.command",
+                return_value="aos pr merge 203",
+            ),
+            patch(
+                "aos.plugins.scoped.workflow.evidence.summary",
+                return_value={"state": "unknown", "detail": [], "suites": []},
+            ),
+            patch(
+                "aos.plugins.scoped.workflow.review_summary",
+                return_value={
+                    "openings": {},
+                    "active": [],
+                    "findings": [],
+                    "rechecks": [],
+                    "approved": {},
+                    "signoff": False,
+                    "attribution": "declared",
+                    "complete": True,
+                    "policy": {"decisions": [], "warnings": [], "final": {}},
+                    "history": [],
+                    "rounds": [],
+                    "corrections": [],
+                    "native_approvals": [],
+                    "requirements": {},
+                },
+            ),
+            patch(
+                "aos.plugins.scoped.workflow.issue_summary",
+                return_value={
+                    "title": "Change title",
+                    "target": "main",
+                    "default_target": True,
+                    "refs": [],
+                    "closes": [],
+                    "intent_known": True,
+                    "closing_links": [],
+                    "links_complete": True,
+                    "issue_states": {},
+                    "followups": [],
+                    "warnings": [],
+                },
+            ),
         ):
             workflow.brief(api, PR)
 

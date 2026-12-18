@@ -168,7 +168,9 @@ class Client:
                         break
                     rows.extend(batch)
                     if len(batch) < 100:
-                        total = payload.get("total_count", len(rows)) if key else len(rows)
+                        total = (
+                            payload.get("total_count", len(rows)) if key else len(rows)
+                        )
                         result = Collection(tuple(rows), len(rows) == total)
                         span.set(pages=page, complete=result.complete)
                         return result

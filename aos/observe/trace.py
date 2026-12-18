@@ -137,9 +137,20 @@ def alias():
     return active[0].alias if active else None
 
 
+def complete(code):
+    active = _active()
+    if active:
+        call = active[0]
+        call.exit_code = code
+        with suppress(Exception):
+            call.finish()
+        return call.alias
+    return None
+
+
 def traceparent():
     active = _active()
-    if active and active[0].alias:
+    if active:
         return f"00-{active[0].trace_id.hex()}-{active[1].hex()}-01"
     return None
 
@@ -149,6 +160,7 @@ class Invocation:
     exit_code = None
     closed = False
     store = None
+    deferred = False
 
     def __init__(self):
         self.pid = os.getpid()
@@ -167,24 +179,47 @@ class Invocation:
         self.directory, resource, context, self.levels = snapshot(Path(root))
         self.trace_id, self.root_id = _id(16), _id(8)
         self.store = Store(self.directory, resource, context)
-        value = self.store.begin(self.trace_id, operation, _now(), self.root_id)
+        if not self.store.available:
+            return None
+        self.args = self.trace_id, operation, _now(), self.root_id
+        self.deferred = True
+        if operation in (
+            "watch",
+            "pr.merge",
+            "pr.create",
+            "git.push",
+            "git.fetch",
+            "git.pull",
+        ):
+            self.reserve([])
+        return resource.get("warning")
+
+    def reserve(self, batch):
+        value = self.store.begin(*self.args, batch=batch)
         if value:
             self.alias = urlsafe_b64encode(value).decode("ascii")
-            return resource.get("warning")
-        return None
+            self.deferred = False
+            self.reserved_ns = time.monotonic_ns()
 
     def add(self, record, flush=False):
         with self.lock:
-            if self.closed or not self.alias or self.pid != os.getpid():
+            if (
+                self.closed
+                or not (self.alias or self.deferred)
+                or self.pid != os.getpid()
+            ):
                 return
             self.pending.append(record)
             if flush or len(self.pending) >= 256:
                 batch, self.pending = self.pending, []
                 with suppress(Exception):
-                    self.store.write(batch)
+                    if self.deferred:
+                        self.reserve(batch)
+                    else:
+                        self.store.write(batch)
 
     def finish(self):
-        if self.pid != os.getpid():
+        if self.closed or self.pid != os.getpid():
             return
         with self.lock:
             self.add(
@@ -209,9 +244,12 @@ def invocation(root, operation, *, output_mode="text"):
     warning = None
     with suppress(Exception):
         warning = call.start(root, operation)
-    token = _current.set((call, call.root_id) if call.alias else None)
+    token = _current.set((call, call.root_id) if call.alias or call.deferred else None)
     try:
-        event("cli.start", output_mode=output_mode)
+        event(
+            "watch.observation" if operation == "watch.cycle" else "cli.start",
+            output_mode=output_mode,
+        )
         if warning:
             event("config.warning", severity="warn", code=warning)
         yield call
@@ -395,7 +433,6 @@ def cycle():
         yield
         return
     parent = active[0]
-    heartbeat()
     with invocation(parent.root, "watch.cycle", output_mode="internal"):
         event("watch.parent", linked_trace=parent.trace_id.hex())
         yield

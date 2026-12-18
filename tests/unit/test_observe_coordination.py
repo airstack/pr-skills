@@ -2,18 +2,17 @@
 
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import MagicMock, patch
 
 from aos.plugins.scoped import board, evidence, landing, scheduler
 from aos.plugins.scoped import report_cache as rc
-from aos.plugins.scoped.broker import _report as broker_report
 from aos.plugins.scoped.decisions import prepare
 from aos.plugins.scoped.test_provider import publish
-
 
 # ---------------------------------------------------------------------------
 # Shared helpers
 # ---------------------------------------------------------------------------
+
 
 def _pull(pr=1, **fields):
     base = {
@@ -41,9 +40,9 @@ def _decision(action, **fields):
 # watch
 # ---------------------------------------------------------------------------
 
+
 class WatchObservation(unittest.TestCase):
     def _invoke(self, view_side_effect, *, timeout=0, pr=None, cycle_calls=None):
-        import json
         import os
         import subprocess
         from pathlib import Path
@@ -89,7 +88,7 @@ class WatchObservation(unittest.TestCase):
     def test_cycle_called_once_on_immediate_wake(self):
         item = {"id": "x", "summary": "s", "next": "n", "priority": 1}
         views = [{"attention": [item]}]
-        mock_cycle, mock_heartbeat, mock_event = self._invoke(views)
+        mock_cycle, mock_heartbeat, _ = self._invoke(views)
         self.assertEqual(mock_cycle.call_count, 1)
         mock_heartbeat.assert_called_once()
 
@@ -105,7 +104,9 @@ class WatchObservation(unittest.TestCase):
         _, _, mock_event = self._invoke(views)
         names = [c.args[0] for c in mock_event.call_args_list]
         self.assertIn("watch.wake", names)
-        wake_call = next(c for c in mock_event.call_args_list if c.args[0] == "watch.wake")
+        wake_call = next(
+            c for c in mock_event.call_args_list if c.args[0] == "watch.wake"
+        )
         self.assertEqual(wake_call.kwargs.get("count"), 1)
 
     def test_suppressed_event_emitted_for_already_seen_items(self):
@@ -163,9 +164,11 @@ class WatchObservation(unittest.TestCase):
 # board
 # ---------------------------------------------------------------------------
 
+
 class BoardObservation(unittest.TestCase):
     def _api(self):
         from aos.forge.facts import Repository
+
         api = MagicMock()
         api.repository.id = "org/repo"
         api.client.host = "example.org"
@@ -176,14 +179,20 @@ class BoardObservation(unittest.TestCase):
 
     def test_committed_event_on_successful_append(self):
         api = self._api()
-        outcome = SimpleNamespace(state="observed", reason=None, inspection="url", identity="https://gh/1")
-        api.comment.return_value = outcome
-        api.comments.return_value = SimpleNamespace(
-            items=[], complete=True
+        outcome = SimpleNamespace(
+            state="observed", reason=None, inspection="url", identity="https://gh/1"
         )
+        api.comment.return_value = outcome
+        api.comments.return_value = SimpleNamespace(items=[], complete=True)
         with (
             patch.object(board, "_config", return_value=("org/repo", 42)),
-            patch.object(board, "_issue", return_value=SimpleNamespace(number=42, body=board._BOARD + "\n", url="u")),
+            patch.object(
+                board,
+                "_issue",
+                return_value=SimpleNamespace(
+                    number=42, body=board._BOARD + "\n", url="u"
+                ),
+            ),
             patch.object(board, "_cache") as mock_cache,
             patch("aos.observe.trace.event") as mock_event,
         ):
@@ -195,12 +204,19 @@ class BoardObservation(unittest.TestCase):
             with patch.object(board, "decisions") as mock_decisions:
                 mock_decisions.validate.side_effect = lambda r: r
                 mock_decisions.replay.return_value = {
-                    "records": [], "conflicts": [], "complete": True,
+                    "records": [],
+                    "conflicts": [],
+                    "complete": True,
                 }
                 mock_decisions.prepare.return_value = {
-                    "id": "abc123", "action": "defer", "subject": "pr:1",
-                    "pr": 1, "until": 9999999999, "scope": "pr",
-                    "at": 1000, "setter": "agent",
+                    "id": "abc123",
+                    "action": "defer",
+                    "subject": "pr:1",
+                    "pr": 1,
+                    "until": 9999999999,
+                    "scope": "pr",
+                    "at": 1000,
+                    "setter": "agent",
                 }
                 mock_decisions.encode.return_value = "encoded"
 
@@ -214,14 +230,24 @@ class BoardObservation(unittest.TestCase):
 # report_cache
 # ---------------------------------------------------------------------------
 
+
 class ReportCacheObservation(unittest.TestCase):
     def test_busy_event_emitted_when_concurrent_refresh(self):
-        from aos.plugins.scoped.cache import Observation
 
         api = MagicMock()
         busy_lease = SimpleNamespace(
             state="busy",
-            previous=SimpleNamespace(facts={"observed": 999, "complete": True, "warnings": [], "merged": [], "board": {"records": []}, "rows": [], "labels": {}}),
+            previous=SimpleNamespace(
+                facts={
+                    "observed": 999,
+                    "complete": True,
+                    "warnings": [],
+                    "merged": [],
+                    "board": {"records": []},
+                    "rows": [],
+                    "labels": {},
+                }
+            ),
         )
         with (
             patch.object(rc.mail, "cache_for") as mock_cache_for,
@@ -241,8 +267,13 @@ class ReportCacheObservation(unittest.TestCase):
     def test_hit_event_emitted_on_cache_hit(self):
         api = MagicMock()
         cached_facts = {
-            "observed": 999, "complete": True, "warnings": [], "merged": [],
-            "board": {"records": []}, "rows": [], "labels": {},
+            "observed": 999,
+            "complete": True,
+            "warnings": [],
+            "merged": [],
+            "board": {"records": []},
+            "rows": [],
+            "labels": {},
         }
         cached_lease = SimpleNamespace(
             state="cached",
@@ -267,14 +298,21 @@ class ReportCacheObservation(unittest.TestCase):
 # landing
 # ---------------------------------------------------------------------------
 
+
 class LandingObservation(unittest.TestCase):
     def _row(self):
         return {
-            "pr": 7, "head": "abc", "target": "main", "repo": "org/app",
-            "paths": [], "ready_at": 0, "draft": False,
+            "pr": 7,
+            "head": "abc",
+            "target": "main",
+            "repo": "org/app",
+            "paths": [],
+            "ready_at": 0,
+            "draft": False,
             "assignments": {"landing": "agent"},
             "availability": {"agent": "available"},
-            "queue": None, "draining": False,
+            "queue": None,
+            "draining": False,
         }
 
     def test_queue_event_recorded_on_enqueue(self):
@@ -286,17 +324,52 @@ class LandingObservation(unittest.TestCase):
         ):
             mock_append.return_value = {
                 "recorded": True,
-                "handoff": {"id": "x", "subject": "pr:7", "action": "queue", "scope": "pr", "pr": 7, "head": "abc", "target": "main", "repo": "org/app", "method": "merge", "auto": True, "owner": "agent"},
+                "handoff": {
+                    "id": "x",
+                    "subject": "pr:7",
+                    "action": "queue",
+                    "scope": "pr",
+                    "pr": 7,
+                    "head": "abc",
+                    "target": "main",
+                    "repo": "org/app",
+                    "method": "merge",
+                    "auto": True,
+                    "owner": "agent",
+                },
                 "warnings": [],
             }
             mock_snap.return_value = {
-                "complete": True, "records": [{"id": "x", "subject": "pr:7", "action": "queue", "scope": "pr", "pr": 7, "head": "abc", "target": "main", "repo": "org/app", "method": "merge", "auto": True, "owner": "agent"}],
+                "complete": True,
+                "records": [
+                    {
+                        "id": "x",
+                        "subject": "pr:7",
+                        "action": "queue",
+                        "scope": "pr",
+                        "pr": 7,
+                        "head": "abc",
+                        "target": "main",
+                        "repo": "org/app",
+                        "method": "merge",
+                        "auto": True,
+                        "owner": "agent",
+                    }
+                ],
                 "warnings": [],
             }
-            with patch.object(landing.actor, "__call__", return_value={"agent": "agent"}):
+            with patch.object(
+                landing.actor, "__call__", return_value={"agent": "agent"}
+            ):
                 landing.enqueue(
                     api,
-                    {"pr": 7, "repo": "org/app", "head": "abc", "target": "main", "method": "merge"},
+                    {
+                        "pr": 7,
+                        "repo": "org/app",
+                        "head": "abc",
+                        "target": "main",
+                        "method": "merge",
+                    },
                     self._row(),
                     auto=True,
                     warnings=[],
@@ -314,12 +387,19 @@ class LandingObservation(unittest.TestCase):
         ):
             mock_append.return_value = {
                 "recorded": True,
-                "handoff": {"id": "y", "subject": "pr:7", "action": "dequeue", "scope": "pr"},
+                "handoff": {
+                    "id": "y",
+                    "subject": "pr:7",
+                    "action": "dequeue",
+                    "scope": "pr",
+                },
                 "warnings": [],
             }
             mock_snap.return_value = {
                 "complete": True,
-                "records": [{"id": "y", "subject": "pr:7", "action": "dequeue", "scope": "pr"}],
+                "records": [
+                    {"id": "y", "subject": "pr:7", "action": "dequeue", "scope": "pr"}
+                ],
                 "warnings": [],
             }
 
@@ -332,6 +412,7 @@ class LandingObservation(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # scheduler
 # ---------------------------------------------------------------------------
+
 
 class SchedulerObservation(unittest.TestCase):
     def test_queue_position_event_for_auto_queued_pr(self):
@@ -354,7 +435,10 @@ class SchedulerObservation(unittest.TestCase):
             "prior": None,
         }
         row = _pull(
-            pr=3, head=HEAD, target="main", repo="org/app",
+            pr=3,
+            head=HEAD,
+            target="main",
+            repo="org/app",
             availability={"agent": "available"},
         )
         with (
@@ -371,12 +455,15 @@ class SchedulerObservation(unittest.TestCase):
 # broker
 # ---------------------------------------------------------------------------
 
+
 class BrokerObservation(unittest.TestCase):
     def test_broker_result_event_on_publish(self):
         from aos.plugins.scoped.broker import _report
 
         api = MagicMock()
-        pr = SimpleNamespace(number=5, head="a" * 40, repository=SimpleNamespace(name="org/app"))
+        pr = SimpleNamespace(
+            number=5, head="a" * 40, repository=SimpleNamespace(name="org/app")
+        )
         records = [
             {
                 "head": "a" * 40,
@@ -401,7 +488,9 @@ class BrokerObservation(unittest.TestCase):
 
             names = [c.args[0] for c in mock_event.call_args_list]
             self.assertIn("broker.result", names)
-            result_call = next(c for c in mock_event.call_args_list if c.args[0] == "broker.result")
+            result_call = next(
+                c for c in mock_event.call_args_list if c.args[0] == "broker.result"
+            )
             self.assertEqual(result_call.kwargs.get("result"), "committed")
 
 
@@ -409,11 +498,15 @@ class BrokerObservation(unittest.TestCase):
 # evidence
 # ---------------------------------------------------------------------------
 
+
 class EvidenceObservation(unittest.TestCase):
     def test_evidence_state_event_emitted_on_summary(self):
         api = MagicMock()
         pr = SimpleNamespace(
-            number=10, head="a" * 40, base="b" * 40, target="main",
+            number=10,
+            head="a" * 40,
+            base="b" * 40,
+            target="main",
             repository=SimpleNamespace(name="org/app"),
         )
         with (
@@ -430,14 +523,19 @@ class EvidenceObservation(unittest.TestCase):
 # test_provider
 # ---------------------------------------------------------------------------
 
+
 class TestProviderObservation(unittest.TestCase):
     def test_publish_event_on_success(self):
         api = MagicMock()
         api.viewer.return_value = "viewer"
         api.comments.return_value = SimpleNamespace(items=[], complete=True)
-        api.comment.return_value = SimpleNamespace(id=1, body="", url="u", author="viewer", updated="2026-12-18T10:00:00Z")
+        api.comment.return_value = SimpleNamespace(
+            id=1, body="", url="u", author="viewer", updated="2026-12-18T10:00:00Z"
+        )
         pr = SimpleNamespace(
-            number=20, head="a" * 40, base="b" * 40,
+            number=20,
+            head="a" * 40,
+            base="b" * 40,
             repository=SimpleNamespace(name="org/app"),
         )
         records = [
@@ -457,7 +555,9 @@ class TestProviderObservation(unittest.TestCase):
         ]
         with (
             patch("aos.plugins.scoped.test_provider.trusted", return_value={}),
-            patch("aos.plugins.scoped.test_provider.actor", return_value={"agent": "a"}),
+            patch(
+                "aos.plugins.scoped.test_provider.actor", return_value={"agent": "a"}
+            ),
             patch("aos.plugins.scoped.test_provider.fields", return_value={}),
             patch("aos.observe.trace.event") as mock_event,
         ):
@@ -470,7 +570,9 @@ class TestProviderObservation(unittest.TestCase):
         api = MagicMock()
         api.viewer.return_value = None  # causes ValueError
         pr = SimpleNamespace(
-            number=21, head="a" * 40, base="b" * 40,
+            number=21,
+            head="a" * 40,
+            base="b" * 40,
             repository=SimpleNamespace(name="org/app"),
         )
         with (
@@ -481,5 +583,7 @@ class TestProviderObservation(unittest.TestCase):
         self.assertEqual(result["state"], "unknown")
         names = [c.args[0] for c in mock_event.call_args_list]
         self.assertIn("test_provider.publish", names)
-        failure_call = next(c for c in mock_event.call_args_list if c.args[0] == "test_provider.publish")
+        failure_call = next(
+            c for c in mock_event.call_args_list if c.args[0] == "test_provider.publish"
+        )
         self.assertEqual(failure_call.kwargs.get("result"), "unknown")

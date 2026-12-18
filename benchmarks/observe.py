@@ -3,6 +3,7 @@
 import argparse
 import json
 import multiprocessing
+import os
 import sqlite3
 import subprocess
 import tempfile
@@ -13,28 +14,37 @@ from pathlib import Path
 from aos.observe import log, trace
 
 
-def _writer(root, gate, results, count):
+def _writer(root, gate, results, count, pace):
     samples = []
     gate.wait(timeout=60)
+    if pace:
+        time.sleep(int.from_bytes(os.urandom(2), "big") / 65536 * pace)
     for _ in range(count):
         start = time.perf_counter_ns()
-        with trace.invocation(root, "bench.read") as call:
-            reserved = time.perf_counter_ns()
-            with trace.span("forge.request", kind="client", purpose="monitor"):
-                trace.event("forge.response", http_status=200)
-                log.trace("forge.response", http_status=200)
+        with (
+            trace.invocation(root, "bench.read") as call,
+            trace.span("forge.request", kind="client", purpose="monitor"),
+        ):
+            if pace:
+                time.sleep(pace)
+            trace.event("forge.response", http_status=200)
+            log.trace("forge.response", http_status=200)
         samples.append(
-            (bool(call.alias), reserved - start, time.perf_counter_ns() - start)
+            (
+                bool(call.alias),
+                getattr(call, "reserved_ns", start) - start,
+                time.perf_counter_ns() - start,
+            )
         )
     results.put(samples)
 
 
-def run(root, writers, count):
+def run(root, writers, count, pace):
     ctx = multiprocessing.get_context("spawn")
     gate = ctx.Barrier(writers)
     results = ctx.Queue()
     jobs = [
-        ctx.Process(target=_writer, args=(root, gate, results, count))
+        ctx.Process(target=_writer, args=(root, gate, results, count, pace))
         for _ in range(writers)
     ]
     for job in jobs:
@@ -77,6 +87,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--count", type=int, default=10)
     parser.add_argument("--writers", nargs="+", type=int, default=[1, 10, 25, 50])
+    parser.add_argument("--pace-ms", type=int, default=0)
     args = parser.parse_args()
     for level in ("off", "trace"):
         for writers in args.writers:
@@ -88,11 +99,18 @@ def main():
                 (config / "pr-skills.local.env").write_text(
                     f'AOS_LOG_LEVEL="{level}"\n'
                 )
-                with trace.invocation(root, "bench.warmup"):
-                    if not trace.alias():
-                        raise RuntimeError("Fixture writer unavailable")
+                with trace.invocation(root, "bench.warmup") as warmup:
+                    pass
+                if not warmup.alias:
+                    raise RuntimeError("Fixture writer unavailable")
                 print(
-                    json.dumps({"level": level, **run(root, writers, args.count)}),
+                    json.dumps(
+                        {
+                            "level": level,
+                            "pace_ms": args.pace_ms,
+                            **run(root, writers, args.count, args.pace_ms / 1000),
+                        }
+                    ),
                     flush=True,
                 )
 

@@ -9,9 +9,8 @@ import time
 
 import click
 
-from aos.observe import trace
-
 from aos.forge import ForgeError
+from aos.observe import trace
 
 from .cache import Observation
 from .context import actor, forge
@@ -208,8 +207,8 @@ def watch(pr, lane, fleet, timeout, after, lost, defer_until, depends, deferred)
     end = time.monotonic() + (0 if dry else timeout)
     waiting = set(deferred)
     while True:
+        trace.heartbeat()
         with trace.cycle():
-            trace.heartbeat()
             view = _snapshot(api, pr=pr, lane=lane, fleet=fleet, observer=observer)
             now = time.time()
             deadlines = [view.get("next_at")]

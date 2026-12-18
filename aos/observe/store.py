@@ -69,6 +69,18 @@ CREATE TABLE IF NOT EXISTS traces(
     duration_us INTEGER, status INTEGER, exit_code INTEGER,
     last_seen_us INTEGER
 ) STRICT;
+CREATE TABLE IF NOT EXISTS retired_aliases(alias BLOB PRIMARY KEY) STRICT, WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS traces_resource ON traces(resource_id);
+CREATE INDEX IF NOT EXISTS traces_context ON traces(context_id);
+CREATE INDEX IF NOT EXISTS traces_operation ON traces(operation_id);
+CREATE INDEX IF NOT EXISTS contexts_session ON contexts(session_id);
+CREATE INDEX IF NOT EXISTS resources_tag ON resources(event_tag_id,aos_version_id);
+CREATE VIEW IF NOT EXISTS trace_summary AS
+ SELECT t.id,hex(t.trace_id) AS trace_id, o.value AS operation, a.version AS aos_version,
+ s.version AS skills_version, tag.value AS event_tag,t.started_us,t.duration_us,t.exit_code
+ FROM traces t JOIN strings o ON o.id=t.operation_id JOIN resources r ON r.id=t.resource_id
+ JOIN versions a ON a.id=r.aos_version_id JOIN versions s ON s.id=r.skills_version_id
+ JOIN strings tag ON tag.id=r.event_tag_id;
 CREATE INDEX IF NOT EXISTS traces_started ON traces(started_us);
 CREATE TABLE IF NOT EXISTS spans(
     id INTEGER PRIMARY KEY AUTOINCREMENT, trace_key INTEGER NOT NULL,
@@ -155,9 +167,14 @@ class Store:
         self._root_span_key: int | None = None
         self._buffer: list[dict] = []
         self.losses: int = 0
+        self.wait_ns = 0
         self._open(Path(directory), resource, context)
 
     # -- setup ----------------------------------------------------------------
+
+    @property
+    def available(self):
+        return self._db is not None
 
     def _open(self, directory: Path, resource: dict, context: dict) -> None:
         db = None
@@ -202,19 +219,24 @@ class Store:
         sv = _ver_id(db, r.get("skills_version")) or _ver_id(db, "unknown") or 0
         ev = _str_id(db, r.get("event_tag") or "default") or 0
         mi = _str_id(db, r.get("machine"))
+        query = (
+            (
+                "SELECT id FROM resources WHERE aos_version_id=?"
+                " AND skills_version_id=? AND event_tag_id=?"
+                " AND COALESCE(machine_id,0)=COALESCE(?,0)"
+            ),
+            (av, sv, ev, mi),
+        )
+        row = db.execute(*query).fetchone()
+        if row:
+            return row[0]
         db.execute(
             "INSERT OR IGNORE INTO resources"
             "(aos_version_id, skills_version_id, event_tag_id, machine_id)"
             " VALUES(?,?,?,?)",
             (av, sv, ev, mi),
         )
-        row = db.execute(
-            "SELECT id FROM resources WHERE aos_version_id=?"
-            " AND skills_version_id=? AND event_tag_id=?"
-            " AND COALESCE(machine_id,0)=COALESCE(?,0)",
-            (av, sv, ev, mi),
-        ).fetchone()
-        return row[0] if row else 0
+        return db.execute(*query).fetchone()[0]
 
     def _setup_context(self, c: dict) -> int | None:
         if not c:
@@ -229,24 +251,29 @@ class Store:
         wt = _str_id(db, c.get("worktree"))
         if not any([p, ro, sk, la, ha, se, wt]):
             return None
+        query = (
+            (
+                "SELECT id FROM contexts WHERE"
+                " COALESCE(participant_id,0)=COALESCE(?,0)"
+                " AND COALESCE(role_id,0)=COALESCE(?,0)"
+                " AND COALESCE(skill_id,0)=COALESCE(?,0)"
+                " AND COALESCE(lane_id,0)=COALESCE(?,0)"
+                " AND COALESCE(harness_id,0)=COALESCE(?,0)"
+                " AND COALESCE(session_id,0)=COALESCE(?,0)"
+                " AND COALESCE(worktree_id,0)=COALESCE(?,0)"
+            ),
+            (p, ro, sk, la, ha, se, wt),
+        )
+        row = db.execute(*query).fetchone()
+        if row:
+            return row[0]
         db.execute(
             "INSERT OR IGNORE INTO contexts"
             "(participant_id,role_id,skill_id,lane_id,harness_id,session_id,worktree_id)"
             " VALUES(?,?,?,?,?,?,?)",
             (p, ro, sk, la, ha, se, wt),
         )
-        row = db.execute(
-            "SELECT id FROM contexts WHERE"
-            " COALESCE(participant_id,0)=COALESCE(?,0)"
-            " AND COALESCE(role_id,0)=COALESCE(?,0)"
-            " AND COALESCE(skill_id,0)=COALESCE(?,0)"
-            " AND COALESCE(lane_id,0)=COALESCE(?,0)"
-            " AND COALESCE(harness_id,0)=COALESCE(?,0)"
-            " AND COALESCE(session_id,0)=COALESCE(?,0)"
-            " AND COALESCE(worktree_id,0)=COALESCE(?,0)",
-            (p, ro, sk, la, ha, se, wt),
-        ).fetchone()
-        return row[0] if row else None
+        return db.execute(*query).fetchone()[0]
 
     # -- public API -----------------------------------------------------------
 
@@ -256,6 +283,7 @@ class Store:
         operation: str,
         started_us: int,
         root_id: bytes,
+        batch=(),
     ) -> bytes | None:
         """Insert trace and root span. Return 6-byte alias or None."""
         if self._db is None:
@@ -263,16 +291,17 @@ class Store:
         db = self._db
         try:
             now = _now_us()
+            self._resource_id = self._setup_resource(self._resource)
+            self._context_id = self._setup_context(self._context)
+            op_id = _str_id(db, operation)
             busy = False
             for _ in range(3):
                 alias = os.urandom(6)
                 try:
-                    db.execute("BEGIN IMMEDIATE")
-                    self._resource_id = self._setup_resource(self._resource)
-                    self._context_id = self._setup_context(self._context)
-                    op_id = _str_id(db, operation)
+                    self._acquire()
                     if db.execute(
-                        "SELECT 1 FROM traces WHERE alias=?", (alias,)
+                        "SELECT 1 FROM retired_aliases WHERE alias=? UNION ALL SELECT 1 FROM traces WHERE alias=?",
+                        (alias, alias),
                     ).fetchone():
                         db.execute("ROLLBACK")
                         continue
@@ -307,9 +336,10 @@ class Store:
                         " VALUES(?,?,?,?)",
                         (_E_SPAN, span_key, _UPSERT, now),
                     )
-                    db.execute("COMMIT")
                     self._trace_key = trace_key
                     self._root_span_key = span_key
+                    self._records(batch, now)
+                    db.execute("COMMIT")
                     return alias
                 except sqlite3.IntegrityError:
                     _rollback(db)
@@ -335,32 +365,14 @@ class Store:
         ):
             self._flush()
 
-    def begin_linked(
-        self,
-        trace_id: bytes,
-        operation: str,
-        started_us: int,
-        root_id: bytes,
-        linked_trace_id: bytes,
-    ) -> bytes | None:
-        """Like begin(), but records a causal link to another trace."""
-        alias = self.begin(trace_id, operation, started_us, root_id)
-        if alias and self._trace_key is not None and self._db is not None:
-            try:
-                db = self._db
-                db.execute("BEGIN IMMEDIATE")
-                try:
-                    db.execute(
-                        "UPDATE spans SET attributes=json_set(COALESCE(attributes,'{}'),"
-                        "'$.linked_trace',?) WHERE id=?",
-                        (linked_trace_id.hex(), self._root_span_key),
-                    )
-                    db.execute("COMMIT")
-                except (sqlite3.Error, OSError):
-                    _rollback(db)
-            except (sqlite3.Error, OSError):
-                pass
-        return alias
+    def _acquire(self):
+        remaining = max(0, _MAX_LOCK_MS - self.wait_ns // 1_000_000)
+        self._db.execute(f"PRAGMA busy_timeout={min(5, remaining)}")
+        start = time.monotonic_ns()
+        try:
+            self._db.execute("BEGIN IMMEDIATE")
+        finally:
+            self.wait_ns += time.monotonic_ns() - start
 
     def close(self) -> None:
         """Flush remaining buffer and close the database connection."""
@@ -369,12 +381,70 @@ class Store:
         while self._buffer:
             self._flush()
         try:
+            self._prune()
+        except sqlite3.Error:
+            _rollback(self._db)
+        try:
             self._db.close()
         except sqlite3.Error:
             pass
         self._db = None
 
     # -- internal flush -------------------------------------------------------
+
+    def _prune(self):
+        # Advance the cursor floor with deletes so stale consumers resync.
+        db = self._db
+        now = _now_us()
+        oldest = db.execute("SELECT min(started_us) FROM traces").fetchone()[0]
+        pages = (
+            db.execute("PRAGMA page_count").fetchone()[0]
+            - db.execute("PRAGMA freelist_count").fetchone()[0]
+        )
+        full = pages * db.execute("PRAGMA page_size").fetchone()[0] >= _MAX_BYTES
+        if oldest is None or (oldest > now - _RETENTION_US and not full):
+            return
+        victims = db.execute(
+            """SELECT id FROM traces WHERE id != ? AND
+           (? OR (started_us<? AND (duration_us IS NOT NULL OR last_seen_us<?)))
+           ORDER BY started_us LIMIT 16""",
+            (self._trace_key or 0, full, now - _RETENTION_US, now - 120_000_000),
+        ).fetchall()
+        if not victims:
+            return
+        self._acquire()
+        for (key,) in victims:
+            if (
+                not full
+                and not db.execute(
+                    "SELECT 1 FROM traces WHERE id=? AND (duration_us IS NOT NULL OR last_seen_us<?)",
+                    (key, now - 120_000_000),
+                ).fetchone()
+            ):
+                continue
+            db.execute(
+                "INSERT OR IGNORE INTO retired_aliases SELECT alias FROM traces WHERE id=?",
+                (key,),
+            )
+            for table in ("events", "log_refs"):
+                db.execute(
+                    f"DELETE FROM {table} WHERE span_key IN (SELECT id FROM spans WHERE trace_key=?)",
+                    (key,),
+                )
+            db.execute("DELETE FROM spans WHERE trace_key=?", (key,))
+            db.execute("DELETE FROM trace_work WHERE trace_key=?", (key,))
+            db.execute("DELETE FROM traces WHERE id=?", (key,))
+            db.execute(
+                "INSERT INTO changes(entity,entity_key,change,at_us) VALUES(?,?,?,?)",
+                (_E_TRACE, key, _TOMBSTONE, now),
+            )
+        db.execute(
+            "UPDATE meta SET v=CAST((SELECT MAX(seq) FROM changes) AS TEXT) WHERE k='floor'"
+        )
+        db.execute(
+            "DELETE FROM changes WHERE seq IN (SELECT seq FROM changes ORDER BY seq LIMIT 1024)"
+        )
+        db.execute("COMMIT")
 
     def _flush(self) -> None:
         if not self._buffer or self._db is None or self._trace_key is None:
@@ -397,28 +467,31 @@ class Store:
 
     def _write_batch(self, batch: list[dict]) -> None:
         db = self._db
-        tk = self._trace_key
-        now = _now_us()
-        db.execute("BEGIN IMMEDIATE")
+        self._acquire()
         try:
-            for rec in batch:
-                rtype = rec.get("type")
-                if rtype == "span":
-                    _do_span(db, tk, rec, now)
-                elif rtype == "event":
-                    _do_event(db, tk, rec, now)
-                elif rtype == "work":
-                    _do_work(db, tk, rec, now)
-                elif rtype == "heartbeat":
-                    _do_heartbeat(db, tk, rec, now)
-                elif rtype == "finish":
-                    _do_finish(db, tk, rec, now, self._root_span_key)
-                elif rtype == "log":
-                    _do_log(db, tk, rec, now)
+            self._records(batch, _now_us())
             db.execute("COMMIT")
         except BaseException:
             _rollback(db)
             raise
+
+    def _records(self, batch, now):
+        db = self._db
+        tk = self._trace_key
+        for rec in batch:
+            rtype = rec.get("type")
+            if rtype == "span":
+                _do_span(db, tk, rec, now)
+            elif rtype == "event":
+                _do_event(db, tk, rec, now)
+            elif rtype == "work":
+                _do_work(db, tk, rec, now)
+            elif rtype == "heartbeat":
+                _do_heartbeat(db, tk, rec, now)
+            elif rtype == "finish":
+                _do_finish(db, tk, rec, now, self._root_span_key)
+            elif rtype == "log":
+                _do_log(db, tk, rec, now)
 
 
 # -- record writers (module-level for clarity) --------------------------------

@@ -325,10 +325,10 @@ def _dispatch(ctx, root, opts, path, preview):
             from aos.observe.hints import attach
 
             attach(root.obj.root, result["data"])
-    marker = observation.alias()
-    if marker:
+    if root.meta.get("scoped"):
         observation.event("cli.result", code=result["code"], exit_code=result["exit"])
         log.trace("cli.output", route=path, result=result)
+    marker = observation.complete(result["exit"])
     repo_command = session.selection and path in session.selection.commands
     if repo_command and ctx.obj.history and not preview:
         record(

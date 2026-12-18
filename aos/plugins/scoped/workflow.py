@@ -29,7 +29,9 @@ class _BriefReads:
             _, refs, closes = _intent(pr.body)
         except ValueError:
             refs, closes = set(), set()  # Both consumers report ambiguous links.
-        self.issues = {n: trace.submit(pool, api.issue, n) for n in sorted(refs | closes)}
+        self.issues = {
+            n: trace.submit(pool, api.issue, n) for n in sorted(refs | closes)
+        }
 
     def __getattr__(self, name):
         return getattr(self.api, name)

@@ -104,11 +104,11 @@ def run(
     sub = args[0] if args and args[0] in _KNOWN[tool] else None
     operation = f"{tool}.{sub}" if sub else tool
 
-    from aos.observe.trace import event as _event
-    from aos.observe.trace import invocation
-
     from contextlib import nullcontext
     from types import SimpleNamespace
+
+    from aos.observe.trace import event as _event
+    from aos.observe.trace import invocation
 
     capture = (
         invocation(root, operation, output_mode="native")

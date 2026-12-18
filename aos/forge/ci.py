@@ -470,7 +470,9 @@ def observe(client, head: str, target: str) -> Observation:
         run_read = trace.submit(pool, _history, client, head, reads)
         check_read = trace.submit(pool, _check_rows, client, head, check_reads)
         status_read = trace.submit(pool, _statuses, client, head, status_reads)
-        branch_read = trace.submit(pool, client.request, "ci.branch", f"branches/{name}")
+        branch_read = trace.submit(
+            pool, client.request, "ci.branch", f"branches/{name}"
+        )
         requirements, known = _required(client, name, branch_read, required_reads)
         runs, by_id, attempts = run_read.result()
         checks = _checks(check_read.result(), head, by_id, attempts, check_reads)

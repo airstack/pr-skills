@@ -197,7 +197,7 @@ def _links(fn):
 @click.argument("number", type=_NUMBER)
 def pr_issues(number):
     """Compare intent, public closing links and issue states."""
-    trace.work("pr", number)
+    trace.work("pr", number, observed=True)
     api = forge()
     return _result(api, api.pull(number), [])
 
@@ -420,7 +420,7 @@ def issue_list(all_states):
 @click.argument("number", type=_NUMBER)
 def issue_view(number):
     """Read the issue and its discussion."""
-    trace.work("issue", number)
+    trace.work("issue", number, observed=True)
     api = forge()
     issue = api.issue(number)
     comments = api.comments(number)
