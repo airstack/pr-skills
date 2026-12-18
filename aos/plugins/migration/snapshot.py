@@ -170,9 +170,43 @@ def report(snapshot):
         blockers.append("assignments.frozen")
     if any(row["status"] == "assigned" for row in data["seats"].values()):
         blockers.append("seats.unstarted")
-    for kind in ("reviews", "classifications", "referrals", "handoffs"):
-        if data.get(kind) and not (recheck and kind in ("reviews", "classifications")):
+    # A v0.8.5 queue removal does not delete its review records. Never
+    # transfer an approval or classification, even for a still-open PR.
+    archived = {"completed_deliveries": 0}
+    queued = {str(item["pr"]) for item in recheck}
+    assignments = data.get("assignments", {})
+    assigned = {str(pr) for row in assignments.values() for pr in row.get("prs", [])}
+    for kind in ("reviews", "classifications"):
+        records = data.get(kind, {})
+        require(isinstance(records, dict), "invalid_" + kind)
+        archived[kind] = 0
+        unresolved = False
+        for key, row in records.items():
+            if key in queued:
+                continue  # preview validated the live row and its owner.
+            if (
+                not re.fullmatch("[1-9][0-9]*", key)
+                or not isinstance(row, dict)
+                or str(row.get("pr", key)) != key
+                or key in assigned
+                or row.get("owner") in assignments
+                or pending.get("queue")
+                and not recheck
+            ):
+                unresolved = True
+            else:
+                archived[kind] += 1
+        if unresolved:
             blockers.append(kind + ".requires_reconciliation")
+    for kind in ("referrals", "handoffs"):
+        if data.get(kind):
+            blockers.append(kind + ".requires_reconciliation")
+    completed = {
+        sid
+        for sid, row in data["seats"].items()
+        if row["status"] == "completed"
+        and all(run.get("ended") for run in row["executions"])
+    }
     active = {sid for sid, row in data["seats"].items() if row["status"] == "active"}
     if any(
         row["status"] == "completed"
@@ -180,15 +214,23 @@ def report(snapshot):
         for row in data["seats"].values()
     ):
         blockers.append("seats.unfinished_execution")
-    if any(
-        (
-            m["op"] in ("keyed", "control")
-            and m["scope"] == "seat"
-            and m["target"] not in active
-        )
-        or any(pending and sid not in active for sid, pending in m["audience"].items())
-        for m in snapshot.mail
-    ):
+    inactive = False
+    for message in snapshot.mail:
+        persistent = message["op"] in ("keyed", "control")
+        if (
+            persistent
+            and message["scope"] == "seat"
+            and message["target"] not in active
+        ):
+            inactive = True
+        for sid, unread in message["audience"].items():
+            if not unread or sid in active:
+                continue
+            if unread == 1 and sid in completed and not persistent:
+                archived["completed_deliveries"] += 1
+            else:
+                inactive = True
+    if inactive:
         blockers.append("mail.inactive_recipient")
     # State outside the two stores must have its own disposition before activation.
     leftovers = [
@@ -205,6 +247,7 @@ def report(snapshot):
     ]
     return {
         "source_schema": 1,
+        "archived": archived,
         "retired": sum(row["status"] == "completed" for row in data["seats"].values()),
         "ended_executions": sum(
             bool(run.get("ended"))

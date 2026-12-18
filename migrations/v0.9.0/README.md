@@ -104,6 +104,18 @@ cp -a "$state" "$backup"
 
 5. Inventory the backup. Set `digest` to the full `digest` value.
    Check the result for blockers. Resolve each blocker on v0.8.5.
+   Review the `archived` counts. v0.8.5 retains reviews and classifications
+   after a PR leaves the queue, and unread deliveries to completed seats
+   after their executions end. Keep these records intact in the backup.
+   The fence accepts that history when it is separate from current assignments.
+   It cannot tell whether an unqueued PR is still open. Inventory open PRs
+   separately and arrange a fresh review for any that will continue.
+   The upgrade carries no old approval or classification forward.
+
+   A delivery to a completed seat does not cancel another recipient's work.
+   Reconcile pending mail for active seats. Unknown recipients, unfinished
+   executions and persistent controls or keyed messages aimed at inactive
+   seats still need attention. Keep the fleet pause in place.
 
 ```sh
 "$python" -I -B -m aos migration inventory "$backup"

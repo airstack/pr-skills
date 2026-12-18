@@ -131,7 +131,8 @@ def preview(snapshot):
     prs = {str(item["pr"]) for item in result}
     check(
         len(prs) == len(result)
-        and prs == data["reviews"].keys() == data["classifications"].keys()
+        and prs <= data["reviews"].keys()
+        and prs <= data["classifications"].keys()
         and data["assignments"].keys() == {item["owner"] for item in result},
         "unmatched_work",
     )
