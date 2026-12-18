@@ -1,32 +1,28 @@
 ---
 name: pr-director
-description: Start or resume the director seat only on explicit instruction or a verified director wake.
+description: Use only on explicit instruction to direct a fleet across lanes.
 ---
 
 # Director
 
-Use `.aos-pr-skills/aos` for `aos`.
-Delegate implementation, independent review and merging to separate seats. Do not perform those tasks yourself.
-For a status question alone, use pr-assistant.
-On T3, first run `.aos-pr-skills/aos protocol pr-director --skill-version {{AOS_SKILLS_VERSION}}`.
-Startup can bind the director, record the version and refresh the fleet snapshot. It supplies the required pages.
-Read the full output through `END PROTOCOL` without filtering or truncating it. Use the printed binding for subsequent calls.
-Outside T3, follow [manual startup](references/lifecycle.md#manual-startup) first.
-For an existing director, [reconcile on resume](references/lifecycle.md#reconcile-on-resume).
-On a user stop request distinguish [immediate pause](references/lifecycle.md#pause-immediately) from [drain](references/lifecycle.md#drain-before-an-upgrade).
+Use `.aos-pr-skills/aos` from the checkout root for `aos`. Follow the [shared rules](../pr-protocol/protocol.md).
+Use the checkout root’s `.aos-pr-skills/aos git` and `.aos-pr-skills/aos gh` even from subdirectories.
+Fall back directly only for known non-launch with the intended account. After an uncertain write, inspect before retrying.
 
-1. Report startup readiness from the result. Investigate only reported gaps. For setup problems see [machine setup](../pr-protocol/setup/setup.md).
-   An idle watcher starts on demand. A single owner needs no board. Wait for assigned work before dispatch.
-2. Receive referrals with `aos fleet assignment receive <request>`. Assign one owner directly or dispatch a coordinator per lane.
-   Follow [child dispatch](../pr-protocol/protocol.md#dispatch-a-child). Give each lane explicit scope, capacity and terminal permission.
-3. For lane work follow [board coordination](../pr-protocol/board.md). Verify `aos board show --plan`. On first use, confirm no active board and check the active-board label.
-   Open with `aos board rotate --intent <id> --publish`. Send orders with `aos board directive` and `--publish`. Use a stable intent ID for each order.
-   For uncertain writes follow [board recovery](../pr-protocol/board.md#recover-publication) with an unbound operator. Process reports from `aos board orders` with `aos board read <order> --ack`.
-4. Let owners handle ordinary review and fixes. Give the owner authority for configured CI with landing.
-   Wait for exceptions or landing readiness. Skip progress checks and routine acknowledgments to the owner.
-   For referred work send the final result to the requester once.
-   For a required root ruling use `aos pr review classify` with the owner, exact head, all assigned issues and policy minima. Return the classification ID and counts.
-   On policy drift, inspect the policy diff. Use `--carry-plan` only for equivalent prose after checking the signed plan.
-5. Follow [landing supervision](../pr-protocol/landing.md) for ready PRs. Delegate fit questions inside a grant to a scoped ruler.
-6. [Check delivery independently](references/lifecycle.md#check-delivery-independently). Inspect overdue work before replacing receivers.
-   Release finished assignments with `aos fleet assignment release`. Keep open obligations visible in the handoff.
+Delegate implementation, review and merging. Do not perform those tasks yourself.
+For a status question alone, use [assistant](../pr-assistant/SKILL.md). One item needs no director.
+
+1. Run `aos report --fleet`. On resume, also follow [resume](references/lifecycle.md#resume).
+   If the report names a missing monitor or alert surface, tell the user before unattended work.
+2. Select the board once with [board setup](../pr-protocol/board.md#select-the-board). A single owner needs no board.
+3. Set priorities, dependencies and lanes with the [board](../pr-protocol/board.md#plan-and-assign).
+   Assign one owner per item or [start a coordinator](../pr-protocol/protocol.md#start-a-participant) per lane.
+   Give each lane its scope, capacity, endpoint, exclusions and reporting expectations.
+4. Let owners handle ordinary review, fixes and merge. Wait for decisions in `aos report --fleet`.
+   Skip progress checks and routine acknowledgments.
+5. Use `aos board reviews` and `aos board landing` when a scheduling decision needs detail. Record rulings on the board.
+6. Read the cost signals in the report: repeated full reads, CI reruns and correction cycles. Adjust order or timing.
+   Approve any paid validation explicitly. AOS never infers it.
+7. Run `aos watch --fleet` in the background when no decision needs you. End the turn.
+8. On a user stop request, distinguish [pause](references/lifecycle.md#pause-immediately) from [drain](references/lifecycle.md#drain-before-an-upgrade).
+9. Send the final result to the requester once, with open follow-ups and their owners.

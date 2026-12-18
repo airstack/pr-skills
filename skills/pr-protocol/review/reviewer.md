@@ -1,22 +1,41 @@
-# Review an assigned package
+# Review a PR
 
-1. Before reading, confirm your distinct seat, execution, route and identity. Do not share the owner's session.
-   Run `aos pr review status <pr> --repo <repo> --head <sha> --plan <id>` with every assigned `--issue`.
-   Verify the package header and scope against your brief. Wait for your assigned phase. Return mismatches to the owner.
-2. Inspect the assigned diff and relevant callers. Cold readers use the full diff.
-   Isolate dependencies in your own worktree. Never link node_modules to the primary checkout.
-   Report a need for specialist review to the owner.
-3. Trace the changed behavior through its callers. Check one allowed case and the closest refusal or failure.
-   For a compatibility change, check existing callers and stored data. For retries, check both a failed request and a lost reply.
-4. When claiming a use is absent, verify the search finds a known use in the same tree.
-   Distinguish observed failures from plausible risks. Report missing evidence instead of assuming a check succeeded.
-5. Run `aos pr review attest <pr> --head <sha> --plan <id> --package <file> --verdict <verdict>` once.
-   Choose `approved`, `nonblocking` or `blocked`. Repeat `--finding <id>` for each blocker.
-   For a clean body correction on the same plan, reread the fix and repeat `--resolve-finding <id>`
-   for every earlier blocker of yours. If inputs changed, request the new plan before attesting.
-6. Return one private verdict with head, plan, scope, checks and gaps. Give each blocker a stable ID,
-   location, consequence and smallest correction. Separate nonblocking suggestions.
-   On T3 use the delegated result when it reaches the owner. Avoid a duplicate inbox message.
+Use `.aos-pr-skills/aos` from the checkout root for `aos`. Follow the [shared rules](../protocol.md).
+Use the same `--agent <alias>` on the review and verdict. Use the public alias in your brief or choose a short distinct public alias for this PR. Never use a private thread ID.
 
-Continue to respect findings-only restrictions. A review that changed code cannot approve that same change.
-Only the owner publishes the aggregate verdict.
+## Start
+
+1. Run `aos pr review <pr>`. Add `--kind <kind>` for each requirement in your brief, such as `--kind security`.
+   It claims an opening and returns the pinned head, scope, diff, test evidence and applicable guidance. No assignment is needed.
+2. Add `--cold` only for a fresh full read. You must have no earlier part in this PR and no inherited conversation about it.
+3. For a narrow fix to your own earlier cold finding, add `--follow-up` instead.
+4. Read the returned guidance. If the head or scope differs from your brief, tell the owner and review the returned head.
+
+## Read
+
+1. Inspect the supplied diff. Use `aos pr diff <pr>` if it was truncated. Use `--round <n>` for a submitted delta. Use `aos git show <commit>` for one commit.
+2. Trace the changed behavior through its callers. Check one allowed case and the closest refusal or failure.
+   For a compatibility change, check existing callers and stored data. For retries, check a failed request and a lost reply.
+3. When you claim a use is absent, verify the search finds a known use in the same tree.
+4. Use the supplied test evidence. Refresh with `aos pr tests <pr>` only when needed. Run only the checks needed to settle a doubt. Never retest by default.
+5. Run code in your own worktree. Never link node_modules to the primary checkout.
+6. Separate observed failures from plausible risks. Report missing evidence. Never assume a check passed.
+   Report a need for a specialist to the owner.
+
+## Publish the verdict
+
+- To approve, run `aos pr approve <pr>`. AOS records the reviewed head, your scope and your corrections.
+- For findings, write them to a file. Give each a number, location, consequence and smallest correction.
+  Collect related problems and side effects in one pass. Separate nonblocking suggestions.
+  Run `aos pr request-changes <pr> --body-file <file>`.
+- Add `--head <sha>` only when you inspected a different full head than your published start.
+
+## Correct the change yourself
+
+Follow the repository guidance on risk and editing. Editing ends cold status.
+
+1. Make the correction with `aos git commit` on the PR branch. Keep it small.
+2. Classify it with `aos pr approve <pr> --correction minor` or `--correction behavioral`.
+3. For a behavioral correction, give a peer the printed delta command. The peer runs `aos pr approve <pr> --commit <sha>`.
+
+Return the verdict once in your delegated reply with the head, scope, checks and gaps.

@@ -1,10 +1,13 @@
-"""Check paired upgrades from the released 0.8.5 tree, including both crash directions."""
+"""Check paired upgrades from the released 0.8.5 tree, including both crash directions.
+
+The tool targets v0.9.0 and its release candidates. It never imports a fleet."""
 
 import os
 import subprocess
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from aos.distribution.packaging import HOME, prepare
@@ -101,3 +104,43 @@ class Transition(unittest.TestCase):
             else:
                 self.assertEqual(release(self.repo).id, release(self.package).id)
         self.assertFalse(self.switch()["interrupted"])
+
+    def test_earlier_releases_update_to_the_baseline_first(self):
+        lock = self.repo / LOCK
+        saved = lock.read_bytes()
+        for tag in (b"v0.8.4", b"v0.7.2"):
+            lock.write_bytes(saved.replace(b"tag v0.8.5", b"tag " + tag))
+            with self.assertRaisesRegex(ValueError, "update to v0.8.5 first"):
+                self.switch()
+        lock.write_bytes(saved.replace(b"tag v0.8.5", b"tag v0.9.0-rc.11"))
+        with self.assertRaisesRegex(ValueError, "expected the released v0.8.5"):
+            self.switch()
+
+    def test_only_the_paired_v0_9_0_release_and_its_candidates_install(self):
+        for tag in ("v0.9.1", "v0.9.0-rc.0", "v0.9.0-rc", "v0.10.0", None):
+            with (
+                patch.object(move, "release", return_value=SimpleNamespace(tag=tag)),
+                self.assertRaisesRegex(ValueError, "paired v0.9.0 release"),
+            ):
+                self.switch()
+        self.assertFalse((self.repo / ".git/aos-install").exists())
+
+    def test_candidate_replaces_the_baseline_and_rolls_back_without_a_fleet(self):
+        rc = self.package.parent / "rc"
+        candidate(rc, tag="v0.9.0-rc.12")
+        prepare(rc)
+        previous = move.legacy(self.repo)
+        custom = self.repo / ".agents/skills/pr-owner/custom.md"
+        custom.write_text("retain")
+        plan = move.transition(self.repo, rc)
+        self.assertFalse(plan["applied"])
+        self.assertTrue(move.transition(self.repo, rc, apply=plan["digest"])["applied"])
+        self.assertEqual(release(self.repo).tag, "v0.9.0-rc.12")
+        self.assertFalse((self.repo / ".aos-pr-skills/state").exists())
+        undo = move.transition(self.repo, rc, rollback=True)
+        move.transition(self.repo, rc, rollback=True, apply=undo["digest"])
+        self.assertEqual(move.legacy(self.repo).files, previous.files)
+        self.assertEqual(custom.read_text(), "retain")
+        runtime = self.repo / HOME / "runtime"
+        self.assertEqual([x for x in runtime.rglob("*") if not x.is_dir()], [])
+        self.assertFalse((self.repo / HOME / "runtime.sha256").exists())

@@ -1,25 +1,21 @@
 ---
 name: pr-implementer
-description: Use to implement and verify changes inside an assigned worktree.
+description: Use to implement and verify a briefed change inside an assigned worktree.
 ---
 
 # Implementer
 
-Use `.aos-pr-skills/aos` for `aos`.
-In your assigned checkout, first run `.aos-pr-skills/aos protocol pr-implementer --skill-version {{AOS_SKILLS_VERSION}}`.
-Read the full output through `END PROTOCOL` without filtering or truncating it. Use the printed binding for subsequent calls.
-If your thread has no assignment, ask your supervisor to bind it before retrying.
+Use `.aos-pr-skills/aos` from the checkout root for `aos`. Follow the [shared rules](../pr-protocol/protocol.md).
+Use the checkout root’s `.aos-pr-skills/aos git` and `.aos-pr-skills/aos gh` even from subdirectories.
+Fall back directly only for known non-launch with the intended account. After an uncertain write, inspect before retrying.
 
-1. Confirm scope and base with the owner. Verify the assigned branch and worktree with Git. Check repository instructions.
-2. Work in the assigned checkout. Install dependencies locally. Never share node_modules with the primary checkout.
-3. Run focused checks and the required repository gates. Record evidence against the tested head.
-4. Before committing or pushing, check `aos fleet check --action commit` or `aos fleet check --action push` respectively.
-   Use the [manual write procedure](../pr-protocol/protocol.md#write-and-finish). Push only to the approved branch.
-5. For a fix round, verify the expected head and all finding IDs. Report unrelated changes before editing.
-   If assigned a public hold, use `aos pr publish hold`. Save its comment ID.
-   After verifying the fix, clear your own hold with `aos pr publish hold-clear` and `--hold <id>` at the final head.
-   Use the original seat and login. For owner-published findings, verify each fix and run
-   `aos pr publish finding-ack <pr> --finding <comment-id> --repo <repo> --head <sha> --intent <id> --body-file <evidence> --publish`.
-   Repeat `--finding` for each verified comment. Your seat and contributor identity must differ from the publisher's.
-   Send the acknowledgment receipt to the owner. Clearing a hold alone leaves findings open.
-6. Report the exact head, changes and remaining risks. Return fixes on the same branch. Leave review and landing to their assigned seats.
+1. Check the branch, base and worktree against your brief with `aos git status`. Read the repository instructions.
+   Report a mismatch to the owner before you edit.
+2. Work only in the assigned worktree. Install dependencies there. Never share node_modules with the primary checkout.
+3. Run focused checks and the required repository gates. Record which head each result covers.
+4. Commit with `aos git commit`. Push only to the assigned branch, and only when the brief allows it.
+5. For a fix round, read the findings with `aos pr reviews <pr>`. Confirm the expected head first.
+   Fix every finding in one pass. Check the whole fix, related callers and test coverage.
+   Report unrelated changes to the owner before you edit them.
+6. Return the exact head, changes, checks run and remaining risks to the owner once.
+   Leave readiness, review and merge to the owner.

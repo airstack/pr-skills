@@ -20,3 +20,21 @@ coverage of every helper or live provider.
 | Tree creation, dirty files, links, size, read files | [Workspace](../tests/integration/test_workspace.py). |
 | Reports, transcripts, broker tools, cost and usage | [Reports](../tests/integration/test_reports.py) and installed adapter smoke tests. Historical transcript analysis accuracy does not qualify the release. Legacy pick attribution, fleet analysis and document-read scripts retired. |
 | Old provider benchmarks, harness prompts, broker tests | Archived with v0.8.5. Use [offline runtime measurements](implementation.md) for the new stores. These do not measure model quality. |
+
+## Scoped work from rc.12
+
+The installed launcher switches directly after a full pause. No RC watch-mode
+compatibility is needed. Earlier managed tests exercise the managed store and
+operator tools. They are not evidence of scoped routing.
+
+| Area | Evidence |
+| --- | --- |
+| Native arguments, receipts, account choice and forge reads | [Native](../tests/unit/test_native.py), [forge](../tests/unit/test_forge.py), [checks](../tests/unit/test_forge_ci.py) |
+| Installed ordinary workflow, links, receipts and merge | [Offline five calls](../tests/installation/test_scoped_flow.py), [workflow](../tests/integration/test_scoped_workflow.py), [links](../tests/unit/test_scoped_issues.py) |
+| Policy, verdicts, validation and extensions | [Policy](../tests/unit/test_scoped_policy.py), [reviews](../tests/unit/test_scoped_reviews.py), [test evidence](../tests/unit/test_scoped_evidence.py), [activation](../tests/installation/test_scoped_activation.py) |
+| Grouped monitoring and shared waits | [Cost and outages](../tests/unit/test_scoped_report_cache.py), [replay](../tests/integration/test_scoped_report.py), [wait](../tests/unit/test_scoped_watch.py) |
+| Board and scheduling | [Records](../tests/unit/test_scoped_board.py), [order](../tests/unit/test_scoped_scheduler.py), [queue](../tests/integration/test_scoped_queue.py) |
+| Cutover | [Installed skills](../tests/installation/test_candidate.py), [transition](../tests/installation/test_transition.py), [rehearsal](../scripts/rehearse.py) |
+
+[Live trials](../benchmarks/scoped_bench.md) measure harness delivery, independent
+sessions and actual costs separately. Offline results cannot establish those.

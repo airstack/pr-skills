@@ -15,6 +15,7 @@ from aos.cli import cli
 from aos.distribution.packaging import prepare
 from aos.distribution.release import release
 from aos.plugins.protocol.pages import load
+from aos.plugins.scoped.commands import actions as scoped_actions
 from aos.plugins.seats import Role
 from scripts.candidate import candidate
 from scripts.package import SOURCE
@@ -22,7 +23,10 @@ from scripts.package import SOURCE
 
 class Candidate(TestCase):
     def test_role_routes_and_links(self):
-        paths = {
+        # Scoped work owns its roots. Other routes stay in the legacy catalog.
+        scoped = {cmd.aos_path.replace(".", " "): cmd for cmd in scoped_actions()}
+        roots = {path.split()[0] for path in scoped} | {"report", "watch", "message"}
+        legacy = {
             cmd.aos_path.replace(".", " "): cmd for _, cmd in cli.commands.leaves()
         }
         for page in (SOURCE / "skills").glob("pr-*/**/*.md"):
@@ -41,9 +45,10 @@ class Candidate(TestCase):
                         (page, link),
                     )
             for command in re.findall(r"`(?:\.aos-pr-skills/)?aos ([^`]+)`", text):
-                words = command.removeprefix("--operator ")
-                if words == "--dry-run":
+                words = re.sub(r"^(--operator |--account current ?)+", "", command)
+                if not words or words.split()[0] in ("git", "gh"):
                     continue
+                paths = scoped if words.split()[0] in roots else legacy
                 # Prefer "watch ack" over the bare "watch" action.
                 path = max(
                     (p for p in paths if words == p or words.startswith(p + " ")),
@@ -79,16 +84,26 @@ class Candidate(TestCase):
         self.assertEqual(len(list(skills.glob("pr-*/SKILL.md"))), 13)
         self.assertFalse(list(skills.rglob("*.py")))
         self.assertFalse(list(skills.rglob("*.html")))
+        native = "`.aos-pr-skills/aos git` and `.aos-pr-skills/aos gh` even from subdirectories"
+        for page in skills.glob("pr-*/**/*.md"):
+            text = page.read_text()
+            # Scoped roles start from the brief without startup or binding.
+            for stale in (
+                "aos setup report",
+                "fleet models pick",
+                "repeat startup",
+                "aos protocol",
+                "--skill-version",
+                "seat bind",
+                "{{",
+            ):
+                self.assertNotIn(stale, text, page)
+            if page.name == "SKILL.md" and page.parent.name not in (
+                "pr-session-analyze",
+                "pr-skills-improve",
+            ):
+                self.assertIn(native, " ".join(text.split()), page)
         for role in (*get_args(Role), "security-reviewer"):
-            startup = (
-                "pr-coordinator/references/queue.md"
-                if role == "queue"
-                else f"pr-{role}/SKILL.md"
-            )
-            self.assertIn(
-                f".aos-pr-skills/aos protocol pr-{role} --skill-version 0.9.0",
-                (repo / ".agents/skills" / startup).read_text(),
-            )
             pages = load(repo / ".git/aos", role)
             paths = [page.path for page in pages]
             self.assertIn(".agents/skills/pr-protocol/protocol.md", paths)
@@ -128,7 +143,13 @@ class Candidate(TestCase):
             ["events", "session", "compact-payback"],
         ):
             tool = subprocess.run(
-                [".aos-pr-skills/aos", "--operator", *route, "--", "--help"],
+                [
+                    ".aos-pr-skills/aos",
+                    *([] if route[0] == "pr" else ["--operator"]),
+                    *route,
+                    "--",
+                    "--help",
+                ],
                 cwd=repo,
                 text=True,
                 capture_output=True,
@@ -169,23 +190,13 @@ class Candidate(TestCase):
                 timeout=10,
             )
 
-        leading = inspect_director("--operator", "protocol", "pr-director")
-        trailing = inspect_director("protocol", "pr-director", "--operator")
-        self.assertEqual(leading.returncode, 0, leading.stderr)
-        self.assertEqual(trailing.returncode, 0, trailing.stderr)
-        self.assertEqual(trailing.stdout, leading.stdout)
-        missing = inspect_director("protocol", "pr-director")
-        self.assertEqual(missing.returncode, 2)
-        self.assertIn("--operator", missing.stderr)
-        self.assertIn("aos protocol --help", missing.stderr)
-        self.assertNotIn("--as ", missing.stderr)
-        reserved = inspect_director("protocol", "pr-director", "--as", "s", "private")
-        self.assertEqual(reserved.returncode, 2)
-        self.assertIn("remove --as", reserved.stderr)
-        self.assertNotIn("private", reserved.stderr)
+        director = inspect_director("protocol", "pr-director", "--json")
+        self.assertEqual(director.returncode, 0, director.stderr)
+        self.assertIn("protocol.md", director.stdout)
         self.assertFalse((repo / ".git/aos").exists())
-
-        merger = run("protocol", "pr-merger")
+        merger = json.loads(inspect_director("protocol", "pr-merger", "--json").stdout)[
+            "data"
+        ]
         self.assertNotIn("command", merger)
         self.assertNotIn(
             "pr-merger/SKILL.md", str([p["path"] for p in merger["pages"]])
@@ -205,12 +216,33 @@ class Candidate(TestCase):
                 }
             )
         )
+        for filename, script in (
+            (".claude/settings.json", "aos-seat-hook.py"),
+            ("t3.json", "prepare-worktree.sh"),
+            (".codex/hooks.json", "aos-seat-hook.py"),
+        ):
+            config = repo / filename
+            config.parent.mkdir(exist_ok=True)
+            config.write_text(
+                json.dumps(
+                    {
+                        "command": f".agents/skills/pr-protocol/scripts/{script} private-value"
+                    }
+                )
+            )
         info = run("setup", "check", expected=1)
+        self.assertEqual(len(info["hook_warnings"]), 3)
+        self.assertNotIn("private-value", str(info))
+        output = inspect_director("--operator", "setup", "check").stdout
+        for name in ("t3.json", ".claude/settings.json", ".codex/hooks.json"):
+            self.assertIn(name, output)
+            (repo / name).unlink()
+        self.assertNotIn("hook_warnings", run("setup", "check", expected=1))
         run("setup", "activate", info["extensions"]["digest"])
         self.assertEqual(
-            run("setup", "explain", "pr.landing.run")["commands"]["pr.landing.run"][
-                "hooks"
-            ][0]["phase"],
+            run("setup", "explain", "pr.merge")["commands"]["pr.merge"]["hooks"][0][
+                "phase"
+            ],
             "after",
         )
         (repo / ".changeset").mkdir()

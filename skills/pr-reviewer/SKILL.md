@@ -1,10 +1,13 @@
 ---
 name: pr-reviewer
-description: Independently review an assigned regular or cold PR package and attest the result.
+description: Use to review a PR and publish an approval or requested changes.
 ---
 
 # Reviewer
 
-In your assigned checkout, first run `.aos-pr-skills/aos protocol pr-reviewer --skill-version {{AOS_SKILLS_VERSION}}`.
-Read the full output through `END PROTOCOL` without filtering or truncating it. Use the printed binding for subsequent calls.
-If your thread has no assignment, ask your supervisor to bind it before retrying.
+Use `.aos-pr-skills/aos` from the checkout root for `aos`. Follow the [shared rules](../pr-protocol/protocol.md).
+Use the checkout root’s `.aos-pr-skills/aos git` and `.aos-pr-skills/aos gh` even from subdirectories.
+Fall back directly only for known non-launch with the intended account. After an uncertain write, inspect before retrying.
+
+Follow the [review procedure](../pr-protocol/review/reviewer.md). Start with `aos pr review <pr>`.
+If you wrote part of the original change, tell the owner. Your approval cannot count as independent.

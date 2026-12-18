@@ -6,10 +6,16 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ## v0.9.0 — unreleased
 
+## v0.9.0-rc.12 — 2026-12-18
+
+### Breaking
+
+- Pause all work before switching. The installed issue, PR, board and watch commands use scoped work immediately. Start new sessions with the updated skills. No seat binding or workflow startup is required (#326).
+
 ### Interface
 
 - Add scoped PR actions, review rules and optional test-broker backfill (#326).
-
+- Use `aos report` and `aos watch` with `--pr`, `--lane` or `--fleet`. Use `aos board reviews` and `aos board landing` for shared work. Pin deferred landings with `aos pr merge N --queue --auto` for a named merger (#326).
 - Add native `aos git` and `aos gh` with local activity records, optional commit trailers and default account selection. See [native commands](docs/native.md) (#326).
 
 ### Fixed

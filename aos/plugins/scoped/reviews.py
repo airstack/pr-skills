@@ -86,7 +86,7 @@ def _publish(api, pr, person, fields, message, event=None, *, history):
 def _reader(agent, kind):
     person = actor()
     person["agent"] = agent or person.get("agent") or "unknown"
-    person["skill"] = "pr-reviewer"
+    person["skill"] = "pr-security-reviewer" if "security" in kind else "pr-reviewer"
     if not PUBLIC.fullmatch(person["agent"]) or not all(
         PUBLIC.fullmatch(k) for k in kind
     ):
@@ -266,6 +266,8 @@ def _verdict(
         if reader != "unknown" or head:
             break
     kind = kind or (start["kind"].split(",") if start else ["regular"])
+    if "security" in kind:
+        person["skill"] = "pr-security-reviewer"
     phase = start["phase"] if start else "peer"
     scope = start["scope"] if start else "full"
     base = start["base"] if start else pr.base

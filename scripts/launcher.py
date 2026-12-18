@@ -67,7 +67,10 @@ def launch(args):
             stop("incorrect runtime pin")
     # Native modules use only the standard library. Load them directly from
     # the prepared distribution to avoid a second interpreter startup.
-    if sys.version_info >= (3, 11) and sys.flags.isolated and not hook(args):
+    # Ordinary verbs go straight to the pinned runtime. Only native verbs
+    # and leading options need the fast path classifier.
+    candidate = args and (args[0] in ("git", "gh") or args[0].startswith("-"))
+    if candidate and sys.version_info >= (3, 11) and sys.flags.isolated:
         lib = os.path.join(root, "lib")
         versions = [v for v in os.listdir(lib) if v.startswith("python")]
         if len(versions) == 1:

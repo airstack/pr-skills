@@ -1,4 +1,7 @@
-"""Replace a verified v0.8.5 installation while the old fleet stays fenced."""
+"""Replace a verified v0.8.5 installation with a paired v0.9.0 release.
+
+The old store stays fenced and unconverted. Rollback restores the old files only.
+Neither direction starts a receiver or resumes the old fleet."""
 
 import argparse
 import fcntl
@@ -28,6 +31,7 @@ from aos.distribution.publication import _changes, _publish, _sync, _write
 from aos.distribution.release import LOCK, Release, digest, file_at, read, release
 from aos.plugins.migration.fence import Fence, locked
 
+TARGET = re.compile(r"v0\.9\.0(?:-rc\.[1-9]\d*)?")
 BASELINE = "dabf6923795c87542c7b6ad9624e4952e808c987"
 # digest({installed path: [upstream blob ID, executable]}) for the tagged
 # skills tree plus its copy of pr-protocol/tools/aos.py at .aos-pr-skills/aos.
@@ -72,6 +76,11 @@ def legacy(root):
             "invalid legacy lock entry",
         )
         table[name] = oid
+    require(
+        not re.fullmatch(r"v0\.[0-8]\.\d+", metadata.get("tag", ""))
+        or metadata["tag"] == "v0.8.5",
+        "update to v0.8.5 first, then repeat this transition",
+    )
     require(
         metadata.get("tag") == "v0.8.5"
         and metadata.get("commit") == BASELINE
@@ -129,7 +138,10 @@ def transition(root, source, *, backup=None, expect=None, rollback=False, apply=
         "use a separate prepared package and cache",
     )
     after = release(source)
-    require(after.tag == "v0.9.0", "expected a paired v0.9.0 release")
+    require(
+        TARGET.fullmatch(after.tag or ""),
+        "expected a paired v0.9.0 release or candidate",
+    )
     home = file_at(common, "aos-install")
     require(
         not home.exists()

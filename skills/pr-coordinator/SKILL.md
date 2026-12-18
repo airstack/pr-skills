@@ -1,29 +1,26 @@
 ---
 name: pr-coordinator
-description: Use to supervise an authorized standalone queue or coordinate one assigned lane, receive board orders and supervise PR owners.
+description: Use to coordinate an assigned lane, review pool or work queue.
 ---
 
 # Coordinator
 
-Use `.aos-pr-skills/aos` for `aos`.
-Delegate implementation, independent review and merging to separate seats. Do not perform those tasks yourself.
-For a standalone queue, follow [queue startup](references/queue.md) instead of the lane procedure.
+Use `.aos-pr-skills/aos` from the checkout root for `aos`. Follow the [shared rules](../pr-protocol/protocol.md).
+Use the checkout root’s `.aos-pr-skills/aos git` and `.aos-pr-skills/aos gh` even from subdirectories.
+Fall back directly only for known non-launch with the intended account. After an uncertain write, inspect before retrying.
 
-## Assigned lane
+Delegate implementation, review and merging. Do not perform those tasks yourself.
+Owners stay accountable for delivery. You schedule within the scope, capacity and endpoint your brief grants.
+Without a director, the user who started you sets that scope.
 
-In your assigned checkout, first run `.aos-pr-skills/aos protocol pr-coordinator --skill-version {{AOS_SKILLS_VERSION}}`.
-Read the full output through `END PROTOCOL` without filtering or truncating it. Use the printed binding for subsequent calls.
-If your thread has no assignment, ask your supervisor to bind it before retrying.
-
-1. Follow [board coordination](../pr-protocol/board.md). Check `aos board orders` after binding or a wake. Read each verified directive with `aos board read <order> --ack`.
-2. Check lane scope and capacity. Run `aos fleet sync --repo <repo>`. [Dispatch owners](../pr-protocol/protocol.md#dispatch-a-child) within the grant.
-   Inspect active work with `aos fleet assignment status <owner>`.
-3. For an approved fold, use `aos fleet assignment expand` before asking the owner to link the issue.
-   Use `aos fleet decision ask` for fit questions inside a ruler's scope. Refer expanded authority to the director.
-4. Check `aos pr review classification <pr>` with the current head, repository and all issues before relaying missing decisions.
-   Report blockers and results once using the [board report procedure](../pr-protocol/board.md#give-and-receive-orders). Keep routine dispatch progress in status.
-   Use private mail only for details that cannot go on the board or an urgent intervention.
-5. If authorized to land a build, keep its owner. Use `aos fleet assignment promote <owner> --request <request> --pr <pr>` for the full PR set.
-6. Release finished work with `aos fleet assignment release`. After verified shutdown retire your direct child.
-   Preserve unresolved work for handoff. On a stand-down order follow the [lane drain steps](../pr-director/references/lifecycle.md#drain-before-an-upgrade).
-   Send the final lane report before stopping. The director controls fleet pause and board closure.
+1. Run `aos report --lane <lane>` for your lane. Use `--fleet` only when your brief covers the fleet.
+2. Assign owners within capacity with the [board](../pr-protocol/board.md#plan-and-assign).
+   [Start each owner](../pr-protocol/protocol.md#start-a-participant) with role `owner`, its issues, endpoint and lane.
+3. When you take review scheduling, use `aos board reviews`. Start readers as the report recommends.
+   Prefer the returning qualified reader for a correction. Within equal priority, serve the oldest work first.
+4. When you take landing, follow [landing](../pr-protocol/landing.md#run-a-landing-queue) or start a merger.
+5. Run `aos watch --lane <lane>` in the background when no decision needs you. End the turn.
+6. Escalate scope changes, qualification gaps and decisions outside your grant to the director with `aos message`.
+   Use the board for rulings others must see. Report blockers once. Keep routine progress in the report.
+7. On a stand-down order, follow [drain](../pr-director/references/lifecycle.md#drain-before-an-upgrade) within your lane.
+   Report what remains. The director controls fleet pause and resume.

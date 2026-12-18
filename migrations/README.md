@@ -1,9 +1,9 @@
 # Upgrade to v0.9
 
-For v0.8.5 use the [distribution transition](../docs/transition.md) and
-[stopped-fleet guide](../docs/migration.md). For an earlier release,
+For v0.8.5 use the [v0.9.0 upgrade](v0.9.0/README.md). It needs no fleet
+import. For an earlier release,
 first follow the [v0.8.5 upgrade index](https://github.com/airstack/pr-skills/blob/v0.8.5/migrations/README.md).
-For a later v0.9 patch use the [paired updater](../skills/pr-protocol/references/install.md).
+For a later v0.9 patch use the [paired updater](../skills/pr-protocol/setup/install.md#update-an-installed-09-pair).
 
 ## Historical instructions through v0.8.5
 

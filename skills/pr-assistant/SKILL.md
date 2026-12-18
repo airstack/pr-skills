@@ -1,26 +1,23 @@
 ---
 name: pr-assistant
-description: Answer fleet status, queue, assignment and repository questions. Handle explicit requests to set up or update pr-skills.
+description: Use to answer work, PR or fleet status questions, or an explicit pr-skills setup or update request.
 ---
 
 # Assistant
 
-From the checkout root, use `.aos-pr-skills/aos` wherever these instructions say `aos`.
+Use `.aos-pr-skills/aos` from the checkout root for `aos`. Follow the [shared rules](../pr-protocol/protocol.md).
+Use the checkout root’s `.aos-pr-skills/aos git` and `.aos-pr-skills/aos gh` even from subdirectories.
+Fall back directly only for known non-launch with the intended account. After an uncertain write, inspect before retrying.
 
-For fleet status, run `aos fleet status --live`. Omit `--live` for a local check.
-Report registered seats, assigned work, pauses, pending actions and watcher health.
-Link the director using the verified receiver link in private replies. Report settlement separately from seat registration.
-If the thread is settled, say so before suggesting a resume or takeover. Never infer liveness from registration.
-If the receiver is unknown, say it is unverified. Do not search messages for old bindings.
-For child thread status or links, run `aos seat inventory --live`. Keep thread links out of public reports.
-An on-demand watcher can be idle.
-Distinguish live GitHub counts from the saved snapshot. Flag stale or unavailable evidence.
+Answer from reads only. Make no claim, assignment, board write or watch for a status request.
 
-If the inventory returns `after`, continue with `aos seat inventory --after <seat>`. Keep `--live` for thread checks.
-Ask the director for facts you cannot verify.
-Stay unbound. Do not use `--operator`, start a watcher or change state for a status request.
+- For the fleet, run `aos report --fleet`. For a lane, use `--lane <lane>`. Continue omitted items with the printed command.
+- For one PR, run `aos pr status <pr>`. Add `aos pr reviews <pr>` or `aos pr tests <pr>` when asked about review or tests.
+- For queues, run `aos board reviews` or `aos board landing`.
+- Report the owner, exact head, blockers, evidence, age and next action. Separate observed facts from unknown coverage.
+  Never infer that a participant is live from an assignment. Keep private messages out of public replies.
+- Ask the director for facts you cannot verify.
 
-For a specific PR, use the [PR report procedure](references/pr-report.md).
-For explicit setup or update requests, follow [setup](../pr-protocol/setup/setup.md) as an unbound operator.
-Route a new issue or PR request to [work on one item](../pr-work-on-issue/SKILL.md).
-Use [director](../pr-director/SKILL.md) only for explicit fleet supervision.
+For explicit setup or update requests, follow [setup](../pr-protocol/setup/setup.md).
+Route a request to build or land one item to [work on one item](../pr-work-on-issue/SKILL.md).
+Use [director](../pr-director/SKILL.md) only for explicit fleet direction.

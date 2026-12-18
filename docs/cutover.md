@@ -5,6 +5,12 @@ Its local lock uses a fixture tag. It cannot establish release provenance.
 Install in a consumer only from a published upstream release after checking
 the [remaining integration work](implementation.md).
 
+The real cutover follows the [v0.9.0 upgrade](../migrations/v0.9.0/README.md).
+It is a hard cutover from v0.8.5 only. The old fleet is paused, backed up and
+fenced, and its state is not imported. Only a consumer on v0.8.5 needs it.
+The release candidates have no migration path. Test a fresh candidate install
+with the [install guide](../skills/pr-protocol/setup/install.md).
+
 ## Check a candidate
 
 Run from the release checkout with its locked development environment.
@@ -44,15 +50,17 @@ approval or a missing manifest leaves the head unverified.
 2. Inventory a consistent stopped backup, including the configured state
    location, linked writers, mailbox, board, queue, pauses and external work.
    Verify actual receivers separately. A stored seat count does not prove liveness.
-3. If inventory reports unsupported state, keep 0.8.5 authoritative. Resolve
-   outstanding reviews, messages and grants with the original tools. Preserve
-   a private archive. Where conversion cannot represent the fleet, plan a
-   drained restart and reassign verified outstanding work explicitly. Never
-   remove rows or drop sidecars just to pass inventory.
-4. Rehearse the real transition in isolation, including rollback before
-   promotion. Confirm old writers refuse, required controls survive and
-   promoted owners receive their recheck requests. A detached conversion
-   alone cannot establish this.
+3. If inventory reports unsupported state, the fence refuses and 0.8.5 stays
+   authoritative. Resolve outstanding reviews, messages and grants with the
+   original tools. Preserve a private archive. Never remove rows or drop
+   sidecars just to pass inventory. The cutover does not import the fleet, but
+   the fence still requires settled work.
+4. Rehearse the real transition in isolation with `scripts/rehearse.py`. It
+   covers the fence, the installation and rollback of both the distribution
+   and the paused store. Confirm old writers refuse before and after the
+   install and that `git status` shows no residue after rollback. Rollback never
+   restarts automation. A detached conversion alone cannot establish this.
+   Importing the fleet (promotion) is a separate, optional step.
 5. With approval, verify one real delegated child, one wake into a model turn,
    timeout and manual fallback, and one supervised landing against the intended
    target. Keep the fallback available until those checks pass. The current

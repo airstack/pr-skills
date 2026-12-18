@@ -2,14 +2,18 @@
 
 from dataclasses import dataclass
 from pathlib import Path
+from time import monotonic_ns
+from uuid import uuid4
 
 import click
 
 from aos.core.api import Refused
-from aos.core.extensions import load
+from aos.core.enrollment import location
+from aos.core.extensions import Selection, load
 from aos.core.global_options import normalize
 from aos.core.invocation import current
 from aos.core.invocation.mount import mount, prepare
+from aos.native import activity
 
 
 @dataclass(frozen=True)
@@ -24,6 +28,45 @@ class Checkout:
 
 
 class Work(click.Group):
+    def invoke(self, ctx):
+        if ctx.params.get("dry_run"):
+            return super().invoke(ctx)
+        started = monotonic_ns()
+        key = uuid4().hex
+
+        def begin(route, params):
+            record = {"event": "start", "id": key, "tool": "aos", "operation": route}
+            if route.startswith("pr.") and type(params.get("number")) is int:
+                record["pr"] = params["number"]
+            activity.write(ctx.obj.root, record)
+            ctx.meta["observed_action"] = True
+
+        ctx.meta["observe_action"] = begin
+        code = None
+        try:
+            result = super().invoke(ctx)
+            code = 0
+            return result
+        except (click.exceptions.Exit, click.ClickException) as exc:
+            code = exc.exit_code
+            raise
+        finally:
+            if ctx.meta.get("observed_action"):
+                client = getattr(ctx.meta.get("forge"), "client", None)
+                counts = getattr(client, "counts", None)
+                activity.write(
+                    ctx.obj.root,
+                    {
+                        "id": key,
+                        "event": "finish",
+                        "elapsed_ms": (monotonic_ns() - started) // 1_000_000,
+                        "exit": code,
+                        "forge_requests": sum(counts.values())
+                        if isinstance(counts, dict)
+                        else None,
+                    },
+                )
+
     def parse_args(self, ctx, args):
         expanded = []
         previous = None
@@ -67,7 +110,16 @@ def preview() -> bool:
     return current().dry_run
 
 
-def compose(root, actions, *, loader=load):
+def _installed_selection(root, leaves):
+    # Keep managed command imports off the common path without extensions.
+    if not (location(root).parent / "aos-extensions").exists():
+        return Selection("", {}, {})
+    from aos.cli import InstalledRoutes
+
+    return load(root, dict(InstalledRoutes().managed_leaves()) | leaves)
+
+
+def compose(root, actions, *, loader=_installed_selection):
     @click.group(cls=Work, context_settings={"help_option_names": ["-h", "--help"]})
     @click.option("--dry-run", is_flag=True)
     @click.option("--trace", is_flag=True)

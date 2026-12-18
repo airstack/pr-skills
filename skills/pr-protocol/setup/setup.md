@@ -18,4 +18,5 @@ For inspection, report gaps without changing files, enrollment or fleet state.
 For a requested update, review the release notes and migration instructions.
 Preview `aos --operator setup update --from <directory>` with a prepared tagged release.
 Apply only the approved digest with `--apply`. Recheck compatibility and plugins.
-Have the director or user tell continuing agents to reread their role skills and repeat startup.
+End old sessions for the scoped cutover. Start fresh sessions with the new role skills.
+For later in-place updates, the director or user must tell continuing agents to reread their skills.

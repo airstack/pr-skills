@@ -2,6 +2,7 @@
 
 import os
 import sqlite3
+from copy import copy
 from pathlib import Path
 
 import click
@@ -16,6 +17,30 @@ from .core.local_config import diagnostics
 from .plugins import decode
 from .plugins.board.repository import lookup
 from .routes import CatalogGroup, Routes, help_all, source_root
+
+
+class InstalledRoutes(Routes):
+    """Validate extensions against the leaves reachable through the launcher."""
+
+    def __init__(self):
+        from .installed import WORK
+
+        super().__init__()
+        # Exclude both canonical roots and fallback lookups. Otherwise a
+        # scoped extension can be mounted inside a shadowed managed leaf.
+        for name in {*WORK, "policy"}:
+            self.sources.pop(name, None)
+            self.owners.pop(name, None)
+
+    def managed_leaves(self):
+        yield from super().leaves()
+
+    def leaves(self):
+        from .plugins.scoped.commands import actions
+
+        yield from self.managed_leaves()
+        for cmd in actions():
+            yield cmd.aos_path, cmd
 
 
 class Root(CatalogGroup):
@@ -315,9 +340,13 @@ def cli(
 cli.commands = Routes()
 
 
-def main():
+def main(*, installed=False):
+    command = cli
+    if installed:
+        command = copy(cli)
+        command.commands = InstalledRoutes()
     try:
-        cli(prog_name="aos")
+        command(prog_name="aos")
     except Refused as exc:
         raise SystemExit(str(exc)) from exc
     except sqlite3.Error as exc:

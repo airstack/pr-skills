@@ -41,14 +41,14 @@ class Distribution(unittest.TestCase):
             return result.stdout
 
         launcher = (root / ".aos-pr-skills/aos", "--operator")
-        self.assertIn("generate", run(*launcher, "pr", "report", "--", "--help"))
+        self.assertIn("generate", run(launcher[0], "pr", "report", "--", "--help"))
         self.assertEqual(len(session.commands), 9)
         for name in session.commands:
             with self.subTest(name=name):
                 self.assertIn(
                     "usage:", run(*launcher, "events", "session", name, "--", "--help")
                 )
-        run(*launcher, "pr", "report", "--", "invalid", code=2)
+        run(launcher[0], "pr", "report", "--", "invalid", code=2)
         html = run(
             cache / pin / "bin/python",
             "-I",

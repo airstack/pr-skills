@@ -5,6 +5,27 @@ from aos.core.context import emit
 from ...inspection import readiness
 
 
+def retired_hooks(repo):
+    """Report obsolete project hooks without showing config contents."""
+    for name in (
+        "t3.json",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        ".codex/hooks.json",
+        ".codex/config.toml",
+    ):
+        try:
+            text = (repo / name).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            continue
+        except (OSError, UnicodeError):
+            yield f"Could not inspect {name} for retired hooks."
+            continue
+        for script in ("aos-seat-hook.py", "prepare-worktree.sh"):
+            if script in text:
+                yield f"Check {name} for retired {script} calls. Remove obsolete hooks before resuming."
+
+
 @click.command()
 @click.option(
     "--role",
@@ -39,6 +60,9 @@ def check(ctx, roles, harness):
         from aos.distribution.discovery import inspect
 
         report["claude_skills"] = inspect(repo.resolve())
+        warnings = list(retired_hooks(repo))
+        if warnings:
+            report["hook_warnings"] = warnings
     emit(report)
     if not report["ready"]:
         raise click.exceptions.Exit(1)

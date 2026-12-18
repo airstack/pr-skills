@@ -1,10 +1,14 @@
 # Migration
 
 ## v0.9.0
+
+- manual: follow the [paused upgrade](migrations/v0.9.0/README.md) from v0.8.5 (#326).
+
+## v0.9.0-rc.12
+
+- manual: use a fresh test installation after pausing all work. Retire old waits and reload installed skills before starting new work (#326).
 - manual: for automatic test publication, enable `testBroker.enabled` in trusted config.json (#326).
 - manual: review public commit fields and any default account in [native settings](docs/native.md) before publishing (#326).
-- manual: review release candidate migration steps below before updating.
-- manual: reload active role instructions and restart the idle watcher to pick up the direct landing wake rules (#319).
 
 ## v0.9.0-rc.11
 
