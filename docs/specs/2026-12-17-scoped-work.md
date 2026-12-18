@@ -62,6 +62,10 @@ a routing hint. A claim expresses intent. Neither grants nor removes permissions
 
 A repository that needs enforcement must arrange it explicitly. Name the enforcing
 system in the output. A plugin can enforce rules on the paths it controls.
+Ordinary hooks and bundled plugins follow the same advisory rules as core.
+Only a repository's explicit choice of a custom enforcing plugin may introduce
+a local refusal. Identify it as repository policy and show its recovery procedure.
+It cannot be enabled implicitly by a fleet record or missing configuration.
 For guarantees across humans and other clients, enforce at the destination.
 Never imply a hosted check exists simply because the board names a rule.
 
@@ -70,8 +74,10 @@ Never imply a hosted check exists simply because the board names a rule.
 - **Advice is the default.** Continue and include a short note for missing seats,
   stale assignments, absent supervisors, unverified attribution or a duplicate read.
   Reads, reports, comments and findings need no special recovery mode.
-- **Material consequences warrant one decision.** For example, merging against a
-  queue recommendation could waste an integration run. Show all known concerns
+- **Ask once only for these cases:** knowingly duplicating an uncertain external
+  write, acting against an explicit hold or pause, or submitting a merge ahead of
+  known queue order, pending checks or a known unmet requirement. Missing local
+  records alone are advice. All other coordination warnings are inline. Show all known concerns
   together, the consequence and one exact command to proceed immediately with
   `--override "reason"`. Also give a concrete alternative to wait, inspect or correct.
   Never require a second confirmation, supervisor token or state repair.
@@ -88,13 +94,12 @@ Never imply a hosted check exists simply because the board names a rule.
 $ aos pr merge 203
 Queue position 3 · platform merger preparing #201
 Moving development now may invalidate #201's integration run.
-Security 1/2 verified · one review missing from available records
-Proceed  aos pr merge 203 --head a13be427aa9fe203dc346d113a3c3c6894fbce26 --override "Proceed despite queue and evidence gaps"
+Security 1/2 verified · second required review still pending
+Proceed  aos pr merge 203 --head a13be427aa9fe203dc346d113a3c3c6894fbce26 --override "<your reason>"
 Wait     aos watch --pr 203
 ```
 
-The reason above illustrates an operator's own judgment. Supply a truthful reason
-at invocation. Never suggest a fact the tool has not verified. Report the actual
+The caller fills in the reason only. Keep it private. The exception receipt is local. Never suggest a fact the tool has not verified. Report the actual
 outcome separately, for example “Merged · security 1/2 verified · exception recorded”.
 A user can override the recommendation, never the truth of a report.
 
@@ -183,10 +188,9 @@ of who launched them. A coordinator handoff preserves assignments, findings and
 valid evidence. A specialist may serve several PRs. Completion releases the PR
 assignment. Only a session dedicated to completed work may settle automatically.
 
-A cross-lane PR has one delivery lane agreed at assignment. Route each specialty
-through that lane's delegation rules, drawing qualified readers from any permitted
-lane. Other lanes see their dependencies and contributions without dispatching
-duplicate work. An ownership dispute goes to the director or initiating user.
+A cross-lane PR has one delivery owner. All contributing lanes see relevant
+dependencies and progress. The owner schedules reviews unless a coordinator
+takes that work. No delegation hierarchy needs to be configured.
 
 ### When a participant disappears
 
@@ -240,10 +244,10 @@ On settlement, try to transfer outstanding follow-ups to a reachable
 lane lead, director or initiating user with their original age and next action.
 If nobody is reachable, flag the gap and return a handoff without delaying settlement.
 
-No separate registration, supervisor binding, identity exports, protocol confirmation,
-review planning calls, manual sync or cleanup turn. Show whether independence can be verified before dispatch. If the harness cannot
-support that, offer a viable alternative **before** an expensive read. Agents sharing
-a forge account still need distinct verified identities.
+Start from the work brief. No registration, binding, identity exports,
+protocol confirmation, planning calls, manual sync or cleanup turn. Use
+available context for attribution. A missing harness identity never requires
+an agent turn to establish it before a read.
 
 For this example the owner runs create, ready and merge. The reader runs review
 and approve. Budget five AOS calls plus one background watch if needed, one
@@ -266,15 +270,16 @@ then opens #203 from the first useful commit. The board carries the assignment
 and its history forward. No second claim or new supervisor turn is needed.
 
 `aos pr create` and `aos pr link-issues 203` accept only `--refs` and `--closes`
-for issue association. Default to reference intent. Explicit changes move the named
-issues between sets, preserve unrelated links and prose, and reject contradictory
-intent. Show the proposed effect before changing ambiguous manually maintained links.
+for issue association. Default to reference intent. Move explicitly named issues
+between sets, preserve unrelated prose and leave ambiguous manual links intact.
+If both flags name the same issue, use reference intent and report the ambiguity.
 
 Create, ready, merge and `aos pr issues 203` show title, target, intended groups,
 observed closing relationships and current issue states. Distinguish unknown from
-empty. Flag unexpected closure risk from other text, commits or manual links.
-Warn about unintended closure and offer an override. Never silently close or reopen an issue
-to make the report match. An unresolved outcome survives PR settlement.
+empty. No link confirmation step. At merge, call out unexpected effects inline,
+for example “#105 may also close through a manual link.” Continue without an
+override for that warning alone. Report actual closures afterwards. Never silently
+close or reopen an issue to make the report match.
 
 ### The tools agents reach for
 
@@ -323,27 +328,23 @@ A status query, restart, failed dispatch or handoff cannot reset its age.
 Urgent and oldest stalled decisions come first. Show omitted counts and an exact
 continuation command. New arrivals cannot indefinitely hide older work.
 
-1. On entry, watch evaluates the same current work as report, including work that
-   predates this session. It returns immediately for an unhandled decision.
-2. Otherwise wait for a change or the earliest relevant deadline. Periodically
-   reassess outstanding work even if every notification was lost. Combine routine
-   arrivals. Urgent blockers bypass batching. Avoid duplicate chat reminders.
-3. An assignment, resolution or explicit deferral changes the next wake. Reading a
-   report alone cannot clear responsibility. While a decision awaits action, suppress
-   duplicate automatic reminders until escalation. Starting a new watch, even in
-   the same session, returns any still-unhandled decision again. This recovers a
-   lost result without an acknowledgment command. Act or explicitly defer before
-   rearming. Never automatically rearm on an unhandled result.
-4. A deferral names a reason, condition and finite deadline. Reconsider on either.
-   Detect cycles and surface them to the common supervisor. If saving fails,
-   honor the deferral locally for this participant and decision. Show “local
-   only” with the deadline and a ready-to-run watch command carrying the
-   deferral if local persistence is unavailable. A changed decision or deadline
-   ends suppression. Reports still show the work. Other participants and
-   unrelated or urgent decisions remain unaffected.
-5. If progress stops, surface the decision to the responsible supervisor, then the
-   director or initiating user. Never assume a busy agent is dead. Distinguish
-   missing work, known inactivity and unavailable observations.
+1. Start with the same outstanding work as report. Return new or changed
+   decisions, including older work missed by the current participant.
+2. Running `aos watch` again means “keep waiting”. No acknowledgment, reason,
+   deferral or board write is necessary. Suppress unchanged decisions already
+   delivered to this participant until meaningful change or the next reminder.
+   Reports always show them. Rearming never resets age or escalation.
+3. Redeliver a known lost result on the next watch. If delivery is uncertain,
+   surface it by the existing progress deadline. A fresh participant sees all
+   outstanding decisions. Never spin through model turns on identical results.
+4. Reassess periodically even without events. Batch routine arrivals and surface
+   urgent changes immediately. An optional explicit deferral can name a condition
+   or time. Supply a finite default reminder and reconsider on either trigger.
+   If the board cannot save it, honor it locally and disclose the limited scope.
+   With no local storage, offer a single wait command carrying that reminder.
+5. Surface stalled work to its supervisor, then the director or initiating user.
+   Distinguish known inactivity from unavailable observations. A wait never
+   requires a separate action to prove progress.
 
 Unattended coverage is a responsibility of the fleet independent of individual
 waits. While a scope has open work, a supervisor must receive an alert if coverage
@@ -351,8 +352,9 @@ is lost or the next progress deadline passes with no watcher. Include the affect
 scope and recovery action. If independent alerting is unavailable, apply the
 standalone fallback above. Reports remain usable on demand.
 
-The board shows the effective stall and reporting intervals. A director can tune
-them by scope. Scope takeover and watcher recovery re-evaluate existing work.
+Use common defaults for stall checks, reminders and summaries. Show the next
+evaluation time. Add tuning only when observed costs justify it. Scope takeover
+and watcher recovery re-evaluate existing work.
 Successful completion ends a dedicated wait without a model turn where supported.
 If wake delivery is unavailable, return the affected scope and a bounded fallback
 inspection plan. Adding observers of the same work should not multiply forge
@@ -364,7 +366,7 @@ Never occupy the conversation with a foreground wait loop.
 A question awaiting judgment becomes a board decision with a responsible party,
 affected scope, deadline and safe default. For example, “Retire stale participants?
 Default no at 13:00 UTC.” The asker and supervisor continue unrelated work.
-Silence cannot grant new permission. If no safe resolution exists, keep only
+Silence leaves the stated default in effect. If no safe resolution exists, keep only
 the affected work on hold and escalate the decision.
 
 Parked work can have a review date days away. Show it once per summary window
@@ -447,43 +449,42 @@ Illustrative policy, independent of configuration syntax
 
 Evaluate trusted policy against linked issues, labels, target and changed paths,
 including both sides of renames. Before code exists, route from scope and likely
-area. Re-evaluate on real changes. Combine required reads and distinct obligations.
-For the same requirement take the highest count. Different requirements need
-different readers unless policy explicitly permits shared coverage. Labels and
-director rulings may raise the repository floor. Removing a signal cannot silently
-waive an outstanding requirement. Explain changes and refer conflicting constraints
-to the policy owner. Missing classification inputs leave coverage unknown.
+area. Re-evaluate automatically on meaningful change using trusted target
+policy. Show the owner any increase and why. Only unresolved judgment calls
+need escalation. Missing inputs leave coverage uncertain.
 
-Routine classification and reclassification happen automatically, including
-after fixes. Send any increase and its reason to the delivery owner even if a
-different actor triggered it. Only ambiguities, exceptions and increases above a
-configured escalation threshold need a supervisor decision. Trusted policy and
-routing come from the target, never from proposed changes to those rules.
+**Share coverage by default.** One reader covers every compatible requirement
+they are qualified for and actually reviewed. Combine relevant guidance in the
+brief. Take the highest requested count for repeated requirements. A reader
+counts once per requirement, even after multiple attempts. A repository can
+explicitly require separation. A fresh final phase always remains separate.
 
-Example policy outcome for auth plus gateway plus security: one independent,
-one auth, one gateway and two security readers, then **one** fresh full reader.
-All three final requirements describe the same read. Show this total and the
-rules behind it before dispatch. A repository can explicitly let an independent
-security specialist cover the auth and ordinary requirements too. It still needs
-two distinct security readers. Never infer permission to combine roles.
+For auth plus gateway plus security, the ordinary plan can be **three readers**.
 
-Bound automatic spending. Proposed defaults per PR are six distinct required
-readers in a plan, three correction cycles and an initial cold read
-plus one retry after an author correction. Before
-exceeding any limit, stop automatic dispatch and ask the delivery supervisor or
-initiating user to split the change, authorize a bounded extension or park it.
-Keep the counts across reassignment and reordering. A carried result consumes
-no attempt. Track target-induced repeat reads separately. After one automatic
-target-induced retry, defer until integration stabilizes and ask for a bounded
-decision before spending again. No limit waives a requirement.
+| Reader | Coverage |
+| --- | --- |
+| A | Independent, auth and first security review |
+| B | Gateway and second security review |
+| C | One fresh full cold read covering all compatible final requirements |
+
+Show the smallest feasible plan and any missing qualifications on ready. Add
+a reader only for uncovered work or explicit separation. If gateway appears
+after A's approval, ask a qualified returning reader for the missing scope.
+Never infer that an earlier verdict covered code its author did not review.
+
+**Cost signals never stop dispatch.** Report unusually large plans, repeated
+correction cycles and repeated cold reads with the cause and a recommendation.
+Continue useful work without waiting for the supervisor. Carry counts across
+handoffs. Distinguish target movement from author fixes and exclude carried
+results from read counts. Do not relaunch identical work without new input.
+Hard budgets belong to an external enforcer such as a repository plugin.
 
 ### One decision used by report, watch and claim
 
-1. Find the accountable scheduler. Prefer a specific delegated specialty within
-   the lane, then the lane's review coordinator, then fleet review coverage,
-   then delivery owner. For implementation use the delivery owner or assigning
-   coordinator. Flag ambiguous delegations and suggest one scheduler. If coverage disappears,
-   show the fallback to both scopes and transfer scheduling once.
+1. Default to the delivery owner. A coordinator may take a review or a group
+   of reviews. Prefer the first observed claim if coordinators overlap, warn
+   once and allow reassignment. Fall back to the owner if coverage disappears.
+   No supervisor lookup is needed to start implementation or review.
 2. Filter by role, specialization, model and effort policy, independence, capacity,
    availability and ability to receive the assignment. Credit for a cold read requires a fresh
    session with no prior participation. Do not recommend a returning specialist as a cold reader.
@@ -523,11 +524,8 @@ bounded and included in cost reports. Never delay urgent work to preserve a cach
 ## 5. Review the change, track each requirement
 
 Anyone able to publish can submit a review, including an unassigned reader.
-Missing assignment data never prevents submitting the verdict. Evaluate credit
-from verifiable scope, identity and contribution evidence. If an assignment
-cannot be recovered, accept explicit revision and scope instead. Publish
-unverified feedback as such. AOS can report “merged with unresolved findings”
-without closing those findings or claiming the PR was signed off.
+Use the supplied revision and scope even when no assignment can be recovered.
+An unresolved review can coexist with a merged PR. Report both outcomes.
 
 A PR can simultaneously need a reader, have an active reader and hold an approval.
 Show a short headline with independent details. Labels can summarize useful facts
@@ -550,7 +548,7 @@ leaving does not erase an approval or satisfy an unfinished obligation.
 
 - **Participation** can be self-review, peer, independent or cold.
   Specialization is a qualification that can constrain any participant.
-- **Scope** can be full, delta since a verified review, conflict resolution or
+- **Scope** can be full, delta since a known reviewed revision, conflict resolution or
   a targeted finding. A fresh cold reader examines the entire proposed change
   after ordinary findings clear, normally without rerunning tests.
 - **Round** counts a distinct revision submitted for review. Parallel readers and
@@ -559,20 +557,31 @@ leaving does not erase an approval or satisfy an unfinished obligation.
 
 ### What counts as independent
 
-Trust the harness to identify the acting agent and its execution lineage, and
-the work record to identify contributors. Count distinct verified participants,
-not handles, session names, role claims or GitHub accounts. A resumed, renamed
-or compacted participant is still the same reader. Opening another session alone
-cannot establish a second reader. Distinct verified agents may share an account.
+Accept the agent's declared participation by default. Use the ordinary brief
+and verdict plus available harness, contribution and PR records. No identity
+challenge, lineage reconstruction or separate attestation command.
 
-An independent reader cannot have authored any part of the change under assessment.
-A cold reader also has no previous involvement or inherited working conversation
-for this PR. Give them the requirements and full change without earlier findings or verdicts.
-Apply any stronger separation required by policy. To count toward independent signoff, attribute the verdict
-to the verified reader for the reviewed scope and revision. When identity,
-contribution or freshness evidence is insufficient, leave that requirement open
-and route to a verifiable reader. These guarantees depend on truthful harness
-and contribution records. They cannot detect undisclosed collaboration.
+Assess independence when counting the verdict. A reader who authored part of
+the assessed change cannot independently approve it. Count a resumed or renamed
+reader only once. Distinct participants may share a GitHub account. A cold
+reader additionally declares no earlier involvement or inherited working
+conversation on this PR. Omit previous findings and verdicts from their brief.
+
+Show the basis for credit. Two distinct declared readers with no contrary
+evidence can satisfy the default count, marked “2 declared” rather than
+“2 verified”. Missing harness data alone does not trigger another review.
+The absence of a recorded commit alone cannot verify independence. With
+conflicting evidence, show the discrepancy and the affected coverage. A
+repository may request stronger evidence for particular requirements. An
+unmet requirement remains visible without preventing work or publication.
+
+A handoff, lost seat or replaced reviewer does not change credit. Assess late
+results on their merits for the revision actually read. Do not count the same
+participant twice. Recover published revision, scope, attribution and verdict
+from the forge after board loss. Preserve declarations as declarations. Mark
+unresolvable evidence “published, coverage unknown”. Never infer failure or
+automatically dispatch replacements solely because records were lost. Group
+uncertainties into one scope report and continue ordinary work.
 
 ### Completing a review
 
@@ -580,12 +589,14 @@ and contribution records. They cannot detect undisclosed collaboration.
 review start, findings, verdict and final signoff with revision and attribution.
 Approval and change requests refer to the assignment if present, scope and revision
 supplied to that reader. Never infer the reviewed revision from the latest head.
-If the assignment changes, the head moves or multiple briefs could match, preserve
-the original findings, withhold current credit and offer the precise next review
-action. Only an explicit evidence assessment may carry a verdict forward.
+AOS computes carry automatically under §6. A handoff alone preserves coverage.
+If the head moves, compare the actual reviewed scope. If the reviewed revision
+is unclear, retain the findings and identify the missing evidence. Never require
+a human carry decision for an unchanged requirement.
 
 Keep public signature and machine-readable model disclosure independently
-configurable. Never expose private instructions or session credentials.
+configurable as repository privacy choices. Apply defaults without asking agents
+to configure either. Never expose private instructions or session credentials.
 
 `aos pr request-changes 203 --body-file findings.md` routes material findings
 to the original implementer where possible. Collect related problems and likely
@@ -599,7 +610,7 @@ Repository policy may allow reciprocal peer review or a reviewer to take over
 a fix. An author’s verdict on their own edits does not count as independent. Record the
 change in participation and route the affected work for separate verification.
 Repeated correction cycles should prompt a takeover or fresh full read recommendation.
-Cold readers remain read-only. A cold finding reopens correction.
+An editing reader no longer counts as cold. A cold finding reopens correction.
 A substantive change
 inside the cold requirement's scope requires another fresh full read. Outside
 that scope apply the evidence rules below. Signoff follows
@@ -645,6 +656,13 @@ lease tells cooperating clients who is preparing to merge. Show its freshness,
 queue position and expected cost of going ahead. The lease is advisory even
 during an active merge. Offer immediate override alongside the option to queue.
 No merger session, release handshake or supervisor approval is necessary.
+A normal merge request submits immediately when ready. If waiting for routine
+checks or queue order, it returns the position or pending condition and names
+who acts next. Where automatic landing is explicitly requested and available,
+the queue submits the pinned head when ready. Otherwise wake the requester
+with the exact pinned merge command. Never silently enable later submission.
+If queue storage fails, say “not queued” and offer immediate submission and
+a watch command. A changed PR head always needs a new merge request.
 
 AOS prepares the candidate, evaluates applicable checks and reuses or starts
 validation on the ordinary path. An override skips starting or waiting for
@@ -656,7 +674,7 @@ expected PR head to the forge. This protects that head, not the target tip.
 If it changes, show the new candidate and how to request a merge of that head.
 Every printed merge retry, including an override, carries the full observed
 head in the command itself. This preserves intent even if the board disappears.
-An override never silently substitutes a different commit. On a deliberate
+Neither an override nor `--new` changes a pinned head. On a deliberate
 first-call override without an explicit head, pin the head observed at entry
 and disclose any mismatch with review evidence.
 
@@ -664,6 +682,12 @@ If the target moves, recompute the candidate and report affected evidence.
 Where the forge cannot guarantee the exact integrated result, disclose the risk
 and offer the same override. Do not promise serialization across external clients.
 Only an enforcing system can make a particular integration check mandatory.
+
+After submission compare the landed tree with the tested candidate. A different
+or unknown tree cannot inherit a full integration pass. Show both identities
+and one follow-up for the owner to validate the landed result. Never revert
+automatically. Coalesce target changes during a run and reassess the latest
+candidate once. Report repeated rebuilds and recommend moving costly work later.
 
 Treat a human merge, another owner landing out of order and a simultaneous
 target update as ordinary inputs. Refresh the queue, drop completed items,
@@ -675,7 +699,8 @@ proceed and inspection commands. Never blindly resubmit automatically.
 Default to a clean three-way merge against the current target. Validate the
 resulting candidate without rewriting the PR branch. Bring forward only for
 conflicts, an explicit integration requirement or a forge constraint. A repository
-can require an up-to-date head. Show the extra validation cost of that choice.
+can recommend an up-to-date head or strict order. Only external enforcement
+makes those binding. Show the extra validation cost of that choice.
 
 ### Apply landing policy to the candidate
 
@@ -690,10 +715,10 @@ alone is unverified. Publish the suite, tested revision, integration base where
 applicable, environment and verified result. Prefer matching trusted evidence
 over paid optional CI. Always honor required forge checks.
 
-- Directors can adjust priorities, early CI eligibility, timing and assignments by
-  scoped board ruling. Show reason, scope, expiry and affected work before applying.
-  Recompute recommendations and notify affected agents without a fleet-wide reread.
-  A ruling cannot weaken externally enforced checks or retroactively invent evidence.
+Directors can adjust ordering, timing and assignments in one board action.
+Infer scope from the work, report affected PRs with the result and notify only
+affected participants. Reasons, previews and expiry are optional for ordinary
+rulings. A ruling cannot weaken external checks or invent evidence.
 
 ### Decide separately for every review requirement
 
@@ -780,6 +805,10 @@ The following scenarios judge the proposed experience regardless of implementati
 
 | Scenario | Passing observation |
 | --- | --- |
+| Board loss | Published declarations survive. Unknown coverage alone causes zero replacement dispatches and zero mandatory overrides. |
+| Submit race | Advance the target during submission. A different landed tree gets one follow-up and no false integration pass. |
+| Queue fallback | Return who submits next. With no automatic landing, wake the requester. A new head cannot be submitted by the old request. |
+| Warning cost | An overlapping claim or missing seat costs zero override turns. A known pending required review plus a live competing merge costs one combined decision. |
 | Whole fleet state lost | With the forge available, create, comment, review and request merge using explicit targets. No binding or repair. Unknown results stay unknown. |
 | Conflicting advice | Combine a live lease, stale hold, missing review and failed audit write. One override reaches the forge. Report the evidence gap and unsaved receipt. No duplicate write. |
 | External refusal | Repeat with a required hosted check failing or an enforcement plugin refusing. Name the source. Never claim success or bypass the external decision. |
@@ -791,22 +820,24 @@ The following scenarios judge the proposed experience regardless of implementati
 | Pending validation | With a recommended suite still running, an override reaches the forge immediately. Hosted protections remain effective. |
 | Exit during pause | A supervisor with active descendants settles without permission or deletion. Outstanding work remains visible wherever records survive. |
 | Ordinary PR | Owner implements, one independent reader approves, owner merges. No administrative turns, duplicate tests or manual completion signal. |
-| Multiple issues | A batch spans two PRs. Only explicit closures are intended. An unexpected closing link is flagged before merge and open intended closures remain visible afterwards. |
+| Multiple issues | A batch spans two PRs. Only explicit closures are intended. An unexpected closing link is flagged inline without a separate turn. Open intended closures remain visible afterwards. |
 | Missed wake | Drop the ready event, restart the watcher and replace the coordinator. The next report finds the old PR with original age. Watch surfaces it without another PR event. |
 | Deferral | No duplicate wakes during a deliberate wait. Either predecessor completion or deadline restores attention. A stuck predecessor cannot hide its dependents indefinitely. |
-| Lost result | Discard a watch result and rearm in the same session. The decision returns. After assignment or deferral it no longer returns as unhandled. |
-| Stale verdict | Move the head or replace the reader mid-read. A late approval cannot satisfy the new opening. |
+| Lost result | Known loss redelivers on rearm. Unknown delivery resurfaces by deadline. Rearm after confirmed delivery waits without an acknowledgment or board write. |
+| Stale verdict | Replace the reader mid-read. Their result still counts on equivalent scope. Change the code and require assessment before carrying it. |
 | Owner settlement | Merge into a nondefault target with an intended closure still open. The next supervisor report shows the follow-up even after owner settlement. |
 | Abandoned claim | End an active reviewer, then time out a busy replacement. Surface both, allow direct reassignment and keep late findings on the earlier scope. |
 | Standalone loss | End the only owner with work open. The initiating user receives the outstanding decision without a second agent polling. |
-| Shared account | Two unverified sessions or one resumed agent cannot fill two openings. Two independently verified eligible agents on that account can. An author’s approval cannot fill an independent opening. |
+| Shared account | Two distinct declarations can count without binding. Show their evidence level. One resumed reader never counts twice. An author’s approval cannot fill an independent opening. |
 | Lost coverage | Remove a review coordinator while two supervisors respond. Normally recommend one assignment. Surface duplicates without stopping either participant. |
 | Specialist reuse | One reviewer serves two PRs across compaction. Correct guidance and findings reach each. A new area adds coverage. Closing one PR leaves the other active. |
 | Sensitive change | One reader approved, one active and one needed all appear together. A reviewer edit requires another qualified reader. Final cold read starts fresh only after fixes. |
 | Contended landing | An overlapping pair and an isolated PR share a target. Avoid premature CI on the dependent change. Ordinary clients take turns. A lost reply causes no automatic duplicate. |
 | Validation | A verified matching broker result avoids a redundant suite. Wrong head or environment cannot satisfy it. Required hosted checks still run. |
 | No watcher | Stop all waits with a scope open. Coverage loss reaches its supervisor without a manual report. |
-| Review budget | Three rules request the same final read. Run one. A third cold attempt following another author fix stops for a decision with approval still pending. |
+| Shared coverage | Auth plus gateway plus security needs two qualified regular readers and one cold reader. Adding a redundant label adds zero sessions. An explicit separation rule changes the plan. |
+| Automatic carry | Hand off delivery and change policy wording without changing its meaning. No reader or supervisor turn. |
+| Review costs | Three compatible final rules share one cold read. A third necessary read after new fixes proceeds with a cost warning while the supervisor is offline. |
 | Moving target | A docs-only predecessor preserves scoped auth results. A changed RPC dependency invalidates them. Required hosted reruns remain mandatory. |
 | Failed front | Fail the first candidate's CI. An independent successor proceeds while a dependent successor stays queued. |
 | Carry | With two security approvals and one cold approval, rebase over unrelated docs outside declared boundaries. Zero reads. Move one shared boundary requiring one delta and no cold renewal. Exactly one delta, zero full reads. |
@@ -814,12 +845,12 @@ The following scenarios judge the proposed experience regardless of implementati
 | Deploy gate | An unmatched path costs zero deploy runs even if the brief asks for one. A match runs once. Reuse after unrelated target movement only for a scoped check with verified unchanged inputs. |
 | Lost enqueue | Drop the enqueue signal. The landing coordinator discovers the PR by its next scheduled evaluation without a manual queue inspection. |
 | Parked decision | A four-hour question delays no unrelated classifications. A parked PR produces no repeated stall wakes. A raised class reaches its delivery owner. |
-| Drain | One scope action settles 100 confirmed ended descendants with expired claims. One uncertain writer remains visible and prevents a clean drain. No branches, worktrees or state are deleted. |
+| Drain | One scope action settles 100 confirmed ended descendants with expired claims. One uncertain writer remains visible and keeps the drain report incomplete. No branches, worktrees or state are deleted. |
 | Forge cost | For three lanes and ten unchanged open PRs over an idle hour, target at most 500 fleet monitoring requests. Ten observers must cost no more forge calls than one observing the same scope. |
 | Intervention | Repeated rereads and CI invalidations surface to the director with affected PRs. A scoped ruling changes affected recommendations only. |
 
 Report full rereads by cause (author change, integration, policy or handoff),
-hosted CI runs and supervisor turns per merged PR, and maximum age of a ready
+hosted CI runs, overrides and supervisor turns per merged PR, repeated warnings by cause, and maximum age of a ready
 PR awaiting review. In the three-PR example with no failures, one required
 candidate suite and no compulsory head refresh, expect three runs total and
 zero full rereads caused solely by queue movement.
