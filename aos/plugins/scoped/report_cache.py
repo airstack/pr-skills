@@ -1,6 +1,6 @@
 """Shared advisory report observations. Never use these to authorize writes."""
 
-from time import time
+from time import sleep, time
 from types import SimpleNamespace
 
 from aos.forge import ForgeError, monitor
@@ -120,15 +120,28 @@ def _valid(data):
 
 def collect(api, *, refresh=False):
     """Share one refresh per clone, including gaps so observers don't retry in parallel."""
-    now = int(time())
     cache = mail.cache_for(api)
-    lease = cache.begin_refresh(_SUBJECT, now=now, max_age=0 if refresh else _INTERVAL)
+    started = time()
+    now = int(started)
+    lease = cache.begin_refresh(
+        _SUBJECT, now=started, max_age=0 if refresh else _INTERVAL
+    )
     previous = lease.previous.facts if lease.previous else {}
     if lease.previous and not _valid(previous):
         previous = {}
         if lease.state == "cached":
-            lease = cache.begin_refresh(_SUBJECT, now=now, max_age=0)
+            lease = cache.begin_refresh(_SUBJECT, now=started, max_age=0)
     if lease.state == "busy":
+        recent = previous and 0 <= now - previous["observed"] < 2 * _INTERVAL
+        if refresh or not recent:
+            # Join a concurrent reader without accepting the old snapshot
+            # as the result of a forced refresh.
+            for _ in range(5):
+                sleep(0.1)
+                current = cache.observation(_SUBJECT)
+                if current and current != lease.previous and _valid(current.facts):
+                    current.facts.pop("labels", None)
+                    return current.facts
         previous.pop("labels", None)
         result = previous or {
             "rows": [],
@@ -144,6 +157,7 @@ def collect(api, *, refresh=False):
         }
         return dict(
             result,
+            refreshing=previous.get("complete", True),
             complete=False,
             warnings=[
                 *result.get("warnings", []),
@@ -156,7 +170,7 @@ def collect(api, *, refresh=False):
         observation = None
         try:
             result = _read(api, previous, now, refresh)
-            observation = Observation(result, now)
+            observation = Observation(result, started)
         finally:
             if lease.state == "owner":
                 cache.finish_refresh(lease, observation)

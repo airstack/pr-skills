@@ -15,7 +15,7 @@ def snapshot(api, *, pr=None, lane=None, fleet=False, observer=None, refresh=Fal
     now = int(time())
     data = report_cache.collect(api, refresh=refresh)
     board = data["board"]
-    latest = list({r["subject"]: r for r in board["records"]}.values())
+    latest = scheduler.current(board["records"])
     merged = data["merged"]
     work = scheduler.schedule(
         [*data["rows"], *({"pr": n, "merged": True} for n in merged)], latest, now=now
@@ -78,11 +78,10 @@ def snapshot(api, *, pr=None, lane=None, fleet=False, observer=None, refresh=Fal
                     "id": r["id"],
                     "priority": 0,
                     "summary": f"{r['action']} by {r['setter']} · review at {due}",
-                    "deferred_until": due,
                     "next": "Review with the initiating user.",
                 }
             )
-    if not data["complete"] or board.get("conflicts"):
+    if (not data["complete"] and not data.get("refreshing")) or board.get("conflicts"):
         attention.append(
             {
                 "id": "coverage",
@@ -133,6 +132,7 @@ def _view(pr=None, lane=None, fleet=False, kind=None):
                     "openings",
                     "signoff",
                     "position",
+                    "queue_position",
                     "concerns",
                 )
                 if row.get(k) is not None

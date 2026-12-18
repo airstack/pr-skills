@@ -4,6 +4,8 @@ from collections import Counter, defaultdict
 from hashlib import sha256
 from json import dumps
 
+from . import landing
+
 STALL = 30 * 60
 _READY_TESTS = {"passed", "not-required"}
 
@@ -148,6 +150,12 @@ def _freeze(row, record, now):
     if kind == "drain" and now < cutoff:
         row["draining"] = True
         _deadline(row, cutoff)
+        _attention(
+            row,
+            0,
+            f"Drain by {record.get('setter', 'unknown')} until {cutoff}",
+            "Finish active work only. Do not start new assignments.",
+        )
         row["concerns"].append(f"Draining until {cutoff}, no new assignments")
         return
     row["held"] = True
@@ -164,13 +172,14 @@ def _freeze(row, record, now):
         _deadline(row, due)
     _attention(
         row,
-        0 if now >= due else 2,
+        0,
         f"{kind} by {setter or 'unknown'} at {record['at']} · {record['scope']} · {record.get('condition', 'unspecified')} · review at {due}",
         f"Contact {contact} before resuming automation",
-        None if user else setter,
+        None,
     )
-    if now < due:
-        row["attention"][-1]["deferred_until"] = due
+    if now >= due:
+        row["attention"][-1]["summary"] += " · review due"
+        row["attention"][-1]["id"] += ":due"
 
 
 def _project(source, latest, merged, now):
@@ -183,6 +192,7 @@ def _project(source, latest, merged, now):
         draining=False,
         deferred=False,
         position=None,
+        queue_position=None,
         next_at=None,
         priority=1,
     )
@@ -343,9 +353,7 @@ def _recommend(row, assignments, now, overlap, routed):
                     f"aos pr tests {row['pr']}",
                     owner,
                 )
-            elif row["position"] == 1:
-                from .landing import command
-
+            elif row["position"] == 1 or row["queue_position"] == 1:
                 request = row.get("queue")
                 recipient = roles.get("landing", owner)
                 if request:
@@ -357,7 +365,7 @@ def _recommend(row, assignments, now, overlap, routed):
                     if all(
                         row.get(k) == request[k] for k in ("repo", "head", "target")
                     ):
-                        status = command(request)
+                        status = landing.command(request)
                     else:
                         row["concerns"].append(
                             "Queued revision changed. Inspect before resubmitting."
@@ -396,9 +404,19 @@ def _recommend(row, assignments, now, overlap, routed):
         )
 
 
+def current(records):
+    """Keep the last revision of each subject in actual replay order."""
+    latest = {}
+    for record in records:
+        key = record["subject"]
+        latest.pop(key, None)
+        latest[key] = record
+    return list(latest.values())
+
+
 def schedule(rows, records, *, now: float) -> list[dict]:
     """Return all open work in priority order, retaining original readiness age."""
-    latest = list({r["subject"]: r for r in records}.values())
+    latest = current(records)
     merged = {r["pr"] for r in rows if r.get("merged")}
     work = [
         _project(r, latest, merged.union(r.get("merged_dependencies", ())), now)
@@ -410,6 +428,7 @@ def schedule(rows, records, *, now: float) -> list[dict]:
     )
     paths = defaultdict(lambda: defaultdict(list))
     positions = Counter()
+    queued = Counter()
     routed = Counter()
     for row, assignments in work:
         target = (row.get("repo"), row["target"])
@@ -433,6 +452,19 @@ def schedule(rows, records, *, now: float) -> list[dict]:
         ):
             positions[target] += 1
             row["position"] = positions[target]
+            request = row.get("queue")
+            if (
+                request
+                and request["auto"]
+                and request.get("owner")
+                and request["method"] in landing.METHODS
+                and request["owner"] == landing.executor(row)
+                and all(
+                    row.get(key) == request[key] for key in ("repo", "head", "target")
+                )
+            ):
+                queued[target] += 1
+                row["queue_position"] = queued[target]
         _recommend(row, assignments, now, overlap, routed)
         row["attention"].sort(key=lambda a: a["priority"])
         row["concerns"] = list(dict.fromkeys(row["concerns"]))

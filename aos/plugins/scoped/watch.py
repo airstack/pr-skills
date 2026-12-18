@@ -11,6 +11,7 @@ import click
 
 from aos.forge import ForgeError
 
+from .cache import Observation
 from .context import actor, forge
 from .mail import cache_for, message
 from .runtime import action, preview
@@ -131,17 +132,29 @@ def _batch(cache, scope, key, work, cursor, now, lost, dry, released):
     return select(None)
 
 
-def _released(api, view, depends):
+def _merged(api, cache, number, now):
+    """Share one unsaved predecessor probe per poll, including failed reads."""
+    lease = cache.begin_refresh(f"watch/depends/{number}", now=now, max_age=_POLL)
+    if lease.state in ("cached", "busy"):
+        return bool(lease.previous and lease.previous.facts.get("merged") is True)
+    result = None
+    try:
+        try:
+            merged = bool(api.pull(number).merged_at)
+        except ForgeError:
+            merged = None
+        result = Observation({"merged": merged}, now)
+        return merged
+    finally:
+        if lease.state == "owner":
+            cache.finish_refresh(lease, result)
+
+
+def _released(api, cache, view, depends, now):
     if set(depends).intersection(view.get("merged", ())):
         return True
     # Unsaved dependencies may be absent from the shared plan.
-    for number in depends:
-        try:
-            if api.pull(number).merged_at:
-                return True
-        except ForgeError:
-            continue
-    return False
+    return any(_merged(api, cache, number, now) for number in depends)
 
 
 @action("watch", write=False)
@@ -211,7 +224,11 @@ def watch(pr, lane, fleet, timeout, after, lost, defer_until, depends, deferred)
                     for fp, item in work.items()
                     if item["priority"] > 0 and "sequence" not in item
                 }
-            if not waiting or now >= defer_until or _released(api, view, depends):
+            if (
+                (not waiting and not view.get("refreshing"))
+                or now >= defer_until
+                or _released(api, cache, view, depends, now)
+            ):
                 released, waiting, defer_until = waiting, set(), None
             else:
                 for fp in waiting:
@@ -228,7 +245,7 @@ def watch(pr, lane, fleet, timeout, after, lost, defer_until, depends, deferred)
             break
         time.sleep(min([_POLL, remaining, *(t - now for t in upcoming)]))
 
-    if waiting:
+    if defer_until:
         next_command += f" --defer-until {defer_until}"
         for n in depends:
             next_command += f" --depends {n}"

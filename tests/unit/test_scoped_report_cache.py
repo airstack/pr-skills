@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from aos.forge import Collection, ForgeError
-from aos.plugins.scoped import board, mail, policy, report_cache, review_history
+from aos.plugins.scoped import board, mail, policy, report, report_cache, review_history
 from aos.plugins.scoped.cache import Cache, Observation
 from tests.unit.test_monitor import node, page
 from tests.unit.test_scoped_board import ITEM, REPO
@@ -127,3 +127,45 @@ class ReportCache(unittest.TestCase):
         self.assertFalse(view["complete"])
         self.assertFalse(view["rows"][0]["complete"])
         self.assertFalse(view["rows"][0]["signoff"])
+
+    def test_recent_busy_snapshot_is_advisory_without_a_coverage_alarm(self):
+        first = report_cache.collect(self.api)
+        self.clock.return_value = 60
+        self.cache.begin_refresh(report_cache._SUBJECT, now=60, max_age=0)
+        with patch.object(report_cache, "sleep") as sleep:
+            busy = report.snapshot(self.api, fleet=True)
+        sleep.assert_not_called()
+        self.assertTrue(busy["refreshing"])
+        self.assertFalse(busy["complete"])
+        self.assertEqual(first["rows"][0]["pr"], busy["rows"][0]["pr"])
+        self.assertNotIn("coverage", [a["id"] for a in busy["attention"]])
+        self.api.client.request.assert_called_once()
+
+    def test_cold_and_forced_reads_join_a_concurrent_refresh(self):
+        for stamp in (0, 1):
+            self.clock.return_value = stamp
+            owner = self.cache.begin_refresh(
+                report_cache._SUBJECT, now=stamp, max_age=0
+            )
+
+            def publish(_delay, owner=owner, stamp=stamp):
+                facts = report_cache._read(self.api, {}, stamp, True)
+                self.assertTrue(
+                    self.cache.finish_refresh(owner, Observation(facts, stamp))
+                )
+
+            with patch.object(report_cache, "sleep", side_effect=publish) as sleep:
+                view = report_cache.collect(self.api, refresh=bool(stamp))
+            sleep.assert_called_once()
+            self.assertTrue(view["complete"])
+            self.assertEqual(view["observed"], stamp)
+            self.assertNotIn("labels", view)
+        self.assertEqual(self.api.client.request.call_count, 2)
+
+    def test_busy_does_not_hide_existing_coverage_gap(self):
+        self.api.client.request.side_effect = ForgeError("offline")
+        report_cache.collect(self.api)
+        self.clock.return_value = 60
+        self.cache.begin_refresh(report_cache._SUBJECT, now=60, max_age=0)
+        view = report.snapshot(self.api, fleet=True)
+        self.assertIn("coverage", [a["id"] for a in view["attention"]])

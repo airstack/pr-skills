@@ -8,10 +8,11 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from click.testing import CliRunner
 
+from aos.forge import ForgeError
 from aos.forge.facts import Repository
 from aos.plugins.scoped import mail, watch
 from aos.plugins.scoped.runtime import compose
@@ -211,3 +212,37 @@ class ScopedWatch(unittest.TestCase):
         self.assertIn("private body", mail.attention(self.api, "reader")[0]["summary"])
         self.api.repository = Repository("different.org", "id", "org/repo", "main")
         self.assertFalse(mail.attention(self.api, "reader"))
+
+    def test_ten_observers_share_predecessor_reads_even_on_failure(self):
+        self.api.pull = Mock(
+            side_effect=[
+                ForgeError("offline"),
+                SimpleNamespace(merged_at=None),
+                SimpleNamespace(merged_at="done"),
+            ]
+        )
+        for merged in (False, False, True):
+            for _ in range(10):
+                result = self.call(
+                    "watch",
+                    "--pr",
+                    "9",
+                    "--timeout",
+                    "0",
+                    "--defer-until",
+                    "2000",
+                    "--depends",
+                    "4",
+                )
+                self.assertEqual(bool(result["attention"]), merged)
+            self.advance(watch._POLL)
+        self.assertEqual(self.api.pull.call_count, 3)
+
+    def test_cold_refresh_preserves_unsaved_deferral(self):
+        self.view.return_value = {"attention": [], "refreshing": True}
+        result = self.call(
+            "watch", "--pr", "9", "--timeout", "0", "--defer-until", "1015"
+        )
+        self.assertIn("--defer-until 1015", result["next"])
+        self.view.return_value = {"attention": [item("old")]}
+        self.assertEqual(self.call(*shlex.split(result["next"])[1:])["attention"], [])
