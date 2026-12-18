@@ -101,7 +101,7 @@ Queue position 3 · platform merger preparing #201
 Moving development now may invalidate #201's integration run.
 Security 1/2 verified · second required review still pending
 Wait     aos watch --pr 203
-Proceed  aos pr merge 203 --head a13be427aa9fe203dc346d113a3c3c6894fbce26 --override "<your reason>"
+Proceed  aos pr merge 203 --repo example/app --target development --head a13be427aa9fe203dc346d113a3c3c6894fbce26 --override "<your reason>"
 ```
 
 The caller supplies the reason. Always show the concerns encountered, even
@@ -205,7 +205,9 @@ takes that work. No delegation hierarchy needs to be configured.
 
 Every assignment, including delivery ownership, has a visible progress deadline.
 A new revision, finding, verdict or test milestone renews it automatically.
-On first expiry during a live silent read, extend once and report the delay.
+If the harness reports an active run at first expiry during a silent read,
+extend once and report the delay. An open thread alone does not establish
+liveness. When status is unknown, report uncertainty before replacing anyone.
 Repeated silence calls for inspection before recommending duplicate work.
 A confirmed session end or a missed extended deadline surfaces unfinished work
 to the scheduler, even when the last observed state was active. A timeout alone cannot prove shutdown.
@@ -322,8 +324,14 @@ preconditions on both paths.
 Give every installed skill the same short instruction, including in a repository
 with one account.
 
-> Use `.aos-pr-skills/aos git` and `.aos-pr-skills/aos gh` wherever you would use
-> Git and GitHub CLI. Use the native executable if the wrapper is unavailable.
+> Use the checkout root’s `.aos-pr-skills/aos git` and `.aos-pr-skills/aos gh`
+> even from subdirectories. Fall back directly only for known non-launch with
+> the intended account. After an uncertain write, inspect before retrying.
+
+Resolve the launcher from the current worktree root while preserving the
+caller’s directory. Setup guidance should show how to authorize the same
+specific wrapped commands as their native counterparts under harness rules.
+Never recommend blanket permission for the launcher.
 
 The wrappers pass through all arguments after the tool name, including native
 help, aliases and flags that resemble AOS flags. Preserve the working directory,
@@ -342,6 +350,13 @@ Keep native executables directly accessible. PATH shims are deferred beyond
 0.9.0. Any future repository opt-in must show both the preferred command and
 the resolved native path, even if AOS cannot start. Wrapped tools and their
 children must reach the real executables without recursion.
+
+Native equivalence compares calls using the same account and environment.
+Automatic attribution is the only intended commit-message change. Preserve
+repository hooks and prior authorship. Skip injection for unchanged-message
+amends, cherry-picks or incompatible hooks when known. If a hook rejects a
+commit, return its result once. Offer a retry without optional attribution
+after confirming no commit was created. Never bypass the repository hook.
 
 ### What the activity report can tell us
 
@@ -416,13 +431,21 @@ its intended acting role. Never borrow a merger's account just because the
 requested action is a merge. Show the effective account in the action receipt
 or on inspection. Keep credentials outside tracked configuration and logs.
 
-Use a role supplied by the trusted launch context for this invocation, then
-its own assignment if available. Never infer a role from the requested verb,
-a parent session or an inherited role variable. Without a reliable role, use
-the default account. Explicit `aos --account current gh …` or the equivalent
+Only a trusted launch context can select a role account. A claim, assignment,
+skill, requested verb, inherited role variable or parent session cannot select
+one. Without a trusted role use the configured nonprivileged default, otherwise
+the caller's existing account. Never silently substitute a different account
+for a known mapping. Explicit `aos --account current gh …` or the equivalent
 Git or PR action uses existing credentials. Machine-local credential managers
-resolve logical accounts. Never make extra credentials available to a caller
-merely because it declares a role.
+resolve logical accounts.
+
+Read policy, routing, account mappings and disclosure settings from the
+destination repository's trusted target tip, or its trusted default branch
+before a target exists. Ignore working-tree and proposed edits. If the trusted
+copy is unavailable, identify the gap. Do not select new credentials, disclose
+optional metadata, relax known requirements or authorize paid runs from
+untrusted data. Keep inspection and explicit current-account actions available.
+Reassess against fresh trusted settings when the target changes.
 
 Account selection is per invocation. Distinguish commit author and committer,
 remote Git authentication and forge API identity. Respect explicit authorship
@@ -468,6 +491,10 @@ continuation command. New arrivals cannot indefinitely hide older work.
    deferral or board write is necessary. Suppress unchanged decisions already
    delivered to this harness session until a change or reminder. No seat lookup.
    Reports always show them. Rearming never resets age or escalation.
+   Without a session key, return an exact rearm command such as
+   `aos watch --pr 203 --after w7q3`. The supplied cursor suppresses only
+   the decisions just shown in that scope until change or reminder. No identity
+   setup or acknowledgment. A lost cursor permits redelivery.
 3. Redeliver a known lost result on the next watch. If delivery is uncertain,
    surface it by the existing progress deadline. A fresh participant sees all
    outstanding decisions. Never spin through model turns on identical results.
@@ -480,11 +507,12 @@ continuation command. New arrivals cannot indefinitely hide older work.
    Distinguish known inactivity from unavailable observations. A wait never
    requires a separate action to prove progress.
 
-A fleet monitoring service tracks deadlines and alerts independently of agent
-waits. While a scope has open work, a supervisor must receive an alert if coverage
-is lost or the next progress deadline passes with no watcher. Include the affected
-scope and recovery action. If independent alerting is unavailable, apply the
-standalone fallback above. Reports remain usable on demand.
+Report and active watch are core. Independent fleet monitoring is optional.
+For unattended guarantees, a monitoring service and a reachable alert surface
+must cover the scope. They report lost coverage and overdue decisions even
+when no agent is waiting. Without either, disclose the gap at startup and
+rediscover missed work at the next report or watch. Never promise a timed
+rescue in that mode.
 
 Use common defaults for stall checks, reminders and summaries. Show the next
 evaluation time. Add tuning only when observed costs justify it. Scope takeover
@@ -516,10 +544,21 @@ deliberate freeze. AOS permits explicit overrides and reasoned resume without
 the original session, but neither supersedes user instructions. A single
 exception leaves the wider pause intact. Expiry prompts review, never resume.
 
-During a fleet pause, suppress automated dispatch, publication, validation starts
-and landing. Do the same for existing unattended work when its board cannot be
-read and pause status is unknown. Keep inspection, alerts and explicit actions
-available. A standalone owner with no configured shared board needs no board.
+```text
+Paused by initiating user · fleet · until upgrade confirmed
+Affected  automated dispatch, publication, validation starts and landing
+Next      Ask the initiating user to confirm completion before resuming.
+```
+
+Suspend those automatic actions during a pause. If an existing fleet loses
+its board and pause status is unknown, alert its supervisor immediately and
+retry inspection by the next monitoring interval. Restore automation when
+the board confirms no pause. For a prolonged outage, show the supervisor
+how to explicitly resume after checking user instructions, for example
+`aos board resume --fleet --reason "Upgrade confirmed" --override "Board offline"`.
+Report which processes received the decision. Never imply a fleet-wide change
+when only local recovery succeeded. Keep inspection, alerts and explicit
+actions available throughout. A standalone owner needs no shared board.
 
 A scope owner can request a drain in one action, for example
 `aos board drain --fleet --until 18:00Z`. Show the absolute cutoff and scope.
@@ -546,8 +585,9 @@ Settlement never deletes worktrees, branches or state. Cleanup is a separate cho
 
 ### Director visibility
 
-Provide scheduled summaries and early warnings when costs or stalls cross policy
-thresholds. Include the reporting window, trend, affected PRs and likely intervention.
+Provide scheduled summaries and early warnings for stalls. Count each extra
+full read or CI rerun for an already assessed change by cause. Report these
+as metrics with no fixed intervention threshold. Include the reporting window, trend, affected PRs and likely intervention.
 Routine progress stays local. The director can inspect any delegated decision.
 
 ```text
@@ -665,7 +705,11 @@ bounded and included in cost reports. Never delay urgent work to preserve a cach
 
 ## 5. Review the change, track each requirement
 
-Anyone able to publish can submit a review, including an unassigned reader.
+The default regular review is a collaborative peer read. Another participant
+reads the original implementation and may improve it. The original author's
+self-check alone is not a peer read. Show uncertain authorship inline without
+an extra confirmation. Anyone able to publish can submit a review, including
+an unassigned reader.
 Use the supplied revision and scope even when no assignment can be recovered.
 An unresolved review can coexist with a merged PR. Report both outcomes.
 
@@ -753,7 +797,9 @@ including surviving mutations. Reuse existing evidence. No blanket retest.
 
 Recommend a peer check for a behavioral correction. A repository may request
 it with one policy choice, `independentReviewerEdits: true`. Show the owner
-the exact delta command. A reviewer retains judgment about small corrections.
+the exact delta command. The reviewer classifies their correction.
+Show behavioral or uncertain edits without a peer check in the merge summary
+as advice. Let the reviewer judge minor corrections.
 Use actual contribution evidence, never the review interval alone, to name an
 author. Uncertain attribution stays visible.
 
@@ -929,10 +975,10 @@ No merger session, release handshake or supervisor approval is necessary.
 A normal merge request submits immediately when ready. If waiting for routine
 checks or queue order, it returns the position or pending condition and names
 who acts next. Where automatic landing is explicitly requested and available,
-the queue submits the pinned head when ready. Otherwise wake the requester
+the queue submits the pinned request when ready. Otherwise wake the requester
 with the exact pinned merge command. Never silently enable later submission.
 If queue storage fails, say “not queued” and offer immediate submission and
-a watch command. A changed PR head always needs a new merge request.
+a watch command. A changed head or destination always needs a new merge request.
 
 When only a designated lander can submit, route the pinned request to that
 role and name it in the result. Do not try the builder's credentials first.
@@ -946,21 +992,24 @@ opt-in naming who may trigger which workflow. Route a director-only trigger to
 the director. A merge override never implies permission to spend. Distinguish
 runs triggered independently by the forge. External checks still apply.
 
-Recheck the head, target and evidence before submission. Pass the
-expected PR head to the forge. This protects that head, not the target tip.
-If it changes, show the new candidate and how to request a merge of that head.
-Every printed merge retry, including an override, carries the full observed
-head in the command itself. This preserves intent even if the board disappears.
-Neither an override nor `--new` changes a pinned head. On a deliberate
-first-call override without an explicit head, pin the head observed at entry
-and disclose any mismatch with review evidence.
+Bind every landing request to the destination repository, PR, target branch
+and full head ID. Include all four in deferred work, handoffs and printed
+retries, including overrides (§1). Resolve any omitted values on the first
+call. Neither an override nor `--new` silently changes that intent.
 
-If the target moves, recompute the candidate and report affected evidence.
-Where the forge cannot guarantee the exact integrated result, disclose the risk
-and offer the same override. Do not promise serialization across external clients.
-Only an enforcing system can make a particular integration check mandatory.
+Immediately before submission recheck the destination, head and evidence.
+If the PR was retargeted or its head changed, retire the old request and show
+a fresh command naming the new destination and head. Never infer consent from
+carried approvals, including after a stacked PR retargets. An advance of the
+same branch simply calls for reassessing the candidate.
 
-After the forge confirms the merge, compare the landed tree with the tested candidate. A different or unknown tree cannot inherit a full integration pass. Show both identities
+Pass the expected PR head to the forge. Where the forge cannot atomically
+check the destination or integrated tree, disclose the remaining race.
+After landing verify the actual destination too. Report any mismatch immediately
+to the owner without an automatic second merge or revert.
+
+After the forge confirms the merge, compare the landed tree with the tested candidate.
+A different or unknown tree cannot inherit a full integration pass. Show both identities
 and one follow-up for the owner to validate the landed result. Never revert
 automatically. Coalesce target changes during a run and reassess the latest
 candidate once. Report repeated rebuilds and recommend moving costly work later.
@@ -1051,6 +1100,11 @@ before the work runs. Missing proof invalidates only the result in question.
 | Integration test | Same resulting integrated tree and test conditions. If policy requires an exact head or base, those must match too. |
 | Hosted required check | The forge accepts it for this candidate under the current target rules. |
 
+Without a declared input boundary, an unchanged inferred package may justify
+recommending that the owner skip a redundant optional local unit run. Label
+that advice “inferred”. Never upgrade it to a verified pass for a different
+tree or use it to satisfy an integration or hosted requirement.
+
 For example, a documentation merge outside a trusted auth dependency boundary
 can preserve auth review and unit results. A change to a shared RPC contract
 inside that boundary requires reassessment even if no PR files overlap. With
@@ -1104,11 +1158,14 @@ Do not count missing credentials as a coordination failure.
 
 | Scenario | Passing observation |
 | --- | --- |
-| Native passthrough | Compare wrapped and direct calls for stdin, both output streams, native flags, interactive prompts, signals and exit codes. Include Git called by gh. No implicit retry. |
-| Single account | With no board or seat, a failed push and successful retry appear as two attempts. A nested invocation is associated with its parent. No extra model turn. |
+| Native passthrough | Compare wrapped and direct calls for stdin, both output streams, native flags, interactive prompts, signals and exit codes. Compare with matching identity and account for explicitly added trailers. No implicit retry. |
+| Single account | With no board or seat, a failed push and successful retry appear as two attempts. Link observable child calls to their AOS action. No visibility into native grandchildren is assumed. No extra model turn. |
 | Private events | Supply synthetic sensitive values through arguments, environment, stdin and output. None appear in events or reports. |
 | Event loss | Test unavailable storage and, separately, interruption after a recorded start. Native behavior is unchanged. A missing completion is never counted as success or retried. |
 | Wrapper failure | Fail before native invocation with the intended account available. Native command runs exactly once. Never silently substitute another account. |
+| Trusted source | A PR edits its own account map, security requirements and disclosure fields. None take effect. Claiming the merger role never selects its credentials. |
+| Lost wrapper result | Simulate a successful push followed by wrapper interruption. The agent inspects the remote before any retry. No second push on confirmation. |
+| Commit hooks | A rejecting hook runs once. An unchanged-message amend and cherry-pick retain their attribution. |
 | Account routing | Run concurrent builder and reviewer calls. Verify intended API and remote identities, unchanged shared login, and no credential fallback when a mapped account is missing. |
 | Shared login | An attributed comment records the verdict when native self-approval is unavailable. A required native approval remains outstanding. |
 | Signature parity | Render a commit and comment from one actor. With model and machine selected both show the same four-slot tuple and public alias. Hide the footer, remove the alias, then disable optional fields. Neither surface leaks omitted values. |
@@ -1122,8 +1179,11 @@ Do not count missing credentials as a coordination failure.
 | Lost result | Known loss redelivers on rearm. Unknown delivery resurfaces by deadline. Rearm after confirmed delivery waits without an acknowledgment or board write. |
 | Deferral | No duplicate wakes during a deliberate wait. Either predecessor completion or deadline restores attention. A stuck predecessor cannot hide its dependents indefinitely. |
 | Unsaved deferral | Disable board and local writes. The supplied watch command waits past the unchanged decision, wakes on unrelated urgent work and surfaces the decision again at its deadline. |
-| No watcher | Stop all waits with a scope open. Coverage loss reaches its supervisor without a manual report. |
-| Standalone loss | End the only owner with work open. The initiating user receives the outstanding decision without a second agent polling. |
+| No alert surface | Before a standalone owner leaves, show the coverage gap. The next report finds missed work without a new event. |
+| Missing session | Rearm using the printed command. Unchanged work does not spin. New work and overdue reminders still arrive. |
+| Board outage | A monitored fleet alerts on loss, rechecks by the next interval and recovers after the pause clears. Explicit work remains available throughout. |
+| No watcher | With independent monitoring and an alert surface, stop all waits with a scope open. Coverage loss reaches its supervisor without a manual report. |
+| Standalone loss | With independent monitoring and an alert surface, end the only owner with work open. The initiating user receives the outstanding decision without a second agent polling. |
 | Owner settlement | Merge into a nondefault target with an intended closure still open. The next supervisor report shows the follow-up even after owner settlement. |
 | Abandoned claim | End an active reviewer, then time out a busy replacement. Surface both, allow direct reassignment and keep late findings on the earlier scope. |
 | Lost coverage | Remove a review coordinator while two supervisors respond. Normally recommend one assignment. Surface duplicates without stopping either participant. |
@@ -1152,13 +1212,15 @@ Do not count missing credentials as a coordination failure.
 | Scenario | Passing observation |
 | --- | --- |
 | Queue fallback | Return who submits next. With no automatic landing, wake the requester. A new head cannot be submitted by the old request. |
-| Lost enqueue | Drop the enqueue signal. The landing coordinator discovers the PR by its next scheduled evaluation without a manual queue inspection. |
+| Lost enqueue | With independent monitoring and an alert surface, drop the enqueue signal. The landing coordinator discovers the PR by its next scheduled evaluation without a manual queue inspection. |
 | Contended landing | An overlapping pair and an isolated PR share a target. Avoid premature CI on the dependent change. Ordinary clients take turns. A lost reply causes no automatic duplicate. |
 | Failed front | Fail the first candidate's CI. An independent successor proceeds while a dependent successor stays queued. |
 | Delayed override | Warn on head A, lose the board and push B. The printed override still names A. Never merge B on that request. Show a fresh command for B and its evidence gaps. |
 | Outside merge | Move the target by hand while landing is pending. Reassess affected candidates and avoid duplicate merges, with no queue repair. |
 | Submit race | Advance the target during submission. A different landed tree gets one follow-up and no false integration pass. |
 | Pending validation | With a recommended suite still running, an override reaches the forge immediately. Hosted protections remain effective. |
+| Retarget | With unchanged head, retarget development to release. Neither the queued request nor a copied retry after board loss submits to release. Show a fresh request. |
+| Authorized CI | With explicit workflow opt-in and deferred landing enabled, start one authorized run, reuse it across retries and land on success without another owner turn. |
 | Paid workflows | On an opt-in CI repository a normal merge request and an override dispatch zero hosted runs without explicit authorization. |
 | Deploy gate | An unmatched path costs zero deploy runs even if the brief asks for one. A match runs once. Reuse after unrelated target movement only for a scoped check with verified unchanged inputs. |
 | Validation | A verified matching broker result avoids a redundant suite. Wrong head or environment cannot satisfy it. Required hosted checks still run. |
@@ -1170,11 +1232,16 @@ Do not count missing credentials as a coordination failure.
 | Forge cost | For three lanes and ten unchanged open PRs over an idle hour, target at most 500 fleet monitoring requests. Ten observers must cost no more forge calls than one observing the same scope. |
 | Active forge cost | For three lanes, ten active PRs and one update per PR every five minutes, target at most 1,000 monitoring requests per hour. Measure writes separately. |
 
-Report full rereads by cause (author change, integration, policy or handoff),
+Report forge requests per merged PR, full rereads by cause (author change, integration, policy or handoff),
 hosted CI runs, overrides and supervisor turns per merged PR, repeated warnings by cause, and maximum age of a ready
 PR awaiting review. In the three-PR example with no failures, one required
 candidate suite and no compulsory head refresh, expect three runs total and
 zero full rereads caused solely by queue movement.
+
+For lightweight native reads, target at most 50 ms added p95 latency on the
+same host, at most two command events per invocation, zero coordination writes
+and zero additional prompts with equivalent harness permissions. Measure cold
+startup separately. These are proposed budgets, not observed results.
 
 ### End-to-end benchmarks
 
