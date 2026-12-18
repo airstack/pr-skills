@@ -6,6 +6,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Barrier, current_thread
 from unittest.mock import patch
 
 import click
@@ -67,6 +68,67 @@ class Landing(unittest.TestCase):
 
     def call(self, *args):
         return workflow.merge.main(list(args), standalone_mode=False)
+
+    def test_direct_read_overlaps_plan_and_postmerge_reads_overlap(self):
+        before = Barrier(2, timeout=5)
+        after = Barrier(2, timeout=5)
+        calls = []
+
+        def pull(number):
+            if not calls:
+                before.wait()
+            elif self.api.pr.merged_at:
+                after.wait()
+            calls.append(number)
+            return self.api.pr
+
+        def plan(api):
+            before.wait()
+            return self.snapshot(api)
+
+        def links(pr):
+            self.assertEqual(self.api.merges, [PR.head])
+            after.wait()
+            return original(pr)
+
+        original = self.api.closing_links
+        with (
+            patch.object(landing, "plan", side_effect=plan),
+            patch.object(self.api, "pull", side_effect=pull),
+            patch.object(self.api, "closing_links", side_effect=links),
+        ):
+            self.assertEqual(self.call("203")["merged"], "merged")
+        self.assertEqual(calls, [203, 203, 203])
+
+    def test_policy_planning_precedes_pull_and_final_read_checks_inputs(self):
+        for route in ("policy.requirements", "policy.carry"):
+            with self.subTest(route=route):
+                self.check_policy_plan(route)
+
+    def check_policy_plan(self, route):
+        changes = [self.api.pr, replace(self.api.pr, labels=("security",))]
+        calls = []
+
+        def hooks(name):
+            return (object(),) if name == route else ()
+
+        def pull(number):
+            self.assertIs(current_thread(), caller)
+            calls.append(number)
+            return changes.pop(0)
+
+        def plan(api):
+            self.assertEqual(calls, [])
+            return self.snapshot(api)
+
+        caller = current_thread()
+        with (
+            patch.object(workflow.policy_hooks, "hooks", side_effect=hooks),
+            patch.object(landing, "plan", side_effect=plan),
+            patch.object(self.api, "pull", side_effect=pull),
+        ):
+            self.assertFalse(self.call("203")["submitted"])
+        self.assertFalse(self.api.merges)
 
     def test_manual_and_missing_executor_never_automate(self):
         for args in ([], ["--auto"]):

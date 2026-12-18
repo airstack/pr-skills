@@ -3,6 +3,7 @@
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import Mock, patch
 
 import click
@@ -115,8 +116,59 @@ class ScopedIssues(unittest.TestCase):
         self.api.create_pull.assert_called_once_with(
             "Change", body, branch="topic", head=PR.head, target="main"
         )
-        publish.assert_called_once_with("topic", PR.head, REPO)
+        publish.assert_called_once_with("topic", PR.head, REPO, creating=True)
         self.api.update_body.assert_not_called()
+
+    @patch.object(issues, "_publish")
+    @patch.object(issues, "_git", side_effect=["topic", PR.head, "Change"])
+    def test_create_uses_receipt_without_second_scan(self, git, publish):
+        self.api.pulls.return_value = Collection((), True)
+        self.api.create_pull.return_value = Outcome(
+            "observed", "inspect", PR.url, pull=PR
+        )
+        result = issues.create.callback(None, "", None, (), (), False)
+        self.assertEqual(result["head"], PR.head)
+        self.api.pulls.assert_called_once_with()
+        self.api.closing_links.assert_called_once_with(PR)
+
+    def test_unlinked_issue_states_overlap_and_keep_order(self):
+        started = Barrier(2, timeout=5)
+
+        def read(number):
+            started.wait()
+            if number == 2:
+                raise ForgeError("offline")
+            return issue(number)
+
+        self.api.issue.side_effect = read
+        body, _ = issues._edit("", (1, 2), ())
+        result = issues.issue_summary(self.api, replace(PR, body=body))
+        self.assertEqual(
+            list(result["issue_states"].items()), [("1", "open"), ("2", "unknown")]
+        )
+        self.assertEqual(result["warnings"], ["State of #2 unknown."])
+
+    @patch.object(issues, "checkout")
+    @patch.object(issues, "current_account", return_value=True)
+    @patch.object(issues.accounts, "environment")
+    @patch.object(issues, "_git")
+    def test_create_push_preserves_diverged_branch(self, git, env, current, root):
+        git.side_effect = [
+            "git@example.org:org/project.git",
+            "https://example.org/org/project",
+            click.ClickException("rejected"),
+            "c" * 40 + "\trefs/heads/topic",
+        ]
+        with self.assertRaisesRegex(click.ClickException, "Push unconfirmed"):
+            issues._publish("topic", PR.head, REPO, creating=True)
+        self.assertEqual(
+            [call.args[0] for call in git.call_args_list],
+            ["remote", "remote", "push", "ls-remote"],
+        )
+        self.assertEqual(
+            git.call_args_list[2].args,
+            ("push", "--no-follow-tags", "origin", PR.head + ":refs/heads/topic"),
+        )
 
     @patch.object(issues, "checkout")
     @patch.object(issues, "current_account", return_value=True)

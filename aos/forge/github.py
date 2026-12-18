@@ -1,7 +1,7 @@
 """GitHub reads and single-attempt mutations with destination reconciliation."""
 
-from functools import cached_property
 from shlex import join
+from threading import Lock
 from urllib.parse import quote
 
 from .facts import Comment, Issue, Link, Outcome, Pull, Repository, Review
@@ -51,19 +51,37 @@ def _decode(rows, convert):
 class GitHub:
     def __init__(self, client: Client):
         self.client = client
+        self._repository = None
+        self._repo_lock = Lock()
 
-    @cached_property
+    def _metadata(self, row):
+        values = (row["node_id"], row["full_name"], row["default_branch"])
+        if not all(isinstance(value, str) and value for value in values):
+            raise ValueError("incomplete repository metadata")
+        return Repository(self.client.host, *values)
+
+    @property
     def repository(self) -> Repository:
-        row = self.client.request("repository", "")
+        with self._repo_lock:
+            if self._repository is None:
+                try:
+                    self._repository = self._metadata(
+                        self.client.request("repository", "")
+                    )
+                except _BAD as exc:
+                    raise ForgeError("repository unavailable") from exc
+            return self._repository
+
+    def _observe_base(self, row):
+        # Only the destination repository can supply the default branch.
         try:
-            return Repository(
-                self.client.host,
-                row["node_id"],
-                row["full_name"],
-                row["default_branch"],
-            )
-        except _BAD as exc:
-            raise ForgeError("repository unavailable") from exc
+            repo = self._metadata(row["base"]["repo"])
+        except _BAD:
+            return
+        if repo.name.casefold() == self.client.repo.casefold():
+            with self._repo_lock:
+                if self._repository is None:
+                    self._repository = repo
 
     def viewer(self) -> str:
         try:
@@ -72,6 +90,8 @@ class GitHub:
             raise ForgeError("viewer unavailable") from exc
 
     def _work(self, row, *, pull=False):
+        if pull and self._repository is None:
+            self._observe_base(row)
         common = (
             self.repository,
             row["number"],
@@ -248,7 +268,13 @@ class GitHub:
             response = self.client.request(operation, path, method=method, data=data)
             identity = receipt(response)
             if identity:
-                return Outcome("observed", command, identity)
+                pull = None
+                if operation == "create_pull":
+                    try:
+                        pull = self._work(response, pull=True)
+                    except (ForgeError, *_BAD):
+                        pass  # The URL still confirms creation. Let the caller refresh.
+                return Outcome("observed", command, identity, pull=pull)
         except ForgeError as exc:
             if not exc.uncertain:
                 return Outcome("rejected", command, reason=str(exc))

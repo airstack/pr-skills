@@ -3,6 +3,7 @@
 import re
 import shlex
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -66,7 +67,20 @@ def _edit(body, refs, closes):
     return (body + "\n\n" if body else "") + block, warnings
 
 
-def issue_summary(api, pr):
+def _issue_states(api, numbers, prefetched):
+    def read(number):
+        try:
+            return api.issue(number).state
+        except ForgeError:
+            return "unknown"
+
+    if prefetched or len(numbers) < 2:
+        return [read(n) for n in numbers]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        return list(pool.map(read, numbers))
+
+
+def issue_summary(api, pr, *, links=None, prefetched=False):
     warnings = []
     try:
         _, refs, closes = _intent(pr.body)
@@ -78,7 +92,8 @@ def issue_summary(api, pr):
     for n in sorted(closes & refs):
         warnings.append(f"#{n} has both intents. Treating it as a reference.")
     closes -= refs
-    links = api.closing_links(pr)
+    if links is None:
+        links = api.closing_links(pr)
     states = {}
     for link in links.items:
         local = link.repository_id == pr.repository.id
@@ -94,15 +109,12 @@ def issue_summary(api, pr):
                 warnings.append(f"Unexpected closing link. {name} may also close.")
     if not links.complete:
         warnings.append("Closing links incomplete. Other relationships are unknown.")
-    for n in sorted(refs | closes):
-        if str(n) in states:
-            continue
+    missing = [n for n in sorted(refs | closes) if str(n) not in states]
+    for n, state in zip(missing, _issue_states(api, missing, prefetched), strict=True):
         if n in closes and links.complete:
             warnings.append(f"Closing link for #{n} not observed.")
-        try:
-            states[str(n)] = api.issue(n).state
-        except ForgeError:
-            states[str(n)] = "unknown"
+        states[str(n)] = state
+        if state == "unknown":
             warnings.append(f"State of #{n} unknown.")
     default = pr.target == pr.repository.default_branch
     if closes and not default:
@@ -230,7 +242,7 @@ def _check_remote(repo):
             )
 
 
-def _publish(branch, head, repo):
+def _publish(branch, head, repo, *, creating=False):
     _check_remote(repo)
     env = accounts.environment(
         checkout(), "git", current=current_account(), host=repo.host
@@ -240,10 +252,12 @@ def _publish(branch, head, repo):
     def remote():
         return _git("ls-remote", "--refs", "origin", ref, env=env).partition("\t")[0]
 
-    if remote() == head:
+    # A non-forced push already negotiates the remote tip. For a new PR
+    # let Git handle an up-to-date branch without a second round trip.
+    if not creating and remote() == head:
         return
     try:
-        _git("push", "origin", f"{head}:{ref}", env=env)
+        _git("push", "--no-follow-tags", "origin", f"{head}:{ref}", env=env)
     except click.ClickException as exc:
         if remote() != head:
             raise click.ClickException(
@@ -261,10 +275,12 @@ def create(title, body, target, refs, closes, new):
     api = forge()
     branch = _git("branch", "--show-current")
     head = _git("rev-parse", "--verify", "HEAD")
-    repo = api.repository
-    if not branch or branch == repo.default_branch:
-        raise click.ClickException("Switch to a work branch before creating a PR.")
-    pulls = api.pulls()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        listing = pool.submit(api.pulls)
+        repo = api.repository
+        if not branch or branch == repo.default_branch:
+            raise click.ClickException("Switch to a work branch before creating a PR.")
+        pulls = listing.result()
     if not pulls.complete:
         raise click.ClickException(
             "Open PR list incomplete. Retry aos pr create before publishing."
@@ -308,11 +324,13 @@ def create(title, body, target, refs, closes, new):
     if _START in body or _END in body:
         raise click.UsageError("Use --refs and --closes for the managed issue section.")
     body, concerns = _edit(body, refs, closes)
-    _publish(branch, head, repo)
-    url = _observed(
-        api.create_pull(title, body, branch=branch, head=head, target=target)
-    )
-    pr = next((p for p in api.pulls().items if p.url == url), None)
+    _publish(branch, head, repo, creating=True)
+    outcome = api.create_pull(title, body, branch=branch, head=head, target=target)
+    url = _observed(outcome)
+    pr = getattr(outcome, "pull", None)
+    if not pr or pr.repository != repo or pr.url != url or pr.state != "open":
+        # A reconciled write may have only the URL.
+        pr = next((p for p in api.pulls().items if p.url == url), None)
     if not pr:
         raise click.ClickException(f"PR created. Inspect {url} before retrying.")
     if pr.head != head or pr.target != target:

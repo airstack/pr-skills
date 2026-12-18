@@ -9,7 +9,7 @@ import click
 from aos.forge import ForgeError
 from aos.native.accounts import trusted
 
-from . import broker, evidence, landing
+from . import broker, evidence, landing, policy_hooks
 from .cache import Cache
 from .context import forge
 from .issues import _intent, issue_summary
@@ -45,7 +45,7 @@ def brief(api, pr, comments=None):
     with ThreadPoolExecutor(max_workers=3) as pool:
         native = pool.submit(api.reviews, pr.number)
         reads = _BriefReads(api, pr, pool)
-        links = pool.submit(issue_summary, reads, pr)
+        links = pool.submit(issue_summary, reads, pr, prefetched=True)
         if comments is None:
             comments = api.comments(pr.number)
         tests = evidence.summary(api, pr, comments.items, complete=comments.complete)
@@ -223,7 +223,20 @@ def merge(number, head, target, method, override, queue, auto, next_request):
     if override is not None and not override.strip():
         raise click.UsageError("Provide an override reason.")
     api = forge()
-    plan = landing.plan(api)
+    # A plan can evaluate repository policy in a forked child. Keep those
+    # calls single-threaded. --next also needs the plan to identify the PR.
+    pr = None
+    if (
+        next_request
+        or policy_hooks.hooks(policy_hooks.REQUIREMENTS)
+        or policy_hooks.hooks(policy_hooks.CARRY)
+    ):
+        plan = landing.plan(api)
+    else:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            candidate = pool.submit(api.pull, number)
+            plan = landing.plan(api)
+            pr = candidate.result()
     request = None
     if next_request:
         request = landing.select(plan)
@@ -240,7 +253,8 @@ def merge(number, head, target, method, override, queue, auto, next_request):
             request[k] for k in ("pr", "target", "head", "method")
         )
     method = method or "squash"
-    pr = api.pull(number)
+    if pr is None:
+        pr = api.pull(number)
     fields = landing.intent(pr, method)
     if head is not None and len(head) < len(pr.head) and pr.head.startswith(head):
         raise click.ClickException(
@@ -348,8 +362,10 @@ def merge(number, head, target, method, override, queue, auto, next_request):
             live.id,
             live.draft,
             live.base,
+            live.body,
+            live.labels,
             landing.intent(live, method),
-        ) != (pr.id, pr.draft, pr.base, fields):
+        ) != (pr.id, pr.draft, pr.base, pr.body, pr.labels, fields):
             return {
                 "submitted": False,
                 "warnings": [
@@ -404,14 +420,22 @@ def merge(number, head, target, method, override, queue, auto, next_request):
             )
             if posted.state != "observed":
                 result["warnings"].append(f"Exception marker {posted.state}.")
-        after = api.pull(number)
-        if after.target != pr.target or after.repository.id != pr.repository.id:
+        # Both observations start after the write. Links use the immutable
+        # PR id. Interpret them against the freshly observed body and target.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            closing = pool.submit(api.closing_links, pr)
+            after = api.pull(number)
+        if (
+            after.id != pr.id
+            or after.target != pr.target
+            or after.repository.id != pr.repository.id
+        ):
             result["warnings"].append(
                 "Landing destination mismatch. Notify the owner immediately."
             )
             result["next"] = f"aos pr status {number}"
             return result
-        links = issue_summary(api, after)
+        links = issue_summary(api, after, links=closing.result())
         # GitHub can publish a merge before closing linked issues.
         if links["followups"] and links["default_target"]:
             sleep(1)

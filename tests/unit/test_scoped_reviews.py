@@ -118,28 +118,35 @@ class ScopedReviews(unittest.TestCase):
         return cmd.main(["3", *args], standalone_mode=False, obj=Checkout(self.root))
 
     def test_parallel_reads_join_before_policy_and_publish(self):
-        attribution = Barrier(2, timeout=5)
-        history = Barrier(2, timeout=5)
+        initial = Barrier(4, timeout=5)
+        verdict = Barrier(5, timeout=5)
+        reread = Barrier(2, timeout=5)
         brief = Barrier(2, timeout=5)
         workers = []
         original_summary = reviews.review_summary
 
-        def actor(person):
+        def synchronize():
             workers.append(current_thread())
-            attribution.wait()
+            (initial, verdict, reread)[len(self.api.posts)].wait()
+
+        def actor(person):
+            synchronize()
             return dict(person, model="test-model")
 
         def pull(number):
-            attribution.wait()
+            (initial, verdict)[len(self.api.posts)].wait()
             return self.api.pr
 
+        def viewer():
+            synchronize()
+            return self.api.account
+
         def native(number):
-            workers.append(current_thread())
-            history.wait()
+            synchronize()
             return Forge.reviews(self.api, number)
 
         def comments(number):
-            history.wait()
+            synchronize()
             return Forge.comments(self.api, number)
 
         def full_diff(pr):
@@ -158,6 +165,7 @@ class ScopedReviews(unittest.TestCase):
         with (
             patch.object(reviews, "public_actor", side_effect=actor) as lookup,
             patch.object(self.api, "pull", side_effect=pull),
+            patch.object(self.api, "viewer", side_effect=viewer) as account,
             patch.object(self.api, "reviews", side_effect=native) as reads,
             patch.object(self.api, "comments", side_effect=comments),
             patch.object(self.api, "diff", side_effect=full_diff),
@@ -165,12 +173,13 @@ class ScopedReviews(unittest.TestCase):
             patch.object(reviews, "review_summary", side_effect=policy),
         ):
             self.invoke(reviews.review, "--agent", "reader")
-            verdict = self.invoke(reviews.approve, "--agent", "reader")
+            result = self.invoke(reviews.approve, "--agent", "reader")
+        account.assert_called_once_with()
         self.assertEqual(lookup.call_count, 2)
         self.assertEqual(reads.call_count, 3)
         self.assertEqual(len(self.api.posts), 3)
         self.assertTrue(all("test-model" in post.body for post in self.api.posts))
-        self.assertTrue(verdict["signoff"])
+        self.assertTrue(result["signoff"])
 
     def test_failed_diff_never_publishes_review_start(self):
         with (
@@ -187,6 +196,43 @@ class ScopedReviews(unittest.TestCase):
                 verdict = self.invoke(reviews.approve)
         self.assertEqual(verdict["publication"], "comment")
         viewer.assert_called_once_with()
+
+    def test_unknown_reader_checks_account_once_for_correction_history(self):
+        with patch.object(reviews, "actor", return_value={}):
+            self.invoke(reviews.review)
+            self.invoke(reviews.approve)
+            fix = self.add("fix", "author")
+            with patch.object(self.api, "viewer", return_value="shared") as viewer:
+                self.invoke(reviews.approve, "--commit", fix)
+            viewer.assert_called_once_with()
+
+    def test_direct_handoff_only_after_current_signoff(self):
+        self.rules["regular"] = 2
+        self.invoke(reviews.review, "--agent", "first")
+        partial = self.invoke(reviews.approve, "--agent", "first")
+        self.assertNotIn("AOS signoff confirmed", partial["advice"])
+        self.assertNotIn("pr merge", partial["next"])
+        self.invoke(reviews.review, "--agent", "second")
+        signed = self.invoke(reviews.approve, "--agent", "second")
+        self.assertIn("AOS signoff confirmed", signed["advice"])
+        self.assertIn("cannot satisfy native", signed["advice"])
+        self.assertIn(f"aos pr merge 3 --head {self.first}", signed["next"])
+        self.assertIn("Merge checks signoff", signed["next"])
+        self.assertNotIn("pr status", signed["next"])
+
+    def test_failed_signoff_publication_does_not_recommend_merge(self):
+        self.invoke(reviews.review, "--agent", "reader")
+
+        def publish(pr, body, *, marker):
+            if "action=signoff " in marker:
+                return Outcome("uncertain", "inspect")
+            return Forge.comment(self.api, pr, body, marker=marker)
+
+        with patch.object(self.api, "comment", side_effect=publish):
+            result = self.invoke(reviews.approve, "--agent", "reader")
+        self.assertIn("Signoff publication failed", result["warning"])
+        self.assertNotIn("AOS signoff confirmed", result["advice"])
+        self.assertNotIn("pr merge", result["next"])
 
     def test_parallel_shared_readers_count_once_per_alias(self):
         self.rules["regular"] = 2
@@ -218,6 +264,8 @@ class ScopedReviews(unittest.TestCase):
         approved = self.invoke(reviews.approve, "--agent", "reader")
         self.assertTrue(approved["native_approvals"])
         self.assertTrue(approved["signoff"])
+        self.assertIsNone(approved["advice"])
+        self.assertIn(f"aos pr merge 3 --head {self.api.pr.head}", approved["next"])
 
     def test_interleaved_corrections_and_one_peer(self):
         self.invoke(reviews.review, "--agent", "reader")
@@ -331,7 +379,9 @@ class ScopedReviews(unittest.TestCase):
     def test_repeat_observed_writes_and_recover_signoff(self):
         for _ in range(2):
             self.invoke(reviews.review, "--agent", "reader")
-            self.invoke(reviews.approve, "--agent", "reader")
+            with patch.object(self.api, "viewer", return_value="shared") as viewer:
+                self.invoke(reviews.approve, "--agent", "reader")
+            viewer.assert_called_once_with()
         self.assertEqual(3, len(self.api.posts))
         self.invoke(reviews.approve, "--agent", "reader", "--new")
         self.assertEqual(4, len(self.api.posts))

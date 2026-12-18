@@ -6,6 +6,12 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ## v0.9.0 — unreleased
 
+## v0.9.0-rc.17 — 2026-12-18
+
+### Fixed
+
+- Reduce repeated GitHub reads during PR creation, review and landing. Clarify the direct merge step after a signed comment verdict (#326).
+
 ## v0.9.0-rc.16 — 2026-12-18
 
 ### Fixed

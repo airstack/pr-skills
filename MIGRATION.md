@@ -4,6 +4,10 @@
 
 - manual: follow the [paused upgrade](migrations/v0.9.0/README.md) from v0.8.5 (#326).
 
+## v0.9.0-rc.17
+
+- manual: refresh the runtime and role skills together. No configuration changes are needed (#326).
+
 ## v0.9.0-rc.16
 
 - manual: refresh the installed owner and reviewer skills with the runtime. No configuration changes are needed (#326).

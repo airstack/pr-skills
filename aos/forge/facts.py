@@ -70,3 +70,4 @@ class Outcome:
     inspection: str
     identity: str | None = None
     reason: str | None = None
+    pull: Pull | None = None

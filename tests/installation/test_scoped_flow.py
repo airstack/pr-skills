@@ -100,7 +100,9 @@ def gh():
         return
     data = json.load(sys.stdin) if "--input" in sys.argv else None
     result = github(state, method, path, data)
-    file.write_text(json.dumps(state))
+    # Concurrent reads must never truncate the fixture or replace a newer write.
+    if method != "GET" and (path != "graphql" or "mutation Ready" in data["query"]):
+        file.write_text(json.dumps(state))
     print(json.dumps(result))
 
 
