@@ -759,7 +759,7 @@ Owner          platform-auth · implementation ready 18m
 Review         auth and gateway approved · 1 reviewer correction
 Final          security · cold · high effort · active
 Signoff        pending
-Tests          unit passed · test-broker · verified on a13be42
+Tests          unit passed · test-broker · reported on a13be42
                integration deferred until landing
 Hosted checks  awaiting required integration check
 Integration    behind · likely overlap with #198
@@ -792,73 +792,83 @@ when a result changes what they need to do.
 | What did we need? | Suite, scope and why it applies, including intentionally deferred work |
 | What ran? | Provider, run and attempt, suite definition, environment, completion time and result |
 | What was tested? | Repository, tested head, relevant inputs, and base and candidate tree for integration |
-| Can we use it now? | Verified source or unverified report, current coverage and reason for any gap |
+| Can we use it now? | Publisher, matching inputs, current coverage and reason for any gap |
 
 Keep run outcome separate from current applicability. A passing run stays in
 history after a new push even when it no longer covers the candidate. Distinguish
 failed, pending, skipped, missing and unavailable results. Never turn an absent
 test into a pass or count the same run twice.
 
-#### Publish once, reuse across agents and CI
+#### Publish a PR comment from the runner
 
-Provide a first-class **test-broker plugin**. It confirms runs with the broker,
-publishes compact results on the PR through the forge adapter and verifies them
-again on read. Other runners can supply the same evidence. A repository plugin
-may determine which suites apply and whether a prior run covers changed inputs.
-Keep broker APIs, suite names and test selection logic outside core.
+The test-broker plugin reads the run where the broker is reachable. It hands
+one structured result per suite and attempt to the shared AOS comment writer.
+Other test providers use the same writer and reader. A run may publish directly
+on completion. Hooks on `aos pr ready`, `aos pr approve` and `aos pr request-changes`
+also attach matching results automatically, without starting tests. Use the
+revision the runner actually tested. Never relabel an older run with the current
+head. No empty commit, branch push or change to the reviewed head is involved.
 
-Prefer automatic publication after an authorized test run, or attach matching
-completed runs during `aos pr ready`. A manual command covers a missed publication.
-It takes a run reference, never a caller-supplied claim of success.
+For example, a PR comment with optional attribution fields omitted looks like this.
+
+```text
+<!-- @aos action=test skill=pr-implementer agent=builder provider=test-broker repo=example/app pr=203 head=a13be420123456789abcdef0123456789abcdef0 suite=unit run=4821 attempt=1 started=2026-12-17T18:30:00Z result=passed total=1284 passed=1284 failed=0 skipped=0 v=2 -->
+Unit tests passed · 1,284 passed · test-broker run 4821 · a13be42
+```
+
+Use the normal public attribution settings. Keep the structured tag on its
+own first line. Encode field values so whitespace and comment delimiters cannot
+break the tag. Include environment and input identifiers where relevant, plus
+base and candidate tree for integration. Omit unavailable counts rather than
+guessing. Keep private logs, paths and credentials out of comments.
+
+Publish failures too. Reuse the comment keyed by repository, PR, tested head,
+candidate, provider, suite, environment, run and attempt. A pending result can
+advance to its final outcome. A retry after a lost reply looks for that record
+before posting again. Collapse identical duplicates on read. If publication
+fails, show the gap and the exact retry without interrupting the PR action.
 
 ```console
 $ aos pr tests publish 203 --source test-broker --run 4821
-#203 · unit · passed · verified on a13be42 · run 4821
+#203 · unit · passed · reported on a13be42 · run 4821
 
 $ aos pr tests 203
-unit          passed  test-broker 4821 · verified · covers a13be42
+unit          passed  test-broker 4821 · 1,284 passed on a13be42
 integration   stale   test-broker 4802 · passed on a different candidate
 Next  Run integration on the current candidate before landing.
 ```
 
-Publish failures as well as passes. Retry publication by run and attempt without
-duplicating the record. Keep a stable reference and public-safe summary on the
-PR. Exclude private logs, machine paths and credentials. A publication failure
-does not change the run outcome. Report what CI can actually retrieve.
+#### Read from GitHub alone
 
-#### Read from a clean CI job
+A workflow can parse the tag directly or use the shared reader with ordinary
+PR read access. Neither path needs a broker connection, plugin, fleet or local
+history. Supply the expected PR head from the job context and add
+`--candidate "$CANDIDATE_TREE"` for integration.
 
 ```sh
 aos pr tests 203 --head "$PR_HEAD_SHA" --suite unit --json
 ```
 
-The same read works without a fleet, seat or local history. Return versioned
-JSON with the requested revision, each suite's result, source, run reference,
-verification, coverage and reason, plus an aggregate decision. For integration,
-pin the candidate as well as the head with `--candidate "$CANDIDATE_TREE"`. CI supplies those identities from its
-trusted job context. A read never starts tests or publishes anything.
+Read all pages of PR comments. Parse only the versioned test marker, never
+quoted examples, display text or executable input. Match repository, PR,
+full head and requested suite and candidate. Return versioned JSON per suite
+with the reported result, counts, scope, attempt, comment link, forge author
+and edit time. Show missing or stale coverage explicitly.
 
-Only return `satisfied` when every requested suite has a verified applicable
-pass under trusted repository policy. Return `failed` for a current verified
-failure, `pending` for work in flight, or `unknown` for insufficient evidence.
-For mixed results report failure first, then unknown, then pending. An empty
-selection never satisfies a check. Keep all per-suite details.
+Within each provider, suite and test context, use the latest published run
+by run start time, then the highest attempt for that run. A delayed repost of
+an older pass cannot hide a newer pending or failed attempt. Report unknown
+for conflicting terminal results, ambiguous ordering, malformed relevant
+records or incomplete reads. Never fall back to an older pass in those cases.
 
-A newer applicable attempt supersedes an earlier
-one, including while pending. If attempt order or results conflict, report
-uncertainty instead of selecting a convenient pass.
-
-CI uses a trusted AOS runtime, plugin and policy, independent of the PR checkout.
-A comment or tag locates evidence. Verify the authoritative run and latest
-attempt with the provider or equivalent trusted attestation. Check repository,
-revision, suite, environment and relevant inputs under §6. Copied, edited or
-unverifiable claims cannot satisfy a check. No override can change the answer.
-
-The workflow explicitly tests for `satisfied`. A successful query alone says
-nothing about the tests. On any other answer, unreadable output or query error,
-the workflow decides whether to wait, run the suite itself or report failure.
-The workflow still publishes its own required check. No separate AOS CI policy
-language is needed.
+The tag records a claim. Comments can be edited or deleted, and an unpublished
+rerun is invisible. AOS provides no authenticity guarantee. A repository
+workflow decides which reports it accepts, whether to run more tests and
+what check to publish. For example, it can accept a unit pass from a designated
+publisher for the expected environment and head, then run integration itself.
+A successful query alone says nothing about the tests. A provider plugin can
+later sign results for a workflow to verify with a public key. Core needs no
+keys, provider calls on read or trust policy.
 
 ### What counts as independent
 
@@ -909,7 +919,7 @@ why a full read is needed.
 
 ### Reviewer judgment and corrections
 
-The goal is correctness. Give the reader verified test results and explain
+The goal is correctness. Give the reader reported test results and explain
 what they establish. When requested by policy, surface a regression test
 failing before the fix and passing after it, or relevant mutation results
 including surviving mutations. Reuse existing evidence. No blanket retest.
@@ -1225,7 +1235,7 @@ before the work runs. Missing proof invalidates only the result in question.
 | Evidence | Reuse rule |
 | --- | --- |
 | Review of a proposed change | Same reviewed diff including paths, modes and content, unchanged review requirements and unchanged relevant base context. Apply the per-requirement decisions above. |
-| Scoped test | Same verified suite, environment, configuration and complete declared inputs including dependencies. Without a trusted input boundary require the same tested tree. |
+| Scoped test | Same reported suite, environment, configuration and complete declared inputs including dependencies. Without a trusted input boundary require the same tested tree. |
 | Integration test | Same resulting integrated tree and test conditions. If policy requires an exact head or base, those must match too. |
 | Hosted required check | The forge accepts it for this candidate under the current target rules. |
 
@@ -1353,14 +1363,15 @@ Do not count missing credentials as a coordination failure.
 | Submit race | Advance the target during submission. A different landed tree gets one follow-up and no false integration pass. |
 | Pending validation | With a recommended suite still running, an override reaches the forge immediately. Hosted protections remain effective. |
 | Retarget | With unchanged head, retarget development to release. Neither the queued request nor a copied retry after board loss submits to release. Show a fresh request. |
-| Deploy gate | A deploy plugin skips unrelated paths, reports unknown on missing inputs and reuses a matching verified result. A required forge check still applies. |
+| Deploy gate | A deploy plugin skips unrelated paths, reports unknown on missing inputs and reuses a matching result under repository policy. A required forge check still applies. |
 | CI guidance | With a director-only trigger in the guide, surface the instruction. Report, merge and override add no trigger label or explicit hosted dispatch. |
 | CI plugin | A repository plugin dispatches one authorized run. Retries reuse it. AOS observes its result without needing a workflow-specific setting. |
-| Broker round trip | Publish a completed run twice. One PR record appears. Status, review brief and a clean CI job agree after local state loss. No reader starts another run. |
+| Broker round trip | Ready attaches a run. Review and a retry after a lost reply reuse its comment. The PR head stays unchanged. With no broker access or local state, status, the review brief and CI reading GitHub alone agree on suite, counts and outcome. |
 | Failed rerun | A passing run followed by a pending and then failed attempt yields pending and then failed. The earlier pass never masks the rerun. |
-| Untrusted result | Edited comment, copied run from another repository, stale candidate or unreachable broker without trusted proof never yields satisfied. An override cannot alter the result. |
+| Comment provenance | The reader exposes publisher and edit time. A copied tag for another PR or stale candidate cannot cover this request. CI decides whether to accept a matching report. |
+| Comment readback | A second provider uses the same format. A later page contains a failed rerun. A delayed older pass never wins. Incomplete pagination or conflicting outcomes return unknown. |
 | Partial coverage | Unit passes and integration is missing. A unit-only query can satisfy the unit check. A combined query cannot satisfy both. Required hosted checks remain visible. |
-| Validation | A verified matching broker result avoids a redundant suite. Wrong head or environment cannot satisfy it. Required hosted checks still run. |
+| Validation | A matching broker result accepted by CI avoids a redundant suite. Wrong head or environment cannot satisfy it. Required hosted checks still run. |
 
 ### Operating costs
 
