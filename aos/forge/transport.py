@@ -6,6 +6,7 @@ import subprocess
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from time import sleep
 from typing import Any, Generic, TypeVar
 
 T = TypeVar("T")
@@ -18,9 +19,12 @@ class Collection(Generic[T]):
 
 
 class ForgeError(Exception):
-    def __init__(self, message: str, *, uncertain: bool = False):
+    def __init__(
+        self, message: str, *, uncertain: bool = False, transient: bool = False
+    ):
         super().__init__(message)
         self.uncertain = uncertain
+        self.transient = transient
 
 
 class Client:
@@ -86,7 +90,11 @@ class Client:
                 429,
             }:
                 raise ForgeError(f"GitHub rejected request ({int(status[1])})")
-            raise ForgeError("GitHub result unavailable", uncertain=True)
+            raise ForgeError(
+                "GitHub result unavailable",
+                uncertain=True,
+                transient=bool(status and 500 <= int(status[1]) < 600),
+            )
         if headers.get("Accept") == "application/vnd.github.diff":
             return result.stdout.decode(errors="replace")
         return json.loads(result.stdout) if result.stdout else None
@@ -105,11 +113,17 @@ class Client:
         )
         if write and self.dry_run:
             raise ForgeError("dry run")
-        self.counts["write" if write else self.purpose, operation] += 1
-        try:
-            result = self.transport(method, endpoint, data, headers or {})
-        except (OSError, subprocess.SubprocessError, ValueError) as exc:
-            raise ForgeError("GitHub result unavailable", uncertain=write) from exc
+        for attempt in range(2):
+            self.counts["write" if write else self.purpose, operation] += 1
+            try:
+                result = self.transport(method, endpoint, data, headers or {})
+                break
+            except ForgeError as exc:
+                if write or attempt or not exc.transient:
+                    raise
+                sleep(0.25)
+            except (OSError, subprocess.SubprocessError, ValueError) as exc:
+                raise ForgeError("GitHub result unavailable", uncertain=write) from exc
         if path == "/graphql" and (
             not isinstance(result, dict) or result.get("errors")
         ):

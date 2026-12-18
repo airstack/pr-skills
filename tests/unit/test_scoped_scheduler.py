@@ -28,6 +28,14 @@ def decision(action, **fields):
 
 
 class Schedule(unittest.TestCase):
+    def test_unassigned_draft_stalls_without_requesting_review(self):
+        draft = pull(draft=True)
+        row = schedule([draft], [], now=0)[0]
+        self.assertFalse(row["attention"])
+        self.assertEqual(row["next_at"], STALL)
+        stalled = schedule([draft], [], now=STALL)[0]
+        self.assertIn("Stalled", stalled["attention"][0]["summary"])
+
     def test_order_by_last_write_and_live_pause_notice(self):
         records = [
             decision("priority", pr=1, priority=3),

@@ -14,7 +14,7 @@ from click.testing import CliRunner
 
 from aos.forge import ForgeError
 from aos.forge.facts import Repository
-from aos.plugins.scoped import mail, watch
+from aos.plugins.scoped import decisions, mail, report, watch
 from aos.plugins.scoped.runtime import compose
 
 
@@ -53,6 +53,43 @@ class ScopedWatch(unittest.TestCase):
         result = CliRunner().invoke(self.cli, ["--json", *args])
         self.assertEqual(result.exit_code, 0, (result.exception, result.output))
         return json.loads(result.output)["data"]
+
+    def test_lane_and_fleet_decisions_without_any_pr_wake_once(self):
+        self.view.side_effect = report.snapshot
+        records = []
+        data = {
+            "rows": [],
+            "merged": [],
+            "complete": True,
+            "board": {"records": records},
+        }
+        with (
+            patch.object(report.report_cache, "collect", return_value=data),
+            patch.object(report, "time", return_value=1000),
+        ):
+            args = ["watch", "--lane", "app", "--timeout", "0"]
+            for fields in (
+                {"action": "assign", "lane": "app", "owner": "reader"},
+                {"action": "handoff", "lane": "app", "owner": "next"},
+                {
+                    "action": "ruling",
+                    "topic": "security",
+                    "owner": "lead",
+                    "default": "cold",
+                },
+            ):
+                records.append(
+                    decisions.prepare(
+                        dict(fields, until=1050), records, 900, "director"
+                    )
+                )
+                result = self.call(*args)
+                self.assertEqual(len(result["attention"]), 1)
+                self.assertEqual(result["attention"][0]["recipient"], fields["owner"])
+                args = shlex.split(result["next"])[1:]
+                self.assertFalse(self.call(*args)["attention"])
+            with patch.object(report, "time", return_value=1050):
+                self.assertEqual(len(self.call(*args)["attention"]), 2)
 
     def test_anonymous_rearm_tracks_exact_decisions_and_scope(self):
         result = self.call(

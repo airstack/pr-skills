@@ -357,7 +357,11 @@ def smoke(workload, usable):
     checks.append(
         {
             "check": "participant token counts available",
-            "result": _word(None if tokens is None else tokens > 0),
+            "result": _word(
+                None
+                if tokens is None or not obs.get("participants")
+                else all(p["tokens"] > 0 for p in obs["participants"])
+            ),
         }
     )
     checks += [

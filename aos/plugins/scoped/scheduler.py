@@ -133,6 +133,7 @@ def _scope(row, latest):
     for r in direct:
         if r["action"] in ("plan", "group"):
             issues.update(r.get("issues", ()))
+    row["issues"] = sorted(issues)
     groups = [
         r for r in latest if r["scope"] == "issues" and issues.intersection(r["issues"])
     ]
@@ -310,7 +311,11 @@ def _recommend(row, assignments, now, overlap, routed):
         coordinator = None
     scheduler = coordinator or owner
     status = f"aos pr status {row['pr']}"
-    if row["draft"] or row["draining"] and row["openings"] and not row.get("active"):
+    if row["draft"]:
+        if not assignments and not owner:
+            _stall(row, now, scheduler, status)
+        return
+    if row["draining"] and row["openings"] and not row.get("active"):
         return
     if row["conflict"] or row["findings"] or row["tests"] == "failed":
         problems = []
@@ -381,9 +386,13 @@ def _recommend(row, assignments, now, overlap, routed):
                 _attention(row, 2, "Waiting for landing", status, owner)
     if row["tests"] == "missing" and not row["signoff"] and not overlap:
         _attention(row, 1, "Tests missing", f"aos pr tests {row['pr']}", owner)
+    if not extended:
+        _stall(row, now, scheduler, status)
+
+
+def _stall(row, now, scheduler, status):
+    roles = row["assignments"]
     due = (row.get("progress_at") or row["ready_at"]) + STALL
-    if extended:
-        return
     if now < due:
         _deadline(row, due)
     elif not row["draining"] and not any(a["priority"] == 0 for a in row["attention"]):

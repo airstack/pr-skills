@@ -13,6 +13,10 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 - Scoped merge ignores old AOS_GENERATED_* and AOS_MERGE_* settings. Review the paused upgrade checklist before resuming (#326).
 - Pause all work before switching. The installed issue, PR, board and watch commands use scoped work immediately. Start new sessions with the updated skills. No seat binding or workflow startup is required (#326).
 
+### Fixed
+
+- Report assignments before a PR exists and flag overdue work. Surface incomplete evidence at merge, retry transient reads once and recheck delayed issue closures (#326).
+
 ### Interface
 
 - Add scoped PR actions, review rules and optional test-broker backfill (#326).

@@ -72,6 +72,29 @@ def _read(api, previous, now, refresh):
             warnings.append(f"PR #{row['pr']} coverage incomplete.")
 
     latest = {r["subject"]: r for r in planning["records"]}
+    linked = {n for row in rows for n in row["issues"]}
+    for record in latest.values():
+        if record.get("pr") in numbers and record.get("action") in ("group", "plan"):
+            linked.update(record.get("issues", ()))
+    pending = {
+        n
+        for r in latest.values()
+        if r.get("scope") == "issues"
+        and r["action"] in ("assign", "handoff", "ruling", "plan", "group")
+        for n in r["issues"]
+    } - linked
+    # One shared open-list read bounds the cost independently of board history.
+    closed_issues = []
+    if pending:
+        try:
+            issues = api.issues()
+        except ForgeError:
+            issues = None
+        if issues is not None and issues.complete:
+            closed_issues = sorted(pending.difference(i.number for i in issues.items))
+        else:
+            complete = False
+            warnings.append("Cannot confirm unlinked issue closures.")
     dependencies = {n for r in latest.values() for n in r.get("depends", ())}
     merged = []
     for number in sorted(dependencies - numbers):
@@ -85,6 +108,7 @@ def _read(api, previous, now, refresh):
         "rows": rows,
         "board": planning,
         "merged": merged,
+        "closed_issues": closed_issues,
         "complete": complete,
         "warnings": warnings,
         "observed": now,
