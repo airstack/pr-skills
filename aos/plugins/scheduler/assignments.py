@@ -67,6 +67,7 @@ def save(ctx, work, old=None):
                 ctx.delete(path)
                 if kind == "pr":
                     ctx.delete(f"scheduler/change/{n}")
+                    ctx.delete(f"scheduler/change/{n}/progress")
         elif actual:
             raise Refused("scheduler.overlap")
         else:
@@ -79,7 +80,7 @@ def save(ctx, work, old=None):
     refresh(ctx, owner)
     for child in ctx.get("children/" + owner) or ():
         refresh(ctx, child)
-    if work["phase"] == "dispatched":
+    if work["phase"] == "dispatched" and ctx.actor.seat != owner:
         ctx.notify("seat/" + owner, "scheduler.assigned", "assignment/" + owner)
     return work
 

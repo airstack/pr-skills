@@ -124,7 +124,11 @@ evidence for its own PR, even when another PR is unavailable.
 The first observation establishes a baseline. A change to the head,
 state, links, CI, signoff label, mergeability, review decision, discussion
 or unresolved threads wakes the assigned owner and supervisor and any
-active merger holding that PR. An observation grants no authority.
+active merger holding that PR. For owners assigned directly by a root to land,
+the owner handles CI, review, signoff and mergeability until enqueue wakes
+the root. Head, state and linked issue changes still wake both. Coordinators
+keep their own notifications because enqueue goes to the root.
+An observation grants no authority.
 An identical snapshot within 30 seconds needs no write. Later identical
 snapshots refresh only the source record.
 

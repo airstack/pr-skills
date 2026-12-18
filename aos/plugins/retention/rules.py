@@ -81,7 +81,13 @@ def landed(ctx, pr, changes):
     proof = f"retention/pr/{pr}"
     if any(
         ctx.pending(k)
-        for k in (f"pr/{pr}", key, f"scheduler/change/{pr}", f"landing/pr/{pr}")
+        for k in (
+            f"pr/{pr}",
+            key,
+            f"scheduler/change/{pr}",
+            f"scheduler/change/{pr}/progress",
+            f"landing/pr/{pr}",
+        )
     ):
         raise Refused("retention.pending")
     existing = ctx.get(proof)

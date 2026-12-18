@@ -6,7 +6,9 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ## v0.9.0 — unreleased
 
-- Final release pending the isolated T3 fleet exercise.
+### Fixed
+
+- Reduce routine director wakes before enqueue on direct landing assignments. Start merger clearance after readiness and return T3 results once (#319).
 
 ## v0.9.0-rc.11 — 2026-12-17
 

@@ -22,7 +22,9 @@ On a user stop request distinguish [immediate pause](references/lifecycle.md#pau
 3. For lane work follow [board coordination](../pr-protocol/board.md). Verify `aos board show --plan`. On first use, confirm no active board and check the active-board label.
    Open with `aos board rotate --intent <id> --publish`. Send orders with `aos board directive` and `--publish`. Use a stable intent ID for each order.
    For uncertain writes follow [board recovery](../pr-protocol/board.md#recover-publication) with an unbound operator. Process reports from `aos board orders` with `aos board read <order> --ack`.
-4. Let owners handle ordinary review and fixes. Wait for exceptions or landing readiness.
+4. Let owners handle ordinary review and fixes. Give the owner authority for configured CI with landing.
+   Wait for exceptions or landing readiness. Skip progress checks and routine acknowledgments to the owner.
+   For referred work send the final result to the requester once.
    For a required root ruling use `aos pr review classify` with the owner, exact head, all assigned issues and policy minima. Return the classification ID and counts.
    On policy drift, inspect the policy diff. Use `--carry-plan` only for equivalent prose after checking the signed plan.
 5. Follow [landing supervision](../pr-protocol/landing.md) for ready PRs. Delegate fit questions inside a grant to a scoped ruler.

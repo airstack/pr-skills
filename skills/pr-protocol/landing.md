@@ -10,11 +10,12 @@ The root supervises the merger. Only the bound merger publishes the merge.
    Have the operator approve only the reviewed commands, exact head and resolutions with `--approve`. Complete this before claiming.
 3. Run `aos pr landing select`. Only proceed for your root's offer. Reselect if the five-minute ticket expires.
 4. On T3 pin the supervising thread or verify automatic settlement is disabled. Delegate the merger as a child of that thread.
-   Bind its verified receiver. Keep the supervisor alive through reconciliation.
+   Bind its verified receiver. Wait for the merger to finish startup and confirm readiness **before guard or claim**.
+   Prepare the claim arguments while it starts. Keep the supervisor alive through reconciliation.
 5. Run `aos pr landing guard <pr> --merger <child>`. If clearance is unavailable, stop before claiming.
    Run `aos pr landing claim` with the repository, head, plan, every issue, merger and its execution.
    Pass the offered `--ticket` and the fleet-wide `--after-generation` from `landing ready`, even for a new PR.
-   Send the new generation immediately. Clearance and the grant each last sixty seconds.
+   Send the new generation immediately on the verified direct route. Do not wait for an inbox batch. Clearance and the grant each last sixty seconds.
 6. Check `aos pr landing status <pr>` after the result. Refresh clearance when needed.
    To advance a batch claimed with `--limit`, verify the prior receipt and the next PR's eligibility.
    Run `aos pr landing advance` before expiry with the previous grant and the next PR's issues, head and plan.

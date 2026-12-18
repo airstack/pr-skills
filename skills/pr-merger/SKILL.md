@@ -10,7 +10,8 @@ In your assigned checkout, first run `.aos-pr-skills/aos protocol pr-merger --sk
 Read the full output through `END PROTOCOL` without filtering or truncating it. Use the printed binding for subsequent calls.
 If your thread has no assignment, ask your supervisor to bind it before retrying.
 Read and acknowledge any outstanding messages before acting on a grant.
-Tell your supervisor you are ready. Wait for the generation.
+Tell your supervisor you are ready once. On T3 return readiness in the delegated result without duplicate mail.
+Wait for the generation on the same execution.
 
 1. Match the granted PR, head, plan and target against your brief. Check `aos pr landing ready` if uncertain.
    Run `aos pr landing run --generation <generation> --wait 25 --publish`.

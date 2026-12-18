@@ -10,6 +10,8 @@ Use `.aos-pr-skills/aos` for `aos`.
 1. For a new request, identify the issue or PR and the permitted endpoint. For an authorized new fix, file the required issue first.
    The unbound operator runs `aos --operator fleet sync --repo <repo>` and `aos --operator fleet assignment admit item` with the issue or PR.
    On `refer`, use `aos --operator fleet assignment refer`. On `back`, return to the existing supervisor.
+   After referral, give the active supervisor the requested endpoint and a return route once. End the turn.
+   The supervisor owns completion. Do not poll its thread, PR or checks.
    Only on `start`, have the operator bind the verified root with `aos --operator seat bind`, role `work-on-issue`, and the issue or PR.
 2. For a bound or resumed root, run `.aos-pr-skills/aos protocol pr-work-on-issue --skill-version {{AOS_SKILLS_VERSION}}`.
    Read through `END PROTOCOL` without filtering. Use the printed binding.

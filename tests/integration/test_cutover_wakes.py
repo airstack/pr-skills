@@ -18,9 +18,7 @@ from tests.integration import test_review_landing as review
 from tests.integration.test_tags import Comments
 
 
-class CutoverWakes(review.PublicationFixture):
-    lane = "deploy"
-
+class WakeFixture(review.PublicationFixture):
     def arm(self, sid):
         watcher = Watcher(self.operator.store)
         pending = Future()
@@ -45,6 +43,25 @@ class CutoverWakes(review.PublicationFixture):
             ack = actor.call("watch.ack", {"delivery": row["id"]})
             self.assertEqual(ack.data, {"result": "acked"})
         self.fail("delivery queue did not drain")
+
+
+class DirectLanding(WakeFixture):
+    def test_queued_wake_survives_a_merge_hold(self):
+        hold = {"token": "pause", "pr": 7, "action": "merge"}
+        self.ok(self.operator, "control.hold", **hold)
+        self.assertNotIn("landing.queued", self.drain("d"))
+        self.ok(self.operator, "control.release", **hold)
+        self.assertEqual(self.drain("d").count("landing.queued"), 1)
+
+    def test_enqueue_replaces_early_director_signoff_wake(self):
+        director = self.drain("d")
+        self.assertNotIn("pr.signoff", director)
+        self.assertEqual(director.count("landing.queued"), 1)
+        self.assertIn("pr.signoff", self.drain("o"))
+
+
+class CutoverWakes(WakeFixture):
+    lane = "deploy"
 
     def test_confirmation_wakes_once_without_a_forge_sweep(self):
         # The production signoff and enqueue ran during fixture setup.

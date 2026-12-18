@@ -150,6 +150,8 @@ def wake(ctx, pr, old, current):
         reason = "pr.state"
     elif old["head"] != current["head"]:
         reason = "pr.head"
+    elif old.get("issues") != current.get("issues"):
+        reason = "pr.links"
     elif current.get("signals") and old.get("signals"):
         before = old["signals"]
         after = current["signals"]
@@ -172,7 +174,22 @@ def notify(ctx, pr, reason, *, owner=None):
         return
     if owner is not None and assignment["owner"] != owner:
         return
-    seats = {assignment["owner"], assignment["supervisor"]}
+    seats = {assignment["owner"]}
+    routine = reason in {"pr.review", "pr.ci", "pr.mergeability", "pr.signoff"}
+    # Enqueue wakes the root. Coordinators still need their own notification.
+    subject = f"scheduler/change/{pr}"
+    if (
+        routine
+        and assignment["supervisor"] == assignment["root"]
+        and assignment["terminal"] == "land"
+        and (ctx.get("seat/" + assignment["owner"]) or {}).get("active")
+        and (ctx.get(f"landing/pr/{pr}") or {}).get("phase") != "queued"
+    ):
+        # A newer signal replaces every recipient of its subject. Preserve any
+        # unread supervisor wake for a head, link or state change.
+        subject += "/progress"
+    else:
+        seats.add(assignment["supervisor"])
     lease = ctx.get("landing/lease") or {}
     if (
         lease.get("phase") == "claimed"
@@ -186,4 +203,4 @@ def notify(ctx, pr, reason, *, owner=None):
             ctx.valid_until_ms = min(ctx.valid_until_ms or until, until)
             seats.add(lease["merger"])
     for seat in seats:
-        ctx.notify("seat/" + seat, reason, f"scheduler/change/{pr}")
+        ctx.notify("seat/" + seat, reason, subject)
