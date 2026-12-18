@@ -42,7 +42,11 @@ legacy catalog on the native path.
 | Setup, administration and existing unambiguous granular operations | Existing catalog and caller checks. Preserve explicit operator inspection. |
 | Old overlapping forms | Recognize `pr review classify` and other registered subcommands before parsing a PR number. Keep `pr report` for the existing artifact. Preserve watch subcommands. Provide `aos legacy ...` for the old bare watch and other collisions, retaining old identity checks. |
 
-Default bare watch to scoped work. Do not infer legacy mode from inherited seat
+Default bare watch to scoped work on fresh installs. On an RC11 upgrade,
+preserve legacy bare watch via an explicit install compatibility setting until
+the director switches the checkout to scoped mode. Show the mode and exact
+switch instruction in update preview, result and watch help. Provide explicit
+`aos watch --scoped` during transition. Keep legacy syntax in migration help only. Do not infer legacy mode from inherited seat
 variables. Show both paths in help and document the change for scripts. Preserve
 legacy setup, recovery, export and stopped-store rehearsal. Never synthesize an
 operator to get a scoped command through the old engine. Keep one action owner
@@ -223,7 +227,17 @@ fallback discoverable. Exercise every printed next command against installed hel
 Run the repository test wrapper, lint, formatting, boundary checks and stopped
 upgrade rehearsal. Record changelog and migration steps before tagging.
 
-Test AOS dry-run before a native verb and native dry-run after it.
+A exit tests require at most two events, zero coordination writes and no
+extra prompts per native read under equivalent permissions. Measure cold startup
+separately. AOS dry-run before a native verb previews without execution. After
+the verb the native program receives the flag unchanged.
+C exit tests replay a simulated hour over three lanes and ten open PRs. Allow
+500 monitoring requests idle and 1,000 with each PR updated every five minutes.
+Ten observers of identical scope must cost no more requests than one.
+D rehearsal runs an RC11 wait across upgrade and rearms from the same shell.
+Both use legacy delivery. Verify explicit scoped watch, then the mode switch,
+bare scoped watch even with stale seat variables, and explicit legacy recovery.
+An already running wait finishes on its original runtime.
 In C and again after D rollback, run the RC11 board reader against a fixture
 with both issues and a scoped decision quoting a legacy directive. Assert
 unchanged legacy discovery, reconciliation and absence checks, and no edits
@@ -231,7 +245,10 @@ to scoped records. Repeat legacy discovery with 0.8.5.
 Test fresh install, RC11 update and the tagged 0.8.5 transition. Preserve local
 configuration and approved plugins. Report incompatible bindings with a remount
 or reactivation path. Document old watch scripts, signature key migration to
-config.json and how to select legacy commands. Keep old stores for rollback.
+config.json and how to select legacy commands. Migration notes mark compatibility selection and runtime replacement
+`auto:`. Mark the director's switch, updating scripts and rereading skills in
+existing sessions `manual:`. Keep old stores for rollback. Namespace cache files
+by schema major. Ignore newer caches on downgrade and rebuild from public facts.
 Use setup rollback for candidate upgrades and the transition backup for 0.8.5.
 Rollback does not undo public writes. Inspect outstanding writes and queued
 work before resuming any old automation. No automatic fleet reset or resume.
@@ -239,7 +256,14 @@ work before resuming any old automation. No automatic fleet reset or resume.
 ## 7. Release evidence
 
 Require explicit user approval for live runs and cross-provider reviews.
-Use only the private test repository for live T3 work. Install a released candidate,
+Use a new T3 trial driver under `benchmarks/` for the private test repository.
+Before the first live run, freeze a versioned manifest with fixture commits,
+issue batches, expected obligations, lane capacities, model and effort assignments,
+CI settings, cutoffs, metric definitions and a seeded rotation of the three arms.
+Use equivalent isolated branches and fresh sessions for each arm. The first
+single-PR trial is a smoke gate excluded from the matched pairs. Count create,
+ready, review, approve and merge as five workflow calls. Count optional watch
+and every native and harness call separately in totals. Install a released candidate,
 record the tag, commit, policy, model, effort and fixture inputs. Start with one
 owner implementing and merging with one independent reader. Verify the actual
 head, links, signed review, required tests, merge, issue closure and quiet exit.
@@ -253,5 +277,7 @@ Compare matched ordinary tools, ordinary tools plus report/watch and full AOS.
 Follow §7's five-pair minimum per workload, operating budgets and pass thresholds.
 Capture every participant's calls, tokens, elapsed time, cost, checks, repeats,
 manual interventions, closure and maximum stalled age, including failed attempts.
-Record missing measurements as unknown. Keep raw transcripts private. Publish
+Use one immutable candidate tag across the entire qualifying series. A fix
+starts a new series. Keep earlier attempts in the trial history. Unknown threshold
+metrics cannot pass. Record missing measurements as unknown. Keep raw transcripts private. Publish
 aggregate evidence and remaining limitations before recommending stable release.
