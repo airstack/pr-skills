@@ -2,6 +2,8 @@
 
 ## v0.9.0
 
+- manual: refresh the owner and implementer skills with the runtime. Automatic test-broker publication needs no new configuration (#326).
+
 - manual: if you set `AOS_REVIEW_FINDINGS_ONLY`, move read-only reviewer instructions into the repository policy. Use repository permissions for enforcement (#246).
 
 - manual: follow the [paused upgrade](migrations/v0.9.0/README.md) from v0.8.5 (#326).

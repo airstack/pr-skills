@@ -25,6 +25,7 @@ Link background issues with `--refs`. Do not implement them.
 2. Keep the assigned worktree branch. If starting on the default branch, use `aos git switch -c issue-<issue>-<topic>`.
    Implement in this worktree or [brief one implementer](references/build.md#brief-an-implementer).
 3. Run focused checks and the repository's required gates. Stage changed files with `aos git add <paths>` before `aos git commit`.
+   For test-broker evidence, run the required full suite on the clean commit you will publish.
 4. For tested work ready for review, run `aos pr create --ready --closes <issue>`.
    Use `--refs` for related issues that stay open. Use each issue number once. Omit `--ready` for a draft.
    AOS pushes the branch and opens or reuses the draft. For a batch, use one command, e.g. `aos pr create --ready --closes 12 13 --refs 14`.

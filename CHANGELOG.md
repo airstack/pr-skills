@@ -8,6 +8,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Fixed
 
+- Show test-broker recovery guidance during readiness. Skip redundant manual publication after automatic backfill (#326).
+
 - Omit the managed-only `AOS_REVIEW_FINDINGS_ONLY` setting from new starter files. Scoped review ignores it. Existing consumer files are unchanged (#246).
 
 ## v0.9.0-rc.20 — 2026-12-18

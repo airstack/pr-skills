@@ -60,6 +60,11 @@ publication, the command fails and names the retry: `aos test-broker publish 203
 warning plus the retry command, so the PR action continues.
 Enable backfill with `"testBroker": {"enabled": true}` in trusted `config.json`. It defaults to off.
 
+Run the repository’s required suite on the clean commit you intend to publish.
+With backfill enabled, `aos pr create --ready` also runs `pr ready`. No extra publish step or runner change is needed.
+If the suite finishes later or its history is on another machine, run `aos test-broker publish <pr>`
+on the machine with the results. If a write is uncertain, inspect `aos pr tests <pr>` before retrying.
+
 ## Limits
 
 - It reads only this machine's broker history. Runs from other machines are invisible.

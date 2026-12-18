@@ -165,7 +165,10 @@ def ready(number, new, head=None, target=None):
                 )
     settings = (trusted(checkout()) or {}).get("testBroker")
     if isinstance(settings, dict) and settings.get("enabled") is True:
-        warnings.extend(broker.backfill(api, pr)["warnings"])
+        publication = broker.backfill(api, pr)
+        warnings.extend(publication["warnings"])
+        if publication.get("next"):
+            warnings.append(f"Test evidence: {publication['next']}")
         comments = None
     result = brief(api, pr, comments)
     result["warnings"].extend(warnings)
