@@ -132,15 +132,44 @@ class Workflow(unittest.TestCase):
             provider="demo",
             load=lambda: record,
         )
+
+        def warn(frame):
+            called.append("before")
+            frame.refuse("advisory")
+
+        advisory = SimpleNamespace(**vars(hook))
+        advisory.phase = "before"
+        advisory.load = lambda: warn
         self.cmd = compose(
             self.api.client.root,
             commands.actions(),
-            loader=lambda *_: Selection("digest", {}, {"pr.ready": [hook]}),
+            loader=lambda *_: Selection("digest", {}, {"pr.ready": [advisory, hook]}),
         )
         with patch("aos.plugins.scoped.issues._git", side_effect=["work", PR.head]):
             result = self.call("create", "--ready", "--closes", "1", "2", "--refs", "3")
         self.assertTrue(result["reused"])
-        self.assertEqual(called, [("pr.ready", PR.head, PR.target, True)])
+        self.assertEqual(called, ["before", ("pr.ready", PR.head, PR.target, True)])
+
+    def test_ready_changed_during_publication_keeps_link_warnings_on_reuse(self):
+        self.call("create", "--refs", "1")
+
+        def race(pr):
+            self.api.pr = replace(pr, draft=False, head="f" * 40)
+            return Outcome("observed", "inspect", pr.url)
+
+        with (
+            patch.object(self.api, "ready", side_effect=race),
+            patch("aos.plugins.scoped.issues._git", side_effect=["work", PR.head]),
+        ):
+            result = CliRunner().invoke(
+                self.cmd,
+                ["pr", "create", "--ready", "--refs", "1", "--closes", "1"],
+                catch_exceptions=False,
+            )
+        self.assertNotEqual(result.exit_code, 0)
+        self.assertIn("changed during publication", result.output)
+        self.assertIn("#1 requested twice", result.output)
+        self.assertIn("aos pr status 203", result.output)
 
     def test_create_ready_rejects_newer_push_before_publication(self):
         with (

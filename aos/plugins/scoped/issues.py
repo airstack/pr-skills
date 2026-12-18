@@ -283,20 +283,26 @@ def _publish(branch, head, repo, *, creating=False):
 def _ready(pr, head, target, reused, warnings):
     """Run the regular ready command including repository hooks."""
     inspect = f"aos pr status {pr.number}"
+
+    def failure(detail):
+        return click.ClickException(
+            "\n".join(
+                [
+                    *warnings,
+                    f"PR exists at {pr.url}. Ready unconfirmed ({detail}). Inspect with {inspect}.",
+                ]
+            )
+        )
+
     if pr.head != head or pr.target != target or pr.state != "open":
-        raise click.ClickException(f"PR changed. Inspect {pr.url} with {inspect}.")
+        raise failure("PR changed")
     try:
         result = current().run("pr.ready", number=pr.number, head=head, target=target)
     except (Refused, ForgeError, click.ClickException) as exc:
-        raise click.ClickException(
-            f"PR exists at {pr.url}. Ready unconfirmed. Inspect with {inspect}. {exc}"
-        ) from exc
+        raise failure(exc) from exc
     data = plain(result["data"] or {})
     if not result["ok"] or "issue_states" not in data or data.get("state") != "open":
-        detail = data.get("message") or data.get("state") or result["code"]
-        raise click.ClickException(
-            f"PR exists at {pr.url}. Ready unconfirmed ({detail}). Inspect with {inspect}."
-        )
+        raise failure(data.get("message") or data.get("state") or result["code"])
     data["warnings"][:0] = warnings
     return dict(reused=reused, **data)
 
