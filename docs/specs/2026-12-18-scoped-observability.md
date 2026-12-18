@@ -251,7 +251,8 @@ Normalize optional v prefixes and equivalent rc spellings such as
 0.9.0rc20 and v0.9.0-rc.20. Keep build and local suffixes for display and
 ignore them for ordering. Use alpha=0, beta=1, rc=2 and stable=3.
 Use dev plus revision for untagged checkouts and exclude them from ranges.
-Filter AOS with `--version` and skills with `--skills-version`. Compare tuples, never local IDs or version strings. Preserve
+Filter AOS with `--version` and skills with `--skills-version`.
+Compare tuples, never local IDs or version strings. Preserve
 unrecognized versions for exact lookup and report exclusions from ranges.
 Support `0.9.x` including prereleases and inclusive `0.9.0-rc.19..0.9.0-rc.21`.
 Show both versions and the tag in trace, session, PR and comparison reports.
@@ -409,27 +410,76 @@ same guidance on a scoped PR report when relevant. No additional protocol
 read, service startup, transcript scan, shell command or forge request is
 needed to render a hint. Read only bounded local metadata.
 
-Show one compact coverage line with age and an immediately usable command.
-Select a supported command using the registered repository key and current
-scope. For example,
+#### Capability file v1
+
+Enable hints with the existing local `AOS_TELEMETRY=shadow` setting.
+Otherwise omit them, even if an old file remains. The registered
+pr-telemetry collector alone writes
+`<GIT_COMMON_DIR>/aos/telemetry-capabilities.json`. Atomically replace
+the owner-only file after each collection attempt. Remove it on unregister.
+Linked worktrees share it. An absent or older companion needs no upgrade
+for AOS work to continue. The file is a local hint, never authority.
+
+```json
+{
+  "schema": 1,
+  "source": "4ab23a26-e334-40f2-9db4-413fa3804974",
+  "repo": "airship",
+  "as_of": 1797599500,
+  "coverage": "partial",
+  "commands": ["problems", "pr", "trace"]
+}
+```
+
+All six fields are required. Read at most 4096 bytes of UTF-8 JSON from
+a regular private file owned by the current user. Reject symlinks.
+Match source to the local events database UUID. Repo is the registered
+CLI key matching `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`. The collector advertises
+only supported v1 subcommands. Ignore unknown strings and additional fields.
+Never take executable paths, options or command text from the file.
+
+Coverage is complete, partial or unavailable for the scoped feed and
+transcript join together. Use partial for exclusions or incomplete matches.
+The integer as_of is the oldest last successful observation across required
+feeds in Unix seconds. Use zero and unavailable if any has never succeeded.
+On a failed refresh report unavailable and retain the old observation time.
+Never refresh age from file modification time. For positive timestamps
+compute age from the local clock, clamping up to two seconds of future skew
+to zero. More skew, a wrong source, malformed data or an unsupported schema
+means incompatible. Missing or unreadable means unavailable. Age above
+120 seconds means stale even if the collector reported complete coverage.
+Preserve both freshness and coverage in JSON.
+
+#### Rendering
+
+Append a top-level `telemetry` field only after scheduling and watch
+deduplication. Exclude it from attention, decision fingerprints and wake
+conditions. For a fresh complete or partial feed, choose an advertised
+action using the current report's single failed trace if available, then
+its single PR, then fleet problems. Validate the alias or positive PR
+number. Use an executable lookup without launching pr-telemetry.
+For example, a partial PR report could append
 
 ```text
-Telemetry · 12s old · 2 unmatched calls on #203
+Telemetry · partial · 12s old
 Investigate  pr-telemetry pr airship 203
 ```
 
-For a single failed trace prefer the trace command. For a fleet summary
-offer the problems command. Show the same structured coverage and next
-action in JSON. Build arguments from validated identifiers and known
-commands. Never execute text from a report or policy file. A repository
-may optionally link a troubleshooting section for unusual recovery steps.
+```json
+{"telemetry":{"coverage":"partial","freshness":"fresh","age_seconds":12,
+              "next":["pr-telemetry","pr","airship","203"]}}
+```
 
-If disabled, omit the hint. If enabled but missing, stale or incompatible,
-show the coverage gap and a supported local diagnostic when available.
-Do not imply a quiet fleet or send agents to an absent executable.
-Hints do not change scheduling, cause repeated wakes or block reporting.
-Test these cases on a director report and wake. Verify failure of the
-integration preserves the work list and produces no extra forge traffic.
+Use the same argument vector for text and JSON. For stale, unavailable
+or incompatible data, omit companion advice and show the gap with
+`["aos","events","status"]` for local diagnosis. Use null for unknown
+age or absent next action. Never recommend an unavailable executable.
+A repo may link an optional troubleshooting section.
+
+Test disabled, missing, wrong-clone, malformed, unsupported, absent executable,
+partial, failed refresh and ages 120 and 121 seconds with a fake clock.
+Changing the file or its age alone must cause zero wakes, work-list changes,
+shell executions and forge requests. Verify matching argv on a real work wake.
 
 See [targeted reference reads](2026-12-18-targeted-reads.md) for the
 optional Markdown path and the telemetry needed to detect overreading.
@@ -456,7 +506,8 @@ Ship the companion reader first or explicitly report unsupported coverage.
 
 1. Verify seat-free discovery for ordinary and oversized Claude and Codex
    sessions in a clone and linked worktree. Cover ambiguous ownership,
-   unrelated clones and sessions without a working directory. Apply the
+   unrelated clones, loss of ownership on refresh and missing working
+   directories. Apply the
    same ownership rules to large-file readers and expose size exclusions.
    Test every framing in §2, including a footer past the content cap,
    stderr, and session replay after restart and transcript replacement.
