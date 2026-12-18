@@ -15,6 +15,8 @@ TAG = re.compile(r"<!-- @aos [^<>]*?(?= v=2 [^<>]*-->)")
 
 
 def _runtime(run):
+    if not run.get("route") and run.get("runtime") in ("t3", "native"):
+        return run["runtime"]
     prefix, _, address = (run.get("route") or "").partition(":")
     return (
         {"t3": "t3", "claude": "native", "codex": "native"}.get(prefix)

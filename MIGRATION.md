@@ -4,6 +4,10 @@
 
 - manual: follow the [paused upgrade](migrations/v0.9.0/README.md) from v0.8.5 (#326).
 
+## v0.9.0-rc.15
+
+- manual: treat `modelSource=thread` as the configured thread model when interpreting public attribution. Native subagents can use another model (#326).
+
 ## v0.9.0-rc.14
 
 - manual: install on a fresh fixture and use `--json` for scripts that read PR command results (#326).

@@ -18,7 +18,7 @@ Honor its endpoint: `build` stops at a checked PR, `review` publishes findings w
    With several issues or overlapping work, [check the scope](references/build.md#check-the-scope) before you edit.
    When your team shares a board, record intent with `aos issue claim <issue>...` or `aos pr claim <pr>`.
 2. Implement in this worktree or [brief one implementer](references/build.md#brief-an-implementer).
-3. Run focused checks and the repository's required gates. Commit with `aos git commit`.
+3. Run focused checks and the repository's required gates. Stage changed files with `aos git add <paths>` before `aos git commit`.
 4. If this PR resolves the issue, run `aos pr create --closes <issue>`.
    Otherwise run `aos pr create --refs <issue>`. Use each issue number once.
    AOS pushes the branch and opens or reuses the draft. For batches, group numbers under each flag.
@@ -29,6 +29,7 @@ Honor its endpoint: `build` stops at a checked PR, `review` publishes findings w
 
 1. When the head is tested, run `aos pr ready <pr>`. It publishes the head, attaches test results and lists needed reviews.
 2. For one regular opening, ask one independent reader to use `pr-reviewer` on the PR and exact head.
+   On T3, use `delegate_task` for a different model or effort. A native child shares your thread settings.
    For multiple or specialist openings, follow [readers](references/rounds.md#start-readers).
 3. If the harness wakes you on the delegated result, end the turn. Otherwise run `aos watch --pr <pr>` in the background and end the turn.
 4. For requested changes, follow [findings](references/rounds.md#handle-findings). Run `aos pr ready <pr>` again after the fix.

@@ -271,6 +271,32 @@ class ScopedReviews(unittest.TestCase):
         self.assertFalse(verdict["signoff"])
         self.assertFalse(verdict["corrections"])
 
+    def test_thread_hint_disclosures_are_independent(self):
+        def hinted(person):
+            return dict(person, runtime="t3", model="sonnet", modelSource="thread")
+
+        with patch.object(reviews, "public_actor", side_effect=hinted):
+            with patch.object(
+                reviews,
+                "trusted",
+                return_value={
+                    "signatures": {"footer": "{RUNTIME} {MODEL}", "tagFields": []}
+                },
+            ):
+                self.invoke(reviews.review, "--agent", "reader")
+            with patch.object(
+                reviews,
+                "trusted",
+                return_value={"signatures": {"footer": "{AGENT_SHORT}"}},
+            ):
+                self.invoke(reviews.approve, "--agent", "reader")
+        first = self.api.posts[0].body
+        self.assertIn("t3 sonnet (thread setting)", first)
+        self.assertNotIn("modelSource", first)
+        second = self.api.posts[1].body
+        self.assertIn("modelSource=thread", second)
+        self.assertNotIn("(thread setting)", second)
+
     def test_disclosure_and_backfill(self):
         config = {
             "testBroker": {"enabled": True},

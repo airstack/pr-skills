@@ -27,7 +27,13 @@ class T3Attribution(unittest.TestCase):
         self.assertIn(
             "model=t3:claude:claude-opus-5-5:medium", attribution.tag_fields({}, first)
         )
+        self.assertIn("modelSource=thread", attribution.tag_fields({}, first))
+        self.assertNotIn(
+            "modelSource",
+            attribution.tag_fields({"signatures": {"tagFields": ["effort"]}}, first),
+        )
         second = t3.public_actor(dict(actor, model="explicit"))
+        self.assertNotIn("modelSource", attribution.tag_fields({}, second))
         self.assertIn(
             "model=::explicit:",
             attribution.tag_fields({"signatures": {"tagFields": ["model"]}}, second),

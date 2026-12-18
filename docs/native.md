@@ -84,6 +84,10 @@ For public review comments and commits with a public alias and skill, AOS can
 fill missing runtime, harness, model and effort fields from the current T3
 thread's configuration. Explicit public values take precedence. The model
 is the configured choice and may differ from the provider that executed the
-request. Existing signature disclosure settings still apply. This lookup
+request. A native child can inherit its parent’s thread. Public tags mark
+a model from that configuration with `modelSource=thread`. Human signatures
+mark it with “(thread setting)”. Each marker appears only alongside the
+corresponding model. A known `AOS_PUBLIC_MODEL` takes precedence without
+either marker. Existing signature disclosure settings still apply. This lookup
 never selects credentials. Missing thread context or a failed lookup leaves
 unavailable fields blank.
