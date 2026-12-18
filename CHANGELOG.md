@@ -6,6 +6,10 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ## v0.9.0 — unreleased
 
+### Interface
+
+- Add native `aos git` and `aos gh` with local activity records, optional commit trailers and default account selection. See [native commands](docs/native.md) (#326).
+
 ### Fixed
 
 - Reduce routine director wakes before enqueue on direct landing assignments. Start merger clearance after readiness and return T3 results once (#319).

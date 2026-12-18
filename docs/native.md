@@ -1,0 +1,79 @@
+# Native Git and GitHub commands
+
+Run the installed launcher from your checkout. All flags after the verb go
+to the native tool. Keep AOS options before it.
+
+```sh
+.aos-pr-skills/aos git status
+.aos-pr-skills/aos --dry-run gh pr create
+.aos-pr-skills/aos git push --dry-run
+.aos-pr-skills/aos --trace gh pr list
+.aos-pr-skills/aos --account current git fetch
+```
+
+The second command previews locally without starting gh. The third runs
+Git with its own dry-run flag. Trace reports the account selection and the
+availability of trusted settings on stderr. AOS never retries a native call.
+Inspect the destination before repeating a write with an uncertain outcome.
+
+## Accounts
+
+By default both tools inherit the current environment. No fleet setup is
+needed. For a shared default, put a GitHub login in
+`.aos-pr-skills/config/config.json` on the default branch.
+
+```json
+{
+  "forge": {"accounts": {"default": "fleet"}},
+  "signatures": {"tagFields": ["model", "machine"]}
+}
+```
+
+The source is the local `refs/remotes/origin/HEAD` snapshot. Update it
+after a default branch change. Use Git 2.36 or newer for batch commands.
+AOS does not fetch settings, consult the working tree or select credentials
+from role declarations. Only an embedding launcher
+can supply `trusted_role` directly to Python `run` or `environment`. It must
+establish that role outside the checkout and session. An exact match in
+`forge.accounts.roles` selects the mapped login before the default.
+The CLI has no role selector. Missing or unreadable settings leave the current account in use
+and suppress optional disclosure. Inspect `--trace` before publishing if
+unsure which settings are available.
+
+Mapped accounts support github.com and Git over HTTPS. The configured login
+must be available through `gh auth token --hostname github.com --user LOGIN`.
+AOS sets the child process token and directs Git to the GitHub CLI credential
+helper. It leaves Git authorship and shared login state alone. A missing
+mapped login stops the call. Use `--account current` explicitly for existing
+credentials, SSH, other hosts or custom authentication. Native options,
+aliases, hooks and subprocesses retain their own behavior. Keep privileged
+credentials outside this environment. Only configure an unprivileged
+default safe for the checkout and its hooks. Account routing provides no
+isolation from code running under the same user.
+
+## Commit attribution
+
+Set `AOS_PUBLIC_AGENT` to a public alias and `AOS_SKILL` to the declared
+skill to add plain trailers to ordinary new `git commit -m` messages.
+Never put a private session ID in a public field. Optional inputs are
+`AOS_PUBLIC_ROUND`, `AOS_PUBLIC_RUNTIME`, `AOS_PUBLIC_HARNESS`,
+`AOS_PUBLIC_MODEL`, `AOS_PUBLIC_EFFORT` and `AOS_PUBLIC_MACHINE`. Supply
+the round only when known. The trusted `signatures.tagFields` selection
+defaults to runtime, harness, model and effort. An empty list hides all
+optional model and machine fields. Machine publication requires an explicit
+public alias and selection of `machine`. Missing tuple slots stay empty.
+
+AOS skips amendments, replay operations, file or editor messages and
+unrecognized option combinations. Git still runs its hooks. After a
+rejection, inspect `git log -1` and `git status`. If the commit was never
+created, unset `AOS_PUBLIC_AGENT` to retry without automatic trailers.
+Native gh commands never rewrite comments.
+
+## Local activity
+
+AOS appends up to two private records per invocation under the Git common
+directory in `aos-scoped-v1/activity.jsonl`. A start without a completion
+means the result is unknown. An exit code records only the command outcome.
+The log retains recognized operation names, timing, status and safe context.
+It omits payloads and streams. Storage failure does not block execution.
+Set `AOS_NATIVE_EVENTS=off` to disable recording.
