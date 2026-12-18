@@ -305,6 +305,7 @@ close or reopen an issue to make the report match.
 | `aos board` | Prioritize, delegate, defer, set policy within bounds and inspect queues |
 | `aos report` | Show current obligations, capacity and operating costs |
 | `aos watch` | Wait in the background for work in the same scope |
+| `aos test-broker publish` | Optional plugin command to attach matching test runs |
 | `aos message` | Ask for judgment or communicate information outside a work transition |
 
 Composite actions include the underlying checks and public updates. Keep granular
@@ -404,14 +405,19 @@ provider-specific operations without expanding the common interface.
 | Hosted CI | Aggregate test evidence and explain gaps |
 | Identity and merge | Choose the logical account, schedule landing and supply the expected head |
 
-Give hosted CI a single home in `forge/github/ci.py`. It reads check runs,
+The GitHub adapter’s CI component reads check runs,
 commit statuses, required checks, workflow runs, jobs and rerun attempts.
 It also handles explicit dispatch and rerun requests. Return only what callers
 use, including source, stable identity, revision, candidate when known,
 attempt, outcome, required status when known and a link. Expose unsupported
 capabilities and unavailable data explicitly.
 
-Keep test aggregation in provider-independent `tests.py`. A future GitLab
+Return the expected required checks for the target separately from observed
+runs. If discovery is unavailable, required coverage is unknown. After a lost
+dispatch or rerun reply, inspect the forge before retrying. If still uncertain,
+report the uncertainty and leave any repeat to an explicit decision.
+
+Keep test aggregation provider-independent. A future GitLab
 adapter should be able to map merge requests, approvals and pipelines by
 implementing the same operations and registering the adapter. Review policy,
 scheduling, reports, test aggregation and ordinary skills stay unchanged.
@@ -824,8 +830,8 @@ runs. Report missing results without running tests. The same operation can run
 from a repository test recipe or the hooks below. The plugin hands
 one structured result per suite and attempt to the shared AOS comment writer,
 which publishes through the forge adapter.
-Other test providers use the same writer and reader. A run may publish directly
-on completion. Hooks on `aos pr ready`, `aos pr approve` and `aos pr request-changes`
+Other test providers use the same writer and reader. A runner hook may post
+a pending record at start and update it on completion. Hooks on `aos pr ready`, `aos pr approve` and `aos pr request-changes`
 also attach matching results automatically, without starting tests. Use the
 revision the runner actually tested. Never relabel an older run with the current
 head. No empty commit, branch push or change to the reviewed head is involved.
@@ -846,7 +852,9 @@ guessing. Keep private logs, paths and credentials out of comments.
 Publish failures too. Reuse the comment keyed by repository, PR, tested head,
 candidate, provider, suite, environment, run and attempt. A pending result can
 advance to its final outcome. A retry after a lost reply looks for that record
-before posting again. Collapse identical duplicates on read. If publication
+before posting again. Update only the publisher’s own record. Collapse identical
+duplicates from the same publisher on read and preserve all author and edit
+metadata across publishers. If publication
 fails, show the gap and the exact retry without interrupting the PR action.
 
 ```console
@@ -867,11 +875,26 @@ By default `aos pr tests 203` combines hosted CI from the forge adapter with
 structured test comments from all providers. Resolve the PR head once for both
 reads. Keep a broker pass and a failing hosted check visible side by side even
 when their suite names match. Count a hosted job mirrored as a check once
-when the adapter can establish the same identity. Show the latest attempt,
-including a pending rerun, and separate earlier revisions from current results.
-Never infer a candidate tree from the head alone. If one source is unavailable,
-show the other with a coverage warning. Status and scoped reports summarize
-this same view. Reading it never dispatches CI or contacts a test runner.
+when the adapter can establish the same identity, using the check as primary.
+Show the latest attempt, including a pending rerun. Keep earlier revisions
+in history. A head match alone cannot establish integration tree equivalence.
+
+Use the same per-suite summary in JSON, PR status, scoped reports and landing
+advice. After filtering, retain each source row and apply the first matching
+rule to current evidence.
+
+1. Any failure gives `failed`. Otherwise any active attempt gives `pending`.
+2. An incomplete read or ambiguous result gives `unknown`.
+3. An expected check with no matching run gives `missing` and appears as
+   `required · not reported`. An empty selection also gives `missing`.
+4. All passes give `passed`. Show skipped results separately and label a
+   suite with only passes and skips, including at least one skip, `skipped`.
+
+Always show coverage gaps alongside known results. Incomplete pagination,
+permissions or rate limits leave the affected source’s coverage unknown.
+An unknown required set prevents an all-clear for hosted coverage even if
+all visible suites passed. A failed read never hides another source’s failure.
+Reading never dispatches CI, waits for completion or contacts a test runner.
 
 #### Read from GitHub alone
 
@@ -884,8 +907,14 @@ history. Supply the expected PR head from the job context and add
 aos pr tests 203 --source test-broker --head "$PR_HEAD_SHA" --suite unit --json
 ```
 
-This source filter reads only comments, so the job needs no hosted CI access
-and never waits on its own check. Read all pages of PR comments. Parse only the versioned test marker, never
+`--source` selects a provider ID. Reserve `hosted` for the adapter’s CI feed.
+Plugin IDs such as `test-broker` select only that provider’s comments, even
+without the plugin installed. This query needs no hosted CI access. In a
+combined query from CI, show the calling check separately and exclude it
+from the suite summary only when its exact identity is known. Keep its actual
+required status visible. Never guess from a job name.
+
+Read all pages of PR comments. Parse only the versioned test marker, never
 quoted examples, display text or executable input. Match repository, PR,
 full head and requested suite and candidate. Return versioned JSON per suite
 with the reported result, counts, scope, attempt, comment link, forge author
@@ -1403,7 +1432,10 @@ Do not count missing credentials as a coordination failure.
 | CI guidance | With a director-only trigger in the guide, surface the instruction. Report, merge and override add no trigger label or explicit hosted dispatch. |
 | CI plugin | A repository plugin dispatches one authorized run. Retries reuse it. AOS observes its result without needing a workflow-specific setting. |
 | Adapter boundary | Substitute a fixture adapter for GitHub. The same PR report shows reviews, tests and landing advice without invoking GitHub. Unsupported required-check discovery appears as unknown. |
-| Combined tests | A broker pass, a hosted failure of the same name and a pending hosted rerun remain distinct. A job mirrored as a check counts once. Losing hosted access preserves comment results with a warning. A broker-only query makes no hosted CI calls. |
+| Combined tests | A broker pass and same-suite hosted failure summarize as failed. Starting a new hosted attempt changes the summary to pending. A job mirrored as a check counts once. Losing hosted access preserves comment results with a warning. A broker-only query makes no hosted CI calls. |
+| Required checks | A required check with no run shows required · not reported despite a broker pass. Undiscoverable requirements show unknown coverage. A partial comment read preserves a hosted failure. |
+| CI self-read | A known caller sees its pending check outside the suite summary. Another check of the same name still counts. A broker-only read works without either check. |
+| Publisher identity | Identical tags from different authors retain both identities. A retry never edits another publisher’s comment. |
 | Broker round trip | Ready attaches a run. Review and a retry after a lost reply reuse its comment. The PR head stays unchanged. With no broker access or local state, status, the review brief and CI reading GitHub alone agree on suite, counts and outcome. |
 | Failed rerun | A passing run followed by a pending and then failed attempt yields pending and then failed. The earlier pass never masks the rerun. |
 | Comment provenance | The reader exposes publisher and edit time. A copied tag for another PR or stale candidate cannot cover this request. CI decides whether to accept a matching report. |
