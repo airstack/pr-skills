@@ -1,0 +1,201 @@
+import json
+import os
+import signal
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from aos.native import accounts, attribution
+
+
+class Native(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.log = self.root / ".git/aos-scoped-v1/activity.jsonl"
+        self.gh = self.root / "gh"
+        self.gh.write_text(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\"\ncat\necho output-secret >&2\nexit 17\n"
+        )
+        self.gh.chmod(0o700)
+        self.env = {
+            "PATH": str(self.root) + os.pathsep + os.environ["PATH"],
+            "HOME": str(self.root),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GH_TOKEN": "env-secret",
+            "PYTHONPATH": str(Path(__file__).resolve().parents[2]),
+        }
+        self.git("init", "-q")
+        self.git("config", "user.name", "example")
+        self.git("config", "user.email", "test@example.org")
+
+    def git(self, *args):
+        return subprocess.run(
+            ["git", *args],
+            env=self.env,
+            cwd=self.root,
+            text=True,
+            capture_output=True,
+            check=True,
+        ).stdout
+
+    def invoke(self, *args):
+        return subprocess.run(
+            [sys.executable, "-m", "aos", *args],
+            cwd=self.root,
+            env=self.env,
+            input="stdin-secret",
+            text=True,
+            capture_output=True,
+            check=False,
+            timeout=10,
+        )
+
+    def trust(self, config):
+        target = self.root / ".aos-pr-skills/config/config.json"
+        target.parent.mkdir(parents=True)
+        target.write_text(json.dumps(config))
+        self.git("add", ".aos-pr-skills")
+        self.git("commit", "-m", "policy")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        target.write_text(
+            '{"forge":{"accounts":{"default":"admin"}},"signatures":{"tagFields":["machine"]}}'
+        )
+
+    def test_native_parity_and_privacy(self):
+        args = ["arg-secret", "--as", "--dry-run", "--", "--help"]
+        result = self.invoke("gh", *args)
+        self.assertEqual(result.stdout, "\n".join(args) + "\nstdin-secret")
+        self.assertEqual(result.stderr, "output-secret\n")
+        self.assertEqual(result.returncode, 17)
+        self.assertNotIn("secret", self.log.read_text())
+        start, finish = map(json.loads, self.log.read_text().splitlines())
+        self.assertIsNone(start["operation"])
+        self.assertEqual(start["id"], finish["id"])
+        self.assertEqual(finish["exit"], 17)
+        self.log.unlink()
+        self.log.mkdir()
+        self.assertEqual(self.invoke("gh", *args).returncode, 17)
+
+    def test_signal_and_preview(self):
+        self.gh.write_text("#!/bin/sh\nkill -TERM $$\n")
+        result = self.invoke("--dry-run", "gh", "secret")
+        self.assertEqual(result.returncode, 0)
+        self.assertNotIn("secret", result.stdout)
+        self.assertFalse(self.log.exists())
+        self.assertEqual(self.invoke("gh").returncode, -signal.SIGTERM)
+        self.assertEqual(
+            json.loads(self.log.read_text().splitlines()[-1])["signal"], signal.SIGTERM
+        )
+
+    def test_trusted_identity_only(self):
+        self.trust(
+            {
+                "forge": {
+                    "accounts": {"default": "reader", "roles": {"pr-merger": "admin"}}
+                }
+            }
+        )
+        self.gh.write_text(
+            '#!/bin/sh\nif [ "$1" = auth ]; then echo "$6"; else echo "$GH_TOKEN"; fi\n'
+        )
+        self.env["AOS_SKILL"] = "pr-merger"
+        self.assertEqual(self.invoke("gh", "pr", "merge").stdout, "reader\n")
+        with patch.dict(os.environ, self.env, clear=True):
+            env = accounts.environment(self.root, "git")
+            self.assertEqual(env["GH_TOKEN"], "reader")
+            self.assertEqual(env["GIT_ALLOW_PROTOCOL"], "https")
+            self.assertEqual(os.environ["GH_TOKEN"], "env-secret")
+        self.gh.write_text(
+            '#!/bin/sh\nif [ "$1" = auth ]; then exit 1; else echo "$GH_TOKEN"; fi\n'
+        )
+        result = self.invoke("gh", "pr", "merge")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--account current", result.stderr)
+        self.assertEqual(
+            self.invoke("--account", "current", "gh", "pr", "merge").stdout,
+            "env-secret\n",
+        )
+
+    def test_inline_commit_replay_and_hook(self):
+        self.trust({"signatures": {"tagFields": ["model"]}})
+        self.env.update(
+            AOS_SKILL="pr-reviewer",
+            AOS_PUBLIC_AGENT="reader-auth",
+            AOS_PUBLIC_MODEL="opus",
+            AOS_PUBLIC_MACHINE="private",
+        )
+        args = ("git", "commit", "--allow-empty", "-m", "test")
+        result = self.invoke(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        message = self.git("log", "-1", "--format=%B")
+        self.assertIn("AOS-Model: ::opus:", message)
+        self.assertNotIn("private", message)
+        self.env["AOS_PUBLIC_AGENT"] = "other"
+        self.assertEqual(
+            self.invoke(
+                "git", "commit", "--allow-empty", "--amend", "--no-edit"
+            ).returncode,
+            0,
+        )
+        self.assertEqual(self.git("log", "-1", "--format=%B"), message)
+        hook = self.root / ".git/hooks/commit-msg"
+        hook.write_text("#!/bin/sh\necho called >> hooks.log\nexit 1\n")
+        hook.chmod(0o700)
+        self.assertEqual(self.invoke(*args).returncode, 1)
+        self.assertEqual((self.root / "hooks.log").read_text(), "called\n")
+
+    def test_public_format(self):
+        actor = {
+            "skill": "pr-reviewer",
+            "agent": "reader",
+            "machine": "public",
+            "model": "opus",
+            "runtime": "private",
+        }
+        config = {"signatures": {"tagFields": ["model", "machine"], "footer": ""}}
+        self.assertEqual(
+            attribution.tag_fields(config, actor),
+            "skill=pr-reviewer agent=reader model=::opus: machine=public",
+        )
+        self.assertEqual(
+            attribution.trailers(config, actor),
+            [
+                "AOS-Skill: pr-reviewer",
+                "AOS-Agent: reader",
+                "AOS-Model: ::opus:",
+                "AOS-Machine: public",
+            ],
+        )
+        for config in (None, {"signatures": {"tagFields": []}}):
+            self.assertEqual(
+                attribution.tag_fields(config, actor), "skill=pr-reviewer agent=reader"
+            )
+
+    def test_concurrent_trusted_host_accounts(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        roles = {"pr-owner": "builder", "pr-reviewer": "reader"}
+        self.trust({"forge": {"accounts": {"roles": roles}}})
+        self.gh.write_text('#!/bin/sh\necho "$6"\n')
+
+        def select(role):
+            return accounts.environment(self.root, "git", trusted_role=role)["GH_TOKEN"]
+
+        with (
+            patch.dict(os.environ, self.env, clear=True),
+            ThreadPoolExecutor(2) as pool,
+        ):
+            self.assertEqual(list(pool.map(select, roles)), list(roles.values()))
+            self.assertEqual(select(None), "env-secret")
+            self.assertEqual(select("unmapped"), "env-secret")
+            self.assertEqual(os.environ["GH_TOKEN"], "env-secret")
+            with self.assertRaises(accounts.AccountError):
+                accounts.environment(
+                    self.root, "gh", host="elsewhere.example", trusted_role="pr-owner"
+                )

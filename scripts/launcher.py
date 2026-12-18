@@ -57,25 +57,23 @@ def launch(args):
     with open(os.path.join(root, "ready"), encoding="ascii") as f:
         if f.read(66) != pin + "\n":
             stop("incorrect runtime pin")
-    own = args[: args.index("--")] if "--" in args else args
-    for arg in own:
-        flag = arg.partition("=")[0]
-        if flag in ("--as", "--repo-root", "--workspace"):
-            stop(
-                f"remove {flag}. Run from your checkout with AOS_SEAT and AOS_EXECUTION, or use --operator in an unbound shell."
-            )
-    seat = os.environ.get("AOS_SEAT")
-    execution = os.environ.get("AOS_EXECUTION")
-    if bool(seat) != bool(execution):
-        stop("AOS_SEAT and AOS_EXECUTION must be supplied together")
-    flags = ["--repo-root", checkout]
-    if seat:
-        if "--operator" in own:
-            stop(
-                "remove --operator for a bound seat, or use an unbound shell for operator commands"
-            )
-        flags.extend(("--as", seat, execution))
-    command = [python, "-I", "-B", "-m", "aos", *flags, *args]
+    # Native modules use only the standard library. Load them directly from
+    # the prepared distribution to avoid a second interpreter startup.
+    if sys.version_info >= (3, 11) and sys.flags.isolated and not hook(args):
+        lib = os.path.join(root, "lib")
+        versions = [v for v in os.listdir(lib) if v.startswith("python")]
+        if len(versions) == 1:
+            sys.dont_write_bytecode = True
+            sys.path.append(os.path.join(lib, versions[0], "site-packages"))
+            from aos.entry import native_request
+
+            if request := native_request(args):
+                from aos.native import run
+
+                tool, payload, options = request
+                raise SystemExit(run(checkout, tool, payload, **options))
+
+    command = [python, "-I", "-B", "-m", "aos.entry", checkout, *args]
     if hook(args):
         # Advisory harness observations must never prevent a user turn.
         import subprocess

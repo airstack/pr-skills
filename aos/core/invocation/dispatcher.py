@@ -212,6 +212,9 @@ class Session:
                     continue
                 result = self.step(frame, "before", hook)
                 if not result["ok"]:
+                    if frame._ctx.meta.get("scoped") and not entry:
+                        frame.note(f"Before hook unavailable ({result['code']}).")
+                        continue
                     return result
                 if result["execution"] == "skipped":
                     self.record(frame, "deferred", reason="before_hook")
@@ -230,7 +233,9 @@ class Session:
                     self.record(frame, "deferred", reason="handler_or_deadline")
                     continue
                 follow = self.step(frame, "after", hook, result)
-                if not follow["ok"] and not hook.write:
+                if not follow["ok"] and (
+                    not hook.write or frame._ctx.meta.get("scoped")
+                ):
                     frame.note(f"Optional guidance unavailable ({follow['code']}).")
                     continue
                 if not follow["ok"]:
