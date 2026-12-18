@@ -3,7 +3,7 @@
 from typing import get_args
 
 from aos.core.api import Operation
-from aos.plugins.seats import Role
+from aos.core.types import Role
 
 from . import contracts as c
 from . import models, observation

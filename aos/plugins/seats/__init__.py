@@ -7,23 +7,11 @@ import msgspec
 from aos.core.api import Name, Operation, Refused, Wire
 from aos.core.identity import ancestors, check_frozen
 from aos.core.registry import digest
-from aos.core.types import Number
+from aos.core.types import Number, Role
 
 from .. import inbox
 from .inventory import Filter, Inventory, inventory
 
-Role = Literal[
-    "director",
-    "coordinator",
-    "owner",
-    "reviewer",
-    "merger",
-    "implementer",
-    "ruler",
-    "queue",
-    "work-on-issue",
-    "designer",
-]
 Route = Annotated[
     str, msgspec.Meta(min_length=1, max_length=512, pattern=r"^[^\s]+(?![\s\S])")
 ]

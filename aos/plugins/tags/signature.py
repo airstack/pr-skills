@@ -8,50 +8,14 @@ import msgspec
 from aos.core.api import Refused
 from aos.core.local_config import primary, settings
 from aos.distribution.release import LOCK
+from aos.plugins.scoped.signature import DEFAULT_SIGNATURE, render, runtime_name
 
-DEFAULT_SIGNATURE = "– From {SKILL} | {MODEL} on {EFFORT} | {AGENT_SHORT}"
 FIELDS = ("runtime", "harness", "model", "effort")
 TAG = re.compile(r"<!-- @aos [^<>]*?(?= v=2 [^<>]*-->)")
 
 
-def _runtime(run):
-    if not run.get("route") and run.get("runtime") in ("t3", "native"):
-        return run["runtime"]
-    prefix, _, address = (run.get("route") or "").partition(":")
-    return (
-        {"t3": "t3", "claude": "native", "codex": "native"}.get(prefix)
-        if address
-        else None
-    )
-
-
-def render(template, skill, actor, seat, run, version=None):
-    fields = {
-        "SKILL": skill,
-        "RUNTIME": _runtime(run),
-        "HARNESS": run.get("harness"),
-        "MODEL": run.get("model"),
-        "EFFORT": run.get("effort"),
-        "AGENT_ID": actor,
-        "AGENT_SHORT": actor[:10] if re.fullmatch(r"s-[0-9a-f]{24}", actor) else actor,
-        "LANE": seat.get("lane"),
-        "VERSION": version,
-        "MACHINE": run.get("alias"),
-    }
-
-    def expand(match):
-        if match[1] not in fields:
-            raise Refused("tag.invalid_signature")
-        return fields[match[1]] or "-"
-
-    value = re.sub(r"\{([^{}]*)\}", expand, template)
-    if any(token in value for token in ("{", "}", "\n", "\r", "\0", "<!--", "-->")):
-        raise Refused("tag.invalid_signature")
-    return value
-
-
 def _model(run, selected):
-    values = {"runtime": _runtime(run), **{k: run.get(k) for k in FIELDS[1:]}}
+    values = {"runtime": runtime_name(run), **{k: run.get(k) for k in FIELDS[1:]}}
     return ":".join(
         quote(values[k] or "", safe="") if k in selected else "" for k in FIELDS
     )

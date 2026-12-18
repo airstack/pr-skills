@@ -13,9 +13,8 @@ from aos.observe import log
 from aos.observe import trace as observation
 
 from ..api import Context, Refused
-from ..context import machine_output
 from ..identity import actor_for
-from ..tracing import record
+from ..output import machine_output
 from . import active
 from .frame import Frame
 from .values import freeze, plain
@@ -344,6 +343,8 @@ def _dispatch(ctx, root, opts, path, preview):
     marker = observation.complete(result["exit"])
     repo_command = session.selection and path in session.selection.commands
     if repo_command and ctx.obj.history and not preview:
+        from ..tracing import record
+
         record(
             ctx.obj,
             str(session.id),

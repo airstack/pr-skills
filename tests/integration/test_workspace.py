@@ -10,7 +10,8 @@ from unittest.mock import patch
 from aos.bundle import registry
 from aos.core.api import Caller, Refused
 from aos.core.context import Workspace
-from aos.core.enrollment import host, initialize, location
+from aos.core.enrollment import host, initialize
+from aos.core.location import location
 from aos.plugins import decode
 from aos.plugins.workspace.local import Local, git
 

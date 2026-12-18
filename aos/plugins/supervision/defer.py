@@ -5,8 +5,7 @@ from typing import Annotated, Literal
 import msgspec
 
 from aos.core.api import Name, Operation, Refused, Wire
-from aos.core.types import Number
-from aos.plugins.seats import Role
+from aos.core.types import Number, Role
 
 from .facts import FACT
 

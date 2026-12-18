@@ -9,8 +9,8 @@ from typing import get_args
 from aos.core.api import Context, Refused
 from aos.core.identity import actor_for
 from aos.core.local_config import FIELD, primary
+from aos.core.types import Role
 from aos.distribution.release import LOCK, file_at, valid_tag
-from aos.plugins.seats import Role
 
 DEFAULT = "airstack/pr-skills"
 

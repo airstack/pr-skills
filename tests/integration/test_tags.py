@@ -224,7 +224,7 @@ class Feedback(unittest.TestCase):
 
 class Signature(unittest.TestCase):
     def test_runtime_is_separate_from_harness_and_private_route(self):
-        from aos.plugins.tags.signature import render
+        from aos.plugins.scoped.signature import render
 
         for route, runtime in (
             ("t3:private", "t3"),

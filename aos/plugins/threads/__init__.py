@@ -3,8 +3,7 @@
 from typing import Literal, get_args
 
 from aos.core.api import Name, Operation, Refused, Wire
-from aos.core.types import Number
-from aos.plugins.seats import Role
+from aos.core.types import Number, Role
 
 from .readiness import Completion, Ready, ready
 

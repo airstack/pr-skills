@@ -14,8 +14,8 @@ from uuid import uuid4
 import click
 
 from ..api import encode
-from ..enrollment import location
 from ..local_config import primary
+from ..location import location
 from . import manifest
 from .catalog import Binding, contract, resolve
 from .modules import Package

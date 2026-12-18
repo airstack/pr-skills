@@ -12,12 +12,8 @@ import msgspec
 from .api import Caller, Refused
 from .engine import Authority
 from .identity import OPERATOR
+from .output import machine_output
 from .store import Store
-
-
-def machine_output(route):
-    """These routes feed other programs even without explicit JSON flags."""
-    return route.startswith("api.") or route in {"machine.hooks", "hook.observe"}
 
 
 def emit(value):

@@ -3,7 +3,7 @@ from typing import get_args
 import click
 
 from aos.core.cli_fields import command, required, routing, scope
-from aos.plugins.seats import Role
+from aos.core.types import Role
 
 bind = command(
     "seat.bind",
