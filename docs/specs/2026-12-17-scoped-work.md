@@ -291,8 +291,13 @@ Composite actions include the underlying checks and public updates. Keep granula
 actions available for exceptions. Return the outcome, affected work, evidence and
 one concrete next action per decision, including who should take it. Render real
 commands with identifiers filled in. Infer the current PR only when unambiguous.
-A repeated action resumes or returns its result. If an external write may have
-succeeded, verify it before repeating it and surface unresolved uncertainty.
+A retry normally resumes or returns the observed result. Check the destination
+when a prior write might have succeeded. A stale receipt must never prevent a
+deliberate repeat. Offer the same command with `--new` to start a distinct
+attempt, even without stored history. Explain potential duplicate effects.
+Combine `--new` and `--override "reason"` in one command when both apply.
+An override alone never requests a duplicate. Preserve explicit targets and
+preconditions on both paths.
 
 ## 3. One attention loop at every scope
 
@@ -330,9 +335,12 @@ continuation command. New arrivals cannot indefinitely hide older work.
    lost result without an acknowledgment command. Act or explicitly defer before
    rearming. Never automatically rearm on an unhandled result.
 4. A deferral names a reason, condition and finite deadline. Reconsider on either.
-   Detect cycles and surface them to the common supervisor. A hold defers automatic scheduling
-   until lifted. An individual override leaves the hold in place. Its review deadline wakes the decision maker without
-   granting permission to proceed.
+   Detect cycles and surface them to the common supervisor. If saving fails,
+   honor the deferral locally for this participant and decision. Show “local
+   only” with the deadline and a ready-to-run watch command carrying the
+   deferral if local persistence is unavailable. A changed decision or deadline
+   ends suppression. Reports still show the work. Other participants and
+   unrelated or urgent decisions remain unaffected.
 5. If progress stops, surface the decision to the responsible supervisor, then the
    director or initiating user. Never assume a busy agent is dead. Distinguish
    missing work, known inactivity and unavailable observations.
@@ -363,6 +371,15 @@ Parked work can have a review date days away. Show it once per summary window
 and on explicit inspection. Suppress routine stall alarms for the parked action
 until its condition changes or review comes due. Keep other obligations visible.
 
+Every hold and pause, including a drain pause, has a finite review deadline.
+Surface it to the responsible party or the enclosing scope on loss of coverage.
+Expiry prompts reassessment and never silently resumes automation. Anyone may
+lift the AOS hold or resume the scope with a reason, even if the original
+participant is gone. Show the concrete recovery command, for example
+`aos board resume --fleet --reason "Upgrade complete"`. Record it best effort.
+An individual override leaves the wider hold intact. Explicit user instructions
+and external restrictions still apply.
+
 A scope owner can request a drain in one action, for example
 `aos board drain --fleet --until 18:00Z`. Show the absolute cutoff and scope.
 
@@ -374,7 +391,8 @@ A scope owner can request a drain in one action, for example
 3. Settle inactive assignments together. Never require child cleanup for a supervisor to exit.
    Report live or uncertain participants separately. Expiry alone cannot prove exit.
    Release only the affected assignments of a shared specialist.
-4. Pause the scope. Suspend routine watches and scheduled starts. Preserve
+4. Pause the scope. Suspend automated wake schedules and starts. Keep explicit
+   watches and reports working throughout, including `aos watch --pr 203`. Preserve
    exception alerts and list any external automation still able to act.
    `aos report --fleet` shows what remains and whether the fleet is quiescent.
    Explicit resume restores coverage and reassesses parked work and deadlines.
@@ -629,7 +647,11 @@ during an active merge. Offer immediate override alongside the option to queue.
 No merger session, release handshake or supervisor approval is necessary.
 
 AOS prepares the candidate, evaluates applicable checks and reuses or starts
-validation. Recheck the head, target and evidence before submission. Pass the
+validation on the ordinary path. An override skips starting or waiting for
+AOS-recommended validation. Show pending or absent evidence and submit directly
+to the forge. External checks still apply.
+
+Recheck the head, target and evidence before submission. Pass the
 expected PR head to the forge. This protects that head, not the target tip.
 If it changes, show the new candidate and how to request a merge of that head.
 Every printed merge retry, including an override, carries the full observed
@@ -671,7 +693,7 @@ over paid optional CI. Always honor required forge checks.
 - Directors can adjust priorities, early CI eligibility, timing and assignments by
   scoped board ruling. Show reason, scope, expiry and affected work before applying.
   Recompute recommendations and notify affected agents without a fleet-wide reread.
-  A ruling cannot weaken mandatory checks or retroactively invent evidence.
+  A ruling cannot weaken externally enforced checks or retroactively invent evidence.
 
 ### Decide separately for every review requirement
 
@@ -702,7 +724,7 @@ prove this. Treat uncertain edits as contributions. A substantive rebase inside
 a cold-sensitive scope requires a fresh full read.
 
 When a stacked predecessor lands, retarget its dependent to the intended target
-if authorized. Compare only the dependent patch after accounting for the landed
+when requested and permitted by the forge. Compare only the dependent patch after accounting for the landed
 predecessor, including squash merges. If equivalence is uncertain, identify the
 unmatched changes for review. Never carry by ancestry alone.
 
@@ -763,6 +785,10 @@ The following scenarios judge the proposed experience regardless of implementati
 | External refusal | Repeat with a required hosted check failing or an enforcement plugin refusing. Name the source. Never claim success or bypass the external decision. |
 | Delayed override | Warn on head A, lose the board and push B. The printed override still names A. Never merge B on that request. Show a fresh command for B and its evidence gaps. |
 | Outside merge | Move the target by hand while landing is pending. Reassess affected candidates and avoid duplicate merges, with no queue repair. |
+| Orphaned pause | End the participant who paused a lane. A different participant can inspect, watch, override one action or resume with a reason. No supervisor handoff is necessary. |
+| Unsaved deferral | Disable board and local writes. The supplied watch command waits past the unchanged decision, wakes on unrelated urgent work and surfaces the decision again at its deadline. |
+| Deliberate repeat | Inject a stale publication receipt. An ordinary retry checks the destination. An explicit new attempt reaches it without editing history. |
+| Pending validation | With a recommended suite still running, an override reaches the forge immediately. Hosted protections remain effective. |
 | Exit during pause | A supervisor with active descendants settles without permission or deletion. Outstanding work remains visible wherever records survive. |
 | Ordinary PR | Owner implements, one independent reader approves, owner merges. No administrative turns, duplicate tests or manual completion signal. |
 | Multiple issues | A batch spans two PRs. Only explicit closures are intended. An unexpected closing link is flagged before merge and open intended closures remain visible afterwards. |
