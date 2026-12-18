@@ -154,6 +154,10 @@ def _page(db, meta, args):
     # Reserve space for cursor growth and the final newline.
     remaining = args.max_bytes - len(dump(result)) - 24
     for seq, entity, key, change, at in rows:
+        require(
+            change in (1, 2)
+            and entity in (_STATE if args.command == "state" else _EVENTS)
+        )
         if len(result["rows"]) == args.limit:
             result["has_more"] = True
             break
@@ -182,6 +186,7 @@ def _page(db, meta, args):
 
 
 def read_store(directory, store, args):
+    require(store in ("state", "events"))
     info = directory.lstat()
     require(
         stat.S_ISDIR(info.st_mode)

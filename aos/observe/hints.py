@@ -198,7 +198,7 @@ def _pick_action(data: dict, commands: list, repo: str) -> list | None:
     # 2. Single PR
     if "pr" in commands:
         pr_num = _single_pr(data)
-        if isinstance(pr_num, int) and pr_num > 0:
+        if type(pr_num) is int and pr_num > 0:
             return ["pr-telemetry", "pr", repo, str(pr_num)]
 
     # 3. Fleet problems
@@ -210,12 +210,12 @@ def _pick_action(data: dict, commands: list, repo: str) -> list | None:
 
 def _single_pr(data: dict) -> int | None:
     """Return the single PR number if data contains exactly one PR, else None."""
-    work = data.get("work")
+    work = data.get("work", data.get("rows"))
     if isinstance(work, (list, tuple)) and len(work) == 1:
         item = work[0]
         if isinstance(item, dict):
             pr_num = item.get("pr")
-            if isinstance(pr_num, int) and pr_num > 0:
+            if type(pr_num) is int and pr_num > 0:
                 return pr_num
 
     attention = data.get("attention")
@@ -223,7 +223,7 @@ def _single_pr(data: dict) -> int | None:
         item = attention[0]
         if isinstance(item, dict):
             pr_num = item.get("pr")
-            if isinstance(pr_num, int) and pr_num > 0:
+            if type(pr_num) is int and pr_num > 0:
                 return pr_num
 
     return None

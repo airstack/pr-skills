@@ -27,6 +27,8 @@ def parse(argv):
     parser.add_argument("--through", type=int)
     parser.add_argument("--scan", type=int)
     args = parser.parse_args(argv)
+    if args.api == 2 and args.ended_after is not None:
+        raise ValueError()
     if args.command == "status" or args.api != 2:
         if (
             any(
