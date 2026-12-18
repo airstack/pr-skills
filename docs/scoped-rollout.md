@@ -15,6 +15,8 @@ Snapshot for v0.9.0-rc.20, 2026-12-18. Update each entry with the candidate, fix
 | Report and watch | Active observers can reconstruct outstanding work | Independent monitoring, cross-clone delivery and wake recovery |
 | Telemetry | Private scoped operation records exist | End-to-end ingestion, attribution, alerts and freshness |
 
+Track scoped storage and telemetry in [#345](https://github.com/airstack/pr-skills/issues/345) and the [observability proposal](specs/2026-12-18-scoped-observability.md).
+
 ## Before relying on unattended supervision
 
 Related work includes [supervision #105](https://github.com/airstack/pr-skills/issues/105), [delivery #176](https://github.com/airstack/pr-skills/issues/176), [measurement #174](https://github.com/airstack/pr-skills/issues/174) and [rollout #179](https://github.com/airstack/pr-skills/issues/179). These issues predate scoped work. Recheck each against the new workflow.

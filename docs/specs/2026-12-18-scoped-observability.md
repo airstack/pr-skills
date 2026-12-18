@@ -1,0 +1,383 @@
+# Scoped storage, tracing and the improvement loop
+
+**Status:** Draft
+
+**Issues:** #345 (tracking), #174 (measurement), #105 (supervision), #179 (rollout).
+
+**Tag:** Unscheduled
+
+## Summary
+
+An operator should be able to go from a slow lane to a PR, a reviewer session,
+a tool result and the exact internal calls that produced it without writing a
+transcript parser. AOS records its work. The existing pr-telemetry readers
+observe the agent. A short trace marker joins them where available.
+
+RC20 writes scoped activity separately from managed history. Its adapter can
+return historical seats and no event feed while a scoped fleet is busy. Successful
+collection alone says little about coverage. The three-lane exercise recorded
+518 forge requests across all operations. We could not isolate monitoring cost
+or explain individual retries from those counts. See the [rollout tracker](../scoped-rollout.md).
+
+This extends [scoped work](2026-12-17-scoped-work.md) and replaces the storage
+and diagnostic choices in the [runtime plan](2026-12-18-scoped-runtime.md)
+where they conflict. Observation never authorizes, delays indefinitely or vetoes
+work. No registration, binding, agent export or extra turn is required.
+
+## 1. The command contract
+
+Each top-level invocation creates one trace before dispatch. Nested commands
+such as the ready step of create share that trace. For AOS-owned human output
+put one standalone line at the end of the result, including handled errors.
+
+```text
+#203 ready for review
+Next  Start regular review
+[aos:trace:K7m2X9qa]
+```
+
+For AOS JSON envelopes, add one top-level field on success and failure.
+
+```json
+{"ok":true,"trace":"K7m2X9qa","data":{"pr":203}}
+```
+
+Preserve the payload, exit code and stream. Emit no duplicate header. A missing
+footer is measurable. Do not pollute a pipe to compensate for truncation.
+Never annotate native Git or gh stdout **or stderr**, including JSON, failures
+and interactive calls. Preserve existing raw, silent, completion and machine
+protocol streams. Instrument the execution even when no marker is printed.
+Expose the output mode in command metadata so the companion need not maintain
+an independent list of passthrough commands.
+
+The alias is six random bytes rendered as eight case-sensitive, unpadded
+Base64URL characters. Allocate it under a unique constraint in the local store
+and retry collisions within the telemetry time budget. Print only an alias
+confirmed stored. A missing database or a failure before initialization can
+leave no marker. Never promise that a printed marker implies a complete trace.
+Use the full trace ID for interchange. Scope short lookups to the source
+database and generation. Never guess across resets, retention or machines.
+
+## 2. From the agent to the trace
+
+Extend the existing Claude and Codex tool-result readers in pr-telemetry,
+including T3 framing. Extract references before discarding output. Store links
+from (source, session, tool call, result occurrence) to zero or more traces.
+Preserve repeated observations separately from invocation counts.
+
+1. Recognize a complete marker line or a top-level trace field in an AOS
+   envelope. Ignore arbitrary substrings, nested payload fields and quoted
+   examples. Validate candidates against stored traces, command compatibility,
+   source, time and available session evidence. A copied marker is a hint.
+2. Mark a unique corroborated match exact. Keep competing candidates ambiguous.
+   Defer unresolved references until both streams have advanced. Reconcile
+   late arrivals and preserve the original evidence for later inspection.
+3. Without a marker, use a bounded search by clone, operation, invocation
+   interval and session when known. Only a unique compatible candidate may be
+   labelled inferred. Leave unknowns unmatched. Never run agent shell text.
+4. Reconcile in both directions. List observed AOS traces without transcript
+   links and expected invocations without traces. Distinguish passthrough,
+   truncation, missing source, pending collection and unexplained gaps where
+   evidence permits. Expose candidate links for human or improvement-agent
+   grading. Record manual links with provenance, separate from exact matches.
+
+One shell call can run a loop with ten AOS invocations. Count one harness call,
+ten distinct roots and each underlying request once. A loop with suppressed
+output may leave ten unmatched traces. Preserve those in operational totals.
+Do not assign their costs to an agent on timing alone. A directly invoked gh
+command can appear only in the transcript. Flag direct Git or gh when wrappers
+were expected, repeated failures, successive narrow reads, custom polling and
+loops over issues, PRs or references. Show the supporting calls and legitimate
+fallbacks for inspection. These are leads, never automatic grades.
+
+## 3. Storage and ownership
+
+Use the Git common directory's aos/ directory on local disk. Linked worktrees
+share it even when their checkout files differ. Resolve it once per process
+using the launcher's existing directory helper. Independent clones have
+independent stores. Keep policy and machine overrides in the existing
+.aos-pr-skills/config location. Expose resolved paths and coverage locally
+through `aos events status`.
+
+| Store | Purpose |
+|---|---|
+| state.sqlite | Scoped observations, refresh ownership, revisions, timers, deliveries, routing, mail and pending write receipts |
+| events.sqlite | Bounded queryable traces, spans, events, correlation and loss accounting |
+| logs/ | Optional private rotating JSONL diagnostic segments |
+| Companion cache | Cross-source joins, usage, historical comparison and cached operational reports |
+
+Keep state transactions independent of observation. Record successful changes
+only after commit, with safe object keys and revision transitions. Distinguish
+attempts, rejected writes, rollbacks and uncertain external outcomes. Rebuild
+public facts from the forge. Disclose lost private routing and pending receipts.
+Never repeat an uncertain write to fill a telemetry gap.
+
+### Logical schema
+
+The following is a proposed SQLite layout. INTEGER references are local to
+one database. Export stable identities and resolved values. The schema uses
+local keys for joins and standard binary IDs for portability.
+
+```sql
+CREATE TABLE strings(id INTEGER PRIMARY KEY, value TEXT UNIQUE NOT NULL) STRICT;
+CREATE TABLE versions(
+  id INTEGER PRIMARY KEY, version TEXT UNIQUE NOT NULL,
+  major INTEGER, minor INTEGER, patch INTEGER, stage INTEGER, revision INTEGER
+) STRICT;
+CREATE TABLE resources(
+  id INTEGER PRIMARY KEY, aos_version_id INTEGER NOT NULL,
+  skills_version_id INTEGER NOT NULL, event_tag_id INTEGER NOT NULL,
+  machine_id INTEGER, policy_hash BLOB, plugin_hash BLOB
+) STRICT;
+CREATE TABLE contexts(
+  id INTEGER PRIMARY KEY, participant_id INTEGER, role_id INTEGER,
+  skill_id INTEGER, lane_id INTEGER, harness_id INTEGER,
+  session_id INTEGER, worktree_id INTEGER
+) STRICT;
+CREATE TABLE traces(
+  id INTEGER PRIMARY KEY, trace_id BLOB UNIQUE NOT NULL CHECK(length(trace_id)=16),
+  alias BLOB UNIQUE NOT NULL CHECK(length(alias)=6),
+  resource_id INTEGER NOT NULL, context_id INTEGER,
+  operation_id INTEGER NOT NULL, started_us INTEGER NOT NULL,
+  duration_us INTEGER, status INTEGER, exit_code INTEGER
+) STRICT;
+CREATE TABLE spans(
+  id INTEGER PRIMARY KEY, trace_key INTEGER NOT NULL,
+  span_id BLOB NOT NULL CHECK(length(span_id)=8), parent_span_id BLOB,
+  operation_id INTEGER NOT NULL, kind INTEGER NOT NULL,
+  started_us INTEGER NOT NULL, duration_us INTEGER,
+  status INTEGER, outcome INTEGER, code_id INTEGER,
+  input_bytes INTEGER, output_bytes INTEGER, attributes TEXT,
+  UNIQUE(trace_key, span_id)
+) STRICT;
+CREATE TABLE events(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, span_key INTEGER NOT NULL,
+  at_us INTEGER NOT NULL, type_id INTEGER NOT NULL,
+  severity INTEGER NOT NULL, code_id INTEGER, attributes TEXT
+) STRICT;
+CREATE TABLE trace_work(
+  trace_key INTEGER, work_type INTEGER, number INTEGER, relationship INTEGER,
+  PRIMARY KEY(trace_key,work_type,number,relationship)
+) WITHOUT ROWID;
+CREATE TABLE changes(
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, entity INTEGER NOT NULL,
+  entity_key INTEGER NOT NULL, change INTEGER NOT NULL
+) STRICT;
+```
+
+The trace row indexes the invocation. Its one root span has no parent.
+Every other span names a parent within that trace. Each event inherits its
+span's trace, resource and context. Missing parents from partial capture are
+visible. Never fabricate ancestry. Use a view to query version, tag, full IDs
+and operation names directly. Keep repository identity, database UUID,
+generation, schema version and retention floor in store metadata. Qualify
+local event IDs by source and generation. Never reuse exported entity keys
+within a generation, including after pruning.
+
+Intern repeated strings and use documented integer enums for kind, severity,
+stage, status and outcome. Keep attributes bounded and allowlisted. Add
+indexes for time, tag and version, session, operation, work lookup in reverse,
+span events and exceptional outcomes. Measure write cost before adding more.
+Keep links between separate traces for confirmed causes such as wake delivery.
+A shared PR alone establishes association only.
+
+Record PR number, exact revision, issue relations, review kind, scope, phase,
+round and verdict on the relevant work or event. Index repeated review facts
+in the companion. Separate observation from participation. A fleet report
+listing 100 PRs does not make its caller a contributor to all 100.
+
+## 4. Versions and experiment tags
+
+Set `AOS_EVENT_TAG="review-v2"` in the primary checkout's
+`.aos-pr-skills/config/pr-skills.local.env`. Resolve the same local override
+from linked worktrees. No commit or reinstall is needed. Use a bounded label
+of up to 64 letters, digits, dots, underscores or hyphens. Missing means
+`default`. Invalid or unreadable overrides produce a diagnostic and an
+explicit unknown bucket. Record installed AOS and skills versions separately,
+using the same release for both while distributed together. Never infer a
+version from the current working branch.
+
+Snapshot at invocation start. Child operations inherit that resource.
+A long-running watch starts a linked observation trace each cycle and reloads
+the tag there. Count the original watch as one CLI invocation. Record optional
+policy and plugin fingerprints to expose drift without copying configuration.
+
+Parse versions into numeric components with alpha, beta, rc and stable in
+that order. Compare tuples, never local IDs or version strings. Preserve
+unrecognized versions for exact lookup and report exclusions from ranges.
+Support `0.9.x` including prereleases and inclusive `0.9.0-rc.19..0.9.0-rc.21`.
+Show both versions and the tag in trace, session, PR and comparison reports.
+
+## 5. Timing, logging and propagation
+
+Use [OpenTelemetry trace semantics](https://opentelemetry.io/docs/specs/otel/trace/api/)
+and [log correlation](https://opentelemetry.io/docs/specs/otel/logs/data-model/).
+Generate nonzero random trace and span IDs. Keep span status separate from
+business outcome and process exit. A successful CLI can still defer a merge.
+Record UTC microseconds for placement and monotonic durations for elapsed
+time. Sort siblings by start time with a stable source-local tie break.
+Show overlap explicitly. Never sum parallel child times as wall time or treat
+collector arrival order as causality. Null duration means unfinished or lost.
+Keep OTLP export in the companion as a future option. No SDK, remote sink or
+background service is needed to run AOS.
+
+Provide a small context manager, event emitter and logging facade. For example,
+
+```python
+with trace.span("forge.request", kind="client", route=route) as span:
+    log.trace("request", params=safe_params)
+    response = send()
+    span.set(http_status=response.status)
+    if response.retryable:
+        trace.event("forge.retry_suggested", attempt=attempt)
+```
+
+Use an immutable ContextVar value and restore the previous context in finally.
+Copy context separately for each executor submission. Propagate W3C traceparent
+only to participating child processes and approved plugins. Pass resource
+identity alongside it. Reopen database handles in children. Never export
+context globally or use it to select credentials. Independent agent calls
+start new traces even when they share a PR.
+
+Instrument dispatch, nested actions, policy and carry decisions, plugin calls,
+state commits, watch suppression and wakes, broker publication, queue decisions,
+native calls and individual adapter request attempts including retries and
+pagination. Record request purpose so monitoring cost is separable. Mark
+unobserved native traffic unknown. Suppress recursive telemetry about
+collection and inspection. Count actual requests at one layer only.
+
+Structured recording remains on by default. Optional JSONL uses
+`AOS_LOG_LEVEL=off|error|warn|info|debug|trace` (default off) and optional
+component overrides such as `AOS_LOG_FORGE=trace`. Info records milestones,
+debug adds decision inputs and results, trace adds bounded request parameters,
+response bodies and internal I/O unavailable from transcripts. Prefer the
+existing transcript for CLI input and output. Allow explicit CLI trace capture
+of AOS-owned arguments and responses for missing transcripts. Never intercept
+interactive native streams or change buffering for capture.
+
+Automatically attach timestamp, trace ID, span ID, optional event ID,
+component, severity and sequence within a span. Inherit resource tags by
+reference. Index segment ID, byte offset and length by span and event.
+Use collision-free per-writer segments or serialize append and offset
+allocation. Detect incomplete lines, expired files and mismatched IDs.
+Private local storage only (0700 directories, 0600 files). Apply redaction
+before writing at every level. Exclude authentication data, credentials,
+cookies, sensitive arguments and environment values. Omit unknown sensitive
+payloads. Mark truncation, redaction and unavailability. Keep raw content out
+of routine collection and fetch it only on explicit local inspection.
+
+## 6. Bounded storage and collection
+
+Use WAL on local disk, short batched transactions and a bounded contention
+budget. Never hold a write transaction across a network call. Flush starts
+for long operations and periodically flush long watches. Short spans may
+be batched. Avoid dropping complete bursts on transient contention. Measure
+write latency, busy counts, committed rows and losses. Reuse bounded pruning
+and gap reporting from diagnostic history. Start with the existing 24-hour
+and 128 MiB diagnostic limits, pruning oldest traces first. Bound JSONL
+independently by age and total bytes. Keep longer experiment history in
+the companion. Report actual coverage when caps shorten retention.
+
+Expose a versioned read-only scoped adapter independent of managed enrollment.
+Return source identity, generation, capabilities, freshness, retention floor
+and bounded pages after a cursor. Include changed state observations separately
+from trace data. Do not claim the legacy verified outbox contract.
+Commit change entries atomically with each insert or update including
+completions, work links and log references. Return current entity snapshots
+with referenced dictionaries from one consistent read. Bound pages by bytes
+and rows. Use a high-water mark and tombstones or explicit gaps for pruned
+changes. Keep change records bounded too. Consumers upsert by source,
+generation and stable entity identity and advance cursors only after commit.
+Replay is idempotent. Reset or expired cursors trigger explicit partial
+coverage and bounded resync. Never silently mix databases.
+
+On disk, lock or schema failure, continue the requested operation. Report
+known drops on recovery. A killed process may leave an unmeasurable gap.
+Track collector heartbeat, per-source ages and missing completions separately.
+An empty feed cannot prove inactivity. Dashboard reads use the companion
+cache and add zero forge calls. Reuse scoped observation refreshes and show
+their age. A stale board requires an observer, independently of log ingestion.
+
+## 7. Operator experience and measurement
+
+Proposed commands, with structured output also available,
+
+```sh
+aos events status
+aos events trace K7m2X9qa --logs
+pr-telemetry live airship
+pr-telemetry problems airship --since 15m
+pr-telemetry watch airship --problems
+pr-telemetry trace airship K7m2X9qa
+pr-telemetry session airship SESSION
+pr-telemetry pr airship 203
+pr-telemetry compare airship --from-tag review-v1 --to-tag review-v2 --version '0.9.x'
+```
+
+- Live and problems show source ages, unmatched traces, stalled decisions,
+  repeated failures, expensive loops, review churn and request rates.
+  Reconcile outstanding problems periodically even after a missed wake.
+- Trace shows the agent call and visible result where retained, timed internal
+  tree, changed state, policy decisions, external requests and next agent
+  action. Raw detail requires explicit opt-in and available local logs.
+- Session lists role or seat alias, lane, model, PRs touched, commands,
+  retries, failed tools and usage. Preserve unknown participants. Never use
+  the alias alone to deduplicate people or infer independence.
+- PR groups distinct participants, roles and sessions, revisions, review
+  rounds, cold reads, corrections, test reuse, queue time and landing.
+  Count one revision round per submitted head, with multiple readers or
+  phases in that round. Track changes to the target separately.
+- Compare operation metrics under the actual resource of each trace.
+  Compare deliveries from forge creation to confirmed merge, also reporting
+  ready-to-merge elapsed time, mean, median, p95, sample sizes, incomplete
+  work, failures and calls per landed PR. Separate mixed tags or versions,
+  unknown attribution and shared costs. Show workload size, risk and lane.
+  Never charge a full multi-PR session to each PR. Report exact and inferred
+  coverage separately. Keep unmatched activity visible. Avoid causal claims
+  from a before-and-after comparison alone.
+
+## 8. Cutover, cleanup and acceptance
+
+Inventory installed routes, plugin entry points, setup and rollback dependencies.
+Keep useful standalone tools and tests for behaviors still supported. Remove
+unused managed enrollment, authority and seat lifecycle code from the shipped
+runtime once dependencies move. Reuse history, query and tracing primitives
+where useful. Retire duplicate activity.jsonl writes. Keep historical conversion
+and rollback tooling separate. No dual writers or seat compatibility mode.
+
+During a full pause, stop old writers and collectors, back up and archive old
+managed databases with sidecars, scoped cache and activity logs. Verify store
+formats before creating fresh files. Never open a managed database as scoped.
+Inventory unresolved writes, holds and routing before rebuilding. Restore
+required private decisions deliberately. Verify adapter registration and
+fresh coverage before unattended work. Roll back under pause with matching
+runtime and archived stores. Reconcile public changes before resuming.
+Ship the companion reader first or explicitly report unsupported coverage.
+
+### Exit evidence
+
+1. Parse Claude, Codex and T3 fixtures with success, error, JSON, spoofed
+   markers, collisions, truncated output, pipes, compound calls and hidden
+   loops. Confirm native byte and exit parity. Verify ten hidden traces remain
+   visible and a direct gh call is flagged without inventing an AOS trace.
+2. Trace create with nested ready, concurrent requests, a plugin child,
+   a committed change and a failed broker write. Verify nesting, overlap,
+   one CLI count, exact log retrieval, redaction and no cross-task leakage.
+3. Compare rc.9, rc.19 through rc.21 and stable across tag changes, a
+   downgrade, a long watch and a mixed PR. Verify totals against known fixtures.
+4. Exercise linked worktrees, independent clones, concurrent readers and
+   1, 10, 25 and 50 writers. Preserve the 50 ms added p95 native-read budget.
+   Measure losses and latency with logging off and trace enabled. Test
+   interrupted writes, retention, read-only storage, disk exhaustion, lock
+   contention, collector restart, replay and stale cursors. No silent
+   double counting or workflow failure due to instrumentation.
+5. Rehearse a paused upgrade and rollback. On a fresh test repo with zero
+   managed seats, diagnose an injected failure through the companion without
+   ad hoc transcript parsing. Target visibility within 60 seconds for local
+   failures and two minutes after a stall threshold. Show stale coverage when
+   collection stops. Verify cached reads issue no forge requests and preserve
+   the monitoring budgets in the rollout tracker.
+
+Defer remote export and automatic grading. First deliver local trace lookup,
+honest coverage and reproducible PR and session reports. Track implementation
+and qualification separately from design acceptance in #345.
