@@ -471,7 +471,8 @@ class Runtime(unittest.TestCase):
                         )
 
     def test_hook_examples_and_file_ranges(self):
-        from aos.plugins.runtime.commands import read_files, runtime
+        from aos.plugins.runtime.commands import runtime
+        from aos.plugins.scoped.read import read
 
         runner = CliRunner()
         from contextlib import chdir
@@ -489,13 +490,13 @@ class Runtime(unittest.TestCase):
             self.assertFalse(list(Path.cwd().iterdir()))
             Path("a").write_text("alpha\nbeta\ngamma\ndelta\n")
             Path("b").symlink_to(self.config / "config.json")
-            r = runner.invoke(read_files, ["-C", "0", "a:2-3", "a:/alpha|delta/", "b"])
+            r = runner.invoke(read, ["-C", "0", "a:2-3", "a:/alpha|delta/", "b"])
             self.assertEqual(r.exit_code, 1)
             self.assertIn("     2\tbeta", r.output)
             self.assertIn("alpha\n--\n", r.output)
             self.assertNotIn("astra", r.output)
             Path("c").write_text("long line\n" * 1000)
-            r = runner.invoke(read_files, ["--max-chars", "200", "c"])
+            r = runner.invoke(read, ["--max-chars", "200", "c"])
             self.assertEqual(r.exit_code, 0, r.exception)
             self.assertLessEqual(len(r.output), 200)
             self.assertIn("TRUNCATED|next=c:", r.output)

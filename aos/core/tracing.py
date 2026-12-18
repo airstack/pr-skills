@@ -30,7 +30,6 @@ def attach(group, prefix=()):
             "report",
             "session",
             "runtime",
-            "read-files",
         }:
             continue
         if isinstance(command, click.Group):

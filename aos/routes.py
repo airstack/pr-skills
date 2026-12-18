@@ -43,7 +43,7 @@ BUNDLES = (
     ("plugins.distribution.commands", "commands", "report session"),
     ("plugins.issues.commands", "commands", "issue"),
     ("plugins.project.commands", "commands", "pr project"),
-    ("plugins.runtime.commands", "commands", "hook models read-files runtime setup"),
+    ("plugins.runtime.commands", "commands", "hook models runtime setup"),
     ("plugins.supervision.commands", "commands", "switch quiet"),
     ("plugins.telemetry.commands", "commands", "telemetry"),
     ("plugins.workspace.commands", "commands", "workspace"),
@@ -67,7 +67,6 @@ MOUNTS = {
     "landing": "pr.landing",
     "thread.guard": "pr.landing.guard",
     "report": "pr.report",
-    "read-files": "workspace.read",
     "ack": "watch.ack",
     "wait": "watch.wait",
     "status": "watch.status",
@@ -139,7 +138,6 @@ READ_ONLY = frozenset(
         "setup.explain",
         "setup.version",
         "watch.quiet.status",
-        "workspace.read",
     ]
 )
 
