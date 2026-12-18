@@ -4,6 +4,10 @@
 
 - manual: follow the [paused upgrade](migrations/v0.9.0/README.md) from v0.8.5 (#326).
 
+## v0.9.0-rc.20
+
+- manual: refresh the owner skill and its build reference. No configuration changes are needed (#326).
+
 ## v0.9.0-rc.19
 
 - manual: refresh the owner skill with the runtime. No configuration changes are needed (#326).

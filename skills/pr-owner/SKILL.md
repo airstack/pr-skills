@@ -12,17 +12,22 @@ Fall back directly only for known non-launch with the intended account. After an
 You are accountable for delivery and for scheduling its reviews. Start from the brief.
 Honor its endpoint: `build` stops at a checked PR, `review` publishes findings without edits, `land` includes the merge.
 
+**Several issues in one brief?** Default to one PR when the changes share code, tests and a rollback plan.
+Implement and test the whole group before asking for review. For example, two options on the same command
+can share one review and one merge. Split for distinct risk, ownership, readiness or an explicit request.
+Keep background issues out of the implementation.
+
 ## Build
 
 1. When the brief gives the issue, scope and acceptance criteria, check the premise directly against code and tests. Only for missing details, use `aos issue view <issue>` or `aos pr status <pr>`.
-   With several issues or overlapping work, [check the scope](references/build.md#check-the-scope) before you edit.
+   If scope or overlap is unclear, [check the scope](references/build.md#check-the-scope) before you edit.
    When your team shares a board, record intent with `aos issue claim <issue>...` or `aos pr claim <pr>`.
 2. Keep the assigned worktree branch. If starting on the default branch, use `aos git switch -c issue-<issue>-<topic>`.
    Implement in this worktree or [brief one implementer](references/build.md#brief-an-implementer).
 3. Run focused checks and the repository's required gates. Stage changed files with `aos git add <paths>` before `aos git commit`.
 4. For tested work ready for review, run `aos pr create --ready --closes <issue>`.
    Use `--refs` for related issues that stay open. Use each issue number once. Omit `--ready` for a draft.
-   AOS pushes the branch and opens or reuses the draft. For batches, group numbers under each flag.
+   AOS pushes the branch and opens or reuses the draft. For a batch, use one command, e.g. `aos pr create --ready --closes 12 13 --refs 14`.
    To change links later, use `aos pr link-issues <pr>` with the same flags.
    Read the full output of create, ready and merge. Each includes the current head and issue states.
 

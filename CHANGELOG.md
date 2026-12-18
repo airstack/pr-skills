@@ -6,6 +6,12 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ## v0.9.0 — unreleased
 
+## v0.9.0-rc.20 — 2026-12-18
+
+### Fixed
+
+- Guide owners to group related changes in one PR when they share tests and rollback. Show how to link background issues separately (#326).
+
 ## v0.9.0-rc.19 — 2026-12-18
 
 ### Fixed
