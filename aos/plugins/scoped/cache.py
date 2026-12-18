@@ -80,6 +80,12 @@ class Cache:
         result = None
         try:
             _files.prepare(self.path.parent, name=self.path.name)
+            # A writable SQLite connection may checkpoint a foreign WAL on close.
+            with self.path.open("rb") as stream:
+                header = stream.read(72)
+            if header and header[68:72] != _state.STATE_ID.to_bytes(4, "big"):
+                self.error = "foreign database"
+                return None
             with closing(sqlite3.connect(self.path, timeout=0.25)) as db, db:
                 app_id = db.execute("PRAGMA application_id").fetchone()[0]
                 version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -94,10 +100,19 @@ class Cache:
                 if app_id != _state.STATE_ID or version != _state.STATE_VERSION:
                     self.error = "foreign database"
                     return None
+                # Retry if initialization committed but the switch to WAL was interrupted.
+                if (
+                    db.execute("PRAGMA journal_mode").fetchone()[0] != "wal"
+                    and db.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal"
+                ):
+                    self.error = "WAL unavailable"
+                    return None
+                before = db.total_changes
                 if write:
                     db.execute("BEGIN IMMEDIATE")
                 result = operation(db)
-                if write and result is not None:
+                changed = db.total_changes > before
+                if changed:
                     _state.prune_changes(db)
         except (
             sqlite3.Error,
@@ -109,7 +124,7 @@ class Cache:
         ) as exc:
             self.error = type(exc).__name__
             return None
-        if write and result is not None:
+        if changed:
             _emit_commit()
         return result
 
@@ -158,7 +173,6 @@ class Cache:
                 " token=excluded.token,expires=excluded.expires",
                 (self.repository, subject, token, now + _LEASE_SECONDS),
             )
-            _state.prune_changes(db)
             return Refresh(subject, "owner", previous, token)
 
         return self._run(claim) or Refresh(subject, "direct")

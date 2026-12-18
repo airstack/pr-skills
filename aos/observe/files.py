@@ -7,7 +7,7 @@ STATE_ID = 1095717681
 
 
 def prepare(directory, name="events.sqlite"):
-    if name not in ("events.sqlite", "state.sqlite", "cache.sqlite3"):
+    if name not in ("events.sqlite", "state.sqlite"):
         raise ValueError("Unexpected database name")
     require_local(os.path.dirname(os.fspath(directory)))
     try:

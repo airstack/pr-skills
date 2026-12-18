@@ -20,7 +20,7 @@ _PR = "pr/203"
 class ScopedCache(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
-        self.path = self.root / "private" / "cache.sqlite3"
+        self.path = self.root / "private" / "state.sqlite"
         self.cache = Cache(self.path, _REPO)
 
     def seed(self):
@@ -198,12 +198,30 @@ class ScopedCache(unittest.TestCase):
         self.assertEqual(version, STATE_VERSION)
         self.assertEqual(jm, "wal")
 
+    def test_recover_interrupted_wal_switch_and_trace_only_real_claims(self):
+        self.seed()
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(
+                db.execute("PRAGMA journal_mode=DELETE").fetchone()[0], "delete"
+            )
+        with patch("aos.plugins.scoped.cache._emit_commit") as commit:
+            for expected in ("owner", "busy"):
+                self.assertEqual(
+                    self.cache.begin_refresh("another", now=8, max_age=5).state,
+                    expected,
+                )
+            commit.assert_called_once_with()
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+
     def test_foreign_database_blocked_even_with_matching_user_version(self):
         # Create a plain database that has user_version=1 but no application_id.
         self.path.parent.mkdir(mode=0o700, exist_ok=True)
         with closing(sqlite3.connect(self.path)) as db:
             db.execute(f"PRAGMA user_version={STATE_VERSION}")
         self.path.chmod(0o600)
-        self.assertIsNone(self.cache.observation(_PR))
+        with patch("sqlite3.connect") as connect:
+            self.assertIsNone(self.cache.observation(_PR))
+            connect.assert_not_called()
         self.assertEqual(self.cache.error, "foreign database")
         self.assertFalse(self.cache.save_receipt("x", {}))
