@@ -182,6 +182,17 @@ class InstalledFlow(unittest.TestCase):
         self.assertIn("answer = 42", review["diff"])
         self.assertTrue(call("approve", "203", "--agent", "reader")["signoff"])
         result = call("merge", "203")
+        activity = (repo / ".git/aos-scoped-v1/activity.jsonl").read_text()
+        rows = [json.loads(line) for line in activity.splitlines()]
+        self.assertEqual(
+            [row["operation"] for row in rows if row["event"] == "start"],
+            ["pr.create", "pr.ready", "pr.review", "pr.approve", "pr.merge"],
+        )
+        self.assertEqual(
+            sum(row["event"] == "finish" and row["forge_requests"] > 0 for row in rows),
+            5,
+        )
+        self.assertNotIn("answer = 42", activity)
         self.assertEqual(result["merged"], "f" * 40)
         self.assertEqual(result["concerns"], [])
         self.assertEqual(result["issue_states"], {"1": "closed"})

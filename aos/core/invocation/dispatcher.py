@@ -282,6 +282,8 @@ def dispatch(ctx):
     )
     if preview and root.obj.history:
         root.obj = ctx.obj = replace(root.obj, history=False)
+    if observer := root.meta.get("observe_action"):
+        observer(path, ctx.params)
     session = Session(ctx, preview, opts["trace"])
     started = time_ns()
     try:

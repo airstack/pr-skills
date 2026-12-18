@@ -176,9 +176,7 @@ def check_workspace(path, arm, manifest, tag=None, home=None):
     if (root / ".git").exists():
         code, out = git(root, "status", "--porcelain")
         if code or out.strip():
-            problems.append(
-                "the checkout is dirty"
-            )
+            problems.append("the checkout is dirty")
         code, out = git(root, "rev-list", "--all", "--count")
         if code or out.strip() != "1":
             problems.append("use a fresh depth-one clone of the trial tip")
