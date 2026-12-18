@@ -1,5 +1,7 @@
 # Command coverage for the upstream port
 
+> The installed reader is now `aos read`.
+>
 > Historical managed workflow. The scoped CLI replaces the old `pr` routes, including `pr landing`, `pr known-red` and `pr sweep`. For current work use `aos pr status N`, `aos report` and `aos pr merge --help`. See [review policy](scoped-policy.md) and [migration](../migrations/v0.9.0/README.md).
 
 The [design inventory](https://github.com/airstack/pr-skills/blob/13ab13e2c636c630a0f5d64bf97a2a56a9c24fab/docs/specs/2026-12-15-aos-architecture/interfaces.md)
@@ -17,7 +19,7 @@ Use `aos` before the routes below.
 | `fleet`, `seats`, `handoff` | [fleet, seat, control, handoff](seats.md) | Enrollment, pause and hold scope, replacement, old execution fences |
 | `message` | [inbox](seats.md) | Private recipients, persistent controls and separate wake acknowledgment |
 | `merge land`, `review` | [landing merge, review](review.md) | Independent reads, exact head, evidence, lease and shutdown |
-| `models`, `read-files`, `runtime`, `setup` | [same command names](runtime.md) | Local settings, model availability, limits and hook behavior |
+| `models`, `read`, `runtime`, `setup` | [same command names](runtime.md) | Local settings, model availability, limits and hook behavior |
 | `pr closing` | [pr closing-intent](project.md) | Expected links, body and commits agree |
 | `pr collisions`, `pr stack`, `pr review-package` | [same command names](project.md) | Complete file sets, branch relationships and exact diff |
 | `pr known-red`, `pr resolution` | [same command names](project.md) | Require complete logs and verified Git ancestry |
@@ -71,7 +73,7 @@ behavior. Captured children can be implementation details.
 | `review verdict` | `review status`, `review verify` | Read aggregate results and separately check current eligibility. |
 | `project sync`, `project status`, `status` | `scheduler sync`, `project status`, `pr status` | Use the freshness fields. Bare `status` counts notifications. |
 | `claim-issue`, `issue brief`, `pr brief`, `pr closing` | `issue claim`, `issue brief`, `pr brief`, `pr closing-intent` | Check issue sets and current reservation ownership. |
-| `pr resolution`, `pr review-package`, `read-files`, `models pick` | Same paths | Verify path roots, package digests and selected harness. |
+| `pr resolution`, `pr review-package`, `read`, `models pick` | Same paths | Verify path roots, package digests and selected harness. |
 | `tag` | `tag`, `board directive`, `board report` | Map by action. Check remaining claim, assignment and round-start tags against actual consumers before dropping them. |
 | `effects post`, `effects posted`, `effects reconcile` | Provider-owned journal or `effect prepare`, `effect reconcile` | A provider must reconcile its own writes. Never journal a provider action twice. |
 | `events tag`, `events landing` | — | Internal observations. Verify attribution with the companion before retiring the old outbox. |

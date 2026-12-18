@@ -7,6 +7,7 @@ from . import (
     inspect,
     issues,
     policy_hooks,
+    read,
     report,
     reviews,
     watch,
@@ -18,6 +19,7 @@ from .runtime import compose
 def actions():
     return [
         *issues.ACTIONS,
+        read.read,
         inspect.protocol,
         inspect.artifact,
         *board.ACTIONS,

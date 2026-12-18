@@ -303,7 +303,6 @@ def cli(
             "host",
             "setup",
             "schema",
-            "read-files",
             "runtime",
             "migration",
             "report",

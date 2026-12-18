@@ -42,7 +42,7 @@ checks only the bundled registry and its own configuration.
 ## Read bounded excerpts
 
 ```sh
-aos workspace read -C 1 README.md:1-20 'docs/runtime.md:/compact/'
+aos read -C 1 README.md:1-20 'docs/runtime.md:/compact/'
 ```
 
 Each spec selects a file, a 1-based inclusive line range (omit the upper
