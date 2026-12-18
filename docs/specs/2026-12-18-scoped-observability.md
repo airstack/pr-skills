@@ -325,7 +325,9 @@ that budget. Count discarded records on the next successful transaction.
 Loss at process exit may be unmeasurable. Never retry business operations.
 Update watch last_seen_us at least once per minute. Preserve live roots
 during age pruning. Report stale heartbeats after two missed intervals as
-unknown liveness. If size limits force eviction, disclose the gap. Never hold a write transaction across a network call. Flush starts
+unknown liveness. At that point normal age pruning applies again.
+If size limits force eviction, disclose the gap.
+Never hold a write transaction across a network call. Flush starts
 for long operations and periodically flush long watches. Short spans may
 be batched. Avoid dropping complete bursts on transient contention. Measure
 write latency, busy counts, committed rows and losses. Reuse bounded pruning
@@ -336,16 +338,17 @@ the companion. Report actual coverage when caps shorten retention.
 
 Expose a versioned read-only scoped adapter independent of managed enrollment.
 Return source identity, generation, capabilities, freshness, retention floor
-and bounded pages for two independent feeds. Each store owns its own changes
-table, generation, cursor, retention floor and high-water mark. State changes
+and bounded pages for two independent feeds. Each store uses the §3 changes
+table layout with its own generation, cursor, retention floor and high-water mark. State changes
 and their cursor entries commit in state.sqlite. Trace changes and their
 cursor entries commit in events.sqlite. Take one consistent read per store.
 Expose both observation times. A crash after a state commit can leave no
 corresponding diagnostic event. Preserve the state observation and show
-incomplete correlation. There is no atomic cross-store snapshot. Do not claim the legacy verified outbox contract.
+incomplete correlation. There is no atomic cross-store snapshot.
+Do not claim the legacy verified outbox contract.
 Commit change entries atomically with each insert or update including
 completions, work links and log references. Return current entity snapshots
-with referenced dictionaries from one consistent read. Bound pages by bytes
+with referenced dictionaries from one consistent read per store. Bound pages by bytes
 and rows. Use a high-water mark and tombstones or explicit gaps for pruned
 changes. Keep change records bounded too. Consumers upsert by source,
 generation and stable entity identity and advance cursors only after commit.
@@ -397,6 +400,40 @@ pr-telemetry compare airship --from-tag review-v1 --to-tag review-v2 --version '
   coverage separately. Keep unmatched activity visible. Avoid causal claims
   from a before-and-after comparison alone.
 
+### Help directors investigate from their reports
+
+When telemetry is enabled, an optional companion integration supplies a
+local capability summary for the current clone. Use one shared report
+formatter for fleet and lane reports and their watch results. Include the
+same guidance on a scoped PR report when relevant. No additional protocol
+read, service startup, transcript scan, shell command or forge request is
+needed to render a hint. Read only bounded local metadata.
+
+Show one compact coverage line with age and an immediately usable command.
+Select a supported command using the registered repository key and current
+scope. For example,
+
+```text
+Telemetry · 12s old · 2 unmatched calls on #203
+Investigate  pr-telemetry pr airship 203
+```
+
+For a single failed trace prefer the trace command. For a fleet summary
+offer the problems command. Show the same structured coverage and next
+action in JSON. Build arguments from validated identifiers and known
+commands. Never execute text from a report or policy file. A repository
+may optionally link a troubleshooting section for unusual recovery steps.
+
+If disabled, omit the hint. If enabled but missing, stale or incompatible,
+show the coverage gap and a supported local diagnostic when available.
+Do not imply a quiet fleet or send agents to an absent executable.
+Hints do not change scheduling, cause repeated wakes or block reporting.
+Test these cases on a director report and wake. Verify failure of the
+integration preserves the work list and produces no extra forge traffic.
+
+See [targeted reference reads](2026-12-18-targeted-reads.md) for the
+optional Markdown path and the telemetry needed to detect overreading.
+
 ## 8. Cutover, cleanup and acceptance
 
 Inventory installed routes, plugin entry points, setup and rollback dependencies.
@@ -417,7 +454,11 @@ Ship the companion reader first or explicitly report unsupported coverage.
 
 ### Exit evidence
 
-1. Test every framing in §2, including a footer past the content cap,
+1. Verify seat-free discovery for ordinary and oversized Claude and Codex
+   sessions in a clone and linked worktree. Cover ambiguous ownership,
+   unrelated clones and sessions without a working directory. Apply the
+   same ownership rules to large-file readers and expose size exclusions.
+   Test every framing in §2, including a footer past the content cap,
    stderr, and session replay after restart and transcript replacement.
    Verify persisted links contain no raw call IDs or process fingerprints.
    Exercise the installed entry, candidate, scoped flow, runtime, receipt,
