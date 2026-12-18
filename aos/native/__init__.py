@@ -1,8 +1,14 @@
 """Native dispatch without enrollment, workspace admission or command replay."""
 
 import os
-import signal
 import sys
+
+# signal.py imports enum for its Signals wrappers. This path needs only the
+# plain signal numbers and handlers, so use the C module the wrapper builds on.
+try:
+    import _signal as signal
+except ImportError:
+    import signal
 
 from . import accounts
 

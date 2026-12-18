@@ -1,16 +1,11 @@
 """Invocation settings resolved once at snapshot time."""
 
 import os
-import re
 
+# Importing re costs more than the rest of the native settings path. The
+# patterns stay out of the import and the common calls need no pattern.
 _VALID_LEVELS = frozenset(("off", "error", "warn", "info", "debug", "trace"))
-_TAG_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
-_VER_RE = re.compile(
-    r"^v?(\d+)\.(\d+)\.(\d+)"
-    r"(?:[-.]?(a(?:lpha)?|b(?:eta)?|rc)\.?(\d+))?"
-    r"(?:\+[^\s]*)?$",
-    re.IGNORECASE,
-)
+_VER_RE = None
 _STAGE = {"a": 0, "alpha": 0, "b": 1, "beta": 1, "rc": 2}
 
 
@@ -23,6 +18,16 @@ def version_tuple(text):
     """
     if not isinstance(text, str):
         return None
+    global _VER_RE
+    if _VER_RE is None:
+        import re
+
+        _VER_RE = re.compile(
+            r"^v?(\d+)\.(\d+)\.(\d+)"
+            r"(?:[-.]?(a(?:lpha)?|b(?:eta)?|rc)\.?(\d+))?"
+            r"(?:\+[^\s]*)?$",
+            re.IGNORECASE,
+        )
     m = _VER_RE.match(text.strip())
     if not m:
         return None
@@ -35,6 +40,21 @@ def version_tuple(text):
     if stage is None:
         return None
     return (major, minor, patch, stage, rev)
+
+
+_LOWER = "abcdefghijklmnopqrstuvwxyz"
+_NAME = frozenset(_LOWER + "0123456789_")
+_TAG = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ" + _LOWER + "0123456789._-")
+
+
+def _tag(value):
+    """Match [A-Za-z0-9._-]{1,64} in full."""
+    return 0 < len(value) <= 64 and _TAG.issuperset(value)
+
+
+def _component(value):
+    """Match [a-z][a-z0-9_]* in full."""
+    return bool(value) and value[0] in _LOWER and _NAME.issuperset(value)
 
 
 def _hint(name):
@@ -126,7 +146,7 @@ def resolve(root):
         event_tag = "unknown"
     elif not raw_tag:
         event_tag = "default"
-    elif _TAG_RE.fullmatch(raw_tag):
+    elif _tag(raw_tag):
         event_tag = raw_tag
     else:
         event_tag = "unknown"
@@ -175,7 +195,7 @@ def resolve(root):
             levels["default"] = level
         elif key.startswith("AOS_LOG_") and key != "AOS_LOG_LEVEL":
             component = key[8:].lower()
-            if component and re.fullmatch(r"[a-z][a-z0-9_]*", component):
+            if _component(component):
                 levels[component] = level
 
     return directory, resource, context, levels
