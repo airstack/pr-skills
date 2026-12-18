@@ -110,7 +110,10 @@ The reviewer receives the change, scope, evidence and applicable instructions in
 the signed verdict and updates signoff. The owner receives the next action with
 the review result or through a background `aos watch`. They run `aos pr merge 203`.
 The result includes actual merge identity and remaining issue work. A successful
-merge with open intended closures remains visible to the owner until resolved.
+merge with open intended closures leaves an issue follow-up for the owner.
+Before a dedicated owner settles, transfer outstanding follow-ups to a reachable
+lane lead, director or initiating user with their original age and next action.
+If no recipient can take responsibility, keep the owner active and flag the gap.
 
 No separate registration, supervisor binding, identity exports, protocol confirmation,
 review planning calls, manual sync or cleanup turn. AOS must identify participants
@@ -127,6 +130,11 @@ Split when unrelated risk, ownership or readiness would delay the group. A track
 issue is optional. Surface overlapping active work before creating duplicate changes.
 Start on an issue when there is no publishable branch yet. A planned placeholder
 need not be an empty GitHub PR.
+
+For example, a coordinator assigns issues 101 and 102 together. The implementer
+claims the issue work, receives both requirements and the applicable guides,
+then opens #203 from the first useful commit. The board carries the assignment
+and its history forward. No second claim or new supervisor turn is needed.
 
 `aos pr create` and `aos pr link-issues 203` accept only `--refs` and `--closes`
 for issue association. Default to reference intent. Explicit changes move the named
@@ -187,8 +195,11 @@ continuation command. New arrivals cannot indefinitely hide older work.
    reassess outstanding work even if every notification was lost. Combine routine
    arrivals. Urgent blockers bypass batching. Avoid duplicate chat reminders.
 3. An assignment, resolution or explicit deferral changes the next wake. Reading a
-   report alone cannot clear responsibility. An unchanged decision remains visible
-   without repeated model turns until its next escalation deadline.
+   report alone cannot clear responsibility. While a decision awaits action, suppress
+   duplicate automatic reminders until escalation. Starting a new watch, even in
+   the same session, returns any still-unhandled decision again. This recovers a
+   lost result without an acknowledgment command. Act or explicitly defer before
+   rearming. Never automatically rearm on an unhandled result.
 4. A deferral names a reason, condition and finite deadline. Reconsider on either.
    Detect cycles and surface them to the common supervisor. A hold stays effective
    until lifted, with its age and responsible decision maker visible.
@@ -317,6 +328,12 @@ leaving does not erase an approval or satisfy an unfinished obligation.
 
 `aos pr review 203` claims one eligible opening and supplies its brief. Publish
 review start, findings, verdict and final signoff with revision and attribution.
+Approval and change requests refer to the exact assignment, scope and revision
+supplied to that reader. Never infer the reviewed revision from the latest head.
+If the assignment changes, the head moves or multiple briefs could match, preserve
+the original findings, withhold current credit and offer the precise next review
+action. Only an explicit evidence assessment may carry a verdict forward.
+
 Keep public signature and machine-readable model disclosure independently
 configurable. Never expose private instructions or session credentials.
 
@@ -344,7 +361,7 @@ flowchart TD
   B -->|Low risk| C[Start review and eligible tests]
   B -->|High risk| D[Early feedback if useful, defer costly final work]
   D --> E[Reassess after predecessor or deadline]
-  E --> C
+  E --> B
   C --> F{Changes requested?}
   F -->|Yes| G[Resume implementer or authorized editor]
   G --> A
@@ -352,7 +369,8 @@ flowchart TD
   H --> I{Current evidence sufficient?}
   I -->|Yes| J[Merge in target order]
   I -->|No| K[Route only missing work]
-  K --> A
+  K -->|Review or validation only| H
+  K -->|Correction required| G
 ```
 
 Review and landing queues are views of the same work. Forecast overlap from
@@ -402,6 +420,9 @@ The following scenarios judge the proposed experience regardless of implementati
 | Multiple issues | A batch spans two PRs. Only explicit closures are intended. An unexpected closing link is flagged before merge and open intended closures remain visible afterwards. |
 | Missed wake | Drop the ready event, restart the watcher and replace the coordinator. The next report finds the old PR with original age. Watch surfaces it without another PR event. |
 | Deferral | No duplicate wakes during a deliberate wait. Either predecessor completion or deadline restores attention. A stuck predecessor cannot hide its dependents indefinitely. |
+| Lost result | Discard a watch result and rearm in the same session. The decision returns. After assignment or deferral it no longer returns as unhandled. |
+| Stale verdict | Move the head or replace the reader mid-read. A late approval cannot satisfy the new opening. |
+| Owner settlement | Merge into a nondefault target with an intended closure still open. The next supervisor report shows the follow-up even after owner settlement. |
 | Lost coverage | Remove a review coordinator while two supervisors respond. Exactly one assignment succeeds per opening. The other sees the current owner. |
 | Specialist reuse | One reviewer serves two PRs across compaction. Correct guidance and findings reach each. A new area adds coverage. Closing one PR leaves the other active. |
 | Sensitive change | One reader approved, one active and one needed all appear together. A reviewer edit requires another qualified reader. Final cold read starts fresh only after fixes. |
@@ -414,9 +435,10 @@ review requirements, CI and task complexity. Include failed attempts, all agents
 supervisor turns, paid keepalives, recovery and cleanup. Report calls, tokens and
 cost, elapsed time to merge, interventions and missed obligations. For simple work
 require lower median total model effort measured by tokens and no slower median
-landing, with no loss of required evidence or reliability. At scale compare completed
-issues per hour, cost per resolved issue and oldest stalled work under the same
-workload. A faster director alone does not establish a win.
+landing, with no loss of required evidence or reliability. At scale replay the same backlog with the same
+capacity and issue acceptance criteria. Require at least as many resolved issues
+per hour, no higher cost per resolution and no greater maximum stalled age, with
+a strict improvement in at least one measure. Count unfinished work at cutoff. A faster director alone does not establish a win.
 
 ## Alternatives considered
 
