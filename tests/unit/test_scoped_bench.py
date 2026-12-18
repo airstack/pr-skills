@@ -473,6 +473,8 @@ class Scoring(unittest.TestCase):
         missing = observe("smoke-1", "aos")
         missing["participants"][-1]["tokens"] = None
         self.assertEqual(score([missing])["workloads"]["smoke"]["gate"], "incomplete")
+        missing["participants"][-1]["tokens"] = 0
+        self.assertEqual(score([missing])["workloads"]["smoke"]["gate"], "stop")
         extra = observe("smoke-1", "aos")
         extra["calls"]["workflow"] = 6
         self.assertEqual(score([extra])["workloads"]["smoke"]["gate"], "stop")

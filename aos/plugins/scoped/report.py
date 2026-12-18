@@ -11,6 +11,34 @@ from .context import actor, forge
 from .runtime import action
 
 
+def _planning_notice(record, subject, now):
+    due = record["until"]
+    owner = record["owner"]
+    if record["action"] == "ruling":
+        topic = record["topic"]
+        if "decision" in record or now >= due:
+            outcome = record.get("decision", record["default"])
+            summary = f"{topic} · {outcome}"
+            step = "Apply this ruling to affected work."
+        else:
+            summary = f"{topic} · awaiting {owner}"
+            step = f"Default {record['default']} at {due}"
+    else:
+        summary = f"{record['role']} {owner} · progress due {due}"
+        step = (
+            "Check progress before reassigning."
+            if now >= due
+            else "Start the assigned work."
+        )
+    return {
+        "id": f"{record['id']}:{'due' if now >= due else 'new'}",
+        "priority": 0 if now >= due and record["action"] != "ruling" else 1,
+        "summary": f"{subject} · {summary}",
+        "next": step,
+        "recipient": owner,
+    }
+
+
 def snapshot(api, *, pr=None, lane=None, fleet=False, observer=None, refresh=False):
     now = int(time())
     data = report_cache.collect(api, refresh=refresh)
@@ -62,15 +90,51 @@ def snapshot(api, *, pr=None, lane=None, fleet=False, observer=None, refresh=Fal
             data["complete"] = False
     plans = []
     linked = {i for r in work for i in r.get("issues", ())}
+    lanes = {n: r["lane"] for r in latest if r.get("lane") for n in r.get("issues", ())}
+    inactive = linked.union(data.get("closed_issues", ()))
     for r in latest:
+        if (
+            not pr
+            and r["scope"] != "pr"
+            and r["action"] in ("assign", "handoff", "ruling")
+        ):
+            if r["scope"] == "issues":
+                pending = [
+                    n
+                    for n in r["issues"]
+                    if n not in inactive and (not lane or lanes.get(n) == lane)
+                ]
+                if not pending:
+                    continue
+                subject = ", ".join(f"#{n}" for n in pending)
+            elif r["scope"] == "lane":
+                if (
+                    lane
+                    and lane != r["lane"]
+                    or any(row["lane"] == r["lane"] for row in work)
+                ):
+                    continue
+                subject = r["lane"]
+            else:
+                if rows:
+                    continue
+                subject = "fleet"
+            if (
+                personal
+                and observer != r["owner"]
+                and not (now >= r["until"] and observer == r.get("setter"))
+            ):
+                continue
+            attention.append(_planning_notice(r, subject, now))
+            if now < r["until"] and "decision" not in r:
+                deadlines.append(r["until"])
+            continue
         if pr and r.get("pr") != pr or lane and r.get("lane") != lane:
             continue
-        if (
-            r["scope"] == "issues"
-            and r["action"] in ("group", "plan")
-            and not linked.intersection(r["issues"])
-        ):
-            plans.append(r)
+        if r["scope"] == "issues" and r["action"] in ("group", "plan"):
+            outstanding = [n for n in r["issues"] if n not in inactive]
+            if outstanding:
+                plans.append({**r, "issues": outstanding})
         if r["action"] in ("pause", "drain", "hold") and not rows:
             due = r.get("review_at", r["until"])
             attention.append(

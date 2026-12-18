@@ -6,6 +6,7 @@
 
 ## v0.9.0-rc.12
 
+- manual: replace generated-file and landing controls in AOS_GENERATED_* and AOS_MERGE_* with required forge checks or repository enforcement before resuming (#326).
 - manual: use a fresh test installation after pausing all work. Retire old waits and reload installed skills before starting new work (#326).
 - manual: for automatic test publication, enable `testBroker.enabled` in trusted config.json (#326).
 - manual: review public commit fields and any default account in [native settings](docs/native.md) before publishing (#326).

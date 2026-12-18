@@ -31,6 +31,7 @@ AOS_PRIORITIES="P0 P1 P2"
 AOS_SKILLS_UPSTREAM="airstack/pr-skills"
 AOS_REPORT_PUBLIC_NAME=""
 AOS_REVIEW_FINDINGS_ONLY=""
+# Managed workflow only. Scoped PR commands ignore these merge settings.
 AOS_MERGE_ASIS_CI="yes"
 AOS_MERGE_CI_START="auto"
 AOS_MERGE_CI_WORKFLOW=""
@@ -38,9 +39,9 @@ AOS_MERGE_CI_JOBS=""
 """,
     "policy/pr-review.md": """# Review policy
 
-Use the built-in review minimums. Classify the current head as owner unless a root decision is required. Record any additional required reads on the Review depth line.
-Read the entire diff during a cold review. Resolve all blocking findings
-and verify the current plan before signing off.
+Use the review requirements shown by aos pr ready. Read the entire diff
+during a cold review. Check the current head and outstanding findings
+before signing off.
 """,
     "policy/docs-only-prs.md": """# Docs-only PRs
 

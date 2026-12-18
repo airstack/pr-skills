@@ -138,6 +138,39 @@ def corrections(pr, history, changes):
     return list(found.values())
 
 
+def _rechecks(pr, history, findings):
+    """Only route published corrections. Leave findings open until a verdict."""
+    if not findings or not any(
+        r["action"] == "ready" and r.get("head") == pr.head for r in history
+    ):
+        return []
+    by_url = {r["url"]: r for r in history}
+    steps = []
+    for (reader, kind), url in findings.items():
+        old = by_url[url]
+        if (
+            old["coverage"] != "declared"
+            or old["head"] == pr.head
+            or reader == "unknown"
+            or old["action"] != "verdict"
+        ):
+            return []
+        cold = old["phase"] == "cold"
+        if cold and old["base"] != pr.base:
+            return []
+        command = f"aos pr review {pr.number} --kind {kind} --agent {reader}"
+        if cold:
+            command += " --follow-up"
+        steps.append(
+            {
+                "reader": reader,
+                "kind": kind,
+                "next": f"Resume {reader} if available · {command}",
+            }
+        )
+    return steps
+
+
 def review_summary(api, pr, comments):
     from .policy import carry, describe
 
@@ -246,6 +279,7 @@ def review_summary(api, pr, comments):
         "approved": {k: sorted(v) for k, v in approved.items()},
         "active": sorted(active),
         "findings": list(findings.values()),
+        "rechecks": _rechecks(pr, history, findings),
         "history": history,
         "rounds": rounds(pr, history),
         "corrections": corrections(pr, history, changes or ()),

@@ -198,6 +198,10 @@ class ScopedReviews(unittest.TestCase):
         self.assertTrue(result["findings"])
         self.assertFalse(result["signoff"])
 
+    def mark_ready(self):
+        marker = f"<!-- aos v2 action=ready head={self.api.pr.head} base={self.api.pr.base} -->"
+        self.api.comment(self.api.pr, marker, marker=marker)
+
     def test_prior_findings_survive_until_reviewed_again(self):
         self.invoke(reviews.review, "--agent", "reader")
         path = self.root / "findings"
@@ -206,7 +210,14 @@ class ScopedReviews(unittest.TestCase):
             reviews.request_changes, "--agent", "reader", "--body-file", str(path)
         )
         self.assertTrue(result["findings"])
+        self.mark_ready()
+        self.assertFalse(self.invoke(reviews.reviews)["rechecks"])
         self.add("fix", "author")
+        self.assertFalse(self.invoke(reviews.reviews)["rechecks"])
+        self.mark_ready()
+        state = self.invoke(reviews.reviews)
+        self.assertFalse(state["signoff"])
+        self.assertIn("--kind regular --agent reader", state["rechecks"][0]["next"])
         brief = self.invoke(reviews.review, "--agent", "reader")
         self.assertEqual(result["findings"], brief["findings"])
         self.assertTrue(self.invoke(reviews.approve, "--agent", "reader")["signoff"])
@@ -232,6 +243,10 @@ class ScopedReviews(unittest.TestCase):
             reviews.request_changes, "--agent", "cold", "--body-file", str(path)
         )
         self.add("narrow", "author")
+        self.mark_ready()
+        self.assertIn(
+            "--follow-up", self.invoke(reviews.reviews)["rechecks"][0]["next"]
+        )
         brief = self.invoke(reviews.review, "--agent", "cold", "--follow-up")
         self.assertEqual("delta", brief["scope"])
         verdict = self.invoke(reviews.approve, "--agent", "cold")

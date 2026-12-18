@@ -1,5 +1,7 @@
 # Review and landing
 
+> Historical managed workflow. The scoped CLI replaces the old `pr` routes, including `pr landing`, `pr known-red` and `pr sweep`. For current work use `aos pr status N`, `aos report` and `aos pr merge --help`. See [review policy](scoped-policy.md) and [migration](../migrations/v0.9.0/README.md).
+
 Run `aos pr review --help` and `aos pr landing --help` in the [enrolled
 checkout](managed.md). Each role uses its own seat and execution. The
 [scheduler](scheduler.md) must have dispatched the assignment, reserved

@@ -1,7 +1,7 @@
 """Small PR actions over the same evidence seen by the owner and scheduler."""
 
 from shlex import join
-from time import time
+from time import sleep, time
 
 import click
 
@@ -35,6 +35,15 @@ def brief(api, pr):
         step = f"aos pr issues {pr.number}" if links["followups"] else None
     elif pr.draft:
         step = f"aos pr ready {pr.number}"
+    elif reviews.get("rechecks"):
+        step = next(
+            (
+                c["next"]
+                for c in reviews["rechecks"]
+                if (c["reader"], c["kind"]) not in reviews["active"]
+            ),
+            f"aos watch --pr {pr.number}",
+        )
     elif reviews["findings"]:
         step = f"Return findings to the implementer. Inspect aos pr reviews {pr.number}"
     elif openings:
@@ -54,6 +63,7 @@ def brief(api, pr):
         "openings": openings,
         "active": reviews["active"],
         "findings": reviews["findings"],
+        "rechecks": reviews.get("rechecks", []),
         "approved": reviews["approved"],
         "signoff": reviews["signoff"],
         "attribution": reviews["attribution"],
@@ -207,6 +217,10 @@ def merge(number, head, target, method, override, queue, auto, next_request):
     method = method or "squash"
     pr = api.pull(number)
     fields = landing.intent(pr, method)
+    if head is not None and len(head) < len(pr.head) and pr.head.startswith(head):
+        raise click.ClickException(
+            f"Use the full {len(pr.head)}-character head. Inspect aos pr status {number} before submitting: {pinned(pr, method)}"
+        )
     if (
         (head is not None and head != pr.head)
         or (target is not None and target != pr.target)
@@ -222,6 +236,15 @@ def merge(number, head, target, method, override, queue, auto, next_request):
     row = next((r for r in plan["rows"] if r["pr"] == number), {})
     state = brief(api, pr)
     state["warnings"].extend(plan["warnings"])
+    coverage = {k: state[k] for k in ("review_coverage", "test_state")}
+    if state["review_coverage"] != "complete":
+        state["warnings"].append(
+            "Review coverage partial. Signoff cannot be confirmed."
+        )
+    if state["test_state"] in {"unknown", "missing"}:
+        state["warnings"].append(
+            f"Test evidence {state['test_state']}. A pass cannot be confirmed."
+        )
     reasons = [*concerns(state), *landing.order(row, automatic=next_request)]
     if request and (
         not state["signoff"] or state["test_state"] not in {"passed", "not-required"}
@@ -318,8 +341,12 @@ def merge(number, head, target, method, override, queue, auto, next_request):
             cache.save_receipt(pending, fields)
             return {
                 **fields,
+                **coverage,
                 "submitted": "uncertain",
-                "warnings": ["Inspect before retrying to avoid duplicate effects."],
+                "warnings": [
+                    *state["warnings"],
+                    "Inspect before retrying to avoid duplicate effects.",
+                ],
                 "next": outcome.inspection,
                 "proceed": pinned(pr, method) + ' --override "<reason>"',
             }
@@ -334,6 +361,7 @@ def merge(number, head, target, method, override, queue, auto, next_request):
         )
     result = {
         "pr": number,
+        **coverage,
         "merged": outcome.identity,
         "head": pr.head,
         "target": pr.target,
@@ -359,6 +387,13 @@ def merge(number, head, target, method, override, queue, auto, next_request):
             result["next"] = f"aos pr status {number}"
             return result
         links = issue_summary(api, after)
+        # GitHub can publish a merge before closing linked issues.
+        if links["followups"] and links["default_target"]:
+            sleep(1)
+            try:
+                links = issue_summary(api, after)
+            except ForgeError:
+                links["warnings"].append("Could not recheck issue closures.")
         result["warnings"].extend(links.pop("warnings"))
         result.update(links)
         if not after.merged_at or result["followups"]:

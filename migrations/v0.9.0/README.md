@@ -20,6 +20,15 @@ once and keep the old store as an archive.
 
 ## Before you start
 
+Inventory any generated-file checks, risky paths, CI exemptions and manual
+workflows. Scoped `aos pr merge` ignores the old `AOS_GENERATED_*` and
+`AOS_MERGE_*` settings, including workflow and job names. Before resuming,
+move mandatory checks to required forge checks or repository enforcement.
+Use [review rules and hooks](../../docs/scoped-policy.md) for advice.
+Document who may start paid workflows. Verify on a trial PR that a generated
+file change runs the intended check and that an omitted job is visible in
+`aos pr tests N` when the forge exposes the required set.
+
 1. Choose the tag, `v0.9.0` or a candidate for a trial. Follow
    [Prepare the release](../../skills/pr-protocol/setup/install.md#prepare-the-release)
    in a scratch directory outside the consumer. Keep `upstream` and `candidate`
@@ -138,7 +147,10 @@ git status --short
    [link repair](../../skills/pr-protocol/setup/install.md#restore-claude-skill-discovery).
 5. Update each linked checkout to the same commit. Check its launcher with
    `.aos-pr-skills/aos --help`. Keep old receivers stopped.
-6. Replace the old jobs that you listed. Check for retired script warnings with
+6. The scoped board does not inherit the v0.8.5 pause or PR holds. Keep old
+   automation stopped. Record any continuing holds on the new board before
+   restarting workers and confirm them with `aos report --fleet`.
+7. Replace the old jobs that you listed. Check for retired script warnings with
    `.aos-pr-skills/aos --operator setup check`. End old sessions and start fresh
    ones with the new role skills when you resume.
 

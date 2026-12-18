@@ -1,6 +1,7 @@
 """Offline report coverage and monitoring costs over a simulated hour."""
 
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -9,8 +10,9 @@ from unittest.mock import Mock, patch
 from aos.forge import Collection, ForgeError
 from aos.plugins.scoped import board, mail, policy, report, report_cache, review_history
 from aos.plugins.scoped.cache import Cache, Observation
+from aos.plugins.scoped.decisions import encode, prepare
 from tests.unit.test_monitor import node, page
-from tests.unit.test_scoped_board import ITEM, REPO
+from tests.unit.test_scoped_board import ITEM, REPO, comment
 
 
 class ReportCache(unittest.TestCase):
@@ -68,6 +70,43 @@ class ReportCache(unittest.TestCase):
             single = self.hour(1, moving)
             self.assertLessEqual(single, limit)
             self.assertEqual(single, self.hour(10, moving))
+
+    def test_unlinked_assignments_are_scoped_and_closed_issues_drop_out(self):
+        self.api.client.request.return_value = page([])
+        records = [
+            prepare(r, [], 0, "lead")
+            for r in (
+                {"action": "plan", "issues": [5, 6], "lane": "app"},
+                {"action": "assign", "issues": [5, 6], "owner": "builder", "until": 10},
+                {"action": "assign", "pr": 9, "owner": "closed-pr", "until": 10},
+            )
+        ]
+        self.api.comments.return_value = Collection(
+            tuple(comment(i, encode(r)) for i, r in enumerate(records)), True
+        )
+        self.api.issue.side_effect = lambda n: replace(
+            ITEM, number=n, state="closed" if n == 6 else "open"
+        )
+        with patch.object(report, "time", return_value=1):
+            view = report.snapshot(self.api, lane="app")
+            self.assertEqual(view["next_at"], 10)
+            self.assertEqual(len(view["attention"]), 1)
+            self.assertIn("#5", view["attention"][0]["summary"])
+            self.assertNotIn("#6", view["attention"][0]["summary"])
+            self.assertFalse(report.snapshot(self.api, lane="other")["attention"])
+            self.assertFalse(report.snapshot(self.api, observer="other")["attention"])
+        with patch.object(report, "time", return_value=10):
+            overdue = report.snapshot(self.api, observer="lead")["attention"]
+            self.assertEqual(overdue[0]["priority"], 0)
+            self.assertNotEqual(view["attention"][0]["id"], overdue[0]["id"])
+        self.api.issues.assert_not_called()
+        self.api.issue.side_effect = lambda n: ITEM if n != 6 else self._missing_issue()
+        view = report.snapshot(self.api, lane="app", refresh=True)
+        self.assertFalse(view["complete"])
+        self.assertTrue(any("#6" in i["summary"] for i in view["attention"]))
+
+    def _missing_issue(self):
+        raise ForgeError("expected issue")
 
     def test_outage_retains_missing_pr_and_recovery_removes_it(self):
         report_cache.collect(self.api)
