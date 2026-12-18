@@ -30,6 +30,16 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - In checkouts without extensions or with only scoped hooks, scoped commands no longer load managed enrollment, seat, mail, scheduler or authority modules. Command behavior and output are unchanged (#345).
 
+## v0.9.0-rc.23 — 2026-12-18
+
+### Interface
+
+- Read a Markdown section with `aos read PATH#heading`, or list heading selectors with `aos read --toc PATH`. Numbered excerpts share a character budget. Use `--resume INDEX:LINE` for regex continuation. Existing event stores record ranges and counts without the text or search patterns (#347, #345).
+
+### Fixed
+
+- Skip loading managed commands in checkouts with no extensions or only scoped hooks. Extensions adding commands still use the complete catalog for collision checks (#345).
+
 ## v0.9.0-rc.22 — 2026-12-18
 
 ### Fixed
