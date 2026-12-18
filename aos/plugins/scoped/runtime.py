@@ -6,7 +6,8 @@ from pathlib import Path
 import click
 
 from aos.core.api import Refused
-from aos.core.extensions import load
+from aos.core.enrollment import location
+from aos.core.extensions import Selection, load
 from aos.core.global_options import normalize
 from aos.core.invocation import current
 from aos.core.invocation.mount import mount, prepare
@@ -67,7 +68,16 @@ def preview() -> bool:
     return current().dry_run
 
 
-def compose(root, actions, *, loader=load):
+def _installed_selection(root, leaves):
+    # Keep managed command imports off the common path without extensions.
+    if not (location(root).parent / "aos-extensions").exists():
+        return Selection("", {}, {})
+    from aos.cli import InstalledRoutes
+
+    return load(root, dict(InstalledRoutes().managed_leaves()) | leaves)
+
+
+def compose(root, actions, *, loader=_installed_selection):
     @click.group(cls=Work, context_settings={"help_option_names": ["-h", "--help"]})
     @click.option("--dry-run", is_flag=True)
     @click.option("--trace", is_flag=True)

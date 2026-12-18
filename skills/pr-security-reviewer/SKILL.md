@@ -1,10 +1,13 @@
 ---
 name: pr-security-reviewer
-description: Review an assigned PR package as the security reader and attest the result.
+description: Use to review a PR as the security reader.
 ---
 
 # Security Reviewer
 
-In your assigned checkout, first run `.aos-pr-skills/aos protocol pr-security-reviewer --skill-version {{AOS_SKILLS_VERSION}}`.
-Read the full output through `END PROTOCOL` without filtering or truncating it. Use the printed binding for subsequent calls.
-If your thread has no assignment, ask your supervisor to bind it before retrying.
+Use `.aos-pr-skills/aos` from the checkout root for `aos`. Follow the [shared rules](../pr-protocol/protocol.md).
+Use the checkout root’s `.aos-pr-skills/aos git` and `.aos-pr-skills/aos gh` even from subdirectories.
+Fall back directly only for known non-launch with the intended account. After an uncertain write, inspect before retrying.
+
+Follow the [review procedure](../pr-protocol/review/reviewer.md) and the [security checks](../pr-protocol/review/security.md).
+Start with `aos pr review <pr> --kind security`.

@@ -8,9 +8,6 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from aos.core.watcher import client
-from tests.integration.support import until
-
 
 class Distribution(unittest.TestCase):
     def test_one_prepared_runtime_across_linked_checkouts(self):
@@ -71,7 +68,7 @@ class Distribution(unittest.TestCase):
         self.assertEqual(json.loads(package("verify", linked))["pin"], pin)
         package("prepare", linked)
         self.assertEqual(list(cache.iterdir()), [cache / pin])
-        self.assertIn("Example", run(linked, launcher, "board", "show", "--help"))
+        self.assertIn("Inspect", run(linked, launcher, "board", "landing", "--help"))
         run(linked, launcher, "board", "show", "--repo", "--help", code=2)
         self.assertFalse((repo / ".git/aos").exists())
         sub = linked / "nested"
@@ -157,92 +154,11 @@ esac
             json.loads(run(linked, launcher, "--operator", "telemetry", "status")),
             snapshot,
         )
-        root = repo / ".git/aos"
-        config = repo / ".aos-pr-skills/config"
-        config.mkdir(exist_ok=True)
-        (config / "pr-skills.local.env").write_text('AOS_HISTORY="yes"\n')
-        (root / "watch.env").write_text("AOS_UNIFIED_WATCH=yes\nAOS_WATCH_TIMEOUT=5\n")
-        seat = {"AOS_SEAT": "ops", "AOS_EXECUTION": "e2"}
-        run(
-            repo,
-            launcher,
-            "call",
-            "seat.bind",
-            json.dumps(
-                {
-                    "seat": "ops",
-                    "execution": "e2",
-                    "identity": "jo",
-                    "role": "coordinator",
-                    "parent": "lead",
-                    "lane": "deploy",
-                    "routing_verified": True,
-                    "route": "t3:ops",
-                }
-            ),
-            **actor,
+        # Bare watch always uses the scoped catalog, even with stale seat hints.
+        self.assertIn(
+            "--after", run(linked, launcher, "watch", "--help", AOS_SEAT="stale")
         )
-
-        def stop():
-            if client.status(root)["state"] != "off":
-                run(repo, launcher, "--operator", "service", "watcher", "stop")
-                until(lambda: client.status(root)["state"] == "off")
-
-        try:
-            with subprocess.Popen(
-                [launcher, "watch"],
-                cwd=linked,
-                env={**env, **seat},
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            ) as waiter:
-                try:
-                    until(lambda: client.status(root).get("waiting") == 1)
-                    run(
-                        repo,
-                        launcher,
-                        "inbox",
-                        "send",
-                        "note7",
-                        "--target",
-                        "seat/ops",
-                        "--subject",
-                        "followup",
-                        **actor,
-                    )
-                    out, err = waiter.communicate(timeout=7)
-                    self.assertEqual(waiter.returncode, 0, err)
-                    delivery = json.loads(out)["delivery"]
-                    self.assertIn("5s", err)
-                finally:
-                    if waiter.poll() is None:
-                        waiter.kill()
-            stop()
-            # A fresh service and a different checkout must return the same obligation.
-            self.assertEqual(
-                json.loads(run(repo, launcher, "watch", "--timeout", "0", **seat))[
-                    "delivery"
-                ],
-                delivery,
-            )
-            run(repo, launcher, "ack", delivery["id"], code=1, **actor)
-            run(linked, launcher, "ack", delivery["id"], **seat)
-            self.assertIsNone(
-                json.loads(run(linked, launcher, "wait", **seat))["delivery"]
-            )
-            self.assertEqual(
-                json.loads(run(linked, launcher, "inbox", "read", "note7", **seat))[
-                    "data"
-                ]["subject"],
-                "followup",
-            )
-        finally:
-            stop()
-        activity = json.loads(run(linked, launcher, "--operator", "activity"))
-        self.assertGreaterEqual(activity["events"]["watch.requested"], 2)
-        self.assertIn("operation/inbox.send", activity["calls"])
-        self.assertNotIn("note7", json.dumps(activity))
+        self.assertIn("--lane", run(linked, launcher, "report", "--help"))
         run(linked, launcher, "state", "export", code=2)
         run(linked, launcher, "--operator", "state", "export", code=2, **actor)
         run(linked, launcher, "--as", "lead", "d1", "state", "export", code=2)

@@ -1,7 +1,32 @@
-# Fleet commands
+# Scoped commands
 
-Run `aos GROUP COMMAND --help` to see the arguments, flags and an
-example. Global options work anywhere before the forwarding separator `--`. Use `--option=VALUE` for literal values resembling flags. The installed launcher supplies the checkout and reads the assigned AOS_SEAT and AOS_EXECUTION. Unbound readers can run `aos fleet status`, `aos seat inventory` and `aos service watcher status` without operator mode. These calls skip repository hooks and history. Add `--live` to fleet status for GitHub counts and visible root receivers. Use `aos seat inventory --live` to inspect receivers on the current page. The T3 adapter requests no messages and checks up to four threads concurrently within a shared five-second budget. Missing evidence means unknown. Settlement and run status are independent of registration. Treat links as private. Neither command refreshes fleet state. The roster shows up to 32 registrations. Continue with `aos seat inventory --after SEAT`. Reserve `--operator` for explicit operator tasks. The development entry point accepts `--repo-root .` and `--as SEAT EXECUTION`.
+Run `.aos-pr-skills/aos` from the checkout root. No seat registration is required.
+Use `--help` on a command for its options, `--json` for structured output and
+`--dry-run` to preview writes. Keep wrapper options before `git` and `gh`.
+
+| Task | Command |
+| --- | --- |
+| Inspect issues | `aos issue view 101` |
+| Open a draft on the current branch | `aos pr create --closes 101 102 --refs 105` |
+| Publish the tested revision | `aos pr ready 203` |
+| Read the review brief and diff | `aos pr review 203 --agent reader` |
+| Record a verdict | `aos pr approve 203 --agent reader` or `aos pr request-changes 203 --agent reader --body-file findings.md` |
+| Inspect validation | `aos pr tests 203` |
+| Land the observed revision | `aos pr merge 203` |
+| Inspect issue outcomes | `aos pr issues 203` |
+| Recover missed work | `aos report --fleet`, `aos report --lane platform` or `aos report --pr 203` |
+| Wait for a decision | `aos watch --pr 203` in the background |
+
+See [shared guidance](../skills/pr-protocol/protocol.md), [board](../skills/pr-protocol/board.md),
+[landing](../skills/pr-protocol/landing.md) and [native commands](native.md).
+Private messages stay in this clone. Without an independent monitor, call report on
+resume. Always check coverage before inferring that a queue is empty.
+
+## Managed state diagnostics
+
+These commands describe the older managed store used in offline exercises and
+operator diagnostics. They do not drive installed scoped work.
+
 Use `--workspace NAME` for an isolated offline example. Commands print readable text by default, including when piped. Use
 `aos --json setup check` for the result envelope and inspect its exit code,
 `code` and `data`. Existing scripts that parse the original payload can use
@@ -21,7 +46,6 @@ their machine formats. Trace steps go to stderr in text mode.
 | `fleet effect` | `prepare`, `status`, `reconcile` | Reserve a manual external action, then record the destination's proof. |
 | `fleet decision` | `ask`, `answer`, `status`, `close`, `escalate` | Track revision-specific questions and rulings. |
 | `seat handoff` | `begin`, `inventory`, `disable`, `bind`, `attest`, `complete`, `abort` | Replace one receiver while its work stays frozen. |
-| `protocol` | `ROLE --skill-version VERSION` | Show [supplementary pages](scheduler.md#required-reads) and record the matching version for a bound execution. |
 | `state prune` | `preview`, `apply` | Inspect cleanup of terminal work and confirm the exact preview digest. |
 
 For a verified receiver lookup use `aos --operator seat status SEAT`. Treat the route as private and verify the thread before sending anything. For multiple confirmed shutdowns, follow [seat recovery](seat-cutover.md).

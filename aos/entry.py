@@ -64,6 +64,11 @@ def main(checkout=None):
         raise SystemExit(run(checkout or os.getcwd(), tool, payload, **options))
 
     if checkout is not None:
+        from .installed import run_scoped, scoped_request
+
+        if scoped_request(args):
+            return run_scoped(checkout, args)
+
         try:
             sys.argv[1:] = installed_args(checkout, args)
         except ValueError as error:
@@ -74,7 +79,7 @@ def main(checkout=None):
 
     from .cli import main as cli_main
 
-    cli_main()
+    cli_main(installed=checkout is not None)
 
 
 if __name__ == "__main__":
