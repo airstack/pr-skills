@@ -75,8 +75,26 @@ def validate(fence, snapshot):
         "seats",
     }
     plan = report(snapshot)
+    allowed.update({"reviews", "classifications"})
     if plan["recheck_queued"]:
-        allowed.update({"landing", "reviews", "classifications", "assignments"})
+        allowed.update({"landing", "assignments"})
+    else:
+        landing = data.get("landing", {})
+        require(
+            not landing
+            or (
+                set(landing) <= {"queue", "revision", "skipped"}
+                and landing.get("queue") == []
+                and landing.get("skipped", []) == []
+                and type(landing.get("revision", 0)) is int
+                and landing.get("revision", 0) >= 0
+            ),
+            "unsupported_state",
+        )
+        allowed.add("landing")
+        for name in ("assignments", "referrals", "handoffs"):
+            if data.get(name) == {}:
+                allowed.add(name)
     require(
         not plan["blockers"] and snapshot.digest == fence.digest,
         "snapshot_changed",

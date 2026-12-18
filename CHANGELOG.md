@@ -22,6 +22,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Fixed
 
+- Let a drained v0.8.5 fleet retain unqueued review history and unread deliveries to completed seats in its backup. Inventory and fence report archived counts (#356).
+
 - Show test-broker recovery guidance during readiness. Skip redundant manual publication after automatic backfill (#326).
 
 - Omit the managed-only `AOS_REVIEW_FINDINGS_ONLY` setting from new starter files. Scoped review ignores it. Existing consumer files are unchanged (#246).
@@ -37,6 +39,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 - Read a Markdown section with `aos read PATH#heading`, or list heading selectors with `aos read --toc PATH`. Numbered excerpts share a character budget. Use `--resume INDEX:LINE` for regex continuation. Existing event stores record ranges and counts without the text or search patterns (#347, #345).
 
 ### Fixed
+
+- Let a drained v0.8.5 fleet retain unqueued review history and unread deliveries to completed seats in its backup. Inventory and fence report archived counts (#356).
 
 - Skip loading managed commands in checkouts with no extensions or only scoped hooks. Extensions adding commands still use the complete catalog for collision checks (#345).
 

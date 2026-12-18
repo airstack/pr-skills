@@ -84,6 +84,7 @@ def prepare(fence):
     fence.prepare(receivers_stopped=True)
     return {
         "phase": "staged",
+        "archived": result["archived"],
         "digest": fence.digest,
         "recheck_queued": result["recheck_queued"],
     }
