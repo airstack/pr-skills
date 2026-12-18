@@ -1,6 +1,6 @@
 # Targeted Markdown reads for agents
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #347 (tracking), #345 (telemetry).
 

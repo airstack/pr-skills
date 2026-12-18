@@ -1,6 +1,6 @@
 # Scoped storage, tracing and the improvement loop
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #345 (tracking), #174 (measurement), #105 (supervision), #179 (rollout).
 
