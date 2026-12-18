@@ -245,7 +245,10 @@ def _report(api, pr, records, skipped, head, suites):
         result["warnings"].append(
             f"No verified completed {PROVIDER} run covers {head[:7]}."
         )
-        result["next"] = "Run the suite with scripts/test.sh, then retry."
+        result["next"] = (
+            "If evidence is required, check the repository's full-suite run for this head. "
+            f"After it completes, run aos test-broker publish {pr.number}."
+        )
         return result
     retry = f"aos test-broker publish {pr.number}"
     try:

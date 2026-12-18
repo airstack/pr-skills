@@ -213,6 +213,15 @@ class Broker(unittest.TestCase):
         self.assertIn("not on the PATH", out["warnings"][0])
         self.assertEqual(out["next"], "aos test-broker publish 203")
 
+    def test_missing_run_names_publish_after_completion(self):
+        self.runs = []
+        out = broker.backfill(self.api, self.pr)
+        self.assertIn(
+            "After it completes, run aos test-broker publish 203", out["next"]
+        )
+        self.assertNotIn("scripts/test.sh", out["next"])
+        self.assertEqual(self.evidence.calls, [])
+
     def test_bad_head_is_refused(self):
         self.pr.head = "abc"
         self.assertNotEqual(self.invoke("test-broker", "publish", "203").exit_code, 0)

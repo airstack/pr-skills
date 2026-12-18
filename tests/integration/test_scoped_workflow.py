@@ -260,6 +260,28 @@ class Workflow(unittest.TestCase):
             self.call("ready", "203")
             self.assertEqual(comments.call_count, 5)
 
+    def test_ready_surfaces_broker_recovery_without_replacing_review_step(self):
+        self.create()
+        with (
+            patch.object(
+                workflow, "trusted", return_value={"testBroker": {"enabled": True}}
+            ),
+            patch.object(
+                workflow.broker,
+                "backfill",
+                return_value={
+                    "warnings": [
+                        "Publication unconfirmed: inspect with aos pr tests 203"
+                    ],
+                    "next": "aos test-broker publish 203",
+                },
+            ),
+        ):
+            result = self.call("ready", "203")
+        self.assertFalse(self.api.pr.draft)
+        self.assertIn("Test evidence: aos test-broker publish 203", result["warnings"])
+        self.assertIn("review", result["next"].lower())
+
     def test_unavailable_issue_warns_in_policy_and_links(self):
         self.create()
         with patch.object(self.api, "issue", side_effect=ForgeError("offline")):

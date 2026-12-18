@@ -24,5 +24,7 @@ AOS reports large plans and repeated cold reads. Continue useful work. Never rel
 ## Use test evidence
 
 - Inspect results with `aos pr tests <pr>`. Reuse a result that covers the current head or candidate.
-- When a repository uses test-broker, run `aos test-broker publish <pr>` after a run completes. It starts no tests.
+- With automatic test-broker publication enabled, ready and review verdicts attach matching results. Skip manual publication on success.
+- If a suite finishes later, run `aos test-broker publish <pr>` where the broker recorded it.
+- If publication is uncertain, inspect `aos pr tests <pr>` before retrying. Publication starts no tests.
 - Never trigger paid CI without the instruction the repository guidance requires.
