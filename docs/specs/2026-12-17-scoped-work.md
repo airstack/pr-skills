@@ -1,6 +1,6 @@
 # AOS design proposal · Coordinating work from issue to merge
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #326 (tracking)
 
