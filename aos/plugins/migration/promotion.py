@@ -9,6 +9,7 @@ import msgspec
 from aos.bundle import registry
 from aos.core import enrollment
 from aos.core.api import Name, Wire
+from aos.core.location import location
 from aos.core.preflight import migration_source
 from aos.core.registry import digest
 from aos.plugins import decode, inbox, seats
@@ -174,7 +175,7 @@ def promote(
     selected = registry()
     require(selected.writer == "aos.1-" + fence.pin, "writer_pin")
     require(
-        node and enrollment.location(checkout) == destination,
+        node and location(checkout) == destination,
         "repository_mismatch",
     )
     require(

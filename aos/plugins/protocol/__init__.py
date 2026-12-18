@@ -3,9 +3,8 @@
 from typing import get_args
 
 from aos.core.api import Name, Operation, Refused, Wire
-from aos.core.types import Head, Number
+from aos.core.types import Head, Number, Role
 
-from ..seats import Role
 from .pages import Page, fingerprint, resolve
 
 roles = get_args(Role)

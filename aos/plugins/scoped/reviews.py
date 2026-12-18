@@ -12,7 +12,6 @@ from aos.native.accounts import trusted
 from aos.native.attribution import tag_fields
 from aos.native.t3 import public_actor
 from aos.observe import trace
-from aos.plugins.tags.signature import DEFAULT_SIGNATURE, render
 
 from .context import actor, forge
 from .diff import PUBLIC, SHA, commits, delta, diff
@@ -20,6 +19,7 @@ from .evidence import summary
 from .policy import review_issues
 from .review_history import review_summary
 from .runtime import action, checkout
+from .signature import DEFAULT_SIGNATURE, render
 
 
 def _read(api, number, *, person=None, pr=None, lookup_viewer=False):

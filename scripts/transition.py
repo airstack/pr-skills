@@ -17,8 +17,8 @@ from tempfile import TemporaryDirectory
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from aos.core.api import Refused
-from aos.core.enrollment import location
 from aos.core.local_config import primary
+from aos.core.location import location
 from aos.core.preflight import has_store, migration_source
 from aos.distribution.packaging import (
     HOME,

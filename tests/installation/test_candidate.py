@@ -12,11 +12,11 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from aos.cli import cli
+from aos.core.types import Role
 from aos.distribution.packaging import prepare
 from aos.distribution.release import release
 from aos.plugins.protocol.pages import load
 from aos.plugins.scoped.commands import actions as scoped_actions
-from aos.plugins.seats import Role
 from scripts.candidate import candidate
 from scripts.package import SOURCE
 

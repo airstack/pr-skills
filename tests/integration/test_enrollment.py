@@ -11,7 +11,8 @@ from click.testing import CliRunner
 
 from aos.cli import cli
 from aos.core.api import Refused
-from aos.core.enrollment import inspect, location
+from aos.core.enrollment import inspect
+from aos.core.location import location
 
 
 class Enrollment(unittest.TestCase):

@@ -6,11 +6,11 @@ from pathlib import Path
 import click
 
 from aos.core.api import Refused
-from aos.core.enrollment import location
 from aos.core.extensions import Selection, load
 from aos.core.global_options import normalize
 from aos.core.invocation import current
 from aos.core.invocation.mount import mount, prepare
+from aos.core.location import location
 
 
 @dataclass(frozen=True)

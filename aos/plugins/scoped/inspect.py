@@ -2,7 +2,7 @@
 
 import click
 
-from aos.core.enrollment import location
+from aos.core.location import location
 from aos.plugins.distribution import run
 from aos.plugins.protocol import instructions, resolve, role_name
 

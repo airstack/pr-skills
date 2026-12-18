@@ -10,10 +10,11 @@ import msgspec
 
 from .core.api import Caller, Refused
 from .core.context import Workspace
-from .core.enrollment import inspect, location
+from .core.enrollment import inspect
 from .core.global_options import normalize, route_help
 from .core.identity import OPERATOR
 from .core.local_config import diagnostics
+from .core.location import location
 from .plugins import decode
 from .plugins.board.repository import lookup
 from .routes import CatalogGroup, Routes, help_all, source_root

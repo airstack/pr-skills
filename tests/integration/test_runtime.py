@@ -328,7 +328,7 @@ class Runtime(unittest.TestCase):
         from typing import get_args
 
         from aos.cli import cli
-        from aos.plugins.seats import Role
+        from aos.core.types import Role
 
         self.machine["options"] = {"claudeAgent/opus": {"fastMode": True}}
         self.policy["roles"]["director"]["compaction"]["compactAt"] = " 120 k "

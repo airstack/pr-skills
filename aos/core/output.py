@@ -3,6 +3,11 @@
 from textwrap import indent
 
 
+def machine_output(route):
+    """These routes feed other programs even without explicit JSON flags."""
+    return route.startswith("api.") or route in {"machine.hooks", "hook.observe"}
+
+
 def scalar(value):
     if value is None:
         return "none"
