@@ -145,7 +145,6 @@ class Candidate(TestCase):
             tool = subprocess.run(
                 [
                     ".aos-pr-skills/aos",
-                    *([] if route[0] == "pr" else ["--operator"]),
                     *route,
                     "--",
                     "--help",
@@ -193,7 +192,7 @@ class Candidate(TestCase):
         director = inspect_director("protocol", "pr-director", "--json")
         self.assertEqual(director.returncode, 0, director.stderr)
         self.assertIn("protocol.md", director.stdout)
-        self.assertFalse((repo / ".git/aos").exists())
+        self.assertFalse((repo / ".git/aos/state.sqlite").exists())
         merger = json.loads(inspect_director("protocol", "pr-merger", "--json").stdout)[
             "data"
         ]

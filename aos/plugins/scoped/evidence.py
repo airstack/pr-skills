@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 import click
 
 from aos.forge import ForgeError, ci
+from aos.observe import trace
 
 from .context import forge
 from .runtime import action
@@ -228,6 +229,7 @@ def summary(
         ]
         suites.append({"suite": name, "state": _state(states, gaps), "rows": items})
     state = _state([s["state"] for s in suites], gaps)
+    trace.event("evidence.state", result=state, count=len(suites), pending=bool(gaps))
     detail = " · ".join([*(f"{s['suite']} {s['state']}" for s in suites), *gaps])
     return {
         "version": 2,

@@ -170,9 +170,15 @@ class Frame:
                     from dataclasses import replace
 
                     ctx.obj = replace(ctx.obj, history=False)
-                if observer := ctx.meta.get("observe_action"):
-                    observer(path, ctx.params)
-                return freeze(self._session.execute(Frame(self._session, ctx, self)))
+                from aos.observe import trace
+
+                with trace.span(path) as step:
+                    result = self._session.execute(Frame(self._session, ctx, self))
+                    step.set(
+                        exit_code=result["exit"],
+                        outcome="success" if result["ok"] else "failed",
+                    )
+                    return freeze(result)
             finally:
                 self._session.preview = was_preview
 

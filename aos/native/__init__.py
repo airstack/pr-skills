@@ -6,6 +6,34 @@ import sys
 
 from . import accounts
 
+_KNOWN = {
+    "git": frozenset(
+        [
+            "add",
+            "branch",
+            "checkout",
+            "cherry-pick",
+            "clone",
+            "commit",
+            "diff",
+            "fetch",
+            "log",
+            "merge",
+            "pull",
+            "push",
+            "rebase",
+            "restore",
+            "revert",
+            "show",
+            "status",
+            "switch",
+            "tag",
+            "worktree",
+        ]
+    ),
+    "gh": frozenset(["api", "auth", "issue", "pr", "repo", "run", "workflow"]),
+}
+
 
 def _wait(child):
     previous = {}
@@ -72,25 +100,35 @@ def run(
             args = prepared
         except (OSError, ValueError, RuntimeError):
             pass
-    event = None
-    if os.getenv("AOS_NATIVE_EVENTS") != "off":
-        try:
-            from . import activity
 
-            event = activity.start(root, tool, args, config)
-        except OSError:
-            pass
-    try:
-        child = os.posix_spawnp(
-            tool, [tool, *args], env, setsigdef=(signal.SIGPIPE, signal.SIGXFSZ)
-        )
-    except OSError as exc:
-        print(f"aos: cannot launch {tool}: {exc.strerror}", file=sys.stderr)
-        code = 127 if isinstance(exc, FileNotFoundError) else 126
-    else:
+    sub = args[0] if args and args[0] in _KNOWN[tool] else None
+    operation = f"{tool}.{sub}" if sub else tool
+
+    from aos.observe.trace import event as _event
+    from aos.observe.trace import invocation
+
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    capture = (
+        invocation(root, operation, output_mode="native")
+        if os.getenv("AOS_NATIVE_EVENTS") != "off"
+        else nullcontext(SimpleNamespace())
+    )
+    with capture as call:
+        try:
+            child = os.posix_spawnp(
+                tool, [tool, *args], env, setsigdef=(signal.SIGPIPE, signal.SIGXFSZ)
+            )
+        except OSError as exc:
+            print(f"aos: cannot launch {tool}: {exc.strerror}", file=sys.stderr)
+            call.exit_code = 127 if isinstance(exc, FileNotFoundError) else 126
+            return call.exit_code
         code = _wait(child)
-    if event:
-        activity.finish(root, *event, code)
+        if code < 0:
+            _event("native.signal", signal=-code)
+        call.exit_code = 128 + (-code) if code < 0 else code
+
     if code < 0:
         sig = -code
         if sig not in (signal.SIGKILL, signal.SIGSTOP):

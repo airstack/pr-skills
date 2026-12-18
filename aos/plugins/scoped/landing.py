@@ -3,6 +3,7 @@
 from shlex import join
 
 from aos.forge import ForgeError
+from aos.observe import trace
 
 from . import board
 from .context import actor
@@ -131,6 +132,12 @@ def enqueue(api, fields, row, auto, warnings):
     saved = same or _record(api, fields, warnings)
     if not saved:
         warnings.append("Not queued. Watch and resubmit manually.")
+    trace.event(
+        "landing.queue",
+        pr=fields.get("pr", 0),
+        result="queued" if saved else "skipped",
+        approved=bool(owner),
+    )
     return {
         "queued": saved,
         "automatic": saved and bool(owner),
@@ -141,8 +148,10 @@ def enqueue(api, fields, row, auto, warnings):
 
 def consume(api, request, warnings):
     """Retire before calling merge, including when a response may be lost."""
-    return _record(
+    result = _record(
         api,
         {"action": "dequeue", "pr": request["pr"], "prior": request["id"]},
         warnings,
     )
+    trace.event("landing.dequeue", pr=request.get("pr", 0), result="committed" if result else "skipped")
+    return result

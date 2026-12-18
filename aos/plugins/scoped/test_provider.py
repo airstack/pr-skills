@@ -8,6 +8,7 @@ from urllib.parse import quote, unquote
 from aos.forge import ForgeError
 from aos.native.accounts import trusted
 from aos.native.attribution import fields
+from aos.observe import trace
 
 from .context import actor
 
@@ -250,10 +251,14 @@ def publish(api, pr, provider, records):
             current, history = _merge([*existing, *incoming], pr.head)
             body, rows = _fit(current, history, trimmed)
             if previous and previous.body == body:
-                return {
-                    "state": "observed" if attempt else "unchanged",
-                    "detail": previous.url,
-                }
+                state = "observed" if attempt else "unchanged"
+                trace.event(
+                    "test_provider.publish",
+                    result=state,
+                    provider=str(provider)[:64],
+                    count=len(records),
+                )
+                return {"state": state, "detail": previous.url}
             if attempt == 2:
                 break
             try:
@@ -270,6 +275,7 @@ def publish(api, pr, provider, records):
                 break
     except (ForgeError, ValueError, KeyError, TypeError):
         pass
+    trace.event("test_provider.publish", result="unknown", provider=str(provider)[:64])
     retry = (
         f"aos {provider} publish {pr.number}"
         if isinstance(provider, str) and PROVIDER.fullmatch(provider)

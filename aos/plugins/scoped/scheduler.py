@@ -4,6 +4,8 @@ from collections import Counter, defaultdict
 from hashlib import sha256
 from json import dumps
 
+from aos.observe import trace
+
 from . import landing
 
 STALL = 30 * 60
@@ -484,6 +486,11 @@ def schedule(rows, records, *, now: float) -> list[dict]:
             ):
                 queued[target] += 1
                 row["queue_position"] = queued[target]
+                trace.event(
+                    "scheduler.queue_position",
+                    pr=row["pr"],
+                    queue_position=row["queue_position"],
+                )
         _recommend(row, assignments, now, overlap, routed)
         row["attention"].sort(key=lambda a: a["priority"])
         row["concerns"] = list(dict.fromkeys(row["concerns"]))

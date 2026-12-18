@@ -15,6 +15,7 @@ from aos.core.invocation import current
 from aos.core.invocation.values import plain
 from aos.forge import ForgeError
 from aos.native import accounts
+from aos.observe import trace
 
 from .context import actor, current_account, forge
 from .runtime import action, checkout
@@ -80,7 +81,8 @@ def _issue_states(api, numbers, prefetched):
     if prefetched or len(numbers) < 2:
         return [read(n) for n in numbers]
     with ThreadPoolExecutor(max_workers=3) as pool:
-        return list(pool.map(read, numbers))
+        futures = [trace.submit(pool, read, n) for n in numbers]
+        return [f.result() for f in futures]
 
 
 def issue_summary(api, pr, *, links=None, prefetched=False):
@@ -195,6 +197,7 @@ def _links(fn):
 @click.argument("number", type=_NUMBER)
 def pr_issues(number):
     """Compare intent, public closing links and issue states."""
+    trace.work("pr", number)
     api = forge()
     return _result(api, api.pull(number), [])
 
@@ -206,6 +209,7 @@ def link_issues(number, refs, closes, new):
     """Move named issues between reference and closure groups."""
     if not refs and not closes:
         raise click.UsageError("Specify --refs or --closes.")
+    trace.work("pr", number)
     api = forge()
     return _update(api, api.pull(number), refs, closes, new)
 
@@ -319,7 +323,7 @@ def create(title, body, target, refs, closes, new, ready=False):
     branch = _git("branch", "--show-current")
     head = _git("rev-parse", "--verify", "HEAD")
     with ThreadPoolExecutor(max_workers=1) as pool:
-        listing = pool.submit(api.pulls)
+        listing = trace.submit(pool, api.pulls)
         repo = api.repository
         if not branch or branch == repo.default_branch:
             raise click.ClickException("Switch to a work branch before creating a PR.")
@@ -352,6 +356,7 @@ def create(title, body, target, refs, closes, new, ready=False):
             warnings.append(f"#{n} also linked to open PR #{other.number}.")
     if existing:
         pr = existing[0]
+        trace.work("pr", pr.number)
         _edit(pr.body, refs, closes)
         if pr.head != head:
             _publish(branch, head, repo)
@@ -379,6 +384,7 @@ def create(title, body, target, refs, closes, new, ready=False):
         pr = next((p for p in api.pulls().items if p.url == url), None)
     if not pr:
         raise click.ClickException(f"PR created. Inspect {url} before retrying.")
+    trace.work("pr", pr.number)
     if ready:
         return _ready(pr, head, target, False, warnings + concerns)
     if pr.head != head or pr.target != target:
@@ -414,6 +420,7 @@ def issue_list(all_states):
 @click.argument("number", type=_NUMBER)
 def issue_view(number):
     """Read the issue and its discussion."""
+    trace.work("issue", number)
     api = forge()
     issue = api.issue(number)
     comments = api.comments(number)
@@ -523,6 +530,8 @@ def issue_claim(numbers, new):
     """Claim issue work and return its requirements."""
     api = forge()
     items = [api.issue(n) for n in dict.fromkeys(numbers)]
+    for item in items:
+        trace.work("issue", item.number)
     return dict(
         **_claim(api, items, new),
         next="aos pr create --refs " + " ".join(str(i.number) for i in items),
@@ -536,6 +545,7 @@ def issue_claim(numbers, new):
 )
 def pr_claim(number, new):
     """Claim implementation work on an existing PR."""
+    trace.work("pr", number)
     api = forge()
     return dict(**_claim(api, [api.pull(number)], new), next=f"aos pr status {number}")
 

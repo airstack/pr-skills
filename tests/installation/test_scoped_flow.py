@@ -2,6 +2,7 @@
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import unittest
@@ -184,17 +185,31 @@ class InstalledFlow(unittest.TestCase):
         self.assertIn("answer = 42", review["diff"])
         self.assertTrue(call("approve", "203", "--agent", "reader")["signoff"])
         result = call("merge", "203")
-        activity = (repo / ".git/aos-scoped-v1/activity.jsonl").read_text()
-        rows = [json.loads(line) for line in activity.splitlines()]
-        self.assertEqual(
-            [row["operation"] for row in rows if row["event"] == "start"],
-            ["pr.create", "pr.ready", "pr.review", "pr.approve", "pr.merge"],
-        )
-        self.assertEqual(
-            sum(row["event"] == "finish" and row["forge_requests"] > 0 for row in rows),
-            5,
-        )
-        self.assertNotIn("answer = 42", activity)
+        with sqlite3.connect(repo / ".git/aos/events.sqlite") as db:
+            rows = db.execute(
+                "SELECT value,exit_code FROM traces JOIN strings ON operation_id=strings.id ORDER BY traces.id"
+            ).fetchall()
+            self.assertEqual(
+                rows,
+                [
+                    (op, 0)
+                    for op in (
+                        "pr.create",
+                        "pr.ready",
+                        "pr.review",
+                        "pr.approve",
+                        "pr.merge",
+                    )
+                ],
+            )
+            self.assertEqual(
+                db.execute(
+                    "SELECT count(distinct trace_key) FROM spans JOIN strings ON operation_id=strings.id WHERE value='forge.request'"
+                ).fetchone()[0],
+                5,
+            )
+            self.assertNotIn("answer = 42", "".join(db.iterdump()))
+        db.close()
         self.assertEqual(result["merged"], "f" * 40)
         self.assertEqual(result["concerns"], [])
         self.assertEqual(result["issue_states"], {"1": "closed"})

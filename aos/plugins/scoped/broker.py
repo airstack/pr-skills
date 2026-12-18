@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 import click
 
 from aos.forge import ForgeError
+from aos.observe import trace
 
 from .runtime import action
 
@@ -266,6 +267,12 @@ def _report(api, pr, records, skipped, head, suites):
     result["published"] = records
     result["outcome"] = outcome
     result["summary"] = _lines(pr, records)
+    trace.event(
+        "broker.result",
+        pr=pr.number,
+        count=len(records),
+        result="committed",
+    )
     return result
 
 
@@ -312,7 +319,8 @@ def publish(number, days, suites, skill, agent):
     records, skipped, _, head = _gather(
         api, pr, days=days, suites=suites, skill=skill, agent=agent
     )
-    result = _report(api, pr, records, skipped, head, suites)
+    with trace.span("broker.publish", kind="client", pr=number, count=len(records)):
+        result = _report(api, pr, records, skipped, head, suites)
     if result["next"] and result["next"].startswith("aos test-broker publish"):
         raise click.ClickException(
             " ".join(result["warnings"]) + f" Retry with {result['next']}"

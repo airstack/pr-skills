@@ -1,0 +1,101 @@
+"""Exercise real SQLite contention in a private offline Git fixture."""
+
+import argparse
+import json
+import multiprocessing
+import sqlite3
+import subprocess
+import tempfile
+import time
+from contextlib import closing
+from pathlib import Path
+
+from aos.observe import log, trace
+
+
+def _writer(root, gate, results, count):
+    samples = []
+    gate.wait(timeout=60)
+    for _ in range(count):
+        start = time.perf_counter_ns()
+        with trace.invocation(root, "bench.read") as call:
+            reserved = time.perf_counter_ns()
+            with trace.span("forge.request", kind="client", purpose="monitor"):
+                trace.event("forge.response", http_status=200)
+                log.trace("forge.response", http_status=200)
+        samples.append(
+            (bool(call.alias), reserved - start, time.perf_counter_ns() - start)
+        )
+    results.put(samples)
+
+
+def run(root, writers, count):
+    ctx = multiprocessing.get_context("spawn")
+    gate = ctx.Barrier(writers)
+    results = ctx.Queue()
+    jobs = [
+        ctx.Process(target=_writer, args=(root, gate, results, count))
+        for _ in range(writers)
+    ]
+    for job in jobs:
+        job.start()
+    try:
+        samples = [sample for _ in jobs for sample in results.get(timeout=90)]
+    finally:
+        for job in jobs:
+            job.join(timeout=5)
+            if job.is_alive():
+                job.terminate()
+                job.join()
+    if any(job.exitcode for job in jobs):
+        raise RuntimeError("Writer exited unsuccessfully")
+
+    def p95(values):
+        ordered = sorted(values)
+        return (
+            round(ordered[(95 * len(ordered) - 1) // 100] / 1e6, 3) if ordered else None
+        )
+
+    with closing(sqlite3.connect(root / ".git/aos/events.sqlite")) as db:
+        traces, finished = db.execute(
+            "SELECT count(*),count(duration_us) FROM traces JOIN strings ON strings.id=operation_id WHERE value='bench.read'"
+        ).fetchone()
+        logs = db.execute("SELECT count(*) FROM log_refs").fetchone()[0]
+    return {
+        "writers": writers,
+        "attempts": len(samples),
+        "started": traces,
+        "finished": finished,
+        "lost": len(samples) - finished,
+        "logs": logs,
+        "alias_p95_ms": p95(a for ok, a, _ in samples if ok),
+        "total_p95_ms": p95(b for _, _, b in samples),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--count", type=int, default=10)
+    parser.add_argument("--writers", nargs="+", type=int, default=[1, 10, 25, 50])
+    args = parser.parse_args()
+    for level in ("off", "trace"):
+        for writers in args.writers:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                subprocess.run(["git", "init", "-q", tmp], check=True)
+                config = root / ".aos-pr-skills/config"
+                config.mkdir(parents=True)
+                (config / "pr-skills.local.env").write_text(
+                    f'AOS_LOG_LEVEL="{level}"\n'
+                )
+                with trace.invocation(root, "bench.warmup"):
+                    if not trace.alias():
+                        raise RuntimeError("Fixture writer unavailable")
+                print(
+                    json.dumps({"level": level, **run(root, writers, args.count)}),
+                    flush=True,
+                )
+
+
+if __name__ == "__main__":
+    main()

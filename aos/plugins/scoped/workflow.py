@@ -8,6 +8,7 @@ import click
 
 from aos.forge import ForgeError
 from aos.native.accounts import trusted
+from aos.observe import trace
 
 from . import broker, evidence, landing, policy_hooks
 from .cache import Cache
@@ -28,7 +29,7 @@ class _BriefReads:
             _, refs, closes = _intent(pr.body)
         except ValueError:
             refs, closes = set(), set()  # Both consumers report ambiguous links.
-        self.issues = {n: pool.submit(api.issue, n) for n in sorted(refs | closes)}
+        self.issues = {n: trace.submit(pool, api.issue, n) for n in sorted(refs | closes)}
 
     def __getattr__(self, name):
         return getattr(self.api, name)
@@ -40,12 +41,13 @@ class _BriefReads:
 
 
 def brief(api, pr, comments=None):
+    trace.work("pr", pr.number)
     # Queue issue reads before their consumer. Join all workers before policy
     # extensions can fork, and discard the snapshot before any further writes.
     with ThreadPoolExecutor(max_workers=3) as pool:
-        native = pool.submit(api.reviews, pr.number)
+        native = trace.submit(pool, api.reviews, pr.number)
         reads = _BriefReads(api, pr, pool)
-        links = pool.submit(issue_summary, reads, pr, prefetched=True)
+        links = trace.submit(pool, issue_summary, reads, pr, prefetched=True)
         if comments is None:
             comments = api.comments(pr.number)
         tests = evidence.summary(api, pr, comments.items, complete=comments.complete)
@@ -122,6 +124,7 @@ def status(number):
 @click.option("--target", help="Expected destination branch.")
 def ready(number, new, head=None, target=None):
     """Publish the current revision for review and show missing evidence."""
+    trace.work("pr", number)
     api = forge()
     pr = api.pull(number)
     if (head is not None and head != pr.head) or (
@@ -138,6 +141,7 @@ def ready(number, new, head=None, target=None):
             raise click.ClickException(
                 f"{outcome.state}: {outcome.reason or outcome.inspection}"
             )
+        trace.event("pr.ready.published", outcome="success")
         now = api.pull(number)
         if now.head != pr.head or now.target != pr.target or now.draft:
             return {
@@ -245,7 +249,7 @@ def merge(number, head, target, method, override, queue, auto, next_request):
         plan = landing.plan(api)
     else:
         with ThreadPoolExecutor(max_workers=1) as pool:
-            candidate = pool.submit(api.pull, number)
+            candidate = trace.submit(pool, api.pull, number)
             plan = landing.plan(api)
             pr = candidate.result()
     request = None
@@ -264,6 +268,7 @@ def merge(number, head, target, method, override, queue, auto, next_request):
             request[k] for k in ("pr", "target", "head", "method")
         )
     method = method or "squash"
+    trace.work("pr", number)
     if pr is None:
         pr = api.pull(number)
     fields = landing.intent(pr, method)
@@ -339,9 +344,11 @@ def merge(number, head, target, method, override, queue, auto, next_request):
             result["proceed"] = pinned(pr, method) + ' --override "<reason>"'
         if (queue or auto) and not row.get("held") and not previous:
             result.update(landing.enqueue(api, fields, row, auto, state["warnings"]))
+        trace.event("pr.merge.decision", decision="deferred")
         return result
     try:
         if override:
+            trace.event("pr.merge.decision", decision="override")
             cache.save_receipt(
                 f"override/{number}/{pr.head}/{time()}",
                 {"reason": override, "concerns": reasons},
@@ -390,6 +397,7 @@ def merge(number, head, target, method, override, queue, auto, next_request):
         )
         outcome = api.merge(pr, method=method)
         if outcome.state == "uncertain":
+            trace.event("pr.merge.outcome", outcome="uncertain")
             cache.save_receipt(pending, fields)
             return {
                 **fields,
@@ -408,9 +416,11 @@ def merge(number, head, target, method, override, queue, auto, next_request):
         if lease.state == "owner":
             cache.finish_refresh(lease, None)
     if outcome.state != "observed":
+        trace.event("pr.merge.outcome", outcome="failed")
         raise click.ClickException(
             f"{outcome.state}: {outcome.reason or 'inspect before retry'}. {outcome.inspection}"
         )
+    trace.event("pr.merge.outcome", outcome="success")
     result = {
         "pr": number,
         **coverage,
@@ -434,7 +444,7 @@ def merge(number, head, target, method, override, queue, auto, next_request):
         # Both observations start after the write. Links use the immutable
         # PR id. Interpret them against the freshly observed body and target.
         with ThreadPoolExecutor(max_workers=1) as pool:
-            closing = pool.submit(api.closing_links, pr)
+            closing = trace.submit(pool, api.closing_links, pr)
             after = api.pull(number)
         if (
             after.id != pr.id

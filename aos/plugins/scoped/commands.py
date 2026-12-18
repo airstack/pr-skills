@@ -3,6 +3,7 @@
 from . import (
     board,
     broker,
+    diagnostics,
     evidence,
     inspect,
     issues,
@@ -21,6 +22,9 @@ def actions():
         *issues.ACTIONS,
         read.read,
         inspect.protocol,
+        *diagnostics.session_tools(),
+        diagnostics.status,
+        diagnostics.detail,
         inspect.artifact,
         *board.ACTIONS,
         *watch.ACTIONS,

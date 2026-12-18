@@ -23,6 +23,7 @@ _OUTCOMES = (
 )
 _FIELDS = frozenset(
     [
+        "linked_trace",
         "pr",
         "issue",
         "head",
@@ -162,6 +163,7 @@ class Invocation:
         from .settings import snapshot
         from .store import Store
 
+        self.root = root
         self.directory, resource, context, self.levels = snapshot(Path(root))
         self.trace_id, self.root_id = _id(16), _id(8)
         self.store = Store(self.directory, resource, context)
@@ -383,3 +385,17 @@ class _Log:
 
 
 log = _Log()
+
+
+@contextmanager
+def cycle():
+    """Watch cycles can change experiment tags without changing the CLI count."""
+    active = _active()
+    if not active:
+        yield
+        return
+    parent = active[0]
+    heartbeat()
+    with invocation(parent.root, "watch.cycle", output_mode="internal"):
+        event("watch.parent", linked_trace=parent.trace_id.hex())
+        yield

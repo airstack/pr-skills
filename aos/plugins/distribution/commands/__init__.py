@@ -32,7 +32,7 @@ def session():
     """
 
 
-for stem in (
+SESSION_TOOLS = (
     "analyze_aos_calls",
     "analyze_bash_tools",
     "analyze_echo_calls",
@@ -42,7 +42,9 @@ for stem in (
     "compact_payback",
     "cost_whatif",
     "test_broker_usage",
-):
+)
+
+for stem in SESSION_TOOLS:
     name = stem.replace("_", "-")
     session.add_command(
         forward(

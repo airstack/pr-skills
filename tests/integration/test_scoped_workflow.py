@@ -1,6 +1,7 @@
 """Run the ordinary five-call flow with an offline destination."""
 
 import json
+import sqlite3
 import subprocess
 import unittest
 from dataclasses import replace
@@ -103,12 +104,15 @@ class Workflow(unittest.TestCase):
         self.assertEqual(result["closes"], [1])
         self.assertFalse(self.api.pr.draft)
         ready.assert_called_once()
-        log = self.api.client.root / ".git/aos-scoped-v1/activity.jsonl"
-        events = [json.loads(line) for line in log.read_text().splitlines()]
-        self.assertEqual(
-            [(e["event"], e.get("operation")) for e in events],
-            [("start", "pr.create"), ("step", "pr.ready"), ("finish", None)],
-        )
+        with sqlite3.connect(self.api.client.root / ".git/aos/events.sqlite") as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM traces").fetchone()[0], 1)
+            self.assertEqual(
+                db.execute(
+                    "SELECT value FROM spans JOIN strings ON operation_id=strings.id WHERE value IN ('pr.create','pr.ready') ORDER BY spans.id"
+                ).fetchall(),
+                [("pr.create",), ("pr.ready",)],
+            )
+        db.close()
 
     def test_create_ready_reuses_draft_and_dispatches_ready_hooks(self):
         from types import SimpleNamespace
@@ -384,7 +388,11 @@ class Workflow(unittest.TestCase):
             result = CliRunner().invoke(self.cmd, ["pr", *args], catch_exceptions=False)
             self.assertEqual(result.exit_code, 0, result.stdout)
             self.assertIn(
-                PR.head, result.stdout.splitlines()[-2 if args[0] != "merge" else -1]
+                PR.head,
+                result.stdout.splitlines()[:-1][-2 if args[0] != "merge" else -1],
+            )
+            self.assertRegex(
+                result.stdout.splitlines()[-1], r"^\[aos:trace:[A-Za-z0-9_-]{8}\]$"
             )
             return result.stdout
 

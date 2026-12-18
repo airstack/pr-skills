@@ -16,6 +16,7 @@ from types import MappingProxyType
 import click
 
 from aos.core.api import Refused
+from aos.observe import trace
 
 from .runtime import action
 
@@ -125,6 +126,11 @@ def _child(entry, route, facts, proposal, api, writer):
 
 def run(entry, route, facts, proposal, api, *, timeout):
     """Return (result, None) or (None, failure). Never raise for hook faults."""
+
+    def _done(result, failure):
+        trace.event("policy.hook.exec", provider=entry.provider, result=failure or "ok")
+        return result, failure
+
     reader, writer = os.pipe()
     try:
         with warnings.catch_warnings():
@@ -134,7 +140,7 @@ def run(entry, route, facts, proposal, api, *, timeout):
     except OSError:
         os.close(reader)
         os.close(writer)
-        return None, "unavailable"
+        return _done(None, "unavailable")
     if pid == 0:  # pragma: no cover - exercised in the child process
         os.close(reader)
         _child(entry, route, facts, proposal, api, writer)
@@ -168,10 +174,10 @@ def run(entry, route, facts, proposal, api, *, timeout):
                 pass
         _, status = os.waitpid(pid, 0)
     if failure:
-        return None, failure
+        return _done(None, failure)
     if not os.WIFEXITED(status) or os.WEXITSTATUS(status):
-        return None, "failed"
+        return _done(None, "failed")
     try:
-        return json.loads(b"".join(chunks))["result"], None
+        return _done(json.loads(b"".join(chunks))["result"], None)
     except (ValueError, KeyError, TypeError):
-        return None, "invalid"
+        return _done(None, "invalid")

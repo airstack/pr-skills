@@ -4,6 +4,7 @@ import re
 from hashlib import sha256
 
 from aos.forge.facts import Review
+from aos.observe import trace
 
 from .diff import PUBLIC, SHA, commits
 
@@ -174,6 +175,7 @@ def _rechecks(pr, history, findings):
 def review_summary(api, pr, comments, *, reviews=None):
     from .policy import carry, describe
 
+    trace.work("pr", pr.number, observed=True)
     if reviews is None:
         reviews = api.reviews(pr.number)
     history = timeline(comments, reviews.items)

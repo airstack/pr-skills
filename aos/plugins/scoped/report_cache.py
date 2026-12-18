@@ -4,6 +4,7 @@ from time import sleep, time
 from types import SimpleNamespace
 
 from aos.forge import ForgeError, monitor
+from aos.observe import trace
 
 from . import board, mail
 from .cache import Observation
@@ -165,8 +166,11 @@ def collect(api, *, refresh=False):
         previous = {}
         if lease.state == "cached":
             lease = cache.begin_refresh(_SUBJECT, now=started, max_age=0)
+    if lease.state == "cached":
+        trace.event("report_cache.hit", fresh=True)
     if lease.state == "busy":
         recent = previous and 0 <= now - previous["observed"] < 2 * _INTERVAL
+        trace.event("report_cache.busy", fresh=bool(recent))
         if refresh or not recent:
             # Join a concurrent reader without accepting the old snapshot
             # as the result of a forced refresh.
@@ -203,8 +207,9 @@ def collect(api, *, refresh=False):
     else:
         observation = None
         try:
-            result = _read(api, previous, now, refresh)
-            observation = Observation(result, started)
+            with trace.span("report_cache.refresh", kind="internal"):
+                result = _read(api, previous, now, refresh)
+                observation = Observation(result, started)
         finally:
             if lease.state == "owner":
                 cache.finish_refresh(lease, observation)
