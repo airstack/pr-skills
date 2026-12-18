@@ -304,12 +304,36 @@ class Workflow(unittest.TestCase):
         self.assertIn("next: aos pr ready 203", created)
         ready = invoke("ready", "203")
         self.assertIn("regular=1", ready)
+        self.assertIn("run merge alone", ready)
         self.assertIn("Closing link for #1 not observed", ready)
         self.call("review", "203", "--agent", "reader")
         self.call("approve", "203", "--agent", "reader")
         merged = invoke("merge", "203", "--head", PR.head)
         self.assertIn("closes: #1 (closed)", merged)
         self.assertIn("Merged: merged", merged)
+        self.assertIn("read after merge", merged)
+        self.assertNotIn("run merge alone", merged)
+
+    def test_unknown_issue_state_keeps_warning_without_confirmation(self):
+        from aos.core.output import render
+
+        self.create()
+        self.call("ready", "203")
+        self.call("review", "203", "--agent", "reader")
+        self.call("approve", "203", "--agent", "reader")
+        original = self.api.issue
+
+        def read(n):
+            if self.api.pr.merged_at and n == 3:
+                raise ForgeError("unavailable")
+            return original(n)
+
+        with patch.object(self.api, "issue", side_effect=read):
+            result = self.call("merge", "203")
+        receipt = render("pr.merge", result)
+        self.assertIn("#3 (unknown)", receipt)
+        self.assertIn("State of #3 unknown", receipt)
+        self.assertNotIn("read after merge", receipt)
 
     def test_five_calls(self):
         self.create()

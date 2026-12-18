@@ -400,7 +400,7 @@ def _verdict(
             advice = f"AOS signoff confirmed. {advice}"
         next_step = (
             f"Return the full approved SHA to the owner for aos pr merge {number} "
-            f"--head {head}. Merge checks signoff."
+            f"--head {head}. Merge checks signoff and reports issue states after landing."
         )
     return {
         "pr": number,

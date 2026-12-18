@@ -6,6 +6,12 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ## v0.9.0 — unreleased
 
+## v0.9.0-rc.19 — 2026-12-18
+
+### Fixed
+
+- Explain that merge checks linked issue states after landing. Use the receipt for closure confirmation and inspect separately only for missing evidence or follow-ups (#326).
+
 ## v0.9.0-rc.18 — 2026-12-18
 
 ### Interface
