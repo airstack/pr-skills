@@ -80,11 +80,15 @@ and temporary overrides.
 
 ## Set repository policy
 
-Scoped review ignores `AOS_REVIEW_FINDINGS_ONLY` in older checkouts. Give
-read-only reviewers explicit instructions in their brief. Use repository
+Scoped review ignores `AOS_REVIEW_FINDINGS_ONLY`. Put any read-only reviewer
+instructions in the repository policy. Use repository
 permissions or a repository check when edits must be prevented.
 
 ### Managed workflow settings
+
+Only managed review reads `AOS_REVIEW_FINDINGS_ONLY`. Set it to `"security"`
+to exclude edited reader attestations in that class. See [review recovery](review-cutover.md)
+before changing managed policy with signed work in the queue.
 
 Write one literal `AOS_KEY="value"` per line in `config/pr-skills.env`.
 The CLI reads these assignments as data. GitHub review and landing use

@@ -2,7 +2,7 @@
 
 ## v0.9.0
 
-- manual: move read-only review instructions into reviewer briefs. Use repository permissions for enforcement. Scoped review ignores `AOS_REVIEW_FINDINGS_ONLY` (#246).
+- manual: if you set `AOS_REVIEW_FINDINGS_ONLY`, move read-only reviewer instructions into the repository policy. Use repository permissions for enforcement (#246).
 
 - manual: follow the [paused upgrade](migrations/v0.9.0/README.md) from v0.8.5 (#326).
 

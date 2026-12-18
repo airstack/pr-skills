@@ -319,6 +319,29 @@ class Workflow(unittest.TestCase):
         self.call("merge", "203", "--head", PR.head)
         self.assertEqual(self.api.merges, [PR.head])
 
+    def test_hold_skips_enqueue_but_allows_an_explicit_pinned_override(self):
+        self.call("create", "--ready", "--closes", "1")
+        self.call("review", "203", "--agent", "reader")
+        self.call("approve", "203", "--agent", "reader")
+        plan = {"rows": [{"pr": 203, "held": True}], "warnings": [], "complete": True}
+        with (
+            patch.object(workflow.landing, "plan", return_value=plan),
+            patch.object(workflow.landing, "enqueue") as enqueue,
+        ):
+            queued = self.call("merge", "203", "--head", PR.head, "--queue")
+            self.assertFalse(queued["submitted"])
+            self.assertEqual(queued["next"], "aos board landing")
+            enqueue.assert_not_called()
+            self.assertFalse(self.api.merges)
+            result = self.call(
+                "merge", "203", "--head", PR.head, "--override", "Owner confirmed"
+            )
+        self.assertEqual(self.api.merges, [PR.head])
+        self.assertIn("Landing paused", str(result["concerns"]))
+        self.assertTrue(
+            any(f"action=exception head={PR.head}" in p.body for p in self.api.posts)
+        )
+
     def test_unreported_required_check_asks_before_merge(self):
         self.create()
         self.call("ready", "203")
