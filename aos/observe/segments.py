@@ -92,7 +92,7 @@ def _segment_name() -> str:
 
 
 def expire(directory):
-    logs = directory / "logs"
+    logs = Path(directory) / "logs"
     if _private(logs):
         _prune(logs)
 

@@ -6,11 +6,9 @@ an internal loss counter and never propagate to the caller.
 
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
 import time
-from pathlib import Path
 
 from .files import prepare
 from .settings import version_tuple
@@ -160,7 +158,7 @@ def _ver_id(db: sqlite3.Connection, text: str | None) -> int | None:
 class Store:
     """Write events for one trace. Fail soft on all SQLite and OS errors."""
 
-    def __init__(self, directory: Path, resource: dict, context: dict):
+    def __init__(self, directory: str | os.PathLike, resource: dict, context: dict):
         self._db: sqlite3.Connection | None = None
         self._resource_id: int = 0
         self._context_id: int | None = None
@@ -170,7 +168,7 @@ class Store:
         self.losses: int = 0
         self._reported = 0
         self.busy = 0
-        self.directory = Path(directory)
+        self.directory = os.fspath(directory)
         self.wait_ns = 0
         self._open(self.directory, resource, context)
 
@@ -180,11 +178,13 @@ class Store:
     def available(self):
         return self._db is not None
 
-    def _open(self, directory: Path, resource: dict, context: dict) -> None:
+    def _open(
+        self, directory: str | os.PathLike, resource: dict, context: dict
+    ) -> None:
         db = None
         try:
             prepare(directory)
-            path = directory / "events.sqlite"
+            path = os.path.join(directory, "events.sqlite")
             db = sqlite3.connect(
                 str(path), isolation_level=None, timeout=0.002, check_same_thread=False
             )
@@ -400,7 +400,7 @@ class Store:
         except sqlite3.Error:
             pass
         self._db = None
-        if (self.directory / "logs").is_dir():
+        if os.path.isdir(os.path.join(self.directory, "logs")):
             from .segments import expire
 
             expire(self.directory)
@@ -541,9 +541,12 @@ def _prepare(batch):
     for rec in batch:
         if rec.get("type") in ("event", "span"):
             attrs = rec.get("attributes")
-            rec = dict(
-                rec, attributes=json.dumps(attrs) if isinstance(attrs, dict) else None
-            )
+            if attrs:
+                import json
+
+                rec = dict(rec, attributes=json.dumps(attrs))
+            else:
+                rec = dict(rec, attributes=None)
         if rec.get("type") == "span":
             key = rec["span_id"]
             if key in spans:

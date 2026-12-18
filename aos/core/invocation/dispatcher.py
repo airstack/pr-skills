@@ -308,7 +308,7 @@ def dispatch(ctx):
             params=ctx.params,
             number=ctx.params.get("number"),
             head=ctx.params.get("head"),
-            enabled=preview,
+            dry_run=preview,
         )
         return _dispatch(ctx, root, opts, path, preview)
 

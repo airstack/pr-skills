@@ -5,8 +5,11 @@ import stat
 
 
 def prepare(directory):
-    directory.mkdir(mode=0o700, exist_ok=True)
-    info = directory.lstat()
+    try:
+        os.mkdir(directory, mode=0o700)
+    except FileExistsError:
+        pass
+    info = os.lstat(directory)
     if (
         not stat.S_ISDIR(info.st_mode)
         or info.st_uid != os.getuid()
@@ -14,12 +17,12 @@ def prepare(directory):
     ):
         raise ValueError("Private directory required")
     for name in ("managed", "state.sqlite"):
-        if os.path.lexists(directory / name):
+        if os.path.lexists(os.path.join(directory, name)):
             raise ValueError("Archive the previous managed installation first")
-    path = directory / "events.sqlite"
+    path = os.path.join(directory, "events.sqlite")
     for suffix in ("", "-wal", "-shm", "-journal"):
         try:
-            info = path.with_name(path.name + suffix).lstat()
+            info = os.lstat(path + suffix)
         except FileNotFoundError:
             continue
         if (

@@ -2,7 +2,6 @@
 
 import os
 import re
-from pathlib import Path
 
 _VALID_LEVELS = frozenset(("off", "error", "warn", "info", "debug", "trace"))
 _TAG_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -51,10 +50,12 @@ def _hint(name):
 
 def _skills_tag(home):
     try:
-        lock = home / ".aos-pr-skills/config/pr-skills.lock"
-        if not lock.is_file() or lock.is_symlink():
+        lock = os.path.join(home, ".aos-pr-skills/config/pr-skills.lock")
+        if not os.path.isfile(lock) or os.path.islink(lock):
             return None
-        for line in lock.read_text(encoding="utf-8", errors="replace").splitlines():
+        with open(lock, encoding="utf-8", errors="replace") as stream:
+            lines = stream.read().splitlines()
+        for line in lines:
             if line.startswith("tag "):
                 tag = line[4:].strip()
                 return tag if tag else None
@@ -73,7 +74,14 @@ def snapshot(root):
       context    dict  contexts schema minus _id, all values strings or None
       levels     dict  'default' + component names mapped to level strings
     """
-    root = Path(root)
+    from pathlib import Path
+
+    directory, resource, context, levels = resolve(root)
+    return Path(directory), resource, context, levels
+
+
+def resolve(root):
+    """Use filesystem strings on the native launcher path."""
 
     # Resolve the git common directory and derive the store path.
     common_path = None
@@ -81,12 +89,12 @@ def snapshot(root):
         from aos.native.accounts import directories
 
         _, common_str = directories(str(root))
-        common_path = Path(common_str)
+        common_path = os.fspath(common_str)
     except (OSError, ValueError, RuntimeError):
         pass
     if common_path is None:
-        common_path = root / ".git"
-    directory = common_path / "aos"
+        common_path = os.path.join(root, ".git")
+    directory = os.path.join(common_path, "aos")
 
     # Read config settings from the primary checkout.
     cfg = {}
@@ -96,7 +104,14 @@ def snapshot(root):
         from aos.core.local_config import primary
         from aos.core.local_config import settings as read_settings
 
-        home = primary(common_path)
+        if os.path.basename(common_path) == ".git" and not os.path.lexists(
+            os.path.join(common_path, "pr-skills-primary")
+        ):
+            home = os.path.dirname(common_path)
+        else:
+            from pathlib import Path
+
+            home = primary(Path(common_path))
         cfg = read_settings(home, root)
     except (OSError, ValueError):
         warning = "config.unreadable"

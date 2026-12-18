@@ -124,6 +124,23 @@ class Native(unittest.TestCase):
         self._db().write_bytes(b"corrupt")
         self.assertEqual(self.invoke("gh", *args).returncode, 17)
 
+    def test_native_trace_uses_installed_versions_and_current_tag(self):
+        config = self.root / ".aos-pr-skills/config"
+        config.mkdir(parents=True)
+        (config / "pr-skills.lock").write_text("tag v0.9.0-rc.20\n")
+        for tag in ("before", "after"):
+            (config / "pr-skills.local.env").write_text(f'AOS_EVENT_TAG="{tag}"\n')
+            self.assertEqual(
+                self.invoke("git", "rev-parse", "--git-dir").stdout, ".git\n"
+            )
+        rows = self._query_db(
+            "SELECT event_tag, aos_version, skills_version, exit_code FROM trace_summary ORDER BY id"
+        )
+        self.assertEqual(
+            [tuple(row) for row in rows],
+            [(tag, "v0.9.0-rc.20", "v0.9.0-rc.20", 0) for tag in ("before", "after")],
+        )
+
     def test_signal_and_preview(self):
         self.gh.write_text("#!/bin/sh\nkill -TERM $$\n")
         result = self.invoke("--dry-run", "gh", "secret")

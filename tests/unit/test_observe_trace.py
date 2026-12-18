@@ -12,7 +12,7 @@ class TraceTest(unittest.TestCase):
     def setUp(self):
         self.rows = []
 
-        def start(call, root, operation):
+        def start(call, root, operation, *, native=False):
             call.trace_id = trace._id(16)
             call.root_id = trace._id(8)
             call.alias = "12345678"

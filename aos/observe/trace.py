@@ -90,6 +90,7 @@ _FIELDS = frozenset(
         "queue_position",
         "priority",
         "enabled",
+        "dry_run",
     ]
 )
 
@@ -169,14 +170,14 @@ class Invocation:
         self.sequences = {}
         self.started = time.monotonic_ns()
 
-    def start(self, root, operation):
-        from pathlib import Path
-
-        from .settings import snapshot
+    def start(self, root, operation, *, native=False):
+        from .settings import resolve, snapshot
         from .store import Store
 
         self.root = root
-        self.directory, resource, context, self.levels = snapshot(Path(root))
+        self.directory, resource, context, self.levels = (
+            resolve if native else snapshot
+        )(root)
         self.trace_id, self.root_id = _id(16), _id(8)
         self.store = Store(self.directory, resource, context)
         if not self.store.available:
@@ -244,13 +245,14 @@ def invocation(root, operation, *, output_mode="text"):
     call = Invocation()
     warning = None
     with suppress(Exception):
-        warning = call.start(root, operation)
+        warning = call.start(root, operation, native=output_mode == "native")
     token = _current.set((call, call.root_id) if call.alias or call.deferred else None)
     try:
-        event(
-            "watch.observation" if operation == "watch.cycle" else "cli.start",
-            output_mode=output_mode,
-        )
+        if output_mode != "native":
+            event(
+                "watch.observation" if operation == "watch.cycle" else "cli.start",
+                output_mode=output_mode,
+            )
         if warning:
             event("config.warning", severity="warn", code=warning)
         yield call
