@@ -2,6 +2,7 @@
 
 ## v0.9.0
 - manual: review release candidate migration steps below before updating.
+- manual: reload active role instructions and restart the idle watcher to pick up the direct landing wake rules (#319).
 
 ## v0.9.0-rc.11
 

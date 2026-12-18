@@ -51,7 +51,8 @@ For uncertain results follow [write recovery](recovery.md#recover-an-interrupted
 
 Finish children first. Complete any required [session report](session-report.md). Stop background work.
 Ask your supervisor to release finished assignments before `aos seat done`. For a merger follow the grant shutdown procedure instead.
-The supervisor verifies shutdown before `aos seat retire <child> --execution <execution> --evidence <proof>`.
+After verified shutdown run `aos seat retire <child> --execution <execution> --evidence <proof>`.
+Use a short proof ID with letters, digits, dots, underscores or hyphens. Add `--release-request <request>` to release finished owner work in the same call.
 For unfinished work preserve the seat. Follow [receiver replacement](recovery.md#replace-a-receiver).
 
 ## Report a pr-skills defect
