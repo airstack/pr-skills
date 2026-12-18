@@ -1,5 +1,7 @@
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import Mock, patch
 
 from aos.forge import Client, ForgeError, GitHub
@@ -36,6 +38,26 @@ LINK = {
 
 
 class Forge(unittest.TestCase):
+    def test_parallel_reads_share_account_but_not_request_lock(self):
+        client = Client(Path("."), "github.com", "a/b")
+        rendezvous = Barrier(4, timeout=5)
+
+        def respond(*args, **kwargs):
+            rendezvous.wait()
+            return Mock(returncode=0, stdout=b"{}")
+
+        with (
+            patch("aos.native.accounts.environment", return_value={}) as env,
+            patch("aos.forge.transport.subprocess.run", side_effect=respond),
+            ThreadPoolExecutor(max_workers=4) as pool,
+        ):
+            results = list(
+                pool.map(lambda _: client.request("read", "issues"), range(4))
+            )
+        self.assertEqual(results, [{}] * 4)
+        env.assert_called_once()
+        self.assertEqual(client.counts["user", "read"], 4)
+
     def make(self, *responses, **kwargs):
         self.send = Mock(side_effect=responses)
         self.client = Client(

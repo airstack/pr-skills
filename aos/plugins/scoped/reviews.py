@@ -1,5 +1,7 @@
 """Publish attributed review starts and verdicts for the revision actually read."""
 
+from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 from hashlib import sha256
 
 import click
@@ -19,12 +21,23 @@ from .review_history import review_summary
 from .runtime import action, checkout
 
 
-def _read(api, pr):
-    comments = api.comments(pr.number)
-    state = review_summary(api, pr, comments.items)
+def _read(api, number, *, person=None, pr=None):
+    # Pull first to initialize the client account. Join all workers before
+    # review_summary can fork to evaluate repository policy.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        hints = None
+        if person is not None and trusted(checkout()) is not None:
+            hints = pool.submit(public_actor, person)
+        if pr is None:
+            pr = api.pull(number)
+        native = pool.submit(api.reviews, number)
+        comments = api.comments(number)
+        if hints is not None:
+            person.update(hints.result())
+    state = review_summary(api, pr, comments.items, reviews=native.result())
     if not comments.complete:
         state["signoff"] = state["complete"] = False
-    return state, comments.items
+    return pr, state, comments.items
 
 
 def _publish(api, pr, person, fields, message, event=None, *, history):
@@ -38,8 +51,6 @@ def _publish(api, pr, person, fields, message, event=None, *, history):
         )
     if settings.get("contributors") is False or config is None:
         fields.pop("contributors", None)
-    if config is not None:
-        person = public_actor(person)
     signature = tag_fields(config, person)
     marker = (
         "<!-- aos v2 "
@@ -121,8 +132,7 @@ def _options(fn):
 def reviews(number):
     """Show submitted revisions, active readers, findings and signoff."""
     api = forge()
-    pr = api.pull(number)
-    state, _ = _read(api, pr)
+    pr, state, _ = _read(api, number)
     return {
         "pr": number,
         "head": pr.head,
@@ -144,9 +154,8 @@ def reviews(number):
 def review(number, agent, kind, cold, new, follow_up):
     """Claim an opening and receive the pinned review brief."""
     api = forge()
-    pr = api.pull(number)
     person = _reader(agent, kind)
-    state, comments = _read(api, pr)
+    pr, state, comments = _read(api, number, person=person)
     policy = state["policy"]
     final = policy["final"]
     ordinary = [k for k in state["openings"] if k not in final and k != "cold"]
@@ -201,9 +210,11 @@ def review(number, agent, kind, cold, new, follow_up):
         "scope": "delta" if patch is not None else "full",
         "since": previous["head"] if patch is not None else None,
     }
-    if patch is None:
-        patch = api.diff(pr)
-    evidence = summary(api, pr, comments, complete=state["complete"])
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        full_diff = pool.submit(api.diff, pr) if patch is None else None
+        evidence = summary(api, pr, comments, complete=state["complete"])
+        if full_diff is not None:
+            patch = full_diff.result()
     link = _publish(
         api,
         pr,
@@ -251,13 +262,13 @@ def _verdict(
     person = _reader(agent, kind)
     reader = person["agent"]
     api = forge()
-    pr = api.pull(number)
-    state, _ = _read(api, pr)
+    pr, state, _ = _read(api, number, person=person)
+    viewer = cache(api.viewer)
     start = None
     for row in reversed(state["history"]):
         if row["coverage"] != "declared" or row["agent"] != reader:
             continue
-        if reader == "unknown" and (row["author"] != api.viewer() or row.get("commit")):
+        if reader == "unknown" and (row["author"] != viewer() or row.get("commit")):
             continue
         if row["action"] == "verdict" and start:
             break
@@ -330,7 +341,7 @@ def _verdict(
         head != pr.head
         or commit
         or reader in authors
-        or (api.viewer() or "").casefold() == (pr.author or "").casefold()
+        or (viewer() or "").casefold() == (pr.author or "").casefold()
     ):
         event = None
     url = _publish(
@@ -349,7 +360,7 @@ def _verdict(
 
         tests = backfill(api, pr)
     try:
-        state, _ = _read(api, pr)
+        _, state, _ = _read(api, number, pr=pr)
     except (ForgeError, click.ClickException) as exc:
         return {
             "url": url,

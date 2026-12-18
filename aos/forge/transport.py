@@ -6,6 +6,7 @@ import subprocess
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Lock
 from time import sleep
 from typing import Any, Generic, TypeVar
 
@@ -50,6 +51,8 @@ class Client:
         self.transport = transport or self._gh
         self.counts = Counter()
         self._env = None
+        self._env_lock = Lock()
+        self._counts_lock = Lock()
         self.current = current
 
     def _gh(self, method, endpoint, data, headers):
@@ -61,10 +64,11 @@ class Client:
         if data is not None:
             args.extend(["--input", "-"])
         try:
-            if self._env is None:
-                self._env = environment(
-                    self.root, "gh", host=self.host, current=self.current
-                )
+            with self._env_lock:
+                if self._env is None:
+                    self._env = environment(
+                        self.root, "gh", host=self.host, current=self.current
+                    )
             result = subprocess.run(
                 args,
                 check=False,
@@ -114,7 +118,8 @@ class Client:
         if write and self.dry_run:
             raise ForgeError("dry run")
         for attempt in range(2):
-            self.counts["write" if write else self.purpose, operation] += 1
+            with self._counts_lock:
+                self.counts["write" if write else self.purpose, operation] += 1
             try:
                 result = self.transport(method, endpoint, data, headers or {})
                 break
