@@ -6,6 +6,7 @@ import click
 
 SECTIONS = {
     "Work": {
+        "read": "Read numbered files, line ranges and search matches.",
         "pr": "Inspect, review, publish and land pull requests.",
         "issue": "Inspect, claim, draft and link issues.",
         "workspace": "Manage worktrees, files and scratch space.",

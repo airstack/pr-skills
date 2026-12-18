@@ -6,6 +6,10 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ## v0.9.0 — unreleased
 
+### Breaking
+
+- Renamed `aos read-files` to `aos read`. This also replaces the preview spelling `aos workspace read`. Update repository instructions and scripts before resuming. Existing line ranges and regex selectors still work (#347).
+
 ### Fixed
 
 - Show test-broker recovery guidance during readiness. Skip redundant manual publication after automatic backfill (#326).

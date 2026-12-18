@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 WORK = {
+    "read": "Read numbered files, line ranges and search matches.",
     "protocol": "Read the instructions for a role.",
     "pr": "Create, inspect, review and merge pull requests.",
     "issue": "Inspect, triage and claim issues.",

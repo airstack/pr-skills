@@ -20,6 +20,11 @@ once and keep the old store as an archive.
 
 ## Before you start
 
+Search repository-owned files with `git grep -n -e read-files -e 'aos workspace read'`.
+During the pause, change reader calls in scripts, hooks, policies and agent
+instructions to `aos read`. Let the installer replace the launcher, lockfile
+and bundled skills. Check local overrides separately.
+
 For a separate Git directory, verify the primary checkout marker using
 [workspace setup](../../docs/workspace.md) before the transition.
 Scoped review ignores `AOS_REVIEW_FINDINGS_ONLY`. Put any read-only reviewer

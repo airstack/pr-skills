@@ -46,6 +46,18 @@ class InstalledWork(TestCase):
         self.assertFalse((self.repo / ".git/aos").exists())
         return result
 
+    def test_read_without_enrollment(self):
+        self.assertNotIn("read-files", self.invoke("--help-all").stdout)
+        self.assertIn(
+            "read-files",
+            self.invoke("read-files", "--help", code=2, AOS_SEAT="").stderr,
+        )
+        path = self.repo / "example.md"
+        path.write_text("one\ntwo\nthree\n")
+        result = self.invoke("read", "example.md:2-2")
+        self.assertIn("     2\ttwo", result.stdout)
+        self.assertNotIn("three", result.stdout)
+
     def test_help_and_admission(self):
         help_text = self.invoke("--help").stdout
         for name in ("pr", "issue", "test-broker", "git", "gh", "setup"):
