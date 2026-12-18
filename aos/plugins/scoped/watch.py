@@ -121,7 +121,8 @@ def _batch(cache, scope, key, work, cursor, now, lost, dry, released):
                     (*args, now),
                 )
                 db.executemany(
-                    "INSERT OR REPLACE INTO deliveries VALUES(?,?,?,?,?)",
+                    "INSERT INTO deliveries(repo,scope,observer,fingerprint,remind) VALUES(?,?,?,?,?)"
+                    " ON CONFLICT(repo,scope,observer,fingerprint) DO UPDATE SET remind=excluded.remind",
                     [(*args, fp, seen[fp]) for fp in page],
                 )
         return seen, [work[fp] for fp in page], len(fresh) - len(page)

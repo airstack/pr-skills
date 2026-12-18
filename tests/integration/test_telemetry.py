@@ -1,4 +1,4 @@
-"""API 1 with temporary enrolled authorities and synthetic identifiers only."""
+"""Managed and scoped telemetry adapters with temporary clones and synthetic data."""
 
 import json
 import os
@@ -182,8 +182,8 @@ class Telemetry(TestCase):
 
     def test_api_negotiation_pending_and_absent_events(self):
         self.assertEqual(
-            self.invoke("status", "--api", "2", code=1),
-            {"api": None, "error": "unsupported_api", "supported": [1]},
+            self.invoke("status", "--api", "3", code=1),
+            {"api": None, "error": "unsupported_api", "supported": [1, 2]},
         )
         self.assertEqual(
             self.invoke("status", "--api", "1", "--ended-after", "nan", code=1)[
@@ -216,4 +216,188 @@ class Telemetry(TestCase):
         (legacy / "fleet.json").write_text("{}")
         self.assertEqual(
             self.invoke("status", "--api", "1", code=2)["error"], "pending_migration"
+        )
+
+    def page(self, store, meta, after=0, *extra, limit=100, size=65536, code=0):
+        return self.invoke(
+            store,
+            "--api",
+            "2",
+            "--source",
+            meta["source"],
+            "--generation",
+            meta["generation"],
+            "--after",
+            str(after),
+            "--limit",
+            str(limit),
+            "--max-bytes",
+            str(size),
+            *extra,
+            code=code,
+        )
+
+    def test_scoped_reader_without_store_never_initializes(self):
+        status = self.invoke("status", "--api", "2", cwd=self.link)
+        self.assertEqual(status["mode"], "shadow")
+        self.assertEqual(status["checkout"]["primary"], str(self.repo))
+        self.assertEqual(status["stores"]["events"]["coverage"], "unavailable")
+        self.assertFalse(self.root.exists())
+        self.enroll()
+        self.assertEqual(
+            self.invoke("status", "--api", "2", code=2)["error"], "managed_store"
+        )
+
+    def test_event_cursor_replay_and_resync(self):
+        from aos.observe import trace
+
+        with trace.invocation(self.link, "pr.status") as call:
+            trace.work("pr", 41, observed=True)
+        before = sorted(self.root.iterdir())
+        status = self.invoke("status", "--api", "2")
+        meta = status["stores"]["events"]
+        self.assertEqual(status["stores"]["state"]["coverage"], "unavailable")
+        first = self.page("events", meta, limit=1)
+        self.assertTrue(first["has_more"])
+        self.assertEqual(first["rows"][0]["value"]["alias"], call.alias)
+        repeat = self.page("events", meta, limit=1)
+        self.assertEqual(first["rows"], repeat["rows"])
+        self.assertEqual(before, sorted(self.root.iterdir()))
+        with trace.invocation(self.repo, "report"):
+            pass
+        rest = self.page(
+            "events", meta, first["after"], "--through", str(first["through"])
+        )
+        self.assertFalse(rest["has_more"])
+        self.assertEqual(rest["after"], meta["high_water"])
+        self.assertGreater(rest["high_water"], rest["through"])
+        self.assertTrue(self.page("events", meta, rest["after"])["rows"])
+        self.assertEqual(
+            self.page("events", meta, size=400, code=2)["error"], "row_too_large"
+        )
+        self.assertEqual(
+            self.page("events", {**meta, "generation": "old"}, code=2)["error"],
+            "resync_required",
+        )
+        scan = self.page("events", meta, 0, "--scan", "1", limit=1)
+        self.assertTrue(scan["has_more"])
+        self.assertEqual(scan["rows"][0]["value"]["alias"], call.alias)
+        rest = self.page(
+            "events",
+            meta,
+            scan["after"],
+            "--scan",
+            str(scan["scan"]),
+            "--through",
+            str(scan["through"]),
+        )
+        self.assertFalse(rest["has_more"])
+        self.assertNotEqual(rest["rows"][0]["key"], scan["after"])
+
+    def test_first_state_connection_allows_native_capture_before_checkpoint(self):
+        from aos.observe import trace
+        from aos.observe.files import STATE_ID
+        from aos.plugins.scoped.cache import Cache
+
+        cache = Cache.for_checkout(self.link, "github.example/N")
+
+        def check(db):
+            self.assertEqual(db.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+            with (self.root / "state.sqlite").open("rb") as stream:
+                header = stream.read(72)
+            self.assertEqual(int.from_bytes(header[60:64], "big"), 1)
+            self.assertEqual(int.from_bytes(header[68:72], "big"), STATE_ID)
+            with trace.invocation(
+                self.repo, "git.status", output_mode="native"
+            ) as call:
+                pass
+            self.assertIsNotNone(call.alias)
+            return True
+
+        self.assertTrue(cache._run(check), cache.error)
+
+    def test_state_survives_missing_event_and_independent_reset(self):
+        from aos.observe import trace
+        from aos.plugins.scoped.cache import Cache
+
+        cache = Cache.for_checkout(self.link, "github.example/N")
+        self.assertTrue(cache.save_receipt("merge-14", {"body": "private-content"}))
+        status = self.invoke("status", "--api", "2")
+        meta = status["stores"]["state"]
+        self.assertEqual(status["stores"]["events"]["coverage"], "unavailable")
+        self.assertEqual(status["correlation"], "best_effort")
+        first = self.page("state", meta)
+        self.assertEqual(first["rows"][0]["value"]["kind"], "receipts")
+        self.assertNotIn("private-content", json.dumps(first))
+        self.assertTrue(cache.save_receipt("merge-14", {"body": "later"}))
+        delta = self.page("state", meta, first["after"])
+        self.assertEqual(first["rows"][0]["key"], delta["rows"][0]["key"])
+        with trace.invocation(self.repo, "report") as call:
+            pass
+        self.assertIsNotNone(call.alias)
+        fresh = self.invoke("status", "--api", "2")["stores"]
+        self.assertEqual(fresh["state"]["source"], meta["source"])
+        self.assertEqual(fresh["events"]["coverage"], "local")
+        self.assertEqual(self.page("events", meta, code=2)["error"], "resync_required")
+        self.assertEqual(
+            self.invoke("status", "--api", "1")["coverage"]["diagnostics"],
+            "unsupported",
+        )
+
+    def test_feed_expired_cursor_requires_bounded_scan(self):
+        import sqlite3
+        from contextlib import closing
+
+        from aos.observe import trace
+
+        with trace.invocation(self.repo, "pr.review"):
+            pass
+        with closing(sqlite3.connect(self.root / "events.sqlite")) as db, db:
+            db.execute("UPDATE meta SET v='2' WHERE k='floor'")
+            db.execute("DELETE FROM changes WHERE seq<=2")
+        meta = self.invoke("status", "--api", "2")["stores"]["events"]
+        self.assertEqual(
+            self.page("events", meta, 1, code=2)["error"], "resync_required"
+        )
+        scan = self.page("events", meta, 0, "--scan", "1", limit=1)
+        self.assertEqual(len(scan["rows"]), 1)
+        self.assertEqual(scan["through"], meta["high_water"])
+
+    def test_report_snapshot_exports_facts_without_private_payload(self):
+        from aos.plugins.scoped.cache import Cache, Observation
+
+        cache = Cache.for_checkout(self.repo, "github.example/N")
+        lease = cache.begin_refresh("report/v1", now=1, max_age=5)
+        facts = {
+            "complete": True,
+            "board": {"records": ["secret"]},
+            "rows": [
+                {
+                    "pr": 23,
+                    "issues": [12],
+                    "tests": "pending",
+                    "head": "a" * 40,
+                    "body": "secret",
+                    "title": "secret",
+                    "signoff": False,
+                }
+            ],
+        }
+        self.assertTrue(cache.finish_refresh(lease, Observation(facts, 2)))
+        meta = self.invoke("status", "--api", "2")["stores"]["state"]
+        rows = self.page("state", meta)["rows"]
+        self.assertNotIn("secret", json.dumps(rows))
+        self.assertTrue(any(item["deleted"] for item in rows))
+        report = next(item["value"] for item in rows if item["entity"] == 1)
+        self.assertEqual(
+            report["prs"],
+            [
+                {
+                    "pr": 23,
+                    "issues": [12],
+                    "tests": "pending",
+                    "head": "a" * 40,
+                    "signoff": False,
+                }
+            ],
         )

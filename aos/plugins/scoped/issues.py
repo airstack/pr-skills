@@ -97,6 +97,8 @@ def issue_summary(api, pr, *, links=None, prefetched=False):
     for n in sorted(closes & refs):
         warnings.append(f"#{n} has both intents. Treating it as a reference.")
     closes -= refs
+    for n in sorted(refs | closes):
+        trace.work("issue", n, observed=True)
     if links is None:
         links = api.closing_links(pr)
     states = {}

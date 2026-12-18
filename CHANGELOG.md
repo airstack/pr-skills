@@ -8,9 +8,41 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Breaking
 
+- Retired the empty `aos --operator telemetry events` probe. The companion can still negotiate API 1 directly. Use API 2 for scoped changes (#345).
+
 - Renamed `aos read-files` to `aos read`. This also replaces the preview spelling `aos workspace read`. Update repository instructions and scripts before resuming. Existing line ranges and regex selectors still work (#347).
 
 ### Interface
+
+- The local pr-telemetry adapter now offers API 2 for incremental state and events. Scoped mail, pending receipts and observations share one private state database per clone (#345).
+
+- Scoped commands now return a trace alias when locally recorded. JSON includes `trace`, and enabled reports include a `telemetry` investigation hint. Set `AOS_EVENT_TAG` for comparisons and `AOS_LOG_LEVEL` or `AOS_LOG_<COMPONENT>` for optional private diagnostics. Use `aos events status` and `aos events trace <alias>` to inspect activity. Native Git and gh streams remain unchanged. Run `aos events session` utilities without `--operator` (#345).
+
+### Fixed
+
+- Show test-broker recovery guidance during readiness. Skip redundant manual publication after automatic backfill (#326).
+
+- Omit the managed-only `AOS_REVIEW_FINDINGS_ONLY` setting from new starter files. Scoped review ignores it. Existing consumer files are unchanged (#246).
+
+- Record local Claude Code and Codex sessions, reviewer aliases and roles, and issue observations in PR traces (#345).
+
+## v0.9.0-rc.22 — 2026-12-18
+
+### Fixed
+
+- Record local Claude Code and Codex sessions, reviewer aliases and roles, and issue observations in PR traces (#345).
+
+## v0.9.0-rc.21 — 2026-12-18
+
+### Breaking
+
+- Retired the empty `aos --operator telemetry events` probe. The companion can still negotiate API 1 directly. Use API 2 for scoped changes (#345).
+
+- Renamed `aos read-files` to `aos read`. This also replaces the preview spelling `aos workspace read`. Update repository instructions and scripts before resuming. Existing line ranges and regex selectors still work (#347).
+
+### Interface
+
+- The local pr-telemetry adapter now offers API 2 for incremental state and events. Scoped mail, pending receipts and observations share one private state database per clone (#345).
 
 - Scoped commands now return a trace alias when locally recorded. JSON includes `trace`, and enabled reports include a `telemetry` investigation hint. Set `AOS_EVENT_TAG` for comparisons and `AOS_LOG_LEVEL` or `AOS_LOG_<COMPONENT>` for optional private diagnostics. Use `aos events status` and `aos events trace <alias>` to inspect activity. Native Git and gh streams remain unchanged. Run `aos events session` utilities without `--operator` (#345).
 

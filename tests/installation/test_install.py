@@ -89,6 +89,40 @@ class Distribution(unittest.TestCase):
         )
         self.assertTrue((repo / ".git/aos/events.sqlite").is_file())
         self.assertFalse((repo / ".git/aos/managed").exists())
+
+        def collect(*args):
+            return json.loads(
+                run(
+                    linked,
+                    sys.executable,
+                    "-B",
+                    "-E",
+                    "-s",
+                    "-S",
+                    ".aos-pr-skills/pr-telemetry-fleet.py",
+                    *args,
+                    "--api",
+                    "2",
+                )
+            )
+
+        meta = collect("status")["stores"]["events"]
+        page = collect(
+            "events",
+            "--source",
+            meta["source"],
+            "--generation",
+            meta["generation"],
+            "--after",
+            "0",
+            "--limit",
+            "10",
+            "--max-bytes",
+            "65536",
+        )
+        self.assertEqual(page["rows"][0]["value"]["operation"], "git")
+        self.assertEqual(page["rows"][0]["value"]["exit_code"], 0)
+        self.assertEqual(page["after"], meta["high_water"])
         # The historical managed fixture starts on an empty store. Preserve
         # the scoped clone's observations separately as in the paused cutover.
         (repo / ".git/aos").rename(base / "scoped-archive")

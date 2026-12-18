@@ -1,5 +1,72 @@
 # Read-only pr-telemetry integration
 
+## Scoped monitoring with API 2
+
+Run the packaged adapter from the checkout root. Register the primary clone
+and approved transcript roots in the companion. No fleet enrollment or
+seat binding is needed. Enable collection with `AOS_TELEMETRY="shadow"`
+in `.aos-pr-skills/config/pr-skills.local.env`. Give each experiment an
+`AOS_EVENT_TAG` there. Restart long-running sessions after a runtime upgrade.
+
+```sh
+adapter=.aos-pr-skills/pr-telemetry-fleet.py
+python3 -B -E -s -S "$adapter" status --api 2
+```
+
+Status reports the primary checkout and linked worktrees. Each store has
+its own source, generation, observation time, latest change time, retention
+floor and high-water mark. Either store can be unavailable. A local store
+says nothing about whether the companion is running. A state write can
+survive a missed trace. The adapter makes no network calls and never
+initializes a missing database.
+
+### Collecting changes
+
+Read the source and generation for each store from status. For example,
+with the event store's values in `source` and `generation`, run
+
+```sh
+python3 -B -E -s -S "$adapter" events --api 2 --source "$source" \
+  --generation "$generation" --after 0 --limit 256 --max-bytes 524288
+```
+
+Use `state` with its own values for the other feed. The row limit is
+1–256. Each page carries a fixed `through` sequence. Repeat with the
+returned `--after` and `--through` while `has_more` is true. Drop
+`--through` for the next poll. Persist each cursor in the same transaction
+as the rows. Upsert by store, source, generation, entity and key. A row
+is the current snapshot at read time and can already include later changes.
+Replay is safe. Delete on `deleted`. A trace deletion also drops its
+spans, events, log references and work links. A work row replaces all
+links for that trace. Malformed report or receipt data leaves its key visible with
+`coverage=unavailable`. Keep the feed private. Event rows can contain a
+session ID, an absolute worktree path and a machine alias. The feed
+excludes log contents, mail bodies and private receipt details.
+
+An explicit `AOS_SESSION_ID` takes precedence. Otherwise the local trace
+uses a single compatible Claude Code or Codex session identifier. A T3
+thread alone cannot identify a session. Review commands record the
+validated reviewer alias and role. These hints are private diagnostics.
+They do not select an account or establish independence. Issue links
+seen in PR summaries count as observations only.
+
+On `resync_required`, mark coverage partial. Refresh status and rebuild
+only that store into a fresh projection with `--scan 1 --after 0`.
+Continue with the returned `--scan`, `--after` and original `--through`.
+In scan mode the cursor is an entity and its last key. After the final
+page, replay ordinary changes starting at the original `through` to catch
+concurrent writes. Never advance a cursor after an error. If one row is
+too large, increase the byte allowance or report incomplete coverage.
+
+During a full pause, inventory pending receipts, private messages, holds
+and routing before archiving the old stores with their SQLite sidecars.
+Recreate unresolved work deliberately. Do not delete `state.sqlite` to
+clear an observation. That file also contains private delivery state.
+Use `aos events status` and `aos events trace <alias>` locally while the
+companion lacks API 2 support.
+
+## Historical managed enrollment with API 1
+
 The [offline package](packaging.md) includes a standard-library adapter for
 pr-telemetry's fleet API 1. Set `fleet_adapter` in the companion's committed
 repo configuration to `.aos-pr-skills/pr-telemetry-fleet.py`. Registration
@@ -31,14 +98,11 @@ and paths, so keep it local.
 
 ```sh
 .aos-pr-skills/aos --operator telemetry status
-.aos-pr-skills/aos --operator telemetry events
-.aos-pr-skills/aos --operator events read --limit 25
 ```
 
-The first command reads one SQLite snapshot. The second reports
+This reads one SQLite snapshot. The API 1 adapter still reports
 `outbox=false`. API 1 evidence ingestion requires an append-only sequence
-of verified payloads. The third command pages optional, prunable AOS
-diagnostics. These do not establish commit, landing or review evidence.
+of verified payloads. Scoped diagnostics do not establish commit, landing or review evidence.
 
 ## Companion calls
 
