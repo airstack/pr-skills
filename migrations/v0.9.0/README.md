@@ -20,6 +20,15 @@ once and keep the old store as an archive.
 
 ## Before you start
 
+Inventory any generated-file checks, risky paths, CI exemptions and manual
+workflows. Scoped `aos pr merge` ignores the old `AOS_GENERATED_*` and
+`AOS_MERGE_*` settings, including workflow and job names. Before resuming,
+move mandatory checks to required forge checks or repository enforcement.
+Use [review rules and hooks](../../docs/scoped-policy.md) for advice.
+Document who may start paid workflows. Verify on a trial PR that a generated
+file change runs the intended check and that an omitted job is visible in
+`aos pr tests N` when the forge exposes the required set.
+
 1. Choose the tag, `v0.9.0` or a candidate for a trial. Follow
    [Prepare the release](../../skills/pr-protocol/setup/install.md#prepare-the-release)
    in a scratch directory outside the consumer. Keep `upstream` and `candidate`

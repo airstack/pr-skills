@@ -1,5 +1,7 @@
 # Command coverage for the upstream port
 
+> Historical managed workflow. The scoped CLI replaces the old `pr` routes, including `pr landing`, `pr known-red` and `pr sweep`. For current work use `aos pr status N`, `aos report` and `aos pr merge --help`. See [review policy](scoped-policy.md) and [migration](../migrations/v0.9.0/README.md).
+
 The [design inventory](https://github.com/airstack/pr-skills/blob/13ab13e2c636c630a0f5d64bf97a2a56a9c24fab/docs/specs/2026-12-15-aos-architecture/interfaces.md)
 names 58 routes. This table maps each to its implementation or distribution
 dependency. It tracks intent. Arguments, output, role checks and exit codes

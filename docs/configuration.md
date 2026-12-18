@@ -1,5 +1,7 @@
 # Configure the first checkout
 
+**Scoped work in RC12.** Use [review rules](scoped-policy.md), [native settings](native.md) and [test publication](test-broker.md). No enrollment is needed for scoped commands. The managed fleet and manual CI settings below describe the older workflow. Scoped landing ignores `AOS_GENERATED_*` and `AOS_MERGE_*`. See the [cutover checklist](../migrations/v0.9.0/README.md#before-you-start) before retiring old checks.
+
 Run the following commands in the consumer's primary checkout after applying
 `setup init`. For a running 0.8.5 fleet, follow [migration](migration.md)
 before starting a new authority.
@@ -172,8 +174,8 @@ commands from the checkout. An unbound operator adds `--operator` before
 `setup`.
 
 ```sh
-.aos-pr-skills/aos setup report --title "Watch missed a wake" --body-file issue.md
-.aos-pr-skills/aos setup report --title "Watch missed a wake" --body-file issue.md --publish
+.aos-pr-skills/aos --operator setup report --title "Watch missed a wake" --body-file issue.md
+.aos-pr-skills/aos --operator setup report --title "Watch missed a wake" --body-file issue.md --publish
 ```
 
 The preview compares titles locally against the 100 most recent tracker

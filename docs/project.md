@@ -1,5 +1,7 @@
 # PR and fleet reads
 
+> Historical managed workflow. The scoped CLI replaces the old `pr` routes, including `pr landing`, `pr known-red` and `pr sweep`. For current work use `aos pr status N`, `aos report` and `aos pr merge --help`. See [review policy](scoped-policy.md) and [migration](../migrations/v0.9.0/README.md).
+
 The local views use one read-only state snapshot. They do not poll GitHub,
 start the watcher or approve a merge. Global options go before the command.
 
