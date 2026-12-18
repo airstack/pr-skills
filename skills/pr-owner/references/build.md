@@ -6,8 +6,9 @@ Use `.aos-pr-skills/aos` from the checkout root for `aos`. Follow [owner build](
 
 1. Use `aos issue view <issue>` for missing issue details or comments.
    If the premise is wrong, return evidence to the requester before you change code.
-2. For possible overlap with active work, run `aos issue batch <issue>...`. It shows overlap with active work.
-   Group changes with shared tests, review expertise and rollback. Split unrelated risk.
+2. When selecting a batch yourself, run `aos issue batch <issue>...` to check for overlapping work.
+   For an assigned group, run it only if you suspect overlap.
+   Follow the grouping criteria in [Owner](../SKILL.md).
 3. Ask the requester before you take work outside the brief. A claim records intent. It never expands scope.
 4. For an existing PR, confirm the branch and target with `aos pr status <pr>`. Preserve the author's work.
    For a review-only endpoint, start readers on the existing head. Return proposed changes to the author.

@@ -15,12 +15,12 @@ Honor its endpoint: `build` stops at a checked PR, `review` publishes findings w
 **Several issues in one brief?** Default to one PR when the changes share code, tests and a rollback plan.
 Implement and test the whole group before asking for review. For example, two options on the same command
 can share one review and one merge. Split for distinct risk, ownership, readiness or an explicit request.
-Keep background issues out of the implementation.
+Link background issues with `--refs`. Do not implement them.
 
 ## Build
 
 1. When the brief gives the issue, scope and acceptance criteria, check the premise directly against code and tests. Only for missing details, use `aos issue view <issue>` or `aos pr status <pr>`.
-   If scope or overlap is unclear, [check the scope](references/build.md#check-the-scope) before you edit.
+   If you select issues yourself or suspect overlap, [check the scope](references/build.md#check-the-scope) before you edit.
    When your team shares a board, record intent with `aos issue claim <issue>...` or `aos pr claim <pr>`.
 2. Keep the assigned worktree branch. If starting on the default branch, use `aos git switch -c issue-<issue>-<topic>`.
    Implement in this worktree or [brief one implementer](references/build.md#brief-an-implementer).
