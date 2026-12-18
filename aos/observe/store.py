@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import time
+from pathlib import Path
 
 from .files import prepare
 from .settings import version_tuple
@@ -158,7 +159,13 @@ def _ver_id(db: sqlite3.Connection, text: str | None) -> int | None:
 class Store:
     """Write events for one trace. Fail soft on all SQLite and OS errors."""
 
-    def __init__(self, directory: str | os.PathLike, resource: dict, context: dict):
+    def __init__(
+        self,
+        directory: str | os.PathLike,
+        resource: dict,
+        context: dict,
+        create: bool = True,
+    ):
         self._db: sqlite3.Connection | None = None
         self._resource_id: int = 0
         self._context_id: int | None = None
@@ -167,10 +174,11 @@ class Store:
         self._buffer: list[dict] = []
         self.losses: int = 0
         self._reported = 0
+        self._source = None
         self.busy = 0
         self.directory = os.fspath(directory)
         self.wait_ns = 0
-        self._open(self.directory, resource, context)
+        self._open(self.directory, resource, context, create)
 
     # -- setup ----------------------------------------------------------------
 
@@ -178,19 +186,44 @@ class Store:
     def available(self):
         return self._db is not None
 
+    def source(self) -> str | None:
+        """The store's random identity. Cached for the invocation."""
+        if self._db is None:
+            return None
+        if self._source is None:
+            try:
+                row = self._db.execute("SELECT v FROM meta WHERE k='source'").fetchone()
+                self._source = row[0] if row else ""
+            except sqlite3.Error:
+                return None
+        return self._source or None
+
     def _open(
-        self, directory: str | os.PathLike, resource: dict, context: dict
+        self,
+        directory: str | os.PathLike,
+        resource: dict,
+        context: dict,
+        create: bool = True,
     ) -> None:
         db = None
         try:
-            prepare(directory)
             path = os.path.join(directory, "events.sqlite")
+            if not create and not os.path.isfile(path):
+                raise OSError("No events store")
+            prepare(directory)
+            target = str(path) if create else Path(path).resolve().as_uri() + "?mode=rw"
             db = sqlite3.connect(
-                str(path), isolation_level=None, timeout=0.002, check_same_thread=False
+                target,
+                uri=not create,
+                isolation_level=None,
+                timeout=0.002,
+                check_same_thread=False,
             )
             db.execute(f"PRAGMA busy_timeout={_BUSY_MS}")
             db.execute("PRAGMA trusted_schema=OFF")
             if not db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
+                if not create:
+                    raise ValueError("Uninitialized events store")
                 db.executescript(_SCHEMA)
             elif (
                 db.execute("SELECT v FROM meta WHERE k='schema'").fetchone() != ("1",)

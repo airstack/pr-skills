@@ -8,6 +8,8 @@
 
 - manual: search repository-owned instructions, policies, hooks and scripts for `read-files` and `aos workspace read`. Replace reader calls with `aos read` during the paused upgrade. The installer replaces bundled files (#347).
 
+- manual: check scripts that parse `aos read` text. Sections start with `==> PATH (lines A-B of N)`, lines read `N | text`, and continuation reads `TRUNCATED|next=PATH:N-M` or `TRUNCATED|resume=INDEX:LINE` followed by `unprocessed=FIRST-LAST`. Replace any use of `then=`. Use `--json` for structured blocks (#347).
+
 - manual: refresh the owner and implementer skills with the runtime. Automatic test-broker publication needs no new configuration (#326).
 
 - manual: if you set `AOS_REVIEW_FINDINGS_ONLY`, move read-only reviewer instructions into the repository policy. Use repository permissions for enforcement (#246).

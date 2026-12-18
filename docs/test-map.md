@@ -17,7 +17,8 @@ coverage of every helper or live provider.
 | PR review package, classification, independence, signoff | [Review](../tests/integration/test_review_landing.py), [policy changes](../tests/integration/test_review_cutover.py). |
 | Landing, closing intent, conflict, generated files, known red, release, lease | [Policy](../tests/integration/test_landing_policy.py), [destination](../tests/integration/test_landing_destination.py), [workflow](../tests/integration/test_landing_run.py), [pages](../tests/integration/test_landing_pages.py). |
 | Board and thread watch, waits, T3 child | [Delivery](../tests/integration/test_delivery.py), [cutover](../tests/integration/test_cutover_wakes.py), [watcher](../tests/integration/test_watcher.py), [supervision](../tests/integration/test_supervision.py). Real model wake and auto-settle need separate approval. |
-| Tree creation, dirty files, links, size, read files | [Workspace](../tests/integration/test_workspace.py). |
+| Tree creation, dirty files, links, size | [Workspace](../tests/integration/test_workspace.py). |
+| Targeted reads: selectors, headings, budgets, cursors, containment, telemetry, no store creation | [Reader](../tests/unit/test_targeted_reads.py), [installed launcher](../tests/installation/test_targeted_reads.py). |
 | Reports, transcripts, broker tools, cost and usage | [Reports](../tests/integration/test_reports.py) and installed adapter smoke tests. Historical transcript analysis accuracy does not qualify the release. Legacy pick attribution, fleet analysis and document-read scripts retired. |
 | Old provider benchmarks, harness prompts, broker tests | Archived with v0.8.5. Use [offline runtime measurements](implementation.md) for the new stores. These do not measure model quality. |
 
