@@ -34,7 +34,14 @@ def run(
     if dry_run:
         print(f"Would run {tool} (arguments omitted)")
         return 0
-    config = accounts.trusted(root)
+    # Local introspection never needs credentials or a signature. In particular,
+    # don't invoke Git a second time just to resolve a working-directory query.
+    local = (
+        tool == "git"
+        and args[:1] in (["rev-parse"], ["version"], ["--version"], ["symbolic-ref"])
+        and not trace
+    )
+    config = None if local or current and tool != "git" else accounts.trusted(root)
     try:
         env = accounts.resolve(config, tool, current=current, trusted_role=trusted_role)
     except accounts.AccountError as exc:

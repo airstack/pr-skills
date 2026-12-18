@@ -136,9 +136,14 @@ class GitHub:
     def paths(self, pr: Pull) -> Collection[str]:
         rows = self.client.pages("paths", f"pulls/{pr.number}/files")
         result = _decode(rows, lambda row: row["filename"])
+        previous = tuple(
+            row["previous_filename"]
+            for row in rows.items
+            if isinstance(row.get("previous_filename"), str)
+        )
         # GitHub truncates the files endpoint at 3000.
         return Collection(
-            result.items,
+            tuple(dict.fromkeys(result.items + previous)),
             result.complete
             and len(rows.items) == pr.changed_files
             and self._current(pr),

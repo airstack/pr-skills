@@ -73,6 +73,23 @@ def write(root, record):
         pass
 
 
+def _hint(name, *, number=False):
+    value = os.getenv(name, "")
+    if number:
+        return (
+            int(value)
+            if value.isascii() and value.isdecimal() and len(value) <= 9
+            else None
+        )
+    if (
+        0 < len(value) <= 64
+        and value.isascii()
+        and all(c.isalnum() or c in "._+-" for c in value)
+    ):
+        return value
+    return None
+
+
 def start(root, tool, args, config):
     operation = args[0] if args and args[0] in KNOWN[tool] else None
     key = os.urandom(16).hex()
@@ -83,10 +100,10 @@ def start(root, tool, args, config):
             "event": "start",
             "tool": tool,
             "operation": operation,
-            "role": None,
-            "participant": None,
-            "issue": None,
-            "pr": None,
+            "role": _hint("AOS_SKILL"),
+            "participant": _hint("AOS_PUBLIC_AGENT"),
+            "issue": _hint("AOS_ISSUE", number=True),
+            "pr": _hint("AOS_PR", number=True),
             "parent": None,
             "trusted_settings": config is not None,
         },

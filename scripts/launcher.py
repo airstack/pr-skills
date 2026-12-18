@@ -1,4 +1,11 @@
-#!/usr/bin/env -S python3 -I -S
+#!/bin/sh
+""":"
+# Prefer the platform interpreter over version-manager shims on the hot path.
+if [ -x /usr/bin/python3 ]; then
+    exec /usr/bin/python3 -I -S "$0" "$@"
+fi
+exec python3 -I -S "$0" "$@"
+":"""
 """Portable .aos-pr-skills/aos. No dependency resolution or script discovery here."""
 
 import os
@@ -65,11 +72,15 @@ def launch(args):
         if len(versions) == 1:
             sys.dont_write_bytecode = True
             sys.path.append(os.path.join(lib, versions[0], "site-packages"))
-            from aos.entry import native_request
+            try:
+                from aos.entry import native_request
 
-            if request := native_request(args):
-                from aos.native import run
-
+                request = native_request(args)
+                if request:
+                    from aos.native import run
+            except (ImportError, SyntaxError):
+                request = None
+            if request:
                 tool, payload, options = request
                 raise SystemExit(run(checkout, tool, payload, **options))
 

@@ -74,6 +74,23 @@ class Distribution(unittest.TestCase):
         self.assertIn("Example", run(linked, launcher, "board", "show", "--help"))
         run(linked, launcher, "board", "show", "--repo", "--help", code=2)
         self.assertFalse((repo / ".git/aos").exists())
+        sub = linked / "nested"
+        sub.mkdir()
+        self.assertEqual(
+            run(
+                sub,
+                linked / launcher,
+                "git",
+                "rev-parse",
+                "--show-prefix",
+                AOS_SEAT="stale",
+            ),
+            "nested/\n",
+        )
+        self.assertIn(
+            "Would run gh", run(linked, launcher, "--dry-run", "gh", "pr", "create")
+        )
+        self.assertFalse((repo / ".git/aos").exists())
         gh = base / "gh"
         gh.write_text("""#!/bin/sh
 case "$*" in

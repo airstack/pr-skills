@@ -59,6 +59,14 @@ class Forge(unittest.TestCase):
         )
         self.assertIn("page=2", self.send.call_args_list[1].args[1])
 
+    def test_rename_includes_original_path(self):
+        api = self.make(
+            PR, REPO, [{"filename": "docs/a", "previous_filename": "auth/a"}], PR
+        )
+        paths = api.paths(api.pull(2))
+        self.assertTrue(paths.complete)
+        self.assertEqual(paths.items, ("docs/a", "auth/a"))
+
     def test_link_cursor_and_diff(self):
         def page(more):
             return {

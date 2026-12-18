@@ -184,6 +184,16 @@ class Session:
             )
         return answer
 
+    def hook_warning(self, frame, result):
+        if result.get("retry") == "after-reconcile":
+            frame.note(
+                f"{frame._phase} hook write outcome unknown. Inspect the destination before repeating this action."
+            )
+        else:
+            frame.note(
+                f"Optional {frame._phase} guidance unavailable ({result['code']})."
+            )
+
     def execute(self, frame):
         self.calls += 1
         if self.calls > 64:
@@ -213,7 +223,7 @@ class Session:
                 result = self.step(frame, "before", hook)
                 if not result["ok"]:
                     if frame._ctx.meta.get("scoped") and not entry:
-                        frame.note(f"Before hook unavailable ({result['code']}).")
+                        self.hook_warning(frame, result)
                         continue
                     return result
                 if result["execution"] == "skipped":
@@ -236,7 +246,7 @@ class Session:
                 if not follow["ok"] and (
                     not hook.write or frame._ctx.meta.get("scoped")
                 ):
-                    frame.note(f"Optional guidance unavailable ({follow['code']}).")
+                    self.hook_warning(frame, follow)
                     continue
                 if not follow["ok"]:
                     result.setdefault("followups", []).append(follow)

@@ -44,6 +44,7 @@ class Client:
         self.purpose, self.dry_run = purpose, dry_run
         self.transport = transport or self._gh
         self.counts = Counter()
+        self._env = None
 
     def _gh(self, method, endpoint, data, headers):
         from aos.native.accounts import environment
@@ -54,12 +55,13 @@ class Client:
         if data is not None:
             args.extend(["--input", "-"])
         try:
-            env = environment(self.root, "gh", host=self.host)
+            if self._env is None:
+                self._env = environment(self.root, "gh", host=self.host)
             result = subprocess.run(
                 args,
                 check=False,
                 cwd=self.root,
-                env=env,
+                env=self._env,
                 capture_output=True,
                 timeout=30,
                 input=json.dumps(data).encode() if data is not None else None,
