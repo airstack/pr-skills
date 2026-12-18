@@ -1,0 +1,271 @@
+"""Offline review projections use real Git objects and an in-memory forge."""
+
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import click
+
+from aos.forge import Collection
+from aos.forge.facts import Comment, Outcome, Review
+from aos.plugins.scoped import diff, reviews
+from aos.plugins.scoped.runtime import Checkout
+
+
+class Forge:
+    def __init__(self):
+        self.posts = []
+        self.native = []
+        self.account = "shared"
+        self.pr = SimpleNamespace(number=3, author="shared")
+        self.complete = True
+
+    def pull(self, number):
+        return self.pr
+
+    def comments(self, number):
+        return Collection(tuple(self.posts), self.complete)
+
+    def reviews(self, number):
+        return Collection(tuple(self.native), True)
+
+    def viewer(self):
+        return self.account
+
+    def diff(self, pr):
+        return "full patch"
+
+    def _post(self, body):
+        n = len(self.posts) + len(self.native) + 1
+        return n, self.account, f"link/{n}", body, f"{n:04d}"
+
+    def comment(self, pr, body, *, marker):
+        item = Comment(*self._post(body))
+        self.posts.append(item)
+        return Outcome("observed", "inspect", item.url)
+
+    def review(self, pr, event, body, *, marker):
+        item = Review(
+            *self._post(body),
+            pr.head,
+            "APPROVED" if event == "APPROVE" else "CHANGES_REQUESTED",
+        )
+        self.native.append(item)
+        return Outcome("observed", "inspect", item.url)
+
+
+class ScopedReviews(unittest.TestCase):
+    def git(self, *args):
+        return subprocess.check_output(
+            [
+                "git",
+                "-c",
+                "user.email=reader@example.org",
+                "-c",
+                "user.name=reader",
+                "-c",
+                "commit.gpgSign=false",
+                *args,
+            ],
+            cwd=self.root,
+            text=True,
+        ).strip()
+
+    def add(self, subject, agent):
+        (self.root / subject).write_text(subject)
+        self.git("add", subject)
+        parent = ["-p", self.api.pr.head] if hasattr(self.api.pr, "head") else []
+        self.api.pr.head = self.git(
+            "commit-tree",
+            self.git("write-tree"),
+            *parent,
+            "-m",
+            f"{subject}\n\nAOS-Agent: {agent}\nAOS-Skill: pr-reviewer",
+        )
+        return self.api.pr.head
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.api = Forge()
+        self.git("init", "-q")
+        self.api.pr.base = self.add("base", "author")
+        self.first = self.add("first", "author")
+        self.rules = {"regular": 1}
+        for name, value in [
+            ("reviews.forge", self.api),
+            ("diff.forge", self.api),
+            ("reviews.summary", {"unit": "passed"}),
+            ("reviews.trusted", {}),
+        ]:
+            self.enterContext(patch("aos.plugins.scoped." + name, return_value=value))
+        self.api.client = SimpleNamespace(root=self.root)
+        self.api.repository = SimpleNamespace(name="org/repo")
+        self.api.pr.labels = ()
+        self.api.pr.target = "main"
+        self.enterContext(
+            patch(
+                "aos.plugins.scoped.policy.trusted",
+                side_effect=lambda root: {"review": {"require": self.rules}},
+            )
+        )
+
+    def invoke(self, cmd, *args):
+        return cmd.main(["3", *args], standalone_mode=False, obj=Checkout(self.root))
+
+    def test_parallel_shared_readers_count_once_per_alias(self):
+        self.rules["regular"] = 2
+        for name in ("a", "a", "b"):
+            brief = self.invoke(reviews.review, "--agent", name)
+            self.assertEqual("passed", brief["tests"]["unit"])
+            verdict = self.invoke(reviews.approve, "--agent", name)
+            self.assertEqual(verdict["signoff"], name == "b")
+            self.assertEqual("comment", verdict["publication"])
+        self.assertEqual(1, len(verdict["rounds"]))
+        self.assertEqual(
+            "signoff", self.invoke(reviews.reviews)["history"][-1]["action"]
+        )
+        self.assertFalse(verdict["native_approvals"])
+        self.api.complete = False
+        self.assertFalse(self.invoke(reviews.reviews)["signoff"])
+
+    def test_late_verdict_native_review_and_resubmission(self):
+        self.api.account = "other"
+        self.invoke(reviews.review, "--agent", "reader")
+        self.add("second", "author")
+        late = self.invoke(reviews.approve, "--agent", "reader")
+        self.assertEqual(self.first, late["reviewed"])
+        self.assertFalse(late["signoff"])
+        brief = self.invoke(reviews.review, "--agent", "reader")
+        self.assertEqual("delta", brief["scope"])
+        self.assertIn("second", brief["diff"])
+        self.assertEqual(brief["diff"], self.invoke(diff.diff, "--round", "2")["diff"])
+        approved = self.invoke(reviews.approve, "--agent", "reader")
+        self.assertTrue(approved["native_approvals"])
+        self.assertTrue(approved["signoff"])
+
+    def test_interleaved_corrections_and_one_peer(self):
+        self.invoke(reviews.review, "--agent", "reader")
+        first = self.add("typo", "reader")
+        self.add("unrelated", "author")
+        second = self.add("behavior", "reader")
+        result = self.invoke(
+            reviews.approve, "--agent", "reader", "--correction", "behavioral"
+        )
+        self.assertFalse(result["signoff"])
+        self.assertEqual([first, second], [r["commit"] for r in result["corrections"]])
+        self.invoke(reviews.approve, "--agent", "peer", "--commit", second[:10])
+        patches = self.invoke(diff.diff, "--reviewer-changes")["corrections"]
+        self.assertEqual([[], ["peer"]], [r["peers"] for r in patches])
+        self.assertNotIn("unrelated", str(patches))
+
+    def test_minor_self_correction(self):
+        self.invoke(reviews.review, "--agent", "reader")
+        fix = self.add("typo", "reader")
+        verdict = self.invoke(
+            reviews.approve, "--agent", "reader", "--correction", "minor"
+        )
+        self.assertEqual(fix, verdict["reviewed"])
+        self.assertTrue(verdict["signoff"])
+        self.assertTrue(verdict["corrections"][0]["self_approved"])
+        self.assertNotIn("recommend", verdict["corrections"][0])
+
+    def test_fresh_security_after_ordinary(self):
+        self.rules["security"] = 1
+        for name in ("author", "fresh"):
+            self.invoke(reviews.review, "--agent", name)
+            verdict = self.invoke(reviews.approve, "--agent", name)
+            if name == "author":
+                self.assertFalse(verdict["signoff"])
+                self.assertEqual({"security": 1}, verdict["openings"])
+        self.assertTrue(verdict["signoff"])
+
+    def test_prior_findings_survive_until_reviewed_again(self):
+        self.invoke(reviews.review, "--agent", "reader")
+        path = self.root / "findings"
+        path.write_text("Handle empty input")
+        result = self.invoke(
+            reviews.request_changes, "--agent", "reader", "--body-file", str(path)
+        )
+        self.assertTrue(result["findings"])
+        self.add("fix", "author")
+        brief = self.invoke(reviews.review, "--agent", "reader")
+        self.assertEqual(result["findings"], brief["findings"])
+        self.assertTrue(self.invoke(reviews.approve, "--agent", "reader")["signoff"])
+
+    def test_no_current_diff_for_missing_history(self):
+        self.api.pr.head = "a" * 40
+        self.invoke(reviews.review, "--agent", "reader")
+        self.api.pr.head = self.first
+        with self.assertRaisesRegex(click.ClickException, "Missing historical"):
+            self.invoke(diff.diff, "--round", "1")
+
+    def test_no_unpinned_approval(self):
+        with self.assertRaisesRegex(click.ClickException, "Review revision unknown"):
+            self.invoke(reviews.approve, "--agent", "reader")
+        self.assertFalse(self.api.posts)
+
+    def test_cold_finding_keeps_follow_up_separate(self):
+        self.rules = {"security": 1}
+        self.invoke(reviews.review, "--agent", "cold")
+        path = self.root / "finding"
+        path.write_text("Reject malformed input")
+        self.invoke(
+            reviews.request_changes, "--agent", "cold", "--body-file", str(path)
+        )
+        self.add("narrow", "author")
+        brief = self.invoke(reviews.review, "--agent", "cold", "--follow-up")
+        self.assertEqual("delta", brief["scope"])
+        verdict = self.invoke(reviews.approve, "--agent", "cold")
+        self.assertTrue(verdict["signoff"])
+        self.assertEqual(
+            ["cold", "follow-up"],
+            [r["phase"] for r in verdict["history"] if r["action"] == "verdict"],
+        )
+
+    def test_repeat_observed_writes_and_recover_signoff(self):
+        for _ in range(2):
+            self.invoke(reviews.review, "--agent", "reader")
+            self.invoke(reviews.approve, "--agent", "reader")
+        self.assertEqual(3, len(self.api.posts))
+        self.invoke(reviews.approve, "--agent", "reader", "--new")
+        self.assertEqual(4, len(self.api.posts))
+
+    def test_contributor_cannot_fill_independent_opening(self):
+        self.rules = {"independent": 1}
+        self.invoke(reviews.review, "--agent", "author")
+        verdict = self.invoke(reviews.approve, "--agent", "author")
+        self.assertFalse(verdict["signoff"])
+        self.assertFalse(verdict["corrections"])
+
+    def test_disclosure_and_backfill(self):
+        config = {
+            "testBroker": {"enabled": True},
+            "signatures": {"footer": "", "contributors": False, "tagFields": []},
+        }
+        with (
+            patch.object(reviews, "trusted", return_value=config),
+            patch(
+                "aos.plugins.scoped.broker.backfill", return_value={"published": []}
+            ) as publish,
+        ):
+            self.invoke(reviews.review, "--agent", "reader")
+            self.invoke(reviews.approve, "--agent", "reader")
+            publish.assert_called_once_with(self.api, self.api.pr)
+        for item in self.api.posts:
+            self.assertNotIn("contributors=", item.body)
+            self.assertNotIn("model=", item.body)
+            self.assertNotIn("From ", item.body)
+
+    def test_ambiguous_start_needs_revision(self):
+        self.invoke(reviews.review, "--agent", "unknown")
+        self.add("newer", "author")
+        self.invoke(reviews.review, "--agent", "unknown")
+        with self.assertRaisesRegex(click.ClickException, "Review revision unknown"):
+            self.invoke(reviews.approve, "--agent", "unknown")
+        result = self.invoke(
+            reviews.approve, "--agent", "unknown", "--head", self.first
+        )
+        self.assertFalse(result["signoff"])
