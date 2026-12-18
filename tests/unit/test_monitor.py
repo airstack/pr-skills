@@ -129,6 +129,7 @@ class Monitor(unittest.TestCase):
                 "url": "https://h/c/1",
                 "body": "hi",
                 "updated": "2026-12-18T10:00:00Z",
+                "created": None,
             },
         )
         self.assertEqual(row["reviews"][0]["head"], HEAD)

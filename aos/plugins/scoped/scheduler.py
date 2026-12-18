@@ -192,6 +192,8 @@ def _project(source, latest, merged, now):
     depends = set()
     for r in records:
         action = r["action"]
+        if action == "queue":
+            row["queue"] = r
         if action in ("plan", "group"):
             depends.update(r.get("depends", ()))
         if action in ("assign", "handoff"):
@@ -342,12 +344,30 @@ def _recommend(row, assignments, now, overlap, routed):
                     owner,
                 )
             elif row["position"] == 1:
+                from .landing import command
+
+                request = row.get("queue")
+                recipient = roles.get("landing", owner)
+                if request:
+                    recipient = (
+                        request.get("owner")
+                        if request["auto"]
+                        else request.get("setter")
+                    )
+                    if all(
+                        row.get(k) == request[k] for k in ("repo", "head", "target")
+                    ):
+                        status = command(request)
+                    else:
+                        row["concerns"].append(
+                            "Queued revision changed. Inspect before resubmitting."
+                        )
                 _attention(
                     row,
                     1,
                     "First for landing · recheck live facts",
                     status,
-                    roles.get("landing", owner),
+                    recipient,
                 )
             else:
                 _attention(row, 2, "Waiting for landing", status, owner)

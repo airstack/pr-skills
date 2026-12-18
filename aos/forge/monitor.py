@@ -35,7 +35,7 @@ QUERY = """query PrBoard($owner: String!, $name: String!, $size: Int!, $after: S
         author { login }
         labels(first: 100) { nodes { name } pageInfo { hasNextPage } }
         comments(first: 50) {
-          nodes { databaseId author { login } url body updatedAt }
+          nodes { databaseId author { login } url body createdAt updatedAt }
           pageInfo { hasNextPage }
         }
         reviews(first: 50) {
@@ -79,6 +79,7 @@ def _comment(node):
         "url": node["url"],
         "body": node["body"] or "",
         "updated": node["updatedAt"],
+        "created": node.get("createdAt"),
     }
 
 

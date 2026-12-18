@@ -8,7 +8,7 @@ import click
 from aos.forge import ForgeError
 from aos.native.accounts import trusted
 
-from . import broker, evidence
+from . import broker, evidence, landing
 from .cache import Cache
 from .context import forge
 from .issues import issue_summary
@@ -61,6 +61,14 @@ def brief(api, pr):
         "guidance": reviews["policy"]["decisions"],
         "tests": tests["detail"],
         "test_state": tests["state"],
+        "missing_required": [
+            suite["suite"]
+            for suite in tests.get("suites", ())
+            if any(
+                check.get("required") and check["state"] == "missing"
+                for check in suite["rows"]
+            )
+        ],
         "warnings": links["warnings"] + reviews["policy"]["warnings"],
         "next": step,
     }
@@ -122,22 +130,7 @@ def ready(number, new):
 
 
 def pinned(pr, method):
-    return join(
-        [
-            "aos",
-            "pr",
-            "merge",
-            str(pr.number),
-            "--repo",
-            pr.repository.name,
-            "--target",
-            pr.target,
-            "--head",
-            pr.head,
-            "--method",
-            method,
-        ]
-    )
+    return landing.command(landing.intent(pr, method))
 
 
 def concerns(state):
@@ -146,52 +139,181 @@ def concerns(state):
         warnings.append("draft")
     if state["review_coverage"] == "complete" and not state["signoff"]:
         warnings.append("outstanding review or findings")
+    if state.get("missing_required"):
+        warnings.append(
+            "Missing required tests: " + ", ".join(state["missing_required"])
+        )
     if state["test_state"] in {"failed", "pending"}:
         warnings.append("tests " + state["test_state"])
     return warnings
 
 
 @action("pr.merge", write=True)
-@click.argument("number", type=_number)
+@click.argument("number", type=_number, required=False)
 @click.option("--head")
 @click.option("--target")
-@click.option(
-    "--method", type=click.Choice(["merge", "squash", "rebase"]), default="squash"
-)
+@click.option("--method", type=click.Choice(landing.METHODS))
 @click.option("--override", metavar="REASON")
-def merge(number, head, target, method, override):
+@click.option("--queue", is_flag=True, help="Queue even when ready.")
+@click.option(
+    "--auto",
+    is_flag=True,
+    help="Allow the assigned lander to submit later with --next.",
+)
+@click.option(
+    "--next",
+    "next_request",
+    is_flag=True,
+    help="Submit one ready request assigned to this agent.",
+)
+def merge(number, head, target, method, override, queue, auto, next_request):
     """Merge the observed head once, then check intended issue closures."""
+    if next_request:
+        if (
+            number
+            or head is not None
+            or target is not None
+            or method
+            or override is not None
+            or queue
+            or auto
+        ):
+            raise click.UsageError(
+                "Use --next alone. Override a specific pinned request by number."
+            )
+    elif not number or (queue or auto) and override is not None:
+        raise click.UsageError(
+            "Supply a PR number and choose either queueing or an immediate override."
+        )
+    if override is not None and not override.strip():
+        raise click.UsageError("Provide an override reason.")
     api = forge()
+    plan = landing.plan(api)
+    request = None
+    if next_request:
+        request = landing.select(plan)
+        if not request:
+            return {
+                "submitted": False,
+                "warnings": [
+                    *plan["warnings"],
+                    "No confirmed ready request for this agent.",
+                ],
+                "next": "aos board landing",
+            }
+        number, target, head, method = (
+            request[k] for k in ("pr", "target", "head", "method")
+        )
+    method = method or "squash"
     pr = api.pull(number)
-    if (head and head != pr.head) or (target and target != pr.target):
+    fields = landing.intent(pr, method)
+    if (
+        (head is not None and head != pr.head)
+        or (target is not None and target != pr.target)
+        or (request and request["repo"] != fields["repo"])
+    ):
         raise click.ClickException(
-            f"Head or target changed. Inspect aos pr status {number}"
+            f"Head or destination changed. Inspect aos pr status {number} before a new request: {pinned(pr, method)}"
         )
     if pr.merged_at:
         return {"merged": pr.merge_commit, **issue_summary(api, pr)}
     if pr.state != "open":
         raise click.ClickException(f"PR #{number} is closed.")
+    row = next((r for r in plan["rows"] if r["pr"] == number), {})
     state = brief(api, pr)
-    reasons = concerns(state)
-    cache = Cache.for_checkout(checkout(), pr.repository.id)
+    state["warnings"].extend(plan["warnings"])
+    reasons = [*concerns(state), *landing.order(row)]
+    if request and (
+        not state["signoff"] or state["test_state"] not in {"passed", "not-required"}
+    ):
+        reasons.append("Live evidence no longer confirms readiness.")
+    cache = Cache.for_checkout(checkout(), f"{pr.repository.host}/{pr.repository.id}")
+    pending = "uncertain/" + pr.target
+    previous = cache.receipt(pending)
+    if previous and isinstance(previous.get("pr"), int):
+        try:
+            earlier = api.pull(previous["pr"])
+        except ForgeError:
+            earlier = None
+        if earlier and earlier.merged_at:
+            previous = None
+            cache.save_receipt(pending, {})
+        else:
+            reasons.append(
+                f"Unconfirmed merge of #{previous['pr']}. Inspect before repeating."
+            )
     lease = cache.begin_refresh("landing/" + pr.target, now=time(), max_age=0)
+    if lease.state == "busy":
+        reasons.append(
+            f"Another submission may move this target. Reservation expires at {lease.retry_at}."
+        )
+    if queue or reasons and not override:
+        if lease.state == "owner":
+            cache.finish_refresh(lease, None)
+        result = {
+            **state,
+            **fields,
+            "concerns": reasons,
+            "submitted": False,
+            "position": row.get("position"),
+            "next": join(
+                ["aos", "watch", "--pr", str(number), "--repo", fields["repo"]]
+            ),
+        }
+        if row.get("held"):
+            result["next"] = "aos board landing"
+        else:
+            result["proceed"] = pinned(pr, method) + ' --override "<reason>"'
+        if not request and not row.get("held") and not previous:
+            result.update(landing.enqueue(api, fields, row, auto, state["warnings"]))
+        return result
     try:
-        if lease.state == "busy":
-            reasons.append("another submission may be moving this target")
-        if reasons and not (override or "").strip():
-            return {
-                **state,
-                "concerns": reasons,
-                "submitted": False,
-                "next": f"aos watch --pr {number}",
-                "proceed": pinned(pr, method) + ' --override "<reason>"',
-            }
         if override:
             cache.save_receipt(
                 f"override/{number}/{pr.head}/{time()}",
                 {"reason": override, "concerns": reasons},
             )
+        queued = row.get("queue")
+        if queued and not landing.consume(api, queued, state["warnings"]):
+            state["warnings"].append("Could not confirm queue removal.")
+            if request:
+                return {
+                    "submitted": False,
+                    "warnings": state["warnings"],
+                    "next": "aos board landing",
+                }
+        live = api.pull(number)
+        if live.merged_at:
+            return {"merged": live.merge_commit, **issue_summary(api, live)}
+        if live.state != "open" or (
+            live.id,
+            live.draft,
+            live.base,
+            landing.intent(live, method),
+        ) != (pr.id, pr.draft, pr.base, fields):
+            return {
+                "submitted": False,
+                "warnings": [
+                    "Candidate changed during preparation. Inspect fresh evidence."
+                ],
+                "next": f"aos pr status {number}",
+                "retry": pinned(live, method),
+            }
+        state["warnings"].append(
+            "The forge checks the expected head. The target may move during submission."
+        )
         outcome = api.merge(pr, method=method)
+        if outcome.state == "uncertain":
+            cache.save_receipt(pending, fields)
+            return {
+                **fields,
+                "submitted": "uncertain",
+                "warnings": ["Inspect before retrying to avoid duplicate effects."],
+                "next": outcome.inspection,
+                "proceed": pinned(pr, method) + ' --override "<reason>"',
+            }
+        if outcome.state == "observed" and previous and previous["pr"] == number:
+            cache.save_receipt(pending, {})
     finally:
         if lease.state == "owner":
             cache.finish_refresh(lease, None)
@@ -219,6 +341,12 @@ def merge(number, head, target, method, override):
             if posted.state != "observed":
                 result["warnings"].append(f"Exception marker {posted.state}.")
         after = api.pull(number)
+        if after.target != pr.target or after.repository.id != pr.repository.id:
+            result["warnings"].append(
+                "Landing destination mismatch. Notify the owner immediately."
+            )
+            result["next"] = f"aos pr status {number}"
+            return result
         links = issue_summary(api, after)
         result["warnings"].extend(links.pop("warnings"))
         result.update(links)
