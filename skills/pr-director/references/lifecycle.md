@@ -10,7 +10,7 @@ Coordinators apply these steps within their lanes. Fleet pause and resume stay w
    AOS shows the last known pause when the board is unavailable. Treat an unknown pause as active.
 3. Resume an existing participant when the report shows it available. Inspect the PR and branch before you replace one.
    Silence or an ended thread does not prove that writes stopped.
-4. After an upgrade, ask each continuing participant to reread its role skill.
+4. After the paused cutover, end old sessions. Start fresh participants with the installed role skills.
 
 ## Pause immediately
 

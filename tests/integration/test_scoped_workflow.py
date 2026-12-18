@@ -134,6 +134,27 @@ class Workflow(unittest.TestCase):
         self.assertIn("required checks missing: build", str(result))
         self.assertFalse(self.api.merges)
 
+    def test_owner_receipts_keep_head_next_to_action_and_show_closures(self):
+        def invoke(*args):
+            result = CliRunner().invoke(self.cmd, ["pr", *args], catch_exceptions=False)
+            self.assertEqual(result.exit_code, 0, result.stdout)
+            self.assertIn(
+                PR.head, result.stdout.splitlines()[-2 if args[0] != "merge" else -1]
+            )
+            return result.stdout
+
+        created = invoke("create", "--closes", "1")
+        self.assertIn("closes: #1 (open)", created)
+        self.assertIn("next: aos pr ready 203", created)
+        ready = invoke("ready", "203")
+        self.assertIn("regular=1", ready)
+        self.assertIn("Closing link for #1 not observed", ready)
+        self.call("review", "203", "--agent", "reader")
+        self.call("approve", "203", "--agent", "reader")
+        merged = invoke("merge", "203", "--head", PR.head)
+        self.assertIn("closes: #1 (closed)", merged)
+        self.assertIn("Merged: merged", merged)
+
     def test_five_calls(self):
         self.create()
         self.assertEqual(self.call("ready", "203")["openings"], {"regular": 1})
