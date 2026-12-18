@@ -1,5 +1,6 @@
 """Read-only SQLite snapshots shared by the local inspector and collector."""
 
+import os
 import sqlite3
 from contextlib import closing, contextmanager
 
@@ -16,6 +17,9 @@ def identity(path):
 def reader(path):
     # SQLite can create sidecars even with mode=ro on a closed WAL database.
     # A closed database is read immutable, with a race check at the end.
+    journal = path.with_name(path.name + "-journal")
+    if os.path.lexists(journal):
+        raise OSError("Rollback journal requires a writer to verify recovery")
     wal = path.with_name(path.name + "-wal")
     shm = path.with_name(path.name + "-shm")
     if any(p.is_symlink() for p in (path, wal, shm)):
@@ -31,5 +35,9 @@ def reader(path):
         db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
         yield db
-    if closed and (stamp != identity(path) or wal.exists() or shm.exists()):
+    if (
+        os.path.lexists(journal)
+        or closed
+        and (stamp != identity(path) or wal.exists() or shm.exists())
+    ):
         raise OSError("snapshot changed")

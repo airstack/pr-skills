@@ -17,7 +17,10 @@ from .projection import Pending, checkouts, gitdir, require
 
 # No message bodies, claim tokens, arbitrary payloads or authentication data.
 _STATE = {
-    1: ("observations", "subject,observed,payload"),
+    1: (
+        "observations",
+        "subject,observed,CASE WHEN subject='report/v1' THEN payload END AS payload",
+    ),
     2: ("refreshes", "subject,expires"),
     3: ("revisions", "sha"),
     4: ("timers", "subject,name,stamp"),
@@ -44,16 +47,26 @@ def _row(db, store, entity, key):
         return None
     item = {"kind": table, **dict(row)}
     raw = item.pop("payload", None)
-    if raw is not None:
+    if table != "receipts" and not (
+        table == "observations" and item["subject"] == "report/v1"
+    ):
+        return item
+    try:
         payload = json.loads(raw)
         require(isinstance(payload, dict))
         if table == "receipts":
             item["active"] = bool(payload)
             if type(payload.get("pr")) is int:
                 item["pr"] = payload["pr"]
-        elif item["subject"] == "report/v1":
+        else:
+            require(isinstance(payload.get("rows"), list))
+            item["prs"] = [_pull(pr) for pr in payload["rows"]]
             item["complete"] = payload.get("complete") is True
-            item["prs"] = [_pull(pr) for pr in payload.get("rows", [])]
+    except (TypeError, ValueError, RecursionError):
+        # Preserve the key and advance the cursor. Never interpret corrupt
+        # private data as a cleared receipt or a complete observation.
+        item["coverage"] = "unavailable"
+
     return item
 
 
@@ -77,6 +90,7 @@ def _pull(pr):
         "skipped",
     ):
         result["tests"] = pr["tests"]
+    require(isinstance(pr.get("issues", []), list))
     result["issues"] = [n for n in pr.get("issues", []) if type(n) is int and n > 0]
     return result
 

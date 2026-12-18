@@ -38,7 +38,10 @@ as the rows. Upsert by store, source, generation, entity and key. A row
 is the current snapshot at read time and can already include later changes.
 Replay is safe. Delete on `deleted`. A trace deletion also drops its
 spans, events, log references and work links. A work row replaces all
-links for that trace. Raw log segments and message bodies stay local.
+links for that trace. Malformed report or receipt data leaves its key visible with
+`coverage=unavailable`. Keep the feed private. Event rows can contain a
+session ID, an absolute worktree path and a machine alias. The feed
+excludes log contents, mail bodies and private receipt details.
 
 On `resync_required`, mark coverage partial. Refresh status and rebuild
 only that store into a fresh projection with `--scan 1 --after 0`.
