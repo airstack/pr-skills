@@ -314,6 +314,27 @@ class Workflow(unittest.TestCase):
         self.assertIn("read after merge", merged)
         self.assertNotIn("run merge alone", merged)
 
+    def test_unknown_issue_state_keeps_warning_without_confirmation(self):
+        from aos.core.output import render
+
+        self.create()
+        self.call("ready", "203")
+        self.call("review", "203", "--agent", "reader")
+        self.call("approve", "203", "--agent", "reader")
+        original = self.api.issue
+
+        def read(n):
+            if self.api.pr.merged_at and n == 3:
+                raise ForgeError("unavailable")
+            return original(n)
+
+        with patch.object(self.api, "issue", side_effect=read):
+            result = self.call("merge", "203")
+        receipt = render("pr.merge", result)
+        self.assertIn("#3 (unknown)", receipt)
+        self.assertIn("State of #3 unknown", receipt)
+        self.assertNotIn("read after merge", receipt)
+
     def test_five_calls(self):
         self.create()
         self.assertEqual(self.call("ready", "203")["openings"], {"regular": 1})

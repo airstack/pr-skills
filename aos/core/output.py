@@ -189,7 +189,8 @@ def delivery_receipt(value):
             out.extend(lines({key: value[key]}))
     if value["refs"] or value["closes"]:
         if value.get("merged"):
-            out.append("Issue states above were read after merge.")
+            if "unknown" not in value["issue_states"].values():
+                out.append("Issue states above were read after merge.")
         elif value.get("openings"):
             out.append(
                 "After signoff, run merge alone. It verifies the head and reads issue states after landing."

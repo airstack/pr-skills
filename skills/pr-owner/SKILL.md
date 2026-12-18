@@ -43,7 +43,7 @@ For `land`, run **one command on its own** after approval.
 aos pr merge <pr> --head <full-approved-sha>
 ```
 
-It checks signoff and tests before submission. GitHub still enforces native review rules.
+It checks signoff and tests before submission. A signed AOS approval comment can satisfy AOS review requirements. GitHub still enforces any required native approvals.
 The receipt includes fresh issue states after merge. Check `closes` and `refs` there.
 Do not chain a status or issue lookup. Only inspect further if the receipt leaves a gap or follow-up.
 For concerns or queued work, follow [landing](../pr-protocol/landing.md).
