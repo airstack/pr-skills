@@ -85,6 +85,31 @@ of who launched them. A coordinator handoff preserves assignments, findings and
 valid evidence. A specialist may serve several PRs. Completion releases the PR
 assignment. Only a session dedicated to completed work may settle automatically.
 
+A cross-lane PR has one delivery lane agreed at assignment. Route each specialty
+through that lane's delegation rules, drawing qualified readers from any permitted
+lane. Other lanes see their dependencies and contributions without dispatching
+duplicate work. An ownership dispute goes to the director or initiating user.
+
+### When a participant disappears
+
+Every assignment, including delivery ownership, has a visible progress deadline.
+Meaningful progress renews it automatically. A confirmed session end or a missed
+deadline makes unfinished work immediately actionable for the scheduler, even
+when the last observed state was active. A timeout alone cannot prove shutdown.
+
+The scheduler may extend a live assignment with a reason or explicitly revoke it
+before reassignment. Revocation ends authority over that opening. Preserve late
+results as historical evidence only. Check for outstanding writes and recover
+unpublished work before another writer proceeds. Never infer merge failure from
+silence. Reconcile an uncertain merge against the target first.
+
+The delivery owner catches missing participants. A missing owner goes to the lane
+lead, then director, skipping absent roles. In a standalone run the initiating
+user is the final recipient. The overdue decision must survive the worker's exit
+and appear on the initiating surface even when no other agent is watching. If
+that surface cannot alert independently, disclose this before unattended work
+and require a reachable supervisor for unattended coverage.
+
 ## 2. The ordinary path
 
 An owner gets issues 101 and 102 and background issue 105. They share a fix and test
@@ -120,6 +145,11 @@ review planning calls, manual sync or cleanup turn. AOS must identify participan
 reliably before assigning work that requires independence. If the harness cannot
 support that, offer a viable alternative **before** an expensive read. Agents sharing
 a forge account still need distinct verified identities.
+
+For this example the owner runs create, ready and merge. The reader runs review
+and approve. Budget five AOS calls plus one background watch if needed, one
+implementation test run and no repeat of that suite by the reader. Count any
+additional harness calls and required hosted checks in the end-to-end benchmark.
 
 ### Grouping and issue links
 
@@ -202,7 +232,8 @@ continuation command. New arrivals cannot indefinitely hide older work.
    rearming. Never automatically rearm on an unhandled result.
 4. A deferral names a reason, condition and finite deadline. Reconsider on either.
    Detect cycles and surface them to the common supervisor. A hold stays effective
-   until lifted, with its age and responsible decision maker visible.
+   until explicitly lifted. Its review deadline wakes the decision maker without
+   granting permission to proceed.
 5. If progress stops, surface the decision to the responsible supervisor, then the
    director or initiating user. Never assume a busy agent is dead. Distinguish
    missing work, known inactivity and unavailable observations.
@@ -211,7 +242,9 @@ The board shows the effective stall and reporting intervals. A director can tune
 them by scope. Scope takeover and watcher recovery re-evaluate existing work.
 Successful completion ends a dedicated wait without a model turn where supported.
 If wake delivery is unavailable, return the affected scope and a bounded fallback
-inspection plan. Never occupy the conversation with a foreground wait loop.
+inspection plan. Adding observers of the same work should not multiply forge
+requests. Measure requests at fixed activity with one and many observers.
+Never occupy the conversation with a foreground wait loop.
 
 ### Director visibility
 
@@ -287,6 +320,11 @@ gateway requirement. If the reviewer has lost eligibility, present a qualified
 replacement and the necessary review scope. If none exists, escalate. No silent
 downgrade to a generic reader. Merging #211 leaves the specialist available for #203.
 
+When a specialist is busy, retain the age of each waiting opening. At its stall
+deadline surface a choice to the scheduler to launch another qualified reader,
+reprioritize or record a bounded deferral. Within equal priority, oldest eligible
+work wins over cache affinity. Report repeated deferrals to the director.
+
 ### Context is valuable but uncertain
 
 Keep the original implementer and regular reviewer resumable while changes are
@@ -317,14 +355,33 @@ Attention      no action for owner
 Track the required evidence separately from attempts to produce it. A reader
 leaving does not erase an approval or satisfy an unfinished obligation.
 
-- **Participation** can be self-review, peer, independent, specialist or cold.
-  Specialization can also constrain an independent or cold reader.
+- **Participation** can be self-review, peer, independent or cold.
+  Specialization is a qualification that can constrain any participant.
 - **Scope** can be full, delta since a verified review, conflict resolution or
   a targeted finding. A fresh cold reader examines the entire proposed change
   after ordinary findings clear, normally without rerunning tests.
 - **Round** counts a distinct revision submitted for review. Parallel readers and
   a final cold phase on the same revision share a round. Count individual reads,
   correction cycles and distinct participants separately.
+
+### What counts as independent
+
+Trust the harness to identify the acting agent and its execution lineage, and
+the work record to identify contributors. Count distinct verified participants,
+not handles, session names, role claims or GitHub accounts. A resumed, renamed
+or compacted participant is still the same reader. Opening another session alone
+cannot establish a second reader. Distinct verified agents may share an account.
+
+An independent reader cannot have authored any part of the change under assessment.
+A cold reader also has no previous involvement or inherited working conversation
+for this PR. Give them the requirements and full change without earlier verdicts.
+Apply any stronger separation required by policy. A verdict must be attributable
+to the verified reader acting on their assigned scope and revision. When identity,
+contribution or freshness evidence is insufficient, leave that requirement open
+and route to a verifiable reader. These guarantees depend on truthful harness
+and contribution records. They cannot detect undisclosed collaboration.
+
+### Completing a review
 
 `aos pr review 203` claims one eligible opening and supplies its brief. Publish
 review start, findings, verdict and final signoff with revision and attribution.
@@ -389,7 +446,8 @@ a blocked predecessor when priorities and explicit dependencies permit.
   return queue position, blocker and background watch guidance. With a designated
   merger, confirm scheduling and let the owner go idle. Preserve a route back for fixes.
 - One merge authority per repository and target serializes final landing across
-  lanes. The director controls order and delegation. Changing authority cannot
+  lanes. Without a dedicated merger the owner obtains exclusive authority for
+  the final merge automatically and releases it on a known outcome. The director controls order and delegation. Changing authority cannot
   create simultaneous mergers. Resolve an uncertain prior merge before proceeding.
   No hosted merge queue is required.
 - Recheck head, target, holds, policy, approvals and validation at landing. A changed
@@ -398,7 +456,8 @@ a blocked predecessor when priorities and explicit dependencies permit.
   conflicts within policy. Send substantive or uncertain changes for qualified review.
 - Reassess **review** and **validation** separately. Keep applicable evidence for
   demonstrably equivalent changes when allowed. Preserve the original revision and
-  reason for reuse. A code resolution needs independent assessment of the affected
+  reason for reuse. A substantive rebase after final cold approval requires a fresh full cold read
+  whenever that phase is required. A code resolution needs independent assessment of the affected
   change. A policy change invalidates only evidence it makes insufficient.
 - Validation evidence identifies source, suite, tested revision, relevant integration
   base and environment, result and verification. Publish reusable results on the PR.
@@ -423,6 +482,9 @@ The following scenarios judge the proposed experience regardless of implementati
 | Lost result | Discard a watch result and rearm in the same session. The decision returns. After assignment or deferral it no longer returns as unhandled. |
 | Stale verdict | Move the head or replace the reader mid-read. A late approval cannot satisfy the new opening. |
 | Owner settlement | Merge into a nondefault target with an intended closure still open. The next supervisor report shows the follow-up even after owner settlement. |
+| Abandoned claim | End an active reviewer, then time out a busy replacement. Surface both, require revocation before reassignment and deny current credit to a revoked reader. |
+| Standalone loss | End the only owner with work open. The initiating user receives the outstanding decision without a second agent polling. |
+| Shared account | Two unverified sessions or one resumed agent cannot fill two openings. Two independently verified eligible agents on that account can. An author cannot approve their own patch. |
 | Lost coverage | Remove a review coordinator while two supervisors respond. Exactly one assignment succeeds per opening. The other sees the current owner. |
 | Specialist reuse | One reviewer serves two PRs across compaction. Correct guidance and findings reach each. A new area adds coverage. Closing one PR leaves the other active. |
 | Sensitive change | One reader approved, one active and one needed all appear together. A reviewer edit requires another qualified reader. Final cold read starts fresh only after fixes. |
