@@ -108,7 +108,9 @@ class Workflow(unittest.TestCase):
         self.call("approve", "203", "--agent", "reader")
         self.checks.update(
             state="missing",
-            suites=[dict(suite="build", rows=[dict(required=True, state="missing")])],
+            suites=[
+                {"suite": "build", "rows": [{"required": True, "state": "missing"}]}
+            ],
         )
         result = self.call("merge", "203")
         self.assertIn("required checks missing: build", str(result))
