@@ -10,6 +10,7 @@
 """
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from urllib.parse import quote
 
@@ -192,7 +193,7 @@ def _str(value):
     return value if isinstance(value, str) and value else None
 
 
-def _runs(client, head, reads):
+def _history(client, head, reads):
     runs = []
     for row in _list(
         client,
@@ -227,7 +228,8 @@ def _runs(client, head, reads):
                     _str(row.get("updated_at")),
                 )
             )
-    return runs
+    by_id = {r.id: r for r in runs}
+    return runs, by_id, _attempts(client, by_id.values(), reads)
 
 
 def _attempts(client, runs, reads):
@@ -315,22 +317,28 @@ def _latest(rows):
     return kept
 
 
-def _checks(client, head, runs, reads):
-    attempts = _attempts(client, list(runs.values()), reads)
-    rows = []
-    for row in _list(
+def _check_rows(client, head, reads):
+    return _list(
         client,
         reads,
         "check_runs",
         "ci.check_runs",
         f"commits/{head}/check-runs?filter=all",
         "check_runs",
-    ):
+    )
+
+
+def _checks(check_rows, head, runs, attempts, reads):
+    rows = []
+    for row in check_rows:
         check = _check_run(row, head, runs, attempts, reads)
         if check is not None:
             ident = int(check.id.split(":")[1])
             rows.append(((check.app_id, check.name, check.workflow_id), ident, check))
-    found = _latest(rows)
+    return _latest(rows)
+
+
+def _statuses(client, head, reads):
     statuses = []
     for row in _list(
         client, reads, "statuses", "ci.statuses", f"commits/{head}/statuses"
@@ -361,19 +369,17 @@ def _checks(client, head, runs, reads):
             )
         )
     # The API lists newest first. Keep the latest status per context, by native ID.
-    found.extend(_latest(((c, i, s) for c, i, s in statuses)))
-    return found
+    return _latest(((c, i, s) for c, i, s in statuses))
 
 
 def _app(value):
     return value if type(value) is int and value > 0 else None
 
 
-def _required(client, target, reads):
+def _required(client, name, branch_read, reads):
     """Return (requirements, known). Both sources must read cleanly for known."""
     before = len(reads.gaps)
     found = []
-    name = quote(target, safe="/")
     for rule in _list(client, reads, "required", "ci.rules", f"rules/branches/{name}"):
         kind = rule.get("type")
         params = (
@@ -401,7 +407,7 @@ def _required(client, target, reads):
                 )
             )
     try:
-        branch = client.request("ci.branch", f"branches/{name}")
+        branch = branch_read.result()
     except ForgeError as exc:
         reads.gaps.append(_gap("required", exc, "branch protection"))
         branch = None
@@ -454,9 +460,22 @@ def observe(client, head: str, target: str) -> Observation:
     if not target:
         raise ValueError("expected target branch")
     reads = _Reads()
-    runs = _runs(client, head, reads)
-    checks = _checks(client, head, {r.id: r for r in runs}, reads)
-    requirements, known = _required(client, target, reads)
+    # Five independent sources. Only workflow reruns need additional job reads.
+    # Keep diagnostics local until reduction so completion order cannot affect them.
+    check_reads, status_reads, required_reads = _Reads(), _Reads(), _Reads()
+    name = quote(target, safe="/")
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        run_read = pool.submit(_history, client, head, reads)
+        check_read = pool.submit(_check_rows, client, head, check_reads)
+        status_read = pool.submit(_statuses, client, head, status_reads)
+        branch_read = pool.submit(client.request, "ci.branch", f"branches/{name}")
+        requirements, known = _required(client, name, branch_read, required_reads)
+        runs, by_id, attempts = run_read.result()
+        checks = _checks(check_read.result(), head, by_id, attempts, check_reads)
+        checks.extend(status_read.result())
+    reads.gaps.extend(check_reads.gaps)
+    reads.gaps.extend(status_reads.gaps)
+    reads.gaps.extend(required_reads.gaps)
     # Partial discovery still names requirements. It cannot show a check is optional.
     requirements = tuple(
         replace(r, checks=tuple(c.id for c in checks if _matches(r, c)))

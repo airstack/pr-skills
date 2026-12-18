@@ -171,10 +171,11 @@ def _rechecks(pr, history, findings):
     return steps
 
 
-def review_summary(api, pr, comments):
+def review_summary(api, pr, comments, *, reviews=None):
     from .policy import carry, describe
 
-    reviews = api.reviews(pr.number)
+    if reviews is None:
+        reviews = api.reviews(pr.number)
     history = timeline(comments, reviews.items)
     policy = describe(api, pr)
     required = policy["requirements"]

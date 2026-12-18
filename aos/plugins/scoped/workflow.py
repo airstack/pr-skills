@@ -1,5 +1,6 @@
 """Small PR actions over the same evidence seen by the owner and scheduler."""
 
+from concurrent.futures import ThreadPoolExecutor
 from shlex import join
 from time import sleep, time
 
@@ -11,25 +12,47 @@ from aos.native.accounts import trusted
 from . import broker, evidence, landing
 from .cache import Cache
 from .context import forge
-from .issues import issue_summary
+from .issues import _intent, issue_summary
 from .review_history import review_summary
 from .runtime import action, checkout
 
 _number = click.IntRange(min=1)
 
 
-def facts(api, pr):
-    comments = api.comments(pr.number)
-    reviews = review_summary(api, pr, comments.items)
+class _BriefReads:
+    """Share issue observations between policy and links for one brief only."""
+
+    def __init__(self, api, pr, pool):
+        self.api = api
+        try:
+            _, refs, closes = _intent(pr.body)
+        except ValueError:
+            refs, closes = set(), set()  # Both consumers report ambiguous links.
+        self.issues = {n: pool.submit(api.issue, n) for n in sorted(refs | closes)}
+
+    def __getattr__(self, name):
+        return getattr(self.api, name)
+
+    def issue(self, number):
+        if number in self.issues:
+            return self.issues[number].result()
+        return self.api.issue(number)
+
+
+def brief(api, pr, comments=None):
+    # Queue issue reads before their consumer. Join all workers before policy
+    # extensions can fork, and discard the snapshot before any further writes.
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        native = pool.submit(api.reviews, pr.number)
+        reads = _BriefReads(api, pr, pool)
+        links = pool.submit(issue_summary, reads, pr)
+        if comments is None:
+            comments = api.comments(pr.number)
+        tests = evidence.summary(api, pr, comments.items, complete=comments.complete)
+        links = links.result()
+    reviews = review_summary(reads, pr, comments.items, reviews=native.result())
     if not comments.complete:
         reviews["signoff"] = reviews["complete"] = False
-    tests = evidence.summary(api, pr, comments.items, complete=comments.complete)
-    return reviews, tests
-
-
-def brief(api, pr):
-    reviews, tests = facts(api, pr)
-    links = issue_summary(api, pr)
     openings = reviews["openings"]
     if pr.merged_at:
         step = f"aos pr issues {pr.number}" if links["followups"] else None
@@ -127,6 +150,7 @@ def ready(number, new):
             result = api.comment(
                 pr, marker + f"\nReady for review at {pr.head[:12]}.", marker=marker
             )
+            comments = None  # Include the new marker and any concurrent findings.
             if result.state != "observed":
                 warnings.append(
                     f"Ready marker {result.state}. Inspect {result.inspection}"
@@ -134,7 +158,8 @@ def ready(number, new):
     settings = (trusted(checkout()) or {}).get("testBroker")
     if isinstance(settings, dict) and settings.get("enabled") is True:
         warnings.extend(broker.backfill(api, pr)["warnings"])
-    result = brief(api, pr)
+        comments = None
+    result = brief(api, pr, comments)
     result["warnings"].extend(warnings)
     return result
 

@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from threading import Barrier, current_thread
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -115,6 +116,77 @@ class ScopedReviews(unittest.TestCase):
 
     def invoke(self, cmd, *args):
         return cmd.main(["3", *args], standalone_mode=False, obj=Checkout(self.root))
+
+    def test_parallel_reads_join_before_policy_and_publish(self):
+        attribution = Barrier(2, timeout=5)
+        history = Barrier(2, timeout=5)
+        brief = Barrier(2, timeout=5)
+        workers = []
+        original_summary = reviews.review_summary
+
+        def actor(person):
+            workers.append(current_thread())
+            attribution.wait()
+            return dict(person, model="test-model")
+
+        def pull(number):
+            attribution.wait()
+            return self.api.pr
+
+        def native(number):
+            workers.append(current_thread())
+            history.wait()
+            return Forge.reviews(self.api, number)
+
+        def comments(number):
+            history.wait()
+            return Forge.comments(self.api, number)
+
+        def full_diff(pr):
+            workers.append(current_thread())
+            brief.wait()
+            return "full patch"
+
+        def evidence(*args, **kwargs):
+            brief.wait()
+            return {"unit": "passed"}
+
+        def policy(*args, **kwargs):
+            self.assertFalse(any(worker.is_alive() for worker in workers))
+            return original_summary(*args, **kwargs)
+
+        with (
+            patch.object(reviews, "public_actor", side_effect=actor) as lookup,
+            patch.object(self.api, "pull", side_effect=pull),
+            patch.object(self.api, "reviews", side_effect=native) as reads,
+            patch.object(self.api, "comments", side_effect=comments),
+            patch.object(self.api, "diff", side_effect=full_diff),
+            patch.object(reviews, "summary", side_effect=evidence),
+            patch.object(reviews, "review_summary", side_effect=policy),
+        ):
+            self.invoke(reviews.review, "--agent", "reader")
+            verdict = self.invoke(reviews.approve, "--agent", "reader")
+        self.assertEqual(lookup.call_count, 2)
+        self.assertEqual(reads.call_count, 3)
+        self.assertEqual(len(self.api.posts), 3)
+        self.assertTrue(all("test-model" in post.body for post in self.api.posts))
+        self.assertTrue(verdict["signoff"])
+
+    def test_failed_diff_never_publishes_review_start(self):
+        with (
+            patch.object(self.api, "diff", side_effect=RuntimeError("diff failed")),
+            self.assertRaisesRegex(RuntimeError, "diff failed"),
+        ):
+            self.invoke(reviews.review, "--agent", "reader")
+        self.assertFalse(self.api.posts)
+
+    def test_unknown_reader_fetches_viewer_once_for_matching_and_native_choice(self):
+        with patch.object(reviews, "actor", return_value={}):
+            self.invoke(reviews.review)
+            with patch.object(self.api, "viewer", return_value="shared") as viewer:
+                verdict = self.invoke(reviews.approve)
+        self.assertEqual(verdict["publication"], "comment")
+        viewer.assert_called_once_with()
 
     def test_parallel_shared_readers_count_once_per_alias(self):
         self.rules["regular"] = 2

@@ -6,6 +6,12 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ## v0.9.0 — unreleased
 
+## v0.9.0-rc.16 — 2026-12-18
+
+### Fixed
+
+- Read independent PR and CI evidence concurrently. Start ordinary work directly from a complete brief and reuse the supplied review evidence (#326).
+
 ## v0.9.0-rc.15 — 2026-12-18
 
 ### Fixed

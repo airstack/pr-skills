@@ -1,6 +1,7 @@
 """Hosted CI observation: normalization, attempts, required set and partial reads."""
 
 import unittest
+from threading import Barrier
 
 from aos.forge import ci
 from aos.forge.transport import Collection, ForgeError
@@ -431,12 +432,48 @@ class Required(unittest.TestCase):
         client = fake()
         ci.observe(client, HEAD, "release/1.0#x")
         paths = [p for op, p in client.calls if op in ("ci.rules", "ci.branch")]
-        self.assertEqual(
+        self.assertCountEqual(
             paths, ["rules/branches/release/1.0%23x", "branches/release/1.0%23x"]
         )
 
 
 class Partial(unittest.TestCase):
+    def test_sources_overlap_with_stable_gap_order_and_no_extra_requests(self):
+        started = Barrier(5, timeout=5)
+
+        class Concurrent(Fake):
+            def _get(self, operation, path):
+                if operation != "ci.jobs":
+                    started.wait()
+                return super()._get(operation, path)
+
+        client = Concurrent(
+            **{
+                "ci.workflow_runs": ([run_row(1), run_row(2, attempt=2)], False),
+                "ci.jobs": ForgeError("jobs unavailable"),
+                "ci.check_runs": ([check(5, "lint")], False),
+                "ci.statuses": ForgeError("status unavailable (403)"),
+                "ci.rules": ForgeError("rules unavailable (404)"),
+                "ci.branch": ForgeError("protection unavailable (429)"),
+            }
+        )
+        result = ci.observe(client, HEAD, "main")
+        self.assertEqual(
+            [(g.source, g.reason) for g in result.coverage.gaps],
+            [
+                ("runs", "partial"),
+                ("attempts", "unavailable"),
+                ("check_runs", "partial"),
+                ("statuses", "forbidden"),
+                ("required", "not_found"),
+                ("required", "rate_limited"),
+            ],
+        )
+        self.assertFalse(result.expected.known)
+        self.assertEqual([c.name for c in result.checks], ["lint"])
+        self.assertCountEqual([op for op, _ in client.calls], list(client.routes))
+        self.assertIn(("ci.jobs", "actions/runs/2/jobs?filter=all"), client.calls)
+
     def test_incomplete_pages_keep_rows_and_flag_the_source(self):
         client = fake(**{"ci.check_runs": ((check(1, "a"),), False)})
         result = ci.observe(client, HEAD, "main")

@@ -6,13 +6,14 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Barrier, current_thread
 from unittest.mock import patch
 
 from click.testing import CliRunner
 
-from aos.forge import Collection
+from aos.forge import Collection, ForgeError
 from aos.forge.facts import Outcome
-from aos.plugins.scoped import commands
+from aos.plugins.scoped import commands, workflow
 from tests.unit.test_scoped_issues import PR, REPO, issue
 from tests.unit.test_scoped_reviews import Forge
 
@@ -111,6 +112,65 @@ class Workflow(unittest.TestCase):
         self.assertEqual(ref["intent"], "refs")
         self.assertEqual(ref["inspect"], "aos issue view 3")
         self.assertEqual(len(ref["body"]), 1000)
+
+    def test_brief_overlaps_reads_and_joins_before_policy(self):
+        self.create()
+        started = Barrier(2, timeout=5)
+        workers = []
+        original = self.api.reviews
+        summarize = workflow.review_summary
+
+        def native(number):
+            workers.append(current_thread())
+            started.wait()
+            return original(number)
+
+        def validation(*args, **kwargs):
+            started.wait()
+            return self.checks
+
+        def policy(*args, **kwargs):
+            self.assertFalse(any(t.is_alive() for t in workers))
+            return summarize(*args, **kwargs)
+
+        with (
+            patch.object(self.api, "reviews", side_effect=native),
+            patch.object(self.api, "issue", wraps=self.api.issue) as issues,
+            patch.object(workflow, "review_summary", side_effect=policy),
+            patch.object(
+                workflow.evidence,
+                "summary",
+                side_effect=validation,
+            ),
+        ):
+            self.call("ready", "203")
+            self.assertEqual(issues.call_count, 3)
+            self.call("merge", "203", "--override", "fixture")
+            # One snapshot per brief, then fresh issue states after merge.
+            self.assertEqual(issues.call_count, 9)
+
+    def test_ready_reuses_history_only_without_writes(self):
+        self.create()
+        with (
+            patch.object(workflow, "trusted", return_value={}) as trusted,
+            patch.object(self.api, "comments", wraps=self.api.comments) as comments,
+            patch.object(workflow.broker, "backfill", return_value={"warnings": []}),
+        ):
+            self.call("ready", "203")
+            self.assertEqual(comments.call_count, 2)
+            self.call("ready", "203")
+            self.assertEqual(comments.call_count, 3)
+            trusted.return_value = {"testBroker": {"enabled": True}}
+            self.call("ready", "203")
+            self.assertEqual(comments.call_count, 5)
+
+    def test_unavailable_issue_warns_in_policy_and_links(self):
+        self.create()
+        with patch.object(self.api, "issue", side_effect=ForgeError("offline")):
+            result = self.call("ready", "203")
+        self.assertEqual(result["issue_states"]["1"], "unknown")
+        self.assertIn("Labels for #1 unavailable.", result["warnings"])
+        self.assertIn("State of #1 unknown.", result["warnings"])
 
     def test_linked_security_label(self):
         self.create()
