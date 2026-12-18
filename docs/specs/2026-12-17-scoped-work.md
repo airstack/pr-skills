@@ -745,11 +745,10 @@ signoff from applicable evidence and unresolved findings.
 
 ### Contribution history and review evidence
 
-Use the exact same v2 tag renderer and parser for commits and forge comments.
-Git's single `AOS:` trailer wraps the tag verbatim. Only the action and its
-applicable fields vary. Attach it automatically on supported commit paths,
-without a command or instruction for the author. The commit supplies its own
-revision. Omit unknown fields such as the round before a PR exists.
+Use one attribution schema and one disclosure policy. Render plain Git
+trailers on commits and v2 AOS comment tags on the forge. Attach trailers
+automatically on supported commit paths. The commit itself supplies the action
+and revision. Include `AOS-Round` only when the review round is known.
 
 Repository-wide publication choices live in tracked
 `.aos-pr-skills/config/config.json`. These are the proposed defaults.
@@ -771,27 +770,35 @@ Neither a session environment nor a local override changes the repository's
 publication choices. Use the trusted project config across worktrees. If it
 cannot be read, omit optional disclosure and warn without blocking the action.
 
-Add `machine` to `tagFields` to publish `machine=build-west`. Include
-`{MACHINE}` in the footer independently. Both use the same explicitly configured
-machine-local public alias. Never infer it from a hostname, account, path or
-fleet identifier. Omit the field when unavailable. Machine disclosure defaults
-off. Keep the model tuple at four positions with empty slots for hidden values.
-For example, with only model and machine enabled, the commit ends with
+Add `machine` to `tagFields` to publish `AOS-Machine` on commits and
+`machine=` in forge tags. Include `{MACHINE}` in the footer independently.
+Both use the explicitly configured public machine alias. Never infer it from
+a hostname, account, path or fleet identifier. Omit it when unavailable.
+Machine disclosure defaults off. Keep the model tuple at four positions with
+empty slots for hidden values. Omit the tuple when all four fields are disabled.
+
+For example, with only model and machine disclosure enabled, a correction
+during round two ends with these trailers.
 
 ```text
-AOS: <!-- @aos action=commit skill=pr-reviewer agent=reader-auth model=::opus: machine=build-west v=2 -->
+AOS-Skill: pr-reviewer
+AOS-Agent: reader-auth
+AOS-Round: 2
+AOS-Model: ::opus:
+AOS-Machine: build-west
 ```
 
-The corresponding review uses the same optional fields in its comment tag.
-Both tags are public wherever the containing text is accessible. Changing the
-repository settings affects future publications only.
+The corresponding v2 review tag includes `skill=pr-reviewer agent=reader-auth`
+and `model=::opus: machine=build-west`. Both formats are visible to anyone
+who can read the underlying text. Changes apply to future publications only.
 
-Parse only the complete commit tag in the final Git trailer block. Ignore
-examples in prose and unrelated trailers. A display may strip the recognized
-trailer without touching the rest of the message. Preserve other trailers and
-native signing. This declaration is separate from cryptographic signing.
-Conflicting or unsupported tags mean uncertain attribution. Never rewrite
-published commits to improve attribution. On amend or cherry-pick, preserve
+Read recognized keys only from Git's final trailer block. Use `AOS-Skill`
+and `AOS-Agent` together for attribution. A lone field or conflicting values
+leave attribution uncertain. Never infer authorship from examples in prose.
+A display may hide recognized fields while preserving the body, unrelated
+trailers and sign-offs. Preserve native signing. Trailers are declarations,
+independent of cryptographic proof. Never rewrite published commits to improve
+attribution. On amend or cherry-pick, preserve
 original contributions and distinguish the current editor where known.
 
 Use a public participant alias.
@@ -1064,7 +1071,7 @@ The following scenarios judge the proposed experience regardless of implementati
 | Wrapper failure | Fail before native invocation with the intended account available. Native command runs exactly once. Never silently substitute another account. |
 | Active forge cost | For three lanes, ten active PRs and one update per PR every five minutes, target at most 1,000 monitoring requests per hour. Measure writes separately. |
 | Signature parity | Render a commit and comment from one actor. With model and machine selected both show the same four-slot tuple and public alias. Hide the footer, remove the alias, then disable optional fields. Neither surface leaks omitted values. |
-| Commit evidence | Ignore examples in prose. Keep unrelated trailers. Recover round heads after board loss and report missing diffs after history loss. |
+| Commit evidence | Read plain AOS fields only from the final trailer block. Ignore examples in prose and preserve unrelated sign-offs. Recover round heads after board loss and report missing diffs after history loss. |
 | Correction | A trivial reviewer edit needs no extra agent. A peer checks a behavioral fix directly. Report both commits and credit only the latter with peer review. |
 | Ordinary PR | Owner implements, one regular reader approves, owner merges. No administrative turns, duplicate tests or manual completion signal. |
 | Multiple issues | A batch spans two PRs. Only explicit closures are intended. An unexpected closing link is flagged inline without a separate turn. Open intended closures remain visible afterwards. |
