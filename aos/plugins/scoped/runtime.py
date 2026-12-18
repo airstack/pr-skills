@@ -25,7 +25,18 @@ class Checkout:
 
 class Work(click.Group):
     def parse_args(self, ctx, args):
-        return super().parse_args(ctx, normalize(self, args))
+        expanded = []
+        previous = None
+        for index, value in enumerate(args):
+            if value == "--":
+                expanded.extend(args[index:])
+                break
+            if previous and value.isdecimal() and expanded[-1] != previous:
+                expanded.append(previous)
+            elif not value.isdecimal():
+                previous = value if value in ("--refs", "--closes") else None
+            expanded.append(value)
+        return super().parse_args(ctx, normalize(self, expanded))
 
     def resolve_command(self, ctx, args):
         name, command, rest = super().resolve_command(ctx, args)
@@ -61,6 +72,8 @@ def compose(root, actions, *, loader=load):
     @click.option("--dry-run", is_flag=True)
     @click.option("--trace", is_flag=True)
     @click.option("--json", "json_output", is_flag=True)
+    @click.option("--repo", metavar="OWNER/REPO")
+    @click.option("--account", type=click.Choice(["current"]))
     @click.pass_context
     def work(ctx, **options):
         ctx.obj = Checkout(root)

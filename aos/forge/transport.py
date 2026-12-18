@@ -33,6 +33,7 @@ class Client:
         purpose="user",
         dry_run=False,
         transport=None,
+        current=False,
     ):
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]*", host):
             raise ValueError("expected hostname")
@@ -45,6 +46,7 @@ class Client:
         self.transport = transport or self._gh
         self.counts = Counter()
         self._env = None
+        self.current = current
 
     def _gh(self, method, endpoint, data, headers):
         from aos.native.accounts import environment
@@ -56,7 +58,9 @@ class Client:
             args.extend(["--input", "-"])
         try:
             if self._env is None:
-                self._env = environment(self.root, "gh", host=self.host)
+                self._env = environment(
+                    self.root, "gh", host=self.host, current=self.current
+                )
             result = subprocess.run(
                 args,
                 check=False,
