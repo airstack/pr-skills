@@ -1,6 +1,7 @@
 """Publish attributed review starts and verdicts for the revision actually read."""
 
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 from hashlib import sha256
 
 import click
@@ -38,7 +39,7 @@ def _read(api, number, *, person=None, pr=None, lookup_viewer=False):
     state = review_summary(api, pr, comments.items, reviews=native.result())
     if not comments.complete:
         state["signoff"] = state["complete"] = False
-    return pr, state, comments.items, viewer.result if viewer else api.viewer
+    return pr, state, comments.items, viewer.result if viewer else cache(api.viewer)
 
 
 def _publish(api, pr, person, fields, message, event=None, *, history, viewer=None):

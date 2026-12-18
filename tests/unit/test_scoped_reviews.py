@@ -197,6 +197,15 @@ class ScopedReviews(unittest.TestCase):
         self.assertEqual(verdict["publication"], "comment")
         viewer.assert_called_once_with()
 
+    def test_unknown_reader_checks_account_once_for_correction_history(self):
+        with patch.object(reviews, "actor", return_value={}):
+            self.invoke(reviews.review)
+            self.invoke(reviews.approve)
+            fix = self.add("fix", "author")
+            with patch.object(self.api, "viewer", return_value="shared") as viewer:
+                self.invoke(reviews.approve, "--commit", fix)
+            viewer.assert_called_once_with()
+
     def test_direct_handoff_only_after_current_signoff(self):
         self.rules["regular"] = 2
         self.invoke(reviews.review, "--agent", "first")
