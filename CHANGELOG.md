@@ -8,6 +8,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Interface
 
+- Add scoped PR actions, review rules and optional test-broker backfill (#326).
+
 - Add native `aos git` and `aos gh` with local activity records, optional commit trailers and default account selection. See [native commands](docs/native.md) (#326).
 
 ### Fixed

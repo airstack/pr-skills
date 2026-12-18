@@ -130,5 +130,5 @@ and landing.
 
 - Results are cached for one invocation only. Policy changes on the next call.
 - Requests made by a hook in its child process are not in the client counters.
-- The forge path fallback lists new names only. Rename sources need local objects.
-- Labels on linked issues are not matched by built-in rules. Use a hook.
+- Built-in rules include labels from linked issues and both sides of renames.
+- The read-only hook interface guides approved plugins. It is not a sandbox.

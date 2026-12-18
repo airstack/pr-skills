@@ -16,7 +16,12 @@ def _login(row):
 
 def _comment(row):
     return Comment(
-        row["id"], _login(row), row["html_url"], row["body"] or "", row["updated_at"]
+        row["id"],
+        _login(row),
+        row["html_url"],
+        row["body"] or "",
+        row["updated_at"],
+        created=row.get("created_at"),
     )
 
 

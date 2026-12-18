@@ -64,7 +64,9 @@ def record(comment):
 
 
 def timeline(comments, reviews):
-    events = sorted((*comments, *reviews), key=lambda c: (c.updated or "", c.id))
+    events = sorted(
+        (*comments, *reviews), key=lambda c: (c.created or c.updated or "", c.id)
+    )
     return [r for c in events if (r := record(c))]
 
 

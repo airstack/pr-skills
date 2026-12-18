@@ -61,6 +61,11 @@ def brief(api, pr):
         "guidance": reviews["policy"]["decisions"],
         "tests": tests["detail"],
         "test_state": tests["state"],
+        "missing_required": [
+            s["suite"]
+            for s in tests.get("suites", ())
+            if any(r.get("required") and r["state"] == "missing" for r in s["rows"])
+        ],
         "warnings": links["warnings"] + reviews["policy"]["warnings"],
         "next": step,
     }
@@ -148,6 +153,10 @@ def concerns(state):
         warnings.append("outstanding review or findings")
     if state["test_state"] in {"failed", "pending"}:
         warnings.append("tests " + state["test_state"])
+    if state.get("missing_required"):
+        warnings.append(
+            "required checks missing: " + ", ".join(state["missing_required"])
+        )
     return warnings
 
 

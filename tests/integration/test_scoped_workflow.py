@@ -22,7 +22,9 @@ class Destination(Forge):
         super().__init__()
         self.pr = None
         self.repository = REPO
-        self.client = type("Client", (), {"root": root})()
+        self.client = type(
+            "Client", (), {"root": root, "host": REPO.host, "repo": REPO.name}
+        )()
         self.merges = []
 
     def pulls(self):
@@ -98,6 +100,19 @@ class Workflow(unittest.TestCase):
         self.assertEqual(
             self.call("ready", "203")["openings"], {"regular": 1, "security": 1}
         )
+
+    def test_unreported_required_check_asks_before_merge(self):
+        self.create()
+        self.call("ready", "203")
+        self.call("review", "203", "--agent", "reader")
+        self.call("approve", "203", "--agent", "reader")
+        self.checks.update(
+            state="missing",
+            suites=[dict(suite="build", rows=[dict(required=True, state="missing")])],
+        )
+        result = self.call("merge", "203")
+        self.assertIn("required checks missing: build", str(result))
+        self.assertFalse(self.api.merges)
 
     def test_five_calls(self):
         self.create()
