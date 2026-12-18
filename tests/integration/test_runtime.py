@@ -485,7 +485,9 @@ class Runtime(unittest.TestCase):
             ):
                 main()
             self.assertEqual(stopped.exception.code, 0)
-            self.assertIn("     2\tsecond", output.getvalue())
+            self.assertIn(
+                "==> example.md (lines 2-2 of 2)\n2 | second", output.getvalue()
+            )
             self.assertEqual(list(Path.cwd().iterdir()), [Path.cwd() / "example.md"])
 
     def test_hook_examples_and_file_ranges(self):
@@ -510,11 +512,16 @@ class Runtime(unittest.TestCase):
             Path("b").symlink_to(self.config / "config.json")
             r = runner.invoke(read, ["-C", "0", "a:2-3", "a:/alpha|delta/", "b"])
             self.assertEqual(r.exit_code, 1)
-            self.assertIn("     2\tbeta", r.output)
-            self.assertIn("alpha\n--\n", r.output)
+            self.assertIn("==> a (lines 2-3 of 4)\n2 | beta", r.output)
+            self.assertIn("==> a (lines 1-1 of 4)\n1 | alpha", r.output)
+            self.assertIn("ERROR|3|outside_checkout", r.output)
             self.assertNotIn("astra", r.output)
             Path("c").write_text("long line\n" * 1000)
             r = runner.invoke(read, ["--max-chars", "200", "c"])
             self.assertEqual(r.exit_code, 0, r.exception)
             self.assertLessEqual(len(r.output), 200)
             self.assertIn("TRUNCATED|next=c:", r.output)
+            self.assertIn(
+                "ERROR|1|",
+                runner.invoke(read, ["--max-chars", "200", "missing"]).output,
+            )

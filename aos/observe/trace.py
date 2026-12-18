@@ -1,5 +1,6 @@
 """One invocation owns the writer. Child contexts contain only immutable IDs."""
 
+import hashlib
 import os
 import time
 from base64 import urlsafe_b64encode
@@ -91,15 +92,51 @@ _FIELDS = frozenset(
         "priority",
         "enabled",
         "dry_run",
+        "ranges_more",
+        "selection",
+        "file",
+        "revision",
+        "lines",
+        "emitted",
+        "emitted_bytes",
+        "omitted",
+        "ranges",
+        "truncated",
     ]
 )
+_PAIRS = 32
+
+
+def _pairs(value):
+    """Bounded line ranges. Longer lists keep the first pairs and a count."""
+    if not isinstance(value, list):
+        return None
+    pairs = [
+        [a, b]
+        for a, b in (p for p in value if isinstance(p, (list, tuple)) and len(p) == 2)
+        if type(a) is int and type(b) is int and 0 <= a <= b < (1 << 40)
+    ]
+    return pairs[:_PAIRS] if pairs or not value else None
 
 
 def _attributes(fields):
+    kept = {}
+    if "ranges" in fields:
+        pairs = _pairs(fields["ranges"])
+        if pairs is not None:
+            kept["ranges"] = pairs
+            if len(fields["ranges"]) > len(pairs):
+                kept["ranges_more"] = len(fields["ranges"]) - len(pairs)
+    kept.update(_scalars(fields))
+    return kept
+
+
+def _scalars(fields):
     return {
         k: v
         for k, v in fields.items()
         if k in _FIELDS
+        and k != "ranges"
         and (
             type(v) is bool
             or type(v) is int
@@ -138,6 +175,16 @@ def alias():
     return active[0].alias if active else None
 
 
+def file_key(path):
+    """Pseudonymous file name for this clone. Linked worktrees agree."""
+    active = _active()
+    store = active[0].store if active else None
+    source = store.source() if store is not None else None
+    if not source:
+        return None
+    return hashlib.sha256(f"{source}\0{path}".encode()).hexdigest()[:24]
+
+
 def complete(code):
     active = _active()
     if active:
@@ -170,7 +217,7 @@ class Invocation:
         self.sequences = {}
         self.started = time.monotonic_ns()
 
-    def start(self, root, operation, *, native=False):
+    def start(self, root, operation, *, native=False, create=True):
         from .settings import resolve, snapshot
         from .store import Store
 
@@ -180,7 +227,7 @@ class Invocation:
         )(root)
         self.trace_id, self.root_id = _id(16), _id(8)
         self.context = context
-        self.store = Store(self.directory, resource, context)
+        self.store = Store(self.directory, resource, context, create=create)
         if not self.store.available:
             return None
         self.args = self.trace_id, operation, _now(), self.root_id
@@ -241,12 +288,20 @@ class Invocation:
 
 
 @contextmanager
-def invocation(root, operation, *, output_mode="text"):
-    """Never swallow business errors or repeat a command on capture failure."""
+def invocation(root, operation, *, output_mode="text", create=True):
+    """Never swallow business errors or repeat a command on capture failure.
+
+    With create false, record only into a store that already exists."""
     call = Invocation()
     warning = None
     with suppress(Exception):
-        warning = call.start(root, operation, native=output_mode == "native")
+        # Pass the keyword only when it differs, so narrow doubles keep working.
+        warning = call.start(
+            root,
+            operation,
+            native=output_mode == "native",
+            **({} if create else {"create": False}),
+        )
     token = _current.set((call, call.root_id) if call.alias or call.deferred else None)
     try:
         if output_mode != "native":

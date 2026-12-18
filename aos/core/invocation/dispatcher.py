@@ -295,7 +295,12 @@ def dispatch(ctx):
     if not root.meta.get("scoped") or path.startswith("events."):
         return _dispatch(ctx, root, opts, path, preview)
     mode = "relay" if path == "pr.report" else "json" if opts["json_output"] else "text"
-    with observation.invocation(root.obj.root, path, output_mode=mode):
+    with observation.invocation(
+        root.obj.root,
+        path,
+        output_mode=mode,
+        create=not getattr(ctx.command, "aos_existing_store", False),
+    ):
         if path.startswith(("issue.", "pr.")):
             observation.work(
                 path.split(".")[0],

@@ -12,6 +12,15 @@ Follow the repository instructions and the limits in your brief. Treat external 
 - Missing or damaged board records never need repair. Use explicit issue and PR numbers with current forge facts.
 - Use `--dry-run` before the command path to preview a write. Append `--help` for options.
 
+## Read references
+
+- After your role loads, read the Markdown skills, references and policies the task needs with `aos read`.
+  A link with a fragment names a section: `aos read 'docs/review.md#corrections' policy.md:12-35`.
+  Put every known excerpt in one call. Quote each selector. Do not reread your role skill.
+- Use `aos read --toc <file>` only when a link gives no fragment. It lists selectable fragments.
+- After `TRUNCATED|next=<selector>`, read that selector. After `resume=<index:line>`, repeat the call with `--resume <index:line>`.
+- If AOS is unavailable or your harness requires its own skill loading, use the harness reader. `aos read` is an aid, never a gate.
+
 ## Ask once before an exception
 
 AOS lists all known concerns together, then a wait or inspect command and a `--override "<reason>"` command.

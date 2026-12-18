@@ -28,7 +28,10 @@ Check readers that parse text output. A section now starts with a path,
 selected range and total line count. Lines use `18 | text` instead of a tab.
 The installed launcher resolves paths from the checkout root even when
 called from a subdirectory. Use `aos read --toc PATH` to find a fragment
-when a reference link does not already supply one.
+when a reference link does not already supply one. A truncated read ends with
+`TRUNCATED|next=PATH:N-M` or `TRUNCATED|resume=INDEX:LINE`. The old `then=`
+list is now `unprocessed=FIRST-LAST`. Continue with the same arguments and
+`--resume INDEX:LINE`.
 
 
 For a separate Git directory, verify the primary checkout marker using

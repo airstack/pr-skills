@@ -44,8 +44,10 @@ class Work(click.Group):
         return name, prepare(command, rest, ctx), rest
 
 
-def action(path, *, write, editable=(), preview=False):
-    """Register a leaf with explicit effects and optional write preview."""
+def action(path, *, write, editable=(), preview=False, existing_store=False):
+    """Register a leaf with explicit effects and optional write preview.
+
+    An existing-store leaf records into an events store only if one exists."""
 
     def decorate(callback):
         cmd = click.command(path.split(".")[-1])(callback)
@@ -55,6 +57,7 @@ def action(path, *, write, editable=(), preview=False):
         cmd.aos_workflow = True
         cmd.aos_provider = "aos/scoped"
         cmd.aos_editable = editable
+        cmd.aos_existing_store = existing_store
         return cmd
 
     return decorate

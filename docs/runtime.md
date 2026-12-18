@@ -39,20 +39,66 @@ Both inspection commands can run before enrollment. Neither creates a workspace,
 changes policy, records events or enrolls a host. An offline workspace
 checks only the bundled registry and its own configuration.
 
-## Read bounded excerpts
+## Read targeted excerpts
 
 ```sh
+aos read .agents/skills/pr-owner/SKILL.md
+aos read 'docs/review.md#corrections' policy.md:12-35
+aos read --toc docs/review.md
 aos read -C 1 README.md:1-20 'docs/runtime.md:/compact/'
 ```
 
-Each spec selects a file, a 1-based inclusive line range (omit the upper
-limit to read to the end), or regex matches with context. Use paths relative
-to the invoking checkout root, or the current directory offline. Only regular
-UTF-8 checkout files up to 2 MiB are accepted. The reader skips Git metadata
-and paths outside that root. A failed spec returns exit 1 after processing
-the others. Lines over 2,000 characters are clipped. `--max-chars` defaults
-to 25,000 across all excerpts. For truncated regex output, the continuation
-covers the current group. Narrow the expression for later matches.
+Pass each selector as one shell argument. Quote paths and fragments. Spaces and
+commas in a path are kept. A selector is a file, `PATH:N-M` or `PATH:N-` (one-based,
+inclusive), `PATH:/regex/` with `-C` context lines, or `PATH#heading-slug`.
+Paths start at the checkout root, even from a subdirectory, or at the current
+directory offline. Only regular UTF-8 checkout files up to 2 MiB are read. The
+reader refuses Git metadata, binary files, non-files and any path that leaves the
+checkout through `..` or a symlink. Use up to 64 selectors of 1,024 characters.
+
+Each excerpt starts with a source header. Lines carry their original number.
+
+```text
+==> docs/review.md (lines 18-20 of 52)
+18 | ## Corrections
+19 |
+20 | Return the fix to the original reviewer.
+```
+
+A heading selects its line through the line before the next heading of equal or
+higher rank, including subsections. Headings are ATX lines outside fenced code
+(backtick or tilde) and front matter. A slug lowercases the rendered text, keeps
+letters, digits, hyphens and underscores, turns spaces into hyphens, and ends
+repeats with `-1`, `-2` in document order, skipping used slugs. `--toc` lists
+each heading's line and its exact quoted selector. Missing or non-Markdown
+fragments return an error with the outline command. They never return the file.
+The outline is optional. Read it only when a link gives no fragment.
+
+Selectors run in caller order. A line already shown from the same file is left
+out and marked `-- PATH lines N-M already shown`. A selector that fails returns
+exit 1 after the others finish. Errors read `ERROR|INDEX|code|detail`. Codes are
+`invalid_selector`, `invalid_range`, `not_found`, `outside_checkout`,
+`git_metadata`, `not_regular`, `too_large`, `binary`, `not_utf8`,
+`heading_not_found`, `unsupported_heading` and `unreadable`. Lines over 2,000
+characters are clipped.
+
+`--max-chars` (default 25,000) bounds all output including the continuation.
+A truncated read ends with `TRUNCATED|next=PATH:N-M` (first unread line and the
+requested end) or, for regex selectors, `TRUNCATED|resume=INDEX:LINE`, plus
+`unprocessed=FIRST-LAST` for selectors not started. Repeat the same arguments
+with `--resume INDEX:LINE` (both one-based) to skip finished work, recompute every
+window and continue through all later selectors. A line too long for the budget
+is cut and the cursor moves to the next line. `--json` returns the same blocks
+that the text view prints.
+
+A read needs no enrollment, seat, provider, forge or protocol call. When this
+clone already has an events store, the read records one trace with one
+`read.excerpt` or `read.outline` event per selector. Fields are a clone-local file
+key (the same in linked worktrees), a content revision, selection kind
+(`file`, `range`, `regex`, `heading`), emitted ranges, line and byte counts,
+omitted lines, truncation and an error code. No document text or search pattern
+is stored. The command never creates the store, its directory or a log file.
+Without a store the read prints no trace line.
 
 ## Resolve before dispatch
 

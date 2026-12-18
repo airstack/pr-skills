@@ -55,7 +55,7 @@ class InstalledWork(TestCase):
         path = self.repo / "example.md"
         path.write_text("one\ntwo\nthree\n")
         result = self.invoke("read", "example.md:2-2")
-        self.assertIn("     2\ttwo", result.stdout)
+        self.assertIn("==> example.md (lines 2-2 of 3)\n2 | two\n", result.stdout)
         self.assertNotIn("three", result.stdout)
         self.assertRegex(result.stdout, r"\[aos:trace:[A-Za-z0-9_-]{8}\]\n$")
         payload = json.loads(self.invoke("read", "example.md", "--json").stdout)

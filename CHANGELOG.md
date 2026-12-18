@@ -14,6 +14,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Interface
 
+- `aos read` now reads targeted Markdown. Use `PATH#heading-slug` for a section, `PATH:N-M`, `PATH:N-` or `PATH:/regex/` for lines, and `--toc PATH` for an outline with exact fragments. Each excerpt starts with `==> PATH (lines A-B of N)` and numbers lines as `18 | text`. Paths resolve from the checkout root. Selectors keep caller order, mark overlap and report errors as `ERROR|INDEX|code|detail`. A truncated read ends with `TRUNCATED|next=PATH:N-M` or `TRUNCATED|resume=INDEX:LINE`, and `unprocessed=FIRST-LAST` replaces `then=`. Repeat the same arguments with `--resume INDEX:LINE` to continue. `--json` returns the same blocks. A read never creates a store. When the clone's events store exists, it records `read.excerpt` and `read.outline` events with a clone-local file key, content revision, ranges and counts, never text or patterns. The pr-* skills point agents at `aos read` for references (#347, #345).
+
 - The local pr-telemetry adapter now offers API 2 for incremental state and events. Scoped mail, pending receipts and observations share one private state database per clone (#345).
 
 - Scoped commands now return a trace alias when locally recorded. JSON includes `trace`, and enabled reports include a `telemetry` investigation hint. Set `AOS_EVENT_TAG` for comparisons and `AOS_LOG_LEVEL` or `AOS_LOG_<COMPONENT>` for optional private diagnostics. Use `aos events status` and `aos events trace <alias>` to inspect activity. Native Git and gh streams remain unchanged. Run `aos events session` utilities without `--operator` (#345).
