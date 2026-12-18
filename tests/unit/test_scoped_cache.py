@@ -11,6 +11,7 @@ from threading import Barrier
 from unittest.mock import patch
 
 from aos.plugins.scoped.cache import Cache, Observation
+from aos.plugins.scoped.state import STATE_ID, STATE_VERSION
 
 _REPO = "github.com/R_1"
 _PR = "pr/203"
@@ -55,15 +56,15 @@ class ScopedCache(unittest.TestCase):
         value = self.seed()
         self.assertTrue(self.cache.set_timer(_PR, "ready", 10, earliest=True))
         linked = Cache.for_checkout(self.root / "linked", _REPO)
-        self.assertEqual(
-            linked.path, self.root.resolve() / ".git/aos-scoped-v1/cache.sqlite3"
-        )
+        self.assertEqual(linked.path, self.root.resolve() / ".git/aos/state.sqlite")
         self.assertEqual(linked.observation(_PR), value)
         self.assertTrue(linked.set_timer(_PR, "ready", 20, earliest=True))
         self.assertEqual(linked.timer(_PR, "ready"), 10)
         self.assertTrue(linked.set_timer(_PR, "ready", 8, earliest=True))
         self.assertEqual(self.cache.timer(_PR, "ready"), 8)
-        self.assertFalse((self.root / ".git/aos").exists())
+        # state.sqlite lives in .git/aos/; no old aos-scoped-v1 directory created
+        self.assertFalse((self.root / ".git/aos-scoped-v1").exists())
+        self.assertTrue((self.root / ".git/aos/state.sqlite").exists())
 
     def test_ten_observers_share_one_refresh_and_can_write_while_fetching(self):
         self.seed()
@@ -155,6 +156,8 @@ class ScopedCache(unittest.TestCase):
         self.assertIsNone(self.cache.receipt("attempt"))
 
     def test_contention_and_unavailable_storage_allow_direct_refresh(self):
+        # In WAL mode, readers are not blocked by write transactions, but
+        # begin_refresh needs BEGIN IMMEDIATE which still fails under EXCLUSIVE.
         self.seed()
         with closing(sqlite3.connect(self.path)) as db:
             db.execute("BEGIN EXCLUSIVE")
@@ -175,11 +178,32 @@ class ScopedCache(unittest.TestCase):
             self.assertIsNone(self.cache.observation(_PR))
             self.assertIsNotNone(self.cache.error)
             self.seed()
+        # Foreign database (wrong application_id or version) must be left untouched.
         with closing(sqlite3.connect(self.path)) as db:
-            db.execute("PRAGMA user_version=2")
+            db.execute(f"PRAGMA user_version={STATE_VERSION + 1}")
         before = self.path.read_bytes()
         self.assertIsNone(self.cache.observation(_PR))
         self.assertFalse(self.cache.save_receipt("test", {}))
         self.assertEqual(before, self.path.read_bytes())
         self.path.write_bytes(b"corrupt")
         self.assertFalse(self.cache.set_timer(_PR, "ready", 1))
+
+    def test_state_database_has_correct_identity(self):
+        self.seed()
+        with closing(sqlite3.connect(self.path)) as db:
+            app_id = db.execute("PRAGMA application_id").fetchone()[0]
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            jm = db.execute("PRAGMA journal_mode").fetchone()[0]
+        self.assertEqual(app_id, STATE_ID)
+        self.assertEqual(version, STATE_VERSION)
+        self.assertEqual(jm, "wal")
+
+    def test_foreign_database_blocked_even_with_matching_user_version(self):
+        # Create a plain database that has user_version=1 but no application_id.
+        self.path.parent.mkdir(mode=0o700, exist_ok=True)
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute(f"PRAGMA user_version={STATE_VERSION}")
+        self.path.chmod(0o600)
+        self.assertIsNone(self.cache.observation(_PR))
+        self.assertEqual(self.cache.error, "foreign database")
+        self.assertFalse(self.cache.save_receipt("x", {}))

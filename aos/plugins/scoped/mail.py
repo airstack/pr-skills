@@ -9,12 +9,6 @@ from .context import actor, forge
 from .runtime import action
 
 _PRIORITY = {"urgent": 0, "normal": 2, "low": 3}
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS mail(
-    seq INTEGER PRIMARY KEY AUTOINCREMENT, repo TEXT NOT NULL,
-    sender TEXT, recipient TEXT NOT NULL, priority INTEGER NOT NULL,
-    body TEXT NOT NULL) STRICT
-"""
 
 
 def cache_for(api):
@@ -22,21 +16,12 @@ def cache_for(api):
     return Cache.for_checkout(api.client.root, f"{repo.host}/{repo.id}")
 
 
-def _mailbox(api):
-    # Deleting disposable observations must not delete private correspondence.
-    cache = cache_for(api)
-    return Cache(
-        cache.path.with_name("mail.sqlite3") if cache.path else None, cache.repository
-    )
-
-
 def attention(api, observer):
     if not observer:
         return []
-    box = _mailbox(api)
+    box = cache_for(api)
 
     def read(db):
-        db.execute(_SCHEMA)
         return db.execute(
             """SELECT seq, sender, recipient, priority, body FROM mail
                WHERE repo=? AND (recipient=? OR sender=?) ORDER BY seq""",
@@ -110,10 +95,9 @@ def message(recipient, body, body_file, priority, resolve):
             raise click.UsageError(
                 "Supply a nonempty message of at most 8192 characters."
             )
-    box = _mailbox(forge())
+    box = cache_for(forge())
 
     def write(db):
-        db.execute(_SCHEMA)
         if resolve:
             return db.execute(
                 "DELETE FROM mail WHERE repo=? AND recipient=? AND seq=?",

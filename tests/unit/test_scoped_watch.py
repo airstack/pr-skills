@@ -236,7 +236,7 @@ class ScopedWatch(unittest.TestCase):
         self.assertEqual(self.now, 1004)
         self.assertEqual(result["attention"], [item("old")])
 
-    def test_body_file_and_private_storage_survive_cache_deletion(self):
+    def test_private_mail_survives_projection_eviction(self):
         path = self.root / "body"
         path.write_text("private body")
         self.call("message", "--to", "reader", "--body-file", str(path), "--dry-run")
@@ -244,8 +244,12 @@ class ScopedWatch(unittest.TestCase):
         self.call("message", "--to", "reader", "--body-file", str(path))
         cache = mail.cache_for(self.api)
         self.assertTrue(cache.set_timer("x", "y", 1))
-        self.assertNotIn(b"private body", cache.path.read_bytes())
-        cache.path.unlink()
+        self.assertEqual(cache.path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(cache.path.parent.stat().st_mode & 0o777, 0o700)
+        removed = cache._run(
+            lambda db: db.execute("DELETE FROM timers").rowcount, write=True
+        )
+        self.assertEqual(removed, 1)
         self.assertIn("private body", mail.attention(self.api, "reader")[0]["summary"])
         self.api.repository = Repository("different.org", "id", "org/repo", "main")
         self.assertFalse(mail.attention(self.api, "reader"))

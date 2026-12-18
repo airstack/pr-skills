@@ -1,4 +1,4 @@
-"""API 1 with temporary enrolled authorities and synthetic identifiers only."""
+"""Managed and scoped telemetry adapters with temporary clones and synthetic data."""
 
 import json
 import os
@@ -293,6 +293,28 @@ class Telemetry(TestCase):
         )
         self.assertFalse(rest["has_more"])
         self.assertNotEqual(rest["rows"][0]["key"], scan["after"])
+
+    def test_first_state_connection_allows_native_capture_before_checkpoint(self):
+        from aos.observe import trace
+        from aos.observe.files import STATE_ID
+        from aos.plugins.scoped.cache import Cache
+
+        cache = Cache.for_checkout(self.link, "github.example/N")
+
+        def check(db):
+            self.assertEqual(db.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+            with (self.root / "state.sqlite").open("rb") as stream:
+                header = stream.read(72)
+            self.assertEqual(int.from_bytes(header[60:64], "big"), 1)
+            self.assertEqual(int.from_bytes(header[68:72], "big"), STATE_ID)
+            with trace.invocation(
+                self.repo, "git.status", output_mode="native"
+            ) as call:
+                pass
+            self.assertIsNotNone(call.alias)
+            return True
+
+        self.assertTrue(cache._run(check), cache.error)
 
     def test_state_survives_missing_event_and_independent_reset(self):
         from aos.observe import trace
