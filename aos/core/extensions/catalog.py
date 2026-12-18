@@ -81,7 +81,7 @@ def providers(commands, hooks, bundled, replace):
             raise ValueError(f"unknown canonical hook target: {name}")
 
 
-def resolve(config, packages, bundled):
+def bindings(packages):
     commands, hooks = {}, {}
     for plugin, files in packages.values():
         for route, source in manifest.commands(plugin, files):
@@ -90,5 +90,4 @@ def resolve(config, packages, bundled):
         for route, phase, source in manifest.hooks(plugin, files):
             binding = Binding(route, plugin.name, phase, source, plugin.env)
             hooks.setdefault(route, []).append(binding)
-    providers(commands, hooks, bundled, config.replace)
     return commands, hooks

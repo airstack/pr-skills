@@ -93,6 +93,20 @@ class Extensions(unittest.TestCase):
         activate(self.home, self.bundled, digest, operator=True)
         return load(self.home, self.bundled)
 
+    def test_scoped_hooks_need_only_their_approved_contracts(self):
+        self.plugin(
+            "example/tools",
+            commands={},
+            hooks=[{"command": "pr.status", "before": "hooks/task.py"}],
+        )
+        expected = self.approve()
+        from aos.plugins.scoped.runtime import _installed_selection
+
+        with patch("aos.cli.InstalledRoutes", side_effect=AssertionError):
+            actual = _installed_selection(self.home, self.bundled)
+        self.assertEqual(actual.digest, expected.digest)
+        self.assertEqual(actual.hooks["pr.status"][0].load()(None), "before")
+
     def test_extension_cannot_capture_global_flags(self):
         (self.local / "commands/list_items.py").write_text(
             COMMAND.replace('"--word"', '"--dry-run", "word"')

@@ -6,11 +6,10 @@ from pathlib import Path
 import click
 
 from aos.core.api import Refused
-from aos.core.extensions import Selection, load
+from aos.core.extensions import load
 from aos.core.global_options import normalize
 from aos.core.invocation import current
 from aos.core.invocation.mount import mount, prepare
-from aos.core.location import location
 
 
 @dataclass(frozen=True)
@@ -69,12 +68,12 @@ def preview() -> bool:
 
 
 def _installed_selection(root, leaves):
-    # Keep managed command imports off the common path without extensions.
-    if not (location(root).parent / "aos-extensions").exists():
-        return Selection("", {}, {})
-    from aos.cli import InstalledRoutes
+    def remaining():
+        from aos.cli import InstalledRoutes
 
-    return load(root, dict(InstalledRoutes().managed_leaves()) | leaves)
+        return InstalledRoutes().managed_leaves()
+
+    return load(root, leaves, remaining=remaining)
 
 
 def compose(root, actions, *, loader=_installed_selection):
