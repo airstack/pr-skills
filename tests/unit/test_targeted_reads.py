@@ -300,6 +300,17 @@ class Containment(Tree):
 
 
 class Budgets(Tree):
+    def test_real_header_and_quoted_continuation_fit(self):
+        for name in ["g.md", "a" + "'" * 40 + ".md"]:
+            path = self.root / name
+            path.write_text("x" * 250)
+            out, *_ = text(self.root, [name], cap=200)
+            self.assertLessEqual(len(out), 200)
+            path.write_text(("y" * 32 + "\n") * 14)
+            for cap in (200, 211, 245):
+                seen, _ = self.drain([name, "notes.txt"], cap)
+                self.assertEqual(len(seen), 19)
+
     def drain(self, specs, cap, context=1, **options):
         """Follow every cursor. Return emitted (path, line) pairs and call count."""
         seen, resume, calls = [], None, 0

@@ -97,7 +97,7 @@ clone already has an events store, the read records one trace with one
 key (the same in linked worktrees), a content revision, selection kind
 (`file`, `range`, `regex`, `heading`), emitted ranges, line and byte counts,
 omitted lines, truncation and an error code. No document text or search pattern
-is stored. The command never creates the store, its directory or a log file.
+is stored. The command never initializes a store. With an existing store, enabled diagnostic logging can write a private log.
 Without a store the read prints no trace line.
 
 ## Resolve before dispatch

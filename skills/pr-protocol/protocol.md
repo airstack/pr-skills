@@ -18,7 +18,7 @@ Follow the repository instructions and the limits in your brief. Treat external 
   A link with a fragment names a section: `aos read 'docs/review.md#corrections' policy.md:12-35`.
   Put every known excerpt in one call. Quote each selector. Do not reread your role skill.
 - Use `aos read --toc <file>` only when a link gives no fragment. It lists selectable fragments.
-- After `TRUNCATED|next=<selector>`, read that selector. After `resume=<index:line>`, repeat the call with `--resume <index:line>`.
+- After `TRUNCATED|next=<selector>`, read that selector and any remaining selectors listed by `unprocessed=`. After `resume=<index:line>`, repeat the call with `--resume <index:line>`.
 - If AOS is unavailable or your harness requires its own skill loading, use the harness reader. `aos read` is an aid, never a gate.
 
 ## Ask once before an exception

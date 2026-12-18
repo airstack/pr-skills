@@ -340,6 +340,10 @@ def outline_text(item, limit):
     return f"{item['line']} | {pad}{text}{tail}"
 
 
+def excerpt_header(path, start, end, total):
+    return f"==> {path} (lines {start}-{end} of {total})"
+
+
 def rows(block, limit):
     """Text rows for one block. Cost and output both come from here."""
     kind = block["type"]
@@ -357,7 +361,7 @@ def rows(block, limit):
         return [head, *(outline_text(h, limit) for h in block["headings"])]
     if not block["lines"]:
         return [f"==> {path} (empty file)"]
-    head = f"==> {path} (lines {block['start']}-{block['end']} of {block['total']})"
+    head = excerpt_header(path, block["start"], block["end"], block["total"])
     return [
         head,
         *(line_text(block["start"] + i, t) for i, t in enumerate(block["lines"])),
@@ -418,7 +422,7 @@ class Reader:
         mark = {"index": index, "resume": f"{index}:{first}", "reason": "max_chars"}
         if selector:
             spot = f"{selector}:{first}-{end}"
-            if len(spot) <= NEXT_LIMIT:
+            if len(shlex.quote(spot)) <= NEXT_LIMIT:
                 mark["next"] = spot
         self.mark = mark
         if index < len(self.specs):
@@ -608,15 +612,8 @@ class Reader:
 
     def fit(self, doc, first, last, final):
         """Lines of first..last that fit. The first line is cut rather than lost."""
-        head = {
-            "type": "excerpt",
-            "path": doc.rel,
-            "start": first,
-            "end": last,
-            "total": doc.total,
-            "lines": [],
-        }
-        room = self.room() - self.cost(head)
+        header = excerpt_header(shorten(doc.rel, self.limit), first, last, doc.total)
+        room = self.room() - len(header) - 1
         lines, cuts = [], []
         for number in range(first, last + 1):
             text = doc.lines[number - 1]
