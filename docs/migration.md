@@ -1,5 +1,9 @@
 # Migrate a stopped v0.8.5 fleet
 
+The [v0.9.0 upgrade](../migrations/v0.9.0/README.md) needs none of the import
+steps below. Use them only to carry a qualifying fleet into a managed v0.9
+fleet. The fence and its rollback are the same for both paths.
+
 ## Preview an offline copy
 
 Use a private, consistent **copy** of a quiescent fleet state directory.

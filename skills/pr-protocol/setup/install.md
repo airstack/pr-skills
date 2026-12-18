@@ -2,7 +2,8 @@
 
 Use this guide from the upstream release checkout. Choose a published,
 annotated v0.9 tag. Never install a development branch or rehearsal package.
-Use a release candidate only in a fresh test repository.
+Use a release candidate, such as `v0.9.0-rc.12`, only in a fresh test repository.
+This guide does not cover an upgrade between candidates.
 Use Linux with Git, uv, CPython 3.14 and an authenticated GitHub CLI.
 
 ## Prepare the release
@@ -14,6 +15,7 @@ example tag with the approved release.
 ```sh
 tag=v0.9.0
 scratch=$(mktemp -d)
+# For a test repository, use a candidate tag such as v0.9.0-rc.12.
 upstream="$scratch/upstream"
 candidate="$scratch/package"
 git clone --branch "$tag" https://github.com/airstack/pr-skills.git "$upstream"
@@ -23,7 +25,7 @@ uv sync --locked --python 3.14
 .venv/bin/python scripts/package.py verify "$candidate"
 ```
 
-For an existing 0.8.5 checkout, stop here. Wait for the stable release. Follow `docs/transition.md` in
+For an existing v0.8.5 checkout, stop here. Follow `migrations/v0.9.0/README.md` in
 the release checkout. For earlier versions follow `migrations/README.md`.
 Never initialize a second fleet over an older store.
 
@@ -39,6 +41,9 @@ cd "$consumer"
 .aos-pr-skills/aos --operator setup doctor
 git status --short
 ```
+
+Native, issue and PR commands work as soon as this install is ready. They need
+no host enrollment, seat or fleet. Enrollment is only for a managed fleet.
 
 The preview shows the Claude discovery link. Setup creates
 `.claude/skills -> ../.agents/skills` only when the path is free.
