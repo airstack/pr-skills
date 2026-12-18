@@ -439,13 +439,14 @@ for a known mapping. Explicit `aos --account current gh …` or the equivalent
 Git or PR action uses existing credentials. Machine-local credential managers
 resolve logical accounts.
 
-Read policy, routing, account mappings and disclosure settings from the
-destination repository's trusted target tip, or its trusted default branch
-before a target exists. Ignore working-tree and proposed edits. If the trusted
-copy is unavailable, identify the gap. Do not select new credentials, disclose
-optional metadata, relax known requirements or authorize paid runs from
-untrusted data. Keep inspection and explicit current-account actions available.
-Reassess against fresh trusted settings when the target changes.
+Use the repository's trusted default branch for policy, plugins, account
+mappings and disclosure settings unless the repository explicitly trusts a
+different integration branch. Targeting a branch does not make it trusted.
+For a stack, compare code against the actual parent but never load policy
+or plugin code from an untrusted parent. Ignore proposed and working-tree
+edits. If the trusted copy is unavailable, report the gap. Never select new
+credentials, expose optional metadata or infer approval from untrusted data.
+Keep inspection and explicit current-account actions available.
 
 Account selection is per invocation. Distinguish commit author and committer,
 remote Git authentication and forge API identity. Respect explicit authorship
@@ -553,12 +554,12 @@ Next      Ask the initiating user to confirm completion before resuming.
 Suspend those automatic actions during a pause. If an existing fleet loses
 its board and pause status is unknown, alert its supervisor immediately and
 retry inspection by the next monitoring interval. Restore automation when
-the board confirms no pause. For a prolonged outage, show the supervisor
-how to explicitly resume after checking user instructions, for example
-`aos board resume --fleet --reason "Upgrade confirmed" --override "Board offline"`.
-Report which processes received the decision. Never imply a fleet-wide change
-when only local recovery succeeded. Keep inspection, alerts and explicit
-actions available throughout. A standalone owner needs no shared board.
+the board confirms no pause. During a prolonged outage, show the last known
+pause, setter and condition, or explicitly mark them unknown. Recommend checking
+with the setter before an explicit resume. Show which processes received a
+resume decision. Never imply fleet-wide recovery when only local recovery
+succeeded. Keep inspection, alerts and explicit actions available. A standalone
+owner with no shared board needs no board recovery.
 
 A scope owner can request a drain in one action, for example
 `aos board drain --fleet --until 18:00Z`. Show the absolute cutoff and scope.
@@ -617,7 +618,10 @@ constraints and role-specific reads. Start with ordinary skills plus short repos
 references. Select a distinct skill when behavior differs, such as a security review.
 Keep profile and skill separately visible. No new skill per directory is required.
 
-Illustrative policy, independent of configuration syntax
+A repository can start with the ordinary workflow and a short guide. Use
+simple path or label matches for predictable routing. Express judgment calls
+in the guide and put custom computations in a repository plugin. The table
+illustrates possible outcomes, not a list of required settings.
 
 | Match | Implementation | Review | Final requirement |
 | --- | --- | --- | --- |
@@ -660,6 +664,38 @@ Continue useful work without waiting for the supervisor. Carry counts across
 handoffs. Distinguish target movement from author fixes and exclude carried
 results from read counts. Do not relaunch identical work without new input.
 Hard budgets belong to an external enforcer such as a repository plugin.
+
+### Repository review hooks
+
+A trusted repository plugin can answer two questions without replacing the
+PR commands or the scheduler.
+
+| Hook | Inputs | Result |
+| --- | --- | --- |
+| Review requirements | Proposed change, target, linked issues, labels and current requirements | Add or refine named requirements, relevant guidance and a reason, or leave the defaults alone |
+| Review carry | One requirement, its earlier evidence, the reviewed and current changes and intervening target changes | Keep coverage, request a focused delta, request a fresh full read or report uncertainty, with the affected scope and reason |
+
+These are first-class decisions. AOS supplies the same revision context to
+each evaluation. Plugins can use repository libraries to interpret the actual
+change. No custom match language or extra agent command is needed. Evaluate
+on relevant changes and use the same result in ready, review briefs, report,
+watch and landing. Reading a report never launches a reviewer or triggers CI.
+
+For example, a repository plugin compares the public RPC contract before
+and after a change. Reformatting the schema preserves the existing security
+review. Adding an unauthenticated method requests a final cold security read.
+A change to a dependent type can reopen just the gateway review. The owner sees
+“Gateway delta requested by RPC policy · request type changed” with a command
+to inspect the delta. Other approvals stand.
+
+A decision applies only to its named requirement. Preserve the source verdict
+and show which plugin changed its applicability. A plugin cannot fabricate a
+reader or turn a failed test into a pass. Combine compatible requirements as
+above. When recommendations disagree, show the reasons and recommend the more
+thorough review for that scope. If a hook fails, report unknown coverage for
+its scope, show the built-in recommendation and continue. Never silently report
+a pass or dispatch a fleet-wide reread. Enforcement remains an explicit,
+separate repository choice under §1.
 
 ### One decision used by report, watch and claim
 
@@ -796,7 +832,7 @@ failing before the fix and passing after it, or relevant mutation results
 including surviving mutations. Reuse existing evidence. No blanket retest.
 
 Recommend a peer check for a behavioral correction. A repository may request
-it with one policy choice, `independentReviewerEdits: true`. Show the owner
+it in the review guide or through the requirements hook. Show the owner
 the exact delta command. The reviewer classifies their correction.
 Show behavioral or uncertain edits without a peer check in the merge summary
 as advice. Let the reviewer judge minor corrections.
@@ -881,8 +917,9 @@ leave attribution uncertain. Never infer authorship from examples in prose.
 A display may hide recognized fields while preserving the body, unrelated
 trailers and sign-offs. Preserve native signing. Trailers are declarations,
 independent of cryptographic proof. Never rewrite published commits to improve
-attribution. On amend or cherry-pick, preserve
-original contributions and distinguish the current editor where known.
+attribution. On amend, rebase or cherry-pick, preserve original contributions.
+Never attribute a replayed patch to the person running Git. Identify new
+conflict edits separately when supported and mark uncertainty otherwise.
 
 Use a public participant alias. Commit messages are durable and may outlive repository settings. Never include
 credentials, private routes or local execution identifiers. Accept older
@@ -985,12 +1022,22 @@ role and name it in the result. Do not try the builder's credentials first.
 When a hosted merge queue is enabled it owns final order. Report enqueue and
 actual landing separately.
 
-Prepare the candidate and reuse validation. Configured local or broker tests
-may start automatically within the repository's cost policy. By default only
-recommend hosted or paid runs. Dispatch requires explicit instruction or trusted
-opt-in naming who may trigger which workflow. Route a director-only trigger to
-the director. A merge override never implies permission to spend. Distinguish
-runs triggered independently by the forge. External checks still apply.
+Prepare the candidate and reuse validation. The repository owns its CI
+workflows, labels and spending decisions. Core reports observed checks and
+missing evidence. It does not need a billing model, a list of paid labels
+or a role-by-workflow permission matrix.
+
+A short repository instruction usually suffices. For example, “Reuse the
+broker result if it covers the candidate. Ask the director before applying
+`ci-signoff` because it starts paid CI.” Include that guidance when the agent
+is deciding how to validate. A merge request or override never adds a trigger
+label or explicitly starts a hosted workflow by itself. Ordinary forge actions
+may still trigger workflows according to repository rules.
+
+A repository plugin may inspect deploy risk, suggest a label, arrange an
+authorized dispatch or enforce a local rule. Keep these actions separate from
+read-only policy evaluation. For guarantees across all clients, enforce at
+the forge or in the workflow. AOS observes the result either way.
 
 Bind every landing request to the destination repository, PR, target branch
 and full head ID. Include all four in deferred work, handoffs and printed
@@ -1029,16 +1076,15 @@ makes those binding. Show the extra validation cost of that choice.
 
 ### Apply landing policy to the candidate
 
-Evaluate path conditions against the proposed change on the actual target,
-including renames and resolutions. The trusted rule decides applicability.
-Show, for example, `deploy check · not required (no matching paths)` or
-`deploy check · required · passed on candidate c88e01f`. Incomplete path data
-means unknown. A mistaken brief cannot require or waive a gate.
+Show applicable hosted checks and any extra evidence supplied by the
+repository. For example, a deploy plugin may report `deploy check · not
+required (no path match)` or `required · passed on candidate c88e01f`. If the
+plugin cannot evaluate the change, report uncertainty. Never infer that an
+absent check passed. Honor required forge checks.
 
-Trusted policy names accepted test runners or brokers. A self-reported pass
-alone is unverified. Publish the suite, tested revision, integration base where
-applicable, environment and verified result. Prefer matching trusted evidence
-over paid optional CI. Always honor required forge checks.
+A trusted runner or broker may supply the suite, tested revision, integration
+base, environment and result. A self-reported pass alone is unverified. Reuse
+matching evidence where repository policy permits it.
 
 Directors can adjust ordering, timing and assignments in one board action.
 Infer scope from the work, report affected PRs with the result and notify only
@@ -1050,7 +1096,8 @@ rulings. A ruling cannot weaken external checks or invent evidence.
 At each change of head, target, scope or policy, compare the reviewed and current
 change against the dependency boundary declared in trusted policy for that
 requirement. Include shared contracts and other inputs outside the edited paths.
-Compute the following effects automatically and show them in `aos pr status`.
+Apply the defaults below unless a repository carry hook supplies a more
+specific assessment under §4. Show the decision in `aos pr status`.
 Where effects overlap, combine the affected scopes and apply the strongest
 requirement. Never let an unchanged patch mask a relevant base change.
 
@@ -1163,6 +1210,8 @@ Do not count missing credentials as a coordination failure.
 | Private events | Supply synthetic sensitive values through arguments, environment, stdin and output. None appear in events or reports. |
 | Event loss | Test unavailable storage and, separately, interruption after a recorded start. Native behavior is unchanged. A missing completion is never counted as success or retried. |
 | Wrapper failure | Fail before native invocation with the intended account available. Native command runs exactly once. Never silently substitute another account. |
+| Stacked policy | A parent PR changes the RPC hook and account map. Use its code as the comparison base and the trusted integration branch for both policies. |
+| Launcher location | From a subdirectory retain the caller’s working directory. In a worktree missing the runtime, offer native fallback only on known non-launch with matching identity. |
 | Trusted source | A PR edits its own account map, security requirements and disclosure fields. None take effect. Claiming the merger role never selects its credentials. |
 | Lost wrapper result | Simulate a successful push followed by wrapper interruption. The agent inspects the remote before any retry. No second push on confirmation. |
 | Commit hooks | A rejecting hook runs once. An unchanged-message amend and cherry-pick retain their attribution. |
@@ -1201,6 +1250,8 @@ Do not count missing credentials as a coordination failure.
 | Sensitive change | One reader approved, one active and one needed all appear together. Explicit independence policy calls for a peer check of a substantive reviewer edit. Final cold read starts fresh only after fixes. |
 | Review costs | Three compatible final rules share one cold read. A third necessary read after new fixes proceeds with a cost warning while the supervisor is offline. |
 | Stale verdict | Replace the reader mid-read. Their result still counts on equivalent scope. Change the code and require assessment before carrying it. |
+| Repository hooks | Reformat an RPC schema, then add an unauthenticated method. Keep the first approval and request fresh security review for the second. Ready, report and landing agree without duplicate dispatch. |
+| Hook unavailable | Fail one policy hook. Mark its coverage unknown, preserve unrelated approvals and keep explicit actions available. |
 | Automatic carry | Hand off delivery and change policy wording without changing its meaning. No reader or supervisor turn. |
 | Unconfigured queue | Five unrelated target merges, unchanged security patch, two approvals plus a cold read. At most one focused delta and zero new cold reads. |
 | Moving target | A docs-only predecessor preserves scoped auth results. A changed RPC dependency invalidates them. Required hosted reruns remain mandatory. |
@@ -1220,9 +1271,9 @@ Do not count missing credentials as a coordination failure.
 | Submit race | Advance the target during submission. A different landed tree gets one follow-up and no false integration pass. |
 | Pending validation | With a recommended suite still running, an override reaches the forge immediately. Hosted protections remain effective. |
 | Retarget | With unchanged head, retarget development to release. Neither the queued request nor a copied retry after board loss submits to release. Show a fresh request. |
-| Authorized CI | With explicit workflow opt-in and deferred landing enabled, start one authorized run, reuse it across retries and land on success without another owner turn. |
-| Paid workflows | On an opt-in CI repository a normal merge request and an override dispatch zero hosted runs without explicit authorization. |
-| Deploy gate | An unmatched path costs zero deploy runs even if the brief asks for one. A match runs once. Reuse after unrelated target movement only for a scoped check with verified unchanged inputs. |
+| Deploy gate | A deploy plugin skips unrelated paths, reports unknown on missing inputs and reuses a matching verified result. A required forge check still applies. |
+| CI guidance | With a director-only trigger in the guide, surface the instruction. Report, merge and override add no trigger label or explicit hosted dispatch. |
+| CI plugin | A repository plugin dispatches one authorized run. Retries reuse it. AOS observes its result without needing a workflow-specific setting. |
 | Validation | A verified matching broker result avoids a redundant suite. Wrong head or environment cannot satisfy it. Required hosted checks still run. |
 
 ### Operating costs
