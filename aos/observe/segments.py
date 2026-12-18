@@ -192,7 +192,7 @@ def append(
         record["_redacted"] = True
     line = (json.dumps(record, separators=(",", ":")) + "\n").encode()
     with _lock:
-        writer = _get_writer(directory)
+        writer = _get_writer(Path(directory))
         if writer is None:
             return None
         result = writer.write(line)
