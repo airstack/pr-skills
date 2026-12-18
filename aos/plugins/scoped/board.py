@@ -9,6 +9,7 @@ from uuid import uuid4
 import click
 
 from aos.forge import ForgeError
+from aos.observe import trace
 
 from . import decisions
 from .cache import Cache
@@ -165,7 +166,17 @@ def append(api, record):
                     f"board/{number}",
                     {"records": [*state["records"], row], "at": int(time())},
                 )
+                trace.event(
+                    "board.committed",
+                    action=row.get("action", "unknown"),
+                    outcome="committed",
+                )
             if not result["recorded"]:
+                trace.event(
+                    "board.write",
+                    action=row.get("action", "unknown"),
+                    outcome=outcome.state,
+                )
                 result["warnings"].append(
                     f"{outcome.state} {outcome.reason or ''}. Inspect with {outcome.inspection}"
                 )

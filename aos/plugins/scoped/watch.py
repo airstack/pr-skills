@@ -10,6 +10,7 @@ import time
 import click
 
 from aos.forge import ForgeError
+from aos.observe import trace
 
 from .cache import Observation
 from .context import actor, forge
@@ -206,43 +207,50 @@ def watch(pr, lane, fleet, timeout, after, lost, defer_until, depends, deferred)
     end = time.monotonic() + (0 if dry else timeout)
     waiting = set(deferred)
     while True:
-        view = _snapshot(api, pr=pr, lane=lane, fleet=fleet, observer=observer)
-        now = time.time()
-        deadlines = [view.get("next_at")]
-        work = {}
-        for item in view["attention"]:
-            until = item.get("deferred_until")
-            if until and until > now:
-                deadlines.append(until)
-            else:
-                work[_digest(item["id"])] = item
-        released = set()
-        if defer_until:
-            if not waiting:
-                waiting = {
-                    fp
-                    for fp, item in work.items()
-                    if item["priority"] > 0 and "sequence" not in item
-                }
-            if (
-                (not waiting and not view.get("refreshing"))
-                or now >= defer_until
-                or _released(api, cache, view, depends, now)
-            ):
-                released, waiting, defer_until = waiting, set(), None
-            else:
-                for fp in waiting:
-                    work.pop(fp, None)
-                deadlines.append(defer_until)
-        seen, page, omitted = _batch(
-            cache, scope, key, work, seen, now, lost, dry, released
-        )
-        lost = False
-        remaining = end - time.monotonic()
-        deadlines.extend(seen.values())
-        upcoming = [t for t in deadlines if t and t > now]
-        if page or remaining <= 0:
-            break
+        trace.heartbeat()
+        with trace.cycle():
+            view = _snapshot(api, pr=pr, lane=lane, fleet=fleet, observer=observer)
+            now = time.time()
+            deadlines = [view.get("next_at")]
+            work = {}
+            for item in view["attention"]:
+                until = item.get("deferred_until")
+                if until and until > now:
+                    deadlines.append(until)
+                else:
+                    work[_digest(item["id"])] = item
+            released = set()
+            if defer_until:
+                if not waiting:
+                    waiting = {
+                        fp
+                        for fp, item in work.items()
+                        if item["priority"] > 0 and "sequence" not in item
+                    }
+                if (
+                    (not waiting and not view.get("refreshing"))
+                    or now >= defer_until
+                    or _released(api, cache, view, depends, now)
+                ):
+                    released, waiting, defer_until = waiting, set(), None
+                else:
+                    for fp in waiting:
+                        work.pop(fp, None)
+                    deadlines.append(defer_until)
+            seen, page, omitted = _batch(
+                cache, scope, key, work, seen, now, lost, dry, released
+            )
+            suppressed = len(work) - len(page) - omitted
+            if suppressed > 0:
+                trace.event("watch.suppressed", count=suppressed)
+            if page:
+                trace.event("watch.wake", count=len(page))
+            lost = False
+            remaining = end - time.monotonic()
+            deadlines.extend(seen.values())
+            upcoming = [t for t in deadlines if t and t > now]
+            if page or remaining <= 0:
+                break
         time.sleep(min([_POLL, remaining, *(t - now for t in upcoming)]))
 
     if defer_until:

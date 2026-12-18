@@ -87,7 +87,11 @@ class Distribution(unittest.TestCase):
         self.assertIn(
             "Would run gh", run(linked, launcher, "--dry-run", "gh", "pr", "create")
         )
-        self.assertFalse((repo / ".git/aos").exists())
+        self.assertTrue((repo / ".git/aos/events.sqlite").is_file())
+        self.assertFalse((repo / ".git/aos/managed").exists())
+        # The historical managed fixture starts on an empty store. Preserve
+        # the scoped clone's observations separately as in the paused cutover.
+        (repo / ".git/aos").rename(base / "scoped-archive")
         gh = base / "gh"
         gh.write_text("""#!/bin/sh
 case "$*" in

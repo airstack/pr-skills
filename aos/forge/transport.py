@@ -10,6 +10,8 @@ from threading import Lock
 from time import sleep
 from typing import Any, Generic, TypeVar
 
+from aos.observe import log, trace
+
 T = TypeVar("T")
 
 
@@ -121,11 +123,23 @@ class Client:
             with self._counts_lock:
                 self.counts["write" if write else self.purpose, operation] += 1
             try:
-                result = self.transport(method, endpoint, data, headers or {})
+                with trace.span(
+                    "forge.request",
+                    kind="client",
+                    route=operation,
+                    purpose="write" if write else self.purpose,
+                    method=method,
+                    attempt=attempt,
+                ) as span:
+                    log.trace("forge.request", route=operation, method=method)
+                    result = self.transport(method, endpoint, data, headers or {})
+                    if isinstance(result, str):
+                        span.set(output_bytes=len(result.encode()))
                 break
             except ForgeError as exc:
                 if write or attempt or not exc.transient:
                     raise
+                trace.event("forge.retry", attempt=attempt, retryable=True)
                 sleep(0.25)
             except (OSError, subprocess.SubprocessError, ValueError) as exc:
                 raise ForgeError("GitHub result unavailable", uncertain=write) from exc
@@ -140,20 +154,27 @@ class Client:
     ) -> Collection[dict]:
         rows = []
         sep = "&" if "?" in path else "?"
-        for page in range(1, 101):
-            try:
-                payload = self.request(
-                    operation, f"{path}{sep}per_page=100&page={page}"
-                )
-                batch = payload[key] if key else payload
-                if not isinstance(batch, list) or not all(
-                    isinstance(item, dict) for item in batch
-                ):
+        page = 0
+        with trace.span("forge.pages", kind="client", route=operation) as span:
+            for page in range(1, 101):
+                try:
+                    payload = self.request(
+                        operation, f"{path}{sep}per_page=100&page={page}"
+                    )
+                    batch = payload[key] if key else payload
+                    if not isinstance(batch, list) or not all(
+                        isinstance(item, dict) for item in batch
+                    ):
+                        break
+                    rows.extend(batch)
+                    if len(batch) < 100:
+                        total = (
+                            payload.get("total_count", len(rows)) if key else len(rows)
+                        )
+                        result = Collection(tuple(rows), len(rows) == total)
+                        span.set(pages=page, complete=result.complete)
+                        return result
+                except (ForgeError, KeyError, TypeError):
                     break
-                rows.extend(batch)
-                if len(batch) < 100:
-                    total = payload.get("total_count", len(rows)) if key else len(rows)
-                    return Collection(tuple(rows), len(rows) == total)
-            except (ForgeError, KeyError, TypeError):
-                break
+            span.set(pages=page, complete=False)
         return Collection(tuple(rows), False)

@@ -71,12 +71,11 @@ Native gh commands never rewrite comments.
 
 ## Local activity
 
-AOS appends up to two private records per invocation under the Git common
-directory in `aos-scoped-v1/activity.jsonl`. A start without a completion
-means the result is unknown. An exit code records only the command outcome.
-The log retains recognized operation names, timing, status and safe context.
-It omits payloads and streams. Storage failure does not block execution.
-Set `AOS_NATIVE_EVENTS=off` to disable recording.
+AOS records native commands in the Git common directory's `aos/events.sqlite`.
+A start without a completion means the result is unknown. Only recognized
+operation names, timing, status and safe context are retained. Native streams
+and arbitrary arguments stay private. Storage failure does not block work.
+Set `AOS_NATIVE_EVENTS=off` to disable native recording.
 
 ## T3 attribution
 

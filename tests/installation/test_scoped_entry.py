@@ -43,7 +43,7 @@ class InstalledWork(TestCase):
         )
         self.assertEqual(result.returncode, code, result.stderr + result.stdout[:300])
         self.assertNotIn("Traceback", result.stderr)
-        self.assertFalse((self.repo / ".git/aos").exists())
+        self.assertFalse((self.repo / ".git/aos/state.sqlite").exists())
         return result
 
     def test_read_without_enrollment(self):
@@ -57,6 +57,13 @@ class InstalledWork(TestCase):
         result = self.invoke("read", "example.md:2-2")
         self.assertIn("     2\ttwo", result.stdout)
         self.assertNotIn("three", result.stdout)
+        self.assertRegex(result.stdout, r"\[aos:trace:[A-Za-z0-9_-]{8}\]\n$")
+        payload = json.loads(self.invoke("read", "example.md", "--json").stdout)
+        detail = json.loads(
+            self.invoke("events", "trace", payload["trace"], "--json").stdout
+        )
+        self.assertNotIn("trace", detail)
+        self.assertEqual(detail["data"]["operation"], "read")
 
     def test_help_and_admission(self):
         help_text = self.invoke("--help").stdout

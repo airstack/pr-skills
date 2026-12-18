@@ -1,7 +1,7 @@
 """File-only enrollment settings shared by setup and the stdlib fleet adapter."""
 
+import os
 import re
-from pathlib import Path
 
 FIELD = re.compile(r'^(AOS_[A-Z_]+)="([^"\n]*)"$', re.MULTILINE)
 
@@ -34,6 +34,8 @@ def bare(common):
 
 def primary(common):
     """A separate non-bare Git directory has no implicit primary checkout."""
+    from pathlib import Path
+
     marker = common / "pr-skills-primary"
     if not marker.exists() and not marker.is_symlink():
         if common.name == ".git" or not (common / "HEAD").exists() or bare(common):
@@ -65,15 +67,19 @@ def primary(common):
 
 def settings(home, checkout, *, public_tags=False):
     rel = ".aos-pr-skills/config/pr-skills.env"
-    shared = checkout / rel
-    if not shared.is_file():
-        shared = home / rel
+    shared = os.path.join(checkout, rel)
+    if not os.path.isfile(shared):
+        shared = os.path.join(home, rel)
     result = {}
-    for path in (shared, home / ".aos-pr-skills/config/pr-skills.local.env"):
-        if path.is_symlink():
+    for path in (
+        shared,
+        os.path.join(home, ".aos-pr-skills/config/pr-skills.local.env"),
+    ):
+        if os.path.islink(path):
             raise ValueError("invalid config")
-        if path.is_file():
-            text = path.read_text(encoding="utf8")
+        if os.path.isfile(path):
+            with open(path, encoding="utf8") as stream:
+                text = stream.read()
             result.update(FIELD.findall(text))
             if public_tags:
                 # An ignored privacy setting could expose default attribution.

@@ -14,6 +14,7 @@ from weakref import WeakKeyDictionary
 
 from aos.forge import ForgeError
 from aos.native.accounts import trusted
+from aos.observe import trace
 
 from . import policy_hooks
 
@@ -474,6 +475,9 @@ def _describe(api, pr, state):
         except PolicyError:
             failure = "invalid"
         plugins.append({"provider": hook.provider, "result": failure or "ok"})
+        trace.event(
+            "policy.hook.requirements", provider=hook.provider, result=failure or "ok"
+        )
         if failure:
             uncertain = True
             warnings.append(
@@ -489,6 +493,7 @@ def _describe(api, pr, state):
                 decisions,
             )
     required = {k: v for k, v in current.items() if v > 0}
+    trace.event("policy.requirements", count=len(required))
     final = {k: dict(v, final=True) for k, v in rules["final"].items() if k in required}
     result = {
         "requirements": required,
@@ -625,6 +630,9 @@ def carry_decision(api, pr, previous_head, kind, old_base=None):
                 parsed = None if failure else _hook_carry(answer)
             except PolicyError:
                 failure = "invalid"
+            trace.event(
+                "policy.hook.carry", provider=hook.provider, result=failure or "ok"
+            )
             if failure or (parsed and parsed[0] == "unknown"):
                 decision.setdefault("warnings", []).append(
                     f"Carry hook {hook.provider} {failure or 'uncertain'}. Coverage unknown for {kind}. Showing built-in recommendation."
@@ -645,6 +653,8 @@ def carry_decision(api, pr, previous_head, kind, old_base=None):
             if scope:
                 decision["scope"] = scope
     decision["carry"] = decision["action"] == "carry"
+    source = "built-in" if decision["source"] == "built-in" else "plugin"
+    trace.event("policy.carry", action=decision["action"], source=source)
     state["carry"][key] = decision
     return decision
 

@@ -11,6 +11,7 @@ from aos.forge import ForgeError
 from aos.native.accounts import trusted
 from aos.native.attribution import tag_fields
 from aos.native.t3 import public_actor
+from aos.observe import trace
 from aos.plugins.tags.signature import DEFAULT_SIGNATURE, render
 
 from .context import actor, forge
@@ -25,12 +26,12 @@ def _read(api, number, *, person=None, pr=None, lookup_viewer=False):
     # Join all workers before review_summary can fork to evaluate policy.
     # Defer viewer errors until a decision actually depends on the account.
     with ThreadPoolExecutor(max_workers=4) as pool:
-        native = pool.submit(api.reviews, number)
-        discussion = pool.submit(api.comments, number)
-        viewer = pool.submit(api.viewer) if lookup_viewer else None
+        native = trace.submit(pool, api.reviews, number)
+        discussion = trace.submit(pool, api.comments, number)
+        viewer = trace.submit(pool, api.viewer) if lookup_viewer else None
         hints = None
         if person is not None and trusted(checkout()) is not None:
-            hints = pool.submit(public_actor, person)
+            hints = trace.submit(pool, public_actor, person)
         if pr is None:
             pr = api.pull(number)
         comments = discussion.result()
@@ -133,6 +134,7 @@ def _options(fn):
 @click.argument("number", type=click.IntRange(min=1))
 def reviews(number):
     """Show submitted revisions, active readers, findings and signoff."""
+    trace.work("pr", number, observed=True)
     api = forge()
     pr, state, _, _ = _read(api, number)
     return {
@@ -155,6 +157,7 @@ def reviews(number):
 )
 def review(number, agent, kind, cold, new, follow_up):
     """Claim an opening and receive the pinned review brief."""
+    trace.work("pr", number)
     api = forge()
     person = _reader(agent, kind)
     pr, state, comments, _ = _read(api, number, person=person)
@@ -213,7 +216,7 @@ def review(number, agent, kind, cold, new, follow_up):
         "since": previous["head"] if patch is not None else None,
     }
     with ThreadPoolExecutor(max_workers=1) as pool:
-        full_diff = pool.submit(api.diff, pr) if patch is None else None
+        full_diff = trace.submit(pool, api.diff, pr) if patch is None else None
         evidence = summary(api, pr, comments, complete=state["complete"])
         if full_diff is not None:
             patch = full_diff.result()
@@ -224,6 +227,15 @@ def review(number, agent, kind, cold, new, follow_up):
         fields,
         f"Reviewing {fields['kind']} on {pr.head}.",
         history=[] if new else state["history"],
+    )
+    trace.event(
+        "pr.round_start",
+        pr=number,
+        head=pr.head,
+        base=pr.base,
+        review_kind="+".join(kind),
+        phase=fields["phase"],
+        scope=fields["scope"],
     )
     return {
         "pr": number,
@@ -261,6 +273,7 @@ def _verdict(
     commit=None,
     correction="uncertain",
 ):
+    trace.work("pr", number)
     person = _reader(agent, kind)
     reader = person["agent"]
     api = forge()
@@ -357,6 +370,17 @@ def _verdict(
         history=[] if new else state["history"],
         viewer=viewer,
     )
+    trace.event(
+        "pr.verdict",
+        pr=number,
+        head=head,
+        base=base,
+        review_kind="+".join(kind),
+        verdict=result,
+        result=result,
+        phase=phase,
+        scope=scope,
+    )
     broker_config = (trusted(checkout()) or {}).get("testBroker", {})
     tests = None
     if isinstance(broker_config, dict) and broker_config.get("enabled") is True:
@@ -391,6 +415,8 @@ def _verdict(
                 history=state["history"],
                 viewer=viewer,
             )
+            if signoff:
+                trace.event("pr.signoff", phase=phase, scope=scope)
         except (ForgeError, click.ClickException) as exc:
             state["warning"] = f"Verdict published. Signoff publication failed. {exc}"
     advice = None if event else "A comment cannot satisfy native approval requirements."

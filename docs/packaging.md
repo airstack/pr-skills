@@ -168,11 +168,11 @@ utilities. Run them as the unbound operator. Their native output and exit
 status pass through. Inputs and reports stay local.
 
 ```sh
-.aos-pr-skills/aos --operator events session analyze-aos-calls -- --help
+.aos-pr-skills/aos events session analyze-aos-calls -- --help
 .aos-pr-skills/aos pr report -- --help
 ```
 
 The previous fleet and document-read analyzers depend on retired files.
 Use the old release in isolation for archived diagnostics. For current
-activity use `events summary` and `events trace`. Reports no longer
+activity use `events status` and `events trace`. Reports no longer
 estimate deviations from the old model picker log.

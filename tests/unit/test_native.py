@@ -1,6 +1,7 @@
 import json
 import os
 import signal
+import sqlite3
 import subprocess
 import sys
 import unittest
@@ -16,7 +17,6 @@ class Native(unittest.TestCase):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        self.log = self.root / ".git/aos-scoped-v1/activity.jsonl"
         self.gh = self.root / "gh"
         self.gh.write_text(
             "#!/bin/sh\nprintf '%s\\n' \"$@\"\ncat\necho output-secret >&2\nexit 17\n"
@@ -67,31 +67,94 @@ class Native(unittest.TestCase):
             '{"forge":{"accounts":{"default":"admin"}},"signatures":{"tagFields":["machine"]}}'
         )
 
+    def _db(self):
+        return self.root / ".git/aos/events.sqlite"
+
+    def _query_db(self, sql, params=()):
+        db = self._db()
+        if not db.exists():
+            return None
+        con = sqlite3.connect(str(db))
+        con.row_factory = sqlite3.Row
+        try:
+            return con.execute(sql, params).fetchall()
+        finally:
+            con.close()
+
+    def _latest_trace(self):
+        rows = self._query_db(
+            """
+            SELECT t.id, t.exit_code, s.value AS operation
+            FROM traces t JOIN strings s ON t.operation_id = s.id
+            ORDER BY t.started_us DESC LIMIT 1
+            """
+        )
+        return rows[0] if rows else None
+
+    def _trace_events(self, trace_key):
+        rows = self._query_db(
+            """
+            SELECT ev.attributes, st.value AS name
+            FROM events ev
+            JOIN strings st ON ev.type_id = st.id
+            JOIN spans sp ON ev.span_key = sp.id
+            WHERE sp.trace_key = ?
+            """,
+            (trace_key,),
+        )
+        return rows or []
+
+    # --- tests ---
+
     def test_native_parity_and_privacy(self):
         args = ["arg-secret", "--as", "--dry-run", "--", "--help"]
         result = self.invoke("gh", *args)
+        # Parity: stdout, stderr and exit code pass through unchanged.
         self.assertEqual(result.stdout, "\n".join(args) + "\nstdin-secret")
         self.assertEqual(result.stderr, "output-secret\n")
         self.assertEqual(result.returncode, 17)
-        self.assertNotIn("secret", self.log.read_text())
-        start, finish = map(json.loads, self.log.read_text().splitlines())
-        self.assertIsNone(start["operation"])
-        self.assertEqual(start["id"], finish["id"])
-        self.assertEqual(finish["exit"], 17)
-        self.log.unlink()
-        self.log.mkdir()
+        self.assertNotIn(b"secret", self._db().read_bytes())
+        trace = self._latest_trace()
+        self.assertIsNotNone(trace)
+        # Unrecognised subcommand: operation stored as the tool name only.
+        self.assertEqual(trace["operation"], "gh")
+        self.assertEqual(trace["exit_code"], 17)
+        # Resilience: a corrupt database must not prevent the native call.
+        self._db().parent.mkdir(parents=True, exist_ok=True)
+        self._db().write_bytes(b"corrupt")
         self.assertEqual(self.invoke("gh", *args).returncode, 17)
+
+    def test_native_trace_uses_installed_versions_and_current_tag(self):
+        config = self.root / ".aos-pr-skills/config"
+        config.mkdir(parents=True)
+        (config / "pr-skills.lock").write_text("tag v0.9.0-rc.20\n")
+        for tag in ("before", "after"):
+            (config / "pr-skills.local.env").write_text(f'AOS_EVENT_TAG="{tag}"\n')
+            self.assertEqual(
+                self.invoke("git", "rev-parse", "--git-dir").stdout, ".git\n"
+            )
+        rows = self._query_db(
+            "SELECT event_tag, aos_version, skills_version, exit_code FROM trace_summary ORDER BY id"
+        )
+        self.assertEqual(
+            [tuple(row) for row in rows],
+            [(tag, "v0.9.0-rc.20", "v0.9.0-rc.20", 0) for tag in ("before", "after")],
+        )
 
     def test_signal_and_preview(self):
         self.gh.write_text("#!/bin/sh\nkill -TERM $$\n")
         result = self.invoke("--dry-run", "gh", "secret")
         self.assertEqual(result.returncode, 0)
         self.assertNotIn("secret", result.stdout)
-        self.assertFalse(self.log.exists())
+        # Dry-run exits before tracing; no database must be created.
+        self.assertFalse(self._db().exists())
         self.assertEqual(self.invoke("gh").returncode, -signal.SIGTERM)
-        self.assertEqual(
-            json.loads(self.log.read_text().splitlines()[-1])["signal"], signal.SIGTERM
-        )
+        trace = self._latest_trace()
+        events = self._trace_events(trace["id"])
+        signal_events = [e for e in events if e["name"] == "native.signal"]
+        self.assertTrue(signal_events, "expected a native.signal event")
+        attrs = json.loads(signal_events[0]["attributes"] or "{}")
+        self.assertEqual(attrs.get("signal"), signal.SIGTERM)
 
     def test_trusted_identity_only(self):
         self.trust(

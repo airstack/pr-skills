@@ -201,6 +201,28 @@ def delivery_receipt(value):
     return "\n".join(out)
 
 
+def _telemetry_line(hint):
+    """Format a telemetry hint dict into a one-or-two-line display string."""
+    if not isinstance(hint, dict):
+        return None
+    coverage = hint.get("coverage", "unavailable")
+    freshness = hint.get("freshness", "unavailable")
+    age = hint.get("age_seconds")
+    nxt = hint.get("next")
+    if freshness == "fresh":
+        age_str = f"{age}s old" if isinstance(age, int) else "age unknown"
+        label = f"Telemetry · {coverage} · {age_str}"
+        verb = "Investigate"
+    else:
+        label = f"Telemetry · {freshness}"
+        if isinstance(age, int):
+            label += f" · {age}s old"
+        verb = "Diagnose"
+    if nxt and isinstance(nxt, list):
+        label += f"\n{verb}  " + " ".join(str(x) for x in nxt)
+    return label
+
+
 def render(route, value):
     if (
         route in ("pr.create", "pr.ready", "pr.merge")
@@ -297,6 +319,16 @@ def render(route, value):
             if value.get(field) and not (field == "retry" and value.get("ok")):
                 result.extend(lines({field: value[field]}))
         return "\n".join(result)
+    if isinstance(value, dict) and "telemetry" in value:
+        hint_data = value["telemetry"]
+        value = {k: v for k, v in value.items() if k != "telemetry"}
+        if route in ("watch", "watch.status", "watch.ack") and "pending" in value:
+            value = {
+                ("fleet_pending" if k == "pending" else k): v for k, v in value.items()
+            }
+        rest = "\n".join(lines(value))
+        tel = _telemetry_line(hint_data)
+        return (rest + "\n" + tel) if tel else rest
     if (
         route in ("watch", "watch.status", "watch.ack")
         and isinstance(value, dict)

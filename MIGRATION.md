@@ -2,6 +2,8 @@
 
 ## v0.9.0
 
+- manual: during the pause, back up the Git common directory's `aos/` with all SQLite sidecars, plus `aos-scoped-v1/`. Archive any managed installation before starting scoped traces. Keep rollback stores separate. Check `aos events status` after a scoped call. Update text parsers for the standalone trace footer or use `--json`. Remove `--operator` from local `events session` calls (#345).
+
 - manual: search repository-owned instructions, policies, hooks and scripts for `read-files` and `aos workspace read`. Replace reader calls with `aos read` during the paused upgrade. The installer replaces bundled files (#347).
 
 - manual: refresh the owner and implementer skills with the runtime. Automatic test-broker publication needs no new configuration (#326).

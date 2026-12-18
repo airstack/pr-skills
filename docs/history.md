@@ -1,5 +1,26 @@
 # Diagnostic history
 
+For scoped work, run `aos events status` in the clone to see coverage. Use
+`aos events trace K7m2X9qa` for the eight-character alias in a command's
+`[aos:trace:K7m2X9qa]` footer or its JSON `trace` field. Native Git and gh
+streams have no marker. An absent marker can also mean contention, a storage
+problem or a command that ended before capture. Inspect only in the original
+clone. An incomplete trace cannot establish that no write occurred.
+
+Linked worktrees use the Git common directory's private `aos/events.sqlite`.
+Set `AOS_EVENT_TAG="review-v2"` in the primary checkout's
+`.aos-pr-skills/config/pr-skills.local.env` to group observations. Optional
+private logs under `aos/logs/` default to off. Set `AOS_LOG_LEVEL="debug"`
+or `AOS_LOG_FORGE="trace"` to add diagnostic fields. Read retained log
+entries locally with `aos events trace K7m2X9qa --logs`. Arbitrary request
+bodies, command text and native streams are excluded. The session transcript
+remains the source for agent-visible input and output.
+
+## Archived managed installations
+
+The rest of this page describes the earlier database. Use its matching
+release on an isolated archive.
+
 History is optional and disposable. It lives in `events.sqlite` in the
 workspace. Delivery never reads it. A missing event never proves that an
 action did not happen. Code: [history.py](../aos/core/history.py).

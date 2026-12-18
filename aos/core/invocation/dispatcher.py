@@ -9,6 +9,9 @@ from uuid import uuid4
 import click
 import msgspec
 
+from aos.observe import log
+from aos.observe import trace as observation
+
 from ..api import Context, Refused
 from ..context import machine_output
 from ..identity import actor_for
@@ -134,7 +137,14 @@ class Session:
             return response("preview", execution=decision)
         self.record(frame, "preview" if self.preview and write else "execute")
         status = 0
-        with redirect_stdout(io.StringIO()) as output:
+        with (
+            observation.span(
+                "plugin." + phase if entry else "handler",
+                kind="plugin" if entry else "internal",
+                phase=phase,
+            ),
+            redirect_stdout(io.StringIO()) as output,
+        ):
             value = None
             try:
                 if phase == "handler":
@@ -282,14 +292,56 @@ def dispatch(ctx):
     )
     if preview and root.obj.history:
         root.obj = ctx.obj = replace(root.obj, history=False)
-    if observer := root.meta.get("observe_action"):
-        observer(path, ctx.params)
+    if not root.meta.get("scoped") or path.startswith("events."):
+        return _dispatch(ctx, root, opts, path, preview)
+    mode = "relay" if path == "pr.report" else "json" if opts["json_output"] else "text"
+    with observation.invocation(root.obj.root, path, output_mode=mode):
+        if path.startswith(("issue.", "pr.")):
+            observation.work(
+                path.split(".")[0],
+                ctx.params.get("number"),
+                observed=not ctx.command.aos_write,
+            )
+        log.trace(
+            "cli.input",
+            route=path,
+            params=ctx.params,
+            number=ctx.params.get("number"),
+            head=ctx.params.get("head"),
+            dry_run=preview,
+        )
+        return _dispatch(ctx, root, opts, path, preview)
+
+
+def _dispatch(ctx, root, opts, path, preview):
     session = Session(ctx, preview, opts["trace"])
     started = time_ns()
     try:
         result = session.execute(Frame(session, ctx))
     except Refused as exc:
         result = response(str(exc), status=1)
+    if (
+        root.meta.get("scoped")
+        and path in ("report", "watch", "board.reviews", "board.landing")
+        and result["ok"]
+        and isinstance(result["data"], dict)
+    ):
+        from contextlib import suppress
+
+        with suppress(Exception):
+            from aos.observe.hints import attach
+
+            attach(root.obj.root, result["data"])
+    if root.meta.get("scoped"):
+        observation.event("cli.result", code=result["code"], exit_code=result["exit"])
+        log.trace(
+            "cli.output",
+            route=path,
+            result=result,
+            code=result["code"],
+            exit_code=result["exit"],
+        )
+    marker = observation.complete(result["exit"])
     repo_command = session.selection and path in session.selection.commands
     if repo_command and ctx.obj.history and not preview:
         record(
@@ -325,6 +377,8 @@ def dispatch(ctx):
                 f"{step['route']}  {step['phase']}  {step['action']}  {step.get('reason', '')}".rstrip(),
                 err=True,
             )
+        if marker and path != "pr.report":
+            click.echo(f"[aos:trace:{marker}]", err=bool(result["exit"]))
     elif (
         opts["json_output"]
         or preview
@@ -339,6 +393,8 @@ def dispatch(ctx):
             guidance=session.notes,
             effects=session.effects,
         )
+        if marker:
+            result["trace"] = marker
         if session.trace:
             result["steps"] = session.events
         click.echo(msgspec.json.encode(plain(result)).decode())

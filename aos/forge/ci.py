@@ -14,6 +14,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from urllib.parse import quote
 
+from aos.observe import trace
+
 from .transport import ForgeError
 
 # Native check-run conclusions mapped to the shared states. The original
@@ -465,10 +467,12 @@ def observe(client, head: str, target: str) -> Observation:
     check_reads, status_reads, required_reads = _Reads(), _Reads(), _Reads()
     name = quote(target, safe="/")
     with ThreadPoolExecutor(max_workers=4) as pool:
-        run_read = pool.submit(_history, client, head, reads)
-        check_read = pool.submit(_check_rows, client, head, check_reads)
-        status_read = pool.submit(_statuses, client, head, status_reads)
-        branch_read = pool.submit(client.request, "ci.branch", f"branches/{name}")
+        run_read = trace.submit(pool, _history, client, head, reads)
+        check_read = trace.submit(pool, _check_rows, client, head, check_reads)
+        status_read = trace.submit(pool, _statuses, client, head, status_reads)
+        branch_read = trace.submit(
+            pool, client.request, "ci.branch", f"branches/{name}"
+        )
         requirements, known = _required(client, name, branch_read, required_reads)
         runs, by_id, attempts = run_read.result()
         checks = _checks(check_read.result(), head, by_id, attempts, check_reads)
