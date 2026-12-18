@@ -130,7 +130,78 @@ def review_receipt(route, value):
     return "\n".join(lines(visible))
 
 
+def delivery_receipt(value):
+    """Group related facts without hiding exceptions or changing JSON."""
+    out = [f"PR #{value['pr']} · {value['title']} → {value['target']}"]
+    if value.get("url"):
+        out.append(value["url"])
+    if value.get("merged"):
+        out.append(f"Merged: {value['merged']}")
+    else:
+        state = "draft" if value.get("draft") else value.get("state", "open")
+        out.append(("Reused " if value.get("reused") else "") + state)
+    for key in ("refs", "closes"):
+        if value[key]:
+            out.append(
+                key
+                + ": "
+                + ", ".join(
+                    f"#{n} ({value['issue_states'].get(str(n), 'unknown')})"
+                    for n in value[key]
+                )
+            )
+    links = value["closing_links"]
+    if links:
+        out.append(
+            "Forge closing links: "
+            + ", ".join(f"{link['url']} ({link['state']})" for link in links)
+        )
+    for key in ("intent_known", "links_complete", "default_target"):
+        if not value[key]:
+            out.append(f"{key}: no")
+    for key in ("openings", "approved"):
+        if any(value.get(key, {}).values()):
+            out.append(
+                key
+                + ": "
+                + ", ".join(
+                    f"{name}={count}" for name, count in value[key].items() if count
+                )
+            )
+    if "signoff" in value:
+        out.append(
+            f"signoff: {scalar(value['signoff'])} · attribution: {value['attribution']}"
+        )
+    for key in (
+        "active",
+        "findings",
+        "rechecks",
+        "guidance",
+        "tests",
+        "test_state",
+        "missing_required",
+        "review_coverage",
+        "concerns",
+        "warnings",
+        "followups",
+    ):
+        if value.get(key):
+            out.extend(lines({key: value[key]}))
+    out.append("head: " + value["head"])
+    if value.get("next"):
+        out.append("next: " + value["next"])
+    return "\n".join(out)
+
+
 def render(route, value):
+    if (
+        route in ("pr.create", "pr.ready", "pr.merge")
+        and isinstance(value, dict)
+        and "issue_states" in value
+        and "head" in value
+        and (route != "pr.merge" or value.get("merged"))
+    ):
+        return delivery_receipt(value)
     if (
         route in ("pr.approve", "pr.request-changes", "pr.review")
         and isinstance(value, dict)

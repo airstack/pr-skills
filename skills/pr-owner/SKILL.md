@@ -19,9 +19,11 @@ Honor its endpoint: `build` stops at a checked PR, `review` publishes findings w
    When your team shares a board, record intent with `aos issue claim <issue>...` or `aos pr claim <pr>`.
 2. Implement in this worktree or [brief one implementer](references/build.md#brief-an-implementer).
 3. Run focused checks and the repository's required gates. Commit with `aos git commit`.
-4. From the work branch run `aos pr create --closes <issue> --refs <issue>`.
-   Use `--closes` only for an issue this PR fully resolves. Default to `--refs`.
-   AOS pushes, opens or reuses the draft and maintains the issue links. For an existing PR use `aos pr link-issues <pr>` with the same flags.
+4. If this PR resolves the issue, run `aos pr create --closes <issue>`.
+   Otherwise run `aos pr create --refs <issue>`. Use each issue number once.
+   AOS pushes the branch and opens or reuses the draft. For batches, group numbers under each flag.
+   To change links later, use `aos pr link-issues <pr>` with the same flags.
+   Read the full output of create, ready and merge. Each includes the current head and issue states.
 
 ## Review
 
@@ -33,8 +35,8 @@ Honor its endpoint: `build` stops at a checked PR, `review` publishes findings w
 
 ## Merge
 
-For `land`, after approval run `aos pr merge <pr> --head <approved-sha>` directly.
-It checks signoff, tests and issue closures. Skip the separate status call.
+For `land`, after approval run `aos pr merge <pr> --head <full-approved-sha>` directly.
+It checks signoff and tests. Use its issue states to confirm closures. Inspect separately only for gaps or follow-ups.
 For concerns or queued work, follow [landing](../pr-protocol/landing.md).
 When the brief reserves landing for a merger or the user, report readiness with the result of `aos pr status <pr>`.
 

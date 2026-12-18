@@ -6,6 +6,12 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ## v0.9.0 — unreleased
 
+## v0.9.0-rc.14 — 2026-12-18
+
+### Fixed
+
+- Show the full head beside the next step and group issue outcomes in create, ready and merge output. Give owners separate examples for closing and referencing issues (#326).
+
 ## v0.9.0-rc.13 — 2026-12-18
 
 ### Fixed
