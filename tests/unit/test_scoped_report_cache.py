@@ -84,7 +84,9 @@ class ReportCache(unittest.TestCase):
         self.api.comments.return_value = Collection(
             tuple(comment(i, encode(r)) for i, r in enumerate(records)), True
         )
-        self.api.issues.return_value = Collection((replace(ITEM, number=5),), True)
+        self.api.issue.side_effect = lambda n: replace(
+            ITEM, number=n, state="closed" if n == 6 else "open"
+        )
         with patch.object(report, "time", return_value=1):
             view = report.snapshot(self.api, lane="app")
             self.assertEqual(view["next_at"], 10)
@@ -97,7 +99,14 @@ class ReportCache(unittest.TestCase):
             overdue = report.snapshot(self.api, observer="lead")["attention"]
             self.assertEqual(overdue[0]["priority"], 0)
             self.assertNotEqual(view["attention"][0]["id"], overdue[0]["id"])
-        self.api.issues.assert_called_once_with()
+        self.api.issues.assert_not_called()
+        self.api.issue.side_effect = lambda n: ITEM if n != 6 else self._missing_issue()
+        view = report.snapshot(self.api, lane="app", refresh=True)
+        self.assertFalse(view["complete"])
+        self.assertTrue(any("#6" in i["summary"] for i in view["attention"]))
+
+    def _missing_issue(self):
+        raise ForgeError("expected issue")
 
     def test_outage_retains_missing_pr_and_recovery_removes_it(self):
         report_cache.collect(self.api)

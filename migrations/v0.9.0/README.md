@@ -147,7 +147,10 @@ git status --short
    [link repair](../../skills/pr-protocol/setup/install.md#restore-claude-skill-discovery).
 5. Update each linked checkout to the same commit. Check its launcher with
    `.aos-pr-skills/aos --help`. Keep old receivers stopped.
-6. Replace the old jobs that you listed. Check for retired script warnings with
+6. The scoped board does not inherit the v0.8.5 pause or PR holds. Keep old
+   automation stopped. Record any continuing holds on the new board before
+   restarting workers and confirm them with `aos report --fleet`.
+7. Replace the old jobs that you listed. Check for retired script warnings with
    `.aos-pr-skills/aos --operator setup check`. End old sessions and start fresh
    ones with the new role skills when you resume.
 

@@ -317,7 +317,17 @@ def _recommend(row, assignments, now, overlap, routed):
         return
     if row["draining"] and row["openings"] and not row.get("active"):
         return
-    if row["conflict"] or row["findings"] or row["tests"] == "failed":
+    if row.get("rechecks") and not row["conflict"] and row["tests"] != "failed":
+        for check in row["rechecks"]:
+            if [check["reader"], check["kind"]] not in row.get("active", ()):
+                _attention(
+                    row,
+                    1,
+                    f"Correction ready · {check['kind']}",
+                    check["next"],
+                    scheduler,
+                )
+    elif row["conflict"] or row["findings"] or row["tests"] == "failed":
         problems = []
         if row["conflict"]:
             problems.append("conflict")

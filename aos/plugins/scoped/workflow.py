@@ -35,6 +35,15 @@ def brief(api, pr):
         step = f"aos pr issues {pr.number}" if links["followups"] else None
     elif pr.draft:
         step = f"aos pr ready {pr.number}"
+    elif reviews.get("rechecks"):
+        step = next(
+            (
+                c["next"]
+                for c in reviews["rechecks"]
+                if (c["reader"], c["kind"]) not in reviews["active"]
+            ),
+            f"aos watch --pr {pr.number}",
+        )
     elif reviews["findings"]:
         step = f"Return findings to the implementer. Inspect aos pr reviews {pr.number}"
     elif openings:
@@ -54,6 +63,7 @@ def brief(api, pr):
         "openings": openings,
         "active": reviews["active"],
         "findings": reviews["findings"],
+        "rechecks": reviews.get("rechecks", []),
         "approved": reviews["approved"],
         "signoff": reviews["signoff"],
         "attribution": reviews["attribution"],

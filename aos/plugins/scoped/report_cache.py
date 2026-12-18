@@ -83,9 +83,19 @@ def _read(api, previous, now, refresh):
         and r["action"] in ("assign", "handoff", "ruling", "plan", "group")
         for n in r["issues"]
     } - linked
-    # One shared open-list read bounds the cost independently of board history.
+    # Small queues need no repository-wide scan. Unknown IDs stay visible.
     closed_issues = []
-    if pending:
+    if len(pending) <= 5:
+        for number in sorted(pending):
+            try:
+                if api.issue(number).state == "closed":
+                    closed_issues.append(number)
+            except ForgeError:
+                complete = False
+                warnings.append(
+                    f"Cannot verify issue #{number}. Check its number and access."
+                )
+    else:
         try:
             issues = api.issues()
         except ForgeError:
