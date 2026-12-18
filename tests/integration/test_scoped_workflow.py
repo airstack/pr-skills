@@ -1,0 +1,145 @@
+"""Run the ordinary five-call flow with an offline destination."""
+
+import json
+import subprocess
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from click.testing import CliRunner
+
+from aos.forge import Collection
+from aos.forge.facts import Outcome
+from aos.plugins.scoped import commands
+from tests.unit.test_scoped_issues import PR, REPO, issue
+from tests.unit.test_scoped_reviews import Forge
+
+
+class Destination(Forge):
+    def __init__(self, root):
+        super().__init__()
+        self.pr = None
+        self.repository = REPO
+        self.client = type(
+            "Client", (), {"root": root, "host": REPO.host, "repo": REPO.name}
+        )()
+        self.merges = []
+
+    def pulls(self):
+        return Collection((self.pr,) if self.pr else (), True)
+
+    def create_pull(self, title, body, **kwargs):
+        self.pr = replace(PR, title=title, body=body, author="shared", **kwargs)
+        return Outcome("observed", "inspect", self.pr.url)
+
+    def closing_links(self, pr):
+        return Collection((), True)
+
+    def paths(self, pr):
+        return Collection(("lib.py",), True)
+
+    def issue(self, n):
+        return replace(
+            issue(n), state="closed" if self.pr.merged_at and n in (1, 2) else "open"
+        )
+
+    def ready(self, pr):
+        self.pr = replace(pr, draft=False)
+        return Outcome("observed", "inspect", pr.url)
+
+    def merge(self, pr, method):
+        self.merges.append(pr.head)
+        self.pr = replace(pr, state="closed", merged_at="now", merge_commit="merged")
+        return Outcome("observed", "inspect", "merged")
+
+    landing_note = Forge.comment
+
+
+class Workflow(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        self.api = Destination(root)
+        self.cmd = commands.cli(root)
+        for module in ("workflow", "reviews", "issues"):
+            self.enterContext(
+                patch(f"aos.plugins.scoped.{module}.forge", return_value=self.api)
+            )
+        self.enterContext(
+            patch(
+                "aos.plugins.scoped.issues._git",
+                side_effect=["work", PR.head, "Change"],
+            )
+        )
+        self.enterContext(patch("aos.plugins.scoped.issues._publish"))
+        self.enterContext(patch("aos.plugins.scoped.policy.trusted", return_value={}))
+        self.enterContext(patch("aos.plugins.scoped.reviews.trusted", return_value={}))
+        self.checks = {"state": "passed", "detail": "unit passed"}
+        for name in ("reviews", "evidence"):
+            self.enterContext(
+                patch(f"aos.plugins.scoped.{name}.summary", return_value=self.checks)
+            )
+
+    def call(self, *args):
+        result = CliRunner().invoke(
+            self.cmd, ["pr", *args, "--json"], catch_exceptions=False
+        )
+        self.assertEqual(result.exit_code, 0, result.output)
+        return json.loads(result.stdout)["data"]
+
+    def create(self):
+        result = self.call("create", "--closes", "1", "2", "--refs", "3")
+        self.assertEqual(result["closes"], [1, 2])
+        self.assertEqual(result["refs"], [3])
+
+    def test_linked_security_label(self):
+        self.create()
+        self.api.issue = lambda n: replace(issue(n), labels=("security",))
+        self.assertEqual(
+            self.call("ready", "203")["openings"], {"regular": 1, "security": 1}
+        )
+
+    def test_unreported_required_check_asks_before_merge(self):
+        self.create()
+        self.call("ready", "203")
+        self.call("review", "203", "--agent", "reader")
+        self.call("approve", "203", "--agent", "reader")
+        self.checks.update(
+            state="missing",
+            suites=[
+                {"suite": "build", "rows": [{"required": True, "state": "missing"}]}
+            ],
+        )
+        result = self.call("merge", "203")
+        self.assertIn("required checks missing: build", str(result))
+        self.assertFalse(self.api.merges)
+
+    def test_five_calls(self):
+        self.create()
+        self.assertEqual(self.call("ready", "203")["openings"], {"regular": 1})
+        self.assertEqual(
+            self.call("review", "203", "--agent", "reader")["head"], PR.head
+        )
+        self.assertTrue(self.call("approve", "203", "--agent", "reader")["signoff"])
+        result = self.call("merge", "203")
+        self.assertEqual(result["merged"], "merged")
+        self.assertEqual(
+            result["issue_states"], {"1": "closed", "2": "closed", "3": "open"}
+        )
+        self.assertEqual(self.api.merges, [PR.head])
+
+    def test_override_preserves_evidence_and_redacts_reason(self):
+        self.create()
+        self.call("ready", "203")
+        self.checks["state"] = "failed"
+        warning = self.call("merge", "203")
+        self.assertIn(PR.head, warning["proceed"])
+        self.assertFalse(self.api.merges)
+        result = self.call("merge", "203", "--override", "private detail")
+        self.assertIn("tests failed", result["concerns"])
+        self.assertNotIn("private detail", str(self.api.posts))
+        self.assertIn("action=exception", self.api.posts[-1].body)
+        self.call("merge", "203")
+        self.assertEqual(len(self.api.merges), 1)

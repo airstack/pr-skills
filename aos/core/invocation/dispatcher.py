@@ -150,6 +150,14 @@ class Session:
             except Refused as exc:
                 return response(str(exc), status=1)
             except click.ClickException as exc:
+                if not entry and frame._ctx.meta.get("scoped"):
+                    return response(
+                        "usage_error"
+                        if isinstance(exc, click.UsageError)
+                        else "failed",
+                        {"message": exc.format_message()},
+                        status=exc.exit_code,
+                    )
                 if not entry and not self.selection and not self.trace:
                     raise
                 return response(

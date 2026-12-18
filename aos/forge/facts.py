@@ -1,6 +1,6 @@
 """Public observations. A failed individual read raises ForgeError, lists retain coverage."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 
@@ -55,6 +55,7 @@ class Comment:
     url: str
     body: str
     updated: str | None
+    created: str | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True)

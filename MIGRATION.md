@@ -1,6 +1,7 @@
 # Migration
 
 ## v0.9.0
+- manual: for automatic test publication, enable `testBroker.enabled` in trusted config.json (#326).
 - manual: review public commit fields and any default account in [native settings](docs/native.md) before publishing (#326).
 - manual: review release candidate migration steps below before updating.
 - manual: reload active role instructions and restart the idle watcher to pick up the direct landing wake rules (#319).

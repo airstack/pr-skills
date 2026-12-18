@@ -1,0 +1,406 @@
+"""Publish attributed review starts and verdicts for the revision actually read."""
+
+from hashlib import sha256
+
+import click
+
+from aos.core.api import Refused
+from aos.forge import ForgeError
+from aos.native.accounts import trusted
+from aos.native.attribution import tag_fields
+from aos.plugins.tags.signature import DEFAULT_SIGNATURE, render
+
+from .context import actor, forge
+from .diff import PUBLIC, SHA, commits, delta, diff
+from .evidence import summary
+from .review_history import review_summary
+from .runtime import action, checkout
+
+
+def _read(api, pr):
+    comments = api.comments(pr.number)
+    state = review_summary(api, pr, comments.items)
+    if not comments.complete:
+        state["signoff"] = state["complete"] = False
+    return state, comments.items
+
+
+def _publish(api, pr, person, fields, message, event=None, *, history):
+    config = trusted(checkout())
+    settings = (config or {}).get("signatures", {})
+    if not isinstance(settings, dict):
+        settings = {}
+    if config is None:
+        click.echo(
+            "Signature settings unavailable. Optional attribution omitted.", err=True
+        )
+    if settings.get("contributors") is False or config is None:
+        fields.pop("contributors", None)
+    signature = tag_fields(config, person)
+    marker = (
+        "<!-- aos v2 "
+        + " ".join(f"{k}={v}" for k, v in fields.items() if v)
+        + " "
+        + signature
+        + " -->"
+    )
+    footer = settings.get("footer", DEFAULT_SIGNATURE) if config is not None else ""
+    if isinstance(footer, str) and footer:
+        try:
+            message += "\n\n" + render(
+                footer,
+                person["skill"],
+                person["agent"],
+                {},
+                dict(person, alias=person.get("machine")),
+            )
+        except Refused:
+            click.echo("Invalid signature template. Footer omitted.", err=True)
+    body = marker + "\n" + message
+    for previous in reversed(history):
+        if (
+            previous.get("agent") != person["agent"]
+            or previous.get("action") != fields["action"]
+        ):
+            continue
+        if (
+            previous["coverage"] == "declared"
+            and previous["native"] == bool(event)
+            and previous["digest"] == sha256(body.strip().encode()).hexdigest()
+            and previous["author"] == api.viewer()
+        ):
+            return previous["url"]
+        break
+    result = (
+        api.review(pr, event, body, marker=marker)
+        if event
+        else api.comment(pr, body, marker=marker)
+    )
+    if result.state != "observed":
+        raise click.ClickException(
+            f"{result.state} {result.reason or ''}. Inspect with {result.inspection}"
+        )
+    return result.identity
+
+
+def _reader(agent, kind):
+    person = actor()
+    person["agent"] = agent or person.get("agent") or "unknown"
+    person["skill"] = "pr-reviewer"
+    if not PUBLIC.fullmatch(person["agent"]) or not all(
+        PUBLIC.fullmatch(k) for k in kind
+    ):
+        raise click.BadParameter("Supply public aliases for --agent and --kind")
+    return person
+
+
+def _options(fn):
+    fn = click.option(
+        "--new",
+        is_flag=True,
+        help="Publish again even if the last matching action was observed.",
+    )(fn)
+    fn = click.option(
+        "--kind", multiple=True, help="Review requirement. Repeat for shared coverage."
+    )(fn)
+    fn = click.option(
+        "--agent", help="Public participant alias. Defaults to AOS_PUBLIC_AGENT."
+    )(fn)
+    return click.argument("number", type=click.IntRange(min=1))(fn)
+
+
+@action("pr.reviews", write=False)
+@click.argument("number", type=click.IntRange(min=1))
+def reviews(number):
+    """Show submitted revisions, active readers, findings and signoff."""
+    api = forge()
+    pr = api.pull(number)
+    state, _ = _read(api, pr)
+    return {
+        "pr": number,
+        "head": pr.head,
+        **state,
+        "next": f"aos pr diff {number} --reviewer-changes",
+    }
+
+
+@action("pr.review", write=True)
+@_options
+@click.option(
+    "--cold", is_flag=True, help="Declare a fresh full read without prior involvement."
+)
+@click.option(
+    "--follow-up",
+    is_flag=True,
+    help="Declare a narrow fix to your previous cold finding.",
+)
+def review(number, agent, kind, cold, new, follow_up):
+    """Claim an opening and receive the pinned review brief."""
+    api = forge()
+    pr = api.pull(number)
+    person = _reader(agent, kind)
+    state, comments = _read(api, pr)
+    policy = state["policy"]
+    final = policy["final"]
+    ordinary = [k for k in state["openings"] if k not in final and k != "cold"]
+    kind = kind or ordinary or list(state["openings"]) or ["regular"]
+    cold = cold or any(
+        k == "cold" or final.get(k, {}).get("phase") == "cold" for k in kind
+    )
+    previous = next(
+        (
+            r
+            for r in reversed(state["history"])
+            if r["action"] == "verdict"
+            and r["coverage"] == "declared"
+            and r["agent"] == person["agent"]
+            and set(kind) <= set(r["kind"].split(","))
+            and not r.get("commit")
+        ),
+        None,
+    )
+    if follow_up and (
+        not cold
+        or not previous
+        or previous.get("result") != "blocked"
+        or previous.get("phase") != "cold"
+    ):
+        raise click.UsageError(
+            "--follow-up requires your prior cold finding for this scope"
+        )
+    patch = None
+    warnings = list(policy["warnings"])
+    if cold and not follow_up and (ordinary or state["findings"]):
+        warnings.append("Final cold read should follow ordinary corrections.")
+    if (
+        previous
+        and (not cold or follow_up)
+        and previous["head"] != pr.head
+        and previous["base"] == pr.base
+    ):
+        patch = delta(previous["head"], pr.head)
+        if patch is None:
+            warnings.append("Delta unavailable. Read the full change.")
+    if follow_up and patch is None:
+        raise click.ClickException(
+            "No verified delta for --follow-up. Request a fresh full review."
+        )
+    fields = {
+        "action": "round-start",
+        "head": pr.head,
+        "base": pr.base,
+        "kind": ",".join(kind),
+        "phase": "follow-up" if follow_up else "cold" if cold else "peer",
+        "scope": "delta" if patch is not None else "full",
+        "since": previous["head"] if patch is not None else None,
+    }
+    if patch is None:
+        patch = api.diff(pr)
+    evidence = summary(api, pr, comments, complete=state["complete"])
+    link = _publish(
+        api,
+        pr,
+        person,
+        fields,
+        f"Reviewing {fields['kind']} on {pr.head}.",
+        history=[] if new else state["history"],
+    )
+    return {
+        "pr": number,
+        **fields,
+        "url": link,
+        "requirements": state["requirements"],
+        "instructions": policy["decisions"],
+        "final": final,
+        "tests": evidence,
+        "findings": [] if cold and not follow_up else state["findings"],
+        "diff": patch,
+        "warnings": warnings,
+        "next": f"aos pr approve {number} --agent {person['agent']} --head {pr.head}",
+    }
+
+
+def _verdict_options(fn):
+    fn = click.option(
+        "--head",
+        help="Explicit full revision inspected. Defaults to your published start.",
+    )(fn)
+    fn = click.option("--body-file", type=click.File("r", encoding="utf-8"))(fn)
+    return _options(fn)
+
+
+def _verdict(
+    number,
+    agent,
+    kind,
+    head,
+    body_file,
+    result,
+    new,
+    commit=None,
+    correction="uncertain",
+):
+    person = _reader(agent, kind)
+    reader = person["agent"]
+    api = forge()
+    pr = api.pull(number)
+    state, _ = _read(api, pr)
+    start = None
+    for row in reversed(state["history"]):
+        if row["coverage"] != "declared" or row["agent"] != reader:
+            continue
+        if reader == "unknown" and (row["author"] != api.viewer() or row.get("commit")):
+            continue
+        if row["action"] == "verdict" and start:
+            break
+        if (
+            row["action"] != "round-start"
+            or (kind and not set(kind) <= set(row["kind"].split(",")))
+            or (head and row["head"] != head)
+        ):
+            continue
+        if start and row["head"] != start["head"]:
+            start = None
+            break
+        start = row
+        if reader != "unknown" or head:
+            break
+    kind = kind or (start["kind"].split(",") if start else ["regular"])
+    phase = start["phase"] if start else "peer"
+    scope = start["scope"] if start else "full"
+    base = start["base"] if start else pr.base
+    changes = commits(pr.base, pr.head)
+    fixes = []
+    if commit is not None:
+        if not commit or head:
+            raise click.UsageError("Supply a single --commit without --head")
+        matches = [c for c in changes or () if c["commit"].startswith(commit)]
+        if len(matches) != 1:
+            raise click.ClickException(
+                "Correction unavailable or ambiguous in local PR history."
+            )
+        commit = head = matches[0]["commit"]
+        scope = "commit"
+    elif start:
+        explicit = bool(head)
+        head = start["head"]
+        if head != pr.head and reader != "unknown":
+            extra = commits(head, pr.head)
+            if extra and delta(head, pr.head) is not None:
+                fixes = [c["commit"] for c in extra if c["agent"] == reader]
+                if not explicit and len(extra) == len(fixes):
+                    head = pr.head
+    if not head and result == "blocked":
+        head = "unknown"
+    elif not head or not SHA.fullmatch(head):
+        raise click.ClickException(
+            f"Review revision unknown. Run aos pr review {number} or supply --head FULL_SHA."
+        )
+    assessed = commits(base, head) if head != pr.head else changes
+    authors = sorted({c["agent"] for c in assessed or () if c["agent"]})
+    fields = {
+        "action": "verdict",
+        "head": head,
+        "base": base,
+        "kind": ",".join(kind),
+        "phase": phase,
+        "scope": scope,
+        "result": result,
+        "commit": commit,
+        "fixes": ",".join(fixes),
+        "correction": correction if fixes else None,
+        "since": start["head"] if start and fixes else (start or {}).get("since"),
+        "contributors": ",".join(authors),
+    }
+    message = body_file.read().strip() if body_file else ""
+    if result == "blocked" and not message:
+        raise click.UsageError("Provide findings with --body-file FILE")
+    event = "APPROVE" if result == "approved" else "REQUEST_CHANGES"
+    if (
+        head != pr.head
+        or commit
+        or reader in authors
+        or (api.viewer() or "").casefold() == (pr.author or "").casefold()
+    ):
+        event = None
+    url = _publish(
+        api,
+        pr,
+        person,
+        fields,
+        f"{result.title()} on {head}.\n\n{message}",
+        event,
+        history=[] if new else state["history"],
+    )
+    broker_config = (trusted(checkout()) or {}).get("testBroker", {})
+    tests = None
+    if isinstance(broker_config, dict) and broker_config.get("enabled") is True:
+        from .broker import backfill
+
+        tests = backfill(api, pr)
+    try:
+        state, _ = _read(api, pr)
+    except (ForgeError, click.ClickException) as exc:
+        return {
+            "url": url,
+            "reviewed": head,
+            "warning": f"Verdict published. Signoff unknown. {exc}",
+            "next": f"aos pr reviews {number}",
+        }
+    signoff = None
+    if state["signoff"] and result == "approved" and not commit:
+        try:
+            signoff = _publish(
+                api,
+                pr,
+                person,
+                {
+                    "action": "signoff",
+                    "phase": phase,
+                    "scope": scope,
+                    "head": pr.head,
+                    "base": pr.base,
+                    "kind": ",".join(state["requirements"]),
+                },
+                f"Review requirements satisfied on {pr.head}.",
+                history=state["history"],
+            )
+        except (ForgeError, click.ClickException) as exc:
+            state["warning"] = f"Verdict published. Signoff publication failed. {exc}"
+    return {
+        "pr": number,
+        "reviewed": head,
+        "head": pr.head,
+        "url": url,
+        "publication": "native" if event else "comment",
+        "advice": "A comment cannot satisfy native approval requirements."
+        if not event
+        else None,
+        "signoff_url": signoff,
+        "tests": tests,
+        **state,
+        "next": f"aos pr status {number}",
+    }
+
+
+@action("pr.approve", write=True)
+@_verdict_options
+@click.option("--commit", help="Approve only one correction by commit ID.")
+@click.option(
+    "--correction",
+    type=click.Choice(["minor", "behavioral", "uncertain"]),
+    default="uncertain",
+)
+def approve(**kwargs):
+    """Approve a pinned change or a single correction."""
+    return _verdict(result="approved", **kwargs)
+
+
+@action("pr.request-changes", write=True)
+@_verdict_options
+def request_changes(**kwargs):
+    """Publish findings against the reviewed revision."""
+    return _verdict(result="blocked", **kwargs)
+
+
+ACTIONS = [review, approve, request_changes, reviews, diff]
