@@ -89,7 +89,7 @@ $ aos pr merge 203
 Queue position 3 · platform merger preparing #201
 Moving development now may invalidate #201's integration run.
 Security 1/2 verified · one review missing from available records
-Proceed  aos pr merge 203 --override "Proceed despite queue and evidence gaps"
+Proceed  aos pr merge 203 --head a13be427aa9fe203dc346d113a3c3c6894fbce26 --override "Proceed despite queue and evidence gaps"
 Wait     aos watch --pr 203
 ```
 
@@ -632,7 +632,11 @@ AOS prepares the candidate, evaluates applicable checks and reuses or starts
 validation. Recheck the head, target and evidence before submission. Pass the
 expected PR head to the forge. This protects that head, not the target tip.
 If it changes, show the new candidate and how to request a merge of that head.
-An override never silently substitutes a different commit.
+Every printed merge retry, including an override, carries the full observed
+head in the command itself. This preserves intent even if the board disappears.
+An override never silently substitutes a different commit. On a deliberate
+first-call override without an explicit head, pin the head observed at entry
+and disclose any mismatch with review evidence.
 
 If the target moves, recompute the candidate and report affected evidence.
 Where the forge cannot guarantee the exact integrated result, disclose the risk
@@ -757,6 +761,7 @@ The following scenarios judge the proposed experience regardless of implementati
 | Whole fleet state lost | With the forge available, create, comment, review and request merge using explicit targets. No binding or repair. Unknown results stay unknown. |
 | Conflicting advice | Combine a live lease, stale hold, missing review and failed audit write. One override reaches the forge. Report the evidence gap and unsaved receipt. No duplicate write. |
 | External refusal | Repeat with a required hosted check failing or an enforcement plugin refusing. Name the source. Never claim success or bypass the external decision. |
+| Delayed override | Warn on head A, lose the board and push B. The printed override still names A. Never merge B on that request. Show a fresh command for B and its evidence gaps. |
 | Outside merge | Move the target by hand while landing is pending. Reassess affected candidates and avoid duplicate merges, with no queue repair. |
 | Exit during pause | A supervisor with active descendants settles without permission or deletion. Outstanding work remains visible wherever records survive. |
 | Ordinary PR | Owner implements, one independent reader approves, owner merges. No administrative turns, duplicate tests or manual completion signal. |
