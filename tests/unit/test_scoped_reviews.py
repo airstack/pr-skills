@@ -219,6 +219,9 @@ class ScopedReviews(unittest.TestCase):
         self.assertIn(f"aos pr merge 3 --head {self.first}", signed["next"])
         self.assertIn("Merge checks signoff", signed["next"])
         self.assertNotIn("pr status", signed["next"])
+        from aos.core.output import render
+
+        self.assertIn(signed["next"], render("pr.approve", signed))
 
     def test_failed_signoff_publication_does_not_recommend_merge(self):
         self.invoke(reviews.review, "--agent", "reader")

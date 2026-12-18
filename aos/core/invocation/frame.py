@@ -170,6 +170,8 @@ class Frame:
                     from dataclasses import replace
 
                     ctx.obj = replace(ctx.obj, history=False)
+                if observer := ctx.meta.get("observe_action"):
+                    observer(path, ctx.params)
                 return freeze(self._session.execute(Frame(self._session, ctx, self)))
             finally:
                 self._session.preview = was_preview

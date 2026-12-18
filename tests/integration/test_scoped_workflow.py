@@ -95,6 +95,102 @@ class Workflow(unittest.TestCase):
         self.assertEqual(result["closes"], [1, 2])
         self.assertEqual(result["refs"], [3])
 
+    def test_create_ready_runs_both_operations_and_publishes_once(self):
+        with patch.object(self.api, "ready", wraps=self.api.ready) as ready:
+            result = self.call("create", "--ready", "--closes", "1")
+        self.assertEqual(result["openings"], {"regular": 1})
+        self.assertEqual(result["head"], PR.head)
+        self.assertEqual(result["closes"], [1])
+        self.assertFalse(self.api.pr.draft)
+        ready.assert_called_once()
+        log = self.api.client.root / ".git/aos-scoped-v1/activity.jsonl"
+        events = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertEqual(
+            [(e["event"], e.get("operation")) for e in events],
+            [("start", "pr.create"), ("step", "pr.ready"), ("finish", None)],
+        )
+
+    def test_create_ready_reuses_draft_and_dispatches_ready_hooks(self):
+        from types import SimpleNamespace
+
+        from aos.core.extensions import Selection
+        from aos.plugins.scoped.runtime import compose
+
+        self.create()
+        called = []
+
+        def record(frame, result):
+            called.append(
+                (frame.command, frame.args.head, frame.args.target, result["ok"])
+            )
+
+        hook = SimpleNamespace(
+            phase="after",
+            write=False,
+            dry_run=False,
+            env=(),
+            provider="demo",
+            load=lambda: record,
+        )
+
+        def warn(frame):
+            called.append("before")
+            frame.refuse("advisory")
+
+        advisory = SimpleNamespace(**vars(hook))
+        advisory.phase = "before"
+        advisory.load = lambda: warn
+        self.cmd = compose(
+            self.api.client.root,
+            commands.actions(),
+            loader=lambda *_: Selection("digest", {}, {"pr.ready": [advisory, hook]}),
+        )
+        with patch("aos.plugins.scoped.issues._git", side_effect=["work", PR.head]):
+            result = self.call("create", "--ready", "--closes", "1", "2", "--refs", "3")
+        self.assertTrue(result["reused"])
+        self.assertEqual(called, ["before", ("pr.ready", PR.head, PR.target, True)])
+
+    def test_ready_changed_during_publication_keeps_link_warnings_on_reuse(self):
+        self.call("create", "--refs", "1")
+
+        def race(pr):
+            self.api.pr = replace(pr, draft=False, head="f" * 40)
+            return Outcome("observed", "inspect", pr.url)
+
+        with (
+            patch.object(self.api, "ready", side_effect=race),
+            patch("aos.plugins.scoped.issues._git", side_effect=["work", PR.head]),
+        ):
+            result = CliRunner().invoke(
+                self.cmd,
+                ["pr", "create", "--ready", "--refs", "1", "--closes", "1"],
+                catch_exceptions=False,
+            )
+        self.assertNotEqual(result.exit_code, 0)
+        self.assertIn("changed during publication", result.output)
+        self.assertIn("#1 requested twice", result.output)
+        self.assertIn("aos pr status 203", result.output)
+
+    def test_create_ready_rejects_newer_push_before_publication(self):
+        with (
+            patch.object(
+                self.api,
+                "pull",
+                side_effect=lambda n: replace(self.api.pr, head="f" * 40),
+            ),
+            patch.object(self.api, "ready") as ready,
+        ):
+            result = CliRunner().invoke(
+                self.cmd,
+                ["pr", "create", "--ready", "--closes", "1"],
+                catch_exceptions=False,
+            )
+        self.assertNotEqual(result.exit_code, 0)
+        self.assertIn("PR exists at url", result.output)
+        self.assertIn("aos pr status 203", result.output)
+        ready.assert_not_called()
+        self.assertTrue(self.api.pr.draft)
+
     def test_review_includes_issue_context_without_duplicate_reads(self):
         self.create()
         with patch.object(

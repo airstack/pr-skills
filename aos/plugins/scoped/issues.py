@@ -10,6 +10,9 @@ from uuid import uuid4
 
 import click
 
+from aos.core.api import Refused
+from aos.core.invocation import current
+from aos.core.invocation.values import plain
 from aos.forge import ForgeError
 from aos.native import accounts
 
@@ -166,14 +169,18 @@ def _result(api, pr, warnings):
     )
 
 
-def _update(api, pr, refs, closes, new):
+def _update_body(api, pr, refs, closes, new):
     body, warnings = _edit(pr.body, refs, closes)
     if body != pr.body or new:
         _observed(api.update_body(pr, body))
         pr = api.pull(pr.number)
         if pr.body != body:
             warnings.append(f"Body changed. Inspect with aos pr issues {pr.number}")
-    return _result(api, pr, warnings)
+    return pr, warnings
+
+
+def _update(api, pr, refs, closes, new):
+    return _result(api, *_update_body(api, pr, refs, closes, new))
 
 
 def _links(fn):
@@ -259,18 +266,54 @@ def _publish(branch, head, repo, *, creating=False):
     try:
         _git("push", "--no-follow-tags", "origin", f"{head}:{ref}", env=env)
     except click.ClickException as exc:
-        if remote() != head:
+        tip = remote()
+        if creating and tip and tip != head:
+            inspect = shlex.join(["aos", "git", "ls-remote", "origin", ref])
+            raise click.ClickException(
+                f"Origin already has {ref} at {tip}, different from {head}. "
+                f"Inspect with {inspect}. If unrelated, run aos git switch -c aos-work-{head[:12]} "
+                "then repeat the create command. Never force-push over it."
+            ) from exc
+        if tip != head:
             raise click.ClickException(
                 f"Push unconfirmed. Inspect with aos git ls-remote origin {shlex.quote(ref)}"
             ) from exc
+
+
+def _ready(pr, head, target, reused, warnings):
+    """Run the regular ready command including repository hooks."""
+    inspect = f"aos pr status {pr.number}"
+
+    def failure(detail):
+        return click.ClickException(
+            "\n".join(
+                [
+                    *warnings,
+                    f"PR exists at {pr.url}. Ready unconfirmed ({detail}). Inspect with {inspect}.",
+                ]
+            )
+        )
+
+    if pr.head != head or pr.target != target or pr.state != "open":
+        raise failure("PR changed")
+    try:
+        result = current().run("pr.ready", number=pr.number, head=head, target=target)
+    except (Refused, ForgeError, click.ClickException) as exc:
+        raise failure(exc) from exc
+    data = plain(result["data"] or {})
+    if not result["ok"] or "issue_states" not in data or data.get("state") != "open":
+        raise failure(data.get("message") or data.get("state") or result["code"])
+    data["warnings"][:0] = warnings
+    return dict(reused=reused, **data)
 
 
 @action("pr.create", write=True)
 @click.option("--title")
 @click.option("--body", default="")
 @click.option("--target", "--base")
+@click.option("--ready", is_flag=True, help="Also publish the tested head for review.")
 @_links
-def create(title, body, target, refs, closes, new):
+def create(title, body, target, refs, closes, new, ready=False):
     """Publish this branch and open or reuse its draft."""
     api = forge()
     branch = _git("branch", "--show-current")
@@ -317,6 +360,9 @@ def create(title, body, target, refs, closes, new):
             raise click.ClickException(
                 f"PR changed. Inspect with aos pr status {pr.number}"
             )
+        if ready:
+            pr, concerns = _update_body(api, pr, refs, closes, new)
+            return _ready(pr, head, target, True, warnings + concerns)
         result = _update(api, pr, refs, closes, new)
         result["warnings"][:0] = warnings
         return dict(reused=True, **result)
@@ -333,6 +379,8 @@ def create(title, body, target, refs, closes, new):
         pr = next((p for p in api.pulls().items if p.url == url), None)
     if not pr:
         raise click.ClickException(f"PR created. Inspect {url} before retrying.")
+    if ready:
+        return _ready(pr, head, target, False, warnings + concerns)
     if pr.head != head or pr.target != target:
         warnings.append(f"PR changed. Inspect with aos pr status {pr.number}")
     return dict(reused=False, **_result(api, pr, warnings + concerns))

@@ -38,6 +38,8 @@ class Work(click.Group):
             record = {"event": "start", "id": key, "tool": "aos", "operation": route}
             if route.startswith("pr.") and type(params.get("number")) is int:
                 record["pr"] = params["number"]
+            if ctx.meta.get("observed_action"):
+                record["event"] = "step"
             activity.write(ctx.obj.root, record)
             ctx.meta["observed_action"] = True
 
