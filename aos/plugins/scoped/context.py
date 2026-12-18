@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 import click
 
 from aos.forge import Client, GitHub
+
 from .runtime import checkout, preview
 
 
@@ -39,6 +40,7 @@ def origin(root):
     result = subprocess.run(
         ["git", "remote", "get-url", "origin"],
         cwd=root,
+        check=False,
         capture_output=True,
         text=True,
         timeout=5,

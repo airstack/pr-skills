@@ -88,8 +88,10 @@ from aos.sdk import after_hook
 @after_hook(write=False)
 def after(ctx, proposal):
     if any(p.endswith(".proto") for p in ctx.facts["paths"]):
-        return {"require": {**proposal["require"], "gateway": 1},
-                "reason": "RPC contract changed"}
+        return {
+            "require": {**proposal["require"], "gateway": 1},
+            "reason": "RPC contract changed",
+        }
     return None
 ```
 

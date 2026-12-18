@@ -365,6 +365,18 @@ class GitHub:
             expected=item if isinstance(item, Pull) else None,
         )
 
+    def landing_note(self, pr: Pull, body: str, *, marker: str) -> Outcome:
+        """Post only after observing the exact merged PR, even when now closed."""
+        observed = self.pull(pr.number)
+        if not observed.merged_at or (observed.id, observed.head, observed.target) != (
+            pr.id,
+            pr.head,
+            pr.target,
+        ):
+            return Outcome("rejected", pr.url, reason="merge not confirmed")
+        issue = Issue(**{k: getattr(observed, k) for k in Issue.__dataclass_fields__})
+        return self.comment(issue, body, marker=marker)
+
     def edit_comment(self, previous: Comment, body: str) -> Outcome:
         path = f"issues/comments/{previous.id}"
 

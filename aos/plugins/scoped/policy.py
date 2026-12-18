@@ -12,6 +12,7 @@ import subprocess
 from hashlib import sha256
 from weakref import WeakKeyDictionary
 
+from aos.forge import ForgeError
 from aos.native.accounts import trusted
 
 from . import policy_hooks
@@ -355,7 +356,14 @@ def describe(api, pr):
     details.carry lists carry decisions already made for the current head.
     """
     state = _state(api)
-    key = (pr.number, pr.head, pr.base, pr.target, tuple(sorted(pr.labels)))
+    key = (
+        pr.number,
+        pr.head,
+        pr.base,
+        pr.target,
+        tuple(sorted(pr.labels)),
+        getattr(pr, "body", ""),
+    )
     if key not in state["describe"]:
         state["describe"][key] = _describe(api, pr, state)
     core = state["describe"][key]
@@ -373,13 +381,30 @@ def _describe(api, pr, state):
         warnings.append(
             "Changed paths incomplete. Path-based requirements are uncertain."
         )
+    from .issues import _intent
+
+    labels = set(pr.labels)
+    linked = {}
+    try:
+        _, refs, closes = _intent(getattr(pr, "body", ""))
+    except ValueError:
+        uncertain = True
+        warnings.append("Issue links ambiguous. Check linked review policy.")
+    else:
+        for number in sorted(refs | closes):
+            try:
+                linked[number] = sorted(api.issue(number).labels)
+                labels.update(linked[number])
+            except ForgeError:
+                uncertain = True
+                warnings.append(f"Labels for #{number} unavailable.")
     current = {}
     decisions = []
     _apply(current, rules["require"], state["base"], "default review", "", decisions)
     for index, rule in enumerate(rules["rules"]):
         hit = []
         if "labels" in rule:
-            hit.append(bool(set(rule["labels"]) & set(pr.labels)))
+            hit.append(bool(set(rule["labels"]) & labels))
         if "targets" in rule:
             hit.append(pr.target in rule["targets"])
         found = []
@@ -400,7 +425,7 @@ def _describe(api, pr, state):
                 rule["guide"],
                 decisions,
             )
-    facts = _facts(api, pr, paths)
+    facts = {**_facts(api, pr, paths), "linked_issues": linked}
     plugins = []
     for hook in policy_hooks.hooks(policy_hooks.REQUIREMENTS):
         proposal = {"require": dict(current)}

@@ -7,8 +7,7 @@ from datetime import UTC, datetime
 
 import click
 
-from aos.forge import ci
-from aos.forge import ForgeError
+from aos.forge import ForgeError, ci
 
 from .context import forge
 from .runtime import action
