@@ -4,8 +4,8 @@ import re
 from collections import defaultdict
 from types import SimpleNamespace
 
+from aos.forge import Collection
 from aos.forge.facts import Comment, Review
-from aos.forge.transport import Collection
 
 from . import evidence
 from .diff import PUBLIC, SHA
