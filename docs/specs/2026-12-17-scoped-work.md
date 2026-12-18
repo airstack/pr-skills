@@ -710,15 +710,46 @@ from the applicable requirements and outstanding findings.
 
 ### Contribution history and review evidence
 
-Use one structured Git trailer whose value is the same versioned AOS comment
-tag used on the forge. The commit supplies its own revision. A PR number or
-round may be unknown at commit time.
+Use the exact same v2 tag renderer and parser for commits and forge comments.
+Git's single `AOS:` trailer wraps the tag verbatim. Only the action and its
+applicable fields vary. Attach it automatically on supported commit paths,
+without a command or instruction for the author. The commit supplies its own
+revision. Omit unknown fields such as the round before a PR exists.
+
+Repository-wide publication choices live in tracked
+`.aos-pr-skills/config/config.json`. These are the proposed defaults.
+
+```json
+{
+  "signatures": {
+    "footer": "– From {SKILL} | {MODEL} on {EFFORT} | {AGENT_SHORT}",
+    "tagFields": ["runtime", "harness", "model", "effort"],
+    "contributors": true
+  }
+}
+```
+
+An empty footer hides the human signature on forge posts. An empty field list
+omits optional actor metadata. Contributor attribution follows the same disclosure
+rules when enabled. Keep the core action and public participant reference.
+Neither a session environment nor a local override changes the repository's
+publication choices. Use the trusted project config across worktrees. If it
+cannot be read, omit optional disclosure and warn without blocking the action.
+
+Add `machine` to `tagFields` to publish `machine=build-west`. Include
+`{MACHINE}` in the footer independently. Both use the same explicitly configured
+machine-local public alias. Never infer it from a hostname, account, path or
+fleet identifier. Omit the field when unavailable. Machine disclosure defaults
+off. Keep the model tuple at four positions with empty slots for hidden values.
+For example, with only model and machine enabled, the commit ends with
 
 ```text
-Clarify the expiry example
-
-AOS: <!-- @aos action=commit skill=pr-reviewer agent=reader-auth round=2 v=2 -->
+AOS: <!-- @aos action=commit skill=pr-reviewer agent=reader-auth model=::opus: machine=build-west v=2 -->
 ```
+
+The corresponding review uses the same optional fields in its comment tag.
+Both tags are public wherever the containing text is accessible. Changing the
+repository settings affects future publications only.
 
 Parse only the complete commit tag in the final Git trailer block. Ignore
 examples in prose and unrelated trailers. A display may strip the recognized
@@ -728,8 +759,7 @@ Conflicting or unsupported tags mean uncertain attribution. Never rewrite
 published commits to improve attribution. On amend or cherry-pick, preserve
 original contributions and distinguish the current editor where known.
 
-Use a public participant alias. Apply tag disclosure settings to optional
-runtime, harness, model and effort fields independently of the human footer.
+Use a public participant alias.
 Commit messages are durable and may outlive repository settings. Never include
 credentials, private routes or local execution identifiers. Accept older
 supported tags during mixed-version work. Preserve unknown evidence as unknown.
@@ -978,6 +1008,7 @@ The following scenarios judge the proposed experience regardless of implementati
 | Native passthrough | Preserve stdin, output, exit status and native flags, including Git called by gh under optional PATH shims. No recursion or implicit retry. |
 | Account routing | Run concurrent builder and reviewer calls. Verify intended API and remote identities, unchanged shared login, and no credential fallback when a mapped account is missing. |
 | Shared login | An attributed comment records the verdict when native self-approval is unavailable. A required native approval remains outstanding. |
+| Signature parity | Render a commit and comment from one actor. With model and machine selected both show the same four-slot tuple and public alias. Hide the footer, remove the alias, then disable optional fields. Neither surface leaks omitted values. |
 | Commit evidence | Ignore examples in prose. Keep unrelated trailers. Recover round heads after board loss and report missing diffs after history loss. |
 | Correction | A trivial reviewer edit needs no extra agent. A peer checks a behavioral fix directly. Report both commits and credit only the latter with peer review. |
 | Ordinary PR | Owner implements, one regular reader approves, owner merges. No administrative turns, duplicate tests or manual completion signal. |
