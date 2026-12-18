@@ -167,6 +167,26 @@ class Forge(unittest.TestCase):
             sum(n for (kind, _), n in self.client.counts.items() if kind == "write"), 3
         )
 
+    def test_pull_uses_matching_base_metadata_only(self):
+        for embedded in (REPO, None, {"node_id": "id"}, dict(REPO, full_name="fork/b")):
+            row = dict(PR, base={**PR["base"], "repo": embedded})
+            api = self.make(row, REPO)
+            self.assertEqual(api.pull(2).repository.name, "a/b")
+            self.assertEqual(api.repository.id, "repo-id")
+            self.assertEqual(self.send.call_count, 1 if embedded == REPO else 2)
+
+    def test_create_receipt_includes_observed_pull_or_only_url(self):
+        for row in (PR, {"html_url": "url", "head": {"sha": "h"}}):
+            api = self.make({"object": {"sha": "h"}}, row, REPO)
+            result = api.create_pull(
+                "Fix", "marker", branch="feature", head="h", target="main"
+            )
+            self.assertEqual(result.identity, "url")
+            self.assertEqual(
+                result.pull and result.pull.number, 2 if row is PR else None
+            )
+            self.assertEqual(self.client.counts["write", "create_pull"], 1)
+
     def test_ready_and_merge(self):
         ready = {**PR, "draft": False}
         landed = {

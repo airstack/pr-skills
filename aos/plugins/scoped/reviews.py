@@ -1,7 +1,6 @@
 """Publish attributed review starts and verdicts for the revision actually read."""
 
 from concurrent.futures import ThreadPoolExecutor
-from functools import cache
 from hashlib import sha256
 
 import click
@@ -21,26 +20,28 @@ from .review_history import review_summary
 from .runtime import action, checkout
 
 
-def _read(api, number, *, person=None, pr=None):
-    # Pull first to initialize the client account. Join all workers before
-    # review_summary can fork to evaluate repository policy.
-    with ThreadPoolExecutor(max_workers=2) as pool:
+def _read(api, number, *, person=None, pr=None, lookup_viewer=False):
+    # Join all workers before review_summary can fork to evaluate policy.
+    # Defer viewer errors until a decision actually depends on the account.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        native = pool.submit(api.reviews, number)
+        discussion = pool.submit(api.comments, number)
+        viewer = pool.submit(api.viewer) if lookup_viewer else None
         hints = None
         if person is not None and trusted(checkout()) is not None:
             hints = pool.submit(public_actor, person)
         if pr is None:
             pr = api.pull(number)
-        native = pool.submit(api.reviews, number)
-        comments = api.comments(number)
+        comments = discussion.result()
         if hints is not None:
             person.update(hints.result())
     state = review_summary(api, pr, comments.items, reviews=native.result())
     if not comments.complete:
         state["signoff"] = state["complete"] = False
-    return pr, state, comments.items
+    return pr, state, comments.items, viewer.result if viewer else api.viewer
 
 
-def _publish(api, pr, person, fields, message, event=None, *, history):
+def _publish(api, pr, person, fields, message, event=None, *, history, viewer=None):
     config = trusted(checkout())
     settings = (config or {}).get("signatures", {})
     if not isinstance(settings, dict):
@@ -85,7 +86,7 @@ def _publish(api, pr, person, fields, message, event=None, *, history):
             previous["coverage"] == "declared"
             and previous["native"] == bool(event)
             and previous["digest"] == sha256(body.strip().encode()).hexdigest()
-            and previous["author"] == api.viewer()
+            and previous["author"] == (viewer or api.viewer)()
         ):
             return previous["url"]
         break
@@ -132,7 +133,7 @@ def _options(fn):
 def reviews(number):
     """Show submitted revisions, active readers, findings and signoff."""
     api = forge()
-    pr, state, _ = _read(api, number)
+    pr, state, _, _ = _read(api, number)
     return {
         "pr": number,
         "head": pr.head,
@@ -155,7 +156,7 @@ def review(number, agent, kind, cold, new, follow_up):
     """Claim an opening and receive the pinned review brief."""
     api = forge()
     person = _reader(agent, kind)
-    pr, state, comments = _read(api, number, person=person)
+    pr, state, comments, _ = _read(api, number, person=person)
     policy = state["policy"]
     final = policy["final"]
     ordinary = [k for k in state["openings"] if k not in final and k != "cold"]
@@ -262,8 +263,9 @@ def _verdict(
     person = _reader(agent, kind)
     reader = person["agent"]
     api = forge()
-    pr, state, _ = _read(api, number, person=person)
-    viewer = cache(api.viewer)
+    pr, state, _, viewer = _read(
+        api, number, person=person, lookup_viewer=commit is None
+    )
     start = None
     for row in reversed(state["history"]):
         if row["coverage"] != "declared" or row["agent"] != reader:
@@ -352,6 +354,7 @@ def _verdict(
         f"{result.title()} on {head}.\n\n{message}",
         event,
         history=[] if new else state["history"],
+        viewer=viewer,
     )
     broker_config = (trusted(checkout()) or {}).get("testBroker", {})
     tests = None
@@ -360,7 +363,7 @@ def _verdict(
 
         tests = backfill(api, pr)
     try:
-        _, state, _ = _read(api, number, pr=pr)
+        _, state, _, _ = _read(api, number, pr=pr)
     except (ForgeError, click.ClickException) as exc:
         return {
             "url": url,
@@ -385,22 +388,30 @@ def _verdict(
                 },
                 f"Review requirements satisfied on {pr.head}.",
                 history=state["history"],
+                viewer=viewer,
             )
         except (ForgeError, click.ClickException) as exc:
             state["warning"] = f"Verdict published. Signoff publication failed. {exc}"
+    advice = None if event else "A comment cannot satisfy native approval requirements."
+    next_step = f"aos pr status {number}"
+    if signoff and head == pr.head:
+        if advice:
+            advice = f"AOS signoff confirmed. {advice}"
+        next_step = (
+            f"Return the full approved SHA to the owner for aos pr merge {number} "
+            f"--head {head}. Merge checks signoff."
+        )
     return {
         "pr": number,
         "reviewed": head,
         "head": pr.head,
         "url": url,
         "publication": "native" if event else "comment",
-        "advice": "A comment cannot satisfy native approval requirements."
-        if not event
-        else None,
+        "advice": advice,
         "signoff_url": signoff,
         "tests": tests,
         **state,
-        "next": f"aos pr status {number}",
+        "next": next_step,
     }
 
 

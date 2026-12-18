@@ -37,7 +37,7 @@ Honor its endpoint: `build` stops at a checked PR, `review` publishes findings w
 ## Merge
 
 For `land`, after approval run `aos pr merge <pr> --head <full-approved-sha>` directly.
-It checks signoff and tests. Use its issue states to confirm closures. Inspect separately only for gaps or follow-ups.
+This command verifies signoff and tests before submission, including AOS approvals posted as comments. Skip the separate status check. GitHub still enforces native review rules. Use its issue states to confirm closures. Inspect separately only for gaps or follow-ups.
 For concerns or queued work, follow [landing](../pr-protocol/landing.md).
 When the brief reserves landing for a merger or the user, report readiness with the result of `aos pr status <pr>`.
 
