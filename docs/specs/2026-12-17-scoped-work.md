@@ -153,7 +153,7 @@ flowchart TD
 - **Report** shows outstanding work within a scope. **Watch** waits for an actionable
   report. A notification is a reason to look again. Losing it cannot erase work.
 
-GitHub establishes observable facts such as the PR head, comments, checks and merge.
+The forge establishes observable facts such as the PR head, comments, checks and merge.
 The board establishes who is responsible and which decisions apply. AOS distinguishes
 observations, policy requirements and scheduling advice in its output. Missing or
 outdated evidence is identified as such. A public comment alone cannot grant authority.
@@ -228,7 +228,7 @@ Next  aos pr ready 203
 $ aos pr ready 203
 #203 · Review ready · head a13be42 · unit passed
 Closes #101 #102 · refs #105 · AOS will check closure after merge
-Need  1 independent review · no conflicting predecessor
+Need  1 regular review · no conflicting predecessor
 Owner  Start a fresh reviewer with “Run aos pr review 203”
 ```
 
@@ -285,6 +285,7 @@ close or reopen an issue to make the report match.
 
 | Command family | Work |
 | --- | --- |
+| `aos git` and `aos gh` | Run familiar native commands with repository account selection |
 | `aos issue` | Find, inspect, triage, group and claim issues |
 | `aos pr` | Create, inspect, link, claim, publish, review, validate and merge |
 | `aos board` | Prioritize, delegate, defer, set policy within bounds and inspect queues |
@@ -296,13 +297,83 @@ Composite actions include the underlying checks and public updates. Keep granula
 actions available for exceptions. Return the outcome, affected work, evidence and
 one concrete next action per decision, including who should take it. Render real
 commands with identifiers filled in. Infer the current PR only when unambiguous.
-A retry normally resumes or returns the observed result. Check the destination
+For composite AOS actions, a retry normally resumes or returns the observed result. Check the destination
 when a prior write might have succeeded. A stale receipt must never prevent a
 deliberate repeat. Offer the same command with `--new` to start a distinct
 attempt, even without stored history. Explain potential duplicate effects.
 Combine `--new` and `--override "reason"` in one command when both apply.
 An override alone never requests a duplicate. Preserve explicit targets and
 preconditions on both paths.
+
+### Native commands and the forge boundary
+
+Skills say “Use `aos git` and `aos gh` wherever you would use Git and GitHub CLI.”
+Keep the native arguments, working directory, interactive prompts, streams,
+exit status and signal behavior. Pass through everything after the tool name,
+including native help, aliases and flags that resemble AOS flags. No extra
+status text in pipelines, confirmation, retry or output rewriting. AOS supplies
+the invocation environment. Attribution is additive when a supported commit
+path can attach it safely. Otherwise leave the command alone.
+
+A repository may opt into harness PATH shims that direct bare invocations to
+`.aos-pr-skills/aos git` or `.aos-pr-skills/aos gh`. This is local steering.
+Resolve real tools for wrapped calls and their children, including Git launched
+by gh. Never recurse into a shim or silently change the user's global PATH.
+
+The core speaks in issues, changes, revisions, reviews, checks and landing
+outcomes. The **forge adapter** translates those operations and observations,
+including links, identity selection, capabilities, evidence publication and
+provider errors. Domain plugins consume that shared contract. Keep GitHub API
+fields, check names specific to the provider, CLI parsing and authentication
+inside the GitHub adapter. Git stays provider-neutral. The explicit `gh` route
+is a native escape hatch. No other command needs to construct a gh invocation.
+Ship GitHub only. A future GitLab adapter can map merge requests and approvals
+without changing review policy, routing or the agent's PR workflow.
+
+### One account by default, optional accounts by role
+
+With no mapping use the caller's existing identity. No seat or special setup is
+needed. A repository can map roles to logical accounts in its project config.
+Illustrative configuration:
+
+```json
+{
+  "forge": {
+    "provider": "github",
+    "accounts": {
+      "default": "fleet",
+      "roles": {
+        "pr-owner": "builder",
+        "pr-implementer": "builder",
+        "pr-reviewer": "reader",
+        "pr-security-reviewer": "security",
+        "pr-merger": "lander"
+      }
+    }
+  }
+}
+```
+
+Use the same selection for native wrappers and higher-level actions. Resolve
+the acting role's mapping, then the configured default for unmapped roles,
+then the existing identity when no default exists. A deferred operation keeps
+its intended acting role. Never borrow a merger's account just because the
+requested action is a merge. Show the effective account in the action receipt
+or on inspection. Keep credentials outside tracked configuration and logs.
+
+Account selection is per invocation. Distinguish commit author and committer,
+remote Git authentication and forge API identity. Respect explicit authorship
+and preserve original authors on history edits. A role can supply commit defaults.
+Selecting an API account alone cannot promise a matching push identity. Report
+unsupported transports or missing configured accounts with a direct remedy.
+Never silently publish under an unintended account or switch shared login state.
+
+Routing is a convenience. A role declaration cannot grant credential access.
+Use trusted configuration outside the proposed change. Never expose a privileged
+credential to an untrusted checkout through automatic role selection. A repo
+needing real isolation provides separate credential boundaries and forge rules.
+Two readers using one account can produce two attributed AOS verdicts but
+cannot thereby satisfy a forge requirement for two different approving accounts.
 
 ## 3. One attention loop at every scope
 
@@ -442,10 +513,10 @@ Illustrative policy, independent of configuration syntax
 
 | Match | Implementation | Review | Final requirement |
 | --- | --- | --- | --- |
-| Ordinary change | Owner or available implementer | One independent reader | None extra |
-| Auth paths | Auth guide | Auth specialist with security guide and approved model | Fresh full cold read |
-| Gateway paths | Gateway guide | Gateway specialist | Fresh full cold read |
-| Security label | Secure change guide | Two distinct security readers | Fresh full cold read |
+| Ordinary change | Owner or available implementer | One collaborative reviewer | None extra |
+| Auth paths | Auth guide | Auth specialist | Final security review |
+| Gateway paths | Gateway guide | Gateway specialist | None extra |
+| Security label | Secure change guide | Regular review | Final security review |
 
 Evaluate trusted policy against linked issues, labels, target and changed paths,
 including both sides of renames. Before code exists, route from scope and likely
@@ -459,13 +530,16 @@ brief. Take the highest requested count for repeated requirements. A reader
 counts once per requirement, even after multiple attempts. A repository can
 explicitly require separation. A fresh final phase always remains separate.
 
-For auth plus gateway plus security, the ordinary plan can be **three readers**.
+When security review applies, default to a high-effort, fresh, full security
+read as the final review after ordinary corrections. Policy can change effort,
+timing and count. Early security advice is welcome. The adviser cannot double
+as the fresh final reader. Route a cold request to whoever can launch a fresh
+session. No persistent review coordinator is necessary.
 
-| Reader | Coverage |
-| --- | --- |
-| A | Independent, auth and first security review |
-| B | Gateway and second security review |
-| C | One fresh full cold read covering all compatible final requirements |
+For auth plus gateway plus security, a qualified collaborative reviewer can
+cover both areas, followed by one fresh security reader. A stricter repository
+may require two distinct regular security specialists and one final cold
+reader. A covers auth, B covers gateway and C performs the fresh full review.
 
 Show the smallest feasible plan and any missing qualifications on ready. Add
 a reader only for uncovered work or explicit separation. If gateway appears
@@ -534,8 +608,8 @@ without encoding every combination.
 ```text
 #203 · Security review in progress
 Owner          platform-auth · implementation ready 18m
-Review         independent 1/1 approved · security 1/2 approved, 1 active
-Final          cold 0/1 waiting for ordinary findings to clear
+Review         auth and gateway approved · 1 reviewer correction
+Final          security · cold · high effort · active
 Signoff        pending
 Validation     unit passed by broker · integration deferred
 Integration    behind · likely overlap with #198
@@ -606,15 +680,97 @@ findings visible across revisions. Return to the qualified reviewer for a delta
 when the earlier scope and intervening changes are verifiable. Otherwise explain
 why a full read is needed.
 
-Repository policy may allow reciprocal peer review or a reviewer to take over
-a fix. An author’s verdict on their own edits does not count as independent. Record the
-change in participation and route the affected work for separate verification.
-Repeated correction cycles should prompt a takeover or fresh full read recommendation.
-An editing reader no longer counts as cold. A cold finding reopens correction.
-A substantive change
-inside the cold requirement's scope requires another fresh full read. Outside
-that scope apply the evidence rules below. Signoff follows
-automatically when every current requirement is satisfied and no blocker remains.
+### Reviewer judgment and corrections
+
+The goal is correctness. Give the reader verified test results and explain
+what they establish. When requested by policy, surface a regression test
+failing before the fix and passing after it, or relevant mutation results
+including surviving mutations. Reuse existing evidence. No blanket retest.
+
+The reader can return findings, make a correction and approve it, ask a
+subagent for a quick delta read, or request a broader assessment. Apply the
+repository's guidance on risk and editing. A comment correction ordinarily
+needs no new reader. For a behavioral fix the reviewer can send the printed
+delta command directly to a peer. That peer can approve the scoped change
+without a handoff, queue entry or repeat of the full review. The owner can
+still schedule a specialist when appropriate.
+
+`aos pr approve 203` records what the reviewer inspected and which corrections
+they contributed. Derive this from commit attribution and the review interval.
+No self-review flag or extra confirmation. A repository can request a brief
+rationale or explicitly enforce one through its own plugin. Preserve review
+credit for untouched work. A self-approved correction counts toward collaborative
+signoff and remains distinguishable from an independent check of that correction.
+Show uncertain attribution to supervisors. Do not dispatch another reader just
+because a reviewer edited the PR.
+
+Editing ends cold status. Repeat a required final cold phase for substantive
+changes in its scope. For other changes apply §6. Compute signoff automatically
+from the applicable requirements and outstanding findings.
+
+### Contribution history and review evidence
+
+Use one structured Git trailer whose value is the same versioned AOS comment
+tag used on the forge. The commit supplies its own revision. A PR number or
+round may be unknown at commit time.
+
+```text
+Clarify the expiry example
+
+AOS: <!-- @aos action=commit skill=pr-reviewer agent=reader-auth round=2 v=2 -->
+```
+
+Parse only the complete commit tag in the final Git trailer block. Ignore
+examples in prose and unrelated trailers. A display may strip the recognized
+trailer without touching the rest of the message. Preserve other trailers and
+native signing. This declaration is separate from cryptographic signing.
+Conflicting or unsupported tags mean uncertain attribution. Never rewrite
+published commits to improve attribution. On amend or cherry-pick, preserve
+original contributions and distinguish the current editor where known.
+
+Use a public participant alias. Apply tag disclosure settings to optional
+runtime, harness, model and effort fields independently of the human footer.
+Commit messages are durable and may outlive repository settings. Never include
+credentials, private routes or local execution identifiers. Accept older
+supported tags during mixed-version work. Preserve unknown evidence as unknown.
+
+Publish approvals and requests for changes as native reviews where supported.
+When a shared account cannot review its own PR, publish the attributed verdict
+as a signed comment. Label the result as a comment and show any unsatisfied
+native requirement. Never substitute a comment for a required forge approval.
+Check an uncertain result before posting again. Native passthrough commands
+keep their native behavior. Use the PR actions for automatic signed publication.
+
+A round records the submitted head and comparison base. Each verdict records
+the actual reviewed head, scope, contributor references and outcome. A later
+correction does not move an earlier verdict. A new submission starts a round.
+Several reads and a final cold phase can share the same revision. Retain full
+object IDs in structured records and forge links. Display unambiguous prefixes
+with subjects and give copyable commands in reports.
+
+```text
+$ aos pr reviews 203
+Round 1  5a80bc7 → bc92ed1  changes requested
+Round 2  bc92ed1 → dd56ae1  collaborative approval
+  ca346f8  reader-auth  Clarify the expiry example · self-approved
+  dd56ae1  reader-auth  Handle missing token · delta approved by reader-2
+Final    dd56ae1  cold security approval
+Inspect  aos pr diff 203 --round 2
+Inspect  aos pr diff 203 --reviewer-changes
+Commit   aos git show ca346f8
+```
+
+`aos pr diff` adds PR context. A round selects its submitted delta. Reviewer
+changes show attributed commit patches with any later independent coverage,
+excluding unrelated interleaved work. A brief for a single correction can
+pair `aos git show dd56ae1` with `aos pr approve 203 --commit dd56ae1`.
+The latter records only that correction. Keep arbitrary ranges and all native
+diff options in `aos git diff`. Preserve two-dot and three-dot semantics.
+
+After a rebase, distinguish the original submitted delta from changes inherited
+from the target. When history is unavailable after a squash or force push,
+recover summaries from published tags and report missing objects. Never present
+the current diff as the missing historical one.
 
 ## 6. Schedule review and landing together
 
@@ -819,7 +975,12 @@ The following scenarios judge the proposed experience regardless of implementati
 | Deliberate repeat | Inject a stale publication receipt. An ordinary retry checks the destination. An explicit new attempt reaches it without editing history. |
 | Pending validation | With a recommended suite still running, an override reaches the forge immediately. Hosted protections remain effective. |
 | Exit during pause | A supervisor with active descendants settles without permission or deletion. Outstanding work remains visible wherever records survive. |
-| Ordinary PR | Owner implements, one independent reader approves, owner merges. No administrative turns, duplicate tests or manual completion signal. |
+| Native passthrough | Preserve stdin, output, exit status and native flags, including Git called by gh under optional PATH shims. No recursion or implicit retry. |
+| Account routing | Run concurrent builder and reviewer calls. Verify intended API and remote identities, unchanged shared login, and no credential fallback when a mapped account is missing. |
+| Shared login | An attributed comment records the verdict when native self-approval is unavailable. A required native approval remains outstanding. |
+| Commit evidence | Ignore examples in prose. Keep unrelated trailers. Recover round heads after board loss and report missing diffs after history loss. |
+| Correction | A trivial reviewer edit needs no extra agent. A peer checks a behavioral fix directly. Report both commits and credit only the latter with peer review. |
+| Ordinary PR | Owner implements, one regular reader approves, owner merges. No administrative turns, duplicate tests or manual completion signal. |
 | Multiple issues | A batch spans two PRs. Only explicit closures are intended. An unexpected closing link is flagged inline without a separate turn. Open intended closures remain visible afterwards. |
 | Missed wake | Drop the ready event, restart the watcher and replace the coordinator. The next report finds the old PR with original age. Watch surfaces it without another PR event. |
 | Deferral | No duplicate wakes during a deliberate wait. Either predecessor completion or deadline restores attention. A stuck predecessor cannot hide its dependents indefinitely. |
@@ -831,11 +992,11 @@ The following scenarios judge the proposed experience regardless of implementati
 | Shared account | Two distinct declarations can count without binding. Show their evidence level. One resumed reader never counts twice. An author’s approval cannot fill an independent opening. |
 | Lost coverage | Remove a review coordinator while two supervisors respond. Normally recommend one assignment. Surface duplicates without stopping either participant. |
 | Specialist reuse | One reviewer serves two PRs across compaction. Correct guidance and findings reach each. A new area adds coverage. Closing one PR leaves the other active. |
-| Sensitive change | One reader approved, one active and one needed all appear together. A reviewer edit requires another qualified reader. Final cold read starts fresh only after fixes. |
+| Sensitive change | One reader approved, one active and one needed all appear together. Explicit independence policy calls for a peer check of a substantive reviewer edit. Final cold read starts fresh only after fixes. |
 | Contended landing | An overlapping pair and an isolated PR share a target. Avoid premature CI on the dependent change. Ordinary clients take turns. A lost reply causes no automatic duplicate. |
 | Validation | A verified matching broker result avoids a redundant suite. Wrong head or environment cannot satisfy it. Required hosted checks still run. |
 | No watcher | Stop all waits with a scope open. Coverage loss reaches its supervisor without a manual report. |
-| Shared coverage | Auth plus gateway plus security needs two qualified regular readers and one cold reader. Adding a redundant label adds zero sessions. An explicit separation rule changes the plan. |
+| Shared coverage | One qualified reader covers auth and gateway, followed by one fresh high-effort security reader. Adding a redundant label adds zero sessions. An explicit separation rule changes the plan. |
 | Automatic carry | Hand off delivery and change policy wording without changing its meaning. No reader or supervisor turn. |
 | Review costs | Three compatible final rules share one cold read. A third necessary read after new fixes proceeds with a cost warning while the supervisor is offline. |
 | Moving target | A docs-only predecessor preserves scoped auth results. A changed RPC dependency invalidates them. Required hosted reruns remain mandatory. |
