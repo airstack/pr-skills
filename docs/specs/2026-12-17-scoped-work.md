@@ -68,6 +68,22 @@ The board establishes who is responsible and which decisions apply. AOS distingu
 observations, policy requirements and scheduling advice in its output. Missing or
 outdated evidence is identified as such. A public comment alone cannot grant authority.
 
+### Core and optional coordination
+
+The core is issue and PR work, policy and evidence, plus report and watch.
+Even a single owner has a scope. Lanes, specialist pools, dedicated schedulers,
+speculative testing and cache estimates are optional. None introduces additional
+mandatory commands on the ordinary path.
+
+The repository owner designates one trusted board for the fleet, its initial
+operators and the trusted policy source outside the proposed change. The board
+record belongs to the fleet and survives individual sessions and worktrees.
+Only an authorized principal can delegate a subset of its responsibilities.
+The harness establishes identity. A current assignment under that delegation
+establishes authority. Neither a skill invocation nor a GitHub label confers it.
+If the board is unreachable, show the last known scope and its age, allow
+inspection and local work, and defer contested assignments and merges.
+
 ### Responsibilities travel independently
 
 | Responsibility | Small change | Busy fleet |
@@ -117,15 +133,15 @@ boundary. The owner implements directly, tests and opens a PR from the working b
 
 ```console
 $ aos pr create --closes 101 102 --refs 105
-#203 · Reject duplicate invitations · draft → development
+#203 · Reject duplicate invitations · draft → development (default branch)
 Closes requested  #101 #102 · both open
 References        #105 open
-Automatic closure unconfirmed · target differs from default
+Closing links confirmed · target is default
 Next  aos pr ready 203
 
 $ aos pr ready 203
 #203 · Review ready · head a13be42 · unit passed
-Closes #101 #102 · refs #105 · verify closure after merge
+Closes #101 #102 · refs #105 · AOS will check closure after merge
 Need  1 independent review · no conflicting predecessor
 Owner  Start a fresh reviewer with “Run aos pr review 203”
 ```
@@ -134,7 +150,9 @@ The reviewer receives the change, scope, evidence and applicable instructions in
 `aos pr review 203`, reads the code and runs `aos pr approve 203`. AOS publishes
 the signed verdict and updates signoff. The owner receives the next action with
 the review result or through a background `aos watch`. They run `aos pr merge 203`.
-The result includes actual merge identity and remaining issue work. A successful
+AOS checks closure automatically. The ordinary result confirms the merge,
+101 and 102 closed, and 105 still open. No agent returns to check these.
+A nondefault target or delayed closure may leave work outstanding. A successful
 merge with open intended closures leaves an issue follow-up for the owner.
 Before a dedicated owner settles, transfer outstanding follow-ups to a reachable
 lane lead, director or initiating user with their original age and next action.
@@ -238,6 +256,12 @@ continuation command. New arrivals cannot indefinitely hide older work.
    director or initiating user. Never assume a busy agent is dead. Distinguish
    missing work, known inactivity and unavailable observations.
 
+Unattended coverage is a responsibility of the fleet independent of individual
+waits. While a scope has open work, a supervisor must receive an alert if coverage
+is lost or the next progress deadline passes with no watcher. Include the affected
+scope and recovery action. If independent alerting is unavailable, apply the
+standalone fallback above. Reports remain usable on demand.
+
 The board shows the effective stall and reporting intervals. A director can tune
 them by scope. Scope takeover and watcher recovery re-evaluate existing work.
 Successful completion ends a dedicated wait without a model turn where supported.
@@ -291,6 +315,19 @@ director rulings may raise the repository floor. Removing a signal cannot silent
 waive an outstanding requirement. Explain changes and refer conflicting constraints
 to the policy owner. Missing classification inputs leave coverage unknown.
 
+Example policy outcome for auth plus gateway plus security: one independent,
+one auth, one gateway and two security readers, then **one** fresh full reader.
+All three final requirements describe the same read. Show this total and the
+rules behind it before dispatch. A repository can explicitly let an independent
+security specialist cover the auth and ordinary requirements too. It still needs
+two distinct security readers. Never infer permission to combine roles.
+
+Bound automatic spending. Proposed defaults per PR are six distinct required
+readers in a plan, three correction cycles and two fresh final attempts. Before
+exceeding any limit, stop automatic dispatch and ask the delivery supervisor or
+initiating user to split the change, authorize a bounded extension or park it.
+Keep the counts across reassignment and reordering. No limit waives a requirement.
+
 ### One decision used by report, watch and claim
 
 1. Find the accountable scheduler. Prefer a specific delegated specialty within
@@ -301,9 +338,10 @@ to the policy owner. Missing classification inputs leave coverage unknown.
 2. Filter by role, specialization, model and effort policy, independence, capacity,
    availability and ability to receive the assignment. A cold read requires a fresh
    session with no prior participation. Never reuse a specialist for a cold read.
-3. Prefer the qualified previous participant for a correction, then an available
-   specialist familiar with the area. Balance workload, priority, dependencies,
-   waiting age and likely context reuse. Show busy, unavailable and unknown separately.
+3. Among eligible work, honor dependencies, then priority, oldest ready time
+   and PR number. Prefer the qualified previous participant for a correction,
+   then area familiarity, lighter load, likely warm context and finally stable
+   participant identity. Show busy, unavailable and unknown separately.
 4. Recommend resume, route to an available participant, spawn with a precise brief,
    wait until a named condition, or escalate a qualification gap. No separate routing
    command is required. Recheck on acceptance. Two supervisors acting on the same
@@ -469,6 +507,42 @@ a blocked predecessor when priorities and explicit dependencies permit.
   Recompute recommendations and notify affected agents without a fleet-wide reread.
   A ruling cannot weaken mandatory checks or retroactively invent evidence.
 
+### Which results survive a moving target?
+
+Use the scope of each result. Trusted policy identifies the inputs that matter
+before the work runs. Missing proof invalidates only the result in question.
+
+| Evidence | Reuse rule |
+| --- | --- |
+| Review of a proposed change | Same reviewed diff including paths, modes and content, unchanged review requirements and unchanged relevant base context. A change of commit ID alone need not repeat a read. |
+| Scoped test | Same verified suite, environment, configuration and complete declared inputs including dependencies. Without a trusted input boundary require the same tested tree. |
+| Integration test | Same resulting integrated tree and test conditions. If policy requires an exact head or base, those must match too. |
+| Hosted required check | The forge accepts it for this candidate under the current target rules. |
+
+For example, a documentation merge outside a trusted auth dependency boundary
+can preserve auth review and unit results. A change to a shared RPC contract
+inside that boundary requires reassessment even if no PR files overlap. With
+unknown base dependencies, require the same base tree for context-sensitive
+review or send the base delta to a qualified reader. Show the reason per result.
+Never substitute a locally equivalent result for a required hosted rerun.
+
+### Keep the target moving
+
+Serialize only the final merge decision and write. No candidate owns the target
+while awaiting review or tests. A failed front candidate leaves the eligible set,
+retains its age and goes back to the responsible participant. A stalled check
+reaches its deadline and escalates. Reconsider independent successors immediately.
+An explicit dependency or strict ordering holds only the affected successors.
+An uncertain merge pauses that target until its outcome is known.
+
+By default prepare one expensive integration candidate per target at a time.
+Directors may allow a bounded lookahead for independent candidates or test an
+anticipated result including predecessors. Discard only predictions whose inputs
+changed. When the forge restarts a mandatory suite after every base change, show
+the resulting throughput limit and avoid buying speculative runs it cannot accept.
+Group related issues before review. Combining separately approved PRs into a
+single merge is outside this design.
+
 ## 7. Design tests
 
 The following scenarios judge the proposed experience regardless of implementation.
@@ -490,6 +564,10 @@ The following scenarios judge the proposed experience regardless of implementati
 | Sensitive change | One reader approved, one active and one needed all appear together. A reviewer edit requires another qualified reader. Final cold read starts fresh only after fixes. |
 | Contended landing | An overlapping pair and an isolated PR share a target. Avoid premature CI on the dependent change. Only one merge proceeds. A lost reply cannot cause a second merge. |
 | Validation | A verified matching broker result avoids a redundant suite. Wrong head or environment cannot satisfy it. Required hosted checks still run. |
+| No watcher | Stop all waits with a scope open. Coverage loss reaches its supervisor without a manual report. |
+| Review budget | Three rules request the same final read. Run one. A third automatic cold attempt stops for a decision with approval still pending. |
+| Moving target | A docs-only predecessor preserves scoped auth results. A changed RPC dependency invalidates them. Required hosted reruns remain mandatory. |
+| Failed front | Fail the first candidate's CI. An independent successor proceeds while a dependent successor stays queued. |
 | Intervention | Repeated rereads and CI invalidations surface to the director with affected PRs. A scoped ruling changes affected recommendations only. |
 
 Compare repeated matched runs with ordinary agent tools under the same models,
@@ -503,6 +581,10 @@ per hour, no higher cost per resolution and no greater maximum stalled age, with
 a strict improvement in at least one measure. Count unfinished work at cutoff. A faster director alone does not establish a win.
 
 ## Alternatives considered
+
+The lowest-cost alternative is ordinary forge tools with only scoped reporting
+and watch. Include it as a benchmark arm. Prefer it wherever the proposed actions
+add no measurable benefit in effort, correctness or coordination.
 
 A separate agent for every responsibility increases handoffs on small work.
 A single linear PR status hides parallel obligations. Event-only monitoring loses
