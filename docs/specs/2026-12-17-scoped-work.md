@@ -390,15 +390,32 @@ failed push from a stalled reviewer without asking the agent to reconstruct it.
 
 ### Forge boundary
 
-The core speaks in issues, changes, revisions, reviews, checks and landing
-outcomes. The internal **forge adapter** translates those operations and observations,
-including links, identity selection, capabilities, evidence publication and
-provider errors. Domain plugins consume that shared contract. Keep GitHub API
-fields, check names specific to the provider, CLI parsing and authentication
-inside the GitHub adapter. Git stays provider-neutral. The explicit `gh` route
-is a native escape hatch. No other command needs to construct a gh invocation.
-Ship GitHub only. A future GitLab adapter can map merge requests and approvals
-without changing review policy, routing or the agent's PR workflow.
+Ship GitHub as the first implementation of a small internal library. Bundled
+commands and plugins use the same forge interface. Keep GitHub API calls,
+`gh` invocation and parsing, pagination, credentials and error translation
+inside the adapter. Git stays provider-neutral. The explicit `aos gh` route
+passes through to the native tool. Repository plugins may opt into
+provider-specific operations without expanding the common interface.
+
+| Adapter responsibility | AOS responsibility |
+| --- | --- |
+| Issues, PRs and links | Batching, ownership and priority |
+| Comments and reviews | AOS tag format, attribution and review requirements |
+| Hosted CI | Aggregate test evidence and explain gaps |
+| Identity and merge | Choose the logical account, schedule landing and supply the expected head |
+
+Give hosted CI a single home in `forge/github/ci.py`. It reads check runs,
+commit statuses, required checks, workflow runs, jobs and rerun attempts.
+It also handles explicit dispatch and rerun requests. Return only what callers
+use, including source, stable identity, revision, candidate when known,
+attempt, outcome, required status when known and a link. Expose unsupported
+capabilities and unavailable data explicitly.
+
+Keep test aggregation in provider-independent `tests.py`. A future GitLab
+adapter should be able to map merge requests, approvals and pipelines by
+implementing the same operations and registering the adapter. Review policy,
+scheduling, reports, test aggregation and ordinary skills stay unchanged.
+Defer a public adapter SDK and dynamic discovery until another provider needs them.
 
 ### One account by default, optional accounts by role
 
@@ -801,8 +818,12 @@ test into a pass or count the same run twice.
 
 #### Publish a PR comment from the runner
 
-The test-broker plugin reads the run where the broker is reachable. It hands
-one structured result per suite and attempt to the shared AOS comment writer.
+The test-broker plugin owns `aos test-broker publish 203`. It resolves the PR
+head through the adapter and queries the local broker for matching completed
+runs. Report missing results without running tests. The same operation can run
+from a repository test recipe or the hooks below. The plugin hands
+one structured result per suite and attempt to the shared AOS comment writer,
+which publishes through the forge adapter.
 Other test providers use the same writer and reader. A run may publish directly
 on completion. Hooks on `aos pr ready`, `aos pr approve` and `aos pr request-changes`
 also attach matching results automatically, without starting tests. Use the
@@ -829,14 +850,28 @@ before posting again. Collapse identical duplicates on read. If publication
 fails, show the gap and the exact retry without interrupting the PR action.
 
 ```console
-$ aos pr tests publish 203 --source test-broker --run 4821
+$ aos test-broker publish 203
 #203 · unit · passed · reported on a13be42 · run 4821
 
 $ aos pr tests 203
 unit          passed  test-broker 4821 · 1,284 passed on a13be42
+lint          passed  GitHub Actions · required
+e2e           running GitHub Actions · attempt 2
 integration   stale   test-broker 4802 · passed on a different candidate
 Next  Run integration on the current candidate before landing.
 ```
+
+#### One view of hosted CI and published tests
+
+By default `aos pr tests 203` combines hosted CI from the forge adapter with
+structured test comments from all providers. Resolve the PR head once for both
+reads. Keep a broker pass and a failing hosted check visible side by side even
+when their suite names match. Count a hosted job mirrored as a check once
+when the adapter can establish the same identity. Show the latest attempt,
+including a pending rerun, and separate earlier revisions from current results.
+Never infer a candidate tree from the head alone. If one source is unavailable,
+show the other with a coverage warning. Status and scoped reports summarize
+this same view. Reading it never dispatches CI or contacts a test runner.
 
 #### Read from GitHub alone
 
@@ -846,10 +881,11 @@ history. Supply the expected PR head from the job context and add
 `--candidate "$CANDIDATE_TREE"` for integration.
 
 ```sh
-aos pr tests 203 --head "$PR_HEAD_SHA" --suite unit --json
+aos pr tests 203 --source test-broker --head "$PR_HEAD_SHA" --suite unit --json
 ```
 
-Read all pages of PR comments. Parse only the versioned test marker, never
+This source filter reads only comments, so the job needs no hosted CI access
+and never waits on its own check. Read all pages of PR comments. Parse only the versioned test marker, never
 quoted examples, display text or executable input. Match repository, PR,
 full head and requested suite and candidate. Return versioned JSON per suite
 with the reported result, counts, scope, attempt, comment link, forge author
@@ -868,7 +904,7 @@ what check to publish. For example, it can accept a unit pass from a designated
 publisher for the expected environment and head, then run integration itself.
 A successful query alone says nothing about the tests. A provider plugin can
 later sign results for a workflow to verify with a public key. Core needs no
-keys, provider calls on read or trust policy.
+keys, test-runner calls on read or trust policy.
 
 ### What counts as independent
 
@@ -1366,6 +1402,8 @@ Do not count missing credentials as a coordination failure.
 | Deploy gate | A deploy plugin skips unrelated paths, reports unknown on missing inputs and reuses a matching result under repository policy. A required forge check still applies. |
 | CI guidance | With a director-only trigger in the guide, surface the instruction. Report, merge and override add no trigger label or explicit hosted dispatch. |
 | CI plugin | A repository plugin dispatches one authorized run. Retries reuse it. AOS observes its result without needing a workflow-specific setting. |
+| Adapter boundary | Substitute a fixture adapter for GitHub. The same PR report shows reviews, tests and landing advice without invoking GitHub. Unsupported required-check discovery appears as unknown. |
+| Combined tests | A broker pass, a hosted failure of the same name and a pending hosted rerun remain distinct. A job mirrored as a check counts once. Losing hosted access preserves comment results with a warning. A broker-only query makes no hosted CI calls. |
 | Broker round trip | Ready attaches a run. Review and a retry after a lost reply reuse its comment. The PR head stays unchanged. With no broker access or local state, status, the review brief and CI reading GitHub alone agree on suite, counts and outcome. |
 | Failed rerun | A passing run followed by a pending and then failed attempt yields pending and then failed. The earlier pass never masks the rerun. |
 | Comment provenance | The reader exposes publisher and edit time. A copied tag for another PR or stale candidate cannot cover this request. CI decides whether to accept a matching report. |
