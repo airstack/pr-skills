@@ -177,13 +177,18 @@ def notify(ctx, pr, reason, *, owner=None):
     seats = {assignment["owner"]}
     routine = reason in {"pr.review", "pr.ci", "pr.mergeability", "pr.signoff"}
     # Enqueue wakes the root. Coordinators still need their own notification.
-    if not (
+    subject = f"scheduler/change/{pr}"
+    if (
         routine
         and assignment["supervisor"] == assignment["root"]
         and assignment["terminal"] == "land"
         and (ctx.get("seat/" + assignment["owner"]) or {}).get("active")
         and (ctx.get(f"landing/pr/{pr}") or {}).get("phase") != "queued"
     ):
+        # A newer signal replaces every recipient of its subject. Preserve any
+        # unread supervisor wake for a head, link or state change.
+        subject += "/progress"
+    else:
         seats.add(assignment["supervisor"])
     lease = ctx.get("landing/lease") or {}
     if (
@@ -198,4 +203,4 @@ def notify(ctx, pr, reason, *, owner=None):
             ctx.valid_until_ms = min(ctx.valid_until_ms or until, until)
             seats.add(lease["merger"])
     for seat in seats:
-        ctx.notify("seat/" + seat, reason, f"scheduler/change/{pr}")
+        ctx.notify("seat/" + seat, reason, subject)

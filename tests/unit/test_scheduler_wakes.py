@@ -43,6 +43,15 @@ class Routing(unittest.TestCase):
                         expected.add("seat/d")
                     self.assertEqual(self.receivers, expected)
 
+    def test_progress_cannot_replace_an_unread_head_change(self):
+        subjects = {}
+        self.ctx.notify = lambda scope, reason, subject: subjects.setdefault(
+            reason, subject
+        )
+        notify(self.ctx, 7, "pr.head")
+        notify(self.ctx, 7, "pr.ci")
+        self.assertNotEqual(subjects["pr.head"], subjects["pr.ci"])
+
     def test_lost_owner_still_alerts_supervisor(self):
         self.rows["seat/o"] = {"active": False, "lost": True}
         notify(self.ctx, 7, "pr.ci")

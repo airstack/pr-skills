@@ -215,6 +215,7 @@ class Scheduler(unittest.TestCase):
         )
         result = self.ok(self.owner, "scheduler.bind", **request)
         self.assertEqual((result["prs"], result["issues"]), ([8], [42]))
+        self.assertIsNone(self.owner.store.wait("seat/o"))
         self.assertEqual(self.owner.call("scheduler.bind", request).code, "unchanged")
 
     def test_supervisor_folds_issue_then_owner_links_it(self):

@@ -15,6 +15,7 @@ If your thread has no assignment, ask your supervisor to bind it before retrying
 For a new issue, overlapping scope or a lost draft response, follow [scope and build](references/build.md).
 
 1. Check `aos fleet assignment status <owner>` for dispatch, scope and terminal permission. Return mismatches to the supervisor.
+   Run `aos watch --timeout 0` alongside the status check. Process the batch and acknowledge the assignment before dispatch.
    Read `aos pr brief <pr> --repo <repo>` or `aos issue brief issue <issue> --repo <repo>`.
 2. For review only, skip edits and builds. Otherwise [dispatch an implementer](../pr-protocol/protocol.md#dispatch-a-child) in an isolated worktree.
    Give it the branch, target, allowed writes and required checks. Keep its seat ID for the plan.
