@@ -1,5 +1,7 @@
 # Assign work and reconcile rulings
 
+> Historical managed workflow. Its board recovery and watch commands are unavailable in the scoped launcher. For current procedures see [scoped commands](commands.md) and [board guidance](../skills/pr-protocol/board.md).
+
 The [scheduler](../aos/plugins/scheduler/) owns one assignment per PR
 owner and one exclusive reservation per issue or PR. The
 [decision plugin](../aos/plugins/decisions/) stores rulings separately.
@@ -8,35 +10,9 @@ a retry. Each planner checks current scope, authority and restrictions.
 
 ## Required reads
 
-Text output starts with a page list, line counts and abbreviated digests. The final
-`END PROTOCOL` marker repeats the protocol digest. If absent, check the command result
-and read the entire output. A recorded version alone cannot prove the caller read it.
-JSON retains the full digests. Director and queue startup can commit a fleet sync.
-
-Read the assigned role's SKILL.md first. Run its startup command, for
-example `.aos-pr-skills/aos protocol pr-merger --skill-version 0.9.0-rc.6`.
-On a trusted T3 host this resolves the current thread against the assigned receiver.
-Only a new director or standalone queue can start without a prior binding. The command checks admission,
-binds the root, and returns setup and sync results. Retry in the same thread to resume.
-A supervisor must bind children first. Outside T3 supply the verified binding in the environment.
-Use `aos --operator protocol pr-director` to inspect without binding.
-The response includes the shared procedure, the T3 runbook for a T3 route
-and any configured readings. Directors, standalone queues and work-on-issue seats also
-receive the landing procedure. The response never repeats the role skill.
-Owners choose the review-reader or security-reader model policy before binding. For a security read, use `aos seat bind` with `--role reviewer --profile security-reader` and dispatch `pr-security-reviewer`. The profile adds security guidance. It preserves review counts, phase, independence and attestation rules.
-
-The installed launcher compares the supplied version with the primary
-checkout's installed tag. A match automatically records the version and
-page digest for the bound execution. This records presentation only.
-A mismatch returns the current pages and a reminder to reload the skill.
-Later bound commands warn on stderr when the recorded version is stale.
-An update still needs the operator or director to tell existing sessions
-to reload. The reminder never grants or withholds permission to write.
-
-Inspect the T3 defaults and repository policy with
-`.aos-pr-skills/aos --operator protocol pr-merger`, even before enrollment.
-Operator inspection, dry runs and calls without a version never update
-the execution's record.
+Read the assigned skill and start from the brief. Inspect shared pages with
+`.aos-pr-skills/aos protocol pr-merger` from the checkout root. No binding,
+version argument or enrollment is required.
 
 ### Migrating required reads from 0.8
 

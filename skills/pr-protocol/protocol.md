@@ -51,6 +51,8 @@ Use your harness reply for a delegated result.
 - A message stays in this clone. Delivery is unconfirmed. Contact the recipient directly when it matters.
 - Messages appear in your report and watch. After you handle one, run `aos message --resolve <sequence>`.
 
+Never link `node_modules` from another checkout. Install dependencies in your own worktree.
+
 ## Start a participant
 
 1. Use the model and effort in the brief or repository policy. If neither specifies a model, use the harness default.

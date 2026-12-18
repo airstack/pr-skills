@@ -4,6 +4,10 @@
 
 - manual: follow the [paused upgrade](migrations/v0.9.0/README.md) from v0.8.5 (#326).
 
+## v0.9.0-rc.13
+
+- manual: install on a fresh fixture and start new sessions with the updated owner and reviewer skills (#326).
+
 ## v0.9.0-rc.12
 
 - manual: replace generated-file and landing controls in AOS_GENERATED_* and AOS_MERGE_* with required forge checks or repository enforcement before resuming (#326).

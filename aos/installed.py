@@ -38,7 +38,28 @@ def describe(work):
 
     from .catalog import ADVANCED, ROOTS, help_all
 
-    work.help = "Work from this checkout without fleet enrollment."
+    def managed_only(ctx, param, value):
+        if value:
+            raise click.UsageError(
+                "Scoped commands do not use --operator or --raw-json. "
+                "Remove --operator and use --json for structured output. "
+                "For administration, see aos --operator setup --help.",
+                ctx,
+            )
+
+    # Recognize these flags for diagnostics only. The normalizer preserves
+    # forwarded arguments after -- and handles flags on either side of a route.
+    for flag in ("--operator", "--raw-json"):
+        work.params.append(
+            click.Option(
+                [flag],
+                hidden=True,
+                is_flag=True,
+                expose_value=False,
+                callback=managed_only,
+            )
+        )
+    work.help = "Work from this checkout without fleet enrollment. Omit --operator. Use --json for structured output."
     work.epilog = """\b
 Native commands
   aos git ARGS...    Pass arguments directly to git.

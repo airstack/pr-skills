@@ -77,3 +77,13 @@ means the result is unknown. An exit code records only the command outcome.
 The log retains recognized operation names, timing, status and safe context.
 It omits payloads and streams. Storage failure does not block execution.
 Set `AOS_NATIVE_EVENTS=off` to disable recording.
+
+## T3 attribution
+
+For public review comments and commits with a public alias and skill, AOS can
+fill missing runtime, harness, model and effort fields from the current T3
+thread's configuration. Explicit public values take precedence. The model
+is the configured choice and may differ from the provider that executed the
+request. Existing signature disclosure settings still apply. This lookup
+never selects credentials. Missing thread context or a failed lookup leaves
+unavailable fields blank.

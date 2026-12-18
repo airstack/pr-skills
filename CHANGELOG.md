@@ -6,6 +6,14 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ## v0.9.0 — unreleased
 
+## v0.9.0-rc.13 — 2026-12-18
+
+### Fixed
+
+- Fill missing review and attributed commit fields from T3 model settings when available. Explicit public fields take precedence (#326).
+- Include linked issue text in the review brief and go directly from approval to a head-pinned merge (#326).
+- Clarify installed command guidance and paused migration steps (#326).
+
 ## v0.9.0-rc.12 — 2026-12-18
 
 ### Breaking

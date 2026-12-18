@@ -20,6 +20,14 @@ once and keep the old store as an archive.
 
 ## Before you start
 
+For a separate Git directory, verify the primary checkout marker using
+[workspace setup](../../docs/workspace.md) before the transition.
+Scoped review ignores `AOS_REVIEW_FINDINGS_ONLY`. Put any read-only reviewer
+instructions in the repository policy. Restrict writes through repository
+permissions if needed. Scoped commands do not run `AOS_PRIMARY_LINK_CHECK`.
+Check dependency links before starting workers. Install dependencies in each
+worktree and do not link `node_modules` to the primary checkout.
+
 Inventory any generated-file checks, risky paths, CI exemptions and manual
 workflows. Scoped `aos pr merge` ignores the old `AOS_GENERATED_*` and
 `AOS_MERGE_*` settings, including workflow and job names. Before resuming,

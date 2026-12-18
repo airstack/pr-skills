@@ -310,9 +310,39 @@ def _state(api):
             "warnings": warnings,
             "uncertain": bool(warnings),
             "describe": {},
+            "issues": {},
             "carry": {},
         }
     return _memo[api]
+
+
+def review_issues(api, pr):
+    """Reuse the linked issue reads from policy evaluation in this invocation."""
+    from .issues import _intent
+
+    try:
+        _, refs, closes = _intent(getattr(pr, "body", ""))
+    except ValueError:
+        return {"inspect": f"aos pr issues {pr.number}"}
+    issues = _state(api)["issues"]
+    rows = []
+    for n in sorted(closes) + sorted(refs - closes):
+        if len(rows) == 6:
+            rows.append(
+                {
+                    "remaining": len(refs | closes) - 6,
+                    "inspect": f"aos pr issues {pr.number}",
+                }
+            )
+            break
+        issue = issues.get(n)
+        row = {"number": n, "intent": "refs" if n in refs else "closes"}
+        if issue:
+            row.update(title=issue.title, body=issue.body[:1000])
+        if not issue or len(issue.body) > 1000:
+            row["inspect"] = f"aos issue view {n}"
+        rows.append(row)
+    return rows
 
 
 # Requirements
@@ -393,7 +423,9 @@ def _describe(api, pr, state):
     else:
         for number in sorted(refs | closes):
             try:
-                linked[number] = sorted(api.issue(number).labels)
+                issue = api.issue(number)
+                state["issues"][number] = issue
+                linked[number] = sorted(issue.labels)
                 labels.update(linked[number])
             except ForgeError:
                 uncertain = True

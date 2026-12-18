@@ -6,7 +6,7 @@ Use the same `--agent <alias>` on the review and verdict. Use the public alias i
 ## Start
 
 1. Run `aos pr review <pr>`. Add `--kind <kind>` for each requirement in your brief, such as `--kind security`.
-   It claims an opening and returns the pinned head, scope, diff, test evidence and applicable guidance. No assignment is needed.
+   It returns the pinned head, scope, linked issue text, diff, test evidence and guidance. Use the printed commands for omitted details.
 2. Add `--cold` only for a fresh full read. You must have no earlier part in this PR and no inherited conversation about it.
 3. For a narrow fix to your own earlier cold finding, add `--follow-up` instead.
 4. Read the returned guidance. If the head or scope differs from your brief, tell the owner and review the returned head.
