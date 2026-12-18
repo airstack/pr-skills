@@ -2,6 +2,8 @@
 
 ## v0.9.0
 
+- manual: inventory unresolved mail, receipts and routing before archiving previous stores. For preview installs, check both `aos-scoped-v1/mail.sqlite3` and `aos-scoped-v1/cache.sqlite3` under the Git common directory. Neither is imported. Replace `aos --operator telemetry events` probes with adapter status. Recreate open work deliberately and check [API 2 coverage](docs/telemetry.md) before relying on unattended monitoring (#345).
+
 - manual: during the pause, back up the Git common directory's `aos/` with all SQLite sidecars, plus `aos-scoped-v1/`. Archive any managed installation before starting scoped traces. Keep rollback stores separate. Check `aos events status` after a scoped call. Update text parsers for the standalone trace footer or use `--json`. Remove `--operator` from local `events session` calls (#345).
 
 - manual: search repository-owned instructions, policies, hooks and scripts for `read-files` and `aos workspace read`. Replace reader calls with `aos read` during the paused upgrade. The installer replaces bundled files (#347).

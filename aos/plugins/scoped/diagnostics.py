@@ -12,7 +12,16 @@ from .runtime import action, checkout
 @action("events.status", write=False)
 def status():
     """Show local trace coverage and storage location."""
-    return inspection.status(checkout())
+    from aos.plugins.telemetry.feeds import read_store
+
+    directory = inspection.location(checkout())
+    report = inspection.status(checkout())
+    report["state_path"] = str(directory / "state.sqlite")
+    try:
+        report["state"] = read_store(directory, "state", None)
+    except (KeyError, OSError, ValueError, sqlite3.Error):
+        report["state"] = {"coverage": "unavailable"}
+    return report
 
 
 @action("events.trace", write=False)

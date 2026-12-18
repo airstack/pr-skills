@@ -132,3 +132,19 @@ class Inspection(unittest.TestCase):
             )
         with self.assertRaises((ValueError, KeyError)):
             inspection.detail(self.root, old.alias)
+
+    def test_known_shared_filesystem_skips_capture(self):
+        import io
+        import os
+
+        device = self.directory.parent.stat().st_dev
+        mount = (
+            f"10 9 {os.major(device)}:{os.minor(device)} / / rw - nfs4 host:/export rw"
+        )
+        with (
+            patch("aos.observe.files.open", return_value=io.BytesIO(mount.encode())),
+            trace.invocation(self.root, "report") as call,
+        ):
+            pass
+        self.assertIsNone(call.alias)
+        self.assertFalse(self.directory.exists())

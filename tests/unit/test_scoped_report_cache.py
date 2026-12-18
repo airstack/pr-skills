@@ -18,7 +18,7 @@ from tests.unit.test_scoped_board import ITEM, REPO, comment
 class ReportCache(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(TemporaryDirectory()))
-        self.cache = Cache(root / "private/cache.sqlite3", REPO.id)
+        self.cache = Cache(root / "private/state.sqlite", REPO.id)
         self.clock = self.enterContext(
             patch.object(report_cache, "time", return_value=0)
         )

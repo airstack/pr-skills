@@ -1,14 +1,13 @@
 """Local API 1 status view. No CLI imports or writer initialization."""
 
 import json
-import sqlite3
 from collections import defaultdict
-from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID
 
 from aos.core.local_config import primary, settings
+from aos.observe.reader import reader
 
 
 class Invalid(ValueError):
@@ -46,37 +45,6 @@ def checkouts(common, home):
         except (OSError, ValueError):
             continue
     return result
-
-
-def identity(path):
-    try:
-        info = path.stat()
-    except FileNotFoundError:
-        return None
-    return info.st_ino, info.st_size, info.st_mtime_ns
-
-
-@contextmanager
-def reader(path):
-    # SQLite can create sidecars even with mode=ro on a closed WAL database.
-    # A closed database is read immutable, with a race check at the end.
-    wal = path.with_name(path.name + "-wal")
-    shm = path.with_name(path.name + "-shm")
-    if any(p.is_symlink() for p in (path, wal, shm)):
-        raise Invalid()
-    closed = not wal.exists() and not shm.exists()
-    if not closed and not (wal.is_file() and shm.is_file()):
-        raise OSError("WAL transition")
-    stamp = identity(path)
-    uri = path.as_uri() + "?mode=ro" + ("&immutable=1" if closed else "")
-    with closing(sqlite3.connect(uri, uri=True, timeout=0.1)) as db:
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA trusted_schema=OFF")
-        db.execute("PRAGMA query_only=ON")
-        db.execute("BEGIN")
-        yield db
-    if closed and (stamp != identity(path) or wal.exists() or shm.exists()):
-        raise OSError("snapshot changed")
 
 
 def records(db, prefix):
@@ -240,15 +208,17 @@ def status(checkout, ended_after=None, *, expected=None):
             raise Pending()
         return result
     marker = directory / "managed"
-    if (
-        not directory.is_symlink()
-        and not marker.exists()
-        and not marker.is_symlink()
-        and not (directory / "state.sqlite").exists()
-    ):
+    if not directory.is_symlink() and not marker.exists() and not marker.is_symlink():
         if (home / ".aos-pr-skills/state/fleet.json").exists():
             raise Pending()
         # A scoped trace store is independent of API 1 enrollment.
+        if (directory / "state.sqlite").exists():
+            from aos.observe.files import STATE_ID
+
+            with reader(directory / "state.sqlite") as db:
+                require(db.execute("PRAGMA application_id").fetchone()[0] == STATE_ID)
+            coverage["diagnostics"] = "unsupported"
+            return result
         with reader(directory / "events.sqlite") as db:
             require(
                 db.execute("SELECT 1 FROM meta WHERE k='schema' AND v='1'").fetchone()

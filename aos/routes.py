@@ -115,7 +115,6 @@ READ_ONLY = frozenset(
         "events.read",
         "events.trace",
         "events.summary",
-        "events.telemetry.events",
         "events.telemetry.status",
         "fleet.status",
         "fleet.check",

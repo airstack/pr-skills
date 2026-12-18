@@ -1,6 +1,5 @@
 import click
 
-from .events import events
 from .status import status
 
 
@@ -14,5 +13,4 @@ def telemetry():
 
 
 telemetry.add_command(status)
-telemetry.add_command(events)
 commands = (telemetry,)

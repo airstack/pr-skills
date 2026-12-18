@@ -5,36 +5,17 @@ import math
 import os
 import re
 import sqlite3
-import stat
-import subprocess
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-_VERSION = 1
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS observations(
-    repo TEXT, subject TEXT, observed REAL NOT NULL, etag TEXT, payload TEXT NOT NULL,
-    PRIMARY KEY(repo, subject)) STRICT;
-CREATE TABLE IF NOT EXISTS refreshes(
-    repo TEXT, subject TEXT, token TEXT NOT NULL, expires REAL NOT NULL,
-    PRIMARY KEY(repo, subject)) STRICT;
-CREATE TABLE IF NOT EXISTS revisions(
-    repo TEXT, sha TEXT, policy TEXT, payload TEXT NOT NULL,
-    PRIMARY KEY(repo, sha, policy)) STRICT;
-CREATE TABLE IF NOT EXISTS timers(
-    repo TEXT, subject TEXT, name TEXT, stamp REAL NOT NULL,
-    PRIMARY KEY(repo, subject, name)) STRICT;
-CREATE TABLE IF NOT EXISTS deliveries(
-    repo TEXT, scope TEXT, observer TEXT, fingerprint TEXT, remind REAL NOT NULL,
-    PRIMARY KEY(repo, scope, observer, fingerprint)) STRICT;
-CREATE TABLE IF NOT EXISTS receipts(
-    repo TEXT, attempt TEXT, payload TEXT NOT NULL, PRIMARY KEY(repo, attempt)) STRICT;
-CREATE TABLE IF NOT EXISTS routing(
-    repo TEXT, subject TEXT, payload TEXT NOT NULL, PRIMARY KEY(repo, subject)) STRICT;
-"""
+from aos.native import accounts as _accounts
+from aos.observe import files as _files
+
+from . import state as _state
+
 _LEASE_SECONDS = 30
 
 
@@ -61,6 +42,15 @@ def _payload(raw):
     return data
 
 
+def _emit_commit():
+    try:
+        from aos.observe import trace
+
+        trace.event("state.commit", outcome="committed")
+    except Exception:  # noqa: BLE001, S110
+        pass
+
+
 class Cache:
     """Use a host-qualified immutable repository ID and kind-qualified subjects.
 
@@ -76,54 +66,54 @@ class Cache:
     @classmethod
     def for_checkout(cls, checkout: Path, repository: str):
         try:
-            output = subprocess.check_output(
-                [
-                    "git",
-                    "-C",
-                    checkout,
-                    "rev-parse",
-                    "--path-format=absolute",
-                    "--git-common-dir",
-                ],
-                stderr=subprocess.DEVNULL,
-                timeout=2,
-                text=True,
-            )
-            common = Path(output.rstrip("\n"))
-            if common.is_absolute() and common.is_dir():
-                return cls(
-                    common / f"aos-scoped-v{_VERSION}" / "cache.sqlite3", repository
-                )
-        except (OSError, subprocess.SubprocessError, ValueError):
+            gitdir, common = _accounts.directories(str(checkout))
+            if not os.path.isdir(gitdir):
+                return cls(None, repository)
+            return cls(Path(common) / "aos" / "state.sqlite", repository)
+        except (OSError, ValueError):
             pass
         return cls(None, repository)
 
     def _run(self, operation, *, write=False):
         if self.path is None:
             return None
+        result = None
         try:
-            self.path.parent.mkdir(mode=0o700, exist_ok=True)
-            info = self.path.parent.lstat()
-            if (
-                not stat.S_ISDIR(info.st_mode)
-                or info.st_uid != os.getuid()
-                or info.st_mode & 0o077
-                or self.path.is_symlink()
-            ):
-                self.error = "unsafe cache path"
+            _files.prepare(self.path.parent, name=self.path.name)
+            # A writable SQLite connection may checkpoint a foreign WAL on close.
+            with self.path.open("rb") as stream:
+                header = stream.read(72)
+            if header and header[68:72] != _state.STATE_ID.to_bytes(4, "big"):
+                self.error = "foreign database"
                 return None
             with closing(sqlite3.connect(self.path, timeout=0.25)) as db, db:
+                app_id = db.execute("PRAGMA application_id").fetchone()[0]
                 version = db.execute("PRAGMA user_version").fetchone()[0]
-                if version == 0:
-                    db.executescript(
-                        f"BEGIN IMMEDIATE;{_SCHEMA}PRAGMA user_version={_VERSION};COMMIT;"
-                    )
-                elif version != _VERSION:
-                    self.error = "unsupported cache version"
+                if (
+                    app_id == 0
+                    and version == 0
+                    and not db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone()
+                ):
+                    db.executescript(_state.INIT_SQL)
+                    app_id = db.execute("PRAGMA application_id").fetchone()[0]
+                    version = db.execute("PRAGMA user_version").fetchone()[0]
+                if app_id != _state.STATE_ID or version != _state.STATE_VERSION:
+                    self.error = "foreign database"
                     return None
+                # Retry if initialization committed but the switch to WAL was interrupted.
+                if (
+                    db.execute("PRAGMA journal_mode").fetchone()[0] != "wal"
+                    and db.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal"
+                ):
+                    self.error = "WAL unavailable"
+                    return None
+                before = db.total_changes
                 if write:
                     db.execute("BEGIN IMMEDIATE")
-                return operation(db)
+                result = operation(db)
+                changed = db.total_changes > before
+                if changed:
+                    _state.prune_changes(db)
         except (
             sqlite3.Error,
             OSError,
@@ -134,6 +124,9 @@ class Cache:
         ) as exc:
             self.error = type(exc).__name__
             return None
+        if changed:
+            _emit_commit()
+        return result
 
     def _observation(self, db, subject):
         row = db.execute(
@@ -175,7 +168,9 @@ class Cache:
                 return claim(db)
             token = uuid4().hex
             db.execute(
-                "INSERT OR REPLACE INTO refreshes VALUES(?,?,?,?)",
+                "INSERT INTO refreshes(repo,subject,token,expires) VALUES(?,?,?,?)"
+                " ON CONFLICT(repo,subject) DO UPDATE SET"
+                " token=excluded.token,expires=excluded.expires",
                 (self.repository, subject, token, now + _LEASE_SECONDS),
             )
             return Refresh(subject, "owner", previous, token)
@@ -198,7 +193,11 @@ class Cache:
                 return False
             if complete is not None:
                 db.execute(
-                    "INSERT OR REPLACE INTO observations VALUES(?,?,?,?,?)",
+                    "INSERT INTO observations(repo,subject,observed,etag,payload)"
+                    " VALUES(?,?,?,?,?)"
+                    " ON CONFLICT(repo,subject) DO UPDATE SET"
+                    " observed=excluded.observed,etag=excluded.etag,"
+                    "payload=excluded.payload",
                     (
                         *key,
                         complete.observed,
@@ -233,7 +232,8 @@ class Cache:
         if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", sha) or not policy:
             return False
         return self._put(
-            "INSERT OR REPLACE INTO revisions VALUES(?,?,?,?)",
+            "INSERT INTO revisions(repo,sha,policy,payload) VALUES(?,?,?,?)"
+            " ON CONFLICT(repo,sha,policy) DO UPDATE SET payload=excluded.payload",
             sha,
             policy,
             payload=facts,
@@ -251,7 +251,8 @@ class Cache:
     ) -> bool:
         update = "min(stamp,excluded.stamp)" if earliest else "excluded.stamp"
         return math.isfinite(stamp) and self._put(
-            f"INSERT INTO timers VALUES(?,?,?,?) ON CONFLICT DO UPDATE SET stamp={update}",
+            f"INSERT INTO timers(repo,subject,name,stamp) VALUES(?,?,?,?)"
+            f" ON CONFLICT(repo,subject,name) DO UPDATE SET stamp={update}",
             subject,
             name,
             stamp,
@@ -272,7 +273,10 @@ class Cache:
             bool(observer)
             and math.isfinite(remind)
             and self._put(
-                "INSERT OR REPLACE INTO deliveries VALUES(?,?,?,?,?)",
+                "INSERT INTO deliveries(repo,scope,observer,fingerprint,remind)"
+                " VALUES(?,?,?,?,?)"
+                " ON CONFLICT(repo,scope,observer,fingerprint)"
+                " DO UPDATE SET remind=excluded.remind",
                 scope,
                 observer,
                 fingerprint,
@@ -284,7 +288,8 @@ class Cache:
         self, scope: str, observer: str, fingerprint: str, *, now: float
     ) -> bool:
         deadline = self._get(
-            "SELECT remind FROM deliveries WHERE repo=? AND scope=? AND observer=? AND fingerprint=?",
+            "SELECT remind FROM deliveries"
+            " WHERE repo=? AND scope=? AND observer=? AND fingerprint=?",
             scope,
             observer,
             fingerprint,
@@ -303,7 +308,10 @@ class Cache:
 
     def save_receipt(self, attempt: str, receipt: dict) -> bool:
         return self._put(
-            "INSERT OR REPLACE INTO receipts VALUES(?,?,?)", attempt, payload=receipt
+            "INSERT INTO receipts(repo,attempt,payload) VALUES(?,?,?)"
+            " ON CONFLICT(repo,attempt) DO UPDATE SET payload=excluded.payload",
+            attempt,
+            payload=receipt,
         )
 
     def receipt(self, attempt: str):
@@ -313,7 +321,10 @@ class Cache:
 
     def save_routing(self, subject: str, routing: dict) -> bool:
         return self._put(
-            "INSERT OR REPLACE INTO routing VALUES(?,?,?)", subject, payload=routing
+            "INSERT INTO routing(repo,subject,payload) VALUES(?,?,?)"
+            " ON CONFLICT(repo,subject) DO UPDATE SET payload=excluded.payload",
+            subject,
+            payload=routing,
         )
 
     def routing(self, subject: str):

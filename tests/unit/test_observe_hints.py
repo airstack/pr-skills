@@ -255,6 +255,14 @@ class HintsEnabledTest(unittest.TestCase):
             ["pr-telemetry", "pr", "airship", "203"],
         )
 
+    def test_json_report_and_text_report_route_to_same_pr(self):
+        _write_cap(self.cap, _valid_payload())
+        for field in ("rows", "work"):
+            data = self._attach({field: [{"pr": 203}], "attention": []})
+            self.assertEqual(
+                data["telemetry"]["next"], ["pr-telemetry", "pr", "airship", "203"]
+            )
+
     def test_single_pr_work(self):
         _write_cap(self.cap, _valid_payload(commands=["problems", "pr", "trace"]))
         data = self._attach({"work": [{"pr": 203, "title": "fix"}], "attention": []})
