@@ -177,6 +177,14 @@ class Setup(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "skill file mismatch"):
             self.invoke(*args)
 
+    def test_new_policy_omits_managed_review_restriction(self):
+        self.config.unlink()
+        self.pair("v0.9.0")
+        args = ("setup", "init", "--from", self.candidate)
+        plan = self.invoke(*args)
+        self.invoke(*args, "--apply", plan["digest"])
+        self.assertNotIn("AOS_REVIEW_FINDINGS_ONLY", self.config.read_text())
+
     def test_claude_discovery_and_repair(self):
         self.enterContext(
             patch.dict(

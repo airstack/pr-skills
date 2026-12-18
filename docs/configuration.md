@@ -1,6 +1,6 @@
 # Configure the first checkout
 
-**Scoped work in RC12.** Use [review rules](scoped-policy.md), [native settings](native.md) and [test publication](test-broker.md). No enrollment is needed for scoped commands. The managed fleet and manual CI settings below describe the older workflow. Scoped landing ignores `AOS_GENERATED_*` and `AOS_MERGE_*`. See the [cutover checklist](../migrations/v0.9.0/README.md#before-you-start) before retiring old checks.
+**Scoped work since RC12.** Use [review rules](scoped-policy.md), [native settings](native.md) and [test publication](test-broker.md). No enrollment is needed for scoped commands. The managed fleet and manual CI settings below describe the older workflow. Scoped landing ignores `AOS_GENERATED_*` and `AOS_MERGE_*`. See the [cutover checklist](../migrations/v0.9.0/README.md#before-you-start) before retiring old checks.
 
 Run the following commands in the consumer's primary checkout after applying
 `setup init`. For a running 0.8.5 fleet, follow [migration](migration.md)
@@ -80,6 +80,16 @@ and temporary overrides.
 
 ## Set repository policy
 
+Scoped review ignores `AOS_REVIEW_FINDINGS_ONLY`. Put any read-only reviewer
+instructions in the repository policy. Use repository
+permissions or a repository check when edits must be prevented.
+
+### Managed workflow settings
+
+Only managed review reads `AOS_REVIEW_FINDINGS_ONLY`. Set it to `"security"`
+to exclude edited reader attestations in that class. See [review recovery](review-cutover.md)
+before changing managed policy with signed work in the queue.
+
 Write one literal `AOS_KEY="value"` per line in `config/pr-skills.env`.
 The CLI reads these assignments as data. GitHub review and landing use
 committed policy from trusted branches.
@@ -95,9 +105,6 @@ committed policy from trusted branches.
   unique section by title. Leave the docs-only template unchanged unless
   you intend to make the reports exemption available. A nonempty custom
   policy enables the root to grant that exemption on eligible PRs.
-- Use `AOS_REVIEW_FINDINGS_ONLY="security"` to prohibit edited reader
-  attestations in that class. See [review recovery](review-cutover.md)
-  before changing policy with signed work in the queue.
 
 ## Local switches
 

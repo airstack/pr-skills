@@ -30,7 +30,6 @@ AOS_BASE_BRANCH=""
 AOS_PRIORITIES="P0 P1 P2"
 AOS_SKILLS_UPSTREAM="airstack/pr-skills"
 AOS_REPORT_PUBLIC_NAME=""
-AOS_REVIEW_FINDINGS_ONLY=""
 # Managed workflow only. Scoped PR commands ignore these merge settings.
 AOS_MERGE_ASIS_CI="yes"
 AOS_MERGE_CI_START="auto"

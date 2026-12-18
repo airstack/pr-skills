@@ -275,6 +275,73 @@ class Workflow(unittest.TestCase):
             self.call("ready", "203")["openings"], {"regular": 1, "security": 1}
         )
 
+    def test_draft_alone_prompts_before_submission(self):
+        self.create()
+        self.call("review", "203", "--agent", "reader")
+        self.call("approve", "203", "--agent", "reader")
+        result = self.call("merge", "203", "--head", PR.head)
+        self.assertEqual(result["concerns"], ["draft"])
+        self.assertFalse(result["submitted"])
+        self.assertIn(PR.head, result["proceed"])
+        self.assertTrue(self.api.pr.draft)
+        self.assertFalse(self.api.merges)
+
+    def test_board_advice_before_submitting_an_approved_pr(self):
+        self.call("create", "--ready", "--closes", "1")
+        self.call("review", "203", "--agent", "reader")
+        self.call("approve", "203", "--agent", "reader")
+        for flag, value, reason in (
+            ("held", True, "Landing paused"),
+            ("draining", True, "Draining"),
+            ("deferred", True, "Landing deferred"),
+            ("depends", [201], "Waiting for"),
+        ):
+            plan = {
+                "rows": [{"pr": 203, flag: value}],
+                "warnings": [],
+                "complete": True,
+            }
+            with (
+                self.subTest(flag=flag),
+                patch.object(workflow.landing, "plan", return_value=plan),
+            ):
+                result = self.call("merge", "203", "--head", PR.head)
+                self.assertFalse(result["submitted"])
+                self.assertEqual(len(result["concerns"]), 1)
+                self.assertIn(reason, result["concerns"][0])
+                self.assertFalse(self.api.merges)
+                if flag == "held":
+                    self.assertEqual(result["next"], "aos board landing")
+                    self.assertNotIn("proceed", result)
+                else:
+                    self.assertIn("--override", result["proceed"])
+                    self.assertIn(PR.head, result["proceed"])
+        self.call("merge", "203", "--head", PR.head)
+        self.assertEqual(self.api.merges, [PR.head])
+
+    def test_hold_skips_enqueue_but_allows_an_explicit_pinned_override(self):
+        self.call("create", "--ready", "--closes", "1")
+        self.call("review", "203", "--agent", "reader")
+        self.call("approve", "203", "--agent", "reader")
+        plan = {"rows": [{"pr": 203, "held": True}], "warnings": [], "complete": True}
+        with (
+            patch.object(workflow.landing, "plan", return_value=plan),
+            patch.object(workflow.landing, "enqueue") as enqueue,
+        ):
+            queued = self.call("merge", "203", "--head", PR.head, "--queue")
+            self.assertFalse(queued["submitted"])
+            self.assertEqual(queued["next"], "aos board landing")
+            enqueue.assert_not_called()
+            self.assertFalse(self.api.merges)
+            result = self.call(
+                "merge", "203", "--head", PR.head, "--override", "Owner confirmed"
+            )
+        self.assertEqual(self.api.merges, [PR.head])
+        self.assertIn("Landing paused", str(result["concerns"]))
+        self.assertTrue(
+            any(f"action=exception head={PR.head}" in p.body for p in self.api.posts)
+        )
+
     def test_unreported_required_check_asks_before_merge(self):
         self.create()
         self.call("ready", "203")
