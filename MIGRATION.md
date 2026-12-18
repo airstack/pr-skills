@@ -14,6 +14,12 @@
 
 - manual: follow the [paused upgrade](migrations/v0.9.0/README.md) from v0.8.5 (#326).
 
+- manual: keep the local telemetry feed private. Session identifiers can now appear without explicit AOS hints. Refresh the runtime before comparing coverage (#345).
+
+## v0.9.0-rc.22
+
+- manual: keep the local telemetry feed private. Session identifiers can now appear without explicit AOS hints. Refresh the runtime before comparing coverage (#345).
+
 ## v0.9.0-rc.21
 
 - manual: inventory unresolved mail, receipts and routing before archiving previous stores. For preview installs, check both `aos-scoped-v1/mail.sqlite3` and `aos-scoped-v1/cache.sqlite3` under the Git common directory. Neither is imported. Replace `aos --operator telemetry events` probes with adapter status. Recreate open work deliberately and check [API 2 coverage](docs/telemetry.md) before relying on unattended monitoring (#345).

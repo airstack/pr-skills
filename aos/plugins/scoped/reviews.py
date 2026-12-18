@@ -165,6 +165,7 @@ def review(number, agent, kind, cold, new, follow_up):
     final = policy["final"]
     ordinary = [k for k in state["openings"] if k not in final and k != "cold"]
     kind = kind or ordinary or list(state["openings"]) or ["regular"]
+    trace.reviewer(person["agent"], security="security" in kind)
     cold = cold or any(
         k == "cold" or final.get(k, {}).get("phase") == "cold" for k in kind
     )
@@ -303,6 +304,7 @@ def _verdict(
     kind = kind or (start["kind"].split(",") if start else ["regular"])
     if "security" in kind:
         person["skill"] = "pr-security-reviewer"
+    trace.reviewer(reader, security="security" in kind)
     phase = start["phase"] if start else "peer"
     scope = start["scope"] if start else "full"
     base = start["base"] if start else pr.base

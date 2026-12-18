@@ -142,14 +142,26 @@ def resolve(root):
     if warning:
         resource["warning"] = warning
 
+    # A T3 thread can host several agents. Only a harness session identifies
+    # the local transcript. Never use these values in public signatures.
+    session = _hint("AOS_SESSION_ID")
+    harness = _hint("AOS_PUBLIC_HARNESS")
+    if not session:
+        claude = _hint("CLAUDE_CODE_SESSION_ID")
+        codex = _hint("CODEX_SESSION_ID") or _hint("CODEX_THREAD_ID")
+        if bool(claude) != bool(codex):
+            native = "claude" if claude else "codex"
+            if not harness or harness == native:
+                harness, session = native, claude or codex
+
     # Context fields correspond to the contexts table schema minus _id.
     context = {
         "participant": _hint("AOS_PUBLIC_AGENT"),
         "role": _hint("AOS_SKILL"),
         "skill": _hint("AOS_SKILL"),
         "lane": _hint("AOS_LANE"),
-        "harness": _hint("AOS_PUBLIC_HARNESS"),
-        "session": _hint("AOS_SESSION_ID"),
+        "harness": harness,
+        "session": session,
         "worktree": str(root),
     }
 

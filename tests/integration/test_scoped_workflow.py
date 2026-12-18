@@ -195,6 +195,25 @@ class Workflow(unittest.TestCase):
         ready.assert_not_called()
         self.assertTrue(self.api.pr.draft)
 
+    def test_live_review_trace_context(self):
+        self.create()
+        self.call("ready", "203")
+        self.call("review", "203", "--agent", "reader")
+        self.call("approve", "203", "--agent", "reader")
+        with sqlite3.connect(self.api.client.root / ".git/aos/events.sqlite") as db:
+            rows = db.execute("""SELECT op.value, agent.value, role.value FROM traces t
+                JOIN contexts c ON c.id=t.context_id JOIN strings op ON op.id=t.operation_id
+                JOIN strings agent ON agent.id=c.participant_id JOIN strings role ON role.id=c.role_id
+                WHERE op.value IN ('pr.review','pr.approve') ORDER BY t.id""").fetchall()
+            issues = db.execute(
+                "SELECT DISTINCT number FROM trace_work WHERE work_type=2 AND relationship=2 ORDER BY number"
+            ).fetchall()
+        db.close()
+        self.assertEqual(
+            rows, [(op, "reader", "pr-reviewer") for op in ("pr.review", "pr.approve")]
+        )
+        self.assertEqual(issues, [(1,), (2,), (3,)])
+
     def test_review_includes_issue_context_without_duplicate_reads(self):
         self.create()
         with patch.object(

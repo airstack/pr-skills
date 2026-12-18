@@ -177,6 +177,23 @@ class Snapshot(unittest.TestCase):
         _, _, context, _ = snapshot(self.root)
         self.assertEqual(context["worktree"], str(self.root))
 
+    def test_local_harness_session_fallback(self):
+        for env, expected in [
+            ({"CLAUDE_CODE_SESSION_ID": "c"}, ("claude", "c")),
+            ({"CODEX_SESSION_ID": "d"}, ("codex", "d")),
+            ({"CODEX_THREAD_ID": "e"}, ("codex", "e")),
+            ({"CLAUDE_CODE_SESSION_ID": "c", "CODEX_SESSION_ID": "d"}, (None, None)),
+            ({"T3CODE_THREAD_ID": "t"}, (None, None)),
+            (
+                {"CLAUDE_CODE_SESSION_ID": "c", "AOS_SESSION_ID": "explicit"},
+                (None, "explicit"),
+            ),
+            ({"CLAUDE_CODE_SESSION_ID": "bad value"}, (None, None)),
+        ]:
+            with self.subTest(env=env), patch.dict(os.environ, env, clear=True):
+                context = snapshot(self.root)[2]
+                self.assertEqual((context["harness"], context["session"]), expected)
+
     def test_context_from_env(self):
         env_patch = {
             "AOS_PUBLIC_AGENT": "alice",
