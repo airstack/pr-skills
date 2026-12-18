@@ -18,6 +18,10 @@
 
 - manual: keep the local telemetry feed private. Session identifiers can now appear without explicit AOS hints. Refresh the runtime before comparing coverage (#345).
 
+## v0.9.0-rc.23
+
+- manual: update parsers for numbered `aos read` excerpts and `unprocessed=` selector positions, or switch to `--json`. Review repository instructions for `read-files` and `aos workspace read` and use `aos read` (#347).
+
 ## v0.9.0-rc.22
 
 - manual: keep the local telemetry feed private. Session identifiers can now appear without explicit AOS hints. Refresh the runtime before comparing coverage (#345).
