@@ -24,6 +24,14 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - Omit the managed-only `AOS_REVIEW_FINDINGS_ONLY` setting from new starter files. Scoped review ignores it. Existing consumer files are unchanged (#246).
 
+- Record local Claude Code and Codex sessions, reviewer aliases and roles, and issue observations in PR traces (#345).
+
+## v0.9.0-rc.22 — 2026-12-18
+
+### Fixed
+
+- Record local Claude Code and Codex sessions, reviewer aliases and roles, and issue observations in PR traces (#345).
+
 ## v0.9.0-rc.21 — 2026-12-18
 
 ### Breaking

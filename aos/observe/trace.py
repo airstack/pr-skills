@@ -179,6 +179,7 @@ class Invocation:
             resolve if native else snapshot
         )(root)
         self.trace_id, self.root_id = _id(16), _id(8)
+        self.context = context
         self.store = Store(self.directory, resource, context)
         if not self.store.available:
             return None
@@ -344,6 +345,24 @@ def event(name, *, severity="info", **fields):
                     "attributes": _attributes(fields),
                 }
             )
+
+
+def reviewer(agent, *, security):
+    """Attach the validated review alias before the deferred root is stored."""
+    active = _active()
+    if active:
+        call = active[0]
+        with call.lock:
+            if call.deferred and call.args[1] in (
+                "pr.review",
+                "pr.approve",
+                "pr.request-changes",
+            ):
+                if agent != "unknown":
+                    call.context["participant"] = agent
+                call.context["role"] = (
+                    "pr-security-reviewer" if security else "pr-reviewer"
+                )
 
 
 def work(kind, number, *, observed=False):

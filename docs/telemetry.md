@@ -43,6 +43,13 @@ links for that trace. Malformed report or receipt data leaves its key visible wi
 session ID, an absolute worktree path and a machine alias. The feed
 excludes log contents, mail bodies and private receipt details.
 
+An explicit `AOS_SESSION_ID` takes precedence. Otherwise the local trace
+uses a single compatible Claude Code or Codex session identifier. A T3
+thread alone cannot identify a session. Review commands record the
+validated reviewer alias and role. These hints are private diagnostics.
+They do not select an account or establish independence. Issue links
+seen in PR summaries count as observations only.
+
 On `resync_required`, mark coverage partial. Refresh status and rebuild
 only that store into a fresh projection with `--scan 1 --after 0`.
 Continue with the returned `--scan`, `--after` and original `--through`.
