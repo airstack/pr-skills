@@ -70,6 +70,104 @@ class Migration(unittest.TestCase):
         self.assertEqual(self.policy.stat().st_mode & 0o777, 0o751)
         self.assertFalse(list(self.new.iterdir()))
 
+    def test_legacy_settings_and_generated_machine_fields(self):
+        from aos.core.local_config import settings
+        from aos.plugins.telemetry.projection import status
+
+        shared = self.old / "pr-skills.env"
+        machine = self.old / "config.local.json"
+        retired = [
+            "AOS_SKILLS_LOCAL_EDITS",
+            "AOS_WORKTREE_HOOK",
+            "AOS_PRIMARY_LINK_CHECK",
+            "AOS_SETTLE_GUARD",
+            "AOS_DONE_SETTLE",
+            "AOS_DONE_PREFIX",
+            "AOS_DONE_PRUNE",
+            "AOS_MERGE_REAP",
+            "AOS_PRUNE_WORKTREES_CMD",
+            "AOS_WORKTREES_WARN_DIR",
+            "AOS_WORKTREES_WARN_GIB",
+            "AOS_PRUNE_DAYS",
+            "AOS_TEST_USAGE_CMD",
+            "AOS_EXPECT_CACHE_TTL",
+            "AOS_DIGEST_STANDING_RULE",
+        ]
+        shared.write_text(
+            "".join(f'{key}="obsolete"\n' for key in retired)
+            + 'AOS_GENERATED_PATHS="generated/*"\nAOS_AUTO_COMPACT="on"\n'
+            + 'AOS_REPOSITORY="shared/repo"\n'
+        )
+        self.local.write_text(
+            'AOS_REPOSITORY="private/repo"\nAOS_FLEET_ID="private-id"\n'
+            'AOS_TELEMETRY_BIN="private-bin"\n'
+        )
+        machine.write_text(
+            '{"skills":"v0.8.5","seatHook":{"run":"private-hook"},"instances":{}}'
+        )
+        originals = {p: p.read_bytes() for p in (machine, shared, self.local)}
+        preview = tool.migrate(self.root)
+        for name in [
+            *retired,
+            "AOS_TELEMETRY_BIN",
+            "config.local.json.skills",
+            "config.local.json.seatHook",
+        ]:
+            self.assertIn("retired", preview["mapping"][name])
+        result = tool.migrate(self.root, apply=preview["digest"])
+        self.assertNotIn("private", json.dumps([preview, result]))
+        body = (self.new / "config.jsonc").read_text()
+        self.assertNotIn("obsolete", body)
+        self.assertNotIn("private", body)
+        self.assertEqual(json.loads(body)["repository"], "shared/repo")
+        self.assertTrue(json.loads(body)["compaction"]["*"]["autoCompact"])
+        local = json.loads((self.new / "config.local.jsonc").read_text())
+        self.assertEqual(
+            local,
+            {
+                "repository": "private/repo",
+                "machine": {"fleetId": "private-id"},
+                "instances": {},
+            },
+        )
+        cfg = settings(self.root, self.root)
+        self.assertEqual(
+            status(self.root)["pins"],
+            {"fleet": "private-id", "repository": "private/repo"},
+        )
+        self.assertEqual(cfg["AOS_GENERATED_PATHS"], "generated/*")
+        self.run_action(True)
+        for path, original in originals.items():
+            self.assertEqual(path.read_bytes(), original)
+
+    def test_explicit_compaction_wins_over_legacy_default(self):
+        (self.old / "config.json").write_text(
+            '{"compaction":{"*":{"autoCompact":false}}}'
+        )
+        (self.old / "pr-skills.env").write_text('AOS_AUTO_COMPACT="on"')
+        self.assertIn("retired", self.run_action()["mapping"]["AOS_AUTO_COMPACT"])
+        shared = json.loads((self.new / "config.jsonc").read_text())
+        self.assertFalse(shared["compaction"]["*"]["autoCompact"])
+
+    def test_legacy_exceptions_are_narrow(self):
+        for name, body in [
+            ("pr-skills.env", 'AOS_FLEET_ID="private"'),
+            ("pr-skills.env", 'AOS_DONE_TYPO="private"'),
+            ("pr-skills.local.env", 'AOS_WORKTREE_HOOK="private"'),
+            ("pr-skills.local.env", 'AOS_AUTO_COMPACT="on"'),
+            ("config.json", '{"skills":"private"}'),
+            ("config.local.json", '{"skills":{"extra":"private"}}'),
+            ("config.local.json", '{"seatHook":{"other":"private"}}'),
+            ("config.local.json", '{"skills":"v0.8.5","unknown":"private"}'),
+        ]:
+            with self.subTest(name=name, body=body):
+                path = self.old / name
+                path.write_text(body)
+                with self.assertRaises(ValueError) as error:
+                    tool.migrate(self.root)
+                self.assertNotIn("private", str(error.exception))
+                path.unlink()
+
     def test_custom_path_and_collision(self):
         (self.root / ".aos.env").write_text("AOS_DIR=tools/custom")
         (self.new.parent / "fleet.json").write_text("fenced")

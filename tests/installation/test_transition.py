@@ -3,8 +3,11 @@
 The tool targets v0.9.0 and its release candidates. It never imports a fleet."""
 
 import os
+import shutil
+import sqlite3
 import subprocess
 import unittest
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -12,10 +15,14 @@ from unittest.mock import patch
 
 from aos.distribution.packaging import HOME, prepare
 from aos.distribution.release import release
+from aos.plugins.migration import inspect
+from aos.plugins.migration.fence import Fence
+from scripts import migrate_config
 from scripts import transition as move
 from scripts.candidate import candidate
 from scripts.package import SOURCE
 from scripts.rehearse import legacy_fixture
+from tests.integration.test_migration import fixture
 
 
 class Transition(unittest.TestCase):
@@ -56,6 +63,83 @@ class Transition(unittest.TestCase):
         self.assertEqual(move.legacy(self.repo).id, old.id)
         self.assertEqual(list(state.iterdir()), [state / "fleet.json"])
         self.assertFalse((self.repo / ".git/aos-install").exists())
+
+    def test_relocate_paused_store_before_fencing_for_default_install(self):
+        pin = prepare(self.package)
+        original = self.repo / ".aos"
+        original.mkdir()
+        fixture(original)
+        with closing(sqlite3.connect(original / "inbox.sqlite3")) as db:
+            db.executescript("""
+                INSERT INTO message VALUES
+                    (4,'fleet','*','pause','control',NULL,'lead','e-lead','t','Cutover',0);
+                INSERT INTO current VALUES(4,1);
+            """)
+        old = self.repo / move.LEGACY_HOME
+        shared = old / "config/pr-skills.env"
+        local = old / "config/pr-skills.local.env"
+        for path in (shared, local):
+            path.write_text('AOS_DIR=".aos"\n')
+        local.chmod(0o600)
+        (old / ".gitignore").write_text("/state/\n/config/*.local.*\n")
+        ignores = self.repo / ".gitignore"
+        ignores.write_text("/.aos/\n")
+        backup = shutil.copytree(original, self.repo.parent / "backup")
+        digest = inspect(backup)["digest"]
+        state = old / "state"
+        state.mkdir()
+        (state / "unrelated").write_text("preserve")
+        saved = self.repo.parent / "saved"
+        state.rename(saved)
+        original.rename(state)
+        for path in (shared, local):
+            path.write_text('AOS_DIR=".aos-pr-skills/state"\n')
+        ignores.write_text("/.aos/reports/\n")
+        self.assertEqual(inspect(state)["digest"], digest)
+        with self.assertRaisesRegex(ValueError, "stage the migration fence"):
+            self.switch()
+        common = self.repo / ".git"
+        fence = Fence(state, backup, common / "aos", digest, pin, common=common)
+        fence.prepare(receivers_stopped=True)
+
+        def distribution(rollback):
+            args = {"backup": backup, "expect": digest, "rollback": rollback}
+            self.switch(**args, apply=self.switch(**args)["digest"])
+
+        def config(rollback):
+            plan = migrate_config.migrate(self.repo, rollback=rollback)
+            migrate_config.migrate(self.repo, rollback=rollback, apply=plan["digest"])
+
+        distribution(False)
+        config(False)
+        self.assertEqual(release(self.repo).id, release(self.package).id)
+        paths = [
+            ".aos-pr-skills/state/fleet.json",
+            ".aos/config/config.local.jsonc",
+            ".aos/reports/example",
+            ".aos/aos",
+            ".aos/config/config.jsonc",
+            ".aos/runtime.sha256",
+        ]
+        ignored = subprocess.check_output(
+            ["git", "check-ignore", *paths], cwd=self.repo, text=True
+        )
+        self.assertEqual(ignored.splitlines(), paths[:3])
+        config(True)
+        distribution(True)
+        fence.rollback()
+        self.assertEqual(inspect(state)["digest"], digest)
+        if original.exists():
+            self.assertFalse(any(p.is_file() for p in original.rglob("*")))
+            original.rename(self.repo.parent / "empty-install")
+        ignores.write_text("/.aos/\n")
+        state.rename(original)
+        saved.rename(state)
+        for path in (shared, local):
+            self.assertEqual(path.read_text(), 'AOS_DIR=".aos-pr-skills/state"\n')
+            path.write_text('AOS_DIR=".aos"\n')
+        self.assertEqual(inspect(original)["digest"], digest)
+        self.assertEqual((state / "unrelated").read_text(), "preserve")
 
     def test_changed_or_unmanaged_paths_and_stores_stop_before_writes(self):
         lock = self.repo / move.LOCK

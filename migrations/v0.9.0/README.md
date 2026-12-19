@@ -29,10 +29,12 @@ Inventory `.aos/`, `.aos-pr-skills/` and the proposed destination before any
 writes. Back up both layouts, `.aos.env`, skills, locks and project hooks with
 permissions and checksums outside the checkout in private storage. Review
 ignored files and local settings separately. Never commit these backups.
-If `.aos/` contains legacy state or unrelated content, **choose a separate
-installation directory**. The state inventory must stay unchanged through
+If unrelated files occupy `.aos/`, choose a separate installation directory.
+For legacy state in `.aos/`, choose a separate installation directory or
+[relocate the paused v0.8.5 store](#relocate-the-paused-store)
+after step 5 below. The state inventory must stay unchanged through
 promotion. Neither the state directory nor a path inside it may host the new
-installation. Commit the new location before running the transition
+installation. For a separate installation, commit the new location before the transition
 with a single literal line such as `AOS_DIR=tools/aos` in the checkout root's
 `.aos.env`. Use `tools/aos/aos` in place of `.aos/aos` below. Keep the same
 choice across CI and worktrees. Root `.env` is never read. Existing
@@ -147,6 +149,34 @@ cp -a "$state" "$backup"
 "$python" -I -B -m aos migration inventory "$backup"
 ```
 
+### Relocate the paused store
+
+Skip this section if the destination is already free or you chose a separate
+installation. To reuse `.aos/` for the launcher and runtime, first relocate
+the **whole paused store** while still on v0.8.5. Keep all writers stopped.
+Finish steps 1–5 first. If you resolved any blockers, repeat the backup and
+inventory. Never move the store out of sight and take the no-store path.
+
+- Check every checkout and machine override. Stop if another store, inbox
+  or SQLite sidecar could belong to a second writer. Resolve that ambiguity
+  before proceeding. Redirect unrelated tools that write into `.aos/`.
+- Verify Git ignores `.aos-pr-skills/state/`. If that path already exists,
+  inspect it, including hidden files. Preserve unrelated contents separately
+  outside the checkout with modes and checksums. The destination must be
+  absent before the move. Never merge directories, overwrite files or follow
+  symlinks. Keep the independent backup from step 4 intact.
+- In the primary checkout rename `.aos/` to `.aos-pr-skills/state/`.
+  Set existing v0.8.5 `AOS_DIR` assignments in shared and local env files
+  across checkouts to `AOS_DIR=".aos-pr-skills/state"`. Save the originals
+  for rollback. Leave the process override unset and omit the new `.aos.env`.
+- Run `"$python" -I -B -m aos migration inventory .aos-pr-skills/state`.
+  Require the original backup digest and no blockers. Stop on any mismatch.
+  Once private data is clear of `.aos/` in every checkout, replace any broad
+  `.aos/` ignore with specific ignores including `/.aos/reports/`. Keep
+  `.aos-pr-skills/state/` ignored. Continue with the same backup and digest.
+
+### Fence the paused store
+
 6. Stage the fence. Old writers in every checkout refuse from now on.
    Expect the `staged` phase. Do not run `fleet init` against the old store.
 
@@ -155,7 +185,8 @@ cp -a "$state" "$backup"
   --expect "$digest" --receivers-stopped --confirm-cutover
 ```
 
-If the state directory has no `fleet.json` or mailbox, there is no old store.
+Skip the fence only if no old store existed in any checkout before these
+steps. Check for `fleet.json`, the mailbox and its sidecars at both paths.
 Stop the old receivers and jobs, skip the backup, inventory and fence, and omit
 `--backup` and `--expect` below.
 
@@ -202,6 +233,17 @@ settings=("$driver" "$upstream/scripts/migrate_config.py" --repo-root "$PWD")
 "${settings[@]}"
 ```
 
+Check each `retired` entry in `mapping`. The backup preserves those inputs for
+rollback. The new runtime does not execute the old updater, thread, worktree
+or cleanup commands. Review any checks or jobs that depended on them.
+For `AOS_TEST_USAGE_CMD`, move the reporting job to a direct invocation of the
+adapter, for example `aos --operator events session test-broker-usage -- --runs --days 7 --repo owner/repo`.
+The old machine version stamp (`skills`) and seat hook selector (`seatHook`)
+are retired. Check machine setup and remove stale harness hooks separately.
+
+Local `AOS_REPOSITORY` and `AOS_FLEET_ID` stay in the ignored local file as
+`repository` and `machine.fleetId`. Verify these collector pins before resuming.
+
 Review `review_references` for project scripts, hooks and CI consumers that
 still refer to old paths. Move any strict JSON readers to the new CLI or
 the shared JSONC reader. Fix unrecognized assignments, duplicate settings,
@@ -243,7 +285,11 @@ git status --short
 ```
 
 1. `doctor` must report `ready: yes` and the target tag.
-2. Review the changed files. Commit them on a branch. Include the removed old
+2. Review the changed files. For the default layout, check
+   `git status --short --ignored --untracked-files=all`. Confirm the launcher,
+   runtime, locks and shared config can be tracked. Verify with `git check-ignore`
+   that the old state, reports, local JSONC and private telemetry stay ignored.
+   Commit the changed files on a branch. Include the removed old
    files. Link, branch and merge this change like any other.
 3. `setup check` reports `fleet.unenrolled` until you enroll a managed fleet.
    Scoped issue and PR work does not need enrollment. If it reports
@@ -300,7 +346,12 @@ receivers stopped. Set `undo` to the `digest` of the rollback preview.
   --expect "$digest" --receivers-stopped --confirm-cutover
 ```
 
-3. Restore the original bootstrap file, any manually edited references, saved hook entries and imported T3 actions after the old scripts are back.
+3. If you relocated the store, wait for `rolled_back` at the relocated path.
+   Check the digest there. Inspect any remaining `.aos/` tree and move it
+   aside intact. Restore the original ignore rules before moving the paused
+   store back to the vacant `.aos/`. Restore saved fallback contents and
+   old state declarations across checkouts. Never overwrite or combine stores.
+4. Restore the original bootstrap file, any manually edited references, saved hook entries and imported T3 actions after the old scripts are back.
    Expect `rolled_back`. Verify the v0.8.5 files, the store digest and the
    controls. Run `git status --porcelain` in every checkout. It must show no
    residue. If you committed the cutover, the old files appear as a change.
