@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from click.testing import CliRunner
 
@@ -49,6 +50,9 @@ class Forge(Boards):
 
 class Lifecycle(unittest.TestCase):
     def setUp(self):
+        self.enterContext(
+            patch("aos.plugins.tags.signature.trusted", return_value=(".aos", {}))
+        )
         root = Path(self.enterContext(TemporaryDirectory()))
         self.operator = self.enterContext(connect(root))
         self.operator.call(
@@ -101,8 +105,6 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(posts[-1]["body"].count("– From pr-director"), 1)
 
     def test_signed_directive_retry_after_signature_change(self):
-        from unittest.mock import patch
-
         args = (self.director, self.forge, "deploy")
         self.forge.drop = ("comment", 1)
         with self.assertRaises(TimeoutError):
@@ -110,8 +112,11 @@ class Lifecycle(unittest.TestCase):
         row = self.forge.comments_by_issue[1][0]
         original = row["body"]
         with patch(
-            "aos.plugins.tags.signature.settings",
-            return_value={"AOS_SIGNATURE": "new footer", "AOS_TAG_MODEL_FIELDS": ""},
+            "aos.plugins.tags.signature.trusted",
+            return_value=(
+                ".aos",
+                {"signatures": {"footer": "new footer", "tagFields": []}},
+            ),
         ):
             with self.assertRaisesRegex(Refused, "intent_reused"):
                 publish(*args, "Stop", "order")
@@ -124,8 +129,6 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(len(self.forge.comments_by_issue[1]), 1)
 
     def test_close_retry_checks_original_signature(self):
-        from unittest.mock import patch
-
         args = ("close", "stop", self.expected, "Done")
         self.forge.drop = ("comment", 1)
         with self.assertRaises(TimeoutError):
@@ -133,7 +136,8 @@ class Lifecycle(unittest.TestCase):
         row = self.forge.comments_by_issue[1][0]
         original = row["body"]
         with patch(
-            "aos.plugins.tags.signature.settings", return_value={"AOS_SIGNATURE": ""}
+            "aos.plugins.tags.signature.trusted",
+            return_value=(".aos", {"signatures": {"footer": ""}}),
         ):
             row["body"] = original.rsplit("\n\n", 1)[0]
             with self.assertRaisesRegex(Refused, "invalid_report"):
@@ -142,16 +146,17 @@ class Lifecycle(unittest.TestCase):
             self.assertEqual(self.change(*args).exit_code, 0)
 
     def test_unsigned_legacy_retries_do_not_republish(self):
-        from unittest.mock import patch
-
         args = (self.director, self.forge, "deploy", "Go", "order")
         close = ("close", "stop", self.expected, "Done")
         for send in (lambda: publish(*args), lambda: self.change(*close)):
             self.forge.drop = ("comment", 1)
             with (
                 patch(
-                    "aos.plugins.tags.signature.settings",
-                    return_value={"AOS_SIGNATURE": "", "AOS_TAG_MODEL_FIELDS": ""},
+                    "aos.plugins.tags.signature.trusted",
+                    return_value=(
+                        ".aos",
+                        {"signatures": {"footer": "", "tagFields": []}},
+                    ),
                 ),
                 self.assertRaises(TimeoutError),
             ):
@@ -161,8 +166,6 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(len(self.forge.comments_by_issue[1]), 2)
 
     def test_delayed_label_index_does_not_repeat_post(self):
-        from unittest.mock import patch
-
         api = self.forge.api
         stale = [True] * 6
         closing = ["open", "closed"]
@@ -188,8 +191,6 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(self.forge.writes.count(("POST", 2)), 1)
 
     def test_missing_successor_stops_after_bounded_reads(self):
-        from unittest.mock import patch
-
         api = self.forge.api
 
         def hidden(path, *args, **kwargs):

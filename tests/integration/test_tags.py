@@ -1,6 +1,8 @@
 """Offline public feedback from real enrolled seat, plan, effect and landing records."""
 
+import subprocess
 import unittest
+from unittest.mock import patch
 
 from aos.core.api import Caller, Refused
 from aos.core.engine import Authority
@@ -47,6 +49,12 @@ class Feedback(unittest.TestCase):
         fixture = review.Publication()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
+        self.policy = {}
+        self.enterContext(
+            patch(
+                "aos.plugins.tags.signature.trusted", return_value=(".aos", self.policy)
+            )
+        )
         self.fixture = fixture
         self.forge = Comments()
 
@@ -60,18 +68,12 @@ class Feedback(unittest.TestCase):
         )
 
     def test_signature_config_and_opt_out(self):
-        from aos.core.local_config import primary
-
-        config = primary(self.fixture.root.store.directory.parent) / ".aos/config"
-        config.mkdir(parents=True, exist_ok=True)
-        (config / "config.jsonc").write_text(
-            '{"signatures": {"footer": "From {SKILL} via {RUNTIME}"}}'
-        )
+        self.policy["signatures"] = {"footer": "From {SKILL} via {RUNTIME}"}
         first = self.send("o", "finding", "first", "1. First")
         self.assertIn(
             "From pr-owner via ", self.forge.posts[first.data["comment"]]["body"]
         )
-        (config / "config.jsonc").write_text('{"signatures": {"footer": ""}}')
+        self.policy["signatures"]["footer"] = ""
         second = self.send("o", "finding", "second", "1. Second")
         self.assertTrue(
             self.forge.posts[second.data["comment"]]["body"].endswith("1. Second")
@@ -259,7 +261,9 @@ class Attribution(unittest.TestCase):
         config = home / ".aos/config"
         config.mkdir(parents=True)
         self.shared = config / "config.jsonc"
-        self.local = config / "config.jsonc"
+        self.home = home
+        self.git("init", "-q")
+        self.trust("{}")
         self.seat = "s-" + "a" * 24
         run = {
             "route": "t3:private-thread",
@@ -308,6 +312,44 @@ class Attribution(unittest.TestCase):
             state=SimpleNamespace(read=read),
         )
 
+    def git(self, *args):
+        subprocess.run(
+            ["git", "-c", "core.hooksPath=/dev/null", *args],
+            cwd=self.home,
+            check=True,
+            capture_output=True,
+        )
+
+    def trust(self, raw):
+        self.shared.write_text(raw)
+        self.git("add", "-f", ".aos/config/config.jsonc")
+        self.git(
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.org",
+            "commit",
+            "--no-gpg-sign",
+            "-qm",
+            "policy",
+        )
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+
+    def test_local_edits_cannot_enable_disclosure(self):
+        self.trust('{"signatures":{"footer":"","tagFields":[]}}')
+        exposing = (
+            '{"signatures":{"footer":"{MACHINE}", "tagFields":["machine","model"]}}'
+        )
+        self.shared.write_text(exposing)
+        self.shared.with_name("config.local.jsonc").write_text(exposing)
+        body = self.comment("signoff")
+        self.assertTrue(body.endswith("-->"))
+        self.assertNotIn("model=", body)
+        self.assertNotIn("private-machine", body)
+        self.git("symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+        self.assertEqual(self.comment("signoff"), body)
+
     def comment(self, action):
         from aos.plugins.tags.signature import attributed
 
@@ -342,7 +384,7 @@ class Attribution(unittest.TestCase):
     def test_independent_signature_controls_and_fixed_positions(self):
         from aos.plugins.landing.preflight import _tag
 
-        self.shared.write_text(
+        self.trust(
             '{"signatures":{"tagFields":["effort","harness"],"contributors":true,"footer":""}}'
         )
         body = self.comment("verdict")
@@ -350,7 +392,7 @@ class Attribution(unittest.TestCase):
         self.assertEqual(_tag(body)["model"], ":claude::medium")
         self.assertIn("reviewer::claude::medium", _tag(body)["contributors"])
         self.assertNotIn("opus", body)
-        self.shared.write_text(
+        self.trust(
             '{"signatures": {"tagFields": ["effort", "harness"], "contributors": false}}'
         )
         body = self.comment("signoff")
@@ -358,7 +400,7 @@ class Attribution(unittest.TestCase):
         self.assertIn("model=:claude::medium", body)
         self.assertNotIn("claude-opus-5-5", body)
         self.assertTrue(body.endswith("– From pr-owner | medium | s-aaaaaaaa"))
-        self.shared.write_text('{"signatures": {"footer": "", "tagFields": []}}')
+        self.trust('{"signatures": {"footer": "", "tagFields": []}}')
         for action in ("round-start", "verdict", "signoff"):
             body = self.comment(action)
             self.assertEqual(
@@ -384,16 +426,16 @@ class Attribution(unittest.TestCase):
         self.assertIn("test%3Awith", self.comment("signoff"))
 
     def test_privacy_override_is_not_silently_ignored(self):
-        self.shared.write_text('{"signatures":{"footer":"","tagFields":[]}} // private')
+        self.trust('{"signatures":{"footer":"","tagFields":[]}} // private')
         body = self.comment("signoff")
         self.assertTrue(body.endswith("-->"))
         self.assertNotIn("model=", body)
-        self.shared.write_text("AOS_SIGNATURE='broken")
-        with self.assertRaisesRegex(Refused, "invalid_config"):
-            self.comment("signoff")
+        self.trust("AOS_SIGNATURE='broken")
+        self.assertTrue(self.comment("signoff").endswith("-->"))
+        self.assertNotIn("model=", self.comment("signoff"))
 
     def test_machine_only_never_exposes_managed_alias(self):
-        self.shared.write_text('{"signatures":{"tagFields":["machine"],"footer":""}}')
+        self.trust('{"signatures":{"tagFields":["machine"],"footer":""}}')
         body = self.comment("signoff")
         self.assertNotIn("model=", body)
         self.assertNotIn("private-machine", body)
@@ -401,6 +443,6 @@ class Attribution(unittest.TestCase):
     def test_missing_evidence_and_unsupported_fields(self):
         del self.records["execution/private-owner"]
         self.assertIn(" model=::: ", self.comment("finding"))
-        self.shared.write_text('{"signatures": {"tagFields": ["route"]}}')
-        with self.assertRaisesRegex(Refused, "invalid_config"):
-            self.comment("signoff")
+        self.trust('{"signatures": {"tagFields": ["route"]}}')
+        self.assertTrue(self.comment("signoff").endswith("-->"))
+        self.assertNotIn("model=", self.comment("signoff"))

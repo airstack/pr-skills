@@ -88,7 +88,7 @@ def read_file(path):
     return data
 
 
-def settings(home, checkout, *, public_tags=False, runtime=False):
+def settings(home, checkout, *, runtime=False):
     from . import catalog
 
     shared = read_config(home)

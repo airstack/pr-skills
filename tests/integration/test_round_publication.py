@@ -128,6 +128,9 @@ class RoundPublication(PublicationFixture):
                 self.assertEqual(json.loads(result.stdout)["execution"], "skipped")
 
     def test_round_recovery_and_same_verdict_through_both_routes(self):
+        self.enterContext(
+            patch("aos.plugins.tags.signature.trusted", return_value=(".aos", {}))
+        )
         forge = self.forge_comments
         self.assertFalse(forge.posts)
         forge.lose_reply = True
