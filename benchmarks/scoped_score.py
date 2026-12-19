@@ -204,6 +204,23 @@ def collect(manifest, found, series):
                 }
             )
             continue
+        if manifest.get("qualification_version") == 2:
+            for item in items:
+                reason = item.get("void_reason")
+                if reason and (
+                    not isinstance(reason, str)
+                    or not reason.strip()
+                    or not validate(item, manifest, workload, trial)
+                ):
+                    invalid.append(
+                        {
+                            "trial": trial["id"],
+                            "arm": arm,
+                            "problems": [
+                                "void requires an invalid setup or measurement and a written reason"
+                            ],
+                        }
+                    )
         if len(counted) != 1:
             if counted:
                 invalid.append(

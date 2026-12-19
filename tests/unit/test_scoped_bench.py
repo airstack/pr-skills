@@ -75,6 +75,9 @@ def observe(trial_id, arm, tokens=1000, elapsed=600, **over):
     obs["monitoring_requests"] = 100
     obs["injections"] = dict.fromkeys(obs["injections"], True)
     if arm == "aos":
+        if prs > 1:
+            for entry in obs["workflow_prs"]:
+                entry["calls"] = 5
         obs["telemetry_verified"] = True
         obs["recovered"] = dict.fromkeys(obs["injections"], True)
     obs.update(over)
@@ -559,6 +562,23 @@ class Scoring(unittest.TestCase):
             )
             self.assertEqual(hosted["limit"], limit)
 
+    def test_no_offsetting_excess_calls_or_discarding_valid_failures(self):
+        found = series("director", {})
+        obs = next(o for o in found if o["arm"] == "aos")
+        obs["workflow_prs"][0]["calls"] = 6
+        obs["workflow_prs"][1]["calls"] = 4
+        self.assertEqual(score(found)["next"]["action"], "fill")
+        obs["workflow_prs"][0]["reason"] = "redundant_read"
+        self.assertEqual(score(found)["workloads"]["director"]["verdict"], "pass")
+        obs["calls"]["workflow"] = 18
+        self.assertEqual(score(found)["next"]["action"], "fill")
+        obs["calls"]["workflow"] = 15
+        redo = copy.deepcopy(obs)
+        obs["telemetry_verified"] = False
+        for reason in (" ", "ignore this failure"):
+            obs["void_reason"] = reason
+            self.assertEqual(score([*found, redo])["next"]["action"], "review")
+
     def test_nothing_observed_is_incomplete_and_never_passes(self):
         result = score([])
         self.assertEqual(result["verdict"], "incomplete")
@@ -650,9 +670,9 @@ class Scoring(unittest.TestCase):
         extra = observe("smoke-1", "aos")
         extra["calls"]["workflow"] = 6
         self.assertEqual(score([extra])["next"]["action"], "fill")
-        extra["extra_reason"] = "other"
+        extra["workflow_prs"][0]["reason"] = "other"
         self.assertEqual(score([extra])["next"]["action"], "fill")
-        extra["extra_reason"] = "redundant_read"
+        extra["workflow_prs"][0]["reason"] = "redundant_read"
         smoke = score([extra])["workloads"]["smoke"]
         self.assertEqual(smoke["gate"], "go")
         self.assertEqual(smoke["checks"][-1]["reason"], "redundant_read")
@@ -696,6 +716,7 @@ class Scoring(unittest.TestCase):
         first = next(o for o in found if o["arm"] == "report" and o["triple"] == 1)
         redo = copy.deepcopy(first)
         redo["attempt"] = 2
+        first["workspace"]["problems"] = ["provider unavailable at setup"]
         first["void_reason"] = "provider outage before any work"
         result = score([*found, redo])
         self.assertEqual(len(result["history"]), 1)

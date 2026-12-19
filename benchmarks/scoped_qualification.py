@@ -9,8 +9,10 @@ def template(workload, arm):
         fields.update(
             telemetry_verified=None,
             recovered={i["id"]: None for i in workload["injections"]},
-            extra_reason=None,
-            extra_detail=None,
+            workflow_prs=[
+                {"calls": None, "reason": None, "detail": None}
+                for _ in range(workload["prs"])
+            ],
         )
     return fields
 
@@ -68,15 +70,35 @@ def checks(manifest, workload, trial, obs, metric):
         check("recovered." + key, (obs.get("recovered") or {}).get(key))
 
     calls = metric(obs, "calls.workflow")
-    target = manifest["workflow_target_per_pr"] * workload["prs"]
-    reason = obs.get("extra_reason")
-    detail = obs.get("extra_detail")
-    explained = reason in ("missing_fact", "correction", "redundant_read") or (
-        reason == "other" and isinstance(detail, str) and bool(detail.strip())
-    )
-    check(
-        "workflow count and explanation",
-        True if calls is not None and (calls <= target or explained) else None,
-    )
-    rows[-1].update(value=calls, target=target, reason=reason if explained else None)
+    target = manifest["workflow_target_per_pr"]
+    prs = obs.get("workflow_prs")
+    if not isinstance(prs, list) or len(prs) != workload["prs"]:
+        check("workflow breakdown", None)
+        return rows
+    total = 0
+    for index, entry in enumerate(prs, 1):
+        entry = entry if isinstance(entry, dict) else {}
+        count = entry.get("calls")
+        if len(prs) == 1 and count is None:
+            count = calls
+        valid = type(count) is int and count >= 0
+        if valid:
+            total += count
+        reason = entry.get("reason")
+        detail = entry.get("detail")
+        explained = reason in ("missing_fact", "correction", "redundant_read") or (
+            reason == "other" and isinstance(detail, str) and bool(detail.strip())
+        )
+        check(
+            "workflow count and explanation",
+            True if valid and (count <= target or explained) else None,
+        )
+        rows[-1].update(
+            pr_index=index,
+            value=count if valid else None,
+            target=target,
+            reason=reason if explained else None,
+        )
+    if calls is None or total != calls:
+        check("workflow breakdown", None)
     return rows

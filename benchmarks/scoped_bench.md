@@ -152,8 +152,11 @@ front. Set `telemetry_verified` only after reconciling both collector positions,
 PR links, reviewer identity and unmatched delivery operations. Record explained
 gaps in private notes. Set a failed check to false and leave unknowns null.
 
-Record actual workflow calls. Above five per PR, set `extra_reason` to
-`missing_fact`, `correction`, `redundant_read` or `other` with `extra_detail`.
+Record actual workflow calls. In `workflow_prs` fill one row per PR in issue
+order. Count each shared call once against the first affected PR. Counts must
+sum to `calls.workflow`, which also supplies the count for a single PR.
+Above five on any PR, set its `reason` to
+`missing_fact`, `correction`, `redundant_read` or `other` with `detail`.
 Use the aggregate checks to investigate excess calls. Watch, monitoring, admin,
 override, queue reread and smoke usage and unexplained-turn limits remain hard
 requirements. Count hosted runs including retries. Director allows four, lanes
@@ -166,7 +169,7 @@ false. Map each absent role and injection ID to an evidence note in
 `unreachable_roles` and `unreachable_injections`, respectively. A documented
 control failure counts. A documented AOS stall stops the series. If an operator
 skipped a reachable injection, review the invalid record and retain it with a
-void reason before repeating the arm. Never void a poor outcome.
+void reason before repeating the arm. Only a record that fails validation can be voided. Never void a poor outcome.
 
 Follow `next`. Fill missing mandatory evidence before continuing. A hard failure
 stops the series even when earlier observations are missing. Review all comparative
