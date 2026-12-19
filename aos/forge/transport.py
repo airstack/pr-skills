@@ -30,6 +30,10 @@ class ForgeError(Exception):
         self.transient = transient
 
 
+class DiffTooLarge(ForgeError):
+    """The GitHub PR diff exceeded the server's size limit."""
+
+
 class RulesPlanUnavailable(ForgeError):
     """GitHub explicitly identified a repository plan limitation."""
 
@@ -88,6 +92,26 @@ class Client:
             raise ForgeError("GitHub client unavailable") from exc
         if result.returncode:
             status = re.search(rb"\(HTTP (\d+)\)", result.stderr)
+            if (
+                status
+                and status[1] == b"406"
+                and method == "GET"
+                and endpoint.startswith(f"repos/{self.repo}/pulls/")
+                and headers.get("Accept") == "application/vnd.github.diff"
+            ):
+                try:
+                    body = json.loads(result.stdout)
+                except ValueError:
+                    body = None
+                errors = body.get("errors") if isinstance(body, dict) else None
+                if isinstance(errors, list) and any(
+                    isinstance(err, dict)
+                    and err.get("resource") == "PullRequest"
+                    and err.get("field") == "diff"
+                    and err.get("code") == "too_large"
+                    for err in errors
+                ):
+                    raise DiffTooLarge("GitHub PR diff too large")
             if (
                 status
                 and status[1] == b"403"
