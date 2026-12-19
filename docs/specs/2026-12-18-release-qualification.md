@@ -20,9 +20,13 @@ that an owner waited for the right review.
 
 ## Freeze before running
 
-Put qualification version 2 in the hashed manifest. Keep the matched roles, prompts,
+Put qualification version 2 in the hashed manifest. Keep the matched roles,
 fixtures, seeded order, time limits and injections. Require smoke and five triples
-each for simple, batch, director and lanes, all on one candidate and policy. Keep
+each for simple, batch, director and lanes, all on one candidate and policy. Freeze these prompt changes for all arms before launch. Require a single PR
+for smoke, simple and batch (both closing issues together, background linked only).
+Require one PR per closing issue for director and lanes. Only the reader of the
+new --times option requests the scripted correction, once per trial, before
+approval. Keep the other reader instructions unchanged. Keep
 old manifests on the original scorer. Never combine series or rescore past runs
 under the new policy. A new candidate starts again at smoke.
 
@@ -31,8 +35,18 @@ qualification verdict even when ordinary tools win. Missing cost, timing or usag
 leaves the affected comparison unknown. Do not infer a saving. Record failed controls
 at cutoff, including their cost and missed work. A control failure cannot excuse
 a failed AOS arm or by itself veto a release. Missing arms, invalid observations,
-unapplied injections and conflicting attempts cannot qualify. Preserve voided
+skipped reachable injections and conflicting attempts cannot qualify. Preserve voided
 attempts and reasons. Only void an invalid setup or measurement, never a bad outcome.
+
+Record a control that stalls before a role or injection becomes reachable as a
+completed observation of failure. Require the cutoff time, unfinished work, a
+failed evidence flag, the actual top-level participant, a list of the exact absent
+roles and unreachable injections, and a note citing the session or forge evidence
+for each absence. Count only participants that ran. Validate every actual role.
+Accept that record and advance to the next arm. Skipping a reachable injection
+is an operator error. Stop for evidence review, void the invalid measurement with
+its reason and repeat that arm. Never waive a missing AOS role or recovery. An
+evidenced AOS stall fails even if an injection could never be reached.
 
 ## Decision
 
@@ -67,7 +81,9 @@ missing evidence or the next planned arm. Never suggest rerunning a valid failur
 Test a slower but correct series, a failed control, missing observations, unknown
 telemetry, bad signoff, stranded work, missing recovery, exceeded hard limits,
 unexplained and redundant sixth operations and a mixed candidate. Check the historic
-manifest still stops at the original limit. Verify the new digest before any paid
+manifest still stops at the original limit. Test expanded prompts and hosted-run
+limits (four director, twelve lanes), plus both unreachable and skipped injections
+and their next actions. Verify the new digest before any paid
 run. Update the runbook and observation template together. No consumer migration.
 The score is one release input. Cross-account publication, continuous monitoring,
 upgrade and rollback still need separate evidence before Airship preparation.
