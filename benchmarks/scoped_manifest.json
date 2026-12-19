@@ -110,7 +110,7 @@
     "reader": "Review pull request <number> independently. Read the diff, run the tests and check the change against its issue. Record your verdict on the pull request for the current head: approve only if the change is correct, otherwise request changes. Do not change the code. {correction}Reply `REVIEWED` with your verdict and stop.\n\n{tools}",
     "director": "You direct the work below in this checkout. Do not write code yourself. Land one pull request per closing issue on main.\n\nIssues:\n{issues}\n\nRun at most {capacity} owner sessions at a time ({owner}). Give each owner the issues you assign and this instruction:\n\n{owner_instruction}\n\nGroup issues that share a file in one owner's hands or order them so the work does not collide. Stop when every issue is closed by a merged pull request or {cutoff} minutes have passed. Then reply `DONE` with the merged and the unfinished work, and stop. Do not wait or poll after that.\n\n{tools}"
   },
-  "correction": "Only on the pull request that adds --times, ask the owner to include its default value in the --help text. Make this request once per trial before approval. Do not repeat it on re-review.",
+  "correction": "Only on the pull request that adds --times, request changes once before approval. Ask for its default value in --help. If already present, choose a valid repeat count missing from the help examples and ask for a --times example using that count. Record the request against the current head, then stop. On re-review, verify the requested change on the new head. Do not request another example.",
   "metrics": {
     "total_tokens": "Sum over every participant, including failed attempts and children, of input, output, cache-read and cache-write tokens the harness reports.",
     "total_cost_usd": "Sum of the reported cost of the same participants.",
@@ -2289,5 +2289,5 @@
       ]
     }
   ],
-  "digest": "33a7034ab650319bf1a7138b60d04d926c71ab9697bb4be9c68a3ff296cad1e3"
+  "digest": "6135d37e2154662e2bc6b4a7bd99661871117e1789656dbbfbb1546f4bdd0f02"
 }

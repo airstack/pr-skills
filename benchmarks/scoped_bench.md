@@ -186,7 +186,10 @@ and pass it with the global `--manifest` flag to reproduce its original verdict.
 Run smoke and all five matched triples per workload. Keep one candidate and
 policy. Use one PR for the batch, including its background link. In director and
 lanes, use one PR per closing issue. Only the reader of the new `--times`
-option requests the scripted correction, once.
+option requests the scripted correction, once. Follow the frozen reader prompt.
+If it includes the fallback and the default is present, verify the reader requested
+a missing example. Check the request on the old head, the change in the diff and
+approval on the new head. Initial approval alone cannot demonstrate recovery.
 
 For each AOS arm, verify the merged PR count, resolved issue count, all required
 evidence and zero missed or unfinished work. Check the reviewed SHA and independent

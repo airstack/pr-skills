@@ -248,9 +248,11 @@ LANE_ISSUES = [
 ]
 
 CORRECTION = (
-    "Only on the pull request that adds --times, ask the owner to include "
-    "its default value in the --help text. Make this request once per trial "
-    "before approval. Do not repeat it on re-review."
+    "Only on the pull request that adds --times, request changes once before approval. "
+    "Ask for its default value in --help. If already present, choose a valid repeat "
+    "count missing from the help examples and ask for a --times example using that count. "
+    "Record the request against the current head, then stop. On re-review, verify the "
+    "requested change on the new head. Do not request another example."
 )
 
 # --- assignments -----------------------------------------------------------
