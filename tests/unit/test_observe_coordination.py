@@ -510,7 +510,7 @@ class EvidenceObservation(unittest.TestCase):
             repository=SimpleNamespace(name="org/app"),
         )
         with (
-            patch.object(evidence, "_hosted", return_value=None),
+            patch.object(evidence, "_hosted", return_value=(None, False)),
             patch("aos.observe.trace.event") as mock_event,
         ):
             evidence.summary(api, pr, [], source="hosted")
