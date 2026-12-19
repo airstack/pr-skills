@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 from hashlib import sha256
+from shlex import join
 
 import click
 
@@ -272,6 +273,19 @@ def review(number, agent, kind, cold, new, follow_up):
         phase=fields["phase"],
         scope=fields["scope"],
     )
+    approve = [
+        "aos",
+        "pr",
+        "approve",
+        str(number),
+        "--agent",
+        person["agent"],
+        "--head",
+        pr.head,
+    ]
+    if mapping and person["agent"] == "unknown":
+        for requirement in kind:
+            approve.extend(["--kind", requirement])
     return {
         "pr": number,
         **fields,
@@ -284,7 +298,7 @@ def review(number, agent, kind, cold, new, follow_up):
         "findings": [] if cold and not follow_up else state["findings"],
         "diff": patch,
         "warnings": warnings,
-        "next": f"aos pr approve {number} --agent {person['agent']} --head {pr.head}",
+        "next": join(approve),
     }
 
 
@@ -348,6 +362,7 @@ def _verdict(
     kind = kind or (start["kind"].split(",") if start else ["regular"])
     if not mapping or reader != "unknown":
         api, viewer = _publication(api, mapping, kind, person, viewer)
+    person["skill"] = "pr-security-reviewer" if "security" in kind else "pr-reviewer"
     trace.reviewer(reader, security="security" in kind)
     phase = start["phase"] if start else "peer"
     scope = start["scope"] if start else "full"

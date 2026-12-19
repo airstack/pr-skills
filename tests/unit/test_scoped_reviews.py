@@ -1,5 +1,6 @@
 """Offline review projections use real Git objects and an in-memory forge."""
 
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -162,10 +163,10 @@ class ScopedReviews(unittest.TestCase):
     def test_mapped_anonymous_security_requires_disambiguation(self):
         self.mapped({"pr-reviewer": "peer", "pr-security-reviewer": "auditor"})
         with patch.object(reviews, "actor", return_value={}):
-            self.invoke(reviews.review, "--kind", "security")
+            brief = self.invoke(reviews.review, "--kind", "security")
             with self.assertRaisesRegex(click.UsageError, "--kind"):
                 self.invoke(reviews.approve)
-            self.invoke(reviews.approve, "--kind", "security")
+            self.invoke(reviews.approve, *shlex.split(brief["next"])[4:])
         self.assertEqual(self.api.native[-1].author, "auditor")
 
     def test_mapped_wrong_or_missing_login_never_posts(self):
