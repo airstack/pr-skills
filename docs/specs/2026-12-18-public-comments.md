@@ -1,6 +1,6 @@
 # Readable board decisions and signed AOS comments
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #360
 
