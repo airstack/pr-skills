@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 from aos.observe import trace
 
-from .transport import ForgeError
+from .transport import ForgeError, RulesPlanUnavailable
 
 # Native check-run conclusions mapped to the shared states. The original
 # conclusion stays on the row.
@@ -44,7 +44,7 @@ class Gap:
 
     source: check_runs, statuses, runs, attempts or required.
     reason: partial, forbidden, not_found, rate_limited, unavailable,
-    uncertain, malformed, head_mismatch or unsupported.
+    plan_unavailable, uncertain, malformed, head_mismatch or unsupported.
     """
 
     source: str
@@ -159,6 +159,8 @@ class _Reads:
 
 
 def _gap(source: str, exc: ForgeError, detail: str = "") -> Gap:
+    if isinstance(exc, RulesPlanUnavailable):
+        return Gap(source, "plan_unavailable", "branch rules")
     code = re.search(r"\((\d{3})\)", str(exc))
     status = int(code[1]) if code else None
     if exc.uncertain:
@@ -378,11 +380,16 @@ def _app(value):
     return value if type(value) is int and value > 0 else None
 
 
-def _required(client, name, branch_read, reads):
+def _required(client, name, branch_read, reads, skip_rules):
     """Return (requirements, known). Both sources must read cleanly for known."""
     before = len(reads.gaps)
     found = []
-    for rule in _list(client, reads, "required", "ci.rules", f"rules/branches/{name}"):
+    if skip_rules:
+        reads.gaps.append(Gap("required", "plan_unavailable", "branch rules"))
+        rules = ()
+    else:
+        rules = _list(client, reads, "required", "ci.rules", f"rules/branches/{name}")
+    for rule in rules:
         kind = rule.get("type")
         params = (
             rule.get("parameters") if isinstance(rule.get("parameters"), dict) else {}
@@ -455,7 +462,7 @@ def _matches(requirement, check):
     return requirement.app_id is None or check.app_id == requirement.app_id
 
 
-def observe(client, head: str, target: str) -> Observation:
+def observe(client, head: str, target: str, *, skip_rules=False) -> Observation:
     """Read hosted CI for ``head`` and the required set for branch ``target``."""
     if not _HEAD.fullmatch(head):
         raise ValueError("expected full lowercase commit SHA")
@@ -473,7 +480,9 @@ def observe(client, head: str, target: str) -> Observation:
         branch_read = trace.submit(
             pool, client.request, "ci.branch", f"branches/{name}"
         )
-        requirements, known = _required(client, name, branch_read, required_reads)
+        requirements, known = _required(
+            client, name, branch_read, required_reads, skip_rules
+        )
         runs, by_id, attempts = run_read.result()
         checks = _checks(check_read.result(), head, by_id, attempts, check_reads)
         checks.extend(status_read.result())

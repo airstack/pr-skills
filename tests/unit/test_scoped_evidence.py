@@ -170,6 +170,48 @@ class Reports(unittest.TestCase):
         self.assertEqual(data["state"], "failed")
         self.assertEqual(len(data["suites"][0]["rows"]), 2)
 
+    def test_plan_gap_keeps_suite_results_and_other_errors(self):
+        check = ci.Check(
+            "check_run",
+            "check_run:1",
+            "lint",
+            "passed",
+            "completed",
+            "success",
+            HEAD,
+            None,
+        )
+        plan = ci.Gap("required", "plan_unavailable")
+        forbidden = ci.Gap("required", "forbidden")
+
+        def combined(*gaps, result="passed"):
+            obs = ci.Observation(
+                HEAD, "main", (check,), (), ci.Expected(False), ci.Coverage(False, gaps)
+            )
+            with patch.object(ci, "observe", return_value=obs):
+                return evidence.summary(
+                    Mock(), PR, (report(provider="test-broker", result=result),)
+                )
+
+        data = combined(plan)
+        self.assertEqual(data["state"], "unknown")
+        self.assertEqual(
+            data["gaps"], ["Required checks unavailable on current GitHub plan"]
+        )
+        self.assertIn("unit passed", data["detail"])
+        self.assertIn("lint passed", data["detail"])
+        for result in ("failed", "pending"):
+            self.assertEqual(combined(plan, result=result)["state"], result)
+        self.assertIn("required forbidden", combined(plan, forbidden)["gaps"])
+        self.assertEqual(
+            combined(forbidden)["gaps"],
+            ["Required checks unknown", "required forbidden"],
+        )
+        self.assertEqual(
+            combined(plan, ci.Gap("statuses", "partial"))["suites"][0]["state"],
+            "unknown",
+        )
+
     def test_hosted(self):
         check = ci.Check(
             "check_run",

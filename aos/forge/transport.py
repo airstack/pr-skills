@@ -30,6 +30,10 @@ class ForgeError(Exception):
         self.transient = transient
 
 
+class RulesPlanUnavailable(ForgeError):
+    """GitHub explicitly identified a repository plan limitation."""
+
+
 class Client:
     def __init__(
         self,
@@ -84,6 +88,22 @@ class Client:
             raise ForgeError("GitHub client unavailable") from exc
         if result.returncode:
             status = re.search(rb"\(HTTP (\d+)\)", result.stderr)
+            if (
+                status
+                and status[1] == b"403"
+                and method == "GET"
+                and endpoint.startswith(f"repos/{self.repo}/rules/branches/")
+            ):
+                try:
+                    body = json.loads(result.stdout)
+                except ValueError:
+                    body = None
+                if isinstance(body, dict) and body.get("message") == (
+                    "Upgrade to GitHub Pro or make this repository public to enable this feature."
+                ):
+                    raise RulesPlanUnavailable(
+                        "Branch rules unavailable on current GitHub plan"
+                    )
             if status and int(status[1]) in {
                 400,
                 401,
@@ -132,7 +152,12 @@ class Client:
                     attempt=attempt,
                 ) as span:
                     log.trace("forge.request", route=operation, method=method)
-                    result = self.transport(method, endpoint, data, headers or {})
+                    try:
+                        result = self.transport(method, endpoint, data, headers or {})
+                    except RulesPlanUnavailable as exc:
+                        # An expected capability response still counts as one request.
+                        span.set(reason="plan_unavailable")
+                        result = exc
                     if isinstance(result, str):
                         span.set(output_bytes=len(result.encode()))
                 break
@@ -143,6 +168,8 @@ class Client:
                 sleep(0.25)
             except (OSError, subprocess.SubprocessError, ValueError) as exc:
                 raise ForgeError("GitHub result unavailable", uncertain=write) from exc
+        if isinstance(result, RulesPlanUnavailable):
+            raise result
         if path == "/graphql" and (
             not isinstance(result, dict) or result.get("errors")
         ):
@@ -155,6 +182,7 @@ class Client:
         rows = []
         sep = "&" if "?" in path else "?"
         page = 0
+        restriction = None
         with trace.span("forge.pages", kind="client", route=operation) as span:
             for page in range(1, 101):
                 try:
@@ -174,7 +202,17 @@ class Client:
                         result = Collection(tuple(rows), len(rows) == total)
                         span.set(pages=page, complete=result.complete)
                         return result
-                except (ForgeError, KeyError, TypeError):
+                except ForgeError as exc:
+                    if operation == "ci.rules" and page == 1:
+                        if isinstance(exc, RulesPlanUnavailable):
+                            restriction = exc
+                            span.set(reason="plan_unavailable")
+                            break
+                        raise
+                    break
+                except (KeyError, TypeError):
                     break
             span.set(pages=page, complete=False)
+        if restriction:
+            raise restriction
         return Collection(tuple(rows), False)

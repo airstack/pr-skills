@@ -299,6 +299,8 @@ def merge(number, head, target, method, override, queue, auto, next_request):
     state = brief(api, pr)
     state["warnings"].extend(plan["warnings"])
     coverage = {k: state[k] for k in ("review_coverage", "test_state")}
+    if state["test_state"] != "passed" and state.get("tests"):
+        coverage["tests"] = state["tests"]
     if state["review_coverage"] != "complete":
         state["warnings"].append(
             "Review coverage partial. Signoff cannot be confirmed."
