@@ -70,11 +70,11 @@ FIELDS = {
     "repository": (str, None, "SP", "observability"),
     "signatures.footer": (
         str,
-        "– From {SKILL} | {MODEL} on {EFFORT} | {AGENT_SHORT}",
+        "– From {LABEL}",
         "S",
         "attribution",
     ),
-    "signatures.reference": (str, None, "S", "public templates"),
+    "signatures.reference": (str, "{LABEL}", "S", "public templates"),
     "signatures.contributors": (bool, True, "S", "attribution"),
     "signatures.tagFields": (
         list,
@@ -267,10 +267,11 @@ def _valid(path, value, local):
         return all(name and _role(row, local) for name, row in value.items())
     if path == "catalog":
         return _models(value)
-    if path == "signatures.footer":
+    if path in ("signatures.footer", "signatures.reference"):
         import re
 
         fields = {
+            "LABEL",
             "SKILL",
             "RUNTIME",
             "HARNESS",

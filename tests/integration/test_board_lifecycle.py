@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from click.testing import CliRunner
 
@@ -49,6 +50,9 @@ class Forge(Boards):
 
 class Lifecycle(unittest.TestCase):
     def setUp(self):
+        self.enterContext(
+            patch("aos.plugins.tags.signature.trusted", return_value=(".aos", {}))
+        )
         root = Path(self.enterContext(TemporaryDirectory()))
         self.operator = self.enterContext(connect(root))
         self.operator.call(
@@ -76,9 +80,92 @@ class Lifecycle(unittest.TestCase):
     def change(self, *args):
         return maintain(self.director, self.forge, 1, *args)
 
-    def test_delayed_label_index_does_not_repeat_post(self):
-        from unittest.mock import patch
+    def test_signed_orders_and_close_keep_exact_destination(self):
+        for sender, role, report in (
+            (self.director, "pr-director", False),
+            (self.lane, "pr-coordinator", True),
+        ):
+            args = (sender, self.forge, "deploy", "Go", role)
+            self.forge.drop = ("comment", 1)
+            with self.assertRaises(TimeoutError):
+                publish(*args, report=report)
+            row = self.forge.comments_by_issue[1][-1]
+            self.assertEqual(row["body"].count("– From " + role), 1)
+            original = row["body"]
+            row["body"] += " changed"
+            with self.assertRaisesRegex(Refused, "board.unverified_destination"):
+                publish(*args, report=report)
+            row["body"] = original
+            self.assertEqual(publish(*args, report=report).exit_code, 0)
+        self.assertEqual(
+            self.change("close", "end", self.expected, "Done").exit_code, 0
+        )
+        posts = self.forge.comments_by_issue[1]
+        self.assertEqual(len(posts), 3)
+        self.assertEqual(posts[-1]["body"].count("– From pr-director"), 1)
 
+    def test_signed_directive_retry_after_signature_change(self):
+        args = (self.director, self.forge, "deploy")
+        self.forge.drop = ("comment", 1)
+        with self.assertRaises(TimeoutError):
+            publish(*args, "Go", "order")
+        row = self.forge.comments_by_issue[1][0]
+        original = row["body"]
+        with patch(
+            "aos.plugins.tags.signature.trusted",
+            return_value=(
+                ".aos",
+                {"signatures": {"footer": "new footer", "tagFields": []}},
+            ),
+        ):
+            with self.assertRaisesRegex(Refused, "intent_reused"):
+                publish(*args, "Stop", "order")
+            row["body"] = original.rsplit("\n\n", 1)[0] + "\n\nnew footer"
+            with self.assertRaisesRegex(Refused, "unverified_destination"):
+                publish(*args, "Go", "order")
+            row["body"] = original
+            self.assertEqual(publish(*args, "Go", "order").exit_code, 0)
+            self.assertEqual(publish(*args, "Go", "order").code, "unchanged")
+        self.assertEqual(len(self.forge.comments_by_issue[1]), 1)
+
+    def test_close_retry_checks_original_signature(self):
+        args = ("close", "stop", self.expected, "Done")
+        self.forge.drop = ("comment", 1)
+        with self.assertRaises(TimeoutError):
+            self.change(*args)
+        row = self.forge.comments_by_issue[1][0]
+        original = row["body"]
+        with patch(
+            "aos.plugins.tags.signature.trusted",
+            return_value=(".aos", {"signatures": {"footer": ""}}),
+        ):
+            row["body"] = original.rsplit("\n\n", 1)[0]
+            with self.assertRaisesRegex(Refused, "invalid_report"):
+                self.change(*args)
+            row["body"] = original
+            self.assertEqual(self.change(*args).exit_code, 0)
+
+    def test_unsigned_legacy_retries_do_not_republish(self):
+        args = (self.director, self.forge, "deploy", "Go", "order")
+        close = ("close", "stop", self.expected, "Done")
+        for send in (lambda: publish(*args), lambda: self.change(*close)):
+            self.forge.drop = ("comment", 1)
+            with (
+                patch(
+                    "aos.plugins.tags.signature.trusted",
+                    return_value=(
+                        ".aos",
+                        {"signatures": {"footer": "", "tagFields": []}},
+                    ),
+                ),
+                self.assertRaises(TimeoutError),
+            ):
+                send()
+            self.assertNotIn("– From", self.forge.comments_by_issue[1][-1]["body"])
+            self.assertEqual(send().exit_code, 0)
+        self.assertEqual(len(self.forge.comments_by_issue[1]), 2)
+
+    def test_delayed_label_index_does_not_repeat_post(self):
         api = self.forge.api
         stale = [True] * 6
         closing = ["open", "closed"]
@@ -104,8 +191,6 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(self.forge.writes.count(("POST", 2)), 1)
 
     def test_missing_successor_stops_after_bounded_reads(self):
-        from unittest.mock import patch
-
         api = self.forge.api
 
         def hidden(path, *args, **kwargs):

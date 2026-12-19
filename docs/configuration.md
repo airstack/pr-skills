@@ -219,22 +219,39 @@ Follow printed next commands. Urgent arrivals appear above the saved page.
 
 ## Public PR comments
 
-The shared `signatures` object controls public attribution.
+The shared `signatures` object controls public attribution. These are the
+defaults for a fresh installation with trusted configuration.
 
 ```jsonc
 {
   "signatures": {
-    "footer": "– From {SKILL} | {MODEL} on {EFFORT} | {AGENT_SHORT}",
+    "footer": "– From {LABEL}",
+    "reference": "{LABEL}",
     "tagFields": ["runtime", "harness", "model", "effort"],
     "contributors": true
   }
 }
 ```
 
-Including `{MACHINE}` publishes the machine alias. Omit it for privacy.
-An empty footer hides the visible signature only. HTML comments remain public.
-Use `"tagFields": []` to omit model detail and `"contributors": false` to omit
-the roster. The optional `reference` format is reserved for public templates.
+AOS signs new issue claims, board posts, readiness notices, reviews,
+signoffs, test reports and landing exceptions. Direct `aos gh` commands
+pass through unchanged. A scoped publisher reads the default branch’s
+configuration. If that configuration is unavailable it omits the footer.
+
+`{LABEL}` joins the known skill or operation, model and effort, and public
+agent alias. Missing parts drop out. For example, a post can end with
+“– From pr-director | director-1”. A [board template](board-templates.md)
+can name a different owner as “pr-reviewer | security-reader” using
+`{{aos.assignment.owner.signature}}`. Set `reference` independently to change
+how that person appears. Neither signature proves reviewer independence.
+
+Set `footer` to an empty string to hide the publisher signature. HTML
+comments remain public. Set `tagFields` to `[]` to omit optional run facts
+from tags and footers, and `contributors` to `false` to omit the roster.
+Legacy placeholders such as `{MODEL}` print `-` for missing or suppressed
+values. Scoped posts require both `machine` in `tagFields` and `{MACHINE}`
+in the format to show a machine alias in the footer. Selecting `machine`
+also makes it public in supported tags.
 
 ## Manual CI
 

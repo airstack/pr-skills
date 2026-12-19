@@ -11,6 +11,7 @@ from aos.native.attribution import fields
 from aos.observe import trace
 
 from .context import actor
+from .signature import publisher, signed
 
 PREFIX = "<!-- @aos action=test "
 SHA = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})")
@@ -167,13 +168,13 @@ def _render(rows):
 _OMITTED = "Older test history omitted."
 
 
-def _fit(current, history, trimmed):
+def _fit(current, history, trimmed, footer=""):
     """Never remove a current context to make room for history."""
     for count in range(min(len(history), 8), -1, -1):
         rows = current + history[:count]
         if not rows:
             break
-        body = _render(rows)
+        body = signed(_render(rows), footer)
         if trimmed or count < len(history):
             body += "\n" + _OMITTED
         if len(body) <= 65536:
@@ -245,12 +246,14 @@ def publish(api, pr, provider, records):
             for record in records
         ]
         previous, existing = _own(api, pr, provider, viewer)
+        footer = publisher(config, "pr.tests")["signature"]
         trimmed = False
         for attempt in range(3):
             trimmed = trimmed or bool(previous and previous.body.endswith(_OMITTED))
             current, history = _merge([*existing, *incoming], pr.head)
-            body, rows = _fit(current, history, trimmed)
-            if previous and previous.body == body:
+            body, rows = _fit(current, history, trimmed, footer)
+            # A retry by a different agent must not take credit for unchanged results.
+            if previous and [row for row, _ in tags(previous.body)] == rows:
                 state = "observed" if attempt else "unchanged"
                 trace.event(
                     "test_provider.publish",

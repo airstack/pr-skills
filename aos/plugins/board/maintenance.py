@@ -1,5 +1,7 @@
 """Check the original destination on every retry. Never infer failure from silence."""
 
+import json
+
 from aos.core.api import Refused
 from aos.core.registry import digest
 
@@ -7,7 +9,7 @@ from .body import PLAN, checked, edit, version
 from .github import publication_guard
 
 
-def unique_report(forge, board, tag, text, login):
+def unique_report(forge, board, tag, report, login):
     expected = f"https://api.github.com/repos/{forge.repo}/issues/{board}"
     row = last = None
     for last in forge.comments(board):
@@ -20,7 +22,7 @@ def unique_report(forge, board, tag, text, login):
     if (
         type(row.get("id")) is not int
         or row["id"] < 1
-        or row["body"] != text
+        or digest([login, row["body"]]) != report
         or str(row.get("issue_url")).lower() != expected
         or (row.get("user") or {}).get("login") != login
     ):
@@ -67,6 +69,9 @@ def _maintain(authority, forge, board, action, intent, expected, content):
     if closing:
         tag = f"<!-- aos report={state.fleet}:{marker} -->"
         text = f"{content}\n\n{tag}"
+        from aos.plugins.tags.signature import attributed
+
+        text = attributed(authority, "pr-director", text, board, "close")
         after = before
     else:
         text = edit(issue["body"], content)
@@ -103,7 +108,10 @@ def _maintain(authority, forge, board, action, intent, expected, content):
         else:
             forge.api(endpoint, {"body": text}, method="PATCH")
     if closing:
-        comment = unique_report(forge, board, tag, text, login)
+        # The committed digest includes the original footer. A configuration
+        # change between attempts must neither strand nor reauthorize a report.
+        report = json.loads(state.read("board-edit/" + marker)[1])["report"]
+        comment = unique_report(forge, board, tag, report, login)
         if before != attempt.data["before"]:
             raise Refused("board.stale_board")
         if opened:
@@ -129,7 +137,7 @@ def _maintain(authority, forge, board, action, intent, expected, content):
     ):
         raise Refused("board.reconcile_destination")
     if closing:
-        if unique_report(forge, board, tag, text, login) != comment:
+        if unique_report(forge, board, tag, report, login) != comment:
             raise Refused("board.reconcile_report")
     else:
         before = attempt.data["after"]

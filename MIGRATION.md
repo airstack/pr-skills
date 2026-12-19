@@ -2,6 +2,8 @@
 
 ## v0.9.0
 
+- manual: check public `signatures.tagFields` and footer settings before resuming. Remove new `{LABEL}` formats and board template overrides before rollback. Existing comments stay intact (#360).
+
 - manual: if using `review.requireSignoff`, upgrade all readers and writers before enabling it in shared JSONC. Remove the key before rollback to an older validator (#366).
 
 - manual: back up both layouts before the [paused configuration conversion](migrations/v0.9.0/README.md). Check legacy `AOS_DIR` state before reusing `.aos/`. Update hooks, CI, policy paths, telemetry variables and companion registration. Verify ignored local settings and run `aos config validate` (#362).

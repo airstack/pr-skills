@@ -126,6 +126,30 @@ def publish(authority, forge, lane, body, intent, *, report=False):
         return _publish(authority, forge, lane, body, intent, report)
 
 
+def _destination(forge, state, board, tag):
+    # A timeout may have happened before or after GitHub accepted the post.
+    # Do not infer absence from an empty or partial page.
+    if verify(forge.issue(board), state) != board:
+        raise Refused("board.authority_mismatch")
+    matches = [row for row in forge.comments(board) if tag in (row.get("body") or "")]
+    if len(matches) != 1:
+        raise Refused("board.reconcile_destination")
+    return matches[0]
+
+
+def _original(row, prior, login, action, body, tag):
+    text = row["body"]
+    if digest([login, text]) != prior["fingerprint"]:
+        raise Refused("board.unverified_destination")
+    # Only managed attribution can vary. Compare the entire first line
+    # without its optional model field, then the exact prose up to the tag.
+    header, _, rest = text.partition("\n")
+    header = re.sub(r" model=[^ ]+(?= v=2 -->$)", "", header)
+    if header != action or rest.partition(tag)[0] != body.rstrip() + "\n\n":
+        raise Refused("board.intent_reused")
+    return text
+
+
 def _publish(authority, forge, lane, body, intent, report):
     if not body.strip() or len(body.encode()) > 32000 or "<!-- aos " in body:
         raise Refused("board.invalid_body")
@@ -149,6 +173,18 @@ def _publish(authority, forge, lane, body, intent, report):
     kind = "lane-report" if report else "directive"
     action = f"<!-- @aos action={kind} skill=pr-{role} agent={authority.caller.seat} lane={lane} v=2 -->"
     text = action + "\n" + body.rstrip() + "\n\n" + tag
+    from aos.plugins.tags.signature import attributed
+
+    text = attributed(authority, f"pr-{role}", text, current, kind)
+    recovered = None
+    raw = state.read("publication/" + marker)[1]
+    if raw:
+        prior = json.loads(raw)
+        if prior["phase"] != "absent" and prior["fingerprint"] != digest([login, text]):
+            # Recover the original signed or legacy unsigned comment when
+            # settings changed. Never post again under the original intent.
+            recovered = _destination(forge, state, prior["board"], tag)
+            text = _original(recovered, prior, login, action, body, tag)
     payload = {
         "board": current,
         "lane": lane,
@@ -161,7 +197,7 @@ def _publish(authority, forge, lane, body, intent, report):
         return result
     board = result.data["board"]
     payload["board"] = board
-    if result.data["phase"] == "confirmed":
+    if result.data["phase"] == "confirmed" and recovered is None:
         return authority.provider_call(
             "board.confirm", {**payload, "comment": result.data["comment"]}
         )
@@ -171,16 +207,7 @@ def _publish(authority, forge, lane, body, intent, report):
             raise Refused("board.rotated_reconcile_first")
         destination = forge.post(board, text)
     else:
-        # A timeout may have happened before or after GitHub accepted the post.
-        # Do not infer absence from an empty or partial page.
-        if verify(forge.issue(board), state) != board:
-            raise Refused("board.authority_mismatch")
-        matches = [
-            row for row in forge.comments(board) if tag in (row.get("body") or "")
-        ]
-        if len(matches) != 1:
-            raise Refused("board.reconcile_destination")
-        destination = matches[0]
+        destination = recovered or _destination(forge, state, board, tag)
     if (
         not isinstance(destination, dict)
         or destination.get("body") != text
@@ -189,6 +216,10 @@ def _publish(authority, forge, lane, body, intent, report):
         != f"https://api.github.com/repos/{forge.repo}/issues/{board}"
         or type(destination.get("id")) is not int
         or destination["id"] < 1
+        or (
+            result.data["phase"] == "confirmed"
+            and destination["id"] != result.data["comment"]
+        )
     ):
         raise Refused("board.unverified_destination")
     return authority.provider_call(

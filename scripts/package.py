@@ -43,6 +43,15 @@ def build(checkout, skills=None):
     files["runtime/aos/plugins/distribution/reports/template.py"] = (
         "HTML = " + repr(template.read_text(encoding="utf-8")) + "\n"
     ).encode()
+    board = SOURCE / "aos/plugins/scoped/templates/board"
+    defaults = {}
+    for name in ("issue", "decision"):
+        path = board / (name + ".md")
+        require(path.resolve() == path, "linked board template")
+        defaults[name] = path.read_text(encoding="utf-8")
+    files["runtime/aos/plugins/scoped/board_defaults.py"] = (
+        "DEFAULTS = " + repr(defaults) + "\n"
+    ).encode()
     lock = manifest(files)
     pin = sha(lock)
     with tempfile.TemporaryDirectory(dir=checkout.parent) as temp:

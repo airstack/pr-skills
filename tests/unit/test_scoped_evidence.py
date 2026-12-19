@@ -328,10 +328,45 @@ class Publication(unittest.TestCase):
         self.api.edit_comment.assert_not_called()
         self.assertIn("agent=builder", self.comments[-1].body)
 
-    def test_trim_history(self):
+    def test_footer_counts_toward_report_limit(self):
+        from aos.plugins.scoped.test_provider import _fit
+
+        current = dict(RUN, provider="runner")
+        older = dict(current, attempt=2)
+        size = len(_fit([current], [older], False)[0])
+        footer = "a" * (65536 - size)
+        body, rows = _fit([current], [older], False, footer)
+        self.assertLessEqual(len(body), 65536)
+        self.assertEqual(rows, [current])
+        self.assertTrue(body.endswith(footer + "\nOlder test history omitted."))
+
+    def test_signed_report_preserves_publisher_until_results_change(self):
+        with (
+            patch(
+                "aos.plugins.scoped.test_provider.trusted",
+                return_value={"signatures": {"footer": "From {AGENT_ID}"}},
+            ),
+            patch.dict(os.environ, AOS_PUBLIC_AGENT="author"),
+        ):
+            self.assertEqual(self.publish(RUN), "observed")
+            os.environ["AOS_PUBLIC_AGENT"] = "reader"
+            self.assertEqual(self.publish(RUN), "unchanged")
+            self.api.edit_comment.assert_not_called()
+            self.assertTrue(self.comments[-1].body.endswith("From author"))
+            self.assertEqual(self.publish(dict(RUN, suite="other")), "observed")
+            body = self.comments[-1].body
+            self.assertEqual(body.count("From "), 1)
+            self.assertTrue(body.endswith("From reader"))
+            self.assertEqual(len(list(tags(body))), 2)
+
+    @patch(
+        "aos.plugins.scoped.test_provider.trusted",
+        return_value={"signatures": {"footer": "Signed"}},
+    )
+    def test_trim_history(self, trusted):
         rows = [dict(RUN, attempt=i) for i in range(1, 15)]
         self.assertEqual(self.publish(*rows), "observed")
         self.assertEqual(self.publish(rows[-1]), "unchanged")
         body = self.comments[-1].body
-        self.assertIn("history omitted", body)
+        self.assertTrue(body.endswith("Signed\nOlder test history omitted."))
         self.assertEqual([r["attempt"] for r, _ in tags(body)], list(range(14, 5, -1)))

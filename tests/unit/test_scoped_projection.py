@@ -74,7 +74,7 @@ class Projection(unittest.TestCase):
                     comment(1, f"<!-- aos v2 action=ready head={BASE} -->"),
                     comment(
                         2,
-                        f"<!-- scoped-claim:v1 {'a' * 32} -->\nClaiming implementation work as dev.",
+                        f"<!-- scoped-claim:v1 {'a' * 32} -->\nClaiming implementation work as dev.\n\n– From dev.",
                     ),
                     comment(3, f"<!-- aos v2 action=ready head={HEAD} -->"),
                     comment(5, "unrelated"),

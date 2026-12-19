@@ -5,9 +5,10 @@ from urllib.parse import quote
 
 import msgspec
 
-from aos.core import layout
+from aos.core import catalog, layout
 from aos.core.api import Refused
-from aos.core.local_config import primary, settings
+from aos.core.local_config import primary
+from aos.native.accounts import trusted
 from aos.plugins.scoped.signature import DEFAULT_SIGNATURE, render, runtime_name
 
 FIELDS = ("runtime", "harness", "model", "effort")
@@ -95,11 +96,16 @@ def _metadata(record, config, run, caller, pr, action):
 
 def attributed(authority, skill, text, pr, action):
     """Add independently configurable public metadata and a visible footer."""
-    home = primary(authority.store.directory.parent)
     try:
-        config = settings(home, home, public_tags=True)
-    except ValueError as exc:
-        raise Refused("tag.invalid_config") from exc
+        home = primary(authority.store.directory.parent)
+        policy = trusted(home, with_directory=True)
+        if policy is None:
+            return text
+        directory, shared = policy
+        config = catalog.settings(catalog.effective(shared, {}, {}))
+    except (ValueError, OSError):
+        # Missing or invalid trusted policy cannot authorize any disclosure.
+        return text
     template = config.get("AOS_SIGNATURE", DEFAULT_SIGNATURE)
 
     def record(key):
@@ -116,16 +122,17 @@ def attributed(authority, skill, text, pr, action):
         return text
     seat = record("seat/" + actor)
     version = None
-    if (
-        "{VERSION}" in template
-        and (home / layout.directory(home) / "config/pr-skills.lock").is_file()
-    ):
-        for line in (
-            (home / layout.directory(home) / "config/pr-skills.lock")
-            .read_text()
-            .splitlines()
-        ):
-            if line.startswith("tag "):
-                version = line[4:]
-                break
-    return text + "\n\n" + render(template, skill, actor, seat, run, version)
+    if "{VERSION}" in template:
+        try:
+            lock = layout.bounded(home / directory / "config/pr-skills.lock", 65536)
+            for line in (lock or "").splitlines():
+                if re.fullmatch(r"tag v[0-9][a-zA-Z0-9.+-]{0,63}", line):
+                    version = line[4:]
+                    break
+        except (OSError, ValueError):
+            pass
+    selected = config.get("AOS_TAG_MODEL_FIELDS", ",".join(FIELDS)).split(",")
+    display = {field: run.get(field) for field in FIELDS if field in selected}
+    if "runtime" in selected:
+        display["runtime"] = runtime_name(run)
+    return text + "\n\n" + render(template, skill, actor, seat, display, version)

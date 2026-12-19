@@ -16,6 +16,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Interface
 
+- Sign AOS issue and PR comments by default. Use `{LABEL}` in `signatures.footer` and `signatures.reference`. Optional footer facts now follow `tagFields`. Preview [board templates](docs/board-templates.md) with `aos board preview`. Native `aos gh` is unchanged (#360).
+
 - Opt into explicit exceptions for uncertain review evidence with `review.requireSignoff` in trusted JSONC. PR briefs expose `require_signoff`. Use `aos pr reviews` to inspect or `aos pr merge --override "<reason>"` for an intentional exception (#366).
 
 - Inspect settings with `aos config show|get|explain|defaults|validate`. Use `scripts/package.py verify --candidate PATH` and `prepare --candidate PATH` for canonical packages. Use `AOS_TELEMETRY_EVENT_TAG` and `AOS_TELEMETRY_LOG_LEVEL` for temporary overrides. The installer renders `{{AOS_CLI}}` in skill instructions (#362).

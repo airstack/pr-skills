@@ -16,6 +16,7 @@ from .context import forge
 from .issues import _intent, issue_summary
 from .review_history import review_summary
 from .runtime import action, checkout
+from .signature import publisher, signed
 
 _number = click.IntRange(min=1)
 
@@ -158,6 +159,7 @@ def ready(number, new, head=None, target=None):
     marker = f"<!-- aos v2 action=ready head={pr.head} base={pr.base} -->"
     comments = api.comments(number)
     warnings = []
+    config = trusted(checkout())
     if new or not any(c.body.startswith(marker) for c in comments.items):
         if not new and not comments.complete:
             warnings.append(
@@ -165,14 +167,19 @@ def ready(number, new, head=None, target=None):
             )
         else:
             result = api.comment(
-                pr, marker + f"\nReady for review at {pr.head[:12]}.", marker=marker
+                pr,
+                signed(
+                    marker + f"\nReady for review at {pr.head[:12]}.",
+                    publisher(config, "pr.ready")["signature"],
+                ),
+                marker=marker,
             )
             comments = None  # Include the new marker and any concurrent findings.
             if result.state != "observed":
                 warnings.append(
                     f"Ready marker {result.state}. Inspect {result.inspection}"
                 )
-    settings = (trusted(checkout()) or {}).get("testBroker")
+    settings = (config or {}).get("testBroker")
     if isinstance(settings, dict) and settings.get("enabled") is True:
         publication = broker.backfill(api, pr)
         warnings.extend(publication["warnings"])
@@ -447,8 +454,11 @@ def merge(number, head, target, method, override, queue, auto, next_request):
             marker = f"<!-- aos v2 action=exception head={pr.head} -->"
             posted = api.landing_note(
                 pr,
-                marker
-                + "\nLanding exception recorded. Review and test evidence unchanged.",
+                signed(
+                    marker
+                    + "\nLanding exception recorded. Review and test evidence unchanged.",
+                    publisher(trusted(checkout()), "pr.merge")["signature"],
+                ),
                 marker=marker,
             )
             if posted.state != "observed":

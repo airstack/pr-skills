@@ -11,7 +11,7 @@ import click
 from aos.forge import ForgeError
 from aos.observe import trace
 
-from . import decisions
+from . import board_templates, decisions
 from .cache import Cache
 from .context import actor, forge
 from .runtime import action
@@ -152,8 +152,9 @@ def append(api, record):
             if _config(api) != (api.repository.id, number):
                 raise ForgeError("Board selection changed.")
             issue = _issue(api, number)
-            body = decisions.encode(row)
-            outcome = api.comment(issue, body, marker=body)
+            marker = decisions.encode(row)
+            body = board_templates.publication(api.client.root, marker, row)
+            outcome = api.comment(issue, body, marker=marker)
             result.update(
                 recorded=outcome.state == "observed",
                 state=outcome.state,
@@ -233,9 +234,7 @@ def init():
     if _config(api):
         return snapshot(api)
     marker = f"<!-- scoped-creation {uuid4().hex} -->"
-    body = (
-        f"{_BOARD}\nShared scoped work decisions. Keep the first line intact.\n{marker}"
-    )
+    body = board_templates.publication(api.client.root, f"{_BOARD}\n{marker}")
     outcome = api.create_issue("Scoped work decisions", body, marker=marker)
     if outcome.state != "observed":
         return {
@@ -418,6 +417,7 @@ def ruling(**fields):
 
 
 ACTIONS = [
+    board_templates.preview,
     init,
     setup,
     _plan("plan"),

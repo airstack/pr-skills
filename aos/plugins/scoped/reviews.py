@@ -6,7 +6,6 @@ from hashlib import sha256
 
 import click
 
-from aos.core.api import Refused
 from aos.forge import ForgeError
 from aos.native.accounts import trusted
 from aos.native.attribution import tag_fields
@@ -19,7 +18,7 @@ from .evidence import summary
 from .policy import review_issues
 from .review_history import review_summary
 from .runtime import action, checkout
-from .signature import DEFAULT_SIGNATURE, render
+from .signature import identity, signed
 
 
 def _read(api, number, *, person=None, pr=None, lookup_viewer=False):
@@ -62,22 +61,7 @@ def _publish(api, pr, person, fields, message, event=None, *, history, viewer=No
         + signature
         + " -->"
     )
-    footer = settings.get("footer", DEFAULT_SIGNATURE) if config is not None else ""
-    if isinstance(footer, str) and footer:
-        try:
-            display = dict(person, alias=person.get("machine"))
-            if person.get("modelSource") == "thread":
-                display["model"] += " (thread setting)"
-            message += "\n\n" + render(
-                footer,
-                person["skill"],
-                person["agent"],
-                {},
-                display,
-            )
-        except Refused:
-            click.echo("Invalid signature template. Footer omitted.", err=True)
-    body = marker + "\n" + message
+    body = signed(marker + "\n" + message, identity(config, person)["signature"])
     for previous in reversed(history):
         if (
             previous.get("agent") != person["agent"]

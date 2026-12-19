@@ -268,6 +268,20 @@ class Workflow(unittest.TestCase):
             # One snapshot per brief, then fresh issue states after merge.
             self.assertEqual(issues.call_count, 9)
 
+    def test_signed_ready_and_exception_keep_markers_and_private_reason(self):
+        self.create()
+        with patch.object(
+            workflow, "trusted", return_value={"signatures": {"footer": "From owner"}}
+        ):
+            self.call("ready", "203")
+            self.call("ready", "203")
+            self.call("merge", "203", "--override", "private explanation")
+        self.assertEqual(len(self.api.posts), 2)
+        for post, action in zip(self.api.posts, ("ready", "exception"), strict=True):
+            self.assertTrue(post.body.startswith(f"<!-- aos v2 action={action} "))
+            self.assertTrue(post.body.endswith("\n\nFrom owner"))
+            self.assertNotIn("private explanation", post.body)
+
     def test_ready_reuses_history_only_without_writes(self):
         self.create()
         with (

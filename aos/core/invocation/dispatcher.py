@@ -291,7 +291,11 @@ def dispatch(ctx):
     )
     if preview and root.obj.history:
         root.obj = ctx.obj = replace(root.obj, history=False)
-    if not root.meta.get("scoped") or path.startswith("events."):
+    if (
+        not root.meta.get("scoped")
+        or path.startswith("events.")
+        or path == "board.preview"
+    ):
         return _dispatch(ctx, root, opts, path, preview)
     mode = "relay" if path == "pr.report" else "json" if opts["json_output"] else "text"
     with observation.invocation(

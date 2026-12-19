@@ -127,7 +127,13 @@ class Board(unittest.TestCase):
         self.assertTrue(resumed["reason_saved_locally"])
         self.assertNotIn("private text", str(resumed))
         payload = self.api.comment.call_args.args[1]
-        self.assertRegex(payload, r"^<!-- scoped-work:v1 [A-Za-z0-9_-]+ -->$")
+        self.assertRegex(payload, r"^<!-- scoped-work:v1 [A-Za-z0-9_-]+ -->\n")
+        self.assertEqual(
+            self.api.comment.call_args.kwargs["marker"],
+            decisions.encode(resumed["handoff"]),
+        )
+        self.assertIn("resume", payload)
+        self.assertNotIn("private text", payload)
         row = decisions.replay(
             [comment(1, decisions.encode(drain)), comment(2, payload)]
         )["records"][-1]
