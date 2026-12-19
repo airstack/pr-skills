@@ -30,6 +30,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Fixed
 
+- Recover an oversized GitHub PR diff from the pinned local merge base and head for `aos pr diff` and full reviews. Missing history or a changed candidate stops the review before publication (#374).
+
 - Generate trace aliases that work as positional arguments. For older aliases starting with a dash, use `aos events trace -- -H123456`.
 
 - Keep the reviewed head, publication link and signoff together after test-broker details. Inspect clipped verdicts with `aos pr reviews <pr>` (#370).

@@ -11,8 +11,9 @@ from unittest.mock import patch
 
 import click
 
-from aos.forge import Collection
+from aos.forge import Client, Collection, ForgeError, GitHub
 from aos.forge.facts import Comment, Outcome, Review
+from aos.forge.transport import DiffTooLarge
 from aos.plugins.scoped import diff, reviews
 from aos.plugins.scoped.runtime import Checkout
 
@@ -180,6 +181,74 @@ class ScopedReviews(unittest.TestCase):
         self.assertEqual(len(self.api.posts), 3)
         self.assertTrue(all("test-model" in post.body for post in self.api.posts))
         self.assertTrue(result["signoff"])
+
+    def oversized(self):
+        pr = self.api.pr
+        pr.repository = self.api.repository
+        pr.id = "PR_3"
+        pr.state = "open"
+        client = Client(self.root, "github.com", "org/repo")
+        api = GitHub(client)
+        api._repository = pr.repository
+        api.pull = lambda number: pr
+        self.api.diff = api.diff
+        self.enterContext(
+            patch.object(client, "request", side_effect=DiffTooLarge("oversized"))
+        )
+        return api
+
+    def test_oversized_regular_and_cold_use_exact_merge_base(self):
+        self.rules["security"] = 1
+        self.oversized()
+        pr = self.api.pr
+        self.git("read-tree", pr.base)
+        (self.root / "target-only").write_text("target")
+        self.git("add", "target-only")
+        pr.base = self.git(
+            "commit-tree", self.git("write-tree"), "-p", pr.base, "-m", "target"
+        )
+        self.git("read-tree", self.first)
+        for index in range(300):
+            (self.root / f"file-{index}").write_text(f"change-{index}\n")
+        self.git("add", "--", "file-*")
+        pr.head = self.git(
+            "commit-tree", self.git("write-tree"), "-p", self.first, "-m", "large"
+        )
+        (self.root / "file-1").write_text("uncommitted edit")
+        patch_text = self.invoke(diff.diff)["diff"]
+        self.assertEqual(patch_text.count("diff --git "), 301)
+        self.assertIn("+change-299", patch_text)
+        self.assertNotIn("target-only", patch_text)
+        self.assertNotIn("uncommitted edit", patch_text)
+        for name, phase in (("peer-reader", "peer"), ("security-reader", "cold")):
+            brief = self.invoke(reviews.review, "--agent", name)
+            self.assertEqual(brief["scope"], "full")
+            self.assertEqual(brief["phase"], phase)
+            self.assertEqual(brief["diff"], patch_text)
+            verdict = self.invoke(reviews.approve, "--agent", name, "--head", pr.head)
+            self.assertEqual(verdict["signoff"], phase == "cold")
+
+    def test_oversized_missing_objects_and_moved_revisions_refuse_start(self):
+        api = self.oversized()
+        pr = self.api.pr
+        pr.head = "a" * 40
+        with self.assertRaisesRegex(ForgeError, "Fetch base"):
+            self.invoke(reviews.review, "--agent", "peer-reader")
+        pr.head = self.first
+        for field in ("head", "base", "target"):
+            api.pull = lambda number, field=field: SimpleNamespace(
+                **{**vars(pr), field: "changed"}
+            )
+            with self.assertRaisesRegex(ForgeError, "revision changed"):
+                self.invoke(
+                    reviews.review,
+                    "--agent",
+                    "security-reader",
+                    "--kind",
+                    "security",
+                    "--cold",
+                )
+        self.assertFalse(self.api.posts)
 
     def test_failed_diff_never_publishes_review_start(self):
         with (

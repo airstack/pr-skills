@@ -7,7 +7,7 @@ from urllib.parse import quote
 from aos.core import layout
 
 from .facts import Comment, Issue, Link, Outcome, Pull, Repository, Review
-from .transport import Client, Collection, ForgeError
+from .transport import Client, Collection, DiffTooLarge, ForgeError
 
 _BAD = (KeyError, TypeError, AttributeError, ValueError)
 
@@ -177,11 +177,16 @@ class GitHub:
         )
 
     def diff(self, pr: Pull) -> str:
-        result = self.client.request(
-            "diff",
-            f"pulls/{pr.number}",
-            headers={"Accept": "application/vnd.github.diff"},
-        )
+        try:
+            result = self.client.request(
+                "diff",
+                f"pulls/{pr.number}",
+                headers={"Accept": "application/vnd.github.diff"},
+            )
+        except DiffTooLarge:
+            from .local_diff import pinned_diff
+
+            result = pinned_diff(self.client.root, pr)
         if not isinstance(result, str) or not self._current(pr):
             raise ForgeError("diff unavailable or revision changed")
         return result

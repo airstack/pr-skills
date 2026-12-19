@@ -5,6 +5,7 @@ from threading import Barrier
 from unittest.mock import Mock, patch
 
 from aos.forge import Client, ForgeError, GitHub
+from aos.forge.transport import DiffTooLarge
 
 REPO = {"node_id": "repo-id", "full_name": "a/b", "default_branch": "main"}
 USER = {"login": "me"}
@@ -38,6 +39,32 @@ LINK = {
 
 
 class Forge(unittest.TestCase):
+    def test_only_explicit_oversized_pr_diff_is_recoverable(self):
+        client = Client(Path("."), "github.com", "a/b")
+        client._env = {}
+        body = (
+            b'{"errors":[{"resource":"PullRequest","field":"diff","code":"too_large"}]}'
+        )
+        for status, path, raw, expected in (
+            (406, "pulls/2", body, DiffTooLarge),
+            (406, "pulls/2", body.replace(b"diff", b"body"), ForgeError),
+            (406, "pulls/2", b"unavailable", ForgeError),
+            (406, "issues/2", body, ForgeError),
+            (403, "pulls/2", body, ForgeError),
+        ):
+            response = Mock(
+                returncode=1, stdout=raw, stderr=f"gh: error (HTTP {status})".encode()
+            )
+            with (
+                self.subTest(status=status, path=path, body=raw),
+                patch("aos.forge.transport.subprocess.run", return_value=response),
+                self.assertRaises(ForgeError) as error,
+            ):
+                client.request(
+                    "diff", path, headers={"Accept": "application/vnd.github.diff"}
+                )
+            self.assertIs(type(error.exception), expected)
+
     def test_parallel_reads_share_account_but_not_request_lock(self):
         client = Client(Path("."), "github.com", "a/b")
         rendezvous = Barrier(4, timeout=5)
