@@ -94,6 +94,29 @@ class Board(unittest.TestCase):
         self.assertFalse(bad["complete"])
         self.assertEqual(len(bad["warnings"]), 2)
 
+    def test_assignment_uses_next_hour_and_rejects_expired_deadline(self):
+        self.run_command("setup", "42")
+        real_datetime = board.datetime
+        with patch.object(board, "datetime", wraps=real_datetime) as clock:
+            clock.now.return_value = board.datetime.fromisoformat(
+                "2026-12-19T23:45:00+00:00"
+            )
+            for action in ("assign", "handoff"):
+                result = self.run_command(
+                    action, "--owner", "a", "--issue", "3", "--issue", "4"
+                )
+                self.assertEqual(result["until_utc"], "2026-12-20T00:45:00+00:00")
+            with self.assertRaises(click.BadParameter):
+                self.run_command(
+                    "assign",
+                    "--owner",
+                    "b",
+                    "--issue",
+                    "5",
+                    "--until",
+                    "2026-12-18T23:59:00Z",
+                )
+
     def test_scopes_and_controls(self):
         self.run_command("setup", "42")
         fields = self.run_command(

@@ -343,7 +343,7 @@ def _assignment(kind):
     @click.option("--owner", required=True, help="Public alias.")
     @_timed
     def command(**fields):
-        """Delegate responsibility with a progress deadline."""
+        """Delegate responsibility. The progress deadline defaults to one hour from now."""
         return _save(kind, **fields)
 
     return command

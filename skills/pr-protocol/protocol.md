@@ -46,7 +46,8 @@ AOS lists all known concerns together, then a wait or inspect command and a `--o
 ## Wait and look again
 
 - `aos report` shows your outstanding work. Narrow with `--pr <pr>` or `--lane <lane>`, or widen with `--fleet`.
-- To wait for another participant, run `aos watch` with the same scope in the background and end the turn.
+- If the harness will wake you for every pending result, end the turn without starting a watch.
+- For other work, run `aos watch` with the same scope in the background and end the turn.
   Run its printed `next` command to keep waiting. Keep any `--after <cursor>` value. No acknowledgment is needed.
 - After a lost result, run the same watch with `--lost`.
 - Never sleep, poll or loop in the foreground. A missed notification cannot erase work. The next report shows it.
