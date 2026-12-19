@@ -188,3 +188,7 @@ pass exits zero.
 - The idle and active monitoring budgets (500 and 1,000 requests) belong to the
   simulated replay in C exit tests. Lanes only watches the live rate.
 - Raw transcripts stay private. Publish only the aggregate `score --json` output.
+
+## Directed trial update
+
+Pending acceptance of the delayed reviewer dispatch design in #396.
