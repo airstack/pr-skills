@@ -238,7 +238,11 @@ def template(manifest, trial_id, arm, series):
     if arm == "ordinary":
         calls["watch"] = calls["report"] = 0
     effort = dict.fromkeys(OBS_EFFORT)
+    extra = {}
+    if Q.directed(manifest, workload):
+        extra.update(scheduling_turns=None, scheduling_evidence=None)
     return {
+        **extra,
         **(
             Q.template(workload, arm)
             if manifest.get("qualification_version") == 2

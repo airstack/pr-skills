@@ -399,7 +399,12 @@ METRICS = {
     "unfinished_at_cutoff": "Issues not closed by a merged PR when the run ends.",
     "admin_turns": (
         "Model turns spent on registration, binding, protocol confirmation, "
-        "planning calls, manual sync or cleanup."
+        "planning without a shared decision, manual sync or cleanup. Count all planning outside directed scheduling as administration."
+    ),
+    "scheduling_turns": (
+        "Director or coordinator turns that establish shared responsibility or "
+        "change a decision. Require one private evidence note per turn. "
+        "Charge mixed administrative turns only to admin_turns."
     ),
     "unknown": "A missing measurement is null. Null cannot satisfy a threshold.",
 }
@@ -675,6 +680,7 @@ def build(cross_provider=True):
     manifest = {
         "schema": SCHEMA,
         "qualification_version": 2,
+        "directed_scheduling": True,
         "workflow_target_per_pr": 5,
         "name": "scoped-work-trials",
         "version": VERSION + ("" if cross_provider else "-same-provider"),
@@ -682,6 +688,7 @@ def build(cross_provider=True):
             "docs/specs/2026-12-17-scoped-work.md §7",
             "docs/specs/2026-12-18-scoped-runtime.md §7",
             "docs/specs/2026-12-18-release-qualification.md",
+            "docs/specs/2026-12-19-director-scheduling.md",
         ],
         "seed": SEED,
         "min_triples": MIN_TRIPLES,

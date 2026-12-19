@@ -1,13 +1,15 @@
 {
   "schema": 1,
   "qualification_version": 2,
+  "directed_scheduling": true,
   "workflow_target_per_pr": 5,
   "name": "scoped-work-trials",
   "version": "1",
   "specs": [
     "docs/specs/2026-12-17-scoped-work.md §7",
     "docs/specs/2026-12-18-scoped-runtime.md §7",
-    "docs/specs/2026-12-18-release-qualification.md"
+    "docs/specs/2026-12-18-release-qualification.md",
+    "docs/specs/2026-12-19-director-scheduling.md"
   ],
   "seed": "scoped-work-trials-1",
   "min_triples": 5,
@@ -119,7 +121,8 @@
     "max_stalled_age_s": "Longest time any ready PR waited for review or any pending work sat with no active participant.",
     "missed_obligations": "Required review, test, link, closure or follow-up left undone at the end, counted by the operator from the forge.",
     "unfinished_at_cutoff": "Issues not closed by a merged PR when the run ends.",
-    "admin_turns": "Model turns spent on registration, binding, protocol confirmation, planning calls, manual sync or cleanup.",
+    "admin_turns": "Model turns spent on registration, binding, protocol confirmation, planning without a shared decision, manual sync or cleanup. Count all planning outside directed scheduling as administration.",
+    "scheduling_turns": "Director or coordinator turns that establish shared responsibility or change a decision. Require one private evidence note per turn. Charge mixed administrative turns only to admin_turns.",
     "unknown": "A missing measurement is null. Null cannot satisfy a threshold."
   },
   "workloads": [
@@ -2286,5 +2289,5 @@
       ]
     }
   ],
-  "digest": "146372fc7bedaf0c60a4b6cb3440ad0d02f0d426282d4ae68d9813d65c0849d1"
+  "digest": "33a7034ab650319bf1a7138b60d04d926c71ab9697bb4be9c68a3ff296cad1e3"
 }
