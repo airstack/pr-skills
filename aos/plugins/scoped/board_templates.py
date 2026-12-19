@@ -163,10 +163,10 @@ def _expand(template, values):
     return result
 
 
-def _render(row, actor, config, read):
+def _render(row, actor, config, read, *, shared=False):
     values = _values(row, actor, config)
     base = "decision" if row else "issue"
-    for name in [row["action"], base] if row else [base]:
+    for name in [row["action"], base] if row and not shared else [base]:
         template = read(name, _LIMIT)
         if template is not None:
             return _expand(template, values)
@@ -255,4 +255,8 @@ def preview(name):
     config = _read(root)
     validate_templates(root, config)
     row, actor = _sample(name, config)
-    return {"markdown": _render(row, actor, config, _candidate(root))}
+    return {
+        "markdown": _render(
+            row, actor, config, _candidate(root), shared=name == "decision"
+        )
+    }

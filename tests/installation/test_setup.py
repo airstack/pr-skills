@@ -91,6 +91,9 @@ class Setup(unittest.TestCase):
         self.config.write_text('{"schema":1} // local\n')
         self.assertEqual(self.installed("version")["installed"]["runtime"], self.pin)
         self.assertFalse((self.repo / ".git/aos").exists())
+        override = self.repo / ".aos" / "templates/board/decision.md"
+        override.parent.mkdir(parents=True)
+        override.write_text("{{aos.decision.action}}")
         broken = self.repo / ".git/aos/state.sqlite"
         broken.parent.mkdir()
         broken.write_bytes(b"unavailable")
@@ -101,11 +104,13 @@ class Setup(unittest.TestCase):
         self.installed(*args, "--apply", approval)
         self.assertEqual((self.repo / self.skill).read_text(), "role for v0.9.1\n")
         self.assertNotEqual(self.installed("version")["installed"]["runtime"], self.pin)
+        self.assertEqual(override.read_text(), "{{aos.decision.action}}")
         rollback = self.installed("update", "--rollback")
         self.installed("update", "--rollback", "--apply", rollback["digest"])
         self.assertEqual(release(self.repo).runtime, self.pin)
         self.assertEqual((self.repo / self.skill).read_text(), "role for v0.9.0\n")
         self.assertEqual(self.config.read_text(), '{"schema":1} // local\n')
+        self.assertEqual(override.read_text(), "{{aos.decision.action}}")
         self.assertEqual(broken.read_bytes(), b"unavailable")
         self.assertEqual(len(list(self.cache.iterdir())), 2)
 

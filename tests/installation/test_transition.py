@@ -92,9 +92,6 @@ class Transition(unittest.TestCase):
         custom.write_text("retain")
         env = self.repo / move.LEGACY_HOME / "config/pr-skills.env"
         env.write_text("# custom")
-        override = self.repo / HOME / "templates/board/decision.md"
-        override.parent.mkdir(parents=True)
-        override.write_text("{{aos.decision.action}}")
         publish = move._publish
 
         def interrupt(root, tmp, changes):
@@ -116,7 +113,6 @@ class Transition(unittest.TestCase):
             self.assertNotEqual(plan["digest"], start["digest"])
             self.switch(rollback=rollback, apply=plan["digest"])
             self.assertEqual(custom.read_text(), "retain")
-            self.assertEqual(override.read_text(), "{{aos.decision.action}}")
             self.assertEqual(env.read_text(), "# custom")
             self.assertFalse((self.repo / ".git/aos-install/pending").exists())
             if rollback:

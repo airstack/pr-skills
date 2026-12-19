@@ -58,6 +58,17 @@ class InstalledWork(TestCase):
             "Scoped work board", self.invoke("board", "preview", "issue").stdout
         )
 
+        templates = self.repo / ".aos/templates/board"
+        templates.mkdir(parents=True, exist_ok=True)
+        for name in ("assign", "decision"):
+            path = templates / (name + ".md")
+            path.write_text("Preview " + name)
+            self.addCleanup(path.unlink)
+        for name in ("assign", "decision"):
+            self.assertIn(
+                "Preview " + name, self.invoke("board", "preview", name).stdout
+            )
+
     def test_read_without_enrollment(self):
         self.assertNotIn("read-files", self.invoke("--help-all").stdout)
         self.assertIn(
