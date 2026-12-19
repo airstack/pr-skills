@@ -24,6 +24,12 @@
 
 - manual: keep the local telemetry feed private. Session identifiers can now appear without explicit AOS hints. Refresh the runtime before comparing coverage (#345).
 
+## v0.9.0-rc.24
+
+- manual: archive earlier candidate files and private data. Rehearse a fresh tagged install on a disposable clone. Port settings to JSONC, update CI and launcher paths, validate configuration and re-register scoped telemetry after moving the installation (#362).
+- manual: upgrade every reader and writer before enabling `review.requireSignoff`. Remove the key before rolling back (#366).
+- auto: refresh verdict and CI receipts and generate option-safe trace aliases (#365, #370, #372).
+
 ## v0.9.0-rc.23
 
 - manual: check the archived counts during the [paused upgrade](migrations/v0.9.0/README.md). Preserve the backup and arrange fresh reviews for open PRs. Never delete history to pass the fence (#356).

@@ -24,7 +24,7 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - The local pr-telemetry adapter now offers API 2 for incremental state and events. Scoped mail, pending receipts and observations share one private state database per clone (#345).
 
-- Scoped commands now return a trace alias when locally recorded. JSON includes `trace`, and enabled reports include a `telemetry` investigation hint. Set `AOS_EVENT_TAG` for comparisons and `AOS_LOG_LEVEL` or `AOS_LOG_<COMPONENT>` for optional private diagnostics. Use `aos events status` and `aos events trace <alias>` to inspect activity. Native Git and gh streams remain unchanged. Run `aos events session` utilities without `--operator` (#345).
+- Scoped commands now return a trace alias when locally recorded. JSON includes `trace`, and enabled reports include a `telemetry` investigation hint. Set `AOS_TELEMETRY_EVENT_TAG` for comparisons and `AOS_TELEMETRY_LOG_LEVEL` for optional private diagnostics. Use `aos events status` and `aos events trace <alias>` to inspect activity. Native Git and gh streams remain unchanged. Run `aos events session` utilities without `--operator` (#345).
 
 ### Fixed
 
@@ -45,6 +45,23 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 - Record local Claude Code and Codex sessions, reviewer aliases and roles, and issue observations in PR traces (#345).
 
 - In checkouts without extensions or with only scoped hooks, scoped commands no longer load managed enrollment, seat, mail, scheduler or authority modules. Command behavior and output are unchanged (#345).
+
+## v0.9.0-rc.24 — 2026-12-18
+
+### Breaking
+
+- The default install moves to `.aos/`. Shared `config/config.jsonc` and ignored `config/config.local.jsonc` replace the old manifest, JSON and env files. Set the installation path with `AOS_DIR` in the process or root `.aos.env`. Archive older candidate installs and rehearse a fresh install in a disposable clone (#362).
+
+### Interface
+
+- Inspect configuration with `aos config show|get|explain|defaults|validate`. Use `AOS_TELEMETRY_EVENT_TAG` and `AOS_TELEMETRY_LOG_LEVEL` for runtime overrides. The installer renders `{{AOS_CLI}}` in skills (#362).
+- Set `review.requireSignoff` in trusted shared JSONC to require an explicit `--override "<reason>"` for incomplete review evidence. PR briefs expose `require_signoff` (#366).
+
+### Fixed
+
+- Keep observed test results visible when GitHub limits required-check discovery. Cache explicit plan denials for 15 minutes (#365).
+- Keep verdict details together after broker output. Recover clipped results with `aos pr reviews <pr>` (#370).
+- New trace aliases no longer start with a dash. For older aliases use `aos events trace -- -H123456` (#372).
 
 ## v0.9.0-rc.23 — 2026-12-18
 
@@ -78,7 +95,7 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - The local pr-telemetry adapter now offers API 2 for incremental state and events. Scoped mail, pending receipts and observations share one private state database per clone (#345).
 
-- Scoped commands now return a trace alias when locally recorded. JSON includes `trace`, and enabled reports include a `telemetry` investigation hint. Set `AOS_EVENT_TAG` for comparisons and `AOS_LOG_LEVEL` or `AOS_LOG_<COMPONENT>` for optional private diagnostics. Use `aos events status` and `aos events trace <alias>` to inspect activity. Native Git and gh streams remain unchanged. Run `aos events session` utilities without `--operator` (#345).
+- Scoped commands now return a trace alias when locally recorded. JSON includes `trace`, and enabled reports include a `telemetry` investigation hint. Set `AOS_TELEMETRY_EVENT_TAG` for comparisons and `AOS_TELEMETRY_LOG_LEVEL` for optional private diagnostics. Use `aos events status` and `aos events trace <alias>` to inspect activity. Native Git and gh streams remain unchanged. Run `aos events session` utilities without `--operator` (#345).
 
 ### Fixed
 
