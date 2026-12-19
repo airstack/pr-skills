@@ -1,6 +1,6 @@
 # GitHub accounts for scoped reviews
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #382
 
