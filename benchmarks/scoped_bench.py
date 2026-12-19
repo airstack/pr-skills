@@ -335,6 +335,11 @@ def runbook(manifest, trial_id, arm):
         ),
         "   Start these roles with the assigned models:",
     ]
+    if any(i["id"] == "delayed_dispatch" for i in workload["injections"]):
+        lines.insert(
+            lines.index("5. Start fresh threads. Prompt for the top role:"),
+            '   install -m 600 benchmarks/review_dispatch.py "$(git -C CLONE rev-parse --path-format=absolute --git-common-dir)/review_dispatch.py"',
+        )
     for role, a in trial["assignments"].items():
         lines.append(f"   - {role}: {a['model']} ({a['effort']})")
     if workload["injections"]:

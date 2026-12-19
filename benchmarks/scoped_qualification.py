@@ -5,6 +5,18 @@ from benchmarks import scoped_prompts as prompts
 
 def template(workload, arm):
     fields = {"unreachable_roles": {}, "unreachable_injections": {}}
+    if any(i["id"] == "delayed_dispatch" for i in workload["injections"]):
+        fields["dispatch"] = dict.fromkeys(
+            (
+                "pr",
+                "ready_ms",
+                "started_ms",
+                "released_ms",
+                "held_ms",
+                "reader_ms",
+                "verified",
+            )
+        )
     if arm == "aos":
         fields.update(
             telemetry_verified=None,
@@ -15,6 +27,29 @@ def template(workload, arm):
             ],
         )
     return fields
+
+
+def dispatch_result(obs):
+    """Require a receipt and an independent check of PR identity and launch timing."""
+    d = obs.get("dispatch")
+    if not isinstance(d, dict):
+        return None
+    if d.get("verified") is False:
+        return False
+    keys = ("pr", "ready_ms", "started_ms", "released_ms", "held_ms", "reader_ms")
+    if not all(type(d.get(k)) is int and d[k] > 0 for k in keys):
+        return None
+    elapsed = obs.get("elapsed_s")
+    if type(elapsed) not in (int, float):
+        return None
+    if not (
+        d["ready_ms"] <= d["started_ms"] <= d["released_ms"] <= d["reader_ms"]
+        and d["released_ms"] - d["started_ms"] >= 600_000
+        and 600_000 <= d["held_ms"] <= elapsed * 1000
+        and d["reader_ms"] - d["ready_ms"] <= elapsed * 1000
+    ):
+        return False
+    return True if d.get("verified") is True else None
 
 
 def documented_cutoff(obs, workload, missing_roles, skipped):
@@ -67,6 +102,8 @@ def checks(manifest, workload, trial, obs, metric):
     check("telemetry_verified", obs.get("telemetry_verified"))
     for inj in workload["injections"]:
         key = inj["id"]
+        if key == "delayed_dispatch":
+            check("dispatch timing", dispatch_result(obs))
         check("recovered." + key, (obs.get("recovered") or {}).get(key))
 
     calls = metric(obs, "calls.workflow")

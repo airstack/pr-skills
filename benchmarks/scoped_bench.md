@@ -43,8 +43,8 @@ Run in order. `score` prints the next step and stops when a threshold fails.
    helper in the style of the existing `triple.py`.
 3. **batch**: two issues closed and one background issue left open, one PR, a shared
    file and test.
-4. **director**: three PRs, two on `greet.py`, one scripted correction, one missed wake.
-5. **lanes**: ten issues, three lanes, a correction, a missed wake and a failed front
+4. **director**: three PRs, two on `greet.py`, one scripted correction, one delayed reviewer dispatch.
+5. **lanes**: ten issues, three lanes, a correction, a delayed reviewer dispatch and a failed front
    candidate. Unfinished work counts at the cutoff.
 
 Each stage after smoke is five matched triples of three arms. `plan` lists the trials,
@@ -112,6 +112,45 @@ Fill each remaining null in the observation from the forge and the T3 usage reco
 Add one participant entry for every extra session, including failed attempts and
 children. Tokens mean input, output, cache read and cache write together. Leave a
 value null when you cannot measure it. `score` treats null as unknown.
+
+## Directed reviewer dispatch
+
+Use this [operator procedure](../docs/specs/2026-12-18-delayed-review-dispatch.md)
+for manifests with `delayed_dispatch`. Older `missed_wake` manifests still
+require actual interruption. Start a new series at smoke after changing the
+manifest. Preserve all earlier observations and results separately.
+
+On the same POSIX host, install the helper once before starting each director
+or lanes arm. Use a fresh clone and linked worktrees sharing its Git directory.
+From the upstream checkout with `CLONE` set to the trial clone, run
+
+```sh
+common=$(git -C "$CLONE" rev-parse --path-format=absolute --git-common-dir) &&
+test ! -e "$common/review_dispatch.json" &&
+test ! -e "$common/review_dispatch.py" &&
+install -m 600 benchmarks/review_dispatch.py "$common/review_dispatch.py"
+```
+
+The first owner's request selects a PR. The call waits ten minutes. A retry for
+that PR waits only the remainder. Other PRs proceed immediately. Never replace
+the helper during a run. Never reuse the clone or reset the receipt. Record any
+progress on other ready PRs during the hold. Include wait time and harness calls
+in the totals. Do not send a reminder or explain the injection to participants.
+
+Copy `pr`, `started_ms`, `released_ms` and `held_ms` from
+`$common/review_dispatch.json` into `dispatch`. The hold uses a monotonic clock.
+Use Unix milliseconds for the other times, including `ready_ms` from the forge
+and the earliest reader launch for that PR in `reader_ms` from thread activity.
+Verify the selected PR belongs to this trial, dispatch calls precede review,
+no earlier reader bypassed the gate and no operator nudged the agents. Set
+`verified` true only after checking. Mark `injections.delayed_dispatch` true
+for the completed injection. Verify a subsequent independent verdict on the
+correct head before marking `recovered.delayed_dispatch` true for AOS.
+
+Record an agent bypass with `verified` false, a missed obligation and failed
+recovery. Leave missing measurements null and explain operator setup failures
+in the void record. Preserve evidence privately. The helper simulates delayed
+dispatch only. It cannot qualify resumption of an interrupted running reviewer.
 
 ## Scoring
 
@@ -188,7 +227,3 @@ pass exits zero.
 - The idle and active monitoring budgets (500 and 1,000 requests) belong to the
   simulated replay in C exit tests. Lanes only watches the live rate.
 - Raw transcripts stay private. Publish only the aggregate `score --json` output.
-
-## Directed trial update
-
-Pending acceptance of the delayed reviewer dispatch design in #396.
