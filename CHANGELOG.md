@@ -66,6 +66,12 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - In checkouts without extensions or with only scoped hooks, scoped commands no longer load managed enrollment, seat, mail, scheduler or authority modules. Command behavior and output are unchanged (#345).
 
+## v0.9.0-rc.29 — 2026-12-18
+
+### Fixed
+
+- Directors now get guidance to assign related issues together and skip redundant planning and closure checks. New release trials record shared scheduling decisions separately from administrative overhead. Existing configuration and historical scores stay unchanged (#401).
+
 ## v0.9.0-rc.28 — 2026-12-18
 
 ### Fixed

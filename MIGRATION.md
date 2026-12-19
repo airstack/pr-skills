@@ -36,6 +36,10 @@
 
 - manual: keep the local telemetry feed private. Session identifiers can now appear without explicit AOS hints. Refresh the runtime before comparing coverage (#345).
 
+## v0.9.0-rc.29
+
+- auto: refresh the director skill with the standard update. No repository configuration changes are required (#401).
+
 ## v0.9.0-rc.28
 
 - auto: preserve local repository and fleet pins in `config.local.jsonc` (#398).
