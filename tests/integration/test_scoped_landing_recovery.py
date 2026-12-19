@@ -31,6 +31,14 @@ class LandingRecovery(TestCase):
         self.assertIn("Review coverage partial", str(result["warnings"]))
         self.assertIn("Test evidence unknown", str(result["warnings"]))
 
+    def test_merge_shows_observed_tests_and_plan_gap(self):
+        detail = "unit passed · Required checks unavailable on current GitHub plan"
+        self.flow.checks.update(state="unknown", detail=detail)
+        result = CliRunner().invoke(self.flow.cmd, ["pr", "merge", "203"])
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertIn(detail, result.output)
+        self.assertIn("test_state: unknown", result.output)
+
     def test_missing_visible_in_text(self):
         self.flow.checks["state"] = "missing"
         result = CliRunner().invoke(self.flow.cmd, ["pr", "merge", "203"])

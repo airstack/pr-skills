@@ -26,6 +26,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Fixed
 
+- Show observed suite results separately when GitHub cannot disclose required checks. Cache explicit plan restrictions for 15 minutes per repository and keep the combined result uncertain (#365).
+
 - Reduce startup time for traced `aos git` and `aos gh` calls. Native output and exit behavior are unchanged (#345).
 
 - Let a drained v0.8.5 fleet retain unqueued review history and unread deliveries to completed seats in its backup. Inventory and fence report archived counts (#356).
