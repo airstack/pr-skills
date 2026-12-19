@@ -163,7 +163,7 @@ class DefaultRequirements(Base):
         self.assertTrue(result["uncertain"])
         self.assertIn("Trusted policy unavailable", result["warnings"][0])
         self.assertFalse(result["requireSignoff"])
-        self.assertIn("requireSignoff",str(result["warnings"]))
+        self.assertIn("requireSignoff", str(result["warnings"]))
 
     def test_forge_fallback_reports_partial_paths(self):
         api = self.api(Collection(("app/x.py",), False))
