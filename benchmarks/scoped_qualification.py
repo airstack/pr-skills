@@ -3,6 +3,40 @@
 from benchmarks import scoped_prompts as prompts
 
 
+def directed(manifest, workload):
+    return manifest.get("directed_scheduling") is True and workload["name"] in (
+        "director",
+        "lanes",
+    )
+
+
+def scheduling_problems(obs):
+    count = obs.get("scheduling_turns")
+    notes = obs.get("scheduling_evidence")
+    admin = (obs.get("effort") or {}).get("admin_turns")
+    for value in (count, admin):
+        if value is not None and (type(value) is not int or value < 0):
+            return ["invalid scheduling or administrative count"]
+    if notes is not None:
+        if not isinstance(notes, list) or any(
+            not isinstance(n, str) or not n.strip() for n in notes
+        ):
+            return ["invalid scheduling evidence"]
+        if len({n.strip() for n in notes}) != len(notes) or (
+            count is not None and len(notes) != count
+        ):
+            return ["scheduling evidence must be distinct and match the count"]
+    turns = [p.get("turns") for p in obs.get("participants") or []]
+    if (
+        count is not None
+        and admin is not None
+        and turns
+        and all(type(t) is int and t >= 0 for t in turns)
+    ) and count + admin > sum(turns):
+        return ["scheduling and administration exceed participant turns"]
+    return []
+
+
 def template(workload, arm):
     fields = {"unreachable_roles": {}, "unreachable_injections": {}}
     if any(i["id"] == "delayed_dispatch" for i in workload["injections"]):

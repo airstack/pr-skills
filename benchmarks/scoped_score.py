@@ -127,6 +127,8 @@ def validate(obs, manifest, workload, trial):
     top = prompts.top_role(workload)
     done = obs.get("injections") or {}
     v2 = manifest.get("qualification_version") == 2
+    if qualification.directed(manifest, workload):
+        problems.extend(qualification.scheduling_problems(obs))
     roles = {p.get("role") for p in parts}
     missing = set(trial["assignments"]) - roles
     skipped = {i["id"] for i in workload["injections"] if done.get(i["id"]) is not True}
@@ -446,6 +448,24 @@ def score(manifest, found, series):
                     obs = usable.get((name, trial["triple"], arm))
                     if obs is None:
                         continue
+                    if qualification.directed(manifest, workload):
+                        count = obs.get("scheduling_turns")
+                        admin = metric(obs, "effort.admin_turns")
+                        known = (
+                            count is not None
+                            and obs.get("scheduling_evidence") is not None
+                            and admin is not None
+                        )
+                        checks.append(
+                            {
+                                "trial": trial["id"],
+                                "arm": arm,
+                                "check": "scheduling",
+                                "scheduling_turns": count,
+                                "admin_turns": admin,
+                                "result": "pass" if known else "unknown",
+                            }
+                        )
                     if arm == "aos":
                         checks.extend(
                             qualification.checks(manifest, workload, trial, obs, metric)

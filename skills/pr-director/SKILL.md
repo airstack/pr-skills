@@ -15,11 +15,13 @@ For a status question alone, use [assistant](../pr-assistant/SKILL.md). One item
 1. Run `aos report --fleet`. On resume, also follow [resume](references/lifecycle.md#resume).
    If the report names a missing monitor or alert surface, tell the user before unattended work.
 2. Select the board once with [board setup](../pr-protocol/board.md#select-the-board). A single owner needs no board.
-3. Set priorities, dependencies and lanes with the [board](../pr-protocol/board.md#plan-and-assign).
+3. Record [assignments](../pr-protocol/board.md#plan-and-assign) on the board.
+   For one owner with several issues, repeat `--issue` in one assignment.
+   Plan lanes, priorities or dependencies only when they affect who works next or in parallel.
    Assign one owner per item or [start a coordinator](../pr-protocol/protocol.md#start-a-participant) per lane.
    Give each lane its scope, capacity, endpoint, exclusions and reporting expectations.
 4. Let owners handle ordinary review, fixes and merge. Wait for decisions in `aos report --fleet`.
-   Skip progress checks and routine acknowledgments.
+   Use the merge receipt for confirmed closures. Skip duplicate checks and routine acknowledgments.
 5. Use `aos board reviews` and `aos board landing` when a scheduling decision needs detail. Record rulings on the board.
 6. Read the cost signals in the report: repeated full reads, CI reruns and correction cycles. Adjust order or timing.
    Approve any paid validation explicitly. AOS never infers it.

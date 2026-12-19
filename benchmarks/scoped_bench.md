@@ -196,6 +196,15 @@ front. Set `telemetry_verified` only after reconciling both collector positions,
 PR links, reviewer identity and unmatched delivery operations. Record explained
 gaps in private notes. Set a failed check to false and leave unknowns null.
 
+With `directed_scheduling`, record `scheduling_turns` and `scheduling_evidence` in every director and lanes arm.
+Use zero and an empty list when none occurred. For each turn record a distinct private note with role,
+session reference and the decision verified on the board or forge. Count a director or coordinator
+establishing the shared board once, allocating work or revising a decision on new evidence.
+Count calls in one model response as one turn. Charge mixed administrative turns, duplicate plans,
+failed writes without a decision and planning by other roles to `effort.admin_turns` only.
+Keep all calls, time, participant turns and tokens in the totals. See the
+[accounting rules](../docs/specs/2026-12-19-director-scheduling.md).
+
 Record actual workflow calls. In `workflow_prs` fill one row per PR in issue
 order. Count each shared call once against the first affected PR. Counts must
 sum to `calls.workflow`, which also supplies the count for a single PR.

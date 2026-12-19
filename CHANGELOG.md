@@ -34,6 +34,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Fixed
 
+- Directors can assign several issues to one owner in a single call and skip redundant plans and closure checks (#401).
+
 - The v0.8.5 converter keeps local `AOS_REPOSITORY` and `AOS_FLEET_ID` as private `repository` and `machine.fleetId` settings. The preview identifies retired options and generated machine metadata without printing values (#398).
 
 - PR briefs, test reports and merge receipts label each observed suite by provider. JSON exposes `observed_tests` and `required_checks_known`. Missing branch rules still prevent confirming an overall pass (#389).
