@@ -7,9 +7,10 @@ from datetime import UTC, datetime
 
 import click
 
-from aos.forge import ForgeError, ci
+from aos.forge import ForgeError
 from aos.observe import trace
 
+from . import rules
 from .context import forge
 from .runtime import action
 from .test_provider import CONTEXT, SHA, latest, publish, stamp, tags
@@ -134,15 +135,27 @@ def _caller(observation):
     return observation.find(run_id=run, attempt=attempt, job_id=job)
 
 
-def _hosted(api, pr, rows, gaps, suite, head):
+def _hosted(api, pr, rows, gaps, requirement_gaps, suite, head):
     try:
-        observation = ci.observe(api.client, head, pr.target)
+        observation = rules.observe(api, head, pr.target)
     except ForgeError:
         gaps.append("Hosted checks unavailable")
         return None
-    if not observation.expected.known:
-        gaps.append("Required checks unknown")
-    gaps.extend(f"{g.source} {g.reason}" for g in observation.coverage.gaps)
+    # Branch rules affect completeness, never the results of observed suites.
+    for gap in observation.coverage.gaps:
+        if gap.source != "required":
+            gaps.append(f"{gap.source} {gap.reason}")
+        elif gap.reason == "plan_unavailable":
+            requirement_gaps.append(
+                "Required checks unavailable on current GitHub plan"
+            )
+        else:
+            requirement_gaps.append(f"required {gap.reason}")
+    if not observation.expected.known and not any(
+        g.source == "required" and g.reason == "plan_unavailable"
+        for g in observation.coverage.gaps
+    ):
+        requirement_gaps.insert(0, "Required checks unknown")
     if not observation.coverage.complete and not observation.coverage.gaps:
         gaps.append("Hosted checks incomplete")
     caller = _caller(observation)
@@ -186,6 +199,7 @@ def summary(
 ):
     head = head or pr.head
     gaps = []
+    requirement_gaps = []
     rows = defaultdict(list)
     if suite is not None:
         rows[suite] = []
@@ -206,7 +220,7 @@ def summary(
             definition=definition,
         )
     caller = (
-        _hosted(api, pr, rows, gaps, suite, head)
+        _hosted(api, pr, rows, gaps, requirement_gaps, suite, head)
         if source in (None, "hosted")
         else None
     )
@@ -228,6 +242,7 @@ def summary(
             or (r.get("provider") == "hosted" and r.get("required"))
         ]
         suites.append({"suite": name, "state": _state(states, gaps), "rows": items})
+    gaps.extend(requirement_gaps)
     state = _state([s["state"] for s in suites], gaps)
     trace.event("evidence.state", result=state, count=len(suites), pending=bool(gaps))
     detail = " · ".join([*(f"{s['suite']} {s['state']}" for s in suites), *gaps])
