@@ -28,6 +28,7 @@ Use the same `--agent <alias>` on the review and verdict. Use the public alias i
 - For findings, write them to a file. Give each a number, location, consequence and smallest correction.
   Collect related problems and side effects in one pass. Separate nonblocking suggestions.
   Run `aos pr request-changes <pr> --body-file <file>`.
+- If output was cut short, run `aos pr reviews <pr>` to confirm your verdict. Never repeat a write to recover output.
 - Add `--head <sha>` only when you inspected a different full head than your published start.
 
 ## Correct the change yourself

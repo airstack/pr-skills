@@ -28,6 +28,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Fixed
 
+- Keep the reviewed head, publication link and signoff together after test-broker details. Inspect clipped verdicts with `aos pr reviews <pr>` (#370).
+
 - Show observed suite results separately when GitHub cannot disclose required checks. Cache explicit plan restrictions for 15 minutes per repository and keep the combined result uncertain (#365).
 
 - Reduce startup time for traced `aos git` and `aos gh` calls. Native output and exit behavior are unchanged (#345).
