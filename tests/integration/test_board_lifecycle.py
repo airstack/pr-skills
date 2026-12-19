@@ -76,6 +76,90 @@ class Lifecycle(unittest.TestCase):
     def change(self, *args):
         return maintain(self.director, self.forge, 1, *args)
 
+    def test_signed_orders_and_close_keep_exact_destination(self):
+        for sender, role, report in (
+            (self.director, "pr-director", False),
+            (self.lane, "pr-coordinator", True),
+        ):
+            args = (sender, self.forge, "deploy", "Go", role)
+            self.forge.drop = ("comment", 1)
+            with self.assertRaises(TimeoutError):
+                publish(*args, report=report)
+            row = self.forge.comments_by_issue[1][-1]
+            self.assertEqual(row["body"].count("– From " + role), 1)
+            original = row["body"]
+            row["body"] += " changed"
+            with self.assertRaisesRegex(Refused, "board.unverified_destination"):
+                publish(*args, report=report)
+            row["body"] = original
+            self.assertEqual(publish(*args, report=report).exit_code, 0)
+        self.assertEqual(
+            self.change("close", "end", self.expected, "Done").exit_code, 0
+        )
+        posts = self.forge.comments_by_issue[1]
+        self.assertEqual(len(posts), 3)
+        self.assertEqual(posts[-1]["body"].count("– From pr-director"), 1)
+
+    def test_signed_directive_retry_after_signature_change(self):
+        from unittest.mock import patch
+
+        args = (self.director, self.forge, "deploy")
+        self.forge.drop = ("comment", 1)
+        with self.assertRaises(TimeoutError):
+            publish(*args, "Go", "order")
+        row = self.forge.comments_by_issue[1][0]
+        original = row["body"]
+        with patch(
+            "aos.plugins.tags.signature.settings",
+            return_value={"AOS_SIGNATURE": "new footer", "AOS_TAG_MODEL_FIELDS": ""},
+        ):
+            with self.assertRaisesRegex(Refused, "intent_reused"):
+                publish(*args, "Stop", "order")
+            row["body"] = original.rsplit("\n\n", 1)[0] + "\n\nnew footer"
+            with self.assertRaisesRegex(Refused, "unverified_destination"):
+                publish(*args, "Go", "order")
+            row["body"] = original
+            self.assertEqual(publish(*args, "Go", "order").exit_code, 0)
+            self.assertEqual(publish(*args, "Go", "order").code, "unchanged")
+        self.assertEqual(len(self.forge.comments_by_issue[1]), 1)
+
+    def test_close_retry_checks_original_signature(self):
+        from unittest.mock import patch
+
+        args = ("close", "stop", self.expected, "Done")
+        self.forge.drop = ("comment", 1)
+        with self.assertRaises(TimeoutError):
+            self.change(*args)
+        row = self.forge.comments_by_issue[1][0]
+        original = row["body"]
+        with patch(
+            "aos.plugins.tags.signature.settings", return_value={"AOS_SIGNATURE": ""}
+        ):
+            row["body"] = original.rsplit("\n\n", 1)[0]
+            with self.assertRaisesRegex(Refused, "invalid_report"):
+                self.change(*args)
+            row["body"] = original
+            self.assertEqual(self.change(*args).exit_code, 0)
+
+    def test_unsigned_legacy_retries_do_not_republish(self):
+        from unittest.mock import patch
+
+        args = (self.director, self.forge, "deploy", "Go", "order")
+        close = ("close", "stop", self.expected, "Done")
+        for send in (lambda: publish(*args), lambda: self.change(*close)):
+            self.forge.drop = ("comment", 1)
+            with (
+                patch(
+                    "aos.plugins.tags.signature.settings",
+                    return_value={"AOS_SIGNATURE": "", "AOS_TAG_MODEL_FIELDS": ""},
+                ),
+                self.assertRaises(TimeoutError),
+            ):
+                send()
+            self.assertNotIn("– From", self.forge.comments_by_issue[1][-1]["body"])
+            self.assertEqual(send().exit_code, 0)
+        self.assertEqual(len(self.forge.comments_by_issue[1]), 2)
+
     def test_delayed_label_index_does_not_repeat_post(self):
         from unittest.mock import patch
 
