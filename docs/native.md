@@ -40,7 +40,17 @@ needed. For a shared default, put a GitHub login in
 
 ```json
 {
-  "forge": {"accounts": {"default": "fleet"}},
+  "forge": {
+    "accounts": {
+      "github": {
+        "default": "example-owner",
+        "roles": {
+          "pr-reviewer": "example-reader",
+          "pr-security-reviewer": "example-security"
+        }
+      }
+    }
+  },
   "signatures": {"tagFields": ["model", "machine"]}
 }
 ```
@@ -48,13 +58,27 @@ needed. For a shared default, put a GitHub login in
 The source is the local `refs/remotes/origin/HEAD` snapshot. Update it
 after a default branch change. Use Git 2.36 or newer for batch commands.
 AOS does not fetch settings, consult the working tree or select credentials
-from role declarations. Only an embedding launcher
-can supply `trusted_role` directly to Python `run` or `environment`. It must
-establish that role outside the checkout and session. An exact match in
-`forge.accounts.roles` selects the mapped login before the default.
-The CLI has no role selector. Missing or unreadable settings leave the current account in use
-and suppress optional disclosure. Inspect `--trace` before publishing if
-unsure which settings are available.
+from session hints. On `pr review`, `pr approve` and `pr request-changes`,
+AOS reads the PR with the default login, then selects the publishing
+login from the resolved review kind. Security uses `pr-security-reviewer`
+when configured, then `pr-reviewer`. Other kinds use `pr-reviewer`.
+Unmapped operations use the default or the current environment.
+Omit `default` to keep the owner's ambient credentials and SSH transport.
+
+Use the same `--agent` alias throughout a round. With distinct security
+and regular accounts, anonymous verdicts need an explicit `--kind`.
+AOS verifies a mapped publisher against GitHub and records the login
+in a private `review.account` event. Keep local telemetry private.
+A signed comment can meet AOS policy when GitHub refuses self-approval.
+Two aliases on one account still represent only one GitHub login.
+
+Run `.aos/aos --operator setup doctor` to check login availability.
+This checks local configuration only. Verify repository access separately.
+The previous `forge.accounts.default` and `forge.accounts.roles` layout
+still works, with role selection limited to a trusted embedding launcher.
+Move both under `github` together to opt into CLI routing. Mixing layouts
+is invalid. If the trusted snapshot is unavailable AOS uses the current
+account and suppresses optional disclosure. Check `--trace` before publishing.
 
 Mapped accounts support github.com and Git over HTTPS. The configured login
 must be available through `gh auth token --hostname github.com --user LOGIN`.

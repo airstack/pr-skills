@@ -49,6 +49,7 @@ class Client:
         dry_run=False,
         transport=None,
         current=False,
+        account_env=None,
     ):
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]*", host):
             raise ValueError("expected hostname")
@@ -60,7 +61,7 @@ class Client:
         self.purpose, self.dry_run = purpose, dry_run
         self.transport = transport or self._gh
         self.counts = Counter()
-        self._env = None
+        self._env = account_env
         self._env_lock = Lock()
         self._counts_lock = Lock()
         self.current = current
