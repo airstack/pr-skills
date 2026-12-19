@@ -2,6 +2,8 @@
 
 ## v0.9.0
 
+- auto: refresh the director and coordinator guidance with the standard update (#390).
+
 - auto: preserve local repository and fleet pins in `config.local.jsonc` (#398).
 - auto: map shared `AOS_AUTO_COMPACT` to `compaction.*.autoCompact` when no explicit setting exists (#398).
 - manual: review every `retired` entry in the converter's `mapping` before applying the [configuration transition](migrations/v0.9.0/README.md#convert-consumer-configuration) (#398).
@@ -38,7 +40,7 @@
 
 ## v0.9.0-rc.30
 
-- auto: refresh the installed skills and launcher. No configuration changes are required.
+- auto: refresh the installed skills and launcher. No configuration changes are required (#390).
 
 ## v0.9.0-rc.29
 
