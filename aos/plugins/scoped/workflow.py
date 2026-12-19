@@ -10,7 +10,7 @@ from aos.forge import ForgeError
 from aos.native.accounts import trusted
 from aos.observe import trace
 
-from . import broker, evidence, landing, policy_hooks
+from . import broker, evidence, landing, policy_hooks, rules
 from .cache import Cache
 from .context import forge
 from .issues import _intent, issue_summary
@@ -47,13 +47,21 @@ def brief(api, pr, comments=None):
     trace.work("pr", pr.number, observed=True)
     # Queue issue reads before their consumer. Join all workers before policy
     # extensions can fork, and discard the snapshot before any further writes.
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        # CI is pinned to the same head and target, independent of comment evidence.
+        hosted = (
+            trace.submit(pool, rules.observe, api, pr.head, pr.target)
+            if comments is None
+            else None
+        )
         native = trace.submit(pool, api.reviews, pr.number)
         reads = _BriefReads(api, pr, pool)
         links = trace.submit(pool, issue_summary, reads, pr, prefetched=True)
         if comments is None:
             comments = api.comments(pr.number)
-        tests = evidence.summary(api, pr, comments.items, complete=comments.complete)
+        tests = evidence.summary(
+            api, pr, comments.items, complete=comments.complete, hosted=hosted
+        )
         links = links.result()
     reviews = review_summary(reads, pr, comments.items, reviews=native.result())
     if not comments.complete:
@@ -141,25 +149,31 @@ def ready(number, new, head=None, target=None):
         )
     if pr.state != "open":
         return brief(api, pr)
+    config = trusted(checkout())
+    footer = None
     if pr.draft:
-        outcome = api.ready(pr)
-        if outcome.state != "observed":
-            raise click.ClickException(
-                f"{outcome.state}: {outcome.reason or outcome.inspection}"
-            )
-        trace.event("pr.ready.published", outcome="success")
-        now = api.pull(number)
-        if now.head != pr.head or now.target != pr.target or now.draft:
-            return {
-                "pr": number,
-                "state": "changed during publication",
-                "next": f"aos pr status {number}",
-            }
-        pr = now
+        # Resolve optional T3 attribution while GitHub publishes the draft.
+        # Join before policy hooks can fork. Never reuse a pre-write PR snapshot.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            publisher_info = trace.submit(pool, publisher, config, "pr.ready")
+            outcome = api.ready(pr)
+            if outcome.state != "observed":
+                raise click.ClickException(
+                    f"{outcome.state}: {outcome.reason or outcome.inspection}"
+                )
+            trace.event("pr.ready.published", outcome="success")
+            now = api.pull(number)
+            if now.head != pr.head or now.target != pr.target or now.draft:
+                return {
+                    "pr": number,
+                    "state": "changed during publication",
+                    "next": f"aos pr status {number}",
+                }
+            pr = now
+            footer = publisher_info.result()["signature"]
     marker = f"<!-- aos v2 action=ready head={pr.head} base={pr.base} -->"
     comments = api.comments(number)
     warnings = []
-    config = trusted(checkout())
     if new or not any(c.body.startswith(marker) for c in comments.items):
         if not new and not comments.complete:
             warnings.append(
@@ -170,7 +184,9 @@ def ready(number, new, head=None, target=None):
                 pr,
                 signed(
                     marker + f"\nReady for review at {pr.head[:12]}.",
-                    publisher(config, "pr.ready")["signature"],
+                    footer
+                    if footer is not None
+                    else publisher(config, "pr.ready")["signature"],
                 ),
                 marker=marker,
             )

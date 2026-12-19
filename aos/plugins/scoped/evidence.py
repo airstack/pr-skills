@@ -135,9 +135,13 @@ def _caller(observation):
     return observation.find(run_id=run, attempt=attempt, job_id=job)
 
 
-def _hosted(api, pr, rows, gaps, requirement_gaps, suite, head):
+def _hosted(api, pr, rows, gaps, requirement_gaps, suite, head, hosted):
     try:
-        observation = rules.observe(api, head, pr.target)
+        observation = (
+            hosted.result()
+            if hosted is not None
+            else rules.observe(api, head, pr.target)
+        )
     except ForgeError:
         gaps.append("Hosted checks unavailable")
         return None
@@ -196,6 +200,7 @@ def summary(
     environment=None,
     inputs=None,
     definition=None,
+    hosted=None,
 ):
     head = head or pr.head
     gaps = []
@@ -220,7 +225,7 @@ def summary(
             definition=definition,
         )
     caller = (
-        _hosted(api, pr, rows, gaps, requirement_gaps, suite, head)
+        _hosted(api, pr, rows, gaps, requirement_gaps, suite, head, hosted)
         if source in (None, "hosted")
         else None
     )
