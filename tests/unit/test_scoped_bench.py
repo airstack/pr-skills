@@ -518,6 +518,18 @@ class Scoring(unittest.TestCase):
             target["effort"]["admin_turns"] = 1
             self.assertEqual(score(found)["verdict"], "fail")
 
+    def test_directed_turn_counts_must_be_reconcilable(self):
+        for name in ("director", "lanes"):
+            found = series(name, {})
+            for obs in found[:3]:
+                person = obs["participants"][-1]
+                for bad in (-1, True, 1.5, "2"):
+                    person["turns"] = bad
+                    self.assertTrue(score(found)["invalid"])
+                person.pop("turns")
+                self.assertEqual(score(found)["workloads"][name]["verdict"], "unknown")
+                person["turns"] = 5
+
     def test_scheduling_rejects_inconsistent_records(self):
         for count, notes in (
             (True, ["x"]),

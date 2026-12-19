@@ -14,9 +14,10 @@ def scheduling_problems(obs):
     count = obs.get("scheduling_turns")
     notes = obs.get("scheduling_evidence")
     admin = (obs.get("effort") or {}).get("admin_turns")
-    for value in (count, admin):
+    turns = [p.get("turns") for p in obs.get("participants") or []]
+    for value in (count, admin, *turns):
         if value is not None and (type(value) is not int or value < 0):
-            return ["invalid scheduling or administrative count"]
+            return ["invalid scheduling, administrative or participant turn count"]
     if notes is not None:
         if not isinstance(notes, list) or any(
             not isinstance(n, str) or not n.strip() for n in notes
@@ -26,13 +27,7 @@ def scheduling_problems(obs):
             count is not None and len(notes) != count
         ):
             return ["scheduling evidence must be distinct and match the count"]
-    turns = [p.get("turns") for p in obs.get("participants") or []]
-    if (
-        count is not None
-        and admin is not None
-        and turns
-        and all(type(t) is int and t >= 0 for t in turns)
-    ) and count + admin > sum(turns):
+    if None not in (count, admin, *turns) and count + admin > sum(turns):
         return ["scheduling and administration exceed participant turns"]
     return []
 

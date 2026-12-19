@@ -455,6 +455,9 @@ def score(manifest, found, series):
                             count is not None
                             and obs.get("scheduling_evidence") is not None
                             and admin is not None
+                            and all(
+                                p.get("turns") is not None for p in obs["participants"]
+                            )
                         )
                         checks.append(
                             {
