@@ -17,7 +17,9 @@ Deliver to the assigned endpoint. For `build`, stop at a checked PR. For `review
 
 ## Build
 
-1. Check the brief against code and tests. Fill gaps with `aos issue view <issue>` or `aos pr status <pr>`.
+1. If the brief gives the scope and acceptance criteria, skip the issue read.
+   Check the brief against code and tests. Only for missing or conflicting details,
+   run `aos issue view <issue>` or `aos pr status <pr>`.
    If selecting issues or suspecting overlap, [check scope](references/build.md#check-the-scope).
    On shared boards, run `aos issue claim <issue>...` or `aos pr claim <pr>`.
 2. Group issues sharing code, tests and rollback. Split for distinct risk, ownership, readiness or explicit instructions.
