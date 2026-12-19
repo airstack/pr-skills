@@ -8,6 +8,7 @@ No forge writes, no live harness, no network.
 import io
 import unittest
 from dataclasses import replace
+from threading import Barrier
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -90,6 +91,79 @@ class FakeForge:
 
     def merge(self, pr, *, method):
         return _outcome()
+
+
+class TestPublicationOverlap(unittest.TestCase):
+    def test_draft_lookup_overlaps_write_but_rechecks_head(self):
+        from aos.plugins.scoped import workflow
+
+        barrier = Barrier(2, timeout=5)
+        api = FakeForge()
+        draft = replace(PR, draft=True)
+
+        def publish(config, action):
+            barrier.wait()
+            return {"signature": "Public signature"}
+
+        def mark_ready(pr):
+            barrier.wait()
+            return _outcome()
+
+        api.ready = mark_ready
+        for current in (PR, replace(PR, head="d" * 40)):
+            api.posts.clear()
+            with (
+                patch.object(workflow, "forge", return_value=api),
+                patch.object(workflow, "checkout"),
+                patch.object(workflow, "trusted", return_value={}),
+                patch.object(workflow, "publisher", side_effect=publish),
+                patch.object(workflow, "brief", return_value={"warnings": []}),
+                patch.object(api, "pull", side_effect=[draft, current]),
+            ):
+                result = workflow.ready.callback(PR.number, False)
+            if current == PR:
+                self.assertTrue(api.posts[0].body.endswith("Public signature"))
+            else:
+                self.assertEqual(result["state"], "changed during publication")
+                self.assertEqual(api.posts, [])
+
+    def test_comments_overlap_one_hosted_read_and_preserve_gap(self):
+        from aos.forge import ForgeError
+        from aos.plugins.scoped import workflow
+
+        api = FakeForge()
+        barrier = Barrier(2, timeout=5)
+
+        def comments(number):
+            barrier.wait()
+            return Collection((), True)
+
+        def hosted(client, head, target):
+            barrier.wait()
+            raise ForgeError("unavailable")
+
+        api.comments = comments
+        with (
+            patch.object(workflow.rules, "observe", side_effect=hosted) as observe,
+            patch.object(workflow, "issue_summary", return_value={"warnings": []}),
+            patch.object(
+                workflow,
+                "review_summary",
+                return_value={
+                    "policy": {"decisions": [], "warnings": [], "final": {}},
+                    "findings": [],
+                    "openings": ["regular"],
+                    "active": [],
+                    "approved": {},
+                    "signoff": False,
+                    "attribution": "unknown",
+                    "complete": True,
+                },
+            ),
+        ):
+            result = workflow.brief(api, PR)
+        observe.assert_called_once_with(api, PR.head, PR.target)
+        self.assertIn("Hosted checks unavailable", result["tests"])
 
 
 class TestBriefWork(unittest.TestCase):

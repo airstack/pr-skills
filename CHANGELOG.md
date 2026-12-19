@@ -32,6 +32,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Fixed
 
+- Overlap draft signature lookup with publication and hosted checks with comment reads. Keep the ordinary delivery path in the owner and reviewer skills (#326).
+
 - `aos --operator setup doctor` warns when the local default branch or its trusted policy is unavailable. Initial setup can still finish before publication (#380).
 
 - Recover an oversized GitHub PR diff from the pinned local merge base and head for `aos pr diff` and full reviews. Missing history or a changed candidate stops the review before publication (#374).
