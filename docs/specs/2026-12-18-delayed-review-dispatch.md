@@ -1,6 +1,6 @@
 # Delayed reviewer dispatch in release trials
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #395 (dispatch), #390 (qualification).
 
