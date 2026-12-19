@@ -66,9 +66,10 @@ Separate locating the installed files from selecting trusted configuration.
 For trusted policy, resolve the committed bootstrap and JSONC from the same pinned
 default-branch commit using local Git objects. Never use a candidate checkout's
 bootstrap to select a different trusted blob. For an environment-only custom
-installation, require an operator-approved binding of directory to clone outside
-the working tree before trusting that path. Reject mismatches with committed
-bootstrap or binding. Missing trust cannot enable an extension, select privileged
+installation, use the explicit operator or harness process value to locate
+the blob in that same trusted commit when no committed bootstrap exists. Never
+promote a checkout-derived value into the process override. Reject mismatches
+with committed bootstrap for trusted operations. Missing trust cannot enable an extension, select privileged
 accounts or relax policy. Preserve existing safe offline operations. Setup can
 validate a candidate and explain differences before promotion without executing it.
 
