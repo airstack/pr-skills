@@ -88,7 +88,7 @@ class Feedback(unittest.TestCase):
         self.assertEqual(receipt.data["phase"], "confirmed")
         self.assertEqual(len(self.forge.posts), 1)
         body = self.forge.posts[receipt.data["comment"]]["body"]
-        self.assertTrue(body.endswith("– From pr-owner | - on - | o"))
+        self.assertTrue(body.endswith("– From pr-owner | o"))
         tag = _tag(body)
         self.assertEqual(tag["plan"], self.fixture.plan)
         self.assertEqual(tag["head"], review.HEAD)
@@ -356,7 +356,8 @@ class Attribution(unittest.TestCase):
         body = self.comment("signoff")
         self.assertNotIn("contributors=", body)
         self.assertIn("model=:claude::medium", body)
-        self.assertIn("claude-opus-5-5", body)
+        self.assertNotIn("claude-opus-5-5", body)
+        self.assertTrue(body.endswith("– From pr-owner | medium | s-aaaaaaaa"))
         self.shared.write_text('{"signatures": {"footer": "", "tagFields": []}}')
         for action in ("round-start", "verdict", "signoff"):
             body = self.comment(action)

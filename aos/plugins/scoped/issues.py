@@ -19,6 +19,7 @@ from aos.observe import trace
 
 from .context import actor, current_account, forge
 from .runtime import action, checkout
+from .signature import publisher, signed
 
 _NUMBER = click.IntRange(1, 2147483647)
 _START = "<!-- scoped-issues:v1 -->"
@@ -490,6 +491,9 @@ def _claim(api, items, new):
     viewer = api.viewer()
     agent = actor().get("agent") or "unknown"
     message = f"Claiming implementation work as {agent}."
+    footer = publisher(accounts.trusted(checkout()), "issue.claim", agent=agent)[
+        "signature"
+    ]
     records, warnings = [], []
     for item in items:
         comments = api.comments(item.number)
@@ -498,7 +502,7 @@ def _claim(api, items, new):
             (
                 c
                 for c in prior
-                if c.author == viewer and c.body.partition("\n")[2] == message
+                if c.author == viewer and c.body.splitlines()[1:2] == [message]
             ),
             None,
         )
@@ -514,7 +518,9 @@ def _claim(api, items, new):
                     f"Claims incomplete for #{item.number}. Inspect {item.url} before repeating with --new (may duplicate)."
                 )
             marker = f"{_CLAIM}{uuid4().hex} -->"
-            url = _observed(api.comment(item, f"{marker}\n{message}", marker=marker))
+            url = _observed(
+                api.comment(item, signed(f"{marker}\n{message}", footer), marker=marker)
+            )
         records.append(dict(**_brief(item), claim=url))
     return {
         "claims": records,

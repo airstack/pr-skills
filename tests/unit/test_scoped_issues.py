@@ -203,12 +203,24 @@ class ScopedIssues(unittest.TestCase):
 
     @patch.object(issues, "actor", return_value={"agent": "reader"})
     def test_claim_retry_and_deliberate_repeat(self, actor):
+        self.enterContext(
+            patch.object(issues, "checkout", return_value=Path("/consumer"))
+        )
+        self.enterContext(
+            patch.object(
+                issues.accounts,
+                "trusted",
+                return_value={"signatures": {"footer": "signed"}},
+            )
+        )
         self.api.viewer.return_value = "owner"
         self.api.comments.return_value = Collection((), True)
         self.api.comment.return_value = Outcome("observed", "inspect", "comment")
         result = issues.issue_claim.callback((101, 101), False)
         self.assertEqual(result["claims"][0]["body"], "Requirements")
         body = self.api.comment.call_args.args[1]
+        self.assertTrue(body.endswith("\n\nsigned"))
+        body = body.removesuffix("\n\nsigned")
         self.api.comments.return_value = Collection(
             (Comment(1, "owner", "comment", body, None),), True
         )

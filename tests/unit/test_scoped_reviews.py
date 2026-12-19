@@ -419,7 +419,7 @@ class ScopedReviews(unittest.TestCase):
         self.assertFalse(verdict["signoff"])
         self.assertFalse(verdict["corrections"])
 
-    def test_thread_hint_disclosures_are_independent(self):
+    def test_thread_hint_requires_selection_and_template(self):
         def hinted(person):
             return dict(person, runtime="t3", model="sonnet", modelSource="thread")
 
@@ -439,7 +439,8 @@ class ScopedReviews(unittest.TestCase):
             ):
                 self.invoke(reviews.approve, "--agent", "reader")
         first = self.api.posts[0].body
-        self.assertIn("t3 sonnet (thread setting)", first)
+        self.assertNotIn("sonnet", first)
+        self.assertTrue(first.endswith("- -"))
         self.assertNotIn("modelSource", first)
         second = self.api.posts[1].body
         self.assertIn("modelSource=thread", second)

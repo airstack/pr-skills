@@ -128,4 +128,8 @@ def attributed(authority, skill, text, pr, action):
             if line.startswith("tag "):
                 version = line[4:]
                 break
-    return text + "\n\n" + render(template, skill, actor, seat, run, version)
+    selected = config.get("AOS_TAG_MODEL_FIELDS", ",".join(FIELDS)).split(",")
+    display = {field: run.get(field) for field in FIELDS if field in selected}
+    if "runtime" in selected:
+        display["runtime"] = runtime_name(run)
+    return text + "\n\n" + render(template, skill, actor, seat, display, version)

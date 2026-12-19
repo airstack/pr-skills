@@ -17,7 +17,7 @@ _CLAIMANT = re.compile(
     re.escape(_CLAIM)
     + r"[a-f0-9]{32} -->\r?\nClaiming implementation work as ("
     + PUBLIC.pattern
-    + r")\."
+    + r")\.(?:\r?\n\r?\n[^\r\n]+)?"
 )
 
 

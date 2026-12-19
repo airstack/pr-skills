@@ -88,8 +88,8 @@ See [assignment and decision rules](scheduler.md).
 
 ### PR comment signatures
 
-Merge this into the shared `.aos/config/config.jsonc` to append a public
-footer to PR feedback and signoff.
+Merge this into the shared `.aos/config/config.jsonc` to customize the public
+footer on AOS issue and PR comments.
 
 ```jsonc
 {"signatures":{"footer":"– From {SKILL} | {RUNTIME}/{HARNESS} | {MODEL} on {EFFORT}"}}
