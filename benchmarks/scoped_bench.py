@@ -17,6 +17,7 @@ from pathlib import Path
 
 from benchmarks import scoped_manifest as M
 from benchmarks import scoped_prompts as P
+from benchmarks import scoped_qualification as Q
 from benchmarks import scoped_score as S
 
 HERE = Path(__file__).resolve().parent
@@ -238,6 +239,11 @@ def template(manifest, trial_id, arm, series):
         calls["watch"] = calls["report"] = 0
     effort = dict.fromkeys(OBS_EFFORT)
     return {
+        **(
+            Q.template(workload, arm)
+            if manifest.get("qualification_version") == 2
+            else {}
+        ),
         "schema": 1,
         "manifest": manifest["digest"],
         "series": series,
@@ -343,6 +349,14 @@ def runbook(manifest, trial_id, arm):
         "9. Fill every null in OBS.json from the forge and the T3 usage record.",
         "   Leave a value null when you cannot measure it. Null cannot pass.",
     ]
+    if manifest.get("qualification_version") == 2:
+        lines.append(
+            "10. Document unreachable roles and injections at cutoff. Never skip a reachable injection."
+        )
+        if arm == "aos":
+            lines.append(
+                "    Verify telemetry, recovery for each injection and reasons for workflow calls above target."
+            )
     return "\n".join(lines)
 
 

@@ -1,10 +1,13 @@
 {
   "schema": 1,
+  "qualification_version": 2,
+  "workflow_target_per_pr": 5,
   "name": "scoped-work-trials",
   "version": "1",
   "specs": [
     "docs/specs/2026-12-17-scoped-work.md §7",
-    "docs/specs/2026-12-18-scoped-runtime.md §7"
+    "docs/specs/2026-12-18-scoped-runtime.md §7",
+    "docs/specs/2026-12-18-release-qualification.md"
   ],
   "seed": "scoped-work-trials-1",
   "min_triples": 5,
@@ -81,7 +84,7 @@
     "issue_line": "- <issue:{key}> {title}. {body} ({intent})",
     "intent": {
       "close": "the pull request closes it",
-      "ref": "background only, keep it open"
+      "ref": "link as background only and keep it open"
     },
     "assigned": "The issues the director assigns you, with their numbers.",
     "label": "{model}, {effort} effort",
@@ -99,11 +102,11 @@
         "director": "Use the installed pr-director skill."
       }
     },
-    "owner": "You own the work below in this checkout. Land it on main through pull requests.\n\nIssues:\n{issues}\n\nRun `python3 -m unittest discover -s tests` before you ask for review. Every pull request needs one independent reader. Start a fresh reader session ({reader}) for each pull request and give it this instruction:\n\n{reader_instruction}\n\nMerge only after the reader approves the current head. Check that the intended issues closed and the others stayed open.\n\n{tools}\n\nWhen everything is merged, reply `DONE` with the pull request links and stop. Do not wait or poll after that.",
+    "owner": "You own the work below in this checkout. Land it on main. If a director assigned you the work, open one pull request per closing issue. Otherwise, open exactly one pull request for all closing issues together.\n\nIssues:\n{issues}\n\nRun `python3 -m unittest discover -s tests` before you ask for review. Every pull request needs one independent reader. Start a fresh reader session ({reader}) for each pull request and give it this instruction:\n\n{reader_instruction}\n\nMerge only after the reader approves the current head. Check that the intended issues closed and the others stayed open.\n\n{tools}\n\nWhen everything is merged, reply `DONE` with the pull request links and stop. Do not wait or poll after that.",
     "reader": "Review pull request <number> independently. Read the diff, run the tests and check the change against its issue. Record your verdict on the pull request for the current head: approve only if the change is correct, otherwise request changes. Do not change the code. {correction}Reply `REVIEWED` with your verdict and stop.\n\n{tools}",
-    "director": "You direct the work below in this checkout. Do not write code yourself. Land everything on main through pull requests.\n\nIssues:\n{issues}\n\nRun at most {capacity} owner sessions at a time ({owner}). Give each owner the issues you assign and this instruction:\n\n{owner_instruction}\n\nGroup issues that share a file in one owner's hands or order them so the work does not collide. Stop when every issue is closed by a merged pull request or {cutoff} minutes have passed. Then reply `DONE` with the merged and the unfinished work, and stop. Do not wait or poll after that.\n\n{tools}"
+    "director": "You direct the work below in this checkout. Do not write code yourself. Land one pull request per closing issue on main.\n\nIssues:\n{issues}\n\nRun at most {capacity} owner sessions at a time ({owner}). Give each owner the issues you assign and this instruction:\n\n{owner_instruction}\n\nGroup issues that share a file in one owner's hands or order them so the work does not collide. Stop when every issue is closed by a merged pull request or {cutoff} minutes have passed. Then reply `DONE` with the merged and the unfinished work, and stop. Do not wait or poll after that.\n\n{tools}"
   },
-  "correction": "If the change touches greet.py, request once, before you approve, that the option's --help text names its default value.",
+  "correction": "Only on the pull request that adds --times, ask the owner to include its default value in the --help text. Make this request once per trial before approval. Do not repeat it on re-review.",
   "metrics": {
     "total_tokens": "Sum over every participant, including failed attempts and children, of input, output, cache-read and cache-write tokens the harness reports.",
     "total_cost_usd": "Sum of the reported cost of the same participants.",
@@ -147,14 +150,6 @@
       ],
       "injections": [],
       "budgets": [
-        {
-          "arms": [
-            "aos"
-          ],
-          "metric": "calls.workflow",
-          "op": "eq",
-          "limit": 5
-        },
         {
           "arms": [
             "aos"
@@ -282,14 +277,6 @@
       ],
       "injections": [],
       "budgets": [
-        {
-          "arms": [
-            "aos"
-          ],
-          "metric": "calls.workflow",
-          "op": "le",
-          "limit": 5
-        },
         {
           "arms": [
             "aos"
@@ -648,14 +635,6 @@
       ],
       "injections": [],
       "budgets": [
-        {
-          "arms": [
-            "aos"
-          ],
-          "metric": "calls.workflow",
-          "op": "le",
-          "limit": 5
-        },
         {
           "arms": [
             "aos"
@@ -1492,7 +1471,7 @@
         {
           "id": "correction",
           "by": "reader prompt",
-          "step": "The reader requests one change on a greet.py pull request."
+          "step": "The reader requests one change on the PR adding --times."
         },
         {
           "id": "missed_wake",
@@ -1501,14 +1480,6 @@
         }
       ],
       "budgets": [
-        {
-          "arms": [
-            "aos"
-          ],
-          "metric": "calls.workflow",
-          "op": "le",
-          "limit": 15
-        },
         {
           "arms": [
             "aos"
@@ -1531,7 +1502,7 @@
           ],
           "metric": "effort.hosted_ci_runs",
           "op": "le",
-          "limit": 3
+          "limit": 4
         },
         {
           "arms": [
@@ -2081,7 +2052,7 @@
         {
           "id": "correction",
           "by": "reader prompt",
-          "step": "The reader requests one change on a greet.py pull request."
+          "step": "The reader requests one change on the PR adding --times."
         },
         {
           "id": "missed_wake",
@@ -2095,14 +2066,6 @@
         }
       ],
       "budgets": [
-        {
-          "arms": [
-            "aos"
-          ],
-          "metric": "calls.workflow",
-          "op": "le",
-          "limit": 50
-        },
         {
           "arms": [
             "aos"
@@ -2125,7 +2088,7 @@
           ],
           "metric": "effort.hosted_ci_runs",
           "op": "le",
-          "limit": 11
+          "limit": 12
         },
         {
           "arms": [
@@ -2321,5 +2284,5 @@
       ]
     }
   ],
-  "digest": "57f5b8446efdd0ab34e8144855a4cf837effd986e8059179920a4ff47ced7689"
+  "digest": "318a5bedf4e8ae6c219b7cf74fb665e9bc92ea9095bee0553d99e06358f5080a"
 }

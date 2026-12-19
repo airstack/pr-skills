@@ -12,6 +12,7 @@ import statistics
 from pathlib import Path
 
 from benchmarks import scoped_prompts as prompts
+from benchmarks import scoped_qualification as qualification
 
 TAG = re.compile(r"^v\d+\.\d+\.\d+(-rc\.\d+)?$")
 CALLS = ("workflow", "watch", "report", "native", "harness")
@@ -122,9 +123,22 @@ def validate(obs, manifest, workload, trial):
                 problems.append(f"candidate {key} unknown")
     parts = obs.get("participants") or []
     top = prompts.top_role(workload)
+    done = obs.get("injections") or {}
+    v2 = manifest.get("qualification_version") == 2
+    roles = {p.get("role") for p in parts}
+    missing = set(trial["assignments"]) - roles
+    skipped = {i["id"] for i in workload["injections"] if done.get(i["id"]) is not True}
+    cutoff = v2 and qualification.documented_cutoff(obs, workload, missing, skipped)
+    if v2:
+        if roles - set(trial["assignments"]):
+            problems.append("unexpected participant role")
+        if (
+            obs.get("unreachable_roles") or obs.get("unreachable_injections")
+        ) and not cutoff:
+            problems.append("unverified cutoff or mismatched absences")
     for role, assign in trial["assignments"].items():
         mine = [p for p in parts if p.get("role") == role]
-        if not mine:
+        if not mine and not cutoff:
             problems.append(f"no {role} participant recorded")
         for p in mine:
             if p.get("model") not in (assign["alias"], assign["model"]):
@@ -134,9 +148,8 @@ def validate(obs, manifest, workload, trial):
     want = prompts.prompt_digest(prompts.expand(manifest, workload, trial, arm, top))
     if not any(p.get("role") == top and p.get("prompt_sha256") == want for p in parts):
         problems.append(f"{top} prompt digest differs or is unknown")
-    done = obs.get("injections") or {}
     for inj in workload["injections"]:
-        if done.get(inj["id"]) is not True:
+        if not cutoff and done.get(inj["id"]) is not True:
             problems.append(f"injection {inj['id']} not applied")
     return problems
 
@@ -397,17 +410,63 @@ def score(manifest, found, series):
         "history": history,
         "problems": series_problems(usable),
     }
+    v2 = manifest.get("qualification_version") == 2
     verdicts = []
     for workload in manifest["workloads"]:
         name = workload["name"]
+        checks = []
+        if v2:
+            for trial in workload["trials"]:
+                for arm in trial["arms"]:
+                    obs = usable.get((name, trial["triple"], arm))
+                    if obs is None:
+                        continue
+                    if arm == "aos":
+                        checks.extend(
+                            qualification.checks(manifest, workload, trial, obs, metric)
+                        )
+                    else:
+                        known = trial_ok(obs, workload) is not None and all(
+                            metric(obs, key) is not None
+                            for key in (
+                                "counts.unfinished_at_cutoff",
+                                "counts.merged_prs",
+                                "counts.resolved_issues",
+                                "missed_obligations",
+                            )
+                        )
+                        checks.append(
+                            {
+                                "trial": trial["id"],
+                                "arm": arm,
+                                "check": "control outcome recorded",
+                                "result": "pass" if known else "unknown",
+                            }
+                        )
         if workload["kind"] == "gate":
             row = smoke(workload, usable)
+            if v2:
+                row["checks"].extend(checks)
+                results = {check["result"] for check in checks}
+                if "fail" in results:
+                    row["gate"] = "stop"
+                elif "unknown" in results and row["gate"] == "go":
+                    row["gate"] = "incomplete"
             out["workloads"][name] = row
             verdicts.append({"go": "pass", "stop": "fail"}.get(row["gate"], "unknown"))
             continue
         state, rows = budget_rows(workload, usable)
         pairs = {f"{a}-{b}": compare(workload, usable, a, b) for a, b in PAIRS}
         main = pairs["aos-ordinary"]["verdict"]
+        if v2:
+            results = {check["result"] for check in checks}
+            main = (
+                "fail"
+                if "fail" in results
+                else "unknown"
+                if "unknown" in results
+                else "pass"
+            )
         verdict = (
             "fail"
             if "fail" in (main, state)
@@ -416,6 +475,7 @@ def score(manifest, found, series):
             else "pass"
         )
         out["workloads"][name] = {
+            **({"checks": checks} if v2 else {}),
             "verdict": verdict,
             "budgets": state,
             "pairs": pairs,
@@ -431,12 +491,39 @@ def score(manifest, found, series):
         if all(v == "pass" for v in verdicts)
         else "incomplete"
     )
+    if v2 and invalid and out["verdict"] == "pass":
+        out["verdict"] = "incomplete"
     out["next"] = next_step(manifest, out, usable)
     return out
 
 
 def next_step(manifest, result, usable):
     """Pick the cheapest useful next action. Simple trials come first."""
+    if manifest.get("qualification_version") == 2:
+        if result["problems"]:
+            return {"action": "stop", "why": result["problems"][0]}
+        for name, row in result["workloads"].items():
+            if row.get("verdict") == "fail" or row.get("gate") == "stop":
+                return {
+                    "action": "stop",
+                    "workload": name,
+                    "why": "Qualification failed. Fix and start a new series.",
+                }
+        if result["invalid"]:
+            return {
+                "action": "review",
+                "why": "Inspect invalid observations before any rerun.",
+            }
+        for name, row in result["workloads"].items():
+            if any(
+                c["result"] == "unknown"
+                for c in row["checks"] + row.get("budget_rows", [])
+            ):
+                return {
+                    "action": "fill",
+                    "workload": name,
+                    "why": "Supply missing qualification evidence.",
+                }
     for workload in sorted(manifest["workloads"], key=lambda w: w["stage"]):
         row = result["workloads"][workload["name"]]
         if row.get("verdict", row.get("gate")) in ("pass", "go"):

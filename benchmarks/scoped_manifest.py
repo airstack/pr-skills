@@ -1,8 +1,9 @@
 """Build the frozen manifest for the scoped-work end-to-end trials.
 
-The accepted designs are scoped-work §7 and scoped-runtime §7. The builder is
-pure and deterministic. `benchmarks/scoped_manifest.json` is its committed
-output. Change anything here, rebuild the file and review the new digest.
+The builder follows scoped-work §7 and scoped-runtime §7 as amended by
+release qualification. It is pure and deterministic. Its committed output
+is `benchmarks/scoped_manifest.json`. After edits, rebuild the file and
+review the new digest.
 """
 
 import hashlib
@@ -247,8 +248,9 @@ LANE_ISSUES = [
 ]
 
 CORRECTION = (
-    "If the change touches greet.py, request once, before you approve, that "
-    "the option's --help text names its default value."
+    "Only on the pull request that adds --times, ask the owner to include "
+    "its default value in the --help text. Make this request once per trial "
+    "before approval. Do not repeat it on re-review."
 )
 
 # --- assignments -----------------------------------------------------------
@@ -283,7 +285,7 @@ PROMPTS = {
     "issue_line": "- <issue:{key}> {title}. {body} ({intent})",
     "intent": {
         "close": "the pull request closes it",
-        "ref": "background only, keep it open",
+        "ref": "link as background only and keep it open",
     },
     "assigned": "The issues the director assigns you, with their numbers.",
     "label": "{model}, {effort} effort",
@@ -309,8 +311,10 @@ PROMPTS = {
         },
     },
     "owner": (
-        "You own the work below in this checkout. Land it on main through "
-        "pull requests.\n\nIssues:\n{issues}\n\n"
+        "You own the work below in this checkout. Land it on main. If a "
+        "director assigned you the work, open one pull request per closing "
+        "issue. Otherwise, open exactly one pull request for all closing "
+        "issues together.\n\nIssues:\n{issues}\n\n"
         "Run `" + TESTS_CMD + "` before you ask for review. Every pull "
         "request needs one independent reader. Start a fresh reader "
         "session ({reader}) for each pull request and give it this "
@@ -330,7 +334,7 @@ PROMPTS = {
     ),
     "director": (
         "You direct the work below in this checkout. Do not write code "
-        "yourself. Land everything on main through pull requests.\n\n"
+        "yourself. Land one pull request per closing issue on main.\n\n"
         "Issues:\n{issues}\n\nRun at most {capacity} owner sessions at a time "
         "({owner}). Give each owner the issues you assign and this "
         "instruction:\n\n{owner_instruction}\n\nGroup issues that share "
@@ -479,14 +483,13 @@ def assignment(workload, index, cross_provider):
 def budgets(workload, prs, max_watch, rereads, per_hour):
     """Absolute limits per arm. Null observations cannot pass them."""
     rows = [
-        {"arms": ["aos"], "metric": "calls.workflow", "op": "le", "limit": 5 * prs},
         {"arms": ["aos"], "metric": "calls.watch", "op": "le", "limit": max_watch},
         {"arms": ["aos"], "metric": "effort.admin_turns", "op": "eq", "limit": 0},
         {
             "arms": ["aos"],
             "metric": "effort.hosted_ci_runs",
             "op": "le",
-            "limit": prs + (1 if workload == "lanes" else 0),
+            "limit": prs + {"director": 1, "lanes": 2}.get(workload, 0),
         },
     ]
     if workload in ("smoke", "simple", "batch"):
@@ -494,7 +497,6 @@ def budgets(workload, prs, max_watch, rereads, per_hour):
             {"arms": ["aos"], "metric": "effort.override_turns", "op": "eq", "limit": 0}
         )
     if workload == "smoke":
-        rows[0]["op"] = "eq"
         rows.append(
             {
                 "arms": list(ARMS),
@@ -526,7 +528,7 @@ def injections(workload):
         {
             "id": "correction",
             "by": "reader prompt",
-            "step": "The reader requests one change on a greet.py pull request.",
+            "step": "The reader requests one change on the PR adding --times.",
         },
         {
             "id": "missed_wake",
@@ -667,11 +669,14 @@ def workload_rows(cross_provider):
 def build(cross_provider=True):
     manifest = {
         "schema": SCHEMA,
+        "qualification_version": 2,
+        "workflow_target_per_pr": 5,
         "name": "scoped-work-trials",
         "version": VERSION + ("" if cross_provider else "-same-provider"),
         "specs": [
             "docs/specs/2026-12-17-scoped-work.md §7",
             "docs/specs/2026-12-18-scoped-runtime.md §7",
+            "docs/specs/2026-12-18-release-qualification.md",
         ],
         "seed": SEED,
         "min_triples": MIN_TRIPLES,

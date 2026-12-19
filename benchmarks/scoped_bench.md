@@ -133,15 +133,45 @@ picks `aos`, `report-only` or `ordinary`. AOS wins only when it beats ordinary a
 report-only. This follows the design's rule to prefer the cheaper arm when the
 actions add no measurable benefit.
 
-Budgets apply per arm. AOS observations must show at most five workflow calls per PR, the
-watch limit, zero admin turns, hosted runs within one per PR (lanes allow one extra for
-the failed front candidate), zero queue rereads for multi-PR work. Report and AOS must stay within
-1,000 monitoring requests an hour for lanes. The smoke gate also needs zero
-unexplained extra turns.
+### Release qualification v2
 
-Unknown cannot pass. A rule is `pass` or `fail` only when all five triples are
-known. Otherwise it is `unknown`, with an `indicative` result from the known triples
-for early stopping. The verdict is `pass`, `fail` or `incomplete`. Only `pass` exits 0.
+The [release decision](../docs/specs/2026-12-18-release-qualification.md) is
+separate from those comparisons. Preserve the manifest from each older series
+and pass it with the global `--manifest` flag to reproduce its original verdict.
+
+Run smoke and all five matched triples per workload. Keep one candidate and
+policy. Use one PR for the batch, including its background link. In director and
+lanes, use one PR per closing issue. Only the reader of the new `--times`
+option requests the scripted correction, once.
+
+For each AOS arm, verify the merged PR count, resolved issue count, all required
+evidence and zero missed or unfinished work. Check the reviewed SHA and independent
+reader. A plain comment alone cannot prove signoff. Check each injection happened
+and fill `recovered` separately for the corrected review, resumed work and failed
+front. Set `telemetry_verified` only after reconciling both collector positions,
+PR links, reviewer identity and unmatched delivery operations. Record explained
+gaps in private notes. Set a failed check to false and leave unknowns null.
+
+Record actual workflow calls. Above five per PR, set `extra_reason` to
+`missing_fact`, `correction`, `redundant_read` or `other` with `extra_detail`.
+Use the aggregate checks to investigate excess calls. Watch, monitoring, admin,
+override, queue reread and smoke usage and unexplained-turn limits remain hard
+requirements. Count hosted runs including retries. Director allows four, lanes
+twelve, and other workloads one.
+
+Record failed controls with their counts and evidence. If the cutoff comes before
+a role or injection is reachable, record elapsed seconds at cutoff, unfinished
+work and failed evidence. Keep only actual participants. Mark unreachable injections
+false. Map each absent role and injection ID to an evidence note in
+`unreachable_roles` and `unreachable_injections`, respectively. A documented
+control failure counts. A documented AOS stall stops the series. If an operator
+skipped a reachable injection, review the invalid record and retain it with a
+void reason before repeating the arm. Never void a poor outcome.
+
+Follow `next`. Fill missing mandatory evidence before continuing. A hard failure
+stops the series even when earlier observations are missing. Review all comparative
+regressions before adoption. Unknown performance stays unknown. Only a qualification
+pass exits zero.
 
 ## Limits
 
