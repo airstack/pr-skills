@@ -28,6 +28,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Fixed
 
+- Generate trace aliases that work as positional arguments. For older aliases starting with a dash, use `aos events trace -- -H123456`.
+
 - Keep the reviewed head, publication link and signoff together after test-broker details. Inspect clipped verdicts with `aos pr reviews <pr>` (#370).
 
 - Show observed suite results separately when GitHub cannot disclose required checks. Cache explicit plan restrictions for 15 minutes per repository and keep the combined result uncertain (#365).

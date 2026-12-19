@@ -333,6 +333,9 @@ class Store:
             busy = False
             for _ in range(3):
                 alias = os.urandom(6)
+                # Base64url index 62 renders as "-" and starts a CLI option.
+                while alias[0] >> 2 == 62:
+                    alias = os.urandom(6)
                 try:
                     self._acquire()
                     if self._resource.get("repository"):
