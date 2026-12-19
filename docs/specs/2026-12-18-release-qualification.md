@@ -1,6 +1,6 @@
 # Qualifying scoped work for adoption
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #390 (qualification), #389 (owner and review evidence).
 
