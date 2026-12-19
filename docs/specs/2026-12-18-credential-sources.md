@@ -1,6 +1,6 @@
 # Local credential sources
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #387
 
