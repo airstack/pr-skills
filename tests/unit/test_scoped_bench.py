@@ -228,6 +228,22 @@ class Prompts(unittest.TestCase):
             MANIFEST["correction"], P.expand(MANIFEST, w, t, "aos", "owner")
         )
 
+    def test_correction_has_a_fallback_for_already_complete_help(self):
+        for name in ("director", "lanes", "simple", "batch"):
+            w, t = B.trial_of(MANIFEST, name + "-1")
+            for arm in M.ARMS:
+                text = P.expand(MANIFEST, w, t, arm, "reader")
+                if name in ("director", "lanes"):
+                    self.assertIn("request changes once before approval", text)
+                    self.assertIn("missing from the help examples", text)
+                    self.assertIn("requested change on the new head", text)
+                else:
+                    self.assertNotIn("help examples", text)
+        old = copy.deepcopy(MANIFEST)
+        old["correction"] = "historical correction"
+        w, t = B.trial_of(old, "director-1")
+        self.assertIn("historical correction", P.expand(old, w, t, "aos", "reader"))
+
     def test_batch_marks_one_issue_as_background(self):
         w, t = B.trial_of(MANIFEST, "batch-1")
         intents = [i["intent"] for i in P.issues_of(w, t)]
