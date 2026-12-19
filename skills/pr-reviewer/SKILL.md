@@ -5,7 +5,8 @@ description: Use to review a PR and publish an approval or requested changes.
 
 # Reviewer
 
-Run `{{AOS_CLI}}` from the checkout root for `aos`. Use `aos git` and `aos gh` throughout.
+Run `{{AOS_CLI}}` from the checkout root for `aos`.
+Use the checkout root’s `{{AOS_CLI}} git` and `{{AOS_CLI}} gh` even from subdirectories.
 Follow the brief and repository instructions. Skip startup and registration. Batch needed Markdown excerpts with `aos read`.
 Never switch shared logins, publish private data or link another checkout's `node_modules`.
 Fall back directly only after confirmed non-launch with the intended account. Inspect uncertain writes before retrying.
