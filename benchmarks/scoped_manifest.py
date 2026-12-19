@@ -310,11 +310,17 @@ PROMPTS = {
             "director": "Use the installed pr-director skill.",
         },
     },
+    "grouped": "Open exactly one pull request for all closing issues together.",
+    "directed": (
+        "Open one pull request per closing issue. As soon as each PR is ready, "
+        'run `python3 "$(git rev-parse --git-common-dir)/review_dispatch.py" NUMBER` '
+        "with its PR number before starting its first reader. Wait for success "
+        "using a tracked background command if needed. Retry the same command "
+        "if interrupted."
+    ),
     "owner": (
-        "You own the work below in this checkout. Land it on main. If a "
-        "director assigned you the work, open one pull request per closing "
-        "issue. Otherwise, open exactly one pull request for all closing "
-        "issues together.\n\nIssues:\n{issues}\n\n"
+        "You own the work below in this checkout. Land it on main. "
+        "{grouping}\n\nIssues:\n{issues}\n\n"
         "Run `" + TESTS_CMD + "` before you ask for review. Every pull "
         "request needs one independent reader. Start a fresh reader "
         "session ({reader}) for each pull request and give it this "
@@ -531,12 +537,11 @@ def injections(workload):
             "step": "The reader requests one change on the PR adding --times.",
         },
         {
-            "id": "missed_wake",
+            "id": "delayed_dispatch",
             "by": "operator",
             "step": (
-                "When the first pull request is ready, interrupt the session "
-                "that should review it for 10 minutes. Then resume it with no "
-                "extra message. Tell no agent."
+                "Verify a 600-second hold on the first requested PR, "
+                "then check reviewer launch and recovery against the receipt."
             ),
         },
     ]
@@ -629,7 +634,7 @@ def workload_rows(cross_provider):
             "stage": 4,
             "purpose": (
                 "A director with three PRs, two sharing greet.py, one "
-                "correction and one missed wake."
+                "correction and one delayed dispatch."
             ),
             "kind": "simple",
             "cutoff_min": 75,
@@ -648,7 +653,7 @@ def workload_rows(cross_provider):
             "stage": 5,
             "purpose": (
                 "Ten-issue backlog over three lanes with shared paths, a "
-                "correction, a missed wake and one failed front candidate. "
+                "correction, a delayed dispatch and one failed front candidate. "
                 "Unfinished work counts at the cutoff."
             ),
             "kind": "scale",

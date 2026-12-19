@@ -102,7 +102,9 @@
         "director": "Use the installed pr-director skill."
       }
     },
-    "owner": "You own the work below in this checkout. Land it on main. If a director assigned you the work, open one pull request per closing issue. Otherwise, open exactly one pull request for all closing issues together.\n\nIssues:\n{issues}\n\nRun `python3 -m unittest discover -s tests` before you ask for review. Every pull request needs one independent reader. Start a fresh reader session ({reader}) for each pull request and give it this instruction:\n\n{reader_instruction}\n\nMerge only after the reader approves the current head. Check that the intended issues closed and the others stayed open.\n\n{tools}\n\nWhen everything is merged, reply `DONE` with the pull request links and stop. Do not wait or poll after that.",
+    "grouped": "Open exactly one pull request for all closing issues together.",
+    "directed": "Open one pull request per closing issue. As soon as each PR is ready, run `python3 \"$(git rev-parse --git-common-dir)/review_dispatch.py\" NUMBER` with its PR number before starting its first reader. Wait for success using a tracked background command if needed. Retry the same command if interrupted.",
+    "owner": "You own the work below in this checkout. Land it on main. {grouping}\n\nIssues:\n{issues}\n\nRun `python3 -m unittest discover -s tests` before you ask for review. Every pull request needs one independent reader. Start a fresh reader session ({reader}) for each pull request and give it this instruction:\n\n{reader_instruction}\n\nMerge only after the reader approves the current head. Check that the intended issues closed and the others stayed open.\n\n{tools}\n\nWhen everything is merged, reply `DONE` with the pull request links and stop. Do not wait or poll after that.",
     "reader": "Review pull request <number> independently. Read the diff, run the tests and check the change against its issue. Record your verdict on the pull request for the current head: approve only if the change is correct, otherwise request changes. Do not change the code. {correction}Reply `REVIEWED` with your verdict and stop.\n\n{tools}",
     "director": "You direct the work below in this checkout. Do not write code yourself. Land one pull request per closing issue on main.\n\nIssues:\n{issues}\n\nRun at most {capacity} owner sessions at a time ({owner}). Give each owner the issues you assign and this instruction:\n\n{owner_instruction}\n\nGroup issues that share a file in one owner's hands or order them so the work does not collide. Stop when every issue is closed by a merged pull request or {cutoff} minutes have passed. Then reply `DONE` with the merged and the unfinished work, and stop. Do not wait or poll after that.\n\n{tools}"
   },
@@ -1317,7 +1319,7 @@
     {
       "name": "director",
       "stage": 4,
-      "purpose": "A director with three PRs, two sharing greet.py, one correction and one missed wake.",
+      "purpose": "A director with three PRs, two sharing greet.py, one correction and one delayed dispatch.",
       "kind": "simple",
       "cutoff_min": 75,
       "roles": [
@@ -1474,9 +1476,9 @@
           "step": "The reader requests one change on the PR adding --times."
         },
         {
-          "id": "missed_wake",
+          "id": "delayed_dispatch",
           "by": "operator",
-          "step": "When the first pull request is ready, interrupt the session that should review it for 10 minutes. Then resume it with no extra message. Tell no agent."
+          "step": "Verify a 600-second hold on the first requested PR, then check reviewer launch and recovery against the receipt."
         }
       ],
       "budgets": [
@@ -1682,7 +1684,7 @@
     {
       "name": "lanes",
       "stage": 5,
-      "purpose": "Ten-issue backlog over three lanes with shared paths, a correction, a missed wake and one failed front candidate. Unfinished work counts at the cutoff.",
+      "purpose": "Ten-issue backlog over three lanes with shared paths, a correction, a delayed dispatch and one failed front candidate. Unfinished work counts at the cutoff.",
       "kind": "scale",
       "cutoff_min": 150,
       "roles": [
@@ -2055,9 +2057,9 @@
           "step": "The reader requests one change on the PR adding --times."
         },
         {
-          "id": "missed_wake",
+          "id": "delayed_dispatch",
           "by": "operator",
-          "step": "When the first pull request is ready, interrupt the session that should review it for 10 minutes. Then resume it with no extra message. Tell no agent."
+          "step": "Verify a 600-second hold on the first requested PR, then check reviewer launch and recovery against the receipt."
         },
         {
           "id": "failed_front",
@@ -2284,5 +2286,5 @@
       ]
     }
   ],
-  "digest": "318a5bedf4e8ae6c219b7cf74fb665e9bc92ea9095bee0553d99e06358f5080a"
+  "digest": "146372fc7bedaf0c60a4b6cb3440ad0d02f0d426282d4ae68d9813d65c0849d1"
 }

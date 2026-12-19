@@ -73,6 +73,7 @@ def expand(manifest, workload, trial, arm, role):
         else issue_lines(manifest, issues_of(workload, trial))
     )
     owner = prompts["owner"].format(
+        grouping=prompts.get("directed" if directed else "grouped"),
         issues=owner_issues,
         reader=label(manifest, assign["reader"]),
         reader_instruction=quote(reader),

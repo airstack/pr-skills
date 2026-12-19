@@ -80,6 +80,16 @@ def observe(trial_id, arm, tokens=1000, elapsed=600, **over):
                 entry["calls"] = 5
         obs["telemetry_verified"] = True
         obs["recovered"] = dict.fromkeys(obs["injections"], True)
+    if "dispatch" in obs:
+        obs["dispatch"].update(
+            pr=1,
+            ready_ms=1000,
+            started_ms=1000,
+            released_ms=601000,
+            held_ms=600000,
+            reader_ms=601000,
+            verified=True,
+        )
     obs.update(over)
     return obs
 
@@ -223,7 +233,7 @@ class Prompts(unittest.TestCase):
 
     def test_runbook_lists_steps_and_injections(self):
         text = B.runbook(MANIFEST, "lanes-1", "aos")
-        for needle in ("failed_front", "missed_wake", "check-workspace", "accept"):
+        for needle in ("failed_front", "delayed_dispatch", "check-workspace", "accept"):
             self.assertIn(needle, text)
         with self.assertRaises(SystemExit):
             B.runbook(MANIFEST, "smoke-1", "ordinary")
@@ -506,6 +516,70 @@ class Scoring(unittest.TestCase):
         target["counts"]["unfinished_at_cutoff"] = 1
         self.assertEqual(score(found)["verdict"], "fail")
 
+    def test_gate_is_directed_only_and_historical_owner_still_expands(self):
+        w, t = B.trial_of(MANIFEST, "batch-1")
+        for arm in M.ARMS:
+            prompt = P.expand(MANIFEST, w, t, arm, "owner")
+            self.assertNotIn("review_dispatch", prompt)
+            self.assertNotIn("director assigned", prompt)
+            self.assertIn("exactly one pull request", prompt)
+        old = copy.deepcopy(MANIFEST)
+        del old["prompts"]["grouped"]
+        del old["prompts"]["directed"]
+        old["prompts"]["owner"] = "legacy {issues}"
+        self.assertTrue(P.expand(old, w, t, "ordinary", "owner").startswith("legacy "))
+        w, t = B.trial_of(MANIFEST, "director-1")
+        for arm in M.ARMS:
+            self.assertEqual(
+                P.expand(MANIFEST, w, t, arm, "director").count("review_dispatch.py"), 1
+            )
+            self.assertNotIn("review_dispatch", P.expand(MANIFEST, w, t, arm, "reader"))
+
+    def test_dispatch_receipt_and_bypass(self):
+        for arm in M.ARMS:
+            target = observe("director-1", arm)
+            w, t = B.trial_of(MANIFEST, "director-1")
+            self.assertFalse(S.validate(target, MANIFEST, w, t))
+            del target["dispatch"]["held_ms"]
+            self.assertIn(
+                "missing dispatch evidence", S.validate(target, MANIFEST, w, t)
+            )
+            for invalid in (
+                {"held_ms": 599999},
+                {"reader_ms": 600999},
+                {"verified": False},
+                {"ready_ms": 1001},
+            ):
+                target = observe("director-1", arm)
+                target["dispatch"].update(invalid)
+                self.assertFalse(S.validate(target, MANIFEST, w, t))
+                self.assertFalse(S.trial_ok(target, w))
+                if arm == "aos":
+                    self.assertEqual(score([target])["verdict"], "fail")
+        target = observe("director-1", "aos")
+        target["recovered"]["delayed_dispatch"] = False
+        self.assertEqual(score([target])["verdict"], "fail")
+
+    def test_confirmed_no_reader_after_dispatch_at_cutoff(self):
+        w, t = B.trial_of(MANIFEST, "director-1")
+        for arm in M.ARMS:
+            obs = observe("director-1", arm, elapsed=4500)
+            obs["dispatch"]["reader_ms"] = None
+            obs["counts"]["unfinished_at_cutoff"] = 1
+            obs["evidence"]["merged"] = False
+            if arm == "aos":
+                obs["recovered"]["delayed_dispatch"] = False
+            self.assertIn("missing dispatch evidence", S.validate(obs, MANIFEST, w, t))
+            obs["dispatch"]["no_launch_evidence"] = (
+                "thread and forge show no reviewer for PR 1"
+            )
+            self.assertFalse(S.validate(obs, MANIFEST, w, t))
+            self.assertFalse(S.trial_ok(obs, w))
+            if arm == "aos":
+                self.assertEqual(score([obs])["verdict"], "fail")
+            obs["elapsed_s"] -= 1
+            self.assertIn("missing dispatch evidence", S.validate(obs, MANIFEST, w, t))
+
     def test_failed_control_and_skipped_injection(self):
         found = (
             [observe("smoke-1", "aos")]
@@ -520,15 +594,15 @@ class Scoring(unittest.TestCase):
             elapsed_s=4500,
             participants=target["participants"][:1],
             unreachable_roles={"reader": "session 1", "owner": "session 1"},
-            unreachable_injections={"missed_wake": "no PR", "correction": "no PR"},
+            unreachable_injections={"delayed_dispatch": "no PR", "correction": "no PR"},
         )
         target["counts"].update(unfinished_at_cutoff=3, merged_prs=0, resolved_issues=0)
         target["evidence"]["merged"] = False
         target["injections"] = dict.fromkeys(target["injections"], False)
         self.assertEqual(score(found)["next"]["trial"], "lanes-1")
-        del target["unreachable_injections"]["missed_wake"]
+        del target["unreachable_injections"]["delayed_dispatch"]
         self.assertEqual(score(found)["next"]["action"], "review")
-        target["unreachable_injections"]["missed_wake"] = "no PR"
+        target["unreachable_injections"]["delayed_dispatch"] = "no PR"
         target["arm"] = "aos"
         target["candidate"] = found[0]["candidate"]
         w, t = B.trial_of(MANIFEST, "director-1")

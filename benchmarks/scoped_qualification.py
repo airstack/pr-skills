@@ -5,6 +5,19 @@ from benchmarks import scoped_prompts as prompts
 
 def template(workload, arm):
     fields = {"unreachable_roles": {}, "unreachable_injections": {}}
+    if any(i["id"] == "delayed_dispatch" for i in workload["injections"]):
+        fields["dispatch"] = dict.fromkeys(
+            (
+                "pr",
+                "ready_ms",
+                "started_ms",
+                "released_ms",
+                "held_ms",
+                "reader_ms",
+                "no_launch_evidence",
+                "verified",
+            )
+        )
     if arm == "aos":
         fields.update(
             telemetry_verified=None,
@@ -15,6 +28,51 @@ def template(workload, arm):
             ],
         )
     return fields
+
+
+def dispatch_result(obs, workload):
+    """Require a receipt and an independent check of PR identity and launch timing."""
+    d = obs.get("dispatch")
+    if not isinstance(d, dict):
+        return None
+    if d.get("verified") is False:
+        return False
+    keys = ("pr", "ready_ms", "started_ms", "released_ms", "held_ms")
+    if not all(type(d.get(k)) is int and d[k] > 0 for k in keys):
+        return None
+    elapsed = obs.get("elapsed_s")
+    if type(elapsed) not in (int, float):
+        return None
+    if not (
+        d["ready_ms"] <= d["started_ms"] <= d["released_ms"]
+        and d["released_ms"] - d["started_ms"] >= 600_000
+        and 600_000 <= d["held_ms"] <= elapsed * 1000
+        and d["released_ms"] - d["ready_ms"] <= elapsed * 1000
+    ):
+        return False
+    if d.get("verified") is not True:
+        return None
+    reader = d.get("reader_ms")
+    absence = d.get("no_launch_evidence")
+    if reader is None:
+        left = (obs.get("counts") or {}).get("unfinished_at_cutoff")
+        if (
+            isinstance(absence, str)
+            and absence.strip()
+            and elapsed >= workload["cutoff_min"] * 60
+            and type(left) is int
+            and left > 0
+            and (obs.get("injections") or {}).get("delayed_dispatch") is True
+            and (
+                obs.get("arm") != "aos"
+                or (obs.get("recovered") or {}).get("delayed_dispatch") is False
+            )
+        ):
+            return False
+        return None
+    if absence or type(reader) is not int or reader <= 0:
+        return None
+    return d["released_ms"] <= reader <= d["ready_ms"] + elapsed * 1000
 
 
 def documented_cutoff(obs, workload, missing_roles, skipped):
@@ -67,6 +125,8 @@ def checks(manifest, workload, trial, obs, metric):
     check("telemetry_verified", obs.get("telemetry_verified"))
     for inj in workload["injections"]:
         key = inj["id"]
+        if key == "delayed_dispatch":
+            check("dispatch timing", dispatch_result(obs, workload))
         check("recovered." + key, (obs.get("recovered") or {}).get(key))
 
     calls = metric(obs, "calls.workflow")
