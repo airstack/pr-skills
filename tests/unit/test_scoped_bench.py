@@ -74,6 +74,12 @@ def observe(trial_id, arm, tokens=1000, elapsed=600, **over):
     obs["max_stalled_age_s"] = 60
     obs["monitoring_requests"] = 100
     obs["injections"] = dict.fromkeys(obs["injections"], True)
+    if arm == "aos":
+        if prs > 1:
+            for entry in obs["workflow_prs"]:
+                entry["calls"] = 5
+        obs["telemetry_verified"] = True
+        obs["recovered"] = dict.fromkeys(obs["injections"], True)
     obs.update(over)
     return obs
 
@@ -473,6 +479,106 @@ class Accept(unittest.TestCase):
 
 
 class Scoring(unittest.TestCase):
+    def test_qualification_is_absolute_for_all_arms(self):
+        found = [observe("smoke-1", "aos")]
+        for name in ("simple", "batch", "director", "lanes"):
+            found.extend(series(name, simple_shape(tokens=1200, elapsed=900)))
+        self.assertEqual(len(found), 61)
+        result = score(found)
+        self.assertEqual(result["verdict"], "pass")
+        self.assertEqual(result["next"]["action"], "done")
+        self.assertEqual(
+            result["workloads"]["simple"]["pairs"]["aos-ordinary"]["verdict"], "fail"
+        )
+        target = next(
+            o for o in found if o["arm"] == "aos" and o["workload"] == "lanes"
+        )
+        for key, field in [
+            (target, "telemetry_verified"),
+            (target["recovered"], "failed_front"),
+            (target["evidence"], "signed_review"),
+        ]:
+            key[field] = None
+            self.assertEqual(score(found)["next"]["action"], "fill")
+            key[field] = False
+            self.assertEqual(score(found)["next"]["action"], "stop")
+            key[field] = True
+        target["counts"]["unfinished_at_cutoff"] = 1
+        self.assertEqual(score(found)["verdict"], "fail")
+
+    def test_failed_control_and_skipped_injection(self):
+        found = (
+            [observe("smoke-1", "aos")]
+            + series("simple", {})
+            + series("batch", {})
+            + series("director", {})
+        )
+        target = next(
+            o for o in found if o["arm"] == "ordinary" and o["workload"] == "director"
+        )
+        target.update(
+            elapsed_s=4500,
+            participants=target["participants"][:1],
+            unreachable_roles={"reader": "session 1", "owner": "session 1"},
+            unreachable_injections={"missed_wake": "no PR", "correction": "no PR"},
+        )
+        target["counts"].update(unfinished_at_cutoff=3, merged_prs=0, resolved_issues=0)
+        target["evidence"]["merged"] = False
+        target["injections"] = dict.fromkeys(target["injections"], False)
+        self.assertEqual(score(found)["next"]["trial"], "lanes-1")
+        del target["unreachable_injections"]["missed_wake"]
+        self.assertEqual(score(found)["next"]["action"], "review")
+        target["unreachable_injections"]["missed_wake"] = "no PR"
+        target["arm"] = "aos"
+        target["candidate"] = found[0]["candidate"]
+        w, t = B.trial_of(MANIFEST, "director-1")
+        target["participants"][0]["prompt_sha256"] = P.prompt_digest(
+            P.expand(MANIFEST, w, t, "aos", "director")
+        )
+        self.assertEqual(score([target])["next"]["action"], "stop")
+
+    def test_historical_limit_and_expanded_prompts(self):
+        old = copy.deepcopy(MANIFEST)
+        del old["qualification_version"]
+        old["workloads"][0]["budgets"].append(
+            {"arms": ["aos"], "metric": "calls.workflow", "op": "eq", "limit": 5}
+        )
+        old["digest"] = M.digest(old)
+        obs = observe(
+            "smoke-1", "aos", manifest=old["digest"], extra_reason="missing_fact"
+        )
+        obs["calls"]["workflow"] = 6
+        self.assertEqual(S.score(old, [obs], SERIES)["next"]["action"], "stop")
+        for name, limit in [("director", 4), ("lanes", 12)]:
+            w, t = B.trial_of(MANIFEST, name + "-1")
+            for arm in M.ARMS:
+                prompt = P.expand(MANIFEST, w, t, arm, "director")
+                self.assertIn("one pull request per closing issue", prompt)
+                self.assertEqual(
+                    prompt.count("Only on the pull request that adds --times"), 1
+                )
+            hosted = next(
+                r for r in w["budgets"] if r["metric"] == "effort.hosted_ci_runs"
+            )
+            self.assertEqual(hosted["limit"], limit)
+
+    def test_no_offsetting_excess_calls_or_discarding_valid_failures(self):
+        found = series("director", {})
+        obs = next(o for o in found if o["arm"] == "aos")
+        obs["workflow_prs"][0]["calls"] = 6
+        obs["workflow_prs"][1]["calls"] = 4
+        self.assertEqual(score(found)["next"]["action"], "fill")
+        obs["workflow_prs"][0]["reason"] = "redundant_read"
+        self.assertEqual(score(found)["workloads"]["director"]["verdict"], "pass")
+        obs["calls"]["workflow"] = 18
+        self.assertEqual(score(found)["next"]["action"], "fill")
+        obs["calls"]["workflow"] = 15
+        redo = copy.deepcopy(obs)
+        obs["telemetry_verified"] = False
+        for reason in (" ", "ignore this failure"):
+            obs["void_reason"] = reason
+            self.assertEqual(score([*found, redo])["next"]["action"], "review")
+
     def test_nothing_observed_is_incomplete_and_never_passes(self):
         result = score([])
         self.assertEqual(result["verdict"], "incomplete")
@@ -505,7 +611,11 @@ class Scoring(unittest.TestCase):
             row = score(series("simple", shape))["workloads"]["simple"]
             by_id = {r["id"]: r for r in row["pairs"]["aos-ordinary"]["rules"]}
             self.assertEqual(by_id[rule]["result"], "fail", rule)
-            self.assertEqual(row["verdict"], "fail", rule)
+            self.assertEqual(
+                row["verdict"],
+                "pass" if rule in ("tokens", "landing") else "fail",
+                rule,
+            )
 
     def test_unknown_threshold_metric_cannot_pass(self):
         found = series("simple", simple_shape())
@@ -515,7 +625,7 @@ class Scoring(unittest.TestCase):
         by_id = {r["id"]: r for r in row["pairs"]["aos-ordinary"]["rules"]}
         self.assertEqual(by_id["tokens"]["result"], "unknown")
         self.assertIsNotNone(by_id["tokens"]["indicative"])
-        self.assertEqual(row["verdict"], "unknown")
+        self.assertEqual(row["verdict"], "pass")
 
     def test_missing_triple_is_unknown_not_a_pass(self):
         found = [o for o in series("simple", simple_shape()) if o["triple"] != 5]
@@ -535,7 +645,7 @@ class Scoring(unittest.TestCase):
         shape = {a: {"tokens": 1000, "elapsed": 600} for a in M.ARMS}
         row = score(series("simple", shape))["workloads"]["simple"]
         self.assertEqual(row["recommendation"], "ordinary")
-        self.assertEqual(row["verdict"], "fail")
+        self.assertEqual(row["verdict"], "pass")
 
     def test_budgets_apply_per_arm_and_unknown_cannot_pass(self):
         found = series("simple", simple_shape())
@@ -548,7 +658,7 @@ class Scoring(unittest.TestCase):
         row = score(found)["workloads"]["simple"]
         self.assertEqual(row["budgets"], "unknown")
 
-    def test_smoke_gate_stops_on_extra_workflow_calls_or_turns(self):
+    def test_smoke_requires_extra_call_reason_and_stops_on_unexplained_turns(self):
         self.assertEqual(
             score([observe("smoke-1", "aos")])["workloads"]["smoke"]["gate"], "go"
         )
@@ -559,7 +669,13 @@ class Scoring(unittest.TestCase):
         self.assertEqual(score([missing])["workloads"]["smoke"]["gate"], "stop")
         extra = observe("smoke-1", "aos")
         extra["calls"]["workflow"] = 6
-        self.assertEqual(score([extra])["workloads"]["smoke"]["gate"], "stop")
+        self.assertEqual(score([extra])["next"]["action"], "fill")
+        extra["workflow_prs"][0]["reason"] = "other"
+        self.assertEqual(score([extra])["next"]["action"], "fill")
+        extra["workflow_prs"][0]["reason"] = "redundant_read"
+        smoke = score([extra])["workloads"]["smoke"]
+        self.assertEqual(smoke["gate"], "go")
+        self.assertEqual(smoke["checks"][-1]["reason"], "redundant_read")
         turns = observe("smoke-1", "aos")
         turns["effort"]["unexplained_extra_turns"] = 1
         self.assertEqual(score([turns])["workloads"]["smoke"]["gate"], "stop")
@@ -568,7 +684,7 @@ class Scoring(unittest.TestCase):
         self.assertEqual(score([unknown])["workloads"]["smoke"]["gate"], "incomplete")
 
     def test_failed_workload_stops_the_next_stage(self):
-        shape = simple_shape(tokens=1000)
+        shape = simple_shape(missed_obligations=1)
         found = series("simple", shape) + [observe("smoke-1", "aos")]
         step = score(found)["next"]
         self.assertEqual((step["action"], step["workload"]), ("stop", "simple"))
@@ -600,6 +716,7 @@ class Scoring(unittest.TestCase):
         first = next(o for o in found if o["arm"] == "report" and o["triple"] == 1)
         redo = copy.deepcopy(first)
         redo["attempt"] = 2
+        first["workspace"]["problems"] = ["provider unavailable at setup"]
         first["void_reason"] = "provider outage before any work"
         result = score([*found, redo])
         self.assertEqual(len(result["history"]), 1)
