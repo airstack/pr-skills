@@ -32,12 +32,35 @@ class LandingRecovery(TestCase):
         self.assertIn("Test evidence unknown", str(result["warnings"]))
 
     def test_merge_shows_observed_tests_and_plan_gap(self):
-        detail = "unit passed · Required checks unavailable on current GitHub plan"
-        self.flow.checks.update(state="unknown", detail=detail)
+        detail = "hosted lint passed · test-broker unit passed · Required checks unavailable on current GitHub plan"
+        observed = {"hosted": {"lint": "passed"}, "test-broker": {"unit": "passed"}}
+        self.flow.checks.update(
+            state="unknown",
+            detail=detail,
+            observed_tests=observed,
+            required_checks_known=False,
+        )
+        status = self.call("status", "203")
+        self.assertEqual(status["observed_tests"], observed)
+        self.assertIs(status["required_checks_known"], False)
         result = CliRunner().invoke(self.flow.cmd, ["pr", "merge", "203"])
         self.assertEqual(result.exit_code, 0, result.output)
         self.assertIn(detail, result.output)
         self.assertIn("test_state: unknown", result.output)
+        self.assertIn("GitHub required checks unknown", result.output)
+        self.assertNotIn("A pass cannot be confirmed", result.output)
+
+    def test_passing_merge_preserves_observations(self):
+        observed = {"hosted": {"unit": "passed"}}
+        self.flow.checks.update(
+            detail="hosted unit passed",
+            observed_tests=observed,
+            required_checks_known=True,
+        )
+        result = self.call("merge", "203")
+        self.assertEqual(result["tests"], "hosted unit passed")
+        self.assertEqual(result["observed_tests"], observed)
+        self.assertTrue(result["required_checks_known"])
 
     def test_missing_visible_in_text(self):
         self.flow.checks["state"] = "missing"

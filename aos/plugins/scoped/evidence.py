@@ -144,7 +144,7 @@ def _hosted(api, pr, rows, gaps, requirement_gaps, suite, head, hosted):
         )
     except ForgeError:
         gaps.append("Hosted checks unavailable")
-        return None
+        return None, False
     # Branch rules affect completeness, never the results of observed suites.
     for gap in observation.coverage.gaps:
         if gap.source != "required":
@@ -184,7 +184,36 @@ def _hosted(api, pr, rows, gaps, requirement_gaps, suite, head, hosted):
                     reason="required · not reported",
                 )
             )
-    return asdict(caller) if caller else None
+    return (asdict(caller) if caller else None), observation.expected.known
+
+
+def _observations(suites):
+    """Separate current results from coverage gaps and stale report history."""
+    observed = {}
+    details = []
+    for suite in suites:
+        name = suite["suite"]
+        sources = defaultdict(list)
+        missing_required = malformed = False
+        for row in suite["rows"]:
+            if row["state"] == "missing":
+                if row.get("required") and "result" not in row:
+                    missing_required = True
+            elif "provider" in row:
+                sources[row["provider"]].append(row["state"])
+            else:
+                malformed = True
+        for provider, states in sorted(sources.items()):
+            state = _state(states, ())
+            observed.setdefault(provider, {})[name] = state
+            details.append(f"{provider} {name} {state}")
+        if missing_required:
+            details.append(f"required {name} missing")
+        if malformed:
+            details.append(f"{name} malformed test report")
+        elif not sources and not missing_required:
+            details.append(f"{name} {suite['state']}")
+    return observed, details
 
 
 def summary(
@@ -224,10 +253,10 @@ def summary(
             inputs=inputs,
             definition=definition,
         )
-    caller = (
+    caller, required_known = (
         _hosted(api, pr, rows, gaps, requirement_gaps, suite, head, hosted)
         if source in (None, "hosted")
-        else None
+        else (None, None)
     )
     suites = []
     for name, items in sorted(rows.items()):
@@ -250,13 +279,16 @@ def summary(
     gaps.extend(requirement_gaps)
     state = _state([s["state"] for s in suites], gaps)
     trace.event("evidence.state", result=state, count=len(suites), pending=bool(gaps))
-    detail = " · ".join([*(f"{s['suite']} {s['state']}" for s in suites), *gaps])
+    observed, details = _observations(suites)
+    detail = " · ".join([*details, *gaps])
     return {
         "version": 2,
         "head": head,
         "current_head": pr.head,
         "state": state,
         "detail": detail or "No matching tests",
+        "observed_tests": observed,
+        "required_checks_known": required_known,
         "suites": suites,
         "gaps": gaps,
         "caller": caller,

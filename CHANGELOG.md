@@ -32,6 +32,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Fixed
 
+- PR briefs, test reports and merge receipts label each observed suite by provider. JSON exposes `observed_tests` and `required_checks_known`. Missing branch rules still prevent confirming an overall pass (#389).
+
 - Overlap draft signature lookup with publication and hosted checks with comment reads. Keep the ordinary delivery path in the owner and reviewer skills (#326).
 
 - `aos --operator setup doctor` warns when the local default branch or its trusted policy is unavailable. Initial setup can still finish before publication (#380).

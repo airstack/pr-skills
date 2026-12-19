@@ -110,6 +110,8 @@ def brief(api, pr, comments=None):
         "guidance": reviews["policy"]["decisions"],
         "tests": tests["detail"],
         "test_state": tests["state"],
+        "observed_tests": tests.get("observed_tests", {}),
+        "required_checks_known": tests.get("required_checks_known"),
         "missing_required": [
             suite["suite"]
             for suite in tests.get("suites", ())
@@ -321,14 +323,26 @@ def merge(number, head, target, method, override, queue, auto, next_request):
     row = next((r for r in plan["rows"] if r["pr"] == number), {})
     state = brief(api, pr)
     state["warnings"].extend(plan["warnings"])
-    coverage = {k: state[k] for k in ("review_coverage", "test_state")}
-    if state["test_state"] != "passed" and state.get("tests"):
-        coverage["tests"] = state["tests"]
+    coverage = {
+        k: state[k]
+        for k in (
+            "review_coverage",
+            "test_state",
+            "tests",
+            "observed_tests",
+            "required_checks_known",
+        )
+        if k in state
+    }
     if state["review_coverage"] != "complete":
         state["warnings"].append(
             "Review coverage partial. Signoff cannot be confirmed."
         )
-    if state["test_state"] in {"unknown", "missing"}:
+    if state["test_state"] == "unknown" and state.get("required_checks_known") is False:
+        state["warnings"].append(
+            "GitHub required checks unknown. Observed results cannot confirm full coverage."
+        )
+    elif state["test_state"] in {"unknown", "missing"}:
         state["warnings"].append(
             f"Test evidence {state['test_state']}. A pass cannot be confirmed."
         )
