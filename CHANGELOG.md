@@ -66,6 +66,12 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - In checkouts without extensions or with only scoped hooks, scoped commands no longer load managed enrollment, seat, mail, scheduler or authority modules. Command behavior and output are unchanged (#345).
 
+## v0.9.0-rc.30 — unreleased
+
+### Fixed
+
+- Directors use the one-hour assignment default and skip duplicate watches when the harness already delivers all pending results. Coordinators follow the same wait rule.
+
 ## v0.9.0-rc.29 — 2026-12-18
 
 ### Fixed

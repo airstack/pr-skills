@@ -19,7 +19,8 @@ Without a director, the user who started you sets that scope.
 3. When you take review scheduling, use `aos board reviews`. Start readers as the report recommends.
    Prefer the returning qualified reader for a correction. Within equal priority, serve the oldest work first.
 4. When you take landing, follow [landing](../pr-protocol/landing.md#run-a-landing-queue) or start a merger.
-5. Run `aos watch --lane <lane>` in the background when no decision needs you. End the turn.
+5. If delegated tasks will wake you and only their results are pending, end the turn now.
+   For other pending decisions, [wait](../pr-protocol/protocol.md#wait-and-look-again) with `aos watch --lane <lane>` in the background.
 6. Escalate scope changes, qualification gaps and decisions outside your grant to the director with `aos message`.
    Use the board for rulings others must see. Report blockers once. Keep routine progress in the report.
 7. On a stand-down order, follow [drain](../pr-director/references/lifecycle.md#drain-before-an-upgrade) within your lane.
