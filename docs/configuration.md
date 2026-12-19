@@ -112,6 +112,9 @@ Use `off` or `shadow` for collector mode. Event tags contain 1–64 ASCII letter
 digits, dots, underscores or hyphens. Levels are `off`, `error`, `warn`, `info`,
 `debug` and `trace`. Component levels override the general level. Keep credentials
 with their providers. Set `machine.alias` locally only if needed.
+The collector reads its fleet pin from local `machine.fleetId`. A local
+`repository` pin overrides the shared value. Configuration commands redact
+both pins. The local collector status interface reports them for verification.
 
 ## Give the machine its own inventory
 

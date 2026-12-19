@@ -10,6 +10,7 @@ LEGACY = {
     "AOS_LOG_LEVEL": "telemetry.logLevel",
     "AOS_TELEMETRY": "telemetry.mode",
     "AOS_MACHINE_ALIAS": "machine.alias",
+    "AOS_FLEET_ID": "machine.fleetId",
     "AOS_REPOSITORY": "repository",
     "AOS_SIGNATURE": "signatures.footer",
     "AOS_TAG_MODEL_FIELDS": "signatures.tagFields",
@@ -67,7 +68,8 @@ FIELDS = {
     "telemetry.logLevel": (str, "off", "SLE", "observability"),
     "telemetry.components": (dict, {}, "SL", "observability"),
     "machine.alias": (str, None, "LP", "observability"),
-    "repository": (str, None, "SP", "observability"),
+    "machine.fleetId": (str, None, "LP", "collector"),
+    "repository": (str, None, "SLP", "observability"),
     "signatures.footer": (
         str,
         "– From {LABEL}",

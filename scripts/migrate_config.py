@@ -89,7 +89,58 @@ def assign(data, path, value):
     data[name] = value
 
 
-def convert_env(path, data, mapping, root):
+# Only documented legacy inputs with no current reader. Never copy commands to
+# the process environment or infer retirements from a prefix.
+RETIRED_SHARED = {
+    "AOS_SKILLS_LOCK": "use the paired distribution lock",
+    "AOS_SKILLS_LOCAL_EDITS": "verify the paired distribution",
+    "AOS_SKILLS_PREVIEW_CMD": "review updater jobs",
+    "AOS_SKILLS_UPDATE_CMD": "review updater jobs",
+    "AOS_SKILLS_VERIFY_CMD": "review updater jobs",
+    "AOS_SKILL_NAME_CHECK": "review repository checks",
+    "AOS_SKILL_NAME_ALLOW": "review repository checks",
+    "AOS_WORKTREE_HOOK": "configure worktree preparation in the harness",
+    "AOS_PRIMARY_LINK_CHECK": "review dependency checks before deleting worktrees",
+    "AOS_SETTLE_GUARD": "review thread settlement",
+    "AOS_DONE_SETTLE": "review thread settlement",
+    "AOS_DONE_PREFIX": "review thread naming",
+    "AOS_PRUNE_WORKTREES_CMD": "review worktree cleanup",
+    "AOS_DONE_PRUNE": "review worktree cleanup",
+    "AOS_MERGE_REAP": "review post-merge cleanup",
+    "AOS_WORKTREES_WARN_DIR": "review disk monitoring",
+    "AOS_WORKTREES_WARN_GIB": "review disk monitoring",
+    "AOS_PRUNE_DAYS": "review archive retention",
+    "AOS_TEST_USAGE_CMD": "review reporting jobs and invoke the usage adapter directly",
+    "AOS_EXPECT_CACHE_TTL": "review session reporting",
+    "AOS_DIGEST_STANDING_RULE": "review session reporting",
+    "AOS_APPROVAL_UNTIL": "review model approvals",
+    "AOS_QUOTA_RETRY": "review model routing",
+}
+RETIRED_LOCAL = {"AOS_TELEMETRY_BIN": "review companion registration"}
+
+
+def retire_machine_metadata(data, mapping):
+    if "skills" in data:
+        tag = data.pop("skills")
+        require(isinstance(tag, str) and tag, "invalid local skills tag")
+        mapping["config.local.json.skills"] = (
+            "retired version stamp (check machine setup)"
+        )
+    if "seatHook" in data:
+        hook = data.pop("seatHook")
+        require(
+            isinstance(hook, dict)
+            and set(hook) <= {"run"}
+            and isinstance(hook.get("run", ""), str),
+            "invalid local seatHook",
+        )
+        mapping["config.local.json.seatHook"] = (
+            "retired seat hook (review harness hooks)"
+        )
+
+
+def convert_env(path, data, mapping, root, *, local):
+    retired = RETIRED_LOCAL if local else RETIRED_SHARED
     seen = set()
     for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip() or line.lstrip().startswith("#"):
@@ -99,6 +150,9 @@ def convert_env(path, data, mapping, root):
         key, value = m.groups()
         require(key not in seen, f"duplicate {key}")
         seen.add(key)
+        if key in retired:
+            mapping[key] = f"retired ({retired[key]})"
+            continue
         if key == "AOS_DIR":
             require(
                 value
@@ -113,7 +167,17 @@ def convert_env(path, data, mapping, root):
             mapping[key] = "retired legacy state path (keep archive)"
             continue
         dest = catalog.LEGACY.get(key)
-        if key == "AOS_UNIFIED_WATCH":
+        if key == "AOS_AUTO_COMPACT":
+            value = value.strip().lower()
+            require(value in {"on", "off"}, f"invalid {key}")
+            dest, value = "compaction.*.autoCompact", value == "on"
+            # This legacy fallback was weaker than explicit JSON policy.
+            if not local and catalog.get(data, dest) is not None:
+                mapping[key] = (
+                    "retired fallback (explicit compaction.*.autoCompact wins)"
+                )
+                continue
+        elif key == "AOS_UNIFIED_WATCH":
             require(value in {"yes", "no"}, f"invalid {key}")
             dest, value = "watch.unified", value == "yes"
         elif key == "AOS_WATCH_TIMEOUT":
@@ -196,8 +260,10 @@ def build(root, target):
         if local and not (env.exists() or (config / name).exists()):
             continue
         data = parse(config / name) if (config / name).exists() else {"schema": 1}
+        if local:
+            retire_machine_metadata(data, mapping)
         if env.exists():
-            convert_env(env, data, mapping, root)
+            convert_env(env, data, mapping, root, local=local)
         manifest = config / "pr-skills.json"
         if not local and manifest.exists():
             ext = parse(manifest)

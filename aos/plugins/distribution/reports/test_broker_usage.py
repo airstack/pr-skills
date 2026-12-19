@@ -1,19 +1,18 @@
-"""test-broker-usage.py — an `AOS_TEST_USAGE_CMD` adapter for test-broker (#93, #110).
+"""test-broker-usage.py — a usage adapter for test-broker (#93, #110).
 
     test-broker-usage.py [--runs] [--format aos-test-usage] --days <n> --repo <owner/repo>
 
-Set it in `.aos/config/config.jsonc`:
+Run it directly from an installed checkout:
 
-    AOS_TEST_USAGE_CMD=".aos/aos --operator events session test-broker-usage -- --runs"
+    .aos/aos --operator events session test-broker-usage -- --runs --days 7 --repo owner/repo
 
 It runs `test-broker usage --runs --json --days <n> --repo <owner/repo>`, checks that the reply is one JSON object,
 and prints it as is: test-broker's own schema, `test-broker-usage/2` (airstack/test-broker#60). This script maps no field (#110).
 
-`--runs` is accepted: the runs are always listed. `--format aos-test-usage` is accepted and ignored, so a
-`AOS_TEST_USAGE_CMD` line written for the #93 adapter keeps working. Another `--format` value is a bad argument.
+`--runs` is accepted: the runs are always listed. `--format aos-test-usage` is accepted and ignored. Another `--format` value is a bad argument.
 
 Exit 0 with the JSON on stdout. Exit 1 with one line on stderr when test-broker is not on the PATH, its call fails,
-or it prints no JSON object; the digest then prints "No data: …". Exit 2 on a bad argument.
+or it prints no JSON object. Exit 2 on a bad argument.
 """
 
 from __future__ import annotations

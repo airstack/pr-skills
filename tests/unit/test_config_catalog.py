@@ -247,12 +247,15 @@ class ConfigCLI(unittest.TestCase):
 
     def test_redaction(self):
         self.local.write_text(
-            '{"machine":{"alias":"secret-id"},"instances":{"secret-box":{}}}'
+            '{"machine":{"alias":"secret-id","fleetId":"secret-fleet"},'
+            '"repository":"secret-repo","instances":{"secret-box":{}}}'
         )
         os.environ["AOS_SIGNATURE"] = "secret-setting"
         for args in [
             ("show",),
             ("explain", "machine.alias"),
+            ("explain", "machine.fleetId"),
+            ("get", "repository"),
             ("get", "forge.accounts.default"),
         ]:
             for options in [[], ["--json"]]:
