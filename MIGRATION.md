@@ -26,6 +26,11 @@
 
 - manual: keep the local telemetry feed private. Session identifiers can now appear without explicit AOS hints. Refresh the runtime before comparing coverage (#345).
 
+## v0.9.0-rc.25
+
+- manual: review trusted signature settings before publication. Remove new `{LABEL}` formats and template overrides before rollback. Existing comments need no edits (#360).
+- auto: use complete local history for oversized review fallback. Fetch missing revisions if prompted (#374).
+
 ## v0.9.0-rc.24
 
 - manual: archive earlier candidate files and private data. Rehearse a fresh tagged install on a disposable clone. Port settings to JSONC, update CI and launcher paths, validate configuration and re-register scoped telemetry after moving the installation (#362).

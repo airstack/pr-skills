@@ -50,6 +50,17 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - In checkouts without extensions or with only scoped hooks, scoped commands no longer load managed enrollment, seat, mail, scheduler or authority modules. Command behavior and output are unchanged (#345).
 
+## v0.9.0-rc.25 — 2026-12-18
+
+### Interface
+
+- AOS signs new issue and PR comments by default. Control publisher and owner labels with `signatures.footer`, `signatures.reference` and `{LABEL}`. Optional details follow trusted `tagFields`. Direct `aos gh` commands stay unchanged (#360).
+- Board issues and decisions now include readable Markdown. Preview [board templates](docs/board-templates.md) with `aos board preview` and check overrides with `aos config validate` (#360).
+
+### Fixed
+
+- When GitHub rejects an oversized PR diff, review can use the exact local base and head commits. A shallow clone, missing objects or an ambiguous merge base still stops review (#374).
+
 ## v0.9.0-rc.24 — 2026-12-18
 
 ### Breaking
