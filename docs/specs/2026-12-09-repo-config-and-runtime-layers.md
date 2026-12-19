@@ -1,6 +1,6 @@
 # Repo config, doc tokens, update flow and runtime layers
 
-**Status:** Accepted
+**Status:** Superseded for consumer layout and configuration file formats by [Consumer configuration and installation layout](2026-12-18-config-layout.md). Other sections remain historical guidance.
 
 **Issues:** #86 (part 1), #87 (part 2), #88 (part 3), #89 (part 4), #90 (part 5), #91 (reads), #93 (release-blocker cleanup).
 

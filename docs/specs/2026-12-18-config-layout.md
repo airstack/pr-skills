@@ -1,6 +1,6 @@
 # Consumer configuration and installation layout
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #362 (configuration), #360 (public identities), #361 (future rendering).
 
