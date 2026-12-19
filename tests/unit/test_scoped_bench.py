@@ -265,7 +265,8 @@ class Workspace(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.tmp = Path(self._tmp.name)
-        self.enterContext(patch.dict(os.environ, AOS_DIR=""))
+        self.enterContext(patch.dict(os.environ))
+        os.environ.pop("AOS_DIR", None)
         self.home = self.tmp / "home"
         self.home.mkdir()
         self.manifest = copy.deepcopy(MANIFEST)
@@ -322,8 +323,9 @@ class Workspace(unittest.TestCase):
 
     def test_overrides_and_parent_runtime_are_contamination(self):
         self.runtime()
-        with patch.dict(os.environ, AOS_DIR="elsewhere"):
-            self.assertTrue(any("AOS_DIR" in p for p in self.check("report")))
+        for directory in ("", "elsewhere"):
+            with patch.dict(os.environ, AOS_DIR=directory):
+                self.assertTrue(any("AOS_DIR" in p for p in self.check("report")))
         (self.home / ".aos").mkdir()
         (self.root / ".aos.env").write_text("AOS_DIR=elsewhere")
         found = "\n".join(self.check("report"))

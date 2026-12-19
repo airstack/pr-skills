@@ -161,7 +161,7 @@ def check_workspace(path, arm, manifest, tag=None, home=None):
     allowed = OVERLAY_OK[arm].copy()
     if manifest["arms"][arm]["runtime"]:
         allowed.add(directory)
-    if os.path.lexists(root / ".aos.env") or os.environ.get("AOS_DIR"):
+    if os.path.lexists(root / ".aos.env") or "AOS_DIR" in os.environ:
         problems.append("remove AOS_DIR and .aos.env overrides for isolated trials")
     for name in sorted(present - allowed):
         problems.append(f"{name} must not exist in the {arm} arm")
