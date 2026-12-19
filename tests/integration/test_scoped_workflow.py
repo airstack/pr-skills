@@ -465,6 +465,82 @@ class Workflow(unittest.TestCase):
         )
         self.assertEqual(self.api.merges, [PR.head])
 
+    def strict(self, regular=1):
+        self.enterContext(
+            patch(
+                "aos.plugins.scoped.policy.trusted",
+                return_value={
+                    "review": {"requireSignoff": True, "require": {"regular": regular}}
+                },
+            )
+        )
+        self.create()
+        self.call("ready", "203")
+
+    def test_parallel_regular_then_independent_cold(self):
+        self.strict(2)
+        self.api.pr = replace(self.api.pr, labels=("security",))
+        for reader in ("one", "two"):
+            self.call("review", "203", "--agent", reader)
+        for reader in ("one", "one", "two"):
+            result = self.call("approve", "203", "--agent", reader)
+            self.assertFalse(result["signoff"])
+            self.assertEqual(
+                len(result["approved"]["regular"]), 2 if reader == "two" else 1
+            )
+        self.assertEqual(result["openings"], {"security": 1})
+        self.assertFalse(self.call("merge", "203")["submitted"])
+        for name in ("one", "fresh"):
+            self.call("review", "203", "--agent", name, "--kind", "security", "--cold")
+            verdict = self.call("approve", "203", "--agent", name, "--head", PR.head)
+            self.assertEqual(verdict["signoff"], name == "fresh")
+        self.assertEqual(verdict["approved"]["security"], ["fresh"])
+        self.assertFalse(self.api.merges)
+        self.assertEqual(
+            self.call("merge", "203", "--head", PR.head)["merged"], "merged"
+        )
+
+    def test_strict_policy_uncertainty_does_not_hide_test_evidence(self):
+        self.strict()
+        with (
+            patch.object(self.api, "paths", return_value=Collection((), False)),
+            patch(
+                "aos.plugins.scoped.reviews.summary", return_value=self.checks
+            ) as summary,
+        ):
+            self.call("review", "203", "--agent", "peer")
+            self.assertTrue(summary.call_args.kwargs["complete"])
+            self.assertFalse(self.call("approve", "203", "--agent", "peer")["signoff"])
+
+    def test_strict_incomplete_reviews_recover(self):
+        self.strict()
+        self.call("review", "203", "--agent", "peer")
+        self.call("approve", "203", "--agent", "peer")
+        for name in ("reviews", "comments", "paths"):
+            with patch.object(self.api, name, return_value=Collection((), False)):
+                deferred = self.call("merge", "203")
+                self.assertFalse(deferred["submitted"])
+                self.assertIn("incomplete review evidence", deferred["concerns"])
+                self.assertIn(PR.head, deferred["proceed"])
+                self.assertEqual(deferred["next"], "aos pr reviews 203")
+                self.assertFalse(self.api.merges)
+        self.checks.update(
+            state="unknown", detail="Required checks unavailable on current GitHub plan"
+        )
+        self.assertEqual(self.call("merge", "203")["merged"], "merged")
+
+    def test_strict_override_private_receipt_failure(self):
+        self.strict()
+        self.api.complete = False
+        with patch.object(workflow.Cache, "save_receipt", return_value=False):
+            result = self.call(
+                "merge", "203", "--head", PR.head, "--override", "private detail"
+            )
+        self.assertEqual(result["merged"], "merged")
+        self.assertIn("private override receipt", str(result["warnings"]))
+        self.assertNotIn("private detail", str(self.api.posts))
+        self.assertEqual(result["review_coverage"], "partial")
+
     def test_override_preserves_evidence_and_redacts_reason(self):
         self.create()
         self.call("ready", "203")

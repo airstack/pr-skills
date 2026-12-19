@@ -40,7 +40,7 @@ def _read(api, number, *, person=None, pr=None, lookup_viewer=False):
     state = review_summary(api, pr, comments.items, reviews=native.result())
     if not comments.complete:
         state["signoff"] = state["complete"] = False
-    return pr, state, comments.items, viewer.result if viewer else cache(api.viewer)
+    return pr, state, comments, viewer.result if viewer else cache(api.viewer)
 
 
 def _publish(api, pr, person, fields, message, event=None, *, history, viewer=None):
@@ -218,7 +218,7 @@ def review(number, agent, kind, cold, new, follow_up):
     }
     with ThreadPoolExecutor(max_workers=1) as pool:
         full_diff = trace.submit(pool, api.diff, pr) if patch is None else None
-        evidence = summary(api, pr, comments, complete=state["complete"])
+        evidence = summary(api, pr, comments.items, complete=comments.complete)
         if full_diff is not None:
             patch = full_diff.result()
     link = _publish(

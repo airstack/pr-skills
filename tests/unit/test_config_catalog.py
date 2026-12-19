@@ -170,6 +170,13 @@ class ConfigCLI(unittest.TestCase):
         self.assertEqual(info["value"], "override")
 
     def test_bad_candidate(self):
+        self.shared.write_text('{"review":{"requireSignoff":true}}')
+        self.assertEqual(self.command_data("validate")["candidate"], "valid")
+        self.local.write_text('{"review":{"requireSignoff":false}}')
+        self.command_data("validate", success=False)
+        self.local.unlink()
+        self.shared.write_text('{"review":{"requireSignoff":"true"}}')
+        self.command_data("validate", success=False)
         self.shared.write_text('{\n"schema": invalid}')
         self.assertIn("line 2", self.command_data("validate", success=False)["message"])
         self.shared.write_text('{"review":{"hook_timeout":99}}')

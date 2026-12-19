@@ -18,6 +18,22 @@ With no configuration:
 
 ## Trusted configuration
 
+Set `review.requireSignoff` to `true` to defer a merge when AOS cannot
+confirm all review requirements. This includes incomplete review reads and
+uncertain policy inputs. The default is `false`, which warns on incomplete
+reads. Known outstanding requirements already need an explicit exception.
+Test coverage is separate. A GitHub plan restriction alone does not change
+review signoff.
+
+Inspect `aos pr reviews <pr>` and retry after recovering the evidence.
+For an intentional exception use
+`aos pr merge <pr> --head <full-sha> --override "<reason>"`.
+The private receipt stores the reason. AOS records the decision in telemetry
+and posts a generic exception marker after a confirmed merge. GitHub still
+checks permissions. Shared-account aliases cannot establish native approvals
+or prove that review sessions were independent.
+
+
 Policy comes only from `.aos/config/config.jsonc` on the trusted target
 (`origin/HEAD`, read by `aos.native.accounts.trusted`). A PR cannot change its
 own policy. If the trusted file cannot be read, AOS uses the defaults and marks

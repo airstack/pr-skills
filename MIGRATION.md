@@ -2,6 +2,8 @@
 
 ## v0.9.0
 
+- manual: if using `review.requireSignoff`, upgrade all readers and writers before enabling it in shared JSONC. Remove the key before rollback to an older validator (#366).
+
 - manual: back up both layouts before the [paused configuration conversion](migrations/v0.9.0/README.md). Check legacy `AOS_DIR` state before reusing `.aos/`. Update hooks, CI, policy paths, telemetry variables and companion registration. Verify ignored local settings and run `aos config validate` (#362).
 
 - manual: check the archived counts during the [paused upgrade](migrations/v0.9.0/README.md). Preserve the backup and arrange fresh reviews for open PRs. Never delete history to pass the fence (#356).

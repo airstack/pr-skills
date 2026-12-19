@@ -162,6 +162,8 @@ class DefaultRequirements(Base):
         self.assertEqual(result["requirements"], {"regular": 1})
         self.assertTrue(result["uncertain"])
         self.assertIn("Trusted policy unavailable", result["warnings"][0])
+        self.assertFalse(result["requireSignoff"])
+        self.assertIn("requireSignoff", str(result["warnings"]))
 
     def test_forge_fallback_reports_partial_paths(self):
         api = self.api(Collection(("app/x.py",), False))
@@ -216,6 +218,9 @@ class ConfiguredRequirements(Base):
         for bad in (
             {"rules": [{"require": {"x": 1}}]},
             {"surprise": 1},
+            {"requireSignoff": 1},
+            {"requireSignoff": "false"},
+            {"requireSignoff": None},
             {"require": {"regular": "1"}},
         ):
             with self.subTest(bad=bad), self.assertRaises(policy.PolicyError):

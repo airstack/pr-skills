@@ -152,6 +152,11 @@ and temporary overrides.
 
 ## Set repository policy
 
+Set `review.requireSignoff: true` in shared JSONC to request an explicit
+[review exception](scoped-policy.md#trusted-configuration) on incomplete
+review evidence. Unreadable or invalid trusted configuration falls back to
+advisory defaults with a warning.
+
 Scoped review ignores `AOS_REVIEW_FINDINGS_ONLY`. Put any read-only reviewer
 instructions in the repository policy. Use repository
 permissions or a repository check when edits must be prevented.
