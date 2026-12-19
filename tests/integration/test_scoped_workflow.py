@@ -500,6 +500,18 @@ class Workflow(unittest.TestCase):
             self.call("merge", "203", "--head", PR.head)["merged"], "merged"
         )
 
+    def test_strict_policy_uncertainty_does_not_hide_test_evidence(self):
+        self.strict()
+        with (
+            patch.object(self.api, "paths", return_value=Collection((), False)),
+            patch(
+                "aos.plugins.scoped.reviews.summary", return_value=self.checks
+            ) as summary,
+        ):
+            self.call("review", "203", "--agent", "peer")
+            self.assertTrue(summary.call_args.kwargs["complete"])
+            self.assertFalse(self.call("approve", "203", "--agent", "peer")["signoff"])
+
     def test_strict_incomplete_reviews_recover(self):
         self.strict()
         self.call("review", "203", "--agent", "peer")
