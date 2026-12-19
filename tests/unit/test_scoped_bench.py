@@ -90,6 +90,8 @@ def observe(trial_id, arm, tokens=1000, elapsed=600, **over):
             reader_ms=601000,
             verified=True,
         )
+    if "scheduling_turns" in obs:
+        obs.update(scheduling_turns=0, scheduling_evidence=[])
     obs.update(over)
     return obs
 
@@ -489,6 +491,77 @@ class Accept(unittest.TestCase):
 
 
 class Scoring(unittest.TestCase):
+    def test_scheduling_evidence_is_private_and_required_in_all_directed_arms(self):
+        for name in ("director", "lanes"):
+            found = series(name, {})
+            for obs in found[:3]:
+                obs.update(
+                    scheduling_turns=1, scheduling_evidence=["private board decision"]
+                )
+                result = score(found)
+                self.assertNotIn("private board decision", json.dumps(result))
+                row = result["workloads"][name]
+                self.assertEqual(row["verdict"], "pass")
+                self.assertTrue(
+                    any(
+                        c.get("scheduling_turns") == 1 and c["arm"] == obs["arm"]
+                        for c in row["checks"]
+                    )
+                )
+                for field in ("scheduling_turns", "scheduling_evidence"):
+                    saved = obs.pop(field)
+                    self.assertEqual(
+                        score(found)["workloads"][name]["verdict"], "unknown"
+                    )
+                    obs[field] = saved
+            target = next(o for o in found if o["arm"] == "aos")
+            target["effort"]["admin_turns"] = 1
+            self.assertEqual(score(found)["verdict"], "fail")
+
+    def test_directed_turn_counts_must_be_reconcilable(self):
+        for name in ("director", "lanes"):
+            found = series(name, {})
+            for obs in found[:3]:
+                person = obs["participants"][-1]
+                for bad in (-1, True, 1.5, "2"):
+                    person["turns"] = bad
+                    self.assertTrue(score(found)["invalid"])
+                person.pop("turns")
+                self.assertEqual(score(found)["workloads"][name]["verdict"], "unknown")
+                person["turns"] = 5
+
+    def test_scheduling_rejects_inconsistent_records(self):
+        for count, notes in (
+            (True, ["x"]),
+            (-1, []),
+            (1.5, ["x"]),
+            (1, []),
+            (1, [" "]),
+            (1, "x"),
+            (2, ["x", " x "]),
+            (15, list(map(str, range(15)))),
+        ):
+            obs = observe(
+                "director-1", "aos", scheduling_turns=count, scheduling_evidence=notes
+            )
+            obs["effort"]["admin_turns"] = 1
+            self.assertTrue(score([obs])["invalid"], (count, notes))
+
+    def test_planning_still_fails_ordinary_work_and_frozen_director(self):
+        obs = observe("simple-1", "aos")
+        self.assertNotIn("scheduling_turns", obs)
+        obs["effort"]["admin_turns"] = 1
+        self.assertEqual(score([obs])["verdict"], "fail")
+        old = copy.deepcopy(MANIFEST)
+        del old["directed_scheduling"]
+        old["digest"] = M.digest(old)
+        obs = observe("director-1", "aos", manifest=old["digest"])
+        del obs["scheduling_turns"], obs["scheduling_evidence"]
+        obs["effort"]["admin_turns"] = 1
+        result = S.score(old, [obs], SERIES)
+        self.assertEqual(result["verdict"], "fail")
+        self.assertNotIn("scheduling_turns", json.dumps(result))
+
     def test_qualification_is_absolute_for_all_arms(self):
         found = [observe("smoke-1", "aos")]
         for name in ("simple", "batch", "director", "lanes"):
