@@ -120,6 +120,8 @@ class Reports(unittest.TestCase):
         self.assertEqual(result.exit_code, 0, result.output)
         data = json.loads(result.stdout)["data"]
         self.assertEqual(data["version"], 2)
+        self.assertIsNone(data["required_checks_known"])
+        self.assertEqual(data["observed_tests"], {"runner": {"unit": "passed"}})
         rows = data["suites"][0]["rows"]
         self.assertEqual([r["author"] for r in rows], ["ann", "bob"])
         self.assertEqual(
@@ -198,8 +200,13 @@ class Reports(unittest.TestCase):
         self.assertEqual(
             data["gaps"], ["Required checks unavailable on current GitHub plan"]
         )
-        self.assertIn("unit passed", data["detail"])
-        self.assertIn("lint passed", data["detail"])
+        self.assertIn("test-broker unit passed", data["detail"])
+        self.assertIn("hosted lint passed", data["detail"])
+        self.assertFalse(data["required_checks_known"])
+        self.assertEqual(
+            data["observed_tests"],
+            {"hosted": {"lint": "passed"}, "test-broker": {"unit": "passed"}},
+        )
         for result in ("failed", "pending"):
             self.assertEqual(combined(plan, result=result)["state"], result)
         self.assertIn("required forbidden", combined(plan, forbidden)["gaps"])
@@ -211,6 +218,37 @@ class Reports(unittest.TestCase):
             combined(plan, ci.Gap("statuses", "partial"))["suites"][0]["state"],
             "unknown",
         )
+
+    def test_same_suite_preserves_each_source_without_promoting_stale_rows(self):
+        check = ci.Check(
+            "check_run",
+            "check_run:1",
+            "unit",
+            "failed",
+            "completed",
+            "failure",
+            HEAD,
+            None,
+        )
+        obs = ci.Observation(
+            HEAD,
+            "main",
+            (check,),
+            (),
+            ci.Expected(False),
+            ci.Coverage(False, (ci.Gap("required", "plan_unavailable"),)),
+        )
+        with patch.object(ci, "observe", return_value=obs) as observe:
+            data = evidence.summary(
+                Mock(), PR, (report(provider="test-broker"), report(head=TREE))
+            )
+        observe.assert_called_once()
+        self.assertEqual(
+            data["observed_tests"],
+            {"hosted": {"unit": "failed"}, "test-broker": {"unit": "passed"}},
+        )
+        self.assertEqual(data["state"], "failed")
+        self.assertIn("hosted unit failed · test-broker unit passed", data["detail"])
 
     def test_hosted(self):
         check = ci.Check(
@@ -249,6 +287,10 @@ class Reports(unittest.TestCase):
             self.assertEqual(
                 combined(expected=ci.Expected(True, (required,)))["state"], "missing"
             )
+            data = combined(expected=ci.Expected(True, (required,)))
+            self.assertTrue(data["required_checks_known"])
+            self.assertEqual(data["observed_tests"], {"runner": {"unit": "passed"}})
+            self.assertIn("required unit missing", data["detail"])
             self.assertEqual(combined(complete=False)["state"], "unknown")
             os.environ.update(
                 GITHUB_RUN_ID="2", GITHUB_RUN_ATTEMPT="1", GITHUB_JOB="unit"
@@ -263,6 +305,10 @@ class Reports(unittest.TestCase):
             data = evidence.summary(Mock(), PR, (report(),))
             self.assertEqual(data["state"], "unknown")
             self.assertEqual(data["suites"][0]["rows"][0]["result"], "passed")
+            self.assertEqual(data["observed_tests"], {"runner": {"unit": "passed"}})
+            self.assertIn(
+                "runner unit passed · Hosted checks unavailable", data["detail"]
+            )
 
 
 class Publication(unittest.TestCase):

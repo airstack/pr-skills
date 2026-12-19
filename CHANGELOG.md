@@ -16,6 +16,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Interface
 
+- Scoped reports label `aos_signoff` in text and show recorded GitHub approvals, comment-only reviews on the head and unverified discussion links separately. JSON retains `signoff` and `native_approvals` and adds `head_review_comments` and `discussion_comments`. Review credit and override rules are unchanged (#389).
+
 - Route scoped review publication with `forge.accounts.github.default` and `forge.accounts.github.roles`. Setup doctor warns about unavailable logins. A private `review.account` event records the verified mapped GitHub login. See [accounts](docs/native.md#accounts) (#382).
 
 - Sign AOS issue and PR comments by default. Use `{LABEL}` in `signatures.footer` and `signatures.reference`. Optional footer facts now follow `tagFields`. Preview [board templates](docs/board-templates.md) with `aos board preview`. Native `aos gh` is unchanged (#360).
@@ -31,6 +33,10 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 - Scoped commands now return a trace alias when locally recorded. JSON includes `trace`, and enabled reports include a `telemetry` investigation hint. Set `AOS_TELEMETRY_EVENT_TAG` for comparisons and `AOS_TELEMETRY_LOG_LEVEL` for optional private diagnostics. Use `aos events status` and `aos events trace <alias>` to inspect activity. Native Git and gh streams remain unchanged. Run `aos events session` utilities without `--operator` (#345).
 
 ### Fixed
+
+- PR briefs, test reports and merge receipts label each observed suite by provider. JSON exposes `observed_tests` and `required_checks_known`. Missing branch rules still prevent confirming an overall pass (#389).
+
+- Owners skip redundant issue reads when the brief supplies scope and acceptance criteria. They still check code and tests and resolve gaps or conflicts (#389).
 
 - Overlap draft signature lookup with publication and hosted checks with comment reads. Keep the ordinary delivery path in the owner and reviewer skills (#326).
 

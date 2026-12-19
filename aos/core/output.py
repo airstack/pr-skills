@@ -338,6 +338,9 @@ def render(route, value):
             if value.get(field) and not (field == "retry" and value.get("ok")):
                 result.extend(lines({field: value[field]}))
         return "\n".join(result)
+    if route in ("pr.status", "pr.tests", "pr.merge") and isinstance(value, dict):
+        # The human detail already names each observed provider and suite.
+        value = {k: v for k, v in value.items() if k != "observed_tests"}
     if isinstance(value, dict) and "telemetry" in value:
         hint_data = value["telemetry"]
         value = {k: v for k, v in value.items() if k != "telemetry"}
