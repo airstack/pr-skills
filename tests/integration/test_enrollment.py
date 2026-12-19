@@ -94,9 +94,8 @@ class Enrollment(unittest.TestCase):
             self.assertEqual(migration_source(common), source)
             with (
                 patch.dict("os.environ", {"AOS_DIR": ".aos-pr-skills/state"}),
-                self.assertRaisesRegex(Refused, "ambiguous_store"),
             ):
-                migration_source(common)
+                self.assertEqual(migration_source(common), source)
             default.mkdir()
             for name in ("fleet.json", "inbox.sqlite3", "inbox.sqlite3-wal"):
                 (default / name).touch()

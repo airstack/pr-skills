@@ -3,6 +3,7 @@ from pathlib import Path
 
 import click
 
+from aos.core import layout
 from aos.core.context import emit
 
 
@@ -18,14 +19,15 @@ def hooks(harness, launcher):
 
     Example
       aos machine hooks claude
-      aos machine hooks codex --launcher /project/.aos-pr-skills/aos
+      aos machine hooks codex --launcher /project/.aos/aos
     """
+    base = layout.directory(Path.cwd())
     if launcher:
         command = shlex.quote(str(launcher))
     elif harness == "claude":
-        command = '"${CLAUDE_PROJECT_DIR:-.}/.aos-pr-skills/aos"'
+        command = '"${CLAUDE_PROJECT_DIR:-.}/' + base + '/aos"'
     else:
-        command = "./.aos-pr-skills/aos"
+        command = "./" + base + "/aos"
     hooks = {}
     for event in (
         "SessionStart",

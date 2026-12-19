@@ -14,7 +14,9 @@ import tomllib
 import venv
 from pathlib import Path
 
-HOME = ".aos-pr-skills"
+from aos.core.layout import directory
+
+HOME = ".aos"
 ADAPTER = "pr-telemetry-fleet.py"
 
 
@@ -41,9 +43,9 @@ def manifest(files):
     return (json.dumps(info, sort_keys=True, indent=2) + "\n").encode()
 
 
-def verified_files(checkout):
+def verified_files(checkout, *, home=None):
     """Capture each runtime file exactly once, including the executable bit."""
-    root = checkout / HOME
+    root = checkout / (home or directory(checkout))
     require(
         not root.is_symlink() and not (root / "runtime").is_symlink(), "linked runtime"
     )
@@ -86,8 +88,8 @@ def verified_files(checkout):
     return pin, files
 
 
-def verify(checkout):
-    return verified_files(checkout)[0]
+def verify(checkout, *, home=None):
+    return verified_files(checkout, home=home)[0]
 
 
 def dependencies(root):
@@ -243,9 +245,10 @@ def cache():
     return base
 
 
-def prepare(checkout):
-    pin = verify(checkout)
-    source = checkout / HOME / "runtime"
+def prepare(checkout, *, home=None):
+    home = home or directory(checkout)
+    pin = verified_files(checkout, home=home)[0]
+    source = checkout / home / "runtime"
     base = cache()
     require(
         not base.resolve().is_relative_to(checkout.resolve()),
@@ -272,7 +275,10 @@ def prepare(checkout):
             path = packages / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
-        require(verify(checkout) == pin, "source changed during preparation")
+        require(
+            verified_files(checkout, home=home)[0] == pin,
+            "source changed during preparation",
+        )
         require(
             compileall.compile_dir(
                 str(packages), quiet=2, stripdir=str(packages), optimize=0

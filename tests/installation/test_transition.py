@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from aos.distribution.packaging import HOME, prepare
-from aos.distribution.release import LOCK, release
+from aos.distribution.release import release
 from scripts import transition as move
 from scripts.candidate import candidate
 from scripts.package import SOURCE
@@ -28,7 +28,6 @@ class Transition(unittest.TestCase):
                 AOS_AGENT="",
                 AOS_SEAT="",
                 AOS_EXECUTION="",
-                AOS_DIR="",
                 AOS_PR_SKILLS_ENV="",
                 GIT_CONFIG_GLOBAL=os.devnull,
             )
@@ -42,10 +41,26 @@ class Transition(unittest.TestCase):
     def switch(self, **kwargs):
         return move.transition(self.repo, self.package, **kwargs)
 
+    def test_legacy_state_requires_disjoint_installation_before_writes(self):
+        state = self.repo / ".aos"
+        state.mkdir()
+        (state / "fleet.json").write_text("{}")
+        old = move.legacy(self.repo)
+        for layout in (".aos", ".aos/new"):
+            with (
+                self.subTest(layout=layout),
+                patch.dict(os.environ, AOS_DIR=layout),
+                self.assertRaisesRegex(ValueError, "choose a separate AOS_DIR"),
+            ):
+                self.switch()
+        self.assertEqual(move.legacy(self.repo).id, old.id)
+        self.assertEqual(list(state.iterdir()), [state / "fleet.json"])
+        self.assertFalse((self.repo / ".git/aos-install").exists())
+
     def test_changed_or_unmanaged_paths_and_stores_stop_before_writes(self):
-        lock = self.repo / LOCK
+        lock = self.repo / move.LOCK
         saved = lock.read_bytes()
-        launcher = self.repo / HOME / "aos"
+        launcher = self.repo / move.LEGACY_HOME / "aos"
         expected = launcher.read_bytes()
         launcher.write_text("local override")
         with self.assertRaisesRegex(ValueError, "changed legacy file"):
@@ -56,12 +71,13 @@ class Transition(unittest.TestCase):
             self.switch()
         lock.write_bytes(saved)
         collision = self.repo / HOME / "runtime.lock"
+        collision.parent.mkdir()
         collision.write_text("local")
         with self.assertRaisesRegex(ValueError, "unmanaged"):
             self.switch()
         self.assertEqual(collision.read_text(), "local")
         collision.unlink()
-        state = self.repo / HOME / "state/fleet.json"
+        state = self.repo / move.LEGACY_HOME / "state/fleet.json"
         state.parent.mkdir()
         state.write_text("{}")
         with self.assertRaisesRegex(ValueError, "stage the migration fence"):
@@ -74,7 +90,7 @@ class Transition(unittest.TestCase):
         previous = move.legacy(self.repo)
         custom = self.repo / ".agents/skills/pr-owner/custom.md"
         custom.write_text("retain")
-        env = self.repo / HOME / "config/pr-skills.env"
+        env = self.repo / move.LEGACY_HOME / "config/pr-skills.env"
         env.write_text("# custom")
         publish = move._publish
 
@@ -106,7 +122,7 @@ class Transition(unittest.TestCase):
         self.assertFalse(self.switch()["interrupted"])
 
     def test_earlier_releases_update_to_the_baseline_first(self):
-        lock = self.repo / LOCK
+        lock = self.repo / move.LOCK
         saved = lock.read_bytes()
         for tag in (b"v0.8.4", b"v0.7.2"):
             lock.write_bytes(saved.replace(b"tag v0.8.5", b"tag " + tag))
@@ -137,6 +153,11 @@ class Transition(unittest.TestCase):
         self.assertTrue(move.transition(self.repo, rc, apply=plan["digest"])["applied"])
         self.assertEqual(release(self.repo).tag, "v0.9.0-rc.12")
         self.assertFalse((self.repo / ".aos-pr-skills/state").exists())
+        journal = self.repo / ".git/aos-install/config-transition"
+        journal.touch()
+        with self.assertRaisesRegex(ValueError, "restore configuration"):
+            move.transition(self.repo, rc, rollback=True)
+        journal.unlink()
         undo = move.transition(self.repo, rc, rollback=True)
         move.transition(self.repo, rc, rollback=True, apply=undo["digest"])
         self.assertEqual(move.legacy(self.repo).files, previous.files)

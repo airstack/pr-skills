@@ -32,8 +32,9 @@ class Checkout:
         git(self.root, "config", "user.name", "t")
         git(self.root, "config", "commit.gpgsign", "false")
         files = {"auth/login.py": "a = 1\n", "app/main.py": "x = 1\n", "README": "r\n"}
+        files[".aos/config/config.jsonc"] = "{}"
         if review is not None:
-            files[".aos-pr-skills/config/config.json"] = json.dumps({"review": review})
+            files[".aos/config/config.jsonc"] = json.dumps({"review": review})
         self.main = self.commit(files, "base")
         git(self.root, "update-ref", "refs/remotes/origin/HEAD", self.main)
 

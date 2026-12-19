@@ -152,7 +152,7 @@ child and use the normal reconciliation procedure.
 
 By default the fleet lands on the repository’s GitHub default branch.
 To select another integration branch, set `AOS_BASE_BRANCH="development"`
-in the default branch’s committed `.aos-pr-skills/config/pr-skills.env`.
+under `managed.environment` in the default branch’s committed `.aos/config/config.jsonc`.
 Only the selected branch can land. Other PRs can still be reviewed using
 the default branch policy. A branch cannot select itself through a change
 to its own policy file. Changing a PR’s base requires fresh review even
@@ -171,7 +171,7 @@ can land after an unrelated PR advances the branch. GitHub must still
 report `MERGEABLE` and `CLEAN`, with the expected closing intent, signoff,
 local gates and no unresolved reviews.
 
-Use literal, double-quoted values in the committed `pr-skills.env`.
+Use string values for these keys under `managed.environment` in the committed `config.jsonc`.
 The process environment cannot override this policy.
 
 - With `AOS_MERGE_ASIS_CI="no"` or no setting, a missing head run is
@@ -215,13 +215,13 @@ A new attempt immediately invalidates any previous success. Long runs
 may require refreshing the scheduler before recording a result.
 No watcher runs local commands.
 
-The trusted base's `pr-skills.env` can set `AOS_VERIFY_CMD` to a
+The trusted base's `managed.environment` can set `AOS_VERIFY_CMD` to a
 repository-relative executable taking the PR number and head SHA.
 It also accepts `just verify-pr` or another single named Just recipe.
 It pins the tracked root `justfile` and passes the number and SHA as
 separate arguments. The adapter never evaluates shell command strings.
 When the configuration sets `AOS_GATE_RUNNER`, commit an allowlist at
-`.aos-pr-skills/config/gates.json` in that same base.
+`.aos/config/gates.json` in that same base.
 
 ```json
 {"aos":1,"commands":{"unit":"just test","docs":"just docs"},"required":["unit"]}

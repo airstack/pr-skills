@@ -40,7 +40,7 @@ class Distribution(unittest.TestCase):
             self.assertEqual(result.returncode, code, result.stderr)
             return result.stdout
 
-        launcher = root / ".aos-pr-skills/aos"
+        launcher = root / ".aos/aos"
         self.assertIn("generate", run(launcher, "pr", "report", "--", "--help"))
         self.assertEqual(len(session.commands), 9)
         for name in session.commands:

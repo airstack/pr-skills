@@ -5,8 +5,8 @@ description: Use to review a PR as the security reader.
 
 # Security Reviewer
 
-Use `.aos-pr-skills/aos` from the checkout root for `aos`. Follow the [shared rules](../pr-protocol/protocol.md).
-Use the checkout root’s `.aos-pr-skills/aos git` and `.aos-pr-skills/aos gh` even from subdirectories.
+Use `{{AOS_CLI}}` from the checkout root for `aos`. Follow the [shared rules](../pr-protocol/protocol.md).
+Use the checkout root’s `{{AOS_CLI}} git` and `{{AOS_CLI}} gh` even from subdirectories.
 Fall back directly only for known non-launch with the intended account. After an uncertain write, inspect before retrying.
 
 Follow the [review procedure](../pr-protocol/review/reviewer.md) and the [security checks](../pr-protocol/review/security.md).

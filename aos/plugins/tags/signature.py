@@ -5,9 +5,9 @@ from urllib.parse import quote
 
 import msgspec
 
+from aos.core import layout
 from aos.core.api import Refused
 from aos.core.local_config import primary, settings
-from aos.distribution.release import LOCK
 from aos.plugins.scoped.signature import DEFAULT_SIGNATURE, render, runtime_name
 
 FIELDS = ("runtime", "harness", "model", "effort")
@@ -76,6 +76,9 @@ def _metadata(record, config, run, caller, pr, action):
     if not selection.strip():
         return ""
     selected = {field.strip() for field in selection.split(",")}
+    selected.discard("machine")  # Managed markers have no public machine slot.
+    if not selected:
+        return ""
     if not selected.issubset(FIELDS):
         raise Refused("tag.invalid_model_fields")
     fields = " model=" + _model(run, selected)
@@ -113,8 +116,15 @@ def attributed(authority, skill, text, pr, action):
         return text
     seat = record("seat/" + actor)
     version = None
-    if "{VERSION}" in template and (home / LOCK).is_file():
-        for line in (home / LOCK).read_text().splitlines():
+    if (
+        "{VERSION}" in template
+        and (home / layout.directory(home) / "config/pr-skills.lock").is_file()
+    ):
+        for line in (
+            (home / layout.directory(home) / "config/pr-skills.lock")
+            .read_text()
+            .splitlines()
+        ):
             if line.startswith("tag "):
                 version = line[4:]
                 break

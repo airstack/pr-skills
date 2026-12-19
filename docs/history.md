@@ -8,10 +8,10 @@ problem or a command that ended before capture. Inspect only in the original
 clone. An incomplete trace cannot establish that no write occurred.
 
 Linked worktrees use the Git common directory's private `aos/events.sqlite`.
-Set `AOS_EVENT_TAG="review-v2"` in the primary checkout's
-`.aos-pr-skills/config/pr-skills.local.env` to group observations. Optional
-private logs under `aos/logs/` default to off. Set `AOS_LOG_LEVEL="debug"`
-or `AOS_LOG_FORGE="trace"` to add diagnostic fields. Read retained log
+Set `telemetry.eventTag` to `"review-v2"` in the primary checkout's
+`.aos/config/config.local.jsonc` to group observations. Optional private logs
+under `aos/logs/` default to off. Set `telemetry.logLevel` to `"debug"`
+or `telemetry.components.forge` to `"trace"` to add diagnostic fields. Read retained log
 entries locally with `aos events trace K7m2X9qa --logs`. Arbitrary request
 bodies, command text and native streams are excluded. The session transcript
 remains the source for agent-visible input and output.
@@ -115,9 +115,9 @@ command or a process replaced by the idle watch client can lack its completion
 record. Use the operation trace and current state to investigate missing outcomes.
 
 Use `--history` for a single command or export `AOS_HISTORY=yes` for a
-shell. In managed mode set `AOS_HISTORY="yes"` in the primary checkout's
-`.aos-pr-skills/config/pr-skills.local.env` to enable local recording
-across processes. This file overrides `pr-skills.env`. An exported
+shell. In managed mode set `"AOS_HISTORY": "yes"` under `managed.environment` in the primary checkout's
+`.aos/config/config.local.jsonc` to enable local recording
+across processes. This file overrides `config.jsonc`. An exported
 `AOS_HISTORY=no` overrides file defaults for that CLI. The detached
 watcher reads the files at startup. Restart it to change recording.
 It logs changes and failures and skips routine unchanged observations.

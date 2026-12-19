@@ -4,13 +4,13 @@ Use `aos --help` for the task groups and `aos --help-all` for the raw operation 
 
 ## Try an extension
 
-In a disposable Git checkout create `.aos-pr-skills/config/pr-skills.json` with this content.
+In a disposable Git checkout merge this into `.aos/config/config.jsonc`.
 
 ```json
-{"schema":1,"aos":{"path":"runtime"},"plugins":["plugins/example/tools"]}
+{"schema":1,"extensions":{"plugins":["plugins/example/tools"]}}
 ```
 
-Create `.aos-pr-skills/plugins/example/tools/plugin.json` with this content.
+Create `.aos/plugins/example/tools/plugin.json` with this content.
 
 ```json
 {

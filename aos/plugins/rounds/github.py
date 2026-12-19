@@ -15,15 +15,7 @@ from aos.plugins.protocol.pages import section
 from .contracts import Branch, Evidence, File, RepositoryID
 from .evidence import LEVELS, compact
 
-ENV = ".aos-pr-skills/config/pr-skills.env"
 DEFAULT_DOCS = "a289815929fd7726131bc62f087105db5de1a11eee4a795b6c6caeda67447972"
-KEYS = {
-    "AOS_BASE_BRANCH",
-    "AOS_PRIORITIES",
-    "AOS_REVIEW_FINDINGS_ONLY",
-    "AOS_DOC_PR_REVIEW",
-    "AOS_DOC_DOCS_ONLY_PRS",
-}
 
 
 def _file(forge, base, path, *, strip=True):
@@ -38,17 +30,29 @@ def _file(forge, base, path, *, strip=True):
     return raw.decode().strip() if strip else raw.decode()
 
 
+def policy_dir(forge, base):
+    import os
+
+    from aos.core import layout
+
+    bootstrap = getattr(type(forge), "bootstrap", None)
+    value = bootstrap(forge, base) if bootstrap else None
+    directory = layout.validate(os.environ.get("AOS_DIR", value or ".aos"))
+    if value and value != directory:
+        raise ValueError("trusted directory mismatch")
+    return directory
+
+
 def _config(forge, base):
-    cfg = {}
-    for line in _file(forge, base, ENV).splitlines():
-        start = re.match(r"^\s*(?:export\s+)?(AOS_\w+)\b", line)
-        if not start or start[1] not in KEYS:
-            continue
-        entry = re.fullmatch(r'(AOS_\w+)="([^"]*)"', line)
-        if not entry or entry[1] in cfg:
-            raise Refused("review.invalid_policy")
-        cfg[entry[1]] = entry[2]
-    return cfg
+    from aos.core import catalog, jsonc
+
+    try:
+        directory = policy_dir(forge, base)
+        data = jsonc.loads(_file(forge, base, f"{directory}/config/config.jsonc"))
+        catalog.validate(data)
+        return {**catalog.settings(data), "_directory": directory}
+    except ValueError as exc:
+        raise Refused("review.invalid_policy") from exc
 
 
 def _policy(forge, base, cfg):
@@ -60,7 +64,7 @@ def _policy(forge, base, cfg):
     for name in ("pr-review", "docs-only-prs"):
         key = "AOS_DOC_" + name.replace("-", "_").upper()
         path, marker, heading = cfg.get(
-            key, f".aos-pr-skills/policy/{name}.md"
+            key, f"{cfg.get('_directory', '.aos')}/policy/{name}.md"
         ).partition("#")
         body = _file(forge, base, path)
         docs.append(section(body, heading).strip() if marker else body)

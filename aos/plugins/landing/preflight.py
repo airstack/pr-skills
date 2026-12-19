@@ -4,7 +4,7 @@ import re
 
 from aos.core.api import Refused
 from aos.core.registry import digest
-from aos.plugins.rounds.github import ENV, _file, tip
+from aos.plugins.rounds.github import _config, tip
 
 from . import asis, ci, gates, pagination, resolutions
 
@@ -150,18 +150,10 @@ FIELDS = {
 
 
 def policy(forge, base):
-    cfg = {}
-    for line in _file(forge, base, ENV).splitlines():
-        start = re.match(r"^\s*(?:export\s+)?(AOS_\w+)\b", line)
-        if not start or start[1] not in FIELDS:
-            continue
-        entry = re.fullmatch(r'(AOS_\w+)="([^"]*)"', line)
-        if not entry or entry[1] in cfg:
-            raise Refused("landing.invalid_policy")
-        if entry[1] in OPTIONS and entry[2] not in OPTIONS[entry[1]]:
-            raise Refused("landing.invalid_policy")
-        cfg[entry[1]] = entry[2]
-    return cfg
+    cfg = _config(forge, base)
+    if any(k in OPTIONS and v not in OPTIONS[k] for k, v in cfg.items()):
+        raise Refused("landing.invalid_policy")
+    return {k: v for k, v in cfg.items() if k in FIELDS or k == "_directory"}
 
 
 def readiness(forge, pr, head, view):

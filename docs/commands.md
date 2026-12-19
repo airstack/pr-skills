@@ -1,6 +1,6 @@
 # Scoped commands
 
-Run `.aos-pr-skills/aos` from the checkout root. No seat registration is required.
+Run `.aos/aos` from the checkout root. No seat registration is required.
 Use `--help` on a command for its options, `--json` for structured output and
 `--dry-run` to preview writes. Keep wrapper options before `git` and `gh`.
 
@@ -88,11 +88,11 @@ See [assignment and decision rules](scheduler.md).
 
 ### PR comment signatures
 
-Set this in the primary checkout’s `.aos-pr-skills/config/pr-skills.env` or
-`pr-skills.local.env` to append a public footer to PR feedback and signoff.
+Merge this into the shared `.aos/config/config.jsonc` to append a public
+footer to PR feedback and signoff.
 
-```bash
-AOS_SIGNATURE="– From {SKILL} | {RUNTIME}/{HARNESS} | {MODEL} on {EFFORT}"
+```jsonc
+{"signatures":{"footer":"– From {SKILL} | {RUNTIME}/{HARNESS} | {MODEL} on {EFFORT}"}}
 ```
 
 `{RUNTIME}` prints `t3` for a T3 route and `native` for a direct Claude or Codex

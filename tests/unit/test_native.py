@@ -56,16 +56,37 @@ class Native(unittest.TestCase):
         )
 
     def trust(self, config):
-        target = self.root / ".aos-pr-skills/config/config.json"
+        target = self.root / ".aos/config/config.jsonc"
         target.parent.mkdir(parents=True)
         target.write_text(json.dumps(config))
-        self.git("add", ".aos-pr-skills")
+        self.git("add", ".aos")
         self.git("commit", "-m", "policy")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
         target.write_text(
             '{"forge":{"accounts":{"default":"admin"}},"signatures":{"tagFields":["machine"]}}'
         )
+
+    def test_missing_trusted_policy_never_enables_default_signature(self):
+        self.trust({})
+        self.assertEqual(accounts.trusted(self.root), {})
+        self.git("rm", "-f", ".aos/config/config.jsonc")
+        self.git("commit", "-m", "remove policy")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.assertIsNone(accounts.trusted(self.root))
+
+    def test_bootstrap_is_pinned_with_policy(self):
+        self.trust({"signatures": {"footer": ""}})
+        (self.root / ".aos.env").write_text("AOS_DIR=other")
+        self.assertEqual(accounts.trusted(self.root)["signatures"]["footer"], "")
+        self.git("restore", ".aos")
+        self.git("mv", ".aos", "other")
+        self.git("add", ".aos.env")
+        self.git("commit", "-m", "move")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.assertEqual(accounts.trusted(self.root, with_directory=True)[0], "other")
+        with patch.dict(os.environ, AOS_DIR="bad"):
+            self.assertIsNone(accounts.trusted(self.root))
 
     def _db(self):
         return self.root / ".git/aos/events.sqlite"
@@ -125,11 +146,13 @@ class Native(unittest.TestCase):
         self.assertEqual(self.invoke("gh", *args).returncode, 17)
 
     def test_native_trace_uses_installed_versions_and_current_tag(self):
-        config = self.root / ".aos-pr-skills/config"
+        config = self.root / ".aos/config"
         config.mkdir(parents=True)
         (config / "pr-skills.lock").write_text("tag v0.9.0-rc.20\n")
         for tag in ("before", "after"):
-            (config / "pr-skills.local.env").write_text(f'AOS_EVENT_TAG="{tag}"\n')
+            (config / "config.local.jsonc").write_text(
+                json.dumps({"telemetry": {"eventTag": tag}})
+            )
             self.assertEqual(
                 self.invoke("git", "rev-parse", "--git-dir").stdout, ".git\n"
             )

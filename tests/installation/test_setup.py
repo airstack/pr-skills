@@ -34,9 +34,7 @@ class Setup(unittest.TestCase):
         )
         subprocess.run(["git", "init", "-q", self.repo], check=True)
         self.pin = package.build(self.candidate)
-        self.config = self.repo / HOME / "config/pr-skills.env"
-        self.config.parent.mkdir(parents=True)
-        self.config.write_text("# local\n")
+        self.config = self.repo / HOME / "config/config.jsonc"
         self.launcher = self.repo / HOME / "aos"
         self.skill = ".agents/skills/pr-merger/SKILL.md"
 
@@ -90,6 +88,7 @@ class Setup(unittest.TestCase):
         self.assertFalse((self.repo / ".git/aos-install").exists())
         self.invoke(*args, "--apply", plan["digest"])
         self.assertTrue(self.installed("doctor")["ready"])
+        self.config.write_text('{"schema":1} // local\n')
         self.assertEqual(self.installed("version")["installed"]["runtime"], self.pin)
         self.assertFalse((self.repo / ".git/aos").exists())
         broken = self.repo / ".git/aos/state.sqlite"
@@ -106,7 +105,7 @@ class Setup(unittest.TestCase):
         self.installed("update", "--rollback", "--apply", rollback["digest"])
         self.assertEqual(release(self.repo).runtime, self.pin)
         self.assertEqual((self.repo / self.skill).read_text(), "role for v0.9.0\n")
-        self.assertEqual(self.config.read_text(), "# local\n")
+        self.assertEqual(self.config.read_text(), '{"schema":1} // local\n')
         self.assertEqual(broken.read_bytes(), b"unavailable")
         self.assertEqual(len(list(self.cache.iterdir())), 2)
 
@@ -130,7 +129,7 @@ class Setup(unittest.TestCase):
             patch.object(
                 publication,
                 "prepare",
-                side_effect=lambda path: (path / PIN).read_text().strip(),
+                side_effect=lambda path, **kwargs: (path / PIN).read_text().strip(),
             )
         )
         apply("init", "--from", self.candidate)
@@ -178,7 +177,6 @@ class Setup(unittest.TestCase):
             self.invoke(*args)
 
     def test_new_policy_omits_managed_review_restriction(self):
-        self.config.unlink()
         self.pair("v0.9.0")
         args = ("setup", "init", "--from", self.candidate)
         plan = self.invoke(*args)
@@ -258,3 +256,63 @@ class Setup(unittest.TestCase):
         link.mkdir()
         self.assertEqual(create(self.repo)["state"], "conflict")
         self.assertFalse(link.is_symlink())
+
+    def test_refuse_unowned_directory(self):
+        self.config.parent.mkdir(parents=True)
+        self.config.write_text("unrelated")
+        with self.assertRaisesRegex(ValueError, "AOS_DIR"):
+            publication.install(self.repo, self.repo / ".git", self.candidate, "init")
+        self.assertEqual(self.config.read_text(), "unrelated")
+
+    def test_custom_directory_and_nested_launcher(self):
+        from scripts.candidate import candidate
+
+        source = self.repo.parent / "paired"
+        candidate(source)
+        original = release(source)
+        for kind in ("file", "environment"):
+            with self.subTest(kind=kind), patch.dict(os.environ):
+                repo = self.repo.parent / kind
+                subprocess.run(["git", "init", "-q", repo], check=True)
+                custom = "tools/aos"
+                (repo / ".env").mkdir()
+                if kind == "file":
+                    (repo / ".aos.env").write_text(f"AOS_DIR={custom}\n")
+                else:
+                    os.environ["AOS_DIR"] = custom
+                args = (repo, repo / ".git", source, "init")
+                preview = publication.install(*args)
+                publication.install(*args, apply=preview["digest"])
+                self.assertFalse((repo / ".aos").exists())
+                self.assertEqual(release(repo).runtime, original.runtime)
+                self.assertNotEqual(release(repo).skills, original.skills)
+                self.assertIn("`tools/aos/aos`", (repo / self.skill).read_text())
+                self.assertTrue((repo / custom / "config/config.jsonc").is_file())
+                launcher = repo / custom / "aos"
+                doctor = subprocess.check_output(
+                    [launcher, "--operator", "--raw-json", "setup", "doctor"], cwd=repo
+                )
+                self.assertTrue(json.loads(doctor)["ready"])
+                check = publication.install(repo, repo / ".git", source, "update")
+                self.assertEqual(check["changed"], 0)
+                nested = repo / "other"
+                nested.mkdir()
+                self.assertIn(
+                    b"Commands",
+                    subprocess.check_output([launcher, "--help"], cwd=nested),
+                )
+                self.assertEqual(
+                    subprocess.check_output(
+                        [launcher, "git", "rev-parse", "--show-toplevel"],
+                        cwd=nested,
+                        text=True,
+                    ).strip(),
+                    str(repo),
+                )
+                os.environ["AOS_DIR"] = "elsewhere"
+                result = subprocess.run(
+                    [launcher, "--help"], check=False, cwd=repo, capture_output=True
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(b"disagrees", result.stderr)
+        self.assertEqual(release(source).id, original.id)

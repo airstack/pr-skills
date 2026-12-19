@@ -5,9 +5,9 @@
 Run these from the installed checkout. Bound seats omit `--operator`.
 
 ```sh
-.aos-pr-skills/aos --operator machine inspect
-.aos-pr-skills/aos --operator setup check --role director --role coordinator
-.aos-pr-skills/aos --operator setup check --role implementer --harness codex
+.aos/aos --operator machine inspect
+.aos/aos --operator setup check --role director --role coordinator
+.aos/aos --operator setup check --role implementer --harness codex
 ```
 
 `machine inspect` reports local harness markers, loaded operations, registered
@@ -103,8 +103,8 @@ Without a store the read prints no trace line.
 ## Resolve before dispatch
 
 The runtime reads schema 1 policy from the main checkout's
-`.aos-pr-skills/config/config.json` and machine inventory from
-`config.local.json` beside it. An offline workspace uses its own
+`.aos/config/config.jsonc` and machine inventory from
+`config.local.jsonc` beside it. An offline workspace uses its own
 `config/` directory. No command here discovers providers, tests a
 model, starts a seat or changes a running seat.
 
@@ -162,8 +162,8 @@ desired command entries with the project's existing settings. Enable only
 the events supported by the installed harness and check its loaded settings.
 
 ```sh
-.aos-pr-skills/aos --operator machine hooks claude
-.aos-pr-skills/aos --operator machine hooks codex --launcher "$PWD/.aos-pr-skills/aos"
+.aos/aos --operator machine hooks claude
+.aos/aos --operator machine hooks codex --launcher "$PWD/.aos/aos"
 ```
 
 Claude defaults to its project directory and uses the `compact` matcher for

@@ -12,17 +12,11 @@ import msgspec
 from ..api import Wire
 
 SEGMENT = r"[a-z][a-z0-9-]*"
-PROTECTED = {"setup", "service", "state", "events", "api", "launcher", "hook"}
-CONFIG = "config/pr-skills.json"
-
-
-class Runtime(Wire):
-    path: Literal["runtime"]
+PROTECTED = {"config", "setup", "service", "state", "events", "api", "launcher", "hook"}
+CONFIG = "config/config.jsonc"
 
 
 class Configuration(Wire):
-    schema: Literal[1]
-    aos: Runtime
     plugins: tuple[str, ...]
     replace: dict[str, tuple[str, ...]] = msgspec.field(default_factory=dict)
 
@@ -144,10 +138,19 @@ def read(root, *, validate=True):
         raise ValueError("invalid extension root")
     path = _path(root, CONFIG)
     if not path.exists():
-        return Configuration(1, Runtime("runtime"), ()), {}, {}
-    raw = path.read_bytes()
-    config = _parse(raw, Configuration)
-    _path(root, config.aos.path)
+        return Configuration(()), {}, {}
+    from aos.core import jsonc
+
+    data = jsonc.loads(path.read_bytes())
+    if not isinstance(data, dict):
+        raise ValueError("invalid repository config")  # noqa: TRY004
+    extensions = data.get("extensions", {})
+    if not isinstance(extensions, dict) or extensions.keys() - {"plugins", "replace"}:
+        raise ValueError("invalid extensions")
+    extensions.setdefault("plugins", [])
+    config = msgspec.convert(extensions, Configuration)
+    raw = json.dumps({"schema": 1, "extensions": extensions}, sort_keys=True).encode()
+    _path(root, "runtime")
     if len(set(config.plugins)) != len(config.plugins):
         raise ValueError("duplicate plugin directory")
     packages = {}

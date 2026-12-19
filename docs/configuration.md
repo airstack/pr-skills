@@ -1,40 +1,112 @@
 # Configure the first checkout
 
-**Scoped work since RC12.** Use [review rules](scoped-policy.md), [native settings](native.md) and [test publication](test-broker.md). No enrollment is needed for scoped commands. The managed fleet and manual CI settings below describe the older workflow. Scoped landing ignores `AOS_GENERATED_*` and `AOS_MERGE_*`. See the [cutover checklist](../migrations/v0.9.0/README.md#before-you-start) before retiring old checks.
-
-Run the following commands in the consumer's primary checkout after applying
-`setup init`. For a running 0.8.5 fleet, follow [migration](migration.md)
-before starting a new authority.
+For an existing installation start with the [paused migration](../migrations/v0.9.0/README.md).
+For a new checkout, run setup and commit the generated shared files. Setup
+creates missing files once. It leaves existing files and comments intact.
 
 ## Shared files
 
-Initialization creates missing starter files under `.aos-pr-skills/`.
-It preserves existing files, including an existing ignore file. Review and
-commit the shared files with the installed runtime and skills. The repository
-owns its configuration. Later runtime updates leave these files alone.
+The default installation root is `.aos/`. For a custom installation, place a
+single literal assignment such as `AOS_DIR=tools/aos` in the repository root's
+`.aos.env` before installing. A process `AOS_DIR` takes priority and must agree
+with the committed location for trusted operations. Use that same value across
+installations, worktrees, harnesses and CI. AOS ignores `.env`. Use a checkout-relative
+directory without symlinks. Reinstall after a move so installed skill examples
+use the new launcher path.
 
-| Path | Initial behavior |
+| Path relative to the installation | Purpose |
 | --- | --- |
-| `config/pr-skills.env` | Use the repository's default branch, require green CI and keep unified watch off. |
-| `config/config.json` | Use available top-tier models. Prefer a different vendor for the reviewer when an implementer choice exists for the same PR. |
-| `config/pr-skills.json` | Use the bundled runtime. The ordered list of [repository plugins](extensions.md) starts empty. |
-| `policy/pr-review.md` | Apply the built-in review minimums. |
-| `policy/docs-only-prs.md` | Keep normal review requirements for documentation changes. |
-| `config/.gitignore` | Exclude local inventory and machine settings. |
+| `config/config.jsonc` | Committed repository configuration, including [extensions](extensions.md). |
+| `config/config.local.jsonc` | Optional private machine preferences shared across linked worktrees. |
+| `config/.gitignore` | Excludes the local file. |
+| `policy/pr-review.md` | Review instructions. |
+| `policy/docs-only-prs.md` | Optional policy for a managed review exemption. |
 
-If the consumer ignores the whole `.aos-pr-skills/` directory, correct that
-rule before committing. Keep only the machine files below private. Verify
-both ignore rules **before** adding any machine data. Each command should
-print the corresponding ignored path.
+Use UTF-8 JSON up to 64 KiB per file. Line and block comments and one trailing
+comma are allowed. Duplicate keys, non-finite numbers and unknown settings fail
+validation. Write newlines in strings as `\n`. Quote numeric identifiers.
+
+A sample shared file follows. Choose review requirements using
+[review rules](scoped-policy.md) and configure [native accounts](native.md)
+on the trusted default branch. See [test publication](test-broker.md) before
+enabling automatic broker evidence.
+
+```jsonc
+{
+  "schema": 1,
+  "extensions": {"plugins": []},
+  "roles": {
+    "review-reader": {"models": ["@top"], "differFrom": "implementer"}
+  },
+  "telemetry": {
+    // Env override AOS_TELEMETRY_EVENT_TAG
+    "eventTag": "baseline",
+    // Env override AOS_TELEMETRY_LOG_LEVEL
+    "logLevel": "off",
+  },
+}
+```
+
+## Inspect and validate
+
+Run commands from the checkout root. Use `--json` for a structured response.
 
 ```sh
-git check-ignore .aos-pr-skills/config/config.local.json
-git check-ignore .aos-pr-skills/config/pr-skills.local.env
+.aos/aos config defaults
+.aos/aos config validate
+.aos/aos config show
+.aos/aos config get telemetry.eventTag
+.aos/aos config explain telemetry.logLevel
 ```
+
+`defaults` lists supported fields, types, readers and allowed sources.
+`validate` checks the candidate checkout and primary local file separately from
+process overrides. It does not approve plugins. Use setup checks to verify
+installed packages and model availability. `show`, `get` and `explain` inspect
+effective settings and mask private inventory and account information.
+Telemetry uses the primary checkout’s shared file. Trusted policy such as
+review requirements and account routing comes from the default branch.
+If the trusted default branch cannot be resolved locally, use `validate` to
+check your candidate and configure the origin default branch before retrying.
+
+Layers apply in increasing priority from built-in values through shared JSONC,
+local JSONC, permitted process overrides and supported command flags. Omitted
+fields inherit. Objects merge by key and arrays replace earlier arrays. Use
+only listed overrides. Local required reads add to mandatory shared reads. Naming a variable after a field does not grant override
+permission. Edit JSONC directly and run `config validate` after changes.
+
+## Local switches
+
+In the primary checkout verify that the shared file is tracked and the local
+file is ignored and untracked before adding any machine settings.
+
+```sh
+git ls-files --error-unmatch .aos/config/config.jsonc
+git check-ignore .aos/config/config.local.jsonc
+```
+
+Example `config.local.jsonc` for a temporary [telemetry](telemetry.md) experiment
+
+```jsonc
+{
+  "schema": 1,
+  "telemetry": {
+    "mode": "shadow",
+    // Compare this tag with baseline after changing policy.
+    "eventTag": "review-trial",
+    "components": {"forge": "debug"}
+  }
+}
+```
+
+Use `off` or `shadow` for collector mode. Event tags contain 1–64 ASCII letters,
+digits, dots, underscores or hyphens. Levels are `off`, `error`, `warn`, `info`,
+`debug` and `trace`. Component levels override the general level. Keep credentials
+with their providers. Set `machine.alias` locally only if needed.
 
 ## Give the machine its own inventory
 
-Create `.aos-pr-skills/config/config.local.json` in the primary checkout.
+Create `.aos/config/config.local.jsonc` in the primary checkout.
 Linked worktrees share it. Use the actual local instance ID, driver and
 approved model IDs. The example below uses illustrative IDs. Replace
 `team` and every occurrence of `chosen`. Include only options supported
@@ -69,9 +141,9 @@ no activation.
 
 ```sh
 # T3
-.aos-pr-skills/aos --operator setup check
+.aos/aos --operator setup check
 # Native Codex
-.aos-pr-skills/aos --operator setup check --harness codex
+.aos/aos --operator setup check --harness codex
 ```
 
 Model checks read local files only. Confirm the actual route before
@@ -90,9 +162,21 @@ Only managed review reads `AOS_REVIEW_FINDINGS_ONLY`. Set it to `"security"`
 to exclude edited reader attestations in that class. See [review recovery](review-cutover.md)
 before changing managed policy with signed work in the queue.
 
-Write one literal `AOS_KEY="value"` per line in `config/pr-skills.env`.
-The CLI reads these assignments as data. GitHub review and landing use
-committed policy from trusted branches.
+Use string values in the shared `managed.environment` object for supported
+managed-only settings. Existing names here denote JSONC keys. For example,
+
+```jsonc
+{
+  "managed": {
+    "environment": {
+      "AOS_BASE_BRANCH": "develop",
+      "AOS_MERGE_ASIS_CI": "yes"
+    }
+  }
+}
+```
+
+Scoped landing ignores `AOS_GENERATED_*` and `AOS_MERGE_*`.
 
 - To land on a development branch, set `AOS_BASE_BRANCH="develop"` on
   the repository's default branch. Keep the config and policy files on
@@ -106,13 +190,12 @@ committed policy from trusted branches.
   you intend to make the reports exemption available. A nonempty custom
   policy enables the root to grant that exemption on eligible PRs.
 
-## Local switches
+### Managed watch
 
-In ignored `.aos-pr-skills/config/pr-skills.local.env`, set
-`AOS_MACHINE_ALIAS` before enrollment if using [telemetry](telemetry.md).
-Set `AOS_HISTORY="yes"` for [local diagnostics](history.md). For [unified watch](supervision.md), merge the following into
-`.aos-pr-skills/config/config.json`. Override individual fields in ignored
-`config.local.json`. Values are seconds.
+Set `AOS_HISTORY` to `"yes"` under local `managed.environment` for
+[local diagnostics](history.md). For [unified watch](supervision.md), merge
+the following into the shared configuration and override individual fields
+in the local file. Values are seconds.
 
 ```json
 {"watch":{"unified":true,"timeout":1800,"batch":{"normal":10,"low":300},
@@ -121,8 +204,8 @@ Set `AOS_HISTORY="yes"` for [local diagnostics](history.md). For [unified watch]
 
 Use `aos watch --unified --timeout 30 --batch 0 --low-batch 0` for a short
 diagnostic. Flags override execution preferences for one wait. Fleet holds
-still apply. Use `--no-unified` for manual inspection. Legacy AOS_UNIFIED_WATCH
-and AOS_WATCH_TIMEOUT apply when JSON omits those settings.
+still apply. Use `--no-unified` for manual inspection. Migration maps legacy `AOS_UNIFIED_WATCH`
+and `AOS_WATCH_TIMEOUT` to `watch.unified` and `watch.timeout`.
 `--fallback-after 30` returns an alert after 30 seconds of persistent source
 failure. `--no-fallback` disables that alert only. The supervisor grace period
 starts when delivery becomes eligible. Service restarts retain pending work.
@@ -131,24 +214,27 @@ Follow printed next commands. Urgent arrivals appear above the saved page.
 
 ## Public PR comments
 
-Shared or local pr-skills env files accept the following defaults.
+The shared `signatures` object controls public attribution.
 
-```sh
-AOS_SIGNATURE="– From {SKILL} | {MODEL} on {EFFORT} | {AGENT_SHORT}"
-AOS_TAG_MODEL_FIELDS="runtime,harness,model,effort"
-AOS_TAG_CONTRIBUTORS="yes"
+```jsonc
+{
+  "signatures": {
+    "footer": "– From {SKILL} | {MODEL} on {EFFORT} | {AGENT_SHORT}",
+    "tagFields": ["runtime", "harness", "model", "effort"],
+    "contributors": true
+  }
+}
 ```
 
 Including `{MACHINE}` publishes the machine alias. Omit it for privacy.
-Add `{RUNTIME}` to the footer for t3 or native. Empty AOS_SIGNATURE hides
-the footer only. HTML comments remain public. Empty AOS_TAG_MODEL_FIELDS
-omits both model fields. Selecting just model emits `model=::name:`.
-Set AOS_TAG_CONTRIBUTORS to no to omit the roster alone.
+An empty footer hides the visible signature only. HTML comments remain public.
+Use `"tagFields": []` to omit model detail and `"contributors": false` to omit
+the roster. The optional `reference` format is reserved for public templates.
 
 ## Manual CI
 
 Only maintainers on the default branch can opt into workflow dispatch proof.
-In `.aos-pr-skills/config/pr-skills.env` set AOS_MERGE_CI_START to "manual",
+Under shared `managed.environment` set AOS_MERGE_CI_START to "manual",
 AOS_MERGE_CI_WORKFLOW to the exact path such as ".github/workflows/checks.yml"
 and AOS_MERGE_CI_JOBS to comma-separated job names such as "tests".
 Keep AOS_MERGE_ASIS_CI="yes". Verify the latest successful run on the same
@@ -159,13 +245,17 @@ entry file. Protect any reusable workflows and local actions separately. Branch 
 ## Report upstream issues
 
 The installed launcher reads the release tag from the checkout's skills lock.
-In the primary checkout, set these optional entries in
-`.aos-pr-skills/config/pr-skills.env`. Machine-local entries in
-`pr-skills.local.env` override them. A fork can choose its own issue tracker.
+A fork can choose its own issue tracker under shared `managed.environment`.
 
-```sh
-AOS_SKILLS_UPSTREAM="airstack/pr-skills"
-AOS_REPORT_PUBLIC_NAME="airship"
+```jsonc
+{
+  "managed": {
+    "environment": {
+      "AOS_SKILLS_UPSTREAM": "airstack/pr-skills",
+      "AOS_REPORT_PUBLIC_NAME": "airship"
+    }
+  }
+}
 ```
 
 The public name is optional. Use a public alias of up to 63 letters, digits,
@@ -181,8 +271,8 @@ commands from the checkout. An unbound operator adds `--operator` before
 `setup`.
 
 ```sh
-.aos-pr-skills/aos --operator setup report --title "Watch missed a wake" --body-file issue.md
-.aos-pr-skills/aos --operator setup report --title "Watch missed a wake" --body-file issue.md --publish
+.aos/aos --operator setup report --title "Watch missed a wake" --body-file issue.md
+.aos/aos --operator setup report --title "Watch missed a wake" --body-file issue.md --publish
 ```
 
 The preview compares titles locally against the 100 most recent tracker

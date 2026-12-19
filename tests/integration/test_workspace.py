@@ -260,9 +260,9 @@ class Workspaces(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "invalid pr-skills-primary"):
                 primary(common)
         marker.write_text(str(home) + "\n")
-        config = home / ".aos-pr-skills/config"
+        config = home / ".aos/config"
         config.mkdir(parents=True)
-        (config / "pr-skills.local.env").write_text('AOS_MACHINE_ALIAS="mine"\n')
+        (config / "config.local.jsonc").write_text('{"machine": {"alias": "mine"}}')
         self.assertEqual(
             settings(primary(gitdir(linked)), linked)["AOS_MACHINE_ALIAS"], "mine"
         )

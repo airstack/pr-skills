@@ -8,8 +8,8 @@ the owner's session cannot serve as its reader. Bind the seats and run
 `aos pr review plan` before anyone reads. The plan checks identities against
 the owner, contributors (including retired implementers) and each other.
 
-A repository can set `AOS_REVIEW_FINDINGS_ONLY="security performance"` in
-the trusted branch's `.aos-pr-skills/config/pr-skills.env`. Pass the reported
+A repository can set `AOS_REVIEW_FINDINGS_ONLY="security performance"` under
+`managed.environment` in the trusted branch's `.aos/config/config.jsonc`. Pass the reported
 `restricted` mode to the reader. In restricted mode report suggested changes
 and leave commits to the implementer. The CLI refuses an edited attestation.
 It cannot prevent pushes made outside the CLI.

@@ -21,12 +21,10 @@ from aos.plugins.threads.commands import thread
 class SessionReports(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(
-            patch.dict(os.environ, {"AOS_REPORTS_DIR": "", "AOS_DIR": ""})
-        )
+        self.enterContext(patch.dict(os.environ, {"AOS_REPORTS_DIR": ""}))
         (self.root / "config").mkdir()
-        (self.root / "config/pr-skills.env").write_text(
-            'AOS_SESSION_REPORTS="pr-director"\n'
+        (self.root / "config/config.jsonc").write_text(
+            '{"managed": {"environment": {"AOS_SESSION_REPORTS": "pr-director"}}}'
         )
         self.op = Workspace(self.root, decode, registry=registry)
         self.lead = replace(self.op, caller=Caller("lead", "e1"))
@@ -144,8 +142,8 @@ class SessionReports(unittest.TestCase):
         self.assertEqual(self.done(1)["code"], "stale_execution")
 
     def test_local_policy_digest_and_other_categories(self):
-        (self.root / "config/pr-skills.local.env").write_text(
-            'AOS_SESSION_REPORTS=""\nAOS_REPORTS_DIR="notes"\n'
+        (self.root / "config/config.local.jsonc").write_text(
+            '{"managed": {"environment": {"AOS_SESSION_REPORTS": "", "AOS_REPORTS_DIR": "notes"}}}'
         )
         self.assertEqual(self.done()["data"]["report"], "not_required")
         self.assertEqual(self.invoke("dir"), str(self.root / "notes"))
@@ -186,5 +184,5 @@ class SessionReports(unittest.TestCase):
             self.assertEqual(resp.exit_code, 0, resp)
         self.assertEqual(self.done(1)["code"], "seat.active_children")
         link = Path(self.invoke("dir", "sessions")) / "link.md"
-        link.symlink_to(self.root / "config/pr-skills.env")
+        link.symlink_to(self.root / "config/config.jsonc")
         self.assertEqual(self.done(1)["code"], "reports.linked_path")

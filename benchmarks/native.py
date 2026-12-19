@@ -30,7 +30,7 @@ def main():
         for action in ("build", "prepare"):
             measure(temp, env, sys.executable, script, action, repo)
         measure(repo, env, "git", "init", "-q")
-        config = repo / ".aos-pr-skills/config/config.json"
+        config = repo / ".aos/config/config.jsonc"
         config.parent.mkdir()
         config.write_text('{"signatures":{"tagFields":["model"]}}')
         measure(repo, env, "git", "add", str(config))
@@ -56,7 +56,7 @@ def main():
             "refs/remotes/origin/main",
         )
         args = ("git", "rev-parse", "--git-dir")
-        wrapped = (".aos-pr-skills/aos", *args)
+        wrapped = (".aos/aos", *args)
         for events in ("on", "off"):
             env["AOS_NATIVE_EVENTS"] = events
             cold = measure(repo, env, *wrapped)

@@ -22,7 +22,7 @@ git clone --branch "$tag" https://github.com/airstack/pr-skills.git "$upstream"
 cd "$upstream"
 uv sync --locked --python 3.14
 .venv/bin/python scripts/candidate.py "$candidate" --tag "$tag"
-.venv/bin/python scripts/package.py verify "$candidate"
+.venv/bin/python scripts/package.py verify --candidate "$candidate"
 ```
 
 For an existing v0.8.5 checkout, stop here. Follow `migrations/v0.9.0/README.md` in
@@ -30,6 +30,14 @@ the release checkout. For earlier versions follow `migrations/README.md`.
 Never initialize a second fleet over an older store.
 
 ## First install
+
+Use `.aos` unless that directory already contains unrelated files.
+For a custom location, commit `AOS_DIR=tools/aos` in the consumer root's `.aos.env` before installation.
+An explicit process `AOS_DIR` takes precedence. Keep that choice consistent across shells, harnesses and CI.
+AOS ignores the root `.env`. Use an empty, checkout-relative directory without symlinks.
+
+In the upstream guide, replace the launcher placeholder with the chosen directory followed by `/aos`.
+The installer renders this path in installed instructions.
 
 If Git stores its directory separately, record the primary checkout first.
 Follow the marker procedure in `docs/workspace.md` in the release checkout.
@@ -43,13 +51,13 @@ files and digest. Use that digest as `approval` in the second command.
 .venv/bin/aos --repo-root "$consumer" --operator setup init --from "$candidate"
 .venv/bin/aos --repo-root "$consumer" --operator setup init --from "$candidate" --apply "$approval"
 cd "$consumer"
-.aos-pr-skills/aos --operator setup doctor
+{{AOS_CLI}} --operator setup doctor
 git status --short
 ```
 
 If doctor reports group or other write access, inspect the adapter permissions.
-To remove those write bits, run `.aos-pr-skills/aos --operator setup repair-adapter`.
-Run `.aos-pr-skills/aos --operator setup doctor` again to verify.
+To remove those write bits, run `{{AOS_CLI}} --operator setup repair-adapter`.
+Run `{{AOS_CLI}} --operator setup doctor` again to verify.
 
 Native, issue and PR commands work as soon as this install is ready. They need
 no host enrollment, seat or fleet. Enrollment is only for a managed fleet.
@@ -77,10 +85,10 @@ pause. From the consumer's primary checkout, preview the new package.
 Apply only the reviewed digest. Verify the installation before dispatch.
 
 ```sh
-.aos-pr-skills/aos --operator setup update --from "$candidate"
-.aos-pr-skills/aos --operator setup update --from "$candidate" --apply "$approval"
-.aos-pr-skills/aos --operator setup doctor
-.aos-pr-skills/aos --operator setup check
+{{AOS_CLI}} --operator setup update --from "$candidate"
+{{AOS_CLI}} --operator setup update --from "$candidate" --apply "$approval"
+{{AOS_CLI}} --operator setup doctor
+{{AOS_CLI}} --operator setup check
 ```
 
 For an interrupted update or a writer contract change, use `docs/packaging.md`
@@ -89,8 +97,8 @@ in the release checkout. Reverting the package does not revert fleet state.
 
 ## Restore Claude skill discovery
 
-From the checkout root run `.aos-pr-skills/aos --operator setup check`.
-If the link is missing, preview `.aos-pr-skills/aos --operator setup repair-skills`.
+From the checkout root run `{{AOS_CLI}} --operator setup check`.
+If the link is missing, preview `{{AOS_CLI}} --operator setup repair-skills`.
 After approval, repeat with `--apply` and commit `.claude/skills`.
 For a conflict or broken link, preserve local content and ask the owner to reconcile the paths.
 Setup never replaces a file, directory or unexpected link.

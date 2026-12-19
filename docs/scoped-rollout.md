@@ -52,16 +52,16 @@ Related work includes [supervision #105](https://github.com/airstack/pr-skills/i
 From the consumer root, use the installed scoped commands after cutover.
 
 ```sh
-.aos-pr-skills/aos report --fleet
-.aos-pr-skills/aos board reviews
-.aos-pr-skills/aos board landing
-.aos-pr-skills/aos watch --fleet
+.aos/aos report --fleet
+.aos/aos board reviews
+.aos/aos board landing
+.aos/aos watch --fleet
 ```
 
 These commands can read the forge. Avoid frequent independent refreshes. On the collector host use the registered primary checkout for the companion health query.
 
 ```sh
-pr-telemetry --config .aos-pr-skills/config/pr-telemetry.json health
+pr-telemetry --config .aos/config/pr-telemetry.json health
 ```
 
 Check source ages and coverage separately. The managed adapter can show historical seats even while scoped work is active. A successful collection does not establish scoped ingestion.

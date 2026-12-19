@@ -36,7 +36,7 @@ class Distribution(unittest.TestCase):
                 timeout=15,
             )
             self.assertEqual(
-                result.returncode, code, (result.stdout[:400], result.stderr[:400])
+                result.returncode, code, (result.stdout[:400], result.stderr[-1000:])
             )
             return result.stdout
 
@@ -44,7 +44,7 @@ class Distribution(unittest.TestCase):
             return run(base, sys.executable, script, action, destination, code=code)
 
         pin = json.loads(package("build", repo))["pin"]
-        launcher = ".aos-pr-skills/aos"
+        launcher = ".aos/aos"
         package("build", repo, 2)
         run(repo, launcher, "--help", code=2)
         self.assertFalse(run(repo, launcher, "hook", "observe", "claude"))
@@ -52,7 +52,7 @@ class Distribution(unittest.TestCase):
         self.assertIn("Commands", run(repo, launcher, "--help"))
         for args in (
             ("init", "-q"),
-            ("add", ".aos-pr-skills"),
+            ("add", ".aos"),
             (
                 "-c",
                 "user.email=dev@example.invalid",
@@ -99,7 +99,7 @@ class Distribution(unittest.TestCase):
                     "-E",
                     "-s",
                     "-S",
-                    ".aos-pr-skills/pr-telemetry-fleet.py",
+                    ".aos/pr-telemetry-fleet.py",
                     *args,
                     "--api",
                     "2",
@@ -180,7 +180,7 @@ esac
                 "-E",
                 "-s",
                 "-S",
-                ".aos-pr-skills/pr-telemetry-fleet.py",
+                ".aos/pr-telemetry-fleet.py",
                 "status",
                 "--api",
                 "1",
@@ -205,5 +205,5 @@ esac
         cached = next((cache / pin).glob("lib/python*/site-packages/aos/plugins.json"))
         cached.write_text("{}")
         package("prepare", linked, 2)
-        (linked / ".aos-pr-skills/runtime/aos/plugins.json").write_text("{}")
+        (linked / ".aos/runtime/aos/plugins.json").write_text("{}")
         package("verify", linked, 2)

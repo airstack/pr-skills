@@ -158,7 +158,7 @@ If these checks fail, keep the old installation intact and reconcile there.
    the installed launcher.
 
 ```sh
-pin=$(cat "$candidate/.aos-pr-skills/runtime.sha256")
+pin=$(cat "$candidate/.aos/runtime.sha256")
 python="$AOS_RUNTIME_CACHE/$pin/bin/python"
 "$python" -I -B -m aos migration inventory "$backup"
 ```
@@ -197,7 +197,7 @@ to resume. Do not edit a marker or replace a database by hand.
 
 ### Publish the paused replacement
 
-Enroll the host if needed with `.aos-pr-skills/aos --operator host enroll`.
+Enroll the host if needed with `.aos/aos --operator host enroll`.
 Prepare a private JSON object keyed by every original logical seat ID.
 Each entry needs a fresh execution and T3 route, verified routing, a
 stable identity and a reference to the shutdown evidence. The example
@@ -224,14 +224,14 @@ The example explicitly accepts the previewed queue conversion. Omit
 GitHub request to verify the repository ID after local checks.
 
 ```sh
-.aos-pr-skills/aos --operator migration promote "$backup" \
+.aos/aos --operator migration promote "$backup" \
   --expect "$digest" --receivers-stopped --confirm-cutover \
   --repo "$repo" --node "$node" --recheck-queued < "$plan"
 ```
 
 **Rollback ends when the old marker is sealed**, before publication by
 rename. On interruption, check whether the new authority exists with
-`.aos-pr-skills/aos --operator runtime inspect`. If the authority is absent,
+`.aos/aos --operator runtime inspect`. If the authority is absent,
 retry the identical promotion with the same backup, host, pin, node and
 replacement plan. If publication already succeeded, verify the existing
 authority. Keep the fleet stopped if the result is ambiguous.

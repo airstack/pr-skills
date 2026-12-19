@@ -1,5 +1,6 @@
 import click
 
+from aos.core import layout
 from aos.core.context import emit
 
 from ...inspection import readiness
@@ -49,7 +50,7 @@ def check(ctx, roles, harness):
     """
     report = readiness(ctx.obj, ctx.find_root().params.get("repo_root"), roles, harness)
     repo = ctx.find_root().params.get("repo_root")
-    if repo and (repo / ".aos-pr-skills/config/pr-skills.json").exists():
+    if repo and (repo / layout.directory(repo) / "config/config.jsonc").exists():
         from aos.core.extensions import check as candidate
         from aos.core.invocation.mount import bundled
 

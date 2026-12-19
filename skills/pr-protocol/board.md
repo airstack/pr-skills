@@ -1,6 +1,6 @@
 # Coordinate with the board
 
-Use `.aos-pr-skills/aos` from the checkout root for `aos`. Follow the [shared rules](protocol.md).
+Use `{{AOS_CLI}}` from the checkout root for `aos`. Follow the [shared rules](protocol.md).
 A standalone owner needs no board. The board records plans, responsibility and rulings. It grants no permission.
 
 ## Select the board

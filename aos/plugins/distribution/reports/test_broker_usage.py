@@ -2,9 +2,9 @@
 
     test-broker-usage.py [--runs] [--format aos-test-usage] --days <n> --repo <owner/repo>
 
-Set it in `.aos-pr-skills/config/pr-skills.env`:
+Set it in `.aos/config/config.jsonc`:
 
-    AOS_TEST_USAGE_CMD=".aos-pr-skills/aos --operator events session test-broker-usage -- --runs"
+    AOS_TEST_USAGE_CMD=".aos/aos --operator events session test-broker-usage -- --runs"
 
 It runs `test-broker usage --runs --json --days <n> --repo <owner/repo>`, checks that the reply is one JSON object,
 and prints it as is: test-broker's own schema, `test-broker-usage/2` (airstack/test-broker#60). This script maps no field (#110).

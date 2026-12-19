@@ -38,7 +38,7 @@ def _manual(forge, row, cfg, view):
     names = [name.strip() for name in cfg.get("AOS_MERGE_CI_JOBS", "").split(",")]
     head, repo = row["headRefOid"], forge.repo
     prefix = f"repos/{repo}"
-    policy = f"gh api '{prefix}/contents/.aos-pr-skills/config/pr-skills.env?ref={view.policy_tip}' -H 'Accept: application/vnd.github.raw+json'"
+    policy = f"gh api '{prefix}/contents/{cfg.get('_directory', '.aos')}/config/config.jsonc?ref={view.policy_tip}' -H 'Accept: application/vnd.github.raw+json'"
     if (
         not re.fullmatch(r"\.github/workflows/[a-zA-Z0-9_.-]+\.ya?ml", workflow)
         or not all(names)

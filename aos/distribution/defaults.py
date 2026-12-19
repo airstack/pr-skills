@@ -4,38 +4,17 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from .packaging import HOME, require
+from aos.core.catalog import starter
+from aos.core.layout import directory
+
+from .packaging import require
 from .release import file_at
 
 # The unedited docs-only template is recognized by rounds.github.DEFAULT_DOCS.
 # Keep the v0.8.5 text so a new installation cannot enable a reports exemption.
 DEFAULTS = {
-    "config/.gitignore": "/config.local.json\n/pr-skills.local.env\n",
-    "config/pr-skills.json": """{
-  "schema": 1,
-  "aos": {"path": "runtime"},
-  "plugins": []
-}
-""",
-    "config/config.json": """{
-  "schema": 1,
-  "roles": {
-    "review-reader": {"models": ["@top"], "differFrom": "implementer"}
-  }
-}
-""",
-    "config/pr-skills.env": """# Shared policy. Put local choices in ignored pr-skills.local.env.
-# Leave the branch empty to use the repository's default branch.
-AOS_BASE_BRANCH=""
-AOS_PRIORITIES="P0 P1 P2"
-AOS_SKILLS_UPSTREAM="airstack/pr-skills"
-AOS_REPORT_PUBLIC_NAME=""
-# Managed workflow only. Scoped PR commands ignore these merge settings.
-AOS_MERGE_ASIS_CI="yes"
-AOS_MERGE_CI_START="auto"
-AOS_MERGE_CI_WORKFLOW=""
-AOS_MERGE_CI_JOBS=""
-""",
+    "config/.gitignore": "/config.local.jsonc\n/pr-telemetry.local.json\n",
+    "config/config.jsonc": starter(),
     "policy/pr-review.md": """# Review policy
 
 Use the review requirements shown by aos pr ready. Read the entire diff
@@ -55,9 +34,10 @@ None: skip this step.
 def seed(checkout: Path) -> list[str]:
     """Publish complete, missing defaults only. Never own or replace consumer files."""
     root = checkout.resolve(strict=True)
+    home = directory(root)
     missing = {}
     for name, body in DEFAULTS.items():
-        target = file_at(root, f"{HOME}/{name}")
+        target = file_at(root, f"{home}/{name}")
         if target.exists():
             require(target.is_file(), f"expected a regular file: {name}")
         else:

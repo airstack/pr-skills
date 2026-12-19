@@ -90,7 +90,7 @@ These are ordinary PR comments and reviews. No fleet roles, tags or automation a
 - `aos/core` holds authority, delivery, transactions and diagnostic history.
 - `aos/plugins` owns domain operations. Use the [CLI guide](commands.md) and [contracts](contracts.md).
 - `skills/pr-*` holds role guides and private reporting tools. The installed runtime lives under
-  `.aos-pr-skills/runtime`. Use the checkout launcher from the consumer root.
+  `.aos/runtime`. Use the checkout launcher from the consumer root.
 - `scripts/` holds package builders, upgrade tooling and offline rehearsal drivers.
   Migrations stay upstream. Keep historical migrations with their original release documentation.
 - `tests/` separates unit, integration and installation suites. Check the [test map](test-map.md)

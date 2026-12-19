@@ -12,13 +12,20 @@ from tests.integration import test_landing_run
 from tests.integration.test_review_landing import BASE, HEAD, PublicationFixture
 
 WORKFLOW = ".github/workflows/checks.yml"
-CONFIG = f'''
-AOS_REVIEW_FINDINGS_ONLY="security"
-AOS_MERGE_ASIS_CI="yes"
-AOS_MERGE_CI_START="manual"
-AOS_MERGE_CI_WORKFLOW="{WORKFLOW}"
-AOS_MERGE_CI_JOBS="tests"
-'''
+
+CONFIG = json.dumps(
+    {
+        "managed": {
+            "environment": {
+                "AOS_REVIEW_FINDINGS_ONLY": "security",
+                "AOS_MERGE_ASIS_CI": "yes",
+                "AOS_MERGE_CI_START": "manual",
+                "AOS_MERGE_CI_WORKFLOW": WORKFLOW,
+                "AOS_MERGE_CI_JOBS": "tests",
+            }
+        }
+    }
+)
 
 
 class ManualCI(PublicationFixture):
@@ -58,8 +65,8 @@ class ManualCI(PublicationFixture):
         def api(path, *args, **kwargs):
             if path == f"repos/{forge.repo}":
                 return {"default_branch": "main"}
-            if "pr-skills.env?" in path or WORKFLOW in path:
-                if "pr-skills.env?" in path:
+            if "config.jsonc?" in path or WORKFLOW in path:
+                if "config.jsonc?" in path:
                     self.assertTrue(path.endswith("?ref=" + BASE))
                     content = self.config
                 else:
@@ -215,5 +222,5 @@ class ManualCI(PublicationFixture):
         self.blocked("workflow_changed")
         self.config = CONFIG.replace('"manual"', '"auto"')
         self.blocked("green_ci_required.missing")
-        self.config = ""
+        self.config = "{}"
         self.blocked("green_ci_required.missing")

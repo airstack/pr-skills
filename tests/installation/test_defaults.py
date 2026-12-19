@@ -49,7 +49,7 @@ class Defaults(unittest.TestCase):
         self.assertNotIn("startup command", preview["guidance"])
         self.assertFalse((target / HOME).exists())
         report = install(*args, apply=preview["digest"])
-        self.assertIn(f"{HOME}/config/config.json", report["created"])
+        self.assertIn(f"{HOME}/config/config.jsonc", report["created"])
         self.assertTrue((target / HOME / "policy/docs-only-prs.md").is_file())
         self.assertFalse((target / ".git/aos").exists())
 
@@ -57,34 +57,30 @@ class Defaults(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull))
         subprocess.run(["git", "init", "-q", self.root], check=True)
         created = seed(self.root)
-        self.assertIn(f"{HOME}/config/pr-skills.env", created)
+        self.assertIn(f"{HOME}/config/config.jsonc", created)
         self.assertFalse(self.state.exists())
         self.assertFalse(settings(self.state).enabled)
         self.assertEqual(manifest.read(self.home)[0].plugins, ())
-        self.assertFalse((self.config / "config.local.json").exists())
+        self.assertFalse((self.config / "config.local.jsonc").exists())
         with self.assertRaisesRegex(Refused, "runtime.invalid_machine"):
             resolve(self.state, "director")
         ignored = subprocess.check_output(
             [
                 "git",
                 "check-ignore",
-                "config.json",
-                "pr-skills.env",
-                "config.local.json",
-                "pr-skills.local.env",
+                "config.jsonc",
+                "config.local.jsonc",
             ],
             cwd=self.config,
             text=True,
         )
-        self.assertEqual(
-            ignored.splitlines(), ["config.local.json", "pr-skills.local.env"]
-        )
+        self.assertEqual(ignored.splitlines(), ["config.local.jsonc"])
         inventory = {
             "schema": 1,
             "catalog": {"chosen": {"tier": "top", "vendor": "openai"}},
             "instances": {"team": {"driver": "codex", "models": ["chosen"]}},
         }
-        (self.config / "config.local.json").write_text(json.dumps(inventory))
+        (self.config / "config.local.jsonc").write_text(json.dumps(inventory))
         for role in get_args(Role):
             self.assertEqual(resolve(self.state, role).models, ("chosen",))
 
@@ -107,19 +103,19 @@ class Defaults(unittest.TestCase):
 
         source = Policy()
         cfg = _config(source, "base")
-        self.assertFalse(cfg["AOS_BASE_BRANCH"])
+        self.assertNotIn("AOS_BASE_BRANCH", cfg)
         _, priorities, _, reports_exempt, _ = _policy(source, "base", cfg)
         self.assertFalse(reports_exempt)
         self.assertEqual(priorities, ["P0", "P1", "P2"])
-        self.assertEqual(preflight.policy(source, "base")["AOS_MERGE_ASIS_CI"], "yes")
+        self.assertNotIn("AOS_MERGE_ASIS_CI", preflight.policy(source, "base"))
 
     def test_retry_keeps_existing_files(self):
         self.config.mkdir(parents=True)
-        settings_file = self.config / "pr-skills.env"
-        settings_file.write_text('AOS_BASE_BRANCH="develop"\n')
-        self.assertNotIn(f"{HOME}/config/pr-skills.env", seed(self.root))
+        settings_file = self.config / "config.jsonc"
+        settings_file.write_text('{"schema":1} // retain\n')
+        self.assertNotIn(f"{HOME}/config/config.jsonc", seed(self.root))
         self.assertEqual(seed(self.root), [])
-        self.assertEqual(settings_file.read_text(), 'AOS_BASE_BRANCH="develop"\n')
+        self.assertEqual(settings_file.read_text(), '{"schema":1} // retain\n')
 
     def test_reject_link_before_creating_any_defaults(self):
         self.home.mkdir()

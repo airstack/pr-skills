@@ -186,9 +186,9 @@ class Batch(unittest.TestCase):
 
     def test_config(self):
         home = Path(self.enterContext(TemporaryDirectory()))
-        config = home / ".aos-pr-skills/config"
+        config = home / ".aos/config"
         config.mkdir(parents=True)
-        (config / "config.json").write_text(
+        (config / "config.jsonc").write_text(
             json.dumps(
                 {
                     "watch": {
@@ -199,7 +199,7 @@ class Batch(unittest.TestCase):
                 }
             )
         )
-        local = config / "config.local.json"
+        local = config / "config.local.jsonc"
         local.write_text(json.dumps({"watch": {"timeout": 20, "batch": {"low": 3}}}))
         cfg = settings(home / ".git/aos")
         self.assertEqual(

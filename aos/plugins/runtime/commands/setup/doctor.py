@@ -1,5 +1,6 @@
 import click
 
+from aos.core import layout
 from aos.core.context import emit
 
 
@@ -17,7 +18,7 @@ def doctor(ctx):
     import importlib.metadata
     import subprocess
 
-    from aos.distribution.packaging import HOME, cache, validate_cache
+    from aos.distribution.packaging import cache, validate_cache
     from aos.distribution.release import release
 
     from .repair_adapter import permissions
@@ -33,7 +34,7 @@ def doctor(ctx):
         result.update(bundle.summary)
         validate_cache(
             cache() / bundle.runtime,
-            repo / HOME / "runtime",
+            repo / layout.directory(repo) / "runtime",
             bundle.runtime,
             smoke_test=False,
         )

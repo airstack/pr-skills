@@ -1,6 +1,6 @@
 # Review rounds
 
-Use `.aos-pr-skills/aos` from the checkout root for `aos`. Follow [owner review](../SKILL.md#review).
+Use `{{AOS_CLI}}` from the checkout root for `aos`. Follow [owner review](../SKILL.md#review).
 
 ## Start readers
 

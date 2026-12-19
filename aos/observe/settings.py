@@ -70,7 +70,9 @@ def _hint(name):
 
 def _skills_tag(home):
     try:
-        lock = os.path.join(home, ".aos-pr-skills/config/pr-skills.lock")
+        from aos.core import layout
+
+        lock = os.path.join(layout.config(home), "pr-skills.lock")
         if not os.path.isfile(lock) or os.path.islink(lock):
             return None
         with open(lock, encoding="utf-8", errors="replace") as stream:
@@ -79,7 +81,7 @@ def _skills_tag(home):
             if line.startswith("tag "):
                 tag = line[4:].strip()
                 return tag if tag else None
-    except OSError:
+    except (OSError, ValueError):
         pass
     return None
 
@@ -132,9 +134,13 @@ def resolve(root):
             from pathlib import Path
 
             home = primary(Path(common_path))
-        cfg = read_settings(home, root)
-    except (OSError, ValueError):
-        warning = "config.unreadable"
+        cfg = read_settings(home, root, runtime=True)
+    except (OSError, ValueError) as exc:
+        warning = (
+            "config.invalid_event_tag"
+            if "eventTag" in str(exc)
+            else "config.unreadable"
+        )
 
     # AOS and skills currently ship together.
     # Skills tag from the installed lock file.
@@ -185,9 +191,9 @@ def resolve(root):
         "worktree": str(root),
     }
 
-    # Log levels from AOS_LOG_LEVEL and AOS_LOG_<COMPONENT> env vars.
+    # Validated telemetry levels from the configuration catalog.
     levels = {}
-    for key, value in (cfg | dict(os.environ)).items():
+    for key, value in cfg.items():
         level = value.lower()
         if level not in _VALID_LEVELS:
             continue

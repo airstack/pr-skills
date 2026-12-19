@@ -7,11 +7,13 @@ fi
 exec python3 -I -S "$0" "$@"
 ":"""
 
-"""Portable .aos-pr-skills/aos. No dependency resolution or script discovery here."""
+"""Portable AOS launcher. No dependency resolution or script discovery here."""
 
 import os
 import pwd
 import sys
+
+from aos.core.layout import directory
 
 
 def hook(args):
@@ -37,6 +39,17 @@ def cache():
 def launch(args):
     here = os.path.dirname(os.path.realpath(__file__))
     checkout = os.path.dirname(here)
+    # A package without Git metadata can still be inspected before git init.
+    base = checkout
+    while not os.path.lexists(os.path.join(checkout, ".git")):
+        parent = os.path.dirname(checkout)
+        if parent == checkout:
+            checkout = base
+            break
+        checkout = parent
+    expected = os.path.join(checkout, directory(checkout))
+    if here != expected:
+        stop(f"launcher at {here} disagrees with configured directory {expected}")
     if os.path.commonpath([os.getcwd(), checkout]) != checkout:
         stop("run the launcher from its checkout")
     selector = os.path.join(here, "runtime.sha256")
@@ -52,10 +65,10 @@ def launch(args):
         stop(
             "runtime unavailable; prepare this checkout with scripts/package.py prepare"
         )
-    for directory in (os.path.dirname(root), root):
-        info = os.stat(directory)
+    for cache_dir in (os.path.dirname(root), root):
+        info = os.stat(cache_dir)
         if (
-            os.path.realpath(directory) != directory
+            os.path.realpath(cache_dir) != cache_dir
             or info.st_uid != os.getuid()
             or info.st_mode & 0o022
         ):
@@ -108,5 +121,5 @@ def launch(args):
 if __name__ == "__main__":
     try:
         launch(sys.argv[1:])
-    except (OSError, UnicodeError) as exc:
+    except (OSError, ValueError) as exc:
         stop(str(exc))

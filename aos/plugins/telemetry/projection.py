@@ -1,6 +1,8 @@
 """Local API 1 status view. No CLI imports or writer initialization."""
 
 import json
+import os
+import stat
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -167,6 +169,51 @@ def seats(db, authority, ended_after, coverage):
     return result
 
 
+def pending(home, common):
+    """A verified configuration publication can leave a staged writer fence."""
+    stores = [
+        home / path
+        for path in (".aos-pr-skills/state/fleet.json", ".aos/fleet.json")
+        if os.path.lexists(home / path)
+    ]
+    if not stores:
+        return False
+    private = common / "aos-install"
+    try:
+        if len(stores) != 1 or os.path.lexists(private / "pending"):
+            return True
+
+        def read(path):
+            info = path.lstat()
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_size > 4096
+                or path.resolve() != path
+            ):
+                raise ValueError
+            return json.loads(path.read_bytes())
+
+        done = private / "config-complete"
+        if any(
+            p.stat().st_uid != os.getuid() or p.stat().st_mode & 0o077
+            for p in (private, done)
+        ):
+            return True
+        record = read(done)
+        marker = read(stores[0])
+        return not (
+            record == read(private / "legacy-transition")
+            and record["action"] == "transition"
+            and record["source"]
+            and marker["source"] == record["source"]
+            and marker["schema"] == 0
+            and marker["pending"] is True
+            and marker["cutover"] == "staged"
+        )
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+        return True
+
+
 def status(checkout, ended_after=None, *, expected=None):
     checkout = Path(checkout).resolve()
     common = gitdir(checkout)
@@ -204,12 +251,12 @@ def status(checkout, ended_after=None, *, expected=None):
         "coverage": coverage,
     }
     if not directory.exists() and not directory.is_symlink():
-        if (home / ".aos-pr-skills/state/fleet.json").exists():
+        if pending(home, common):
             raise Pending()
         return result
     marker = directory / "managed"
     if not directory.is_symlink() and not marker.exists() and not marker.is_symlink():
-        if (home / ".aos-pr-skills/state/fleet.json").exists():
+        if pending(home, common):
             raise Pending()
         # A scoped trace store is independent of API 1 enrollment.
         if (directory / "state.sqlite").exists():

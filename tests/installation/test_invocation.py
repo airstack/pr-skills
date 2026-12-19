@@ -29,15 +29,14 @@ class Invocation(unittest.TestCase):
         self.runner = CliRunner(env={"AOS_RAW_JSON": "1"})
         self.invoke("machine", "enroll")
         self.invoke("fleet", "init", "--repo", "example/project")
-        root = self.repo / ".aos-pr-skills"
+        root = self.repo / ".aos"
         self.package = root / "plugins/example/tools"
         (root / "config").mkdir(parents=True)
-        (root / "config/pr-skills.json").write_text(
+        (root / "config/config.jsonc").write_text(
             json.dumps(
                 {
                     "schema": 1,
-                    "aos": {"path": "runtime"},
-                    "plugins": ["plugins/example/tools"],
+                    "extensions": {"plugins": ["plugins/example/tools"]},
                 }
             )
         )

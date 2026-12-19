@@ -8,7 +8,7 @@ from typing import get_args
 
 import msgspec
 
-from aos.core import enrollment
+from aos.core import enrollment, layout
 from aos.core.api import Refused
 from aos.core.local_config import primary, settings
 from aos.core.watcher.config import settings as watch_settings
@@ -44,7 +44,7 @@ def _checked(path, limit=1_048_576):
 
 
 def check_package(checkout, writer):
-    base = checkout.resolve() / ".aos-pr-skills"
+    base = checkout.resolve() / layout.directory(checkout)
     lock = _checked(base / "runtime.lock")
     pin = sha256(lock).hexdigest()
     if (
@@ -144,8 +144,8 @@ def readiness(workspace, checkout, roles, harness):
         if workspace.managed:
             home = primary(workspace.root.parent)
             days = settings(home, checkout or home).get("AOS_MACHINE_STALE_DAYS", 14)
-        policy = read(workspace.root, "config.json")
-        machine = read(workspace.root, "config.local.json")
+        policy = read(workspace.root, "config.jsonc")
+        machine = read(workspace.root, "config.local.jsonc")
         report["inventory"] = _age(machine, days)
         for name in dict.fromkeys(roles or get_args(Role)):
             try:

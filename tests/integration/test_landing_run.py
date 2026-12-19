@@ -105,16 +105,15 @@ class LandingRun(PublicationFixture):
 
         self.claim()
         checkout = self.operator.store.directory.parent
-        root = checkout / ".aos-pr-skills"
+        root = checkout / ".aos"
         plugin = root / "plugins/release"
         (root / "config").mkdir(parents=True)
         (plugin / "hooks").mkdir(parents=True)
-        (root / "config/pr-skills.json").write_text(
+        (root / "config/config.jsonc").write_text(
             json.dumps(
                 {
                     "schema": 1,
-                    "aos": {"path": "runtime"},
-                    "plugins": ["plugins/release"],
+                    "extensions": {"plugins": ["plugins/release"]},
                 }
             )
         )

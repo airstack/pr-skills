@@ -8,6 +8,7 @@ from typing import get_args
 
 import msgspec
 
+from aos.core import jsonc, layout
 from aos.core.api import Name, Refused, encode
 from aos.core.local_config import primary
 from aos.core.registry import digest
@@ -53,7 +54,7 @@ def read(root, name):
     try:
         home = root.parent
         directory = (
-            primary(home) / ".aos-pr-skills" / "config"
+            primary(home) / layout.directory(primary(home)) / "config"
             if home.name == ".git"
             or (root.name == "aos" and (home / "pr-skills-primary").exists())
             else root / "config"
@@ -64,13 +65,19 @@ def read(root, name):
         with file.open("rb") as source:
             raw = source.read(1_048_577)
         if len(raw) <= 1_048_576:
-            data = msgspec.json.decode(raw, type=dict)
-            if type(data.get("schema")) is int and data["schema"] == 1:
+            data = jsonc.loads(raw)
+            if (
+                isinstance(data, dict)
+                and type(data.get("schema", 1)) is int
+                and data.get("schema", 1) == 1
+            ):
                 return data
     except (ValueError, OSError):
         pass
     raise Refused(
-        "runtime.invalid_policy" if name == "config.json" else "runtime.invalid_machine"
+        "runtime.invalid_policy"
+        if name == "config.jsonc"
+        else "runtime.invalid_machine"
     )
 
 
@@ -246,7 +253,7 @@ def _routes(machine, catalog, aliases, proxy, via, harness):
 
 def resolve(root, name, harness=None):
     return compile_policy(
-        read(root, "config.json"), read(root, "config.local.json"), name, harness
+        read(root, "config.jsonc"), read(root, "config.local.jsonc"), name, harness
     )
 
 

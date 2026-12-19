@@ -12,7 +12,7 @@ export AOS_RUNTIME_CACHE="$scratch/cache"
 .venv/bin/python scripts/package.py build "$checkout"
 .venv/bin/python scripts/package.py verify "$checkout"
 .venv/bin/python scripts/package.py prepare "$checkout"
-(cd "$checkout" && .aos-pr-skills/aos --help)
+(cd "$checkout" && .aos/aos --help)
 ```
 
 `build` accepts only a new destination. It copies the launcher, Python source,
@@ -34,7 +34,7 @@ local account's home directory. A different interpreter or damaged cache
 requires a new private cache location and another prepare. The cache
 contains host paths and native extensions. Keep it out of Git.
 
-Run `.aos-pr-skills/aos` from the invoking checkout. It reads the pin and
+Run `.aos/aos` from the invoking checkout. It reads the pin and
 readiness marker, then executes the cached CLI with `--repo-root` for this
 checkout. The CLI resolves the shared Git common directory for fleet state.
 Set both `AOS_SEAT` and `AOS_EXECUTION` for a bound caller. Only an unbound
@@ -55,8 +55,8 @@ target="$scratch/consumer"
 .venv/bin/aos --repo-root "$target" --operator setup init --from "$checkout"
 # Review the proposed files, release notes and migration guide first.
 .venv/bin/aos --repo-root "$target" --operator setup init --from "$checkout" --apply DIGEST
-(cd "$target" && .aos-pr-skills/aos --operator setup version)
-(cd "$target" && .aos-pr-skills/aos --operator setup doctor)
+(cd "$target" && .aos/aos --operator setup version)
+(cd "$target" && .aos/aos --operator setup doctor)
 ```
 
 `setup version` identifies the running writer, contract, installed runtime
@@ -67,7 +67,7 @@ cache without opening fleet state. Use the development CLI with
 
 To include skills, run `scripts/package.py build DEST --skills SOURCE`
 with the locked development interpreter. SOURCE is a local distribution
-with a `.aos-pr-skills/config/pr-skills.lock` containing one `tag v0.9.x`
+with a `.aos/config/pr-skills.lock` containing one `tag v0.9.x`
 and Git blob entries of the form `file SHA1 .agents/skills/pr-ROLE/PATH`.
 The packager copies just the listed files and lock. Check the pair with
 `scripts/package.py verify DEST`. The runtime and skills have separate
@@ -82,10 +82,10 @@ no prepared candidate, launches no candidate code and writes no files.
 Adding `--dry-run` keeps the preview behavior even with `--apply`.
 
 ```sh
-.aos-pr-skills/aos --operator setup update --from /tmp/next
-.aos-pr-skills/aos --operator setup update --from /tmp/next --apply DIGEST
-.aos-pr-skills/aos --operator setup update --rollback
-.aos-pr-skills/aos --operator setup update --rollback --apply ROLLBACK_DIGEST
+.aos/aos --operator setup update --from /tmp/next
+.aos/aos --operator setup update --from /tmp/next --apply DIGEST
+.aos/aos --operator setup update --rollback
+.aos/aos --operator setup update --rollback --apply ROLLBACK_DIGEST
 ```
 
 The preview digest covers the current and proposed pair, action and
@@ -100,7 +100,7 @@ not prevent an update.
 If a candidate changes the contract of a hooked command, the active
 extension may fail the catalog check even when the change adds an optional
 flag. Review the change with `setup explain`. To proceed, save the plugin
-list, remove the affected entries from `pr-skills.json`, then run
+list, remove the affected entries from `extensions.plugins` in `config.jsonc`, then run
 `setup check` and `setup activate DIGEST` with the current runtime.
 Update, restore the list, adapt the hooks and repeat the check and activation
 with the new runtime. During this interval the removed hooks do not run.
@@ -149,8 +149,8 @@ explicit transition, pause the fleet and stop old writers, receivers and the
 watcher. Run the target launcher as an unbound local operator.
 
 ```sh
-.aos-pr-skills/aos --operator fleet upgrade
-.aos-pr-skills/aos --operator fleet upgrade --apply DIGEST --stopped
+.aos/aos --operator fleet upgrade
+.aos/aos --operator fleet upgrade --apply DIGEST --stopped
 ```
 
 Compare the fleet, source and target pins in the preview before applying.
@@ -168,8 +168,8 @@ utilities. Run them as the unbound operator. Their native output and exit
 status pass through. Inputs and reports stay local.
 
 ```sh
-.aos-pr-skills/aos events session analyze-aos-calls -- --help
-.aos-pr-skills/aos pr report -- --help
+.aos/aos events session analyze-aos-calls -- --help
+.aos/aos pr report -- --help
 ```
 
 The previous fleet and document-read analyzers depend on retired files.

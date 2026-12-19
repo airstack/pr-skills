@@ -22,7 +22,7 @@ def directories(root):
     return git, git
 
 
-def trusted(root):
+def trusted(root, *, with_directory=False):
     """Use only locally available remote-tracking objects, even in partial clones."""
     try:
         _, common = directories(root)
@@ -39,36 +39,64 @@ def trusted(root):
     import subprocess
 
     try:
-        result = subprocess.run(
-            [
-                "git",
-                "--no-replace-objects",
-                "--git-dir",
-                str(common),
-                "cat-file",
-                "--batch-command",
-            ],
-            input=f"info {ref}^{{commit}}\ncontents {ref}:.aos-pr-skills/config/config.json\n".encode(),
-            capture_output=True,
-            check=False,
-            timeout=2,
-            env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
-        )
-        if result.returncode:
-            return None
-        commit, _, payload = result.stdout.partition(b"\n")
-        if b" commit " not in commit:
-            return None
-        header, _, data = payload.partition(b"\n")
-        if header.endswith(b" missing"):
-            return {}
-        if b" blob " in header and len(data) <= 65536:
-            import json
+        from aos.core import jsonc, layout
 
-            config = json.loads(data)
-            if isinstance(config, dict):
-                return config
-    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+        def blob(spec, limit):
+            result = subprocess.run(
+                [
+                    "git",
+                    "--no-replace-objects",
+                    "--git-dir",
+                    str(common),
+                    "cat-file",
+                    "--batch-command",
+                ],
+                input=f"contents {spec}\n".encode(),
+                capture_output=True,
+                check=True,
+                timeout=2,
+                env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+            )
+            header, _, raw = result.stdout.partition(b"\n")
+            if header.endswith(b" missing"):
+                return None
+            if (
+                b" blob " not in header
+                or len(raw) > limit + 1
+                or len(raw) != int(header.split()[-1]) + 1
+            ):
+                raise ValueError("invalid trusted configuration")
+            return raw[:-1].decode("utf8")
+
+        commit = (
+            subprocess.check_output(
+                [
+                    "git",
+                    "--no-replace-objects",
+                    "--git-dir",
+                    str(common),
+                    "rev-parse",
+                    "--verify",
+                    ref + "^{commit}",
+                ],
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+                env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+            )
+            .decode()
+            .strip()
+        )
+        configured = layout.parse(blob(commit + ":.aos.env", 4096) or "")
+        directory = layout.validate(os.environ.get("AOS_DIR", configured or ".aos"))
+        if configured and directory != configured:
+            return None
+        raw = blob(f"{commit}:{directory}/config/config.jsonc", 65536)
+        if raw is None:
+            return None
+        config = jsonc.loads(raw)
+        if isinstance(config, dict):
+            return (directory, config) if with_directory else config
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
         pass
     return None
 
@@ -126,7 +154,7 @@ def resolve(config, tool: str, *, current=False, host="github.com", trusted_role
         token = result.stdout.strip().decode("ascii")
         if result.returncode or not token or not token.isprintable():
             raise AccountError(f"configure gh login for {login}")
-    except (OSError, UnicodeError, subprocess.TimeoutExpired):
+    except (OSError, UnicodeError, subprocess.SubprocessError):
         raise AccountError(f"cannot read gh login for {login}") from None
     env["GH_TOKEN"] = token
     if tool == "git":

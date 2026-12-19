@@ -11,8 +11,6 @@ from aos.core.api import Name, Refused, Wire
 from aos.core.registry import digest
 from aos.plugins.rounds.github import _file
 
-MANIFEST = ".aos-pr-skills/config/gates.json"
-
 
 class Manifest(Wire):
     aos: Literal[1]
@@ -41,7 +39,12 @@ def build(forge, view, pr, plan, signoff, cfg, required, proof):
         argv = ["just", "--justfile", "justfile", recipe[1]] if recipe else [verify]
         steps.append([*argv, str(pr), view.evidence.head])
     if runner:
-        manifest = msgspec.json.decode(_file(forge, view.tip, MANIFEST), type=Manifest)
+        manifest = msgspec.json.decode(
+            _file(
+                forge, view.tip, cfg.get("_directory", ".aos") + "/config/gates.json"
+            ),
+            type=Manifest,
+        )
         names = list(dict.fromkeys([*manifest.required, *required]))
         if not names or any(name not in manifest.commands for name in names):
             raise Refused("landing.gate_approval_required")

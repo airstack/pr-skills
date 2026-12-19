@@ -51,7 +51,7 @@ def setup(report):
     if "watch" in report:
         watch = report["watch"]
         if watch is None:
-            yield "Watch settings unavailable. Check AOS_UNIFIED_WATCH and AOS_WATCH_TIMEOUT."
+            yield "Watch settings unavailable. Check watch.unified and watch.timeout in JSONC."
         elif watch["enabled"]:
             yield f"Unified watch enabled. aos watch starts the service on demand. Fallback timeout {watch['timeout']}s."
         else:
@@ -79,12 +79,12 @@ def setup(report):
     for error in dict.fromkeys(report["errors"]):
         yield f"Problem: {error}"
     for error, name in [
-        ("runtime.invalid_policy", "config.json"),
-        ("runtime.invalid_machine", "config.local.json"),
+        ("runtime.invalid_policy", "config.jsonc"),
+        ("runtime.invalid_machine", "config.local.jsonc"),
     ]:
         if error in report["errors"]:
             directory = (
-                ".aos-pr-skills/config"
+                ".aos/config"
                 if report["mode"] == "installed"
                 else "the offline workspace’s config directory"
             )

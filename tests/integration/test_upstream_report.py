@@ -22,9 +22,9 @@ class Reports(unittest.TestCase):
         lock = self.root / LOCK
         lock.parent.mkdir(parents=True)
         lock.write_text("tag v0.9.2\n")
-        self.env = lock.with_name("pr-skills.env")
+        self.env = lock.with_name("config.jsonc")
         self.env.write_text(
-            'AOS_SKILLS_UPSTREAM="fork/project"\nAOS_REPORT_PUBLIC_NAME="airship"\nAOS_HISTORY="yes"\n'
+            '{"managed": {"environment": {"AOS_SKILLS_UPSTREAM": "fork/project", "AOS_REPORT_PUBLIC_NAME": "airship", "AOS_HISTORY": "yes"}}}'
         )
         self.enterContext(
             patch.dict(
@@ -132,7 +132,7 @@ class Reports(unittest.TestCase):
         self.assertNotIn("My public description", str(history))
 
     def test_no_public_name_or_usable_fleet(self):
-        self.env.write_text("")
+        self.env.write_text("{}")
         self.caller = ["--as", "private-id", "private-exec"]
         self.api.return_value = []
         data = self.report()["data"]
@@ -142,10 +142,14 @@ class Reports(unittest.TestCase):
         self.assertFalse((self.root / ".git/aos").exists())
 
     def test_manual_fallback_and_uncertain_post(self):
-        self.env.write_text('AOS_SKILLS_UPSTREAM="/private/mirror"\n')
+        self.env.write_text(
+            '{"managed": {"environment": {"AOS_SKILLS_UPSTREAM": "/private/mirror"}}}'
+        )
         self.assertIn("manually", str(self.report("--publish", code=1)))
         self.api.assert_not_called()
-        self.env.write_text('AOS_SKILLS_UPSTREAM="git@github.com:fork/project.git"\n')
+        self.env.write_text(
+            '{"managed": {"environment": {"AOS_SKILLS_UPSTREAM": "git@github.com:fork/project.git"}}}'
+        )
         self.api.side_effect = OSError()
         result = self.report("--publish", code=2)
         self.assertEqual(result["retry"], "after-reconcile")

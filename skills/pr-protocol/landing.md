@@ -1,6 +1,6 @@
 # Land a PR
 
-Use `.aos-pr-skills/aos` from the checkout root for `aos`. Follow the [shared rules](protocol.md).
+Use `{{AOS_CLI}}` from the checkout root for `aos`. Follow the [shared rules](protocol.md).
 No merger session, grant or supervisor approval is needed unless your brief reserves landing.
 
 1. Run `aos pr merge <pr>`. When the PR is ready, AOS merges the observed head once and checks intended issue closures.

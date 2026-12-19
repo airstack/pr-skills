@@ -20,8 +20,8 @@ else:
     from transition import BASELINE, blob
 
 SOURCE = package.SOURCE
-HOME = ".aos-pr-skills"
-LAUNCH = HOME + "/aos"
+OLD_HOME = ".aos-pr-skills"
+OLD_LAUNCH = OLD_HOME + "/aos"
 SCRIPTS = ".agents/skills/pr-protocol/scripts"
 
 # Bind through the released implementation without running setup, telemetry or
@@ -117,17 +117,17 @@ def legacy_fixture(primary, upstream):
     primary.mkdir()
     with tarfile.open(fileobj=io.BytesIO(archive)) as data:
         data.extractall(primary / ".agents", filter="data")
-    config = primary / HOME / "config"
+    config = primary / OLD_HOME / "config"
     config.mkdir(parents=True)
     protocol = primary / ".agents/skills/pr-protocol"
-    shutil.copy2(protocol / "tools/aos.py", primary / LAUNCH)
+    shutil.copy2(protocol / "tools/aos.py", primary / OLD_LAUNCH)
     lines = [
         "upstream airstack/pr-skills",
         "tag v0.8.5",
         "commit " + BASELINE,
         "token AOS_DOC_AGENTS AGENTS.md",
     ]
-    for path in [primary / LAUNCH, *sorted((primary / ".agents").rglob("*"))]:
+    for path in [primary / OLD_LAUNCH, *sorted((primary / ".agents").rglob("*"))]:
         if path.is_file():
             name = path.relative_to(primary).as_posix()
             raw = path.read_bytes()
@@ -140,12 +140,15 @@ def legacy_fixture(primary, upstream):
 
 
 class Trial:
-    def __init__(self, root):
+    def __init__(self, root, *, old_aos=False):
         self.root = root
         self.primary = root / "consumer"
         self.stale = root / "linked"
         self.candidate = root / "candidate"
-        self.source = self.primary / HOME / "state"
+        self.old_aos = old_aos
+        self.source = self.primary / (".aos" if old_aos else OLD_HOME + "/state")
+        self.home = "tools/aos" if old_aos else package.HOME
+        self.launch = self.home + "/aos"
         self.backup = root / "backup"
         self.authority = self.primary / ".git/aos"
         self.env = {
@@ -206,15 +209,20 @@ esac
         ).strip()
         require(commit == BASELINE, "unexpected v0.8.5 tag")
         legacy_fixture(self.primary, upstream)
-        config = self.primary / HOME / "config"
+        config = self.primary / OLD_HOME / "config"
         protocol = self.primary / ".agents/skills/pr-protocol"
         shutil.copy2(protocol / "tests/fixture.pr-skills.env", config / "pr-skills.env")
+        if self.old_aos:
+            with (config / "pr-skills.env").open("a") as settings:
+                settings.write('\nAOS_DIR=".aos"\n')
+            (self.primary / ".gitignore").write_text("/.aos/\n")
+            (self.primary / ".aos.env").write_text(f"AOS_DIR={self.home}\n")
         shutil.copytree(protocol / "references/templates", config.parent / "policy")
         with (config.parent / "policy/docs-only-prs.md").open("a") as policy:
             policy.write(
                 "\nFixture: a reports-only documentation PR needs no reader.\n"
             )
-        (self.primary / HOME / ".gitignore").write_text("/state/\n")
+        (self.primary / OLD_HOME / ".gitignore").write_text("/state/\n")
         for args in (
             ("init", "-q"),
             ("add", "."),
@@ -232,7 +240,7 @@ esac
             self.run(self.primary, "git", *args)
         self.run(
             self.primary,
-            LAUNCH,
+            OLD_LAUNCH,
             "seats",
             "init",
             "example/project",
@@ -243,7 +251,7 @@ esac
         lane = (
             self.run(
                 self.primary,
-                LAUNCH,
+                OLD_LAUNCH,
                 "seats",
                 "assign",
                 "pr-coordinator",
@@ -265,7 +273,7 @@ esac
         assigned = (
             self.run(
                 self.stale,
-                LAUNCH,
+                OLD_LAUNCH,
                 "seats",
                 "assign",
                 "pr-owner",
@@ -289,7 +297,7 @@ esac
         head = ("--pr", "7", "--head", "a" * 40)
         self.run(
             self.primary,
-            LAUNCH,
+            OLD_LAUNCH,
             "review",
             "classify",
             *head,
@@ -301,7 +309,7 @@ esac
             "0",
             actor=self.director,
         )
-        self.run(self.stale, LAUNCH, "review", "plan", *head, actor=self.owner)
+        self.run(self.stale, OLD_LAUNCH, "review", "plan", *head, actor=self.owner)
         queued = self.run(
             self.stale,
             sys.executable,
@@ -314,7 +322,7 @@ esac
         require(b"WAKE|" in queued, "unclaimed offer missing")
         self.run(
             self.primary,
-            LAUNCH,
+            OLD_LAUNCH,
             "message",
             "send",
             "--seat",
@@ -324,7 +332,7 @@ esac
         )
         self.run(
             self.primary,
-            LAUNCH,
+            OLD_LAUNCH,
             "fleet",
             "hold",
             "--pr",
@@ -336,7 +344,7 @@ esac
         )
         self.run(
             self.primary,
-            LAUNCH,
+            OLD_LAUNCH,
             "fleet",
             "pause",
             "--fleet",
@@ -384,7 +392,7 @@ esac
 
     def check_stale(self):
         for command in (
-            (LAUNCH, "seats", "end", "--seat", self.lane["AOS_AGENT"]),
+            (OLD_LAUNCH, "seats", "end", "--seat", self.lane["AOS_AGENT"]),
             (sys.executable, SCRIPTS + "/board.py", "landing", "select"),
             (
                 sys.executable,
@@ -486,12 +494,61 @@ esac
                 before["digest"],
                 *options,
             )
+            if self.old_aos and not options:
+                for collision in (".aos", ".aos/nested"):
+                    refusal = self.run(
+                        self.primary, *args, actor={"AOS_DIR": collision}, fail=True
+                    )
+                    require(
+                        b"choose a separate AOS_DIR" in refusal,
+                        "state collision was not refused",
+                    )
             self.transition = args
             preview = json.loads(self.run(self.primary, *args))
             result = json.loads(
                 self.run(self.primary, *args, "--apply", preview["digest"])
             )
             require(result["applied"], "distribution change refused")
+
+        def config(*options):
+            args = (
+                sys.executable,
+                SOURCE / "scripts/migrate_config.py",
+                "--repo-root",
+                self.primary,
+                *options,
+            )
+            preview = json.loads(self.run(self.primary, *args))
+            self.run(self.primary, *args, "--apply", preview["digest"])
+
+        def telemetry(*, pending):
+            reply = json.loads(
+                self.run(
+                    self.primary,
+                    sys.executable,
+                    self.primary / self.home / package.ADAPTER,
+                    "status",
+                    "--api",
+                    "2",
+                    fail=pending,
+                )
+            )
+            if pending:
+                require(
+                    reply == {"api": 2, "error": "pending_migration"},
+                    "unconverted store visible to collector",
+                )
+            else:
+                require(
+                    reply["api"] == 2
+                    and set(reply["stores"]) == {"events", "state"}
+                    and all(
+                        store["coverage"] == "unavailable"
+                        for store in reply["stores"].values()
+                    ),
+                    "missing collector status after conversion",
+                )
+            require(not self.authority.exists(), "telemetry initialized a store")
 
         for phase in ("rollback", "seal"):
             staged = json.loads(self.run(self.primary, *bootstrap, *self.consent))
@@ -502,15 +559,20 @@ esac
             )
             self.check_stale()
             switch()
+            telemetry(pending=True)
+            config()
+            telemetry(pending=False)
             require(package.verify(self.primary) == pin, "bad candidate")
             require(
-                b"Commands" in self.run(self.primary, LAUNCH, "--help"),
+                b"Commands" in self.run(self.primary, self.launch, "--help"),
                 "launcher unavailable",
             )
             self.check_stale()
             if phase == "rollback":
-                self.run(self.primary, LAUNCH, "--operator", "host", "enroll")
+                self.run(self.primary, self.launch, "--operator", "host", "enroll")
                 self.refuse_init()
+                config("--rollback")
+                telemetry(pending=True)
                 switch("--rollback")
                 result = json.loads(
                     self.run(self.primary, *bootstrap[:-1], "rollback", *self.consent)
@@ -528,7 +590,7 @@ esac
                         ),
                         "rollback residue",
                     )
-                self.run(self.stale, LAUNCH, "seats", "inventory", actor=self.lane)
+                self.run(self.stale, OLD_LAUNCH, "seats", "inventory", actor=self.lane)
                 old = (self.source / "fleet.json").stat().st_ino
                 self.run(
                     self.stale,
@@ -579,7 +641,7 @@ esac
     def refuse_init(self):
         result = self.run(
             self.primary,
-            LAUNCH,
+            self.launch,
             "--operator",
             "fleet",
             "init",
@@ -640,7 +702,7 @@ esac
             ),
         )
         for flags, plan, reason in tests:
-            result = self.run(self.primary, LAUNCH, *flags, plan=plan, fail=True)
+            result = self.run(self.primary, self.launch, *flags, plan=plan, fail=True)
             require(
                 reason in result and not self.authority.exists(),
                 "unsafe publication " + repr(result[:200]),
@@ -668,7 +730,7 @@ esac
         )
         rejected = self.run(
             self.primary,
-            LAUNCH,
+            self.launch,
             "--operator",
             "migration",
             "rollback",
@@ -682,16 +744,18 @@ esac
         )
         altered = json.loads(json.dumps(receivers))
         altered[self.lane["AOS_AGENT"]]["identity"] = "other"
-        rejected = self.run(self.primary, LAUNCH, *args, plan=altered, fail=True)
+        rejected = self.run(self.primary, self.launch, *args, plan=altered, fail=True)
         require(b"migration.stale_fence" in rejected, "new plan after seal")
-        promoted = json.loads(self.run(self.primary, LAUNCH, *args, plan=receivers))
+        promoted = json.loads(
+            self.run(self.primary, self.launch, *args, plan=receivers)
+        )
         require(
             promoted["phase"] == "paused" and promoted["replaced"] == len(receivers),
             "unexpected publication",
         )
         rejected = self.run(
             self.primary,
-            LAUNCH,
+            self.launch,
             "--operator",
             "migration",
             "rollback",
@@ -705,17 +769,29 @@ esac
             "AOS_EXECUTION": self.lane["AOS_EXECUTION"],
         }
         result = self.run(
-            self.primary, LAUNCH, "call", "inbox.list", "{}", actor=actor, fail=True
+            self.primary,
+            self.launch,
+            "call",
+            "inbox.list",
+            "{}",
+            actor=actor,
+            fail=True,
         )
         require(b"stale_execution" in result, "old execution still active")
         actor["AOS_EXECUTION"] = "new-lane"
         mail = json.loads(
-            self.run(self.primary, LAUNCH, "call", "inbox.list", "{}", actor=actor)
+            self.run(self.primary, self.launch, "call", "inbox.list", "{}", actor=actor)
         )
         require(len(mail["data"]["items"]) == 1, "missing pending message")
         exported = json.loads(
             self.run(
-                self.primary, LAUNCH, "--operator", "state", "export", "--limit", "100"
+                self.primary,
+                self.launch,
+                "--operator",
+                "state",
+                "export",
+                "--limit",
+                "100",
             )
         )
         current = {row["key"]: row["value"] for row in exported["resources"]}
@@ -757,7 +833,7 @@ esac
             "missing recheck for new owner",
         )
         # Propagate tracked deletions and the complete pair as a real upgrade PR would.
-        from aos.distribution.release import release
+        from aos.distribution.release import candidate_for, release
 
         self.run(
             self.primary,
@@ -766,12 +842,14 @@ esac
             "-A",
             "--",
             ".agents/skills",
-            LAUNCH,
-            HOME + "/runtime",
-            HOME + "/runtime.lock",
-            HOME + "/runtime.sha256",
-            HOME + "/config/pr-skills.lock",
-            HOME + "/" + package.ADAPTER,
+            OLD_LAUNCH,
+            OLD_HOME + "/config/pr-skills.lock",
+            self.launch,
+            self.home + "/runtime",
+            self.home + "/runtime.lock",
+            self.home + "/runtime.sha256",
+            self.home + "/config/pr-skills.lock",
+            self.home + "/" + package.ADAPTER,
         )
         self.run(
             self.primary,
@@ -787,17 +865,17 @@ esac
         revision = self.run(self.primary, "git", "rev-parse", "HEAD").decode().strip()
         self.run(self.stale, "git", "checkout", "-qd", revision)
         require(
-            release(self.stale).id == release(self.candidate).id,
+            release(self.stale).id == candidate_for(self.candidate, self.stale).id,
             "linked distribution mismatch",
         )
         linked = json.loads(
-            self.run(self.stale, LAUNCH, "call", "inbox.list", "{}", actor=actor)
+            self.run(self.stale, self.launch, "call", "inbox.list", "{}", actor=actor)
         )
         require(linked["data"] == mail["data"], "inconsistent shared mail")
         task = json.loads(
             self.run(
                 self.stale,
-                LAUNCH,
+                self.launch,
                 "call",
                 "inbox.read",
                 json.dumps({"message": "recheck-7"}),
@@ -827,10 +905,11 @@ def main():
     )
     args = parser.parse_args()
     sys.path.insert(0, str(SOURCE))
-    with TemporaryDirectory() as temp:
-        trial = Trial(Path(temp))
-        trial.setup(args.upstream.resolve())
-        trial.exercise()
+    for old_aos in (True, False):
+        with TemporaryDirectory() as temp:
+            trial = Trial(Path(temp), old_aos=old_aos)
+            trial.setup(args.upstream.resolve())
+            trial.exercise()
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ With no configuration:
 
 ## Trusted configuration
 
-Policy comes only from `.aos-pr-skills/config/config.json` on the trusted target
+Policy comes only from `.aos/config/config.jsonc` on the trusted target
 (`origin/HEAD`, read by `aos.native.accounts.trusted`). A PR cannot change its
 own policy. If the trusted file cannot be read, AOS uses the defaults and marks
 the result uncertain. An invalid `review` section gives a warning and the defaults.

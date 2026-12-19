@@ -42,6 +42,16 @@ class Checkout:
             raise Refused("missing executable or file: " + path)
         return self.git("show", f"{self.tip}:{path}")
 
+    def bootstrap(self, base):
+        from aos.core import layout
+
+        if self.git("ls-tree", base, "--", ".aos.env"):
+            raw = self.file(".aos.env")
+            if len(raw) > 4096:
+                raise ValueError
+            return layout.parse(raw.decode())
+        return None
+
     def api(self, path):
         raw = self.file(unquote(path.split("/contents/", 1)[1].split("?", 1)[0]))
         return {
