@@ -52,6 +52,17 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - In checkouts without extensions or with only scoped hooks, scoped commands no longer load managed enrollment, seat, mail, scheduler or authority modules. Command behavior and output are unchanged (#345).
 
+## v0.9.0-rc.26 — 2026-12-18
+
+### Interface
+
+- Set `forge.accounts.github.roles` to select GitHub reviewers and `forge.accounts.github.default` to choose the default login. Setup doctor checks local availability. Private `review.account` events identify verified mapped reviewers (#382).
+
+### Fixed
+
+- Warn about missing trusted policy at setup and benchmark preflight (#380).
+- Overlap independent readiness operations and shorten routine owner and reviewer instructions (#326).
+
 ## v0.9.0-rc.25 — 2026-12-18
 
 ### Interface

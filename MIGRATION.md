@@ -26,6 +26,12 @@
 
 - manual: keep the local telemetry feed private. Session identifiers can now appear without explicit AOS hints. Refresh the runtime before comparing coverage (#345).
 
+## v0.9.0-rc.26
+
+- manual: to opt into automatic reviewer routing, move both account keys under `forge.accounts.github` on the default branch. Run setup doctor after fetching it. Revert the layout before rollback (#382).
+- manual: check setup doctor for missing trusted policy and resolve any warning before relying on account or signature settings (#380).
+- auto: installed roles include the shorter single-PR procedure (#326).
+
 ## v0.9.0-rc.25
 
 - manual: review trusted signature settings before publication. Remove new `{LABEL}` formats and template overrides before rollback. Existing comments need no edits (#360).
