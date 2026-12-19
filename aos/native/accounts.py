@@ -22,7 +22,7 @@ def directories(root):
     return git, git
 
 
-def trusted(root, *, with_directory=False):
+def trusted(root, *, with_directory=False, with_reader=False):
     """Use only locally available remote-tracking objects, even in partial clones."""
     try:
         _, common = directories(root)
@@ -94,7 +94,40 @@ def trusted(root, *, with_directory=False):
         if raw is None:
             return None
         config = jsonc.loads(raw)
+
+        def read_template(name, limit):
+            # Pin the layout, policy and optional templates to the same commit.
+            path = f"{directory}/templates/board/{name}.md"
+            info = subprocess.check_output(
+                [
+                    "git",
+                    "--no-replace-objects",
+                    "--git-dir",
+                    str(common),
+                    "ls-tree",
+                    "-l",
+                    commit,
+                    "--",
+                    path,
+                ],
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+                env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+            )
+            if not info:
+                return None
+            mode, kind, oid, size, _ = info.split(None, 4)
+            if (
+                mode not in (b"100644", b"100755")
+                or kind != b"blob"
+                or int(size) > limit
+            ):
+                raise ValueError("invalid trusted template")
+            return blob(oid.decode("ascii"), limit)
+
         if isinstance(config, dict):
+            if with_reader:
+                return config, read_template
             return (directory, config) if with_directory else config
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
         pass

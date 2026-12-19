@@ -46,6 +46,18 @@ class InstalledWork(TestCase):
         self.assertFalse((self.repo / ".git/aos/state.sqlite").exists())
         return result
 
+    def test_board_preview(self):
+        policy = self.repo / ".aos/config/config.jsonc"
+        if not policy.exists():
+            policy.write_text("{}")
+            self.addCleanup(policy.unlink)
+        output = json.loads(self.invoke("board", "preview", "assign", "--json").stdout)
+        self.assertNotIn("trace", output)
+        self.assertIn("PR #42", output["data"]["markdown"])
+        self.assertIn(
+            "Scoped work board", self.invoke("board", "preview", "issue").stdout
+        )
+
     def test_read_without_enrollment(self):
         self.assertNotIn("read-files", self.invoke("--help-all").stdout)
         self.assertIn(

@@ -110,7 +110,10 @@ def defaults():
 @action("config.validate", write=False, existing_store=True)
 def validate():
     """Validate checkout policy and primary local settings without process overrides."""
-    _layers(True)
+    from .board_templates import validate_templates
+
+    shared, _, _ = _layers(True)
+    validate_templates(checkout(), shared)
     return {"candidate": "valid", "ignored_environment": _ignored()}
 
 
