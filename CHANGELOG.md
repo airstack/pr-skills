@@ -62,6 +62,18 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - In checkouts without extensions or with only scoped hooks, scoped commands no longer load managed enrollment, seat, mail, scheduler or authority modules. Command behavior and output are unchanged (#345).
 
+## v0.9.0-rc.27 — 2026-12-18
+
+### Interface
+
+- Scoped reports label `aos_signoff` in text and show recorded GitHub approvals, comment-only reviews on the head and unverified discussion links separately. JSON retains `signoff` and `native_approvals` and adds `head_review_comments` and `discussion_comments`. Review credit and override rules are unchanged (#389).
+
+- PR briefs, test reports and merge receipts label each observed suite by provider. JSON exposes `observed_tests` and `required_checks_known`. Missing branch rules still prevent confirming an overall pass (#389).
+
+### Fixed
+
+- Owners skip redundant issue reads when the brief supplies scope and acceptance criteria. They still check code and tests and resolve gaps or conflicts (#389).
+
 ## v0.9.0-rc.26 — 2026-12-18
 
 ### Interface

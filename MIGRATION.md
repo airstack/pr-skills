@@ -32,6 +32,12 @@
 
 - manual: keep the local telemetry feed private. Session identifiers can now appear without explicit AOS hints. Refresh the runtime before comparing coverage (#345).
 
+## v0.9.0-rc.27
+
+- manual: use `observed_tests` for provider results and keep checking the aggregate `state` or `test_state` for coverage. In `pr tests`, a provider-only query leaves `required_checks_known` null (#389).
+
+- manual: if parsing scoped report text, read `aos_signoff` or switch to the existing JSON `signoff` field (#389).
+
 ## v0.9.0-rc.26
 
 - manual: to opt into automatic reviewer routing, move both account keys under `forge.accounts.github` on the default branch. Run setup doctor after fetching it. Revert the layout before rollback (#382).
