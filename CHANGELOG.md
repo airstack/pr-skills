@@ -16,6 +16,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Interface
 
+- Route scoped review publication with `forge.accounts.github.default` and `forge.accounts.github.roles`. Setup doctor warns about unavailable logins. A private `review.account` event records the verified mapped GitHub login. See [accounts](docs/native.md#accounts) (#382).
+
 - Sign AOS issue and PR comments by default. Use `{LABEL}` in `signatures.footer` and `signatures.reference`. Optional footer facts now follow `tagFields`. Preview [board templates](docs/board-templates.md) with `aos board preview`. Native `aos gh` is unchanged (#360).
 
 - Opt into explicit exceptions for uncertain review evidence with `review.requireSignoff` in trusted JSONC. PR briefs expose `require_signoff`. Use `aos pr reviews` to inspect or `aos pr merge --override "<reason>"` for an intentional exception (#366).

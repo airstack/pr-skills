@@ -134,12 +134,51 @@ def trusted(root, *, with_directory=False, with_reader=False):
     return None
 
 
+def github_mapping(config):
+    """Return the explicit provider policy, or None for the legacy layout."""
+    try:
+        mapping = config.get("forge", {}).get("accounts", {})
+        if not isinstance(mapping, dict):
+            raise AccountError("invalid trusted account map")
+        if "github" not in mapping:
+            return None
+        value = mapping["github"]
+        if (
+            "default" in mapping
+            or "roles" in mapping
+            or not isinstance(value, dict)
+            or set(value) - {"default", "roles"}
+            or not isinstance(value.get("roles", {}), dict)
+        ):
+            raise AccountError("invalid or mixed forge.accounts.github mapping")
+        for login in [
+            *value.get("roles", {}).values(),
+            *([value["default"]] if "default" in value else []),
+        ]:
+            validate_login(login)
+        return value
+    except AttributeError:
+        raise AccountError("invalid trusted account map") from None
+
+
+def validate_login(login):
+    import re
+
+    if not isinstance(login, str) or not re.fullmatch(
+        r"[a-zA-Z0-9][a-zA-Z0-9-]{0,38}", login
+    ):
+        raise AccountError("invalid mapped GitHub account")
+
+
 def selected(config, *, current=False, trusted_role=None):
     """Only the embedding host may supply trusted_role. Ignore all session hints."""
     if current or config is None:
         return None
     try:
         mapping = config.get("forge", {}).get("accounts", {})
+        provider = github_mapping(config)
+        if provider is not None:
+            mapping = provider
         roles = mapping.get("roles", {})
         if trusted_role is not None and trusted_role in roles:
             login = roles[trusted_role]
@@ -159,13 +198,9 @@ def resolve(config, tool: str, *, current=False, host="github.com", trusted_role
     login = selected(config, current=current, trusted_role=trusted_role)
     if login is None:
         return env
-    import re
     import subprocess
 
-    if not isinstance(login, str) or not re.fullmatch(
-        r"[a-zA-Z0-9][a-zA-Z0-9-]{0,38}", login
-    ):
-        raise AccountError("invalid mapped GitHub account")
+    validate_login(login)
     for key in (
         "GH_TOKEN",
         "GITHUB_TOKEN",

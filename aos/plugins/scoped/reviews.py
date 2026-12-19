@@ -6,13 +6,14 @@ from hashlib import sha256
 
 import click
 
-from aos.forge import ForgeError
+from aos.forge import Client, ForgeError, GitHub
+from aos.native import accounts
 from aos.native.accounts import trusted
 from aos.native.attribution import tag_fields
 from aos.native.t3 import public_actor
 from aos.observe import trace
 
-from .context import actor, forge
+from .context import actor, current_account, forge
 from .diff import PUBLIC, SHA, commits, delta, diff
 from .evidence import summary
 from .policy import review_issues
@@ -88,6 +89,51 @@ def _publish(api, pr, person, fields, message, event=None, *, history, viewer=No
     return result.identity
 
 
+def _routes():
+    if current_account():
+        return {}
+    try:
+        return accounts.github_mapping(trusted(checkout()) or {}) or {}
+    except accounts.AccountError as exc:
+        raise click.ClickException(str(exc)) from None
+
+
+def _publication(api, mapping, kind, person, viewer):
+    """Bind all writes and viewer checks to the resolved review requirement."""
+    role = "pr-security-reviewer" if "security" in kind else "pr-reviewer"
+    person["skill"] = role
+    roles = mapping.get("roles", {})
+    login = roles.get(role, roles.get("pr-reviewer", mapping.get("default")))
+    if login:
+        previous = api.client
+        try:
+            env = accounts.resolve(
+                {"forge": {"accounts": {"github": mapping}}},
+                "gh",
+                host=previous.host,
+                trusted_role=role if role in roles else "pr-reviewer",
+            )
+        except accounts.AccountError as exc:
+            raise click.ClickException(str(exc)) from None
+        api = GitHub(
+            Client(
+                previous.root,
+                previous.host,
+                previous.repo,
+                dry_run=previous.dry_run,
+                account_env=env,
+            )
+        )
+        viewer = cache(api.viewer)
+        actual = viewer()
+        if not actual or actual.casefold() != login.casefold():
+            raise click.ClickException(
+                "GitHub reviewer login does not match configured account."
+            )
+        trace.event("review.account", github_login=actual)
+    return api, viewer
+
+
 def _reader(agent, kind):
     person = actor()
     person["agent"] = agent or person.get("agent") or "unknown"
@@ -144,11 +190,14 @@ def review(number, agent, kind, cold, new, follow_up):
     trace.work("pr", number)
     api = forge()
     person = _reader(agent, kind)
+    mapping = _routes()
     pr, state, comments, _ = _read(api, number, person=person)
     policy = state["policy"]
     final = policy["final"]
     ordinary = [k for k in state["openings"] if k not in final and k != "cold"]
     kind = kind or ordinary or list(state["openings"]) or ["regular"]
+    discovery = api
+    api, viewer = _publication(api, mapping, kind, person, cache(api.viewer))
     trace.reviewer(person["agent"], security="security" in kind)
     cold = cold or any(
         k == "cold" or final.get(k, {}).get("phase") == "cold" for k in kind
@@ -212,6 +261,7 @@ def review(number, agent, kind, cold, new, follow_up):
         fields,
         f"Reviewing {fields['kind']} on {pr.head}.",
         history=[] if new else state["history"],
+        viewer=viewer,
     )
     trace.event(
         "pr.round_start",
@@ -226,7 +276,7 @@ def review(number, agent, kind, cold, new, follow_up):
         "pr": number,
         **fields,
         "url": link,
-        "issues": review_issues(api, pr),
+        "issues": review_issues(discovery, pr),
         "requirements": state["requirements"],
         "instructions": policy["decisions"],
         "final": final,
@@ -260,11 +310,21 @@ def _verdict(
 ):
     trace.work("pr", number)
     person = _reader(agent, kind)
+    mapping = _routes()
     reader = person["agent"]
     api = forge()
     pr, state, _, viewer = _read(
-        api, number, person=person, lookup_viewer=commit is None
+        api, number, person=person, lookup_viewer=commit is None and not mapping
     )
+    if mapping and reader == "unknown":
+        roles = mapping.get("roles", {})
+        if not kind and roles.get(
+            "pr-security-reviewer", roles.get("pr-reviewer", mapping.get("default"))
+        ) != roles.get("pr-reviewer", mapping.get("default")):
+            raise click.UsageError(
+                "Supply --kind for this anonymous review or start a named round with --agent."
+            )
+        api, viewer = _publication(api, mapping, kind, person, viewer)
     start = None
     for row in reversed(state["history"]):
         if row["coverage"] != "declared" or row["agent"] != reader:
@@ -286,8 +346,8 @@ def _verdict(
         if reader != "unknown" or head:
             break
     kind = kind or (start["kind"].split(",") if start else ["regular"])
-    if "security" in kind:
-        person["skill"] = "pr-security-reviewer"
+    if not mapping or reader != "unknown":
+        api, viewer = _publication(api, mapping, kind, person, viewer)
     trace.reviewer(reader, security="security" in kind)
     phase = start["phase"] if start else "peer"
     scope = start["scope"] if start else "full"

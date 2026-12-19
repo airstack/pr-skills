@@ -14,6 +14,7 @@ from weakref import WeakKeyDictionary
 
 from aos.core import catalog
 from aos.forge import ForgeError
+from aos.native import accounts
 from aos.native.accounts import trusted
 from aos.observe import trace
 
@@ -44,6 +45,28 @@ _memo = WeakKeyDictionary()
 
 class PolicyError(ValueError):
     pass
+
+
+def _account_warning(shared):
+    """Probe local gh logins once each. Never echo a login, token or error text."""
+    mapping = catalog.get(shared, "forge.accounts") or {}
+    mapping = mapping.get("github", mapping)
+    logins = set(mapping.get("roles", {}).values())
+    if "default" in mapping:
+        logins.add(mapping["default"])
+    missing = 0
+    for login in sorted(logins):
+        try:
+            accounts.resolve({"forge": {"accounts": {"default": login}}}, "gh")
+        except accounts.AccountError:
+            missing += 1
+    if missing:
+        return (
+            f"Unavailable GitHub logins in forge.accounts: {missing}. "
+            "Check gh auth status for github.com and configure the missing logins "
+            "before publishing."
+        )
+    return None
 
 
 def trusted_warning(root, directory):
@@ -85,7 +108,7 @@ def trusted_warning(root, directory):
         except (ValueError, TypeError):
             pass
         else:
-            return None
+            return _account_warning(shared)
     return (
         "Trusted policy at origin/HEAD is missing or invalid. Check .aos.env and "
         f"{directory}/config/config.jsonc, validate with aos config validate, "

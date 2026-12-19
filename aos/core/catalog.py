@@ -83,7 +83,10 @@ FIELDS = {
         "attribution",
     ),
     "forge.accounts.default": (str, None, "SP", "native accounts"),
-    "forge.accounts.roles": (dict, {}, "SP", "native accounts"),
+    # Leave both shapes absent so merging defaults never mixes account maps.
+    "forge.accounts.roles": (dict, None, "SP", "native accounts"),
+    "forge.accounts.github.default": (str, None, "SP", "GitHub accounts"),
+    "forge.accounts.github.roles": (dict, None, "SP", "GitHub accounts"),
     "testBroker.enabled": (bool, False, "S", "test evidence"),
     "review": (dict, None, "S", "scoped policy"),
     "managed.environment": (dict, {}, "SLP", "managed operations"),
@@ -312,6 +315,9 @@ def _walk(data, local, prefix=""):
 
 def validate(data, *, local=False):
     _walk(data, local)
+    accounts = get(data, "forge.accounts") or {}
+    if "github" in accounts and accounts.keys() & {"default", "roles"}:
+        raise ValueError("Move both default and roles under forge.accounts.github")
 
 
 def _put(data, path, value):

@@ -36,6 +36,7 @@ _FIELDS = frozenset(
         "phase",
         "scope",
         "review_kind",
+        "github_login",
         "verdict",
         "count",
         "attempt",
