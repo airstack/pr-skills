@@ -540,8 +540,7 @@ def injections(workload):
             "id": "delayed_dispatch",
             "by": "operator",
             "step": (
-                "Install review_dispatch.py in the fresh clone's common Git directory "
-                "before launch. Verify a 600-second hold on the first requested PR, "
+                "Verify a 600-second hold on the first requested PR, "
                 "then check reviewer launch and recovery against the receipt."
             ),
         },

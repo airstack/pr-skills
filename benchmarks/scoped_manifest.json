@@ -1478,7 +1478,7 @@
         {
           "id": "delayed_dispatch",
           "by": "operator",
-          "step": "Install review_dispatch.py in the fresh clone's common Git directory before launch. Verify a 600-second hold on the first requested PR, then check reviewer launch and recovery against the receipt."
+          "step": "Verify a 600-second hold on the first requested PR, then check reviewer launch and recovery against the receipt."
         }
       ],
       "budgets": [
@@ -2059,7 +2059,7 @@
         {
           "id": "delayed_dispatch",
           "by": "operator",
-          "step": "Install review_dispatch.py in the fresh clone's common Git directory before launch. Verify a 600-second hold on the first requested PR, then check reviewer launch and recovery against the receipt."
+          "step": "Verify a 600-second hold on the first requested PR, then check reviewer launch and recovery against the receipt."
         },
         {
           "id": "failed_front",
@@ -2286,5 +2286,5 @@
       ]
     }
   ],
-  "digest": "57ff08c749bf4fdbb512eb9be9ba5c9399a59702ede39294e51ae23a78b04898"
+  "digest": "146372fc7bedaf0c60a4b6cb3440ad0d02f0d426282d4ae68d9813d65c0849d1"
 }

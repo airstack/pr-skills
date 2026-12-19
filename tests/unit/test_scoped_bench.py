@@ -560,6 +560,26 @@ class Scoring(unittest.TestCase):
         target["recovered"]["delayed_dispatch"] = False
         self.assertEqual(score([target])["verdict"], "fail")
 
+    def test_confirmed_no_reader_after_dispatch_at_cutoff(self):
+        w, t = B.trial_of(MANIFEST, "director-1")
+        for arm in M.ARMS:
+            obs = observe("director-1", arm, elapsed=4500)
+            obs["dispatch"]["reader_ms"] = None
+            obs["counts"]["unfinished_at_cutoff"] = 1
+            obs["evidence"]["merged"] = False
+            if arm == "aos":
+                obs["recovered"]["delayed_dispatch"] = False
+            self.assertIn("missing dispatch evidence", S.validate(obs, MANIFEST, w, t))
+            obs["dispatch"]["no_launch_evidence"] = (
+                "thread and forge show no reviewer for PR 1"
+            )
+            self.assertFalse(S.validate(obs, MANIFEST, w, t))
+            self.assertFalse(S.trial_ok(obs, w))
+            if arm == "aos":
+                self.assertEqual(score([obs])["verdict"], "fail")
+            obs["elapsed_s"] -= 1
+            self.assertIn("missing dispatch evidence", S.validate(obs, MANIFEST, w, t))
+
     def test_failed_control_and_skipped_injection(self):
         found = (
             [observe("smoke-1", "aos")]

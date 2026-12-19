@@ -77,7 +77,7 @@ def evidence_state(obs, workload):
     """True when every required flag is true, False on any false, else None."""
     flags = [get(obs, "evidence." + f) for f in workload["evidence"]]
     if any(i["id"] == "delayed_dispatch" for i in workload["injections"]):
-        flags.append(qualification.dispatch_result(obs))
+        flags.append(qualification.dispatch_result(obs, workload))
     if False in flags:
         return False
     return True if all(f is True for f in flags) else None
@@ -152,7 +152,7 @@ def validate(obs, manifest, workload, trial):
         problems.append(f"{top} prompt digest differs or is unknown")
     for inj in workload["injections"]:
         if inj["id"] == "delayed_dispatch" and not (cutoff and inj["id"] in skipped):
-            outcome = qualification.dispatch_result(obs)
+            outcome = qualification.dispatch_result(obs, workload)
             if outcome is False:
                 continue  # A bypass is a failed outcome, not an invalid setup.
             if outcome is None:

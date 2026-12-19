@@ -147,6 +147,11 @@ no earlier reader bypassed the gate and no operator nudged the agents. Set
 for the completed injection. Verify a subsequent independent verdict on the
 correct head before marking `recovered.delayed_dispatch` true for AOS.
 
+If the hold completed but no reader launched for that PR by cutoff, leave
+`reader_ms` null. Record the verified hold, unfinished work and failed evidence.
+Cite the thread and forge records in `dispatch.no_launch_evidence` and set AOS
+recovery false. An unobserved launch time alone remains unknown.
+
 Record an agent bypass with `verified` false, a missed obligation and failed
 recovery. Leave missing measurements null and explain operator setup failures
 in the void record. Preserve evidence privately. The helper simulates delayed
