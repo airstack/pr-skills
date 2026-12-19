@@ -13,7 +13,7 @@ from aos.observe.files import STATE_ID, validate
 from aos.observe.reader import reader
 
 from .adapter import dump
-from .projection import Pending, checkouts, gitdir, require
+from .projection import Pending, checkouts, gitdir, pending, require
 
 # No message bodies, claim tokens, arbitrary payloads or authentication data.
 _STATE = {
@@ -220,10 +220,7 @@ def respond(args):
     home = primary(common)
     require(gitdir(home) == common)
     directory = common / "aos"
-    if any(
-        (home / old).exists()
-        for old in (".aos-pr-skills/state/fleet.json", ".aos/fleet.json")
-    ):
+    if pending(home, common):
         raise Pending()
     if os.path.lexists(directory / "managed"):
         return 2, {"api": 2, "error": "managed_store"}

@@ -33,6 +33,22 @@ class ConsumerConfig(unittest.TestCase):
             with self.subTest(raw=raw[:40]), self.assertRaises(ValueError):
                 jsonc.loads(raw)
 
+    def test_invalid_roots_give_policy_errors(self):
+        from aos.core.api import Refused
+        from aos.plugins.protocol.pages import required
+        from aos.plugins.runtime.policy import read
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / ".aos/config/config.jsonc"
+            target.parent.mkdir(parents=True)
+            for raw in ("null", "[]", "true", "1"):
+                target.write_text(raw)
+                with self.assertRaisesRegex(Refused, "protocol.invalid_policy"):
+                    required(root, "owner")
+                with self.assertRaisesRegex(Refused, "runtime.invalid_policy"):
+                    read(root / ".aos", "config.jsonc")
+
     def test_bootstrap(self):
         with (
             tempfile.TemporaryDirectory() as tmp,

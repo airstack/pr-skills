@@ -145,7 +145,15 @@ def transition(root, source, *, backup=None, expect=None, rollback=False, apply=
         TARGET.fullmatch(after.tag or ""),
         "expected a paired v0.9.0 release or candidate",
     )
-    after = relocate(after, directory(root))
+    layout = directory(root)
+    dest = file_at(root, layout)
+    for state in (root / ".aos", root / LEGACY_HOME / "state"):
+        if has_store(state):
+            require(
+                not (dest.is_relative_to(state) or state.is_relative_to(dest)),
+                "legacy state overlaps installation, choose a separate AOS_DIR in .aos.env",
+            )
+    after = relocate(after, layout)
     home = file_at(common, "aos-install")
     require(
         not home.exists()
@@ -226,21 +234,12 @@ def plan(root, home, after, expect, rollback):
         old = legacy(root)
     if not rollback and not journal:
         dest = file_at(root, directory(root))
-        # Rollback leaves empty folders. The staged source can itself be .aos.
-        allowed = (
-            {"fleet.json", "fleet.lock", "fleet/director.md", "inbox.sqlite3"}
-            if expect and has_store(dest)
-            else set()
-        )
+        # An interrupted rollback can leave empty directories behind.
         require(
             not dest.exists()
             or (
                 dest.is_dir()
-                and all(
-                    not p.is_symlink()
-                    and (p.is_dir() or p.relative_to(dest).as_posix() in allowed)
-                    for p in dest.rglob("*")
-                )
+                and all(not p.is_symlink() and p.is_dir() for p in dest.rglob("*"))
             ),
             "unmanaged files in destination, choose another AOS_DIR",
         )

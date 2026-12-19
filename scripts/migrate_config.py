@@ -113,7 +113,13 @@ def convert_env(path, data, mapping, root):
             mapping[key] = "retired legacy state path (keep archive)"
             continue
         dest = catalog.LEGACY.get(key)
-        if not dest:
+        if key == "AOS_UNIFIED_WATCH":
+            require(value in {"yes", "no"}, f"invalid {key}")
+            dest, value = "watch.unified", value == "yes"
+        elif key == "AOS_WATCH_TIMEOUT":
+            require(value.isascii() and value.isdecimal(), f"invalid {key}")
+            dest, value = "watch.timeout", int(value)
+        elif not dest:
             if key.startswith("AOS_LOG_"):
                 dest = "telemetry.components." + key[8:].lower()
             else:
@@ -374,7 +380,15 @@ def migrate(root, *, rollback=False, apply=None):
                 save(
                     journal, json.dumps({"plan": plan, "digest": digest(plan)}).encode()
                 )
+            complete = file_at(home, "config-complete")
+            if rollback:
+                complete.unlink(missing_ok=True)
+                _sync(home)
             publish(root, plan, rollback)
+            if not rollback and record.get("source"):
+                # Keep the old writer fenced. Only the private completion record
+                # permits a collector to distinguish this from a pending move.
+                save(complete, json.dumps(record).encode())
             if rollback:
                 journal.rename(file_at(home, JOURNAL + "-" + approval))
                 _sync(home)

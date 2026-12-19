@@ -77,6 +77,21 @@ class Migration(unittest.TestCase):
         self.assertTrue((self.root / "tools/custom/config/config.jsonc").exists())
         self.assertEqual((self.new.parent / "fleet.json").read_text(), "fenced")
 
+    def test_watch_settings_are_typed(self):
+        from aos.core.watcher.config import settings
+
+        self.local.write_text('AOS_UNIFIED_WATCH="yes"\nAOS_WATCH_TIMEOUT="900"\n')
+        self.run_action()
+        watch = settings(self.root / ".git/aos")
+        self.assertTrue(watch.enabled)
+        self.assertEqual(watch.timeout, 900)
+
+    def test_watch_conflict(self):
+        self.local.write_text('AOS_WATCH_TIMEOUT="900"\n')
+        (self.old / "config.local.json").write_text('{"watch":{"timeout":600}}')
+        with self.assertRaisesRegex(ValueError, "conflict"):
+            tool.migrate(self.root)
+
     def test_tracked_local_refused(self):
         for path in (self.local, self.new / "config.local.jsonc"):
             with self.subTest(path=path):

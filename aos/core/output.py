@@ -51,7 +51,7 @@ def setup(report):
     if "watch" in report:
         watch = report["watch"]
         if watch is None:
-            yield "Watch settings unavailable. Check AOS_UNIFIED_WATCH and AOS_WATCH_TIMEOUT."
+            yield "Watch settings unavailable. Check watch.unified and watch.timeout in JSONC."
         elif watch["enabled"]:
             yield f"Unified watch enabled. aos watch starts the service on demand. Fallback timeout {watch['timeout']}s."
         else:

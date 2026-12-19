@@ -56,6 +56,8 @@ def configured(home, role, filename):
     if not config.exists():
         return None
     policy = jsonc.loads(config.read_bytes())
+    if not isinstance(policy, dict):
+        raise Refused("protocol.invalid_policy")
     roles = policy.get("roles", {})
     if not isinstance(roles, dict):
         raise Refused("protocol.invalid_policy")

@@ -66,7 +66,11 @@ def read(root, name):
             raw = source.read(1_048_577)
         if len(raw) <= 1_048_576:
             data = jsonc.loads(raw)
-            if type(data.get("schema")) is int and data["schema"] == 1:
+            if (
+                isinstance(data, dict)
+                and type(data.get("schema", 1)) is int
+                and data.get("schema", 1) == 1
+            ):
                 return data
     except (ValueError, OSError):
         pass

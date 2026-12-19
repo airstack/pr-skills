@@ -179,6 +179,39 @@ class Telemetry(TestCase):
             self.invoke("status", "--api", "1", code=2)["error"], "pending_migration"
         )
 
+    def test_retained_fence_needs_matching_private_completion(self):
+        install = self.repo / ".git/aos-install"
+        install.mkdir(mode=0o700)
+        record = {"action": "transition", "source": "b" * 64, "candidate": "a" * 64}
+        (install / "legacy-transition").write_text(json.dumps(record))
+        marker = {
+            "pending": True,
+            "cutover": "staged",
+            "source": record["source"],
+            "schema": 0,
+        }
+        fence = self.repo / ".aos/fleet.json"
+        fence.write_text(json.dumps(marker))
+        done = install / "config-complete"
+        for variant in (None, record | {"source": "x"}, record):
+            if variant:
+                done.write_text(json.dumps(variant))
+                done.chmod(0o600)
+            for api in ("1", "2"):
+                if variant == record:
+                    self.assertEqual(
+                        self.invoke("status", "--api", api)["api"], int(api)
+                    )
+                else:
+                    self.assertEqual(
+                        self.invoke("status", "--api", api, code=2)["error"],
+                        "pending_migration",
+                    )
+        fence.write_text("{}")
+        self.assertEqual(
+            self.invoke("status", "--api", "2", code=2)["error"], "pending_migration"
+        )
+
     def test_api_negotiation_pending_and_absent_events(self):
         self.assertEqual(
             self.invoke("status", "--api", "3", code=1),

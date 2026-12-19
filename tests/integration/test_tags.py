@@ -391,6 +391,12 @@ class Attribution(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "invalid_config"):
             self.comment("signoff")
 
+    def test_machine_only_never_exposes_managed_alias(self):
+        self.shared.write_text('{"signatures":{"tagFields":["machine"],"footer":""}}')
+        body = self.comment("signoff")
+        self.assertNotIn("model=", body)
+        self.assertNotIn("private-machine", body)
+
     def test_missing_evidence_and_unsupported_fields(self):
         del self.records["execution/private-owner"]
         self.assertIn(" model=::: ", self.comment("finding"))

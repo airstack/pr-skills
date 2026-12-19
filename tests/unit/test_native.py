@@ -67,6 +67,27 @@ class Native(unittest.TestCase):
             '{"forge":{"accounts":{"default":"admin"}},"signatures":{"tagFields":["machine"]}}'
         )
 
+    def test_missing_trusted_policy_never_enables_default_signature(self):
+        self.trust({})
+        self.assertEqual(accounts.trusted(self.root), {})
+        self.git("rm", "-f", ".aos/config/config.jsonc")
+        self.git("commit", "-m", "remove policy")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.assertIsNone(accounts.trusted(self.root))
+
+    def test_bootstrap_is_pinned_with_policy(self):
+        self.trust({"signatures": {"footer": ""}})
+        (self.root / ".aos.env").write_text("AOS_DIR=other")
+        self.assertEqual(accounts.trusted(self.root)["signatures"]["footer"], "")
+        self.git("restore", ".aos")
+        self.git("mv", ".aos", "other")
+        self.git("add", ".aos.env")
+        self.git("commit", "-m", "move")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.assertEqual(accounts.trusted(self.root, with_directory=True)[0], "other")
+        with patch.dict(os.environ, AOS_DIR="bad"):
+            self.assertIsNone(accounts.trusted(self.root))
+
     def _db(self):
         return self.root / ".git/aos/events.sqlite"
 

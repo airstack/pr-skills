@@ -91,7 +91,9 @@ def trusted(root, *, with_directory=False):
         if configured and directory != configured:
             return None
         raw = blob(f"{commit}:{directory}/config/config.jsonc", 65536)
-        config = {} if raw is None else jsonc.loads(raw)
+        if raw is None:
+            return None
+        config = jsonc.loads(raw)
         if isinstance(config, dict):
             return (directory, config) if with_directory else config
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):

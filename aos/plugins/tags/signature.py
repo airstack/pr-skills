@@ -76,6 +76,9 @@ def _metadata(record, config, run, caller, pr, action):
     if not selection.strip():
         return ""
     selected = {field.strip() for field in selection.split(",")}
+    selected.discard("machine")  # Managed markers have no public machine slot.
+    if not selected:
+        return ""
     if not selected.issubset(FIELDS):
         raise Refused("tag.invalid_model_fields")
     fields = " model=" + _model(run, selected)

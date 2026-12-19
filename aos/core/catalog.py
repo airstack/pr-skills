@@ -22,8 +22,6 @@ LOCAL_MANAGED = frozenset(
         "AOS_SESSION_REPORTS",
         "AOS_MACHINE_STALE_DAYS",
         "AOS_WORKTREE_ROOT",
-        "AOS_UNIFIED_WATCH",
-        "AOS_WATCH_TIMEOUT",
     ]
 )
 MANAGED = LOCAL_MANAGED | frozenset(

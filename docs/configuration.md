@@ -204,8 +204,8 @@ in the local file. Values are seconds.
 
 Use `aos watch --unified --timeout 30 --batch 0 --low-batch 0` for a short
 diagnostic. Flags override execution preferences for one wait. Fleet holds
-still apply. Use `--no-unified` for manual inspection. Legacy AOS_UNIFIED_WATCH
-and AOS_WATCH_TIMEOUT apply when JSON omits those settings.
+still apply. Use `--no-unified` for manual inspection. Migration maps legacy `AOS_UNIFIED_WATCH`
+and `AOS_WATCH_TIMEOUT` to `watch.unified` and `watch.timeout`.
 `--fallback-after 30` returns an alert after 30 seconds of persistent source
 failure. `--no-fallback` disables that alert only. The supervisor grace period
 starts when delivery becomes eligible. Service restarts retain pending work.

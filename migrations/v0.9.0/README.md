@@ -29,7 +29,10 @@ Inventory `.aos/`, `.aos-pr-skills/` and the proposed destination before any
 writes. Back up both layouts, `.aos.env`, skills, locks and project hooks with
 permissions and checksums outside the checkout in private storage. Review
 ignored files and local settings separately. Never commit these backups.
-If `.aos/` has unrelated content, leave it alone and choose an unused path
+If `.aos/` contains legacy state or unrelated content, **choose a separate
+installation directory**. The state inventory must stay unchanged through
+promotion. Neither the state directory nor a path inside it may host the new
+installation. Commit the new location before running the transition
 with a single literal line such as `AOS_DIR=tools/aos` in the checkout root's
 `.aos.env`. Use `tools/aos/aos` in place of `.aos/aos` below. Keep the same
 choice across CI and worktrees. Root `.env` is never read. Existing
@@ -217,8 +220,8 @@ under `aos-install/config-transition`. It installs ignore rules before local
 settings, writes `config/config.jsonc` and optional `config/config.local.jsonc`,
 moves policy, plugins and templates and retires the old inputs. It keeps
 the fenced state at its original path. Leave the state and its ignore rules
-intact. For a legacy store directly in `.aos/`, ensure the private files
-remain ignored when allowing Git to track the new installation. Check
+intact. For a legacy store directly in `.aos/`, keep the entire directory
+ignored and track only the separate installation directory. Check
 `git status --ignored` and stage only reviewed paths. Never force-add the
 whole directory.
 

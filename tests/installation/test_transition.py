@@ -41,6 +41,22 @@ class Transition(unittest.TestCase):
     def switch(self, **kwargs):
         return move.transition(self.repo, self.package, **kwargs)
 
+    def test_legacy_state_requires_disjoint_installation_before_writes(self):
+        state = self.repo / ".aos"
+        state.mkdir()
+        (state / "fleet.json").write_text("{}")
+        old = move.legacy(self.repo)
+        for layout in (".aos", ".aos/new"):
+            with (
+                self.subTest(layout=layout),
+                patch.dict(os.environ, AOS_DIR=layout),
+                self.assertRaisesRegex(ValueError, "choose a separate AOS_DIR"),
+            ):
+                self.switch()
+        self.assertEqual(move.legacy(self.repo).id, old.id)
+        self.assertEqual(list(state.iterdir()), [state / "fleet.json"])
+        self.assertFalse((self.repo / ".git/aos-install").exists())
+
     def test_changed_or_unmanaged_paths_and_stores_stop_before_writes(self):
         lock = self.repo / move.LOCK
         saved = lock.read_bytes()
