@@ -62,6 +62,12 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - In checkouts without extensions or with only scoped hooks, scoped commands no longer load managed enrollment, seat, mail, scheduler or authority modules. Command behavior and output are unchanged (#345).
 
+## v0.9.0-rc.28 — 2026-12-18
+
+### Fixed
+
+- The v0.8.5 converter preserves private repository and fleet pins and identifies retired settings by name. The [upgrade guide](migrations/v0.9.0/README.md#relocate-the-paused-store) covers moving a paused store before installing in `.aos/` and restoring it during rollback (#398).
+
 ## v0.9.0-rc.27 — 2026-12-18
 
 ### Interface

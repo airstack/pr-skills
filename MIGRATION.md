@@ -32,6 +32,12 @@
 
 - manual: keep the local telemetry feed private. Session identifiers can now appear without explicit AOS hints. Refresh the runtime before comparing coverage (#345).
 
+## v0.9.0-rc.28
+
+- auto: preserve local repository and fleet pins in `config.local.jsonc` (#398).
+- auto: map shared `AOS_AUTO_COMPACT` to `compaction.*.autoCompact` when no explicit setting exists (#398).
+- manual: review retired settings in the conversion preview and follow the [paused relocation procedure](migrations/v0.9.0/README.md#relocate-the-paused-store) if v0.8.5 state occupies the new installation path (#398).
+
 ## v0.9.0-rc.27
 
 - manual: use `observed_tests` for provider results and keep checking the aggregate `state` or `test_state` for coverage. In `pr tests`, a query limited to a non-hosted provider leaves `required_checks_known` null (#389).
