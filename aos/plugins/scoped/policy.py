@@ -57,7 +57,7 @@ def _account_warning(shared):
     missing = 0
     for login in sorted(logins):
         try:
-            accounts.resolve({"forge": {"accounts": {"default": login}}}, "gh")
+            accounts.github_environment({"forge": {"accounts": {"default": login}}})
         except accounts.AccountError:
             missing += 1
     if missing:

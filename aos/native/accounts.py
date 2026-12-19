@@ -262,3 +262,8 @@ def environment(
         host=host,
         trusted_role=trusted_role,
     )
+
+
+def github_environment(config, *, host="github.com", trusted_role=None):
+    """Resolve a GitHub API identity without changing the shared login."""
+    return resolve(config, "gh", host=host, trusted_role=trusted_role)

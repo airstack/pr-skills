@@ -108,9 +108,8 @@ def _publication(api, mapping, kind, person, viewer):
     if login:
         previous = api.client
         try:
-            env = accounts.resolve(
+            env = accounts.github_environment(
                 {"forge": {"accounts": {"github": mapping}}},
-                "gh",
                 host=previous.host,
                 trusted_role=role if role in roles else "pr-reviewer",
             )
