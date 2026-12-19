@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from aos.observe.store import _E_EVENT, _E_LOG, _E_SPAN, _E_TRACE, _E_WORK, Store
 
@@ -136,6 +137,12 @@ class StoreBegin(unittest.TestCase):
         self.addCleanup(self._td.cleanup)
         self.s = _store(self.d)
         self.addCleanup(self.s.close)
+
+    def test_alias_never_starts_with_an_option_prefix(self):
+        # All four leading bytes encode "-" as the first base64url character.
+        draws = [bytes([first]) + bytes(5) for first in range(248, 253)]
+        with patch("aos.observe.store.os.urandom", side_effect=draws):
+            self.assertEqual(_begin(self.s), draws[-1])
 
     def test_returns_six_bytes(self):
         alias = _begin(self.s)
