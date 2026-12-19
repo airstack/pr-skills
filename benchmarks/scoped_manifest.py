@@ -294,15 +294,14 @@ PROMPTS = {
         "report": {
             "common": (
                 "Use git and the gh CLI directly. You may also run "
-                "`.aos-pr-skills/aos report` to see what needs attention and "
-                "`.aos-pr-skills/aos watch` to wait for new work. Run no "
+                "`.aos/aos report` to see what needs attention and "
+                "`.aos/aos watch` to wait for new work. Run no "
                 "other aos command."
             ),
         },
         "aos": {
             "common": (
-                "From the checkout root, run `.aos-pr-skills/aos` wherever a "
-                "skill says `aos`."
+                "From the checkout root, run `.aos/aos` wherever a skill says `aos`."
             ),
             "owner": "Use the installed pr-owner skill.",
             "reader": "Use the installed pr-reviewer skill.",
@@ -704,6 +703,7 @@ def build(cross_provider=True):
             "neutralize": NEUTRALIZE,
             "base_digest": BASE_DIGEST,
             "overlay": list(OVERLAY),
+            "runtime_dir": ".aos",
             "default_branch": "main",
             "isolation": (
                 "Use the private test repository. One arm at a time, publish the neutral "

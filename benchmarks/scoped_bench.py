@@ -28,10 +28,11 @@ TERMS = re.compile(
 SKILL_DIRS = (".agents/skills", ".claude/skills", ".codex/skills")
 CONTEXT_FILES = ("AGENTS.md", "CLAUDE.md", ".claude/CLAUDE.md")
 REQUIRED_SKILLS = ("pr-owner", "pr-reviewer", "pr-director")
+RUNTIMES = (".aos", ".aos-pr-skills")
 OVERLAY_OK = {
     "ordinary": set(),
-    "report": {".aos-pr-skills"},
-    "aos": {".aos-pr-skills", ".agents", ".claude"},
+    "report": set(),
+    "aos": {".agents", ".claude"},
 }
 OBS_EFFORT = [
     "admin_turns",
@@ -118,15 +119,16 @@ def context_problems(base, label):
         file = Path(base, rel)
         if file.is_file() and TERMS.search(file.read_text(errors="replace")):
             found.append(f"{label}: {rel} mentions pr-skills or aos")
-    if Path(base, ".aos-pr-skills").exists():
-        found.append(f"{label}: has an .aos-pr-skills runtime")
+    for name in RUNTIMES:
+        if os.path.lexists(Path(base, name)):
+            found.append(f"{label}: has a {name} runtime")
     return found
 
 
-def policy_digest(root):
+def policy_digest(runtime):
     files = {}
     for sub in ("config", "policy"):
-        for file in sorted(Path(root, ".aos-pr-skills", sub).glob("*")):
+        for file in sorted((runtime / sub).glob("*")):
             if (
                 file.is_file()
                 and ".local." not in file.name
@@ -136,8 +138,8 @@ def policy_digest(root):
     return M.tree_digest(files) if files else None
 
 
-def read_lock(root):
-    lock = Path(root, ".aos-pr-skills/config/pr-skills.lock")
+def read_lock(runtime):
+    lock = runtime / "config/pr-skills.lock"
     if not lock.is_file():
         return None, ""
     text = lock.read_text()
@@ -152,23 +154,35 @@ def check_workspace(path, arm, manifest, tag=None, home=None):
     if digest != manifest["fixture"]["base_digest"]:
         problems.append(f"base tree {digest[:12]} differs from the manifest base")
     present = {n for n in M.OVERLAY if os.path.lexists(root / n)}
-    for name in sorted(present - OVERLAY_OK[arm]):
+    # Manifests frozen before the layout change always used the legacy launcher.
+    directory = manifest["fixture"].get("runtime_dir", ".aos-pr-skills")
+    if directory not in RUNTIMES:
+        fail("unsupported benchmark runtime directory")
+    allowed = OVERLAY_OK[arm].copy()
+    if manifest["arms"][arm]["runtime"]:
+        allowed.add(directory)
+    if os.path.lexists(root / ".aos.env") or os.environ.get("AOS_DIR"):
+        problems.append("remove AOS_DIR and .aos.env overrides for isolated trials")
+    for name in sorted(present - allowed):
         problems.append(f"{name} must not exist in the {arm} arm")
     candidate = {"tag": None, "runtime_sha256": None, "policy": None}
-    if manifest["arms"][arm]["runtime"]:
-        if not (root / ".aos-pr-skills/aos").is_file():
+    runtime = root / directory
+    if runtime.is_symlink():
+        problems.append("the benchmark runtime must not be a symlink")
+    elif manifest["arms"][arm]["runtime"]:
+        if not (runtime / "aos").is_file():
             problems.append("the aos launcher is missing")
-        found, text = read_lock(root)
+        found, text = read_lock(runtime)
         candidate["tag"] = found
         if not found or (tag and found != tag):
             problems.append(f"installed tag {found} is not the expected {tag}")
         if "not a published release" in text:
             problems.append("the installed runtime is a local rehearsal")
-        stamp = root / ".aos-pr-skills/runtime.sha256"
+        stamp = runtime / "runtime.sha256"
         candidate["runtime_sha256"] = (
             stamp.read_text().strip() if stamp.is_file() else None
         )
-        candidate["policy"] = policy_digest(root)
+        candidate["policy"] = policy_digest(runtime)
     if manifest["arms"][arm]["skills"]:
         for skill in REQUIRED_SKILLS:
             if not (root / ".agents/skills" / skill / "SKILL.md").is_file():

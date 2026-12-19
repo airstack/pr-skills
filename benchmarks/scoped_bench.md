@@ -54,7 +54,7 @@ upstream, review, tag and begin a new series.
 
 ## No-skills control
 
-The test repository tracks `.agents`, `.claude`, `.aos-pr-skills`, a skill-aware
+The frozen source commit tracks `.agents`, `.claude`, `.aos-pr-skills`, a skill-aware
 `AGENTS.md` and `README.md`, a test that needs the installed skills, and history that
 holds all of them. So no arm uses that checkout. Instead:
 
@@ -64,6 +64,9 @@ holds all of them. So no arm uses that checkout. Instead:
 - Use the private test repository. For each arm, restore the fixture in a clean
   checkout, add the arm files and commit on top of the current main. Never rewrite
   shared history. Use new issues and the default branch for closure.
+- The current manifest pins the launcher to `.aos/aos`. Clear `AOS_DIR` and omit
+  `.aos.env`. For an older series, pass its original file with `--manifest FILE`.
+  Manifests without `fixture.runtime_dir` use `.aos-pr-skills/aos`. Never mix layouts.
 - Track the released runtime for `report`, the released runtime plus skills for
   `aos` and neither for `ordinary`. Do not commit local machine settings or state.
 - Use a fresh `--depth 1 --single-branch` clone of main. Earlier trials remain on
