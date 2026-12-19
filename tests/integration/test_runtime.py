@@ -60,8 +60,8 @@ class Runtime(unittest.TestCase):
         self.save()
 
     def save(self):
-        (self.config / "config.json").write_text(json.dumps(self.policy))
-        (self.config / "config.local.json").write_text(json.dumps(self.machine))
+        (self.config / "config.jsonc").write_text(json.dumps(self.policy))
+        (self.config / "config.local.jsonc").write_text(json.dumps(self.machine))
 
     def command(self, *args, exit_code=0):
         result = CliRunner().invoke(models, args, obj=self.workspace)
@@ -197,7 +197,7 @@ class Runtime(unittest.TestCase):
         self.assertIn("compact", self.observe("claude", "Stop", context_tokens=144000))
         with patch.object(Workspace, "authority", side_effect=OSError("private")):
             self.assertFalse(self.observe("claude", "PreCompact"))
-        (self.config / "config.json").write_text("not JSON")
+        (self.config / "config.jsonc").write_text("not JSON")
         self.assertFalse(self.observe("claude", "PreCompact"))
 
     def test_registered_t3_session_and_fence(self):
@@ -288,7 +288,7 @@ class Runtime(unittest.TestCase):
         )
         self.assertEqual(result.exit_code, 1, result.exception)
         self.assertIn("council.route_missing", result.output)
-        (self.config / "config.local.json").unlink()
+        (self.config / "config.local.jsonc").unlink()
         result = runner.invoke(setup, ["check"], obj=self.workspace)
         self.assertEqual(result.exit_code, 1)
         self.assertIn("runtime.invalid_machine", result.output)
@@ -300,10 +300,10 @@ class Runtime(unittest.TestCase):
         repo = self.root
 
         subprocess.run(["git", "init", "-q", repo], check=True)
-        directory = repo / ".aos-pr-skills/config"
+        directory = repo / ".aos/config"
         directory.mkdir(parents=True)
-        (directory / "pr-skills.json").write_text(
-            json.dumps({"schema": 1, "aos": {"path": "runtime"}, "plugins": []})
+        (directory / "config.jsonc").write_text(
+            json.dumps({"schema": 1, "extensions": {"plugins": []}})
         )
         runner = CliRunner(env={"AOS_RAW_JSON": None})
         args = ["--repo-root", str(repo), "--operator", "setup", "check"]
@@ -312,8 +312,8 @@ class Runtime(unittest.TestCase):
             return runner.invoke(cli, args, catch_exceptions=False).stdout
 
         self.assertIn("Unified watch disabled", check())
-        local = directory / "pr-skills.local.env"
-        local.write_text('AOS_UNIFIED_WATCH="yes"\nAOS_WATCH_TIMEOUT="900"\n')
+        local = directory / "config.local.jsonc"
+        local.write_text('{"watch": {"unified": true, "timeout": 900}}')
         text = check()
         self.assertIn("aos watch starts the service on demand", text)
         self.assertIn("900s", text)
@@ -509,7 +509,7 @@ class Runtime(unittest.TestCase):
                 )
             self.assertFalse(list(Path.cwd().iterdir()))
             Path("a").write_text("alpha\nbeta\ngamma\ndelta\n")
-            Path("b").symlink_to(self.config / "config.json")
+            Path("b").symlink_to(self.config / "config.jsonc")
             r = runner.invoke(read, ["-C", "0", "a:2-3", "a:/alpha|delta/", "b"])
             self.assertEqual(r.exit_code, 1)
             self.assertIn("==> a (lines 2-3 of 4)\n2 | beta", r.output)

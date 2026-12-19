@@ -17,6 +17,7 @@ from tempfile import TemporaryDirectory
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from aos.core.api import Refused
+from aos.core.layout import directory
 from aos.core.local_config import primary
 from aos.core.location import location
 from aos.core.preflight import has_store, migration_source
@@ -28,9 +29,11 @@ from aos.distribution.packaging import (
     validate_cache,
 )
 from aos.distribution.publication import _changes, _publish, _sync, _write
-from aos.distribution.release import LOCK, Release, digest, file_at, read, release
+from aos.distribution.release import Release, digest, file_at, read, release, relocate
 from aos.plugins.migration.fence import Fence, locked
 
+LEGACY_HOME = ".aos-pr-skills"
+LOCK = LEGACY_HOME + "/config/pr-skills.lock"
 TARGET = re.compile(r"v0\.9\.0(?:-rc\.[1-9]\d*)?")
 BASELINE = "dabf6923795c87542c7b6ad9624e4952e808c987"
 # digest({installed path: [upstream blob ID, executable]}) for the tagged
@@ -68,7 +71,7 @@ def legacy(root):
             re.fullmatch("[0-9a-f]{40}", oid)
             and name not in table
             and (
-                name == HOME + "/aos"
+                name == LEGACY_HOME + "/aos"
                 or re.fullmatch(r"\.agents/skills/pr-[\w-]+/[\w./-]+", name)
             )
             and ".." not in name.split("/")
@@ -137,11 +140,12 @@ def transition(root, source, *, backup=None, expect=None, rollback=False, apply=
         not source.is_relative_to(root) and not cache().resolve().is_relative_to(root),
         "use a separate prepared package and cache",
     )
-    after = release(source)
+    after = release(source, home=HOME)
     require(
         TARGET.fullmatch(after.tag or ""),
         "expected a paired v0.9.0 release or candidate",
     )
+    after = relocate(after, directory(root))
     home = file_at(common, "aos-install")
     require(
         not home.exists()
@@ -194,6 +198,10 @@ def transition(root, source, *, backup=None, expect=None, rollback=False, apply=
 
 
 def plan(root, home, after, expect, rollback):
+    require(
+        not rollback or not file_at(home, "config-transition").exists(),
+        "restore configuration with scripts/migrate_config.py --rollback first",
+    )
     journal = read(home, "pending")
     prior = journal or (read(home, "legacy-transition") if rollback else None)
     if prior:
@@ -217,16 +225,24 @@ def plan(root, home, after, expect, rollback):
         require(not rollback, "no saved v0.8.5 installation")
         old = legacy(root)
     if not rollback and not journal:
-        runtime = file_at(root, HOME + "/runtime")
+        dest = file_at(root, directory(root))
+        # Rollback leaves empty folders. The staged source can itself be .aos.
+        allowed = (
+            {"fleet.json", "fleet.lock", "fleet/director.md", "inbox.sqlite3"}
+            if expect and has_store(dest)
+            else set()
+        )
         require(
-            not runtime.exists()
+            not dest.exists()
             or (
-                runtime.is_dir()
-                and not any(
-                    p for p in runtime.rglob("*") if p.is_symlink() or not p.is_dir()
+                dest.is_dir()
+                and all(
+                    not p.is_symlink()
+                    and (p.is_dir() or p.relative_to(dest).as_posix() in allowed)
+                    for p in dest.rglob("*")
                 )
             ),
-            "unexpected existing runtime",
+            "unmanaged files in destination, choose another AOS_DIR",
         )
     before, target = (after, old) if rollback else (old, after)
     changes = _changes(root, before, target, interrupted=bool(journal))

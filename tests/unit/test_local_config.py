@@ -1,51 +1,69 @@
-import random
-import re
+import os
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
-from aos.core import local_config
+from aos.core import jsonc, layout
 
 
-class Fields(unittest.TestCase):
-    def test_scanner_matches_the_published_pattern(self):
-        self.assertIsInstance(local_config.FIELD, re.Pattern)
-        pieces = [
-            "AOS_",
-            "AOS_X",
-            "AOS_A_B",
-            "AOS_a",
-            "AOS_",
-            "X",
-            '="',
-            '"',
-            "=",
-            "v",
-            " ",
-            "\n",
-            "\n",
-            "\r",
-            "#",
-            "\u00c9",
-            "export ",
-        ]
-        rng = random.Random(11)
-        samples = [
-            'AOS_A="1"\nAOS_B="two words"\n',
-            'AOS_A=""',
-            'AOS_A="x"y"',
-            'AOS_="x"',
-            ' AOS_A="x"',
-            'AOS_A="x" ',
-            'AOS_A="x"\r\n',
-            'AOS_A="x\n"',
-        ]
-        samples += [
-            "".join(rng.choice(pieces) for _ in range(rng.randint(0, 12)))
-            for _ in range(5000)
-        ]
-        for text in samples:
-            self.assertEqual(
-                local_config.fields(text), local_config.FIELD.findall(text), text
-            )
+class ConsumerConfig(unittest.TestCase):
+    def test_comments_and_commas(self):
+        self.assertEqual(
+            jsonc.loads(r"""{
+            // URL with comment characters
+            "a": ["https://example.test/*tag*/", "07", true, null,],
+            "b": "a\n\"//", /* keep */
+        }"""),
+            {"a": ["https://example.test/*tag*/", "07", True, None], "b": 'a\n"//'},
+        )
+        for raw in (
+            "[1/*gap*/2]",
+            "[,]",
+            "{,}",
+            "[1,,]",
+            '{"x":NaN}',
+            "[1e999]",
+            '{"x":1,"\\u0078":2}',
+            "[]/*",
+            '"unterminated',
+            '"\n"',
+            " " * 65537,
+        ):
+            with self.subTest(raw=raw[:40]), self.assertRaises(ValueError):
+                jsonc.loads(raw)
 
-    def test_unknown_attribute_still_raises(self):
-        self.assertFalse(hasattr(local_config, "MISSING"))
+    def test_bootstrap(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(os.environ, {}, clear=True),
+        ):
+            root = Path(tmp)
+            (root / ".env").mkdir()
+            self.assertEqual(layout.directory(root), ".aos")
+            marker = root / ".aos.env"
+            marker.write_text("# test\nAOS_DIR = tools/aos\n")
+            self.assertEqual(layout.directory(root), "tools/aos")
+            for bad in (
+                "",
+                "/foo",
+                "../foo",
+                "a/.git",
+                "foo//bar",
+                "$HOME",
+                "'abc'",
+                "foo\nAOS_DIR=bar",
+            ):
+                marker.write_text("AOS_DIR=" + bad)
+                with self.assertRaises(ValueError):
+                    layout.directory(root)
+            os.environ["AOS_DIR"] = "selected"
+            self.assertEqual(layout.directory(root), "selected")
+            (root / "selected").symlink_to(root)
+            with self.assertRaises(ValueError):
+                layout.directory(root)
+            del os.environ["AOS_DIR"]
+            marker.unlink()
+            marker.symlink_to(root / ".env")
+            with self.assertRaises(ValueError):
+                layout.directory(root)

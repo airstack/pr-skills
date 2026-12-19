@@ -22,7 +22,7 @@ Use a fresh shell for each sample. The example reads the pause bit of an initial
 
 ```sh
 export AOS_CLI_SHADOW=/tmp/aos.REPLACE_ME
-.aos-pr-skills/aos fleet paused
+.aos/aos fleet paused
 .agents/skills/pr-protocol/scripts/aos-fleet.py paused
 unset AOS_CLI_SHADOW
 ```

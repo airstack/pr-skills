@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
 
+from aos.core.layout import directory
+
 from .packaging import HOME, require, sha, verified_files
 
 LOCK = f"{HOME}/config/pr-skills.lock"
@@ -33,11 +35,12 @@ def read(root, name):
     return path.read_bytes(), bool(path.stat().st_mode & 0o100)
 
 
-def skill_files(root):
-    lock = read(root, LOCK)
+def skill_files(root, *, home=None):
+    path = f"{home or directory(root)}/config/pr-skills.lock"
+    lock = read(root, path)
     if lock is None:
         return None, {}
-    files = {LOCK: lock}
+    files = {path: lock}
     lines = lock[0].decode().splitlines()
     tags = [s[4:] for s in lines if s.startswith("tag ")]
     require(
@@ -96,10 +99,54 @@ class Release:
         return fingerprint(self.files)
 
 
-def release(root):
+def release(root, *, home=None):
     """Only a complete, verified package may be proposed or backed up."""
     root = root.resolve()
-    pin, runtime = verified_files(root)
-    files = {f"{HOME}/{name}": value for name, value in runtime.items()}
-    tag, skills = skill_files(root)
+    home = home or directory(root)
+    pin, runtime = verified_files(root, home=home)
+    files = {f"{home}/{name}": value for name, value in runtime.items()}
+    tag, skills = skill_files(root, home=home)
     return Release(pin, tag, fingerprint(skills) if skills else None, files | skills)
+
+
+def candidate_for(source, root):
+    """Verify the canonical distribution before adapting its paths for this checkout."""
+    return relocate(release(source, home=HOME), directory(root))
+
+
+def relocate(bundle, home):
+    if home == HOME:
+        return bundle
+    files = {}
+    skills = {}
+    hashes = {}
+    for name, (body, mode) in bundle.files.items():
+        if name == LOCK:
+            continue
+        if name.startswith(HOME + "/"):
+            files[home + name[len(HOME) :]] = (body, mode)
+            continue
+        if name.endswith(".md"):
+            body = body.replace(b".aos/", home.encode() + b"/")
+        hashes[name] = hashlib.sha1(
+            f"blob {len(body)}\0".encode() + body, usedforsecurity=False
+        ).hexdigest()
+        skills[name] = (body, mode)
+    if skills:
+        lock, mode = bundle.files[LOCK]
+        lines = []
+        for line in lock.decode().splitlines():
+            if line.startswith("file "):
+                name = line.split(" ", 2)[2]
+                line = f"file {hashes[name]} {name}"
+            lines.append(line)
+        skills[f"{home}/config/pr-skills.lock"] = (
+            ("\n".join(lines) + "\n").encode(),
+            mode,
+        )
+    return Release(
+        bundle.runtime,
+        bundle.tag,
+        fingerprint(skills) if skills else None,
+        files | skills,
+    )

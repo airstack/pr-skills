@@ -23,12 +23,12 @@ class AsIs(PublicationFixture):
         original = self.forge.api
 
         def api(path, *args, **kwargs):
-            if "pr-skills.env" in path:
+            if "config.jsonc" in path:
                 self.assertTrue(path.endswith("?ref=" + self.forge.branch_tip))
                 values = {**self.config, "AOS_REVIEW_FINDINGS_ONLY": "security"}
-                raw = "\n".join(
-                    f'{name}="{value}"' for name, value in values.items()
-                ).encode()
+                import json
+
+                raw = json.dumps({"managed": {"environment": values}}).encode()
                 return {
                     "type": "file",
                     "encoding": "base64",

@@ -6,11 +6,12 @@ from difflib import SequenceMatcher
 from time import time_ns
 from typing import get_args
 
+from aos.core import layout
 from aos.core.api import Context, Refused
 from aos.core.identity import actor_for
-from aos.core.local_config import FIELD, primary
+from aos.core.local_config import primary, settings
 from aos.core.types import Role
-from aos.distribution.release import LOCK, file_at, valid_tag
+from aos.distribution.release import file_at, valid_tag
 
 DEFAULT = "airstack/pr-skills"
 
@@ -29,22 +30,10 @@ def destination(source):
 
 def config(workspace):
     home = primary(workspace.root.parent)
-    result = {}
-    for name in ("pr-skills.env", "pr-skills.local.env"):
-        path = file_at(home, ".aos-pr-skills/config/" + name)
-        if not path.exists():
-            continue
-        seen = set()
-        for line in path.read_text().splitlines():
-            if not re.match(
-                r"^\s*(?:export\s+)?AOS_(SKILLS_UPSTREAM|REPORT_PUBLIC_NAME)\b", line
-            ):
-                continue
-            field = FIELD.fullmatch(line.strip())
-            if not field or field[1] in seen:
-                raise Refused("report.invalid_config")
-            seen.add(field[1])
-            result[field[1]] = field[2]
+    try:
+        result = settings(home, home)
+    except ValueError as exc:
+        raise Refused("report.invalid_config") from exc
     name = result.get("AOS_REPORT_PUBLIC_NAME", "")
     if name and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}", name):
         raise Refused("report.invalid_public_name")
@@ -72,7 +61,11 @@ def draft(workspace, checkout, title, body, kind):
     # Read the paired lock even when an unrelated skill is damaged.
     tags = [
         s[4:]
-        for s in file_at(checkout, LOCK).read_text().splitlines()
+        for s in file_at(
+            checkout, layout.directory(checkout) + "/config/pr-skills.lock"
+        )
+        .read_text()
+        .splitlines()
         if s.startswith("tag ")
     ]
     if len(tags) != 1 or not valid_tag(tags[0]):

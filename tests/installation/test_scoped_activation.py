@@ -19,16 +19,15 @@ class ScopedActivation(unittest.TestCase):
         repo = Path(self.enterContext(TemporaryDirectory()))
         subprocess.run(["git", "init", "-q", repo], check=True)
         self.enterContext(patch.dict(os.environ, AOS_SEAT="", AOS_EXECUTION=""))
-        root = repo / ".aos-pr-skills"
+        root = repo / ".aos"
         plugin = root / "plugins/example"
         (plugin / "hooks").mkdir(parents=True)
         (root / "config").mkdir()
-        (root / "config/pr-skills.json").write_text(
+        (root / "config/config.jsonc").write_text(
             json.dumps(
                 {
                     "schema": 1,
-                    "aos": {"path": "runtime"},
-                    "plugins": ["plugins/example"],
+                    "extensions": {"plugins": ["plugins/example"]},
                 }
             )
         )

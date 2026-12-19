@@ -86,10 +86,20 @@ class Snapshot(unittest.TestCase):
             capture_output=True,
         )
 
-    def _write_config(self, lines, filename="pr-skills.local.env"):
-        config_dir = self.root / ".aos-pr-skills/config"
+    def _write_config(self, lines, filename="config.local.jsonc"):
+        config_dir = self.root / ".aos/config"
         config_dir.mkdir(parents=True, exist_ok=True)
-        (config_dir / filename).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        import json
+
+        values = dict(line.split("=", 1) for line in lines)
+        if "AOS_EVENT_TAG" in values:
+            data = {"telemetry": {"eventTag": values["AOS_EVENT_TAG"].strip('"')}}
+        else:
+            (config_dir / "config.local.jsonc").write_text(
+                '{"machine":{"alias":"builder-1"}}'
+            )
+            data = {"repository": "org/app"}
+        (config_dir / filename).write_text(json.dumps(data))
 
     def test_returns_four_tuple(self):
         result = snapshot(self.root)
@@ -149,7 +159,7 @@ class Snapshot(unittest.TestCase):
     def test_machine_and_repository_from_config(self):
         self._write_config(
             ['AOS_MACHINE_ALIAS="builder-1"', 'AOS_REPOSITORY="org/app"'],
-            filename="pr-skills.env",
+            filename="config.jsonc",
         )
         _, resource, _, _ = snapshot(self.root)
         self.assertEqual(resource["machine"], "builder-1")
@@ -217,35 +227,35 @@ class Snapshot(unittest.TestCase):
         clean = {k: v for k, v in os.environ.items() if not k.startswith("AOS_LOG")}
         with patch.dict(os.environ, clean, clear=True):
             _, _, _, levels = snapshot(self.root)
-        self.assertNotIn("default", levels)
+        self.assertEqual(levels.get("default", "off"), "off")
 
     def test_levels_from_aos_log_level(self):
-        with patch.dict(os.environ, {"AOS_LOG_LEVEL": "debug"}):
+        with patch.dict(os.environ, {"AOS_TELEMETRY_LOG_LEVEL": "debug"}):
             _, _, _, levels = snapshot(self.root)
         self.assertEqual(levels.get("default"), "debug")
 
-    def test_levels_component_override(self):
+    def test_retired_component_override_ignored(self):
         with patch.dict(
-            os.environ, {"AOS_LOG_FORGE": "trace", "AOS_LOG_LEVEL": "info"}
+            os.environ, {"AOS_LOG_FORGE": "trace", "AOS_TELEMETRY_LOG_LEVEL": "info"}
         ):
             _, _, _, levels = snapshot(self.root)
-        self.assertEqual(levels.get("forge"), "trace")
+        self.assertNotIn("forge", levels)
         self.assertEqual(levels.get("default"), "info")
 
-    def test_levels_case_insensitive_value(self):
-        with patch.dict(os.environ, {"AOS_LOG_LEVEL": "DEBUG"}):
-            _, _, _, levels = snapshot(self.root)
-        self.assertEqual(levels.get("default"), "debug")
-
-    def test_levels_invalid_value_ignored(self):
-        with patch.dict(os.environ, {"AOS_LOG_LEVEL": "verbose"}):
+    def test_levels_reject_uppercase(self):
+        with patch.dict(os.environ, {"AOS_TELEMETRY_LOG_LEVEL": "DEBUG"}):
             _, _, _, levels = snapshot(self.root)
         self.assertNotIn("default", levels)
+
+    def test_levels_invalid_value_ignored(self):
+        with patch.dict(os.environ, {"AOS_TELEMETRY_LOG_LEVEL": "verbose"}):
+            _, _, _, levels = snapshot(self.root)
+        self.assertEqual(levels.get("default", "off"), "off")
 
     def test_levels_all_valid(self):
         for level in ("off", "error", "warn", "info", "debug", "trace"):
             with self.subTest(level=level):
-                with patch.dict(os.environ, {"AOS_LOG_LEVEL": level}):
+                with patch.dict(os.environ, {"AOS_TELEMETRY_LOG_LEVEL": level}):
                     _, _, _, levels = snapshot(self.root)
                 self.assertEqual(levels.get("default"), level)
 
@@ -264,7 +274,7 @@ class Snapshot(unittest.TestCase):
         self.assertIsNone(resource["skills_version"])
 
     def test_skills_version_from_lock(self):
-        config_dir = self.root / ".aos-pr-skills/config"
+        config_dir = self.root / ".aos/config"
         config_dir.mkdir(parents=True, exist_ok=True)
         lock = config_dir / "pr-skills.lock"
         lock.write_text(

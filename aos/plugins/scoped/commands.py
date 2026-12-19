@@ -3,6 +3,7 @@
 from . import (
     board,
     broker,
+    config,
     diagnostics,
     evidence,
     inspect,
@@ -19,6 +20,7 @@ from .runtime import compose
 
 def actions():
     return [
+        *config.ACTIONS,
         *issues.ACTIONS,
         read.read,
         inspect.protocol,

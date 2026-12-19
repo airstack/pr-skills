@@ -77,6 +77,7 @@ class TaggedRelease(TestCase):
             bundle.files[".agents/skills/pr-merger/SKILL.md"][0],
             (SOURCE / "skills/pr-merger/SKILL.md")
             .read_bytes()
+            .replace(b"{{AOS_CLI}}", b".aos/aos")
             .replace(b"{{AOS_SKILLS_VERSION}}", b"0.9.0"),
         )
 

@@ -11,9 +11,9 @@ operator. Set the local inventory first. Enrollment creates a host ID
 and verifies the repository through GitHub.
 
 ```sh
-.aos-pr-skills/aos --operator machine enroll
-.aos-pr-skills/aos --operator fleet init --repo example/project
-.aos-pr-skills/aos --operator state describe
+.aos/aos --operator machine enroll
+.aos/aos --operator fleet init --repo example/project
+.aos/aos --operator state describe
 ```
 
 The host ID defaults to the user's account home under
@@ -83,18 +83,18 @@ or worktrees. Old receivers must stay stopped. For history alone use
 `aos events clear`.
 
 1. From an unbound shell in the primary checkout, run
-   `.aos-pr-skills/aos --operator fleet reset`. Check the repository, fleet
+   `.aos/aos --operator fleet reset`. Check the repository, fleet
    ID, current records and pending wakes. Reconcile all external work,
    especially publication attempts and merger grants.
 2. Stop receivers, background waits, scheduled jobs and writers, including older clients.
-   Run `.aos-pr-skills/aos --operator service watcher stop` if running.
+   Run `.aos/aos --operator service watcher stop` if running.
    Preview again after changes. A paused fleet alone is insufficient.
 3. Only when ready, run the printed confirmation with the full digest.
    Replace `DIGEST` below with the value you reviewed.
 
    ```sh
-   .aos-pr-skills/aos --operator fleet reset --apply DIGEST --stopped
-   .aos-pr-skills/aos --operator seat inventory
+   .aos/aos --operator fleet reset --apply DIGEST --stopped
+   .aos/aos --operator seat inventory
    ```
 
 The command preserves the enrolled repository, host, provider configuration

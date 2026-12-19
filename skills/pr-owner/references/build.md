@@ -1,6 +1,6 @@
 # From assignment to draft
 
-Use `.aos-pr-skills/aos` from the checkout root for `aos`. Follow [owner build](../SKILL.md#build).
+Use `{{AOS_CLI}}` from the checkout root for `aos`. Follow [owner build](../SKILL.md#build).
 
 ## Check the scope
 

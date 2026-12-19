@@ -28,7 +28,12 @@ def build(checkout, skills=None):
         not checkout.exists() and not checkout.is_symlink(),
         "destination must not exist",
     )
-    files = {"aos": (SOURCE / "scripts/launcher.py").read_bytes()}
+    # Bootstrap must work before the pinned interpreter or dependencies are loaded.
+    launcher = (SOURCE / "scripts/launcher.py").read_bytes()
+    bootstrap = (SOURCE / "aos/core/layout.py").read_bytes()
+    files = {
+        "aos": launcher.replace(b"from aos.core.layout import directory", bootstrap)
+    }
     files[ADAPTER] = (SOURCE / "scripts" / ADAPTER).read_bytes()
     files.update(("runtime/" + k, v) for k, v in payload(SOURCE))
     # RC4's updater verifies Python payloads only. Keep the editable template
@@ -52,7 +57,7 @@ def build(checkout, skills=None):
         (stage / "runtime.lock").write_bytes(lock)
         (stage / "runtime.sha256").write_text(pin + "\n")
         if skills is not None:
-            tag, paired = skill_files(skills.resolve())
+            tag, paired = skill_files(skills.resolve(), home=HOME)
             require(tag, "no installed v0.9 skills lock")
             for name, (data, executable) in paired.items():
                 path = Path(temp) / name
@@ -76,18 +81,25 @@ def main():
         type=Path,
         help="Pair build with the locked skill files of a reviewed local v0.9 distribution.",
     )
+    parser.add_argument(
+        "--candidate",
+        action="store_true",
+        help="Verify or prepare the canonical .aos release package independently of AOS_DIR.",
+    )
     args = parser.parse_args()
+    if args.candidate and args.action == "build":
+        parser.error("build always creates a canonical candidate")
     if args.skills and args.action != "build":
         parser.error("--skills applies only to build")
     try:
         destination = args.checkout.absolute()
-        pin = (
-            build(destination, args.skills)
-            if args.skills
-            else commands[args.action](destination)
-        )
-        if args.action == "verify":
-            skill_files(destination)
+        if args.action == "build":
+            pin = build(destination, args.skills)
+        else:
+            home = HOME if args.candidate else None
+            pin = commands[args.action](destination, home=home)
+            if args.action == "verify":
+                skill_files(destination, home=home)
     except (
         ValueError,
         OSError,

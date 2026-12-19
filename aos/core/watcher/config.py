@@ -1,8 +1,9 @@
 """Read only literal watcher settings. Do not evaluate repository shell code."""
 
-import json
 import re
 from dataclasses import dataclass
+
+from aos.core import jsonc, layout
 
 from ..local_config import primary
 
@@ -46,12 +47,9 @@ def overlay(values, watch):
 def settings(root):
     values = {}
     # Managed state is in the common Git directory. Use the primary config.
-    config = primary(root.parent) / ".aos-pr-skills/config"
-    for file in (
-        config / "pr-skills.env",
-        config / "pr-skills.local.env",
-        root / "watch.env",
-    ):
+    home = primary(root.parent)
+    config = home / layout.directory(home) / "config"
+    for file in (root / "watch.env",):
         if file.is_file():
             for line in file.read_text().splitlines():
                 if not re.match(
@@ -70,12 +68,12 @@ def settings(root):
     if enabled not in ("yes", "no") or not 1 <= timeout <= 86400:
         raise ValueError("invalid watcher setting")
     options = {"enabled": enabled == "yes", "timeout": timeout}
-    for name in ("config.json", "config.local.json"):
+    for name in ("config.jsonc", "config.local.jsonc"):
         path = config / name
         if path.is_symlink():
             raise ValueError("linked watcher config")
         if path.is_file():
-            data = json.loads(path.read_bytes())
+            data = jsonc.loads(path.read_bytes())
             if not isinstance(data, dict):
                 raise ValueError("invalid watcher config")
             overlay(options, data.get("watch", {}))

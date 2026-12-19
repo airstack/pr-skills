@@ -5,8 +5,8 @@ description: Use when briefed to land reviewed PRs for a target branch.
 
 # Merger
 
-Use `.aos-pr-skills/aos` from the checkout root for `aos`. Follow the [shared rules](../pr-protocol/protocol.md).
-Use the checkout root’s `.aos-pr-skills/aos git` and `.aos-pr-skills/aos gh` even from subdirectories.
+Use `{{AOS_CLI}}` from the checkout root for `aos`. Follow the [shared rules](../pr-protocol/protocol.md).
+Use the checkout root’s `{{AOS_CLI}} git` and `{{AOS_CLI}} gh` even from subdirectories.
 Fall back directly only for known non-launch with the intended account. After an uncertain write, inspect before retrying.
 
 1. Follow [landing](../pr-protocol/landing.md). For a queue, follow [Run a landing queue](../pr-protocol/landing.md#run-a-landing-queue).

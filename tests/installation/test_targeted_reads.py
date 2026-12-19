@@ -92,7 +92,7 @@ class Launcher:
 
     def run(self, *args, cwd=None, code=0):
         result = subprocess.run(
-            [str(self.root / ".aos-pr-skills/aos"), *args],
+            [str(self.root / ".aos/aos"), *args],
             cwd=cwd or self.root,
             env=self.env,
             text=True,
@@ -130,7 +130,7 @@ def link(main, path, cache):
     git(main, "worktree", "add", "-q", str(path), "-b", "linked")
     build = path.parent / "linked-build"
     candidate(build)
-    for name in (".aos-pr-skills", ".agents"):
+    for name in (".aos", ".agents"):
         (build / name).rename(path / name)
     prepare(path)
     return Launcher(path, cache)

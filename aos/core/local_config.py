@@ -2,38 +2,6 @@
 
 import os
 
-# Native calls read these files on every run. They must not import re, so
-# the pattern compiles on first access and the settings reader scans by hand.
-_UPPER = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ_")
-
-
-def __getattr__(name):
-    if name == "FIELD":
-        import re
-
-        value = globals()["FIELD"] = re.compile(
-            r'^(AOS_[A-Z_]+)="([^"\n]*)"$', re.MULTILINE
-        )
-        return value
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
-def fields(text):
-    """Equivalent to FIELD.findall(text), without the regular-expression engine."""
-    found = []
-    for line in text.split("\n"):
-        name, sep, rest = line.partition('="')
-        if (
-            sep
-            and name.startswith("AOS_")
-            and len(name) > 4
-            and _UPPER.issuperset(name)
-            and rest.endswith('"')
-            and '"' not in rest[:-1]
-        ):
-            found.append((name, rest[:-1]))
-    return found
-
 
 def bare(common):
     """Bare repositories retain the shared-parent config convention."""
@@ -96,41 +64,36 @@ def primary(common):
         ) from exc
 
 
-def settings(home, checkout, *, public_tags=False):
-    rel = ".aos-pr-skills/config/pr-skills.env"
-    shared = os.path.join(checkout, rel)
-    if not os.path.isfile(shared):
-        shared = os.path.join(home, rel)
-    result = {}
-    for path in (
-        shared,
-        os.path.join(home, ".aos-pr-skills/config/pr-skills.local.env"),
-    ):
-        if os.path.islink(path):
-            raise ValueError("invalid config")
-        if os.path.isfile(path):
-            with open(path, encoding="utf8") as stream:
-                text = stream.read()
-            result.update(fields(text))
-            if public_tags:
-                # An ignored privacy setting could expose default attribution.
-                import re
-                import shlex
+def read_config(root, *, local=False):
+    from . import layout
 
-                for line in text.splitlines():
-                    match = re.match(
-                        r"^\s*(?:export\s+)?(AOS_SIGNATURE|AOS_TAG_MODEL_FIELDS|AOS_TAG_CONTRIBUTORS)\b(.*)",
-                        line,
-                    )
-                    if match:
-                        raw = match[2].strip()
-                        if not raw.startswith("="):
-                            raise ValueError("invalid public attribution setting")
-                        parts = shlex.split(raw[1:], comments=True)
-                        if len(parts) > 1:
-                            raise ValueError("invalid public attribution setting")
-                        result[match[1]] = parts[0] if parts else ""
-    return result
+    return read_file(
+        os.path.join(
+            layout.config(root), "config.local.jsonc" if local else "config.jsonc"
+        )
+    )
+
+
+def read_file(path):
+    from .layout import bounded
+
+    raw = bounded(path, 65536)
+    if raw is None:
+        return {}
+    from . import jsonc
+
+    data = jsonc.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError("invalid configuration")  # noqa: TRY004
+    return data
+
+
+def settings(home, checkout, *, public_tags=False, runtime=False):
+    from . import catalog
+
+    shared = read_config(home)
+    local = read_config(home, local=True)
+    return catalog.settings(catalog.effective(shared, local, None if runtime else {}))
 
 
 def diagnostics(root):

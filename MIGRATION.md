@@ -2,6 +2,8 @@
 
 ## v0.9.0
 
+- manual: back up both layouts before the [paused configuration conversion](migrations/v0.9.0/README.md). Check legacy `AOS_DIR` state before reusing `.aos/`. Update hooks, CI, policy paths, telemetry variables and companion registration. Verify ignored local settings and run `aos config validate` (#362).
+
 - manual: check the archived counts during the [paused upgrade](migrations/v0.9.0/README.md). Preserve the backup and arrange fresh reviews for open PRs. Never delete history to pass the fence (#356).
 
 - manual: inventory unresolved mail, receipts and routing before archiving previous stores. For preview installs, check both `aos-scoped-v1/mail.sqlite3` and `aos-scoped-v1/cache.sqlite3` under the Git common directory. Neither is imported. Replace `aos --operator telemetry events` probes with adapter status. Recreate open work deliberately and check [API 2 coverage](docs/telemetry.md) before relying on unattended monitoring (#345).

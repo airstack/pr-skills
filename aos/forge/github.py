@@ -4,6 +4,8 @@ from shlex import join
 from threading import Lock
 from urllib.parse import quote
 
+from aos.core import layout
+
 from .facts import Comment, Issue, Link, Outcome, Pull, Repository, Review
 from .transport import Client, Collection, ForgeError
 
@@ -237,7 +239,13 @@ class GitHub:
         ) and (not body or now.body == pr.body)
 
     def _inspection(self, path, *, paginate=False):
-        args = [".aos-pr-skills/aos", "gh", "api", "--hostname", self.client.host]
+        args = [
+            layout.directory(self.client.root) + "/aos",
+            "gh",
+            "api",
+            "--hostname",
+            self.client.host,
+        ]
         if paginate:
             args.append("--paginate")
         return join([*args, f"repos/{self.client.repo}/{path}"])

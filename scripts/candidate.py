@@ -32,7 +32,7 @@ def candidate(destination, *, released=False, tag=None):
         version = checked_version(version, tag)
     with TemporaryDirectory() as path:
         stage = Path(path)
-        lock = stage / ".aos-pr-skills/config/pr-skills.lock"
+        lock = stage / ".aos/config/pr-skills.lock"
         lock.parent.mkdir(parents=True)
         lines = [f"tag v{version}"]
         if not released:
@@ -45,6 +45,13 @@ def candidate(destination, *, released=False, tag=None):
             name = ".agents/" + source.relative_to(SOURCE).as_posix()
             data = source.read_bytes()
             if source.suffix == ".md":
+                if b".aos/" in data:
+                    raise ValueError(
+                        "use {{AOS_CLI}} or {{AOS_DIR}} in distributed Markdown"
+                    )
+                data = data.replace(b"{{AOS_CLI}}", b".aos/aos").replace(
+                    b"{{AOS_DIR}}", b".aos"
+                )
                 data = data.replace(b"{{AOS_SKILLS_VERSION}}", version.encode("ascii"))
             blob = sha1(f"blob {len(data)}\0".encode() + data, usedforsecurity=False)
             target = stage / name

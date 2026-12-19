@@ -4,8 +4,7 @@ import re
 from hashlib import blake2b
 from pathlib import Path
 
-import msgspec
-
+from aos.core import jsonc, layout
 from aos.core.api import Refused, Wire, encode
 from aos.core.local_config import primary
 from aos.core.types import Head
@@ -47,17 +46,16 @@ def section(body, heading):
 
 
 def required(home, role):
-    for filename in ("config.local.json", "config.json"):
-        if (names := configured(home, role, filename)) is not None:
-            return names
-    return []
+    shared = configured(home, role, "config.jsonc") or []
+    local = configured(home, role, "config.local.jsonc") or []
+    return list(dict.fromkeys(shared + local))
 
 
 def configured(home, role, filename):
-    config = file_at(home, ".aos-pr-skills/config/" + filename)
+    config = file_at(home, layout.directory(home) + "/config/" + filename)
     if not config.exists():
         return None
-    policy = msgspec.json.decode(config.read_bytes(), type=dict)
+    policy = jsonc.loads(config.read_bytes())
     roles = policy.get("roles", {})
     if not isinstance(roles, dict):
         raise Refused("protocol.invalid_policy")
@@ -114,7 +112,7 @@ def resolve(root, role):
             if name == "@builtin":
                 continue  # Built-in supplements are already included.
             if name == "@runbook":
-                name = f".aos-pr-skills/policy/{role}.md"
+                name = f"{layout.directory(home)}/policy/{role}.md"
             path, sep, heading = name.partition("#")
             if role in {"reviewer", "security-reviewer"} and path in {
                 ".agents/skills/pr-reviewer/SKILL.md",

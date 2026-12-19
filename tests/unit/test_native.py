@@ -56,10 +56,10 @@ class Native(unittest.TestCase):
         )
 
     def trust(self, config):
-        target = self.root / ".aos-pr-skills/config/config.json"
+        target = self.root / ".aos/config/config.jsonc"
         target.parent.mkdir(parents=True)
         target.write_text(json.dumps(config))
-        self.git("add", ".aos-pr-skills")
+        self.git("add", ".aos")
         self.git("commit", "-m", "policy")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
@@ -125,11 +125,13 @@ class Native(unittest.TestCase):
         self.assertEqual(self.invoke("gh", *args).returncode, 17)
 
     def test_native_trace_uses_installed_versions_and_current_tag(self):
-        config = self.root / ".aos-pr-skills/config"
+        config = self.root / ".aos/config"
         config.mkdir(parents=True)
         (config / "pr-skills.lock").write_text("tag v0.9.0-rc.20\n")
         for tag in ("before", "after"):
-            (config / "pr-skills.local.env").write_text(f'AOS_EVENT_TAG="{tag}"\n')
+            (config / "config.local.jsonc").write_text(
+                json.dumps({"telemetry": {"eventTag": tag}})
+            )
             self.assertEqual(
                 self.invoke("git", "rev-parse", "--git-dir").stdout, ".git\n"
             )

@@ -14,7 +14,7 @@ from pathlib import Path
 from ._lib import collect_bash_calls, locate, print_calls
 
 FILTER = re.compile(
-    r"\.aos-pr-skills/aos\b|\bpr-[a-z-]+/scripts/|\.(?:agents|claude)/(?:skills/)?scripts/|aos-status|aos-workspace|pr-merge-land\.sh|aos-tag\.sh|pr-brief\.sh"
+    r"\.aos(?:-pr-skills)?/aos\b|\bpr-[a-z-]+/scripts/|\.(?:agents|claude)/(?:skills/)?scripts/|aos-status|aos-workspace|pr-merge-land\.sh|aos-tag\.sh|pr-brief\.sh"
 )
 
 

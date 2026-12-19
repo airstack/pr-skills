@@ -42,8 +42,8 @@ class Extensions(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
         self.git("init", "-q")
-        self.base = self.home / ".aos-pr-skills"
-        self.config = self.base / "config/pr-skills.json"
+        self.base = self.home / ".aos"
+        self.config = self.base / "config/config.jsonc"
         self.config.parent.mkdir(parents=True)
         self.local = self.plugin("example/tools")
         self.select("example/tools")
@@ -63,11 +63,9 @@ class Extensions(unittest.TestCase):
 
     def select(self, *names, **fields):
         config = {
-            "schema": 1,
-            "aos": {"path": "runtime"},
             "plugins": [f"plugins/{name}" for name in names],
         }
-        self.config.write_text(json.dumps(config | fields))
+        self.config.write_text(json.dumps({"schema": 1, "extensions": config | fields}))
 
     def plugin(self, name, **fields):
         package = self.base / "plugins" / name

@@ -30,7 +30,7 @@ class Candidate(TestCase):
             cmd.aos_path.replace(".", " "): cmd for _, cmd in cli.commands.leaves()
         }
         for page in (SOURCE / "skills").glob("pr-*/**/*.md"):
-            text = page.read_text()
+            text = page.read_text().replace("{{AOS_CLI}}", ".aos/aos")
             if page.name == "SKILL.md":
                 self.assertIn(f"\nname: {page.parent.name}\n", text)
             for link in re.findall(r"\]\(([^)]+)\)", text):
@@ -44,7 +44,7 @@ class Candidate(TestCase):
                         [h.lower().replace(" ", "-") for h in headings],
                         (page, link),
                     )
-            for command in re.findall(r"`(?:\.aos-pr-skills/)?aos ([^`]+)`", text):
+            for command in re.findall(r"`(?:\.aos/)?aos ([^`]+)`", text):
                 words = re.sub(r"^(--operator |--account current ?)+", "", command)
                 if not words or words.split()[0] in ("git", "gh"):
                     continue
@@ -84,7 +84,7 @@ class Candidate(TestCase):
         self.assertEqual(len(list(skills.glob("pr-*/SKILL.md"))), 13)
         self.assertFalse(list(skills.rglob("*.py")))
         self.assertFalse(list(skills.rglob("*.html")))
-        native = "`.aos-pr-skills/aos git` and `.aos-pr-skills/aos gh` even from subdirectories"
+        native = "`.aos/aos git` and `.aos/aos gh` even from subdirectories"
         for page in skills.glob("pr-*/**/*.md"):
             text = page.read_text()
             # Scoped roles start from the brief without startup or binding.
@@ -111,7 +111,7 @@ class Candidate(TestCase):
 
         def run(*args, expected=0):
             result = subprocess.run(
-                [".aos-pr-skills/aos", "--operator", "--raw-json", *args],
+                [".aos/aos", "--operator", "--raw-json", *args],
                 cwd=repo,
                 check=False,
                 text=True,
@@ -144,7 +144,7 @@ class Candidate(TestCase):
         ):
             tool = subprocess.run(
                 [
-                    ".aos-pr-skills/aos",
+                    ".aos/aos",
                     *route,
                     "--",
                     "--help",
@@ -157,7 +157,7 @@ class Candidate(TestCase):
             )
             self.assertEqual(tool.returncode, 0, tool.stderr + tool.stdout[:100])
             self.assertIn("usage", tool.stdout.lower())
-        directory = repo / ".aos-pr-skills"
+        directory = repo / ".aos"
         adapter = directory / "pr-telemetry-fleet.py"
         directory.chmod(0o775)
         adapter.chmod(0o664)
@@ -165,7 +165,7 @@ class Candidate(TestCase):
         extra = directory / "unexpected.py"
         extra.touch()
         refused = subprocess.run(
-            [".aos-pr-skills/aos", "--operator", "setup", "repair-adapter"],
+            [".aos/aos", "--operator", "setup", "repair-adapter"],
             cwd=repo,
             capture_output=True,
             check=False,
@@ -180,7 +180,7 @@ class Candidate(TestCase):
 
         def inspect_director(*args):
             return subprocess.run(
-                [".aos-pr-skills/aos", *args],
+                [".aos/aos", *args],
                 check=False,
                 cwd=repo,
                 env={**os.environ, "T3CODE_THREAD_ID": ""},
@@ -200,18 +200,17 @@ class Candidate(TestCase):
         self.assertNotIn(
             "pr-merger/SKILL.md", str([p["path"] for p in merger["pages"]])
         )
-        prefix = repo / ".aos-pr-skills"
+        prefix = repo / ".aos"
         shutil.copytree(
             SOURCE / "examples/version-intents",
             prefix / "plugins/example/version-intents",
             ignore=shutil.ignore_patterns("__pycache__"),
         )
-        (prefix / "config/pr-skills.json").write_text(
+        (prefix / "config/config.jsonc").write_text(
             json.dumps(
                 {
                     "schema": 1,
-                    "aos": {"path": "runtime"},
-                    "plugins": ["plugins/example/version-intents"],
+                    "extensions": {"plugins": ["plugins/example/version-intents"]},
                 }
             )
         )

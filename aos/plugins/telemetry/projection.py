@@ -204,12 +204,18 @@ def status(checkout, ended_after=None, *, expected=None):
         "coverage": coverage,
     }
     if not directory.exists() and not directory.is_symlink():
-        if (home / ".aos-pr-skills/state/fleet.json").exists():
+        if any(
+            (home / old).exists()
+            for old in (".aos-pr-skills/state/fleet.json", ".aos/fleet.json")
+        ):
             raise Pending()
         return result
     marker = directory / "managed"
     if not directory.is_symlink() and not marker.exists() and not marker.is_symlink():
-        if (home / ".aos-pr-skills/state/fleet.json").exists():
+        if any(
+            (home / old).exists()
+            for old in (".aos-pr-skills/state/fleet.json", ".aos/fleet.json")
+        ):
             raise Pending()
         # A scoped trace store is independent of API 1 enrollment.
         if (directory / "state.sqlite").exists():

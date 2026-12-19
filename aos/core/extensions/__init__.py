@@ -13,6 +13,8 @@ from uuid import uuid4
 
 import click
 
+from aos.core import layout
+
 from ..api import encode
 from ..local_config import primary
 from ..location import location
@@ -172,7 +174,7 @@ def check(checkout, bundled):
     """Inspect tracked source without executing it or touching a live fleet."""
     home = _home(checkout)
     pointer = _selection(home)
-    info, *_ = _candidate(Path(checkout) / ".aos-pr-skills", bundled)
+    info, *_ = _candidate(Path(checkout) / layout.directory(checkout), bundled)
     try:
         active = _unpack(pointer)["digest"] if pointer is not None else ""
     except ValueError:
@@ -282,7 +284,7 @@ def activate(checkout, bundled, digest, *, operator):
     if Path(checkout).resolve() != primary(home.parent):
         raise ValueError("activate in the primary checkout")
     previous = _selection(home)
-    source = Path(checkout) / ".aos-pr-skills"
+    source = Path(checkout) / layout.directory(checkout)
     info, files, commands, hooks = _candidate(source, bundled)
     if digest != info["digest"]:
         raise ValueError("stale extension approval, run aos setup check")

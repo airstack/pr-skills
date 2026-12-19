@@ -165,7 +165,7 @@ class InstalledFlow(unittest.TestCase):
 
         def call(*args):
             result = subprocess.run(
-                [".aos-pr-skills/aos", "--repo", "org/example", "pr", *args, "--json"],
+                [".aos/aos", "--repo", "org/example", "pr", *args, "--json"],
                 cwd=repo,
                 env=env,
                 capture_output=True,

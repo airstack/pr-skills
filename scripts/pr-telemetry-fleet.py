@@ -9,11 +9,12 @@ def main():
     import os
     from pathlib import Path
 
-    for name in tuple(os.environ):
-        if name.startswith("AOS_"):
-            del os.environ[name]
     here = Path(__file__).resolve().parent
-    source = here / "runtime" if here.name == ".aos-pr-skills" else here.parent
+    installed = (here / "runtime/aos").is_dir()
+    for name in tuple(os.environ):
+        if name.startswith("AOS_") and not (installed and name == "AOS_DIR"):
+            del os.environ[name]
+    source = here / "runtime" if installed else here.parent
     # Import the stdlib-only projection without loading the CLI or its plugins.
     sys.path[:0] = [str(source), str(source / "aos/plugins")]
     from telemetry.adapter import dump, respond

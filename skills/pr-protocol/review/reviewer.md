@@ -1,6 +1,6 @@
 # Review a PR
 
-Use `.aos-pr-skills/aos` from the checkout root for `aos`. Follow the [shared rules](../protocol.md).
+Use `{{AOS_CLI}}` from the checkout root for `aos`. Follow the [shared rules](../protocol.md).
 Use the same `--agent <alias>` on the review and verdict. Use the public alias in your brief or choose a short distinct public alias for this PR. Never use a private thread ID.
 
 ## Start

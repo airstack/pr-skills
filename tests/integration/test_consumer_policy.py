@@ -32,14 +32,14 @@ class ConsumerPolicy(unittest.TestCase):
     def test_pinned_just_recipe_and_runner_allowlist(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve() / "repo"
-            config = root / ".aos-pr-skills/config"
+            config = root / ".aos/config"
             config.mkdir(parents=True)
             policy = config.parent / "policy"
             policy.mkdir()
             for doc in ["pr-review", "docs-only-prs"]:
                 (policy / (doc + ".md")).write_text("Local rules")
-            (config / "pr-skills.env").write_text(
-                'AOS_VERIFY_CMD="just verify-pr"\nAOS_GATE_RUNNER="runner"\n'
+            (config / "config.jsonc").write_text(
+                '{"managed": {"environment": {"AOS_VERIFY_CMD": "just verify-pr", "AOS_GATE_RUNNER": "runner"}}}'
             )
             (root / "justfile").write_text("verify-pr pr head:\n    echo OK\n")
             (root / "runner").write_text("#!/bin/sh\nexit 1\n")

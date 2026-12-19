@@ -33,7 +33,7 @@ class InstalledWork(TestCase):
 
     def invoke(self, *args, code=0, **env):
         result = subprocess.run(
-            [".aos-pr-skills/aos", *args],
+            [".aos/aos", *args],
             cwd=self.repo,
             env={**os.environ, **env},
             text=True,

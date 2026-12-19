@@ -58,8 +58,16 @@ def previous_stores(common, *, migration=False):
             if values:
                 declared[path] = values
     values = {v for group in declared.values() for v in group if v}
-    if override := os.environ.get("AOS_DIR"):
-        values.add(override)
+    # AOS_DIR now selects the installation. Only legacy files describe state.
+    if (
+        migration
+        and local not in declared
+        and shared not in declared
+        and (common / "aos-install/config-transition").is_file()
+        and has_store(primary / ".aos")
+    ):
+        values.add(".aos")
+        declared[local] = [".aos"]
     if not migration:
         # Even an unconfigured older store must block fresh enrollment.
         values.update((DEFAULT, ".aos"))

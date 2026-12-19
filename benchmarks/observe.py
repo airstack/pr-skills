@@ -98,10 +98,10 @@ def main():
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 subprocess.run(["git", "init", "-q", tmp], check=True)
-                config = root / ".aos-pr-skills/config"
+                config = root / ".aos/config"
                 config.mkdir(parents=True)
-                (config / "pr-skills.local.env").write_text(
-                    f'AOS_LOG_LEVEL="{level}"\n'
+                (config / "config.local.jsonc").write_text(
+                    json.dumps({"telemetry": {"logLevel": level}})
                 )
                 with trace.invocation(root, "bench.warmup") as warmup:
                     pass

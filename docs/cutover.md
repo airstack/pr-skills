@@ -28,8 +28,8 @@ git init -q "$scratch/repo"
 .venv/bin/python scripts/package.py prepare "$scratch/repo"
 (
     cd "$scratch/repo"
-    .aos-pr-skills/aos --operator setup doctor
-    .aos-pr-skills/aos protocol pr-merger
+    .aos/aos --operator setup doctor
+    .aos/aos protocol pr-merger
 )
 .venv/bin/python scripts/rehearse.py --upstream .
 ```
@@ -93,11 +93,11 @@ The evidence below applies to this branch. Upstream issue status is separate.
 ## Try repository instructions after landing
 
 In the scratch checkout, copy [the example](../examples/version-intents/)
-to `.aos-pr-skills/plugins/example/version-intents/`. Register it in
-`.aos-pr-skills/config/pr-skills.json` with the following content.
+to `.aos/plugins/example/version-intents/`. Register it in
+`.aos/config/config.jsonc` with the following content.
 
 ```json
-{"schema":1,"aos":{"path":"runtime"},"plugins":["plugins/example/version-intents"]}
+{"schema":1,"extensions":{"plugins":["plugins/example/version-intents"]}}
 ```
 
 Review the selection with `aos --operator setup check`. An empty fixture

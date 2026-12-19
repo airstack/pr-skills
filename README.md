@@ -20,14 +20,19 @@ One owner can implement and merge. Use a [shared board](skills/pr-protocol/board
 - [Configure roles and policy](docs/configuration.md)
 - [Check changes](CHANGELOG.md) and [required actions](MIGRATION.md)
 
-The installed launcher is `.aos-pr-skills/aos`. Run it from the checkout.
+Keep shared settings in `.aos/config/config.jsonc` and machine preferences in
+`.aos/config/config.local.jsonc`. See the [configuration guide](docs/configuration.md)
+for overrides. To change the default directory, set `AOS_DIR` in the process or
+in the checkout root’s `.aos.env` before installation. AOS never loads `.env`.
+
+The default launcher is `.aos/aos`. Run it from the checkout.
 Issue and PR work needs no enrollment. See the [scoped commands](docs/commands.md) and use an unbound shell for operator actions.
 
 ```sh
-.aos-pr-skills/aos --help
-.aos-pr-skills/aos pr --help
-.aos-pr-skills/aos --operator setup doctor
-.aos-pr-skills/aos --operator setup check
+.aos/aos --help
+.aos/aos pr --help
+.aos/aos --operator setup doctor
+.aos/aos --operator setup check
 ```
 
 ## Find a procedure

@@ -2,10 +2,11 @@ import sqlite3
 
 import click
 
+from aos.core import layout
 from aos.core.api import Refused
 from aos.core.context import deliver, emit
 from aos.core.local_config import primary
-from aos.distribution.release import LOCK, file_at
+from aos.distribution.release import file_at
 
 from .. import assigned_role, instructions, resolve, role_name
 
@@ -26,7 +27,8 @@ def warn_stale(workspace):
             prior = view.get("protocol/" + view.actor.execution) or {}
             role = assigned_role(view.get("seat/" + view.actor.seat))
         if seen := prior.get("version"):
-            path = file_at(primary(workspace.root.parent), LOCK)
+            home = primary(workspace.root.parent)
+            path = file_at(home, layout.directory(home) + "/config/pr-skills.lock")
             with path.open() as stream:
                 tag = next(
                     (

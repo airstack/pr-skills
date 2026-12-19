@@ -40,7 +40,7 @@ from ._lib import config_heavy_runs, locate
 
 def _verify_cmd() -> str:
     """The repo's pre-merge verify (`AOS_VERIFY_CMD`): the file AOS_PR_SKILLS_ENV names, else this checkout's
-    .aos-pr-skills/config/pr-skills.env. Empty when neither sets it."""
+    .aos/config/config.jsonc. Empty when neither sets it."""
     return aos_env.config(Path.cwd()).get("AOS_VERIFY_CMD", "").strip()
 
 

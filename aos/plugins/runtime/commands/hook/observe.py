@@ -51,7 +51,7 @@ def handle(workspace, harness, event, raw):
         seat = load("seat/" + actor.seat)
         if seat.get("role") == "reviewer":
             return
-        selected = limits(read(workspace.root, "config.json"), role_key(seat["role"]))
+        selected = limits(read(workspace.root, "config.jsonc"), role_key(seat["role"]))
     count = data.get("context_tokens")
     if type(count) is not int or count <= 0:
         count = None

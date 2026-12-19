@@ -253,13 +253,16 @@ class FakeForge:
             branch = path.split("/git/ref/heads/")[1]
             return {"ref": f"refs/heads/{branch}", "object": {"sha": BASE}}
         if "/contents/" in path:
+            import json
+
+            values = {"AOS_REVIEW_FINDINGS_ONLY": "security"}
+            if getattr(self, "allowed", None):
+                values["AOS_BASE_BRANCH"] = self.allowed
             raw = (
-                b'AOS_REVIEW_FINDINGS_ONLY="security"'
-                if "pr-skills.env" in path
+                json.dumps({"managed": {"environment": values}}).encode()
+                if "config.jsonc" in path
                 else b"compiled policy"
             )
-            if "pr-skills.env" in path and getattr(self, "allowed", None):
-                raw += f'\nAOS_BASE_BRANCH="{self.allowed}"'.encode()
             return {
                 "type": "file",
                 "encoding": "base64",

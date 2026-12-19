@@ -1,6 +1,6 @@
 # Pause, drain and resume a fleet
 
-Use `.aos-pr-skills/aos` from the checkout root for `aos`. Follow the [director procedure](../SKILL.md).
+Use `{{AOS_CLI}}` from the checkout root for `aos`. Follow the [director procedure](../SKILL.md).
 Coordinators apply these steps within their lanes. Fleet pause and resume stay with the director.
 
 ## Resume

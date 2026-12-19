@@ -11,18 +11,18 @@ a retry. Each planner checks current scope, authority and restrictions.
 ## Required reads
 
 Read the assigned skill and start from the brief. Inspect shared pages with
-`.aos-pr-skills/aos protocol pr-merger` from the checkout root. No binding,
+`.aos/aos protocol pr-merger` from the checkout root. No binding,
 version argument or enrollment is required.
 
 ### Migrating required reads from 0.8
 
-In `.aos-pr-skills/config/config.json`, use `roles.merger.requiredReads`
+In `.aos/config/config.jsonc`, use `roles.merger.requiredReads`
 or the fallback `roles.*.requiredReads` to add repository Markdown paths
-or a section such as `policy.md#Landing`. A matching list in
-`config.local.json` takes precedence. Each file checks the exact role
+or a section such as `policy.md#Landing`. Local reads in
+`config.local.jsonc` add to shared requirements. Each file checks the exact role
 before the wildcard. The default pages are always included. The
 `@builtin` placeholder adds nothing. `@runbook` now reads
-`.aos-pr-skills/policy/merger.md` for a merger. Explicitly add any
+`.aos/policy/merger.md` for a merger. Explicitly add any
 repository procedures that used to be referenced by the old skill.
 Check the preview for every role before the switch.
 

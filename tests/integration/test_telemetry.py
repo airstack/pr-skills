@@ -33,11 +33,9 @@ class Telemetry(TestCase):
             )
         )
         git(self.repo, "init", "-q")
-        self.config = self.repo / ".aos-pr-skills/config"
+        self.config = self.repo / ".aos/config"
         self.config.mkdir(parents=True)
-        (self.config / "pr-skills.env").write_text(
-            'AOS_TELEMETRY="shadow"\nAOS_MACHINE_ALIAS="shared"\n'
-        )
+        (self.config / "config.jsonc").write_text('{"telemetry": {"mode": "shadow"}}')
         git(self.repo, "add", ".")
         git(
             self.repo,
@@ -51,8 +49,8 @@ class Telemetry(TestCase):
         )
         self.link = self.base / "lane"
         git(self.repo, "worktree", "add", "-qd", self.link)
-        self.local = self.config / "pr-skills.local.env"
-        self.local.write_text('AOS_MACHINE_ALIAS="local"\n')
+        self.local = self.config / "config.local.jsonc"
+        self.local.write_text('{"machine": {"alias": "local"}}')
         self.root = location(self.repo)
 
     def invoke(self, *args, cwd=None, code=0, adapter=ADAPTER):
@@ -150,7 +148,7 @@ class Telemetry(TestCase):
         self.assertEqual(by_id["d"]["t3"]["thread"], "lead")
         self.assertIsNone(by_id["b"]["harness"])
         self.assertTrue(by_id["d"]["started"])
-        self.local.write_text('AOS_MACHINE_ALIAS="renamed"\n')
+        self.local.write_text('{"machine": {"alias": "renamed"}}')
         changed = self.invoke("status", "--api", "1")
         self.assertNotEqual(changed["machine"], changed["fleet"]["primary"])
         with connect(self.root) as sdk:
@@ -175,7 +173,7 @@ class Telemetry(TestCase):
         self.assertFalse((self.root / "state.sqlite").exists())
 
         legacy = self.repo / ".aos-pr-skills/state"
-        legacy.mkdir()
+        legacy.mkdir(parents=True)
         (legacy / "fleet.json").write_text("{}")
         self.assertEqual(
             self.invoke("status", "--api", "1", code=2)["error"], "pending_migration"
@@ -213,7 +211,7 @@ class Telemetry(TestCase):
             },
         )
         legacy = self.repo / ".aos-pr-skills/state"
-        legacy.mkdir()
+        legacy.mkdir(parents=True)
         (legacy / "fleet.json").write_text("{}")
         self.assertEqual(
             self.invoke("status", "--api", "1", code=2)["error"], "pending_migration"

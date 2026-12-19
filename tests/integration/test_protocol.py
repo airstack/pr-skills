@@ -16,7 +16,7 @@ class Protocol(PublicationFixture):
         super().setUp()
         self.claim()
         self.home = self.operator.store.directory.parent.parent
-        config = self.home / ".aos-pr-skills/config"
+        config = self.home / ".aos/config"
         config.mkdir(parents=True)
         self.lock = config / "pr-skills.lock"
         lines = ["tag v0.9.0"]
@@ -40,7 +40,7 @@ class Protocol(PublicationFixture):
             ).hexdigest()
             lines.append(f"file {sha} {path}")
         self.lock.write_text("\n".join(lines) + "\n")
-        (config / "config.json").write_text(
+        (config / "config.jsonc").write_text(
             json.dumps(
                 {
                     "schema": 1,
@@ -140,10 +140,11 @@ class Protocol(PublicationFixture):
     def test_queue_and_local_policy(self):
         root = self.operator.store.directory
         self.assertEqual(pages.load(root, "queue")[0].text, "Shared procedure")
-        (self.home / ".aos-pr-skills/config/config.local.json").write_text(
+        (self.home / ".aos/config/config.local.jsonc").write_text(
             json.dumps({"roles": {"merger": {"requiredReads": ["policy.md#Local"]}}})
         )
-        self.page.write_text("## Local ##\nRead this.\n## Other\n")
+        self.page.write_text("# Landing\nCheck CI\n## Local ##\nRead this.\n## Other\n")
+        self.assertIn("Check CI", pages.load(root, "merger")[-2].text)
         self.assertEqual(
             pages.load(root, "merger")[-1].text, "## Local ##\nRead this.\n"
         )

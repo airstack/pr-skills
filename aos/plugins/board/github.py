@@ -44,6 +44,20 @@ class GitHub:
                 "GitHub result unavailable. Reconcile the same intent before retrying."
             ) from exc
 
+    def bootstrap(self, base):
+        from aos.core import layout
+        from aos.plugins.rounds.github import _file
+
+        tree = self.api(f"repos/{self.repo}/git/trees/{base}")
+        if tree.get("truncated", True):
+            raise ValueError("incomplete policy tree")
+        for item in tree["tree"]:
+            if item["path"] == ".aos.env":
+                if item["mode"] not in ("100644", "100755") or item["size"] > 4096:
+                    raise ValueError("invalid bootstrap")
+                return layout.parse(_file(self, base, ".aos.env"))
+        return None
+
     def issue(self, board):
         return self.api(f"repos/{self.repo}/issues/{board}")
 

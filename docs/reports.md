@@ -6,21 +6,19 @@ The commands read no transcripts and never contact a provider.
 
 ## Configure roles and location
 
-Set policy in the primary checkout's `.aos-pr-skills/config/pr-skills.env`.
-The machine's `pr-skills.local.env` beside it takes precedence. Linked
-checkouts use the same policy. An offline workspace reads the two files
-in its own `config/` directory.
+Use `managed.environment` in the primary checkout's `.aos/config/config.jsonc`.
+Override local preferences in `config.local.jsonc` beside it. Linked worktrees
+share the files. Offline workspaces read their own `config/` directory.
 
-```sh
-AOS_SESSION_REPORTS="pr-director pr-coordinator"
+```jsonc
+{"managed":{"environment":{"AOS_SESSION_REPORTS":"pr-director pr-coordinator"}}}
 ```
 
 An absent or empty role list requires no reports. The default location is
 `reports/` inside the workspace, normally `.git/aos/reports/` for an
-enrolled fleet. If configured, `AOS_DIR` supplies the parent directory.
-`AOS_REPORTS_DIR` selects the report directory directly. Environment
-overrides for these paths take precedence over the corresponding file
-settings. Relative paths start at the primary checkout or offline workspace.
+enrolled fleet.
+`AOS_REPORTS_DIR` selects the report directory directly. A process
+override of this path takes precedence over its file setting. Relative paths start at the primary checkout or offline workspace.
 Keep overrides private and out of Git. Report files must be regular
 UTF-8 Markdown within this directory, up to 1 MiB each. Links are refused.
 

@@ -4,12 +4,12 @@
 
 Run the packaged adapter from the checkout root. Register the primary clone
 and approved transcript roots in the companion. No fleet enrollment or
-seat binding is needed. Enable collection with `AOS_TELEMETRY="shadow"`
-in `.aos-pr-skills/config/pr-skills.local.env`. Give each experiment an
-`AOS_EVENT_TAG` there. Restart long-running sessions after a runtime upgrade.
+seat binding is needed. Enable collection by setting `telemetry.mode` to `"shadow"`
+in `.aos/config/config.local.jsonc`. Give each experiment a
+`telemetry.eventTag` there. Restart long-running sessions after a runtime upgrade.
 
 ```sh
-adapter=.aos-pr-skills/pr-telemetry-fleet.py
+adapter=.aos/pr-telemetry-fleet.py
 python3 -B -E -s -S "$adapter" status --api 2
 ```
 
@@ -69,12 +69,12 @@ companion lacks API 2 support.
 
 The [offline package](packaging.md) includes a standard-library adapter for
 pr-telemetry's fleet API 1. Set `fleet_adapter` in the companion's committed
-repo configuration to `.aos-pr-skills/pr-telemetry-fleet.py`. Registration
+repo configuration to `.aos/pr-telemetry-fleet.py`. Registration
 and collection remain separate operator actions.
 
-Before enrolling the fleet, set `AOS_MACHINE_ALIAS` to a stable public alias
-in `.aos-pr-skills/config/pr-skills.local.env`. If collection is wanted,
-set `AOS_TELEMETRY="shadow"` there. The file overrides `pr-skills.env`.
+Before enrolling the fleet, set `machine.alias` to a stable public alias
+in `.aos/config/config.local.jsonc`. If collection is wanted,
+set `telemetry.mode` to `"shadow"` there. The file overrides `config.jsonc`.
 The adapter ignores process environment overrides. It reports the current
 settings and the alias pinned at enrollment separately, allowing the
 companion to refuse a mismatch. An enrollment without a pinned alias
@@ -97,7 +97,7 @@ current state. No transcript data enters AOS. Status contains private IDs
 and paths, so keep it local.
 
 ```sh
-.aos-pr-skills/aos --operator telemetry status
+.aos/aos --operator telemetry status
 ```
 
 This reads one SQLite snapshot. The API 1 adapter still reports
@@ -110,8 +110,8 @@ The companion runs from the checkout root. Its adapter performs no Git,
 network, host enrollment, provider or transcript operations.
 
 ```sh
-python3 -B -E -s .aos-pr-skills/pr-telemetry-fleet.py status --api 1
-python3 -B -E -s .aos-pr-skills/pr-telemetry-fleet.py events --api 1 --after 0 --limit 256 --max-bytes 524288
+python3 -B -E -s .aos/pr-telemetry-fleet.py status --api 1
+python3 -B -E -s .aos/pr-telemetry-fleet.py events --api 1 --after 0 --limit 256 --max-bytes 524288
 ```
 
 Status supports `--ended-after UNIX`. A closed database is read without

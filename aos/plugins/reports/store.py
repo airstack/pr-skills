@@ -156,14 +156,17 @@ def local(workspace):
     home = primary(workspace.root.parent) if workspace.managed else workspace.root
     cfg = settings(home, home)
     if not workspace.managed:
-        from aos.core.local_config import FIELD
+        from aos.core import catalog
+        from aos.core.local_config import read_file
 
-        for filename in ("pr-skills.env", "pr-skills.local.env"):
-            path = safe(home / "config" / filename)
-            if path.is_file():
-                cfg.update(FIELD.findall(path.read_text()))
+        cfg = catalog.settings(
+            catalog.effective(
+                read_file(home / "config/config.jsonc"),
+                read_file(home / "config/config.local.jsonc"),
+            )
+        )
     roles = frozenset(role_name(x) for x in cfg.get("AOS_SESSION_REPORTS", "").split())
     path = os.environ.get("AOS_REPORTS_DIR") or cfg.get("AOS_REPORTS_DIR")
-    base = os.environ.get("AOS_DIR") or cfg.get("AOS_DIR") or workspace.root
+    base = workspace.root
     root = Path(path).expanduser() if path else Path(base).expanduser() / "reports"
     return Reports(home / root, roles, home.name)

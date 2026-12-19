@@ -4,11 +4,11 @@ Run the installed launcher from your checkout. All flags after the verb go
 to the native tool. Keep AOS options before it.
 
 ```sh
-.aos-pr-skills/aos git status
-.aos-pr-skills/aos --dry-run gh pr create
-.aos-pr-skills/aos git push --dry-run
-.aos-pr-skills/aos --trace gh pr list
-.aos-pr-skills/aos --account current git fetch
+.aos/aos git status
+.aos/aos --dry-run gh pr create
+.aos/aos git push --dry-run
+.aos/aos --trace gh pr list
+.aos/aos --account current git fetch
 ```
 
 The second command previews locally without starting gh. The third runs
@@ -20,7 +20,7 @@ Inspect the destination before repeating a write with an uncertain outcome.
 
 By default both tools inherit the current environment. No fleet setup is
 needed. For a shared default, put a GitHub login in
-`.aos-pr-skills/config/config.json` on the default branch.
+`.aos/config/config.jsonc` on the default branch.
 
 ```json
 {

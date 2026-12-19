@@ -24,13 +24,13 @@ class VersionIntents(unittest.TestCase):
     def setUp(self):
         checkout = Path(self.enterContext(tempfile.TemporaryDirectory()))
         subprocess.run(["git", "init", "-q", checkout], check=True)
-        root = checkout / ".aos-pr-skills"
+        root = checkout / ".aos"
         source = Path(__file__).resolve().parents[2] / "examples/version-intents"
         plugin = "plugins/example/version-intents"
         shutil.copytree(source, root / plugin)
         (root / "config").mkdir()
-        (root / "config/pr-skills.json").write_text(
-            json.dumps({"schema": 1, "aos": {"path": "runtime"}, "plugins": [plugin]})
+        (root / "config/config.jsonc").write_text(
+            json.dumps({"schema": 1, "extensions": {"plugins": [plugin]}})
         )
         catalog = dict(InstalledRoutes().leaves())
         activate(checkout, catalog, check(checkout, catalog)["digest"], operator=True)

@@ -58,7 +58,7 @@ publication, the command fails and names the retry: `aos test-broker publish 203
 `aos.plugins.scoped.broker.backfill(api, pr)` runs automatically on `pr.ready`,
 `pr.approve` or `pr.request-changes`. It never raises. A broker, git or writer failure becomes a
 warning plus the retry command, so the PR action continues.
-Enable backfill with `"testBroker": {"enabled": true}` in trusted `config.json`. It defaults to off.
+Enable backfill with `"testBroker": {"enabled": true}` in trusted `config.jsonc`. It defaults to off.
 
 Run the repository’s required suite on the clean commit you intend to publish.
 With backfill enabled, `aos pr create --ready` also runs `pr ready`. No extra publish step or runner change is needed.

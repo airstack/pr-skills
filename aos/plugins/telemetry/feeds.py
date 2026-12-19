@@ -220,7 +220,10 @@ def respond(args):
     home = primary(common)
     require(gitdir(home) == common)
     directory = common / "aos"
-    if (home / ".aos-pr-skills/state/fleet.json").exists():
+    if any(
+        (home / old).exists()
+        for old in (".aos-pr-skills/state/fleet.json", ".aos/fleet.json")
+    ):
         raise Pending()
     if os.path.lexists(directory / "managed"):
         return 2, {"api": 2, "error": "managed_store"}

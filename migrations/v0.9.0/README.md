@@ -20,6 +20,29 @@ once and keep the old store as an archive.
 
 ## Before you start
 
+The new default installation is `.aos/`. An old v0.8.5 `AOS_DIR` selected
+**state**. Remove that export from your shell before starting. The new
+`AOS_DIR` selects the whole installation. Keep old state declarations in
+the old files until the migration tools verify them. Never source an env file.
+
+Inventory `.aos/`, `.aos-pr-skills/` and the proposed destination before any
+writes. Back up both layouts, `.aos.env`, skills, locks and project hooks with
+permissions and checksums outside the checkout in private storage. Review
+ignored files and local settings separately. Never commit these backups.
+If `.aos/` has unrelated content, leave it alone and choose an unused path
+with a single literal line such as `AOS_DIR=tools/aos` in the checkout root's
+`.aos.env`. Use `tools/aos/aos` in place of `.aos/aos` below. Keep the same
+choice across CI and worktrees. Root `.env` is never read. Existing
+`.aos/fleet.json` or inbox files require the legacy inventory and fence below,
+even when you choose a different destination.
+
+An older 0.9 candidate is outside the v0.8.5 transition. Archive its local
+configuration and private operational data, then rehearse a fresh install
+of the selected tag on a disposable clone. Port consumer changes into the
+new JSONC files, validate them and verify extension approvals before switching.
+Do not reuse a live candidate store to rehearse rollback.
+
+
 Search repository-owned files with `git grep -n -e read-files -e 'aos workspace read'`.
 During the pause, change reader calls in scripts, hooks, policies and agent
 instructions to `aos read`. Let the installer replace the launcher, lockfile
@@ -58,7 +81,7 @@ file change runs the intended check and that an omitted job is visible in
 2. List every job that calls the old tools: schedules, shell wrappers, the old
    watcher and notes in `AGENTS.md`. The old scripts under
    `.agents/skills/pr-protocol/scripts/` do not exist in v0.9.
-   Replace each call with a `.aos-pr-skills/aos` command after the cutover.
+   Replace each call with a `.aos/aos` command after the cutover.
    Save copies of the following settings outside the checkout. While paused,
    remove only the entries that call the retired scripts before replacing the installation.
 
@@ -74,8 +97,8 @@ file change runs the intended check and that an omitted job is visible in
 ```sh
 export AOS_RUNTIME_CACHE="${AOS_RUNTIME_CACHE:-$HOME/.cache/aos/runtimes}"
 driver="$upstream/.venv/bin/python"
-"$driver" "$upstream/scripts/package.py" prepare "$candidate"
-pin=$(cat "$candidate/.aos-pr-skills/runtime.sha256")
+"$driver" "$upstream/scripts/package.py" prepare --candidate "$candidate"
+pin=$(cat "$candidate/.aos/runtime.sha256")
 python="$AOS_RUNTIME_CACHE/$pin/bin/python"
 ```
 
@@ -160,11 +183,59 @@ It stages nothing in Git.
 For an interruption, repeat the preview with the same package, cache and
 backup. Apply the new digest. See [how the tool recovers](../../docs/transition.md#recover-an-interrupted-run).
 
+## Convert consumer configuration
+
+For a managed companion registration, update `fleet_adapter` in the relocated
+`pr-telemetry.json` and verify its private override remains ignored. Re-register
+scoped clones with the updated companion after the directory move.
+
+With the distribution transition applied and all jobs stopped, preview the
+second step. This command requires the verified transition in the same
+primary checkout. The preview lists affected paths and key mappings without
+their values. It leaves both the checkout and the backup untouched.
+
+```bash
+settings=("$driver" "$upstream/scripts/migrate_config.py" --repo-root "$PWD")
+"${settings[@]}"
+```
+
+Review `review_references` for project scripts, hooks and CI consumers that
+still refer to old paths. Move any strict JSON readers to the new CLI or
+the shared JSONC reader. Fix unrecognized assignments, duplicate settings,
+tracked local files or conflicting destinations before proceeding. Move
+machine preferences to the local layer. Never copy a private setting to
+shared policy without reviewing its disclosure. Resolve local signature
+suppression in shared policy before resuming. Stop and roll back if unsure.
+Use `config_approval` from this preview's `digest`.
+
+```bash
+"${settings[@]}" --apply "$config_approval"
+```
+
+The tool saves before and after images in the private Git common directory
+under `aos-install/config-transition`. It installs ignore rules before local
+settings, writes `config/config.jsonc` and optional `config/config.local.jsonc`,
+moves policy, plugins and templates and retires the old inputs. It keeps
+the fenced state at its original path. Leave the state and its ignore rules
+intact. For a legacy store directly in `.aos/`, ensure the private files
+remain ignored when allowing Git to track the new installation. Check
+`git status --ignored` and stage only reviewed paths. Never force-add the
+whole directory.
+
+An interrupted run accepts original or converted files only. Repeat the
+preview and application to finish or use the rollback steps. After conversion
+update your own references and review the old env comments in the backup.
+Document their rationale in JSONC. Change process overrides from
+`AOS_EVENT_TAG` and `AOS_LOG_LEVEL` to `AOS_TELEMETRY_EVENT_TAG` and
+`AOS_TELEMETRY_LOG_LEVEL`. Use `telemetry.components` for per-component
+logging. Recheck plugin order, approval and public attribution settings.
+
 ## Verify
 
 ```sh
-.aos-pr-skills/aos --operator setup doctor
-.aos-pr-skills/aos --help
+.aos/aos config validate
+.aos/aos --operator setup doctor
+.aos/aos --help
 git status --short
 ```
 
@@ -173,19 +244,19 @@ git status --short
    files. Link, branch and merge this change like any other.
 3. `setup check` reports `fleet.unenrolled` until you enroll a managed fleet.
    Scoped issue and PR work does not need enrollment. If it reports
-   `runtime.invalid_policy`, the repository has no `config.json`. Create the
+   `runtime.invalid_policy`, the repository has no `config.jsonc`. Create the
    starter below. Skip this when your v0.8.5 setup already has one. A
    `runtime.invalid_machine` message means the machine inventory in
-   `config.local.json` is absent. Follow [machine setup](../../skills/pr-protocol/setup/machine.md).
+   `config.local.jsonc` is absent. Follow [machine setup](../../skills/pr-protocol/setup/machine.md).
 4. If the check reports a Claude discovery warning, follow
    [link repair](../../skills/pr-protocol/setup/install.md#restore-claude-skill-discovery).
 5. Update each linked checkout to the same commit. Check its launcher with
-   `.aos-pr-skills/aos --help`. Keep old receivers stopped.
+   `.aos/aos --help`. Keep old receivers stopped.
 6. The scoped board does not inherit the v0.8.5 pause or PR holds. Keep old
    automation stopped. Record any continuing holds on the new board before
    restarting workers and confirm them with `aos report --fleet`.
 7. Replace the old jobs that you listed. Check for retired script warnings with
-   `.aos-pr-skills/aos --operator setup check`. End old sessions and start fresh
+   `.aos/aos --operator setup check`. End old sessions and start fresh
    ones with the new role skills when you resume.
 
 ```json
@@ -202,7 +273,17 @@ cutover if you can. Rollback ends when you publish a managed fleet from the
 archive. Use the same package, cache, backup and inventory digest. Keep
 receivers stopped. Set `undo` to the `digest` of the rollback preview.
 
-1. Restore the distribution.
+1. If configuration conversion started and created the private journal, restore
+   configuration **before** the distribution. Set `config_undo` to the digest
+   from this rollback preview. Save any subsequent manual edits separately
+   and return files to their converted versions first.
+
+```bash
+"${settings[@]}" --rollback
+"${settings[@]}" --rollback --apply "$config_undo"
+```
+
+   Then restore the distribution.
 
 ```bash
 "${change[@]}" --rollback
@@ -216,7 +297,7 @@ receivers stopped. Set `undo` to the `digest` of the rollback preview.
   --expect "$digest" --receivers-stopped --confirm-cutover
 ```
 
-3. Restore the saved hook entries and imported T3 actions after the old scripts are back.
+3. Restore the original bootstrap file, any manually edited references, saved hook entries and imported T3 actions after the old scripts are back.
    Expect `rolled_back`. Verify the v0.8.5 files, the store digest and the
    controls. Run `git status --porcelain` in every checkout. It must show no
    residue. If you committed the cutover, the old files appear as a change.

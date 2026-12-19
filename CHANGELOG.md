@@ -8,11 +8,15 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Breaking
 
+- Move the default installation to `.aos/`. Replace the consumer manifest, both JSON settings files and both env files with shared and local JSONC. Set `AOS_DIR` for the installation location only. Review the [paused transition](migrations/v0.9.0/README.md) before upgrading (#362).
+
 - Retired the empty `aos --operator telemetry events` probe. The companion can still negotiate API 1 directly. Use API 2 for scoped changes (#345).
 
 - Renamed `aos read-files` to `aos read`. This also replaces the preview spelling `aos workspace read`. Update repository instructions and scripts before resuming. Existing line ranges and regex selectors still work (#347).
 
 ### Interface
+
+- Inspect settings with `aos config show|get|explain|defaults|validate`. Use `scripts/package.py verify --candidate PATH` and `prepare --candidate PATH` for canonical packages. Use `AOS_TELEMETRY_EVENT_TAG` and `AOS_TELEMETRY_LOG_LEVEL` for temporary overrides. The installer renders `{{AOS_CLI}}` in skill instructions (#362).
 
 - `aos read` now reads targeted Markdown. Use `PATH#heading-slug` for a section, `PATH:N-M`, `PATH:N-` or `PATH:/regex/` for lines, and `--toc PATH` for an outline with exact fragments. Each excerpt starts with `==> PATH (lines A-B of N)` and numbers lines as `18 | text`. Paths resolve from the checkout root. Selectors keep caller order, mark overlap and report errors as `ERROR|INDEX|code|detail`. A truncated read ends with `TRUNCATED|next=PATH:N-M` or `TRUNCATED|resume=INDEX:LINE`, and `unprocessed=FIRST-LAST` replaces `then=`. Repeat the same arguments with `--resume INDEX:LINE` to continue. `--json` returns the same blocks. A read never creates a store. When the clone's events store exists, it records `read.excerpt` and `read.outline` events with a clone-local file key, content revision, ranges and counts, never text or patterns. The pr-* skills point agents at `aos read` for references (#347, #345).
 

@@ -7,11 +7,12 @@ import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from aos.core.layout import directory
 from aos.core.local_config import primary
 
 from . import discovery
-from .packaging import HOME, cache, check_routes, prepare, require
-from .release import LOCK, PIN, digest, file_at, read, release
+from .packaging import cache, check_routes, prepare, require
+from .release import candidate_for, digest, file_at, read, release
 
 
 def _sync(directory):
@@ -38,32 +39,32 @@ def _write(temp, target, file):
     _sync(target.parent)
 
 
-def _snapshot(home, bundle, tmp):
+def _snapshot(home, bundle, tmp, layout):
     if bundle is None:
         return
     path = home / bundle.id
     if path.exists():
         require(
-            not path.is_symlink() and release(path).id == bundle.id,
+            not path.is_symlink() and release(path, home=layout).id == bundle.id,
             "damaged rollback snapshot",
         )
         return
     staging = tmp / "release"
     for name, file in bundle.files.items():
         _write(tmp / "new", staging / name, file)
-    require(release(staging).id == bundle.id, "damaged staged release")
+    require(release(staging, home=layout).id == bundle.id, "damaged staged release")
     staging.rename(path)
     _sync(home)
 
 
-def _restore(home, key):
+def _restore(home, key, layout):
     if key is None:
         return None
     require(
         isinstance(key, str) and re.fullmatch("[0-9a-f]{64}", key),
         "invalid rollback reference",
     )
-    bundle = release(file_at(home, key))
+    bundle = release(file_at(home, key), home=layout)
     require(bundle.id == key, "damaged rollback snapshot")
     return bundle
 
@@ -72,9 +73,12 @@ def _changes(root, before, after, *, interrupted=False):
     old = before.files if before else {}
     new = after.files if after else {}
     # Do not overwrite any user change, including one made after an interruption.
+    layout = directory(root)
+    pin = layout + "/runtime.sha256"
+    lock = layout + "/config/pr-skills.lock"
     changes = []
     for name in sorted(
-        old.keys() | new.keys(), key=lambda name: (name == PIN, name == LOCK, name)
+        old.keys() | new.keys(), key=lambda name: (name == pin, name == lock, name)
     ):
         current = read(root, name)
         require(
@@ -93,6 +97,7 @@ def _publish(root, tmp, changes):
 
 
 def _plan(root, home, source, action):
+    layout = directory(root)
     pending = read(home, "pending")
     if pending:
         journal = json.loads(pending[0])
@@ -100,8 +105,8 @@ def _plan(root, home, source, action):
             journal.get("action") not in {"transition", "undo-transition"},
             "finish the 0.8.5 transition with scripts/transition.py",
         )
-        prior = _restore(home, journal["before"])
-        candidate = _restore(home, journal["after"])
+        prior = _restore(home, journal["before"], layout)
+        candidate = _restore(home, journal["after"], layout)
         if journal.get("action") == "rollback":
             require(
                 action == "rollback",
@@ -117,16 +122,20 @@ def _plan(root, home, source, action):
         else:
             require(
                 (action == "init") == (prior is None)
-                and release(source).id == candidate.id,
+                and candidate_for(source, root).id == candidate.id,
                 "finish the interrupted install or run setup update --rollback",
             )
             before, after = prior, candidate
     else:
         if action == "init":
+            dest = file_at(root, layout)
             require(
-                not any(read(root, p) for p in (PIN, LOCK))
-                and not file_at(root, HOME + "/runtime").exists(),
-                "existing installation, use setup update",
+                not dest.exists() or (dest.is_dir() and not any(dest.iterdir())),
+                "existing installation or unrelated files, use setup update or choose another AOS_DIR",
+            )
+            require(
+                not (root / ".aos-pr-skills/config/pr-skills.lock").exists(),
+                "migrate the existing installation first",
             )
             before = None
         else:
@@ -139,9 +148,9 @@ def _plan(root, home, source, action):
                 before.id == journal["after"] and journal["before"],
                 "no matching previous release",
             )
-            after = _restore(home, journal["before"])
+            after = _restore(home, journal["before"], layout)
         else:
-            after = release(source)
+            after = candidate_for(source, root)
             require(
                 not before or not before.skills or after.skills,
                 "a paired installation requires its matching skills",
@@ -198,9 +207,13 @@ def install(root, common, source, action, apply=None):
         fcntl.flock(lock, fcntl.LOCK_EX)
         report, transition, before, after, changes = _plan(root, home, source, action)
         require(apply == report["digest"], "stale installation plan, preview again")
-        _snapshot(home, before, tmp)
-        _snapshot(home, after, tmp)
-        require(prepare(home / after.id) == after.runtime, "prepared runtime mismatch")
+        layout = directory(root)
+        _snapshot(home, before, tmp, layout)
+        _snapshot(home, after, tmp, layout)
+        require(
+            prepare(home / after.id, home=layout) == after.runtime,
+            "prepared runtime mismatch",
+        )
         check_routes(root, after.runtime)
         if changes or report["interrupted"]:
             # Persist a change of direction before undoing a partial update.

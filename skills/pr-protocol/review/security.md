@@ -1,6 +1,6 @@
 # Security review
 
-Use `.aos-pr-skills/aos` from the checkout root for `aos`. Follow the [review procedure](reviewer.md) with these additions.
+Use `{{AOS_CLI}}` from the checkout root for `aos`. Follow the [review procedure](reviewer.md) with these additions.
 
 - Start with `aos pr review <pr> --kind security`. Add `--cold` for the final fresh full read.
 - A final cold read covers the whole proposed change after ordinary findings clear. Work at high effort unless policy says otherwise.

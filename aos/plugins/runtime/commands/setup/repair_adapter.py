@@ -6,12 +6,13 @@ from contextlib import ExitStack
 
 import click
 
+from aos.core import layout
 from aos.core.context import emit
-from aos.distribution.packaging import ADAPTER, HOME, require
+from aos.distribution.packaging import ADAPTER, require
 
 
 def permissions(repo, *, approved=None):
-    root = repo / HOME
+    root = repo / layout.directory(repo)
     with ExitStack() as stack:
 
         def opened(path, flags, **kwargs):
@@ -69,7 +70,9 @@ def repair_adapter(ctx):
             "aos.1-" + bundle.runtime == ctx.obj.registry(None).writer,
             "installed runtime mismatch",
         )
-        count = permissions(repo, approved=bundle.files[f"{HOME}/{ADAPTER}"][0])
+        count = permissions(
+            repo, approved=bundle.files[f"{layout.directory(repo)}/{ADAPTER}"][0]
+        )
     except (ValueError, OSError) as exc:
         raise click.ClickException(str(exc)) from exc
     emit({"repaired": count})

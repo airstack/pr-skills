@@ -12,7 +12,7 @@ def candidate(fn):
         type=click.Path(
             path_type=Path, exists=True, file_okay=False, resolve_path=True
         ),
-        help="Reviewed local package directory, containing .aos-pr-skills.",
+        help="Reviewed local package directory, containing .aos.",
     )(
         click.option(
             "--apply",

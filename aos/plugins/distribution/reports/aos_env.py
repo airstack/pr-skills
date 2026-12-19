@@ -1,6 +1,5 @@
 """Read private report settings without opening any fleet state."""
 
-import re
 import subprocess
 from pathlib import Path
 
@@ -28,16 +27,9 @@ def config(root):
         base = common(root)
     except subprocess.CalledProcessError:
         return result
-    for checkout, filename in (
-        (root, "pr-skills.env"),
-        (base.parent, "pr-skills.local.env"),
-    ):
-        path = checkout / ".aos-pr-skills/config" / filename
-        if path.is_file():
-            result.update(
-                re.findall(r'^([A-Z_]+)="([^"]*)"$', path.read_text(), re.MULTILINE)
-            )
-    return result
+    from aos.core.local_config import primary, settings
+
+    return settings(primary(base), root)
 
 
 def aos_dir(root, cfg):

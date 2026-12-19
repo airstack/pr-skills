@@ -138,7 +138,7 @@ class NonDefault(PublicationFixture):
         def api(path, *args, **kwargs):
             if path.endswith("git/ref/heads/main"):
                 return {"ref": "refs/heads/main", "object": {"sha": "e" * 40}}
-            if "pr-skills.env" in path:
+            if "config.jsonc" in path:
                 self.assertTrue(path.endswith("?ref=" + "e" * 40))
                 self.forge.allowed = None
             return original(path, *args, **kwargs)

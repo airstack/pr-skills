@@ -20,8 +20,10 @@ else:
     from transition import BASELINE, blob
 
 SOURCE = package.SOURCE
-HOME = ".aos-pr-skills"
+HOME = package.HOME
 LAUNCH = HOME + "/aos"
+OLD_HOME = ".aos-pr-skills"
+OLD_LAUNCH = OLD_HOME + "/aos"
 SCRIPTS = ".agents/skills/pr-protocol/scripts"
 
 # Bind through the released implementation without running setup, telemetry or
@@ -117,17 +119,17 @@ def legacy_fixture(primary, upstream):
     primary.mkdir()
     with tarfile.open(fileobj=io.BytesIO(archive)) as data:
         data.extractall(primary / ".agents", filter="data")
-    config = primary / HOME / "config"
+    config = primary / OLD_HOME / "config"
     config.mkdir(parents=True)
     protocol = primary / ".agents/skills/pr-protocol"
-    shutil.copy2(protocol / "tools/aos.py", primary / LAUNCH)
+    shutil.copy2(protocol / "tools/aos.py", primary / OLD_LAUNCH)
     lines = [
         "upstream airstack/pr-skills",
         "tag v0.8.5",
         "commit " + BASELINE,
         "token AOS_DOC_AGENTS AGENTS.md",
     ]
-    for path in [primary / LAUNCH, *sorted((primary / ".agents").rglob("*"))]:
+    for path in [primary / OLD_LAUNCH, *sorted((primary / ".agents").rglob("*"))]:
         if path.is_file():
             name = path.relative_to(primary).as_posix()
             raw = path.read_bytes()
@@ -145,7 +147,7 @@ class Trial:
         self.primary = root / "consumer"
         self.stale = root / "linked"
         self.candidate = root / "candidate"
-        self.source = self.primary / HOME / "state"
+        self.source = self.primary / OLD_HOME / "state"
         self.backup = root / "backup"
         self.authority = self.primary / ".git/aos"
         self.env = {
@@ -206,7 +208,7 @@ esac
         ).strip()
         require(commit == BASELINE, "unexpected v0.8.5 tag")
         legacy_fixture(self.primary, upstream)
-        config = self.primary / HOME / "config"
+        config = self.primary / OLD_HOME / "config"
         protocol = self.primary / ".agents/skills/pr-protocol"
         shutil.copy2(protocol / "tests/fixture.pr-skills.env", config / "pr-skills.env")
         shutil.copytree(protocol / "references/templates", config.parent / "policy")
@@ -214,7 +216,7 @@ esac
             policy.write(
                 "\nFixture: a reports-only documentation PR needs no reader.\n"
             )
-        (self.primary / HOME / ".gitignore").write_text("/state/\n")
+        (self.primary / OLD_HOME / ".gitignore").write_text("/state/\n")
         for args in (
             ("init", "-q"),
             ("add", "."),
@@ -232,7 +234,7 @@ esac
             self.run(self.primary, "git", *args)
         self.run(
             self.primary,
-            LAUNCH,
+            OLD_LAUNCH,
             "seats",
             "init",
             "example/project",
@@ -243,7 +245,7 @@ esac
         lane = (
             self.run(
                 self.primary,
-                LAUNCH,
+                OLD_LAUNCH,
                 "seats",
                 "assign",
                 "pr-coordinator",
@@ -265,7 +267,7 @@ esac
         assigned = (
             self.run(
                 self.stale,
-                LAUNCH,
+                OLD_LAUNCH,
                 "seats",
                 "assign",
                 "pr-owner",
@@ -289,7 +291,7 @@ esac
         head = ("--pr", "7", "--head", "a" * 40)
         self.run(
             self.primary,
-            LAUNCH,
+            OLD_LAUNCH,
             "review",
             "classify",
             *head,
@@ -301,7 +303,7 @@ esac
             "0",
             actor=self.director,
         )
-        self.run(self.stale, LAUNCH, "review", "plan", *head, actor=self.owner)
+        self.run(self.stale, OLD_LAUNCH, "review", "plan", *head, actor=self.owner)
         queued = self.run(
             self.stale,
             sys.executable,
@@ -314,7 +316,7 @@ esac
         require(b"WAKE|" in queued, "unclaimed offer missing")
         self.run(
             self.primary,
-            LAUNCH,
+            OLD_LAUNCH,
             "message",
             "send",
             "--seat",
@@ -324,7 +326,7 @@ esac
         )
         self.run(
             self.primary,
-            LAUNCH,
+            OLD_LAUNCH,
             "fleet",
             "hold",
             "--pr",
@@ -336,7 +338,7 @@ esac
         )
         self.run(
             self.primary,
-            LAUNCH,
+            OLD_LAUNCH,
             "fleet",
             "pause",
             "--fleet",
@@ -384,7 +386,7 @@ esac
 
     def check_stale(self):
         for command in (
-            (LAUNCH, "seats", "end", "--seat", self.lane["AOS_AGENT"]),
+            (OLD_LAUNCH, "seats", "end", "--seat", self.lane["AOS_AGENT"]),
             (sys.executable, SCRIPTS + "/board.py", "landing", "select"),
             (
                 sys.executable,
@@ -493,6 +495,17 @@ esac
             )
             require(result["applied"], "distribution change refused")
 
+        def config(*options):
+            args = (
+                sys.executable,
+                SOURCE / "scripts/migrate_config.py",
+                "--repo-root",
+                self.primary,
+                *options,
+            )
+            preview = json.loads(self.run(self.primary, *args))
+            self.run(self.primary, *args, "--apply", preview["digest"])
+
         for phase in ("rollback", "seal"):
             staged = json.loads(self.run(self.primary, *bootstrap, *self.consent))
             require(
@@ -502,6 +515,7 @@ esac
             )
             self.check_stale()
             switch()
+            config()
             require(package.verify(self.primary) == pin, "bad candidate")
             require(
                 b"Commands" in self.run(self.primary, LAUNCH, "--help"),
@@ -511,6 +525,7 @@ esac
             if phase == "rollback":
                 self.run(self.primary, LAUNCH, "--operator", "host", "enroll")
                 self.refuse_init()
+                config("--rollback")
                 switch("--rollback")
                 result = json.loads(
                     self.run(self.primary, *bootstrap[:-1], "rollback", *self.consent)
@@ -528,7 +543,7 @@ esac
                         ),
                         "rollback residue",
                     )
-                self.run(self.stale, LAUNCH, "seats", "inventory", actor=self.lane)
+                self.run(self.stale, OLD_LAUNCH, "seats", "inventory", actor=self.lane)
                 old = (self.source / "fleet.json").stat().st_ino
                 self.run(
                     self.stale,
@@ -766,6 +781,8 @@ esac
             "-A",
             "--",
             ".agents/skills",
+            OLD_LAUNCH,
+            OLD_HOME + "/config/pr-skills.lock",
             LAUNCH,
             HOME + "/runtime",
             HOME + "/runtime.lock",
