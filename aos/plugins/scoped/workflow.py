@@ -62,6 +62,8 @@ def brief(api, pr, comments=None):
         step = f"aos pr issues {pr.number}" if links["followups"] else None
     elif pr.draft:
         step = f"aos pr ready {pr.number}"
+    elif not reviews["complete"] and reviews["policy"].get("requireSignoff"):
+        step = f"aos pr reviews {pr.number}"
     elif reviews.get("rechecks"):
         step = next(
             (
@@ -93,6 +95,7 @@ def brief(api, pr, comments=None):
         "rechecks": reviews.get("rechecks", []),
         "approved": reviews["approved"],
         "signoff": reviews["signoff"],
+        "require_signoff": reviews["policy"].get("requireSignoff", False),
         "attribution": reviews["attribution"],
         "review_coverage": "complete" if reviews["complete"] else "partial",
         "guidance": reviews["policy"]["decisions"],
@@ -191,6 +194,8 @@ def concerns(state):
         warnings.append("draft")
     if state["review_coverage"] == "complete" and not state["signoff"]:
         warnings.append("outstanding review or findings")
+    elif state.get("require_signoff") and state["review_coverage"] != "complete":
+        warnings.append("incomplete review evidence")
     if state["test_state"] in {"failed", "pending"}:
         warnings.append("tests " + state["test_state"])
     if state.get("missing_required"):
@@ -343,6 +348,8 @@ def merge(number, head, target, method, override, queue, auto, next_request):
         if row.get("held"):
             result["next"] = "aos board landing"
         else:
+            if "incomplete review evidence" in reasons and not queue:
+                result["next"] = f"aos pr reviews {number}"
             result["proceed"] = pinned(pr, method) + ' --override "<reason>"'
         if (queue or auto) and not row.get("held") and not previous:
             result.update(landing.enqueue(api, fields, row, auto, state["warnings"]))
@@ -351,10 +358,11 @@ def merge(number, head, target, method, override, queue, auto, next_request):
     try:
         if override:
             trace.event("pr.merge.decision", decision="override")
-            cache.save_receipt(
+            if not cache.save_receipt(
                 f"override/{number}/{pr.head}/{time()}",
                 {"reason": override, "concerns": reasons},
-            )
+            ):
+                state["warnings"].append("Could not save the private override receipt.")
         if request:
             fresh = landing.plan(api)
             if landing.select(fresh) != request:

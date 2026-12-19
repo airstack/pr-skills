@@ -25,6 +25,7 @@ COLD = frozenset({"security", "cold"})
 ORDER = {"carry": 0, "unknown": 1, "delta": 2, "full": 3}
 FINAL = {"security": {"effort": "high", "phase": "cold", "scope": "full"}}
 DEFAULT = {
+    "requireSignoff": False,
     "require": {"regular": 1},
     "rules": [
         {
@@ -107,6 +108,10 @@ def settings(config):
         raise PolicyError("review has unknown keys")
     result = json.loads(json.dumps(DEFAULT))
     result["rules"] = [_rule(r, i) for i, r in enumerate(result["rules"])]
+    if "requireSignoff" in review:
+        if not isinstance(review["requireSignoff"], bool):
+            raise PolicyError("review.requireSignoff must be a boolean")
+        result["requireSignoff"] = review["requireSignoff"]
     if "require" in review:
         result["require"] = _counts(review["require"], "review.require")
     if "rules" in review:
@@ -298,6 +303,10 @@ def _state(api):
                 f"Invalid trusted review policy ({exc}). Using built-in review policy."
             )
             rules = settings({})
+        if warnings:
+            warnings.append(
+                "Could not verify review.requireSignoff. Using advisory defaults."
+            )
         revision = sha256(
             json.dumps([rules, policy_hooks.digest()], sort_keys=True).encode()
         ).hexdigest()[:16]
@@ -497,6 +506,7 @@ def _describe(api, pr, state):
     final = {k: dict(v, final=True) for k, v in rules["final"].items() if k in required}
     result = {
         "requirements": required,
+        "requireSignoff": rules["requireSignoff"],
         "decisions": decisions,
         "final": final,
         "warnings": warnings,

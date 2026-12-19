@@ -271,6 +271,9 @@ def review_summary(api, pr, comments, *, reviews=None):
         if r["action"] != "round-start" and r.get("phase") != "cold":
             fresh.discard((reader, r["head"]))
         involved.add(reader)
+    complete = reviews.complete and not (
+        policy.get("requireSignoff") and policy["uncertain"]
+    )
     openings = {
         k: n - len(approved[k]) for k, n in required.items() if n > len(approved[k])
     }
@@ -278,7 +281,7 @@ def review_summary(api, pr, comments, *, reviews=None):
         "requirements": required,
         "policy": describe(api, pr),
         "openings": openings,
-        "signoff": reviews.complete and not openings and not findings,
+        "signoff": complete and not openings and not findings,
         "approved": {k: sorted(v) for k, v in approved.items()},
         "active": sorted(active),
         "findings": list(findings.values()),
@@ -286,7 +289,7 @@ def review_summary(api, pr, comments, *, reviews=None):
         "history": history,
         "rounds": rounds(pr, history),
         "corrections": corrections(pr, history, changes or ()),
-        "complete": reviews.complete,
+        "complete": complete,
         "attribution": "unknown"
         if changes is None or any(not c["agent"] for c in changes)
         else "declared",
