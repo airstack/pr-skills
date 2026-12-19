@@ -1,6 +1,6 @@
 # Explicit exceptions for incomplete scoped review evidence
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #366 (tracking).
 
@@ -91,7 +91,7 @@ Retain the existing checks for known contributors, prior involvement and
 full review scope. Avoid requiring a transcript join to calculate signoff.
 
 Record deferral, override and merge outcome separately on the PR trace.
-Keep the reason and concerns in the private exception receipt. Publish only
+Keep the reason and concerns in the private exception receipt. Warn if the receipt cannot be saved. Publish only
 the existing generic exception marker after confirmed success. Never copy
 the reason to public comments or telemetry events. Observing a PR or reading
 its review history must not add a reviewer or participant. Report one revision
