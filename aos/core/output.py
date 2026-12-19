@@ -128,6 +128,20 @@ def review_receipt(route, value):
         visible["tests"] = tests["detail"]
     elif tests:
         visible["tests"] = tests
+    if route in ("pr.approve", "pr.request-changes"):
+        # Keep the decision together even after a long broker publication.
+        for key in (
+            "reviewed",
+            "head",
+            "url",
+            "publication",
+            "signoff",
+            "signoff_url",
+            "advice",
+            "warning",
+        ):
+            if key in visible:
+                visible[key] = visible.pop(key)
     if value.get("next"):
         visible["next"] = value["next"]
     if "diff" in value:

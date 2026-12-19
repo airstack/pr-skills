@@ -237,6 +237,29 @@ class ScopedReviews(unittest.TestCase):
         self.assertNotIn("AOS signoff confirmed", result["advice"])
         self.assertNotIn("pr merge", result["next"])
 
+    def test_verdict_survives_long_broker_output(self):
+        from aos.core.output import render
+
+        for route, approved in (("pr.approve", True), ("pr.request-changes", False)):
+            value = {
+                "pr": 3,
+                "reviewed": self.first,
+                "head": self.first,
+                "url": "link/2",
+                "publication": "comment",
+                "signoff": approved,
+                "tests": {"published": list(range(80)), "warnings": ["keep this"]},
+                "next": "aos pr reviews 3",
+            }
+            original = repr(value)
+            output = render(route, value)
+            tail = "\n".join(output.splitlines()[-10:])
+            self.assertIn("reviewed: " + self.first, tail)
+            self.assertIn("url: link/2", tail)
+            self.assertIn("signoff: " + ("yes" if approved else "no"), tail)
+            self.assertIn("keep this", output)
+            self.assertEqual(original, repr(value))
+
     def test_parallel_shared_readers_count_once_per_alias(self):
         self.rules["regular"] = 2
         for name in ("a", "a", "b"):
