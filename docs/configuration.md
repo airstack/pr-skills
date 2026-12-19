@@ -14,6 +14,15 @@ installations, worktrees, harnesses and CI. AOS ignores `.env`. Use a checkout-r
 directory without symlinks. Reinstall after a move so installed skill examples
 use the new launcher path.
 
+Run `.aos/aos --operator setup doctor` after installation. A ready runtime can
+still report `policy_warning` before the first publication. Scoped commands
+read shared policy and optional signature settings from the local
+`refs/remotes/origin/HEAD` snapshot. Doctor checks it offline. If the ref
+is missing, run `git fetch origin` and `git remote set-head origin --auto`.
+If the config is missing or invalid, check the installation path, run
+`.aos/aos config validate`, publish the shared files to the default branch
+and fetch again. Repeat doctor and [check account selection](native.md).
+
 | Path relative to the installation | Purpose |
 | --- | --- |
 | `config/config.jsonc` | Committed repository configuration, including [extensions](extensions.md). |

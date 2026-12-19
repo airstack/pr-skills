@@ -12,11 +12,10 @@ import subprocess
 from hashlib import sha256
 from weakref import WeakKeyDictionary
 
+from aos.core import catalog
 from aos.forge import ForgeError
 from aos.native.accounts import trusted
 from aos.observe import trace
-
-from . import policy_hooks
 
 SHA = re.compile("[0-9a-f]{40}(?:[0-9a-f]{24})?")
 KIND = re.compile(r"[a-z][a-z0-9-]{0,31}")
@@ -45,6 +44,53 @@ _memo = WeakKeyDictionary()
 
 class PolicyError(ValueError):
     pass
+
+
+def trusted_warning(root, directory):
+    """Diagnose the same local snapshot used by scoped commands before publication."""
+    snapshot = trusted(root, with_directory=True)
+    if snapshot is None:
+        # Distinguish an unresolved default branch from an unreadable config.
+        try:
+            subprocess.run(
+                [
+                    "git",
+                    "--no-replace-objects",
+                    "rev-parse",
+                    "--verify",
+                    "refs/remotes/origin/HEAD^{commit}",
+                ],
+                cwd=root,
+                check=True,
+                timeout=2,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+            )
+        except (OSError, subprocess.SubprocessError):
+            return (
+                "Trusted policy unavailable because origin/HEAD cannot be resolved. "
+                "Run git fetch origin and git remote set-head origin --auto, then repeat setup doctor."
+            )
+    else:
+        location, shared = snapshot
+        if location != directory:
+            return (
+                "Trusted installation path differs from this checkout. "
+                "Check AOS_DIR and .aos.env against origin/HEAD, then repeat setup doctor."
+            )
+        try:
+            catalog.effective(shared, {}, {})
+            settings(shared)
+        except (ValueError, TypeError):
+            pass
+        else:
+            return None
+    return (
+        "Trusted policy at origin/HEAD is missing or invalid. Check .aos.env and "
+        f"{directory}/config/config.jsonc, validate with aos config validate, "
+        "publish the shared files on the default branch and run git fetch origin."
+    )
 
 
 # Configuration
@@ -291,6 +337,8 @@ def _facts(api, pr, paths):
 
 
 def _state(api):
+    from . import policy_hooks
+
     if api not in _memo:
         config = trusted(_root(api))
         warnings = []
@@ -412,6 +460,8 @@ def describe(api, pr):
 
 
 def _describe(api, pr, state):
+    from . import policy_hooks
+
     rules = state["settings"]
     warnings = list(state["warnings"])
     uncertain = state["uncertain"]
@@ -604,6 +654,8 @@ def _hook_carry(answer):
 
 def carry_decision(api, pr, previous_head, kind, old_base=None):
     """Return the full decision for one requirement's earlier evidence."""
+    from . import policy_hooks
+
     state = _state(api)
     rules = state["settings"]
     key = (pr.number, pr.head, pr.base, previous_head, old_base, kind)

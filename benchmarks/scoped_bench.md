@@ -80,6 +80,12 @@ holds all of them. So no arm uses that checkout. Instead:
 clean git state, one visible commit, refs other than `main`, and context files in
 parents and home. It cannot see harness plugins. Check the session's own skill list.
 
+Current `report` and `aos` arms also require a locally resolvable
+`refs/remotes/origin/HEAD` with valid shared `.aos/config/config.jsonc`.
+For an explicit-branch clone missing that ref, run `git remote set-head origin --auto`
+after fetching the default branch. Repeat the offline check before launch.
+Historical manifests using `.aos-pr-skills` keep their original checks.
+
 Confirm token counts for every smoke participant before the matched trials.
 Count only commands actually executed as tool violations. A suggestion printed
 by report or watch does not count as a call.

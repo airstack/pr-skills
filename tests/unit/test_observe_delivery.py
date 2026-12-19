@@ -273,8 +273,8 @@ class TestPolicyRequirementsEvent(unittest.TestCase):
                 patch.object(policy.trace, "event") as mock_event,
                 patch("aos.plugins.scoped.policy.trusted", return_value=None),
                 patch("aos.plugins.scoped.policy._have", return_value=False),
-                patch("aos.plugins.scoped.policy.policy_hooks.hooks", return_value=()),
-                patch("aos.plugins.scoped.policy.policy_hooks.digest", return_value=""),
+                patch("aos.plugins.scoped.policy_hooks.hooks", return_value=()),
+                patch("aos.plugins.scoped.policy_hooks.digest", return_value=""),
             ):
                 state = policy._state(FakeAPI())
                 policy._describe(FakeAPI(), fake_pr, state)
@@ -313,8 +313,8 @@ class TestCarryDecisionEvent(unittest.TestCase):
                 patch.object(policy.trace, "event") as mock_event,
                 patch("aos.plugins.scoped.policy.trusted", return_value=None),
                 patch("aos.plugins.scoped.policy._have", return_value=False),
-                patch("aos.plugins.scoped.policy.policy_hooks.hooks", return_value=()),
-                patch("aos.plugins.scoped.policy.policy_hooks.digest", return_value=""),
+                patch("aos.plugins.scoped.policy_hooks.hooks", return_value=()),
+                patch("aos.plugins.scoped.policy_hooks.digest", return_value=""),
                 patch(
                     "aos.plugins.scoped.policy._builtin",
                     return_value=("unknown", "missing objects"),
