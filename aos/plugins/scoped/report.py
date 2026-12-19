@@ -164,6 +164,21 @@ def snapshot(api, *, pr=None, lane=None, fleet=False, observer=None, refresh=Fal
     }
 
 
+def _review_evidence(row):
+    evidence = {"aos_signoff": row["signoff"]}
+    for key, label in (
+        ("native_approvals", "GitHub approvals recorded on head"),
+        ("head_review_comments", "GitHub COMMENTED on head (unverified)"),
+        ("discussion_comments", "PR comments (head and verdict unverified)"),
+    ):
+        links = row.get(key)
+        if links:
+            evidence[label] = f"{len(links)} · latest {links[-1]}"
+    if not row["complete"]:
+        evidence["coverage"] = "partial"
+    return evidence
+
+
 def _view(pr=None, lane=None, fleet=False, kind=None):
     if sum(bool(x) for x in (pr, lane, fleet)) > 1:
         raise click.UsageError("Choose one of --pr, --lane or --fleet.")
@@ -194,7 +209,6 @@ def _view(pr=None, lane=None, fleet=False, kind=None):
                     "age",
                     "tests",
                     "openings",
-                    "signoff",
                     "position",
                     "queue_position",
                     "concerns",
@@ -203,6 +217,7 @@ def _view(pr=None, lane=None, fleet=False, kind=None):
             }
             | {
                 "head": row["head"][:12],
+                **_review_evidence(row),
                 "rounds": len(row.get("rounds", ())),
                 "status": [a["summary"] for a in row["attention"]]
                 or ["draft" if row["draft"] else "waiting"],

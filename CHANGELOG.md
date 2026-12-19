@@ -16,6 +16,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Interface
 
+- Scoped reports label `aos_signoff` in text and show recorded GitHub approvals, comment-only reviews on the head and unverified discussion links separately. JSON retains `signoff` and `native_approvals` and adds `head_review_comments` and `discussion_comments`. Review credit and override rules are unchanged (#389).
+
 - Route scoped review publication with `forge.accounts.github.default` and `forge.accounts.github.roles`. Setup doctor warns about unavailable logins. A private `review.account` event records the verified mapped GitHub login. See [accounts](docs/native.md#accounts) (#382).
 
 - Sign AOS issue and PR comments by default. Use `{LABEL}` in `signatures.footer` and `signatures.reference`. Optional footer facts now follow `tagFields`. Preview [board templates](docs/board-templates.md) with `aos board preview`. Native `aos gh` is unchanged (#360).

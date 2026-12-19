@@ -10,7 +10,7 @@ from aos.forge.facts import Comment, Review
 from . import evidence
 from .diff import PUBLIC, SHA
 from .issues import _CLAIM, _intent
-from .review_history import record, review_summary
+from .review_history import TAG, record, review_summary
 from .test_provider import stamp
 
 _CLAIMANT = re.compile(
@@ -113,6 +113,18 @@ def project(api, row):
     return {
         **{k: v for k, v in row.items() if k not in ("comments", "reviews", "body")},
         **summary,
+        # A COMMENTED review has a forge-supplied commit. Discussion comments
+        # have no such binding, even if their text quotes a SHA or says APPROVE.
+        "head_review_comments": [
+            r.url
+            for r in grouped.native
+            if r.head == pr.head and r.state == "COMMENTED"
+        ],
+        "discussion_comments": [
+            c.url
+            for c in comments
+            if not TAG.match(c.body) and not c.body.startswith(_CLAIM)
+        ],
         "repo": pr.repository.name,
         "issues": issues,
         "owner": owner,

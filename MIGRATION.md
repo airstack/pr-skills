@@ -4,6 +4,8 @@
 
 - manual: use `observed_tests` for provider results and keep checking the aggregate `state` or `test_state` for coverage. In `pr tests`, a provider-only query leaves `required_checks_known` null (#389).
 
+- manual: if parsing scoped report text, read `aos_signoff` or switch to the existing JSON `signoff` field (#389).
+
 - manual: to enable scoped reviewer routing, move both configured account keys under `forge.accounts.github`, configure local gh logins and run setup doctor. Restore the previous shape before rollback (#382).
 
 - manual: check public `signatures.tagFields` and footer settings before resuming. Remove new `{LABEL}` formats and board template overrides before rollback. Existing comments stay intact (#360).

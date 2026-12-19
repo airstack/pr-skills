@@ -114,6 +114,16 @@ def _review(row, scheduler, delayed, routed):
                 if cold
                 else "Find a qualified reviewer"
             )
+        if (
+            row.get("native_approvals")
+            or row.get("head_review_comments")
+            or row.get("discussion_comments")
+        ):
+            instruction = (
+                "Verify external reviews against the head and policy. "
+                "Plain comments grant no credit. Record any accepted merge exception "
+                'with --override "<reason>". For AOS signoff · ' + instruction
+            )
         count = 1 if candidates else min(pending[k] for k in kinds)
         flags = "".join(f" --kind {k}" for k in kinds) + (" --cold" if cold else "")
         _attention(
