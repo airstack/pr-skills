@@ -2,10 +2,12 @@ import contextlib
 import copy
 import io
 import json
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from benchmarks import scoped_bench as B
 from benchmarks import scoped_manifest as M
@@ -263,6 +265,8 @@ class Workspace(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.tmp = Path(self._tmp.name)
+        self.enterContext(patch.dict(os.environ))
+        os.environ.pop("AOS_DIR", None)
         self.home = self.tmp / "home"
         self.home.mkdir()
         self.manifest = copy.deepcopy(MANIFEST)
@@ -281,20 +285,52 @@ class Workspace(unittest.TestCase):
         )["problems"]
 
     def runtime(self, lock="tag v0.9.0-rc.12\n"):
-        base = self.root / ".aos-pr-skills"
+        base = self.root / ".aos"
         (base / "config").mkdir(parents=True)
         (base / "aos").write_text("#!/bin/sh\n")
         (base / "runtime.sha256").write_text("abc\n")
         (base / "config/pr-skills.lock").write_text(lock)
-        (base / "config/pr-skills.env").write_text("A=1\n")
-        (self.root / ".git/info/exclude").write_text(".aos-pr-skills\n.agents\n")
+        (base / "config/config.jsonc").write_text("{}")
+        (self.root / ".git/info/exclude").write_text(".aos\n.aos-pr-skills\n.agents\n")
 
     def test_clean_control_has_no_problems(self):
         self.assertEqual(self.check(), [])
 
     def test_control_refuses_any_overlay_path(self):
         self.runtime()
-        self.assertTrue(any(".aos-pr-skills must not exist" in p for p in self.check()))
+        self.assertTrue(any(".aos must not exist" in p for p in self.check()))
+
+    def test_manifest_pins_the_runtime_layout(self):
+        self.runtime()
+        self.assertIn(".aos/aos", P.tools(self.manifest, "report", "owner"))
+        current = self.root / ".aos"
+        legacy = self.root / ".aos-pr-skills"
+        current.rename(legacy)
+        self.assertTrue(
+            any(".aos-pr-skills must not exist" in p for p in self.check("report"))
+        )
+        del self.manifest["fixture"]["runtime_dir"]
+        self.assertEqual(self.check("report", TAG), [])
+        current.mkdir()
+        self.assertTrue(any(".aos must not exist" in p for p in self.check("report")))
+
+    def test_link_to_external_runtime_is_refused(self):
+        self.runtime()
+        runtime = self.root / ".aos"
+        runtime.rename(self.tmp / "external")
+        runtime.symlink_to(self.tmp / "external")
+        self.assertTrue(any("symlink" in p for p in self.check("report")))
+
+    def test_overrides_and_parent_runtime_are_contamination(self):
+        self.runtime()
+        for directory in ("", "elsewhere"):
+            with patch.dict(os.environ, AOS_DIR=directory):
+                self.assertTrue(any("AOS_DIR" in p for p in self.check("report")))
+        (self.home / ".aos").mkdir()
+        (self.root / ".aos.env").write_text("AOS_DIR=elsewhere")
+        found = "\n".join(self.check("report"))
+        self.assertIn(".aos runtime", found)
+        self.assertIn(".aos.env", found)
 
     def test_changed_base_text_is_found_by_digest(self):
         (self.root / "AGENTS.md").write_text("Use the installed pr-owner skill.\n")

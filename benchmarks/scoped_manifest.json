@@ -66,6 +66,7 @@
       ".aos-work",
       ".aos"
     ],
+    "runtime_dir": ".aos",
     "default_branch": "main",
     "isolation": "Use the private test repository. One arm at a time, publish the neutral fixture with its arm overlay as a forward commit on main. Start fresh issues and a depth-one single-branch clone. Never rewrite remote history."
   },
@@ -89,10 +90,10 @@
         "common": "Use git and the gh CLI directly."
       },
       "report": {
-        "common": "Use git and the gh CLI directly. You may also run `.aos-pr-skills/aos report` to see what needs attention and `.aos-pr-skills/aos watch` to wait for new work. Run no other aos command."
+        "common": "Use git and the gh CLI directly. You may also run `.aos/aos report` to see what needs attention and `.aos/aos watch` to wait for new work. Run no other aos command."
       },
       "aos": {
-        "common": "From the checkout root, run `.aos-pr-skills/aos` wherever a skill says `aos`.",
+        "common": "From the checkout root, run `.aos/aos` wherever a skill says `aos`.",
         "owner": "Use the installed pr-owner skill.",
         "reader": "Use the installed pr-reviewer skill.",
         "director": "Use the installed pr-director skill."
@@ -2320,5 +2321,5 @@
       ]
     }
   ],
-  "digest": "c75cc79ca8a453fb264553c956807aa41c8c8a3ee0c49a9c8eac561d58796903"
+  "digest": "57f5b8446efdd0ab34e8144855a4cf837effd986e8059179920a4ff47ced7689"
 }
