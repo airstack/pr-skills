@@ -16,6 +16,22 @@ Git with its own dry-run flag. Trace reports the account selection and the
 availability of trusted settings on stderr. AOS never retries a native call.
 Inspect the destination before repeating a write with an uncertain outcome.
 
+## Optional repository instructions
+
+To steer agents through the launcher, copy this paragraph into the consumer's
+`AGENTS.md`. Adjust the path for a custom installation.
+
+> Prefer named workflow commands such as `.aos/aos pr status` and
+> `.aos/aos pr merge`. For other Git and GitHub CLI operations, use
+> `.aos/aos git` and `.aos/aos gh`, including read-only calls and every
+> command in a chain, for example `.aos/aos git status && .aos/aos git diff`.
+> If a write has an uncertain outcome, inspect the destination before retrying.
+
+When setting up a checkout, the operator should run `.aos/aos --operator setup doctor`
+and `.aos/aos --trace git status` once. Check the account and look for
+`trusted_settings=True` on stderr. Resolve any [trusted policy warning](configuration.md)
+before relying on repository defaults.
+
 ## Accounts
 
 By default both tools inherit the current environment. No fleet setup is

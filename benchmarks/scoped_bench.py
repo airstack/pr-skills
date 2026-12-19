@@ -183,6 +183,11 @@ def check_workspace(path, arm, manifest, tag=None, home=None):
             stamp.read_text().strip() if stamp.is_file() else None
         )
         candidate["policy"] = policy_digest(runtime)
+        if directory == ".aos":
+            from aos.plugins.scoped.policy import trusted_warning
+
+            if warning := trusted_warning(root, directory):
+                problems.append(warning)
     if manifest["arms"][arm]["skills"]:
         for skill in REQUIRED_SKILLS:
             if not (root / ".agents/skills" / skill / "SKILL.md").is_file():

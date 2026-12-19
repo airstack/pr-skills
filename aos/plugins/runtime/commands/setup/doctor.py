@@ -20,6 +20,7 @@ def doctor(ctx):
 
     from aos.distribution.packaging import cache, validate_cache
     from aos.distribution.release import release
+    from aos.plugins.scoped.policy import trusted_warning
 
     from .repair_adapter import permissions
 
@@ -39,6 +40,8 @@ def doctor(ctx):
             smoke_test=False,
         )
         result["ready"] = not interrupted
+        if warning := trusted_warning(repo, layout.directory(repo)):
+            result["policy_warning"] = warning
         try:
             if permissions(repo):
                 result["telemetry_warning"] = (

@@ -293,6 +293,49 @@ class Workspace(unittest.TestCase):
         (base / "config/config.jsonc").write_text("{}")
         (self.root / ".git/info/exclude").write_text(".aos\n.aos-pr-skills\n.agents\n")
 
+    def trust(self, content="{}", directory=".aos"):
+        if content is not None:
+            path = self.root / directory / "config/config.jsonc"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+            git(self.root, "add", "-f", str(path))
+            git(self.root, "commit", "-q", "--amend", "--no-edit")
+        git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(
+            self.root,
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        )
+
+    def test_runtime_arms_require_trusted_policy(self):
+        self.runtime()
+        git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
+        for arm in ("aos", "report"):
+            self.assertIn(
+                "git remote set-head origin --auto", " ".join(self.check(arm))
+            )
+        for content in (
+            None,
+            "{",
+            '{"schema":42}',
+            '{"review":{"requireSignoff":"bad"}}',
+        ):
+            with self.subTest(content=content):
+                self.trust(content)
+                self.assertIn("missing or invalid", " ".join(self.check("report")))
+        self.trust("// trusted policy\n{}")
+        self.assertEqual(self.check("report"), [])
+
+    def test_trusted_custom_layout(self):
+        from aos.plugins.scoped.policy import trusted_warning
+
+        (self.root / ".aos.env").write_text("AOS_DIR=tools/aos")
+        git(self.root, "add", ".aos.env")
+        self.trust(directory="tools/aos")
+        self.assertIsNone(trusted_warning(self.root, "tools/aos"))
+        self.assertIn("path differs", trusted_warning(self.root, ".aos"))
+
     def test_clean_control_has_no_problems(self):
         self.assertEqual(self.check(), [])
 
@@ -357,6 +400,7 @@ class Workspace(unittest.TestCase):
 
     def test_report_arm_allows_runtime_but_never_skills(self):
         self.runtime()
+        self.trust()
         self.assertEqual(self.check("report", tag=TAG), [])
         (self.root / ".agents").mkdir()
         self.assertTrue(
@@ -373,6 +417,7 @@ class Workspace(unittest.TestCase):
 
     def test_aos_arm_needs_its_role_skills(self):
         self.runtime()
+        self.trust()
         self.assertTrue(any("pr-owner is missing" in p for p in self.check("aos", TAG)))
         for skill in B.REQUIRED_SKILLS:
             folder = self.root / ".agents/skills" / skill
@@ -382,6 +427,7 @@ class Workspace(unittest.TestCase):
 
     def test_report_records_candidate_and_merges_into_an_observation(self):
         self.runtime()
+        self.trust()
         report = B.check_workspace(self.root, "report", self.manifest, TAG, self.home)
         self.assertEqual(report["candidate"]["tag"], TAG)
         self.assertEqual(report["candidate"]["runtime_sha256"], "abc")
