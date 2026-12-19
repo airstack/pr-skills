@@ -1,6 +1,6 @@
 # Measure director scheduling in release trials
 
-**Status:** Draft
+**Status:** Accepted
 
 **Issues:** #401 (director scheduling), #390 (qualification).
 
