@@ -2,6 +2,8 @@
 
 ## v0.9.0
 
+- manual: to enable scoped reviewer routing, move both configured account keys under `forge.accounts.github`, configure local gh logins and run setup doctor. Restore the previous shape before rollback (#382).
+
 - manual: check public `signatures.tagFields` and footer settings before resuming. Remove new `{LABEL}` formats and board template overrides before rollback. Existing comments stay intact (#360).
 
 - manual: if using `review.requireSignoff`, upgrade all readers and writers before enabling it in shared JSONC. Remove the key before rollback to an older validator (#366).

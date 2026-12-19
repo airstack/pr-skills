@@ -278,6 +278,7 @@ class TestVerdictEvent(unittest.TestCase):
                     "modelSource": "config",
                 },
             ),
+            patch("aos.plugins.scoped.reviews.current_account", return_value=False),
             patch("aos.plugins.scoped.reviews.trusted", return_value=None),
             patch(
                 "aos.plugins.scoped.reviews.review_summary",

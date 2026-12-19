@@ -13,7 +13,7 @@ from aos.core import catalog, jsonc
 from aos.distribution.defaults import seed
 from aos.installed import scoped_request
 from aos.native import accounts
-from aos.plugins.scoped import config
+from aos.plugins.scoped import config, policy
 from aos.plugins.scoped.runtime import compose
 
 
@@ -24,6 +24,66 @@ class Catalog(unittest.TestCase):
         self.assertTrue(set(catalog.OVERRIDES) <= set(starter.split()))
         self.assertNotIn("managed", starter)
         self.assertEqual(len(catalog.FIELDS), len(catalog.NAMES))
+
+    def test_provider_accounts(self):
+        mapping = {"default": "owner", "roles": {"pr-reviewer": "reviewer"}}
+        for shape in [mapping, {"github": mapping}]:
+            shared = {"forge": {"accounts": shape}}
+            self.assertEqual(
+                catalog.effective(shared, {}, {})["forge"], shared["forge"]
+            )
+            with self.assertRaises(ValueError):
+                catalog.validate(shared, local=True)
+        for bad in [
+            {"github": mapping, "roles": {}},
+            {"github": {}, "default": "owner"},
+            {"github": {"default": "bad login"}},
+            {"github": {"roles": {"pr-reviewer": None}}},
+            {"github": {"roles": {"pr-reviewer": "bad/login"}}},
+        ]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                catalog.validate({"forge": {"accounts": bad}})
+
+    def test_doctor_checks_trusted_logins_only(self):
+        mapping = {
+            "default": "secret-owner",
+            "roles": {
+                "pr-reviewer": "secret-reader",
+                "pr-security-reviewer": "secret-reader",
+            },
+        }
+        for shape in [mapping, {"github": mapping}]:
+            shared = {"forge": {"accounts": shape}}
+            with (
+                patch.object(policy, "trusted", return_value=(".aos", shared)),
+                patch.object(
+                    accounts,
+                    "resolve",
+                    side_effect=[
+                        {"GH_TOKEN": "secret-token"},
+                        accounts.AccountError("secret-reader"),
+                    ],
+                ) as resolve,
+            ):
+                warning = policy.trusted_warning(".", ".aos")
+                self.assertIn("gh auth status", warning)
+                self.assertIn("logins in forge.accounts: 1", warning)
+                self.assertNotIn("secret-", warning)
+                self.assertEqual(
+                    [
+                        c.args[0]["forge"]["accounts"]["default"]
+                        for c in resolve.call_args_list
+                    ],
+                    ["secret-owner", "secret-reader"],
+                )
+                resolve.side_effect = None
+                self.assertIsNone(policy.trusted_warning(".", ".aos"))
+        with (
+            patch.object(policy, "trusted", return_value=(".aos", {})),
+            patch.object(accounts, "resolve") as resolve,
+        ):
+            self.assertIsNone(policy.trusted_warning(".", ".aos"))
+            resolve.assert_not_called()
 
     def test_layer_order(self):
         data = catalog.effective(
@@ -201,6 +261,22 @@ class ConfigCLI(unittest.TestCase):
                 self.assertNotIn("secret-", result.output)
                 self.assertIn("redacted", result.output)
         self.assertIn("AOS_SIGNATURE", self.command_data("show")["ignored_environment"])
+
+    def test_github_redaction(self):
+        self.policy["forge"]["accounts"] = {
+            "github": {
+                "default": "secret-login",
+                "roles": {"pr-reviewer": "secret-reader"},
+            }
+        }
+        for args in [
+            ("show",),
+            ("get", "forge.accounts.github.default"),
+            ("explain", "forge.accounts.github.roles"),
+        ]:
+            output = json.dumps(self.command_data(*args))
+            self.assertNotIn("secret-", output)
+            self.assertIn("redacted", output)
 
     def test_no_trust(self):
         self.trusted.return_value = None

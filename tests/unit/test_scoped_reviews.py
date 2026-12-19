@@ -1,5 +1,6 @@
 """Offline review projections use real Git objects and an in-memory forge."""
 
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -117,6 +118,73 @@ class ScopedReviews(unittest.TestCase):
 
     def invoke(self, cmd, *args):
         return cmd.main(["3", *args], standalone_mode=False, obj=Checkout(self.root))
+
+    def mapped(self, roles, *, actual=None):
+        config = {
+            "forge": {"accounts": {"github": {"default": "shared", "roles": roles}}}
+        }
+        self.enterContext(patch.object(reviews, "trusted", return_value=config))
+        self.api.client = Client(self.root, "github.com", "org/repo")
+
+        def resolve(config, tool, *, host, trusted_role):
+            return {
+                "login": reviews.accounts.selected(config, trusted_role=trusted_role)
+            }
+
+        def destination(client):
+            routed = Forge()
+            routed.client = client
+            routed.repository = self.api.repository
+            routed.posts, routed.native, routed.pr = (
+                self.api.posts,
+                self.api.native,
+                self.api.pr,
+            )
+            routed.account = actual or client._env["login"]
+            return routed
+
+        self.enterContext(patch.object(reviews, "GitHub", side_effect=destination))
+        return self.enterContext(
+            patch.object(reviews.accounts, "resolve", side_effect=resolve)
+        )
+
+    def test_mapped_inferred_security_round_and_verdict(self):
+        self.rules["security"] = 1
+        self.mapped({"pr-reviewer": "peer", "pr-security-reviewer": "auditor"})
+        for name, login in [("one", "peer"), ("two", "auditor")]:
+            self.invoke(reviews.review, "--agent", name)
+            self.assertEqual(self.api.posts[-1].author, login)
+            verdict = self.invoke(reviews.approve, "--agent", name)
+            self.assertEqual(self.api.native[-1].author, login)
+        self.assertTrue(verdict["signoff"])
+        self.assertEqual(self.api.posts[-1].author, "auditor")
+        self.assertEqual(self.api.account, "shared")
+
+    def test_mapped_anonymous_security_requires_disambiguation(self):
+        self.mapped({"pr-reviewer": "peer", "pr-security-reviewer": "auditor"})
+        with patch.object(reviews, "actor", return_value={}):
+            brief = self.invoke(reviews.review, "--kind", "security")
+            with self.assertRaisesRegex(click.UsageError, "--kind"):
+                self.invoke(reviews.approve)
+            self.invoke(reviews.approve, *shlex.split(brief["next"])[4:])
+        self.assertEqual(self.api.native[-1].author, "auditor")
+
+    def test_mapped_wrong_or_missing_login_never_posts(self):
+        resolve = self.mapped({"pr-reviewer": "peer"}, actual="other")
+        with self.assertRaisesRegex(click.ClickException, "does not match"):
+            self.invoke(reviews.review, "--agent", "one")
+        resolve.side_effect = reviews.accounts.AccountError("configure gh login")
+        with self.assertRaisesRegex(click.ClickException, "configure gh"):
+            self.invoke(reviews.review, "--agent", "one")
+        self.assertFalse(self.api.posts)
+
+    def test_mapped_security_fallback_and_current_bypass(self):
+        self.mapped({"pr-reviewer": "peer"})
+        self.invoke(reviews.review, "--agent", "one", "--kind", "security")
+        self.assertEqual(self.api.posts[-1].author, "peer")
+        with patch.object(reviews, "current_account", return_value=True):
+            self.invoke(reviews.review, "--agent", "two")
+        self.assertEqual(self.api.posts[-1].author, "shared")
 
     def test_parallel_reads_join_before_policy_and_publish(self):
         initial = Barrier(4, timeout=5)
