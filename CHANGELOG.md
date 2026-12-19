@@ -34,6 +34,8 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 ### Fixed
 
+- Directors and coordinators rely on harness notifications when they cover all pending results. Assignment guidance uses the existing one-hour default (#390).
+
 - Directors can assign several issues to one owner in a single call and skip redundant plans and closure checks (#401).
 
 - The v0.8.5 converter keeps local `AOS_REPOSITORY` and `AOS_FLEET_ID` as private `repository` and `machine.fleetId` settings. The preview identifies retired options and generated machine metadata without printing values (#398).
@@ -66,11 +68,11 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
 
 - In checkouts without extensions or with only scoped hooks, scoped commands no longer load managed enrollment, seat, mail, scheduler or authority modules. Command behavior and output are unchanged (#345).
 
-## v0.9.0-rc.30 — unreleased
+## v0.9.0-rc.30 — 2026-12-18
 
 ### Fixed
 
-- Directors use the one-hour assignment default and skip duplicate watches when the harness already delivers all pending results. Coordinators follow the same wait rule.
+- Directors use the one-hour assignment default and skip duplicate watches when the harness already delivers all pending results. Coordinators follow the same wait rule (#390).
 
 ## v0.9.0-rc.29 — 2026-12-18
 
