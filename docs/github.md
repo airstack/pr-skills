@@ -75,6 +75,9 @@ If the answer from GitHub is lost, the attempt is **uncertain**. The change may 
 - Never repeat the command. AOS checks the result by itself, first after 30 seconds and later less often.
 - To check now, run the `next` command that AOS printed. It uses `--inspect <attempt>` in place of the
   other arguments, for example `aos pr merge --inspect <attempt>`. Inspection sends nothing.
+- Each review that AOS publishes has a hidden marker with the ID of its attempt. Inspection accepts only the review
+  with that ID, so an equal review of another seat on the same account does not count.
+  An approval without text shows `Approved.`
 - If AOS proves that the change did not happen, you can run the command again.
 
 ## Accounts
