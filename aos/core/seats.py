@@ -3,6 +3,7 @@
 import json
 import re
 import math
+import shlex
 from pathlib import Path
 import time
 from dataclasses import dataclass, replace
@@ -408,6 +409,152 @@ def bind(tx, instance, target=None, *, restart=False, started=None, dispatch=Non
     return Token(seat, execution, generation)
 
 
+def link(tx, instance):
+    """Give the caller's seat its thread. Runs after the command, when role and parent are known.
+
+    One thread runs one session at a time, so a link moves only with proof that
+    its seat has no session left: the harness process is gone, or this same
+    session took over another seat. A new session ID alone proves nothing. A
+    native subagent can have its own ID in the same thread. Without proof the
+    link stays, and a later command checks again.
+    """
+    db = tx.db
+    if not instance.thread or instance.agent:
+        return
+    seat = db.execute(
+        """SELECT s.id,s.alias,p.instance AS parent FROM seats s
+           LEFT JOIN seats b ON b.id=s.parent LEFT JOIN executions p ON p.id=b.execution
+           WHERE s.id=? AND s.role IS NOT NULL AND s.retired IS NULL
+           AND NOT EXISTS(SELECT 1 FROM threads WHERE seat=s.id)""",
+        (tx.actor,),
+    ).fetchone()
+    if not seat:
+        return
+    old = db.execute(
+        """SELECT s.*,e.instance FROM threads t JOIN seats s ON s.id=t.seat
+           LEFT JOIN executions e ON e.id=s.execution WHERE t.provider=? AND t.thread=?""",
+        instance.thread_route,
+    ).fetchone()
+    same = old and old["instance"] in (instance.key, replace(instance, child=True).key)
+    if not same:
+        # A session that reports to a seat of this thread runs inside it.
+        if in_thread(seat["parent"], instance.thread_route) or (old and not gone(old["instance"], tx.machine_id)):
+            return
+        if old:
+            replaced(tx, old, seat["alias"])
+    # Drop the old row with its wake hold. Its waker checks the row before it
+    # sends, and records its outcome only on that row.
+    db.execute("DELETE FROM threads WHERE provider=? AND thread=?", instance.thread_route)
+    db.execute(
+        "INSERT INTO threads(seat,provider,thread,hint) VALUES(?,?,?,?)",
+        (seat["id"], *instance.thread_route, instance.wake_hint),
+    )
+
+
+def in_thread(key, route):
+    try:
+        return tuple(json.loads(key)[5]) == route
+    except (ValueError, IndexError, KeyError, TypeError):
+        return False
+
+
+def replaced(tx, old, successor):
+    """Retire a seat whose session is gone for good, or report what it still holds."""
+    from . import router
+
+    db = tx.db
+    seat, now = old["id"], time.time()
+    invalidate(tx, seat, old["execution"])
+    # The proof is fresh evidence of a dormant thread. It lets shown notices close.
+    db.execute(
+        "UPDATE threads SET availability='dormant',restriction=NULL,refreshed_at=? WHERE seat=?", (now, seat)
+    )
+    router.settle_notices(tx, seat)
+    held, claimed = holdings(tx, seat, now)
+    if not held:
+        if old["retired"] is None:
+            auto_retire(tx, seat, old["execution"], now)
+        return
+    # This is the only notice. Supervision skips a seat that is already deaf.
+    db.execute("UPDATE seats SET deaf_since=? WHERE id=?", (now, seat))
+    text = f"{old['alias']} · replaced by new session {successor} in the same thread · {' · '.join(held)}"
+    if claimed:
+        text += (f" · to move a claim, run aos board release {claimed[0]}, then in the new session "
+                 f"aos seat start {old['role']} --assignment {claimed[0]}")
+    else:
+        text += f" · check it, then run aos seat retire {old['alias']}"
+    if supervisor(tx, seat):
+        alert(tx, seat, text, urgent=True)
+    else:
+        db.execute("UPDATE seats SET gap=? WHERE id=?", (text, tx.actor))
+
+
+def holdings(tx, seat, now):
+    """Describe the work that needs a decision when no session is left for this seat."""
+    db = tx.db
+    claimed = db.execute(
+        """SELECT a.id,group_concat(s.topic,', ') FROM assignments a
+           LEFT JOIN assignment_scopes s ON s.assignment=a.id
+           WHERE a.claimant=? AND a.status='claimed' GROUP BY a.id ORDER BY a.id""",
+        (seat,),
+    ).fetchall()
+    # A directive stays active without its notice.
+    mailed = db.execute(
+        """SELECT m.number,m.rev FROM current_obligations o JOIN messages m ON m.id=o.subject
+           WHERE o.seat=? AND o.closed IS NULL AND o.expires>? AND NOT EXISTS(
+             SELECT 1 FROM directives d WHERE d.subject=o.subject AND d.rev=o.rev) ORDER BY m.number""",
+        (seat, now),
+    ).fetchall()
+    asked = db.execute(
+        """SELECT m.number,m.rev FROM mail q JOIN messages m ON m.id=q.subject AND m.rev=q.rev
+           WHERE q.author=? AND q.kind='ask' AND q.expired=0 AND q.expires>?
+           AND (EXISTS(SELECT 1 FROM obligations o WHERE o.subject=q.subject AND o.rev=q.rev
+                       AND o.closed IS NULL AND o.needs_response AND o.expires>?)
+             OR EXISTS(SELECT 1 FROM pending_mail p JOIN assignments a ON a.id=p.assignment
+                       WHERE p.subject=q.subject AND p.rev=q.rev AND a.status='pending' AND a.role=?))
+           ORDER BY m.number""",
+        (seat, now, now, tx.routing.assignment_role if tx.routing else None),
+    ).fetchall()
+    children = db.execute(
+        "SELECT alias FROM seats WHERE parent=? AND retired IS NULL ORDER BY number", (seat,)
+    ).fetchall()
+    uncertain = db.execute(
+        """SELECT 1 FROM executions x JOIN attempts a ON a.execution=x.id
+           WHERE x.seat=:seat AND (a.status IN ('started','uncertain') OR a.quarantine)
+           UNION ALL SELECT 1 FROM outbox WHERE seat=:seat AND quarantine
+           UNION ALL SELECT 1 FROM attempts a INDEXED BY unresolved CROSS JOIN outbox o ON o.id=a.operation
+           WHERE (a.status IN ('started','uncertain') OR a.quarantine) AND a.execution IS NULL AND o.seat=:seat
+           LIMIT 1""",
+        dict(seat=seat),
+    ).fetchone()
+    held = []
+    if claimed:
+        held.append("holds " + ", ".join(f"{key} ({topics})" if topics else key for key, topics in claimed))
+    for name, rows in (("open mail", mailed), ("waits for an answer to", asked)):
+        if rows:
+            held.append(f"{name} " + ", ".join(mail.label(*row) for row in rows))
+    if children:
+        held.append("parent of " + ", ".join(alias for (alias,) in children))
+    if uncertain:
+        held.append("uncertain GitHub write")
+    return held, [key for key, _ in claimed]
+
+
+def auto_retire(tx, seat, execution, now):
+    # Even an empty membership snapshot distinguishes automatic retirement.
+    # Keep the execution pointer so the next process can find the route.
+    invalidate(tx, seat, execution)
+    tx.db.execute(
+        """UPDATE seats SET retired=?,retired_through=generation,deaf_since=NULL,
+           counter=counter+1,delivered=delivered+1,
+           auto_memberships=(SELECT json_group_array(json_array(board,lane)) FROM memberships WHERE seat=?)
+           WHERE id=?""",
+        (now, seat, seat),
+    )
+    tx.db.execute("DELETE FROM memberships WHERE seat=?", (seat,))
+    tx.event("seat.auto_retired", seat, seat=seat)
+
+
 def start(tx, role, assignment=None, parent=None):
     db = tx.db
     seat = db.execute("SELECT * FROM seats WHERE id=?", (tx.actor,)).fetchone()
@@ -499,8 +646,16 @@ def assign(tx, topics, role, board, lane, brief, source):
              WHERE s.topic=? AND role=? AND claimant=? AND status='claimed' AND board=? AND lane=?""",
             (topics[0], role, owner, board, lane),
         ).fetchall()
-        if len(rows) != 1:
-            raise Failure("AMBIGUOUS", message="Select exactly one claimed assignment")
+        if not rows:
+            raise unassigned(tx, topics, role, board, lane, source, owner)
+        if len(rows) > 1:
+            ids = [row["id"] for row in rows]
+            raise Failure(
+                "AMBIGUOUS",
+                message=f"{source} holds {len(ids)} assignments for {topics[0]}: {', '.join(ids)}. Release the one to move",
+                next=f"aos board release {ids[0]}",
+                choices=ids,
+            )
         transition(tx, rows[0], "pending", None)
         return rows[0]["id"]
     key = "a" + str(tx.allocate_number())
@@ -515,6 +670,38 @@ def assign(tx, topics, role, board, lane, brief, source):
         "INSERT INTO assignment_scopes VALUES(?,?)", [(key, t) for t in topics]
     )
     return key
+
+
+def unassigned(tx, topics, role, board, lane, source, owner):
+    def command(role, board, lane):
+        words = ["aos", "board", "assign", *topics, "--role", role]
+        if not topics[0].startswith("lane:"):
+            if board != getattr(tx.routing, "project", {}).get("board", board):
+                words += ["--board", board]
+            if lane:
+                words += ["--lane", lane]
+        return shlex.join(words)
+
+    # A claim under another role, board or lane is easy to miss. A second
+    # assignment for the same work would hide it.
+    others = tx.db.execute(
+        """SELECT a.* FROM assignments a JOIN assignment_scopes s ON s.assignment=a.id
+           WHERE s.topic=? AND claimant=? AND status='claimed' ORDER BY a.id""",
+        (topics[0], owner),
+    ).fetchall()
+    if not others:
+        return Failure("NOT_FOUND", message=f"{source} holds no assignment for {topics[0]}",
+                       next=command(role, board, lane))
+    text = ", ".join(
+        f"{row['id']} (role {row['role']}, board {row['board']}" + (f", lane {row['lane']}" if row["lane"] else "") + ")"
+        for row in others
+    )
+    match = next((row for row in others if row["role"] == role), None)
+    return Failure(
+        "NOT_FOUND",
+        message=f"{source} holds no such assignment for {topics[0]}. It holds {text}",
+        next=f"{command(role, match['board'], match['lane'])} --from {source}" if match else command(role, board, lane),
+    )
 
 
 def release(tx, key):

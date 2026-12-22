@@ -389,7 +389,10 @@ class Host:
                     )
                 if staged:
                     plan = replace(plan, publication=staged)
-                return apply_plan(tx, plan, dest, current)
+                result = apply_plan(tx, plan, dest, current)
+                if instance:
+                    seats.link(tx, instance)
+                return result
 
             if request and request.plan and request.plan.foreground:
                 result, fresh = actions.run(

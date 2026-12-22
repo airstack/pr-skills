@@ -82,7 +82,7 @@ See [Inbox and waits](inbox.md).
 
 ```text
 inbox [list] [--seat @ALIAS]
-inbox read [ADDRESS | ID] [--seat @ALIAS]
+inbox read [ADDRESS | ID...] [--seat @ALIAS]
 inbox --wait [--timeout DURATION] [--batch-window DURATION] [--takeover]
 inbox send ADDRESS SUBJECT [--body-file FILE] [--local | --public]
 inbox ask ADDRESS SUBJECT [--body-file FILE] [--local | --public]

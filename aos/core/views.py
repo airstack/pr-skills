@@ -34,6 +34,7 @@ class Page:
     def render(self, store):
         lines = list(self.lines)
         ids = []
+        unread = []
         left = self.budget
         for row in self.rows:
             key = mail.label(row["number"], row["rev"], row["kind"])
@@ -57,7 +58,8 @@ class Page:
                 lines.append("body pruned")
                 lines.extend(attachments)
                 continue
-            if self.compact and row["size"] > 160:
+            if self.compact and row["size"] > 160 and row["size"] != len(title.encode()):
+                unread.append(key)
                 continue
             try:
                 data = content.read(store, row["body"]) if row["body"] else b""
@@ -88,6 +90,8 @@ class Page:
                 lines.append(data.decode())
             if open_item and not row["acknowledged"]:
                 ids.append(key)
+        if unread:
+            lines.append("aos inbox read " + " ".join(unread) + (" --seat " + self.inspect if self.inspect else ""))
         if ids:
             lines.append("aos ack " + " ".join(ids))
         if self.tail:
@@ -209,10 +213,10 @@ def read(db, seat, target, after, budget, board, inspect=None):
     args.extend((seat, seat, "system:" + seat))
     if not target:
         where += " AND o.seat IS NOT NULL AND o.closed IS NULL AND o.expires>unixepoch('subsec')"
-    elif mail.REFERENCE.fullmatch(target):
-        root = mail.find(db, target, seat)["root"]
-        where += " AND p.root=?"
-        args.append(root)
+    elif all(map(mail.REFERENCE.fullmatch, target.split())):
+        roots = [mail.find(db, key, seat)["root"] for key in target.split()]
+        where += " AND p.root IN (SELECT value FROM json_each(?))"
+        args.append(json.dumps(roots))
     else:
         where += " AND m.topic=?"
         args.append(mail.topic_key(db, seat, mail.address(target, board)))
