@@ -150,6 +150,8 @@ def backup(root, dest, args):
     state, lock, env = (Path(found[key]) for key in ("state", "lock", "env"))
     if state.is_symlink():
         raise Stop(f"{state} is a link. Use the real directory as AOS_DIR.")
+    # Compare physical paths even when AOS_DIR uses a symlinked home directory.
+    state = state.resolve()
     for place in (root / HOME, root / SKILLS, dest):
         if place.is_relative_to(state) or (place != root / HOME and state.is_relative_to(place)):
             raise Stop(f"The state directory {state} overlaps {place}. Back up this layout by hand.")

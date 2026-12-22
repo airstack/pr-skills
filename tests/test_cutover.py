@@ -158,6 +158,17 @@ backup={self.backup}
         self.assertIn(str(settings), saved)
         self.assertIn(str(self.hook), saved)
 
+    def test_state_under_a_linked_parent_is_saved_once(self):
+        self.old()
+        alias = self.base / "alias"
+        alias.symlink_to(self.base, target_is_directory=True)
+        self.env["AOS_DIR"] = str(alias / self.fleet.relative_to(self.base))
+        before = self.files()
+        self.sh(block("2.", "cutover backup"))
+        self.assertFalse((self.backup / "aos-pr-skills/state").exists())
+        self.sh('cutover restore "$backup"')
+        self.assertEqual(self.files(), before)
+
     def test_failed_backup_keeps_state(self):
         self.old()
         before = self.files()
