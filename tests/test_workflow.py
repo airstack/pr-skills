@@ -1139,6 +1139,7 @@ class Workflow(unittest.TestCase):
                 self.call("inbox", "follow", "pr:12", "--until", "green")
                 _, warnings = self.host.dispatch(list(words), instance=self.people[0])
                 self.assertIn("\nfollow ended: green", "".join(warnings))
+                self.assertNotIn("Next: aos pr tests publish", "".join(warnings))
                 # Publish the same records again for the next command.
                 self.fake.path.unlink()
 
@@ -1159,6 +1160,30 @@ class Workflow(unittest.TestCase):
         self.assertEqual(partial.details["next"], "aos pr tests publish 12 --verified --head " + HEAD)
         history.assert_called_once()
         self.assertIn("confirmed", self.call(*cmd, "12", "--verified"))
+
+    def test_ready_hint_names_the_non_default_board(self):
+        boards = self.host.layers["project"]["boards"]
+        boards["second"]["repo"] = "acme/app"
+        boards["third"] = dict(boards["second"])
+        _, warnings = self.host.dispatch(
+            ["pr", "ready", "12", "--board", "second"], instance=self.people[0]
+        )
+        self.assertIn("Next: aos pr tests publish pr:acme/app#12 --board second --head ", "".join(warnings))
+
+    def test_ready_suggests_publication_only_until_evidence_exists(self):
+        self.call("pr", "claim", "12")
+
+        def advice(verb, **flags):
+            return self.host.dispatch(["pr", verb, "12"], instance=self.people[0], **flags)[1]
+
+        warnings = advice("ready")
+        self.assertIn("Next: aos pr tests publish 12 --head " + "a" * 40 + " (add --verified or --state STATE)", warnings)
+        self.assertNotIn("Missing test evidence", warnings)
+        self.assertIn("Missing review evidence", warnings)
+        for output in (self.call("report", "pr:12"), advice("merge", dry_run=True)):
+            self.assertIn("Missing test evidence", output)
+        self.call("pr", "tests", "publish", "12", "--state", "success")
+        self.assertNotIn("test", str(advice("ready")))
 
     def test_verdict_evidence_and_merge_warnings(self):
         self.call("pr", "claim", "12")

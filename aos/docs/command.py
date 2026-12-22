@@ -2,10 +2,11 @@
 
 import argparse
 import re
+import shlex
 
 import aos
 from aos.arguments import argument_parser
-from .reader import MAX_SPECS, read, render
+from .reader import MAX_SPECS, TRAILER, read, render, rows
 from .roots import Roots
 
 HELP = """
@@ -27,9 +28,49 @@ aos read pr:review/
 aos read aos:setup.md 'pr:landing.md#when-it-stops' docs:testing.md
 aos read --toc docs:testing.md
 aos read @testing @worktrees
-Output stops at --max-chars (default 25000). Run the printed next selector
-or --resume with the same arguments.
+Output stops at --max-chars (default 25000). Run the printed --resume command
+until the output has no continuation.
 """.strip()
+
+
+def page(roots, specs, context, cap, toc, resume, structured):
+    """Keep the original batch so resume can reconstruct overlaps and sections."""
+    budget = cap
+    while True:
+        data, failed, facts = read(roots, specs, context, budget, toc, resume)
+        mark = data.get("truncated")
+        if not mark:
+            break
+        args = ["aos", "read", "--resume", mark["resume"]]
+        if structured:
+            args.append("--json")
+        if toc:
+            args.append("--toc")
+        if context != 3:
+            args.extend(["-C", str(context)])
+        if cap != 25000:
+            args.extend(["--max-chars", str(cap)])
+        if any(spec.startswith("-") for spec in specs):
+            args.append("--")
+        mark["command"] = shlex.join(args + specs)
+        remaining = specs[mark["index"] - 1:]
+        if data["blocks"][-1]["index"] == mark["index"]:
+            remaining[0] += " (rest)"
+        mark["remaining"] = remaining
+        # Charge notices only on cut pages. Tiny limits may barely fit a row
+        # and the machine cursor, even before the command itself.
+        excess = len(render(data, cap)) - cap
+        if excess <= 0:
+            break
+        first = data["blocks"][0]
+        minimum = TRAILER + sum(len(row) + 1 for row in rows(first)[:2])
+        if first["type"] == "excerpt":
+            # fit() budgets the header with the requested end before fitting rows.
+            minimum += len(str(first["total"])) - len(str(first["end"]))
+        if budget <= minimum:
+            break
+        budget = max(minimum, budget - excess)
+    return data, failed, facts
 
 
 def command(words, structured):
@@ -88,7 +129,7 @@ def command(words, structured):
                                detail=roots.error, next="aos config"))
         data, failed = dict(blocks=blocks), bool(roots.error)
     else:
-        data, failed, facts = read(roots, opts.selectors, context, cap, opts.toc, resume)
+        data, failed, facts = page(roots, opts.selectors, context, cap, opts.toc, resume, structured)
     text = render(data, cap)
     if any("workspace" in f for f in facts):
         from aos.memory.commands import record
