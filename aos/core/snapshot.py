@@ -6,7 +6,8 @@ from .store import Failure
 
 class Snapshot:
     def __init__(self, db, preview=False, override=False, *, machine=None, grace=120,
-                 accountable="owner"):
+                 accountable="owner", park_owner="owner"):
+        self.park_owner = park_owner
         self.accountable = accountable
         self.machine = machine
         self.grace = grace
@@ -25,10 +26,10 @@ class Snapshot:
         )
 
     def coordination(self, address, grace, leads=("director", "coordinator")):
-        return reports.coordination(self.__db, address, grace, self.machine, leads)
+        return reports.coordination(self.__db, address, grace, self.machine, leads, park_owner=self.park_owner)
 
     def handoff(self, request, now):
-        return reports.handoff(self.__db, request, now, self.machine)
+        return reports.handoff(self.__db, request, now, self.machine, self.park_owner)
 
     def facts(self, address):
         return reports.facts(self.__db, address)
@@ -133,7 +134,7 @@ class Snapshot:
 
     def query(self, kind, seat, *args):
         if kind == "roster":
-            return views.roster(self.__db, self.grace, self.machine)
+            return views.roster(self.__db, self.grace, self.machine, self.park_owner)
         if kind == "compact":
             return views.compact(self.__db, seat, accountable=self.accountable)
         return views.read(self.__db, seat, *args)

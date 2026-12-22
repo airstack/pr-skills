@@ -14,9 +14,18 @@ class Policy:
     supervisor = "director"
     scope_roles = {"board": supervisor, "lane": "coordinator"}
     assignment_role = "owner"
-    urgent = {"direct", "mention", "answer", "reply-required", "directive", "stranded"}
+    urgent = {"direct", "mention", "answer", "reply-required", "directive", "stranded", "follow-ended", "pr-result"}
 
-    def configure(self, project, machine):
+    listener_grace = 120
+    runtime = {}
+
+    @property
+    def park_owner(self):
+        return self.assignment_role if self.runtime.get("wake") != "off" else None
+
+    def configure(self, project, machine, runtime=None):
+        self.runtime = runtime or {}
+        self.listener_grace = machine.get("listener_grace", 120)
         self.project = project
         self.open_days = machine.get("open_days", 30)
         self.sync_days = machine.get("sync_days", 30)

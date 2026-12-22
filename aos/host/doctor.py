@@ -93,9 +93,14 @@ def state(layers, result, problem):
 
         grace = settings["listener_grace"]
         machine = layers["machine_id"]
+        owner = layers["project"].get("routing", {}).get("assignment", "owner")
+        if layers["runtime"]["wake"] == "off":
+            owner = None
         for row in db.execute("SELECT * FROM presence WHERE retired IS NULL OR auto_memberships IS NOT NULL"):
             seat = row["alias"] or row["id"]
             reach = waits.reachability(row, grace, machine)
+            if waits.parked(db, row, owner):
+                continue
             if row["deadline"] is not None and reach != "listening":
                 problem(f"{seat} stale or expired wait", "aos seat list --refresh")
             if row["deaf_since"] is not None and (
@@ -104,7 +109,7 @@ def state(layers, result, problem):
                 problem(f"{seat} stranded", "aos seat list --refresh")
             elif waits.warned_unknown(db, row):
                 problem(f"{seat} claimed work · state unknown · check T3", "aos seat list --refresh")
-            elif waits.health(db, row["id"], grace, machine=machine) == "deaf":
+            elif waits.health(db, row["id"], grace, machine=machine, park_owner=owner) == "deaf":
                 problem(f"{seat} deaf", "aos seat list --refresh")
             elif reach == "dormant" and db.execute("""
                 SELECT 1 FROM assignments WHERE claimant=? AND status='claimed'

@@ -198,8 +198,120 @@ def held(row):
     return row["wake_error"] in ("pending", "uncertain")
 
 
-def describe(row, grace, machine, *, show_thread=True):
-    state = reachability(row, grace, machine)
+def can_wake(row, grace, machine):
+    return not live(row) and (row["availability"] == "dormant" or (
+        row["availability"] == "idle-unsettled" and unattended(row, grace, machine)
+    ))
+
+
+def unread(db, seat, *, for_wake=True):
+    """Only new, actionable inbox items can initiate a T3 wake."""
+    now = time.time()
+    return db.execute(
+        """SELECT max(o.seq) FROM obligations o JOIN messages m ON m.id=o.subject AND m.rev=o.rev
+           JOIN seats s ON s.id=o.seat JOIN revisions r ON r.subject=m.id AND r.rev=m.rev
+           WHERE o.seat=? AND o.closed IS NULL AND o.shown_at IS NULL AND o.expires>?
+           AND r.type!='inbox.revised'
+           AND NOT EXISTS (SELECT 1 FROM directives d WHERE d.subject=m.id AND d.rev=m.rev)
+           AND (o.urgent OR o.needs_response OR EXISTS (
+               SELECT 1 FROM assignment_scopes x JOIN assignments a ON a.id=x.assignment
+               WHERE x.topic=m.topic AND a.claimant=o.seat AND a.status='claimed'))
+           AND (NOT ? OR (o.opened>max(?,coalesce(s.deaf_since,0))
+                          AND o.seq>coalesce((SELECT CAST(holder AS INTEGER) FROM leases
+                                      WHERE kind='wake-through' AND key=o.seat),0)))""",
+        (seat, now, for_wake, now - 86400),
+    ).fetchone()[0]
+
+
+WAKING_NEWS = """seat=? AND wake AND NOT presented
+    AND (kind LIKE 'follow-ended:%' OR
+        (kind IN ('changes_requested','failure','error','merge conflict') AND EXISTS (
+            SELECT 1 FROM assignment_scopes x JOIN assignments a ON a.id=x.assignment
+            WHERE x.topic=news.topic AND a.claimant=news.seat AND a.status='claimed')) OR (
+        kind IN ('merged','closed','green','approved','open')
+        AND NOT EXISTS (SELECT 1 FROM seats WHERE id=news.seat AND retired IS NOT NULL)
+        AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.seat=news.seat AND s.topic=news.topic)))"""
+
+
+def pending_news(db, seat):
+    return db.execute(f"SELECT 1 FROM news WHERE {WAKING_NEWS} LIMIT 1", (seat,)).fetchone()
+
+
+def queue_unread(tx, row):
+    seat = row["id"]
+    # A listener can consume NEWS directly. For T3, move its wake to one
+    # durable inbox item. Older writers also leave NEWS when a follow ends.
+    for topic, outcome in tx.db.execute(
+        f"UPDATE news SET wake=0 WHERE {WAKING_NEWS} RETURNING topic,kind", (seat,)
+    ).fetchall():
+        prefix = "Follow ended · " if outcome.startswith("follow-ended:") else ""
+        title = f"{prefix}{topic} · {outcome.removeprefix('follow-ended:')}"
+        mail.notice(tx, seat, title, urgent=True, reason="follow-ended" if prefix else "pr-result")
+    if not held(row) and unread(tx.db, seat):
+        # A new wake must not release the unread item as an incidental copy.
+        if fresh_sample(row, time.time()):
+            router.settle_notices(tx, seat, shown_only=True)
+        tx.wake_targets.add(seat)
+        return True
+
+
+def parked(db, row, owner="owner"):
+    """A claimant can wait on another live claim, but never on itself."""
+    seat = row["id"]
+    if (not owner or row["provider"] != "t3" or row["availability"] != "dormant"
+            or row["retired"] is not None or row["wake_error"] or live(row)
+            or unread(db, seat, for_wake=False) or pending_news(db, seat)):
+        return
+    # Expand only this seat’s dependencies, depth first. Stop at a cycle or the depth limit.
+    follow = db.execute(
+        """WITH RECURSIVE edges AS NOT MATERIALIZED (
+             SELECT f.seat,a.claimant,f.topic,f.condition FROM subscriptions f
+             CROSS JOIN assignment_scopes x ON x.topic=f.topic JOIN topics t ON t.id=x.topic
+             JOIN assignments a ON a.id=x.assignment AND a.status='claimed' AND a.role=:owner
+             JOIN seats s ON s.id=a.claimant AND s.retired IS NULL
+             LEFT JOIN threads h ON h.seat=s.id
+             WHERE f.directive='' AND a.claimant!=f.seat
+             AND coalesce(h.status,'') NOT IN ('interrupted','failed')
+             AND coalesce(t.verdict,'') NOT IN ('closed','merged',f.condition)
+           ), chain(seat,depth) AS (
+             VALUES(:seat,0)
+             UNION
+             SELECT e.claimant,c.depth+1 FROM chain c CROSS JOIN edges e ON e.seat=c.seat WHERE c.depth<8
+             ORDER BY 2 DESC
+           )
+           SELECT topic,condition FROM edges WHERE seat=:seat
+           AND EXISTS (SELECT 1 FROM assignments WHERE claimant=:seat AND status='claimed')
+           AND NOT EXISTS (SELECT 1 FROM chain WHERE (depth>0 AND seat=:seat) OR depth=8)
+           AND NOT EXISTS (SELECT 1 FROM current_obligations WHERE seat=:seat
+                           AND closed IS NULL AND needs_response AND expires>:now)
+           ORDER BY topic LIMIT 1""", dict(seat=seat, owner=owner, now=time.time())
+    ).fetchone()
+    if follow:
+        return f"parked · waits for {follow['topic']} until {follow['condition']}"
+
+
+def defer_dormant(store, row, grace, *, write=False):
+    seat = row["id"]
+    if parked(store.db, row, store.routing.park_owner):
+        if write:
+            store.db.execute("UPDATE seats SET deaf_since=NULL WHERE id=?", (seat,))
+        return True
+    # Another worker may be delivering this sample's wakes one at a time.
+    if (row["provider"] == "t3" and fresh_sample(row, time.time())
+            and can_wake(row, grace, store.machine_id) and (
+                unread(store.db, seat) or pending_news(store.db, seat))):
+        return True
+    # An older claim may already be overdue when its dependency clears.
+    # Give the wake a listener grace period, even if T3 settles immediately.
+    return row["availability"] == "dormant" and not row["wake_error"] and store.db.execute(
+        """SELECT 1 FROM current_obligations o JOIN obligation_reasons r ON r.event=o.event
+           WHERE o.seat=? AND o.closed IS NULL AND o.shown_at IS NULL AND o.opened>?
+           AND r.reason IN ('follow-ended','pr-result') LIMIT 1""", (row["id"], time.time() - grace)
+    ).fetchone() is not None
+
+
+def describe(row, grace, machine, *, show_thread=True, parking=None):
+    state = parking or reachability(row, grace, machine)
     if state == "retired" and row["auto_memberships"] is not None:
         state = "auto-retired"
     needs_hint = state in (*UNSETTLED, "wakeable-unsettled", "paused", "dormant", "auto-retired", "waiting", "unknown")
@@ -278,6 +390,8 @@ def stranded(tx, row, reason="dormant", *, uncertain=False):
         return
     if held(row):
         return
+    if reason in ("dormant", "wakeable-unsettled") and defer_dormant(tx, row, tx.routing.listener_grace, write=True):
+        return
     released = False
     if fresh_sample(row, time.time()):
         released = router.settle_notices(tx, row["id"])
@@ -297,7 +411,7 @@ def stranded(tx, row, reason="dormant", *, uncertain=False):
         seats.alert(tx, row["id"], f"STRANDED {row['alias']} · {reason}", urgent=True, child_hint=hint, action="reassign its work")
 
 
-def health(db, seat, grace, *, machine=None, running=False, completion=True, source=True):
+def health(db, seat, grace, *, machine=None, running=False, completion=True, source=True, park_owner="owner"):
     if not source:
         return "source-down"
     if not completion:
@@ -314,6 +428,8 @@ def health(db, seat, grace, *, machine=None, running=False, completion=True, sou
         return "listening"
     if refresh_failed(row):
         return "unknown"
+    if parked(db, row, park_owner):
+        return "parked"
     oldest = db.execute(
         "SELECT min(opened) FROM current_obligations WHERE seat=? AND closed IS NULL AND expires>?",
         (seat, time.time()),
@@ -344,7 +460,7 @@ def supervise(tx, seat, grace):
         return
     if row["retired"] is not None and not has_work(tx.db, seat):
         return
-    status = health(tx.db, seat, grace, machine=tx.machine_id)
+    status = health(tx.db, seat, grace, machine=tx.machine_id, park_owner=tx.routing.park_owner)
     notices = {
         "deaf": "open work, no waiter",
         "stalled": "claimed work, no waiter · check progress",
@@ -431,6 +547,10 @@ def probe_idle(tx, now, grace):
         return
     for (seat,) in tx.db.execute(DUE, (now - grace,)).fetchall():
         tx.db.execute("UPDATE seats SET probed=? WHERE id=?", (now, seat))
+        row = tx.db.execute("SELECT * FROM presence WHERE id=?", (seat,)).fetchone()
+        if (row["provider"] == "t3" and fresh_sample(row, now)
+                and can_wake(row, grace, tx.machine_id) and queue_unread(tx, row)):
+            continue
         retire_idle(tx, seat, now)
 
 
@@ -449,7 +569,8 @@ def duties(store, grace, *, foreground=False):
     # CROSS JOIN keeps the indexed work set first even with no planner stats.
     rows = store.db.execute(
         f"""WITH work(seat) AS (SELECT DISTINCT seat FROM ({WORK}))
-        SELECT s.id,s.last_seen,e.instance,t.availability,t.refreshed_at,w.process,w.deadline,w.boot FROM work
+        SELECT s.id,s.retired,s.last_seen,e.instance,t.provider,t.availability,t.refreshed_at,t.wake_error,
+               w.process,w.deadline,w.boot FROM work
         CROSS JOIN seats s ON s.id=work.seat LEFT JOIN executions e ON e.id=s.execution
         LEFT JOIN waits w ON w.seat=s.id
         LEFT JOIN threads t ON t.seat=s.id
@@ -464,6 +585,8 @@ def duties(store, grace, *, foreground=False):
         ):
             continue
         if not live(row):
+            if defer_dormant(store, row, grace):
+                continue
             # A deferred seat keeps deaf_since unset. Keep scanning so it cannot
             # prevent the next seat's claims or questions from being supervised.
             if row["refreshed_at"] is not None and not fresh_sample(row, now):

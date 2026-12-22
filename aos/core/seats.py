@@ -34,6 +34,10 @@ def urgent_status(db, token):
             continue
         if required:
             name = "question"
+        elif "pr-result" in reasons:
+            name = "PR"
+        elif "follow-ended" in reasons:
+            name = "follow"
         elif "stranded" in reasons:
             name = "stranded"
         elif "answer" in reasons:

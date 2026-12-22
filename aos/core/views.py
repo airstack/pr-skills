@@ -270,7 +270,7 @@ class Roster:
         return "\n".join(lines)
 
 
-def roster(db, grace, machine):
+def roster(db, grace, machine, park_owner="owner"):
     rows = []
     for row in db.execute("""SELECT * FROM presence WHERE alias IS NOT NULL ORDER BY number"""):
         scopes = [
@@ -286,7 +286,8 @@ def roster(db, grace, machine):
             provider = thread = route = None
         rows.append(dict(
             alias=row["alias"], role=row["role"], scopes=scopes, route=route,
-            provider=provider, thread=thread, listener=waits.describe(row, grace, machine) + seats.missing_link(db, row),
+            provider=provider, thread=thread, listener=waits.describe(
+                row, grace, machine, parking=waits.parked(db, row, park_owner)) + seats.missing_link(db, row),
             changes=row["counter"] - row["delivered"], last_seen=row["last_seen"],
             gap=row["gap"], controls=control_summary(db, row["id"]),
         ))

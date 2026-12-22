@@ -284,7 +284,7 @@ def release_recipient(tx, author, topic):
     return fallback
 
 
-def releasable_notices(tx, seat, *, require_all=False):
+def releasable_notices(tx, seat, *, require_all=False, shown_only=False):
     """Classify notices without writing so stale samples can defer supervision."""
     if not tx.routing:
         return []
@@ -292,7 +292,9 @@ def releasable_notices(tx, seat, *, require_all=False):
         """SELECT o.event,o.subject,o.rev,m.topic,s.role,s.alias,f.author,f.title,
                   d.board,d.lane,d.kind,q.author AS asker,
                   o.shown_at<=s.last_seen AND (s.retired IS NOT NULL OR t.availability='dormant')
-                  AND (f.kind IN ('send','reply') OR (f.kind='notice' AND NOT o.urgent)) AS shown_fyi,
+                  AND (f.kind IN ('send','reply') OR (f.kind='notice' AND (NOT o.urgent OR EXISTS (
+                      SELECT 1 FROM obligation_reasons r WHERE r.event=o.event AND r.reason IN ('follow-ended','pr-result')
+                  )))) AS shown_fyi,
                   (SELECT min(r.closure='ack' AND r.reason IN ('scope','mention','reply'))
                    FROM obligation_reasons r WHERE r.event=o.event) AS transferable,
                   (SELECT min(r.reason IN ('mention','reply') AND r.closure='ack')
@@ -311,6 +313,8 @@ def releasable_notices(tx, seat, *, require_all=False):
     # A displayed FYI needs no reply. Release it without claiming an explicit
     # acknowledgment or sending a delivery failure back to its author.
     shown = [(row, None) for row in rows if row["shown_fyi"]]
+    if shown_only:
+        return shown
     remaining = [row for row in rows if not row["shown_fyi"]]
     stale = shown + stale_notices(tx, seat, remaining)
     if require_all and len(stale) != len(rows):
@@ -353,11 +357,11 @@ def stale_notices(tx, seat, rows):
     return stale
 
 
-def settle_notices(tx, seat):
+def settle_notices(tx, seat, *, shown_only=False):
     """Release stale copies before they can block retirement or signal stranded work."""
     from . import mail, waits
 
-    stale = releasable_notices(tx, seat)
+    stale = releasable_notices(tx, seat, shown_only=shown_only)
     if stale:
         tx.db.executemany("UPDATE obligations SET closed='released' WHERE event=?",
                           [(row["event"],) for row, _ in stale])

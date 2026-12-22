@@ -128,6 +128,9 @@ def apply_sample(tx, lease, adapter, row, state, started, sampled, grace, *, def
                       (seat, *sampled))
     elif availability in ALERT:
         waits.stranded(tx, current, current["restriction"])
+    elif (not deferred and current["provider"] == "t3" and waits.can_wake(current, grace, tx.machine_id)
+          and waits.queue_unread(tx, current)):
+        return
     elif availability in waits.UNSETTLED:
         waits.supervise(tx, seat, grace)
     elif availability == "dormant" and not current["retired"]:
@@ -354,6 +357,10 @@ def reserve(tx, expected, sender, grace, seconds):
         (seat, time.time()),
     ).fetchone()[0]
     if count:
+        through = waits.unread(tx.db, seat)
+        if row["provider"] == "t3" and not through:
+            return
+        row = dict(row, through=through)
         lease = claims.acquire(tx, "wake", seat, uid(), max(30, seconds + 6))
         if lease:
             tx.db.execute("UPDATE threads SET wake_error='pending',wake_boot=?,wake_until=? WHERE seat=?",
@@ -372,7 +379,20 @@ def before_send(tx, lease, row, grace, *, unsettled=False):
                               lease.until, time.monotonic() + 2)).fetchone()
     if not current:
         return False
-    return not unsettled or waits.unattended(current, grace, tx.machine_id)
+    if unsettled and not waits.unattended(current, grace, tx.machine_id):
+        return False
+    mark_attempt(tx, row)
+    return True
+
+
+def mark_attempt(tx, row):
+    # One high-water mark per seat survives expired wake leases and restarts.
+    if row["through"]:
+        tx.db.execute(
+            """INSERT INTO leases VALUES('wake-through',?,?,?,0,1)
+               ON CONFLICT(kind,key) DO UPDATE SET holder=max(CAST(holder AS INTEGER),?)""",
+            (row["seat"], row["through"], claims.BOOT, row["through"]),
+        )
 
 
 def finish(tx, lease, error):
@@ -386,6 +406,9 @@ def finish(tx, lease, error):
 
 def record_wake(tx, lease, row, adapter, started, state, error, verified):
     lease.check(tx.db)
+    if not verified and error != "uncertain":
+        # No message was dispatched. A later event can try immediately.
+        lease.renew(tx.db, 0)
     seat = row["seat"]
     if state and not record(tx, row, state, started, adapter):
         return
@@ -395,6 +418,7 @@ def record_wake(tx, lease, row, adapter, started, state, error, verified):
     if verified:
         tx.db.execute("UPDATE seats SET deaf_since=NULL WHERE id=?", (seat,))
     elif error and error != "uncertain":
+        mark_attempt(tx, row)
         waits.stranded(tx, current, f"not delivered · wake failed ({error})")
     elif current["availability"] in ALERT:
         waits.stranded(tx, current, current["restriction"])

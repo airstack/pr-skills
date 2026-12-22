@@ -20,6 +20,7 @@ No repository change is required.
   continue and keeps documents together when possible. (#451)
 - `aos pr ready` suggests how to publish missing test evidence. Merge and report warnings stay the same. (#452)
 - A seat can retire again after a follow-up without a STRANDED alert for an informational message it already saw.
+- AOS shows a dormant T3 owner waiting on another active owner as parked. It wakes the thread when the follow ends.
 - **Fresh session in the same T3 thread.** `aos seat start` says when another seat still holds the thread link and how to
   take it over. `aos seat retire` of that seat gives the link to your seat. `aos seat list`, `aos report` and
   the "no waiter" notice name the seat that holds the thread. (#461)
