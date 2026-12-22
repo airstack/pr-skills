@@ -60,10 +60,10 @@ For an existing set, add `"improve": "aos:starters/improve.md"` or map it to rep
 Commit the mapping and repo copy together. Setup reruns and skill upgrades preserve
 both. Shipped starters update with the CLI. To move policy later, edit only the mapping.
 
-For 0.8.5, carry over only links to repo-owned files that still exist. Resolve
+For an upgrade from 0.8, carry over only links to repo-owned files that still exist. Resolve
 conflicting links with the owner. Leave old bundled defaults on starters.
 
-| 0.8.5 key | 0.10 alias |
+| 0.8 key | 0.10 alias |
 |---|---|
 | `AOS_DOC_TESTING` | `testing` |
 | `AOS_DOC_WORKTREES`, `AOS_DOC_TREES` | `worktrees` |
@@ -168,7 +168,7 @@ To publish automatically, set `"test_broker": {"backfill": true}` in
 The default is off. After a confirmed non-draft creation, readiness, approval
 or request for changes, AOS publishes completed runs for that head.
 A failure leaves the original action confirmed.
-See [Test-broker evidence](../docs/test-broker.md) for matching and recovery.
+See [Test-broker evidence](https://github.com/airstack/pr-skills/blob/main/docs/test-broker.md) for matching and recovery.
 
 ## Adapters in 0.10
 

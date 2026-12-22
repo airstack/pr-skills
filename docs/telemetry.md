@@ -1,0 +1,95 @@
+# Logs, history and telemetry
+
+AOS keeps two local records. Neither leaves the machine by itself.
+
+| Record | Holds | Default | Command |
+|---|---|---|---|
+| History | State changes: claims, messages, reviews, merges | On, 30 days | `aos events read` |
+| Command logs | Each command: time, exit code and duration | Off, 1 day | `aos events log` |
+
+History is best effort. A busy disk can lose a record without an effect on the work itself.
+`aos events status` shows gaps and losses. Check it before you count anything.
+
+## Command logs
+
+Turn logs on for one machine in `.aos/config/runtime.local.jsonc`:
+
+```json
+{"log": {"level": "debug"}}
+```
+
+| Level | Adds |
+|---|---|
+| `off` | Nothing. This is the default. |
+| `error` | Failures. |
+| `warn` | Refusals, such as conflicts. |
+| `info` | Successful writes and finished waits. |
+| `debug` | Reads, previews and the start of waits. |
+| `trace` | Steps inside commands and background jobs. |
+
+Set `roles.<role>.log.level` for one role. Logs contain no message text, arguments, URLs or credentials.
+
+A logged command prints its call ID, as `[aos:call:ID]` on stderr or as `call` in JSON output.
+Set `log.show_call` to `false` to hide it.
+
+## Find out what happened
+
+```sh
+aos events log --level error
+aos events log --call <ID>
+aos events read --topic pr:12 --since 6h
+aos events summary --by command --since 24h
+```
+
+- `events log` shows the newest rows first. With `--call` it joins one command with its steps and events.
+- `events read` pages through history. Filter with `--seat`, `--topic`, `--type`, `--since` and `--until`.
+- `events summary` groups commands by `command`, `seat`, `role`, `lane`, `pr`, `issue`, `hour` or `day`.
+  One command can count in several groups. The duration of a wait includes the time it waited.
+- Times are Unix seconds or a duration such as `30m`, `6h` or `2d`.
+
+A wait that started but has no end can still be running, or was killed.
+
+## Event types
+
+| Prefix | Examples |
+|---|---|
+| `seat.` | `seat.started`, `seat.taken_over`, `seat.auto_retired`, `seat.retired` |
+| `assignment.` | `assignment.created`, `assignment.claimed`, `assignment.done` |
+| `inbox.` | `inbox.sent`, `inbox.opened`, `inbox.acked`, `inbox.closed` |
+| `wait.` | `wait.started`, `wait.ended` |
+| `attempt.`, `sync.` | `attempt.started`, `attempt.confirmed`, `attempt.uncertain`, `sync.stuck` |
+| `board.`, `control.` | `board.directed`, `board.resumed`, `control.overridden` |
+| `workflow.recorded` | One confirmed PR step. `data.kind_name` names the command and `data.verdict` a review result. |
+
+## Export
+
+A local collector can read AOS data. Turn it on in `runtime.local.jsonc`. Use `debug` logs for complete
+command data:
+
+```json
+{"telemetry": {"enabled": true, "tag": "baseline"}, "log": {"level": "debug"}}
+```
+
+`tag` is an optional label for comparisons.
+
+```sh
+aos events export --protocol aos/0.10 --probe
+echo '{}' | aos events export --protocol aos/0.10
+```
+
+- `--probe` prints the project identity only.
+- The export writes JSON lines to standard output. It starts from the checkpoint on standard input.
+  `{}` means the beginning.
+- The last line is the next checkpoint. Save it only if the command exits 0. Repeat while
+  its `behind` field is `true`.
+- If the history `generation` changes, discard the data you cached from the old one.
+- Exit 7 means that telemetry is off. Exit 2 means invalid arguments or an invalid checkpoint.
+
+The export includes seats, assignments, PR summaries, event types, timing, model names, worktree names and
+session IDs. It has no message text, arguments or event payloads. Treat it as private.
+
+## Session analysis
+
+[pr-session-analyze](../skills/pr-session-analyze/SKILL.md) and [pr-skills-improve](../skills/pr-skills-improve/SKILL.md)
+use this export through a separate collector, `pr-telemetry`. The collector is not part of pr-skills and is not
+published yet. Without it, these two skills stop at their first check. All other skills work without it.

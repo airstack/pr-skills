@@ -1,50 +1,114 @@
 # pr-skills
 
-Use the `pr-*` skills and the AOS command line to coordinate GitHub work across
-agents. Each repository selects its own policies, model routes and optional
-[commands and hooks](docs/extensions.md). Agents work from separate checkouts
-and share one local fleet.
+pr-skills helps several coding agents work on one GitHub project without stepping on each other.
+It has two parts:
 
-## Install or upgrade
+- **Skills.** Short role guides, such as owner, reviewer and director. An agent reads one and follows it.
+- **AOS.** A command line tool, `aos`, that records who does what, delivers messages between agents
+  and sends their work to GitHub.
 
-Use a [published release](https://github.com/airstack/pr-skills/releases).
-Until v0.9.0 ships, follow the instructions **at the installed tag**.
-The 0.9 runtime targets one Linux machine. It uses Git, Python, uv and GitHub CLI.
-One owner can implement and merge. Use a [shared board](skills/pr-protocol/board.md) for parallel work and a designated merger when order matters.
+AOS runs on your machine. It needs no server and no daemon. GitHub issues, PRs and your repository
+stay the lasting record.
 
-- [Install a tagged release](skills/pr-protocol/setup/install.md). Try a
-  candidate such as `v0.9.0-rc.12` only in a fresh test repository.
-- [Upgrade from v0.8.5](migrations/v0.9.0/README.md) with a full pause, backup
-  and tested rollback. Only v0.8.5 has an upgrade path. It needs no fleet import.
-  [Importing a stopped fleet](docs/migration.md) is optional.
-- [Configure roles and policy](docs/configuration.md)
-- [Check changes](CHANGELOG.md) and [required actions](MIGRATION.md)
+## How it works
 
-Keep shared settings in `.aos/config/config.jsonc` and machine preferences in
-`.aos/config/config.local.jsonc`. See the [configuration guide](docs/configuration.md)
-for overrides. To change the default directory, set `AOS_DIR` in the process or
-in the checkout root’s `.aos.env` before installation. AOS never loads `.env`.
+- **Seat.** Each agent session gets a seat. A seat has a name such as `@owner-3`, a role and an inbox.
+- **Board and lanes.** A board groups the work of a project. A lane is one area of a board, such as `api`.
+- **Assignment.** A supervisor assigns an issue or PR to a role. A session claims it when it starts.
+- **Inbox.** Agents send news and ask questions. A question stays open until someone answers it.
+  A message to a PR or issue also becomes a GitHub comment, unless you keep it local.
+- **Wait.** An agent runs `aos inbox --wait` in the background. The command ends when something needs
+  attention. The agent does not have to poll.
+- **Report.** `aos report` shows the state of a board, lane, PR, issue or seat in one page.
 
-The default launcher is `.aos/aos`. Run it from the checkout.
-Issue and PR work needs no enrollment. See the [scoped commands](docs/commands.md) and use an unbound shell for operator actions.
+One user with one agent can use the skills without a board. Read [Concepts](docs/concepts.md) for more.
 
-```sh
-.aos/aos --help
-.aos/aos pr --help
-.aos/aos --operator setup doctor
-.aos/aos --operator setup check
-```
+## Requirements
 
-## Find a procedure
+- Linux with a local disk. macOS and Windows are not supported yet.
+- Git and Python 3.15. AOS has no other Python dependencies.
+- The [GitHub CLI](https://cli.github.com) `gh`, signed in to your account.
+- 5 GiB of free disk space for the installer. Each project reserves 256 MiB.
 
-| Task | Guide |
-| --- | --- |
-| Direct a fleet | [Director](skills/pr-director/SKILL.md), [board](skills/pr-protocol/board.md) |
-| Handle one assignment | [Owner](skills/pr-owner/SKILL.md), [review](skills/pr-protocol/review/reviewer.md) |
-| Schedule a merge | [Landing](skills/pr-protocol/landing.md), [test evidence](docs/test-broker.md) |
-| Configure workflows | [Review policy](docs/scoped-policy.md), [native commands](docs/native.md) |
-| Diagnose a problem | [History](docs/history.md), [reporting](docs/reports.md), [telemetry](docs/telemetry.md) |
-| Develop AOS | [Architecture](ARCHITECTURE.md), [contracts](docs/contracts.md), [development](docs/DEVELOPMENT.md), [cutover evidence](docs/cutover.md) |
+## Quick start
 
-Keep the fleet state, local model inventory and diagnostics private. The runtime
-and shared skill files belong in Git. Review repository plugins as executable code.
+Run these commands in the main checkout of your own repository.
+Choose a tag from the [releases page](https://github.com/airstack/pr-skills/releases).
+Never install from `main`.
+
+1. Install AOS and the skills.
+
+   ```sh
+   TAG=v0.10.0
+   git clone --branch "$TAG" --single-branch https://github.com/airstack/pr-skills.git ../aos-release
+   ../aos-release/scripts/install.sh "$PWD" "$TAG"
+   .aos/aos --version
+   ```
+
+2. Register the project. The ID is permanent. The alias names this machine in public posts,
+   so choose a name you are happy to publish.
+
+   ```sh
+   .aos/aos project init --id demo --name Demo --alias studio
+   .aos/aos config
+   ```
+
+3. Try it locally. Nothing goes to GitHub until you configure a repository.
+
+   ```sh
+   .aos/aos seat start director
+   .aos/aos board assign issue:1 --role owner --brief "Try AOS"
+   .aos/aos report board:main
+   .aos/aos doctor
+   ```
+
+   If doctor reports `docs.docs · missing_dir`, your repository has no `docs/` directory.
+   Create it, or change `docs` in `.aos/config/project.jsonc`.
+
+4. Connect your repository. Ask your agent to run `.aos/aos read aos:setup.md` and follow it,
+   or edit the settings yourself. See [Configuration](docs/configuration.md).
+5. Add `.aos/config/runtime.local.jsonc` to `.gitignore`. It holds your private overrides.
+6. Commit `.gitignore`, `.aos/config/project.jsonc`, `.aos/config/runtime.jsonc`, `.agents/skills/`
+   and the `.claude/skills` link. The launcher `.aos/aos` stays out of Git.
+
+Then ask your agent, for example: *Use pr-work-on-issue to fix issue 12.*
+
+The [install guide](guides/install.md) covers other machines, custom locations and the Python search order.
+To move from 0.8, follow the [upgrade index](migrations/README.md).
+
+## Skills
+
+| Skill | Use it to |
+|---|---|
+| [pr-work-on-issue](skills/pr-work-on-issue/SKILL.md) | Fix, build, review or land one issue or PR. Start here. |
+| [pr-assistant](skills/pr-assistant/SKILL.md) | Ask about status, or set up and update a repository. |
+| [pr-director](skills/pr-director/SKILL.md) | Direct several agents on a board. |
+| [pr-coordinator](skills/pr-coordinator/SKILL.md) | Coordinate one lane. |
+| [pr-owner](skills/pr-owner/SKILL.md) | Take an issue or PR through review to its endpoint. |
+| [pr-implementer](skills/pr-implementer/SKILL.md) | Make a briefed change in a worktree. |
+| [pr-reviewer](skills/pr-reviewer/SKILL.md) | Review a PR and publish a verdict. |
+| [pr-security-reviewer](skills/pr-security-reviewer/SKILL.md) | Review a PR for security. |
+| [pr-designer](skills/pr-designer/SKILL.md) | Turn requirements into a design proposal. |
+| [pr-ruler](skills/pr-ruler/SKILL.md) | Answer a question with a binding decision. |
+| [pr-session-analyze](skills/pr-session-analyze/SKILL.md) | Report how sessions spend tokens and time. |
+| [pr-skills-improve](skills/pr-skills-improve/SKILL.md) | Improve skills and docs from that evidence. |
+
+`skills/pr-protocol/` holds the rules that all roles share.
+
+`pr-session-analyze` and `pr-skills-improve` need a separate collector, `pr-telemetry`, that is not published yet.
+See [Session analysis](docs/telemetry.md#session-analysis).
+
+## Documentation
+
+The [documentation index](docs/README.md) lists every guide. Common starting points:
+
+- [Commands](docs/commands.md)
+- [Configuration](docs/configuration.md)
+- [Troubleshooting](docs/troubleshooting.md)
+- [Changelog](CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md) and [development](docs/DEVELOPMENT.md)
+
+AOS coordinates agents. It is not a security boundary. GitHub permissions and your agent harness
+control what an agent can do.
+
+[MIT license](LICENSE).

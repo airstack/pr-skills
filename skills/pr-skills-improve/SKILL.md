@@ -147,16 +147,6 @@ AOS exits 0 on success, 1 for read errors, 2 for usage or config, 74 for storage
 GitHub CLI exits 0 on success, 1 for failure, 2 for cancellation and 4 for authentication.
 Resolve errors before acting.
 
-From the benchmark driver checkout, use `python3.15 -m trials` as `trial`.
-These commands exit 0 on success. Stop on any nonzero exit.
-
-| Command | Result |
-|---|---|
-| `trial plan --bench` | Ordered trial pairs |
-| `trial bench init SERIES --control BASE --candidate BASE --patch PATCH --out DIR` | Frozen series with a candidate skill patch |
-| `trial bench add OBSERVATION --series DIR` | Updated series.json after an approved trial |
-| `trial bench check --series DIR` | Series validation. Partial series can pass. Use compare for the verdict. |
-
 ## Never
 
 Never edit outside scope. Never change a gate, contract or ADR to fit a Finding.

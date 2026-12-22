@@ -1,0 +1,92 @@
+# GitHub polling and delivery
+
+AOS uses the GitHub CLI `gh`. It reads GitHub by polling. It has no webhooks and no server.
+Store credentials only in `gh`. For each call AOS asks `gh` for the token of the configured account.
+It does not change your active `gh` account.
+
+## What AOS polls
+
+AOS polls a PR or issue after a command names it. One poll reads one page, and all agents on
+the machine share the result. Polls run during `aos inbox --wait` and after writes. If nobody waits or
+writes, nothing polls.
+
+| Topic | Interval |
+|---|---|
+| Active | 60 seconds. Change `poll_seconds` in the [machine settings](configuration.md#machine-settings). |
+| Finished, with no follow, open assignment, open mail or active directive | 4 hours, to notice a reopened PR or issue. |
+| Failed poll | A growing delay, up to about 15 minutes. |
+
+Once per hour AOS reads each active topic in full. This finds deleted and changed comments.
+
+`aos report pr:12` shows the **coverage** of the data:
+
+| Coverage | Meaning |
+|---|---|
+| `unknown` | No poll has finished yet. |
+| `scanning` | A scan needs more pages. |
+| `complete` | The last scan read all pages. |
+| `partial` | A request failed or the list moved. The error is on the same line. |
+
+A report shows saved data. Check its age before you act on it.
+
+## Rate limits
+
+GitHub limits requests per account and hour. When GitHub refuses a request for this reason:
+
+1. AOS stops all GitHub polls on this machine, for every project.
+2. Reports and inbox headers show `GitHub rate limited until <time>`.
+3. Polls start again at the time that GitHub names. If GitHub names none, AOS waits one minute.
+   It never waits longer than about an hour.
+
+The shared limit is in `~/.airstack/aos/github-rate-limit.json`. AOS replaces it as needed.
+Commands that you run still try GitHub, and can fail with the same limit.
+
+To use fewer requests:
+
+- Raise `poll_seconds`.
+- Follow only what you need. Complete assignments that ended early.
+- Check other tools that use the same account.
+
+## Comments can wait
+
+AOS saves a comment first and then sends it. If GitHub is not available, the comment stays in the
+**sync backlog**. A background helper retries it. The helper stops when the backlog is empty.
+
+After several failures or one hour, AOS marks the comment as **stuck** and stops. `aos report board:main`
+lists stuck items with their sync IDs:
+
+```text
+Unsynced backlog  3 messages · 1 stuck
+```
+
+To close a stuck item:
+
+1. Check the PR or issue on GitHub. The comment may be there.
+2. Run `aos --operator inbox resolve <sync id>`. This closes the item. It sends nothing.
+3. If the comment is missing, send a new one.
+
+## Other changes cannot wait
+
+AOS runs these actions once, in the foreground: PR creation, readiness, reviews, merges, issue labels
+and test results. If GitHub is down, the command fails and AOS queues nothing.
+
+If the answer from GitHub is lost, the attempt is **uncertain**. The change may have happened.
+
+- Never repeat the command. AOS checks the result by itself, first after 30 seconds and later less often.
+- To check now, run the `next` command that AOS printed. It uses `--inspect <attempt>` in place of the
+  other arguments, for example `aos pr merge --inspect <attempt>`. Inspection sends nothing.
+- If AOS proves that the change did not happen, you can run the command again.
+
+## Accounts
+
+`account` in `project.jsonc` is the login for posts and PRs. A role can use another login:
+
+```json
+{"roles": {"reviewer": {"account": "team-reviewer"}}}
+```
+
+GitHub does not accept an approval from the author of a PR. Use a second account for reviewers, or let the
+reviewer record a sign-off with `aos pr review <n> --head <sha> --approve-comment --body "<evidence>"`.
+A sign-off does not count as a native GitHub approval.
+
+Sign in to every account with `gh auth login` on each machine that uses it.

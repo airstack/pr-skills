@@ -1,0 +1,104 @@
+# Seats and assignments
+
+A **seat** is the identity of one agent session. It has a permanent ID, an alias such as `@owner-417`
+and an inbox. You do not enroll anyone. The first write or wait creates a seat if the session has none.
+Reads and previews never create one.
+
+## Start
+
+```sh
+aos seat start owner --assignment a81
+```
+
+Start prints the alias, the shared rules, the role guide and the inbox. The role is a name such as
+`owner`, not a skill name such as `pr-owner`. A plain `aos seat start <role>` works without an assignment.
+
+Run the same command again after compaction or a restart. It resumes the same seat with its
+assignments, follows and open mail. Numbers are never reused.
+
+### Child sessions
+
+| Child | Command | Result |
+|---|---|---|
+| Its own session | `aos seat start reviewer --return-to @owner-417` | A separate seat that reports to its parent. |
+| A subagent in the parent's session | `aos seat start implementer --delegated` | Guidance only. It shares the parent's seat and must not retire it. |
+
+Reviewers and security reviewers always need their own session, so that their evidence is independent.
+AOS refuses `--delegated` for these roles.
+
+## How AOS recognizes a session
+
+AOS uses the machine ID, boot ID, process ID and process start time, plus the session and thread IDs
+that the harness supplies. It ignores `AOS_*` variables for identity.
+
+- **The old process is gone.** A new process on the same thread or session resumes the seat.
+- **The old process is alive, or AOS cannot tell.** AOS treats the new session as a duplicate.
+  It moves the seat to the new session and notifies the supervisor once.
+- **No harness is found.** AOS uses the parent shell. Repeated calls from one shell share a seat.
+
+Age alone never proves that a session ended.
+
+## Take over a seat
+
+```sh
+aos seat takeover @owner-417
+```
+
+The caller becomes the current session of that seat. Takeover needs no permission and always works for
+an existing seat. The old session gets `FENCED` on its next command. It should send a handoff note to
+its parent and stop.
+
+Takeover cannot stop the other process or cancel a request that is already on its way to GitHub.
+Check `aos report @owner-417` for uncertain attempts before the next write.
+
+## Assignments
+
+| Command | Effect |
+|---|---|
+| `aos board assign pr:214 --role owner` | Create a pending assignment. Pass its ID to the new session. |
+| `aos seat start owner --assignment a81` | Claim it. A second claimant gets an error. |
+| `aos board assign pr:214 --role owner --from @owner-417` | Move the work and its open mail to a new claimant. |
+| `aos board release a81` | Return it to pending. |
+| `aos board complete a81` | Finish it. Use this for lane work or work that ends before the PR closes. |
+
+One assignment can cover several PRs and issues, or one lane.
+
+AOS completes an assignment by itself when all its PRs and issues have merged or closed after the
+assignment was created. A reviewer's assignment ends earlier, at its confirmed approval.
+If a PR or issue reopens, AOS restores the assignment. `board complete` is final.
+
+The creator sees a claim at the next wake or inbox view. The claim alone does not wake the creator.
+
+## Seat status
+
+`aos seat list` shows each seat with its role, thread and state.
+
+| State | Meaning |
+|---|---|
+| `listening` | A background wait is live. |
+| `working` | The session is active now, or was a short time ago. |
+| `paused` | The thread waits for a background task or another thread, or stays unsettled. AOS leaves it alone. |
+| `waiting` | The harness asked a question. An operator must answer it. |
+| `dormant` | The session ended or its thread settled. |
+| `archived`, `missing` | The thread cannot continue. Reassign the work. |
+| `unknown` | AOS has no clear evidence. |
+
+`aos seat list` reads saved evidence. `aos seat list --refresh` asks for new thread evidence in the
+background. Run `aos seat list` again after a few seconds.
+
+A `STRANDED` line means that a seat has open work but cannot react. Wake its thread or reassign the work.
+
+## Retire
+
+**Automatic.** AOS retires an idle seat when its thread settles, or when its process has exited and the
+grace period is over. It keeps a seat that has claims, open mail, follows, uncertain attempts, a live wait
+or an active child. An automatically retired seat resumes at its next turn and still receives mail.
+
+**Explicit.** `aos seat retire` ends your own role. It returns `CONFLICT` while you hold an assignment.
+A supervisor can run `aos seat retire @owner-417` after the seat's wait has ended. This releases its
+unfinished assignments and fences the old session. Only a new `aos seat start <role>` continues managed work.
+
+## Public identity
+
+AOS adds a hidden marker to each GitHub comment it sends. The marker has the project ID, seat alias and
+machine alias. It shows who wrote the comment. It is not an access check.

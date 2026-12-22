@@ -1,59 +1,124 @@
-# Install pr-skills 0.10
+# Install pr-skills
 
-Use this page for a repository with no earlier pr-skills installation. To upgrade from 0.8, follow
+Use this guide for a repository without pr-skills. To upgrade from 0.8, follow
 `migrations/v0.10.0/README.md` in the release checkout. The 0.9 release candidates were abandoned.
-They have no upgrade path.
+Never install one. They have no upgrade path.
 
-Install only from a published `v0.10.*` tag. You need Linux, Git, Python 3.15 and `gh` signed in
-to each GitHub account the configuration names.
+Install only from a published `v*` tag. Never install from `main`.
+
+You need:
+
+- Linux and a local disk with at least 5 GiB free
+- Git
+- Python 3.15, with no extra packages
+- The GitHub CLI `gh`, signed in to each account that the configuration names
 
 ## Install
 
-Run these commands in the primary checkout. Set `TAG` to the approved release.
+Run these commands in the primary checkout of your repository. This is the main clone, not a linked worktree.
+Set `TAG` to the release you want.
 
 ```sh
+TAG=v0.10.0
 git clone --branch "$TAG" --single-branch https://github.com/airstack/pr-skills.git ../aos-release
 ../aos-release/scripts/install.sh "$PWD" "$TAG"
 .aos/aos --version
+```
+
+Then register the project.
+
+```sh
 .aos/aos project init --id <project id> --name "<display name>" --alias <machine alias>
 .aos/aos config
 ```
 
-The installer precompiles one runtime per version in `~/.airstack/aos/cli/<version>/`.
-Set `AIRSTACK_AOS_HOME` before installation to use another private local directory.
-The machine launcher records Python 3.15. The installer checks `python3.15`, then `python3`.
-Set `AOS_PYTHON` to an absolute path to select the interpreter.
+- The project ID is permanent. Use letters, digits, `_` and `-`.
+- The alias names this machine in public markers. Never use the hostname. Without `--alias`, AOS asks for one.
 
-The local `.aos/aos` reads the exact `aos` pin from `.aos/config/project.jsonc`.
-Git ignores this launcher. Linked worktrees use the primary checkout’s launcher.
-`project init` registers the project and creates missing settings.
-The project ID is permanent. The machine alias appears in public markers.
-On another machine, bootstrap the pinned tag and run `.aos/aos project init` without `--id`.
+You can delete `../aos-release` afterward.
 
-Commit the following files together.
+### What the installer writes
 
-- `.gitignore`, `.aos/config/project.jsonc` and `.aos/config/runtime.jsonc`
-- `.agents/skills/`, including the source version and file hashes in `.aos-skills`
-- The `docs.pr` directory if installed outside `.agents/skills/`
-- The `.claude/skills` link to `../.agents/skills`
+| Path | Content | Commit it |
+|---|---|---|
+| `.aos/config/project.jsonc`, `.aos/config/runtime.jsonc` | Settings, with the exact version pin `aos` | Yes |
+| `.agents/skills/` | The skills. `.aos-skills` records their version and hashes. | Yes |
+| `.claude/skills` | A link to `../.agents/skills` | Yes |
+| `.gitignore` | A line for the launcher | Yes |
+| `.aos/aos` | The launcher | No |
+| `~/.airstack/aos/` | The installed version and all state | No, it is outside the repository |
 
-Ignore `.aos/config/runtime.local.jsonc`. Run `aos read aos:setup.md` for repository, account and adapter settings.
+If you set `docs.pr` to another directory, commit that directory too.
+Add `.aos/config/runtime.local.jsonc` to `.gitignore`. It holds your local overrides.
+
+Linked worktrees use the primary checkout's launcher and settings.
+
+Next, run `aos read aos:setup.md` to connect the repository, accounts and policy documents.
+
+## Choose Python or another location
+
+The installer looks for `python3.15` and then for `python3` with version 3.15. It uses the base interpreter behind
+a virtual environment. To select one, set an absolute path:
+
+```sh
+export AOS_PYTHON=/absolute/path/to/python3.15
+```
+
+The installed version keeps this path. If Python moves, restore it there. Or stop all sessions of that version, remove
+`~/.airstack/aos/cli/<version>` and install again.
+
+To keep AOS data in another private local directory, set `AIRSTACK_AOS_HOME` to its absolute path before you install.
+Set it for every later session too. The directory must be outside Git.
+
+## Add another machine or clone
+
+The repository already has the settings and skills. In the primary checkout of the new clone:
+
+1. Read the `aos` value in `.aos/config/project.jsonc`. Set `TAG` to it, with a `v` in front.
+2. Run the install commands above.
+3. Run `.aos/aos project init` without `--id`. Give the new machine its own alias.
+
+If the machine already has this version, run `~/.airstack/aos/cli/<version>/aos project init` in the new clone.
 
 ## Upgrade
 
-Check the release’s migration notes. Back up state and settings.
-For compatible releases, set `TAG` to the new release.
+Read the [changelog](https://github.com/airstack/pr-skills/blob/main/CHANGELOG.md) first. A new minor version, such as 0.11, can need a separate
+migration. The changelog says so. For a version with the same minor:
 
-```sh
-.aos/aos setup update "$TAG"
-.aos/aos setup skills update
-.aos/aos config
-```
+1. Install it and change the pin. Without a tag, AOS takes the latest GitHub release.
 
-The first command installs the machine version if missing and changes the pin.
-The second updates the primary checkout’s skills to that pin.
-A customized `protocol.md` stays in place. When the shipped rules change, compare
-the pristine file in the notice with `aos read pr:protocol.md` and apply changes by hand.
-A conflict lists other edited files before any skill changes. Save edits elsewhere and reconcile them.
-Commit the pin and skills together. Revert that commit to select the previous version.
-A state schema cutover requires a separate migration.
+   ```sh
+   .aos/aos setup update "$TAG"
+   ```
+
+2. Update the skills to the same version. Check the result.
+
+   ```sh
+   .aos/aos setup skills update
+   .aos/aos config
+   git diff
+   ```
+
+3. Commit the pin and the skills together.
+4. On each other machine, pull the commit and run `.aos/aos setup update <version>` with the new pin.
+
+If you edited a skill file, AOS lists the conflict and changes nothing. Save your edits elsewhere, restore the
+files and repeat the command. A customized `protocol.md` stays in place. If the shipped rules changed, AOS prints
+the path of the new file. Compare it with `aos read pr:protocol.md` and move the changes by hand.
+
+### Return to the previous version
+
+1. Revert the upgrade commit.
+2. Run `.aos/aos setup update <previous version>`.
+3. Check `.aos/aos --version`.
+
+The state stays intact. `aos setup prune` removes versions that nothing uses. Keep the previous version until you
+trust the new one.
+
+## Remove pr-skills
+
+1. Stop all sessions.
+2. Remove `.aos/`, the `pr-*` directories and `.aos-skills` in `.agents/skills/`, and the `.claude/skills` link if
+   nothing else needs it.
+3. Remove `~/.airstack/aos/projects/<project id>` and its entry in `~/.airstack/aos/projects.json`. This deletes the
+   project's messages and history.

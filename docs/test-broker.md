@@ -1,5 +1,8 @@
 # Publish test-broker evidence
 
+[test-broker](https://github.com/airstack/test-broker) runs test suites and records the results. AOS can publish
+those results on a PR. This is optional.
+
 Run the required suites through test-broker on a clean checkout of the commit
 you push. Wait for them to finish. On the machine that ran them, publish
 the results for the open PR. Replace the number and SHA with yours.
@@ -81,7 +84,7 @@ except `seat` and `role`. It can also include the group `total`, `passed`,
 `failed`, `skipped`. AOS excludes machine and account details, paths and
 logs. Polls store evidence as facts. They send no inbox mail.
 
-For an custom CI decision, first check the latest status creator
+To use this evidence in your own CI, first check the latest status creator
 against your trusted logins. Require a success for every required suite on
 the exact head. Check the same author's evidence for that repository and PR.
 Match the newest record for that suite and head to the run in the status
