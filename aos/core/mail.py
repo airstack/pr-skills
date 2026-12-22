@@ -220,7 +220,7 @@ def publish(tx, post, subject, files):
     # The sender learns what happened to each recipient. None marks an item that should wake it.
     for seat, wakes, claims, thread in db.execute(
         """SELECT o.seat,o.urgent OR o.needs_response,
-             EXISTS(SELECT 1 FROM assignments a JOIN assignment_scopes x ON x.assignment=a.id
+             t.provider='t3' AND EXISTS(SELECT 1 FROM assignments a JOIN assignment_scopes x ON x.assignment=a.id
                     WHERE a.claimant=o.seat AND a.status='claimed' AND x.topic=?),t.thread
            FROM obligations o LEFT JOIN threads t ON t.seat=o.seat
            WHERE o.subject=? AND o.rev=? AND o.closed IS NULL ORDER BY o.seq""",
