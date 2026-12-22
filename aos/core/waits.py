@@ -118,7 +118,7 @@ def finish(tx, w):
     if not timed_out and not wake:
         return
     page = views.compact(
-        tx.db, w.owner.seat, present=not timed_out, accountable=tx.routing.assignment_role
+        tx.db, w.owner.seat, present=not timed_out, waiting=True, accountable=tx.routing.assignment_role
     )
     tx.db.execute("DELETE FROM waits WHERE seat=? AND token=?", (w.owner.seat, w.token))
     tx.execution = w.owner.execution
@@ -269,19 +269,6 @@ def defer_notices(store, row):
     )
 
 
-def supervises_work(tx, seat):
-    """A dormant parent still supervises children. Finished seats can keep passive follows."""
-    if tx.db.execute(
-        "SELECT 1 FROM seats WHERE parent=? AND retired IS NULL LIMIT 1", (seat,)
-    ).fetchone():
-        return True
-    # A deferral lifts automatically. Only an explicit follow needs the seat.
-    follow = tx.db.execute(
-        "SELECT 1 FROM subscriptions WHERE seat=? AND directive='' LIMIT 1", (seat,)
-    ).fetchone()
-    return follow is not None and not router.finished(tx, seat)
-
-
 def stranded(tx, row, reason="dormant", *, uncertain=False):
     if not row["role"]:
         return
@@ -297,10 +284,11 @@ def stranded(tx, row, reason="dormant", *, uncertain=False):
     elif defer_notices(tx, row):
         # Wait for a fresh sample before closing mail or alerting the supervisor.
         return
+    # A child, follow or outstanding write can prevent retirement without
+    # leaving any assignment or mail for the supervisor to reassign.
     check_work = reason == "dormant" or row["availability"] in UNSETTLED or row["retired"] is not None or (released and row["wake_error"])
     if check_work and not has_work(tx.db, row["id"]):
-        if reason != "dormant" or row["retired"] is not None or not supervises_work(tx, row["id"]):
-            return
+        return
     if tx.db.execute(
         "UPDATE seats SET deaf_since=? WHERE id=? AND deaf_since IS NULL",
         (time.time(), row["id"]),

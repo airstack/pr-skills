@@ -291,12 +291,14 @@ def releasable_notices(tx, seat, *, require_all=False):
     rows = tx.db.execute(
         """SELECT o.event,o.subject,o.rev,m.topic,s.role,s.alias,f.author,f.title,
                   d.board,d.lane,d.kind,q.author AS asker,
-                  o.shown_at IS NOT NULL AND (f.kind='send' OR (f.kind='notice' AND NOT o.urgent)) AS shown_fyi,
+                  o.shown_at<=s.last_seen AND (s.retired IS NOT NULL OR t.availability='dormant')
+                  AND (f.kind IN ('send','reply') OR (f.kind='notice' AND NOT o.urgent)) AS shown_fyi,
                   (SELECT min(r.closure='ack' AND r.reason IN ('scope','mention','reply'))
                    FROM obligation_reasons r WHERE r.event=o.event) AS transferable,
                   (SELECT min(r.reason IN ('mention','reply') AND r.closure='ack')
                    FROM obligation_reasons r WHERE r.event=o.event) AS incidental
            FROM current_obligations o JOIN seats s ON s.id=o.seat
+           LEFT JOIN threads t ON t.seat=s.id
            JOIN messages m ON m.id=o.subject
            JOIN mail f ON f.subject=o.subject AND f.rev=o.rev
            LEFT JOIN directives d ON d.subject=o.subject AND d.rev=o.rev
@@ -353,7 +355,7 @@ def stale_notices(tx, seat, rows):
 
 def settle_notices(tx, seat):
     """Release stale copies before they can block retirement or signal stranded work."""
-    from . import mail
+    from . import mail, waits
 
     stale = releasable_notices(tx, seat)
     if stale:
@@ -365,7 +367,10 @@ def settle_notices(tx, seat):
                           f"{row['alias']} · {row['title']}", wake=False)
             tx.event("inbox.closed", row["subject"], row["rev"], seat=seat,
                      topic=row["topic"], cause=row["event"], reason="released")
-        tx.db.execute("UPDATE seats SET counter=counter+1,deaf_since=NULL WHERE id=?", (seat,))
+        tx.db.execute(
+            "UPDATE seats SET counter=counter+1,deaf_since=CASE WHEN ? THEN deaf_since END WHERE id=?",
+            (waits.has_work(tx.db, seat), seat),
+        )
         return True
 
 

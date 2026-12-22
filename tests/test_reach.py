@@ -339,32 +339,83 @@ class Reach(CoordinationCase):
                     self.assertEqual(self.token("b").seat, seat)
                     if turn == 2:
                         self.assertIn("For information", page)
-                self.age()
-                self.sample()
+                self.db.execute("UPDATE thread_polls SET due=0")
+                reach.refresh(self.host.store, self.adapter, 0)
                 self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
                 self.assertIsNotNone(self.row("SELECT retired FROM seats WHERE id=?", seat)[0])
 
-    def check_stranded_once(self):
+    def check_shown_reply(self, kind):
+        self.start()
+        ref = self.posting("b", kind, self.alias("a"), "Ready")
+        self.run_as("a", "inbox", "reply", ref, "Thanks, merged")
+        self.assertIn("Thanks, merged", self.run_as("b", "inbox"))
+        reach.refresh(self.host.store, self.adapter, 0)
+        self.assertIsNotNone(self.row("SELECT retired FROM seats WHERE id=?", self.seat)[0])
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+
+    def test_shown_reply_allows_retirement(self):
+        self.check_shown_reply("send")
+
+    def test_shown_answer_allows_retirement(self):
+        self.check_shown_reply("ask")
+
+    def test_cancelled_turn_keeps_shown_mail(self):
+        self.people["b"] = replace(self.people["b"], process="old/ns/1/1")
+        self.start()
+        with patch.object(reach, "deliver", return_value=[]):
+            self.run_as("a", "inbox", "send", self.target, "Fix lint")
+        self.assertIn("Fix lint", self.run_as("b", "inbox"))
+        os.environ["TEST_MODE"] = "cancelled"
+        reach.refresh(self.host.store, self.adapter, 0)
+        self.assertIn("STRANDED " + self.target + " · cancelled", self.run_as("a", "inbox"))
+        self.assertIsNone(self.row("SELECT closed FROM obligations WHERE seat=?", self.seat)[0])
+
+    def test_releasing_one_shown_message_preserves_alert_for_unread_mail(self):
+        os.environ["TEST_MODE"] = "quick"
+        self.start()
+        self.run_as("a", "inbox", "send", self.target, "First")
+        self.assertIn("First", self.run_as("b", "inbox"))
+        self.run_as("a", "inbox", "send", self.target, "Second")
+        self.db.execute("UPDATE threads SET availability='dormant',refreshed_at=1")
+        self.host.store.write(lambda tx: waits.supervise(tx, self.seat, 0))
+        self.assertIsNotNone(self.row("SELECT deaf_since FROM seats WHERE id=?", self.seat)[0])
+        reach.refresh(self.host.store, self.adapter, 0)
+        self.assertEqual(self.row("SELECT count(*) FROM obligations WHERE seat=? AND closed='released'", self.seat)[0], 1)
+        self.assertEqual(self.run_as("a", "inbox").count("STRANDED " + self.target), 1)
+
+    def test_background_wait_needs_later_activity_before_release(self):
+        os.environ["TEST_MODE"] = "quick"
+        self.start()
+        self.run_as("a", "inbox", "send", self.target, "Check build")
+        self.assertIn("Check build", self.run_as("b", "inbox", "--wait", "--timeout", "1", "--batch-window", "0"))
+        reach.refresh(self.host.store, self.adapter, 0)
+        self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
+        self.assertIn("Check build", self.run_as("b", "inbox"))
+        self.db.execute("UPDATE thread_polls SET due=0")
+        reach.refresh(self.host.store, self.adapter, 0)
+        self.assertIsNotNone(self.row("SELECT retired FROM seats WHERE id=?", self.seat)[0])
+
+    def check_dormant(self, alerts=1):
         for _ in range(2):
             self.age()
             self.sample()
             waits.duties(self.host.store, 120)
         self.assertIsNone(self.token("b").check(self.db)["retired"])
-        self.assertEqual(self.run_as("a", "inbox").count("STRANDED " + self.target), 1)
+        self.assertEqual(self.run_as("a", "inbox").count("STRANDED " + self.target), alerts)
 
-    def test_dormant_seat_with_active_child_alerts_once(self):
+    def test_dormant_seat_with_active_child_stays_quiet(self):
         self.start()
         self.run_as("c", "seat", "start", "reviewer", "--return-to", self.target)
-        self.check_stranded_once()
+        self.check_dormant(alerts=0)
 
-    def test_dormant_seat_with_open_follow_alerts_once(self):
+    def test_dormant_seat_with_open_follow_stays_quiet(self):
         self.start()
         self.run_as("b", "inbox", "follow", "pr:8", "--until", "merged")
-        self.check_stranded_once()
+        self.check_dormant(alerts=0)
 
     def test_dormant_seat_with_claim_alerts_once(self):
         self.start(hold=True)
-        self.check_stranded_once()
+        self.check_dormant()
 
     def test_question_received_while_retired_still_needs_an_answer(self):
         self.start()
@@ -373,7 +424,7 @@ class Reach(CoordinationCase):
         os.environ["TEST_MODE"] = "quick"
         self.run_as("a", "inbox", "ask", self.target, "Ready?")
         self.assertIn("Ready?", self.run_as("b", "seat", "start", "owner"))
-        self.check_stranded_once()
+        self.check_dormant()
 
     def test_settled_claim_alert_and_wake(self):
         self.start(hold=True)
