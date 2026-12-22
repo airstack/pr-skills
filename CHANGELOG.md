@@ -16,6 +16,9 @@ No repository change is required.
   command for a manual result. (#455)
 - **Lost review responses.** Every review that AOS publishes now has a hidden marker with the ID of its attempt. After a
   lost response, inspection confirms only that review, not an equal review of another seat on the same account. (#449)
+- `aos read` now warns at both ends of a cut result. It names the unread selectors, prints the command to
+  continue and keeps documents together when possible. (#451)
+- `aos pr ready` suggests how to publish missing test evidence. Merge and report warnings stay the same. (#452)
 
 ## v0.10.1 — 2026-12-22
 

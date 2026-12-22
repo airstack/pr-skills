@@ -481,7 +481,7 @@ def requests_first(warnings):
     warnings.sort(key=lambda line: not line.startswith("Changes requested"))
 
 
-def missing(db, topic, head, required=1, independent=True, *, require_ready=True):
+def missing(db, topic, head, required=1, independent=True, *, require_ready=True, test_hint=None):
     if not head:
         return ["Head unknown · evidence not checked"]
     reviews, checks = verdicts.current(db, topic, head)
@@ -545,7 +545,10 @@ def missing(db, topic, head, required=1, independent=True, *, require_ready=True
     ):
         warnings.append("Missing independent review evidence")
     if not checks:
-        warnings.append("Missing test evidence")
+        if require_ready:
+            warnings.append("Missing test evidence")
+        elif test_hint:
+            warnings.append(test_hint)
     if require_ready and not db.execute(
         "SELECT 1 FROM workflow WHERE topic=? AND head=? AND category='ready'",
         (topic, head),
