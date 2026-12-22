@@ -221,6 +221,8 @@ class Release(unittest.TestCase):
         result = subprocess.check_output(["sh", "-ec", command], cwd=fresh, env=env, text=True)
         self.assertIn("Valid configuration", result)
         project = fresh / ".aos/config/project.jsonc"
+        project.write_text(json.dumps(config.load(project) | {"aos": "0.10"}))
+        self.assertNotIn("running", check("0.10.0"))
         project.write_text(json.dumps(config.load(project) | {"aos": "1.0.0"}))
         error = check("0.10.0", 1)
         self.assertIn(f"{project}: pin 1.0.0", error)
@@ -319,6 +321,8 @@ class Release(unittest.TestCase):
         release = config.home() / "cli/0.10.0"
         self.assertIn(str(release / "guides/setup.md"), run("read", "aos:setup.md"))
         settings = project.read_text()
+        project.write_text(json.dumps(config.load(project) | {"aos": "0.10"}))
+        self.assertNotIn("running", check("0.10.0"))
         project.write_text(json.dumps(config.load(project) | {"aos": "1.0.0"}))
         self.assertIn("# Configure a checkout", run("read", "aos:setup.md"))
         project.write_text(settings)
@@ -1099,6 +1103,36 @@ exec "$REAL_PYTHON" "$@"
         self.aos("setup", "prune").check_returncode()
         self.assertEqual(installation.selected("0.10"), "0.10.1")
 
+    def test_series_switch_keeps_lazy_imports_and_running_release(self):
+        source, git = self.distribution()
+        entry = source / "aos/entry.py"
+        entry.write_text(entry.read_text().replace("    release_fds()", """    release_fds()
+    if sys.argv[1:] == ["probe"]:
+        input("ready")
+        from aos.probe import value
+        print(value)
+        sys.exit(0)"""))
+        for patch_number in (1, 2):
+            (source / "aos/probe.py").write_text(f"value = {patch_number}\n")
+            git("add", "aos")
+            git("commit", "-qm", "Probe")
+            git("tag", f"v0.10.{patch_number}")
+        install = source / "scripts/install.sh"
+        subprocess.check_output([install, self.checkout, "v0.10.1"])
+        with subprocess.Popen([".aos/aos", "probe"], cwd=self.checkout, text=True,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
+            try:
+                self.assertEqual(process.stdout.read(5), "ready")
+                subprocess.check_output([install, self.checkout, "v0.10.2"])
+                self.aos("setup", "prune").check_returncode()
+                self.assertTrue((config.home() / "cli/0.10.1").is_dir())
+                self.assertEqual(process.communicate("\n", timeout=10)[0], "1\n")
+            finally:
+                if process.poll() is None:
+                    process.kill()
+        self.aos("setup", "prune").check_returncode()
+        self.assertFalse((config.home() / "cli/0.10.1").exists())
+
     def test_pin_compatibility(self):
         from aos.host.pin import compatibility
 
@@ -1204,7 +1238,7 @@ exec "$REAL_PYTHON" "$@"
             **kwargs,
         )
 
-    def test_installed_commands_need_an_exact_pin(self):
+    def test_installed_commands_need_a_valid_pin(self):
         source, _ = self.distribution()
         self.install(source, self.checkout)
         self.aos("project", "init", "--alias", "dev").check_returncode()

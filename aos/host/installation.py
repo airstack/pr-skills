@@ -107,13 +107,14 @@ def shim(version, root, fallback=None):
     resolve = ""
     if pin.SERIES.fullmatch(version):
         fallback = pin.version(fallback or selected(version))
+        command = f"scripts/install.sh {shlex.quote(str(root))} v{fallback}"
         resolve = f"""
 series=$version
 file=$home/cli/selected-$series
 invalid() {{ echo "Invalid AOS selection at $file" >&2; exit 1; }}
 if [ -L "$file" ]; then invalid; fi
 if [ ! -e "$file" ]; then
-    echo {shlex.quote(f"No AOS {version} selected. From the release checkout run scripts/install.sh {shlex.quote(str(root))} v{fallback}")} >&2
+    printf '%s\\n' {shlex.quote(f"No AOS {version} selected. From the release checkout run {command}")} >&2
     exit 1
 fi
 [ -f "$file" ] || invalid
@@ -127,7 +128,8 @@ case $version in
     *) invalid ;;
 esac
 dir=$home/cli/$version
-[ ! -L "$dir" ] && [ ! -L "$dir/aos" ] && [ -f "$dir/.aos-release" ] || invalid
+[ ! -L "$dir" ] && [ ! -L "$dir/aos" ] || invalid
+[ -f "$dir/.aos-release" ] && [ ! -L "$dir/.aos-release" ] || invalid
 IFS= read -r tag < "$dir/.aos-release" && [ "$tag" = "v$version" ] || invalid
 """
     return f"""#!/bin/sh

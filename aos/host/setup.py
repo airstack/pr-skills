@@ -194,7 +194,10 @@ def manage(words, dry_run):
                 if series:
                     result["previous"] = installation.selected(series)
                     pins, warnings = installation.checkout_pins()
-                    affected = sorted(pins.get(series, set()) | {settings.get("id", str(root))})
+                    name = settings.get("id")
+                    if not isinstance(name, str) or not config.NAME.fullmatch(name):
+                        name = str(root)
+                    affected = sorted(pins.get(series, set()) | {name})
                     result.update(series=series, projects=affected)
                     if not dry_run:
                         installation.select(series, version)
@@ -220,16 +223,13 @@ def bootstrap(consumer, tag, source, python, mode=""):
     path = installation.project_file(consumer)
     root = path.parents[2]
     with projects.locked():
-        old = config.load(path).get("aos") if path.exists() else None
+        settings = config.load(path) if path.exists() else {}
         series = pin.series(version)
-        current = old or series
-        if mode == "--exact" and old in (None, series, version):
-            current = version
-        elif mode == "--series":
-            current = series
-        elif mode and mode != "--exact":
+        old = pin.project_pin(settings.get("aos", series))
+        if mode not in ("", "--exact", "--series"):
             raise ValueError("Expected --exact or --series")
-        if current not in (version, series) or (old and pin.series(pin.project_pin(old)) != series):
+        current = {"": old, "--exact": version, "--series": series}[mode]
+        if old not in (series, version) and not (mode == "--series" and pin.series(old) == series):
             raise ValueError(
                 "Different project pin. Use aos setup update to change it."
             )

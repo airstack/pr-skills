@@ -19,11 +19,14 @@ Run these commands in the primary checkout of your repository. This is the main 
 Set `TAG` to the release you want.
 
 ```sh
-TAG=v0.10.0
+TAG=v0.10.1
 git clone --branch "$TAG" --single-branch https://github.com/airstack/pr-skills.git ../aos-release
 ../aos-release/scripts/install.sh "$PWD" "$TAG"
 .aos/aos --version
 ```
+
+A new install pins the series (`"aos": "0.10"`). The installer selects the named release for every checkout on
+this machine that uses the series. Append `--exact` to the install command to pin only this checkout to `0.10.1`.
 
 Then register the project.
 
@@ -45,7 +48,7 @@ You can delete `../aos-release` afterward.
 
 | Path | Content | Commit it |
 |---|---|---|
-| `.aos/config/project.jsonc`, `.aos/config/runtime.jsonc` | Settings, with the exact version pin `aos` | Yes |
+| `.aos/config/project.jsonc`, `.aos/config/runtime.jsonc` | Settings, with the version pin `aos` | Yes |
 | `.agents/skills/` | The skills. `.aos-skills` records their version and hashes. | Yes |
 | `.claude/skills` | A link to `../.agents/skills` | Yes |
 | `.gitignore` | A line for the launcher | Yes |
@@ -82,33 +85,41 @@ Set it for every later session too. The directory must be outside Git.
 
 The repository already has the settings and skills. In the primary checkout of the new clone:
 
-1. Read the `aos` value in `.aos/config/project.jsonc`. Set `TAG` to it, with a `v` in front.
-2. Run the install commands above.
+1. Read `aos` in `.aos/config/project.jsonc`. For a series, choose a released patch in that series that supports
+   series pins, such as `v0.10.1`. For an exact pin, use that version with a `v` in front.
+2. Run the install commands above with that tag. The selection is local to this machine.
 3. Run `.aos/aos project init` without `--id`. Give the new machine its own alias.
 
-If the machine already has this version, run `~/.airstack/aos/cli/<version>/aos project init` in the new clone.
+If the machine already has the selected release, run `~/.airstack/aos/cli/<version>/aos project init` in the new clone.
 
 ## Upgrade
 
-Read the [changelog](https://github.com/airstack/pr-skills/blob/main/CHANGELOG.md) first. A new minor version, such as 0.11, can need a separate
-migration. The changelog says so. For a version with the same minor:
+Read the [changelog](https://github.com/airstack/pr-skills/blob/main/CHANGELOG.md) first. A new series may need a migration.
+Setup uses the primary checkout even when you run it from a linked worktree.
 
-1. Install it and change the pin. Without a tag, AOS takes the latest GitHub release.
+To move an exact 0.10.0 checkout to the series, use the v0.10.1 release checkout from the install steps above.
+Run this command once. It replaces the old launcher and changes the pin. Commit the settings change.
+Run the same command on each other machine after pulling the commit.
 
-   ```sh
-   .aos/aos setup update "$TAG"
-   ```
+```sh
+../aos-release/scripts/install.sh "$PWD" v0.10.1 --series
+```
 
-2. Update the skills to the same version. Check the result.
+With a series pin, run the following on each machine. The preview lists the affected projects.
+AOS selects the newest stable release in the series. To select a particular patch, append its tag to the update command.
 
-   ```sh
-   .aos/aos setup skills update
-   .aos/aos config
-   git diff
-   ```
+```sh
+.aos/aos setup update --dry-run
+.aos/aos setup update
+.aos/aos --version
+```
 
-3. Commit the pin and the skills together.
-4. On each other machine, pull the commit and run `.aos/aos setup update <version>` with the new pin.
+The selection changes no repository files. Running commands keep their original version. Nothing updates automatically.
+With an exact pin, run `.aos/aos setup update "$TAG"` and commit the changed pin. Repeat the command after pulling
+on other machines.
+
+If the release changes skills, run `.aos/aos setup skills update`. Check `.aos/aos config` and `git diff`.
+Commit the skill changes. Each repository manages its own skills.
 
 If you edited a skill file, AOS lists the conflict and changes nothing. Save your edits elsewhere, restore the
 files and repeat the command. A customized `protocol.md` stays in place. If the shipped rules changed, AOS prints
@@ -116,12 +127,20 @@ the path of the new file. Compare it with `aos read pr:protocol.md` and move the
 
 ### Return to the previous version
 
-1. Revert the upgrade commit.
-2. Run `.aos/aos setup update <previous version>`.
-3. Check `.aos/aos --version`.
+Run `.aos/aos setup update v0.10.1` to select that older patch for the series on this machine.
+Check `.aos/aos --version`. Revert any related skill commit. For an exact pin, revert the pin commit too
+and run `.aos/aos setup update <previous version>`.
 
-The state stays intact. `aos setup prune` removes versions that nothing uses. Keep the previous version until you
-trust the new one.
+Version 0.10.0 predates series pins. To return to it, fetch its tag into the v0.10.1 release checkout and use
+that checkout's installer. Commit the restored exact pin.
+
+```sh
+git -C ../aos-release fetch origin tag v0.10.0
+../aos-release/scripts/install.sh "$PWD" v0.10.0 --exact
+```
+
+The state stays intact. Both versions stay installed until you run `aos setup prune`.
+Use a series-aware release to prune. It keeps selected, pinned and running versions.
 
 ## Remove pr-skills
 
