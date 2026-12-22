@@ -22,12 +22,14 @@ REQUEST = re.compile(
 )
 
 
-def stamp(seat, operation, body):
-    """Mark a change request that GitHub accepts only as a comment."""
-    # The findings can quote a marker. Only the marker at the top may stay valid.
+def stamp(verdict, seat, operation, body):
+    """Mark a verdict that is published as a comment. The operation makes each body unique."""
+    # The text can quote a marker. Only the marker at the top may stay valid.
     body = body.replace(MARK, "<!-- aos-review ")
-    return ("Changes requested (review comment)\n"
-            f"{MARK}verdict=changes_requested seat={seat} operation={operation} -->\n\n{body}")
+    title, reader = "Approved (comment sign-off)", ""
+    if verdict == "changes_requested":
+        title, reader = "Changes requested (review comment)", f"seat={seat} "
+    return f"{title}\n{MARK}verdict={verdict} {reader}operation={operation} -->\n\n{body}"
 
 
 def stamped(body):
@@ -57,12 +59,25 @@ def owners(db, topic, role="owner", *, include_completed=False):
 
 
 def local(db, topic, head):
-    return db.execute(
+    """Order reviews as GitHub accepted them. An inspection can confirm an older one late."""
+    rows = db.execute(
         """SELECT w.*,s.alias FROM workflow w LEFT JOIN seats s ON s.id=w.actor
         WHERE w.topic=? AND w.head=? AND category IN ('review','check')
         ORDER BY w.at,w.rowid""",
         (topic, head),
-    )
+    ).fetchall()
+    number = lambda row: row["category"] == "review" and json.loads(row["detail"]).get("review_id")
+    accepted = iter(sorted(filter(number, rows), key=number))
+    return [next(accepted) if number(row) else row for row in rows]
+
+
+def superseded(db, topic, head, actor, review_id):
+    """A later verdict of this seat was confirmed before this one."""
+    return review_id and db.execute(
+        """SELECT 1 FROM workflow WHERE topic=? AND head=? AND actor=? AND category='review'
+           AND json_extract(detail,'$.verdict')!='commented' AND json_extract(detail,'$.review_id')>?""",
+        (topic, head, actor, review_id),
+    ).fetchone()
 
 
 def current(db, topic, head, *, details=None, evidence=None):

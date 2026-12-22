@@ -141,7 +141,7 @@ def start(tx, actor, r, sender, policy):
             WHERE w.topic=? AND w.head=? AND w.actor=? AND x.provider=? AND x.resource=?
             AND json_extract(t.intent,'$.account')=? AND category='review'
             AND CASE WHEN json_valid(w.detail) THEN json_extract(w.detail,'$.verdict') END!='commented'
-            ORDER BY w.at DESC,w.rowid DESC LIMIT 1""",
+            ORDER BY json_extract(w.detail,'$.review_id') DESC,w.at DESC,w.rowid DESC LIMIT 1""",
             (a.topic, a.head, actor, a.provider, a.resource, a.account),
         ).fetchone()
         if prior and prior["operation"] != r.dismissed:
@@ -358,6 +358,10 @@ def finish(tx, actor, attempt, outcome, policy, inspect, reader):
                 ))
             evidence(tx, row["actor"], topic, row["head"], row["action"],
                      detail, data["evidence"], op, **fields)
+        if data["evidence"] == "review" and verdicts.superseded(
+            db, topic, row["head"], row["actor"], outcome.review_id
+        ):
+            return status, completed, mail.receipt_notes(ended, reader)
         if data["evidence"] == "review" and data["verdict"] in ("approved", "approved-comment"):
             # A reader's work ends at its approval on the head it reviewed.
             for assignment in db.execute(

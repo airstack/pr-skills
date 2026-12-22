@@ -2451,3 +2451,117 @@ class Providers(unittest.TestCase):
         self.assertIn("GitHub does not enforce it", str(warnings))
         self.assertEqual(len(self.client.data["reviews"]), 4)
         self.assertEqual(len(self.requests()), 1)
+
+    def marked(self, body="Fix"):
+        from aos.core import verdicts
+
+        return verdicts.stamp("changes_requested", "s" + "1" * 32, "2" * 32, body)
+
+    def test_local_record_decides_over_published_text(self):
+        self.self_authored()
+        self.request()
+        request = self.client.data["reviews"][-1]
+        self.scan()
+        self.edit(request, body="Never mind")
+        self.assertEqual(len(self.requests()), 1)
+        # A v0.10.0 poll stores the same review as a plain comment.
+        self.db.execute("""UPDATE facts SET version='old',details=json_remove(json_set(details,
+            '$.state','COMMENTED'),'$.seat') WHERE kind='review'""")
+        self.assertEqual(len(self.requests()), 1)
+        # GitHub's clock can be ahead. The later local verdict still closes the request.
+        request["submitted_at"] = iso(time.time() + 3600)
+        self.call("pr", "review", "12", "--approve-comment", "--body", "Fixed", actor=1)
+        signoff = self.client.data["reviews"][-1]
+        self.scan()
+        self.assertEqual(self.requests(), [])
+        # An edit cannot turn a review that this store published into a request.
+        self.edit(signoff, body=self.marked())
+        self.assertEqual(self.requests(), [])
+        self.call("pr", "review", "12", "--body", "Question?", actor=2)
+        self.edit(self.client.data["reviews"][-1], body=self.marked())
+        self.assertEqual(self.requests(), [])
+
+    def test_review_marker_needs_a_trusted_account_and_its_place(self):
+        from aos.adapters.github import normalize
+
+        body = self.marked()
+        line = body.splitlines()[1]
+        good = "CHANGES_REQUESTED"
+        for association, login, text, state, expected in (
+            ("COLLABORATOR", "other", body, "COMMENTED", good),
+            ("MEMBER", "other", body.replace("\n", "\r\n"), "COMMENTED", good),
+            ("NONE", "Sample", body, "COMMENTED", good),
+            ("OWNER", "other", self.marked("Quote " + line), "COMMENTED", good),
+            ("NONE", "other", body, "COMMENTED", "COMMENTED"),
+            ("CONTRIBUTOR", "other", body, "COMMENTED", "COMMENTED"),
+            ("OWNER", "other", "> " + body, "COMMENTED", "COMMENTED"),
+            ("OWNER", "other", "Quote\n\n" + body, "COMMENTED", "COMMENTED"),
+            ("OWNER", "other", body + "\n" + line, "COMMENTED", "COMMENTED"),
+            ("OWNER", "other", body.replace(line, line + "\n" + line), "COMMENTED", "COMMENTED"),
+            ("OWNER", "other", body.replace("s" + "1" * 32, "sample"), "COMMENTED", "COMMENTED"),
+            ("OWNER", "other", body.replace("seat=s" + "1" * 32 + " ", ""), "COMMENTED", "COMMENTED"),
+            ("OWNER", "other", None, "COMMENTED", "COMMENTED"),
+            ("OWNER", "other", body, "DISMISSED", "DISMISSED"),
+        ):
+            with self.subTest(association=association, login=login, text=text):
+                facts = normalize(self.source, "101/pr/102", "reviews", dict(
+                    self.client.data["reviews"][0], author_association=association,
+                    user=dict(login=login), body=text, state=state)).facts
+                self.assertEqual(facts["state"], expected)
+                self.assertEqual("seat" in facts, expected == good)
+
+    def lose(self, *words, actor, posted=True):
+        """Run a review whose response is lost. Return its attempt."""
+        from aos.sdk import Outcome
+
+        def push(attempt, payload):
+            if posted:
+                self.adapter.execute(attempt, 2)
+            return Outcome("uncertain", "GitHub response lost")
+
+        with patch.object(self.adapter, "push", push), self.assertRaises(Failure) as error:
+            self.call("pr", *words, actor=actor)
+        self.assertEqual(error.exception.code, "UNCERTAIN")
+        return error.exception.details["attempt"]
+
+    def test_signoff_of_another_seat_never_confirms_a_lost_one(self):
+        self.self_authored()
+        signoff = ("review", "12", "--approve-comment", "--body", "Checked")
+        self.call("pr", *signoff, actor=1)
+        self.request(actor=2)
+        attempt = self.lose(*signoff, actor=2, posted=False)
+        # A v0.10.0 sign-off has no operation, so it proves nothing either.
+        self.client.data["reviews"].append(dict(
+            self.client.data["reviews"][-1], id=390,
+            body="Approved (comment sign-off)\n<!-- aos:review verdict=approved-comment -->\n\nChecked"))
+        with self.assertRaisesRegex(Failure, "UNCERTAIN"):
+            self.call("pr", "review", "--inspect", attempt, actor=2)
+        self.assertEqual(len(self.requests()), 1)
+
+    def test_late_inspection_keeps_the_order_of_one_seat(self):
+        self.self_authored()
+        review = self.call("board", "assign", "pr:12", "--role", "reviewer").split()[2]
+        self.call("seat", "start", "reviewer", "--assignment", review, actor=1)
+        change = ("request-changes", "12", "--body", "Fix")
+        for author, approve in (
+            ("Sample", ("review", "12", "--approve-comment", "--body", "Checked")),
+            ("someone", ("approve", "12")),
+        ):
+            self.client.data["pr"]["user"] = {"login": author}
+            for first, second, opened in ((approve, change, 1), (change, approve, 0)):
+                with self.subTest(author=author, first=first[0]):
+                    self.db.execute("DELETE FROM workflow WHERE category='review'")
+                    self.db.execute("UPDATE assignments SET status='claimed' WHERE id=?", (review,))
+                    attempt = self.lose(*first, actor=1)
+                    self.call("pr", *second, actor=1)
+                    self.call("pr", first[0], "--inspect", attempt, actor=1)
+                    self.assertEqual(len(self.requests()), opened)
+                    status = self.db.execute(
+                        "SELECT status FROM assignments WHERE id=?", (review,)).fetchone()[0]
+                    self.assertEqual(status, "claimed" if opened else "done")
+                    if opened:
+                        # The older approval is not reused, so the seat can close its request.
+                        posted = len(self.client.data["reviews"])
+                        self.call("pr", *approve, actor=1)
+                        self.assertEqual(len(self.client.data["reviews"]), posted + 1)
+                        self.assertEqual(self.requests(), [])
