@@ -108,16 +108,17 @@ def coordination(db, address, grace=120, machine=None, leads=("director", "coord
         ):
             continue
         listener = waits.describe(row, grace, machine, show_thread=not draft)
+        no_waiter = not row["retired"] and not waits.refresh_failed(row) and not (row["process"] and waits.live(row))
         if draft:
             age = now - row["last_seen"] if row["last_seen"] is not None else None
             seen = "unknown" if age is None else f"{int(age)}s ago"
-            if not row["retired"] and not (row["process"] and waits.live(row)):
+            if no_waiter:
                 listener += " · " + ("open work, " if row["id"] in pending else "") + "no waiter"
             listener += views.control_summary(db, row["id"], board)
             seats.append(f"{row['alias']} · {row['role']} · {listener} · last seen {seen}"
                          + (f" · STALE · inspect: aos report {row['alias']}" if not row["retired"] and (age is None or age > grace) else ""))
             continue
-        if not row["retired"] and not (row["process"] and waits.live(row)):
+        if no_waiter:
             if row["last_seen"] is not None and now - row["last_seen"] >= grace:
                 listener += f" · idle {int(now - row['last_seen'])}s"
             open_work = row["id"] in pending if board is not None else row["pending"]

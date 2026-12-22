@@ -102,6 +102,8 @@ def state(layers, result, problem):
                 row["wake_error"] or reach in ("dormant", "waiting", "archived", "missing", "retired")
             ):
                 problem(f"{seat} stranded", "aos seat list --refresh")
+            elif waits.warned_unknown(db, row):
+                problem(f"{seat} claimed work · state unknown · check T3", "aos seat list --refresh")
             elif waits.health(db, row["id"], grace, machine=machine) == "deaf":
                 problem(f"{seat} deaf", "aos seat list --refresh")
             elif reach == "dormant" and db.execute("""

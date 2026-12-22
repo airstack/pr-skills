@@ -27,5 +27,13 @@ class ReachMCP(test_reach.Reach):
         self.enterContext(patch.object(mcp, "load_client", track_client))
         self.assertIsNotNone(self.adapter.threads.transport.select())
 
+    def test_cli_cooldown_does_not_block_mcp(self):
+        from aos.core import claims
+        self.start(hold=True)
+        self.db.execute("UPDATE threads SET project='other'")
+        self.host.store.write(lambda tx: claims.acquire(tx, "list:t3", "other", "test", 600))
+        self.sample()
+        self.assertEqual(self.calls(), [["list", "other"]])
+
     def refresh_error(self, verb):
         return "refresh failed (T3 MCP protocol error)"

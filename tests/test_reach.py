@@ -1,5 +1,6 @@
 """Exercise detached sampling and wake verification with a local T3 double."""
 
+import contextlib
 from dataclasses import replace
 import json
 import os
@@ -10,7 +11,8 @@ from unittest.mock import Mock, patch
 
 from aos.core import waits
 from aos.core.store import Failure
-from aos.host import catalog, reach, config
+from aos.host import catalog, reach, config, doctor
+from aos.integrations.t3.transport import T3Error
 from aos.host.cli import Host
 from aos.host.duties import Duties
 from tests.test_coordination import CoordinationCase
@@ -256,7 +258,7 @@ class Reach(CoordinationCase):
         self.assertTrue(reach.due(self.db, self.adapter, 120))
 
     def test_refresh_error_is_visible_and_redacted_until_success(self):
-        self.start()
+        self.start(hold=True)
         for command in ("read", "list"):
             with self.subTest(command=command):
                 self.age()
@@ -265,7 +267,11 @@ class Reach(CoordinationCase):
                 verb = "show" if command == "read" else command
                 message = self.refresh_error(verb)
                 roster = self.run_as("a", "seat", "list")
-                self.assertIn(message, roster)
+                if command == "read":
+                    self.assertIn(message, roster)
+                else:
+                    self.assertNotIn("refresh failed", roster)
+                    self.assertEqual(self.calls()[-1], ["read", "target"])
                 logs = self.host.store.root / "logs"
                 text = "".join(p.read_text() for p in logs.glob("poll-*.jsonl"))
                 self.assertIn(message, text)
@@ -473,8 +479,186 @@ class Reach(CoordinationCase):
         os.environ["TEST_MODE"] = "fail-list"
         self.age()
         self.sample()
-        self.assertEqual(self.row("SELECT count(*) FROM threads WHERE status='unknown'")[0], 45)
-        self.assertEqual({c[0] for c in self.calls()[1:]}, {"list"})
+        self.assertEqual(self.row("SELECT count(*) FROM threads WHERE status='unknown'")[0], 45 - reach.MAX_SHOWS)
+        self.assertEqual([c[0] for c in self.calls()[-4:]], ["list", "read", "read", "read"])
+
+    def test_list_timeout_rotates_reads_across_batches_and_retries(self):
+        for i in range(7):
+            self.host.dispatch(("seat", "start", "owner"),
+                               instance=replace(self.people["b"], native=str(i), thread=str(i)))
+        self.start(hold=True)
+        self.db.execute("UPDATE threads SET project='other', refreshed_at=1")
+        os.environ["TEST_MODE"] = "running"
+        with (
+            patch.object(reach, "BATCH", 4),
+            patch.object(self.adapter.threads, "using_mcp", return_value=False),
+            patch.object(self.adapter, "summaries", side_effect=T3Error("T3 list timed out")) as listing,
+        ):
+            # One claim per poll leaves two reads for the seven other seats.
+            for _ in range(4):
+                self.age()
+                before = len(self.calls())
+                self.sample()
+                self.assertLessEqual(len(self.calls()) - before, reach.MAX_SHOWS)
+            listing.assert_called_once_with("other", 20)
+            self.assertEqual(self.calls()[0], ["read", "target"])
+            self.assertEqual(self.row("SELECT count(*) FROM threads WHERE availability='working'")[0], 8)
+            self.db.execute("UPDATE leases SET until=0 WHERE kind='list:t3'")
+            self.age()
+            self.sample()
+            self.assertEqual(listing.call_count, 2)
+
+    def test_claims_share_reads_with_older_retired_seats(self):
+        for i in range(10):
+            self.host.dispatch(("seat", "start", "owner"),
+                               instance=replace(self.people["b"], native=str(i), thread=str(i)))
+        self.age()
+        self.db.execute("UPDATE threads SET project='other', refreshed_at=100-cast(thread AS INTEGER)")
+        self.db.execute("UPDATE seats SET retired=1 WHERE id IN (SELECT seat FROM threads WHERE thread>='6')")
+        self.db.execute("""INSERT INTO assignments(id,claimant,status)
+                           SELECT thread,seat,'claimed' FROM threads WHERE thread<'6'""")
+        os.environ["TEST_MODE"] = "running"
+        with patch.object(self.adapter.threads, "using_mcp", return_value=False), patch.object(
+            self.adapter, "summaries", side_effect=T3Error("T3 list timed out")
+        ) as listing:
+            for _ in range(3):
+                self.age()
+                self.sample()
+            self.assertEqual(listing.call_count, 1)
+        self.assertEqual([c[1] for c in self.calls() if c[1] < "6"], list("543210"))
+        self.assertEqual([c[1] for c in self.calls() if c[1] >= "6"], list("987"))
+        self.assertIn("list paused", self.row("SELECT restriction FROM threads WHERE thread='6'")[0])
+        self.assertEqual(self.row("SELECT count(*) FROM threads WHERE availability='working'")[0], 9)
+
+    def test_short_list_budget_and_protocol_errors_do_not_pause_listing(self):
+        self.start(hold=True)
+        self.db.execute("UPDATE threads SET project='other'")
+        os.environ["TEST_MODE"] = "running"
+        with patch.object(self.adapter, "summaries", side_effect=[
+            T3Error("T3 list timed out"), T3Error("T3 MCP protocol error")
+        ]) as listing:
+            reach.refresh(self.host.store, self.adapter, 120, started_at=time.monotonic()-30)
+            self.assertLess(listing.call_args.args[1], 20)
+            self.age()
+            self.sample()
+            self.assertEqual(listing.call_count, 2)
+            self.assertIsNone(self.row("SELECT 1 FROM leases WHERE kind='list:t3'"))
+        self.age()
+        self.sample()
+        self.assertEqual(self.calls()[-1], ["list", "other"])
+
+    def test_prolonged_show_timeouts_warn_once_and_allow_later_stall(self):
+        self.people["b"] = replace(self.people["b"], process="old/ns/1/1")
+        self.start(hold=True)
+        self.db.execute("UPDATE threads SET project='other'")
+        warning = "claimed work · state unknown · check T3"
+        with patch.object(self.adapter, "summaries", side_effect=T3Error("T3 list timed out")), patch.object(
+            self.adapter, "observe", side_effect=T3Error("T3 show timed out")
+        ) as show:
+            self.db.execute("UPDATE seats SET last_seen=? WHERE id=?", (time.time()-300, self.seat))
+            self.sample()
+            self.assertNotIn(warning, self.run_as("a", "inbox"))
+            for _ in range(3):
+                self.age()
+                self.sample()
+                waits.duties(self.host.store, 120)
+            self.assertEqual([call.args for call in show.call_args_list], [("target", 4)] * 4)
+        self.assertEqual(self.run_as("a", "inbox").count(warning), 1)
+        self.assertIsNone(self.row("SELECT deaf_since FROM seats WHERE id=?", self.seat)[0])
+        problems = []
+        doctor.state(self.layers, {}, lambda message, _: problems.append(message))
+        self.assertIn(f"{self.target} {warning}", problems)
+        self.age()
+        self.sample()
+        self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
+
+    def test_ask_verifies_and_wakes_after_failed_refresh(self):
+        self.people["b"] = replace(self.people["b"], process="old/ns/1/1")
+        self.start()
+        os.environ["TEST_MODE"] = "fail-read"
+        self.sample()
+        os.environ["TEST_MODE"] = "settled"
+        receipt = self.run_as("a", "inbox", "ask", self.target, "check")
+        self.assertIn("woke " + self.target, receipt)
+        self.assertEqual([c[0] for c in self.calls()], ["read", "read", "send", "read"])
+
+    def test_ask_never_wakes_a_retired_seat_after_failed_refresh(self):
+        self.people["b"] = replace(self.people["b"], process="old/ns/1/1")
+        self.start()
+        os.environ["TEST_MODE"] = "fail-read"
+        self.sample()
+        self.db.execute("UPDATE seats SET retired=? WHERE id=?", (time.time(), self.seat))
+        os.environ["TEST_MODE"] = "settled"
+        with contextlib.suppress(Failure):
+            self.assertNotIn("woke", self.run_as("a", "inbox", "ask", self.target, "check"))
+        self.assertNotIn("send", [c[0] for c in self.calls()])
+
+    def test_one_failed_refresh_of_a_busy_seat_is_silent(self):
+        self.start(hold=True)
+        os.environ["TEST_MODE"] = "running"
+        self.sample()
+
+        def outage():
+            self.age()
+            with patch.object(self.adapter, "summaries", side_effect=T3Error("T3 list exit 1")), patch.object(
+                self.adapter, "observe", side_effect=T3Error("T3 show exit 1")
+            ):
+                self.sample()
+            self.assertIsNone(self.row("SELECT availability FROM threads")[0])
+            problems = []
+            doctor.state(self.layers, {}, lambda message, _: problems.append(message))
+            return self.run_as("a", "inbox").count("state unknown"), str(problems).count("state unknown")
+
+        for _ in range(2):
+            self.assertEqual(outage(), (0, 0))
+            self.age()
+            self.sample()
+            self.assertEqual(self.row("SELECT availability FROM threads")[0], "working")
+        outage()
+        self.assertEqual(outage(), (1, 1))
+        self.db.execute("UPDATE assignments SET status='done'")
+        self.assertEqual(outage(), (1, 0))
+
+    def test_unknown_state_adds_no_warning_to_an_alerted_seat(self):
+        self.start(hold=True)
+        os.environ["TEST_MODE"] = "fail-read"
+        self.db.execute("UPDATE seats SET deaf_since=? WHERE id=?", (time.time(), self.seat))
+        for _ in range(3):
+            self.age()
+            self.sample()
+        self.assertNotIn("state unknown", self.run_as("a", "inbox"))
+
+    def test_failed_refresh_defers_claim_alert_until_observed_stall(self):
+        self.start(hold=True)
+        self.db.execute("UPDATE threads SET project='other'")
+        with patch.object(self.adapter, "summaries", side_effect=TimeoutError):
+            os.environ["TEST_MODE"] = "fail-read"
+            self.sample()
+        for gone in (False, True):
+            with patch("aos.core.seats.gone", return_value=gone):
+                waits.duties(self.host.store, 120)
+                self.host.store.write(lambda tx: waits.supervise(tx, self.seat, 120))
+                self.assertEqual(waits.health(self.db, self.seat, 120), "unknown")
+                report = self.run_as("a", "report", self.target)
+                self.assertIn("unknown", report)
+                self.assertNotIn("no waiter", report)
+                inbox = self.run_as("a", "inbox")
+                self.assertNotIn("no waiter", inbox)
+                self.assertNotIn("STRANDED", inbox)
+        for mode in ("running", "settled"):
+            self.age()
+            os.environ["TEST_MODE"] = mode
+            self.sample()
+            waits.duties(self.host.store, 120)
+            self.assertEqual(self.run_as("a", "inbox").count("STRANDED " + self.target), int(mode == "settled"))
+
+    def test_failed_refresh_does_not_retire_idle_seat(self):
+        self.start()
+        os.environ["TEST_MODE"] = "fail-read"
+        self.sample()
+        with patch("aos.core.seats.gone", return_value=True):
+            self.host.store.write(lambda tx: waits.retire_idle(tx, self.seat, time.time()))
+        self.assertIsNone(self.token("b").check(self.db)["retired"])
 
     def test_missing_seat_learns_its_project_once(self):
         self.people["b"] = replace(self.people["b"], thread="elsewhere")
