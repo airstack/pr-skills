@@ -28,6 +28,8 @@ Python packages. This release does not read 0.8 state or settings. Follow the
   pauses all polls and shows its end time.
 - **Installed versions side by side.** `aos setup install`, `update`, `list` and `prune` manage them.
   Each repository pins an exact version.
+- **`aos seat trace`** shows how a session loaded its context and used its tools: repeated reads, oversized output, failed
+  calls and one line per call. It reads local Claude Code and Codex transcripts.
 - **`aos doctor`** checks local health and names the next command for each problem.
 - **`aos read`** prints files, sections, line ranges and searches from the repository and the shipped guides.
 - **T3 Code.** AOS wakes a settled thread for urgent mail. An optional MCP transport replaces slow `t3` calls.

@@ -89,6 +89,9 @@ The creator sees a claim at the next wake or inbox view. The claim alone does no
 `aos seat list` reads saved evidence. `aos seat list --refresh` asks for new thread evidence in the
 background. Run `aos seat list` again after a few seconds.
 
+`aos seat trace @owner-417` shows what the seat's newest session read and ran. See
+[Trace a session](commands.md#trace-a-session).
+
 A `STRANDED` line means that a seat has open work but cannot react. Wake its thread or reassign the work.
 
 ## Retire

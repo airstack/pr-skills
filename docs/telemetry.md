@@ -52,6 +52,8 @@ aos events summary --by command --since 24h
 
 A wait that started but has no end can still be running, or was killed.
 
+For one session, including tool calls outside AOS, use [`aos seat trace`](commands.md#trace-a-session).
+
 ## Event types
 
 | Prefix | Examples |

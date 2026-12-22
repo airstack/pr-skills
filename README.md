@@ -89,6 +89,19 @@ Then ask your agent, for example: *Use pr-work-on-issue to fix issue 12.*
 The [install guide](guides/install.md) covers other machines, custom locations and the Python search order.
 To move from 0.8, follow the [upgrade index](migrations/README.md).
 
+## Useful commands
+
+| Command | Shows |
+|---|---|
+| `aos report board:main` | All work on a board. Also takes `lane:api`, `pr:12`, `issue:12` or `@owner-3`. |
+| `aos seat list` | Each seat and its state |
+| `aos seat trace @owner-3` | What a session read, ran and got wrong |
+| `aos inbox` | Your open messages |
+| `aos config` | Each setting and its source |
+| `aos doctor` | Local problems, with the next command for each |
+
+`aos` is `.aos/aos` in the primary checkout. The [command reference](docs/commands.md) lists all commands.
+
 ## Skills
 
 | Skill | Use it to |

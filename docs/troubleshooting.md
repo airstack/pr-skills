@@ -28,6 +28,8 @@ aos events log --level error
 
 ## Work does not move
 
+To see what a session did, run `aos seat trace @alias`. See [Trace a session](commands.md#trace-a-session).
+
 **A seat does not react.** Look at it in `aos seat list`. After a T3 restart, `cancelled` seats need a message in their thread. See [Seat status](seats.md#seat-status).
 Wake its thread or reassign its work with `aos board assign … --from @alias`.
 

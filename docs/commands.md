@@ -50,7 +50,25 @@ seat protocol [ROLE]
 seat list [--refresh]
 seat takeover @ALIAS
 seat retire [@ALIAS]
+seat trace [@ALIAS | --session ID] [--from N] [--limit N] [--output]
 ```
+
+### Trace a session
+
+`aos seat trace @owner-3` shows how the newest session of a seat loaded its context and used its tools. Without an
+argument it shows your own session. `--session ID` takes any Claude Code or Codex session or subagent ID, with or without a seat.
+
+The page has three parts:
+
+1. A header: seat, model, duration, calls by tool, output size and context size at the end.
+2. Notes with call numbers: repeated reads of a file, outputs over the harness limit, `sleep` before a wait and failed calls.
+3. One line per call: number, time since the start, tool, output size and command. `--output` adds one line of output.
+
+A page has at most 12,000 characters. Its last line gives the command for the next page. `--json` returns 100 calls by default.
+
+The command reads the local transcript and AOS state only. It sends nothing, wakes nobody and does not count as activity
+of the seat. It cannot show a session from another machine, or one that the harness deleted. AOS removes known secret formats
+from the text. Read the text before you share it.
 
 ## Inbox
 
