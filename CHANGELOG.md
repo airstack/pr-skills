@@ -9,6 +9,9 @@ is its section here.
   `aos t3 mcp enable` while MCP is off. `aos doctor` reports a problem if the T3 thread list timed out in the last 24 hours.
   MCP stays off by default. Set `t3.mcp` to `off` to hide the advice. (#443)
 - **Compaction.** The shared rules say how a session compacts itself under T3, and that it cannot do so elsewhere. (#444)
+- **Change request on an own PR.** `aos pr request-changes` works when the reviewer's account opened the PR. It
+  publishes the findings as a review comment and records `changes_requested`. GitHub does not enforce it. `--dry-run`
+  names the form, and `aos pr merge` shows an open change request first. (#441)
 
 ## v0.10.0 — 2026-12-22
 

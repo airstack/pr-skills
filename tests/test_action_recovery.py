@@ -72,8 +72,10 @@ class GithubRecovery(unittest.TestCase):
             ("pr approve", "APPROVED"),
             ("pr review", "COMMENTED"),
             ("pr request-changes", "CHANGES_REQUESTED"),
+            ("pr request-changes", "COMMENTED"),
         ):
-            attempt = self.attempt(kind, body="review")
+            comment = dict(as_comment=True) if (kind, state) == ("pr request-changes", "COMMENTED") else {}
+            attempt = self.attempt(kind, body="review", **comment)
             row = dict(
                 commit_id=HEAD,
                 id=1,
@@ -93,6 +95,14 @@ class GithubRecovery(unittest.TestCase):
                 self.assertEqual(
                     self.lost(attempt, [row | changed])[0].status, "uncertain"
                 )
+
+    def test_review_after_the_first_hundred(self):
+        attempt = self.attempt("pr review", body="review")
+        row = dict(commit_id=HEAD, id=101, user=dict(login="operator"), body="review", state="COMMENTED")
+        client = Mock(side_effect=[dict(id=9), [dict(row, body="other")] * 100, [row]])
+        outcome = Github(None, client=client).inspect_action(attempt)
+        self.assertEqual((outcome.status, outcome.review_id), ("confirmed", 101))
+        self.assertTrue(client.call_args.args[0].endswith("&page=2"))
 
     def test_status(self):
         params = dict(state="success", description="tested", context="ci")

@@ -1,6 +1,7 @@
 """Project current-head verdicts independently of the PR lifecycle."""
 
 import json
+import re
 from . import mail
 
 PASSING = {"success", "neutral", "skipped"}
@@ -14,6 +15,27 @@ FAILED = {
     "cancelled",
     "stale",
 }
+MARK = "<!-- aos:review "
+REQUEST = re.compile(
+    r"Changes requested \(review comment\)\r?\n" + MARK
+    + r"verdict=changes_requested seat=(s[0-9a-f]{32}) operation=([0-9a-f]{32}) -->\r?\n\r?\n"
+)
+
+
+def stamp(verdict, seat, operation, body):
+    """Mark a verdict that is published as a comment. The operation makes each body unique."""
+    # The text can quote a marker. Only the marker at the top may stay valid.
+    body = body.replace(MARK, "<!-- aos-review ")
+    title, reader = "Approved (comment sign-off)", ""
+    if verdict == "changes_requested":
+        title, reader = "Changes requested (review comment)", f"seat={seat} "
+    return f"{title}\n{MARK}verdict={verdict} {reader}operation={operation} -->\n\n{body}"
+
+
+def stamped(body):
+    """Return the seat and operation of a marked change request, else None."""
+    match = REQUEST.match(body or "")
+    return match.groups() if match and body.count(MARK) == 1 else None
 
 
 def owners(db, topic, role="owner", *, include_completed=False):
@@ -37,12 +59,25 @@ def owners(db, topic, role="owner", *, include_completed=False):
 
 
 def local(db, topic, head):
-    return db.execute(
+    """Order reviews as GitHub accepted them. An inspection can confirm an older one late."""
+    rows = db.execute(
         """SELECT w.*,s.alias FROM workflow w LEFT JOIN seats s ON s.id=w.actor
         WHERE w.topic=? AND w.head=? AND category IN ('review','check')
         ORDER BY w.at,w.rowid""",
         (topic, head),
-    )
+    ).fetchall()
+    number = lambda row: row["category"] == "review" and json.loads(row["detail"]).get("review_id")
+    accepted = iter(sorted(filter(number, rows), key=number))
+    return [next(accepted) if number(row) else row for row in rows]
+
+
+def superseded(db, topic, actor, review_id):
+    """A later verdict of this seat, on any head, was confirmed before this one."""
+    return review_id and db.execute(
+        """SELECT 1 FROM workflow WHERE topic=? AND actor=? AND category='review'
+           AND json_extract(detail,'$.verdict')!='commented' AND json_extract(detail,'$.review_id')>?""",
+        (topic, actor, review_id),
+    ).fetchone()
 
 
 def current(db, topic, head, *, details=None, evidence=None):
@@ -60,13 +95,14 @@ def current(db, topic, head, *, details=None, evidence=None):
             checks[data["context"]] = state
             if details is not None:
                 details[data["context"]] = dict(data, type="status", publisher=row["alias"])
-        elif state in ("approved", "approved-comment", "changes_requested"):
+            continue
+        if data["url"]:
+            mirrored[data["url"]] = row["actor"]
+        if state in ("approved", "approved-comment", "changes_requested"):
             reviews[row["actor"]] = (row["alias"] or row["actor"], state)
             latest[row["actor"]] = data["url"]
             if evidence is not None:
                 evidence[row["actor"]] = (row["alias"], state, data["url"])
-            if data["url"]:
-                mirrored[data["url"]] = row["actor"]
         elif state == "commented" and reviews.get(row["actor"], (None, None))[1] == "approved-comment":
             # On a shared account a plain comment is how a reader asks for changes.
             reviews.pop(row["actor"])
@@ -98,10 +134,16 @@ def current(db, topic, head, *, details=None, evidence=None):
         elif data.get("url") in mirrored:
             if state == "dismissed":
                 actor = mirrored[data["url"]]
-                if latest[actor] == data["url"]:
+                if latest.get(actor) == data["url"]:
                     reviews.pop(actor, None)
                     if evidence is not None:
                         evidence[actor] = (evidence[actor][0], state, data["url"])
+        elif seat := data.get("seat"):
+            # Imported text can only open a request. A login never contains a colon.
+            actor = "remote:seat:" + seat
+            reviews[actor] = (data["author"], state)
+            if evidence is not None:
+                evidence[actor] = (data["author"], state, data.get("url"))
         elif state in ("approved", "changes_requested", "dismissed") and data.get(
             "author"
         ) not in (None, "unknown"):

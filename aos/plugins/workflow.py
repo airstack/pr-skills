@@ -136,11 +136,6 @@ def prepare(path, opts, request, snapshot, layers, seat):
         params["read_budget"] = project["read_budget"]
     if path == "issue list":
         params["budget"] = project["read_budget"]
-    if params.get("approve_comment"):
-        params["body"] = (
-            "Approved (comment sign-off)\n<!-- aos:review verdict=approved-comment -->\n\n"
-            + params["body"]
-        )
     head = resolve_head(getattr(opts, "head", ""))
     inspect = getattr(opts, "inspect", None)
     role = snapshot.role(seat) if seat and seat != "system" else None
