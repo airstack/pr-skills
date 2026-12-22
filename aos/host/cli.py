@@ -205,6 +205,7 @@ class Host:
         started = time.monotonic()
         # A failed invocation must never leave a wake for the next command.
         self.store.wake_targets.clear()
+        self.store.told.clear()
         self.store.wake_deadline = None
         _, mode, handler, _ = self.registry.commands[path]
         if registry.in_hook and mode != "read":
@@ -298,7 +299,7 @@ class Host:
             warnings.extend(advice)
             if dry_run and request.plan.foreground:
                 warnings.extend(actions.preview(self, request.plan.foreground))
-            if request.plan.scope.merge:
+            if request.plan.scope.review:
                 reports.requests_first(warnings)
             if blockers:
                 warnings.append(
@@ -440,7 +441,7 @@ class Host:
         if path == "report" and not (dry_run or inspect or registry.in_hook):
             self.rearm(request.address)
         outcomes = []
-        if self.store.wake_targets and not dry_run:
+        if (self.store.wake_targets or self.store.told) and not dry_run:
             outcomes = reach.deliver(self.store, self.layers, instance.thread_route if instance else None)
             if isinstance(result, dict) and "label" in result:
                 result["wakes"] = outcomes

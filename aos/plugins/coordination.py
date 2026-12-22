@@ -489,16 +489,20 @@ def render(services, result):
             text += f" · {result['status']} · sync {result['operation']}"
         if result["gap"]:
             text += " · no local recipients"
-        if result.get("auto_retired"):
-            text += " · auto-retired " + ", ".join(result["auto_retired"])
         if result.get("pending"):
             text += (
                 " · pending "
                 + ", ".join(result["pending"])
                 + " will receive it on claim"
             )
-        for outcome in result.get("wakes", ()):
-            text += " · " + outcome
+        outcomes = " · ".join(result.get("wakes", ()))
+        for alias in result.get("auto_retired") or ():
+            # One entry for each recipient: mark the alias in its own result.
+            outcomes, found = re.subn(re.escape(alias) + r"(?![\w-])", alias + " (auto-retired)", outcomes, count=1)
+            if not found:
+                text += f" · {alias} (auto-retired)"
+        if outcomes:
+            text += " · " + outcomes
         return text
     return result
 

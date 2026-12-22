@@ -510,7 +510,8 @@ class Coordination(CoordinationCase):
         waits.duties(self.host.store, 120)
         self.assertEqual(waits.health(self.db, seat, 120), "gone")
         receipt = self.run_as("a", "inbox", "ask", alias, "please answer")
-        self.assertIn("auto-retired " + alias, receipt)
+        self.assertIn(alias + " (auto-retired) · not woken · no thread to wake", receipt)
+        self.assertEqual(receipt.count(alias), 1)
         self.db.execute("UPDATE obligations SET opened=1")
         for _ in range(2):
             waits.duties(self.host.store, 120)
