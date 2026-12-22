@@ -48,6 +48,17 @@ def fake_layers(cwd, forge="fake-github"):
 
 
 class HostCases(unittest.TestCase):
+    def test_series_pin_covers_only_one_minor(self):
+        from aos.host import config, pin
+
+        with patch.object(config, "VERSION", "1.10.2"):
+            config.check_pin({"aos": "1.10"}, self.fail)
+            for value in ("1.11", "1.1", "latest", "1", "v1.10", "1.10.*"):
+                with self.subTest(value=value), self.assertRaises(pin.PinError):
+                    config.check_pin({"aos": value}, self.fail)
+        with self.assertRaises(pin.PinError):
+            pin.version("1.10")
+
     def setUp(self):
         # A detached history writer can still create a file here during cleanup.
         temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)

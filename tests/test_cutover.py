@@ -102,7 +102,7 @@ backup={self.backup}
         release = self.base / "release"
         self.git("clone", "-q", "--no-local", ROOT, release)
         self.git("tag", "-f", "v0.10.0", cwd=release)
-        subprocess.run([release / "scripts/install.sh", self.repo, "v0.10.0"], env=self.env, check=True,
+        subprocess.run([release / "scripts/install.sh", self.repo, "v0.10.0", "--exact"], env=self.env, check=True,
                        capture_output=True)
         self.sh(".aos/aos project init --id acme --name Acme --alias studio")
         self.hook.write_text("{}")

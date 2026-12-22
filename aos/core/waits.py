@@ -162,8 +162,8 @@ def unknown_claim(db, row):
 
 
 def warned_unknown(db, row):
-    """Whether warn_unknown reported this inactive period and the state is still unknown."""
-    return refresh_failed(row) and db.execute(
+    """Whether warn_unknown reported this inactive period and the claim is still unknown."""
+    return unknown_claim(db, row) and db.execute(
         "SELECT 1 FROM leases WHERE kind='unknown' AND key=?", (f"{row['id']}/{row['last_seen']}",)
     ).fetchone() is not None
 

@@ -10,7 +10,7 @@ from .catalog import CATALOG, RUNTIME_SECTIONS
 from aos.core.sync import Policy
 lazy from aos.core import labels
 from aos import VERSION
-lazy from .pin import PinError, compatibility, home, load, version
+lazy from .pin import PinError, compatibility, home, load, project_pin
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 DOCS = {"pr": ".agents/skills/pr-protocol", "docs": "docs"}
@@ -162,7 +162,7 @@ def validate(layer, data):
             label(value, "id")
             continue
         if layer == "project" and name == "aos":
-            version(value)
+            project_pin(value)
             continue
         if name not in defaults:
             raise ValueError(f"Unknown {layer} key: {name}")
@@ -410,10 +410,10 @@ def primary(cwd, *, layout=None):
 def check_pin(data, warn):
     if "aos" not in data:
         raise PinError("Missing aos pin. Run aos project init.")
-    pin = version(data["aos"])
+    pin = project_pin(data["aos"])
     verdict = compatibility(pin, VERSION)
     status = f"pin {pin} · running {VERSION}"
-    repair = f"aos setup update {pin}"
+    repair = "aos setup update" if pin.count(".") == 1 else f"aos setup update {pin}"
     if verdict == "incompatible":
         raise PinError(f"{status} · incompatible · {repair}", next=repair)
     if verdict == "compatible":

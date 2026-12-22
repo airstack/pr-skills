@@ -106,7 +106,8 @@ A pushed `v*` tag publishes a release. Nothing else does. A merge to `main` neve
 1. Collect user-visible changes under `## vX.Y.Z — unreleased` in [CHANGELOG.md](../CHANGELOG.md). Put required actions
    under `## vX.Y.Z` in [MIGRATION.md](../MIGRATION.md).
 2. Choose the version. A change of state schema or a breaking change needs a new minor version while the major version is 0.
-   A fix needs a new patch version.
+   A fix needs a new patch version. Within a series, keep the state schema, settings and commands that installed
+   skills use compatible in both directions. Say in each changelog section whether a repository change is needed.
 3. For a breaking change, add `migrations/vX.Y.0/README.md`. Rehearse it on a temporary repository, including the rollback.
 4. Run `scripts/test.sh` and `scripts/rehearse.sh` on the release commit.
 5. Replace `unreleased` with the date. Merge this change and wait for CI.

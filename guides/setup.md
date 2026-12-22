@@ -128,7 +128,7 @@ Run this from the candidate worktree with the current release.
 python3.15 -IB "$(aos read --dirs | sed -n 's/^aos: *\(.*\) · built in$/\1/p')/check-config.py" .
 ```
 
-For a proposed pin change, set `PIN` to the proposed version, run `aos setup install "$PIN"`,
+For a proposed pin change, set `PIN` to an exact release that matches the proposed pin. Run `aos setup install "$PIN"`,
 then `python3.15 -IB "${AIRSTACK_AOS_HOME:-$HOME/.airstack/aos}/cli/$PIN/guides/check-config.py" .`.
 This leaves the live pin unchanged.
 

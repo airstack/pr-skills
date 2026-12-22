@@ -240,7 +240,8 @@ def review_lines(db, topic, head, coverage, required, accounts):
     for sha in [head, *(r[0] for r in history)]:
         evidence = {}
         verdicts.current(db, topic, sha, evidence=evidence)
-        for actor, (name, state, url) in evidence.items():
+        # History keeps one line per role. A plain comment must not hide a verdict.
+        for actor, (name, state, url) in sorted(evidence.items(), key=lambda row: row[1][1] == "commented"):
             if actor.startswith("remote:"):
                 matches = sorted(k for k, v in accounts.items() if v.casefold() == name.casefold())
                 role = "remote"
@@ -461,6 +462,11 @@ def workflow(db, address, review=(), repos=(), accounts=(), annotate=None):
             lines.extend(missing(db, address, head, *review))
             lines.extend(issue_lines(db, address, head, repos))
     return lines or ["No recorded workflow changes"]
+
+
+def requests_first(warnings):
+    """An open change request is the first thing a merger must see."""
+    warnings.sort(key=lambda line: not line.startswith("Changes requested"))
 
 
 def missing(db, topic, head, required=1, independent=True, *, require_ready=True):

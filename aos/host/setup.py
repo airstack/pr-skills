@@ -15,11 +15,19 @@ def initialize(words):
     parser = argument_parser(
         prog="aos project init", allow_abbrev=False, exit_on_error=False
     )
+    parser.add_argument("--exact", action="store_true")
     parser.add_argument("--alias")
     parser.add_argument("--id")
     parser.add_argument("--name")
     opts = parser.parse_args(words)
     cwd = Path.cwd()
+    file = installation.project_file(cwd)
+    if opts.exact and file.exists():
+        existing = config.load(file).get("aos")
+        if existing and pin.SERIES.fullmatch(pin.project_pin(existing)):
+            release = installation.previous(existing) or VERSION
+            raise ValueError(f'Already pinned to series {existing}. '
+                             f'Run scripts/install.sh "{file.parents[2]}" v{release} --exact.')
     machine = config.home() / "machine.json"
     alias = opts.alias or (
         projects.identity(machine)["alias"]
@@ -27,14 +35,19 @@ def initialize(words):
         else input("Machine alias: ").strip()
     )
     config.label(alias)
-    file = installation.project_file(cwd)
     path = file.parent
     if VERSION:
         with projects.locked():
             data = config.load(file) if file.exists() else {}
-            version = pin.version(data.get("aos", VERSION))
+            current = pin.project_pin(data.get("aos", VERSION if opts.exact else pin.series(VERSION)))
+            version = current
+            if pin.SERIES.fullmatch(current):
+                previous = installation.previous(current)
+                version = previous or VERSION
+                if not previous:
+                    installation.select(current, version)
             with installation.runtime(version, False):
-                installation.prepare(file, version)
+                installation.prepare(file, current, version)
     if opts.id:
         config.label(opts.id)
         path.mkdir(parents=True, exist_ok=True)
@@ -122,6 +135,18 @@ def parser():
     return cli
 
 
+def selection_change(previous, version):
+    def order(value):
+        core, _, suffix = value.partition("-")
+        parts = tuple((0, int(s)) if s.isdigit() else (1, s) for s in suffix.split("."))
+        return int(core.split(".")[2]), not suffix, parts
+
+    if not previous:
+        return version
+    downgrade = " (downgrade)" if order(version) < order(previous) else ""
+    return f"{previous} → {version}{downgrade}"
+
+
 def manage(words, dry_run):
     args = parser().parse_args(words)
 
@@ -145,6 +170,8 @@ def manage(words, dry_run):
             for row in rows:
                 projects_text = ", ".join(row["projects"]) or "unpinned"
                 detail = " · running" if row["running"] else ""
+                if row["selected"]:
+                    detail += f" · selected for {row['selected']}"
                 if row["remove"]:
                     detail = " · would remove" if dry_run else " · removed"
                 lines.append(
@@ -158,6 +185,7 @@ def manage(words, dry_run):
                 warnings,
             )
 
+        series = None
         if action != "install":
             path = installation.project_file(Path.cwd())
             root = path.parents[2]
@@ -166,12 +194,17 @@ def manage(words, dry_run):
                 raise ValueError(
                     f"No AOS project at {root}. Run scripts/install.sh {root} vTAG from a release checkout."
                 )
-            current = pin.version(settings["aos"])
-        version = (
-            current
-            if action == "skills" and not args.tag
-            else installation.target(args.tag)
-        )
+            current = pin.project_pin(settings["aos"])
+            if pin.SERIES.fullmatch(current):
+                series = current
+        if action == "skills" and not args.tag:
+            version = installation.selected(series) if series else current
+            if not version:
+                raise ValueError(f"No AOS {series} selected. Run aos setup update.")
+        else:
+            version = installation.target(args.tag, series)
+        if series and action == "update":
+            previous = installation.previous(series)
         warnings = []
         with installation.runtime(version, dry_run, verify=action == "install") as (
             release,
@@ -184,36 +217,69 @@ def manage(words, dry_run):
                 else f"AOS {version} already installed"
             ]
             if action == "update":
-                if not dry_run:
-                    installation.prepare(path, version)
-                result["previous"] = current
-                lines.append(describe("pin", f"AOS {version} in {path}"))
-                if warning := skills.note(root, version):
+                result["checkout"] = str(root)
+                if series:
+                    result["previous"] = previous
+                    pins, warnings = installation.checkout_pins()
+                    name = settings.get("id")
+                    if not isinstance(name, str) or not config.NAME.fullmatch(name):
+                        name = str(root)
+                    affected = sorted(pins.get(series, set()) | {name})
+                    result.update(series=series, projects=affected)
+                    if not dry_run:
+                        installation.select(series, version)
+                    lines.append(f"Primary checkout {root}")
+                    change = selection_change(previous, version)
+                    lines.append(f"{'Would select' if dry_run else 'Selected'} AOS {change} "
+                                 f"for {series} on this machine · {', '.join(affected)}")
+                else:
+                    if not dry_run:
+                        installation.prepare(path, version)
+                    result["previous"] = current
+                    lines.append(describe("pin", f"AOS {version} in {path}"))
+                if warning := skills.note(root, version, release):
                     warnings.append(warning)
             elif action == "skills":
                 result["kept"] = skills.install(root, release, version, dry_run)
                 warnings.extend(result["kept"])
-                lines.append(describe(args.operation, f"skills {version}"))
+                lines.append(describe(args.operation, f"skills {version} in {root}"))
             return result, lines, warnings
 
 
-def bootstrap(consumer, tag, source, python):
+def bootstrap(consumer, tag, source, python, mode=""):
     version = installation.target(tag)
     path = installation.project_file(consumer)
     root = path.parents[2]
     with projects.locked():
-        if path.exists() and config.load(path).get("aos", version) != version:
+        settings = config.load(path) if path.exists() else {}
+        series = pin.series(version)
+        old = pin.project_pin(settings.get("aos", series))
+        if mode not in ("", "--exact", "--series"):
+            raise ValueError("Expected --exact or --series")
+        current = {"": old, "--exact": version, "--series": series}[mode]
+        if old not in (series, version) and not (mode == "--series" and pin.series(old) == series):
             raise ValueError(
                 "Different project pin. Use aos setup update to change it."
             )
+        if current == series:
+            installation.check_series(series, version)
+            previous = installation.previous(series)
         with installation.runtime(version, False, source=source, python=python) as (
             release,
             _,
         ):
-            installation.prepare(path, version)
+            if current == series:
+                installation.select(series, version)
+            installation.prepare(path, current, version)
+            if current == series:
+                pins, warnings = installation.checkout_pins()
+                change = selection_change(previous, version)
+                print(f"Selected AOS {change} for {series} on this machine · {', '.join(sorted(pins[series]))}")
+                for warning in warnings:
+                    print(warning, file=sys.stderr)
             if not skills.manifest(root)[0]:
                 skills.install(root, release, version, False)
-    print(f"Installed {tag}. Run .aos/aos project init in the primary checkout.")
+    print(f"Installed {tag} in {root}. Run .aos/aos project init in the primary checkout.")
 
 
 if __name__ == "__main__":

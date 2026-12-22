@@ -5,6 +5,7 @@ import os
 import re
 from pathlib import Path
 
+SERIES = re.compile(r"[0-9]+\.[0-9]+")
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?")
 TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|//[^\n]*|/\*.*?\*/', re.S)
 
@@ -21,8 +22,20 @@ class PinError(ValueError):
 
 def version(value):
     if not isinstance(value, str) or not VERSION.fullmatch(value):
-        raise PinError("Invalid aos pin. Use an exact version such as 0.10.0.")
+        raise PinError("Invalid aos pin. Expected an exact version such as 0.10.1.")
     return value
+
+
+def project_pin(value):
+    if isinstance(value, str) and SERIES.fullmatch(value):
+        return value
+    if not isinstance(value, str) or not VERSION.fullmatch(value):
+        raise PinError("Invalid aos pin. Use a series such as 0.10 or a version such as 0.10.1.")
+    return value
+
+
+def series(version):
+    return ".".join(version.split(".")[:2])
 
 
 def home():
@@ -41,6 +54,8 @@ def home():
 
 
 def compatibility(pin, running):
+    if SERIES.fullmatch(pin):
+        return "equal" if pin == series(running) else "incompatible"
     if pin == running:
         return "equal"
     width = 2 if pin.startswith("0.") else 1

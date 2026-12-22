@@ -5,11 +5,17 @@ is its section here.
 
 ## v0.10.1 — unreleased
 
-- AOS checks individual T3 threads when a project listing fails. It waits for evidence before reporting a stall.
+- **Series pins.** New installs pin a series such as `0.10`. Existing exact pins still work. No repository change is required.
+  A move to the series needs one commit. (#442)
+- **Slow T3 thread lists.** When the thread list times out, AOS reads the active seats one by one. It no longer reports a busy
+  seat as idle. If the state of a seat with claimed work stays unknown, AOS warns once and `aos doctor` reports it. (#440)
 - **T3 MCP advice.** The guides recommend the T3 MCP connection. In T3, `aos project init` and `aos doctor` suggest
   `aos t3 mcp enable` while MCP is off. `aos doctor` reports a problem if the T3 thread list timed out in the last 24 hours.
   MCP stays off by default. Set `t3.mcp` to `off` to hide the advice. (#443)
 - **Compaction.** The shared rules say how a session compacts itself under T3, and that it cannot do so elsewhere. (#444)
+- **Change request on an own PR.** `aos pr request-changes` works when the reviewer's account opened the PR. It
+  publishes the findings as a review comment and records `changes_requested`. GitHub does not enforce it. `--dry-run`
+  names the form, and `aos pr merge` shows an open change request first. (#441)
 
 ## v0.10.0 — 2026-12-22
 

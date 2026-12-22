@@ -616,6 +616,8 @@ class Reach(CoordinationCase):
             self.assertEqual(self.row("SELECT availability FROM threads")[0], "working")
         outage()
         self.assertEqual(outage(), (1, 1))
+        self.db.execute("UPDATE assignments SET status='done'")
+        self.assertEqual(outage(), (1, 0))
 
     def test_unknown_state_adds_no_warning_to_an_alerted_seat(self):
         self.start(hold=True)

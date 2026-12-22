@@ -89,4 +89,16 @@ GitHub does not accept an approval from the author of a PR. Use a second account
 reviewer record a sign-off with `aos pr review <n> --head <sha> --approve-comment --body "<evidence>"`.
 A sign-off does not count as a native GitHub approval.
 
+GitHub also refuses a change request from the author of a PR. `aos pr request-changes` then publishes the findings
+as a review comment. The comment starts with a verdict line and a hidden marker with the seat and the operation.
+
+- AOS records `changes_requested`, as for a native change request. The owner gets the same notice.
+- The request stays open until the same seat gives a new verdict. A session that takes over the seat can close it.
+  A new head makes it historical.
+- If the local record is lost, AOS reads the request back from the marker. It accepts a marker only from the project
+  account or from an owner, member or collaborator of the repository. Such a request stays open until a new head.
+  A later sign-off or an edit of the comment does not close it.
+- GitHub does not enforce it, and `aos pr merge` does not refuse. For enforcement, give the review roles their own
+  `account` and require reviews on the branch.
+
 Sign in to every account with `gh auth login` on each machine that uses it.

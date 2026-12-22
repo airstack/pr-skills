@@ -201,7 +201,11 @@ def diagnose():
         layout = config.git_layout(Path.cwd())
         primary = config.primary(Path.cwd(), layout=layout)
         try:
-            launcher["shim"] = installation.shim_version(primary.parent.parent)
+            shim = installation.shim_version(primary.parent.parent)
+            if shim and pin.SERIES.fullmatch(shim):
+                launcher["series"] = shim
+                shim = installation.selected(shim)
+            launcher["shim"] = shim
         except (ValueError, OSError):
             problem("Invalid checkout launcher", "aos setup list")
         layers = config.read_checkout(primary, inspecting=inspecting)
@@ -215,7 +219,8 @@ def diagnose():
                 verdict = pin.compatibility(target, value) if value else "missing"
                 launcher[name + "_compatibility"] = verdict
                 if verdict in ("incompatible", "missing"):
-                    problem(f"{name} {verdict} with pin", f"aos setup update {target}")
+                    repair = "aos setup update" if pin.SERIES.fullmatch(target) else f"aos setup update {target}"
+                    problem(f"{name} {verdict} with pin", repair)
         elif VERSION:
             problem("Missing project pin", "aos project init")
         inspecting("registration")

@@ -14,7 +14,7 @@ from dataclasses import replace
 from pathlib import Path
 
 lazy from aos.arguments import argument_parser
-lazy from aos.core import plans, router, seats, waits, claims
+lazy from aos.core import plans, reports, router, seats, waits, claims
 lazy from aos.core.snapshot import Snapshot
 lazy from .services import Services
 from aos.core import Failure, uid
@@ -296,6 +296,10 @@ class Host:
         if request and request.plan and request.plan.scope:
             blockers, advice = plans.preview(self.store.db, call, request.plan)
             warnings.extend(advice)
+            if dry_run and request.plan.foreground:
+                warnings.extend(actions.preview(self, request.plan.foreground))
+            if request.plan.scope.merge:
+                reports.requests_first(warnings)
             if blockers:
                 warnings.append(
                     (

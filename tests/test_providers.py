@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import Mock, patch
 from urllib.parse import urlsplit, parse_qs
 
-from aos.adapters.github import Missing, APIError, unpack, marker, iso
+from aos.adapters.github import Missing, APIError, Rejected, unpack, marker, iso
 from aos.core import claims, polling, sync, topics
 from aos.core.store import Failure
 from aos.host import poll, projects
@@ -44,6 +44,22 @@ class Replay:
     def rows(self):
         return json.loads(self.path.read_text())
 
+    def review(self, data):
+        """Apply GitHub's rule for the PR author to a submitted review."""
+        author = (self.data["pr"].get("user") or {}).get("login", "").casefold()
+        if author == "sample" and data["event"] != "COMMENT":
+            raise Rejected("HTTP 422")
+        number = 301 + len(self.data["reviews"])
+        row = dict(
+            self.data["reviews"][0], id=number, body=data["body"], commit_id=data["commit_id"],
+            state={"COMMENT": "COMMENTED", "APPROVE": "APPROVED",
+                   "REQUEST_CHANGES": "CHANGES_REQUESTED"}[data["event"]],
+            submitted_at=iso(time.time()),
+            html_url=f"https://example.invalid/pull/12#pullrequestreview-{number}",
+        )
+        self.data["reviews"].append(row)
+        return row
+
     def __call__(self, url, method="GET", data=None, **kwargs):
         self.calls.append(url)
         parts = urlsplit(url)
@@ -72,6 +88,8 @@ class Replay:
         if path == "/pulls/12/reviews/300":
             return self.data["reviews"][0]
         if path.endswith("/reviews"):
+            if method == "POST":
+                return self.review(data)
             return self.data["reviews"]
         if path.endswith("/statuses"):
             return self.data.get("statuses", [])
@@ -2269,3 +2287,293 @@ class Providers(unittest.TestCase):
         self.assertEqual(err.exception.code, "UNAVAILABLE")
         push.assert_not_called()
         self.assertFalse(self.one("SELECT count(*) FROM merge_locks"))
+
+    def self_authored(self):
+        """One account opened the PR and holds every role."""
+        self.client.data["pr"]["user"] = {"login": "Sample"}
+        self.call("pr", "claim", "12")
+        for actor in (1, 2):
+            self.call("seat", "start", "reviewer", actor=actor)
+        self.direct_sender()
+        self.enterContext(patch.object(self.adapter, "close", Mock(), create=True))
+        self.enterContext(patch.object(
+            self.adapter, "push", lambda attempt, payload: self.adapter.execute(attempt, 2)))
+
+    def request(self, body="1. Add a test", actor=1, **flags):
+        return self.host.dispatch(
+            ["pr", "request-changes", "12", "--head", "a" * 40, "--body", body],
+            instance=self.people[actor], **flags)
+
+    def merge_preview(self):
+        return self.host.dispatch(["pr", "merge", "12"], instance=self.people[0], dry_run=True)[1]
+
+    def forget_local_reviews(self):
+        """Leave only what another machine or a rebuilt project imports."""
+        self.db.execute("DELETE FROM workflow WHERE category='review'")
+        self.db.execute("DELETE FROM facts")
+        self.db.execute("DELETE FROM observations")
+
+    def seat_id(self, actor):
+        return self.one("SELECT id FROM seats WHERE role='reviewer' ORDER BY number LIMIT 1 OFFSET "
+                        + str(actor - 1))
+
+    def test_own_pr_change_request_is_a_marked_comment(self):
+        self.self_authored()
+        receipt, warnings = self.request()
+        self.assertEqual((receipt["status"], receipt["verdict"], receipt["form"]),
+                         ("confirmed", "changes_requested", "comment"))
+        self.assertIn("GitHub does not enforce it", str(warnings))
+        row = self.client.data["reviews"][-1]
+        self.assertEqual(row["state"], "COMMENTED")
+        self.assertEqual(row["body"].splitlines(), [
+            "Changes requested (review comment)",
+            f"<!-- aos:review verdict=changes_requested seat={self.seat_id(1)} "
+            f"operation={receipt['attempt']} -->",
+            "", "1. Add a test"])
+        self.assertIn(f"changes_requested · {'a' * 40}", self.call("inbox"))
+        self.assertTrue(self.merge_preview()[0].startswith("Changes requested by @reviewer-"))
+        self.scan()
+        # The import of our own review adds no second verdict and no second notice.
+        self.assertEqual(self.call("report", "pr:12").count("Changes requested by"), 1)
+        self.assertEqual(self.one("SELECT count(*) FROM mail WHERE title LIKE '%changes_requested%'"), 1)
+        # Inspection of the confirmed attempt repeats the form.
+        self.assertEqual(self.call("pr", "request-changes", "--inspect", receipt["attempt"])["form"], "comment")
+
+    def test_other_author_gets_native_change_request(self):
+        self.self_authored()
+        self.client.data["pr"]["user"] = {"login": "someone"}
+        receipt, warnings = self.request()
+        self.assertNotIn("form", receipt)
+        self.assertNotIn("does not enforce", str(warnings))
+        row = self.client.data["reviews"][-1]
+        self.assertEqual((row["state"], row["body"]), ("CHANGES_REQUESTED", "1. Add a test"))
+
+    def test_own_pr_approval_is_still_refused_without_a_comment(self):
+        self.self_authored()
+        with self.assertRaisesRegex(Failure, "REJECTED"):
+            self.call("pr", "approve", "12", actor=1)
+        self.assertEqual(len(self.client.data["reviews"]), 1)
+
+    def test_change_request_dry_run_names_its_form(self):
+        self.self_authored()
+        self.client.calls.clear()
+        self.assertIn("PR author unknown", str(self.request(dry_run=True)[1]))
+        self.assertEqual(self.client.calls, [])
+        self.scan()
+        self.client.calls.clear()
+        text = str(self.request(dry_run=True)[1])
+        self.assertIn("Will publish a review comment, because sample opened the PR", text)
+        self.assertEqual(self.client.calls, [])
+        self.client.data["pr"].update(user={"login": "someone"}, updated_at=iso(time.time()))
+        self.scan()
+        self.assertIn("Will publish a native change request", self.request(dry_run=True)[1])
+        self.assertEqual(len(self.client.data["reviews"]), 1)
+        self.assertFalse(self.one("SELECT count(*) FROM attempts"))
+
+    def requests(self):
+        return [line for line in self.merge_preview() if line.startswith("Changes requested")]
+
+    def edit(self, row, **fields):
+        """Change a review that a poll already imported."""
+        row.update(fields)
+        self.client.data["pr"]["updated_at"] = iso(time.time())
+        self.scan()
+
+    def test_imported_text_opens_a_request_and_never_closes_one(self):
+        self.self_authored()
+        self.request()
+        self.request("2. Fix the name", actor=2)
+        self.forget_local_reviews()
+        self.scan()
+        self.assertEqual(self.requests(), ["Changes requested by sample at head"] * 2)
+        self.assertIn("changes_requested", self.call("inbox"))
+        for actor in (1, 2):
+            self.call("pr", "review", "12", "--approve-comment", "--body", "Fixed", actor=actor)
+        self.forget_local_reviews()
+        self.scan()
+        self.assertEqual(len(self.requests()), 2)
+        first = next(r for r in self.client.data["reviews"] if "1. Add a test" in r["body"])
+        self.edit(first, body="Never mind")
+        self.assertEqual(len(self.requests()), 2)
+        self.edit(first, state="DISMISSED")
+        self.assertEqual(len(self.requests()), 1)
+    def test_new_head_makes_imported_change_request_historical(self):
+        self.self_authored()
+        self.request()
+        self.forget_local_reviews()
+        self.client.data["pr"].update(head={"sha": "b" * 40}, updated_at=iso(time.time()))
+        self.scan()
+        self.assertNotIn("Changes requested", str(self.merge_preview()))
+        self.assertRegex(self.call("report", "pr:12"),
+                         "changes_requested at " + "a" * 40 + " · historical")
+
+    def test_merge_shows_change_request_first_and_proceeds(self):
+        self.self_authored()
+        self.request()
+        original = self.adapter.client
+
+        def send(path, method="GET", *args, **kwargs):
+            if path.endswith("/merge"):
+                return dict(merged=True, sha="c" * 40)
+            return original(path, method, *args, **kwargs)
+
+        self.call("board", "hold", "pr:12", "WAIT")
+        with patch.object(self.adapter, "client", send):
+            receipt, warnings = self.host.dispatch(["pr", "merge", "12"], instance=self.people[0])
+        self.assertEqual(receipt["status"], "confirmed")
+        self.assertTrue(warnings[0].startswith("Changes requested by @reviewer-"), warnings)
+        self.assertIn("WAIT", str(warnings))
+
+    def test_lost_change_request_is_found_by_its_own_operation(self):
+        from aos.sdk import Outcome
+
+        self.self_authored()
+        self.request()
+        self.call("pr", "review", "12", "--approve-comment", "--body", "Fixed", actor=1)
+
+        def lost(attempt, payload):
+            self.adapter.execute(attempt, 2)
+            return Outcome("uncertain", "GitHub response lost")
+
+        with patch.object(self.adapter, "push", lost), self.assertRaises(Failure) as error:
+            self.request()
+        self.assertEqual(error.exception.code, "UNCERTAIN")
+        attempt = error.exception.details["attempt"]
+        url = self.client.data["reviews"][-1]["html_url"]
+        # A poll can import the review before the inspection confirms it.
+        self.scan()
+        self.assertEqual(len(self.requests()), 1)
+        with self.assertRaisesRegex(Failure, "UNCERTAIN"):
+            self.request()
+        receipt, warnings = self.host.dispatch(
+            ["pr", "request-changes", "--inspect", attempt], instance=self.people[1])
+        self.assertEqual((receipt["status"], receipt["form"], receipt["url"]), ("confirmed", "comment", url))
+        self.assertIn("GitHub does not enforce it", str(warnings))
+        self.assertEqual(len(self.client.data["reviews"]), 4)
+        self.assertEqual(len(self.requests()), 1)
+
+    def marked(self, body="Fix"):
+        from aos.core import verdicts
+
+        return verdicts.stamp("changes_requested", "s" + "1" * 32, "2" * 32, body)
+
+    def test_local_record_decides_over_published_text(self):
+        self.self_authored()
+        self.request()
+        request = self.client.data["reviews"][-1]
+        self.scan()
+        self.edit(request, body="Never mind")
+        self.assertEqual(len(self.requests()), 1)
+        # A v0.10.0 poll stores the same review as a plain comment.
+        self.db.execute("""UPDATE facts SET version='old',details=json_remove(json_set(details,
+            '$.state','COMMENTED'),'$.seat') WHERE kind='review'""")
+        self.assertEqual(len(self.requests()), 1)
+        # GitHub's clock can be ahead. The later local verdict still closes the request.
+        request["submitted_at"] = iso(time.time() + 3600)
+        self.call("pr", "review", "12", "--approve-comment", "--body", "Fixed", actor=1)
+        signoff = self.client.data["reviews"][-1]
+        self.scan()
+        self.assertEqual(self.requests(), [])
+        # An edit cannot turn a review that this store published into a request.
+        self.edit(signoff, body=self.marked())
+        self.assertEqual(self.requests(), [])
+        self.call("pr", "review", "12", "--body", "Question?", actor=2)
+        self.edit(self.client.data["reviews"][-1], body=self.marked())
+        self.assertEqual(self.requests(), [])
+
+    def test_review_marker_needs_a_trusted_account_and_its_place(self):
+        from aos.adapters.github import normalize
+
+        body = self.marked()
+        line = body.splitlines()[1]
+        good = "CHANGES_REQUESTED"
+        for association, login, text, state, expected in (
+            ("COLLABORATOR", "other", body, "COMMENTED", good),
+            ("MEMBER", "other", body.replace("\n", "\r\n"), "COMMENTED", good),
+            ("NONE", "Sample", body, "COMMENTED", good),
+            ("OWNER", "other", self.marked("Quote " + line), "COMMENTED", good),
+            ("NONE", "other", body, "COMMENTED", "COMMENTED"),
+            ("CONTRIBUTOR", "other", body, "COMMENTED", "COMMENTED"),
+            ("OWNER", "other", "> " + body, "COMMENTED", "COMMENTED"),
+            ("OWNER", "other", "Quote\n\n" + body, "COMMENTED", "COMMENTED"),
+            ("OWNER", "other", body + "\n" + line, "COMMENTED", "COMMENTED"),
+            ("OWNER", "other", body.replace(line, line + "\n" + line), "COMMENTED", "COMMENTED"),
+            ("OWNER", "other", body.replace("s" + "1" * 32, "sample"), "COMMENTED", "COMMENTED"),
+            ("OWNER", "other", body.replace("seat=s" + "1" * 32 + " ", ""), "COMMENTED", "COMMENTED"),
+            ("OWNER", "other", None, "COMMENTED", "COMMENTED"),
+            ("OWNER", "other", body, "DISMISSED", "DISMISSED"),
+        ):
+            with self.subTest(association=association, login=login, text=text):
+                facts = normalize(self.source, "101/pr/102", "reviews", dict(
+                    self.client.data["reviews"][0], author_association=association,
+                    user=dict(login=login), body=text, state=state)).facts
+                self.assertEqual(facts["state"], expected)
+                self.assertEqual("seat" in facts, expected == good)
+
+    def lose(self, *words, actor, posted=True):
+        """Run a review whose response is lost. Return its attempt."""
+        from aos.sdk import Outcome
+
+        def push(attempt, payload):
+            if posted:
+                self.adapter.execute(attempt, 2)
+            return Outcome("uncertain", "GitHub response lost")
+
+        with patch.object(self.adapter, "push", push), self.assertRaises(Failure) as error:
+            self.call("pr", *words, actor=actor)
+        self.assertEqual(error.exception.code, "UNCERTAIN")
+        return error.exception.details["attempt"]
+
+    def test_signoff_of_another_seat_never_confirms_a_lost_one(self):
+        self.self_authored()
+        signoff = ("review", "12", "--approve-comment", "--body", "Checked")
+        self.call("pr", *signoff, actor=1)
+        self.request(actor=2)
+        attempt = self.lose(*signoff, actor=2, posted=False)
+        # A v0.10.0 sign-off has no operation, so it proves nothing either.
+        self.client.data["reviews"].append(dict(
+            self.client.data["reviews"][-1], id=390,
+            body="Approved (comment sign-off)\n<!-- aos:review verdict=approved-comment -->\n\nChecked"))
+        with self.assertRaisesRegex(Failure, "UNCERTAIN"):
+            self.call("pr", "review", "--inspect", attempt, actor=2)
+        self.assertEqual(len(self.requests()), 1)
+
+    def test_late_inspection_keeps_the_order_of_one_seat(self):
+        self.self_authored()
+        review = self.call("board", "assign", "pr:12", "--role", "reviewer").split()[2]
+        self.call("seat", "start", "reviewer", "--assignment", review, actor=1)
+        change = ("request-changes", "12", "--body", "Fix")
+        for author, approve in (
+            ("Sample", ("review", "12", "--approve-comment", "--body", "Checked")),
+            ("someone", ("approve", "12")),
+        ):
+            self.client.data["pr"]["user"] = {"login": author}
+            for first, second, opened in ((approve, change, 1), (change, approve, 0)):
+                with self.subTest(author=author, first=first[0]):
+                    self.db.execute("DELETE FROM workflow WHERE category='review'")
+                    self.db.execute("UPDATE assignments SET status='claimed' WHERE id=?", (review,))
+                    attempt = self.lose(*first, actor=1)
+                    self.call("pr", *second, actor=1)
+                    self.call("pr", first[0], "--inspect", attempt, actor=1)
+                    self.assertEqual(len(self.requests()), opened)
+                    status = self.db.execute(
+                        "SELECT status FROM assignments WHERE id=?", (review,)).fetchone()[0]
+                    self.assertEqual(status, "claimed" if opened else "done")
+                    if opened:
+                        # The older approval is not reused, so the seat can close its request.
+                        posted = len(self.client.data["reviews"])
+                        self.call("pr", *approve, actor=1)
+                        self.assertEqual(len(self.client.data["reviews"]), posted + 1)
+                        self.assertEqual(self.requests(), [])
+
+    def test_late_signoff_on_an_old_head_leaves_the_review_open(self):
+        self.self_authored()
+        review = self.call("board", "assign", "pr:12", "--role", "reviewer").split()[2]
+        self.call("seat", "start", "reviewer", "--assignment", review, actor=1)
+        attempt = self.lose("review", "12", "--approve-comment", "--body", "Checked", actor=1)
+        self.client.data["pr"]["head"]["sha"] = "c" * 40
+        self.scan()
+        self.call("pr", "request-changes", "12", "--body", "Fix", actor=1)
+        self.call("pr", "review", "--inspect", attempt, actor=1)
+        status = self.db.execute("SELECT status FROM assignments WHERE id=?", (review,)).fetchone()[0]
+        self.assertEqual(status, "claimed")

@@ -167,8 +167,10 @@ pr export PR
 
 - `--base` defaults to `main` and `--method` to `merge`.
 - Always give `--head` for reviews and merges. AOS refuses if the PR has another head.
-- `pr merge` warns about missing reviews, tests or readiness. It does not block. Use GitHub branch
-  protection for rules that must hold.
+- `pr request-changes` publishes a review comment if your account opened the PR. `--dry-run` names the form it will use,
+  or says that the PR author is unknown. See [Accounts](github.md#accounts).
+- `pr merge` warns about open change requests first, then about missing reviews, tests or readiness. It does not
+  block. Use GitHub branch protection for rules that must hold.
 - One merge at a time runs per board. A second merge returns `MERGE_LOCKED`.
 - GitHub can change the target branch between the check and the merge. AOS reports a difference.
 - To check an uncertain change, replace all arguments with `--inspect ATTEMPT`. See
@@ -188,16 +190,17 @@ pr export PR
 
 | Command | Effect |
 |---|---|
-| `aos project init [--id ID] [--name NAME] [--alias ALIAS]` | Register this checkout. Use `--id` only for a new project. |
+| `aos project init [--exact] [--id ID] [--name NAME] [--alias ALIAS]` | Register this checkout. Use `--id` only for a new project. A new pin defaults to the series. Use `--exact` for one release. |
 | `aos project restore BUNDLE DESTINATION [--ledger PROJECT_DIR]` | Rebuild a stopped project from a [backup](operations.md#restore). |
 | `aos setup install [TAG]` | Install a version on this machine. Change no checkout. |
-| `aos setup update [TAG]` | Install a version if needed, then change this checkout's pin and launcher. |
-| `aos setup skills install [TAG]`, `aos setup skills update [TAG]` | Copy the skills of a version. The default is the pinned version. |
+| `aos setup update [TAG]` | Select a patch for every project on this machine that pins the series. For an exact pin, update the primary checkout’s pin and launcher. |
+| `aos setup skills install [TAG]`, `aos setup skills update [TAG]` | Copy the skills of a version. The default is the selected patch or exact pin. |
 | `aos setup list` | Show installed versions and the checkouts that use them. |
 | `aos setup prune` | Remove versions that nothing uses. Try `--dry-run` first. |
 | `aos setup steering` | Propose a role reading setup. Change nothing. |
 
-Without `TAG`, install and update use the latest GitHub release.
+Without `TAG`, a series update selects the newest stable release in that series. Install and exact pin updates
+default to the latest GitHub release. Use `aos setup update --dry-run` to see which projects would change.
 
 ## T3 Code
 
