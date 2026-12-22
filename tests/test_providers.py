@@ -2346,7 +2346,9 @@ class Providers(unittest.TestCase):
         self.assertNotIn("form", receipt)
         self.assertNotIn("does not enforce", str(warnings))
         row = self.client.data["reviews"][-1]
-        self.assertEqual((row["state"], row["body"]), ("CHANGES_REQUESTED", "1. Add a test"))
+        self.assertEqual((row["state"], row["body"]), (
+            "CHANGES_REQUESTED",
+            f"<!-- aos:review-id {receipt['attempt']} -->\n\n1. Add a test"))
 
     def test_own_pr_approval_is_still_refused_without_a_comment(self):
         self.self_authored()
@@ -2599,6 +2601,7 @@ class Providers(unittest.TestCase):
             ("MEMBER", "other", body.replace("\n", "\r\n"), "COMMENTED", good),
             ("NONE", "Sample", body, "COMMENTED", good),
             ("OWNER", "other", self.marked("Quote " + line), "COMMENTED", good),
+            ("OWNER", "other", body + "\n<!-- aos:review-id " + "3" * 32 + " -->", "COMMENTED", good),
             ("NONE", "other", body, "COMMENTED", "COMMENTED"),
             ("CONTRIBUTOR", "other", body, "COMMENTED", "COMMENTED"),
             ("OWNER", "other", "> " + body, "COMMENTED", "COMMENTED"),
@@ -2644,6 +2647,78 @@ class Providers(unittest.TestCase):
         with self.assertRaisesRegex(Failure, "UNCERTAIN"):
             self.call("pr", "review", "--inspect", attempt, actor=2)
         self.assertEqual(len(self.requests()), 1)
+
+    REVIEWS = (
+        ("approve", "12", "--body", "Checked"),
+        ("approve", "12"),
+        ("request-changes", "12", "--body", "Fix"),
+        ("review", "12", "--body", "Question?"),
+    )
+
+    def test_equal_review_of_another_seat_never_confirms_a_lost_one(self):
+        from aos.core import sync
+
+        self.self_authored()
+        self.client.data["pr"]["user"] = {"login": "someone"}
+        reviews = self.client.data["reviews"]
+        for number, words in enumerate(self.REVIEWS):
+            with self.subTest(words=words):
+                self.client.data["pr"]["head"]["sha"] = str(number) * 40
+                self.call("pr", *words, actor=1)
+                attempt = self.lose(*words, actor=2, posted=False)
+                # The same review from a version without IDs proves nothing either.
+                text = words[3] if len(words) > 2 else ""
+                reviews.append(dict(reviews[-1], id=300 + len(reviews) + 1, body=text))
+                inspect = ("pr", words[0], "--inspect", attempt)
+                with self.assertRaisesRegex(Failure, "UNCERTAIN"):
+                    self.call(*inspect, actor=2)
+                self.assertFalse(self.one(f"SELECT count(*) FROM workflow WHERE operation='{attempt}'"))
+                self.adapter.execute(sync.latest(self.db, attempt), 2)
+                receipt = self.call(*inspect, actor=2)
+                self.assertEqual((receipt["status"], receipt["url"]), ("confirmed", reviews[-1]["html_url"]))
+
+    def test_attempt_without_an_id_is_still_inspected(self):
+        from aos.core import verdicts
+
+        self.self_authored()
+        self.client.data["pr"]["user"] = {"login": "someone"}
+        for number, words in enumerate(self.REVIEWS):
+            with self.subTest(words=words):
+                self.client.data["pr"]["head"]["sha"] = str(number) * 40
+                # v0.10.1 stored and published the text of these reviews unchanged.
+                with patch.object(verdicts, "stamp", lambda verdict, seat, op, body, **_: body):
+                    attempt = self.lose(*words, actor=1)
+                row = self.client.data["reviews"][-1]
+                self.assertNotIn("aos:review", row["body"])
+                receipt = self.call("pr", words[0], "--inspect", attempt, actor=1)
+                self.assertEqual((receipt["status"], receipt["url"]), ("confirmed", row["html_url"]))
+
+    def test_empty_approval_publishes_a_visible_word(self):
+        self.self_authored()
+        self.client.data["pr"]["user"] = {"login": "someone"}
+        for number, body in enumerate(((), ("--body", " \n"))):
+            self.client.data["pr"]["head"]["sha"] = str(number) * 40
+            receipt = self.call("pr", "approve", "12", *body, actor=1)
+            self.assertEqual(self.client.data["reviews"][-1]["body"],
+                             f"Approved.\n\n<!-- aos:review-id {receipt['attempt']} -->")
+
+    def test_marker_never_changes_the_verdict_of_native_and_plain_reviews(self):
+        from aos.adapters.github import normalize
+        from aos.core import verdicts
+
+        for verdict, state in (("approved", "APPROVED"), ("changes_requested", "CHANGES_REQUESTED"),
+                               ("commented", "COMMENTED")):
+            # A quoted request stays text, also at the top of a plain comment.
+            for text in ("", "Text", self.marked()):
+                body = verdicts.stamp(verdict, "s" + "1" * 32, "3" * 32, text, native=True)
+                self.assertNotIn(verdicts.MARK, body)
+                for actual in {state, "COMMENTED", "DISMISSED"}:
+                    with self.subTest(verdict=verdict, text=text, state=actual):
+                        facts = normalize(self.source, "101/pr/102", "reviews", dict(
+                            self.client.data["reviews"][0], author_association="OWNER",
+                            body=body, state=actual)).facts
+                        self.assertEqual(facts["state"], actual)
+                        self.assertNotIn("seat", facts)
 
     def test_late_inspection_keeps_the_order_of_one_seat(self):
         self.self_authored()

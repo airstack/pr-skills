@@ -1367,7 +1367,7 @@ class Github:
             for page in range(1, 11):
                 rows = client(base + f"/pulls/{number}/reviews?per_page=100&page={page}")
                 for row in rows:
-                    # The body of a marked verdict contains the operation of this attempt.
+                    # The stored body contains the operation. Attempts before v0.10.2 can lack it.
                     if (
                         row["commit_id"] == head
                         and authored(row)
