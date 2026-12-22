@@ -95,6 +95,7 @@ The creator sees a claim at the next wake or inbox view. The claim alone does no
 | `cancelled` | T3 cancelled the turn, for example at a restart. AOS alerts the supervisor and does not wake it. |
 | `waiting` | The harness asked a question. An operator must answer it. |
 | `dormant` | The session ended or its thread settled. |
+| `parked · …` | The session is dormant and follows work that another active owner holds. AOS wakes it when the follow ends. |
 | `archived`, `missing` | The thread cannot continue. Reassign the work. |
 | `unknown` | AOS has no clear evidence. |
 

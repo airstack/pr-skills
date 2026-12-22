@@ -102,8 +102,14 @@ A seat that holds nothing needs no wait.
 ## Wake a stopped agent
 
 If the recipient runs in T3 Code, AOS can start a new turn in its thread. The thread must be settled, or idle with a harness
-process that has exited. AOS never wakes an unsettled thread whose turn was cancelled. A wake happens
-only for urgent mail or mail that needs a response. The receipt gives the result for each local recipient.
+process that has exited. AOS never wakes an unsettled thread whose turn was cancelled. These items can start a turn:
+
+- Urgent mail and mail that needs a response.
+- Any mail to a topic that the recipient claims.
+- The end of a follow.
+- A review decision, a check result or a merge conflict on a PR that the recipient claims.
+
+An item can start a turn only during its first 24 hours. The receipt gives the result for each local recipient.
 Recipients with the same result share one entry. `(auto-retired)` after a name means that the seat retired by itself:
 
 | Receipt | Meaning |
