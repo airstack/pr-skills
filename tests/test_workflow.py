@@ -1160,6 +1160,21 @@ class Workflow(unittest.TestCase):
         history.assert_called_once()
         self.assertIn("confirmed", self.call(*cmd, "12", "--verified"))
 
+    def test_ready_suggests_publication_only_until_evidence_exists(self):
+        self.call("pr", "claim", "12")
+
+        def advice(verb, **flags):
+            return self.host.dispatch(["pr", verb, "12"], instance=self.people[0], **flags)[1]
+
+        warnings = advice("ready")
+        self.assertIn("Next: aos pr tests publish 12 --head " + "a" * 40 + " (add --verified or --state STATE)", warnings)
+        self.assertNotIn("Missing test evidence", warnings)
+        self.assertIn("Missing review evidence", warnings)
+        for output in (self.call("report", "pr:12"), advice("merge", dry_run=True)):
+            self.assertIn("Missing test evidence", output)
+        self.call("pr", "tests", "publish", "12", "--state", "success")
+        self.assertNotIn("test", str(advice("ready")))
+
     def test_verdict_evidence_and_merge_warnings(self):
         self.call("pr", "claim", "12")
         self.call("seat", "start", "reviewer", actor=1)

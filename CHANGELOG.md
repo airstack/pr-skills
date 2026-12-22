@@ -3,6 +3,14 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.2 — unreleased
+
+No repository change is required.
+
+- `aos read` now warns at both ends of a cut result. It names the unread selectors, prints the command to
+  continue and keeps documents together when possible. (#451)
+- `aos pr ready` suggests how to publish missing test evidence. Merge and report warnings stay the same. (#452)
+
 ## v0.10.1 — 2026-12-22
 
 Fixes from the first day of real use, and series pins. No repository change is required. To get the new skill text, run

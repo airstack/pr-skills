@@ -1,6 +1,7 @@
 """Targeted Markdown reads: selectors, headings, budgets, cursors and containment."""
 
 import os
+import shlex
 import json
 import subprocess
 import sys
@@ -497,6 +498,66 @@ class DocRoots(Tree):
 
     def collect(self, *specs, cap=25000, **opts):
         return read(self.roots, specs, 3, cap, **opts)
+
+    def test_follow_printed_command_through_sections_and_aliases(self):
+        section = "docs:x.md#Review focus"
+        specs = ["@first", section, "@whole", "notes.txt"]
+        args = ["read", "--max-chars", "500", *specs]
+        pages, lines = [], []
+        for _ in range(20):
+            out = self.cli(*args)
+            self.assertLessEqual(len(out), 500)
+            pages.append(out)
+            lines.extend(row for row in out.splitlines() if " | " in row)
+            if "TRUNCATED|" not in out:
+                break
+            self.assertTrue(out.startswith("More to read."))
+            remaining, command, marker = out.splitlines()[-3:]
+            self.assertTrue(remaining.startswith("Still to read: "))
+            self.assertTrue(marker.startswith("TRUNCATED|"))
+            words = shlex.split(command.removeprefix("Run: "))
+            self.assertEqual(words[:3], ["aos", "read", "--resume"])
+            self.assertEqual(words[-len(specs):], specs)
+            args = words[1:]
+        else:
+            self.fail("continuation did not finish")
+        self.assertIn(f"Still to read: {section}, @whole, notes.txt", pages[0])
+        self.assertNotIn("/docs/x.md", pages[0])
+        self.assertIn(f"{section} (rest), @whole, notes.txt", pages[1])
+        self.assertTrue(any("@whole (rest), notes.txt" in page for page in pages))
+        self.assertNotIn("More to read", pages[-1])
+        full = self.cli("read", *specs)
+        self.assertEqual(lines, [row for row in full.splitlines() if " | " in row])
+
+    def test_long_alias_and_json_cursor(self):
+        args = ["read", "@review", "--max-chars", "450"]
+        out = self.cli(*args)
+        data = json.loads(self.cli(*args, "--json"))["result"]
+        self.assertEqual(render(data, 450), out)
+        mark = data["truncated"]
+        self.assertEqual(mark["remaining"], ["@review (rest)"])
+        self.assertEqual(mark["reason"], "max_chars")
+        self.assertIn(f"TRUNCATED|next={mark['next']}", out)
+        self.assertIn(f"Run: aos read --resume {mark['resume']} --max-chars 450 @review", out)
+        self.assertEqual(self.cli("read", "@first"),
+                         f"==> {self.root}/rules/x.md (lines 1-2 of 61)\n1 | # Review focus\n2 | body")
+
+    def test_default_limit_and_resume_options(self):
+        (self.root / "guide.md").write_text("".join(f"## Part {i}\n" for i in range(3000)))
+        for args in (["--toc", "guide.md"], ["-C", "0", "guide.md:/Part/"]):
+            out = self.cli("read", *args)
+            self.assertLessEqual(len(out), 25000)
+            self.assertTrue(out.startswith("More to read."))
+            command = shlex.split(out.splitlines()[-2].removeprefix("Run: "))
+            self.assertEqual(command[:3], ["aos", "read", "--resume"])
+            self.assertEqual(command[4:], args)
+
+    def test_exact_boundary(self):
+        first = self.cli("read", "@whole")
+        cap = len(first) + 1 + reader.TRAILER
+        data, _, _ = self.collect("@whole", "docs:x.md", cap=cap)
+        self.assertEqual(data["truncated"]["resume"], "2:1")
+        self.assertEqual(render(data, cap).split("\nTRUNCATED|")[0], first)
 
     def test_mixed_and_aliases(self):
         args = ["read", "aos:setup.md:1-2", "pr:x.md", "docs:x.md", "extra:x.md", "notes.txt", "rules/x.md"]

@@ -531,7 +531,11 @@ def missing(db, topic, head, required=1, independent=True, *, require_ready=True
     ):
         warnings.append("Missing independent review evidence")
     if not checks:
-        warnings.append("Missing test evidence")
+        if require_ready:
+            warnings.append("Missing test evidence")
+        else:
+            target = topic if "#" in topic else topic.removeprefix("pr:")
+            warnings.append(f"Next: aos pr tests publish {target} --head {head} (add --verified or --state STATE)")
     if require_ready and not db.execute(
         "SELECT 1 FROM workflow WHERE topic=? AND head=? AND category='ready'",
         (topic, head),
