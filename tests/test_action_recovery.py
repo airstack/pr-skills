@@ -104,6 +104,18 @@ class GithubRecovery(unittest.TestCase):
         self.assertEqual((outcome.status, outcome.review_id), ("confirmed", 101))
         self.assertTrue(client.call_args.args[0].endswith("&page=2"))
 
+    def test_equal_reviews_before_the_first_hundred_do_not_match(self):
+        from aos.core import verdicts
+
+        stamp = lambda n: verdicts.stamp("approved", "", f"{n:032x}", "review", native=True)
+        attempt = self.attempt("pr approve", body=stamp(101))
+        row = lambda n: dict(commit_id=HEAD, id=n, user=dict(login="operator"), body=stamp(n), state="APPROVED")
+        first = [row(n) for n in range(1, 101)]
+        for second, expected in (([row(101)], ("confirmed", 101)), ([row(102)], ("uncertain", None))):
+            client = Mock(side_effect=[dict(id=9), first, second])
+            outcome = Github(None, client=client).inspect_action(attempt)
+            self.assertEqual((outcome.status, outcome.review_id), expected)
+
     def test_status(self):
         params = dict(state="success", description="tested", context="ci")
         attempt = self.attempt("pr tests publish", **params)
