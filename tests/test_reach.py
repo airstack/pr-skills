@@ -487,7 +487,7 @@ class Reach(CoordinationCase):
         self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
         self.assertNotIn("send", [c[0] for c in self.calls()])
 
-    def test_unsettled_question_alert_requires_grace_and_fresh_sample(self):
+    def test_unsettled_question_wake_requires_grace_and_fresh_sample(self):
         self.people["b"] = replace(self.people["b"], process="old/ns/1/1")
         self.start()
         os.environ["TEST_MODE"] = "unsettled"
@@ -500,8 +500,8 @@ class Reach(CoordinationCase):
         self.db.execute("UPDATE threads SET refreshed_at=1")
         waits.duties(self.host.store, 120)
         self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
-        self.sample()
-        self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
+        self.assertIn("woke " + self.target, " ".join(self.sample_and_deliver()))
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
 
     def test_restart_cancelled_turn_alerts_once_without_a_wake(self):
         self.people["b"] = replace(self.people["b"], process="old/ns/1/1")
@@ -861,7 +861,7 @@ class Reach(CoordinationCase):
         self.assertEqual(self.row("SELECT closed FROM obligations WHERE seat=?", seat)[0], "released")
         self.assertNotIn("Please re-review", self.run_as("b", "inbox"))
 
-    def test_stale_reviewer_sample_defers_stranded_during_duties(self):
+    def test_stale_reviewer_sample_defers_until_fresh_wake(self):
         alias, seat = self.dormant_reviewer()
         self.run_as("c", "seat", "start", "owner")
         with patch.object(reach, "deliver", return_value=[]):
@@ -869,7 +869,10 @@ class Reach(CoordinationCase):
         self.db.execute("UPDATE threads SET refreshed_at=? WHERE seat=?", (time.time() - 300, seat))
         self.db.execute("UPDATE obligations SET opened=? WHERE seat=?", (time.time() - 180, seat))
         waits.duties(self.host.store, 120)
-        self.check_deferred_release(seat, "c")
+        self.assertIsNone(self.row("SELECT deaf_since FROM seats WHERE id=?", seat)[0])
+        self.assertIn("woke " + alias, " ".join(self.sample_and_deliver()))
+        self.assertIn("Landed with", self.run_as("b", "inbox"))
+        self.assertNotIn("not acknowledged", self.run_as("c", "inbox"))
 
     def test_stale_missing_reviewer_still_alerts_during_duties(self):
         alias, seat = self.dormant_reviewer()
@@ -984,14 +987,14 @@ class Reach(CoordinationCase):
         self.run_as("b", "seat", "start", "owner")
         self.assertIn("Follow ended · issue:8 · closed", self.run_as("b", "inbox"))
 
-    def test_old_writer_follow_end_restores_supervision(self):
+    def test_old_writer_follow_end_wakes_on_next_sample(self):
         self.park()
         with patch("aos.core.mail.wake_follower"):
             self.assertEqual(self.poll_follow(), [])
         self.assertNotIn("send", [c[0] for c in self.calls()])
-        for _ in range(2):
-            waits.duties(self.host.store, 120)
-        self.assertEqual(self.run_as("a", "inbox").count("STRANDED " + self.target), 1)
+        waits.duties(self.host.store, 120)
+        self.assertIn("woke " + self.target, " ".join(self.sample_and_deliver()))
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
 
     def test_failed_follow_wake_alerts(self):
         self.park()
@@ -1106,6 +1109,9 @@ class Reach(CoordinationCase):
             self.db.execute("UPDATE threads SET availability=?,refreshed_at=1", (state,))
             self.assertNotIn("parked", self.run_as("a", "seat", "list"))
         waits.duties(self.host.store, 120)
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.db.execute("UPDATE leases SET until=0 WHERE kind='park-sample'")
+        waits.duties(self.host.store, 120)
         self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
 
     def test_merge_wakes_dormant_follower(self):
@@ -1116,13 +1122,12 @@ class Reach(CoordinationCase):
         self.run_as("a", "pr", "merge", "12")
         self.assertEqual([c[0] for c in self.calls()].count("send"), 1)
 
-    def test_follow_closed_before_first_sample_only_gets_news(self):
+    def test_follow_closed_before_first_sample_wakes_on_settlement(self):
         self.follow_external()
         self.assertEqual(self.poll_follow(), [])
         self.assertEqual(waits.wake_kind(self.db, self.seat), "news")
-        self.sample()
-        self.assertNotIn("send", [c[0] for c in self.calls()])
-        self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
+        self.assertIn("woke " + self.target, " ".join(self.sample_and_deliver()))
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
 
     def test_pr_closed_without_merge_wakes_follower(self):
         self.start()
@@ -1143,6 +1148,149 @@ class Reach(CoordinationCase):
         self.age()
         waits.duties(self.host.store, 120)
         self.assertIn("STRANDED " + self.alias("d"), self.run_as("a", "inbox"))
+
+    def sample_and_deliver(self):
+        self.age()
+        self.sample()
+        return reach.deliver(self.host.store, self.layers, sender=())
+
+    def test_claim_follow_dormant_then_unknown_wake_and_finish(self):
+        self.people["c"] = replace(self.people["c"], thread_provider="t3", thread="upstream")
+        self.follow_external()
+        key = self.row("SELECT id FROM assignments WHERE claimant=?", self.seat)[0]
+        os.environ["LIST_IDS"] = "target upstream"
+        self.log.with_suffix(".upstream").write_text("x")
+        self.assertIsNone(self.row("SELECT availability FROM threads WHERE seat=?", self.seat)[0])
+        self.sample_and_deliver()
+        self.assertIn("parked", self.run_as("a", "seat", "list"))
+        self.run_as("c", "inbox")
+        self.db.execute("UPDATE seats SET last_seen=? WHERE id=?", (time.time() - 600, self.token("c").seat))
+        waits.duties(self.host.store, 120)
+        self.sample_and_deliver()
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.assertIn("parked", self.run_as("a", "seat", "list"))
+        self.run_as("b", "inbox")
+        self.assertEqual(self.poll_follow(), [])
+        self.assertIn("woke " + self.target, " ".join(self.sample_and_deliver()))
+        self.assertIn("issue:8", self.run_as("b", "seat", "start", "owner"))
+        self.run_as("b", "board", "complete", key)
+        self.log.with_suffix(".target").unlink()
+        self.db.execute("UPDATE thread_polls SET due=0")
+        reach.refresh(self.host.store, self.adapter, 0)
+        self.assertIsNotNone(self.row("SELECT retired FROM seats WHERE id=?", self.seat)[0])
+        self.assertEqual([c[0] for c in self.calls()].count("send"), 1)
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+
+    def test_stale_sample_after_owner_wait_ends_defers_alert(self):
+        self.people["c"] = replace(self.people["c"], thread_provider="t3", thread="upstream")
+        self.follow_external()
+        self.run_as("c", "inbox", "--wait", "--timeout", "0.1")
+        self.db.execute("UPDATE seats SET last_seen=? WHERE id=?", (time.time() - 121, self.token("c").seat))
+        self.db.execute("UPDATE threads SET availability='dormant', refreshed_at=? WHERE seat=?", (time.time(), self.seat))
+        waits.duties(self.host.store, 120)
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.db.execute("UPDATE threads SET availability='working',refreshed_at=? WHERE thread='upstream'", (time.time(),))
+        self.assertIn("parked", self.run_as("a", "seat", "list"))
+
+    def test_parking_clears_old_alert_before_a_new_stall(self):
+        self.follow_external()
+        self.db.execute("UPDATE seats SET deaf_since=1 WHERE id=?", (self.seat,))
+        self.sample()
+        self.assertIsNone(self.row("SELECT deaf_since FROM seats WHERE id=?", self.seat)[0])
+        self.db.execute("DELETE FROM subscriptions")
+        waits.duties(self.host.store, 120)
+        self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
+
+    def test_late_follow_wake_after_working_or_paused_without_claim(self):
+        self.start()
+        for n, mode in enumerate(("running", "blocked"), 8):
+            self.run_as("b", "inbox", "follow", f"issue:{n}", "--until", "closed")
+            os.environ["TEST_MODE"] = mode
+            self.sample_and_deliver()
+            from aos.core import mail
+            self.host.store.write(lambda tx: mail.observe(tx, f"issue:{n}", "", "closed"))
+            self.assertFalse(reach.deliver(self.host.store, self.layers))
+            os.environ["TEST_MODE"] = "quick"
+            self.db.execute("DELETE FROM leases WHERE kind='wake'")
+            self.assertIn("woke " + self.target, " ".join(self.sample_and_deliver()))
+            self.assertIn(f"issue:{n}", self.run_as("b", "inbox"))
+            self.log.with_suffix(".target").unlink()
+
+    def test_unattended_unsettled_follow_wakes_immediately(self):
+        self.people["b"] = replace(self.people["b"], process="old/ns/1/1")
+        self.follow_external(claim=False)
+        os.environ["TEST_MODE"] = "unsettled"
+        self.sample()
+        self.assertIn("woke " + self.target, " ".join(self.poll_follow()))
+
+    def test_late_mail_wakes_once_per_unread_batch(self):
+        self.start(hold=True)
+        os.environ["TEST_MODE"] = "quick"
+        for kind in ("send", "ask", "send"):
+            self.run_as("b", "inbox")
+            if kind == "send":
+                self.posting("a", kind, "issue:7", "Please check", "--local")
+            else:
+                self.posting("a", kind, self.target, "Ready?")
+            self.db.execute("DELETE FROM leases WHERE kind='wake'")
+            self.assertIn("woke " + self.target, " ".join(self.sample_and_deliver()))
+            self.db.execute("DELETE FROM leases WHERE kind='wake'")
+            self.assertFalse(self.sample_and_deliver())
+            self.log.with_suffix(".target").unlink()
+        self.assertEqual([c[0] for c in self.calls()].count("send"), 3)
+
+    def test_failed_late_send_does_not_repeat_after_lease_expires(self):
+        self.follow_external()
+        self.poll_follow()
+        with patch.object(self.adapter, "wake", side_effect=ValueError("refused")) as wake:
+            self.sample_and_deliver()
+            self.db.execute("DELETE FROM leases WHERE kind='wake'")
+            self.sample_and_deliver()
+            self.assertEqual(wake.call_count, 1)
+        self.assertEqual(self.run_as("a", "inbox").count("STRANDED " + self.target), 1)
+
+    def test_follow_and_deferral_create_one_notice(self):
+        self.run_as("b", "seat", "start", "director")
+        self.run_as("b", "board", "defer", "issue:8", "WAIT", "--until", "closed")
+        self.run_as("b", "inbox", "follow", "issue:8", "--until", "closed")
+        self.sample_and_deliver()
+        self.poll_follow()
+        self.assertEqual(self.run_as("b", "inbox").count("Follow ended · issue:8"), 1)
+
+    def test_deletion_wakes_listener_with_news(self):
+        self.follow_external()
+        self.poll_follow("open")
+        waiter = self.arm("b", "--timeout", "4", "--batch-window", "0")
+        source = Source("fake-github", "", 0, "issue:8", "test")
+        item = Observation("fixture", "state", "2", "2", "deleted", {})
+        self.host.store.write(lambda tx: imports.accept(tx, source, item, None, time.time()))
+        self.assertIn("NEWS issue:8 · deleted", waiter.result(6))
+
+    def test_skipped_send_releases_lease_for_later_sample(self):
+        self.start()
+        self.sample()
+        os.environ["TEST_MODE"] = "running"
+        self.run_as("a", "inbox", "ask", self.target, "Ready?")
+        self.assertNotIn("send", [c[0] for c in self.calls()])
+        os.environ["TEST_MODE"] = "settled"
+        self.assertIn("woke " + self.target, " ".join(self.sample_and_deliver()))
+
+    def test_unknown_urgent_mail_wakes_once_without_claim(self):
+        self.start()
+        self.run_as("b", "inbox")
+        self.run_as("a", "inbox", "send", self.target, "Check build")
+        os.environ["TEST_MODE"] = "quick"
+        self.assertIn("woke " + self.target, " ".join(self.sample_and_deliver()))
+        self.db.execute("DELETE FROM leases WHERE kind='wake'")
+        self.assertFalse(self.sample_and_deliver())
+        self.assertEqual([c[0] for c in self.calls()].count("send"), 1)
+
+    def test_unread_plain_mail_without_claim_does_not_wake(self):
+        self.follow_external(claim=False)
+        self.posting("a", "send", "issue:8", "FYI", "--local")
+        self.assertFalse(self.sample_and_deliver())
+        self.assertNotIn("send", [c[0] for c in self.calls()])
+        self.assertIn("FYI", self.run_as("b", "inbox"))
 
     def test_shared_topic_answer_wakes_only_the_dormant_asker(self):
         self.start()

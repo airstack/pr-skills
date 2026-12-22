@@ -221,7 +221,9 @@ def publish(tx, post, subject, files):
         tx.wake_targets.update(
             seat for (seat,) in db.execute(
                 """SELECT o.seat FROM obligations o JOIN threads t ON t.seat=o.seat
-                   WHERE o.subject=? AND o.rev=? AND o.closed IS NULL AND (o.urgent OR o.needs_response)""",
+                   WHERE o.subject=? AND o.rev=? AND o.closed IS NULL AND (o.urgent OR o.needs_response OR
+                      (t.provider='t3' AND EXISTS (SELECT 1 FROM assignments a
+                       WHERE a.claimant=o.seat AND a.status='claimed')))""",
                 (subject, rev),
             )
         )
@@ -428,15 +430,22 @@ def receipt_notes(ended, seat):
 
 
 def wake_follower(tx, seat, topic, outcome):
-    """NEWS wakes a listener. A settled T3 thread needs a post-commit send."""
+    """Leave NEWS for a listener or a later sample if the route isn't ready."""
     from . import waits
 
-    row = tx.db.execute(
-        """SELECT * FROM presence WHERE id=? AND provider='t3' AND availability='dormant'
-           AND (retired IS NULL OR auto_memberships IS NOT NULL)""", (seat,)
-    ).fetchone()
-    if row and not waits.live(row):
-        notice(tx, seat, f"Follow ended · {topic} · {outcome}", urgent=True, reason="follow-ended")
+    row = tx.db.execute("SELECT * FROM presence WHERE id=?", (seat,)).fetchone()
+    if not row or row["provider"] != "t3" or (row["retired"] and row["auto_memberships"] is None):
+        return
+    # Preserve the existing NEWS line, including its head. A separate follow
+    # on the same topic can remain open after this one ends.
+    kind = "follow-ended:" + outcome
+    if not tx.db.execute(
+        """UPDATE OR REPLACE news SET kind=? WHERE seat=? AND topic=? AND kind=?
+           AND wake AND NOT presented""", (kind, seat, topic, outcome)
+    ).rowcount:
+        news(tx, seat, topic, kind, f"Follow ended · {outcome}", wake=True)
+    if waits.can_wake(row, tx.routing.listener_grace, tx.machine_id):
+        waits.queue_unread(tx, row)
 
 
 def complete_follows(tx, topic, head, verdict, version=None, *, told_seat=None, keep=True):
@@ -461,6 +470,6 @@ def complete_follows(tx, topic, head, verdict, version=None, *, told_seat=None, 
             if seat == told_seat and verdict in ("merged", "closed"):
                 condition = verdict
             ended.append((seat, condition, code))
-            if seat != told_seat:
-                wake_follower(tx, seat, topic, verdict)
+    for seat in {who for who, _, _ in ended} - {told_seat}:
+        wake_follower(tx, seat, topic, verdict)
     return ended

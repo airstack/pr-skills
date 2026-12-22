@@ -172,6 +172,8 @@ def accept(tx, source, item, files, observed):
     details, version = item.facts, item.version
     if kind == "deleted":
         if old and old["kind"] == "state":
+            for seat in mail.followers(tx, source.topic, "deleted"):
+                mail.news(tx, seat, source.topic, "deleted", "deleted", wake=True)
             mail.complete_follows(tx, source.topic, "", "deleted")
         if old and old["kind"] == "comment":
             subject = old["subject"]
