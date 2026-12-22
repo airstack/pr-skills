@@ -3,7 +3,11 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
-## v0.10.1 — unreleased
+## v0.10.1 — 2026-12-22
+
+Fixes from the first day of real use, and series pins. No repository change is required. To get the new skill text, run
+`aos setup skills update` and commit it. Update all checkouts of a project together. See
+[MIGRATION.md](https://github.com/airstack/pr-skills/blob/v0.10.1/MIGRATION.md#v0101).
 
 - **Series pins.** New installs pin a series such as `0.10`. Existing exact pins still work. No repository change is required.
   A move to the series needs one commit. (#442)
