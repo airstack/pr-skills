@@ -729,7 +729,7 @@ exec "$REAL_PYTHON" "$@"
             REAL_PYTHON=sys.executable,
         )
         subprocess.check_output(
-            [source / "scripts/install.sh", self.checkout, "v0.10.0"], env=env
+            [source / "scripts/install.sh", self.checkout, "v0.10.0", "--exact"], env=env
         )
         del env["AOS_PYTHON"]
         env["COUNT_STARTS"] = "1"
@@ -807,10 +807,11 @@ exec "$REAL_PYTHON" "$@"
             self.assertIn(f'scripts/install.sh "{self.checkout}" v0.10.0', missing.stderr)
 
     def test_latest_install_and_project_init_from_machine_launcher(self):
-        source, _ = self.distribution()
+        source, git = self.distribution()
+        git("tag", "v0.10.1")
         gh = self.root / "gh"
         gh.write_text(
-            '#!/bin/sh\ntest "$1 $2" = "release view" || exit 1\necho v0.10.0\n'
+            '#!/bin/sh\ntest "$1 $2" = "release view" || exit 1\necho v0.10.1\n'
         )
         gh.chmod(0o755)
         env = dict(
@@ -828,10 +829,10 @@ exec "$REAL_PYTHON" "$@"
                 env=env,
                 cwd=empty,
             )
-            self.assertEqual(json.loads(raw)["result"]["version"], "0.10.0")
+            self.assertEqual(json.loads(raw)["result"]["version"], "0.10.1")
             self.assertEqual(config.home().exists(), not flags)
             self.assertEqual([f.name for f in empty.iterdir()], [".git"])
-        launcher = config.home() / "cli/0.10.0/aos"
+        launcher = config.home() / "cli/0.10.1/aos"
         subprocess.check_output(
             [launcher, "project", "init", "--id", "fresh", "--alias", "dev"],
             cwd=empty,
@@ -1058,6 +1059,12 @@ exec "$REAL_PYTHON" "$@"
                                                      text=True), f"aos v{version}\n")
         self.assertNotEqual(self.aos("setup", "update", "v0.11.0").returncode, 0)
         self.assertEqual(installation.selected("0.10"), "0.10.10")
+        preview = self.aos("setup", "update", "v0.10.1", "--dry-run")
+        self.assertIn("0.10.10 → 0.10.1 (downgrade)", preview.stdout)
+        message = subprocess.check_output([install, other, "v0.10.1"], text=True)
+        self.assertIn("0.10.10 → 0.10.1 (downgrade)", message)
+        self.assertIn("other, p7", message)
+        self.aos("setup", "update", "v0.10.10").check_returncode()
         self.aos("setup", "update", "v0.10.1").check_returncode()
         self.assertEqual(installation.selected("0.10"), "0.10.1")
         self.assertTrue((config.home() / "cli/0.10.10/aos").exists())
@@ -1077,28 +1084,58 @@ exec "$REAL_PYTHON" "$@"
         path = installation.selection("0.10")
         self.assertEqual(path.read_text(), "0.10.1\n")
         with patch.object(os, "replace", side_effect=InterruptedError), self.assertRaises(InterruptedError):
-            installation.select("0.10", "0.10.0")
-        for bad in ("0.11.0", "0.10.99"):
+            installation.select("0.10", "0.10.1")
+        for bad in ("0.11.0", "0.10.99", "0.10.0"):
             with self.assertRaises(ValueError):
                 installation.select("0.10", bad)
+        for args in (["project", "init", "--exact", "--alias", "dev"],
+                     ["setup", "update", "v0.10.0"], ["setup", "update", "--dry-run", "v0.10.0"]):
+            error = self.aos(*args)
+            self.assertNotEqual(error.returncode, 0)
+            self.assertIn("install.sh", error.stderr)
+            self.assertIn("--exact", error.stderr)
+        with patch.object(subprocess, "check_output", return_value="v0.10.0\nv0.11.0\n"):
+            with self.assertRaisesRegex(ValueError, "v0.10.0 --exact"):
+                installation.target(None, "0.10")
+        rejected = subprocess.run([install, self.checkout, "v0.10.0"], capture_output=True, text=True)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("v0.10.0 --exact", rejected.stderr)
         self.assertEqual(path.read_text(), "0.10.1\n")
         path.unlink()
-        self.assertIn(f"scripts/install.sh {self.checkout} v0.10.1", self.aos("--version").stderr)
-        for value in ("0.11.0\n", "0.10.99\n", "0.10.0\nextra", "unknown\n"):
+        command = f"scripts/install.sh {self.checkout} v0.10.1"
+        self.assertIn(command, self.aos("--version").stderr)
+        abandoned = path.parent / ".install-abandoned"
+        abandoned.touch()
+        machine = path.parent / "0.10.1/aos"
+        for value in ("", "0.11.0\n", "0.10.99\n", "0.10.0\n", "0.10.1\nextra", "unknown\n"):
             path.write_text(value)
-            self.assertNotEqual(self.aos("--version").returncode, 0)
-            with self.assertRaises(ValueError):
-                installation.select("0.10", "0.10.0")
-            self.assertEqual(path.read_text(), value)
+            self.assertIn(command, self.aos("--version").stderr)
+            for action in ("list", "prune"):
+                result = json.loads(self.aos("setup", action, "--json", launcher=machine).stdout)
+                self.assertIn("Invalid AOS selection", result["warnings"][0])
+                self.assertFalse(any(row["remove"] for row in result["result"]["versions"]))
+                self.assertTrue(abandoned.exists())
+            installation.select("0.10", "0.10.1")
+            self.assertEqual(installation.selected("0.10"), "0.10.1")
         path.unlink()
-        path.symlink_to(self.cfg / "project.jsonc")
-        with self.assertRaises(ValueError):
-            installation.select("0.10", "0.10.0")
-        path.unlink()
-        installation.select("0.10", "0.10.1")
+        project = self.cfg / "project.jsonc"
+        before = project.read_bytes()
+        path.symlink_to(project)
+        result = json.loads(self.aos("setup", "update", "v0.10.1", "--json", launcher=machine).stdout)
+        self.assertIsNone(result["result"]["previous"])
+        self.assertFalse(path.is_symlink())
+        self.assertEqual(project.read_bytes(), before)
+        with patch.object(Path, "read_bytes", side_effect=PermissionError):
+            self.assertIsNone(installation.previous("0.10"))
+            installation.select("0.10", "0.10.1")
+        path.write_text("0.10.99\n")
+        subprocess.check_output([install, self.checkout, "v0.10.1"])
+        self.aos("setup", "prune", "--dry-run").check_returncode()
+        self.assertTrue(abandoned.exists())
         self.install(source, self.checkout)
         self.assertEqual(installation.shim_version(self.checkout), "0.10.0")
         self.aos("setup", "prune").check_returncode()
+        self.assertFalse(abandoned.exists())
         self.assertEqual(installation.selected("0.10"), "0.10.1")
 
     def test_series_switch_keeps_lazy_imports_and_running_release(self):
@@ -1237,8 +1274,9 @@ exec "$REAL_PYTHON" "$@"
         )
 
     def test_installed_commands_need_a_valid_pin(self):
-        source, _ = self.distribution()
-        self.install(source, self.checkout)
+        source, git = self.distribution()
+        git("tag", "v0.10.1")
+        self.install(source, self.checkout, "v0.10.1")
         self.aos("project", "init", "--alias", "dev").check_returncode()
         path = self.cfg / "project.jsonc"
         settings = config.load(path)

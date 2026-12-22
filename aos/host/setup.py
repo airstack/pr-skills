@@ -36,8 +36,13 @@ def initialize(words):
             current = pin.project_pin(data.get("aos", VERSION if opts.exact else pin.series(VERSION)))
             version = current
             if pin.SERIES.fullmatch(current):
-                version = installation.selected(current) or VERSION
-                installation.select(current, version)
+                previous = installation.previous(current)
+                version = previous or VERSION
+                if opts.exact:
+                    raise ValueError(f'Already pinned to series {current}. '
+                                     f'Run scripts/install.sh "{file.parents[2]}" v{version} --exact.')
+                if not previous:
+                    installation.select(current, version)
             with installation.runtime(version, False):
                 installation.prepare(file, current, version)
     if opts.id:
@@ -122,6 +127,18 @@ def parser():
     return cli
 
 
+def selection_change(previous, version):
+    def order(value):
+        core, _, suffix = value.partition("-")
+        parts = tuple((0, int(s)) if s.isdigit() else (1, s) for s in suffix.split("."))
+        return int(core.split(".")[2]), not suffix, parts
+
+    if not previous:
+        return version
+    downgrade = " (downgrade)" if order(version) < order(previous) else ""
+    return f"{previous} → {version}{downgrade}"
+
+
 def manage(words, dry_run):
     args = parser().parse_args(words)
 
@@ -178,6 +195,8 @@ def manage(words, dry_run):
                 raise ValueError(f"No AOS {series} selected. Run aos setup update.")
         else:
             version = installation.target(args.tag, series)
+        if series and action == "update":
+            previous = installation.previous(series)
         warnings = []
         with installation.runtime(version, dry_run, verify=action == "install") as (
             release,
@@ -192,7 +211,7 @@ def manage(words, dry_run):
             if action == "update":
                 result["checkout"] = str(root)
                 if series:
-                    result["previous"] = installation.selected(series)
+                    result["previous"] = previous
                     pins, warnings = installation.checkout_pins()
                     name = settings.get("id")
                     if not isinstance(name, str) or not config.NAME.fullmatch(name):
@@ -202,7 +221,8 @@ def manage(words, dry_run):
                     if not dry_run:
                         installation.select(series, version)
                     lines.append(f"Primary checkout {root}")
-                    lines.append(f"{'Would select' if dry_run else 'Selected'} AOS {version} "
+                    change = selection_change(previous, version)
+                    lines.append(f"{'Would select' if dry_run else 'Selected'} AOS {change} "
                                  f"for {series} on this machine · {', '.join(affected)}")
                 else:
                     if not dry_run:
@@ -233,6 +253,9 @@ def bootstrap(consumer, tag, source, python, mode=""):
             raise ValueError(
                 "Different project pin. Use aos setup update to change it."
             )
+        if current == series:
+            installation.check_series(series, version)
+            previous = installation.previous(series)
         with installation.runtime(version, False, source=source, python=python) as (
             release,
             _,
@@ -242,7 +265,8 @@ def bootstrap(consumer, tag, source, python, mode=""):
             installation.prepare(path, current, version)
             if current == series:
                 pins, warnings = installation.checkout_pins()
-                print(f"Selected AOS {version} for {series} on this machine · {', '.join(sorted(pins[series]))}")
+                change = selection_change(previous, version)
+                print(f"Selected AOS {change} for {series} on this machine · {', '.join(sorted(pins[series]))}")
                 for warning in warnings:
                     print(warning, file=sys.stderr)
             if not skills.manifest(root)[0]:

@@ -42,7 +42,7 @@ def target(tag, series=None):
                     if re.fullmatch(rf"v{re.escape(series)}\.[0-9]+", t)]
         if not versions:
             raise ValueError(f"No stable release for {series}")
-        return max(versions, key=lambda v: int(v.split(".")[2]))
+        tag = "v" + max(versions, key=lambda v: int(v.split(".")[2]))
     if tag is None:
         try:
             tag = subprocess.check_output(
@@ -67,9 +67,21 @@ def target(tag, series=None):
         if not tag.startswith("v"):
             raise ValueError("Expected a v* release tag")
     version = pin.version(tag.removeprefix("v"))
-    if series and pin.series(version) != series:
-        raise ValueError(f"AOS {version} is outside series {series}")
+    if series:
+        check_series(series, version)
     return version
+
+
+def supports_series(version):
+    return tuple(map(int, version.split("-")[0].split("."))) >= (0, 10, 1)
+
+
+def check_series(series, version):
+    if pin.series(pin.version(version)) != series:
+        raise ValueError(f"AOS {version} is outside series {series}")
+    if not supports_series(version):
+        raise ValueError(f"AOS {version} cannot read a series pin. "
+                         f'Run scripts/install.sh "$PWD" v{version} --exact instead.')
 
 
 def selection(series):
@@ -80,23 +92,31 @@ def selected(series):
     path = selection(series)
     if not os.path.lexists(path):
         return None
-    if path.is_file() and not path.is_symlink():
+    if not path.is_symlink() and path.is_file():
         value = path.read_bytes()
         version = value.rstrip(b"\n").decode("ascii", errors="replace")
         if (pin.VERSION.fullmatch(version) and pin.series(version) == series
-                and value == (version + "\n").encode()
+                and supports_series(version) and value == (version + "\n").encode()
                 and installed_commit(path.parent / version)):
             return version
     raise ValueError(f"Invalid AOS selection at {path}")
 
 
+def previous(series):
+    """An explicit install or update can repair an unreadable selection."""
+    try:
+        return selected(series)
+    except (ValueError, OSError):
+        return None
+
+
 def select(series, version):
     """Publish only a complete installation under the registration lock."""
     path = selection(series)
-    if pin.series(pin.version(version)) != series or not installed_commit(path.parent / version):
+    check_series(series, version)
+    if not installed_commit(path.parent / version):
         raise ValueError(f"Cannot select AOS {version} for {series}")
-    if selected(series) != version:
-        write(path, version + "\n")
+    write(path, version + "\n", prefix=".install-")
 
 
 MARKER = "# AOS checkout launcher"
@@ -111,23 +131,27 @@ def shim(version, root, fallback=None):
         resolve = f"""
 series=$version
 file=$home/cli/selected-$series
-invalid() {{ echo "Invalid AOS selection at $file" >&2; exit 1; }}
+invalid() {{
+    printf '%s\\n' "Invalid AOS selection at $file." {shlex.quote(f"From the release checkout run {command}")} >&2
+    exit 1
+}}
 if [ -L "$file" ]; then invalid; fi
 if [ ! -e "$file" ]; then
     printf '%s\\n' {shlex.quote(f"No AOS {version} selected. From the release checkout run {command}")} >&2
     exit 1
 fi
-[ -f "$file" ] || invalid
+[ -f "$file" ] && [ -r "$file" ] || invalid
 {{
     IFS= read -r version || invalid
     if IFS= read -r extra || [ -n "$extra" ]; then invalid; fi
-}} < "$file"
+}} < "$file" || invalid
 case $version in
-    *[!0-9A-Za-z.-]*) invalid ;;
+    0.10.0|0.10.0-*|*[!0-9A-Za-z.-]*) invalid ;;
     "$series".[0-9]*) ;;
     *) invalid ;;
 esac
 dir=$home/cli/$version
+[ -f "$dir/aos" ] && [ -x "$dir/aos" ] || invalid
 [ ! -L "$dir" ] && [ ! -L "$dir/aos" ] || invalid
 [ -f "$dir/.aos-release" ] && [ ! -L "$dir/.aos-release" ] || invalid
 IFS= read -r tag < "$dir/.aos-release" && [ "$tag" = "v$version" ] || invalid
@@ -314,8 +338,8 @@ def runtime(version, dry_run, *, source=None, python=None, verify=False):
         yield dest, True
 
 
-def write(path, text, mode=0o644):
-    with tempfile.NamedTemporaryFile(dir=path.parent, mode="wb", delete=False) as out:
+def write(path, text, mode=0o644, *, prefix=None):
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=prefix, mode="wb", delete=False) as out:
         out.write(text.encode() if isinstance(text, str) else text)
     try:
         os.chmod(out.name, mode)
@@ -431,11 +455,25 @@ def inventory(prune, dry_run):
     selections = {}
     for path in base.glob("selected-*"):
         series = path.name.removeprefix("selected-")
-        if pin.SERIES.fullmatch(series) and (version := selected(series)):
+        if not pin.SERIES.fullmatch(series):
+            continue
+        try:
+            version = selected(series)
+        except (ValueError, OSError) as error:
+            warnings.append(f"{error}. Repair the selection before pruning.")
+            prune = False
+            continue
+        if version:
             selections[version] = series
             pins.setdefault(version, set()).update(pins.get(series, ()))
     for folder in sorted(base.glob("*")):
-        if folder.is_symlink() or not folder.is_dir():
+        if folder.is_symlink():
+            continue
+        if prune and folder.name.startswith(".install-") and folder.is_file():
+            cleanup.append(folder.name)
+            if not dry_run:
+                folder.unlink()
+        if not folder.is_dir():
             continue
         version = folder.name
         if not pin.VERSION.fullmatch(version):
