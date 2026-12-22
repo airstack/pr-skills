@@ -38,9 +38,12 @@ Put these flags before the command: `aos --dry-run pr merge 41`.
 | Alias from the project settings | `@testing` |
 
 Use `--toc` for headings, `-C N` for context lines and `--max-chars N` for the output limit (default 25000).
-If the result is too long, AOS stops between documents when possible. A notice appears at the top.
+If the result is too long, AOS stops between documents when possible. The first line says
+`Cut: more to read. The last 3 lines show the command.`
 The last lines name the unread selectors and mark a partial one with `(rest)`. Run the printed
-`aos read --resume` command until the notice disappears. It keeps the original selectors and options.
+`aos read --resume` command until the notice disappears. It keeps the original selectors and options,
+including `--json`. If the resume line is past the end of a shorter document, AOS tells you how to read
+it again and continues with the next selector.
 The `TRUNCATED` line still gives the machine cursor. JSON adds `truncated.remaining` and `truncated.command`.
 
 ## Seats
@@ -172,7 +175,7 @@ pr export PR
 - Always give `--head` for reviews and merges. AOS refuses if the PR has another head.
 - `pr request-changes` publishes a review comment if your account opened the PR. `--dry-run` names the form it will use,
   or says that the PR author is unknown. See [Accounts](github.md#accounts).
-- When the head has no test evidence, `pr ready` suggests `pr tests publish` with the PR and head.
+- When the head has no test evidence and automatic publication is off, `pr ready` suggests `pr tests publish` with the PR and head.
   Add `--verified` for test-broker or `--state` with the test result for a manual report.
 - `pr merge` warns about open change requests first, then about missing reviews, tests or readiness. It does not
   block. Use GitHub branch protection for rules that must hold.

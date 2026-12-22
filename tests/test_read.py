@@ -511,7 +511,7 @@ class DocRoots(Tree):
             lines.extend(row for row in out.splitlines() if " | " in row)
             if "TRUNCATED|" not in out:
                 break
-            self.assertTrue(out.startswith("More to read."))
+            self.assertTrue(out.startswith("Cut: more to read. The last 3 lines show the command."))
             remaining, command, marker = out.splitlines()[-3:]
             self.assertTrue(remaining.startswith("Still to read: "))
             self.assertTrue(marker.startswith("TRUNCATED|"))
@@ -525,7 +525,7 @@ class DocRoots(Tree):
         self.assertNotIn("/docs/x.md", pages[0])
         self.assertIn(f"{section} (rest), @whole, notes.txt", pages[1])
         self.assertTrue(any("@whole (rest), notes.txt" in page for page in pages))
-        self.assertNotIn("More to read", pages[-1])
+        self.assertNotIn("Cut: more to read", pages[-1])
         full = self.cli("read", *specs)
         self.assertEqual(lines, [row for row in full.splitlines() if " | " in row])
 
@@ -533,21 +533,33 @@ class DocRoots(Tree):
         args = ["read", "@review", "--max-chars", "450"]
         out = self.cli(*args)
         data = json.loads(self.cli(*args, "--json"))["result"]
-        self.assertEqual(render(data, 450), out)
         mark = data["truncated"]
+        args = shlex.split(mark["command"])
+        self.assertIn("--json", args)
+        following = json.loads(self.cli(*args[1:]))["result"]
+        self.assertEqual(following["blocks"][0]["start"], data["blocks"][0]["end"] + 1)
+        self.assertIn("Run: " + mark["command"], render(data, 450))
         self.assertEqual(mark["remaining"], ["@review (rest)"])
         self.assertEqual(mark["reason"], "max_chars")
-        self.assertIn(f"TRUNCATED|next={mark['next']}", out)
-        self.assertIn(f"Run: aos read --resume {mark['resume']} --max-chars 450 @review", out)
+        self.assertIn(f"TRUNCATED|next={mark['next']}", render(data, 450))
+        self.assertRegex(out, r"Run: aos read --resume 1:\d+ --max-chars 450 @review")
         self.assertEqual(self.cli("read", "@first"),
                          f"==> {self.root}/rules/x.md (lines 1-2 of 61)\n1 | # Review focus\n2 | body")
+
+    def test_shorter_document_on_resume(self):
+        out = self.cli("read", "@whole", "notes.txt", "--max-chars", "500")
+        args = shlex.split(out.splitlines()[-2].removeprefix("Run: "))
+        (self.root / "rules/x.md").write_text("short\n")
+        resumed = self.cli(*args[1:])
+        self.assertEqual(resumed.splitlines()[0], "@whole changed. Read it again: aos read @whole")
+        self.assertIn("5 | epsilon", resumed)
 
     def test_default_limit_and_resume_options(self):
         (self.root / "guide.md").write_text("".join(f"## Part {i}\n" for i in range(3000)))
         for args in (["--toc", "guide.md"], ["-C", "0", "guide.md:/Part/"]):
             out = self.cli("read", *args)
             self.assertLessEqual(len(out), 25000)
-            self.assertTrue(out.startswith("More to read."))
+            self.assertTrue(out.startswith("Cut: more to read. The last 3 lines show the command."))
             command = shlex.split(out.splitlines()[-2].removeprefix("Run: "))
             self.assertEqual(command[:3], ["aos", "read", "--resume"])
             self.assertEqual(command[4:], args)

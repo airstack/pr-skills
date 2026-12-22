@@ -281,10 +281,17 @@ def run(host, call, action, apply, warnings):
                 f"head changed since evidence (approval/tests are for {previous[0]})"
             )
     if action.lock or action.kind == "pr ready":
+        project = host.layers["project"]
+        test_hint = None
+        if action.kind == "pr ready" and not host.layers["runtime"]["test_broker"]["backfill"]:
+            target = action.topic if "#" in action.topic else action.topic.removeprefix("pr:")
+            board = f" --board {action.board}" if action.board != project["board"] else ""
+            test_hint = (f"Next: aos pr tests publish {target}{board} --head {action.head} "
+                         "(add --verified or --state STATE)")
         warnings.extend(
             reports.missing(
                 store.db, action.topic, action.head, require_ready=action.kind != "pr ready",
-                **host.layers["project"]["review"],
+                test_hint=test_hint, **project["review"],
             )
         )
         reports.requests_first(warnings)

@@ -469,7 +469,7 @@ def requests_first(warnings):
     warnings.sort(key=lambda line: not line.startswith("Changes requested"))
 
 
-def missing(db, topic, head, required=1, independent=True, *, require_ready=True):
+def missing(db, topic, head, required=1, independent=True, *, require_ready=True, test_hint=None):
     if not head:
         return ["Head unknown · evidence not checked"]
     reviews, checks = verdicts.current(db, topic, head)
@@ -533,9 +533,8 @@ def missing(db, topic, head, required=1, independent=True, *, require_ready=True
     if not checks:
         if require_ready:
             warnings.append("Missing test evidence")
-        else:
-            target = topic if "#" in topic else topic.removeprefix("pr:")
-            warnings.append(f"Next: aos pr tests publish {target} --head {head} (add --verified or --state STATE)")
+        elif test_hint:
+            warnings.append(test_hint)
     if require_ready and not db.execute(
         "SELECT 1 FROM workflow WHERE topic=? AND head=? AND category='ready'",
         (topic, head),

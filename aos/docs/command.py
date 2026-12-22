@@ -33,7 +33,7 @@ until the output has no continuation.
 """.strip()
 
 
-def page(roots, specs, context, cap, toc, resume):
+def page(roots, specs, context, cap, toc, resume, structured):
     """Keep the original batch so resume can reconstruct overlaps and sections."""
     budget = cap
     while True:
@@ -42,6 +42,8 @@ def page(roots, specs, context, cap, toc, resume):
         if not mark:
             break
         args = ["aos", "read", "--resume", mark["resume"]]
+        if structured:
+            args.append("--json")
         if toc:
             args.append("--toc")
         if context != 3:
@@ -127,7 +129,7 @@ def command(words, structured):
                                detail=roots.error, next="aos config"))
         data, failed = dict(blocks=blocks), bool(roots.error)
     else:
-        data, failed, facts = page(roots, opts.selectors, context, cap, opts.toc, resume)
+        data, failed, facts = page(roots, opts.selectors, context, cap, opts.toc, resume, structured)
     text = render(data, cap)
     if any("workspace" in f for f in facts):
         from aos.memory.commands import record

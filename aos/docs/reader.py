@@ -340,6 +340,8 @@ def excerpt_header(path, start, end, total):
 def rows(block):
     """Text rows for one block. Cost and output both come from here."""
     kind = block["type"]
+    if kind == "changed":
+        return [f"{block['original']} changed. Read it again: {block['next']}"]
     if kind == "error":
         result = [f"ERROR|{block['index']}|{block['code']}|{block['detail']}"]
         for key in ("tried", "searched", "similar", "known"):
@@ -419,7 +421,7 @@ def trailer(data):
 def render(data, cap):
     out = [row for block in data["blocks"] for row in rows(block)]
     if "command" in (data.get("truncated") or {}):
-        out.insert(0, "More to read.")
+        out.insert(0, "Cut: more to read. The last 3 lines show the command.")
     return "\n".join(out + trailer(data))
 
 
@@ -540,7 +542,12 @@ class Reader:
             except files.BAD:
                 pass
         fact.update(revision=doc.revision, bytes=doc.size, lines=doc.total)
-        if self.toc:
+        if self.resume and index == self.resume[0] and self.resume[1] > max(1, doc.total):
+            args = ["aos", "read"]
+            if spec.startswith("-"):
+                args.append("--")
+            self.add(dict(type="changed", original=spec, next=shlex.join(args + [spec])))
+        elif self.toc:
             self.contents(index, sel, doc, fact)
         else:
             try:
