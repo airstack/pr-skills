@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import dataclass
 from . import mail
 
 PASSING = {"success", "neutral", "skipped"}
@@ -77,6 +78,10 @@ def local(db, topic, head):
         (topic, head),
     ).fetchall()
     number = lambda row: row["category"] == "review" and json.loads(row["detail"]).get("review_id")
+    return accepted_order(rows, number)
+
+
+def accepted_order(rows, number):
     accepted = iter(sorted(filter(number, rows), key=number))
     return [next(accepted) if number(row) else row for row in rows]
 
@@ -165,6 +170,90 @@ def current(db, topic, head, *, details=None, evidence=None):
             evidence.setdefault("remote:" + data["author"].casefold(),
                                 (data["author"], state, data.get("url")))
     return reviews, checks
+
+
+DECISIVE = ("approved", "approved-comment", "changes_requested", "dismissed")
+
+
+@dataclass
+class Verdict:
+    key: str
+    ref: str
+    number: int
+    state: str
+    head: str
+    url: str
+    name: str
+    open: bool = False
+    outcome: str = ""
+
+
+def requests(db, topic):
+    """Every recorded change request, with its outcome. The preview and the report share this decision.
+
+    A request ends when the same seat gives a later decisive verdict, on the same head or on a newer one, or when
+    GitHub shows it as dismissed. An unmarked imported review belongs to its login instead of a seat.
+    A closed or merged PR has no open request. After a reopen, an unanswered request is open again.
+    Each seat has at most one open request: its latest.
+    """
+    decided, urls = {}, set()
+    rows = db.execute(
+        """SELECT w.event,w.head,w.detail,w.actor,s.alias FROM workflow w LEFT JOIN seats s ON s.id=w.actor
+           WHERE w.topic=? AND w.category='review' ORDER BY w.at,w.rowid""", (topic,)
+    ).fetchall()
+    for row in accepted_order(rows, lambda row: json.loads(row["detail"]).get("review_id")):
+        data = json.loads(row["detail"])
+        if data["url"]:
+            urls.add(data["url"])
+        if data["verdict"] in DECISIVE:
+            decided.setdefault(row["actor"], []).append(Verdict(
+                row["actor"], row["event"], data.get("review_id") or 0, data["verdict"], row["head"],
+                data["url"], row["alias"] or row["actor"]))
+    dismissed = set()
+    for raw, obj in db.execute(
+        """SELECT details,object FROM facts WHERE topic=? AND kind='review' AND deleted=0
+           ORDER BY updated, CAST(substr(object,instr(object,':')+1) AS INTEGER)""", (topic,)
+    ):
+        data = json.loads(raw)
+        state, url, author = data["state"].lower(), data.get("url"), data.get("author")
+        if state == "dismissed" and url:
+            dismissed.add(url)
+        if url in urls or state not in DECISIVE:
+            continue
+        number = obj.rpartition(":")[2]
+        number = int(number) if number.isdecimal() else 0
+        if seat := data.get("seat"):
+            # The marker names the seat, so a later verdict that this store recorded ends the request.
+            known = db.execute("SELECT alias FROM seats WHERE id=?", (seat,)).fetchone()
+            line = decided.setdefault(seat, [])
+            place = next((i for i, v in enumerate(line) if v.number > number), len(line))
+            line.insert(place, Verdict(seat, obj, number, state, data["head"], url, known and known[0] or author))
+        elif author not in (None, "unknown"):
+            key = "remote:" + author.casefold()
+            decided.setdefault(key, []).append(Verdict(key, obj, number, state, data["head"], url, author))
+    ended = db.execute(
+        "SELECT 1 FROM topics WHERE id=? AND (verdict IN ('merged','closed') OR ended_at IS NOT NULL)", (topic,)
+    ).fetchone()
+    found = []
+    for key, line in decided.items():
+        for request, later in zip(line, [*line[1:], None]):
+            if request.state != "changes_requested":
+                continue
+            if request.url in dismissed:
+                request.outcome = "dismissed on GitHub"
+            elif later:
+                what = "a review that was later dismissed" if later.state == "dismissed" else later.state
+                request.outcome = f"closed by {what} at {(later.head or 'unknown')[:7]}"
+            elif ended:
+                request.outcome = "closed with the PR"
+            else:
+                request.open = True
+                request.outcome = "not reviewed again since"
+                if db.execute("SELECT 1 FROM seats WHERE id=? AND retired IS NOT NULL AND auto_memberships IS NULL",
+                              (key,)).fetchone():
+                    request.outcome += " · reviewer retired for good"
+            found.append(request)
+    return found
 
 
 def notify(tx, topic, head, verdict, actor=None, *, news=False, told_seat=None, keep=True):

@@ -238,6 +238,7 @@ def review_lines(db, topic, head, coverage, required, accounts):
     )
     approved = set()
     seen_roles = set()
+    requests = {(r.key, r.head): r for r in verdicts.requests(db, topic)}
     for sha in [head, *(r[0] for r in history)]:
         evidence = {}
         verdicts.current(db, topic, sha, evidence=evidence)
@@ -256,7 +257,15 @@ def review_lines(db, topic, head, coverage, required, accounts):
             if sha != head and role in seen_roles:
                 continue
             seen_roles.add(role)
-            suffix = f" at {sha} · historical" if sha != head else ""
+            suffix = ""
+            request = requests.get((actor.removeprefix("remote:seat:"), sha))
+            if sha == head and request and not request.open and state == "changes_requested":
+                suffix = " · " + request.outcome
+            elif sha != head:
+                if request and (state == "changes_requested" or state == "dismissed" and request.url == url):
+                    state, suffix = "changes_requested", f" at {sha} · {request.outcome}"
+                else:
+                    suffix = f" at {sha} · historical"
             if not suffix and state in ("approved", "approved-comment"):
                 approved.add(role)
             lines.append(f"{role} · {name or actor} · {state}{suffix}" + (f" · {url}" if url else ""))
@@ -425,8 +434,11 @@ def workflow(db, address, review=(), repos=(), accounts=(), annotate=None):
         head = (current and current[0]) or next(
             (r["head"] for r in rows if r["head"]), None
         )
+        requests = {r.ref: r for r in verdicts.requests(db, address)}
         for row in rows:
             old = row["head"] and row["head"] != head
+            request = requests.get(row["event"])
+            outcome = request.outcome if request and (old or not request.open) else "historical" if old else ""
             detail = row["detail"]
             if row["category"] in ("review", "check"):
                 data = json.loads(detail)
@@ -442,7 +454,7 @@ def workflow(db, address, review=(), repos=(), accounts=(), annotate=None):
                 )
             lines.append(
                 f"{row['kind']} · {detail} · {row['head']} · {row['alias'] or row['actor']}"
-                + (" · historical" if old else "")
+                + (" · " + outcome if outcome else "")
             )
         if address.startswith("pr:"):
             lines.append(
@@ -477,11 +489,13 @@ def missing(db, topic, head, required=1, independent=True, *, require_ready=True
     approved = {actor for actor, (_, state) in reviews.items() if state == "approved"}
     # Ending a claim stops notices without erasing who owned the reviewed work.
     owners = verdicts.owners(db, topic, include_completed=True)
-    warnings = [
-        f"Changes requested by {name} at head"
-        for name, state in reviews.values()
-        if state == "changes_requested"
-    ]
+    # The current head only changes the wording. It never decides whether a request is open.
+    requests = [request for request in verdicts.requests(db, topic) if request.open]
+    warnings = [f"Changes requested by {request.name} at head" for request in requests if request.head == head]
+    warnings.extend(
+        f"Changes requested by {request.name} at {(request.head or 'unknown')[:7]} · {request.outcome}"
+        for request in requests if request.head != head
+    )
     warnings.extend(
         f"Failed check {name} at head"
         for name, state in checks.items()

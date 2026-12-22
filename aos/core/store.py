@@ -55,6 +55,8 @@ class Tx:
         self.events = []
         self.recipients = 0
         self.wake_targets = set()
+        # Recipients whose sender gets an outcome, with the reason if the item should not wake it.
+        self.told = {}
         self.sequence, self.number = db.execute(
             "SELECT seq,next_number FROM project"
         ).fetchone()
@@ -114,6 +116,7 @@ class Store:
         self.routing = None
         self.machine_id = None
         self.wake_targets = set()
+        self.told = {}
         self.wake_deadline = None
         self.remaining_wait = None
         self.path = root / "state/state.sqlite"
@@ -251,6 +254,7 @@ class Store:
             db.commit()
             outcome = "committed"
             self.wake_targets.update(tx.wake_targets)
+            self.told.update(tx.told)
         except Failure as exc:
             outcome = exc.code
             retries = exc.details.get("retries", retries)

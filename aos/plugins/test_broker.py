@@ -4,7 +4,11 @@ lazy import json
 lazy import subprocess
 lazy import re
 lazy from datetime import datetime, UTC
+lazy from aos.core import topics
 from aos.core.store import Failure
+
+
+NARROW = "narrowed run"
 
 
 def history(repo, days=7, *, backfill=False):
@@ -85,7 +89,7 @@ def match(row, tree):
         return f"did not complete ({how})" if isinstance(how, str) and how.isprintable() else "malformed"
     args = row.get("argsN", 0)
     if row.get("shape") != "whole" or type(args) is not int or args:
-        return "narrowed run"
+        return NARROW
     code = row.get("exitCode")
     if type(code) is not int or not 0 <= code <= 127 or code == 3:
         return f"exit {code if type(code) is int else 'null'} is not a test result"
@@ -197,6 +201,24 @@ def head_tree(head):
                   next=f"git fetch origin {head}")
 
 
+def unverified(head, skipped):
+    text = f"No verified completed test-broker run covers {head} · only whole-suite runs count"
+    narrow = [f"{r.get('suite', '?')} run {r.get('run', '?')}" for r in skipped if r["reason"] == NARROW]
+    if narrow:
+        more = f" and {len(narrow) - 5} more" if len(narrow) > 5 else ""
+        text += " · narrow runs for this head: " + ", ".join(narrow[:5]) + more
+    return text
+
+
+def manual(action, layers, number, head):
+    command = f"aos pr tests publish {number} --state success --head {head}"
+    project = layers["project"]
+    board = action.board
+    if board and (board != project["board"] or len(set(topics.repositories(project))) > 1):
+        command += f" --board {board}"
+    return command
+
+
 def prepare(action, snapshot, layers, seat, role):
     from dataclasses import replace
     opts = action.params
@@ -218,8 +240,9 @@ def prepare(action, snapshot, layers, seat, role):
     selection = select(rows, action.repo, head, tree, opts["suite"] or (), alias, role)
     if not selection["records"]:
         number = action.topic.split("#")[-1].removeprefix("pr:")
-        raise Failure("UNAVAILABLE", message=f"No verified completed test-broker run covers {head}",
-                      next=f"Run the suite on a clean checkout of {head}, then aos pr tests publish {number} --verified",
+        raise Failure("UNAVAILABLE", message=unverified(head, selection["skipped"]),
+                      next=f"Run the whole suite on a clean checkout of {head}, then aos pr tests publish {number} --verified"
+                           f" · or, if the tests that your project requires passed: {manual(action, layers, number, head)}",
                       **selection)
     latest = {r["suite"]: r for r in reversed(selection["records"])}
     checks = []

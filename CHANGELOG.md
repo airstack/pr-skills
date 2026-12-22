@@ -7,6 +7,13 @@ is its section here.
 
 No repository change is required.
 
+- **Change request after a push.** `aos pr merge`, `aos pr ready` and `aos report pr:<n>` show an open change request
+  first, also at a newer head. The line stays until the same reviewer decides again, GitHub shows the review as dismissed
+  or the PR closes. It is advice. The history in the report gives the outcome of each older request. (#455)
+- **Send receipts.** The receipt of `aos inbox send`, `ask` and `reply` names the result for each local recipient: woken,
+  listening, busy, or not woken with the reason. It says so if the thread state is unknown. (#455)
+- **Narrow test runs.** When `aos pr tests publish --verified` finds only narrow runs, the message names them and gives the
+  command for a manual result. (#455)
 - **Lost review responses.** Every review that AOS publishes now has a hidden marker with the ID of its attempt. After a
   lost response, inspection confirms only that review, not an equal review of another seat on the same account. (#449)
 - `aos read` now warns at both ends of a cut result. It names the unread selectors, prints the command to
