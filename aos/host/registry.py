@@ -178,7 +178,7 @@ def build(layers, root, plugins=None):
     for plugin in plugins:
         registry.add(plugin)
     if registry.routing:
-        registry.routing.configure(layers["project"], layers.get("machine", {}))
+        registry.routing.configure(layers["project"], layers.get("machine", {}), layers["runtime"])
     for slot, name in layers.providers.slots.items():
         registry.select(slot, name)
     if not layers["runtime"]["hooks"]:

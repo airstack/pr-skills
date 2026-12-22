@@ -81,7 +81,8 @@ def listen(store, ticket, duties, interval, instance):
                         if state in ("working", "listening") or row["availability"] == "working":
                             continue
                         description = waits.describe(
-                            row, grace, store.machine_id, show_thread=row["parent"] == seat
+                            row, grace, store.machine_id, show_thread=row["parent"] == seat,
+                            parking=waits.parked(store.db, row, grace, store.machine_id, store.routing.park_owner),
                         )
                         page.lines.append(f"{row['alias']} · {description}")
                 return page

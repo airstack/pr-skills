@@ -260,10 +260,12 @@ def publish(tx, actor, d, pub):
     if pub.previous and old["kind"] == "defer":
         # A revision or resume ends only this directive's follow. The
         # original author may also be following the same topic directly.
-        db.execute(
+        removed = db.execute(
             "DELETE FROM subscriptions WHERE topic=? AND seat=? AND directive=?",
             (old["scope"], old["author"], subject),
-        )
+        ).rowcount
+        if removed and old["author"] != tx.actor:
+            mail.wake_follower(tx, old["author"], old["scope"], "removed")
     if d.follow:
         mail.follow(tx, d.scope, d.follow, d.board, d.lane, directive=subject)
     now = time.time()

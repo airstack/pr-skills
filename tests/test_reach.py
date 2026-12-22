@@ -9,7 +9,8 @@ from tests import thread_state
 import time
 from unittest.mock import Mock, patch
 
-from aos.core import waits
+from aos.core import imports, waits
+from aos.sdk import Observation, Source
 from aos.core.store import Failure
 from aos.host import catalog, reach, config, doctor
 from aos.integrations.t3.transport import T3Error
@@ -938,6 +939,210 @@ class Reach(CoordinationCase):
         self.assertIn("not acknowledged: " + alias + " · Please re-review", self.run_as("c", "inbox"))
         self.assertNotIn("not acknowledged", self.run_as("a", "inbox"))
         self.assertNotIn("not acknowledged", self.run_as("c", "inbox"))
+
+    def follow_external(self, *, claim=True):
+        self.start(hold=claim)
+        self.run_as("c", "seat", "start", "owner")
+        self.run_as("c", "issue", "claim", "8")
+        self.run_as("b", "inbox", "follow", "issue:8", "--until", "closed")
+        self.age()
+
+    def poll_follow(self, state="closed", version="1"):
+        source = Source("fake-github", "", 0, "issue:8", "test")
+        item = Observation("fixture", "state", version, version, "state", dict(state=state))
+        self.host.store.write(lambda tx: imports.accept(tx, source, item, None, time.time()))
+        return reach.deliver(self.host.store, self.layers, sender=())
+
+    def test_follow_end_wakes_dormant_thread_without_claim(self):
+        self.follow_external(claim=False)
+        self.sample()
+        self.assertEqual(self.row("SELECT availability FROM threads")[0], "dormant")
+        self.assertNotIn("parked", self.run_as("a", "seat", "list"))
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.assertIn("woke " + self.target, " ".join(self.poll_follow()))
+        self.poll_follow()
+        self.assertEqual([c[0] for c in self.calls()].count("send"), 1)
+        self.run_as("b", "seat", "start", "owner")
+        self.assertIn("issue:8", self.run_as("b", "inbox"))
+
+    def park(self):
+        self.follow_external()
+        self.sample()
+        waits.duties(self.host.store, 120)
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.assertIn("parked · waits for issue:8 until closed", self.run_as("a", "seat", "list"))
+
+    def test_parked_claim_wakes_on_poll_and_reads_news(self):
+        self.park()
+        report = self.run_as("a", "report", self.target)
+        self.assertIn("parked · waits for issue:8 until closed", report)
+        self.assertNotIn("no waiter", report)
+        self.assertEqual(waits.health(self.db, self.seat, 120), "parked")
+        self.assertIn("woke " + self.target, " ".join(self.poll_follow()))
+        self.assertEqual([c[0] for c in self.calls()].count("send"), 1)
+        self.assertNotIn("parked", self.run_as("a", "seat", "list"))
+        self.run_as("b", "seat", "start", "owner")
+        self.assertIn("Follow ended · issue:8 · closed", self.run_as("b", "inbox"))
+
+    def test_old_writer_follow_end_restores_supervision(self):
+        self.park()
+        with patch("aos.core.mail.wake_follower"):
+            self.assertEqual(self.poll_follow(), [])
+        self.assertNotIn("send", [c[0] for c in self.calls()])
+        for _ in range(2):
+            waits.duties(self.host.store, 120)
+        self.assertEqual(self.run_as("a", "inbox").count("STRANDED " + self.target), 1)
+
+    def test_failed_follow_wake_alerts(self):
+        self.park()
+        with patch.object(self.adapter, "wake", side_effect=ValueError("refused")):
+            self.poll_follow()
+        self.assertIn("wake failed (refused)", self.run_as("a", "inbox"))
+
+    def test_uncertain_follow_wake_alerts_once(self):
+        self.park()
+        os.environ["TEST_MODE"] = "fail-send"
+        self.poll_follow()
+        waits.duties(self.host.store, 120)
+        self.assertEqual(self.run_as("a", "inbox").count("wake uncertain"), 1)
+
+    def test_disabled_wakes_prevent_parking(self):
+        self.layers["runtime"]["wake"] = "off"
+        self.follow_external()
+        self.sample()
+        self.assertNotIn("parked", self.run_as("a", "seat", "list"))
+        self.assertIn("wake off", " ".join(self.poll_follow()))
+        self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
+
+    def test_working_follower_only_gets_news(self):
+        self.follow_external()
+        os.environ["TEST_MODE"] = "running"
+        self.sample()
+        self.assertEqual(self.poll_follow(), [])
+        self.assertEqual(waits.wake_kind(self.db, self.seat), "news")
+        self.assertIn("NEWS issue:8", self.run_as("b", "inbox"))
+
+    def test_listening_follower_only_gets_news(self):
+        self.follow_external()
+        self.sample()
+        waiter = self.arm("b", "--timeout", "5", "--batch-window", "0")
+        self.assertEqual(self.poll_follow(), [])
+        page = waiter.result(8)
+        self.assertIn("NEWS issue:8", page)
+        self.assertNotIn("Follow ended", page)
+
+    def test_unanswered_question_prevents_parking(self):
+        self.follow_external()
+        self.run_as("a", "inbox", "ask", self.target, "Ready?")
+        self.run_as("b", "inbox")
+        self.age()
+        self.sample()
+        self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
+
+    def test_follow_of_own_claim_or_unowned_topic_does_not_park(self):
+        self.start(hold=True)
+        for topic in ("issue:7", "issue:8"):
+            self.run_as("b", "inbox", "follow", topic, "--until", "closed")
+        self.age()
+        self.sample()
+        self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
+
+    def test_mutual_follows_report_both_owners(self):
+        self.people["c"] = replace(self.people["c"], thread_provider="t3", thread="other-owner")
+        self.follow_external()
+        self.run_as("c", "inbox", "follow", "issue:7", "--until", "closed")
+        self.age()
+        os.environ["LIST_IDS"] = "target other-owner"
+        self.sample()
+        for _ in range(2):
+            waits.duties(self.host.store, 120)
+        page = self.run_as("a", "inbox")
+        for alias in (self.target, self.alias("c")):
+            self.assertEqual(page.count("STRANDED " + alias), 1)
+
+    def test_confirmed_deletion_wakes_follower(self):
+        self.park()
+        self.poll_follow("open")
+        source = Source("fake-github", "", 0, "issue:8", "test")
+        item = Observation("fixture", "state", "2", "2", "deleted", {})
+        self.host.store.write(lambda tx: imports.accept(tx, source, item, None, time.time()))
+        self.assertIn("woke " + self.target, " ".join(reach.deliver(self.host.store, self.layers)))
+
+    def test_self_unfollow_does_not_wake(self):
+        self.park()
+        self.run_as("b", "inbox", "unfollow", "issue:8")
+        self.assertNotIn("send", [c[0] for c in self.calls()])
+
+    def test_other_seat_lifting_deferral_wakes_author(self):
+        self.run_as("b", "seat", "start", "director")
+        ref = self.run_as("b", "board", "defer", "pr:8", "WAIT", "--until", "merged").split()[0]
+        self.age()
+        self.sample()
+        self.run_as("a", "board", "resume", ref)
+        self.assertEqual([c[0] for c in self.calls()].count("send"), 1)
+
+    def test_immediate_settlement_after_follow_wake_gets_listener_grace(self):
+        self.park()
+        os.environ["TEST_MODE"] = "quick"
+        self.poll_follow()
+        waits.duties(self.host.store, 120)
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.db.execute("UPDATE obligations SET opened=1 WHERE seat=?", (self.seat,))
+        waits.duties(self.host.store, 120)
+        self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
+
+    def test_parked_seat_is_not_a_doctor_problem(self):
+        self.park()
+        problems = []
+        # Only the coordination snapshot is relevant here.
+        history = dict(gaps=[], retained=0, losses={}, log_gap=False)
+        with patch("aos.observe.reader.status", return_value=history):
+            doctor.state(self.layers, {}, lambda text, _: problems.append(text))
+        self.assertFalse(any(self.target in item for item in problems), problems)
+
+    def test_unreachable_or_stale_thread_is_not_parked(self):
+        self.park()
+        for state in ("archived", "missing", "dormant"):
+            self.db.execute("UPDATE threads SET availability=?,refreshed_at=1", (state,))
+            self.assertNotIn("parked", self.run_as("a", "seat", "list"))
+        waits.duties(self.host.store, 120)
+        self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
+
+    def test_merge_wakes_dormant_follower(self):
+        self.start()
+        self.run_as("b", "inbox", "follow", "pr:12", "--until", "merged")
+        self.age()
+        self.sample()
+        self.run_as("a", "pr", "merge", "12")
+        self.assertEqual([c[0] for c in self.calls()].count("send"), 1)
+
+    def test_follow_closed_before_first_sample_only_gets_news(self):
+        self.follow_external()
+        self.assertEqual(self.poll_follow(), [])
+        self.assertEqual(waits.wake_kind(self.db, self.seat), "news")
+        self.sample()
+        self.assertNotIn("send", [c[0] for c in self.calls()])
+        self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
+
+    def test_pr_closed_without_merge_wakes_follower(self):
+        self.start()
+        self.run_as("b", "inbox", "follow", "pr:12", "--until", "merged")
+        self.age()
+        self.sample()
+        source = Source("fake-github", "", 0, "pr:12", "test")
+        item = Observation("fixture", "state", "1", "1", "state", dict(state="closed", head="head"))
+        self.host.store.write(lambda tx: imports.accept(tx, source, item, None, time.time()))
+        self.assertIn("woke " + self.target, " ".join(reach.deliver(self.host.store, self.layers)))
+
+    def test_parked_seat_does_not_hide_another_dormant_claim(self):
+        self.park()
+        self.people["d"] = replace(self.people["d"], thread_provider="t3", thread="other")
+        self.run_as("d", "seat", "start", "owner")
+        self.run_as("d", "issue", "claim", "9")
+        self.db.execute("UPDATE threads SET availability='dormant', refreshed_at=?", (time.time(),))
+        self.age()
+        waits.duties(self.host.store, 120)
+        self.assertIn("STRANDED " + self.alias("d"), self.run_as("a", "inbox"))
 
     def test_shared_topic_answer_wakes_only_the_dormant_asker(self):
         self.start()

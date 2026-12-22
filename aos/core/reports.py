@@ -35,7 +35,7 @@ def scope(db, address):
     return {address}
 
 
-def coordination(db, address, grace=120, machine=None, leads=("director", "coordinator"), *, draft=False):
+def coordination(db, address, grace=120, machine=None, leads=("director", "coordinator"), *, draft=False, park_owner="owner"):
     now = time.time()
     topics = scope(db, address)
     direct = address.startswith("@")
@@ -107,8 +107,9 @@ def coordination(db, address, grace=120, machine=None, leads=("director", "coord
             and not address.startswith("lane:")
         ):
             continue
-        listener = waits.describe(row, grace, machine, show_thread=not draft)
-        no_waiter = not row["retired"] and not waits.refresh_failed(row) and not (row["process"] and waits.live(row))
+        parking = waits.parked(db, row, grace, machine, park_owner)
+        listener = waits.describe(row, grace, machine, show_thread=not draft, parking=parking)
+        no_waiter = not parking and not row["retired"] and not waits.refresh_failed(row) and not (row["process"] and waits.live(row))
         if draft:
             age = now - row["last_seen"] if row["last_seen"] is not None else None
             seen = "unknown" if age is None else f"{int(age)}s ago"
@@ -116,7 +117,7 @@ def coordination(db, address, grace=120, machine=None, leads=("director", "coord
                 listener += " · " + ("open work, " if row["id"] in pending else "") + "no waiter"
             listener += views.control_summary(db, row["id"], board)
             seats.append(f"{row['alias']} · {row['role']} · {listener} · last seen {seen}"
-                         + (f" · STALE · inspect: aos report {row['alias']}" if not row["retired"] and (age is None or age > grace) else ""))
+                         + (f" · STALE · inspect: aos report {row['alias']}" if not parking and not row["retired"] and (age is None or age > grace) else ""))
             continue
         if no_waiter:
             if row["last_seen"] is not None and now - row["last_seen"] >= grace:
@@ -543,13 +544,13 @@ def missing(db, topic, head, required=1, independent=True, *, require_ready=True
     return warnings
 
 
-def handoff(db, req, now, machine):
+def handoff(db, req, now, machine, park_owner="owner"):
     """Project public identifiers and state only. Exclude free-form payloads."""
     from . import board
 
     address = req.address
     name = address[6:]
-    assignments, obligations, seats = coordination(db, address, req.grace, machine, req.leads, draft=True)
+    assignments, obligations, seats = coordination(db, address, req.grace, machine, req.leads, draft=True, park_owner=park_owner)
     controls, blockers, operations, gaps, health_lines = [], [], [], [], []
     for r in db.execute("""SELECT d.*,s.alias FROM active_directives d JOIN seats s ON s.id=d.author
                             WHERE d.board=? ORDER BY d.number DESC""", (name,)):

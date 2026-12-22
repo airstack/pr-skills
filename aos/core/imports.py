@@ -171,6 +171,8 @@ def accept(tx, source, item, files, observed):
     subject = None
     details, version = item.facts, item.version
     if kind == "deleted":
+        if old and old["kind"] == "state":
+            mail.complete_follows(tx, source.topic, "", "deleted")
         if old and old["kind"] == "comment":
             subject = old["subject"]
             db.execute("DELETE FROM pending_mail WHERE subject=?", (subject,))

@@ -314,7 +314,7 @@ class Host:
                 plan = handler(call, Snapshot(
                     db, machine=self.store.machine_id,
                     grace=self.layers["machine"]["listener_grace"],
-                    accountable=self.store.routing.assignment_role,
+                    accountable=self.store.routing.assignment_role, park_owner=self.store.routing.park_owner,
                 ))
                 if mode == "read" and (plan.events or plan.messages):
                     raise Failure("USAGE")

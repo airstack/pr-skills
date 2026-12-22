@@ -198,8 +198,49 @@ def held(row):
     return row["wake_error"] in ("pending", "uncertain")
 
 
-def describe(row, grace, machine, *, show_thread=True):
-    state = reachability(row, grace, machine)
+def parked(db, row, grace, machine, owner="owner"):
+    """Only wait on an independent, active owner. Never follow a chain of sleepers."""
+    if (not owner or row["provider"] != "t3" or row["availability"] != "dormant"
+            or row["retired"] is not None or row["wake_error"] or live(row)
+            or not row["refreshed_at"] or row["refreshed_at"] < time.time() - 900):
+        return
+    if not db.execute(
+        "SELECT 1 FROM assignments WHERE claimant=? AND status='claimed' LIMIT 1", (row["id"],)
+    ).fetchone():
+        return
+    if pending(db, row["id"]) or db.execute(
+        """SELECT 1 FROM current_obligations WHERE seat=? AND closed IS NULL
+           AND needs_response AND expires>? LIMIT 1""", (row["id"], time.time())
+    ).fetchone():
+        return
+    for other in db.execute(
+        """SELECT p.*,f.topic,f.condition FROM subscriptions f JOIN topics t ON t.id=f.topic
+           JOIN assignment_scopes x ON x.topic=f.topic JOIN assignments a ON a.id=x.assignment
+           JOIN presence p ON p.id=a.claimant
+           WHERE f.seat=? AND f.directive='' AND a.status='claimed' AND a.role=?
+           AND p.retired IS NULL AND coalesce(t.verdict,'') NOT IN ('closed','merged',f.condition)
+           AND NOT EXISTS (SELECT 1 FROM assignment_scopes y JOIN assignments b ON b.id=y.assignment
+                           WHERE y.topic=f.topic AND b.status='claimed' AND b.claimant=f.seat)
+           ORDER BY f.topic""", (row["id"], owner)
+    ):
+        if reachability(other, grace, machine) in ("working", "listening"):
+            return f"parked · waits for {other['topic']} until {other['condition']}"
+
+
+def defer_dormant(store, row, grace):
+    if parked(store.db, row, grace, store.machine_id, store.routing.park_owner):
+        return True
+    # An older claim may already be overdue when its dependency clears.
+    # Give the wake a listener grace period, even if T3 settles immediately.
+    return row["availability"] == "dormant" and not row["wake_error"] and store.db.execute(
+        """SELECT 1 FROM current_obligations o JOIN obligation_reasons r ON r.event=o.event
+           WHERE o.seat=? AND o.closed IS NULL AND o.shown_at IS NULL AND o.opened>?
+           AND r.reason='follow-ended' LIMIT 1""", (row["id"], time.time() - grace)
+    ).fetchone() is not None
+
+
+def describe(row, grace, machine, *, show_thread=True, parking=None):
+    state = parking or reachability(row, grace, machine)
     if state == "retired" and row["auto_memberships"] is not None:
         state = "auto-retired"
     needs_hint = state in (*UNSETTLED, "wakeable-unsettled", "paused", "dormant", "auto-retired", "waiting", "unknown")
@@ -278,6 +319,8 @@ def stranded(tx, row, reason="dormant", *, uncertain=False):
         return
     if held(row):
         return
+    if reason == "dormant" and defer_dormant(tx, row, tx.routing.listener_grace):
+        return
     released = False
     if fresh_sample(row, time.time()):
         released = router.settle_notices(tx, row["id"])
@@ -297,7 +340,7 @@ def stranded(tx, row, reason="dormant", *, uncertain=False):
         seats.alert(tx, row["id"], f"STRANDED {row['alias']} · {reason}", urgent=True, child_hint=hint, action="reassign its work")
 
 
-def health(db, seat, grace, *, machine=None, running=False, completion=True, source=True):
+def health(db, seat, grace, *, machine=None, running=False, completion=True, source=True, park_owner="owner"):
     if not source:
         return "source-down"
     if not completion:
@@ -314,6 +357,8 @@ def health(db, seat, grace, *, machine=None, running=False, completion=True, sou
         return "listening"
     if refresh_failed(row):
         return "unknown"
+    if parked(db, row, grace, machine, park_owner):
+        return "parked"
     oldest = db.execute(
         "SELECT min(opened) FROM current_obligations WHERE seat=? AND closed IS NULL AND expires>?",
         (seat, time.time()),
@@ -344,7 +389,7 @@ def supervise(tx, seat, grace):
         return
     if row["retired"] is not None and not has_work(tx.db, seat):
         return
-    status = health(tx.db, seat, grace, machine=tx.machine_id)
+    status = health(tx.db, seat, grace, machine=tx.machine_id, park_owner=tx.routing.park_owner)
     notices = {
         "deaf": "open work, no waiter",
         "stalled": "claimed work, no waiter · check progress",
@@ -448,7 +493,8 @@ def duties(store, grace, *, foreground=False):
     # CROSS JOIN keeps the indexed work set first even with no planner stats.
     rows = store.db.execute(
         f"""WITH work(seat) AS (SELECT DISTINCT seat FROM ({WORK}))
-        SELECT s.id,s.last_seen,e.instance,t.availability,t.refreshed_at,w.process,w.deadline,w.boot FROM work
+        SELECT s.id,s.retired,s.last_seen,e.instance,t.provider,t.availability,t.refreshed_at,t.wake_error,
+               w.process,w.deadline,w.boot FROM work
         CROSS JOIN seats s ON s.id=work.seat LEFT JOIN executions e ON e.id=s.execution
         LEFT JOIN waits w ON w.seat=s.id
         LEFT JOIN threads t ON t.seat=s.id
@@ -463,6 +509,8 @@ def duties(store, grace, *, foreground=False):
         ):
             continue
         if not live(row):
+            if defer_dormant(store, row, grace):
+                continue
             # A deferred seat keeps deaf_since unset. Keep scanning so it cannot
             # prevent the next seat's claims or questions from being supervised.
             if row["refreshed_at"] is not None and not fresh_sample(row, now):

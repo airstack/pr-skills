@@ -115,7 +115,7 @@ def open_items(
     )
 
 
-def notice(tx, recipient, title, *, urgent=False):
+def notice(tx, recipient, title, *, urgent=False, reason="stranded"):
     if not recipient:
         return
     key = uid()
@@ -134,7 +134,7 @@ def notice(tx, recipient, title, *, urgent=False):
         "INSERT INTO mail(subject,rev,author,title,kind,root,parent,created,expires,visibility,expired) VALUES(?,1,'system',?,'notice',?,NULL,?,?,'local',0)",
         (key, title, key, now, expires),
     )
-    open_items(tx, key, 1, topic, {recipient: {"stranded" if urgent else "system"}}, expires)
+    open_items(tx, key, 1, topic, {recipient: {reason if urgent else "system"}}, expires)
     if urgent:
         tx.wake_targets.add(recipient)
 
@@ -427,12 +427,24 @@ def receipt_notes(ended, seat):
     )
 
 
+def wake_follower(tx, seat, topic, outcome):
+    """NEWS wakes a listener. A settled T3 thread needs a post-commit send."""
+    from . import waits
+
+    row = tx.db.execute(
+        """SELECT * FROM presence WHERE id=? AND provider='t3' AND availability='dormant'
+           AND (retired IS NULL OR auto_memberships IS NOT NULL)""", (seat,)
+    ).fetchone()
+    if row and not waits.live(row):
+        notice(tx, seat, f"Follow ended · {topic} · {outcome}", urgent=True, reason="follow-ended")
+
+
 def complete_follows(tx, topic, head, verdict, version=None, *, told_seat=None, keep=True):
     """Return (seat, condition, lifted deferral code) for each follow that ended."""
     # The told seat is not woken, so its 'changed' follow stays open unless keep=False.
     completed = tx.db.execute(
         """DELETE FROM subscriptions WHERE topic=? AND (? IS NULL OR baseline<?)
-           AND (condition IN ('changed',?) OR ? IN ('merged','closed'))
+           AND (condition IN ('changed',?) OR ? IN ('merged','closed','deleted'))
            AND NOT (seat IS ? AND condition='changed' AND directive='')
            RETURNING directive,condition,seat""",
         (topic, version, version, verdict, verdict, told_seat if keep else None),
@@ -449,4 +461,6 @@ def complete_follows(tx, topic, head, verdict, version=None, *, told_seat=None, 
             if seat == told_seat and verdict in ("merged", "closed"):
                 condition = verdict
             ended.append((seat, condition, code))
+            if seat != told_seat:
+                wake_follower(tx, seat, topic, verdict)
     return ended
