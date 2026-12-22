@@ -2604,7 +2604,7 @@ class Providers(unittest.TestCase):
             # A quoted request stays text, also at the top of a plain comment.
             for text in ("", "Text", self.marked()):
                 body = verdicts.stamp(verdict, "s" + "1" * 32, "3" * 32, text, native=True)
-                self.assertEqual(body.count(verdicts.MARK), 1)
+                self.assertNotIn(verdicts.MARK, body)
                 for actual in {state, "COMMENTED", "DISMISSED"}:
                     with self.subTest(verdict=verdict, text=text, state=actual):
                         facts = normalize(self.source, "101/pr/102", "reviews", dict(
