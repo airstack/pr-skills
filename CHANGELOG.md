@@ -1,352 +1,73 @@
 # Changelog
 
-What each tag changes, for the agent that updates a target repo. One section per tag, newest first.
-`aos-skills-update.py plan` and `run` print the sections after the repo's tag, up to the new one. `MIGRATION.md` says
-what the repo must do. The release page of a tag is its section here (docs/DEVELOPMENT.md, "Release").
-
-## v0.9.0 — unreleased
-
-### Breaking
-
-- Move the default installation to `.aos/`. Replace the consumer manifest, both JSON settings files and both env files with shared and local JSONC. Set `AOS_DIR` for the installation location only. Review the [paused transition](migrations/v0.9.0/README.md) before upgrading (#362).
-
-- Retired the empty `aos --operator telemetry events` probe. The companion can still negotiate API 1 directly. Use API 2 for scoped changes (#345).
-
-- Renamed `aos read-files` to `aos read`. This also replaces the preview spelling `aos workspace read`. Update repository instructions and scripts before resuming. Existing line ranges and regex selectors still work (#347).
-
-### Interface
-
-- Scoped reports label `aos_signoff` in text and show recorded GitHub approvals, comment-only reviews on the head and unverified discussion links separately. JSON retains `signoff` and `native_approvals` and adds `head_review_comments` and `discussion_comments`. Review credit and override rules are unchanged (#389).
-
-- Route scoped review publication with `forge.accounts.github.default` and `forge.accounts.github.roles`. Setup doctor warns about unavailable logins. A private `review.account` event records the verified mapped GitHub login. See [accounts](docs/native.md#accounts) (#382).
-
-- Sign AOS issue and PR comments by default. Use `{LABEL}` in `signatures.footer` and `signatures.reference`. Optional footer facts now follow `tagFields`. Preview [board templates](docs/board-templates.md) with `aos board preview`. Native `aos gh` is unchanged (#360).
-
-- Opt into explicit exceptions for uncertain review evidence with `review.requireSignoff` in trusted JSONC. PR briefs expose `require_signoff`. Use `aos pr reviews` to inspect or `aos pr merge --override "<reason>"` for an intentional exception (#366).
-
-- Inspect settings with `aos config show|get|explain|defaults|validate`. Use `scripts/package.py verify --candidate PATH` and `prepare --candidate PATH` for canonical packages. Use `AOS_TELEMETRY_EVENT_TAG` and `AOS_TELEMETRY_LOG_LEVEL` for temporary overrides. The installer renders `{{AOS_CLI}}` in skill instructions (#362).
-
-- `aos read` now reads targeted Markdown. Use `PATH#heading-slug` for a section, `PATH:N-M`, `PATH:N-` or `PATH:/regex/` for lines, and `--toc PATH` for an outline with exact fragments. Each excerpt starts with `==> PATH (lines A-B of N)` and numbers lines as `18 | text`. Paths resolve from the checkout root. Selectors keep caller order, mark overlap and report errors as `ERROR|INDEX|code|detail`. A truncated read ends with `TRUNCATED|next=PATH:N-M` or `TRUNCATED|resume=INDEX:LINE`, and `unprocessed=FIRST-LAST` replaces `then=`. Repeat the same arguments with `--resume INDEX:LINE` to continue. `--json` returns the same blocks. A read never creates a store. When the clone's events store exists, it records `read.excerpt` and `read.outline` events with a clone-local file key, content revision, ranges and counts, never text or patterns. The pr-* skills point agents at `aos read` for references (#347, #345).
-
-- The local pr-telemetry adapter now offers API 2 for incremental state and events. Scoped mail, pending receipts and observations share one private state database per clone (#345).
-
-- Scoped commands now return a trace alias when locally recorded. JSON includes `trace`, and enabled reports include a `telemetry` investigation hint. Set `AOS_TELEMETRY_EVENT_TAG` for comparisons and `AOS_TELEMETRY_LOG_LEVEL` for optional private diagnostics. Use `aos events status` and `aos events trace <alias>` to inspect activity. Native Git and gh streams remain unchanged. Run `aos events session` utilities without `--operator` (#345).
-
-### Fixed
-
-- Directors and coordinators rely on harness notifications when they cover all pending results. Assignment guidance uses the existing one-hour default (#390).
-
-- Directors can assign several issues to one owner in a single call and skip redundant plans and closure checks (#401).
-
-- The v0.8.5 converter keeps local `AOS_REPOSITORY` and `AOS_FLEET_ID` as private `repository` and `machine.fleetId` settings. The preview identifies retired options and generated machine metadata without printing values (#398).
-
-- PR briefs, test reports and merge receipts label each observed suite by provider. JSON exposes `observed_tests` and `required_checks_known`. Missing branch rules still prevent confirming an overall pass (#389).
-
-- Owners skip redundant issue reads when the brief supplies scope and acceptance criteria. They still check code and tests and resolve gaps or conflicts (#389).
-
-- Overlap draft signature lookup with publication and hosted checks with comment reads. Keep the ordinary delivery path in the owner and reviewer skills (#326).
-
-- `aos --operator setup doctor` warns when the local default branch or its trusted policy is unavailable. Initial setup can still finish before publication (#380).
-
-- Recover an oversized GitHub PR diff from the pinned local merge base and head for `aos pr diff` and full reviews. Missing history or a changed candidate stops the review before publication (#374).
-
-- Generate trace aliases that work as positional arguments. For older aliases starting with a dash, use `aos events trace -- -H123456`.
-
-- Keep the reviewed head, publication link and signoff together after test-broker details. Inspect clipped verdicts with `aos pr reviews <pr>` (#370).
-
-- Show observed suite results separately when GitHub cannot disclose required checks. Cache explicit plan restrictions for 15 minutes per repository and keep the combined result uncertain (#365).
-
-- Reduce startup time for traced `aos git` and `aos gh` calls. Native output and exit behavior are unchanged (#345).
-
-- Let a drained v0.8.5 fleet retain unqueued review history and unread deliveries to completed seats in its backup. Inventory and fence report archived counts (#356).
-
-- Show test-broker recovery guidance during readiness. Skip redundant manual publication after automatic backfill (#326).
-
-- Omit the managed-only `AOS_REVIEW_FINDINGS_ONLY` setting from new starter files. Scoped review ignores it. Existing consumer files are unchanged (#246).
-
-- Record local Claude Code and Codex sessions, reviewer aliases and roles, and issue observations in PR traces (#345).
-
-- In checkouts without extensions or with only scoped hooks, scoped commands no longer load managed enrollment, seat, mail, scheduler or authority modules. Command behavior and output are unchanged (#345).
-
-## v0.9.0-rc.30 — 2026-12-18
-
-### Fixed
-
-- Directors use the one-hour assignment default and skip duplicate watches when the harness already delivers all pending results. Coordinators follow the same wait rule (#390).
-
-## v0.9.0-rc.29 — 2026-12-18
-
-### Fixed
-
-- Directors now get guidance to assign related issues together and skip redundant planning and closure checks. New release trials record shared scheduling decisions separately from administrative overhead. Existing configuration and historical scores stay unchanged (#401).
-
-## v0.9.0-rc.28 — 2026-12-18
-
-### Fixed
-
-- The v0.8.5 converter preserves private repository and fleet pins and identifies retired settings by name. The [upgrade guide](migrations/v0.9.0/README.md#relocate-the-paused-store) covers moving a paused store before installing in `.aos/` and restoring it during rollback (#398).
-
-## v0.9.0-rc.27 — 2026-12-18
-
-### Interface
-
-- Scoped reports label `aos_signoff` in text and show recorded GitHub approvals, comment-only reviews on the head and unverified discussion links separately. JSON retains `signoff` and `native_approvals` and adds `head_review_comments` and `discussion_comments`. Review credit and override rules are unchanged (#389).
-
-- PR briefs, test reports and merge receipts label each observed suite by provider. JSON exposes `observed_tests` and `required_checks_known`. Missing branch rules still prevent confirming an overall pass (#389).
-
-### Fixed
-
-- Owners skip redundant issue reads when the brief supplies scope and acceptance criteria. They still check code and tests and resolve gaps or conflicts (#389).
-
-## v0.9.0-rc.26 — 2026-12-18
-
-### Interface
-
-- Set `forge.accounts.github.roles` to select GitHub reviewers and `forge.accounts.github.default` to choose the default login. Setup doctor checks local availability. Private `review.account` events identify verified mapped reviewers (#382).
-
-### Fixed
-
-- Warn about missing trusted policy at setup and benchmark preflight (#380).
-- Overlap independent readiness operations and shorten routine owner and reviewer instructions (#326).
-
-## v0.9.0-rc.25 — 2026-12-18
-
-### Interface
-
-- AOS signs new issue and PR comments by default. Control publisher and owner labels with `signatures.footer`, `signatures.reference` and `{LABEL}`. Optional details follow trusted `tagFields`. Direct `aos gh` commands stay unchanged (#360).
-- Board issues and decisions now include readable Markdown. Preview [board templates](docs/board-templates.md) with `aos board preview` and check overrides with `aos config validate` (#360).
-
-### Fixed
-
-- When GitHub rejects an oversized PR diff, review can use the exact local base and head commits. A shallow clone, missing objects or an ambiguous merge base still stops review (#374).
-
-## v0.9.0-rc.24 — 2026-12-18
-
-### Breaking
-
-- The default install moves to `.aos/`. Shared `config/config.jsonc` and ignored `config/config.local.jsonc` replace the old manifest, JSON and env files. Set the installation path with `AOS_DIR` in the process or root `.aos.env`. Archive older candidate installs and rehearse a fresh install in a disposable clone (#362).
-
-### Interface
-
-- Inspect configuration with `aos config show|get|explain|defaults|validate`. Use `AOS_TELEMETRY_EVENT_TAG` and `AOS_TELEMETRY_LOG_LEVEL` for runtime overrides. The installer renders `{{AOS_CLI}}` in skills (#362).
-- Set `review.requireSignoff` in trusted shared JSONC to require an explicit `--override "<reason>"` for incomplete review evidence. PR briefs expose `require_signoff` (#366).
-
-### Fixed
-
-- Keep observed test results visible when GitHub limits required-check discovery. Cache explicit plan denials for 15 minutes (#365).
-- Keep verdict details together after broker output. Recover clipped results with `aos pr reviews <pr>` (#370).
-- New trace aliases no longer start with a dash. For older aliases use `aos events trace -- -H123456` (#372).
-
-## v0.9.0-rc.23 — 2026-12-18
-
-### Interface
-
-- Read a Markdown section with `aos read PATH#heading`, or list heading selectors with `aos read --toc PATH`. Numbered excerpts share a character budget. Use `--resume INDEX:LINE` for regex continuation. Existing event stores record ranges and counts without the text or search patterns (#347, #345).
-
-### Fixed
-
-- Reduce startup time for traced `aos git` and `aos gh` calls. Native output and exit behavior are unchanged (#345).
-
-- Let a drained v0.8.5 fleet retain unqueued review history and unread deliveries to completed seats in its backup. Inventory and fence report archived counts (#356).
-
-- Skip loading managed commands in checkouts with no extensions or only scoped hooks. Extensions adding commands still use the complete catalog for collision checks (#345).
-
-## v0.9.0-rc.22 — 2026-12-18
-
-### Fixed
-
-- Record local Claude Code and Codex sessions, reviewer aliases and roles, and issue observations in PR traces (#345).
-
-## v0.9.0-rc.21 — 2026-12-18
-
-### Breaking
-
-- Retired the empty `aos --operator telemetry events` probe. The companion can still negotiate API 1 directly. Use API 2 for scoped changes (#345).
-
-- Renamed `aos read-files` to `aos read`. This also replaces the preview spelling `aos workspace read`. Update repository instructions and scripts before resuming. Existing line ranges and regex selectors still work (#347).
-
-### Interface
-
-- The local pr-telemetry adapter now offers API 2 for incremental state and events. Scoped mail, pending receipts and observations share one private state database per clone (#345).
-
-- Scoped commands now return a trace alias when locally recorded. JSON includes `trace`, and enabled reports include a `telemetry` investigation hint. Set `AOS_EVENT_TAG` for comparisons and `AOS_LOG_LEVEL` or `AOS_LOG_<COMPONENT>` for optional private diagnostics. Use `aos events status` and `aos events trace <alias>` to inspect activity. Native Git and gh streams remain unchanged. Run `aos events session` utilities without `--operator` (#345).
-
-### Fixed
-
-- Show test-broker recovery guidance during readiness. Skip redundant manual publication after automatic backfill (#326).
-
-- Omit the managed-only `AOS_REVIEW_FINDINGS_ONLY` setting from new starter files. Scoped review ignores it. Existing consumer files are unchanged (#246).
-
-## v0.9.0-rc.20 — 2026-12-18
-
-### Fixed
-
-- Guide owners to group related changes in one PR when they share tests and rollback. Show how to link background issues separately (#326).
-
-## v0.9.0-rc.19 — 2026-12-18
-
-### Fixed
-
-- Explain that merge checks linked issue states after landing. Use the receipt for closure confirmation and inspect separately only for missing evidence or follow-ups (#326).
-
-## v0.9.0-rc.18 — 2026-12-18
-
-### Interface
-
-- Use `aos pr create --ready` for tested work. It creates or reuses the draft and runs `pr ready` with the tested `--head` and `--target`. Without the flag, creation still defaults to draft. Activity records nested operations as `step` events (#326).
-
-### Fixed
-
-- Show the merge handoff in text after signoff. Keep the assigned worktree branch and offer a safe alternate branch when a new push collides with an existing remote branch (#326).
-
-## v0.9.0-rc.17 — 2026-12-18
-
-### Fixed
-
-- Reduce repeated GitHub reads during PR creation, review and landing. Clarify the direct merge step after a signed comment verdict (#326).
-
-## v0.9.0-rc.16 — 2026-12-18
-
-### Fixed
-
-- Read independent PR and CI evidence concurrently. Start ordinary work directly from a complete brief and reuse the supplied review evidence (#326).
-
-## v0.9.0-rc.15 — 2026-12-18
-
-### Fixed
-
-- Distinguish the configured thread model from a declared reviewer model with `modelSource=thread`. Use separate T3 delegation for different models or effort. Honor `{RUNTIME}` in scoped signatures (#326).
-
-## v0.9.0-rc.14 — 2026-12-18
-
-### Fixed
-
-- Show the full head beside the next step and group issue outcomes in create, ready and merge output. Give owners separate examples for closing and referencing issues (#326).
-
-## v0.9.0-rc.13 — 2026-12-18
-
-### Fixed
-
-- Fill missing review and attributed commit fields from T3 model settings when available. Explicit public fields take precedence (#326).
-- Include linked issue text in the review brief and go directly from approval to a head-pinned merge (#326).
-- Clarify installed command guidance and paused migration steps (#326).
-
-## v0.9.0-rc.12 — 2026-12-18
-
-### Breaking
-
-- Scoped merge ignores old AOS_GENERATED_* and AOS_MERGE_* settings. Review the paused upgrade checklist before resuming (#326).
-- Pause all work before switching. The installed issue, PR, board and watch commands use scoped work immediately. Start new sessions with the updated skills. No seat binding or workflow startup is required (#326).
-
-### Fixed
-
-- Report assignments before a PR exists and flag overdue work. Surface incomplete evidence at merge, retry transient reads once and recheck delayed issue closures (#326).
-
-### Interface
-
-- Add scoped PR actions, review rules and optional test-broker backfill (#326).
-- Use `aos report` and `aos watch` with `--pr`, `--lane` or `--fleet`. Use `aos board reviews` and `aos board landing` for shared work. Pin deferred landings with `aos pr merge N --queue --auto` for a named merger (#326).
-- Add native `aos git` and `aos gh` with local activity records, optional commit trailers and default account selection. See [native commands](docs/native.md) (#326).
-
-### Fixed
-
-- Reduce routine director wakes before enqueue on direct landing assignments. Start merger clearance after readiness and return T3 results once (#319).
-
-## v0.9.0-rc.11 — 2026-12-17
-
-- Check both creation and closure against delayed GitHub board listings. Label fleet-wide watch totals and clarify operator recovery and grant generation (#319).
-
-## v0.9.0-rc.10 — 2026-12-17
-
-- Batch up to 16 non-mail hints with one exact acknowledgment command. Recheck the GitHub label index after board creation without repeating the write (#319).
-
-## v0.9.0-rc.9 — 2026-12-17
-
-- Preserve timeout zero and all local overrides on the public watch command (#319).
-- Verify the live target branch when both PR views still name an older base. Keep policy, diff and CI checks against the live branch (#319).
-
-## v0.9.0-rc.8 — 2026-12-17
-
-- Batch inbox wakes by priority, show executable continuation commands and separate source failures from overdue delivery (#319).
-- Restore signed public review starts and verdicts. Configure public model fields and contributors separately from the signature (#319).
-- Let owners classify ordinary reviews and reuse eligible readers for verified fixes. Diagnose CI gaps and verify trusted manual workflows (#319).
-
-## v0.9.0-rc.7 — 2026-12-17
-
-- Show T3 settlement, run status and verified private links for root receivers in `aos fleet status --live` and for listed receivers in `aos seat inventory --live`. Leave seat registration unchanged.
-
-## v0.9.0-rc.6 — 2026-12-17
-
-- List protocol pages, line counts and short digests before startup results. Mark the end of the required reading.
-- Narrow director discovery and show verified receiver routes in operator seat status.
-- Restore Claude skill discovery on safe installs and diagnose missing or conflicting links (#314).
-- Preview and retire confirmed stopped receivers in child-first order (#307).
-
-## v0.9.0-rc.5 — 2026-12-17
-
-- Start assigned seats with the versioned protocol command. Operator inspection stays read-only.
-- Use 13 discoverable skills. Ask the assistant for setup, updates and status. Shared procedures stay with the skills.
-- Dispatch security reviewers with their own model policy and protocol under the same review and attestation rules.
-- Package the private report and session utilities with AOS. Check [migration steps](MIGRATION.md) for old prompts and customizations.
-
-## v0.9.0-rc.4 — 2026-12-17
-
-- Inspect fleet status without claiming a seat or using operator mode. Add `--live` to compare the saved snapshot with current GitHub counts.
-
-- Preview and confirm an operator-only [fleet reset](docs/managed.md#reset-a-local-fleet). Archive the old state and history before starting fresh on the same machine (#312).
-
-## v0.9.0-rc.3 — 2026-12-17
-
-- Try one-command director startup in the isolated T3 test fleet. Use the binding printed with the protocol. Children still require the assigned receiver.
-- Show on-demand watcher settings and omit activation guidance for an empty plugin list.
-- Accept global options before, between or after command names and arguments, up to the forwarding separator (#310).
-
-## v0.9.0-rc.2 — 2026-12-17
-
-- Use this candidate for the isolated T3 test. Keep existing installations on their stable release.
-- Route owner-published findings to an independent implementer for acknowledgment. Explain repeat signoff after a comment and how to request a receiver when nested delegation is unavailable.
-- Direct stale standalone queue sessions to the queue startup page.
-
-## v0.9.0-rc.1 — 2026-12-17
-
-- Use this candidate only in a fresh test repository. Keep existing fleets on their current release.
-- Load supplementary instructions with `aos protocol ROLE --skill-version VERSION`.
-  The installer supplies the version. Existing sessions need to reread their updated role skill.
-
-### Breaking
-
-- Use the paired checkout launcher and skills on Linux. Retire direct fleet scripts,
-  the old release updater and the legacy fleet and document-read analyzers. Read
-  [migration actions](MIGRATION.md) before changing any existing fleet (#179, #249).
-- Store live authority in the Git common directory and optional history separately.
-  A stopped v0.8.5 import supports a limited set of recoverable seats and queued work.
-  Managed landing requires verified T3 placement. Multiple machines remain out of scope.
-
-### Interface
-
-- Preview or file a versioned upstream issue with `aos setup report`.
-  Configure the tracker with `AOS_SKILLS_UPSTREAM` and optional public
-  attribution with `AOS_REPORT_PUBLIC_NAME`.
-
-- Group owner, review, publication and landing actions under `aos pr`. Use text by
-  default, `--json` for an envelope, `--dry-run` for previews and `--trace` for diagnostics.
-- Add repository commands and before/after hooks by explicit, ordered registration.
-  Use `setup check`, `setup activate`, `setup explain` and `setup doctor` to inspect
-  approved extensions separately from release updates.
-- Set `AOS_UNIFIED_WATCH="yes"` to try the shared watcher. Use `AOS_WATCH_TIMEOUT`
-  for fallback. Enable disposable diagnostics with `AOS_HISTORY="yes"` (#262–264, #266).
-- Configure review floors, model routes and landing checks per repository. See
-  [configuration](docs/configuration.md) for the gate manifest and machine inventory.
-
-### Fixed
-
-- Check reviewer independence before reading, retain plans across cosmetic edits,
-  resolve blockers after a body fix and expose policy drift in the queue (#301–304).
-- Recover interrupted board writes during director handoff with `board pending`,
-  `board reconcile` and `board abandon`. Verify the destination before retrying.
-- Promote a dispatched build assignment to landing without replacing the owner or losing review attestations (#305).
-- Support parent retirement, scoped issue folds, follow-up PRs and isolated worktrees
-  (#274, #290, #291, #295, #298). See [coverage and limits](docs/cutover.md).
+What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
+is its section here.
+
+## v0.10.0 — unreleased
+
+AOS is rewritten. It is now one command line tool with an inbox, a board and local state. It needs no daemon and no
+Python packages. This release does not read 0.8 state or settings. Follow the
+[upgrade guide](https://github.com/airstack/pr-skills/blob/main/migrations/v0.10.0/README.md). It takes a full stop of the fleet.
+
+### New
+
+- **Seats.** `aos seat start <role>` gives a session its name, rules, role guide and inbox in one step. The same command
+  resumes it after compaction or a restart. AOS finds duplicate sessions, and `aos seat takeover` moves a seat.
+- **One inbox.** `aos inbox send`, `ask` and `reply` work for a board, lane, PR, issue or seat. A message to a PR or
+  issue becomes a GitHub comment. Questions stay open until someone answers. Old mail expires by itself.
+- **Waits.** `aos inbox --wait` returns when a session has something to do. It replaces watchers and receivers.
+  Routine news arrives in batches. Questions, directives and direct messages arrive at once.
+- **Assignments that finish by themselves.** AOS completes an assignment when its PRs and issues close, and restores
+  it when one reopens.
+- **Board controls.** Pause, drain, hold, defer, priority and binding decisions apply to a board, lane, PR or issue.
+- **Reports.** `aos report` shows a board, lane, PR, issue or seat, with the age of the GitHub data.
+- **Safe GitHub writes.** AOS records a write before it sends it. It retries only comments. It checks an uncertain
+  merge or review and never repeats it.
+- **Fewer GitHub requests.** One poll serves all agents on a machine. Finished PRs are read every four hours. A rate limit
+  pauses all polls and shows its end time.
+- **Installed versions side by side.** `aos setup install`, `update`, `list` and `prune` manage them.
+  Each repository pins an exact version.
+- **`aos doctor`** checks local health and names the next command for each problem.
+- **`aos read`** prints files, sections, line ranges and searches from the repository and the shipped guides.
+- **T3 Code.** AOS wakes a settled thread for urgent mail. An optional MCP transport replaces slow `t3` calls.
+- **Memory.** Private notes per seat. Off by default.
+- **Logs and history.** `aos events` shows commands, durations and state changes. `aos events export` feeds a local collector.
+- **Test evidence.** `aos pr tests publish --verified` publishes test-broker results as commit statuses.
+- **Backups.** AOS makes a verified local backup each day. `aos project restore` rebuilds a project from it.
+
+### Changed since v0.8.5
+
+- The launcher is `.aos/aos`. It was `.aos-pr-skills/aos`.
+- State is in `~/.airstack/aos/`, outside the repository.
+- Settings are `project.jsonc` and `runtime.jsonc` in `.aos/config/`. They replace `pr-skills.env`, `config.json` and
+  `config.local.json`. The upgrade guide maps every old key.
+- AOS needs Python 3.15 and Linux. It no longer needs `uv` or `jq`.
+- Reviews, readiness and holds are advice. Use GitHub branch protection for rules that must hold.
+- `scripts/install.sh` installs. `aos setup update` and `aos setup skills update` upgrade. `aos skills update` is gone.
+- `aos --override` passes a pause or merge lock for one action and records it.
+
+### Removed
+
+- The skills `pr-merger`, `pr-report`, `pr-session-report`, `pr-setup`, `pr-setup-machine` and `pr-security-review`
+  (now `pr-security-reviewer`).
+  Owners merge their own PRs. `aos pr export` and `aos report session` replace the reports. `aos read aos:setup.md`
+  replaces the setup skills.
+- The merge gates `AOS_MERGE_*`, `AOS_GENERATED_*` and `AOS_VERIFY_CMD`. Use required GitHub checks.
+- The scheduler, model picker, seat hooks, watchers, receivers and worktree commands. Your harness and repository
+  scripts own these tasks.
+- Doc tokens such as `AOS_DOC_TESTING`. Use `docAliases` and `aos read @testing`.
+- The fleet adapter for telemetry. Use `aos events export`.
+
+### Known limits
+
+- Linux only. One machine per project.
+- `pr-session-analyze` and `pr-skills-improve` need the `pr-telemetry` collector, which is not published yet.
+- See [Known limits](https://github.com/airstack/pr-skills/blob/main/docs/troubleshooting.md#known-limits).
+
+## v0.9.0 candidates — abandoned
+
+v0.9.0 was never released. The candidates v0.9.0-rc.1 to v0.9.0-rc.30 are abandoned and get no fixes. Never install one.
+There is no upgrade path from them. Their notes are in the changelog at each tag.
 
 ## v0.8.5 — 2026-12-16
 
@@ -388,7 +109,7 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   `cli.sock`. This optional channel sends bounded command and committed write metadata. It is off
   by default and independent of telemetry. Verified tags distinguish actions and hash the
   target lane. Committed review results distinguish new verdicts from identical retries.
-  See [coverage and removal](docs/cli-shadow.md) (#294).
+  See [coverage and removal](https://github.com/airstack/pr-skills/blob/v0.8.5/docs/cli-shadow.md) (#294).
 
 ## v0.8.4 — 2026-12-16
 
@@ -482,7 +203,7 @@ what the repo must do. The release page of a tag is its section here (docs/DEVEL
   `run` never change these modes (#220).
 - The default `AOS_SIGNATURE` is `– From {SKILL} | {MODEL} on {EFFORT} | {AGENT_SHORT}@{MACHINE}`. New field `{AGENT_SHORT}`
   shows a generated seat ID as `s-` plus its first eight hex characters and other IDs in full. The alias follows the seat ID without a space. Example footer:
-  `– From pr-owner | gpt-6.3-astra on medium | s-f7010160@devops1`. `{AGENT_ID}` keeps the full ID. Custom templates,
+  `– From pr-owner | gpt-6.3-astra on medium | s-f7010160@box1`. `{AGENT_ID}` keeps the full ID. Custom templates,
   the empty footer and the signature fences are unchanged. The action tag, state, telemetry and commands keep the
   full ID. No script resolves a seat from the short form (#224).
 

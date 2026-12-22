@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -843,7 +844,7 @@ exec "$REAL_PYTHON" "$@"
         machine = config.home() / "machine.json"
         registry = config.home() / "projects.json"
         projects.save(machine, config.load(machine) | {"future": True})
-        # rc.15 stores a string name per ID and has no checkout pin index.
+        # An older registry stores a string name per ID and has no checkout pin index.
         pins = config.home() / "checkout-pins.json"
         pins.unlink()
         projects.save(registry, {"fresh": "Original"})
@@ -1481,23 +1482,34 @@ exec "$REAL_PYTHON" "$@"
         backup = self.root / "aos-state"
         backup.mkdir()
         (backup / "fleet.json").write_text("{}")
+        settings = self.root / "aos-pr-skills/config"
+        settings.mkdir(parents=True)
+        (settings / "config.local.json").write_text("{}")
+        old = self.checkout / ".aos-pr-skills/config"
+        old.mkdir(parents=True)
         extra = self.checkout / ".aos/unexpected"
-        extra.write_text("keep")
         guide = Path("migrations/v0.10.0/README.md").read_text()
-        restore = guide.split("## Rollback")[1].split("```sh")[1].split("```")[0]
-        for code in [1, 0]:
-            result = subprocess.run(
-                ["sh", "-ec", "backup=..\n" + restore],
-                check=False,
-                cwd=self.checkout,
-                capture_output=True,
-            )
-            self.assertEqual(result.returncode, code)
-            if code:
-                self.assertEqual(extra.read_text(), "keep")
-                self.assertFalse((extra.parent / "aos-state").exists())
-                extra.unlink()
-        self.assertEqual((extra.parent / "fleet.json").read_text(), "{}")
+        restore = guide.split("## Rollback")[1].split("```sh")[2].split("```")[0]
+        for state in (".aos", ".aos-pr-skills/state"):
+            (self.root / "state-path").write_text(state + "\n")
+            extra.parent.mkdir(exist_ok=True)
+            extra.write_text("keep")
+            for code in [1, 0]:
+                result = subprocess.run(
+                    ["sh", "-ec", "backup=..\n" + restore],
+                    check=False,
+                    cwd=self.checkout,
+                    capture_output=True,
+                )
+                self.assertEqual(result.returncode, code)
+                if code:
+                    self.assertEqual(extra.read_text(), "keep")
+                    self.assertFalse((self.checkout / state / "fleet.json").exists())
+                    extra.unlink()
+            restored = self.checkout / state
+            self.assertEqual((restored / "fleet.json").read_text(), "{}")
+            self.assertTrue((old / "config.local.json").exists())
+            shutil.rmtree(restored)
 
     def test_primary_health_check_runs_before_cleanup(self):
         scripts = self.checkout / "scripts"
