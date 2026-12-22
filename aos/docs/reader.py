@@ -340,6 +340,8 @@ def excerpt_header(path, start, end, total):
 def rows(block):
     """Text rows for one block. Cost and output both come from here."""
     kind = block["type"]
+    if kind == "changed":
+        return [f"{block['original']} changed. Read it again: {block['next']}"]
     if kind == "error":
         result = [f"ERROR|{block['index']}|{block['code']}|{block['detail']}"]
         for key in ("tried", "searched", "similar", "known"):
@@ -410,11 +412,16 @@ def trailer(data):
         text += f"|unprocessed={left[0]}" + (
             f"-{left[1]}" if left[1] != left[0] else ""
         )
+    if "command" in mark:
+        return ["Still to read: " + ", ".join(mark["remaining"]),
+                "Run: " + mark["command"], text]
     return [text]
 
 
 def render(data, cap):
     out = [row for block in data["blocks"] for row in rows(block)]
+    if "command" in (data.get("truncated") or {}):
+        out.insert(0, "Cut: more to read. The last 3 lines show the command.")
     return "\n".join(out + trailer(data))
 
 
@@ -446,6 +453,11 @@ class Reader:
 
     def stop(self, index, first, end, selector=None):
         """Name the first unread line. The cursor always names a later place."""
+        if self.before and len(self.blocks) > self.before:
+            # Leave a partial selector for a fresh page. Resume rebuilds Seen.
+            block = self.blocks[self.before]
+            first = block["start"]
+            del self.blocks[self.before:]
         mark = {"index": index, "resume": f"{index}:{first}", "reason": "max_chars"}
         if selector:
             spot = f"{selector}:{first}-{end}"
@@ -469,6 +481,7 @@ class Reader:
                 continue
             quiet = bool(self.resume) and index < self.resume[0]
             fact = dict(i=index, sel="outline" if self.toc else "file", form="path")
+            self.before = len(self.blocks)
             self.identity = dict(index=index, selector=spec)
             try:
                 self.select(spec, fact, quiet)
@@ -480,6 +493,8 @@ class Reader:
                 if refusal.code in ("outside_root", "git_metadata", "invalid_selector"):
                     fact.pop("target", None)
                 self.report(index, refusal)
+            if self.mark and self.before:
+                fact.update(ranges=[], emitted=0, emitted_bytes=0, omitted=0)
             if "workspace" in fact:
                 fact["target"] = "workspace:file"
             if not quiet:
@@ -527,7 +542,12 @@ class Reader:
             except files.BAD:
                 pass
         fact.update(revision=doc.revision, bytes=doc.size, lines=doc.total)
-        if self.toc:
+        if self.resume and index == self.resume[0] and self.resume[1] > max(1, doc.total):
+            args = ["aos", "read"]
+            if spec.startswith("-"):
+                args.append("--")
+            self.add(dict(type="changed", original=spec, next=shlex.join(args + [spec])))
+        elif self.toc:
             self.contents(index, sel, doc, fact)
         else:
             try:
@@ -597,10 +617,11 @@ class Reader:
                 shown.append(entry)
                 continue
             if at < len(later):
-                self.stop(index, later[at]["line"], doc.total)
+                self.stop(index, floor if self.before else later[at]["line"], doc.total)
                 fact["truncated"] = True
             break
-        self.add(block)
+        if not (self.mark and self.before):
+            self.add(block)
         fact.update(emitted=len(shown), ranges=[])
 
     def excerpts(self, index, sel, doc, fact, quiet):
@@ -695,7 +716,7 @@ class Reader:
                 cut = False
             if prefix + len(text) + 1 > room - reserve:
                 allowed = room - reserve - prefix - 1
-                if lines or (self.blocks and allowed < len(CUT)):
+                if lines or self.blocks:
                     break
                 text, cut = text[: max(0, allowed - len(CUT))] + CUT, True
             lines.append(text)
