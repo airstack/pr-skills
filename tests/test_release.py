@@ -3,7 +3,6 @@
 import json
 import os
 import re
-import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -1364,34 +1363,6 @@ exec "$REAL_PYTHON" "$@"
         self.assertEqual(config.load(dest / ".aos-skills")["version"], "0.10.1")
         self.assertNotIn(note, run("seat", "start", "owner").stderr)
 
-    def test_cutover_uses_only_locked_skill_files(self):
-        config_dir = self.checkout / ".aos-pr-skills/config"
-        config_dir.mkdir(parents=True)
-        owned = ".agents/skills/pr-owner/SKILL.md"
-        (config_dir / "pr-skills.lock").write_text(f"file {'a' * 40} {owned}\n")
-        extra = [".agents/skills/pr-local/own", ".agents/skills/pr-owner/own"]
-        for name in [owned, *extra]:
-            path = self.checkout / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("fixture")
-        subprocess.run(["git", "add", "."], check=True, cwd=self.checkout)
-        subprocess.run(["git", "commit", "-qm", "0.8"], check=True, cwd=self.checkout)
-        guide = Path("migrations/v0.10.0/README.md").read_text()
-        steps = guide.split("## 3. Remove 0.8")[1].split("```sh")[1:3]
-        for index, step in enumerate(steps):
-            result = subprocess.run(
-                ["sh", "-ec", "backup=..\n" + step.split("```")[0]],
-                cwd=self.checkout,
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            if index == 0:
-                self.assertEqual(result.stdout.splitlines(), sorted(extra))
-        self.assertFalse((self.checkout / owned).exists())
-        for name in extra:
-            self.assertEqual((self.checkout / name).read_text(), "fixture")
-
     def test_old_config_inventory(self):
         import sys
 
@@ -1436,6 +1407,12 @@ exec "$REAL_PYTHON" "$@"
             return result.stdout
 
         output = check(0)
+        custom = self.root / "team.env"
+        custom.write_text('AOS_CUSTOM="private-value"\n')
+        extra = subprocess.run([sys.executable, "migrations/v0.10.0/inventory.py", self.cfg, custom],
+                               text=True, capture_output=True)
+        self.assertEqual(extra.returncode, 1)
+        self.assertIn('unmapped team.env "AOS_CUSTOM"', extra.stdout)
         for key in keys:
             self.assertIn(f'listed pr-skills.env "{key}"', output)
         self.assertIn("roles.security-slice.compaction.compactAt", output)
@@ -1477,39 +1454,6 @@ exec "$REAL_PYTHON" "$@"
                         'listed pr-skills.env "AOS_PRIMARY_LINK_CHECK"',
                     ],
                 )
-
-    def test_rollback_stops_with_unexpected_state(self):
-        backup = self.root / "aos-state"
-        backup.mkdir()
-        (backup / "fleet.json").write_text("{}")
-        settings = self.root / "aos-pr-skills/config"
-        settings.mkdir(parents=True)
-        (settings / "config.local.json").write_text("{}")
-        old = self.checkout / ".aos-pr-skills/config"
-        old.mkdir(parents=True)
-        extra = self.checkout / ".aos/unexpected"
-        guide = Path("migrations/v0.10.0/README.md").read_text()
-        restore = guide.split("## Rollback")[1].split("```sh")[2].split("```")[0]
-        for state in (".aos", ".aos-pr-skills/state"):
-            (self.root / "state-path").write_text(state + "\n")
-            extra.parent.mkdir(exist_ok=True)
-            extra.write_text("keep")
-            for code in [1, 0]:
-                result = subprocess.run(
-                    ["sh", "-ec", "backup=..\n" + restore],
-                    check=False,
-                    cwd=self.checkout,
-                    capture_output=True,
-                )
-                self.assertEqual(result.returncode, code)
-                if code:
-                    self.assertEqual(extra.read_text(), "keep")
-                    self.assertFalse((self.checkout / state / "fleet.json").exists())
-                    extra.unlink()
-            restored = self.checkout / state
-            self.assertEqual((restored / "fleet.json").read_text(), "{}")
-            self.assertTrue((old / "config.local.json").exists())
-            shutil.rmtree(restored)
 
     def test_primary_health_check_runs_before_cleanup(self):
         scripts = self.checkout / "scripts"

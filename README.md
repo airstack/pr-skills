@@ -48,13 +48,17 @@ Never install from `main`.
    .aos/aos --version
    ```
 
-2. Register the project. The ID is permanent. The alias names this machine in public posts,
-   so choose a name you are happy to publish.
+2. Register the project. Replace all three values.
 
    ```sh
-   .aos/aos project init --id demo --name Demo --alias studio
+   .aos/aos project init --id my-app --name My-App --alias studio
    .aos/aos config
    ```
+
+   - The ID is permanent. Use a **different ID for each project** on this machine. Checkouts with the same ID share one
+     store, which is right only for clones of the same project. `cat ~/.airstack/aos/projects.json` lists the IDs in use.
+   - The alias names this machine in public posts, for all its projects. If the machine has an alias, omit `--alias`.
+   - Use letters, digits, `_` and `-`, without spaces.
 
 3. Try it locally. Nothing goes to GitHub until you configure a repository.
 
@@ -63,6 +67,12 @@ Never install from `main`.
    .aos/aos board assign issue:1 --role owner --brief "Try AOS"
    .aos/aos report board:main
    .aos/aos doctor
+   ```
+
+   `board assign` printed an ID such as `a2`. Finish this test assignment, so that it does not stay on your board:
+
+   ```sh
+   .aos/aos board complete a2
    ```
 
    If doctor reports `docs.docs · missing_dir`, your repository has no `docs/` directory.

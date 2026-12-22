@@ -23,9 +23,12 @@ Turn logs on for one machine in `.aos/config/runtime.local.jsonc`:
 | `off` | Nothing. This is the default. |
 | `error` | Failures. |
 | `warn` | Refusals, such as conflicts. |
-| `info` | Successful writes and finished waits. |
+| `info` | Successful writes, finished waits and `--help` calls. |
 | `debug` | Reads, previews and the start of waits. |
 | `trace` | Steps inside commands and background jobs. |
+
+`aos events summary` counts only logged commands, so it needs at least `info`. `pr-session-analyze` needs `debug`.
+`aos report session` uses the event history and works with logs off.
 
 Set `roles.<role>.log.level` for one role. Logs contain no message text, arguments, URLs or credentials.
 
@@ -44,7 +47,7 @@ aos events summary --by command --since 24h
 - `events log` shows the newest rows first. With `--call` it joins one command with its steps and events.
 - `events read` pages through history. Filter with `--seat`, `--topic`, `--type`, `--since` and `--until`.
 - `events summary` groups commands by `command`, `seat`, `role`, `lane`, `pr`, `issue`, `hour` or `day`.
-  One command can count in several groups. The duration of a wait includes the time it waited.
+  One command can count in several groups. It also counts `--help` calls per command. The duration of a wait includes the time it waited.
 - Times are Unix seconds or a duration such as `30m`, `6h` or `2d`.
 
 A wait that started but has no end can still be running, or was killed.

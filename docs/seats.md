@@ -77,7 +77,10 @@ The creator sees a claim at the next wake or inbox view. The claim alone does no
 |---|---|
 | `listening` | A background wait is live. |
 | `working` | The session is active now, or was a short time ago. |
-| `paused` | The thread waits for a background task or another thread, or stays unsettled. AOS leaves it alone. |
+| `paused` | The thread waits for a background task or another thread, or was interrupted, failed or snoozed. AOS leaves it alone. |
+| `idle-unsettled` | The turn is finished, but the thread is not settled. |
+| `wakeable-unsettled` | The same, and the harness process has exited. AOS can wake it for mail. |
+| `cancelled` | T3 cancelled the turn, for example at a restart. AOS alerts the supervisor and does not wake it. |
 | `waiting` | The harness asked a question. An operator must answer it. |
 | `dormant` | The session ended or its thread settled. |
 | `archived`, `missing` | The thread cannot continue. Reassign the work. |
@@ -90,7 +93,7 @@ A `STRANDED` line means that a seat has open work but cannot react. Wake its thr
 
 ## Retire
 
-**Automatic.** AOS retires an idle seat when its thread settles, or when its process has exited and the
+**Automatic.** AOS retires an idle seat when its thread settles (never while it is unsettled), or when its process has exited and the
 grace period is over. It keeps a seat that has claims, open mail, follows, uncertain attempts, a live wait
 or an active child. An automatically retired seat resumes at its next turn and still receives mail.
 

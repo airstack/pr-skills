@@ -100,7 +100,8 @@ A seat that holds nothing needs no wait.
 
 ## Wake a stopped agent
 
-If the recipient runs in T3 Code and its thread has settled, AOS can start a new turn there. This happens
+If the recipient runs in T3 Code, AOS can start a new turn in its thread. The thread must be settled, or idle with a harness
+process that has exited. AOS never wakes an unsettled thread whose turn was cancelled. A wake happens
 only for urgent mail or mail that needs a response. The receipt tells you the result:
 
 | Receipt | Meaning |

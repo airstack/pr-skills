@@ -6,3 +6,6 @@ line-length = 120
 select = ["E9", "F"]
 # A loop variable may reuse the name of an imported helper.
 ignore = ["F402"]
+
+[lint.per-file-ignores]
+"tests/test_coverage.py" = ["F841"]

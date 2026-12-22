@@ -7,14 +7,15 @@ is its section here.
 
 AOS is rewritten. It is now one command line tool with an inbox, a board and local state. It needs no daemon and no
 Python packages. This release does not read 0.8 state or settings. Follow the
-[upgrade guide](https://github.com/airstack/pr-skills/blob/main/migrations/v0.10.0/README.md). It takes a full stop of the fleet.
+[upgrade guide](https://github.com/airstack/pr-skills/blob/v0.10.0/migrations/v0.10.0/README.md). It takes a full stop of the fleet.
 
 ### New
 
 - **Seats.** `aos seat start <role>` gives a session its name, rules, role guide and inbox in one step. The same command
   resumes it after compaction or a restart. AOS finds duplicate sessions, and `aos seat takeover` moves a seat.
 - **One inbox.** `aos inbox send`, `ask` and `reply` work for a board, lane, PR, issue or seat. A message to a PR or
-  issue becomes a GitHub comment. Questions stay open until someone answers. Old mail expires by itself.
+  issue is a public GitHub comment by default. `--local` keeps it on the machine. A question stays open until a reply,
+  a decision that answers it, or expiry. Messages expire after 30 days by default.
 - **Waits.** `aos inbox --wait` returns when a session has something to do. It replaces watchers and receivers.
   Routine news arrives in batches. Questions, directives and direct messages arrive at once.
 - **Assignments that finish by themselves.** AOS completes an assignment when its PRs and issues close, and restores
@@ -63,7 +64,7 @@ Python packages. This release does not read 0.8 state or settings. Follow the
 
 - Linux only. One machine per project.
 - `pr-session-analyze` and `pr-skills-improve` need the `pr-telemetry` collector, which is not published yet.
-- See [Known limits](https://github.com/airstack/pr-skills/blob/main/docs/troubleshooting.md#known-limits).
+- See [Known limits](https://github.com/airstack/pr-skills/blob/v0.10.0/docs/troubleshooting.md#known-limits).
 
 ## v0.9.0 candidates — abandoned
 

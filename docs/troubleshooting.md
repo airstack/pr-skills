@@ -28,7 +28,7 @@ aos events log --level error
 
 ## Work does not move
 
-**A seat does not react.** Look at it in `aos seat list`. See [Seat status](seats.md#seat-status).
+**A seat does not react.** Look at it in `aos seat list`. After a T3 restart, `cancelled` seats need a message in their thread. See [Seat status](seats.md#seat-status).
 Wake its thread or reassign its work with `aos board assign … --from @alias`.
 
 **A command returns `FENCED`.** Another session took over the seat, or someone retired it. Do not start a second

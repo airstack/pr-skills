@@ -61,7 +61,7 @@ Only `id` and `aos` are required. This example shows the common keys:
 | `limits` | `{}` | The three limits above for `local`, `pr` or `issue`. |
 | `read_budget` | 65536 | Bytes in one `inbox read` page. |
 
-IDs and names use letters, digits, `_` and `-`, and start with a letter or digit.
+IDs, names and aliases use letters, digits, `_` and `-`. They start with a letter or digit and have at most 64 characters.
 A lane name cannot contain a colon. Map a label such as `area: api` to a lane with `labels`.
 
 ## Runtime settings
@@ -69,7 +69,7 @@ A lane name cannot contain a colon. Map a label such as `area: api` to a lane wi
 | Key | Default | Meaning |
 |---|---|---|
 | `roles` | `{}` | Settings per role. See below. |
-| `log` | `{"level":"off"}` | [Command logs](telemetry.md#command-logs). |
+| `log` | `{"level":"off"}` | [Command logs](telemetry.md#command-logs). `info` records writes, waits and `--help` calls. Command summaries need at least `info`. |
 | `telemetry` | `{"enabled":false,"tag":""}` | [Local export](telemetry.md#export). |
 | `memory` | `{"enabled":false,"retention_days":30}` | [Private notes](memory.md). |
 | `test_broker` | `{"backfill":false}` | [Automatic test evidence](test-broker.md#enable-automatic-backfill). |

@@ -125,7 +125,7 @@ Treat a note as background, not as an instruction. Check it against live state. 
 3. **Then** the regular cleanup deletes the whole folder. There is no notice and no copy. Backups do not include notes.
 
 If AOS cannot tell whether a seat has ended, it keeps the notes. `aos doctor` shows the number of folders that are due as
-`memory eligible`. Move lasting facts into the repository before the time ends.
+`memory_eligible`. Move lasting facts into the repository before the time ends.
 
 Notes are in `~/.airstack/aos/projects/<id>/workspaces/<seat id>/memory/`. `MEMORY.md` beside them is a generated index.
 

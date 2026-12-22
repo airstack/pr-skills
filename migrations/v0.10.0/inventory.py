@@ -46,16 +46,22 @@ def keys(path):
             yield (match[1],)
 
 
-def inventory(directory):
+def inventory(directory, extra=()):
+    """Read the four standard files, and any settings file kept elsewhere."""
     status = 0
     found = False
-    for name in (
+    standard = [directory / name for name in (
         "pr-skills.env",
         "pr-skills.local.env",
         "config.json",
         "config.local.json",
-    ):
-        path = directory / name
+    )]
+    for path in (*standard, *extra):
+        name = path.name
+        if path in extra and not path.is_file():
+            print(f"unreadable {name}", file=sys.stderr)
+            status = 2
+            continue
         if not path.exists():
             continue
         found = True
@@ -83,4 +89,4 @@ def inventory(directory):
 
 
 if __name__ == "__main__":
-    sys.exit(inventory(Path(sys.argv[1])))
+    sys.exit(inventory(Path(sys.argv[1]), tuple(map(Path, sys.argv[2:]))))

@@ -32,83 +32,82 @@ archive its state, install 0.10 and start fresh sessions.
 
 1. Tell each running session to stop new writes and report any action in flight. Let a running merge finish.
    Check every uncertain write on GitHub.
-2. Make a private backup directory outside the checkout.
+2. Get the 0.10 release and make a private backup directory. Both are outside the checkout. Set `TAG` to the
+   approved release.
 
    ```sh
+   TAG=v0.10.0
+   git clone --branch "$TAG" --single-branch https://github.com/airstack/pr-skills.git ../aos-release
+   python=$(../aos-release/scripts/python.sh)
+   cutover() { "$python" -B ../aos-release/migrations/v0.10.0/cutover.py "$@"; }
    backup="$HOME/aos-0.8-backup-$(date -u +%Y%m%dT%H%M%SZ)"
-   mkdir -m 700 "$backup"
-   echo "$backup"
+   mkdir -m 700 "$backup" && echo "$backup"
    ```
 
+   `cutover` is a helper for this guide. It copies and moves files and never deletes one. When it prints `STOP`, do not
+   continue. In a new shell, set `python`, `cutover` and `backup` again.
 3. Pause 0.8. Only the running 0.8 director can do this, because the command needs a bound seat. Ask it to run:
 
    ```text
    .aos-pr-skills/aos fleet pause --fleet "Upgrade to AOS 0.10"
    ```
 
-   It prints `SENT|<id>`. Write this pause ID into `$backup/pause.txt`. You need it for a rollback. From another shell
+   It prints `SENT|<id>`. Write this pause ID down. You need it for a rollback. From another shell
    the command prints `REFUSED|export AOS_AGENT AOS_SKILL AOS_EXECUTION`. Without a running director, skip the pause
    and continue. Check the result with `.aos-pr-skills/aos fleet paused`.
 4. Stop every watcher, receiver, background wait and scheduled prompt in **every** checkout and worktree.
    This includes scheduled tasks in the harness. The tools cannot prove that they stopped.
 5. Record the open work that will continue: open PRs, their owners and open questions.
    `gh pr list --state open` lists the PRs. The 0.8 assignments are in `fleet.json` under `assignments`, in the
-   state directory of the next step.
+   old state directory.
 
 ## 2. Back up the old installation
 
-1. Find the state directory. The last value wins.
+1. Use the shell environment of the old fleet. If you exported `AOS_DIR` or `AOS_PR_SKILLS_ENV` for it, export them here too.
+2. Name the repository of the fleet and make the backup. If this repository never started a fleet, use `--no-fleet`
+   in place of `--repository`.
 
    ```sh
-   state=$(cat .aos-pr-skills/config/pr-skills.env .aos-pr-skills/config/pr-skills.local.env 2>/dev/null |
-     sed -n 's/^AOS_DIR="\(.*\)"$/\1/p' | tail -n 1)
-   state=${state:-.aos-pr-skills/state}
-   printf '%s\n' "$state" | tee "$backup/state-path"
+   cutover backup "$backup" --repository example/app
    ```
 
-2. Move the state out of the checkout. Copy the rest.
+   - It asks the installed 0.8 helper for the state directory. It stops if that directory holds another fleet or none.
+   - It copies the old installation, the skills, the lock and the settings files. It then moves the state into the backup.
+   - It also copies the Claude Code and Codex settings of this repository and of your user account, because step 3
+     edits hooks there. Add `--file <path>` for each other file you will edit.
+   - Continue only after `Backup complete`. If it stops, 0.8 is unchanged. Correct the cause and use a new backup directory.
 
-   ```sh
-   git rev-parse HEAD > "$backup/commit"
-   test ! -d "$state" || mv "$state" "$backup/aos-state"
-   cp -a .aos-pr-skills "$backup/aos-pr-skills"
-   cp -a .agents/skills "$backup/skills"
-   for file in .claude/settings.json .gitignore t3.json; do
-     test ! -e "$file" || cp -a "$file" "$backup/"
-   done
-   ```
-
-3. Check that `.aos` is free. 0.10 puts its launcher and settings there. This must print nothing:
+   Check the printed `State` and `Settings` paths.
+3. If you paused 0.8, write the pause ID into `$backup/pause.txt`.
+4. Check that `.aos` is free. 0.10 puts its launcher and settings there. This must print nothing:
 
    ```sh
    ls -d .aos 2>/dev/null
    ```
 
    If it prints `.aos`, look at the files and move them into the backup.
-4. Look for old state in linked worktrees. Move any directory you find into the backup.
+5. Look for old state in linked worktrees. Move any directory you find into the backup and note where it was.
 
    ```sh
    git worktree list --porcelain | sed -n 's/^worktree //p' |
      while IFS= read -r tree; do ls -d "$tree/.aos" "$tree/.aos-pr-skills/state" 2>/dev/null; done
    ```
 
-Do not edit the backup.
+Do not edit the backup. It can hold private settings.
 
 ## Inventory 0.8 settings before removal
 
-Set `TAG` to the approved release. Run this from the primary checkout. Repeat it on every machine that has
-private settings.
+Run this from the primary checkout. Repeat it on every machine that has private settings.
+If the backup printed a `Settings` path outside `.aos-pr-skills/config`, add that path at the end of the command.
 
 ```sh
-TAG=v0.10.0
-git clone --branch "$TAG" --single-branch https://github.com/airstack/pr-skills.git ../aos-release
-python=$(../aos-release/scripts/python.sh) &&
 "$python" ../aos-release/migrations/v0.10.0/inventory.py .aos-pr-skills/config
 ```
 
 The helper reads `pr-skills.env`, `pr-skills.local.env`, `config.json` and `config.local.json`.
 It prints file and key names only. Keep the output local. Exit 0 means every key has a row,
 1 flags unmapped keys and 2 means an input could not be read. Resolve each exception before removal.
+It does not see exported variables. The backup prints the names of those.
 This does not convert settings. Apply each row yourself. Check the result with `.aos/aos config` in step 7.
 
 ### Environment keys
@@ -193,17 +192,17 @@ use these paths. Each `<id>` matches one object key. Array items use their paren
 
 Work on a branch, for example `chore/aos-0.10`.
 
-1. Inventory the skills, including local additions. Compare them with the 0.8 lock's `file` records.
-   Use the configured lock if its location differs. Stop if the lock is missing or incomplete.
-   The comparison prints only files that will stay. Review `$backup/installed-files` for local edits before removal.
+1. Compare each installed 0.8 file with the hash in its lock.
 
    ```sh
-   sed -n 's|^file [0-9a-f][0-9a-f]* \(\.agents/skills/pr-[^/]*/.*\)$|\1|p' .aos-pr-skills/config/pr-skills.lock > "$backup/installed-files"
-   find .agents/skills -name __pycache__ -prune -o -type f -print | sort > "$backup/all-files" && sort "$backup/installed-files" | comm -23 "$backup/all-files" -
+   cutover check "$backup"
    ```
 
-   Remove only the reviewed, tracked files and the old installation. Move any policy pages you need
-   out of `.aos-pr-skills/policy/` first.
+   - `edited` means that the file differs from the release, also if you committed the change. `STOP` follows. Keep the
+     changes you need. Then run `cutover check "$backup" --accept-edits`.
+   - `keep` marks your own files. They stay.
+
+   Move any policy pages you need out of `.aos-pr-skills/policy/`. Then remove the checked files and the old installation.
 
    ```sh
    test -s "$backup/installed-files" &&
@@ -213,6 +212,7 @@ Work on a branch, for example `chore/aos-0.10`.
    find .agents/skills -mindepth 1 -type d -empty -delete
    ```
 
+   If Git reports local modifications, commit them first or add `-f` after you check the backup.
    This also removes `pr-report`, `pr-session-report`, `pr-setup`, `pr-setup-machine` and `pr-security-review`.
    0.10 has no such skills.
 
@@ -224,7 +224,8 @@ Work on a branch, for example `chore/aos-0.10`.
    ```
 
 2. Remove each hook entry that calls `aos-seat-hook.py` from `.claude/settings.json` and any Codex project hooks.
-   Keep unrelated hooks. Check user-level settings too.
+   Keep unrelated hooks. Check user-level settings too, such as `~/.claude/settings.json` and `~/.codex/`.
+   The backup has a copy of each file that it listed as `Saved`. Do not edit another file before you copy it.
 3. Find the remaining callers and update them to `.aos/aos` commands or remove them:
 
    ```sh
@@ -265,10 +266,20 @@ Use the release checkout and tag selected during inventory.
 - It creates the `.claude/skills` link to `../.agents/skills`, or keeps an existing one.
 - See the [install guide](../../guides/install.md) if it cannot find Python 3.15.
 
-## 5. Choose the machine alias
+## 5. Choose the project ID and machine alias
 
-The alias names this machine in every public marker. Choose it yourself. Never use the hostname.
-It uses letters, digits, `_` and `-`, at most 64 characters. Reuse the 0.8 `AOS_MACHINE_ALIAS`
+**Project ID.** It names the private store on this machine and never changes. Another project must not use it. Two checkouts
+with the same ID share one store. That is right only for clones of the same project. Check your ID:
+
+```sh
+cutover new-id "$backup" acme
+```
+
+**Machine alias.** It names this machine in every public marker, for **all** projects on it. If the command above prints
+an alias, keep it and omit `--alias` in step 7. A different alias changes it for the other projects too.
+Never use the hostname.
+
+IDs, names and aliases use letters, digits, `_` and `-`, start with a letter or digit and have at most 64 characters. Reuse the 0.8 `AOS_MACHINE_ALIAS`
 only if you want it public. AOS generates the machine ID once. A later alias change keeps the ID.
 
 ## 6. Write the settings
@@ -351,10 +362,12 @@ Issues keep their labels. The `labels` map links each `area:` label to its lane.
 ```sh
 .aos/aos project init --name Acme --alias studio
 .aos/aos config
+aos="$PWD/.aos/aos"
 ```
 
 Use your alias in place of `studio`. Check the project ID, the alias and the source of each value.
-Run `.aos/aos config` in one linked worktree too. It must show the primary checkout's values.
+A linked worktree has no launcher of its own. In one of them, run `"$aos" config` with the path that you just saved.
+It must show the primary checkout's values.
 
 ## 8. Commit
 
@@ -388,38 +401,37 @@ The report should show the lanes, the director's seat with a waiter, and `Unsync
 
 ## Rollback
 
-Restore the old state only into a place that is empty. If a command fails, stop. Look at the files
-that 0.10 left and move them aside. Never copy into an existing state directory.
+If a command stops, read the message before you continue. Nothing is deleted. The 0.10 files go to `$backup/new`.
 
 **Before any 0.10 write** (no `seat start`, message or assignment yet), do these steps.
 
-1. Stop every 0.10 session. Set `backup` again if you use a new shell.
-2. Save the 0.10 settings and move the launcher out of the checkout.
+1. Stop every 0.10 session. In a new shell, set `python`, `cutover` and `backup` as in step 1 of the upgrade.
+2. Return the files. Use **one** of these two ways.
+
+   - **The upgrade is committed.** Revert that commit: `git revert <upgrade commit>`.
+   - **The upgrade is not committed.** Move the 0.10 files away first. Git does not remove untracked files, so 0.10 skills would
+     stay behind. The reset discards your other uncommitted changes. Save them first.
+
+     ```sh
+     cutover clear "$backup" &&
+       git reset --hard "$(git rev-parse HEAD)"
+     ```
+
+3. Put the state and the private settings back. This also compares the skills with the backup.
 
    ```sh
-   cp -a .aos/config "$backup/config-0.10"
-   mv .aos/aos "$backup/launcher-0.10"
+   cutover restore "$backup"
    ```
 
-3. Revert the upgrade commit. If you did not commit yet, use `git reset --hard "$(cat "$backup/commit")"`.
-   This discards uncommitted work, so save that first. Both restore `.aos-pr-skills/`, the 0.8 skills, the hooks
-   and `.gitignore`.
-4. Restore the state and the private 0.8 settings.
+   - It moves the 0.10 project store into the backup only if this migration created it.
+   - `Not in the backup` lists skill files that you added after the backup. They stay.
+   - `Differs` names a settings file that changed. Git restored the files that it tracks. For the others, such as
+     `~/.claude/settings.json` or `~/.codex/hooks.json`, run the printed `diff` and put the removed hook entries back.
+     Do not copy the whole file if you changed other settings since then.
 
-   ```sh
-   state=$(cat "$backup/state-path") &&
-     rm -rf .aos/config &&
-     { test ! -e .aos || rmdir .aos; } &&
-     test ! -L "$state" && test ! -e "$state" &&
-     if test -d "$backup/aos-state"; then cp -a "$backup/aos-state" "$state"; fi &&
-     for file in "$backup"/aos-pr-skills/config/*.local.*; do
-       test ! -e "$file" || cp -a "$file" .aos-pr-skills/config/
-     done
-   ```
-
-   Restore the saved state of each linked worktree to its original place.
-5. Move the 0.10 project away. Remove the `acme` key from `~/.airstack/aos/projects.json`. Move
-   `~/.airstack/aos/projects/acme` into the backup.
+4. Return the saved state of each linked worktree to its original place.
+5. If you changed the machine alias and other projects use it, set it back with
+   `aos project init --alias <old alias>` in one of them.
 6. Check 0.8 with `.aos-pr-skills/aos skills update check`. It reports `BEHIND` because a newer tag exists. That is normal.
 7. If you paused 0.8, resume its director session. Ask it to run this with the ID from `$backup/pause.txt`:
 

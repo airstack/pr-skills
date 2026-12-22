@@ -28,12 +28,16 @@ git clone --branch "$TAG" --single-branch https://github.com/airstack/pr-skills.
 Then register the project.
 
 ```sh
-.aos/aos project init --id <project id> --name "<display name>" --alias <machine alias>
+.aos/aos project init --id <project id> --name <display name> --alias <machine alias>
 .aos/aos config
 ```
 
-- The project ID is permanent. Use letters, digits, `_` and `-`.
-- The alias names this machine in public markers. Never use the hostname. Without `--alias`, AOS asks for one.
+- **ID, name and alias** use letters, digits, `_` and `-`. They start with a letter or digit and have at most
+  64 characters. Spaces are not allowed.
+- The project ID is permanent. Use a different ID for each project. Checkouts with the same ID on one machine share one
+  store. That is right only for clones of the same project. `~/.airstack/aos/projects.json` lists the IDs in use.
+- The alias names this machine in public markers, for all projects on it. Never use the hostname. Without `--alias`, AOS
+  keeps the existing alias, or asks for one on a new machine. A new `--alias` changes it for every project.
 
 You can delete `../aos-release` afterward.
 
@@ -52,6 +56,10 @@ If you set `docs.pr` to another directory, commit that directory too.
 Add `.aos/config/runtime.local.jsonc` to `.gitignore`. It holds your local overrides.
 
 Linked worktrees use the primary checkout's launcher and settings.
+
+Command logs are off by default (`log.level` is `off`). To record writes, waits and `--help` calls, set
+`{"log": {"level": "info"}}` in `.aos/config/runtime.jsonc`. Command summaries and session analysis need these logs.
+See [log levels](https://github.com/airstack/pr-skills/blob/main/docs/telemetry.md#command-logs).
 
 Next, run `aos read aos:setup.md` to connect the repository, accounts and policy documents.
 
