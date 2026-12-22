@@ -186,7 +186,7 @@ def documents(checkout, project, result, problems, roles=None, sources=None):
 
 def diagnose():
     result = dict(python=dict(path=sys.executable, version=platform.python_version()))
-    problems = []
+    problems, suggestions = [], []
 
     def problem(message, next_command):
         problems.append(dict(message=message, next=next_command))
@@ -233,15 +233,22 @@ def diagnose():
         else:
             problem("Cannot load " + result["config"]["layer"], "aos config")
 
+    from aos.integrations.t3 import advice
     from aos.integrations.t3.commands import summary
 
     try:
-        result["t3"], degraded = summary(config.home() / "t3", layers)
+        root = config.home() / "t3"
+        if result["config"]["valid"]:
+            if advice.off(root, layers) and advice.timed_out(Path(layers["directory"])):
+                problems.append(dict(advice.PROBLEM))
+            elif item := advice.suggestion(root, layers):
+                suggestions.append(dict(item))
+        result["t3"], degraded = summary(root, layers)
         if degraded:
             problem("T3 transport unavailable or degraded", "aos t3 status --check")
     except ValueError:
         problem("Invalid T3 settings", "aos t3 status")
-    return result | dict(problems=problems)
+    return result | dict(problems=problems, suggestions=suggestions)
 
 
 def command(words, structured):
@@ -251,11 +258,11 @@ def command(words, structured):
     if words:
         raise store.Failure("USAGE", next=f"aos {DOCTOR} --help")
     result = diagnose()
-    problems = result.pop("problems")
+    problems, suggestions = result.pop("problems"), result.pop("suggestions")
     code = int(bool(problems))
     if structured:
         print(json.dumps(dict(command=DOCTOR, code="UNHEALTHY" if code else "OK", exit=code,
-                              result=result | dict(problems=problems), warnings=[])))
+                              result=result | dict(problems=problems, suggestions=suggestions), warnings=[])))
     else:
         for section, fields in result.items():
             if not isinstance(fields, dict):
@@ -265,4 +272,9 @@ def command(words, structured):
             print(f"{section:9}", " ".join(values))
         for item in problems:
             print(f"! {item['message']} · next {item['next']}")
+        if suggestions:
+            from aos.integrations.t3.advice import line
+
+            for item in suggestions:
+                print(line(item))
     return code
