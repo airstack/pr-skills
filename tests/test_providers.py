@@ -2348,7 +2348,7 @@ class Providers(unittest.TestCase):
         row = self.client.data["reviews"][-1]
         self.assertEqual((row["state"], row["body"]), (
             "CHANGES_REQUESTED",
-            f"<!-- aos:review verdict=changes_requested operation={receipt['attempt']} -->\n\n1. Add a test"))
+            f"<!-- aos:review-id {receipt['attempt']} -->\n\n1. Add a test"))
 
     def test_own_pr_approval_is_still_refused_without_a_comment(self):
         self.self_authored()
@@ -2494,6 +2494,7 @@ class Providers(unittest.TestCase):
             ("MEMBER", "other", body.replace("\n", "\r\n"), "COMMENTED", good),
             ("NONE", "Sample", body, "COMMENTED", good),
             ("OWNER", "other", self.marked("Quote " + line), "COMMENTED", good),
+            ("OWNER", "other", body + "\n<!-- aos:review-id " + "3" * 32 + " -->", "COMMENTED", good),
             ("NONE", "other", body, "COMMENTED", "COMMENTED"),
             ("CONTRIBUTOR", "other", body, "COMMENTED", "COMMENTED"),
             ("OWNER", "other", "> " + body, "COMMENTED", "COMMENTED"),
@@ -2585,14 +2586,14 @@ class Providers(unittest.TestCase):
                 receipt = self.call("pr", words[0], "--inspect", attempt, actor=1)
                 self.assertEqual((receipt["status"], receipt["url"]), ("confirmed", row["html_url"]))
 
-    def test_empty_approval_publishes_only_the_hidden_marker(self):
+    def test_empty_approval_publishes_a_visible_word(self):
         self.self_authored()
         self.client.data["pr"]["user"] = {"login": "someone"}
         for number, body in enumerate(((), ("--body", " \n"))):
             self.client.data["pr"]["head"]["sha"] = str(number) * 40
             receipt = self.call("pr", "approve", "12", *body, actor=1)
             self.assertEqual(self.client.data["reviews"][-1]["body"],
-                             f"<!-- aos:review verdict=approved operation={receipt['attempt']} -->")
+                             f"Approved.\n\n<!-- aos:review-id {receipt['attempt']} -->")
 
     def test_marker_never_changes_the_verdict_of_native_and_plain_reviews(self):
         from aos.adapters.github import normalize

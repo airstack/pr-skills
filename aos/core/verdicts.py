@@ -34,8 +34,11 @@ def stamp(verdict, seat, operation, body, *, native=False):
     if verdict == "changes_requested" and not native:
         title, reader = "Changes requested (review comment)", f"seat={seat} "
     elif verdict != "approved-comment":
-        mark = f"{MARK}verdict={verdict} operation={operation} -->"
-        return f"{mark}\n\n{body}" if body.strip() else mark
+        # Another prefix: a change request that quotes this line must still import as one.
+        mark = f"<!-- aos:review-id {operation} -->"
+        # GitHub may drop a body that holds only a comment. Then no inspection could find it.
+        empty = verdict == "approved" and not body.strip()
+        return f"Approved.\n\n{mark}" if empty else f"{mark}\n\n{body}"
     return f"{title}\n{MARK}verdict={verdict} {reader}operation={operation} -->\n\n{body}"
 
 

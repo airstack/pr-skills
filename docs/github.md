@@ -77,6 +77,7 @@ If the answer from GitHub is lost, the attempt is **uncertain**. The change may 
   other arguments, for example `aos pr merge --inspect <attempt>`. Inspection sends nothing.
 - Each review that AOS publishes has a hidden marker with the ID of its attempt. Inspection accepts only the review
   with that ID, so an equal review of another seat on the same account does not count.
+  An approval without text shows `Approved.`
 - If AOS proves that the change did not happen, you can run the command again.
 
 ## Accounts
