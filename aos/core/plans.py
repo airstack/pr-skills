@@ -18,7 +18,8 @@ def resume(tx, actor, role, assignment, parent, protocol, board_id, lane):
             "INSERT OR IGNORE INTO memberships VALUES(?,?,?)", (actor, board_id, lane)
         )
     page = inbox(tx, actor, present=True, starting=True)
-    page.lines[:0] = [f"{alias} · local · execution {tx.token.execution}", protocol]
+    note = seats.link(tx)
+    page.lines[:0] = [f"{alias} · local · execution {tx.token.execution}", *([note] if note else []), protocol]
     page.tail += f"\nafter compaction or restart run `aos seat start {role}` again"
     return page
 

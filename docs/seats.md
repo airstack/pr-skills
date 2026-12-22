@@ -40,13 +40,14 @@ Age alone never proves that a session ended.
 
 ### A fresh session in the same thread
 
-T3 can start a new session with empty context in an existing child thread. The new session gets its own seat with
-`aos seat start <role>`. The thread link moves to this seat when the old harness process is gone. Until then the old
-seat keeps the link, and AOS checks again at each write or wait of the new session. A different session ID alone is no proof,
-because a native subagent can have one too. Subagents never take the link.
+T3 can start a new session with empty context in an existing child thread. The new session gets its own seat, but the old
+seat keeps the thread link. AOS cannot know that one session replaced the other, so it does not move the link.
+`aos seat start` names the old seat and its claims. If your session replaced it:
 
-The old seat then retires. If it still has a claim, open mail, an unanswered question, an active child or an uncertain
-write, it stays. Its supervisor gets one notice that lists this work and the command to move a claim.
+1. Run `aos seat retire @owner-417`. This releases its claims.
+2. Run the same `aos seat start` command again. Your seat takes the link.
+
+Until then, `aos seat list` and `aos report` show `no thread link · thread held by @owner-417` for the new seat.
 
 ## Take over a seat
 

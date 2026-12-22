@@ -1,18 +1,13 @@
-"""A fresh session in a harness thread takes the thread from the session it replaced."""
+"""A fresh session in a linked thread, reassignment errors and the inbox read hint."""
 
 from dataclasses import replace
-import os
 import re
-import time
-from unittest.mock import patch
 
 from aos.core import claims, waits
 from aos.core.store import Failure
-from aos.host import reach
-from tests import thread_state
 from tests.test_coordination import CoordinationCase
 
-GONE = "old/ns/1/1"
+HELD = " · no thread link · thread held by "
 
 
 class FreshSession(CoordinationCase):
@@ -20,226 +15,87 @@ class FreshSession(CoordinationCase):
 
     def setUp(self):
         super().setUp()
-        thread_state.stub(self.cwd)
-        self.enterContext(patch.dict(
-            os.environ, TEST_CALLS=str(self.cwd / "calls"), TEST_MODE="settled",
-            PATH=str(self.cwd) + os.pathsep + os.environ["PATH"], T3CODE_THREAD_ID="sender",
-        ))
         for p in "bc":
-            self.people[p] = replace(self.people[p], thread="target", thread_provider="t3", child=True)
+            self.people[p] = replace(self.people[p], thread="target", thread_provider="t3", child=True, wake_hint="wake")
         self.run_as("a", "seat", "start", "director")
+        self.run_as("b", "seat", "start", "owner", "--return-to", self.alias("a"))
+        self.old = self.alias("b")
+        self.start = ("seat", "start", "owner", "--return-to", self.alias("a"))
 
-    def assign(self, topic="issue:7", role="owner", by="a"):
-        return self.run_as(by, "board", "assign", topic, "--role", role).split()[2]
-
-    def start(self, *args):
-        self.run_as("b", "seat", "start", "owner", "--return-to", self.alias("a"), *args)
-        self.old = self.token("b")
-        self.old_alias = self.alias("b")
-
-    def end(self, seat=None):
-        """The harness process of the first session exits."""
-        self.db.execute("UPDATE executions SET instance=json_set(instance,'$[1]',?) WHERE id=?",
-                        (GONE, (seat or self.old).execution))
-
-    def fresh(self, *args):
-        self.run_as("c", "seat", "start", "owner", *(args or ("--assignment", self.assign("issue:8"))))
+    def claim(self, p, topic):
+        key = self.run_as("a", "board", "assign", topic, "--role", "owner").split()[2]
+        return key, self.run_as(p, "seat", "start", "owner", "--assignment", key)
 
     def linked(self):
         return [seat for (seat,) in self.db.execute("SELECT seat FROM threads")]
 
-    def seat(self, seat=None):
-        return self.row("SELECT * FROM seats WHERE id=?", seat or self.old.seat)
+    def row_of(self, alias, *words):
+        return next(line for line in self.run_as("a", *words).splitlines() if line.startswith(alias + " ·"))
 
-    def notices(self):
-        return [t for (t,) in self.db.execute("SELECT title FROM mail WHERE title LIKE '%replaced by new session%'")]
+    def test_start_names_the_holder_and_retries_after_retirement(self):
+        note = (f"This T3 thread is still linked to {self.old}. AOS cannot see or wake this seat. If this session "
+                f"replaced it: aos seat retire {self.old}, then run this command again.")
+        page = self.run_as("c", *self.start)
+        self.assertEqual(page.splitlines()[1], note)
+        held, _ = self.claim("b", "issue:7")
+        key, page = self.claim("c", "issue:8")
+        self.assertIn(f"{note} Retiring releases its claims: {held} (issue:7).\n", page)
+        self.db.execute("UPDATE threads SET availability='working',status='running',project='p',"
+                        "wake_error='uncertain',wake_boot=?,wake_until=1e12", (claims.BOOT,))
+        old = self.token("b").seat
+        self.assertEqual(self.linked(), [old])
+        self.run_as("c", "seat", "retire", self.old)
+        # Only an explicit start takes the free link.
+        self.run_as("c", "inbox")
+        self.assertEqual(self.linked(), [])
+        self.assertIn(" · no thread link", self.row_of(self.alias("c"), "seat", "list"))
+        before = self.token("c")
+        page = self.run_as("c", "seat", "start", "owner", "--assignment", key)
+        self.assertNotIn("still linked", page)
+        self.assertEqual(self.token("c"), before)
+        self.assertEqual(
+            tuple(self.row("SELECT seat,availability,status,project,wake_error,hint FROM threads")),
+            (before.seat, None, "unknown", "", None, "wake"))
+        self.assertNotIn("no thread link", self.row_of(self.alias("c"), "seat", "list"))
 
-    def test_link_moves_and_idle_seat_retires(self):
-        self.start()
-        self.run_as("b", "inbox", "follow", "pr:1", "--until", "merged")
-        self.db.execute("UPDATE threads SET availability='working',status='running',project='p',active_run='r'")
-        self.end()
-        self.fresh()
-        new = self.token("c").seat
-        self.assertNotEqual(new, self.old.seat)
-        self.assertEqual(self.linked(), [new])
-        self.assertEqual(tuple(self.row("SELECT availability,status,project,active_run,wake_error FROM threads")),
-                         (None, "unknown", "", None, None))
-        self.assertIsNotNone(self.seat()["auto_memberships"])
-        self.assertEqual(self.notices(), [])
-        # AOS can now see that the new session works, so its parent hears nothing.
-        os.environ["TEST_MODE"] = "running"
-        self.db.execute("UPDATE seats SET last_seen=1 WHERE id=?", (new,))
-        reach.refresh(self.host.store, self.layers.providers["fake"], 120)
-        waits.duties(self.host.store, 120)
-        self.assertEqual(self.row("SELECT availability FROM threads")[0], "working")
-        self.assertNotIn("no waiter", self.run_as("a", "inbox"))
+    def test_link_never_moves_by_itself(self):
+        token = self.token("b")
+        old = token.seat
+        self.db.execute("UPDATE executions SET instance=json_set(instance,'$[1]','old/ns/1/1') WHERE id=?",
+                        (token.execution,))
+        self.run_as("c", *self.start)
+        self.run_as("c", "inbox")
+        self.assertIn("still linked", self.run_as("c", *self.start))
+        self.assertEqual(self.linked(), [old])
+        self.assertIsNone(self.row("SELECT retired FROM seats WHERE id=?", old)[0])
 
-    def test_open_claim_stays_with_one_notice(self):
-        key = self.assign()
-        self.start("--assignment", key)
-        self.end()
-        self.fresh()
-        new = self.alias("c")
-        self.assertEqual(self.linked(), [self.token("c").seat])
-        self.assertIsNone(self.seat()["retired"])
+    def test_recognized_subagents_get_no_line(self):
+        agent = replace(self.people["b"], agent="helper")
+        nested = self.people["c"]
+        for instance, words in (
+            (agent, ("seat", "start", "reviewer", "--return-to", self.alias("a"))),
+            (nested, ("seat", "start", "reviewer", "--return-to", self.old)),
+            (agent, ("seat", "start", "implementer", "--delegated")),
+        ):
+            with self.subTest(words=words):
+                self.assertNotIn("still linked", self.host.dispatch(words, instance=instance)[0])
+        self.assertNotIn("no thread link", self.run_as("a", "seat", "list"))
+        self.assertEqual(self.linked(), [self.token("b").seat])
+
+    def test_holder_resumes_without_a_line(self):
+        self.assertNotIn("still linked", self.run_as("b", *self.start))
+        self.assertNotIn("no thread link", self.run_as("a", "seat", "list"))
+
+    def test_parent_sees_who_holds_the_thread(self):
+        self.claim("c", "issue:8")
+        new, seat = self.alias("c"), self.token("c").seat
+        self.assertIn(HELD + self.old, self.row_of(new, "seat", "list"))
+        self.assertIn(HELD + self.old, self.run_as("a", "report", new))
+        self.db.execute("UPDATE seats SET last_seen=1 WHERE id=?", (seat,))
         for _ in range(2):
-            self.run_as("c", "inbox")
-            self.db.execute("UPDATE seats SET last_seen=1 WHERE id=?", (self.old.seat,))
             waits.duties(self.host.store, 120)
         page = self.run_as("a", "inbox")
-        self.assertEqual(page.count(self.old_alias + " ·"), 1)
-        self.assertIn(
-            f"{self.old_alias} · replaced by new session {new} in the same thread · holds {key} (issue:7) · to move a "
-            f"claim, run aos board release {key}, then in the new session aos seat start owner --assignment {key}", page)
-        self.run_as("a", "board", "release", key)
-        self.run_as("c", "seat", "start", "owner", "--assignment", key)
-        self.db.executescript("UPDATE maintenance SET probe_due=0; UPDATE seats SET probed=0;")
-        waits.duties(self.host.store, 120)
-        self.assertIsNotNone(self.seat()["retired"])
-
-    def test_each_kind_of_open_work_keeps_the_seat(self):
-        self.start()
-        self.posting("a", "ask", self.old_alias, "Which one?")
-        self.posting("b", "ask", self.alias("a"), "May I?")
-        self.run_as("d", "seat", "start", "reviewer", "--return-to", self.old_alias)
-        self.db.execute("INSERT INTO attempts(operation,number,status,execution,boot) VALUES('x',1,'uncertain',?,?)",
-                        (self.old.execution, claims.BOOT))
-        self.end()
-        self.fresh()
-        self.assertIsNone(self.seat()["retired"])
-        notice, = self.notices()
-        for text in (r"open mail m\d+", r"waits for an answer to m\d+", "parent of @reviewer-", "uncertain GitHub write",
-                     "aos seat retire " + self.old_alias):
-            self.assertRegex(notice, text)
-        self.assertNotIn("board release", notice)
-
-    def test_shown_notice_does_not_keep_the_seat(self):
-        self.start()
-        self.posting("a", "send", self.old_alias, "Well done")
-        self.run_as("b", "inbox")
-        self.end()
-        self.fresh()
-        self.assertIsNotNone(self.seat()["retired"])
-        self.assertEqual(self.notices(), [])
-
-    def test_seat_without_supervisor_tells_the_new_session(self):
-        self.run_as("a", "seat", "retire")
-        self.run_as("b", "seat", "start", "owner", "--assignment", self.assign(by="b"))
-        self.old = self.token("b")
-        self.end()
-        self.run_as("c", "seat", "start", "owner")
-        self.assertIn("replaced by new session", self.run_as("c", "inbox"))
-
-    def test_live_sessions_never_swap_the_link(self):
-        self.start("--assignment", self.assign())
-        self.fresh()
-        for _ in range(2):
-            for p in "cb":
-                self.run_as(p, "inbox")
-                self.assertEqual(self.linked(), [self.old.seat])
-        self.assertEqual(self.notices(), [])
-        # The first process can exit after the fresh session has started.
-        self.end()
-        self.run_as("c", "inbox")
-        self.assertEqual(self.linked(), [self.token("c").seat])
-        self.assertEqual(len(self.notices()), 1)
-
-    def test_inconclusive_process_evidence_keeps_the_link(self):
-        for process in (claims.BOOT + "/unknown/1/1", "opaque"):
-            with self.subTest(process=process):
-                self.people["b"] = replace(self.people["b"], process=process)
-                if not self.linked():
-                    self.start()
-                self.db.execute("UPDATE executions SET instance=json_set(instance,'$[1]',?) WHERE id=?",
-                                (process, self.old.execution))
-                self.fresh("--return-to", self.alias("a"))
-                self.assertEqual(self.linked(), [self.old.seat])
-
-    def test_native_subagents_never_take_the_link(self):
-        self.start()
-        self.end()
-        agent = replace(self.people["b"], process=claims.identity(), agent="helper")
-        self.host.dispatch(("seat", "start", "reviewer", "--return-to", self.alias("a")), instance=agent)
-        # This harness gives a subagent its own session ID and no agent ID.
-        self.run_as("c", "seat", "start", "reviewer", "--return-to", self.old_alias)
-        self.run_as("c", "inbox")
-        self.assertEqual(self.linked(), [self.old.seat])
-        # Without a role it is not a managed session.
-        other = replace(self.people["c"], native="other")
-        self.host.dispatch(("inbox", "follow", "pr:1", "--until", "merged"), instance=other)
-        self.assertEqual(self.linked(), [self.old.seat])
-        self.assertIsNone(self.seat()["retired"])
-
-    def test_new_turn_and_resume_keep_seat_and_link(self):
-        self.start()
-        self.run_as("b", "inbox")
-        self.assertEqual(self.token("b"), self.old)
-        self.end()
-        self.people["b"] = replace(self.people["b"], process=claims.identity(os.getppid()))
-        self.run_as("b", "inbox")
-        self.assertEqual(self.token("b").seat, self.old.seat)
-        self.assertEqual(self.linked(), [self.old.seat])
-        self.assertEqual(self.notices(), [])
-
-    def test_replaced_session_that_returns_waits_for_the_link(self):
-        self.start()
-        self.end()
-        self.fresh()
-        new = self.token("c")
-        self.people["b"] = replace(self.people["b"], process=claims.identity(os.getppid()))
-        self.run_as("b", "inbox")
-        self.assertEqual(self.token("b").seat, self.old.seat)
-        self.assertEqual(self.linked(), [new.seat])
-        self.end(new)
-        self.run_as("b", "inbox")
-        self.assertEqual(self.linked(), [self.old.seat])
-
-    def test_takeover_moves_the_link_with_the_session(self):
-        self.start("--assignment", self.assign())
-        self.run_as("d", "seat", "start", "owner", "--return-to", self.alias("a"))
-        target = self.alias("d")
-        self.run_as("b", "seat", "takeover", target)
-        self.assertEqual(self.linked(), [self.token("d").seat])
-        # The caller left its first seat on purpose. Its session did not end.
-        self.assertIsNone(self.seat()["retired"])
-        self.assertEqual(self.notices(), [])
-        self.run_as("b", "seat", "takeover", self.old_alias)
-        self.assertEqual(self.linked(), [self.old.seat])
-
-    def test_link_of_a_seat_retired_by_hand_is_free(self):
-        self.start("--assignment", self.assign())
-        self.fresh()
-        self.run_as("a", "seat", "retire", self.old_alias)
-        self.assertEqual(self.linked(), [])
-        self.run_as("c", "inbox")
-        self.assertEqual(self.linked(), [self.token("c").seat])
-        self.assertEqual(self.notices(), [])
-        self.run_as("c", "board", "complete", self.row(
-            "SELECT id FROM assignments WHERE claimant=? AND status='claimed'", self.token("c").seat)[0])
-        self.run_as("c", "seat", "retire")
-        self.assertEqual(self.linked(), [])
-
-    def test_wake_of_the_old_seat_does_not_hold_the_new_one(self):
-        for error in ("pending", "uncertain"):
-            with self.subTest(error=error):
-                self.db.execute("DELETE FROM threads")
-                for p in "bc":
-                    self.people[p] = replace(self.people[p], native=p + error)
-                self.start()
-                until = time.monotonic() + 30
-                self.db.execute("UPDATE threads SET wake_error=?,wake_boot=?,wake_until=?", (error, claims.BOOT, until))
-                row = self.row("SELECT *,id AS seat FROM presence WHERE id=?", self.old.seat)
-                lease = self.host.store.write(lambda tx: claims.acquire(tx, "wake", self.old.seat, "w", 30))
-                self.end()
-                self.fresh()
-                self.assertIsNone(self.row("SELECT wake_error FROM threads")[0])
-                self.assertIsNotNone(self.seat()["retired"])
-                # The late waker neither sends nor marks the new seat.
-                self.assertFalse(self.host.store.write(lambda tx: reach.before_send(tx, lease, row, 120)))
-                self.host.store.write(lambda tx: reach.finish(tx, lease, "uncertain"))
-                self.assertIsNone(self.row("SELECT wake_error FROM threads")[0])
-                self.assertNotIn("wake uncertain", self.run_as("a", "inbox"))
+        self.assertEqual(page.count(f"{new} · claimed work, no waiter · check progress{HELD}{self.old}"), 1)
 
 
 class AssignFrom(CoordinationCase):
@@ -310,6 +166,11 @@ class ReadHint(CoordinationCase):
         self.send("Short", "A short body")
         self.send("é" * 90)
         self.assertEqual(self.hints(self.run_as("b", "inbox")), [])
+        same = self.send("é" * 90, "x" * 180)
+        page = self.run_as("b", "inbox")
+        self.assertEqual(self.hints(page), ["aos inbox read " + same])
+        self.assertNotIn("x" * 180, page)
+        self.run_as("b", "ack", same)
         keys = [self.send("Long", "first " * 40), self.send("Longer", "second " * 40)]
         for page in (self.run_as("b", "inbox"), self.run_as("b", "inbox", "list")):
             self.assertEqual(self.hints(page), ["aos inbox read " + " ".join(keys)])

@@ -361,6 +361,7 @@ class Host:
                     if not target and seat != "system" and token.seat != seat:
                         raise Failure("FENCED", message="Seat changed during preparation")
                     tx.token = token
+                    tx.wake_hint = instance.wake_hint
                     tx.actor = token.seat
                     current = replace(
                         call, seat=token.seat, generation=token.generation
@@ -390,10 +391,7 @@ class Host:
                     )
                 if staged:
                     plan = replace(plan, publication=staged)
-                result = apply_plan(tx, plan, dest, current)
-                if instance:
-                    seats.link(tx, instance)
-                return result
+                return apply_plan(tx, plan, dest, current)
 
             if request and request.plan and request.plan.foreground:
                 result, fresh = actions.run(

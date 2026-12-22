@@ -351,12 +351,13 @@ def supervise(tx, seat, grace):
         "gone": "harness process ended, no waiter · check progress",
     }
     if status in notices:
+        link = seats.missing_link(tx.db, row)
         row = tx.db.execute(
             "UPDATE seats SET deaf_since=? WHERE id=? AND deaf_since IS NULL RETURNING alias",
             (time.time(), seat),
         ).fetchone()
         if row:
-            text = f"{row[0]} · {notices[status]}"
+            text = f"{row[0]} · {notices[status]}{link}"
             if state == "dormant" or status == "gone":
                 seats.alert(tx, seat, f"STRANDED {text} · reassign its work", urgent=True)
             else:
@@ -402,7 +403,18 @@ def retire_idle(tx, seat, now):
         (seat, now),
     ).fetchone():
         return
-    seats.auto_retire(tx, seat, row["execution"], now)
+    # Even an empty membership snapshot distinguishes automatic retirement.
+    # Keep the execution pointer so the next process can find the route.
+    seats.invalidate(tx, seat, row["execution"])
+    db.execute(
+        """UPDATE seats SET retired=?,retired_through=generation,deaf_since=NULL,
+           counter=counter+1,delivered=delivered+1,
+           auto_memberships=(SELECT json_group_array(json_array(board,lane)) FROM memberships WHERE seat=?)
+           WHERE id=?""",
+        (now, seat, seat),
+    )
+    db.execute("DELETE FROM memberships WHERE seat=?", (seat,))
+    tx.event("seat.auto_retired", seat, seat=seat)
     return True
 
 

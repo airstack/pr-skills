@@ -463,10 +463,9 @@ class Coordination(CoordinationCase):
             self.people["b"], child=True, thread="inherited", thread_provider="example", process="old/ns/1/1"
         )
         self.run_as("b", "seat", "start", "reviewer")
-        child = self.token("b").seat
         self.people["d"] = replace(self.people["d"], thread="inherited", thread_provider="example")
         self.run_as("d", "seat", "start", "owner")
-        self.assertNotEqual(child, self.token("d").seat)
+        self.assertNotEqual(self.token("b").seat, self.token("d").seat)
 
     def test_unretired_child_keeps_parent_active(self):
         self.people["a"] = replace(self.people["a"], process="old/ns/1/1")
