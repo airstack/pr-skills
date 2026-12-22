@@ -113,7 +113,7 @@ def control_summary(db, seat, board=None):
     )
 
 
-def compact(db, seat, *, present=False, now=None, starting=False, accountable="owner"):
+def compact(db, seat, *, present=False, now=None, starting=False, waiting=False, accountable="owner"):
     now = time.time() if now is None else now
     who = db.execute("SELECT * FROM seats WHERE id=?", (seat,)).fetchone()
     health = "unknown"
@@ -186,7 +186,9 @@ def compact(db, seat, *, present=False, now=None, starting=False, accountable="o
         db.execute("UPDATE assignment_changes SET notify=NULL WHERE notify=?", (seat,))
         db.execute(
             "UPDATE obligations SET shown_at=? WHERE seat=? AND closed IS NULL AND expires>? AND shown_at IS NULL",
-            (now, seat, now),
+            # A background wait may lose its output when the harness stops it.
+            # Only a foreground presentation is known at the seat's last activity.
+            (now if waiting else who["last_seen"], seat, now),
         )
         # Keep only the current STATE for each topic after presenting its NEWS.
         db.executemany("DELETE FROM news WHERE rowid=?", older)

@@ -291,11 +291,14 @@ def releasable_notices(tx, seat, *, require_all=False):
     rows = tx.db.execute(
         """SELECT o.event,o.subject,o.rev,m.topic,s.role,s.alias,f.author,f.title,
                   d.board,d.lane,d.kind,q.author AS asker,
+                  o.shown_at<=s.last_seen AND (s.retired IS NOT NULL OR t.availability='dormant')
+                  AND (f.kind IN ('send','reply') OR (f.kind='notice' AND NOT o.urgent)) AS shown_fyi,
                   (SELECT min(r.closure='ack' AND r.reason IN ('scope','mention','reply'))
                    FROM obligation_reasons r WHERE r.event=o.event) AS transferable,
                   (SELECT min(r.reason IN ('mention','reply') AND r.closure='ack')
                    FROM obligation_reasons r WHERE r.event=o.event) AS incidental
            FROM current_obligations o JOIN seats s ON s.id=o.seat
+           LEFT JOIN threads t ON t.seat=s.id
            JOIN messages m ON m.id=o.subject
            JOIN mail f ON f.subject=o.subject AND f.rev=o.rev
            LEFT JOIN directives d ON d.subject=o.subject AND d.rev=o.rev
@@ -303,6 +306,19 @@ def releasable_notices(tx, seat, *, require_all=False):
            WHERE o.seat=? AND o.closed IS NULL AND o.expires>? AND NOT o.needs_response""",
         (seat, time.time()),
     ).fetchall()
+    if not rows or requires_action(tx, seat):
+        return []
+    # A displayed FYI needs no reply. Release it without claiming an explicit
+    # acknowledgment or sending a delivery failure back to its author.
+    shown = [(row, None) for row in rows if row["shown_fyi"]]
+    remaining = [row for row in rows if not row["shown_fyi"]]
+    stale = shown + stale_notices(tx, seat, remaining)
+    if require_all and len(stale) != len(rows):
+        return []
+    return stale
+
+
+def stale_notices(tx, seat, rows):
     if not rows:
         return []
     supervisor = rows[0]["role"] in tx.routing.scope_roles.values()
@@ -323,7 +339,7 @@ def releasable_notices(tx, seat, *, require_all=False):
         if not all(r["incidental"] or (r["kind"] in ("plan", "decide") and r["asker"] != seat)
                    for r in rows):
             return []
-        if reachable(tx, seat) or requires_action(tx, seat) or not finished(tx, seat):
+        if reachable(tx, seat) or not finished(tx, seat):
             return []
         # Keep the original obligation if nobody can receive the failure notice.
         stale = []
@@ -334,14 +350,12 @@ def releasable_notices(tx, seat, *, require_all=False):
                 recipients[key] = release_recipient(tx, *key)
             if recipient := recipients[key]:
                 stale.append((row, recipient))
-    if require_all and len(stale) != len(rows):
-        return []
     return stale
 
 
 def settle_notices(tx, seat):
     """Release stale copies before they can block retirement or signal stranded work."""
-    from . import mail
+    from . import mail, waits
 
     stale = releasable_notices(tx, seat)
     if stale:
@@ -353,7 +367,10 @@ def settle_notices(tx, seat):
                           f"{row['alias']} · {row['title']}", wake=False)
             tx.event("inbox.closed", row["subject"], row["rev"], seat=seat,
                      topic=row["topic"], cause=row["event"], reason="released")
-        tx.db.execute("UPDATE seats SET counter=counter+1,deaf_since=NULL WHERE id=?", (seat,))
+        tx.db.execute(
+            "UPDATE seats SET counter=counter+1,deaf_since=CASE WHEN ? THEN deaf_since END WHERE id=?",
+            (waits.has_work(tx.db, seat), seat),
+        )
         return True
 
 

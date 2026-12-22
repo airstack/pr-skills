@@ -19,6 +19,7 @@ No repository change is required.
 - `aos read` now warns at both ends of a cut result. It names the unread selectors, prints the command to
   continue and keeps documents together when possible. (#451)
 - `aos pr ready` suggests how to publish missing test evidence. Merge and report warnings stay the same. (#452)
+- A seat can retire again after a follow-up without a STRANDED alert for an informational message it already saw.
 
 ## v0.10.1 — 2026-12-22
 
