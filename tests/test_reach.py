@@ -74,6 +74,16 @@ class Reach(CoordinationCase):
     def sample(self):
         reach.refresh(self.host.store, self.adapter, 120)
 
+    def problems(self):
+        """Doctor findings. A detached duty can still write while doctor reads."""
+        for _ in range(50):
+            found = []
+            with contextlib.suppress(doctor.ConcurrentWrite):
+                doctor.state(self.layers, {}, lambda message, _: found.append(message))
+                return found
+            time.sleep(0.05)
+        self.fail("The store never came to rest")
+
     def plain_host(self):
         self.enterContext(patch.dict(os.environ, T3CODE_THREAD_ID=""))
         host = Host(fake_layers(self.cwd))
@@ -668,8 +678,7 @@ class Reach(CoordinationCase):
             self.assertEqual([call.args for call in show.call_args_list], [("target", 4)] * 4)
         self.assertEqual(self.run_as("a", "inbox").count(warning), 1)
         self.assertIsNone(self.row("SELECT deaf_since FROM seats WHERE id=?", self.seat)[0])
-        problems = []
-        doctor.state(self.layers, {}, lambda message, _: problems.append(message))
+        problems = self.problems()
         self.assertIn(f"{self.target} {warning}", problems)
         self.age()
         self.sample()
@@ -708,8 +717,7 @@ class Reach(CoordinationCase):
             ):
                 self.sample()
             self.assertIsNone(self.row("SELECT availability FROM threads")[0])
-            problems = []
-            doctor.state(self.layers, {}, lambda message, _: problems.append(message))
+            problems = self.problems()
             return self.run_as("a", "inbox").count("state unknown"), str(problems).count("state unknown")
 
         for _ in range(2):

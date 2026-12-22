@@ -295,9 +295,10 @@ def run(host, call, action, apply, warnings):
         operator=call.operator,
         call=call.correlation,
     )
-    if action.verdict == "approved-comment" or action.params.get("as_comment"):
+    if action.evidence == "review":
         # Only the reservation knows the operation, and the seat of a session's first command.
-        body = verdicts.stamp(action.verdict, r.token.seat, r.operation, action.params["body"])
+        body = verdicts.stamp(action.verdict, r.token.seat, r.operation, action.params["body"],
+                              native=not action.params.get("as_comment"))
         r = replace(r, action=replace(action, params=dict(action.params, body=body)))
     context = dict(actor=r.token.seat, operator=call.operator, call=call.correlation)
     attempt = None

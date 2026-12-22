@@ -7,6 +7,8 @@ is its section here.
 
 No repository change is required.
 
+- **Lost review responses.** Every review that AOS publishes now has a hidden marker with the ID of its attempt. After a
+  lost response, inspection confirms only that review, not an equal review of another seat on the same account. (#449)
 - A seat can retire again after a follow-up without a STRANDED alert for an informational message it already saw.
 
 ## v0.10.1 — 2026-12-22
