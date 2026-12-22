@@ -292,7 +292,9 @@ def releasable_notices(tx, seat, *, require_all=False):
         """SELECT o.event,o.subject,o.rev,m.topic,s.role,s.alias,f.author,f.title,
                   d.board,d.lane,d.kind,q.author AS asker,
                   o.shown_at<=s.last_seen AND (s.retired IS NOT NULL OR t.availability='dormant')
-                  AND (f.kind IN ('send','reply') OR (f.kind='notice' AND NOT o.urgent)) AS shown_fyi,
+                  AND (f.kind IN ('send','reply') OR (f.kind='notice' AND (NOT o.urgent OR EXISTS (
+                      SELECT 1 FROM obligation_reasons r WHERE r.event=o.event AND r.reason='follow-ended'
+                  )))) AS shown_fyi,
                   (SELECT min(r.closure='ack' AND r.reason IN ('scope','mention','reply'))
                    FROM obligation_reasons r WHERE r.event=o.event) AS transferable,
                   (SELECT min(r.reason IN ('mention','reply') AND r.closure='ack')

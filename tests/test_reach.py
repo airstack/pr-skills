@@ -1007,6 +1007,9 @@ class Reach(CoordinationCase):
         os.environ["TEST_MODE"] = "fail-send"
         self.poll_follow()
         waits.duties(self.host.store, 120)
+        self.db.execute("DELETE FROM leases WHERE kind='wake'")
+        self.sample_and_deliver()
+        self.assertEqual([c[0] for c in self.calls()].count("send"), 1)
         self.assertEqual(self.run_as("a", "inbox").count("wake uncertain"), 1)
 
     def test_disabled_wakes_prevent_parking(self):
@@ -1096,11 +1099,7 @@ class Reach(CoordinationCase):
 
     def test_parked_seat_is_not_a_doctor_problem(self):
         self.park()
-        problems = []
-        # Only the coordination snapshot is relevant here.
-        history = dict(gaps=[], retained=0, losses={}, log_gap=False)
-        with patch("aos.observe.reader.status", return_value=history):
-            doctor.state(self.layers, {}, lambda text, _: problems.append(text))
+        problems = self.problems()
         self.assertFalse(any(self.target in item for item in problems), problems)
 
     def test_unreachable_or_stale_thread_is_not_parked(self):
@@ -1184,7 +1183,8 @@ class Reach(CoordinationCase):
     def test_stale_sample_after_owner_wait_ends_defers_alert(self):
         self.people["c"] = replace(self.people["c"], thread_provider="t3", thread="upstream")
         self.follow_external()
-        self.run_as("c", "inbox", "--wait", "--timeout", "0.1")
+        with patch.object(Duties, "turn"):
+            self.run_as("c", "inbox", "--wait", "--timeout", "0.1")
         self.db.execute("UPDATE seats SET last_seen=? WHERE id=?", (time.time() - 121, self.token("c").seat))
         self.db.execute("UPDATE threads SET availability='dormant', refreshed_at=? WHERE seat=?", (time.time(), self.seat))
         waits.duties(self.host.store, 120)
