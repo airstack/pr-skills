@@ -8,8 +8,8 @@ require_space "${TMPDIR:-/tmp}"
 work=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$work"' EXIT
 git clone -q --no-local --single-branch --no-tags "$source_dir" "$work/distribution"
-git -C "$work/distribution" tag v0.10.0-rehearsal.1
-git -C "$work/distribution" tag v0.10.0-rehearsal.2
+git -C "$work/distribution" tag v0.10.1-rehearsal.1
+git -C "$work/distribution" tag v0.10.1-rehearsal.2
 if [ $# -gt 0 ]; then
     git clone -q "$1" "$work/consumer"
 else
@@ -26,18 +26,18 @@ install="$work/distribution/scripts/install.sh"
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$work/distribution.insteadOf"
 export GIT_CONFIG_VALUE_0=https://github.com/airstack/pr-skills.git
 
-"$install" . v0.10.0-rehearsal.1
+"$install" . v0.10.1-rehearsal.1
 .aos/aos project init --id rehearsal --name Rehearsal --alias dev
 git add .gitignore .agents/skills .claude/skills
 git add -f .aos/config/project.jsonc .aos/config/runtime.jsonc
 git commit -qm "Install rehearsal release"
 printf '%s\n' '{}' > .aos/config/runtime.local.jsonc
 test ! -e .aos/runtime
-test -f "$AIRSTACK_AOS_HOME/cli/0.10.0-rehearsal.1/lib/aos/host/__pycache__/cli.cpython-315.pyc"
-.aos/aos setup update v0.10.0-rehearsal.2
-git commit -qm "Move pin" .aos/config/project.jsonc
-test "$(.aos/aos --version)" = "aos v0.10.0-rehearsal.2"
-.aos/aos setup list | grep -F '0.10.0-rehearsal.2 · rehearsal'
+test -f "$AIRSTACK_AOS_HOME/cli/0.10.1-rehearsal.1/lib/aos/host/__pycache__/cli.cpython-315.pyc"
+.aos/aos setup update v0.10.1-rehearsal.2
+git diff --exit-code HEAD
+test "$(.aos/aos --version)" = "aos v0.10.1-rehearsal.2"
+.aos/aos setup list | grep -F '0.10.1-rehearsal.2 · rehearsal'
 python=$("$source_dir/scripts/python.sh")
 "$python" - <<'PYTHON'
 import json
@@ -70,11 +70,11 @@ export CODEX_THREAD_ID=owner
 .aos/aos report board:main > "$work/report"
 grep -F "$id" "$work/report"
 .aos/aos inbox read issue:1 | grep -F "Rehearsal complete"
-git revert --no-edit HEAD
-.aos/aos setup update 0.10.0-rehearsal.1
-test "$(.aos/aos --version)" = "aos v0.10.0-rehearsal.1"
-.aos/aos setup list | grep -F '0.10.0-rehearsal.1 · rehearsal'
+git diff --exit-code HEAD
+.aos/aos setup update 0.10.1-rehearsal.1
+test "$(.aos/aos --version)" = "aos v0.10.1-rehearsal.1"
+.aos/aos setup list | grep -F '0.10.1-rehearsal.1 · rehearsal'
 .aos/aos inbox read issue:1 | grep -F "Rehearsal complete"
 test -f .aos/config/runtime.local.jsonc
 test -f "$AIRSTACK_AOS_HOME/projects/rehearsal/state/state.sqlite"
-echo "Rollback verified by reverting the pin and updating the launcher after fleet writes"
+echo "Rollback verified without changing the checkout after fleet writes"

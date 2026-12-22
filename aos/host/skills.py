@@ -32,12 +32,21 @@ def manifest(root):
     return pin.version(data.get("version")), files, pr
 
 
-def note(root, version):
+def fingerprints(source):
+    return {
+        str(path.relative_to(source)): digest(path)
+        for path in source.glob("pr-?*/**/*")
+        if path.is_file()
+    }
+
+
+def note(root, version, release=None):
     try:
-        previous, _, _ = manifest(root)
+        previous, files, _ = manifest(root)
     except OSError, ValueError:
         return "Cannot read skills manifest"
-    if previous and previous != version:
+    release = release or config.home() / "cli" / version
+    if previous and previous != version and files != fingerprints(release / "skills"):
         return f"skills {previous} · runtime {version} · aos setup skills update"
 
 
@@ -74,11 +83,7 @@ def install(root, release, version, dry_run):
     elif link.exists():
         raise ValueError(f"Local skill conflict: {link}")
 
-    files = {
-        str(path.relative_to(source)): digest(path)
-        for path in source.glob("pr-?*/**/*")
-        if path.is_file()
-    }
+    files = fingerprints(source)
     conflicts = []
     for name in sorted(old.keys() | files.keys()):
         relative = Path(name)

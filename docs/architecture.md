@@ -108,5 +108,7 @@ Two versions with the same `0.x` minor share one machine home. The shared files,
 ## Versions
 
 Each version is a directory, `cli/<version>/`, extracted from its Git tag. It is never changed after installation.
-The checkout launcher `.aos/aos` starts one version. `project.jsonc` pins it. A pin with the same `0.x` minor gives a
-warning. Any other difference stops the command. `scripts/install.sh` and `aos/host/installation.py` implement this.
+The checkout launcher `.aos/aos` uses the exact pin in `project.jsonc` or reads `cli/selected-<series>` once.
+It starts Python in the exact release directory. Running commands keep that directory locked for lazy imports.
+Setup replaces the selection atomically under the registration lock. A series accepts only its own major and minor.
+An exact pin warns on a compatible mismatch and stops on an incompatible one.
