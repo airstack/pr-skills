@@ -11,6 +11,7 @@ lazy from .poll import log_failure
 BATCH = 128
 MAX_SHOWS = 3
 MAX_LISTS = 3
+LIST_TIMEOUT = 20
 LIST_RETRY = 600
 BATCH_SECONDS = 45
 ALERT = {"waiting", "archived", "missing"}
@@ -28,10 +29,10 @@ DUE = """SELECT t.*,s.execution,s.last_seen,
          WHERE s.role IS NOT NULL AND (? OR t.refreshed_at IS NULL OR coalesce(p.due,0)<=?)
          AND (s.last_seen<=? OR (? AND unobserved)) AND t.availability IS NOT 'missing'"""
 # Rotate individual reads by age while a list is unavailable.
-PRIORITY = """ ORDER BY
-          CASE WHEN EXISTS(SELECT 1 FROM leases WHERE kind='list:'||t.provider AND key=t.project
+PRIORITY = """ ORDER BY claimed DESC,
+          CASE WHEN claimed OR EXISTS(SELECT 1 FROM leases WHERE kind='list:'||t.provider AND key=t.project
                            AND boot=? AND until>?) THEN coalesce(t.refreshed_at,0) ELSE 0 END,
-          claimed DESC, unobserved DESC, t.refreshed_at IS NULL DESC,
+          unobserved DESC, t.refreshed_at IS NULL DESC,
           pending DESC,
           s.retired IS NOT NULL, t.availability IS 'working' DESC,
           t.refreshed_at, s.parent IS NULL, s.last_seen, s.number"""
@@ -116,7 +117,10 @@ def apply_sample(tx, lease, adapter, row, state, started, sampled, grace, *, def
     if current["process"] and waits.live(current):
         return
     availability = current["availability"]
-    if availability == "working":
+    if waits.refresh_failed(current):
+        if not deferred:
+            waits.warn_unknown(tx, current)
+    elif availability == "working":
         tx.db.execute("UPDATE seats SET deaf_since=NULL WHERE id=?", (seat,))
         tx.db.execute("""UPDATE threads SET wake_error=NULL WHERE seat=? AND
                       (wake_error NOT IN ('pending','uncertain') OR wake_boot!=? OR wake_until<?)""",
@@ -145,6 +149,12 @@ def refresh(store, adapter, grace, *, force=False, started_at=None):
         rows.close()
     if not batch:
         return
+    # Give claims the first two reads and leave one for the oldest other seat.
+    if len(batch) >= MAX_SHOWS and batch[MAX_SHOWS - 1]["claimed"]:
+        for i, row in enumerate(batch):
+            if not row["claimed"]:
+                batch.insert(MAX_SHOWS - 1, batch.pop(i))
+                break
     lease = store.write(lambda tx: claims.acquire(tx, "observe", "threads", uid(), BATCH_SECONDS))
     if not lease:
         return
@@ -194,20 +204,24 @@ def sample_batch(store, lease, routes, batch, started, deadline, grace):
         if key in listed or key in failed or left <= 0:
             return
         kind = "list:" + provider
-        if store.db.execute("SELECT 1 FROM leases WHERE kind=? AND key=? AND boot=? AND until>?",
-                            (kind, project, claims.BOOT, time.monotonic())).fetchone():
-            failed[key] = None
+        if (provider == "t3" and store.db.execute(
+            "SELECT 1 FROM leases WHERE kind=? AND key=? AND boot=? AND until>?",
+            (kind, project, claims.BOOT, time.monotonic())
+        ).fetchone() and not routes[provider].threads.using_mcp()):
+            failed[key] = {"restriction": "refresh failed (T3 list paused)"}
             return
         if len(listed) >= MAX_LISTS:
             return
         # Charge before the expensive call, including on worker failure.
         store.write(lambda tx: schedule(tx, key, 60))
         try:
-            listed[key] = routes[provider].summaries(project, min(20, left))
+            listed[key] = routes[provider].summaries(project, min(LIST_TIMEOUT, left))
         except (ValueError, TimeoutError) as exc:
-            store.write(lambda tx: claims.acquire(tx, kind, project, uid(), LIST_RETRY))
+            reason = getattr(exc, "diagnostic", "listing unavailable")
+            if provider == "t3" and left >= LIST_TIMEOUT and reason == "T3 list timed out":
+                store.write(lambda tx: claims.acquire(tx, kind, project, uid(), LIST_RETRY))
             listed[key] = {}
-            failed[key] = failure(getattr(exc, "diagnostic", "listing unavailable"))
+            failed[key] = failure(reason)
 
     unknown = Counter(row["provider"] for row in batch if not row["project"])
     for row in batch:
@@ -240,7 +254,7 @@ def sample_batch(store, lease, routes, batch, started, deadline, grace):
             if state is None:
                 # Invalidate stale evidence without moving an unread seat to the back.
                 state = failed.get((provider, project))
-                if not state:
+                if not state or ((provider, project) not in listed and row["availability"] is not None):
                     continue
                 deferred = True
         project = state.get("project", project)
@@ -266,6 +280,8 @@ def target(db, seat, sender, grace, machine):
     if not row or not row["thread"] or (row["provider"], row["thread"]) == sender:
         return
     if waits.held(row) or row["availability"] in ALERT:
+        return row
+    if waits.refresh_failed(row) and waits.unattended(row, 0, machine):
         return row
     if row["availability"] in waits.UNSETTLED:
         if (row["retired"] is None or row["auto_memberships"] is not None) and not (row["process"] and waits.live(row)):

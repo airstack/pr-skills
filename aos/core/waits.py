@@ -144,7 +144,29 @@ def unattended(row, grace, machine):
 
 
 def refresh_failed(row):
+    """Missing evidence cannot prove a stall. A wake can still verify the thread itself."""
     return row["availability"] is None and row["restriction"] is not None
+
+
+def unknown_claim(db, row):
+    if not refresh_failed(row) or row["retired"] or live(row) or row["provider"] != "t3":
+        return False
+    idle = time.time() - row["last_seen"]
+    if idle < 900 or not db.execute(
+        "SELECT 1 FROM assignments WHERE claimant=? AND status='claimed'", (row["id"],)
+    ).fetchone():
+        return False
+    # Allow a full pass at two claims per poll, including the worker budget.
+    count = db.execute("SELECT count(DISTINCT claimant) FROM assignments WHERE status='claimed'").fetchone()[0]
+    return idle > ((count + 1) // 2) * (60 + 45)
+
+
+def warn_unknown(tx, row):
+    # One warning per inactive period. Leave deaf_since for a confirmed stall.
+    if unknown_claim(tx.db, row) and claims.acquire(
+        tx, "unknown", f"{row['id']}/{row['last_seen']}", uid(), float("inf")
+    ):
+        seats.alert(tx, row["id"], f"{row['alias']} · claimed work · state unknown · check T3")
 
 
 def reachability(row, grace, machine):
