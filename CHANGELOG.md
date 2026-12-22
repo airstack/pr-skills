@@ -21,7 +21,7 @@ No repository change is required.
 - `aos pr ready` suggests how to publish missing test evidence. Merge and report warnings stay the same. (#452)
 - A seat can retire again after a follow-up without a STRANDED alert for an informational message it already saw.
 - **Fresh session in the same T3 thread.** `aos seat start` says when another seat still holds the thread link and how to
-  free it. After `aos seat retire` of that seat, the same start command takes the link. `aos seat list`, `aos report` and
+  take it over. `aos seat retire` of that seat gives the link to your seat. `aos seat list`, `aos report` and
   the "no waiter" notice name the seat that holds the thread. (#461)
 - `aos board assign … --from @alias` says when that seat holds no such assignment and prints the command to use. The code
   is now `NOT_FOUND`. With several matches it stays `AMBIGUOUS` and lists the IDs. (#461)

@@ -32,31 +32,47 @@ class FreshSession(CoordinationCase):
     def row_of(self, alias, *words):
         return next(line for line in self.run_as("a", *words).splitlines() if line.startswith(alias + " ·"))
 
-    def test_start_names_the_holder_and_retries_after_retirement(self):
+    def test_start_names_the_holder_and_retirement_hands_over(self):
         note = (f"This T3 thread is still linked to {self.old}. AOS cannot see or wake this seat. If this session "
-                f"replaced it: aos seat retire {self.old}, then run this command again.")
-        page = self.run_as("c", *self.start)
-        self.assertEqual(page.splitlines()[1], note)
+                f"replaced it, run aos seat retire {self.old}. Your seat then gets the link.")
+        ask = " A subagent, or a session that is not sure, leaves the link alone and asks its parent."
+        self.assertEqual(self.run_as("c", *self.start).splitlines()[1], note + ask)
         held, _ = self.claim("b", "issue:7")
-        key, page = self.claim("c", "issue:8")
-        self.assertIn(f"{note} Retiring releases its claims: {held} (issue:7).\n", page)
+        _, page = self.claim("c", "issue:8")
+        self.assertIn(f"{note} Retiring releases its claims: {held} (issue:7).{ask}\n", page)
         self.db.execute("UPDATE threads SET availability='working',status='running',project='p',"
                         "wake_error='uncertain',wake_boot=?,wake_until=1e12", (claims.BOOT,))
-        old = self.token("b").seat
-        self.assertEqual(self.linked(), [old])
+        self.assertEqual(self.linked(), [self.token("b").seat])
         self.run_as("c", "seat", "retire", self.old)
-        # Only an explicit start takes the free link.
+        self.assertEqual(
+            tuple(self.row("SELECT seat,availability,status,project,wake_error,hint FROM threads")),
+            (self.token("c").seat, None, "unknown", "", None, "wake"))
+        # A child that starts next in the same thread cannot take the link.
+        child = replace(self.people["c"], native="child")
+        page = self.host.dispatch(("seat", "start", "reviewer", "--return-to", self.alias("c")), instance=child)[0]
+        self.assertNotIn("still linked", page)
+        self.assertNotIn("still linked", self.run_as("c", *self.start))
+        self.assertEqual(self.linked(), [self.token("c").seat])
+        self.assertNotIn("no thread link", self.run_as("a", "seat", "list"))
+
+    def test_only_a_start_takes_a_link_freed_from_another_thread(self):
+        self.people["d"] = replace(self.people["d"], thread="other", thread_provider="t3", child=True)
+        self.run_as("c", *self.start)
+        self.run_as("d", *self.start)
+        # An unlinked actor of another thread does not get this link either.
+        self.db.execute("DELETE FROM threads WHERE thread='other'")
+        self.run_as("d", "seat", "retire", self.old)
+        self.assertEqual(self.linked(), [])
         self.run_as("c", "inbox")
         self.assertEqual(self.linked(), [])
         self.assertIn(" · no thread link", self.row_of(self.alias("c"), "seat", "list"))
-        before = self.token("c")
-        page = self.run_as("c", "seat", "start", "owner", "--assignment", key)
-        self.assertNotIn("still linked", page)
-        self.assertEqual(self.token("c"), before)
-        self.assertEqual(
-            tuple(self.row("SELECT seat,availability,status,project,wake_error,hint FROM threads")),
-            (before.seat, None, "unknown", "", None, "wake"))
-        self.assertNotIn("no thread link", self.row_of(self.alias("c"), "seat", "list"))
+        self.assertNotIn("still linked", self.run_as("c", *self.start))
+        self.assertEqual(self.linked(), [self.token("c").seat])
+
+    def test_director_without_a_thread_gets_no_link(self):
+        self.run_as("c", *self.start)
+        self.run_as("a", "seat", "retire", self.old)
+        self.assertEqual(self.linked(), [])
 
     def test_link_never_moves_by_itself(self):
         token = self.token("b")

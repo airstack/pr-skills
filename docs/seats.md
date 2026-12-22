@@ -42,10 +42,11 @@ Age alone never proves that a session ended.
 
 T3 can start a new session with empty context in an existing child thread. The new session gets its own seat, but the old
 seat keeps the thread link. AOS cannot know that one session replaced the other, so it does not move the link.
-`aos seat start` names the old seat and its claims. If your session replaced it:
+`aos seat start` names the old seat and its claims. If your session replaced it,
+run `aos seat retire @owner-417`. This releases its claims and gives your seat the link. A subagent, or a session that is
+not sure, leaves the link alone and asks its parent.
 
-1. Run `aos seat retire @owner-417`. This releases its claims.
-2. Run the same `aos seat start` command again. Your seat takes the link.
+If someone in another thread retired the old seat, run your `aos seat start` command again to take the free link.
 
 Until then, `aos seat list` and `aos report` show `no thread link · thread held by @owner-417` for the new seat.
 

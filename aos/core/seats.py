@@ -441,6 +441,11 @@ def missing_link(db, row):
     return ""
 
 
+def take(tx, route):
+    tx.db.execute("INSERT INTO threads(seat,provider,thread,hint) VALUES(?,?,?,?)",
+                  (tx.actor, *route, getattr(tx, "wake_hint", None)))
+
+
 def link(tx):
     """At an explicit start, take a free thread or name the seat that holds it.
 
@@ -452,18 +457,16 @@ def link(tx):
         return
     old = holder(db, route)
     if not old:
-        db.execute("INSERT INTO threads(seat,provider,thread,hint) VALUES(?,?,?,?)",
-                   (tx.actor, *route, getattr(tx, "wake_hint", None)))
-        return
+        return take(tx, route)
     text = (f"This T3 thread is still linked to {old['alias']}. AOS cannot see or wake this seat. If this session "
-            f"replaced it: aos seat retire {old['alias']}, then run this command again.")
+            f"replaced it, run aos seat retire {old['alias']}. Your seat then gets the link.")
     held = db.execute(
         """SELECT a.id,group_concat(s.topic,', ') FROM assignments a LEFT JOIN assignment_scopes s ON s.assignment=a.id
            WHERE a.claimant=? AND a.status='claimed' GROUP BY a.id ORDER BY a.id""", (old["id"],)
     ).fetchall()
     if held:
         text += " Retiring releases its claims: " + ", ".join(f"{key} ({topics})" for key, topics in held) + "."
-    return text
+    return text + " A subagent, or a session that is not sure, leaves the link alone and asks its parent."
 
 
 def start(tx, role, assignment=None, parent=None):
@@ -739,9 +742,15 @@ def retire(tx, alias=None):
            auto_memberships=NULL,gap=? WHERE id=?""",
         (time.time(), tx.actor if seat != tx.actor else None, gap, seat),
     )
-    thread = db.execute("DELETE FROM threads WHERE seat=? RETURNING wake_error", (seat,)).fetchone()
+    thread = db.execute("DELETE FROM threads WHERE seat=? RETURNING wake_error,provider,thread", (seat,)).fetchone()
     if not thread or not waits_held(thread):
         router.settle_notices(tx, seat)
+    if thread and seat != tx.actor:
+        # Hand over at once. A child that starts before the actor's next start could take a free link.
+        actor = db.execute("SELECT * FROM presence WHERE id=?", (tx.actor,)).fetchone()
+        route = actor and unlinked(db, actor)
+        if route == [thread["provider"], thread["thread"]]:
+            take(tx, route)
     tx.event("seat.retired", seat)
 
 
