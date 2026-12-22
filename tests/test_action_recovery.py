@@ -1,0 +1,148 @@
+"""Dispatch lost its response. Inspection is strictly read-only."""
+
+from dataclasses import replace
+import json
+import time
+import unittest
+from unittest.mock import Mock
+
+from aos.adapters.github import Github, APIError
+from aos.core import claims
+from aos.sdk import Attempt
+
+HEAD = "a" * 40
+
+
+class GithubRecovery(unittest.TestCase):
+    def attempt(self, kind, **params):
+        resource = "issue" if kind == "issue triage" else "pr"
+        payload = dict(
+            kind=kind,
+            repo="org/project",
+            repo_id=9,
+            resource="9/" + resource + "/11",
+            topic=resource + ":org/project#12",
+            head=HEAD,
+            account="Operator",
+            params=params,
+        )
+        return Attempt(
+            "op",
+            1,
+            1,
+            "uncertain",
+            "other/pid/1/1",
+            json.dumps(payload),
+            0,
+            claims.BOOT,
+        )
+
+    def lost(self, attempt, response):
+        client = Mock(side_effect=[APIError("HTTP 503"), dict(id=9), response])
+        adapter = Github(None, client=client)
+        self.assertEqual(adapter.execute(attempt, 2).status, "uncertain")
+        outcome = adapter.inspect_action(attempt)
+        self.assertEqual(len(client.call_args_list), 3)
+        for call in client.call_args_list[1:]:
+            self.assertEqual(len(call.args), 1)
+        return outcome, client.call_args.args[0]
+
+    def test_create(self):
+        attempt = self.attempt(
+            "pr create", branch="feat/a", base="main", title="Title", body="Work"
+        )
+        row = dict(
+            number=35,
+            head=dict(sha=HEAD),
+            base=dict(ref="main"),
+            user=dict(login="operator"),
+            title="Title",
+            body="Work",
+        )
+        result, path = self.lost(attempt, [row])
+        self.assertEqual(result.proof, "pr:org/project#35")
+        self.assertIn("pulls?head=org%3Afeat%2Fa", path)
+        self.assertEqual(
+            self.lost(attempt, [dict(row, head=dict(sha="b" * 40))])[0].status,
+            "uncertain",
+        )
+
+    def test_reviews(self):
+        for kind, state in (
+            ("pr approve", "APPROVED"),
+            ("pr review", "COMMENTED"),
+            ("pr request-changes", "CHANGES_REQUESTED"),
+        ):
+            attempt = self.attempt(kind, body="review")
+            row = dict(
+                commit_id=HEAD,
+                id=1,
+                user=dict(login="operator"),
+                body="review",
+                state=state,
+            )
+            result, path = self.lost(attempt, [row])
+            self.assertEqual(result.status, "confirmed")
+            self.assertIn("pulls/12/reviews", path)
+            for changed in (
+                dict(commit_id="b" * 40),
+                dict(user=dict(login="other")),
+                dict(body="other"),
+                dict(state="DISMISSED"),
+            ):
+                self.assertEqual(
+                    self.lost(attempt, [row | changed])[0].status, "uncertain"
+                )
+
+    def test_status(self):
+        params = dict(state="success", description="tested", context="ci")
+        attempt = self.attempt("pr tests publish", **params)
+        result, path = self.lost(attempt, [dict(params, id=1)])
+        self.assertIn(f"commits/{HEAD}/statuses", path)
+        self.assertEqual(result.status, "confirmed")
+        self.assertEqual(
+            self.lost(attempt, [dict(params, id=2, context="other")])[0].status,
+            "uncertain",
+        )
+
+    def test_triage(self):
+        attempt = self.attempt("issue triage", labels=["one", "two"])
+        for names, expected in [
+            (["one", "two", "three"], "confirmed"),
+            (["two"], "uncertain"),
+        ]:
+            result, path = self.lost(
+                attempt, dict(id=11, labels=[dict(name=n) for n in names])
+            )
+            self.assertIn("issues/12", path)
+            self.assertEqual(result.status, expected)
+
+    def test_only_finished_sender_and_elapsed_deadline_settle_negative_merges(self):
+        attempt = self.attempt("pr merge", method="merge")
+        row = dict(
+            id=11,
+            head=dict(sha=HEAD),
+            base=dict(ref="main"),
+            merged=False,
+            state="open",
+        )
+        for remote in (
+            row,
+            dict(row, state="closed"),
+            dict(row, merged=True, head=dict(sha="c" * 40)),
+        ):
+            result, path = self.lost(attempt, remote)
+            self.assertEqual((result.status, result.settled), ("absent", True))
+            self.assertIn("pulls/12", path)
+        for pending in (
+            replace(attempt, sender=claims.identity()),
+            replace(attempt, until=time.monotonic() + 60),
+        ):
+            self.assertFalse(self.lost(pending, row)[0].settled)
+        self.assertEqual(
+            self.lost(attempt, dict(row, merged=True, merge_commit_sha="abc"))[
+                0
+            ].status,
+            "confirmed",
+        )
+        self.assertFalse(self.lost(attempt, dict(row, id=99))[0].settled)

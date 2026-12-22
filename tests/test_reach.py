@@ -1,0 +1,1036 @@
+"""Exercise detached sampling and wake verification with a local T3 double."""
+
+from dataclasses import replace
+import json
+import os
+import subprocess
+from tests import thread_state
+import time
+from unittest.mock import Mock, patch
+
+from aos.core import waits
+from aos.core.store import Failure
+from aos.host import catalog, reach, config, projects
+from aos.host.cli import Host
+from aos.host.duties import Duties
+from tests.test_coordination import CoordinationCase
+from tests.test_host import fake_layers, LAUNCHER
+
+
+class OtherThreads:
+    """A second provider with overlapping thread and project identifiers."""
+
+    def __init__(self, settings, transport):
+        self.lists = []
+
+    def summaries(self, project, timeout):
+        self.lists.append(project)
+        return {"target": dict(availability="working", status="running")}
+
+    def hint(self, thread):
+        return "other " + thread
+
+
+class Reach(CoordinationCase):
+    transport_requests = ()
+    private_values = ()
+
+    def refresh_error(self, verb):
+        return f"refresh failed (T3 {verb} exit 7)"
+
+    def setUp(self):
+        super().setUp()
+        self.log = self.cwd / "calls"
+        thread_state.stub(self.cwd)
+        self.enterContext(patch.dict(
+            os.environ, TEST_CALLS=str(self.log), TEST_MODE="settled",
+            PATH=str(self.cwd) + os.pathsep + os.environ["PATH"],
+            T3CODE_THREAD_ID="sender",
+        ))
+        self.db.execute("UPDATE maintenance SET swept=?,backed=?", (time.time(), time.time()))
+        self.adapter = self.layers.providers["fake"]
+        self.people["b"] = replace(self.people["b"], thread="target", thread_provider="t3")
+        self.run_as("a", "seat", "start", "director")
+
+    def calls(self):
+        return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
+
+    def start(self, hold=False):
+        args = []
+        if hold:
+            key = self.run_as("a", "board", "assign", "issue:7", "--role", "owner").split()[2]
+            args = ["--assignment", key]
+        self.run_as("b", "seat", "start", "owner", *args)
+        self.target = self.alias("b")
+        self.seat = self.token("b").seat
+        self.age()
+
+    def age(self):
+        self.db.execute("UPDATE seats SET last_seen=1 WHERE id IN (SELECT seat FROM threads)")
+        self.db.execute("UPDATE thread_polls SET due=0")
+
+    def sample(self):
+        reach.refresh(self.host.store, self.adapter, 120)
+
+    def plain_host(self):
+        self.enterContext(patch.dict(os.environ, T3CODE_THREAD_ID=""))
+        host = Host(fake_layers(self.cwd))
+        self.addCleanup(self.close, host)
+        self.assertFalse(host.providers["fake"].current_thread())
+        return host
+
+    def test_plain_caller_refreshes_and_wakes_recorded_provider(self):
+        self.start()
+        self.assertEqual(self.row("SELECT provider FROM threads")[0], "t3")
+        host = self.plain_host()
+        reach.refresh(host.store, host.providers["fake"], 120)
+        self.assertEqual(self.row("SELECT availability FROM threads")[0], "dormant")
+        self.age()
+        os.environ["DETACHED"] = "1"
+        duty = Duties(host)
+        duty.launch("threads", force=True)
+        self.assertEqual(duty.active["threads"][0].wait(8), 0)
+        del os.environ["DETACHED"]
+        self.assertIn("t3_thread_send thread=target", self.row("SELECT hint FROM threads")[0])
+        text, _ = host.dispatch(("inbox", "ask", self.target, "check"), instance=self.people["a"])
+        self.assertIn(f"woke {self.target} (T3 thread target)", text)
+        self.assertEqual(self.row("SELECT availability FROM threads")[0], "working")
+        self.assertEqual([c[0] for c in self.calls()], ["read", "list", "read", "send", "read"])
+
+    def test_unavailable_provider_preserves_evidence_backoff_and_wake_state(self):
+        self.start()
+        self.sample()
+        self.age()
+        host = self.plain_host()
+        self.db.execute("UPDATE threads SET wake_error='prior failure'")
+
+        def snapshot():
+            return [
+                list(self.db.execute("SELECT * FROM threads")),
+                list(self.db.execute("SELECT * FROM thread_polls")),
+                list(self.db.execute("SELECT * FROM leases WHERE kind IN ('wake','observe')")),
+                self.row("SELECT deaf_since FROM seats WHERE id=?", self.seat),
+            ]
+
+        before = snapshot()
+        self.enterContext(patch.dict(catalog.DETECT, clear=True))
+        for case, unavailable in (
+            ("unregistered", patch.dict(catalog.THREADS, clear=True)),
+            ("absent package", patch.dict(catalog.THREADS, t3="absent_provider:factory")),
+            ("missing executable", patch.dict(os.environ, PATH="")),
+        ):
+            with self.subTest(case=case), unavailable:
+                reach.refresh(host.store, host.providers["fake"], 120, force=True)
+                text, _ = host.dispatch(("inbox", "ask", self.target, "check"), instance=self.people["a"])
+                self.assertIn("not woken · thread provider unavailable (t3)", text)
+                self.assertEqual(snapshot(), before)
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.assertEqual(self.calls(), [["read", "target"]])
+
+    def test_wait_turns_only_launch_workers_for_available_providers(self):
+        self.start()
+        host = self.plain_host()
+        duties = Duties(host)
+        before = self.row("SELECT * FROM threads")
+        with patch.object(duties, "launch") as launch:
+            with patch.dict(os.environ, PATH=""):
+                for _ in range(40):
+                    duties.turn()
+                duties.turn(foreground=True)
+                self.assertFalse(duties.threads_due(force=True))
+            with patch.dict(catalog.THREADS, clear=True), patch.dict(catalog.DETECT, clear=True):
+                duties.turn()
+            launch.assert_not_called()
+        self.assertEqual(self.row("SELECT * FROM threads"), before)
+        self.assertFalse(self.calls())
+        # The same process can launch immediately once the provider returns.
+        duties.turn()
+        self.assertEqual(duties.active["threads"][0].wait(8), 0)
+        self.assertEqual(self.calls(), [["read", "target"]])
+        duties.turn()
+        self.assertNotIn("threads", duties.active)
+
+    def test_roster_displays_provider_and_returns_separate_json_fields(self):
+        self.start()
+        self.assertIn(" · thread:t3:target · ", self.run_as("a", "seat", "list"))
+        output = subprocess.check_output([LAUNCHER, "seat", "list", "--json"], cwd=self.cwd)
+        rows = json.loads(output)["result"]
+        owner = next(row for row in rows if row["alias"] == self.target)
+        self.assertEqual((owner["provider"], owner["thread"]), ("t3", "target"))
+        self.assertEqual(owner["route"], "thread:t3:target")
+        self.assertIsNone(rows[0]["provider"])
+
+    def test_t3_caller_does_not_give_a_local_seat_a_thread(self):
+        self.run_as("c", "seat", "start", "owner")
+        self.assertEqual(self.adapter.thread_provider, "t3")
+        self.assertIsNone(self.row("SELECT thread FROM presence WHERE id=?", self.token("c").seat)[0])
+        self.run_as("a", "inbox", "ask", self.alias("c"), "check")
+        self.sample()
+        self.assertFalse(self.calls())
+
+    def test_provider_names_scope_identity_lists_and_sender_exclusion(self):
+        self.enterContext(patch.dict(catalog.THREADS, other="tests.test_reach:OtherThreads"))
+        self.start()
+        self.people["c"] = replace(self.people["b"], thread_provider="other")
+        self.run_as("c", "seat", "start", "reviewer")
+        self.assertNotEqual(self.token("c").seat, self.seat)
+        self.db.execute("UPDATE threads SET project='other'")
+        self.age()
+        with patch.dict(os.environ, PATH=""):
+            self.assertTrue(reach.due(self.db, self.adapter, 120))
+        self.sample()
+        self.assertEqual(dict(self.db.execute("SELECT provider,availability FROM threads")),
+                         {"t3": "dormant", "other": "working"})
+        self.assertEqual(self.row("SELECT hint FROM threads WHERE provider='other'")[0], "other target")
+        self.assertEqual(self.row("SELECT count(*) FROM thread_polls WHERE project='other'")[0], 2)
+        self.assertEqual(self.adapter.routes["other"].threads.lists, ["other"])
+        self.assertIn("woke " + self.target, self.run_as("c", "inbox", "ask", self.target, "check"))
+        self.assertEqual(thread_state.count("target"), 1)
+
+    def test_discover_and_batch_child_threads_across_projects(self):
+        projects = {str(i): f"/clones/trial-{i // 2}" for i in range(6)}
+        os.environ["TEST_PROJECTS"] = json.dumps(projects)
+        for key in projects:
+            self.host.dispatch(("seat", "start", "owner"),
+                               instance=replace(self.people["b"], native=key, thread=key, child=True))
+        self.age()
+        self.db.execute("INSERT INTO thread_polls VALUES('t3','',?,600)", (time.time() + 500,))
+        self.sample()
+        self.assertEqual(dict(self.db.execute("SELECT thread,project FROM threads")), projects)
+        self.assertEqual(self.run_as("a", "seat", "list").count("auto-retired"), 6)
+        calls = self.calls()
+        self.assertEqual(sum(c[0] == "read" for c in calls), 3)
+        self.assertCountEqual([c[1] for c in calls if c[0] == "list"], set(projects.values()))
+        self.assertFalse(reach.due(self.db, self.adapter, 120))
+        self.age()
+        self.sample()
+        self.assertCountEqual(self.calls()[len(calls):], [
+            ["list", project] for project in set(projects.values())
+        ])
+
+    def test_bounded_discovery_prioritizes_mail_and_continues_next_turn(self):
+        projects = {str(i): f"/projects/{i}" for i in range(5)}
+        os.environ["TEST_PROJECTS"] = json.dumps(projects)
+        for key in projects:
+            text, _ = self.host.dispatch(("seat", "start", "owner"),
+                                         instance=replace(self.people["b"], native=key, thread=key))
+        self.run_as("a", "inbox", "ask", text.split()[0], "please reply")
+        self.age()
+        self.sample()
+        self.assertEqual(self.calls()[0][:2], ["read", "4"])
+        self.assertEqual(sum(c[0] == "read" for c in self.calls()), reach.MAX_SHOWS)
+        self.assertEqual(sum(c[0] == "list" for c in self.calls()), reach.MAX_LISTS)
+        self.assertTrue(reach.due(self.db, self.adapter, 120))
+        self.sample()
+        self.assertFalse(reach.due(self.db, self.adapter, 120))
+        self.assertEqual(dict(self.db.execute("SELECT thread,project FROM threads")), projects)
+        self.assertEqual(self.run_as("a", "seat", "list").count("auto-retired"), 4)
+
+    def test_known_project_omission_uses_show_and_updates_mapping(self):
+        self.start()
+        self.db.execute("UPDATE threads SET project='old'")
+        os.environ["TEST_PROJECTS"] = json.dumps({"target": "/moved"})
+        self.sample()
+        self.assertEqual([c[0] for c in self.calls()], ["list", "read"])
+        self.assertEqual(self.row("SELECT project FROM threads")[0], "/moved")
+        self.assertIn("auto-retired", self.run_as("a", "seat", "list"))
+
+    def test_working_threads_are_checked_before_quiet_projects(self):
+        self.start()
+        os.environ["TEST_MODE"] = "running"
+        self.sample()
+        self.age()
+        self.sample()
+        self.assertEqual(self.row("SELECT delay FROM thread_polls WHERE project='other'")[0], 60)
+        os.environ["TEST_MODE"] = "settled"
+        self.host.dispatch(("seat", "start", "owner"), instance=replace(self.people["c"], thread_provider="t3", thread="quiet"))
+        self.db.execute("UPDATE threads SET project='quiet',refreshed_at=1,availability='paused' WHERE thread='quiet'")
+        # Both executions have already been observed. A new request takes priority over either.
+        self.db.execute("""UPDATE executions SET dispatch=json_set(dispatch,'$.requested',json('{"from":"t3","model":"m-b","effort":null}'))
+                           WHERE id=(SELECT execution FROM seats JOIN threads ON threads.seat=seats.id WHERE thread='quiet')""")
+        self.age()
+        with patch.object(reach, "MAX_LISTS", 1):
+            self.sample()
+        self.assertIn("auto-retired", self.run_as("a", "seat", "list"))
+        self.assertEqual(self.calls()[-1][1], "other")
+        self.assertTrue(reach.due(self.db, self.adapter, 120))
+
+    def test_refresh_error_is_visible_and_redacted_until_success(self):
+        self.start()
+        for command in ("read", "list"):
+            with self.subTest(command=command):
+                self.age()
+                os.environ["TEST_MODE"] = "fail-" + command
+                self.sample()
+                verb = "show" if command == "read" else command
+                message = self.refresh_error(verb)
+                roster = self.run_as("a", "seat", "list")
+                self.assertIn(message, roster)
+                logs = self.host.store.root / "logs"
+                text = "".join(p.read_text() for p in logs.glob("poll-*.jsonl"))
+                self.assertIn(message, text)
+                self.assertNotIn("private", roster + text)
+                self.age()
+                os.environ["TEST_MODE"] = "paused"
+                self.sample()
+                self.assertNotIn("refresh failed", self.run_as("a", "seat", "list"))
+                self.assertIsNone(self.token("b").check(self.db)["retired"])
+
+    def test_seat_list_refresh_starts_only_a_detached_thread_duty(self):
+        self.start()
+        self.db.execute("UPDATE threads SET project='other'")
+        self.db.execute("INSERT INTO thread_polls VALUES('t3','other',?,600)", (time.time() + 500,))
+        self.host.duties = Duties(self.host)
+        self.run_as("a", "seat", "list")
+        self.run_as("a", "seat", "list", "--refresh", dry_run=True)
+        self.assertFalse(self.host.duties.active)
+        self.assertIn("unknown", self.run_as("a", "seat", "list", "--refresh"))
+        self.assertEqual(self.host.duties.active["threads"][0].wait(5), 0)
+        self.assertIn("auto-retired", self.run_as("a", "seat", "list"))
+        self.assertEqual(self.calls(), [["list", "other"]])
+
+    def test_detached_refresh_retirement_wake_and_same_process_resume(self):
+        self.start()
+        old = self.token("b")
+        for cmd in [("seat", "list"), ("report", self.target), ("inbox",)]:
+            self.run_as("a", *cmd)
+        self.assertEqual(self.calls(), [])
+        os.environ["DETACHED"] = "1"
+        duties = Duties(self.host)
+        duties.turn(foreground=True)
+        self.assertEqual(duties.active["threads"][0].wait(5), 0)
+        self.assertEqual(self.calls(), [["read", "target"]])
+        self.assertIn("auto-retired", self.run_as("a", "seat", "list"))
+        row = self.row("SELECT * FROM threads")
+        self.assertEqual((row["settled_at"], row["archived"]), ("yesterday", 0))
+        self.assertTrue(row["refreshed_at"])
+        del os.environ["DETACHED"]
+        receipt = self.run_as("a", "inbox", "ask", self.target, "private text")
+        self.assertIn(f"woke {self.target} (T3 thread target)", receipt)
+        self.assertEqual(self.row("SELECT active_run FROM threads")[0], "next")
+        self.run_as("a", "inbox", "send", self.target, "also private")
+        self.assertEqual([c[0] for c in self.calls()], ["read", "read", "send", "read"])
+        self.assertNotIn("private", str(self.calls()))
+        self.assertIn("1 pending", self.calls()[2][-1])
+        self.assertIn("private text", self.run_as("b", "inbox"))
+        self.assertEqual(self.token("b").seat, old.seat)
+        with self.assertRaisesRegex(Failure, "FENCED"):
+            old.check(self.db)
+
+    def test_settled_claim_alert_and_wake(self):
+        self.start(hold=True)
+        waits.duties(self.host.store, 120)
+        self.sample()
+        for text in [self.run_as("a", "seat", "list"), self.run_as("a", "report", self.target),
+                     self.run_as("a", "inbox", "--wait", "--timeout", "0.1", "--batch-window", "0")]:
+            self.assertIn("dormant", text)
+            self.assertIn("t3_thread_send thread=target", text)
+        self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
+        self.assertIn("woke " + self.target, self.run_as("a", "inbox", "send", self.target, "wake"))
+        self.assertIn("working · thread target", self.run_as("a", "report", self.target))
+
+    def test_dead_process_with_unsettled_thread_and_missing_tool(self):
+        self.people["b"] = replace(self.people["b"], process="old/ns/1/1")
+        self.start()
+        self.db.execute("UPDATE seats SET last_seen=1 WHERE id=?", (self.seat,))
+        os.environ["TEST_MODE"] = "paused"
+        self.sample()
+        waits.duties(self.host.store, 120)
+        self.assertIn("paused · thread target", self.run_as("a", "seat", "list"))
+        self.age()
+        before = self.row("SELECT * FROM threads")
+        with patch.dict(os.environ, PATH=""):
+            self.sample()
+            self.assertEqual(self.row("SELECT * FROM threads"), before)
+            self.host.store.write(lambda tx: waits.retire_idle(tx, self.seat, time.time()))
+            self.assertIsNone(self.token("b").check(self.db)["retired"])
+
+    def test_bounded_refresh_and_failure_backoff(self):
+        ids = [str(i) for i in range(45)]
+        os.environ["LIST_IDS"] = " ".join(ids)
+        for i in ids:
+            self.host.dispatch(("seat", "start", "owner"),
+                               instance=replace(self.people["b"], native=i, thread=i))
+        self.sample()
+        self.assertFalse(self.calls())
+        self.age()
+        self.sample()
+        self.sample()
+        self.assertEqual([c[0] for c in self.calls()], ["read", "list"])
+        self.assertEqual(self.row("SELECT count(*) FROM seats WHERE retired IS NOT NULL")[0], 45)
+        self.assertGreater(self.row("SELECT due FROM thread_polls")[0], time.time() + 50)
+        for expected in [120, 240, 480, 600, 600]:
+            self.age()
+            self.sample()
+            self.assertEqual(self.row("SELECT delay FROM thread_polls")[0], expected)
+        os.environ["TEST_MODE"] = "fail-list"
+        self.age()
+        self.sample()
+        self.assertEqual(self.row("SELECT count(*) FROM threads WHERE status='unknown'")[0], 45)
+        self.assertEqual({c[0] for c in self.calls()[1:]}, {"list"})
+
+    def test_missing_seat_learns_its_project_once(self):
+        self.people["b"] = replace(self.people["b"], thread="elsewhere")
+        self.start()
+        self.sample()
+        self.assertEqual(self.row("SELECT project FROM threads")[0], "other")
+        self.age()
+        self.sample()
+        self.assertEqual([c[0] for c in self.calls()], ["read", "list"])
+        self.assertEqual(self.calls()[-1][1], "other")
+
+    def test_06_09_failure_alert_and_no_retry(self):
+        self.start()
+        self.sample()
+        self.layers["runtime"]["wake_verify_seconds"] = 0.12
+        os.environ["TEST_MODE"] = "fail-send"
+        receipt = self.run_as("a", "inbox", "ask", self.target, "secret")
+        self.assertIn("wake uncertain", receipt)
+        alert = self.run_as("a", "inbox")
+        self.assertIn(f"STRANDED {self.target} · wake uncertain", alert)
+        self.assertNotIn("t3_thread_send", alert)
+        self.assertEqual(self.row("SELECT wake_error FROM threads")[0], "uncertain")
+        for text in (receipt, self.run_as("a", "seat", "list"), self.run_as("a", "inbox", "send", self.target, "another")):
+            self.assertIn("wake uncertain", text)
+            self.assertNotIn("t3_thread_send", text)
+        self.assertEqual(sum(c[0] == "send" for c in self.calls()), 1)
+        for _ in range(2):
+            self.db.execute("DELETE FROM leases WHERE kind='wake'")
+            self.run_as("a", "inbox", "ask", self.target, "more")
+        self.assertEqual(self.run_as("a", "inbox").count("STRANDED " + self.target), 1)
+        self.assertIn("secret", self.run_as("b", "inbox"))
+
+    def test_wake_off_and_source(self):
+        self.start()
+        self.sample()
+        self.assertIn("built-in default", self.layers["sources"]["runtime.wake"])
+        path = self.config / "runtime.local.jsonc"
+        path.write_text('{"wake":"off"}')
+        self.host.layers = fake_layers(self.cwd)
+        self.assertEqual(self.host.layers["sources"]["runtime.wake"], str(path))
+        self.assertIn("wake off", self.run_as("a", "inbox", "send", self.target, "secret"))
+        self.assertEqual(len(self.calls()), 1)
+        for value in [{"wake": "later"}, {"wake_verify_seconds": 0}]:
+            with self.assertRaises(ValueError):
+                config.validate("runtime", value)
+
+    def test_08_verification_deadline_and_same_thread(self):
+        self.start()
+        self.sample()
+        self.people["c"] = replace(self.people["c"], thread_provider="t3", thread="target", child=True)
+        self.run_as("c", "inbox", "send", self.target, "same thread")
+        self.assertEqual(len(self.calls()), 1)
+        self.layers["runtime"]["wake_verify_seconds"] = 0.2
+        os.environ["TEST_MODE"] = "stuck"
+        receipt = self.run_as("a", "inbox", "send", self.target, "still asleep")
+        self.assertIn("wake uncertain", receipt)
+        # How many verification reads fit in 0.2 s depends on machine load.
+        kinds = [c[0] for c in self.calls()]
+        self.assertEqual(kinds[:3], ["read", "read", "send"])
+        self.assertEqual(set(kinds[3:]), {"read"})
+
+    def dormant_reviewer(self):
+        alias = self.run_as("b", "seat", "start", "reviewer").split()[0]
+        seat = self.token("b").seat
+        self.db.execute(
+            "INSERT INTO workflow(event,actor,kind,category) VALUES('review',?,'pr review','review')",
+            (seat,),
+        )
+        self.age()
+        self.db.execute("UPDATE threads SET availability='dormant',refreshed_at=? WHERE seat=?", (time.time(), seat))
+        return alias, seat
+
+    def test_re_review_mention_wakes_dormant_finished_reviewer(self):
+        alias, seat = self.dormant_reviewer()
+        receipt = self.run_as("a", "inbox", "send", "board:main", "Fixed, please re-review " + alias)
+        self.assertIn("woke " + alias, receipt)
+        self.assertTrue(self.row("SELECT 1 FROM obligations WHERE seat=? AND closed IS NULL", seat))
+        self.assertIn("please re-review", self.run_as("b", "inbox"))
+
+    def test_failed_wake_reports_unread_re_review_to_sender(self):
+        alias, seat = self.dormant_reviewer()
+        self.layers["runtime"]["wake"] = "off"
+        receipt = self.run_as("a", "inbox", "send", "board:main", "Please re-review " + alias)
+        self.assertIn("not delivered · wake failed (wake off)", receipt)
+        inbox = self.run_as("a", "inbox")
+        self.assertNotIn("STRANDED", inbox)
+        self.assertIn("not acknowledged: " + alias + " · Please re-review", inbox)
+        self.assertEqual(self.row("SELECT closed FROM obligations WHERE seat=?", seat)[0], "released")
+        self.assertNotIn("Please re-review", self.run_as("b", "inbox"))
+
+    def test_stale_reviewer_sample_defers_stranded_during_duties(self):
+        alias, seat = self.dormant_reviewer()
+        self.run_as("c", "seat", "start", "owner")
+        with patch.object(reach, "deliver", return_value=[]):
+            self.posting("c", "send", "board:main", "Landed with " + alias)
+        self.db.execute("UPDATE threads SET refreshed_at=? WHERE seat=?", (time.time() - 300, seat))
+        self.db.execute("UPDATE obligations SET opened=? WHERE seat=?", (time.time() - 180, seat))
+        waits.duties(self.host.store, 120)
+        self.check_deferred_release(seat, "c")
+
+    def test_stale_missing_reviewer_still_alerts_during_duties(self):
+        alias, seat = self.dormant_reviewer()
+        with patch.object(reach, "deliver", return_value=[]):
+            self.posting("a", "send", "board:main", "Review " + alias)
+        self.db.execute("UPDATE threads SET availability='missing',refreshed_at=? WHERE seat=?",
+                        (time.time() - 300, seat))
+        self.db.execute("UPDATE obligations SET opened=? WHERE seat=?", (time.time() - 180, seat))
+        waits.duties(self.host.store, 120)
+        self.assertIn("STRANDED " + alias + " · missing", self.run_as("a", "inbox"))
+        self.assertIsNone(self.row("SELECT closed FROM obligations WHERE seat=?", seat)[0])
+
+    def test_stale_reviewer_sample_defers_stranded_after_failed_wake(self):
+        alias, seat = self.dormant_reviewer()
+        self.layers["runtime"]["wake"] = "off"
+        self.db.execute("UPDATE threads SET refreshed_at=? WHERE seat=?", (time.time() - 120, seat))
+        receipt = self.run_as("a", "inbox", "send", "board:main", "Please re-review " + alias)
+        self.assertIn("wake failed (wake off)", receipt)
+        self.check_deferred_release(seat, "a")
+
+    def test_stale_reviewer_sample_still_alerts_for_an_unanswered_question(self):
+        alias, seat = self.dormant_reviewer()
+        self.db.execute("UPDATE threads SET refreshed_at=? WHERE seat=?", (time.time() - 300, seat))
+        with patch.object(reach, "deliver", return_value=[]):
+            self.posting("a", "send", "board:main", "Review " + alias)
+            self.posting("a", "ask", alias, "Can we ship?")
+        self.db.execute("UPDATE obligations SET opened=? WHERE seat=?", (time.time() - 180, seat))
+        waits.duties(self.host.store, 120)
+        self.assertIn("STRANDED " + alias, self.run_as("a", "inbox"))
+        self.assertEqual(self.row("SELECT count(*) FROM obligations WHERE seat=? AND closed IS NULL", seat)[0], 2)
+
+    def check_deferred_release(self, seat, sender):
+        self.assertIsNone(self.row("SELECT deaf_since FROM seats WHERE id=?", seat)[0])
+        self.assertIsNone(self.row("SELECT closed FROM obligations WHERE seat=?", seat)[0])
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.sample()
+        self.assertEqual(self.row("SELECT closed FROM obligations WHERE seat=?", seat)[0], "released")
+        self.assertIn("not acknowledged", self.run_as(sender, "inbox"))
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+
+    def test_supervision_keeps_re_review_until_a_fresh_sample(self):
+        alias, seat = self.dormant_reviewer()
+        with patch.object(reach, "deliver", return_value=[]):
+            self.posting("a", "send", "board:main", "Please re-review " + alias)
+        now = time.time()
+        for refreshed, seen in ((None, 1), (now - 61, 1), (now - 2, now - 1)):
+            self.db.execute("UPDATE threads SET refreshed_at=? WHERE seat=?", (refreshed, seat))
+            self.db.execute("UPDATE seats SET last_seen=? WHERE id=?", (seen, seat))
+            self.host.store.write(lambda tx: waits.supervise(tx, seat, 0))
+            self.assertIsNone(self.row("SELECT closed FROM obligations WHERE seat=?", seat)[0])
+        self.db.execute("UPDATE threads SET refreshed_at=? WHERE seat=?", (time.time(), seat))
+        self.host.store.write(lambda tx: waits.supervise(tx, seat, 0))
+        self.assertEqual(self.row("SELECT closed FROM obligations WHERE seat=?", seat)[0], "released")
+
+    def test_unattempted_wake_reports_release_only_after_fresh_idle_check(self):
+        alias, seat = self.dormant_reviewer()
+        self.run_as("c", "seat", "start", "owner")
+        with patch.object(reach, "deliver", return_value=[]):
+            self.posting("c", "send", "board:main", "Please re-review " + alias)
+        self.assertFalse(self.calls())
+        for wake, refreshed in ((None, 1), ("pending", time.time()), ("uncertain", time.time())):
+            self.db.execute("UPDATE threads SET wake_error=?,refreshed_at=?", (wake, refreshed))
+            self.assertFalse(self.host.store.write(lambda tx: waits.retire_idle(tx, seat, time.time())))
+            self.assertTrue(self.row("SELECT 1 FROM obligations WHERE seat=? AND closed IS NULL", seat))
+        self.db.execute("UPDATE threads SET wake_error=NULL")
+        self.assertTrue(self.host.store.write(lambda tx: waits.retire_idle(tx, seat, time.time())))
+        self.assertIn("not acknowledged: " + alias + " · Please re-review", self.run_as("c", "inbox"))
+        self.assertNotIn("not acknowledged", self.run_as("a", "inbox"))
+        self.assertNotIn("not acknowledged", self.run_as("c", "inbox"))
+
+    def test_shared_topic_answer_wakes_only_the_dormant_asker(self):
+        self.start()
+        self.people["c"] = replace(self.people["c"], thread_provider="t3", thread="c")
+        self.run_as("c", "seat", "start", "owner")
+        for name in "bc":
+            self.run_as(name, "inbox", "follow", "pr:8", "--until", "merged")
+        question = self.posting("b", "ask", "pr:8", "ready?", "--local")
+        note = self.posting("c", "send", "pr:8", "FYI", "--local")
+        self.age()
+        os.environ["LIST_IDS"] = "target c"
+        self.sample()
+        self.run_as("a", "inbox", "reply", note, "thanks", "--local")
+        self.assertNotIn("send", [call[0] for call in self.calls()])
+        self.run_as("a", "inbox", "reply", question, "ready now", "--local")
+        self.assertEqual([call[1] for call in self.calls() if call[0] == "send"], ["target"])
+        self.assertIn("ready now", self.run_as("c", "inbox"))
+
+    def test_reply_and_actionable_notice_wake_after_commit(self):
+        self.start()
+        message = self.posting("b", "ask", self.alias("a"), "question")
+        self.age()
+        self.sample()
+        self.assertIn("woke " + self.target, self.run_as("a", "inbox", "reply", message, "answer"))
+        self.assertNotIn("answer", str(self.calls()))
+        self.run_as("b", "inbox")
+        self.run_as("c", "seat", "start", "reviewer", "--return-to", self.target)
+        self.db.execute("DELETE FROM leases WHERE kind='wake'")
+        self.log.with_suffix(".target").unlink()
+        self.age()
+        self.sample()
+        _, warnings = self.host.dispatch(("pr", "approve", "12"), instance=self.people["c"])
+        self.assertNotIn("woke " + self.target, " ".join(warnings))
+        self.assertEqual([c[0] for c in self.calls()].count("send"), 1)
+        self.assertIn("approved", self.run_as("b", "inbox"))
+
+    def test_live_wait_outweighs_settlement(self):
+        from aos.core import claims
+
+        self.start()
+        self.db.execute(
+            "INSERT INTO waits VALUES(?,?,1,'live',?,?,?)",
+            (self.seat, self.token("b").execution, claims.identity(), claims.BOOT, time.monotonic() + 60),
+        )
+        self.sample()
+        self.assertIn("listening", self.run_as("a", "seat", "list"))
+        with patch.object(reach, "reserve") as reserve:
+            self.run_as("a", "inbox", "send", self.target, "hello")
+            reserve.assert_not_called()
+        self.assertFalse(self.calls())
+
+    def test_concurrent_sends_share_one_lease(self):
+        from threading import Barrier
+
+        self.start()
+        self.sample()
+        barrier = Barrier(2)
+        sends = [
+            self.pool.submit(self.concurrent, actor, "inbox", "send", self.target, "hello", barrier=barrier)
+            for actor in ("a", "c")
+        ]
+        results = [future.result(5) for future in sends]
+        self.assertEqual(sum("woke " in text for text in results), 1)
+        self.assertEqual([c[0] for c in self.calls()], ["read", "read", "send", "read"])
+
+    def test_late_settlement_cannot_retire_after_activity(self):
+        self.start()
+        self.db.execute("UPDATE threads SET project='other'")
+        observe = self.adapter.summaries
+
+        def active(project, timeout):
+            sample = observe(project, timeout)
+            self.run_as("b", "inbox")
+            return sample
+
+        with patch.object(self.adapter, "summaries", active):
+            self.sample()
+        self.assertIsNone(self.token("b").check(self.db)["retired"])
+        self.assertFalse(reach.due(self.db, self.adapter, 120))
+
+    def test_fresh_check_rejects_busy_paused_and_waiting_even_if_cached_settled(self):
+        self.start()
+        for mode in ("running", "active", "preparing", "queued", "starting", "blocked",
+                     "background", "paused", "waiting", "waiting-background", "waiting-blocked", "input", "question"):
+            with self.subTest(mode=mode):
+                self.age()
+                self.db.execute("DELETE FROM leases WHERE kind='wake'")
+                os.environ["TEST_MODE"] = "settled"
+                self.sample()
+                os.environ["TEST_MODE"] = mode
+                text = self.run_as("a", "inbox", "ask", self.target, "please respond")
+                self.assertIn("not woken", text)
+                self.assertIn("t3_thread_send thread=target", text)
+                self.assertEqual(self.calls()[-1][0], "read")
+                if mode in ("question", "input"):
+                    self.assertIn("waiting on a question in T3", text)
+                    self.assertIn("needs an operator answer", self.run_as("a", "inbox"))
+                elif mode.startswith("waiting"):
+                    self.assertIn("thread paused", text)
+                    self.assertNotIn("operator answer", text)
+                self.assertNotIn("send", [c[0] for c in self.calls()])
+
+    def test_waiting_owner_with_a_claim_is_quiet_on_show_list_and_supervision(self):
+        self.start(hold=True)
+        # Discovery uses show, then the known project uses list.
+        for mode in ("waiting-background", "waiting-background", "waiting-blocked", "waiting"):
+            with self.subTest(mode=mode):
+                self.age()
+                os.environ["TEST_MODE"] = mode
+                self.sample()
+                waits.duties(self.host.store, 120)
+                self.assertEqual(self.row("SELECT availability FROM threads")[0], "paused")
+                text = self.run_as("a", "inbox", "send", self.target, "read on return")
+                self.assertNotIn("question", text + self.run_as("a", "seat", "list"))
+                self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.assertEqual([c[0] for c in self.calls()], ["read", "list", "list", "list"])
+        self.assertIn("read on return", self.run_as("b", "inbox"))
+
+    def test_auto_retired_seat_with_only_a_stale_directive_is_quiet(self):
+        self.start()
+        self.sample()
+        self.assertIsNotNone(self.row("SELECT retired FROM seats WHERE id=?", self.seat)[0])
+        plan = self.run_as("a", "board", "plan", "FIRST").split()[0]
+        self.assertFalse(self.row("SELECT 1 FROM obligations WHERE seat=?", self.seat))
+        self.run_as("b", "seat", "start", "owner")
+        self.run_as("a", "board", "plan", "SECOND", "--revise", plan)
+        self.assertTrue(self.row("SELECT 1 FROM obligations WHERE seat=?", self.seat))
+        self.db.execute("UPDATE obligations SET opened=1")
+        self.db.execute("UPDATE seats SET retired=1,auto_memberships='[]',last_seen=1 WHERE id=?", (self.seat,))
+        self.db.execute("UPDATE threads SET availability='dormant',refreshed_at=1")
+        waits.duties(self.host.store, 120)
+        self.host.store.write(lambda tx: waits.supervise(tx, self.seat, 120))
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.assertIsNone(self.row("SELECT deaf_since FROM seats WHERE id=?", self.seat)[0])
+
+    def test_dormant_ruler_still_holding_claim_after_decision_is_stranded(self):
+        key = self.run_as("a", "board", "assign", "issue:7", "--role", "ruler").split()[2]
+        alias = self.run_as("b", "seat", "start", "ruler", "--assignment", key).split()[0]
+        q = self.posting("a", "ask", "issue:7", "Merge?", "--local")
+        self.run_as("b", "board", "decide", "YES", "--answers", q)
+        self.age()
+        self.sample()
+        self.assertEqual(self.row("SELECT status FROM assignments WHERE id=?", key)[0], "claimed")
+        self.assertIn("STRANDED " + alias + " · dormant", self.run_as("a", "inbox"))
+
+    def test_completed_ruler_with_a_follow_has_nothing_to_reassign(self):
+        child = "thread:delegated-task:command%3Amcp%3Aexample%3Adelegate-task%3Achild"
+        self.people["b"] = replace(self.people["b"], thread=child)
+        key = self.run_as("a", "board", "assign", "issue:7", "--role", "ruler").split()[2]
+        self.run_as("b", "seat", "start", "ruler", "--assignment", key)
+        self.run_as("b", "inbox", "follow", "issue:7", "--until", "closed")
+        q = self.posting("a", "ask", "issue:7", "Merge?", "--local")
+        self.run_as("b", "board", "decide", "YES", "--answers", q)
+        self.run_as("b", "board", "complete", key)
+        self.age()
+        self.sample()
+        self.assertEqual(self.row("SELECT availability FROM threads")[0], "dormant")
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.assertIsNone(self.token("b").check(self.db)["deaf_since"])
+        self.run_as("a", "inbox", "ask", self.alias("b"), "New question")
+        self.assertIn(["send", child], [call[:2] for call in self.calls()])
+
+    def test_finished_owner_sees_controls_without_a_wake_or_stranded_alert(self):
+        self.start()
+        key = self.run_as("a", "board", "assign", "issue:7", "--role", "owner").split()[2]
+        self.run_as("b", "seat", "start", "owner", "--assignment", key)
+        self.run_as("b", "board", "complete", key)
+        self.age()
+        ref = self.run_as("a", "board", "defer", "issue:7", "WAIT").split()[0]
+        self.assertFalse(self.row("SELECT 1 FROM obligations WHERE seat=?", self.seat))
+        self.assertFalse(waits.pending(self.db, self.seat))
+        self.assertIn("CONTROL " + ref, self.run_as("a", "inbox", "--seat", self.target))
+        self.assertFalse(self.calls())
+        self.sample()
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.assertIn("CONTROL " + ref, self.run_as("b", "seat", "start", "owner"))
+        self.run_as("a", "board", "resume", ref)
+        self.assertFalse(self.row("SELECT 1 FROM obligations WHERE seat=?", self.seat))
+        self.assertNotIn("CONTROL ", self.run_as("b", "inbox"))
+        self.assertEqual([c[0] for c in self.calls()], ["read"])
+
+    def test_roleless_thread_is_never_sampled_woken_or_supervised(self):
+        self.run_as("b", "inbox", "follow", "pr:1", "--until", "merged")
+        self.age()
+        self.db.execute("UPDATE threads SET availability='waiting', restriction='question'")
+        self.sample()
+        seat = self.token("b").seat
+        self.host.store.write(lambda tx: waits.supervise(tx, seat, 120))
+        self.assertIsNone(reach.target(self.db, seat, None, 120, self.host.store.machine_id))
+        self.assertEqual(self.calls(), [])
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.assertNotIn(self.people["b"].thread, self.run_as("a", "seat", "list"))
+        self.assertNotIn(self.people["b"].thread, self.run_as("a", "report", self.alias("b")))
+        self.run_as("c", "seat", "takeover", self.alias("b"))
+        self.assertNotIn("Takeover", self.run_as("a", "inbox"))
+
+    def test_question_hint_only_goes_to_explicit_parent(self):
+        self.start()
+        os.environ["TEST_MODE"] = "question"
+        self.sample()
+        alert = self.run_as("a", "inbox")
+        self.assertIn("STRANDED", alert)
+        self.assertNotIn(self.people["b"].thread, alert)
+        self.assertIn("reassign its work", alert)
+        self.db.execute("UPDATE seats SET parent=?, deaf_since=NULL WHERE id=?",
+                        (self.token("a").seat, self.seat))
+        self.host.store.write(lambda tx: waits.supervise(tx, self.seat, 120))
+        self.assertIn("t3_thread_send", self.run_as("a", "inbox"))
+
+    def test_background_and_questions_prevent_retirement(self):
+        self.start()
+        modes = (("blocked", "paused"), ("background", "paused"), ("input", "waiting"), ("question", "waiting"))
+        for index, (mode, status) in enumerate(modes):
+            with self.subTest(mode=mode):
+                self.age()
+                os.environ["TEST_MODE"] = mode
+                self.sample()
+                self.assertIsNone(self.token("b").check(self.db)["retired"])
+                self.assertIn(status, self.run_as("a", "report", self.target))
+                self.run_as("a", "inbox", "ask", self.target, "hello")
+                self.assertEqual([c[0] for c in self.calls()], ["read"] + ["list"] * index)
+
+    def test_archived_and_deleted_never_send(self):
+        self.start()
+        self.people["c"] = replace(self.people["c"], thread_provider="t3", thread="another")
+        other = self.run_as("c", "seat", "start", "owner").split()[0]
+        os.environ["LIST_IDS"] = "target another"
+        self.age()
+        self.sample()
+        for alias, mode, expected in [(self.target, "archived", "thread archived"), (other, "deleted", "thread not found")]:
+            os.environ["TEST_MODE"] = mode
+            for _ in range(2):
+                self.db.execute("DELETE FROM leases WHERE kind='wake'")
+                text = self.run_as("a", "inbox", "ask", alias, "hello")
+                self.assertIn(expected, text)
+                self.assertIn("reassign its work", text)
+            self.assertEqual(self.run_as("a", "inbox").count("STRANDED " + alias), 1)
+        self.assertEqual([c[0] for c in self.calls()], ["read", "list", "read", "read"])
+
+    def test_fast_run_verifies_by_latest_id(self):
+        self.start()
+        self.sample()
+        os.environ["TEST_MODE"] = "quick"
+        receipt = self.run_as("a", "inbox", "ask", self.target, "ping")
+        self.assertIn("woke " + self.target, receipt)
+        self.assertIn("Run `aos inbox`", self.calls()[2][-1])
+        self.assertEqual(self.row("SELECT settled FROM threads")[0], 1)
+
+    def test_inherited_thread_has_one_owner_and_gone_claimant_alerts(self):
+        self.start()
+        self.people["c"] = replace(self.people["c"], thread_provider="t3", thread="target", child=True, process="old/ns/1/1")
+        key = self.run_as("b", "board", "assign", "issue:7", "--role", "reviewer").split()[2]
+        child = self.run_as("c", "seat", "start", "reviewer", "--assignment", key).split()[0]
+        self.people["d"] = replace(self.people["d"], thread_provider="t3", thread="different", child=True, agent="native")
+        self.run_as("d", "seat", "start", "reviewer")
+        self.assertEqual(self.row("SELECT count(*) FROM threads")[0], 1)
+        self.db.execute("UPDATE seats SET last_seen=1 WHERE alias=?", (child,))
+        os.environ["TEST_MODE"] = "running"
+        self.age()
+        self.sample()
+        waits.duties(self.host.store, 120)
+        self.assertIn(child + " · harness process ended", self.run_as("b", "inbox"))
+        self.run_as("a", "inbox", "ask", child, "ping")
+        self.assertEqual([c[0] for c in self.calls()], ["read"])
+        delegated = replace(self.people["c"], thread_provider="t3", thread="own", native="other")
+        self.host.dispatch(("seat", "start", "owner"), instance=delegated)
+        self.assertEqual(self.row("SELECT count(*) FROM threads WHERE thread='own'")[0], 1)
+
+    def test_10_fyi_followers_and_budget_across_urgent_recipients(self):
+        self.start()
+        aliases = [self.target]
+        for name in "cd":
+            self.people[name] = replace(self.people[name], thread_provider="t3", thread=name)
+            aliases.append(self.run_as(name, "seat", "start", "owner").split()[0])
+        for name in "bcd":
+            self.run_as(name, "inbox", "follow", "pr:8", "--until", "merged")
+        self.age()
+        os.environ["LIST_IDS"] = "target c d"
+        self.sample()
+        self.run_as("a", "inbox", "send", "pr:8", "FYI", "--local")
+        self.assertEqual([c[0] for c in self.calls()], ["read", "list"])
+        original = self.adapter.wake
+        clock = Mock(wraps=time)
+        def exhaust(*args):
+            result = original(*args)
+            clock.monotonic.return_value = self.host.store.wake_deadline + .1
+            return result
+        with patch.object(self.adapter, "wake", exhaust), patch.object(reach, "time", clock):
+            text = self.run_as("a", "inbox", "ask", "pr:8", " ".join(aliases), "--local")
+        self.assertEqual(text.count("not woken · wake budget"), 2)
+        self.assertEqual([c[0] for c in self.calls()].count("send"), 1)
+
+    def test_worker_wakes_supervisor_even_with_inherited_thread(self):
+        self.people["b"] = replace(self.people["b"], thread="sender")
+        self.start(hold=True)
+        self.sample()
+        from aos.core import mail
+        self.host.store.write(lambda tx: mail.notice(tx, self.seat, "urgent", urgent=True))
+        receipts = reach.deliver(self.host.store, self.layers, sender=())
+        self.assertIn("woke " + self.target, " ".join(receipts))
+
+    def test_bad_thread_identifier(self):
+        for value in ("--help", "line\nbreak", "tab\there"):
+            with patch.dict(os.environ, T3CODE_THREAD_ID=value):
+                with self.assertRaisesRegex(ValueError, "invalid T3 identifier"):
+                    self.adapter.identify("local")
+        self.assertFalse(self.calls())
+
+    def test_supervisor_page_skips_working_and_empty_auto_retired_seats(self):
+        self.start()
+        self.sample()
+        self.run_as("c", "seat", "start", "owner")
+        self.run_as("d", "seat", "start", "owner")
+        self.db.execute("UPDATE seats SET last_seen=1 WHERE alias=?", (self.alias("d"),))
+        page = self.run_as("a", "inbox", "--wait", "--timeout", "0.1")
+        self.assertNotIn(self.target, page)
+        self.assertNotIn(self.alias("c"), page)
+        self.assertIn(self.alias("d") + " · unknown", page)
+
+    def test_09_crash_and_late_proof(self):
+        self.start()
+        self.sample()
+        self.db.execute("UPDATE threads SET wake_error='old'")
+        store = self.host.store
+        with patch.object(reach, "attempt", return_value="crash"):
+            self.run_as("a", "inbox", "ask", self.target, "work")
+        self.assertEqual(self.row("SELECT wake_error FROM threads")[0], "pending")
+        self.assertNotIn("t3_thread_send", self.run_as("a", "seat", "list"))
+        self.db.execute("UPDATE threads SET wake_until=1")
+        self.db.execute("UPDATE seats SET deaf_since=1 WHERE id=?", (self.seat,))
+        self.assertIn("wake uncertain", self.run_as("a", "inbox", "send", self.target, "more"))
+        self.assertEqual(self.row("SELECT wake_error FROM threads")[0], "uncertain")
+        self.assertEqual(self.run_as("a", "inbox").count("wake uncertain"), 1)
+        lease = reach.claims.Lease("wake", self.seat, "old", 1, 1)
+        store.write(lambda tx: reach.finish(tx, replace(lease, until=2), None))
+        self.assertEqual(self.row("SELECT wake_error FROM threads")[0], "uncertain")
+        store.write(lambda tx: reach.finish(tx, lease, None))
+        self.assertIsNone(self.row("SELECT wake_error FROM threads")[0])
+
+    def test_09_failed_gate_clears_pending(self):
+        self.start()
+        self.sample()
+        with patch.object(reach, "before_send", return_value=False):
+            receipt = self.run_as("a", "inbox", "ask", self.target, "work")
+        self.assertIsNone(self.row("SELECT wake_error FROM threads")[0])
+        self.assertIn("not woken · wake not reserved", receipt)
+        self.assertNotIn("send", [c[0] for c in self.calls()])
+
+    def test_09_rebind_hold_only_on_same_thread_before_expiry(self):
+        self.start()
+        for actor, thread, expiry, expected in (
+            ("c", "target", time.monotonic()+30, "pending"),
+            ("d", "target", 0, None),
+            ("b", "replacement", time.monotonic()+30, None),
+        ):
+            self.db.execute("UPDATE threads SET wake_error='pending',wake_boot=?,wake_until=?",
+                            (reach.claims.BOOT, expiry))
+            instance = replace(self.people[actor], thread_provider="t3", thread=thread, native="new-"+actor)
+            self.host.dispatch(("seat", "takeover", self.target), instance=instance)
+            self.assertEqual(tuple(self.row("SELECT thread,wake_error FROM threads")), (thread, expected))
+
+    def test_09_hold_evidence_and_wall_clock_steps(self):
+        self.start(hold=True)
+        self.sample()
+        self.db.execute("UPDATE threads SET wake_error='pending',wake_boot=?,wake_until=?",
+                        (reach.claims.BOOT, time.monotonic()+30))
+        os.environ["TEST_MODE"] = "running"
+        for step in (3600, -3600):
+            self.age()
+            self.db.execute("UPDATE threads SET refreshed_at=NULL")
+            with patch("time.time", return_value=time.time()+step):
+                self.sample()
+            self.assertEqual(self.row("SELECT wake_error FROM threads")[0], "pending")
+        self.run_as("b", "inbox")
+        self.assertEqual(self.row("SELECT wake_error FROM threads")[0], "pending")
+        self.db.execute("UPDATE threads SET wake_until=0")
+        self.age()
+        self.sample()
+        self.assertIsNone(self.row("SELECT wake_error FROM threads")[0])
+        self.db.execute("UPDATE threads SET wake_error='uncertain'")
+        self.run_as("b", "inbox")
+        self.assertIsNone(self.row("SELECT wake_error FROM threads")[0])
+
+    def test_expired_cli_launch_reports_budget_after_reservation(self):
+        from aos.integrations.t3.transport.t3_cli import T3CLI
+
+        self.start()
+        self.sample()
+        transport = self.adapter.threads.transport
+        send = T3CLI.thread_send
+
+        def expired(cli, thread, text, timeout, until):
+            return send(cli, thread, text, timeout, 0)
+
+        with patch.object(transport, "select", return_value=None), patch.object(T3CLI, "thread_send", expired):
+            text = self.run_as("a", "inbox", "ask", self.target, "check")
+        self.assertIn("not woken · wake budget ·", text)
+        self.assertIsNone(self.row("SELECT wake_error FROM threads")[0])
+        self.assertFalse(thread_state.count("target"))
+
+    def test_09_fenced_record_and_timeout(self):
+        self.start()
+        self.sample()
+        with patch.object(self.adapter, "wake", side_effect=TimeoutError):
+            self.run_as("a", "inbox", "ask", self.target, "check")
+        self.assertIsNone(self.row("SELECT wake_error FROM threads")[0])
+        self.assertFalse(thread_state.count("target"))
+        self.db.execute("DELETE FROM leases WHERE kind='wake'")
+        with patch.object(reach, "record", return_value=False):
+            self.run_as("a", "inbox", "ask", self.target, "check")
+        self.assertIsNone(self.row("SELECT wake_error FROM threads")[0])
+        self.assertEqual(thread_state.count("target"), 1)
+
+    def test_17_threads_budget_includes_stranded_wake(self):
+        from aos.host import duties
+        from aos.adapters.harness import Harness
+        self.start(hold=True)
+        self.db.execute("INSERT INTO threads(seat,provider,thread) VALUES(?, 't3', 'supervisor')", (self.token("a").seat,))
+        self.age()
+        clock = time.monotonic
+        elapsed = 0
+        runner = Duties(self.host)
+        with patch.object(duties.subprocess, "Popen") as launch:
+            runner.launch("threads", force=True)
+            spec = json.loads(launch.call_args.args[0][-1])
+        child, end = runner.active["threads"]
+        child.poll.return_value = None
+        sample = reach.sample_batch
+        wake = Harness.wake
+
+        def maintain(adapter, deadline):
+            nonlocal elapsed
+            self.assertLessEqual(deadline-clock(), 15)
+            elapsed = 14
+
+        def late_sample(store, lease, adapter, batch, started, deadline):
+            nonlocal elapsed
+            self.assertLessEqual(deadline-clock(), reach.BATCH_SECONDS-2)
+            elapsed = 41
+            sample(store, lease, adapter, batch, started, deadline)
+            self.assertTrue(store.wake_targets)
+
+        def slow_wake(adapter, *args):
+            nonlocal elapsed
+            elapsed += 6
+            runner.reap()
+            child.kill.assert_not_called()
+            return wake(adapter, *args)
+
+        with patch("time.monotonic", lambda: clock()+elapsed), patch.object(Harness, "maintain", maintain), \
+                patch.object(reach, "sample_batch", late_sample), patch.object(Harness, "wake", slow_wake):
+            with patch.object(duties, "Writer", return_value=Mock()):
+                duties.run(spec)
+            self.assertLess(time.monotonic(), end)
+        self.assertEqual(thread_state.count("supervisor"), 1)
+        self.assertIsNone(self.row("SELECT wake_error FROM threads WHERE thread='supervisor'")[0])
+
+    def test_17_off_in_detached_duty(self):
+        self.start()
+        self.layers["runtime"]["t3"]["mcp"] = "off"
+        duties = Duties(self.host)
+        before = len(self.transport_requests)
+        start = time.monotonic()
+        with patch("aos.host.duties.time.monotonic", return_value=start):
+            duties.launch("threads", force=True)
+        child, deadline = duties.active["threads"]
+        budget = reach.BATCH_SECONDS + 1 + 5 + self.layers["runtime"]["wake_verify_seconds"]
+        self.assertAlmostEqual(deadline, start + budget)
+        self.assertEqual(child.wait(5), 0)
+        self.assertEqual(self.calls(), [["read", "target"]])
+        self.assertEqual(len(self.transport_requests), before)
+
+    def test_19_health_surfaces(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        self.start()
+        self.sample()
+        with patch.object(self.adapter, "health", return_value=["transport warning"]):
+            for args in (("seat", "list"), ("inbox", "ask", self.target, "wake")):
+                result, warnings = self.host.dispatch(args, instance=self.people["a"])
+                self.assertIn("transport warning", str(result)+str(warnings))
+            stream = StringIO()
+            with redirect_stderr(stream):
+                self.run_as("a", "inbox", "--wait", "--timeout", "0.1")
+            self.assertEqual(stream.getvalue().count("transport warning"), 1)
+
+    def test_20_backup_and_config(self):
+        from aos.core import backup
+        bundle = self.cwd.parent / "backup"
+        backup.snapshot(self.host.store, bundle)
+        data = json.dumps(config.printable(self.layers)).encode()
+        for path in bundle.rglob("*"):
+            self.assertNotEqual(path.name, "t3")
+            if path.is_file():
+                data += path.read_bytes()
+        secrets = ["session-private", "pair-private"]
+        secrets.extend(self.private_values)
+        self.assertFalse(any(secret.encode() in data for secret in secrets))

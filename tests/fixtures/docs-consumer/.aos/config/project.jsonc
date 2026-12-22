@@ -1,0 +1,14 @@
+{
+  "docs": {"pr": "skills/pr-protocol", "docs": "tests/fixtures/docs-consumer/docs"},
+  "docAliases": {
+    "review": "docs:policy.md#Review focus",
+    "security": "aos:starters/security.md",
+    "testing": "docs:policy.md",
+    "landing": "aos:starters/landing.md",
+    "issues": "docs:policy.md",
+    "worktrees": "docs:policy.md#worktrees",
+    "development": "docs:policy.md",
+    "versions": "aos:starters/versions.md",
+    "improve": "aos:starters/improve.md"
+  }
+}

@@ -1,27 +1,32 @@
 ---
 name: pr-coordinator
-description: Use to coordinate an assigned lane, review pool or work queue.
+description: Use to coordinate an assigned lane of work.
 ---
 
 # Coordinator
 
-Use `{{AOS_CLI}}` from the checkout root for `aos`. Follow the [shared rules](../pr-protocol/protocol.md).
-Use the checkout root’s `{{AOS_CLI}} git` and `{{AOS_CLI}} gh` even from subdirectories.
-Fall back directly only for known non-launch with the intended account. After an uncertain write, inspect before retrying.
+Follow the shared rules (`aos read pr:protocol.md`) and board supervision (`aos read pr:board.md`).
+`aos` is `.aos/aos` in the primary checkout. From a linked worktree, use the path in the shared rules (`aos read pr:protocol.md`).
+Start with `aos seat start coordinator --assignment <id>` for the lane assignment in your brief.
+Without an assignment, use `--lane <lane>`. The brief names capacity and endpoint.
+Without a director, the user who started you sets them.
 
-Delegate implementation, review and merging. Do not perform those tasks yourself.
-Owners stay accountable for delivery. You schedule within the scope, capacity and endpoint your brief grants.
-Without a director, the user who started you sets that scope.
+Owners stay accountable for delivery. You schedule within your lane.
 
-1. Run `aos report --lane <lane>` for your lane. Use `--fleet` only when your brief covers the fleet.
-2. Assign owners within capacity with the [board](../pr-protocol/board.md#plan-and-assign).
-   [Start each owner](../pr-protocol/protocol.md#start-a-participant) with role `owner`, its issues, endpoint and lane.
-3. When you take review scheduling, use `aos board reviews`. Start readers as the report recommends.
-   Prefer the returning qualified reader for a correction. Within equal priority, serve the oldest work first.
-4. When you take landing, follow [landing](../pr-protocol/landing.md#run-a-landing-queue) or start a merger.
-5. If delegated tasks will wake you and only their results are pending, end the turn now.
-   For other pending decisions, [wait](../pr-protocol/protocol.md#wait-and-look-again) with `aos watch --lane <lane>` in the background.
-6. Escalate scope changes, qualification gaps and decisions outside your grant to the director with `aos message`.
-   Use the board for rulings others must see. Report blockers once. Keep routine progress in the report.
-7. On a stand-down order, follow [drain](../pr-director/references/lifecycle.md#drain-before-an-upgrade) within your lane.
-   Report what remains. The director controls fleet pause and resume.
+If AOS seems unhealthy, run `aos doctor`.
+A `STRANDED` line names the seat and any thread to wake with the T3 tool
+`t3_thread_send thread=<id>`. Reassignment is another option.
+A pending T3 question needs an operator answer. Sending a message can answer it.
+
+1. Read `aos report lane:<lane>`.
+2. Run `aos read @issues` on first use and again only after compaction or restart.
+   Assign owners within capacity. See Start a participant (`aos read pr:protocol.md#start-a-participant`).
+   Within equal priority, serve the oldest work first.
+   If a builder returns only a plan before opening a PR, check progress.
+   Ask for a push, a PR, a blocker or a named run with an ETA.
+3. Answer questions addressed to your lane.
+4. Ask the director about scope changes and decisions outside your lane with `aos inbox ask board:main "<subject>"`.
+5. On a stand-down order, run `aos board drain lane:<lane> <code>` and report what remains.
+   The director controls board-wide controls. Resume your lane only when whoever ordered the stand-down agrees.
+6. Check each owner's endpoint. AOS completes assignments when all their topics close after assignment creation.
+   `aos board complete <id>` finishes lane work or work that ends earlier.

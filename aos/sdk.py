@@ -1,69 +1,207 @@
-"""Public Python surface for trusted repository extensions."""
+"""Handlers may run twice after BUDGET rollback. Never perform side effects outside the transaction."""
 
-from contextlib import closing, contextmanager
-from pathlib import Path
-
-import click
-from click import argument, option
-
-from .bundle import registry
-from .core.engine import Authority
-from .core.identity import OPERATOR
-from .core.invocation import current
-from .core.store import Store
-from .plugins import decode
-
-__all__ = [
-    "after_hook",
-    "argument",
-    "before_hook",
-    "click",
-    "command",
-    "connect",
-    "current",
-    "option",
-]
+from dataclasses import dataclass
 
 
-def _declare(component, write, dry_run):
-    if type(write) is not bool or type(dry_run) is not bool:
-        raise TypeError("write and dry_run must be boolean")
-    component.aos_write = write
-    component.aos_dry_run = dry_run
-    return component
+from typing import TypedDict
 
 
-def before_hook(*, write=True, dry_run=False):
-    """Declare whether this hook can write and whether it handles preview."""
-    return lambda fn: _declare(fn, write, dry_run)
+class Facts(TypedDict, total=False):
+    """Comments supply bot, collaborator, remote_id and author. State supplies state,
+    optional merged and head, and endpoint times in Unix seconds.
+    Reviews and checks supply state and head."""
+
+    labels: list[str]
+    bot: bool
+    collaborator: bool
+    remote_id: str
+    author: str
+    head: str | None
+    merged: bool
+    closed_at: float | None
+    merged_at: float | None
+    state: str
 
 
-after_hook = before_hook
+@dataclass(frozen=True)
+class Destination:
+    provider: str
+    account: str
+    target: str
+    action: str
+    purpose: str = "mirror"
+    expected_author: str = "fixture"
+    precondition: str = ""
+    escape_mentions: bool = False
+    machine_id: str = ""
+    machine_name: str = ""
+    repo_id: int = 0
+    prefix: str = ""
+    remote_id: str = ""
 
 
-def command(*, write=True, dry_run=False, editable=(), **kwargs):
-    """Export one Click leaf. The first parameter receives the invocation context."""
-
-    def decorate(fn):
-        from functools import wraps
-
-        @wraps(fn)
-        def invoke(**values):
-            return fn(current(), **values)
-
-        invoke.__click_params__ = list(getattr(fn, "__click_params__", ()))
-        cmd = click.command(**kwargs)(invoke)
-        cmd.aos_editable = frozenset(editable)
-        return _declare(cmd, write, dry_run)
-
-    return decorate
+@dataclass(frozen=True)
+class Attempt:
+    operation: str
+    number: int
+    generation: int
+    status: str
+    sender: str
+    intent: str
+    until: float
+    boot: str
+    lease: int | None = None
+    started: float = 0
 
 
-@contextmanager
-def connect(directory: Path, caller=OPERATOR, *, history=False, config=None):
-    path = directory / "plugins.json"
-    if config is None and path.exists():
-        config = path.read_bytes()
-    selected = registry(config)
-    with closing(Store(directory, decode, history)) as store:
-        yield Authority(store, selected, caller)
+@dataclass(frozen=True)
+class Outcome:
+    status: str
+    proof: str = ""
+    settled: bool = False
+    observed_target: str = ""
+    url: str = ""
+    review_id: int | None = None
+    observed_head: str = ""
+    head: str = ""
+
+
+@dataclass(frozen=True)
+class Call:
+    path: str
+    project: str
+    correlation: str
+    seat: str = "system"
+    generation: int = 1
+    args: tuple = ()
+    operator: bool = False
+    override: bool = False
+    dry_run: bool = False
+
+
+@dataclass(frozen=True)
+class ResultPlan:
+    result: tuple = ()
+    events: tuple = ()
+    messages: tuple = ()
+    publication: "Publication | None" = None
+    scope: object = None
+    foreground: object = None
+
+
+@dataclass(frozen=True)
+class Instance:
+    machine: str
+    process: str
+    native: str = ""
+    thread: str = ""
+    child: bool = False
+    agent: str = ""
+    wake_hint: str = ""
+    thread_provider: str = ""
+
+    @property
+    def thread_route(self):
+        return (self.thread_provider, self.thread) if self.thread else ()
+
+    @property
+    def key(self):
+        import json
+
+        return json.dumps(
+            (self.machine, self.process, self.native, self.child, self.agent, self.thread_route)
+        )
+
+    @property
+    def route(self):
+        import json
+
+        route = (
+            "thread:" + json.dumps(self.thread_route)
+            if self.thread
+            else ("session:" + self.native if self.native else self.key)
+        )
+        if self.child or self.agent:
+            return "child:" + json.dumps((route, self.native, self.agent))
+        return route
+
+
+@dataclass(frozen=True)
+class Request:
+    """Managed invocation. Parsing and external preparation precede the handler."""
+
+    inspection: str | None = None
+    takeover: str | None = None
+    child: bool = False
+    refresh_threads: bool = False
+    protocol: str = ""
+    prepare: object = None
+    plan: ResultPlan | None = None
+
+
+@dataclass(frozen=True)
+class Publication:
+    body: bytes
+    destination: Destination | None
+    subject: str
+    previous: int
+    expires: float
+    files: tuple = ()
+
+
+@dataclass(frozen=True)
+class Source:
+    provider: str
+    repo: str
+    repo_id: int
+    topic: str
+    account: str
+    bots: tuple = ()
+    host: str = ""
+    machine: str = ""
+
+    @property
+    def key(self):
+        return f"{self.provider}/{self.host}/{self.account}/{self.repo_id or self.repo}/{self.topic.split(':')[0]}/{self.number}"
+
+    @property
+    def number(self):
+        return int(self.topic.rsplit("#", 1)[-1].rsplit(":", 1)[-1])
+
+
+@dataclass(frozen=True)
+class Observation:
+    resource: str
+    object: str
+    version: str
+    updated: str
+    kind: str
+    facts: Facts
+    body: str = ""
+    marker: dict | None = None
+
+
+@dataclass(frozen=True)
+class Page:
+    items: tuple
+    cursor: dict
+    coverage: str
+    observed: float
+    error: str = ""
+    reconcile: tuple[str, float] | None = None
+
+
+class SendUncertain(ValueError):
+    """The provider may have dispatched the send. Verify without retrying."""
+
+
+class WakeUncertain(ValueError):
+    """Dispatch was possible and no new run was verified."""
+
+
+class WakeBudgetExpired(TimeoutError):
+    """The provider exhausted its budget before dispatching anything."""
+
+
+class WakeNotReserved(ValueError):
+    """The final reservation check stopped dispatch."""

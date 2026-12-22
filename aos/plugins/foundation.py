@@ -1,0 +1,147 @@
+"""M1 command declarations. Only the offline fleet uses Fixture."""
+
+import json
+import re
+
+from aos.arguments import argument_parser
+from aos.sdk import ResultPlan
+from aos.core.store import Failure
+
+
+def empty(words):
+    if words:
+        raise Failure("USAGE")
+    return ()
+
+
+def attachment_id(words):
+    if len(words) != 1 or not re.fullmatch(r"[0-9a-fA-F]{32}", words[0]):
+        raise Failure("USAGE")
+    return (words[0].lower(),)
+
+
+def filters(words, *, logs=False, summary=False):
+    import math
+    import time
+
+    now = time.time()
+    def instant(value):
+        if re.fullmatch(r"[0-9]+[mhd]", value):
+            return now - int(value[:-1]) * {"m": 60, "h": 3600, "d": 86400}[value[-1]]
+        stamp = float(value)
+        if not math.isfinite(stamp):
+            raise ValueError
+        return stamp
+
+    parser = argument_parser(exit_on_error=False)
+    extra = ("level",) if logs else ("topic", "type", "cursor", "until")
+    names = ("seat", "call", "limit", "since", *extra)
+    if summary:
+        names = ("seat", "topic", "since", "until")
+        parser.add_argument("--by", choices="command seat role lane pr issue hour day".split())
+    for name in names:
+        parser.add_argument(
+            "--" + name,
+            type={
+                "limit": int,
+                "cursor": json.loads,
+                "since": instant,
+                "until": instant,
+            }.get(name, str),
+        )
+    args = parser.parse_args(words)
+    if summary:
+        if args.since is None:
+            args.since = now - 86400
+        if args.until is None:
+            args.until = now
+        if not -62135596800 <= args.since < args.until < 253402300800:
+            raise Failure("USAGE", message="Use --since before --until within the UTC calendar.")
+    if logs and args.call is not None:
+        if not re.fullmatch("[0-9a-f]{32}", args.call):
+            raise Failure("USAGE", message="Expected a 32-character lowercase hex call ID.")
+        if args.seat is not None or args.since is not None:
+            raise Failure("USAGE", message="--call selects one call. Remove --seat and --since.")
+    return tuple((k, v) for k, v in vars(args).items() if v is not None)
+
+
+def status_options(words):
+    if words == ["--help"]:
+        argument_parser(prog="aos events status", description="Show retained history and gaps.").parse_args(words)
+    return empty(words)
+
+
+def export_options(words):
+    parser = argument_parser(prog="aos events export", allow_abbrev=False, exit_on_error=False)
+    parser.add_argument("--protocol", required=True, choices=["aos/0.10"])
+    parser.add_argument("--probe", action="store_true", help="Return identity without reading a checkpoint")
+    args = parser.parse_args(words)
+    return args.protocol, args.probe
+
+
+READS = {
+    "events export": (export_options, lambda services, args: services.export(*args)),
+    "config": (empty, lambda services, args: services.layers),
+    "events status": (status_options, lambda services, args: services.history()),
+    "events log": (lambda words: filters(words, logs=True), lambda services, args: services.logs(args)),
+    "events summary": (lambda words: filters(words, summary=True), lambda services, args: services.summary(args)),
+    "events read": (filters, lambda services, args: services.events(args)),
+    "inbox attachment": (attachment_id, lambda services, args: services.attachment(*args)),
+}
+
+
+def advice(call, result):
+    return ()
+
+
+class Reads:
+    def __init__(self, noun, *paths):
+        self.id, self.paths = noun, paths
+
+    def register(self, r):
+        for path in self.paths:
+            parse, read = READS[path]
+            r.command(
+                path,
+                "read",
+                lambda call, snapshot: ResultPlan(call.args),
+                parse=parse,
+                render=read,
+            )
+
+
+class Fixture:
+    id = "fixture"
+
+    def register(self, r):
+        for path in ("snapshot", "send", "ack", "claim"):
+            path = "fixture " + path
+            r.command(
+                path,
+                "read" if path.endswith("snapshot") else "write",
+                self.plan,
+                destination=(lambda call: call.args[0])
+                if path == "fixture send"
+                else None,
+            )
+            for phase in ("before", "after"):
+                r.hook(path, phase, advice)
+
+    @staticmethod
+    def plan(call, snapshot):
+        if call.path == "fixture snapshot":
+            return ResultPlan((snapshot.counter(call.seat),))
+        if call.path == "fixture send":
+            return ResultPlan(messages=(call.args[0],))
+        kind = {"fixture ack": "inbox.acked", "fixture claim": "assignment.claimed"}[
+            call.path
+        ]
+        return ResultPlan(events=((kind, *call.args),))
+
+
+PLUGINS = (
+    Reads("config", "config"),
+    Reads("events", "events summary", "events export", "events log", "events read", "events status"),
+    Reads("inbox", "inbox attachment"),
+    Fixture(),
+)

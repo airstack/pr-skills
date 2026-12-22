@@ -1,1 +1,0 @@
-"""Bundled events commands."""

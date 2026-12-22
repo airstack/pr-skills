@@ -1,38 +1,45 @@
 # Land a PR
 
-Use `{{AOS_CLI}}` from the checkout root for `aos`. Follow the [shared rules](protocol.md).
-No merger session, grant or supervisor approval is needed unless your brief reserves landing.
+Follow the [shared rules](protocol.md). No merger seat, grant or queue exists. Whoever the brief allows to land runs the merge.
 
-1. Run `aos pr merge <pr>`. When the PR is ready, AOS merges the observed head once and checks intended issue closures.
-2. If AOS lists concerns, read them together. Wait with the printed `aos watch --pr <pr>` or correct the gap.
-   Proceed with the printed `--override` command only as the [exception rules](protocol.md#ask-once-before-an-exception) allow.
-3. If AOS returns a queue position or pending condition, wait with the printed watch. Run the exact pinned command it returns later.
-   A changed head or target needs a new `aos pr merge <pr>`. Never reuse an old pinned command.
-4. When only a designated lander can merge, AOS names that role. Send it the pinned command. Never try your own credentials first.
-5. With a hosted merge queue, report enqueue and actual landing separately.
+1. Read `aos report pr:<n>`. It shows the head, review, test and independence evidence, holds and risks.
+   Check requested changes, failed checks and holds on linked issues.
+   Preview with `aos --dry-run pr merge <n>`. Without a head, the preview names the last observed head.
+   Read the `Issues` block. After retargeting, read the report again.
+   If closing references are unknown, use `gh pr view <n> --repo <owner>/<repo> --json closingIssuesReferences`.
+   AOS shows gaps. You decide.
+2. Run `aos pr merge <n> --head <full sha>` with the head you checked. Add `--method squash` or `--method rebase`
+   when repository policy says so. The default is `merge`.
+   It merges that exact head once, in the foreground. It never queues.
+3. Without `--head`, AOS merges the head it observes now. It warns when the evidence is for an older head.
+4. Check the merge commit, observed target and issue closures in the result.
+   For an intended closure that is missing, open or unknown, run `aos issue view <n>`.
+   Recheck an open issue twice over a few seconds. Report open and unknown outcomes separately.
+   A link records the work. A reference without a closing keyword only mentions the issue.
+   Only closing references close issues on merge into the default branch.
+   A local link alone never justifies closing an issue.
+   The warning that the target can still be retargeted is expected.
 
-## Run a landing queue
+## Check generated files
 
-A merger or director serves one target at a time.
+Run the repository's generator consistency check on the current integrated tree.
+If the base moves, discard earlier results and rerun the check.
+Use required checks with up-to-date branches where available.
+Otherwise, test a scratch merge of the exact head into the current base in a disposable checkout.
+Treat that result as advice. A base move after preflight remains possible.
 
-1. Inspect order, holds and dependencies with `aos board landing`. For delegated submission, the owner uses `aos pr merge <pr> --queue --auto` after the board names a landing assignee. The merger uses that public alias in `AOS_PUBLIC_AGENT`. Without a named executor, use a pinned manual request.
-2. Run `aos pr merge --next` to submit the front eligible PR. AOS rechecks the destination, head and evidence first.
-3. A failed front PR returns to its owner. Run `aos pr merge --next` again for the next independent PR.
+## When it stops
 
-## Validate without new spending
+- `MERGE_LOCKED`: another merge on this board is in flight. Inspect the holder with `aos report pr:<holder's n>`.
+  Wait, or ask the user to approve `aos --override pr merge <n> --head <full sha>`.
+  An override never repeats the holder's merge or an uncertain merge of the same PR.
+- `PAUSED`: your board or lane is paused. Ask whoever set the pause.
+- A hold on the PR gives advice. Ask whoever set it before you merge.
+- `CONFLICT` on the head: the PR moved. A new head makes earlier review and test evidence historical.
+- GitHub unavailable: nothing was submitted and nothing is queued. Run the merge again later yourself.
 
-- Inspect evidence with `aos pr tests <pr>`. Reuse a result that covers the candidate.
-- A merge request or override never adds a CI label or starts a workflow. Follow the repository guidance on paid CI.
-  Ask the director or user before any action that spends.
+## Uncertain merge
 
-## After the merge
-
-- Check the merge commit, landed head and the issue summary in the result. For open intended closures, run `aos pr issues <pr>`.
-- Give each follow-up to the owner with its next action. Never close or reopen an issue to match the plan.
-- If the landed tree differs from the tested candidate, report one validation follow-up to the owner. Never revert automatically.
-
-## Recover an uncertain merge
-
-1. Never submit the merge again on a lost reply or timeout. An open PR or silence proves nothing.
-2. Run the printed inspection or `aos pr status <pr>`. Report a confirmed result without repeating it.
-3. If the outcome is still unknown, stop. Give the owner the PR, head, target and inspection result.
+1. Never submit the merge again after a lost reply or timeout. An open PR proves nothing.
+2. AOS inspects the attempt by itself. To inspect now, run `aos pr merge --inspect <attempt>`.
+3. If the outcome is still unknown, stop. Give the owner or director the PR, head, target and the attempt id.

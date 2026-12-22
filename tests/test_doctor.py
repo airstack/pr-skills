@@ -1,0 +1,297 @@
+import json
+import os
+import sqlite3
+import tempfile
+import time
+import unittest
+from contextlib import chdir, closing, redirect_stdout
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+
+from aos import LIB
+from aos.core import claims
+from aos.docs.check import STANDARD_ALIASES
+from aos.host import config, projects, skills
+from aos.host.cli import main
+from tests.test_host import repo
+
+
+class Doctor(unittest.TestCase):
+    def setUp(self):
+        base = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        home = base / "home"
+        self.enterContext(patch.dict(os.environ, AIRSTACK_AOS_HOME=str(home)))
+        self.checkout = base / "checkout"
+        self.config = repo(self.checkout)
+        self.project = self.config / "project.jsonc"
+        self.pr = self.checkout / "docs/agents/pr"
+        self.aliases = dict.fromkeys(STANDARD_ALIASES, "docs:policy.md")
+        self.configure({"pr": "docs/agents/pr", "docs": "docs"})
+        skills.install(self.checkout, LIB, "0.10.0", False)
+        (self.checkout / "docs/policy.md").write_text("# Review focus")
+        self.enterContext(chdir(self.checkout))
+        self.root = home / "projects/p7"
+        projects.register(self.checkout, "dev", "name")
+        self.path = self.root / "state/state.sqlite"
+        self.enterContext(patch("aos.integrations.t3.auth.cli", side_effect=AssertionError))
+
+    def configure(self, docs):
+        data = config.load(self.project)
+        self.project.write_text(json.dumps(data | dict(docs=docs, docAliases=self.aliases)))
+
+    def run_doctor(self, expected=0):
+        with redirect_stdout(StringIO()) as output:
+            code = main(["--json", "doctor"])
+        data = json.loads(output.getvalue())
+        self.assertEqual(code, expected, data)
+        self.assertEqual(data["exit"], expected)
+        for item in data["result"]["problems"]:
+            self.assertTrue(item["next"].startswith("aos "))
+        return data["result"]
+
+    def test_fresh_read_only(self):
+        def files():
+            return {p: (p.stat().st_size, p.stat().st_mtime_ns)
+                    for p in self.checkout.parent.rglob("*")}
+
+        (self.config / "runtime.local.jsonc").write_text('{"log":{"level":"debug"}}')
+        before = files()
+        result = self.run_doctor()
+        self.assertEqual(before, files())
+        self.assertEqual(result["docs"]["dirs"], 3)
+        self.assertEqual(result["docs"]["aliases"], 9)
+        self.assertGreater(result["docs"]["references"], 20)
+        self.assertEqual(result["project"]["id"], "p7")
+        self.assertIsNone(result["backup"]["age_s"])
+        self.assertEqual(result["history"]["high"], 0)
+
+    def test_docs_problems(self):
+        self.aliases.pop("security")
+        self.aliases.pop("improve")
+        self.aliases["custom"] = "pr:gone.md"
+        self.configure({"pr": "docs/agents/pr", "extra": "missing", "docs": "docs"})
+        with (self.pr / "protocol.md").open("a") as stream:
+            stream.write("\n`aos read pr:broken.md @security @custom-missing`\n")
+        problems = self.run_doctor(1)["problems"]
+        findings = [(p["reason"], p["target"]) for p in problems]
+        self.assertCountEqual(findings, [
+            ("unknown_alias", "@custom-missing"),
+            ("missing_dir", "docs.extra"), ("unmapped_alias", "@security"),
+            ("unmapped_alias", "@improve"),
+            ("not_found", "pr:gone.md"), ("not_found", "pr:broken.md"),
+        ])
+        unmapped = next(p for p in problems if p["reason"] == "unmapped_alias")
+        self.assertEqual(unmapped["next"], "aos read 'aos:setup.md#aliases-and-starters'")
+        self.aliases = dict.fromkeys(STANDARD_ALIASES, "pr:protocol.md")
+        self.configure({"pr": "docs/agents/pr"})
+        self.assertEqual(sum(p["reason"] == "missing_key" for p in
+                             self.run_doctor(1)["problems"]), 1)
+
+    def test_role_readings(self):
+        runtime = self.config / "runtime.jsonc"
+        runtime.write_text(json.dumps({"roles": {
+            "implementer": {"reads": ["@testing", "docs:gone.md", "docs:policy.md#Absent"]},
+            "owner": {"reads": ["docs:gone.md"]},
+        }}))
+        before = {p: p.stat().st_mtime_ns for p in self.checkout.parent.rglob("*")}
+        result = self.run_doctor(1)
+        self.assertEqual(before, {p: p.stat().st_mtime_ns for p in self.checkout.parent.rglob("*")})
+        self.assertEqual(result["docs"]["role_reads"], 4)
+        self.assertEqual(result["docs"]["deferred"], 1)
+        self.assertEqual([(p["source"], p["reason"]) for p in result["problems"]], [
+            ("roles.implementer.reads[1]", "not_found"),
+            ("roles.implementer.reads[2]", "heading_not_found"),
+            ("roles.owner.reads[0]", "not_found"),
+        ])
+        self.assertEqual(result["problems"][1]["next"], "aos read --toc docs:policy.md")
+        runtime.write_text(json.dumps({"roles": {"owner": {"reads": ["large.md"]}}}))
+        (self.checkout / "large.md").write_bytes(b"x" * (8 << 20))
+        self.assertEqual(self.run_doctor(1)["problems"][0]["message"], "Reference check partial")
+
+    def test_docs_partial(self):
+        for i in range(257):
+            (self.pr / f"{i}.md").touch()
+        result = self.run_doctor(1)
+        self.assertEqual(result["docs"]["files"], 256)
+        self.assertIn(dict(message="Reference check partial", next="aos read --dirs"),
+                      result["problems"])
+
+    def test_active_wal(self):
+        db = self.enterContext(closing(sqlite3.connect(self.path)))
+        db.executescript("""
+            UPDATE maintenance SET backed=0,swept=0;
+            UPDATE project SET seq=3;
+            INSERT INTO seats(id) VALUES('a'),('b');
+            INSERT INTO threads(seat,provider,thread,availability) VALUES('b','t3','t','dormant');
+            UPDATE seats SET deaf_since=1 WHERE id='b';
+            INSERT INTO attempts(operation,number,status,boot) VALUES('a',1,'uncertain','old');
+            INSERT INTO outbox(id,kind,status,expires,stop,destination)
+                VALUES('b','chat.post','queued',unixepoch()+100,'failed','["slack","user","room"]');
+        """)
+        db.execute("INSERT INTO waits(seat,boot,deadline,process) VALUES('a',?,?,?)",
+                   (claims.BOOT, time.monotonic()+60, claims.identity()))
+        db.commit()
+
+        def database_files():
+            return {p: p.read_bytes() for p in self.path.parent.glob("state.sqlite*")}
+
+        before = database_files()
+        result = self.run_doctor(1)
+        self.assertEqual(before, database_files())
+        self.assertEqual(result["sync"]["uncertain"], 1)
+        self.assertEqual(result["sync"]["stuck"], 1)
+        self.assertNotIn("seats", result)
+        self.assertEqual([p["message"] for p in result["problems"]
+                          if p["next"] == "aos seat list --refresh"], ["b stranded"])
+        self.assertEqual(result["history"]["gaps"], 0)
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(main(["doctor"]), 1)
+        self.assertIn("Backup overdue · next aos events status", output.getvalue())
+        self.assertIn("Sweep overdue · next", output.getvalue())
+
+    def test_only_unhealthy_seats(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript("""
+                INSERT INTO seats(id,alias) VALUES ('a','@quiet'),('b','@claimed'),
+                    ('c','@pending'),('d','@deaf'),('e','@expired');
+                INSERT INTO threads(seat,provider,thread,availability)
+                    SELECT id,'t3',id,'dormant' FROM seats WHERE id IN ('a','b','c');
+                INSERT INTO assignments(id,claimant,status) VALUES ('x','b','claimed');
+                INSERT INTO messages(id,rev) VALUES ('m',1);
+                INSERT INTO obligations(seat,subject,rev,opened,expires) VALUES
+                    ('c','m',1,unixepoch(),unixepoch()+300),
+                    ('d','m',1,unixepoch()-600,unixepoch()+300);
+                INSERT INTO waits(seat,boot,deadline,process) VALUES ('e','old',0,'gone');
+            """)
+        result = self.run_doctor(1)
+        self.assertNotIn("seats", result)
+        self.assertCountEqual([p["message"] for p in result["problems"]], [
+            "@claimed dormant with open work", "@pending dormant with open work",
+            "@deaf deaf", "@expired stale or expired wait",
+        ])
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(main(["doctor"]), 1)
+        self.assertNotIn("@quiet", output.getvalue())
+        self.assertNotIn("open_waits", output.getvalue())
+
+    def test_bad_layers_and_state(self):
+        for path, layer in [(self.config / "runtime.local.jsonc", "runtime.local.jsonc"),
+                            (self.root / "config.jsonc", "machine")]:
+            original = path.read_text()
+            path.write_text('{"private-value": true}')
+            result = self.run_doctor(1)
+            self.assertEqual(result["config"]["layer"], layer)
+            self.assertNotIn("private-value", str(result))
+            path.write_text(original)
+        self.path.unlink()
+        self.assertTrue(self.run_doctor(1)["config"]["valid"])
+        self.assertFalse(self.path.exists())
+
+    def test_pin(self):
+        path = self.config / "project.jsonc"
+        path.write_text(path.read_text().replace('"id"', '"aos":"0.10.1","id"'))
+        (self.checkout / ".aos/aos").write_text("version=0.10.0\n")
+        with patch("aos.host.doctor.VERSION", "0.11.0"):
+            result = self.run_doctor(1)
+        self.assertEqual(result["launcher"]["running_compatibility"], "incompatible")
+        self.assertEqual(result["launcher"]["shim_compatibility"], "compatible")
+
+        with patch("aos.host.doctor.VERSION", "0.10.2"):
+            self.assertEqual(self.run_doctor()["launcher"]["running_compatibility"], "compatible")
+            (self.checkout / ".aos/aos").unlink()
+            self.assertEqual(self.run_doctor(1)["launcher"]["shim_compatibility"], "missing")
+
+    def test_idle_project_and_pending_history(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript("""
+                UPDATE maintenance SET swept=unixepoch()-100000,backed=unixepoch()-100000;
+                UPDATE project SET seq=3;
+            """)
+        stamp = time.time() - 99900
+        os.utime(self.path, (stamp, stamp))
+        result = self.run_doctor()
+        self.assertGreater(result["duties"]["sweep_age_s"], 86400)
+        self.assertEqual(result["history"]["gaps"], 0)
+
+    def test_history_classification(self):
+        from aos.observe.store import SCHEMA
+
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript("UPDATE project SET seq=4")
+        history = self.root / "events/events.sqlite"
+        with closing(sqlite3.connect(history)) as db:
+            history.chmod(0o600)
+            db.executescript(SCHEMA + """
+                INSERT INTO store(id,floor) VALUES('events',0);
+                INSERT INTO events(project,id,seq,type) VALUES('p7','a',1,'maintenance.failed');
+            """)
+            result = self.run_doctor(1)
+            self.assertEqual(result["history"]["maintenance_failures"], 1)
+            self.assertEqual([p["next"] for p in result["problems"]],
+                             ["aos events read --type maintenance.failed"])
+            db.executescript("INSERT INTO events(project,id,seq) VALUES('p7','c',3)")
+            self.assertEqual(self.run_doctor(1)["history"]["gaps"], 1)
+
+    def test_concurrent_history(self):
+        from aos.host import doctor
+
+        snapshot = doctor.snapshot
+
+        def race(path):
+            if path.name == "events.sqlite":
+                raise doctor.ConcurrentWrite
+            return snapshot(path)
+
+        with patch.object(doctor, "snapshot", race):
+            self.assertEqual(self.run_doctor(1)["problems"], [
+                dict(message="State changed during inspection", next="aos doctor")
+            ])
+
+    def test_stuck_deliveries_match_report(self):
+        from aos.core.snapshot import Snapshot
+        from aos.plugins.report import Report, health
+
+        data = config.load(self.project)
+        data["adapters"]["forge"] = "github"
+        self.project.write_text(json.dumps(data))
+        with closing(sqlite3.connect(self.path)) as db:
+            db.row_factory = sqlite3.Row
+            db.executescript("""
+                INSERT INTO outbox(id,kind,status,created,expires,destination) VALUES
+                    ('a','pr.comment','queued',1,unixepoch()+100,'["github","","room"]'),
+                    ('b','pr.comment','queued',1,unixepoch()+100,'["other","me","room"]'),
+                    ('c','pr.comment','queued',1,unixepoch()+100,'["github","me","room"]');
+            """)
+            lines = health(Snapshot(db), Report(address="board:main"), {"forge": "github"})
+            self.assertIn("3 messages · 2 stuck", lines[0])
+            sync = self.run_doctor(1)["sync"]
+            self.assertEqual((sync["backlog"], sync["stuck"]), (3, 2))
+
+    def test_backup_history_and_missing_transport(self):
+        from aos.observe.store import SCHEMA
+
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("UPDATE project SET seq=1")
+            db.commit()
+        history = self.root / "events/events.sqlite"
+        with closing(sqlite3.connect(history)) as db:
+            history.chmod(0o600)
+            db.executescript(SCHEMA + """
+                INSERT INTO store(id,floor) VALUES('events',0);
+                INSERT INTO events(project,id,seq) VALUES('p7','e1',1);
+            """)
+        (history.parent / "losses").write_text("2 quota\n")
+        manifest = self.root / "backups/copy-1/inventory.json"
+        manifest.parent.mkdir()
+        manifest.write_text("{}")
+        os.utime(manifest, (1, 1))
+        path = self.config / "project.jsonc"
+        path.write_text(path.read_text().replace('"local"', '"t3"'))
+        with patch("shutil.which", return_value=None):
+            result = self.run_doctor(1)
+        self.assertEqual(result["history"]["retained"], [1, 1])
+        self.assertEqual(result["history"]["losses"], 2)
+        self.assertEqual(result["backup"]["copies"], 1)
+        self.assertIn("Backup overdue", [p["message"] for p in result["problems"]])
+        self.assertIn("aos t3 status --check", [p["next"] for p in result["problems"]])

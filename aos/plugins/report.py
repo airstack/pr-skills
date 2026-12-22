@@ -1,0 +1,221 @@
+"""The report owns ordering and output. Contributors share a read snapshot."""
+
+from dataclasses import dataclass, replace
+import time
+lazy from aos.core import topics, polling
+lazy from . import broker_report
+from aos.core.store import Failure
+from aos.sdk import Request, ResultPlan
+
+
+HINTS = {
+    "pr": "pr:<N>",
+    "issue": "issue:<N>",
+    "board": "board:<name>",
+    "lane": "lane:<name>",
+    "seat": "@<alias>",
+}
+
+
+@dataclass(frozen=True)
+class Report(Request):
+    address: str = ""
+    lanes: tuple = ()
+    leads: tuple = ("director", "coordinator")
+    review: tuple = ()
+    accounts: tuple = ()
+    repos: tuple = ()
+    freshness: float = 120
+    grace: float = 120
+    handoff: bool = False
+    budget: int = 65536
+
+
+def prepare(request, snapshot, layers, seat):
+    project = layers["project"]
+    addr = topics.resolve(project, request.address)
+    lanes = project["boards"].get(addr.removeprefix("board:"), {}).get("lanes", ())
+    return replace(
+        request,
+        address=addr,
+        lanes=tuple(lanes),
+        leads=tuple(project["routing"][key] for key in ("board", "lane")),
+        review=(project["review"]["required"], project["review"]["independent"]),
+        accounts=tuple((role, spec["account"]) for role, spec in layers["runtime"]["roles"].items()
+                       if spec.get("account")),
+        repos=topics.repositories(project),
+        grace=layers["machine"]["listener_grace"],
+        freshness=2 * layers["machine"]["poll_seconds"],
+        budget=project["read_budget"],
+    )
+
+
+def parse(words, board="main"):
+    handoff = len(words) == 2 and words[1] == "--handoff"
+    if handoff and not words[0].startswith("board:"):
+        raise Failure("USAGE", message="--handoff needs a board address, such as board:main")
+    if not handoff and len(words) != 1:
+        raise Failure(
+            "USAGE",
+            message="aos report <address>\nAddresses: board:<name>, lane:<name>, "
+            "pr:<n>, issue:<n>, @<alias>. With several repos: pr:<owner>/<repo>#<n>.",
+            next="aos report board:" + board,
+        )
+    return Report(prepare=prepare, address=words[0], handoff=handoff)
+
+
+def work(snapshot, req, providers):
+    assignments, obligations, seats = snapshot.coordination(req.address, req.grace, req.leads)
+    lines = ["Lanes · " + ", ".join(req.lanes)] if req.lanes else []
+    for name, rows in (
+        ("Assignments and claims", assignments),
+        ("Open obligations and questions", obligations),
+        ("Seats and waits", seats),
+    ):
+        lines.append(name + " · " + str(len(rows)))
+        lines.extend(rows)
+    return lines
+
+
+def remote(snapshot, req, providers):
+    slot = "forge" if req.address.startswith("pr:") else "tracker"
+    if slot not in providers:
+        return ["Gap · missing " + slot + " provider"]
+    facts = snapshot.facts(req.address)
+    lines = []
+    head = next((v.get("head") for k, v in facts if k == "state"), None)
+    for kind, values in facts:
+        if kind in ("review", "check") and (not head or head != values.get("head")):
+            continue
+        if kind in ("state", "review", "check"):
+            lines.append(
+                kind
+                + " · "
+                + " · ".join(f"{key}={value}" for key, value in values.items() if key not in ("closing", "closing_complete", "default_branch", "description"))
+            )
+        elif kind == "ambiguous":
+            lines.append("Inspect ambiguous marker · " + values["remote_id"])
+    if not any(k == "state" for k, v in facts):
+        lines.append("Gap · " + providers[slot] + " state unavailable")
+    return lines
+
+
+def health(snapshot, req, providers):
+    feeds, rows, uncertain = snapshot.health(req.address, providers)
+    now = time.time()
+    lines = []
+    until = snapshot.rate_limit()
+    if until and any(f["host"] == "github.com" for f in feeds):
+        lines.append(polling.notice(until))
+    for f in feeds:
+        age = now - f["observed"] if f["observed"] else None
+        due = f["observed"] + polling.IDLE_SECONDS if f["idle"] else f["due"]
+        lines.append(
+            f"{f['topic']} · coverage {f['coverage']} · last complete {f['complete'] or 'none'} · next poll {max(0, int(due - now))}s"
+            + (f" · age {age:.0f}s" if age is not None else "")
+            + (" · idle, finished and unfollowed" if f["idle"] else
+               " · stale" if age is None or age > req.freshness else "")
+            + (
+                " · source-down · " + f["error"]
+                if f["failures"]
+                else " · " + f["error"]
+                if f["error"]
+                else ""
+            )
+        )
+    if not feeds and req.address.startswith(("pr:", "issue:")):
+        lines.append("Gap · no source subscription")
+    stuck = []
+    for row in rows:
+        if reason := row["reason"]:
+            target = row["target"]
+            stuck.append(
+                f"{row['id']} · {target} · {int(now - row['created'])}s old · {row['attempts']} attempts · stuck · {reason}"
+            )
+    lines.append(
+        f"Unsynced backlog  {len(rows)} messages · {len(stuck)} stuck · oldest {int(now - rows[0]['created']) if rows else 0}s · {sum(r['status'] in ('started', 'uncertain') for r in rows)} uncertain"
+    )
+    lines.extend(stuck)
+    lines.append("Uncertain foreground attempts · " + (", ".join(uncertain) or "none"))
+    return lines
+
+
+class Reports:
+    id = "report"
+
+    def register(self, registry):
+        registry.hints.update(HINTS)
+
+        def handle(call, snapshot):
+            req = call.args[0]
+            kind = "seat" if req.address.startswith("@") else req.address.split(":")[0]
+            high = snapshot.high()
+            if req.handoff:
+                now = time.time()
+                return ResultPlan(result=(snapshot.handoff(req, now), high, req.budget))
+            lines = [req.address + f" · local snapshot {high}"]
+            for name, fn in registry.sections[kind].items():
+                try:
+                    section = fn(snapshot, req, registry.providers)
+                    lines.extend([name, *section])
+                except (Failure, OSError):
+                    lines.append("Gap · " + name + " unavailable")
+            return ResultPlan(result=(lines, high, req.budget))
+
+        registry.command("report", "read", handle, group=True,
+                         parse=lambda words: parse(words, registry.default_board), render=render)
+        from . import memory
+        registry.command("report session", "read", memory.run,
+                         parse=lambda words: memory.parse("report session", words))
+        registry.local["report session"] = memory.run
+        for kind in HINTS:
+            registry.section(kind, "Source health and sync", health)
+
+
+class CoordinationSections:
+    id = "coordination-reports"
+
+    def register(self, registry):
+        for kind in HINTS:
+            registry.section(kind, "Coordination", work)
+            registry.section(
+                kind,
+                "Workflow",
+                lambda snapshot, req, providers: snapshot.workflow(
+                    req.address, req.review, req.repos, req.accounts, broker_report.labels
+                ),
+            )
+
+
+class ProviderSections:
+    id = "provider-reports"
+
+    def register(self, registry):
+        for kind in ("pr", "issue"):
+            registry.section(kind, "Provider facts", remote)
+
+
+def render(services, result):
+    lines, high, budget = result
+    draft = lines if isinstance(lines, dict) else None
+    if draft is not None:
+        lines = []
+    history = services.history(high)
+    lines.append(
+        "History gaps · "
+        + ("unavailable" if history.get("unavailable") else str(history["gaps"]))
+    )
+    if count := history.get("maintenance_failures"):
+        lines.append(
+            f"Recorded maintenance failures · {count} · aos events read --type maintenance.failed"
+        )
+    if draft is not None:
+        from .handoff import render_draft
+        return render_draft(services, draft, high, budget, lines)
+    text = "\n".join(lines)
+    if len(text.encode()) > budget:
+        return text.encode()[:budget].decode(errors="ignore") + "\nReport truncated"
+    return text
+
+
+PLUGINS = (Reports(), ProviderSections(), CoordinationSections())

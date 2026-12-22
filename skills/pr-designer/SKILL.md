@@ -5,13 +5,12 @@ description: Use to turn assigned requirements into a design proposal before imp
 
 # Designer
 
-Use `{{AOS_CLI}}` from the checkout root for `aos`. Follow the [shared rules](../pr-protocol/protocol.md).
-Use the checkout root’s `{{AOS_CLI}} git` and `{{AOS_CLI}} gh` even from subdirectories.
-Fall back directly only for known non-launch with the intended account. After an uncertain write, inspect before retrying.
+`aos` is `.aos/aos` in the primary checkout. From a linked worktree, use the path in the shared rules (`aos read pr:protocol.md`).
+Follow the shared rules (`aos read pr:protocol.md`). Start with `aos seat start designer --assignment <id>`.
 
-Read the assigned issue with `aos issue view <issue>`. Check the current architecture and constraints.
-Document the smallest viable change, alternatives, risks and verifiable acceptance cases.
-For existing proposals, check prior decisions and explain which assumptions changed.
-For a council, compare independent proposals against the same acceptance cases. Record unresolved disagreements.
-Distinguish recommendations from decisions the requester approved. Do not start implementation on design approval alone.
-Return the proposal and open decisions to the requester once. Wait for authorization before you expand scope.
+Read the issue with `aos issue view <n>`. Check the current architecture and constraints.
+Propose the smallest viable change, the alternatives, the risks and verifiable acceptance cases.
+For an existing proposal, check earlier decisions and explain which assumptions changed.
+In a council, compare the proposals against the same acceptance cases. Record open disagreements.
+Separate recommendations from decisions the requester approved. Approval of a design does not start implementation.
+Put the proposal where the brief says, for example a spec PR. Return it and the open decisions to the requester once.
