@@ -9,7 +9,7 @@ No repository change is required.
 
 - **Change request after a push.** `aos pr merge`, `aos pr ready` and `aos report pr:<n>` show an open change request
   first, also at a newer head. The line stays until the same reviewer decides again, GitHub shows the review as dismissed
-  or the PR closes. It is advice. (#455)
+  or the PR closes. It is advice. The history in the report gives the outcome of each older request. (#455)
 - **Plain mail wakes the holder of the work.** `aos inbox send pr:<n>` wakes an idle T3 thread whose seat has a claim on
   that PR or issue. AOS reads the thread first if its stored state is unknown or old. The receipt gives the result for each
   local recipient: woken, listening, busy, or not woken with the reason. (#455)

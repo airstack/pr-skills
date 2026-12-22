@@ -2413,6 +2413,38 @@ class Providers(unittest.TestCase):
     def carried(self, actor=1, letter="a"):
         return f"Changes requested by {self.alias_of(actor)} at {letter * 7} · not reviewed again since"
 
+    def history(self):
+        """The report's lines about a change request at an older head, without their links."""
+        return [line.partition(" · http")[0] for line in self.call("report", "pr:12").splitlines()
+                if "changes_requested" in line and "a" * 40 in line and "=" not in line]
+
+    def check_history(self, outcome):
+        lines = self.history()
+        self.assertEqual(len(lines), 2, lines)
+        for line in lines:
+            self.assertNotIn("historical", line)
+            self.assertIn(outcome, line)
+        self.assertEqual(outcome.startswith("not reviewed"), bool(self.requests()))
+
+    def test_report_history_gives_the_outcome_of_a_change_request(self):
+        self.self_authored()
+        self.client.data["pr"]["user"] = {"login": "someone"}
+        self.request()
+        self.push("b")
+        self.check_history("not reviewed again since")
+        request = self.client.data["reviews"][-1]
+        self.edit(request, state="DISMISSED")
+        self.check_history("dismissed on GitHub")
+        self.edit(request, state="CHANGES_REQUESTED")
+        self.check_history("not reviewed again since")
+        self.push("c")
+        self.review("review", "12", "--approve-comment", actor=1, letter="c")
+        # The current sign-off takes the reviewer's line. The next push shows both rows again.
+        self.push("d")
+        self.assertIn("closed by approved-comment at ccccccc", str(self.history()))
+        self.assertEqual(self.requests(), [])
+        self.assertIn("approved-comment at " + "c" * 40 + " · historical", self.call("report", "pr:12"))
+
     def test_change_request_stays_open_after_a_push(self):
         self.self_authored()
         self.request()
@@ -2510,7 +2542,7 @@ class Providers(unittest.TestCase):
         self.scan()
         self.assertEqual(self.requests(), [self.carried()])
         self.assertRegex(self.call("report", "pr:12"),
-                         "changes_requested at " + "a" * 40 + " · historical")
+                         "changes_requested at " + "a" * 40 + " · not reviewed again since")
         self.review("review", "12", "--approve-comment", actor=2, letter="b")
         self.assertEqual(self.requests(), [self.carried()])
         self.review("review", "12", "--approve-comment", actor=1, letter="b")

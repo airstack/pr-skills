@@ -237,6 +237,7 @@ def review_lines(db, topic, head, coverage, required, accounts):
     )
     approved = set()
     seen_roles = set()
+    requests = {(r.key, r.head): r for r in verdicts.requests(db, topic)}
     for sha in [head, *(r[0] for r in history)]:
         evidence = {}
         verdicts.current(db, topic, sha, evidence=evidence)
@@ -255,7 +256,13 @@ def review_lines(db, topic, head, coverage, required, accounts):
             if sha != head and role in seen_roles:
                 continue
             seen_roles.add(role)
-            suffix = f" at {sha} · historical" if sha != head else ""
+            suffix = ""
+            if sha != head:
+                request = requests.get((actor.removeprefix("remote:seat:"), sha))
+                if request and (state == "changes_requested" or state == "dismissed" and request.url == url):
+                    state, suffix = "changes_requested", f" at {sha} · {request.outcome}"
+                else:
+                    suffix = f" at {sha} · historical"
             if not suffix and state in ("approved", "approved-comment"):
                 approved.add(role)
             lines.append(f"{role} · {name or actor} · {state}{suffix}" + (f" · {url}" if url else ""))
@@ -424,6 +431,7 @@ def workflow(db, address, review=(), repos=(), accounts=(), annotate=None):
         head = (current and current[0]) or next(
             (r["head"] for r in rows if r["head"]), None
         )
+        requests = {r.ref: r.outcome for r in verdicts.requests(db, address)}
         for row in rows:
             old = row["head"] and row["head"] != head
             detail = row["detail"]
@@ -441,7 +449,7 @@ def workflow(db, address, review=(), repos=(), accounts=(), annotate=None):
                 )
             lines.append(
                 f"{row['kind']} · {detail} · {row['head']} · {row['alias'] or row['actor']}"
-                + (" · historical" if old else "")
+                + (" · " + requests.get(row["event"], "historical") if old else "")
             )
         if address.startswith("pr:"):
             lines.append(
@@ -482,9 +490,9 @@ def missing(db, topic, head, required=1, independent=True, *, require_ready=True
         if state == "changes_requested"
     ]
     warnings.extend(
-        f"Changes requested by {name} at {old[:7]} · not reviewed again since"
-        + (" · reviewer retired for good" if gone else "")
-        for name, old, gone in verdicts.carried(db, topic, head)
+        f"Changes requested by {request.name} at {request.head[:7]} · {request.outcome}"
+        for request in verdicts.requests(db, topic)
+        if request.open and request.head and request.head != head
     )
     warnings.extend(
         f"Failed check {name} at head"
