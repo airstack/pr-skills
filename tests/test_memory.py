@@ -2,7 +2,6 @@ import json
 import os
 import time
 from contextlib import chdir
-from pathlib import Path
 from unittest.mock import patch
 
 from aos.core import Failure

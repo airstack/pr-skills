@@ -624,7 +624,7 @@ class Coordination(CoordinationCase):
             self.assertIn("Duplicate instance", self.run_as(p, "inbox"))
 
     def test_t3_child_rereview_in_new_process_resumes_reviewer_seat(self):
-        # rc.8 trial s8: the owner resumed a T3 child reviewer for re-review.
+        # An owner resumed a T3 child reviewer for re-review.
         # The new process got a role-less seat and approved with role None.
         for thread in ("", "t3-child"):
             with self.subTest(thread=thread):

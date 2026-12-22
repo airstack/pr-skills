@@ -1,4 +1,4 @@
-"""Render every trial and flag each applicable model limit independently."""
+"""Render every trial and flag each applicable limit independently."""
 
 import json
 import sys

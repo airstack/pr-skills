@@ -1,1 +1,1 @@
-from aos import GITHUB_TIMING
+from aos import GITHUB_TIMING as GITHUB_TIMING

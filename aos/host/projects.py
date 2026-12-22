@@ -22,7 +22,7 @@ def save(path, value):
 
 
 def read_registry(path):
-    """Keep the shared rc.15 project ID to display name map unchanged."""
+    """Keep the shared project ID to display name map unchanged."""
     if not path.exists():
         return {}
     try:

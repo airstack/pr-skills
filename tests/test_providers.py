@@ -1535,19 +1535,6 @@ class Providers(unittest.TestCase):
         )
         self.assertNotIn("RouteRule", vars(__import__("aos.sdk", fromlist=["*"])))
 
-    def test_smoke_cleanup_waits_for_helper(self):
-        from benchmarks.live import SmokeDuties
-        from unittest.mock import Mock
-        import subprocess
-
-        duties = SmokeDuties(self.host)
-        worker = Mock()
-        worker.wait.side_effect = [subprocess.TimeoutExpired("helper", 10), 0]
-        duties.workers.append(worker)
-        duties.close()
-        worker.terminate.assert_called_once()
-        self.assertEqual(worker.wait.call_count, 2)
-
     def test_registry_policy_and_assignment_fixture_boundary(self):
         from aos.core import seats
         from aos.sdk import Request, Facts

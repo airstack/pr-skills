@@ -1,5 +1,6 @@
 #!/bin/sh
-# Only clone the disposable consumer. No external writes or provider calls.
+# Rehearse install, upgrade and rollback of this checkout in a temporary consumer.
+# Pass a consumer repository to clone. The default is an empty one. No remote writes or provider calls.
 set -eu
 source_dir=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 . "$source_dir/scripts/space.sh"
@@ -9,7 +10,11 @@ trap 'rm -rf "$work"' EXIT
 git clone -q --no-local --single-branch --no-tags "$source_dir" "$work/distribution"
 git -C "$work/distribution" tag v0.10.0-rehearsal.1
 git -C "$work/distribution" tag v0.10.0-rehearsal.2
-git clone -q "${1:-example/consumer}" "$work/consumer"
+if [ $# -gt 0 ]; then
+    git clone -q "$1" "$work/consumer"
+else
+    git init -q "$work/consumer"
+fi
 cd "$work/consumer"
 export AIRSTACK_AOS_HOME="$work/home"
 unset CLAUDE_CODE_SESSION_ID CLAUDE_CODE_AGENT_ID CLAUDE_CODE_CHILD_SESSION T3CODE_THREAD_ID T3CODE_RELATIONSHIP_TO_PARENT

@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 from aos.core import waits
 from aos.core.store import Failure
-from aos.host import catalog, reach, config, projects
+from aos.host import catalog, reach, config
 from aos.host.cli import Host
 from aos.host.duties import Duties
 from tests.test_coordination import CoordinationCase
