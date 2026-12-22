@@ -21,6 +21,13 @@ No repository change is required.
 - `aos pr ready` suggests how to publish missing test evidence. Merge and report warnings stay the same. (#452)
 - A seat can retire again after a follow-up without a STRANDED alert for an informational message it already saw.
 - AOS shows a dormant T3 owner waiting on another active owner as parked. It wakes the thread when the follow ends.
+- **Fresh session in the same T3 thread.** `aos seat start` says when another seat still holds the thread link and how to
+  take it over. `aos seat retire` of that seat gives the link to your seat. `aos seat list`, `aos report` and
+  the "no waiter" notice name the seat that holds the thread. (#461)
+- `aos board assign … --from @alias` says when that seat holds no such assignment and prints the command to use. The code
+  is now `NOT_FOUND`. With several matches it stays `AMBIGUOUS` and lists the IDs. (#461)
+- The inbox and a wait print `aos inbox read <ids>` for items whose body they do not show. `aos inbox read` accepts
+  several IDs. (#461)
 
 ## v0.10.1 — 2026-12-22
 

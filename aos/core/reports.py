@@ -3,6 +3,7 @@
 import json
 import time
 from . import waits, mail, views, verdicts
+from .seats import missing_link
 lazy from . import polling
 
 
@@ -109,6 +110,8 @@ def coordination(db, address, grace=120, machine=None, leads=("director", "coord
             continue
         parking = waits.parked(db, row, park_owner)
         listener = waits.describe(row, grace, machine, show_thread=not draft, parking=parking)
+        if not draft:
+            listener += missing_link(db, row)
         no_waiter = not parking and not row["retired"] and not waits.refresh_failed(row) and not (row["process"] and waits.live(row))
         if draft:
             age = now - row["last_seen"] if row["last_seen"] is not None else None

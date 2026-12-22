@@ -361,6 +361,7 @@ class Host:
                     if not target and seat != "system" and token.seat != seat:
                         raise Failure("FENCED", message="Seat changed during preparation")
                     tx.token = token
+                    tx.wake_hint = instance.wake_hint
                     tx.actor = token.seat
                     current = replace(
                         call, seat=token.seat, generation=token.generation
