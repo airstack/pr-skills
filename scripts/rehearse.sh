@@ -5,7 +5,7 @@ set -eu
 source_dir=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 . "$source_dir/scripts/space.sh"
 require_space "${TMPDIR:-/tmp}"
-work=$(mktemp -d)
+work=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$work"' EXIT
 git clone -q --no-local --single-branch --no-tags "$source_dir" "$work/distribution"
 git -C "$work/distribution" tag v0.10.0-rehearsal.1

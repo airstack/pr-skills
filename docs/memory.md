@@ -64,7 +64,7 @@ Notes are in `~/.airstack/aos/projects/<id>/workspaces/<seat id>/memory/`.
 
 The regular sweep deletes a whole workspace when the seat and all its files are older than
 `retention_days` (1 to 3650). It keeps the workspace of a seat that is active or still holds work.
-`aos doctor` shows how many workspaces are due. Backups do not include workspaces.
+`aos doctor` shows this number as `memory eligible`. Backups do not include workspaces.
 
 ## Machine notes
 

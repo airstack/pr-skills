@@ -66,6 +66,13 @@ class Doctor(unittest.TestCase):
         self.assertIsNone(result["backup"]["age_s"])
         self.assertEqual(result["history"]["high"], 0)
 
+    def test_memory_text_and_json(self):
+        (self.config / "runtime.local.jsonc").write_text('{"memory":{"enabled":true}}')
+        self.assertEqual(self.run_doctor()["memory"], {"eligible": 0})
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(main(["doctor"]), 0)
+        self.assertIn("memory    eligible=0", output.getvalue().splitlines())
+
     def test_docs_problems(self):
         self.aliases.pop("security")
         self.aliases.pop("improve")
