@@ -22,13 +22,20 @@ REQUEST = re.compile(
 )
 
 
-def stamp(verdict, seat, operation, body):
-    """Mark a verdict that is published as a comment. The operation makes each body unique."""
+def stamp(verdict, seat, operation, body, *, native=False):
+    """Mark a published review. The operation makes each body unique.
+
+    A verdict that GitHub shows only as a comment also gets a visible title.
+    The state on GitHub decides every other review, so its marker is only an identity.
+    """
     # The text can quote a marker. Only the marker at the top may stay valid.
     body = body.replace(MARK, "<!-- aos-review ")
     title, reader = "Approved (comment sign-off)", ""
-    if verdict == "changes_requested":
+    if verdict == "changes_requested" and not native:
         title, reader = "Changes requested (review comment)", f"seat={seat} "
+    elif verdict != "approved-comment":
+        mark = f"{MARK}verdict={verdict} operation={operation} -->"
+        return f"{mark}\n\n{body}" if body.strip() else mark
     return f"{title}\n{MARK}verdict={verdict} {reader}operation={operation} -->\n\n{body}"
 
 

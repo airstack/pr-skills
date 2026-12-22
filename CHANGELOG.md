@@ -3,6 +3,13 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.2 — unreleased
+
+No repository change is required.
+
+- **Lost review responses.** Every review that AOS publishes now has a hidden marker with the ID of its attempt. After a
+  lost response, inspection confirms only that review, not an equal review of another seat on the same account. (#449)
+
 ## v0.10.1 — 2026-12-22
 
 Fixes from the first day of real use, and series pins. No repository change is required. To get the new skill text, run

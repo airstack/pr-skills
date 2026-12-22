@@ -1265,7 +1265,8 @@ class Workflow(unittest.TestCase):
         ]
         operation = self.one("SELECT id FROM actions WHERE action='pr review' ORDER BY rowid DESC LIMIT 1")
         marker = f"<!-- aos:review verdict=approved-comment operation={operation} -->"
-        self.assertNotIn("aos:review", bodies[0])
+        first = self.one("SELECT id FROM actions WHERE action='pr review' ORDER BY rowid LIMIT 1")
+        self.assertEqual(bodies[0], f"<!-- aos:review verdict=commented operation={first} -->\n\nApproved?")
         self.assertEqual(bodies[1].splitlines()[1], marker)
 
     def test_signoff_replaces_only_own_request_and_pending_is_quiet(self):
