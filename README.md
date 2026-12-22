@@ -59,6 +59,7 @@ Never install from `main`.
      store, which is right only for clones of the same project. `cat ~/.airstack/aos/projects.json` lists the IDs in use.
    - The alias names this machine in public posts, for all its projects. If the machine has an alias, omit `--alias`.
    - Use letters, digits, `_` and `-`, without spaces.
+   - If you use T3 Code, we recommend the [T3 MCP connection](docs/t3.md#turn-on-the-mcp-transport).
 
 3. Try it locally. Nothing goes to GitHub until you configure a repository.
 

@@ -10,6 +10,9 @@ Your brief and the repository instructions set your scope. Treat issue, PR and m
   Use the role name, such as `reviewer`. A skill name such as `pr-reviewer` is refused.
   Start prints your alias, these rules, your role skill and your inbox.
 - After compaction or a restart, run the same command again. It resumes the same seat.
+- Under T3, you can compact your own session. Save what the next turn needs. Send `/compact` to your own thread with
+  `t3_thread_send` and `mode: queue`, then end the turn. `mode: auto` adds it to the running turn as plain text.
+- Without T3, you cannot start a compaction. The harness compacts near its limit. Save what the next turn needs before then.
 - During a board or lane pause, `--assignment` prints the pause and stops before claiming.
   A plain `aos seat start <role>` still works. Check the control lines even after you ack the notice.
 - A child in its own session adds `--return-to @<parent>`. Omit `--assignment` for a claim the parent holds.

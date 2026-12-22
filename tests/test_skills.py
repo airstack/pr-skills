@@ -231,6 +231,15 @@ class SkillLint(unittest.TestCase):
             self.assertIn("Name the coverage gap", protocol)
             self.assertIn("Never count one reader twice", protocol)
 
+    def test_compaction_facts(self):
+        from aos.plugins.coordination import protocol
+
+        text = protocol("owner")
+        for fact in ("Under T3, you can compact your own session", "`/compact`", "`t3_thread_send` and `mode: queue`",
+                     "`mode: auto` adds it to the running turn as plain text",
+                     "Without T3, you cannot start a compaction"):
+            self.assertIn(fact, text)
+
     def test_repeat_notice_and_completed_wait(self):
         from aos.plugins.coordination import protocol
 

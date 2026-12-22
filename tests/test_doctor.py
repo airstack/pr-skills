@@ -17,11 +17,11 @@ from aos.host.cli import main
 from tests.test_host import repo
 
 
-class Doctor(unittest.TestCase):
+class DoctorCases(unittest.TestCase):
     def setUp(self):
         base = Path(self.enterContext(tempfile.TemporaryDirectory()))
         home = base / "home"
-        self.enterContext(patch.dict(os.environ, AIRSTACK_AOS_HOME=str(home)))
+        self.enterContext(patch.dict(os.environ, AIRSTACK_AOS_HOME=str(home), T3CODE_THREAD_ID=""))
         self.checkout = base / "checkout"
         self.config = repo(self.checkout)
         self.project = self.config / "project.jsonc"
@@ -50,6 +50,8 @@ class Doctor(unittest.TestCase):
             self.assertTrue(item["next"].startswith("aos "))
         return data["result"]
 
+
+class Doctor(DoctorCases):
     def test_fresh_read_only(self):
         def files():
             return {p: (p.stat().st_size, p.stat().st_mtime_ns)
@@ -316,3 +318,104 @@ class Doctor(unittest.TestCase):
         self.assertEqual(result["backup"]["copies"], 1)
         self.assertIn("Backup overdue", [p["message"] for p in result["problems"]])
         self.assertIn("aos t3 status --check", [p["next"] for p in result["problems"]])
+
+
+class T3Advice(DoctorCases):
+    """The T3 MCP suggestion in init and doctor, and its problem form after a timeout."""
+
+    LINE = ("Suggestion: T3 MCP is off. It is faster and reads threads in pages"
+            " · next aos t3 mcp enable")
+
+    def setUp(self):
+        super().setUp()
+        self.t3 = self.root.parents[1] / "t3"
+
+    def in_t3(self):
+        self.enterContext(patch.dict(os.environ, T3CODE_THREAD_ID="fixture"))
+
+    def machine(self, enabled):
+        self.t3.mkdir(mode=0o700, exist_ok=True)
+        (self.t3 / "config.jsonc").write_text(json.dumps({"mcp": {"enabled": enabled}}))
+
+    def user_off(self):
+        (self.config / "runtime.local.jsonc").write_text('{"t3":{"mcp":"off"}}')
+
+    def failure(self, age, message="refresh failed (T3 list timed out)"):
+        from aos.host.poll import log_failure
+
+        with patch("aos.host.poll.time.time", return_value=time.time() - age):
+            log_failure(self.root, "threads", message)
+
+    def output(self, *words):
+        with redirect_stdout(StringIO()) as output:
+            code = main(list(words))
+        return code, output.getvalue()
+
+    def advice(self):
+        """Problems and suggestions that name the enable command."""
+        code, text = self.output("--json", "doctor")
+        data = json.loads(text)
+        result = data["result"]
+        self.assertEqual(code, int(bool(result["problems"])))
+        self.assertTrue(result["config"]["valid"])
+        self.assertEqual(result["suggestions"], [
+            s for s in result["suggestions"] if s["next"] == "aos t3 mcp enable"])
+        problems = [p["message"] for p in result["problems"] if p["next"] == "aos t3 mcp enable"]
+        return len(problems), len(result["suggestions"])
+
+    def test_init(self):
+        init = "project", "init", "--alias", "dev"
+        self.assertEqual(self.output(*init), (0, "Registered p7 on dev\n"))
+        self.in_t3()
+        with patch("builtins.input", side_effect=AssertionError):
+            self.assertEqual(self.output(*init), (0, f"Registered p7 on dev\n{self.LINE}\n"))
+        self.assertFalse(self.t3.exists())
+        self.machine(False)
+        self.assertIn(self.LINE, self.output(*init)[1])
+        self.machine(True)
+        self.assertEqual(self.output(*init), (0, "Registered p7 on dev\n"))
+        self.machine(False)
+        self.user_off()
+        self.assertEqual(self.output(*init), (0, "Registered p7 on dev\n"))
+        (self.config / "runtime.local.jsonc").unlink()
+        (self.t3 / "config.jsonc").write_text('{"mcp":{"enabled":"broken"}}')
+        self.assertEqual(self.output(*init), (0, "Registered p7 on dev\n"))
+
+    def test_suggestion_is_not_a_problem(self):
+        self.assertEqual(self.advice(), (0, 0))
+        self.in_t3()
+        with patch("shutil.which", return_value="t3"):
+            self.assertEqual(self.advice(), (0, 1))
+            code, text = self.output("doctor")
+        self.assertEqual(code, 0, text)
+        self.assertEqual(text.splitlines()[-1], self.LINE)
+
+    def test_t3_adapter_counts_as_t3(self):
+        self.project.write_text(self.project.read_text().replace('"local"', '"t3"'))
+        self.assertEqual(self.advice(), (0, 1))
+
+    def test_no_advice_when_on_or_off_by_choice(self):
+        self.in_t3()
+        self.failure(60)
+        self.machine(True)
+        self.assertEqual(self.advice(), (0, 0))
+        self.machine(False)
+        self.user_off()
+        self.assertEqual(self.advice(), (0, 0))
+
+    def test_recent_timeout_is_a_problem(self):
+        self.failure(23 * 3600)
+        self.assertEqual(self.advice(), (1, 0))
+        code, text = self.output("doctor")
+        self.assertEqual(code, 1)
+        self.assertIn("! T3 thread list timed out in the last 24 hours and T3 MCP is off"
+                      " · next aos t3 mcp enable\n", text)
+        self.assertNotIn("Suggestion", text)
+
+    def test_old_and_other_failures(self):
+        self.in_t3()
+        self.failure(25 * 3600)
+        self.failure(60, "refresh failed (T3 show timed out)")
+        with (self.root / "logs" / f"poll-{int(time.time() // 3600)}.jsonl").open("a") as log:
+            log.write("T3 list timed out\n")
+        self.assertEqual(self.advice(), (0, 1))
