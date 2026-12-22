@@ -95,7 +95,7 @@ class Reach(CoordinationCase):
         del os.environ["DETACHED"]
         self.assertIn("t3_thread_send thread=target", self.row("SELECT hint FROM threads")[0])
         text, _ = host.dispatch(("inbox", "ask", self.target, "check"), instance=self.people["a"])
-        self.assertIn(f"woke {self.target} (T3 thread target)", text)
+        self.assertIn(f"woke {self.target} (auto-retired) (T3 thread target)", text)
         self.assertEqual(self.row("SELECT availability FROM threads")[0], "working")
         self.assertEqual([c[0] for c in self.calls()], ["read", "list", "read", "send", "read"])
 
@@ -312,7 +312,7 @@ class Reach(CoordinationCase):
         self.assertTrue(row["refreshed_at"])
         del os.environ["DETACHED"]
         receipt = self.run_as("a", "inbox", "ask", self.target, "private text")
-        self.assertIn(f"woke {self.target} (T3 thread target)", receipt)
+        self.assertIn(f"woke {self.target} (auto-retired) (T3 thread target)", receipt)
         self.assertEqual(self.row("SELECT active_run FROM threads")[0], "next")
         self.run_as("a", "inbox", "send", self.target, "also private")
         self.assertEqual([c[0] for c in self.calls()], ["read", "read", "send", "read"])
@@ -386,6 +386,19 @@ class Reach(CoordinationCase):
         self.assertIn(f"{self.target} · not woken · an edit sends no wake",
                       self.run_as("a", "inbox", "edit", note.split()[0], "Fixes pushed again"))
         self.assertFalse(self.calls())
+
+    def test_receipt_groups_recipients_with_the_same_result(self):
+        aliases = []
+        for name in "bcd":
+            self.people[name] = replace(self.people[name], thread="", thread_provider="")
+            aliases.append(self.run_as(name, "seat", "start", "owner").split()[0])
+            self.run_as(name, "inbox", "follow", "issue:7", "--until", "closed")
+        self.db.execute("UPDATE seats SET last_seen=1 WHERE role='owner'")
+        text = self.plain()
+        self.assertEqual(text.count("no thread to wake"), 1)
+        self.assertIn(", ".join(aliases) + " · not woken · no thread to wake", text)
+        for alias in aliases:
+            self.assertEqual(text.count(alias), 1)
 
     def test_settled_claim_alert_and_wake(self):
         self.start(hold=True)

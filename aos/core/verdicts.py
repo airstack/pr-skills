@@ -191,7 +191,10 @@ class Verdict:
 def requests(db, topic):
     """Every recorded change request, with its outcome. The preview and the report share this decision.
 
-    Only a later decisive verdict of the same seat or login, a dismissal or the end of the PR closes a request.
+    A request ends when the same seat gives a later decisive verdict, on the same head or on a newer one, or when
+    GitHub shows it as dismissed. An unmarked imported review belongs to its login instead of a seat.
+    A closed or merged PR has no open request. After a reopen, an unanswered request is open again.
+    Each seat has at most one open request: its latest.
     """
     decided, urls = {}, set()
     rows = db.execute(

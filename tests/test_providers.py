@@ -2387,7 +2387,7 @@ class Providers(unittest.TestCase):
         self.request("2. Fix the name", actor=2)
         self.forget_local_reviews()
         self.scan()
-        self.assertEqual(self.requests(), ["Changes requested by sample at head"] * 2)
+        self.assertEqual(self.requests(), [f"Changes requested by {self.alias_of(i)} at head" for i in (1, 2)])
         self.assertIn("changes_requested", self.call("inbox"))
         for actor in (1, 2):
             self.call("pr", "review", "12", "--approve-comment", "--body", "Fixed", actor=actor)
@@ -2467,6 +2467,53 @@ class Providers(unittest.TestCase):
         self.assertEqual(self.requests(), [])
         self.push("d")
         self.assertEqual(self.requests(), [])
+
+    def test_sign_off_on_the_same_head_keeps_the_request_closed_after_a_push(self):
+        self.self_authored()
+        self.request()
+        self.review("review", "12", "--approve-comment", actor=1, letter="a")
+        self.assertEqual(self.requests(), [])
+        self.push("b")
+        self.assertEqual(self.requests(), [])
+        self.assertIn("closed by approved-comment at aaaaaaa", str(self.history()))
+
+    def test_force_push_back_shows_only_the_latest_request_of_a_seat(self):
+        self.self_authored()
+        self.request()
+        self.push("b")
+        self.review("request-changes", "12", actor=1, letter="b")
+        self.push("a")
+        self.assertEqual(self.requests(), [self.carried(letter="b")])
+        self.assertEqual(self.call("report", "pr:12").count("Changes requested by"), 1)
+        self.assertIn("closed by changes_requested at bbbbbbb", str(self.history()))
+
+    def test_closed_pr_has_no_open_request_until_it_is_reopened(self):
+        self.self_authored()
+        self.request()
+        at_head = [f"Changes requested by {self.alias_of(1)} at head"]
+        for letter, expected in (("a", at_head), ("b", [self.carried()])):
+            with self.subTest(head=letter):
+                self.push(letter)
+                self.assertEqual(self.requests(), expected)
+                self.client.data["pr"].update(state="closed", closed_at=iso(time.time()))
+                self.push(letter)
+                self.assertEqual(self.requests(), [])
+                report = self.call("report", "pr:12")
+                self.assertNotIn("Changes requested by", report)
+                self.assertIn("closed with the PR", report)
+                self.client.data["pr"].update(state="open", closed_at=None)
+                self.push(letter)
+                self.assertEqual(self.requests(), expected)
+
+    def test_imported_request_closes_on_the_same_head_too(self):
+        self.self_authored()
+        self.request()
+        self.forget_local_reviews()
+        self.scan()
+        self.assertEqual(self.requests(), [f"Changes requested by {self.alias_of(1)} at head"])
+        self.review("review", "12", "--approve-comment", actor=1, letter="a")
+        self.assertEqual(self.requests(), [])
+        self.assertIn("changes_requested · closed by approved-comment at aaaaaaa", self.call("report", "pr:12"))
 
     def test_newer_change_request_replaces_the_older_one(self):
         self.self_authored()

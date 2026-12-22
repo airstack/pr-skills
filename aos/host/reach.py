@@ -511,5 +511,15 @@ def deliver(store, layers, sender=None):
     for seat, why in told.items():
         if seat not in visited:
             explain(seat, why)
-    receipts.extend(f"{kind} {', '.join(names)}" for kind, names in quiet.items() if names)
-    return receipts
+    # Name recipients with the same result together.
+    results, same = [], {}
+    join = lambda names: ", ".join(sorted(names, key=lambda alias: int(alias.rpartition("-")[2])))
+    for text in receipts:
+        alias, _, reason = text.partition(" · ")
+        if not alias.startswith("@") or not reason:
+            results.append(text)
+        else:
+            same.setdefault(reason, []).append(alias)
+    results.extend(f"{join(names)} · {reason}" for reason, names in same.items())
+    results.extend(f"{kind} {join(names)}" for kind, names in quiet.items() if names)
+    return results

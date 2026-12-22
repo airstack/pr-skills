@@ -102,7 +102,8 @@ A seat that holds nothing needs no wait.
 
 If the recipient runs in T3 Code, AOS can start a new turn in its thread. The thread must be settled, or idle with a harness
 process that has exited. AOS never wakes an unsettled thread whose turn was cancelled. A wake happens
-only for urgent mail or mail that needs a response. The receipt gives the result for each local recipient:
+only for urgent mail or mail that needs a response. The receipt gives the result for each local recipient.
+Recipients with the same result share one entry. `(auto-retired)` after a name means that the seat retired by itself:
 
 | Receipt | Meaning |
 |---|---|
