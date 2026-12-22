@@ -49,7 +49,8 @@ def fake_layers(cwd, forge="fake-github"):
 
 class HostCases(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
+        # A detached history writer can still create a file here during cleanup.
+        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.repo = self.root / "checkout"
