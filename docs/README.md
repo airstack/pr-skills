@@ -21,7 +21,7 @@ In these pages, `aos` means the checkout launcher `.aos/aos`.
 | Guide | Read it to |
 |---|---|
 | [GitHub polling and delivery](github.md) | Understand polling, rate limits, queued comments and uncertain writes. |
-| [Memory](memory.md) | Turn on private notes for seats. Off by default. |
+| [Memory](memory.md) | Keep notes per seat in place of the harness's automatic memory. Off by default. |
 | [Logs, history and telemetry](telemetry.md) | Find a failed call, summarize commands or export data. |
 | [T3 Code](t3.md) | Wake agents in T3 threads and turn on the faster MCP transport. |
 | [Storage, backup and restore](operations.md) | Find files, set retention and recover a project. |

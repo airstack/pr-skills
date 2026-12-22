@@ -20,6 +20,9 @@ stay the lasting record.
 - **Wait.** An agent runs `aos inbox --wait` in the background. The command ends when something needs
   attention. The agent does not have to poll.
 - **Report.** `aos report` shows the state of a board, lane, PR, issue or seat in one page.
+- **Memory.** Optional private notes that belong to one seat. New seats do not load them, so a preference that you gave
+  for one task does not follow later sessions. You can use this in place of the harness's automatic memory.
+  It is off by default. See [Memory](docs/memory.md).
 
 One user with one agent can use the skills without a board. Read [Concepts](docs/concepts.md) for more.
 

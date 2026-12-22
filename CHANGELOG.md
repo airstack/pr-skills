@@ -30,7 +30,8 @@ Python packages. This release does not read 0.8 state or settings. Follow the
 - **`aos doctor`** checks local health and names the next command for each problem.
 - **`aos read`** prints files, sections, line ranges and searches from the repository and the shipped guides.
 - **T3 Code.** AOS wakes a settled thread for urgent mail. An optional MCP transport replaces slow `t3` calls.
-- **Memory.** Private notes per seat. Off by default.
+- **Memory.** Private notes that belong to one seat. New seats do not load them. You can use them in place of the harness's
+  automatic memory. Off by default.
 - **Logs and history.** `aos events` shows commands, durations and state changes. `aos events export` feeds a local collector.
 - **Test evidence.** `aos pr tests publish --verified` publishes test-broker results as commit statuses.
 - **Backups.** AOS makes a verified local backup each day. `aos project restore` rebuilds a project from it.
