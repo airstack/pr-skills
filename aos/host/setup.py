@@ -61,13 +61,18 @@ def initialize(words):
         if not runtime.exists():
             defaults = {"roles": {"*": {"startup": {"inject": ["@protocol"]}}}}
             runtime.write_text(json.dumps(defaults if "protocol" in settings.get("docAliases", {}) else {}) + "\n")
-    project = config.checkout(cwd)["project"]["id"]
+    layers = config.checkout(cwd)
+    project = layers["project"]["id"]
     if opts.id and project != opts.id:
         raise ValueError("Project ID mismatch")
     registry = config.home() / "projects.json"
     name = opts.name or projects.read_registry(registry).get(project, project)
     projects.register(cwd, alias, name)
     print(f"Registered {project} on {alias}")
+    from aos.integrations.t3 import advice
+
+    if item := advice.suggestion(config.home() / "t3", layers):
+        print(advice.line(item))
     return 0
 
 

@@ -159,6 +159,17 @@ Ordinary commands still use the primary settings until then.
    the owner's consent. Ask it to reply OK without tools and report the result to the owner
    for that route alone.
 
+## T3 MCP connection (T3 only)
+
+If `aos doctor` suggests `aos t3 mcp enable`, ask the user. Do not decide alone. Tell the user:
+
+- It is recommended for T3. It is faster and reads threads in pages. Without it, a project with many threads can time out.
+- It creates a sign-in with full access to T3. It covers all projects on this machine.
+- `aos t3 mcp disable` revokes the sign-in. If it prints a cleanup warning, follow it. The sign-in may still be active.
+
+If the user agrees, run `aos t3 mcp enable`, then `aos t3 status --check`. If the user declines, offer to set
+`{"t3": {"mcp": "off"}}` in `runtime.jsonc` or `runtime.local.jsonc`. This hides the suggestion.
+
 ## Test broker (optional)
 
 Install test-broker on each machine that runs suites. Run `test-broker doctor`.

@@ -37,7 +37,7 @@ assert not loaded, sorted(loaded)
 import aos.host.cli, aos.host.projects, aos.host.config
 from aos.adapters.harness import Harness
 Harness(None, "t3", "harness", settings={}).current_thread()
-""", "aos.integrations.t3.settings", "aos.integrations.t3.auth", "aos.integrations.t3.health",
+""", "aos.integrations.t3.advice", "aos.integrations.t3.settings", "aos.integrations.t3.auth", "aos.integrations.t3.health",
                    "aos.integrations.t3.transport.auto", "aos.integrations.t3.transport.t3_cli",
                    "ipaddress", "urllib.parse")
 
