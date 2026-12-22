@@ -143,6 +143,10 @@ def unattended(row, grace, machine):
     )
 
 
+def refresh_failed(row):
+    return row["availability"] is None and row["restriction"] is not None
+
+
 def reachability(row, grace, machine):
     if row["process"] and live(row):
         return "listening"
@@ -150,6 +154,8 @@ def reachability(row, grace, machine):
         return row["availability"]
     if row["retired"] is not None:
         return "retired"
+    if refresh_failed(row):
+        return "unknown"
     if row["availability"] == "idle-unsettled" and unattended(row, grace, machine):
         return "wakeable-unsettled"
     if row["availability"]:
@@ -277,6 +283,8 @@ def health(db, seat, grace, *, machine=None, running=False, completion=True, sou
         return "busy"
     if live(db.execute("SELECT * FROM waits WHERE seat=?", (seat,)).fetchone()):
         return "listening"
+    if refresh_failed(row):
+        return "unknown"
     oldest = db.execute(
         "SELECT min(opened) FROM current_obligations WHERE seat=? AND closed IS NULL AND expires>?",
         (seat, time.time()),
@@ -293,7 +301,7 @@ def health(db, seat, grace, *, machine=None, running=False, completion=True, sou
 
 def supervise(tx, seat, grace):
     row = tx.db.execute("SELECT * FROM presence WHERE id=?", (seat,)).fetchone()
-    if not row["role"]:
+    if not row["role"] or refresh_failed(row):
         return
     state = reachability(row, grace, tx.machine_id)
     if state in ("working", "listening") or row["availability"] == "paused":
@@ -417,7 +425,7 @@ def duties(store, grace, *, foreground=False):
         LEFT JOIN threads t ON t.seat=s.id
         WHERE s.role IS NOT NULL AND t.availability IS NOT 'working' AND t.availability IS NOT 'paused'
           AND s.last_seen<=? AND (s.retired IS NULL OR s.auto_memberships IS NOT NULL)
-          AND (t.thread IS NULL OR t.refreshed_at IS NOT NULL) AND s.deaf_since IS NULL""",
+          AND (t.thread IS NULL OR t.availability IS NOT NULL) AND s.deaf_since IS NULL""",
         (now - grace, now, now - grace),
     )
     for row in rows:

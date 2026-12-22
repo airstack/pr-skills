@@ -256,7 +256,7 @@ class Reach(CoordinationCase):
         self.assertTrue(reach.due(self.db, self.adapter, 120))
 
     def test_refresh_error_is_visible_and_redacted_until_success(self):
-        self.start()
+        self.start(hold=True)
         for command in ("read", "list"):
             with self.subTest(command=command):
                 self.age()
@@ -265,7 +265,11 @@ class Reach(CoordinationCase):
                 verb = "show" if command == "read" else command
                 message = self.refresh_error(verb)
                 roster = self.run_as("a", "seat", "list")
-                self.assertIn(message, roster)
+                if command == "read":
+                    self.assertIn(message, roster)
+                else:
+                    self.assertNotIn("refresh failed", roster)
+                    self.assertEqual(self.calls()[-1], ["read", "target"])
                 logs = self.host.store.root / "logs"
                 text = "".join(p.read_text() for p in logs.glob("poll-*.jsonl"))
                 self.assertIn(message, text)
@@ -473,8 +477,63 @@ class Reach(CoordinationCase):
         os.environ["TEST_MODE"] = "fail-list"
         self.age()
         self.sample()
-        self.assertEqual(self.row("SELECT count(*) FROM threads WHERE status='unknown'")[0], 45)
-        self.assertEqual({c[0] for c in self.calls()[1:]}, {"list"})
+        self.assertEqual(self.row("SELECT count(*) FROM threads WHERE status='unknown'")[0], 45 - reach.MAX_SHOWS)
+        self.assertEqual([c[0] for c in self.calls()[-4:]], ["list", "read", "read", "read"])
+
+    def test_list_timeout_rotates_reads_across_batches_and_retries(self):
+        for i in range(7):
+            self.host.dispatch(("seat", "start", "owner"),
+                               instance=replace(self.people["b"], native=str(i), thread=str(i)))
+        self.start(hold=True)
+        self.db.execute("UPDATE threads SET project='other', refreshed_at=1")
+        os.environ["TEST_MODE"] = "running"
+        with patch.object(reach, "BATCH", 4), patch.object(
+            self.adapter, "summaries", side_effect=TimeoutError
+        ) as listing:
+            for _ in range(3):
+                self.age()
+                before = len(self.calls())
+                self.sample()
+                self.assertLessEqual(len(self.calls()) - before, reach.MAX_SHOWS)
+            listing.assert_called_once_with("other", 20)
+            self.assertEqual(self.calls()[0], ["read", "target"])
+            self.assertEqual(self.row("SELECT count(*) FROM threads WHERE availability='working'")[0], 8)
+            self.db.execute("UPDATE leases SET until=0 WHERE kind='list:t3'")
+            self.age()
+            self.sample()
+            self.assertEqual(listing.call_count, 2)
+
+    def test_failed_refresh_defers_claim_alert_until_observed_stall(self):
+        self.start(hold=True)
+        self.db.execute("UPDATE threads SET project='other'")
+        with patch.object(self.adapter, "summaries", side_effect=TimeoutError):
+            os.environ["TEST_MODE"] = "fail-read"
+            self.sample()
+        for gone in (False, True):
+            with patch("aos.core.seats.gone", return_value=gone):
+                waits.duties(self.host.store, 120)
+                self.host.store.write(lambda tx: waits.supervise(tx, self.seat, 120))
+                self.assertEqual(waits.health(self.db, self.seat, 120), "unknown")
+                report = self.run_as("a", "report", self.target)
+                self.assertIn("unknown", report)
+                self.assertNotIn("no waiter", report)
+                inbox = self.run_as("a", "inbox")
+                self.assertNotIn("no waiter", inbox)
+                self.assertNotIn("STRANDED", inbox)
+        for mode in ("running", "settled"):
+            self.age()
+            os.environ["TEST_MODE"] = mode
+            self.sample()
+            waits.duties(self.host.store, 120)
+            self.assertEqual(self.run_as("a", "inbox").count("STRANDED " + self.target), int(mode == "settled"))
+
+    def test_failed_refresh_does_not_retire_idle_seat(self):
+        self.start()
+        os.environ["TEST_MODE"] = "fail-read"
+        self.sample()
+        with patch("aos.core.seats.gone", return_value=True):
+            self.host.store.write(lambda tx: waits.retire_idle(tx, self.seat, time.time()))
+        self.assertIsNone(self.token("b").check(self.db)["retired"])
 
     def test_missing_seat_learns_its_project_once(self):
         self.people["b"] = replace(self.people["b"], thread="elsewhere")

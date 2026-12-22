@@ -11,12 +11,15 @@ lazy from .poll import log_failure
 BATCH = 128
 MAX_SHOWS = 3
 MAX_LISTS = 3
+LIST_RETRY = 600
 BATCH_SECONDS = 45
 ALERT = {"waiting", "archived", "missing"}
 DUE = """SELECT t.*,s.execution,s.last_seen,
          (t.provider='t3' AND json_extract(e.dispatch,'$.requested') IS NULL
           AND CASE WHEN json_valid(e.instance) THEN json_extract(e.instance,'$[4]')='' ELSE 0 END) AS unobserved,
          w.process,w.boot,w.deadline,p.delay,
+         EXISTS(SELECT 1 FROM assignments a WHERE a.claimant=t.seat AND a.status='claimed'
+                AND s.retired IS NULL) AS claimed,
          EXISTS(SELECT 1 FROM current_obligations o WHERE o.seat=t.seat
                 AND o.closed IS NULL AND o.expires>unixepoch()) AS pending
          FROM threads t JOIN seats s ON s.id=t.seat JOIN executions e ON e.id=s.execution
@@ -24,7 +27,11 @@ DUE = """SELECT t.*,s.execution,s.last_seen,
          LEFT JOIN thread_polls p ON p.provider=t.provider AND p.project=t.project
          WHERE s.role IS NOT NULL AND (? OR t.refreshed_at IS NULL OR coalesce(p.due,0)<=?)
          AND (s.last_seen<=? OR (? AND unobserved)) AND t.availability IS NOT 'missing'"""
-PRIORITY = """ ORDER BY unobserved DESC, t.refreshed_at IS NULL DESC,
+# Rotate individual reads by age while a list is unavailable.
+PRIORITY = """ ORDER BY
+          CASE WHEN EXISTS(SELECT 1 FROM leases WHERE kind='list:'||t.provider AND key=t.project
+                           AND boot=? AND until>?) THEN coalesce(t.refreshed_at,0) ELSE 0 END,
+          claimed DESC, unobserved DESC, t.refreshed_at IS NULL DESC,
           pending DESC,
           s.retired IS NOT NULL, t.availability IS 'working' DESC,
           t.refreshed_at, s.parent IS NULL, s.last_seen, s.number"""
@@ -34,7 +41,10 @@ def candidates(db, adapter, grace, routes, *, force=False, deadline=None):
     """Use the same local eligibility check before launch and in the worker."""
     now = time.time()
     query = DUE + (PRIORITY if deadline is not None else "")
-    for row in db.execute(query, (force, now, now - grace, force)):
+    params = (force, now, now - grace, force)
+    if deadline is not None:
+        params += (claims.BOOT, time.monotonic())
+    for row in db.execute(query, params):
         if deadline is not None and time.monotonic() >= deadline:
             break
         if row["process"] and waits.live(row):
@@ -55,7 +65,7 @@ def due(db, adapter, grace, *, force=False):
     return next(candidates(db, adapter, grace, {}, force=force), None) is not None
 
 
-def record(tx, row, state, started, adapter, *, discover=False):
+def record(tx, row, state, started, adapter, *, discover=False, deferred=False):
     """Fence late samples against rebinding, newer observations and activity."""
     availability = state.get("availability")
     restriction = adapter.reason(availability) if availability in ALERT else state.get("restriction")
@@ -65,7 +75,8 @@ def record(tx, row, state, started, adapter, *, discover=False):
             WHERE seat=? AND provider=? AND thread=? AND (refreshed_at IS NULL OR refreshed_at<=?)
             AND EXISTS (SELECT 1 FROM seats WHERE id=? AND execution=? AND last_seen<=?)""",
         (state.get("status", "unknown"), state.get("settled"), state.get("settled_at"),
-         state.get("archived"), state.get("active_run"), started, adapter.hint(row["thread"]),
+         state.get("archived"), state.get("active_run"),
+         row["refreshed_at"] if deferred else started, adapter.hint(row["thread"]),
          availability, restriction, state.get("project") if discover else None,
          row["seat"], row["provider"], row["thread"], started, row["seat"], row["execution"], started),
     ).rowcount
@@ -86,11 +97,11 @@ def recover(tx, seat):
         uncertain(tx, seat, *hold)
 
 
-def apply_sample(tx, lease, adapter, row, state, started, sampled, grace):
+def apply_sample(tx, lease, adapter, row, state, started, sampled, grace, *, deferred=False):
     recover(tx, row["seat"])
     lease.check(tx.db)
     capture_only = "capture_only" in row.keys() and row["capture_only"]
-    if not capture_only and not record(tx, row, state, started, adapter, discover=True):
+    if not capture_only and not record(tx, row, state, started, adapter, discover=True, deferred=deferred):
         return
     if row["provider"] == "t3" and state.get("launch"):
         try:
@@ -152,6 +163,7 @@ def sample_batch(store, lease, routes, batch, started, deadline, grace):
     shows = 0
     listed = {}
     delays = {}
+    failed = {}
 
     def schedule(tx, key, delay):
         lease.check(tx.db)
@@ -173,20 +185,29 @@ def sample_batch(store, lease, routes, batch, started, deadline, grace):
         shows += 1
         try:
             return adapter.observe(row["thread"], min(4, left))
-        except ValueError as exc:
+        except (ValueError, TimeoutError) as exc:
             return failure(getattr(exc, "diagnostic", "observation unavailable"))
 
     def listing(key):
         provider, project = key
         left = deadline - time.monotonic()
-        if key in listed or len(listed) >= MAX_LISTS or left <= 0:
+        if key in listed or key in failed or left <= 0:
+            return
+        kind = "list:" + provider
+        if store.db.execute("SELECT 1 FROM leases WHERE kind=? AND key=? AND boot=? AND until>?",
+                            (kind, project, claims.BOOT, time.monotonic())).fetchone():
+            failed[key] = None
+            return
+        if len(listed) >= MAX_LISTS:
             return
         # Charge before the expensive call, including on worker failure.
         store.write(lambda tx: schedule(tx, key, 60))
         try:
-            listed[key] = routes[provider].summaries(project, min(20, left)), None
-        except ValueError as exc:
-            listed[key] = {}, failure(getattr(exc, "diagnostic", "listing unavailable"))
+            listed[key] = routes[provider].summaries(project, min(20, left))
+        except (ValueError, TimeoutError) as exc:
+            store.write(lambda tx: claims.acquire(tx, kind, project, uid(), LIST_RETRY))
+            listed[key] = {}
+            failed[key] = failure(getattr(exc, "diagnostic", "listing unavailable"))
 
     unknown = Counter(row["provider"] for row in batch if not row["project"])
     for row in batch:
@@ -198,14 +219,13 @@ def sample_batch(store, lease, routes, batch, started, deadline, grace):
         if project:
             key = provider, project
             listing(key)
-            if key not in listed:
+            if key not in listed and key not in failed:
                 continue
-            summaries, error = listed[key]
-            state = error or summaries.get(thread)
+            state = listed.get(key, {}).get(thread)
         else:
             unknown[provider] -= 1
             # A list can cover only peers of the same provider.
-            for (owner, name), (summaries, _) in listed.items():
+            for (owner, name), summaries in listed.items():
                 if owner == provider and thread in summaries:
                     project = name
                     state = summaries[thread]
@@ -214,20 +234,25 @@ def sample_batch(store, lease, routes, batch, started, deadline, grace):
             detail = observe(adapter, row)
             if detail and "launch" in detail:
                 state = dict(state, launch=detail["launch"])
+        deferred = False
         if state is None:
             state = observe(adapter, row)
             if state is None:
-                continue
+                # Invalidate stale evidence without moving an unread seat to the back.
+                state = failed.get((provider, project))
+                if not state:
+                    continue
+                deferred = True
         project = state.get("project", project)
         if "error" in state:
             state = failure(state["error"])
         if project:
             state = dict(state, project=project)
-        store.write(lambda tx: apply_sample(tx, lease, adapter, row, state, started, sampled, grace))
+        store.write(lambda tx: apply_sample(tx, lease, adapter, row, state, started, sampled, grace, deferred=deferred))
         changed = any(row[key] != state.get(key) for key in ("availability", "active_run", "settled_at", "archived"))
-        active = state.get("availability") == "working" or row["pending"]
-        delay = 60 if changed or active else min(600, 2 * (row["delay"] or 30))
         key = provider, project
+        active = state.get("availability") == "working" or row["pending"] or key in failed
+        delay = 60 if changed or active else min(600, 2 * (row["delay"] or 30))
         delays[key] = min(delays.get(key, delay), delay)
         if not row["project"] and project and unknown[provider]:
             listing(key)

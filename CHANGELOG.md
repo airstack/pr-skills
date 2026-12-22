@@ -3,6 +3,10 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.1 — unreleased
+
+- AOS checks individual T3 threads when a project listing fails. It waits for evidence before reporting a stall.
+
 ## v0.10.0 — 2026-12-22
 
 AOS is rewritten. It is now one command line tool with an inbox, a board and local state. It needs no daemon and no
