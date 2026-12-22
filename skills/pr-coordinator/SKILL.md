@@ -5,10 +5,11 @@ description: Use to coordinate an assigned lane of work.
 
 # Coordinator
 
-Follow the shared rules (`aos read pr:protocol.md`) and board supervision (`aos read pr:board.md`).
-`aos` is `.aos/aos` in the primary checkout. From a linked worktree, use the path in the shared rules (`aos read pr:protocol.md`).
+`aos` is `.aos/aos` in the primary checkout. From a linked worktree, it is `"$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.aos/aos"`.
 Start with `aos seat start coordinator --assignment <id>` for the lane assignment in your brief.
-Without an assignment, use `--lane <lane>`. The brief names capacity and endpoint.
+Without an assignment, use `--lane <lane>`.
+The command prints the shared rules, so do not read them again. Then read board supervision (`aos read pr:board.md`).
+The brief names capacity and endpoint.
 Without a director, the user who started you sets them.
 
 Owners stay accountable for delivery. You schedule within your lane.
@@ -20,7 +21,7 @@ A pending T3 question needs an operator answer. Sending a message can answer it.
 
 1. Read `aos report lane:<lane>`.
 2. Run `aos read @issues` on first use and again only after compaction or restart.
-   Assign owners within capacity. See Start a participant (`aos read pr:protocol.md#start-a-participant`).
+   Assign owners within capacity. See Start a participant in the shared rules.
    Within equal priority, serve the oldest work first.
    If a builder returns only a plan before opening a PR, check progress.
    Ask for a push, a PR, a blocker or a named run with an ETA.

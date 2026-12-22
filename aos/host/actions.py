@@ -5,7 +5,7 @@ from dataclasses import replace
 import time
 import json
 from aos.core.actions import ConfirmedReview
-from aos.core import plans, sync, claims, reports, seats, topics
+from aos.core import mail, observed, plans, sync, claims, reports, seats, topics
 from aos.core.store import Failure
 from aos.sdk import ResultPlan, Outcome
 from .sync import Sender
@@ -107,7 +107,7 @@ def recover(store, adapter, op, policy):
         store.write(lambda tx: lease.renew(tx.db, 0))
 
 
-def closures(host, receipt, warnings):
+def closures(host, receipt, warnings, told_seat):
     """Observe only after the merge is durably confirmed and the lock is released."""
     if receipt["status"] != "confirmed":
         return receipt
@@ -126,6 +126,12 @@ def closures(host, receipt, warnings):
         return receipt
     deadline = time.monotonic() + min(host.policy.request, 5)
     pending = [i for i in observations if not reports.external_issue(i, repos)]
+
+    def version(db, issue):
+        row = db.execute("SELECT version FROM topics WHERE id=?", (issue,)).fetchone()
+        return row[0] if row else None
+
+    versions = {issue: version(db, issue) for issue in pending}
     repositories = {}
     for delay in (0, 1, 2):
         if not pending or time.monotonic() + delay >= deadline:
@@ -148,12 +154,25 @@ def closures(host, receipt, warnings):
         pending = [issue for issue in pending if observations[issue][0] == "open"]
     issues = {issue: state for issue, (state, _) in observations.items()}
     receipt["issues"] = issues
-    updates = {issue: observations[issue] for issue in linked}
-    if any(state != "unknown" for state, _ in updates.values()):
+    if any(state != "unknown" for state, _ in observations.values()):
+        def record(tx):
+            ended = []
+            updates = {}
+            for issue, (state, ended_at) in observations.items():
+                if state == "unknown":
+                    continue
+                # A poll may have closed the issue while the receipt was reading GitHub.
+                if state == "open" and version(tx.db, issue) != versions[issue]:
+                    continue
+                ended += observed.record_head(tx, issue, "", state=state, told_seat=told_seat)
+                if issue in linked:
+                    updates[issue] = state, ended_at
+            completed = seats.observe_endpoints(tx, updates, operation=receipt["attempt"])
+            return completed, mail.receipt_notes(ended, told_seat)
+
         try:
-            completed = host.store.write(
-                lambda tx: seats.observe_endpoints(tx, updates, operation=receipt["attempt"])
-            )
+            completed, notes = host.store.write(record)
+            warnings.extend(notes)
             if completed:
                 receipt.setdefault("completed", []).extend(completed)
         except Failure as exc:
@@ -184,10 +203,10 @@ def closures(host, receipt, warnings):
     return receipt
 
 
-def merge_receipt(host, receipt, warnings, reader):
+def merge_receipt(host, receipt, warnings, reader, *, told_seat=None):
     from aos.core import waits
 
-    closures(host, receipt, warnings)
+    closures(host, receipt, warnings, told_seat)
     store = host.store
     if reader and receipt["status"] == "confirmed" and not waits.holds_work(
         store.db, reader, store.routing.assignment_role
@@ -330,5 +349,7 @@ def run(host, call, action, apply, warnings):
     )
     warn_receipt(receipt, warnings)
     if action.lock:
-        merge_receipt(host, receipt, warnings, None if call.operator else r.token.seat)
+        # The receipt reports issue closures even when the caller omitted --head.
+        reader = None if call.operator else r.token.seat
+        merge_receipt(host, receipt, warnings, reader, told_seat=reader)
     return receipt, r.token

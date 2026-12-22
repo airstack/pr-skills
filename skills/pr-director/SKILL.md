@@ -5,9 +5,8 @@ description: Use only on explicit instruction to direct a fleet on a board.
 
 # Director
 
-Follow the shared rules (`aos read pr:protocol.md`) and board supervision (`aos read pr:board.md`).
-`aos` is `.aos/aos` in the primary checkout. From a linked worktree, use the path in the shared rules (`aos read pr:protocol.md`).
-Start with `aos seat start director`.
+`aos` is `.aos/aos` in the primary checkout. From a linked worktree, it is `"$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.aos/aos"`.
+Start with `aos seat start director`. It prints the shared rules, so do not read them again. Then read board supervision (`aos read pr:board.md`).
 
 You plan, assign, decide and unblock. Owners build, review and merge. One item needs no director:
 use [work on one item](../pr-work-on-issue/SKILL.md).
@@ -23,7 +22,7 @@ A pending T3 question needs an operator answer. Sending a message can answer it.
 2. Run `aos read @issues` on first use and again only after compaction or restart.
    For release or version work, run `aos read @versions`.
    Give each PR or issue one owner, or start one coordinator per lane.
-   See Start a participant (`aos read pr:protocol.md#start-a-participant`).
+   See Start a participant in the shared rules.
    Assign a lane with `aos board assign lane:<lane> --role coordinator --brief "<scope>"`.
    Give a coordinator its capacity, endpoint and exclusions.
 3. Answer board questions. Bind others with `aos board decide <code> --answers <id> --private "<decision>"`.

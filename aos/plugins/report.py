@@ -51,6 +51,13 @@ def prepare(request, snapshot, layers, seat):
 
 
 def parse(words, board="main"):
+    if words == ["--help"]:
+        from aos.arguments import argument_parser
+
+        parser = argument_parser(prog="aos report")
+        parser.add_argument("address", help="board:<name>, lane:<name>, pr:<n>, issue:<n> or @<alias>")
+        parser.add_argument("--handoff", action="store_true", help="Include board handoff details")
+        parser.parse_args(words)
     handoff = len(words) == 2 and words[1] == "--handoff"
     if handoff and not words[0].startswith("board:"):
         raise Failure("USAGE", message="--handoff needs a board address, such as board:main")

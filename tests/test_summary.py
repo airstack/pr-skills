@@ -22,6 +22,15 @@ class Summary(LoggingCase):
     def report(self, **kwargs):
         return summary.summarize(self.host.store, self.layers, True, since=0, until=10800, **kwargs)
 
+    def test_help_sessions(self):
+        self.write(*(dict(flags=[flag], session=s, mode="write", seat=None, role=None)
+                     for flag, s in [("-h", "a"), ("--help", "a"), ("--help", "b"), ("--help", None)]))
+        report = self.report()
+        self.assertEqual(report["total"]["help_calls"], 4)
+        self.assertEqual(report["help"], [dict(command="report", calls=4, sessions=2)])
+        self.assertIn("report  4 calls  2 sessions", summary.render(report))
+        self.assertEqual(report["groups"][0]["commands"][0]["mode"], "read")
+
     def test_percentiles(self):
         for n, median, p95 in ((1, 1, 1), (2, 1, 2), (20, 10, 19), (21, 11, 20)):
             self.write(*(dict(elapsed_ms=i, exit=2 if i == 1 else 0, code="USAGE" if i == 1 else "OK")

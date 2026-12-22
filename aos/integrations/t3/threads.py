@@ -68,6 +68,13 @@ class Threads:
             availability = "working"
         elif data["settled"] and status in ("idle", "completed", "interrupted", "failed", "cancelled", "rolled_back"):
             availability = "dormant"
+        elif data.get("snoozed") is True:
+            availability = "paused"
+        elif status in ("completed", "idle"):
+            availability = "idle-unsettled"
+        elif status == "cancelled":
+            # A T3 restart cancels running and waiting turns. A user stop reports `interrupted`.
+            availability = "cancelled"
         else:
             availability = "paused"
         launch = {}
@@ -108,6 +115,8 @@ class Threads:
             "archived": "thread archived · reassign its work",
             "missing": "thread not found · reassign its work",
             "paused": "thread paused",
+            "idle-unsettled": "idle unsettled thread without confirmed harness exit after grace",
+            "cancelled": "last turn cancelled · check the thread before resuming it",
             "working": "thread busy",
         }[state]
 

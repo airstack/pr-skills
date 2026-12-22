@@ -25,8 +25,9 @@ def call(command, arg, *args):
         return {
             "model": "m-b", "providerInstanceId": "fixture",
             "threadId": thread, "projectId": projects.get(thread, "other"), "settledAt": "yesterday",
-            "status": "running" if running else "waiting" if mode.startswith("waiting") else mode if mode in ("waiting", "starting", "queued", "preparing") else "completed",
-            "settled": not running and mode != "paused" and not (sent and mode == "stuck"),
+            "status": "running" if running else "waiting" if mode.startswith("waiting") else mode if mode in ("waiting", "starting", "queued", "preparing", "cancelled", "interrupted") else "completed",
+            "settled": not running and mode not in ("unsettled", "snoozed", "cancelled", "interrupted") and not (sent and mode == "stuck"),
+            "snoozed": mode == "snoozed",
             "archived": mode == "archived", "pendingRequestCount": int(mode == "question"),
             "waitingForInput": mode == "input", "blockedOnThreadWait": mode in ("blocked","waiting-blocked"),
             "pendingBackgroundTasks": ["task"] if mode in ("background","waiting-background") else [],

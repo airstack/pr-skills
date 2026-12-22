@@ -93,6 +93,12 @@ def role_protocol(role, roles, checkout, readings, delegated=None):
         from aos.docs.steering import render as steering
         shared, facts = steering(settings, role, sources)
         text = f"{role} protocol\n" + shared
+        if not any(
+            e["kind"] == "inject" and e.get("state") in ("delivered", "partial")
+            and (e.get("alias") == "protocol" or e.get("target") == "pr:protocol.md")
+            for e in facts["entries"]
+        ):
+            text += "\nShared rules not included. Run `aos read pr:protocol.md`."
         facts["delegated"] = bool(delegated)
         if delegated is not None and aos.trace and aos.trace.mode != "dry-run":
             aos.trace.steering = facts
@@ -330,7 +336,8 @@ def prepare(path, opts, request, snapshot, layers, seat):
 
 def parse(path, words, *, roles=(), checkout=None, readings=None):
     parser = argument_parser(
-        prog="aos " + path, exit_on_error=False, allow_abbrev=False
+        prog="aos " + path, exit_on_error=False, allow_abbrev=False,
+        description=WAIT_HELP if path == "inbox --wait" else None,
     )
     arg = parser.add_argument
     if path in ("seat start", "seat protocol"):
@@ -493,6 +500,9 @@ def render(services, result):
     return result
 
 
+WAIT_HELP = "Block until mail or news arrives."
+
+
 class Commands:
     def __init__(self, noun, paths):
         self.id = noun
@@ -513,6 +523,7 @@ class Commands:
                 handle,
                 parse=partial(parse, path, roles=r.roles, checkout=r.checkout, readings=r.readings),
                 group=path == "inbox",
+                description=WAIT_HELP if mode == "wait" else None,
                 render=render,
             )
 

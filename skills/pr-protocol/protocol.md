@@ -27,7 +27,8 @@ Install dependencies in your own worktree. Never link `node_modules` or other de
 ## Wait and wake
 
 - While you hold work (a claim, a follow, a question you asked or a child seat), keep one live background wait before ending a turn.
-  If yours finished or is missing, run `aos inbox --wait`.
+  If yours finished or is missing, run `aos inbox --wait`. It blocks until something arrives, so it needs no sleep.
+  You can start it before or after `aos ack`.
 - When you hold nothing, end the turn without a wait. AOS wakes a settled T3 thread when mail needs a response.
 - If a child repeats a status with no new information or decision and your wait is live, skip repeated inspection.
   Leave that wait running. Still resume your seat after compaction. Handle new blockers and questions.

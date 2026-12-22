@@ -158,7 +158,7 @@ class Harness:
     def observe(self, thread, timeout=4):
         return self.threads.observe(thread, timeout)
 
-    def wake(self, thread, alias, count, deadline, seconds, before_send=lambda: True):
+    def wake(self, thread, alias, count, deadline, seconds, before_send=lambda *, unsettled=False: not unsettled):
         def remaining():
             left = deadline - time.monotonic()
             if left <= 0:
@@ -168,11 +168,15 @@ class Harness:
         pin = getattr(self.threads, "for_wake", None)
         route = pin(deadline) if pin else self.threads
         before = route.observe(thread, min(4, remaining()))
-        if before["availability"] != "dormant":
+        unsettled = before["availability"] == "idle-unsettled"
+        if not unsettled and before["availability"] != "dormant":
             return before, None
         previous = before.get("latest_run")
         message = f"AOS: {alias} has {count} pending inbox items. Run `aos inbox`."
-        if not before_send():
+        allowed = before_send(unsettled=True) if unsettled else before_send()
+        if unsettled and not allowed:
+            return before, None
+        if not allowed:
             raise WakeNotReserved()
         timeout = min(5, remaining())
         try:

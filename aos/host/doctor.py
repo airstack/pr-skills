@@ -60,8 +60,8 @@ def state(layers, result, problem):
         db.row_factory = sqlite3.Row
         if layers["runtime"].get("memory", {}).get("enabled"):
             from aos.memory.workspaces import sweep
-            result["memory"] = dict(eligible=sweep(
-                root, db, layers["machine_id"], layers["runtime"]["memory"]["retention_days"]))
+            result["memory_eligible"] = sweep(root, db, layers["machine_id"],
+                                              layers["runtime"]["memory"]["retention_days"])
         db.execute("BEGIN")
         files = [p.stat() for p in (path, path.with_name("state.sqlite-wal")) if p.exists()]
         last_write = max(f.st_mtime for f in files)
@@ -256,6 +256,9 @@ def command(words, structured):
                               result=result | dict(problems=problems), warnings=[])))
     else:
         for section, fields in result.items():
+            if not isinstance(fields, dict):
+                print(f"{section:9}", fields)
+                continue
             values = (f"{k}={v if v is not None else '-'}" for k, v in fields.items())
             print(f"{section:9}", " ".join(values))
         for item in problems:

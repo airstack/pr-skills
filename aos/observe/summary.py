@@ -174,6 +174,7 @@ def summarize(store, layers, structured, *, since, until, by=None, seat=None, to
     window = dict(since=since, until=until, covered_from=since, clipped=False)
     groups = defaultdict(list)
     waiting, finished = {}, set()
+    help_calls, sessions = Counter(), defaultdict(set)
     total = dict(count=0, unfinished=0, multi=0)
     for start, row in scan(store.root / "logs", window, info):
         if row["kind"] == "command" and row["mode"] == "wait":
@@ -188,7 +189,13 @@ def summarize(store, layers, structured, *, since, until, by=None, seat=None, to
             continue
         total["count"] += 1
         total["multi"] += len(targets) > 1
-        sample = (row["command"], row["mode"], row["elapsed_ms"], row["code"], row["exit"])
+        mode = row["mode"]
+        if isinstance(row.get("flags"), list) and ("--help" in row["flags"] or "-h" in row["flags"]):
+            mode = "read"
+            help_calls[row["command"]] += 1
+            if isinstance(row.get("session"), str) and row["session"]:
+                sessions[row["command"]].add(row["session"])
+        sample = (row["command"], mode, row["elapsed_ms"], row["code"], row["exit"])
         for key in targets:
             groups[key].append(sample)
     for call, targets in waiting.items():
@@ -216,6 +223,8 @@ def summarize(store, layers, structured, *, since, until, by=None, seat=None, to
         commands = [command_stats(name, batch) for name, batch in fold(paths, 50)]
         result.append(dict(key=key, count=len(samples)-unfinished, unfinished=unfinished, commands=commands))
     report = dict(window=window, by=by or "all", total=total, groups=result, coverage=info)
+    total["help_calls"] = help_calls.total()
+    report["help"] = [dict(command=k, calls=n, sessions=len(sessions[k])) for k, n in help_calls.most_common()]
     return report if structured else render(report)
 
 
@@ -245,6 +254,10 @@ def render(report):
     history = info["history"]
     oldest = stamp(history["oldest"]) + "Z" if history["oldest"] is not None else "unknown"
     lines.append(f"history from {oldest} · losses {counts(history['losses'])} · sequence gaps: aos events status")
+    if report["help"]:
+        lines.append(f"\nHelp calls · {total['help_calls']} total · distinct known sessions")
+        for row in report["help"]:
+            lines.append(f"  {row['command']}  {row['calls']} calls  {row['sessions']} sessions")
     for group in report["groups"]:
         lines.append(f"\n{group['key']} · {group['count']} commands · {group['unfinished']} unfinished")
         if not group["commands"]:

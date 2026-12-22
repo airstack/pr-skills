@@ -28,6 +28,7 @@ class Invocation:
     def __init__(self, layers, started, command, mode):
         self.started, self.ready = started, time.monotonic()
         self.command, self.mode = command, mode
+        self.help = command == "--help"
         self.default = self.level = layers["runtime"]["log"]["level"]
         self.default_show = self.show_call = layers["runtime"]["log"].get("show_call", True)
         self.roles = layers["runtime"].get("roles", {})
@@ -165,7 +166,7 @@ class Invocation:
     def row_level(self, status):
         if status:
             return "warn" if status in (3, 4, 5, 6) else "error"
-        return "info" if self.mode in ("write", "wait") else "debug"
+        return "info" if self.help or self.mode in ("write", "wait") else "debug"
 
     def written(self, status):
         return LOG_LEVELS.index(self.row_level(status)) <= LOG_LEVELS.index(self.level)
@@ -178,6 +179,7 @@ class Invocation:
         end = time.monotonic()
         output = self.output or end
         known = {key for parser in self.parsers for key in parser._option_string_actions}
+        known.add("--help")
         known.update(word for word in self.command.split() if word.startswith("--"))
         flags = sorted({arg.partition("=")[0] for arg in argv} & known)
         phases = dict(startup=ms(self.ready - self.started), lock=ms(self.lock),

@@ -66,12 +66,26 @@ class Doctor(unittest.TestCase):
         self.assertIsNone(result["backup"]["age_s"])
         self.assertEqual(result["history"]["high"], 0)
 
-    def test_memory_text_and_json(self):
-        (self.config / "runtime.local.jsonc").write_text('{"memory":{"enabled":true}}')
-        self.assertEqual(self.run_doctor()["memory"], {"eligible": 0})
-        with redirect_stdout(StringIO()) as output:
-            self.assertEqual(main(["doctor"]), 0)
-        self.assertIn("memory    eligible=0", output.getvalue().splitlines())
+    def test_memory_on_and_off(self):
+        self.aliases.update({"memory": "aos:starters/memory.md",
+                             "session-report": "aos:starters/session-report.md"})
+        self.configure({"pr": "docs/agents/pr", "docs": "docs"})
+        runtime = self.config / "runtime.jsonc"
+        base = config.load(runtime)
+        base.setdefault("roles", {}).setdefault("*", {})["startup"] = {"inject": ["@protocol", "@memory"]}
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                memory = {"enabled": enabled, "retention_days": 30}
+                runtime.write_text(json.dumps(base | {"memory": memory}))
+                with redirect_stdout(StringIO()) as output:
+                    code = main(["--json", "doctor"])
+                result = json.loads(output.getvalue())["result"]
+                self.assertEqual(result.get("memory_eligible"), 0 if enabled else None, result)
+                with redirect_stdout(StringIO()) as output:
+                    self.assertEqual(main(["doctor"]), code)
+                lines = [line.split() for line in output.getvalue().splitlines()]
+                self.assertEqual(["memory_eligible", "0"] in lines, enabled, lines)
+                self.assertIn("state", [line[0] for line in lines])
 
     def test_docs_problems(self):
         self.aliases.pop("security")

@@ -130,6 +130,19 @@ def finish(tx, w):
     return page
 
 
+# Neither state has pending work in T3. Only idle-unsettled permits an automatic wake.
+UNSETTLED = ("idle-unsettled", "cancelled")
+
+
+def unattended(row, grace, machine):
+    """No wait, recent activity or harness process. T3 also ends healthy idle processes."""
+    return (
+        time.time() - (row["last_seen"] or 0) >= grace
+        and not (row["process"] and live(row))
+        and seats.gone(row["instance"], machine)
+    )
+
+
 def reachability(row, grace, machine):
     if row["process"] and live(row):
         return "listening"
@@ -137,6 +150,8 @@ def reachability(row, grace, machine):
         return row["availability"]
     if row["retired"] is not None:
         return "retired"
+    if row["availability"] == "idle-unsettled" and unattended(row, grace, machine):
+        return "wakeable-unsettled"
     if row["availability"]:
         return row["availability"]
     if time.time() - (row["last_seen"] or 0) < grace:
@@ -152,7 +167,7 @@ def describe(row, grace, machine, *, show_thread=True):
     state = reachability(row, grace, machine)
     if state == "retired" and row["auto_memberships"] is not None:
         state = "auto-retired"
-    needs_hint = state in ("paused", "dormant", "auto-retired", "waiting", "unknown")
+    needs_hint = state in (*UNSETTLED, "wakeable-unsettled", "paused", "dormant", "auto-retired", "waiting", "unknown")
     if show_thread and row["role"] and row["thread"]:
         state += f" · thread {row['thread']} {row['thread_status']}"
         if row["settled_at"] and row["settled"]:
@@ -236,7 +251,7 @@ def stranded(tx, row, reason="dormant", *, uncertain=False):
         return
     # A child, follow or outstanding write can prevent retirement without
     # leaving any assignment or mail for the supervisor to reassign.
-    check_work = reason == "dormant" or row["retired"] is not None or (released and row["wake_error"])
+    check_work = reason == "dormant" or row["availability"] in UNSETTLED or row["retired"] is not None or (released and row["wake_error"])
     if check_work and not has_work(tx.db, row["id"]):
         return
     if tx.db.execute(
@@ -282,6 +297,10 @@ def supervise(tx, seat, grace):
         return
     state = reachability(row, grace, tx.machine_id)
     if state in ("working", "listening") or row["availability"] == "paused":
+        return
+    if row["availability"] in UNSETTLED:
+        if row["retired"] is None and unattended(row, grace, tx.machine_id) and fresh_sample(row, time.time()):
+            stranded(tx, row, state)
         return
     if row["thread"] and (state in ("dormant", "waiting", "archived", "missing") or row["auto_memberships"] is not None):
         stranded(tx, row, row["restriction"] or state)
@@ -392,8 +411,9 @@ def duties(store, grace, *, foreground=False):
     # CROSS JOIN keeps the indexed work set first even with no planner stats.
     rows = store.db.execute(
         f"""WITH work(seat) AS (SELECT DISTINCT seat FROM ({WORK}))
-        SELECT s.id,s.last_seen,t.availability,t.refreshed_at,w.process,w.deadline,w.boot FROM work
-        CROSS JOIN seats s ON s.id=work.seat LEFT JOIN waits w ON w.seat=s.id
+        SELECT s.id,s.last_seen,e.instance,t.availability,t.refreshed_at,w.process,w.deadline,w.boot FROM work
+        CROSS JOIN seats s ON s.id=work.seat LEFT JOIN executions e ON e.id=s.execution
+        LEFT JOIN waits w ON w.seat=s.id
         LEFT JOIN threads t ON t.seat=s.id
         WHERE s.role IS NOT NULL AND t.availability IS NOT 'working' AND t.availability IS NOT 'paused'
           AND s.last_seen<=? AND (s.retired IS NULL OR s.auto_memberships IS NOT NULL)
@@ -401,6 +421,10 @@ def duties(store, grace, *, foreground=False):
         (now - grace, now, now - grace),
     )
     for row in rows:
+        if row["availability"] in UNSETTLED and (
+            not fresh_sample(row, now) or not unattended(row, grace, store.machine_id)
+        ):
+            continue
         if not live(row):
             # A deferred seat keeps deaf_since unset. Keep scanning so it cannot
             # prevent the next seat's claims or questions from being supervised.

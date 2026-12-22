@@ -269,6 +269,9 @@ class SkillLint(unittest.TestCase):
                 continue
             with self.subTest(path.parent.name):
                 self.assertIn("`.aos/aos`", text[:first])
+                self.assertIn('$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.aos/aos', text[:first])
+                self.assertNotIn("`aos read pr:protocol.md`", text)
+                self.assertRegex(text, r"prints? the shared rules, so do not read them again")
 
     def test_frontmatter(self):
         for skill in sorted(SKILLS.glob("pr-*/SKILL.md")):

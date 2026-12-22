@@ -141,8 +141,42 @@ class Coverage(LoggingCase):
         row, = log.read(self.root, True)
         self.assertEqual((row["level"], row["code"]), ("warn", "FENCED"))
 
+    def test_help(self):
+        import os
+        from unittest.mock import patch
+
+        sid = "00000001-0000-4000-8000-000000000000"
+        self.enterContext(patch.dict(os.environ, CLAUDE_CODE_SESSION_ID=sid))
+        self.layers["runtime"]["telemetry"] = dict(enabled=True, tag="test")
+        self.layers["runtime"]["log"]["level"] = "info"
+        for flag in ("-h", "--help"):
+            with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()):
+                self.assertEqual(main([flag]), 0)
+            nouns = {p.split()[0] for p in installed_commands().parsers}
+            nouns.update({"git", "gh", "setup", "doctor", "read", *EARLY_COMMANDS})
+            self.assertIn("Commands: project init, project restore, " + ", ".join(sorted(nouns)) + ".", out.getvalue())
+        inbox = self.cli("inbox", "-h")["result"]
+        self.assertIn("inbox --wait  Block until mail or news arrives.", inbox)
+        self.assertIn("inbox attachment", inbox)
+        self.assertIn("pr tests publish", self.cli("pr", "tests", "--help")["result"])
+        self.assertIn("report session", self.cli("report", "-h")["result"])
+        self.assertIn("memory write", self.cli("memory", "--help")["result"])
+        wait = self.cli("inbox", "--wait", "--help")["result"]
+        for text in ("Block until mail or news arrives.", "--timeout", "--batch-window", "--takeover"):
+            self.assertIn(text, wait)
+        self.cli("pr", "approve", "-h")
+        rows = log.read(self.root, True)
+        self.assertCountEqual([r["command"] for r in rows], ["--help"] * 2 + [
+            "inbox", "pr tests", "report", "memory", "inbox --wait", "pr approve",
+        ])
+        for r in rows:
+            self.assertIn("--help", r["flags"])
+            self.assertEqual(r["session"], sid)
+            self.assertEqual((r["mode"], r["seat"], r["role"], r["events"], r["exit"]), ("read", None, None, 0, 0))
+            self.assertEqual(r["level"], "info")
+
     def test_unlogged(self):
-        for args in (["--help"], ["setup", "--help"], ["doctor", "--help"],
+        for args in (["setup", "--help"], ["doctor", "--help"],
                      ["events", "export", "--invalid"]):
             with self.subTest(args=args), redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
                 try:
@@ -151,10 +185,6 @@ class Coverage(LoggingCase):
                         self.assertEqual(status, 2)
                 except SystemExit as exc:
                     self.assertEqual(exc.code, 0)
-                if args == ["--help"]:
-                    nouns = {p.split()[0] for p in installed_commands().parsers}
-                    nouns.update({"git", "gh", "setup", "doctor", "read", *EARLY_COMMANDS})
-                    self.assertIn("Commands: project init, project restore, " + ", ".join(sorted(nouns)) + ".", out.getvalue())
                 self.assertNotIn("[aos:call:", err.getvalue())
                 self.assertFalse(log.read(self.root, True))
 

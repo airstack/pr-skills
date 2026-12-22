@@ -5,9 +5,9 @@ description: Use to deliver an assigned issue or PR through review to its endpoi
 
 # Owner
 
-Follow the shared rules (`aos read pr:protocol.md`).
-`aos` is `.aos/aos` in the primary checkout. From a linked worktree, use the path in the shared rules (`aos read pr:protocol.md`).
+`aos` is `.aos/aos` in the primary checkout. From a linked worktree, it is `"$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.aos/aos"`.
 Start with `aos seat start owner --assignment <id>`. Without an assignment, omit `--assignment`.
+The command prints the shared rules, so do not read them again.
 
 Deliver to the endpoint in your brief. `build` stops at a ready PR. `review` publishes findings without edits.
 `land` includes the merge. You answer questions on your PR and issues.

@@ -5,10 +5,10 @@ description: Use to implement and verify a briefed change inside an assigned wor
 
 # Implementer
 
-Follow the shared rules (`aos read pr:protocol.md`).
-`aos` is `.aos/aos` in the primary checkout. From a linked worktree, use the path in the shared rules (`aos read pr:protocol.md`).
+`aos` is `.aos/aos` in the primary checkout. From a linked worktree, it is `"$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.aos/aos"`.
 In your own session, start with `aos seat start implementer --return-to @<owner>`.
 As a subagent in the owner's session, run `aos seat start implementer --delegated`.
+Each prints the shared rules, so do not read them again.
 
 1. Check the branch, base and worktree against your brief. Report a mismatch to the owner before you edit.
 2. For setup and coding conventions, run `aos read @worktrees @development`. Work only in the assigned worktree.

@@ -37,7 +37,6 @@ UNLOGGED = {
     "project restore": "restores settings",
     DOCTOR: "must run on broken settings",
     "events export": "the collector must not log itself",
-    "--help": "top-level help",
     "--version": "top-level version",
 }
 LOCAL_HARNESSES = {"local", "claude", "codex", "fake"}

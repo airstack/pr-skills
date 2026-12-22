@@ -271,7 +271,7 @@ class Reach(CoordinationCase):
                 self.assertIn(message, text)
                 self.assertNotIn("private", roster + text)
                 self.age()
-                os.environ["TEST_MODE"] = "paused"
+                os.environ["TEST_MODE"] = "unsettled"
                 self.sample()
                 self.assertNotIn("refresh failed", self.run_as("a", "seat", "list"))
                 self.assertIsNone(self.token("b").check(self.db)["retired"])
@@ -329,14 +329,121 @@ class Reach(CoordinationCase):
         self.assertIn("woke " + self.target, self.run_as("a", "inbox", "send", self.target, "wake"))
         self.assertIn("working · thread target", self.run_as("a", "report", self.target))
 
+    def test_unsettled_restart_alert_once_and_wake(self):
+        self.people["b"] = replace(self.people["b"], process="old/ns/1/1")
+        self.start(hold=True)
+        self.db.execute("UPDATE seats SET parent=NULL WHERE id=?", (self.seat,))
+        os.environ["TEST_MODE"] = "unsettled"
+        self.sample()
+        self.age()
+        self.sample()
+        waits.duties(self.host.store, 120)
+        alert = self.run_as("a", "inbox")
+        self.assertEqual(alert.count("STRANDED " + self.target), 1)
+        self.assertIn("reassign its work", alert)
+        self.assertNotIn("t3_thread_send", alert)
+        self.db.execute("UPDATE seats SET parent=? WHERE id=?", (self.token("a").seat, self.seat))
+        os.environ["TEST_MODE"] = "running"
+        self.age()
+        self.sample()
+        self.assertIsNone(self.row("SELECT deaf_since FROM seats WHERE id=?", self.seat)[0])
+        os.environ["TEST_MODE"] = "unsettled"
+        self.age()
+        self.sample()
+        self.assertIn("t3_thread_send thread=target", self.run_as("a", "inbox"))
+        text = self.run_as("a", "inbox", "ask", self.target, "please respond")
+        self.assertIn("woke " + self.target, text)
+        self.assertEqual([c[0] for c in self.calls()][-3:], ["read", "send", "read"])
+
+    def test_unsettled_live_process_saves_with_hint(self):
+        self.start(hold=True)
+        os.environ["TEST_MODE"] = "unsettled"
+        self.sample()
+        waits.duties(self.host.store, 120)
+        self.assertIn("idle-unsettled · thread target", self.run_as("a", "seat", "list"))
+        text = self.run_as("a", "inbox", "ask", self.target, "please respond")
+        self.assertIn("not woken", text)
+        self.assertIn("t3_thread_send thread=target", text)
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.assertNotIn("send", [c[0] for c in self.calls()])
+
+    def test_unsettled_question_alert_requires_grace_and_fresh_sample(self):
+        self.people["b"] = replace(self.people["b"], process="old/ns/1/1")
+        self.start()
+        os.environ["TEST_MODE"] = "unsettled"
+        self.sample()
+        self.db.execute("UPDATE seats SET last_seen=? WHERE id=?", (time.time(), self.seat))
+        text = self.run_as("a", "inbox", "ask", self.target, "please respond")
+        self.assertIn("not woken", text)
+        self.assertNotIn("send", [c[0] for c in self.calls()])
+        self.age()
+        self.db.execute("UPDATE threads SET refreshed_at=1")
+        waits.duties(self.host.store, 120)
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.sample()
+        self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
+
+    def test_restart_cancelled_turn_alerts_once_without_a_wake(self):
+        self.people["b"] = replace(self.people["b"], process="old/ns/1/1")
+        self.start(hold=True)
+        os.environ["TEST_MODE"] = "cancelled"
+        for _ in range(2):
+            self.age()
+            self.sample()
+            waits.duties(self.host.store, 120)
+        self.assertEqual(self.run_as("a", "inbox").count(f"STRANDED {self.target} · cancelled"), 1)
+        text = self.run_as("a", "inbox", "ask", self.target, "please respond")
+        self.assertIn("not woken · last turn cancelled", text)
+        self.assertIn("t3_thread_send thread=target", text)
+        self.assertNotIn("send", [c[0] for c in self.calls()])
+        self.assertIsNone(self.token("b").check(self.db)["retired"])
+
+    def test_cancelled_live_process_and_deliberate_pauses_stay_quiet(self):
+        for mode, process in (("cancelled", None), ("interrupted", "old/ns/1/1"), ("snoozed", "old/ns/1/1")):
+            with self.subTest(mode=mode):
+                if process:
+                    self.db.execute("UPDATE executions SET instance=json_set(instance,'$[1]',?) WHERE seat=?",
+                                    (process, self.seat))
+                else:
+                    self.start(hold=True)
+                os.environ["TEST_MODE"] = mode
+                self.age()
+                self.sample()
+                waits.duties(self.host.store, 120)
+                self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+                self.run_as("a", "inbox", "ask", self.target, "please respond")
+                self.assertNotIn("send", [c[0] for c in self.calls()])
+
+    def test_auto_retired_seat_with_unsettled_thread_wakes_from_cached_state(self):
+        self.people["b"] = replace(self.people["b"], process="old/ns/1/1")
+        self.start()
+        self.sample()
+        self.db.execute("UPDATE threads SET availability='idle-unsettled'")
+        os.environ["TEST_MODE"] = "unsettled"
+        text = self.run_as("a", "inbox", "ask", self.target, "please respond")
+        self.assertIn("woke " + self.target, text)
+
+    def test_unsettled_stale_sample_and_background_do_not_alert(self):
+        self.people["b"] = replace(self.people["b"], process="old/ns/1/1")
+        self.start(hold=True)
+        self.db.execute("UPDATE threads SET availability='idle-unsettled',refreshed_at=1")
+        waits.duties(self.host.store, 120)
+        os.environ["TEST_MODE"] = "background"
+        text = self.run_as("a", "inbox", "ask", self.target, "please respond")
+        self.assertIn("thread paused", text)
+        waits.duties(self.host.store, 120)
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.assertNotIn("send", [c[0] for c in self.calls()])
+
     def test_dead_process_with_unsettled_thread_and_missing_tool(self):
         self.people["b"] = replace(self.people["b"], process="old/ns/1/1")
         self.start()
         self.db.execute("UPDATE seats SET last_seen=1 WHERE id=?", (self.seat,))
-        os.environ["TEST_MODE"] = "paused"
+        os.environ["TEST_MODE"] = "unsettled"
         self.sample()
         waits.duties(self.host.store, 120)
-        self.assertIn("paused · thread target", self.run_as("a", "seat", "list"))
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.assertIn("wakeable-unsettled · thread target", self.run_as("a", "seat", "list"))
         self.age()
         before = self.row("SELECT * FROM threads")
         with patch.dict(os.environ, PATH=""):
@@ -619,7 +726,7 @@ class Reach(CoordinationCase):
     def test_fresh_check_rejects_busy_paused_and_waiting_even_if_cached_settled(self):
         self.start()
         for mode in ("running", "active", "preparing", "queued", "starting", "blocked",
-                     "background", "paused", "waiting", "waiting-background", "waiting-blocked", "input", "question"):
+                     "background", "unsettled", "cancelled", "interrupted", "snoozed", "waiting", "waiting-background", "waiting-blocked", "input", "question"):
             with self.subTest(mode=mode):
                 self.age()
                 self.db.execute("DELETE FROM leases WHERE kind='wake'")
@@ -971,11 +1078,11 @@ class Reach(CoordinationCase):
             self.assertLessEqual(deadline-clock(), 15)
             elapsed = 14
 
-        def late_sample(store, lease, adapter, batch, started, deadline):
+        def late_sample(store, lease, adapter, batch, started, deadline, grace):
             nonlocal elapsed
             self.assertLessEqual(deadline-clock(), reach.BATCH_SECONDS-2)
             elapsed = 41
-            sample(store, lease, adapter, batch, started, deadline)
+            sample(store, lease, adapter, batch, started, deadline, grace)
             self.assertTrue(store.wake_targets)
 
         def slow_wake(adapter, *args):

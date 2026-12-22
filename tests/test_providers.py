@@ -1750,6 +1750,92 @@ class Providers(unittest.TestCase):
         self.assertEqual(self.one("SELECT verdict FROM topics"), "merged")
         self.assertEqual(self.one("SELECT status FROM assignments"), "pending")
 
+    def issue_merge(self, *, closed=True, operator=False, linked=True, named_head=False):
+        from aos.host.sync import Sender
+        from aos.sdk import Outcome
+
+        self.client.save([])
+        if linked:
+            self.call("pr", "link-issues", "12", "13")
+        else:
+            self.call("inbox", "follow", "pr:12", "--until", "merged")
+            self.client.refs = [("sample/project", 13)]
+            self.scan()
+        self.call("inbox", "follow", "issue:13", "--until", "changed")
+        self.call("inbox", "follow", "issue:13", "--until", "closed", actor=1)
+        self.issue_followers = dict(self.db.execute(
+            "SELECT condition,seat FROM subscriptions WHERE directive='' AND topic LIKE 'issue:%'"
+        ))
+        self.scan_issue()
+        for actor in (0, 1):
+            self.call("inbox", actor=actor)
+        if closed:
+            self.client.data["issue"].update(state="closed", closed_at=self.endpoint_time())
+        with (
+            patch.object(Sender, "push", return_value=Outcome("confirmed", "merged")),
+            patch("aos.host.actions.time.sleep"),
+        ):
+            words = ["pr", "merge", "12"]
+            if named_head:
+                words.extend(["--head", "a" * 40])
+            return self.host.dispatch(words, instance=self.people[0], operator=operator)
+
+    def test_merge_records_linked_closure_before_next_poll(self):
+        self.check_issue_closure()
+
+    def test_merge_with_named_head_records_linked_closure(self):
+        self.check_issue_closure(named_head=True)
+
+    def test_merge_records_closing_reference_without_link(self):
+        self.check_issue_closure(linked=False)
+
+    def check_issue_closure(self, **options):
+        self.call("board", "defer", "issue:13", "WAIT", "--until", "closed")
+        _, notes = self.issue_merge(**options)
+        self.assertIn("deferral lifted: WAIT", notes)
+        self.assertIn("follow ended: closed", notes)
+        self.assertIn("HOLDS nothing", notes)
+        self.assertEqual(self.one("SELECT verdict FROM topics WHERE id LIKE 'issue:%'"), "closed")
+        self.assertEqual(self.one("SELECT count(*) FROM subscriptions WHERE topic LIKE 'issue:%'"), 0)
+        for actor, condition in enumerate(("changed", "closed")):
+            wake = self.db.execute(
+                "SELECT wake FROM news WHERE topic LIKE 'issue:%' AND seat=?",
+                (self.issue_followers[condition],),
+            ).fetchone()[0]
+            self.assertEqual(wake, condition == "closed")
+            self.assertIn("NEWS issue:sample/project#13", self.call("inbox", actor=actor))
+        self.scan_issue()
+        for actor in (0, 1):
+            self.assertNotIn("NEWS", self.call("inbox", actor=actor))
+
+    def test_stale_merge_read_does_not_reopen_polled_closure(self):
+        self.call("issue", "claim", "13")
+
+        def stale_open(source, deadline, repositories):
+            if self.client.data["issue"]["state"] == "open":
+                self.client.data["issue"].update(state="closed", closed_at=self.endpoint_time())
+                self.scan_issue()
+            return "open", None
+
+        with patch.object(self.host.providers["github-issues"], "issue_state", stale_open):
+            self.issue_merge(closed=False)
+        self.assertEqual(self.one("SELECT verdict FROM topics WHERE id LIKE 'issue:%'"), "closed")
+        self.assertEqual(self.one("SELECT status FROM assignments"), "done")
+
+    def test_operator_merge_wakes_both_issue_followers(self):
+        _, notes = self.issue_merge(operator=True)
+        self.assertNotIn("follow ended: closed", notes)
+        self.assertEqual(self.one("SELECT count(*) FROM news WHERE topic LIKE 'issue:%' AND wake"), 2)
+
+    def test_inspection_finds_delayed_closure_and_wakes_both_issue_followers(self):
+        receipt, notes = self.issue_merge(closed=False)
+        self.assertNotIn("HOLDS nothing", notes)
+        self.assertEqual(self.one("SELECT verdict FROM topics WHERE id LIKE 'issue:%'"), "open")
+        self.assertEqual(self.one("SELECT count(*) FROM subscriptions WHERE topic LIKE 'issue:%'"), 2)
+        self.client.data["issue"].update(state="closed", closed_at=self.endpoint_time())
+        self.call("pr", "merge", "--inspect", receipt["attempt"])
+        self.assertEqual(self.one("SELECT count(*) FROM news WHERE topic LIKE 'issue:%' AND wake"), 2)
+
     def test_receipt_preserves_work_assigned_after_issue_closed(self):
         from aos.host.sync import Sender
         from aos.sdk import Outcome

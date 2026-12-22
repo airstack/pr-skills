@@ -72,7 +72,15 @@ class Host:
                 except SystemExit as exc:
                     if exc.code:
                         raise
-                    return help_text.getvalue().strip(), []
+                    text = help_text.getvalue().strip()
+                    children = sorted(p for p in self.registry.parsers if p.startswith(path + " "))
+                    if children:
+                        text += "\n\nSubcommands:"
+                        for child in children:
+                            text += "\n  " + child
+                            if description := self.registry.descriptions.get(child):
+                                text += "  " + description
+                    return text, []
                 except Failure:
                     pass
         if words and "--help" in words and words[0] in self.registry.hints:
@@ -515,7 +523,16 @@ def main(argv, *, started=None):
 
             return initialize(argv[2:])
         doctor = DOCTOR.split()
-        if argv == ["--help"]:
+        if "-h" in argv:
+            end = argv.index("--") if "--" in argv else len(argv)
+            argv = ["--help" if x == "-h" else x for x in argv[:end]] + argv[end:]
+        flags, words = parser.parse_known_args(argv)
+        if words == ["--help"]:
+            try:
+                layers = projects.resolve(settings_only=True)
+            except Exception:
+                layers = None
+            begin(layers, "--help", "read")
             parser.print_help()
             commands = installed_commands()
             paths = set(commands.parsers) | set(EARLY_COMMANDS) | set(UNLOGGED) | {DOCUMENT_READ}
@@ -523,8 +540,8 @@ def main(argv, *, started=None):
             nouns = sorted({p.split()[0] for p in paths if not p.startswith(("-", "project "))})
             print("Commands: " + ", ".join(projects_help + nouns) + ". Use aos <noun> --help.")
             print("Find guides: aos read --dirs · aos read --aliases · aos read --references")
-            return 0
-        flags, words = parser.parse_known_args(argv)
+            status, code = 0, "OK"
+            return status
         path = " ".join(words[:2])
         managed = words[:1] != ["setup"]
         structured = vars(flags).pop("json")
@@ -576,7 +593,12 @@ def main(argv, *, started=None):
                 if aos.trace:
                     # Internal fixture commands have no CLI parser. Keep their registered name on refusal.
                     aos.trace.command = command or (path if path in host.registry.commands else "unknown")
-                if path in host.registry.commands:
+                if "--help" in words:
+                    if aos.trace:
+                        aos.trace.mode, aos.trace.help = "read", True
+                        if not command and words[0] in host.registry.hints:
+                            aos.trace.command = words[0]
+                elif path in host.registry.commands:
                     mode = host.registry.commands[path][1]
                     if aos.trace and not flags.dry_run:
                         aos.trace.mode = mode
@@ -669,7 +691,8 @@ def main(argv, *, started=None):
                         if command := commands.command_path(words):
                             aos.trace.command = command
                             if not flags.dry_run:
-                                aos.trace.mode = commands.commands[command][1]
+                                aos.trace.help = "--help" in words
+                                aos.trace.mode = "read" if aos.trace.help else commands.commands[command][1]
                 except Exception:
                     pass
         code = error.code if isinstance(error, Failure) else "CONFIG"

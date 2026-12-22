@@ -5,8 +5,8 @@ description: Use to answer a scoped question on an issue or PR with a binding de
 
 # Ruler
 
-`aos` is `.aos/aos` in the primary checkout. From a linked worktree, use the path in the shared rules (`aos read pr:protocol.md`).
-Follow the shared rules (`aos read pr:protocol.md`). Start with `aos seat start ruler --assignment <id>`.
+`aos` is `.aos/aos` in the primary checkout. From a linked worktree, it is `"$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.aos/aos"`.
+Start with `aos seat start ruler --assignment <id>`. It prints the shared rules, so do not read them again.
 
 1. Read the question with `aos inbox read <id>` and the work with `aos report pr:<n>` or `aos report issue:<n>`.
 2. Decide only inside the scope you were given. Refer scope or authority changes to the requester.

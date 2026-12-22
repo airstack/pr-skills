@@ -24,6 +24,7 @@ class Registry:
         self.local = {}
         self.contexts = {}
         self.parsers = {}
+        self.descriptions = {}
         self.renderers = {}
         self.owners = {}
         self.destinations = {}
@@ -54,6 +55,7 @@ class Registry:
         handler,
         *,
         group=False,
+        description=None,
         destination=None,
         parse=None,
         render=None,
@@ -74,6 +76,8 @@ class Registry:
                 existing.startswith(path + " ") and not group
             ):
                 raise ValueError("Ambiguous command prefix")
+        if description:
+            self.descriptions[path] = description
         if parse:
             self.parsers[path] = parse
         if render:

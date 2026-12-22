@@ -446,7 +446,7 @@ def complete_follows(tx, topic, head, verdict, version=None, *, told_seat=None, 
             code = board.lift_deferral(tx, subject, topic, head, condition, verdict)
         if code or not subject:
             # The merge receipt names the terminal result even for a changed follow.
-            if seat == told_seat and verdict == "merged":
+            if seat == told_seat and verdict in ("merged", "closed"):
                 condition = verdict
             ended.append((seat, condition, code))
     return ended

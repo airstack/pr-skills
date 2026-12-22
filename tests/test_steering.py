@@ -76,6 +76,19 @@ class Steering(LoggingCase):
         self.assertNotIn("steering", log.read(self.root, True)[0])
         self.assertIn("Changed", self.cli("seat", "start", "implementer", "--delegated")["result"]["text"])
 
+    def test_start_names_the_shared_rules_when_not_injected(self):
+        notice = "Shared rules not included. Run `aos read pr:protocol.md`."
+        inject = self.roles["*"]["startup"]
+        for entries, missing in (
+            (["@protocol"], False), ([], True), (["guide.md#Two"], True), (["@absent"], True),
+            ([{"text": "x" * LIMIT}, "@protocol"], True), (["@protocol", {"text": "x" * LIMIT}], False),
+        ):
+            inject["inject"] = entries
+            for args in (("start", "implementer"), ("start", "implementer", "--delegated"), ("protocol", "implementer")):
+                with self.subTest(entries=str(entries)[:40], args=args):
+                    out = self.cli("seat", *args)["result"]["text"]
+                    self.assertEqual(notice in out, missing)
+
     def test_upgrade_proposal(self):
         from aos.docs.steering import migration
         local = self.config / "runtime.local.jsonc"

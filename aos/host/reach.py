@@ -86,7 +86,7 @@ def recover(tx, seat):
         uncertain(tx, seat, *hold)
 
 
-def apply_sample(tx, lease, adapter, row, state, started, sampled):
+def apply_sample(tx, lease, adapter, row, state, started, sampled, grace):
     recover(tx, row["seat"])
     lease.check(tx.db)
     capture_only = "capture_only" in row.keys() and row["capture_only"]
@@ -112,6 +112,8 @@ def apply_sample(tx, lease, adapter, row, state, started, sampled):
                       (seat, *sampled))
     elif availability in ALERT:
         waits.stranded(tx, current, current["restriction"])
+    elif availability in waits.UNSETTLED:
+        waits.supervise(tx, seat, grace)
     elif availability == "dormant" and not current["retired"]:
         if not waits.retire_idle(tx, seat, time.time()):
             waits.stranded(tx, current)
@@ -140,12 +142,12 @@ def refresh(store, adapter, grace, *, force=False, started_at=None):
         for route in routes.values():
             if route is not None and time.monotonic() < maintain_until:
                 route.maintain(maintain_until)
-        sample_batch(store, lease, routes, batch, started, deadline)
+        sample_batch(store, lease, routes, batch, started, deadline, grace)
     finally:
         store.write(lambda tx: lease.renew(tx.db, 0))
 
 
-def sample_batch(store, lease, routes, batch, started, deadline):
+def sample_batch(store, lease, routes, batch, started, deadline, grace):
     sampled = claims.BOOT, time.monotonic()
     shows = 0
     listed = {}
@@ -221,7 +223,7 @@ def sample_batch(store, lease, routes, batch, started, deadline):
             state = failure(state["error"])
         if project:
             state = dict(state, project=project)
-        store.write(lambda tx: apply_sample(tx, lease, adapter, row, state, started, sampled))
+        store.write(lambda tx: apply_sample(tx, lease, adapter, row, state, started, sampled, grace))
         changed = any(row[key] != state.get(key) for key in ("availability", "active_run", "settled_at", "archived"))
         active = state.get("availability") == "working" or row["pending"]
         delay = 60 if changed or active else min(600, 2 * (row["delay"] or 30))
@@ -240,10 +242,22 @@ def target(db, seat, sender, grace, machine):
         return
     if waits.held(row) or row["availability"] in ALERT:
         return row
+    if row["availability"] in waits.UNSETTLED:
+        if (row["retired"] is None or row["auto_memberships"] is not None) and not (row["process"] and waits.live(row)):
+            return row
+        return
     if row["availability"] in ("working", "paused"):
         return
     if row["auto_memberships"] is not None or waits.reachability(row, grace, machine) == "dormant":
         return row
+
+
+def blocked(row, grace, machine):
+    """Whether the stored state already rules out a wake."""
+    availability = row["availability"]
+    return availability in ALERT or availability in waits.UNSETTLED and not (
+        availability == "idle-unsettled" and waits.unattended(row, grace, machine)
+    )
 
 
 def reserve(tx, expected, sender, grace, seconds):
@@ -254,7 +268,7 @@ def reserve(tx, expected, sender, grace, seconds):
     if waits.held(row):
         recover(tx, seat)
         return row, 0, None
-    if row["availability"] in ALERT:
+    if blocked(row, grace, tx.machine_id):
         return
     count = tx.db.execute(
         "SELECT count(*) FROM current_obligations WHERE seat=? AND closed IS NULL AND expires>?",
@@ -268,15 +282,18 @@ def reserve(tx, expected, sender, grace, seconds):
         return row, count, lease
 
 
-def before_send(tx, lease, row):
+def before_send(tx, lease, row, grace, *, unsettled=False):
     try:
         lease.check(tx.db)
     except Failure:
         return False
-    return bool(tx.db.execute("""SELECT 1 FROM presence WHERE id=? AND execution=? AND provider=? AND thread=?
+    current = tx.db.execute("""SELECT * FROM presence WHERE id=? AND execution=? AND provider=? AND thread=?
                              AND wake_error='pending' AND wake_boot=? AND wake_until=? AND wake_until>=?""",
                              (row["seat"], row["execution"], row["provider"], row["thread"], claims.BOOT,
-                              lease.until, time.monotonic() + 2)).fetchone())
+                              lease.until, time.monotonic() + 2)).fetchone()
+    if not current:
+        return False
+    return not unsettled or waits.unattended(current, grace, tx.machine_id)
 
 
 def finish(tx, lease, error):
@@ -313,7 +330,7 @@ def skipped(adapter, row, availability):
     return text
 
 
-def attempt(store, adapter, row, count, lease, runtime, deadline):
+def attempt(store, adapter, row, count, lease, runtime, deadline, grace):
     thread, alias = row["thread"], row["alias"]
     hint = adapter.hint(thread)
     if waits.held(row):
@@ -329,7 +346,8 @@ def attempt(store, adapter, row, count, lease, runtime, deadline):
             raise ValueError("wake off")
         state, text = adapter.wake(thread, alias, count, min(deadline, lease.until),
                                    runtime["wake_verify_seconds"],
-                                   lambda: store.write(lambda tx: before_send(tx, lease, row)))
+                                   lambda unsettled=False: store.write(
+                                       lambda tx: before_send(tx, lease, row, grace, unsettled=unsettled)))
         verified = text is not None
         if not verified:
             text = skipped(adapter, row, state["availability"])
@@ -384,7 +402,7 @@ def deliver(store, layers, sender=None):
             store.write(lambda tx: recover(tx, seat))
             receipts.append(skipped(adapter, row, None))
             continue
-        if row["availability"] in ALERT:
+        if blocked(row, grace, store.machine_id):
             receipts.append(skipped(adapter, row, row["availability"]))
             continue
         if time.monotonic() >= store.wake_deadline:
@@ -393,7 +411,7 @@ def deliver(store, layers, sender=None):
         try:
             reserved = store.write(lambda tx: reserve(tx, row, sender, grace, seconds))
             if reserved:
-                receipts.append(attempt(store, adapter, *reserved, runtime, store.wake_deadline))
+                receipts.append(attempt(store, adapter, *reserved, runtime, store.wake_deadline, grace))
         except Failure as exc:
             receipts.append(f"{row['alias']} · wake state unavailable ({exc.code})")
     return receipts
