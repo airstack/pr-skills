@@ -44,8 +44,8 @@ archive its state, install 0.10 and start fresh sessions.
    mkdir -m 700 "$backup" && echo "$backup"
    ```
 
-   `cutover` is a helper for this guide. It copies and moves files and never deletes one. When it prints `STOP`, do not
-   continue. In a new shell, set `python`, `cutover` and `backup` again.
+   `cutover` is a helper for this guide. It copies and moves files and never deletes one. It checks
+   first, and `STOP` from a check means that nothing changed. Do not continue after `STOP`. In a new shell, set `python`, `cutover` and `backup` again.
 3. Pause 0.8. Only the running 0.8 director can do this, because the command needs a bound seat. Ask it to run:
 
    ```text
@@ -72,6 +72,7 @@ archive its state, install 0.10 and start fresh sessions.
    ```
 
    - It asks the installed 0.8 helper for the state directory. It stops if that directory holds another fleet or none.
+   - It stops if an 0.8 file is a symbolic link. The backup would miss the real content.
    - It copies the old installation, the skills, the lock and the settings files. It then moves the state into the backup.
    - It also copies the Claude Code and Codex settings of this repository and of your user account, because step 3
      edits hooks there. Add `--file <path>` for each other file you will edit.
@@ -201,6 +202,7 @@ Work on a branch, for example `chore/aos-0.10`.
    - `edited` means that the file differs from the release, also if you committed the change. `STOP` follows. Keep the
      changes you need. Then run `cutover check "$backup" --accept-edits`.
    - `keep` marks your own files. They stay.
+   - It also stops if a file changed after the backup.
 
    Move any policy pages you need out of `.aos-pr-skills/policy/`. Then remove the checked files and the old installation.
 
@@ -423,17 +425,25 @@ If a command stops, read the message before you continue. Nothing is deleted. Th
    cutover restore "$backup"
    ```
 
-   - It moves the 0.10 project store into the backup only if this migration created it.
+   - It checks everything before it moves a file, and works once per backup.
+   - It leaves the 0.10 project store in place, because AOS cannot prove who created it. See the next step.
    - `Not in the backup` lists skill files that you added after the backup. They stay.
    - `Differs` names a settings file that changed. Git restored the files that it tracks. For the others, such as
      `~/.claude/settings.json` or `~/.codex/hooks.json`, run the printed `diff` and put the removed hook entries back.
      Do not copy the whole file if you changed other settings since then.
 
-4. Return the saved state of each linked worktree to its original place.
-5. If you changed the machine alias and other projects use it, set it back with
+4. Remove the 0.10 project by hand, or leave it. It does not affect 0.8. `cutover restore` names the checkouts that use it.
+   Continue only if no other checkout uses the ID and you registered it in step 7 of the upgrade. If in doubt, leave it.
+
+   1. Move `~/.airstack/aos/projects/<id>` into the backup.
+   2. Remove the `<id>` entry from `~/.airstack/aos/projects.json`.
+
+   To try the upgrade again later, use a new backup directory. If you left the project, choose another ID.
+5. Return the saved state of each linked worktree to its original place.
+6. If you changed the machine alias and other projects use it, set it back with
    `aos project init --alias <old alias>` in one of them.
-6. Check 0.8 with `.aos-pr-skills/aos skills update check`. It reports `BEHIND` because a newer tag exists. That is normal.
-7. If you paused 0.8, resume its director session. Ask it to run this with the ID from `$backup/pause.txt`:
+7. Check 0.8 with `.aos-pr-skills/aos skills update check`. It reports `BEHIND` because a newer tag exists. That is normal.
+8. If you paused 0.8, resume its director session. Ask it to run this with the ID from `$backup/pause.txt`:
 
    ```text
    .aos-pr-skills/aos fleet resume --fleet --id <id> --owner-confirmed

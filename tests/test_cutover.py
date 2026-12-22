@@ -112,11 +112,10 @@ backup={self.backup}
         self.assertEqual(self.files(), before)
         self.assertFalse(self.git("status", "--porcelain"))
         self.assertIn(f"Differs: diff {self.backup}/files/", output)
-        self.assertIn("Moved the 0.10 project acme", output)
+        self.assertIn("Project acme is still in", output)
         home = self.home / "aos"
-        self.assertEqual(json.loads((home / "projects.json").read_text()), {})
-        self.assertFalse((home / "projects/acme").exists())
-        self.assertTrue((self.backup / "new/project/state/state.sqlite").exists())
+        self.assertEqual(json.loads((home / "projects.json").read_text()), {"acme": "Acme"})
+        self.assertTrue((home / "projects/acme/state/state.sqlite").exists())
 
     def test_uncommitted_rollback(self):
         self.old()
@@ -183,17 +182,120 @@ backup={self.backup}
         self.assertIn(path, listed)
         self.assertNotIn(".agents/skills/pr-mine/SKILL.md", listed)
 
-    def test_existing_project_is_never_claimed(self):
+    def test_existing_id_is_refused(self):
         self.old()
         home = self.home / "aos"
         (home / "projects/acme").mkdir(parents=True)
         (home / "projects.json").write_text('{"acme": "Acme"}')
         self.sh(block("2.", "cutover backup"))
         self.assertIn("in use", self.sh(block("5.", "cutover new-id"), 1))
-        (self.repo / ".aos/config").mkdir(parents=True)
-        (self.repo / ".aos/config/project.jsonc").write_text('{"id": "acme"}')
-        self.assertIn("Kept project acme", self.sh('cutover restore "$backup"'))
-        self.assertTrue((home / "projects/acme").is_dir())
+
+    def refuse(self, command, reason, *also):
+        """The command must stop for this reason and change neither checkout, backup nor AOS home."""
+        def look():
+            roots = (self.repo, self.backup, self.home, *also)
+            return {str(p): os.readlink(p) if p.is_symlink() else p.read_bytes() for root in roots
+                    for p in root.rglob("*") if ".git" not in p.parts and "__pycache__" not in p.parts
+                    and (p.is_symlink() or p.is_file())}
+
+        before = look()
+        self.assertIn(reason, self.sh(command, 1))
+        self.assertEqual(look(), before)
+
+    def test_restore_leaves_the_project_of_another_checkout(self):
+        self.old()
+        self.sh(block("2.", "cutover backup"))
+        self.sh(block("5.", "cutover new-id"))
+        other = self.base / "unrelated"
+        self.git("init", "-q", other, cwd=self.base)
+        subprocess.run([ROOT / ".aos/aos", "project", "init", "--id", "acme", "--name", "Other", "--alias", "studio"],
+                       cwd=other, env=self.env, check=True, capture_output=True)
+        home = self.home / "aos"
+        (home / "checkout-pins.json").write_text(json.dumps({"roots": [str(other)]}))
+        (home / "checkout-pins.json").chmod(0o600)
+        store = {p: p.read_bytes() for p in home.rglob("*") if p.is_file()}
+        self.assertIn(f"Checkouts that use it: {other}", self.sh('cutover restore "$backup"'))
+        self.assertEqual({p: p.read_bytes() for p in home.rglob("*") if p.is_file()}, store)
+
+    def test_linked_skill_is_refused(self):
+        self.old()
+        skill = self.repo / ".agents/skills/pr-owner"
+        outside = self.base / "outside"
+        skill.rename(outside)
+        (outside / "SKILL.md").write_text("external edit")
+        skill.symlink_to("../../../outside")
+        self.refuse(block("2.", "cutover backup"), "is a link or passes through one", outside)
+        self.assertFalse(any(self.backup.iterdir()))
+        skill.unlink()
+        outside.rename(skill)
+        self.sh(block("2.", "cutover backup"))
+        skill.rename(outside)
+        skill.symlink_to("../../../outside")
+        self.refuse('cutover check "$backup" --accept-edits', "is a link or passes through one", outside)
+
+    def test_other_checkout_is_refused(self):
+        self.old()
+        self.sh(block("2.", "cutover backup"))
+        tree = self.base / "linked"
+        self.git("worktree", "add", "-q", tree)
+        (tree / ".aos").mkdir()
+        (tree / ".aos/keep").write_text("keep")
+        for command in ("check", "clear", "restore"):
+            self.refuse(f'cd "{tree}"; cutover {command} "$backup"', "belongs to " + str(self.repo), tree)
+        self.refuse(f'cd "{tree}"; cutover new-id "$backup" acme', "belongs to", tree)
+
+    def test_second_restore_is_refused(self):
+        self.old(".aos")
+        self.sh(block("2.", "cutover backup"))
+        self.sh('cutover restore "$backup"')
+        (self.fleet / "newer").write_text("newer")
+        for command in ("restore", "clear"):
+            self.refuse(f'cutover {command} "$backup"', "already restored")
+        self.assertEqual((self.fleet / "newer").read_text(), "newer")
+
+    def test_restore_checks_before_it_moves(self):
+        self.old()
+        self.sh(block("2.", "cutover backup"))
+        (self.repo / ".aos").mkdir()
+        (self.repo / ".aos/aos").write_text("launcher")
+        path = self.repo / ".agents/skills/pr-owner/SKILL.md"
+        text = path.read_bytes()
+        path.write_text("other")
+        self.refuse('cutover restore "$backup"', "differ from the backup")
+        path.write_bytes(text)
+        self.fleet.mkdir()
+        self.refuse('cutover restore "$backup"', "exists. Move it aside")
+
+    def test_clear_checks_before_it_moves(self):
+        self.old()
+        self.sh(block("2.", "cutover backup"))
+        (self.repo / ".aos").mkdir()
+        (self.repo / ".aos/fleet.json").write_text("{}")
+        self.refuse('cutover clear "$backup"', "holds 0.8 state")
+        (self.repo / ".aos/fleet.json").unlink()
+        manifest = self.repo / ".agents/skills/.aos-skills"
+        manifest.write_text('{"files": {"pr-owner/../../../../outside": ""}}')
+        (self.base / "outside").write_text("keep")
+        self.refuse('cutover clear "$backup"', "is a link or passes through one")
+
+    def test_backup_refuses_doubtful_state(self):
+        self.old()
+        self.env["AOS_DIR"] = str(self.repo / ".aos-pr-skills")
+        (self.repo / ".aos-pr-skills/fleet.json").write_text('{"repository": "example/app"}')
+        self.refuse(block("2.", "cutover backup"), "overlaps")
+        (self.repo / ".aos-pr-skills/fleet.json").unlink()
+        documents = self.base / "documents"
+        documents.mkdir()
+        (documents / "mine").write_text("mine")
+        self.env["AOS_DIR"] = str(documents)
+        self.sh('cutover backup "$backup" --no-fleet')
+        self.assertEqual((documents / "mine").read_text(), "mine")
+
+    def test_check_finds_changes_after_the_backup(self):
+        self.old()
+        self.sh(block("2.", "cutover backup"))
+        (self.repo / ".agents/skills/pr-owner/SKILL.md").write_text("late edit")
+        self.refuse('cutover check "$backup" --accept-edits', "changed after the backup")
 
 
 class ReleaseNotes(unittest.TestCase):
