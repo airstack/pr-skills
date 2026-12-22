@@ -52,7 +52,7 @@ with many threads can time out. It is off by default. Turn it on once per machin
 
 - It creates a sign-in with full access to T3 and stores it in `~/.airstack/aos/t3/`, readable only by you.
 - It covers all projects on this machine.
-- `.aos/aos t3 mcp disable` revokes the sign-in and deletes it.
+- `.aos/aos t3 mcp disable` revokes the sign-in. If it prints a cleanup warning, follow it. The sign-in may still be active.
 - To keep MCP off and hide the suggestion, set `{"t3": {"mcp": "off"}}` in `.aos/config/runtime.jsonc`.
 
 An agent that does the installation asks the user first. See

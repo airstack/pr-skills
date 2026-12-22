@@ -416,6 +416,74 @@ class T3Advice(DoctorCases):
         self.in_t3()
         self.failure(25 * 3600)
         self.failure(60, "refresh failed (T3 show timed out)")
-        with (self.root / "logs" / f"poll-{int(time.time() // 3600)}.jsonl").open("a") as log:
-            log.write("T3 list timed out\n")
+        self.failure(60, "source unavailable · T3 list timed out")
+        with self.current_log().open("a") as log:
+            log.write("T3 list timed out\n[]\n" + "[" * 4000 + "\n")
+            log.write(json.dumps({"at": time.time(), "topic": "threads", "error": "other",
+                                  "note": "refresh failed (T3 list timed out)"}) + "\n")
         self.assertEqual(self.advice(), (0, 1))
+
+    def current_log(self):
+        return self.root / "logs" / f"poll-{int(time.time() // 3600)}.jsonl"
+
+    def test_oversized_records_are_skipped(self):
+        from aos.integrations.t3 import advice
+
+        self.in_t3()
+        self.failure(1)
+        record = self.current_log().read_bytes()
+        # The tail of a long record is not a record of its own.
+        self.current_log().write_bytes(b"x" * advice.MAX_RECORD + record)
+        self.assertEqual(self.advice(), (0, 1))
+        with self.current_log().open("ab") as log:
+            log.write(record)
+        self.assertEqual(self.advice(), (1, 0))
+        with patch.object(advice, "MAX_FILE", advice.MAX_RECORD):
+            self.assertEqual(self.advice(), (0, 1))
+
+    def test_unsafe_logs_are_not_read(self):
+        self.in_t3()
+        self.failure(1)
+        path = self.current_log()
+        path.chmod(0o644)
+        self.assertEqual(self.advice(), (0, 1))
+        path.chmod(0o600)
+        self.assertEqual(self.advice(), (1, 0))
+        target = path.with_name("elsewhere")
+        path.rename(target)
+        path.symlink_to(target)
+        self.assertEqual(self.advice(), (0, 1))
+        path.unlink()
+        os.mkfifo(path, 0o600)
+        # Without the checks this open would block forever.
+        self.assertEqual(self.advice(), (0, 1))
+
+    def test_real_listing_failure_is_a_problem(self):
+        from subprocess import TimeoutExpired
+
+        from aos.adapters.harness import Harness
+        from aos.core.store import Store
+        from aos.host import reach
+
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript("""
+                INSERT INTO executions(id) VALUES(1);
+                INSERT INTO seats(id,alias,role,execution,last_seen) VALUES('a','@a','owner',1,1);
+                INSERT INTO threads(seat,provider,thread,project) VALUES('a','t3','target','fixture');
+            """)
+        with (closing(Store(self.root, "p7")) as store, patch("shutil.which", return_value="t3"),
+              patch("aos.integrations.t3.transport.t3_cli.subprocess.run",
+                    side_effect=TimeoutExpired("t3", 1)) as run):
+            reach.refresh(store, Harness(None, "t3", "harness", settings={}), 120, force=True)
+        self.assertEqual(run.call_args_list[0].args[0][:3], ["t3", "thread", "list"])
+        self.assertEqual(self.advice(), (1, 0))
+
+    def test_relative_home_still_reports(self):
+        for home in ("relative", ""):
+            with self.subTest(home=home), patch.dict(os.environ, AIRSTACK_AOS_HOME=home, HOME="relative"):
+                code, text = self.output("--json", "doctor")
+                self.assertEqual(code, 1)
+                result = json.loads(text)["result"]
+                self.assertFalse(result["config"]["valid"])
+                self.assertEqual(result["suggestions"], [])
+                self.assertIn(dict(message="Invalid T3 settings", next="aos t3 status"), result["problems"])

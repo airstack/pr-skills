@@ -235,9 +235,11 @@ class SkillLint(unittest.TestCase):
         from aos.plugins.coordination import protocol
 
         text = protocol("owner")
-        for fact in ("Under T3, you can compact your own session", "`/compact`", "`t3_thread_send` and `mode: queue`",
-                     "`mode: auto` adds it to the running turn as plain text",
-                     "Without T3, you cannot start a compaction"):
+        for fact in ("send `/compact` to thread `$T3CODE_THREAD_ID` with `t3_thread_send`\n  and `mode: queue`",
+                     "`mode: auto` adds plain text to the running turn",
+                     "A delegated T3 thread has its own ID",
+                     "A native subagent can inherit its parent's ID, so it never compacts",
+                     "Without T3, only the harness compacts"):
             self.assertIn(fact, text)
 
     def test_repeat_notice_and_completed_wait(self):

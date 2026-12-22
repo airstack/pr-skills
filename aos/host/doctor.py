@@ -234,14 +234,13 @@ def diagnose():
     from aos.integrations.t3 import advice
     from aos.integrations.t3.commands import summary
 
-    root = config.home() / "t3"
-    if result["config"]["valid"]:
-        if advice.off(root, layers) and advice.timed_out(Path(layers["directory"])):
-            problems.append(dict(advice.PROBLEM))
-        elif item := advice.suggestion(root, layers):
-            suggestions.append(dict(item))
-
     try:
+        root = config.home() / "t3"
+        if result["config"]["valid"]:
+            if advice.off(root, layers) and advice.timed_out(Path(layers["directory"])):
+                problems.append(dict(advice.PROBLEM))
+            elif item := advice.suggestion(root, layers):
+                suggestions.append(dict(item))
         result["t3"], degraded = summary(root, layers)
         if degraded:
             problem("T3 transport unavailable or degraded", "aos t3 status --check")

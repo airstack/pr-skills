@@ -379,7 +379,7 @@ Without it, a project with many threads can time out. It is off by default. An a
 ```
 
 This creates a sign-in with full access to T3. It covers all projects on this machine.
-`.aos/aos t3 mcp disable` revokes it.
+`.aos/aos t3 mcp disable` revokes the sign-in. If it prints a cleanup warning, follow it. The sign-in may still be active.
 
 ## 8. Commit
 
