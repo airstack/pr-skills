@@ -3,31 +3,44 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
-## v0.10.2 — unreleased
+## v0.10.2 — 2026-12-22
 
-No repository change is required.
+Fixes for agents that sleep or restart in T3, and clearer output for reviews and reading. No repository change is required.
+Run `aos setup update` on each machine and update all checkouts of a project together. The skills did not change.
+
+### Sleeping and restarted agents
+
+- **Parked owners.** `aos seat list` and `aos report` show a dormant T3 owner as parked while it follows work that another
+  active owner holds. AOS no longer reports it as stranded. (#453)
+- **Wakes.** AOS wakes a dormant T3 seat when a follow ends, a question or urgent message arrives, or its claimed PR gets
+  a review decision, a check result or a merge conflict. Plain mail to a topic that the seat claims wakes it too. (#453)
+- **Finished seats.** A seat can retire again after a follow-up. An informational message that it already saw no longer
+  causes a STRANDED alert. (#453)
+- **Fresh session in the same T3 thread.** `aos seat start` says when another seat still holds the thread link and how to
+  take it over. `aos seat retire` of that seat gives the link to your seat. `aos seat list`, `aos report` and
+  the "no waiter" notice name the seat that holds the thread. (#461)
+- **Send receipts.** The receipt of `aos inbox send`, `ask` and `reply` names the result for each local recipient: woken,
+  listening, busy, or not woken with the reason. It says so if the thread state is unknown. (#455)
+
+### Reviews and merges
 
 - **Change request after a push.** `aos pr merge`, `aos pr ready` and `aos report pr:<n>` show an open change request
   first, also at a newer head. The line stays until the same reviewer decides again, GitHub shows the review as dismissed
   or the PR closes. It is advice. The history in the report gives the outcome of each older request. (#455)
-- **Send receipts.** The receipt of `aos inbox send`, `ask` and `reply` names the result for each local recipient: woken,
-  listening, busy, or not woken with the reason. It says so if the thread state is unknown. (#455)
-- **Narrow test runs.** When `aos pr tests publish --verified` finds only narrow runs, the message names them and gives the
-  command for a manual result. (#455)
 - **Lost review responses.** Every review that AOS publishes now has a hidden marker with the ID of its attempt. After a
   lost response, inspection confirms only that review, not an equal review of another seat on the same account. (#449)
-- `aos read` now warns at both ends of a cut result. It names the unread selectors, prints the command to
+- **Narrow test runs.** When `aos pr tests publish --verified` finds only narrow runs, the message names them and gives the
+  command for a manual result. (#455)
+- **Missing test evidence.** `aos pr ready` suggests how to publish it. Merge and report warnings stay the same. (#452)
+
+### Reading and assigning
+
+- **Cut output.** `aos read` warns at both ends of a cut result. It names the unread selectors, prints the command to
   continue and keeps documents together when possible. (#451)
-- `aos pr ready` suggests how to publish missing test evidence. Merge and report warnings stay the same. (#452)
-- A seat can retire again after a follow-up without a STRANDED alert for an informational message it already saw.
-- AOS shows a dormant T3 owner waiting on another active owner as parked. It wakes the thread when the follow ends.
-- **Fresh session in the same T3 thread.** `aos seat start` says when another seat still holds the thread link and how to
-  take it over. `aos seat retire` of that seat gives the link to your seat. `aos seat list`, `aos report` and
-  the "no waiter" notice name the seat that holds the thread. (#461)
-- `aos board assign … --from @alias` says when that seat holds no such assignment and prints the command to use. The code
-  is now `NOT_FOUND`. With several matches it stays `AMBIGUOUS` and lists the IDs. (#461)
-- The inbox and a wait print `aos inbox read <ids>` for items whose body they do not show. `aos inbox read` accepts
-  several IDs. (#461)
+- **Long messages.** The inbox and a wait print `aos inbox read <ids>` for items whose body they do not show.
+  `aos inbox read` accepts several IDs. (#461)
+- **Assignment moves.** `aos board assign … --from @alias` says when that seat holds no such assignment and prints the
+  command to use. The code is now `NOT_FOUND`. With several matches it stays `AMBIGUOUS` and lists the IDs. (#461)
 
 ## v0.10.1 — 2026-12-22
 
