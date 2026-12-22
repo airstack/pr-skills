@@ -3,6 +3,12 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.2 — unreleased
+
+No repository change is required.
+
+- A seat can retire again after a follow-up without a STRANDED alert for an informational message it already saw.
+
 ## v0.10.1 — 2026-12-22
 
 Fixes from the first day of real use, and series pins. No repository change is required. To get the new skill text, run

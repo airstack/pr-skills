@@ -323,6 +323,58 @@ class Reach(CoordinationCase):
         with self.assertRaisesRegex(Failure, "FENCED"):
             old.check(self.db)
 
+    def test_finished_seat_retires_after_each_follow_up(self):
+        key = self.run_as("a", "board", "assign", "issue:7", "--role", "designer").split()[2]
+        self.run_as("b", "seat", "start", "designer", "--assignment", key)
+        self.run_as("b", "board", "complete", key)
+        seat = self.token("b").seat
+        alias = self.alias("b")
+        for turn in range(4):
+            with self.subTest(turn=turn):
+                if turn:
+                    if turn == 2:
+                        os.environ["TEST_MODE"] = "quick"
+                        self.run_as("a", "inbox", "send", alias, "For information")
+                    page = self.run_as("b", "seat", "start", "designer")
+                    self.assertEqual(self.token("b").seat, seat)
+                    if turn == 2:
+                        self.assertIn("For information", page)
+                self.age()
+                self.sample()
+                self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+                self.assertIsNotNone(self.row("SELECT retired FROM seats WHERE id=?", seat)[0])
+
+    def check_stranded_once(self):
+        for _ in range(2):
+            self.age()
+            self.sample()
+            waits.duties(self.host.store, 120)
+        self.assertIsNone(self.token("b").check(self.db)["retired"])
+        self.assertEqual(self.run_as("a", "inbox").count("STRANDED " + self.target), 1)
+
+    def test_dormant_seat_with_active_child_alerts_once(self):
+        self.start()
+        self.run_as("c", "seat", "start", "reviewer", "--return-to", self.target)
+        self.check_stranded_once()
+
+    def test_dormant_seat_with_open_follow_alerts_once(self):
+        self.start()
+        self.run_as("b", "inbox", "follow", "pr:8", "--until", "merged")
+        self.check_stranded_once()
+
+    def test_dormant_seat_with_claim_alerts_once(self):
+        self.start(hold=True)
+        self.check_stranded_once()
+
+    def test_question_received_while_retired_still_needs_an_answer(self):
+        self.start()
+        self.sample()
+        self.assertIsNotNone(self.row("SELECT retired FROM seats WHERE id=?", self.seat)[0])
+        os.environ["TEST_MODE"] = "quick"
+        self.run_as("a", "inbox", "ask", self.target, "Ready?")
+        self.assertIn("Ready?", self.run_as("b", "seat", "start", "owner"))
+        self.check_stranded_once()
+
     def test_settled_claim_alert_and_wake(self):
         self.start(hold=True)
         waits.duties(self.host.store, 120)

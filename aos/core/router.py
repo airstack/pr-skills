@@ -291,6 +291,7 @@ def releasable_notices(tx, seat, *, require_all=False):
     rows = tx.db.execute(
         """SELECT o.event,o.subject,o.rev,m.topic,s.role,s.alias,f.author,f.title,
                   d.board,d.lane,d.kind,q.author AS asker,
+                  o.shown_at IS NOT NULL AND (f.kind='send' OR (f.kind='notice' AND NOT o.urgent)) AS shown_fyi,
                   (SELECT min(r.closure='ack' AND r.reason IN ('scope','mention','reply'))
                    FROM obligation_reasons r WHERE r.event=o.event) AS transferable,
                   (SELECT min(r.reason IN ('mention','reply') AND r.closure='ack')
@@ -303,6 +304,19 @@ def releasable_notices(tx, seat, *, require_all=False):
            WHERE o.seat=? AND o.closed IS NULL AND o.expires>? AND NOT o.needs_response""",
         (seat, time.time()),
     ).fetchall()
+    if not rows or requires_action(tx, seat):
+        return []
+    # A displayed FYI needs no reply. Release it without claiming an explicit
+    # acknowledgment or sending a delivery failure back to its author.
+    shown = [(row, None) for row in rows if row["shown_fyi"]]
+    remaining = [row for row in rows if not row["shown_fyi"]]
+    stale = shown + stale_notices(tx, seat, remaining)
+    if require_all and len(stale) != len(rows):
+        return []
+    return stale
+
+
+def stale_notices(tx, seat, rows):
     if not rows:
         return []
     supervisor = rows[0]["role"] in tx.routing.scope_roles.values()
@@ -323,7 +337,7 @@ def releasable_notices(tx, seat, *, require_all=False):
         if not all(r["incidental"] or (r["kind"] in ("plan", "decide") and r["asker"] != seat)
                    for r in rows):
             return []
-        if reachable(tx, seat) or requires_action(tx, seat) or not finished(tx, seat):
+        if reachable(tx, seat) or not finished(tx, seat):
             return []
         # Keep the original obligation if nobody can receive the failure notice.
         stale = []
@@ -334,8 +348,6 @@ def releasable_notices(tx, seat, *, require_all=False):
                 recipients[key] = release_recipient(tx, *key)
             if recipient := recipients[key]:
                 stale.append((row, recipient))
-    if require_all and len(stale) != len(rows):
-        return []
     return stale
 
 
