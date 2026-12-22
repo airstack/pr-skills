@@ -755,7 +755,7 @@ exec "$REAL_PYTHON" "$@"
 
     def install(self, source, repo, tag="v0.10.0"):
         subprocess.check_output(
-            [source / "scripts/install.sh", repo, tag],
+            [source / "scripts/install.sh", repo, tag, "--exact"],
             text=True,
             stderr=subprocess.PIPE,
         )
@@ -836,7 +836,7 @@ exec "$REAL_PYTHON" "$@"
         )
         self.assertEqual(
             config.load(empty / ".aos/config/project.jsonc"),
-            {"aos": "0.10.0", "id": "fresh", "docs": config.DOCS, "docAliases": STARTERS},
+            {"aos": "0.10", "id": "fresh", "docs": config.DOCS, "docAliases": STARTERS},
         )
         subprocess.check_output([".aos/aos", "setup", "skills", "install"], cwd=empty)
         self.assertTrue((empty / ".claude/skills/pr-owner/SKILL.md").is_file())
@@ -1012,6 +1012,93 @@ exec "$REAL_PYTHON" "$@"
         run("prune")
         self.assertEqual(list(cli.iterdir()), [cli / "0.10.1"])
 
+    def test_series_selection_and_exact_checkout(self):
+        from aos.host import installation
+
+        source, git = self.distribution()
+        git("tag", "v0.10.1")
+        git("tag", "v0.10.10")
+        install = source / "scripts/install.sh"
+        launcher = self.checkout / ".aos/aos"
+        project = self.cfg / "project.jsonc"
+        exact = self.root / "exact"
+        repo(exact)
+        self.install(source, exact)
+        other = self.root / "other"
+        directory = repo(other)
+        (directory / "project.jsonc").write_text('{"id":"other"}')
+        for checkout in (self.checkout, other):
+            subprocess.check_output([install, checkout, "v0.10.1"])
+        self.assertEqual(config.load(project)["aos"], "0.10")
+        self.assertEqual(installation.shim_version(self.checkout), "0.10")
+        self.aos("project", "init", "--alias", "dev").check_returncode()
+        worktree = self.root / "linked"
+        for args in (["add", "."], ["commit", "-qm", "Install"],
+                     ["worktree", "add", "-q", "--detach", worktree]):
+            subprocess.run(["git", *args], cwd=self.checkout, check=True)
+        before = {p: p.stat().st_mtime_ns for p in (project, launcher)}
+        gh = self.root / "gh"
+        gh.write_text('#!/bin/sh\ntest "$1 $2" = "api --paginate" || exit 1\n'
+                      'printf "%s\\n" v0.11.0 v0.10.12-rc.1 v0.10.9 v0.10.10\n')
+        gh.chmod(0o755)
+        with patch.dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}",
+                        GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=f"url.{source.as_uri()}.insteadOf",
+                        GIT_CONFIG_VALUE_0="https://github.com/airstack/pr-skills.git"):
+            for flags in (["--dry-run"], []):
+                result = json.loads(subprocess.check_output(
+                    [launcher, "setup", "update", "--json", *flags], cwd=worktree))
+                self.assertEqual(result["warnings"], [])
+                self.assertEqual(result["result"]["projects"], ["other", "p7"])
+                self.assertEqual(result["result"]["checkout"], str(self.checkout))
+                self.assertEqual(installation.selected("0.10"), "0.10.1" if flags else "0.10.10")
+        for checkout, version in ((self.checkout, "0.10.10"), (other, "0.10.10"), (exact, "0.10.0")):
+            self.assertEqual(subprocess.check_output([".aos/aos", "--version"], cwd=checkout,
+                                                     text=True), f"aos v{version}\n")
+        self.assertNotEqual(self.aos("setup", "update", "v0.11.0").returncode, 0)
+        self.assertEqual(installation.selected("0.10"), "0.10.10")
+        self.aos("setup", "update", "v0.10.1").check_returncode()
+        self.assertEqual(installation.selected("0.10"), "0.10.1")
+        self.assertTrue((config.home() / "cli/0.10.10/aos").exists())
+        self.assertEqual(before, {p: p.stat().st_mtime_ns for p in before})
+        subprocess.run(["git", "diff", "--exit-code", "HEAD"], cwd=self.checkout, check=True)
+        self.aos("setup", "skills", "update").check_returncode()
+        self.assertEqual(config.load(self.checkout / ".agents/skills/.aos-skills")["version"], "0.10.1")
+
+    def test_series_migration_selection_safety_and_prune(self):
+        from aos.host import installation
+
+        source, git = self.distribution()
+        git("tag", "v0.10.1")
+        self.install(source, self.checkout)
+        install = source / "scripts/install.sh"
+        subprocess.check_output([install, self.checkout, "v0.10.1", "--series"])
+        path = installation.selection("0.10")
+        self.assertEqual(path.read_text(), "0.10.1\n")
+        with patch.object(os, "replace", side_effect=InterruptedError), self.assertRaises(InterruptedError):
+            installation.select("0.10", "0.10.0")
+        for bad in ("0.11.0", "0.10.99"):
+            with self.assertRaises(ValueError):
+                installation.select("0.10", bad)
+        self.assertEqual(path.read_text(), "0.10.1\n")
+        path.unlink()
+        self.assertIn(f"scripts/install.sh {self.checkout} v0.10.1", self.aos("--version").stderr)
+        for value in ("0.11.0\n", "0.10.99\n", "0.10.0\nextra", "unknown\n"):
+            path.write_text(value)
+            self.assertNotEqual(self.aos("--version").returncode, 0)
+            with self.assertRaises(ValueError):
+                installation.select("0.10", "0.10.0")
+            self.assertEqual(path.read_text(), value)
+        path.unlink()
+        path.symlink_to(self.cfg / "project.jsonc")
+        with self.assertRaises(ValueError):
+            installation.select("0.10", "0.10.0")
+        path.unlink()
+        installation.select("0.10", "0.10.1")
+        self.install(source, self.checkout)
+        self.assertEqual(installation.shim_version(self.checkout), "0.10.0")
+        self.aos("setup", "prune").check_returncode()
+        self.assertEqual(installation.selected("0.10"), "0.10.1")
+
     def test_pin_compatibility(self):
         from aos.host.pin import compatibility
 
@@ -1137,7 +1224,7 @@ exec "$REAL_PYTHON" "$@"
         # Initialization may create a missing pin.
         path.write_text(json.dumps({k: v for k, v in settings.items() if k != "aos"}))
         self.aos("project", "init").check_returncode()
-        self.assertEqual(config.load(path)["aos"], "0.10.0")
+        self.assertEqual(config.load(path)["aos"], "0.10")
 
     def test_launcher_and_runtime_agree_on_the_home(self):
         from aos.host import pin
@@ -1266,7 +1353,7 @@ exec "$REAL_PYTHON" "$@"
         result = json.loads(run("setup", "update", "0.10.1", "--json"))
         self.assertEqual(
             result["warnings"],
-            ["skills 0.10.0 · runtime 0.10.1 · aos setup skills update"],
+            [],
         )
         defaults = {"docs": config.DOCS, "docAliases": STARTERS}
         text = text.replace("{", json.dumps(defaults)[:-1] + ", ", 1)

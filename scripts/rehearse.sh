@@ -35,7 +35,7 @@ printf '%s\n' '{}' > .aos/config/runtime.local.jsonc
 test ! -e .aos/runtime
 test -f "$AIRSTACK_AOS_HOME/cli/0.10.0-rehearsal.1/lib/aos/host/__pycache__/cli.cpython-315.pyc"
 .aos/aos setup update v0.10.0-rehearsal.2
-git commit -qm "Move pin" .aos/config/project.jsonc
+git diff --exit-code HEAD
 test "$(.aos/aos --version)" = "aos v0.10.0-rehearsal.2"
 .aos/aos setup list | grep -F '0.10.0-rehearsal.2 · rehearsal'
 python=$("$source_dir/scripts/python.sh")
@@ -70,11 +70,11 @@ export CODEX_THREAD_ID=owner
 .aos/aos report board:main > "$work/report"
 grep -F "$id" "$work/report"
 .aos/aos inbox read issue:1 | grep -F "Rehearsal complete"
-git revert --no-edit HEAD
+git diff --exit-code HEAD
 .aos/aos setup update 0.10.0-rehearsal.1
 test "$(.aos/aos --version)" = "aos v0.10.0-rehearsal.1"
 .aos/aos setup list | grep -F '0.10.0-rehearsal.1 · rehearsal'
 .aos/aos inbox read issue:1 | grep -F "Rehearsal complete"
 test -f .aos/config/runtime.local.jsonc
 test -f "$AIRSTACK_AOS_HOME/projects/rehearsal/state/state.sqlite"
-echo "Rollback verified by reverting the pin and updating the launcher after fleet writes"
+echo "Rollback verified without changing the checkout after fleet writes"

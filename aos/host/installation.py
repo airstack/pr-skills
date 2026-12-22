@@ -28,7 +28,21 @@ DOC_DEFAULTS = {
 REPO = "airstack/pr-skills"
 
 
-def target(tag):
+def target(tag, series=None):
+    if series and tag is None:
+        try:
+            tags = subprocess.check_output(
+                ["gh", "api", "--paginate", f"repos/{REPO}/releases",
+                 "--jq", ".[] | select(.draft == false and .prerelease == false) | .tag_name"],
+                text=True, stderr=subprocess.DEVNULL,
+            )
+        except OSError, subprocess.CalledProcessError:
+            raise ValueError(f"Cannot list releases for {series}. Specify a release tag.") from None
+        versions = [t[1:] for t in tags.splitlines()
+                    if re.fullmatch(rf"v{re.escape(series)}\.[0-9]+", t)]
+        if not versions:
+            raise ValueError(f"No stable release for {series}")
+        return max(versions, key=lambda v: int(v.split(".")[2]))
     if tag is None:
         try:
             tag = subprocess.check_output(
@@ -52,17 +66,74 @@ def target(tag):
             ) from None
         if not tag.startswith("v"):
             raise ValueError("Expected a v* release tag")
-    return pin.version(tag.removeprefix("v"))
+    version = pin.version(tag.removeprefix("v"))
+    if series and pin.series(version) != series:
+        raise ValueError(f"AOS {version} is outside series {series}")
+    return version
+
+
+def selection(series):
+    return config.home() / "cli" / f"selected-{series}"
+
+
+def selected(series):
+    path = selection(series)
+    if not os.path.lexists(path):
+        return None
+    if path.is_file() and not path.is_symlink():
+        value = path.read_bytes()
+        version = value.rstrip(b"\n").decode("ascii", errors="replace")
+        if (pin.VERSION.fullmatch(version) and pin.series(version) == series
+                and value == (version + "\n").encode()
+                and installed_commit(path.parent / version)):
+            return version
+    raise ValueError(f"Invalid AOS selection at {path}")
+
+
+def select(series, version):
+    """Publish only a complete installation under the registration lock."""
+    path = selection(series)
+    if pin.series(pin.version(version)) != series or not installed_commit(path.parent / version):
+        raise ValueError(f"Cannot select AOS {version} for {series}")
+    if selected(series) != version:
+        write(path, version + "\n")
 
 
 MARKER = "# AOS checkout launcher"
 
 
-def shim(version, root):
+def shim(version, root, fallback=None):
+    pin.project_pin(version)
+    resolve = ""
+    if pin.SERIES.fullmatch(version):
+        fallback = pin.version(fallback or selected(version))
+        resolve = f"""
+series=$version
+file=$home/cli/selected-$series
+invalid() {{ echo "Invalid AOS selection at $file" >&2; exit 1; }}
+if [ -L "$file" ]; then invalid; fi
+if [ ! -e "$file" ]; then
+    echo {shlex.quote(f"No AOS {version} selected. From the release checkout run scripts/install.sh {shlex.quote(str(root))} v{fallback}")} >&2
+    exit 1
+fi
+[ -f "$file" ] || invalid
+{{
+    IFS= read -r version || invalid
+    if IFS= read -r extra || [ -n "$extra" ]; then invalid; fi
+}} < "$file"
+case $version in
+    *[!0-9A-Za-z.-]*) invalid ;;
+    "$series".[0-9]*) ;;
+    *) invalid ;;
+esac
+dir=$home/cli/$version
+[ ! -L "$dir" ] && [ ! -L "$dir/aos" ] && [ -f "$dir/.aos-release" ] || invalid
+IFS= read -r tag < "$dir/.aos-release" && [ "$tag" = "v$version" ] || invalid
+"""
     return f"""#!/bin/sh
 {MARKER}
 set -eu
-version={pin.version(version)}
+version={version}
 home=${{AIRSTACK_AOS_HOME:-${{HOME:+$HOME/.airstack/aos}}}}
 case $home in
 /*) ;;
@@ -71,7 +142,7 @@ case $home in
     echo "AOS home $home is not absolute. Set AIRSTACK_AOS_HOME or HOME to an absolute path." >&2
     exit 1
     ;;
-esac
+esac{resolve}
 release=$home/cli/$version
 if [ ! -f "$release/aos" ] || [ ! -x "$release/aos" ]; then
     root={shlex.quote(str(root))}
@@ -83,7 +154,7 @@ exec "$release/aos" "$@"
 
 
 def shim_version(root):
-    """The version a checkout launcher runs, or None without one."""
+    """The exact pin or series written in a launcher, or None without one."""
     local = root / ".aos/aos"
     if local.resolve() != local or (local.exists() and not local.is_file()):
         raise ValueError(f"Invalid path: {local}")
@@ -92,7 +163,7 @@ def shim_version(root):
     # The launcher names its version on one `version=` line. Prune keeps it.
     match = re.search(r"^version=(\S+)$", local.read_text(errors="replace"), re.M)
     if match:
-        return pin.version(match[1])
+        return pin.project_pin(match[1])
     raise ValueError(f"Unrecognized launcher: {local}")
 
 
@@ -272,7 +343,7 @@ def set_pin(path, version):
         end = start
         value = f'"aos": "{version}"' + (", " if data else "")
     else:
-        pin.version(data["aos"])
+        pin.project_pin(data["aos"])
         decoder = json.JSONDecoder()
         while True:
             key, offset = decoder.raw_decode(
@@ -292,7 +363,7 @@ def set_pin(path, version):
     )
 
 
-def prepare(path, version):
+def prepare(path, version, fallback=None):
     root = path.parents[2]
     ignore = root / ".gitignore"
     local = root / ".aos/aos"
@@ -321,7 +392,7 @@ def prepare(path, version):
         start = pin.TOKEN.sub(lambda m: " " * len(m[0]) if m[0].startswith("/") else m[0], text).index("{") + 1
         write(path, text[:start] + missing + text[start:],
               path.stat().st_mode & 0o777)
-    content = shim(version, root).encode()
+    content = shim(version, root, fallback).encode()
     if previous != content or not os.access(local, os.X_OK):
         write(local, content, 0o755)
 
@@ -336,7 +407,7 @@ def checkout_pins():
             if path.resolve() != path:
                 raise ValueError("Linked configuration")
             data = config.load(path)
-            version = pin.version(data.get("aos"))
+            version = pin.project_pin(data.get("aos"))
             if isinstance(data.get("id"), str) and config.NAME.fullmatch(data["id"]):
                 name = data["id"]
             pins.setdefault(version, set()).add(name)
@@ -355,6 +426,12 @@ def inventory(prune, dry_run):
     rows, cleanup = [], []
     base = config.home() / "cli"
     location.check(base, location.mounts(), directory=True)
+    selections = {}
+    for path in base.glob("selected-*"):
+        series = path.name.removeprefix("selected-")
+        if pin.SERIES.fullmatch(series) and (version := selected(series)):
+            selections[version] = series
+            pins.setdefault(version, set()).update(pins.get(series, ()))
     for folder in sorted(base.glob("*")):
         if folder.is_symlink() or not folder.is_dir():
             continue
@@ -376,11 +453,12 @@ def inventory(prune, dry_run):
                 running = False
             except BlockingIOError:
                 running = True
-            remove = prune and not names and not running
+            remove = prune and version not in selections and not names and not running
             rows.append(
                 dict(
                     version=version,
                     commit=commit,
+                    selected=selections.get(version),
                     projects=names,
                     running=running,
                     remove=remove,

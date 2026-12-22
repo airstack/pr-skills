@@ -27,8 +27,8 @@ def check(worktree):
         layers = config.read_checkout(candidate, local_dir=primary, inspecting=inspecting)
         source = candidate / "project.jsonc"
         project = layers["project"]
-        proposed = pin.version(project.get("aos"))
-        if VERSION and proposed != VERSION:
+        proposed = pin.project_pin(project.get("aos"))
+        if VERSION and pin.compatibility(proposed, VERSION) != "equal":
             verdict = pin.compatibility(proposed, VERSION)
             hint = (f"pin {proposed} · running {VERSION} · {verdict} · "
                     f"install {proposed} and run its guides/check-config.py")
