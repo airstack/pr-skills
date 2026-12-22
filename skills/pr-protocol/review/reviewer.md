@@ -31,6 +31,7 @@ Pin every verdict to the head you reviewed with `--head <full sha>`.
 - With a different account, approve with `aos pr approve <n> --head <sha>`.
 - For findings, give each a number, location, consequence and smallest fix. Collect all findings in one pass.
   Run `aos pr request-changes <n> --head <sha> --body "<findings>"`.
+  If your account opened the PR, AOS publishes this as a review comment. GitHub does not enforce it.
 - For comments without a verdict, run `aos pr review <n> --head <sha> --body "<comments>"`.
 - `aos config` shows role accounts.
 - Check the verdict, full head and review URL in the receipt.

@@ -1263,8 +1263,9 @@ class Workflow(unittest.TestCase):
                 """SELECT intent FROM attempts WHERE json_extract(intent,'$.kind')='pr review' ORDER BY rowid"""
             )
         ]
-        marker = "<!-- aos:review verdict=approved-comment -->"
-        self.assertNotIn(marker, bodies[0])
+        seat = self.one("SELECT actor FROM actions LIMIT 1")
+        marker = f"<!-- aos:review verdict=approved-comment seat={seat} -->"
+        self.assertNotIn("aos:review", bodies[0])
         self.assertEqual(bodies[1].splitlines()[1], marker)
 
     def test_signoff_replaces_only_own_request_and_pending_is_quiet(self):

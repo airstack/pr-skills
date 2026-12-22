@@ -5,6 +5,7 @@ from dataclasses import replace
 import time
 import json
 from aos.core.actions import ConfirmedReview
+lazy from aos.core import verdicts
 from aos.core import mail, observed, plans, sync, claims, reports, seats, topics
 from aos.core.store import Failure
 from aos.sdk import ResultPlan, Outcome
@@ -38,6 +39,7 @@ def inspect(store, adapter, op, policy, reader=None):
                     url=detail["url"],
                     proof=detail["proof"],
                 )
+                comment_form(receipt, json.loads(attempt.intent))
         return receipt
     try:
         outcome = adapter.inspect_action(attempt)
@@ -81,13 +83,28 @@ def result(op, status, outcome, topic, attempt, completed, notes=()):
         receipt.update(head=intent["head"], observed_head=outcome.observed_head or intent["head"])
     if intent["evidence"] == "review":
         receipt.update(head=intent["head"], verdict=intent["verdict"], url=outcome.url)
+        comment_form(receipt, intent)
     return receipt
+
+
+def comment_form(receipt, intent):
+    if intent["params"].get("as_comment"):
+        receipt.update(form="comment", account=intent["account"])
+
+
+def preview(host, action):
+    """What a dry run can say from local data about the form of a review."""
+    form = getattr(host.providers.get(action.provider), "review_form", None)
+    return form(action, reports.pr_author(host.store.db, action)) if form else []
 
 
 def warn_receipt(receipt, warnings):
     warnings.extend(receipt.pop("notes", ()))
     if (observed := receipt.get("observed_head")) and observed != receipt["head"]:
         warnings.append(f"head moved to {observed} during ready · readiness covers {receipt['head']} only")
+    if receipt.get("form") == "comment":
+        warnings.append(f"Published as a review comment, because {receipt['account']} opened the PR · "
+                        "AOS records changes_requested · GitHub does not enforce it")
 
 
 def recover(store, adapter, op, policy):
@@ -270,6 +287,7 @@ def run(host, call, action, apply, warnings):
                 **host.layers["project"]["review"],
             )
         )
+        reports.requests_first(warnings)
     deadline = time.monotonic() + policy.lease
     r = store.write(
         lambda tx: apply(tx, foreground=(action, deadline)),
@@ -277,6 +295,10 @@ def run(host, call, action, apply, warnings):
         operator=call.operator,
         call=call.correlation,
     )
+    if action.verdict == "approved-comment" or action.params.get("as_comment"):
+        # Only the reservation knows the seat of a session's first command.
+        body = verdicts.stamp(action.verdict, r.token.seat, action.params["body"])
+        r = replace(r, action=replace(action, params=dict(action.params, body=body)))
     context = dict(actor=r.token.seat, operator=call.operator, call=call.correlation)
     attempt = None
     # What the dispatch transaction already did. A failure must still name it.

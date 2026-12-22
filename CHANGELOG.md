@@ -3,6 +3,12 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.1 — unreleased
+
+- `aos pr request-changes` works when the reviewer's account opened the PR. It publishes the findings as a review comment
+  and records `changes_requested`. GitHub does not enforce it. `--dry-run` names the form, and `aos pr merge` shows an
+  open change request first.
+
 ## v0.10.0 — 2026-12-22
 
 AOS is rewritten. It is now one command line tool with an inbox, a board and local state. It needs no daemon and no

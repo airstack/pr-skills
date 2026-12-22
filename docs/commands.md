@@ -167,8 +167,10 @@ pr export PR
 
 - `--base` defaults to `main` and `--method` to `merge`.
 - Always give `--head` for reviews and merges. AOS refuses if the PR has another head.
-- `pr merge` warns about missing reviews, tests or readiness. It does not block. Use GitHub branch
-  protection for rules that must hold.
+- `pr request-changes` publishes a review comment if your account opened the PR. `--dry-run` names the form it will use,
+  or says that the PR author is unknown. See [Accounts](github.md#accounts).
+- `pr merge` warns about open change requests first, then about missing reviews, tests or readiness. It does not
+  block. Use GitHub branch protection for rules that must hold.
 - One merge at a time runs per board. A second merge returns `MERGE_LOCKED`.
 - GitHub can change the target branch between the check and the merge. AOS reports a difference.
 - To check an uncertain change, replace all arguments with `--inspect ATTEMPT`. See

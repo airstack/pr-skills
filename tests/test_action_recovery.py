@@ -72,8 +72,10 @@ class GithubRecovery(unittest.TestCase):
             ("pr approve", "APPROVED"),
             ("pr review", "COMMENTED"),
             ("pr request-changes", "CHANGES_REQUESTED"),
+            ("pr request-changes", "COMMENTED"),
         ):
-            attempt = self.attempt(kind, body="review")
+            comment = dict(as_comment=True) if (kind, state) == ("pr request-changes", "COMMENTED") else {}
+            attempt = self.attempt(kind, body="review", **comment)
             row = dict(
                 commit_id=HEAD,
                 id=1,

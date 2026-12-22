@@ -1,6 +1,7 @@
 """Project current-head verdicts independently of the PR lifecycle."""
 
 import json
+import re
 from . import mail
 
 PASSING = {"success", "neutral", "skipped"}
@@ -14,6 +15,28 @@ FAILED = {
     "cancelled",
     "stale",
 }
+# First line of a review comment that carries a verdict. The marker is the second line.
+COMMENT_LINES = {
+    "approved-comment": "Approved (comment sign-off)",
+    "changes_requested": "Changes requested (review comment)",
+}
+COMMENT_VERDICT = re.compile(
+    r"\A([^\r\n]*)\r?\n<!-- aos:review verdict=([a-z_-]+)(?: seat=([\w-]+))? -->(?:\r?\n|\Z)"
+)
+
+
+def stamp(verdict, seat, body):
+    """Name the seat, because readers can share one account."""
+    reader = f" seat={seat}" if seat and seat != "system" else ""
+    return f"{COMMENT_LINES[verdict]}\n<!-- aos:review verdict={verdict}{reader} -->\n\n{body}"
+
+
+def stamped(body):
+    """Return the verdict and seat of a marked review comment, else two empty strings."""
+    match = COMMENT_VERDICT.match(body or "")
+    if match and COMMENT_LINES.get(match[2]) == match[1]:
+        return match[2], match[3] or ""
+    return "", ""
 
 
 def owners(db, topic, role="owner", *, include_completed=False):
@@ -47,7 +70,7 @@ def local(db, topic, head):
 
 def current(db, topic, head, *, details=None, evidence=None):
     """Last decisive review per seat or login, last result per check context."""
-    reviews, checks, mirrored, latest = {}, {}, {}, {}
+    reviews, checks, mirrored, latest, decided = {}, {}, {}, {}, {}
     status_ids = {}
     for row in local(db, topic, head):
         data = json.loads(row["detail"])
@@ -63,6 +86,7 @@ def current(db, topic, head, *, details=None, evidence=None):
         elif state in ("approved", "approved-comment", "changes_requested"):
             reviews[row["actor"]] = (row["alias"] or row["actor"], state)
             latest[row["actor"]] = data["url"]
+            decided[row["actor"]] = row["at"]
             if evidence is not None:
                 evidence[row["actor"]] = (row["alias"], state, data["url"])
             if data["url"]:
@@ -77,8 +101,8 @@ def current(db, topic, head, *, details=None, evidence=None):
     publications = {}
     if details is not None:
         publications = {(name, row.get("proof")): row["publisher"] for name, row in details.items()}
-    for kind, raw, obj in db.execute(
-        """SELECT kind,details,object FROM facts WHERE topic=? AND deleted=0
+    for kind, raw, obj, at in db.execute(
+        """SELECT kind,details,object,unixepoch(updated,'subsec') FROM facts WHERE topic=? AND deleted=0
         AND kind IN ('review','check') AND json_extract(details,'$.head')=?
         ORDER BY updated, CAST(substr(object,instr(object,':')+1) AS INTEGER)""",
         (topic, head),
@@ -102,6 +126,19 @@ def current(db, topic, head, *, details=None, evidence=None):
                     reviews.pop(actor, None)
                     if evidence is not None:
                         evidence[actor] = (evidence[actor][0], state, data["url"])
+        elif reader := data.get("reader"):
+            # A marked comment names its seat. Only the newest verdict of that seat counts.
+            if decided.get(reader, 0) > (at or 0):
+                continue
+            actor = "remote:" + reader
+            for key in (reader, actor):
+                reviews.pop(key, None)
+                if evidence is not None:
+                    evidence.pop(key, None)
+            if state == "changes_requested":
+                reviews[actor] = (data["author"], state)
+            if evidence is not None:
+                evidence[actor] = (data["author"], state, data.get("url"))
         elif state in ("approved", "changes_requested", "dismissed") and data.get(
             "author"
         ) not in (None, "unknown"):

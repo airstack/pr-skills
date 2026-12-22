@@ -299,6 +299,7 @@ def issue_list(client, a):
 
 
 MARKER_BUDGET = 1024
+COLLABORATORS = ("OWNER", "MEMBER", "COLLABORATOR")
 SIZE = 24
 HOUR = 3600
 MARK = re.compile(r"\n\n<!-- aos v=1 (\{[^\n]*\}) -->\Z")
@@ -370,6 +371,10 @@ def matches(intent, comment, remote_id=""):
     )
 
 
+def own(action, author):
+    return bool(author) and author.casefold() == action.account.casefold()
+
+
 def iso(ts):
     return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -405,11 +410,7 @@ def normalize(source, resource, collection, row):
         bot = user.get("type") == "Bot" or author.lower() in {
             b.lower() for b in source.bots
         }
-        collaborator = row.get("author_association") in (
-            "OWNER",
-            "MEMBER",
-            "COLLABORATOR",
-        )
+        collaborator = row.get("author_association") in COLLABORATORS
         facts = dict(
             author=author, bot=bot, collaborator=collaborator, remote_id=str(row["id"])
         )
@@ -423,17 +424,32 @@ def normalize(source, resource, collection, row):
             stamp,
         )
     if collection == "reviews":
+        author = (row.get("user") or {}).get("login", "unknown")
+        facts = dict(
+            author=author,
+            state=row["state"],
+            url=row.get("html_url", ""),
+            head=row.get("commit_id"),
+        )
+        # The same accounts are trusted for AOS markers in PR comments.
+        if row["state"] == "COMMENTED" and (
+            row.get("author_association") in COLLABORATORS
+            or (source.account and source.account.casefold() == author.casefold())
+        ):
+            from aos.core import verdicts
+
+            verdict, reader = verdicts.stamped(row.get("body"))
+            if verdict == "changes_requested":
+                facts["state"] = "CHANGES_REQUESTED"
+            # An imported sign-off stays a comment. It only replaces its reader's request.
+            if reader:
+                facts["reader"] = reader
         return observation(
             resource,
             "review:" + str(row["id"]),
             row.get("submitted_at") or "",
             "review",
-            dict(
-                author=(row.get("user") or {}).get("login", "unknown"),
-                state=row["state"],
-                url=row.get("html_url", ""),
-                head=row.get("commit_id"),
-            ),
+            facts,
         )
     if collection == "statuses":
         return observation(
@@ -949,8 +965,20 @@ class Github:
 
         return read
 
+    def review_form(self, action, author):
+        """Say how a change request will be published. GitHub refuses one from the PR author."""
+        if action.kind != "pr request-changes":
+            return []
+        if not author:
+            return [f"PR author unknown · if {action.account} opened the PR, this publishes a review comment "
+                    "that GitHub does not enforce · otherwise a native change request"]
+        if own(action, author):
+            return [f"Will publish a review comment, because {action.account} opened the PR · "
+                    "AOS records changes_requested · GitHub does not enforce it"]
+        return ["Will publish a native change request"]
+
     def check_approval(self, action, author):
-        if author and author.casefold() == action.account.casefold():
+        if own(action, author):
             number = action.topic.split("#")[-1]
             raise Failure(
                 "REJECTED",
@@ -996,11 +1024,14 @@ class Github:
                 raise Failure(
                     "UNSUPPORTED", message="Expected a complete GitHub head SHA"
                 )
-            return dict(
+            result = dict(
                 resource=f"{a.repo_id}/{kind}/{row['id']}",
                 head=head,
                 target=row.get("base", {}).get("ref", ""),
             )
+            if a.kind == "pr request-changes" and own(a, (row.get("user") or {}).get("login")):
+                result["params"] = dict(a.params, as_comment=True)
+            return result
         except Unsent as exc:
             raise Failure(
                 "UNAVAILABLE",
@@ -1206,7 +1237,7 @@ class Github:
                 event={
                     "pr review": "COMMENT",
                     "pr approve": "APPROVE",
-                    "pr request-changes": "REQUEST_CHANGES",
+                    "pr request-changes": "COMMENT" if p.get("as_comment") else "REQUEST_CHANGES",
                 }[kind],
             )
         deadline = time.monotonic() + timeout
@@ -1335,7 +1366,7 @@ class Github:
             verdict = {
                 "pr review": "COMMENTED",
                 "pr approve": "APPROVED",
-                "pr request-changes": "CHANGES_REQUESTED",
+                "pr request-changes": "COMMENTED" if params.get("as_comment") else "CHANGES_REQUESTED",
             }[kind]
             for row in client(base + f"/pulls/{number}/reviews?per_page=100"):
                 if (
