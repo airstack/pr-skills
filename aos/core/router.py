@@ -284,7 +284,7 @@ def release_recipient(tx, author, topic):
     return fallback
 
 
-def releasable_notices(tx, seat, *, require_all=False):
+def releasable_notices(tx, seat, *, require_all=False, shown_only=False):
     """Classify notices without writing so stale samples can defer supervision."""
     if not tx.routing:
         return []
@@ -313,6 +313,8 @@ def releasable_notices(tx, seat, *, require_all=False):
     # A displayed FYI needs no reply. Release it without claiming an explicit
     # acknowledgment or sending a delivery failure back to its author.
     shown = [(row, None) for row in rows if row["shown_fyi"]]
+    if shown_only:
+        return shown
     remaining = [row for row in rows if not row["shown_fyi"]]
     stale = shown + stale_notices(tx, seat, remaining)
     if require_all and len(stale) != len(rows):
@@ -355,11 +357,11 @@ def stale_notices(tx, seat, rows):
     return stale
 
 
-def settle_notices(tx, seat):
+def settle_notices(tx, seat, *, shown_only=False):
     """Release stale copies before they can block retirement or signal stranded work."""
     from . import mail, waits
 
-    stale = releasable_notices(tx, seat)
+    stale = releasable_notices(tx, seat, shown_only=shown_only)
     if stale:
         tx.db.executemany("UPDATE obligations SET closed='released' WHERE event=?",
                           [(row["event"],) for row, _ in stale])

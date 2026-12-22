@@ -232,6 +232,9 @@ def queue_unread(tx, row):
         outcome = outcome.removeprefix("follow-ended:")
         mail.notice(tx, seat, f"Follow ended · {topic} · {outcome}", urgent=True, reason="follow-ended")
     if not held(row) and unread(tx.db, seat):
+        # A new wake must not release the unread item as an incidental copy.
+        if fresh_sample(row, time.time()):
+            router.settle_notices(tx, seat, shown_only=True)
         tx.wake_targets.add(seat)
         return True
 
