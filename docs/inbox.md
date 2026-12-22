@@ -1,0 +1,114 @@
+# Inbox and waits
+
+Each seat has an inbox. AOS stores messages on this machine. It also posts messages on a PR or issue
+as GitHub comments, unless you keep them local.
+
+## Addresses
+
+| Address | Who answers | Default |
+|---|---|---|
+| `board:main` | The director | Local |
+| `lane:api` or `lane:main/api` | The lane's coordinator | Local |
+| `pr:12`, `issue:12` | The owner | Public GitHub comment |
+| `@owner-417` | That seat | Always local |
+
+With several repositories, write `pr:org/repo#12`. The project settings can change the roles and defaults.
+
+## Send
+
+```sh
+aos inbox send pr:12 "Ready for review"
+aos inbox ask lane:api "Can we deploy today?" --body-file rollout.md
+aos inbox reply m77 "The migration finished."
+aos inbox edit m91 "Ready for a second review"
+```
+
+- `send` gives news. `ask` needs an answer.
+- `--local` keeps one post on this machine. `--public` publishes a board or lane post to the board's
+  configured `public` address. AOS refuses if there is none.
+- A subject has up to 100 characters and an inline body up to 4096 bytes by default. Use `--body-file`
+  for more. AOS never cuts a post.
+- AOS escapes `@mentions`, so a post does not notify GitHub users.
+- The receipt says where the post went: `confirmed`, `queued` or `uncertain`.
+  See [GitHub polling and delivery](github.md).
+
+## Read and acknowledge
+
+- `aos inbox` shows all open items, urgent first.
+- `aos inbox read m234` shows the full message and its replies. `aos inbox read pr:12` shows a topic.
+- `aos ack m91 d14@3` records that you read these items. The inbox prints the exact command.
+- `aos inbox attachment <id>` writes the bytes of an attachment to standard output.
+- Add `--seat @owner-417` to `inbox`, `inbox list` or `inbox read` to look at another inbox. This changes nothing.
+
+**Ack means "I read it".** It does not answer a question or lift a hold.
+
+| Item | What closes it |
+|---|---|
+| Question | A linked reply, a decision that answers it, or expiry. |
+| Mention, direct message or reply to you | Your ack, or expiry. |
+| Directive such as a hold or pause | Your ack closes the notice. The directive stays active until someone resumes it. |
+| System notice | Your ack or expiry. A confirmed merge also closes your notices for that PR. |
+
+If a message changes, ack the new revision, for example `m91@2`.
+
+Messages expire after 30 days by default. Expiry is silent. It does not lift an active directive.
+
+## Comments from GitHub
+
+AOS imports comments on the PRs and issues it follows. A comment by a human collaborator asks the topic
+owner for a response. Comments by bots and people outside the project are news.
+Name extra automation accounts in the `bots` setting.
+
+## Follow a PR or issue
+
+```sh
+aos inbox follow pr:12 --until merged
+```
+
+Conditions are `merged`, `closed`, `green`, `approved` and `changed`.
+
+| Event | Who wakes |
+|---|---|
+| The condition is met | The follower. The follow ends. |
+| Requested changes, a failed check or a merge conflict | All followers. |
+| A new head or an approval | The PR's owner, if it follows the PR. |
+| Merge or closure | All followers. Every follow on the topic ends. |
+
+Other changes appear as `NEWS` at the next wake. Your own command does not wake you for the result it
+already printed. `aos inbox unfollow pr:12` stops the follow.
+
+## Wait
+
+Run one wait in the background before you end a turn:
+
+```sh
+aos inbox --wait
+```
+
+The command returns when an item needs you or the timeout passes. The harness must start a new turn when
+a background command ends.
+
+- The default timeout is 10 minutes. Set it per role, or with `--timeout 30m`.
+- Urgent items return at once: directives, direct messages, mentions and questions to you.
+- Routine items wait for a short batch window: 30 seconds for directors and coordinators, one second
+  for other roles.
+- One seat has one wait. A second one returns `ALREADY_WAITING`. Use `--takeover` to replace it.
+- A wait checks local state four times per second. It also does short background jobs: GitHub polls,
+  cleanup and thread checks. No daemon is needed.
+
+A seat that holds nothing needs no wait.
+
+## Wake a stopped agent
+
+If the recipient runs in T3 Code, AOS can start a new turn in its thread. The thread must be settled, or idle with a harness
+process that has exited. AOS never wakes an unsettled thread whose turn was cancelled. A wake happens
+only for urgent mail or mail that needs a response. The receipt tells you the result:
+
+| Receipt | Meaning |
+|---|---|
+| `woke @owner-417` | A new run started. The message is still open for the recipient. |
+| `not woken · …` | AOS sent nothing. The text gives the reason. |
+| `wake uncertain · check the thread` | The wake may have arrived. Check the thread in T3 before you send again. |
+
+After an uncertain wake, AOS stops automatic wakes for that seat until it shows activity.
+Set `"wake": "off"` in `runtime.jsonc` to turn wakes off. See [T3 Code](t3.md).

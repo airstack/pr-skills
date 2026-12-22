@@ -1,0 +1,89 @@
+"""Which sources are worth a request now: idle topics and the GitHub rate limit."""
+
+import json
+import os
+import fcntl
+import time
+from pathlib import Path
+
+# A finished topic that no seat needs is still read this often, to notice a reopen.
+IDLE_SECONDS = 4 * 3600
+# GitHub resets its quota hourly. A longer stored time is damage, not a limit.
+LIMIT_SECONDS = 3660
+
+# The directive scopes that bear on a topic: itself and, for a PR, its linked
+# issues. Board controls use the same list, so the two cannot drift.
+SCOPES = "SELECT {0} UNION SELECT issue FROM issue_links WHERE pr={0}"
+
+# True for a source `s` with feed `f` that can wait IDLE_SECONDS. It is computed
+# from current state, so a new follow, claim, assignment or reopen re-arms the
+# source without a hook. `due=0` is an explicit request for one read.
+IDLE = """(s.due>0 AND f.coverage='complete' AND f.observed IS NOT NULL
+ AND f.observed>unixepoch('subsec')-%d
+ AND EXISTS(SELECT 1 FROM topics t WHERE t.id=f.topic AND f.observed>=t.ended_at)
+ AND NOT EXISTS(SELECT 1 FROM subscriptions u JOIN seats p ON p.id=u.seat
+   WHERE u.topic=f.topic AND p.retired IS NULL)
+ AND NOT EXISTS(SELECT 1 FROM assignment_scopes x JOIN assignments a ON a.id=x.assignment
+   WHERE x.topic=f.topic AND a.status!='done')
+ AND NOT EXISTS(SELECT 1 FROM messages m JOIN obligations o ON o.subject=m.id
+   WHERE m.topic=f.topic AND o.closed IS NULL AND o.expires>unixepoch('subsec'))
+ AND NOT EXISTS(SELECT 1 FROM active_directives d WHERE d.scope IN (%s)))""" % (
+    IDLE_SECONDS, SCOPES.format("f.topic"))
+
+
+def path(root):
+    """The backoff belongs to the machine: every project under one AOS home."""
+    home = root.parent.parent if root.parent.name == "projects" else root
+    return home / "github-rate-limit.json"
+
+
+def root_of(db):
+    """The project directory that holds this database, as `<root>/state/<file>`."""
+    return Path(db.execute("PRAGMA database_list").fetchone()[2]).parents[1]
+
+
+def _until(text):
+    try:
+        until = float(json.loads(text)["until"])
+    except (ValueError, KeyError, TypeError):
+        return None
+    now = time.time()
+    return until if now < until <= now + LIMIT_SECONDS else None
+
+
+def limited(root):
+    """When GitHub may be called again, or None."""
+    try:
+        return _until(path(root).read_text())
+    except (OSError, UnicodeError):
+        return None
+
+
+def limit(root, until):
+    """Record the backoff. Return its bounded end and whether this call started it.
+
+    The returned end is the one to use everywhere: GitHub's value is not trusted.
+    """
+    until = min(until, time.time() + LIMIT_SECONDS)
+    target = path(root)
+    try:
+        flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
+        with os.fdopen(os.open(target.with_suffix(".lock"), flags, 0o600), "r+") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            current = limited(root)
+            until = max(until, current or 0)
+            # Readers take no lock, so the file is replaced whole.
+            draft = target.with_suffix(".tmp")
+            draft.unlink(missing_ok=True)
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+            with os.fdopen(os.open(draft, flags, 0o600), "w") as file:
+                json.dump({"until": until}, file)
+            os.replace(draft, target)
+        return until, current is None
+    except (OSError, UnicodeError):
+        # Each source keeps its own delay when the shared file cannot be written.
+        return until, True
+
+
+def notice(until):
+    return "GitHub rate limited until " + time.strftime("%H:%M:%SZ", time.gmtime(until))

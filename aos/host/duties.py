@@ -1,0 +1,296 @@
+"""A wait checks one due job per turn and never joins a worker."""
+
+import aos
+import json
+import os
+import fcntl
+import subprocess
+import sys
+import time
+from collections import deque
+from contextlib import closing
+from pathlib import Path
+
+from aos import release_fds
+from .registry import build
+from .catalog import RUNTIME_SECTIONS
+lazy from aos.adapters.harness import worker_environment
+lazy from aos.core import claims, waits, retention, polling, sync as state_sync
+from aos.core.store import Store, Failure
+from aos.observe.store import Writer
+lazy from . import poll, projects, sync, actions, reach
+lazy from .wait import wait
+
+
+def run(spec):
+    started = time.monotonic()
+    layers = projects.resolve(pinned=spec)
+    layers["duty_started"] = started
+    root = Path(layers["directory"])
+    project = layers["project"]["id"]
+    with (
+        closing(Writer(root, layers["cap"])) as history,
+        closing(Store(root, project, history)) as store,
+    ):
+        store.routing = build(layers, root).routing
+        store.machine_id = layers["machine_id"]
+        if list(store.identity) != layers["identity"]:
+            return
+        try:
+            work(store, layers, project)
+        finally:
+            if store.wake_targets:
+                reach.deliver(store, layers, sender=())
+
+
+def work(store, layers, project):
+    key = layers["key"]
+    duration = layers["lease"]
+    if key == "threads":
+        reach.refresh(store, layers.providers[layers.providers.slots["harness"]],
+                      layers["machine"]["listener_grace"], force=layers["force"], started_at=layers.get("duty_started"))
+        return
+    if key == "sweep":
+        retention.sweep(store, layers["machine"])
+        memory = layers["runtime"].get("memory", {})
+        if memory.get("enabled"):
+            from aos.memory.workspaces import sweep
+            sweep(store.root, store.db, store.machine_id, memory["retention_days"], store=store)
+        return
+    if key is None:
+        holder = claims.identity()
+        lease = store.write(
+            lambda tx: claims.acquire(tx, "checkpoint", project, holder, duration)
+        )
+        if lease:
+            store.checkpoint()
+            store.write(lambda tx: lease.renew(tx.db, 0))
+        return
+    adapter = layers.providers[layers["provider"]]
+    if layers.get("inspection"):
+        actions.recover(
+            store,
+            adapter,
+            layers["inspection"],
+            state_sync.Policy(**layers["timing"]),
+        )
+        return
+    if store.db.execute("SELECT 1 FROM feeds WHERE id=?", (key,)).fetchone():
+        poll.refresh(store, key, adapter, duration, layers["interval"])
+        return
+    token = poll.claim(store, key, duration)
+    if token:
+        page = adapter.pull(key, token[1])
+        poll.apply(
+            store,
+            *token,
+            page["items"],
+            complete=page["complete"],
+            interval=layers["interval"],
+        )
+
+
+class Duties:
+    def __init__(self, host, sources=(), *, checkpoint_at=None, slots=2):
+        self.host = host
+        self.sources = dict(sources)
+        self.queue = deque(self.sources)
+        self.checkpoint_at = checkpoint_at
+        self.slots = slots
+        self.active = {}
+        self.helper = None
+        self.prefer_inspection = True
+
+    def reap(self):
+        for key, (child, end) in list(self.active.items()):
+            if child.poll() is not None:
+                del self.active[key]
+            elif time.monotonic() >= end:
+                child.kill()
+
+    def threads_due(self, *, force=False):
+        host = self.host
+        harness = host.providers[host.providers.slots["harness"]]
+        return reach.due(host.store.db, harness, host.layers["machine"]["listener_grace"], force=force)
+
+    def turn(self, *, foreground=False):
+        self.reap()
+        host = self.host
+        if not self.helper or self.helper.poll() is not None:
+            self.helper = sync.ensure(host.store, host.providers, host.policy)
+        if grace := host.layers["machine"].get("listener_grace"):
+            try:
+                waits.duties(host.store, grace, foreground=foreground)
+                if host.store.wake_targets:
+                    reach.deliver(host.store, host.layers)
+            except Failure as exc:
+                # The command already committed. Retry optional duties next turn.
+                if exc.code not in ("STATE_BUSY", "BUDGET", "STORAGE", "STATE_FULL"):
+                    raise
+        if len(self.active) >= self.slots:
+            return
+        inspection = None
+        due_action = host.store.db.execute(
+            """SELECT a.id,a.provider FROM actions a JOIN attempts t ON a.id=t.operation
+            WHERE t.status IN ('started','uncertain') AND a.inspect_due<=? AND NOT EXISTS
+             (SELECT 1 FROM leases WHERE kind='inspect' AND key=a.id AND boot=? AND until>?)
+            ORDER BY a.inspect_due LIMIT 1""",
+            (time.time(), claims.BOOT, time.monotonic()),
+        ).fetchone()
+        machine = host.layers["machine"]
+        if (
+            "sweep_seconds" in machine
+            and "sweep" not in self.active
+            and retention.due(host.store.db, machine, time.time())
+        ):
+            key = "sweep"
+        elif (
+            due_action
+            and self.prefer_inspection
+            and due_action[1] in host.providers
+            and due_action[0] not in self.active
+        ):
+            self.prefer_inspection = False
+            key = inspection = due_action[0]
+            self.sources[key] = due_action[1]
+        elif (
+            self.checkpoint_at is not None
+            and time.monotonic() >= self.checkpoint_at
+            and None not in self.active
+        ):
+            key = None
+            self.checkpoint_at = (
+                time.monotonic() + host.layers["machine"]["checkpoint_seconds"]
+            )
+        elif grace and "threads" not in self.active and self.threads_due():
+            key = "threads"
+        elif self.queue:
+            self.prefer_inspection = True
+            key = self.queue[0]
+            self.queue.rotate(-1)
+            if (
+                key in self.active
+                or not host.store.db.execute(
+                    f"""SELECT 1 FROM sources s LEFT JOIN feeds f ON f.id=s.id
+                    WHERE s.id=? AND s.due<=? AND NOT coalesce({polling.IDLE},0)
+                    AND NOT (? AND coalesce(json_extract(f.spec,'$.host'),'')='github.com')""",
+                    (key, time.time(), bool(polling.limited(host.store.root))),
+                ).fetchone()
+            ):
+                return
+        else:
+            self.prefer_inspection = True
+            due = host.store.db.execute(
+                f"""SELECT s.id,f.spec FROM feeds f JOIN sources s ON s.id=f.id
+                WHERE s.due<=? AND NOT EXISTS (SELECT 1 FROM leases WHERE kind='poll'
+                AND key=s.id AND boot=? AND until>?) AND NOT {polling.IDLE}
+                AND NOT (? AND json_extract(f.spec,'$.host')='github.com')
+                ORDER BY s.due LIMIT 8""",
+                (time.time(), claims.BOOT, time.monotonic(),
+                 bool(polling.limited(host.store.root))),
+            )
+            for key, source in due:
+                provider = json.loads(source)["provider"]
+                if key not in self.active and provider in host.providers:
+                    self.sources[key] = provider
+                    break
+            else:
+                return
+            due.close()
+        self.launch(key, inspection)
+
+    def launch(self, key, inspection=None, *, force=False):
+        host = self.host
+        machine = host.layers["machine"]
+        spec = dict(
+            directory=str(host.store.root),
+            identity=host.store.identity,
+            machine=host.layers["machine"],
+            machine_id=host.store.machine_id,
+            project=dict(
+                id=host.store.project,
+                **{
+                    k: v
+                    for k, v in host.layers.get("project", {}).items()
+                    if k in ("routing", "board", "boards", "labels")
+                },
+                adapters={p.slot: p.id for p in host.providers.values()},
+            ),
+            key=key,
+            provider=self.sources.get(key),
+            cap=host.writer.cap,
+            lease=host.policy.lease,
+            interval=host.layers["machine"]["poll_seconds"],
+            runtime={
+                "hooks": False,
+                **{k: v for k, v in host.layers.get("runtime", {}).items()
+                   if k in ("wake", "wake_verify_seconds", "memory") or k in RUNTIME_SECTIONS},
+            },
+            inspection=inspection,
+            timing=vars(host.policy),
+        )
+        if aos.trace and aos.trace.level == "trace":
+            spec["trace"] = aos.trace.context()
+        if key == "threads":
+            spec["force"] = force
+        guard = None
+        try:
+            if key in ("sweep", "threads"):
+                guard = os.open(
+                    host.store.root / ("state/duty.start" if key == "sweep" else "state/threads.start"),
+                    os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW,
+                    0o600,
+                )
+                fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if key == "threads" and not self.threads_due(force=force):
+                    return
+                if key == "sweep" and not retention.due(host.store.db, machine, time.time()):
+                    return
+            child = subprocess.Popen(
+                [sys.executable, "-m", "aos.host.duties", json.dumps(spec)],
+                cwd=Path(__file__).resolve().parents[2],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+                env=worker_environment(),
+                pass_fds=release_fds() + (() if guard is None else (guard,)),
+            )
+        except OSError:
+            return
+        finally:
+            if guard is not None:
+                os.close(guard)
+        budget = host.policy.lease
+        if key == "sweep":
+            budget = 300
+        elif key == "threads":
+            budget = reach.BATCH_SECONDS + 1
+        # An inspection or poll may commit a notice before waking its recipient.
+        if "wake_verify_seconds" in spec["runtime"]:
+            budget += 5 + spec["runtime"]["wake_verify_seconds"]
+        self.active[key] = (child, time.monotonic() + budget)
+
+    def listen(self, seat, seen, deadline, **options):
+        return wait(
+            self.host.store,
+            seat,
+            seen,
+            deadline,
+            self.turn,
+            self.host.layers["machine"]["counter_ms"] / 1000,
+            **options,
+        )
+
+
+if __name__ == "__main__":
+    spec = json.loads(sys.argv[1])
+    if context := spec.pop("trace", None):
+        from aos.observe.log import worker
+        key = spec["key"]
+        kind = {None: "checkpoint", "threads": "threads", "sweep": "sweep"}.get(
+            key, "inspect" if spec["inspection"] else "poll"
+        )
+        worker(context, "duty." + kind, run, spec)
+    else:
+        run(spec)

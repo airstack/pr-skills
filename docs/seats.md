@@ -1,72 +1,110 @@
-# Seat replacement and scoped mail
+# Seats and assignments
 
-A logical seat owns its assignment. Its current execution can use one delivery
-address. Use a stable thread ID as the route for a thread and add the child
-ID for a delegated task. Multiple provider sessions in the same thread share
-one route. In an enrolled repository, verify the route before setting
-`routing_verified`. The runtime checks uniqueness and fences old addresses.
-Local confirmation of routing or shutdown is an assertion by the supervisor.
-The runtime does not contact the harness to prove it.
+A **seat** is the identity of one agent session. It has a permanent ID, an alias such as `@owner-417`
+and an inbox. You do not enroll anyone. The first write or wait creates a seat if the session has none.
+Reads and previews never create one.
 
-Run `aos schema OPERATION` to inspect each request and response. Use the
-[ordinary CLI or SDK](contracts.md) and keep sensitive payloads on stdin.
+## Start
 
-## Launch or retire a seat
+```sh
+aos seat start owner --assignment a81
+```
 
-Both `seat.bind` and `seat.continue` check launch holds on the fleet, caller,
-target seat, lane and work. The check includes inherited assignments and
-observed issue links even when the caller omits them from the request.
+Start prints the alias, the shared rules, the role guide and the inbox. The role is a name such as
+`owner`, not a skill name such as `pr-owner`. A plain `aos seat start <role>` works without an assignment.
 
-Use `seat.retire` only when the logical seat has finished. Read lane reports
-and receive referrals before retiring a director. Retirement permanently
-fences that seat and removes its private wake hints. Other recipients keep
-their hints. Unread lane orders stay with the lane under fresh delivery IDs.
-A later acknowledgment of a retired sender's message creates no wake for
-that sender. Use a handoff to keep the same logical seat and pending work.
+Run the same command again after compaction or a restart. It resumes the same seat with its
+assignments, follows and open mail. Numbers are never reused.
 
-## Replace one receiver
+### Child sessions
 
-1. The supervisor calls `handoff.begin` with the seat, its execution, a
-   unique transfer ID and a reason. A root needs the operator. Resolve live
-   landing leases first. The freeze covers the seat's subtree and its work.
-   `handoff.abort` is available only before disabling the original execution.
-2. Page through `handoff.inventory`. It returns resource keys, a snapshot
-   digest and blockers. Close outstanding effects using actual destination
-   evidence. Check monitors, schedules and queued wakes in the harness.
-3. Stop the receiver. Prepare a fresh execution ID, verified route and a
-   private random claim with `secrets.token_hex(32)`. Give `handoff.disable`
-   the SHA-256 hex digest of the ASCII claim, the exact shutdown evidence,
-   `receiver_disabled` and `routing_verified`. Identify every active descendant
-   by seat and execution in either `survivors` or `lost`. The transaction fences
-   old addresses, rotates pending IDs and reserves the next receiver.
-4. Deliver the raw claim privately. As the new execution, call
-   `handoff.bind` with the seat, transfer and claim. No other operation can
-   run under a reserved execution. A failed launch or failed successor can
-   be replaced by repeating disable with that exact ID, fresh proof, new
-   claim and fresh destination. Omit the child lists and model changes.
-5. The successor reads the inventory and reconciles pending work. It may
-   read and acknowledge mail. Decisions wait until completion. Call
-   `handoff.attest` with the snapshot digest. The supervisor calls
-   `handoff.complete` naming the successor. Changed obligations require
-   fresh inspection and attestation. Resume lost children with
-   `seat.continue`, parents first, using new routes and executions.
+| Child | Command | Result |
+|---|---|---|
+| Its own session | `aos seat start reviewer --return-to @owner-417` | A separate seat that reports to its parent. |
+| A subagent in the parent's session | `aos seat start implementer --delegated` | Guidance only. It shares the parent's seat and must not retire it. |
 
-## Publish and consume mail
+Reviewers and security reviewers always need their own session, so that their evidence is independent.
+AOS refuses `--delegated` for these roles.
 
-`inbox.send` takes a unique message ID, subject, optional body and one
-target such as `seat/ops`, `lane/deploy`, `pr/7`, `issue/9` or `fleet`.
-Without a key, the audience is fixed at publication. With a key, future
-matching seats also receive the current instruction. The current keyed
-audience drops recipients when they retire or leave the target scope.
-A lost seat keeps membership while it awaits a replacement. Replace a keyed
-instruction with a new message ID, the same target and key, and
-`replace` set to the current ID. Use `inbox.clear` for a keyed instruction
-or `inbox.cancel` for a transient message. Previous readers see a removal
-notice without the old body.
+## How AOS recognizes a session
 
-Use `inbox.list` for headers and `inbox.read` to read the message.
-`inbox.ack` takes up to 32 distinct, current, read IDs and commits the
-whole batch. A transport acknowledgment alone never consumes mail.
-Persistent receipts belong to an execution. Acknowledged transient mail
-stays acknowledged across replacement. `inbox.status` shows the sender or
-authorized supervisor the counts for one publication.
+AOS uses the machine ID, boot ID, process ID and process start time, plus the session and thread IDs
+that the harness supplies. It ignores `AOS_*` variables for identity.
+
+- **The old process is gone.** A new process on the same thread or session resumes the seat.
+- **The old process is alive, or AOS cannot tell.** AOS treats the new session as a duplicate.
+  It moves the seat to the new session and notifies the supervisor once.
+- **No harness is found.** AOS uses the parent shell. Repeated calls from one shell share a seat.
+
+Age alone never proves that a session ended.
+
+## Take over a seat
+
+```sh
+aos seat takeover @owner-417
+```
+
+The caller becomes the current session of that seat. Takeover needs no permission and always works for
+an existing seat. The old session gets `FENCED` on its next command. It should send a handoff note to
+its parent and stop.
+
+Takeover cannot stop the other process or cancel a request that is already on its way to GitHub.
+Check `aos report @owner-417` for uncertain attempts before the next write.
+
+## Assignments
+
+| Command | Effect |
+|---|---|
+| `aos board assign pr:214 --role owner` | Create a pending assignment. Pass its ID to the new session. |
+| `aos seat start owner --assignment a81` | Claim it. A second claimant gets an error. |
+| `aos board assign pr:214 --role owner --from @owner-417` | Move the work and its open mail to a new claimant. |
+| `aos board release a81` | Return it to pending. |
+| `aos board complete a81` | Finish it. Use this for lane work or work that ends before the PR closes. |
+
+One assignment can cover several PRs and issues, or one lane.
+
+AOS completes an assignment by itself when all its PRs and issues have merged or closed after the
+assignment was created. A reviewer's assignment ends earlier, at its confirmed approval.
+If a PR or issue reopens, AOS restores the assignment. `board complete` is final.
+
+The creator sees a claim at the next wake or inbox view. The claim alone does not wake the creator.
+
+## Seat status
+
+`aos seat list` shows each seat with its role, thread and state.
+
+| State | Meaning |
+|---|---|
+| `listening` | A background wait is live. |
+| `working` | The session is active now, or was a short time ago. |
+| `paused` | The thread waits for a background task or another thread, or was interrupted, failed or snoozed. AOS leaves it alone. |
+| `idle-unsettled` | The turn is finished, but the thread is not settled. |
+| `wakeable-unsettled` | The same, and the harness process has exited. AOS can wake it for mail. |
+| `cancelled` | T3 cancelled the turn, for example at a restart. AOS alerts the supervisor and does not wake it. |
+| `waiting` | The harness asked a question. An operator must answer it. |
+| `dormant` | The session ended or its thread settled. |
+| `archived`, `missing` | The thread cannot continue. Reassign the work. |
+| `unknown` | AOS has no clear evidence. |
+
+`aos seat list` reads saved evidence. `aos seat list --refresh` asks for new thread evidence in the
+background. Run `aos seat list` again after a few seconds.
+
+`aos seat trace @owner-417` shows what the seat's newest session read and ran. See
+[Trace a session](commands.md#trace-a-session).
+
+A `STRANDED` line means that a seat has open work but cannot react. Wake its thread or reassign the work.
+
+## Retire
+
+**Automatic.** AOS retires an idle seat when its thread settles (never while it is unsettled), or when its process has exited and the
+grace period is over. It keeps a seat that has claims, open mail, follows, uncertain attempts, a live wait
+or an active child. An automatically retired seat resumes at its next turn and still receives mail.
+
+**Explicit.** `aos seat retire` ends your own role. It returns `CONFLICT` while you hold an assignment.
+A supervisor can run `aos seat retire @owner-417` after the seat's wait has ended. This releases its
+unfinished assignments and fences the old session. Only a new `aos seat start <role>` continues managed work.
+
+## Public identity
+
+AOS adds a hidden marker to each GitHub comment it sends. The marker has the project ID, seat alias and
+machine alias. It shows who wrote the comment. It is not an access check.

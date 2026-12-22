@@ -1,0 +1,2 @@
+# Integration fixtures are for source checkouts only.
+aos/integrations/*/tests export-ignore

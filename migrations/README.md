@@ -1,29 +1,14 @@
-# Upgrade to v0.9
+# Upgrade index
 
-For v0.8.5 use the [v0.9.0 upgrade](v0.9.0/README.md). It needs no fleet
-import. For an earlier release,
-first follow the [v0.8.5 upgrade index](https://github.com/airstack/pr-skills/blob/v0.8.5/migrations/README.md).
-For a later v0.9 patch use the [paired updater](../skills/pr-protocol/setup/install.md#update-an-installed-09-pair).
+Find your installed version. Follow only that row.
 
-## Historical instructions through v0.8.5
+| From | Do this |
+|---|---|
+| **v0.8.5** | Follow the [upgrade from 0.8 to 0.10](v0.10.0/README.md). |
+| **Earlier 0.8, or older** | First update to v0.8.5 with the [v0.8.5 upgrade index](https://github.com/airstack/pr-skills/blob/v0.8.5/migrations/README.md). It links the older steps at their own tags. Then follow the row above. |
+| **v0.9.0-rc.\*** | There is no upgrade path. These candidates were abandoned. Stop the fleet, archive the old files, remove them and [install 0.10](../guides/install.md) as new. |
+| **v0.10.x** | Follow [Upgrade](../guides/install.md#upgrade) in the install guide. |
+| **Nothing installed** | Follow the [install guide](../guides/install.md). |
 
-# Upgrade index (#168)
-
-Use a temporary checkout of each target tag. Review its instructions and customize a private copy if needed.
-Each directory covers one transition. Only the skills tree goes into a consumer. A fresh install initializes
-current state directly. Preserve the backup and audit evidence outside the working tree.
-
-- Through v0.4.0 use the old tagged updater. Start a v0.1.x installation with the v0.4.0 bootstrap.
-  Finish its repo and machine steps. Commit a clean v0.4.0 baseline.
-- [v0.5.0](v0.5.0/README.md) requires that baseline. Install and verify v0.5.0 before any later update.
-- [v0.6.0](v0.6.0/README.md) upgrades the installer once. No fleet state changes.
-- For v0.8.0, active fleets follow the [drain and fresh-seat cutover](../docs/fleet-cutover.md).
-- For the first install with the launcher, use the target tag's updater from a
-  temporary checkout. Follow [Update the skills](../skills/pr-protocol/references/install.md#update-the-skills).
-  The launcher needs no fleet state migration.
-- From v0.6.0 onward, use `python3 scripts/layout.py migrations` in each tagged checkout.
-  Find the version directory under the returned path. Use the same command with `skills` for the source bundle.
-- For later releases visit required transitions in numeric order. Skip tags without a transition. Only install
-  intermediate skills where instructed. Verify each transition before proceeding. Retired tools remain at their tag.
-
-Keep the state schema, action format, board schema and installed tag independent. Add tests here for each step.
+The updater in 0.8 cannot install 0.10. It prints `TRANSITION|required|v0.10.0|…` and `REFUSED|…`, and changes no
+files. Never install from `main` or from a candidate tag.

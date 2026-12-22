@@ -1,0 +1,417 @@
+"""Detached project observations and synchronous, post-commit wake attempts."""
+
+from collections import Counter
+import time
+
+from aos.sdk import WakeNotReserved, WakeUncertain
+from aos.core import claims, waits
+from aos.core.store import Failure, uid
+lazy from .poll import log_failure
+
+BATCH = 128
+MAX_SHOWS = 3
+MAX_LISTS = 3
+BATCH_SECONDS = 45
+ALERT = {"waiting", "archived", "missing"}
+DUE = """SELECT t.*,s.execution,s.last_seen,
+         (t.provider='t3' AND json_extract(e.dispatch,'$.requested') IS NULL
+          AND CASE WHEN json_valid(e.instance) THEN json_extract(e.instance,'$[4]')='' ELSE 0 END) AS unobserved,
+         w.process,w.boot,w.deadline,p.delay,
+         EXISTS(SELECT 1 FROM current_obligations o WHERE o.seat=t.seat
+                AND o.closed IS NULL AND o.expires>unixepoch()) AS pending
+         FROM threads t JOIN seats s ON s.id=t.seat JOIN executions e ON e.id=s.execution
+         LEFT JOIN waits w ON w.seat=t.seat
+         LEFT JOIN thread_polls p ON p.provider=t.provider AND p.project=t.project
+         WHERE s.role IS NOT NULL AND (? OR t.refreshed_at IS NULL OR coalesce(p.due,0)<=?)
+         AND (s.last_seen<=? OR (? AND unobserved)) AND t.availability IS NOT 'missing'"""
+PRIORITY = """ ORDER BY unobserved DESC, t.refreshed_at IS NULL DESC,
+          pending DESC,
+          s.retired IS NOT NULL, t.availability IS 'working' DESC,
+          t.refreshed_at, s.parent IS NULL, s.last_seen, s.number"""
+
+
+def candidates(db, adapter, grace, routes, *, force=False, deadline=None):
+    """Use the same local eligibility check before launch and in the worker."""
+    now = time.time()
+    query = DUE + (PRIORITY if deadline is not None else "")
+    for row in db.execute(query, (force, now, now - grace, force)):
+        if deadline is not None and time.monotonic() >= deadline:
+            break
+        if row["process"] and waits.live(row):
+            continue
+        provider = row["provider"]
+        if provider not in routes:
+            routes[provider] = adapter.for_provider(provider)
+        if routes[provider] is not None:
+            yield dict(row, capture_only=row["last_seen"] > now - grace)
+
+
+def due(db, adapter, grace, *, force=False):
+    if db.execute(
+        """SELECT 1 FROM leases WHERE kind='observe' AND key='threads'
+           AND boot=? AND until>?""", (claims.BOOT, time.monotonic())
+    ).fetchone():
+        return False
+    return next(candidates(db, adapter, grace, {}, force=force), None) is not None
+
+
+def record(tx, row, state, started, adapter, *, discover=False):
+    """Fence late samples against rebinding, newer observations and activity."""
+    availability = state.get("availability")
+    restriction = adapter.reason(availability) if availability in ALERT else state.get("restriction")
+    return tx.db.execute(
+        """UPDATE threads SET status=?,settled=?,settled_at=?,archived=?,active_run=?,
+            refreshed_at=?,hint=?,availability=?,restriction=?,project=coalesce(?,project)
+            WHERE seat=? AND provider=? AND thread=? AND (refreshed_at IS NULL OR refreshed_at<=?)
+            AND EXISTS (SELECT 1 FROM seats WHERE id=? AND execution=? AND last_seen<=?)""",
+        (state.get("status", "unknown"), state.get("settled"), state.get("settled_at"),
+         state.get("archived"), state.get("active_run"), started, adapter.hint(row["thread"]),
+         availability, restriction, state.get("project") if discover else None,
+         row["seat"], row["provider"], row["thread"], started, row["seat"], row["execution"], started),
+    ).rowcount
+
+
+def uncertain(tx, seat, boot, until):
+    if tx.db.execute("""UPDATE threads SET wake_error='uncertain' WHERE seat=?
+                       AND wake_boot=? AND wake_until=? AND wake_error='pending'""",
+                     (seat, boot, until)).rowcount:
+        row = tx.db.execute("SELECT * FROM presence WHERE id=?", (seat,)).fetchone()
+        waits.stranded(tx, row, uncertain=True)
+
+
+def recover(tx, seat):
+    hold = tx.db.execute("""SELECT wake_boot,wake_until FROM threads WHERE seat=? AND wake_error='pending'
+                          AND (wake_boot!=? OR wake_until<?)""", (seat, claims.BOOT, time.monotonic())).fetchone()
+    if hold:
+        uncertain(tx, seat, *hold)
+
+
+def apply_sample(tx, lease, adapter, row, state, started, sampled, grace):
+    recover(tx, row["seat"])
+    lease.check(tx.db)
+    capture_only = "capture_only" in row.keys() and row["capture_only"]
+    if not capture_only and not record(tx, row, state, started, adapter, discover=True):
+        return
+    if row["provider"] == "t3" and state.get("launch"):
+        try:
+            from aos.core.dispatch import observe
+            observe(tx, row, state["launch"], started)
+        except Exception:
+            pass
+    if capture_only:
+        return
+    seat = row["seat"]
+    current = tx.db.execute("SELECT * FROM presence WHERE id=?", (seat,)).fetchone()
+    if current["process"] and waits.live(current):
+        return
+    availability = current["availability"]
+    if availability == "working":
+        tx.db.execute("UPDATE seats SET deaf_since=NULL WHERE id=?", (seat,))
+        tx.db.execute("""UPDATE threads SET wake_error=NULL WHERE seat=? AND
+                      (wake_error NOT IN ('pending','uncertain') OR wake_boot!=? OR wake_until<?)""",
+                      (seat, *sampled))
+    elif availability in ALERT:
+        waits.stranded(tx, current, current["restriction"])
+    elif availability in waits.UNSETTLED:
+        waits.supervise(tx, seat, grace)
+    elif availability == "dormant" and not current["retired"]:
+        if not waits.retire_idle(tx, seat, time.time()):
+            waits.stranded(tx, current)
+
+
+def refresh(store, adapter, grace, *, force=False, started_at=None):
+    """Discover projects from individual observations and share each listing."""
+    deadline = (started_at or time.monotonic()) + BATCH_SECONDS - 2
+    started = time.time()
+    routes, batch = {}, []
+    rows = candidates(store.db, adapter, grace, routes, force=force, deadline=deadline)
+    try:
+        for row in rows:
+            batch.append(row)
+            if len(batch) >= BATCH:
+                break
+    finally:
+        rows.close()
+    if not batch:
+        return
+    lease = store.write(lambda tx: claims.acquire(tx, "observe", "threads", uid(), BATCH_SECONDS))
+    if not lease:
+        return
+    try:
+        maintain_until = min(deadline - 5, time.monotonic() + 15)
+        for route in routes.values():
+            if route is not None and time.monotonic() < maintain_until:
+                route.maintain(maintain_until)
+        sample_batch(store, lease, routes, batch, started, deadline, grace)
+    finally:
+        store.write(lambda tx: lease.renew(tx.db, 0))
+
+
+def sample_batch(store, lease, routes, batch, started, deadline, grace):
+    sampled = claims.BOOT, time.monotonic()
+    shows = 0
+    listed = {}
+    delays = {}
+
+    def schedule(tx, key, delay):
+        lease.check(tx.db)
+        tx.db.execute(
+            "INSERT OR REPLACE INTO thread_polls VALUES(?,?,?,?)",
+            (*key, time.time() + delay, delay),
+        )
+
+    def failure(reason):
+        message = f"refresh failed ({reason})"
+        log_failure(store.root, "threads", message)
+        return {"restriction": message}
+
+    def observe(adapter, row):
+        nonlocal shows
+        left = deadline - time.monotonic()
+        if shows >= MAX_SHOWS or left <= 0:
+            return
+        shows += 1
+        try:
+            return adapter.observe(row["thread"], min(4, left))
+        except ValueError as exc:
+            return failure(getattr(exc, "diagnostic", "observation unavailable"))
+
+    def listing(key):
+        provider, project = key
+        left = deadline - time.monotonic()
+        if key in listed or len(listed) >= MAX_LISTS or left <= 0:
+            return
+        # Charge before the expensive call, including on worker failure.
+        store.write(lambda tx: schedule(tx, key, 60))
+        try:
+            listed[key] = routes[provider].summaries(project, min(20, left)), None
+        except ValueError as exc:
+            listed[key] = {}, failure(getattr(exc, "diagnostic", "listing unavailable"))
+
+    unknown = Counter(row["provider"] for row in batch if not row["project"])
+    for row in batch:
+        if time.monotonic() >= deadline:
+            break
+        provider, project, thread = row["provider"], row["project"], row["thread"]
+        adapter = routes[provider]
+        state = None
+        if project:
+            key = provider, project
+            listing(key)
+            if key not in listed:
+                continue
+            summaries, error = listed[key]
+            state = error or summaries.get(thread)
+        else:
+            unknown[provider] -= 1
+            # A list can cover only peers of the same provider.
+            for (owner, name), (summaries, _) in listed.items():
+                if owner == provider and thread in summaries:
+                    project = name
+                    state = summaries[thread]
+                    break
+        if row["unobserved"] and state and "launch" not in state and "error" not in state:
+            detail = observe(adapter, row)
+            if detail and "launch" in detail:
+                state = dict(state, launch=detail["launch"])
+        if state is None:
+            state = observe(adapter, row)
+            if state is None:
+                continue
+        project = state.get("project", project)
+        if "error" in state:
+            state = failure(state["error"])
+        if project:
+            state = dict(state, project=project)
+        store.write(lambda tx: apply_sample(tx, lease, adapter, row, state, started, sampled, grace))
+        changed = any(row[key] != state.get(key) for key in ("availability", "active_run", "settled_at", "archived"))
+        active = state.get("availability") == "working" or row["pending"]
+        delay = 60 if changed or active else min(600, 2 * (row["delay"] or 30))
+        key = provider, project
+        delays[key] = min(delays.get(key, delay), delay)
+        if not row["project"] and project and unknown[provider]:
+            listing(key)
+
+    for key, delay in delays.items():
+        store.write(lambda tx: schedule(tx, key, delay))
+
+
+def target(db, seat, sender, grace, machine):
+    row = db.execute("SELECT *,id AS seat FROM presence WHERE id=? AND role IS NOT NULL", (seat,)).fetchone()
+    if not row or not row["thread"] or (row["provider"], row["thread"]) == sender:
+        return
+    if waits.held(row) or row["availability"] in ALERT:
+        return row
+    if row["availability"] in waits.UNSETTLED:
+        if (row["retired"] is None or row["auto_memberships"] is not None) and not (row["process"] and waits.live(row)):
+            return row
+        return
+    if row["availability"] in ("working", "paused"):
+        return
+    if row["auto_memberships"] is not None or waits.reachability(row, grace, machine) == "dormant":
+        return row
+
+
+def blocked(row, grace, machine):
+    """Whether the stored state already rules out a wake."""
+    availability = row["availability"]
+    return availability in ALERT or availability in waits.UNSETTLED and not (
+        availability == "idle-unsettled" and waits.unattended(row, grace, machine)
+    )
+
+
+def reserve(tx, expected, sender, grace, seconds):
+    seat = expected["seat"]
+    row = target(tx.db, seat, sender, grace, tx.machine_id)
+    if not row or any(row[k] != expected[k] for k in ("execution", "provider", "thread")):
+        return
+    if waits.held(row):
+        recover(tx, seat)
+        return row, 0, None
+    if blocked(row, grace, tx.machine_id):
+        return
+    count = tx.db.execute(
+        "SELECT count(*) FROM current_obligations WHERE seat=? AND closed IS NULL AND expires>?",
+        (seat, time.time()),
+    ).fetchone()[0]
+    if count:
+        lease = claims.acquire(tx, "wake", seat, uid(), max(30, seconds + 6))
+        if lease:
+            tx.db.execute("UPDATE threads SET wake_error='pending',wake_boot=?,wake_until=? WHERE seat=?",
+                          (claims.BOOT, lease.until, seat))
+        return row, count, lease
+
+
+def before_send(tx, lease, row, grace, *, unsettled=False):
+    try:
+        lease.check(tx.db)
+    except Failure:
+        return False
+    current = tx.db.execute("""SELECT * FROM presence WHERE id=? AND execution=? AND provider=? AND thread=?
+                             AND wake_error='pending' AND wake_boot=? AND wake_until=? AND wake_until>=?""",
+                             (row["seat"], row["execution"], row["provider"], row["thread"], claims.BOOT,
+                              lease.until, time.monotonic() + 2)).fetchone()
+    if not current:
+        return False
+    return not unsettled or waits.unattended(current, grace, tx.machine_id)
+
+
+def finish(tx, lease, error):
+    if error == "uncertain":
+        uncertain(tx, lease.key, claims.BOOT, lease.until)
+    else:
+        tx.db.execute("""UPDATE threads SET wake_error=? WHERE seat=? AND wake_boot=? AND wake_until=?
+                       AND wake_error IN ('pending','uncertain')""",
+                      (error, lease.key, claims.BOOT, lease.until))
+
+
+def record_wake(tx, lease, row, adapter, started, state, error, verified):
+    lease.check(tx.db)
+    seat = row["seat"]
+    if state and not record(tx, row, state, started, adapter):
+        return
+    current = tx.db.execute("SELECT * FROM presence WHERE id=?", (seat,)).fetchone()
+    if current["execution"] != row["execution"] or current["last_seen"] > started:
+        return
+    if verified:
+        tx.db.execute("UPDATE seats SET deaf_since=NULL WHERE id=?", (seat,))
+    elif error and error != "uncertain":
+        waits.stranded(tx, current, f"not delivered · wake failed ({error})")
+    elif current["availability"] in ALERT:
+        waits.stranded(tx, current, current["restriction"])
+
+
+def skipped(adapter, row, availability):
+    if waits.held(row):
+        return f"{row['alias']} · not woken · earlier wake uncertain · check the thread"
+    text = f"{row['alias']} · not woken · {adapter.reason(availability)}"
+    if availability not in ("archived", "missing"):
+        text += " · " + adapter.hint(row["thread"])
+    return text
+
+
+def attempt(store, adapter, row, count, lease, runtime, deadline, grace):
+    thread, alias = row["thread"], row["alias"]
+    hint = adapter.hint(thread)
+    if waits.held(row):
+        return skipped(adapter, row, None)
+    if not lease:
+        if row["wake_error"]:
+            return f"{alias} · not delivered · wake failed ({row['wake_error']}) · {hint}"
+        return f"{alias} · wake already requested · {hint}"
+    started = time.time()
+    state, error, verified = None, None, False
+    try:
+        if runtime["wake"] == "off":
+            raise ValueError("wake off")
+        state, text = adapter.wake(thread, alias, count, min(deadline, lease.until),
+                                   runtime["wake_verify_seconds"],
+                                   lambda unsettled=False: store.write(
+                                       lambda tx: before_send(tx, lease, row, grace, unsettled=unsettled)))
+        verified = text is not None
+        if not verified:
+            text = skipped(adapter, row, state["availability"])
+    except Failure:
+        store.write(lambda tx: finish(tx, lease, None))
+        raise
+    except WakeNotReserved:
+        text = f"{alias} · not woken · wake not reserved"
+    except WakeUncertain:
+        error = "uncertain"
+        text = f"{alias} · wake uncertain · check the thread"
+    except TimeoutError:
+        text = f"{alias} · not woken · wake budget · {hint}"
+    except ValueError as exc:
+        error = str(exc)
+        text = f"{alias} · not delivered · wake failed ({error}) · {hint}"
+    store.write(lambda tx: finish(tx, lease, error))
+    try:
+        store.write(lambda tx: record_wake(tx, lease, row, adapter, started, state, error, verified))
+    except Failure as exc:
+        if exc.code != "FENCED":
+            raise
+    return text
+
+
+def deliver(store, layers, sender=None):
+    harness = layers.providers[layers.providers.slots["harness"]]
+    if sender is None:
+        sender = harness.thread_provider, harness.current_thread()
+    runtime = layers["runtime"]
+    seconds = runtime["wake_verify_seconds"]
+    if store.wake_deadline is None:
+        store.wake_deadline = time.monotonic() + seconds + 5
+    grace = layers["machine"]["listener_grace"]
+    receipts = []
+    # Include supervisor alerts generated by this delivery, at most once per seat.
+    visited = set()
+    while store.wake_targets:
+        seat = store.wake_targets.pop()
+        if seat in visited:
+            continue
+        visited.add(seat)
+        row = target(store.db, seat, sender, grace, store.machine_id)
+        if not row:
+            continue
+        adapter = harness.for_provider(row["provider"], wake=True)
+        if adapter is None:
+            receipts.append(f"{row['alias']} · not woken · thread provider unavailable ({row['provider']})")
+            continue
+        hint = adapter.hint(row["thread"])
+        if waits.held(row):
+            store.write(lambda tx: recover(tx, seat))
+            receipts.append(skipped(adapter, row, None))
+            continue
+        if blocked(row, grace, store.machine_id):
+            receipts.append(skipped(adapter, row, row["availability"]))
+            continue
+        if time.monotonic() >= store.wake_deadline:
+            receipts.append(f"{row['alias']} · not woken · wake budget · {hint}")
+            continue
+        try:
+            reserved = store.write(lambda tx: reserve(tx, row, sender, grace, seconds))
+            if reserved:
+                receipts.append(attempt(store, adapter, *reserved, runtime, store.wake_deadline, grace))
+        except Failure as exc:
+            receipts.append(f"{row['alias']} · wake state unavailable ({exc.code})")
+    return receipts

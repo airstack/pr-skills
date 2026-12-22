@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pr-skills' remote script: it runs ONE shard of this repo's tests on a remote box (an ssh host such as devops2).
+# pr-skills' remote script: it runs ONE shard of this repo's tests on a remote box (an ssh host).
 # .test-broker.json names it ("remote.remoteScript"). It follows test-broker's example remote.sh and its contract
 # ("The remote script contract" in test-broker's DEVELOPMENT.md; docs/getting-started.md, "A remote.sh that works"):
 #
@@ -8,7 +8,7 @@
 #         setup              the checkout only
 #   env:  CIB_REPO CIB_SHA CIB_SLOT CIB_BUNDLE CIB_BASE CIB_DIRTY CIB_CPUS CIB_MEM_MB (test-broker sets them)
 #
-# The box brings git and uv (with Python 3.14, or uv may fetch it). uv's cache stays in the login's home, warm
+# The box brings git and uv. uv fetches Python 3.15 if needed. uv's cache stays in the login's home, warm
 # across runs; only TMPDIR goes to RAM.
 #
 # Exit codes: unittest's own (0: passed). These mean "the box failed, not the code", and .test-broker.json lists them
@@ -115,7 +115,7 @@ case "$MODE" in
     TMPDIR=$(mktemp -d "$WT/../.pr-skills-tests.XXXXXXXX") || exit 96
     export TMPDIR
     trap 'rm -rf "$TMPDIR"' EXIT
-    uv sync --locked --python 3.14 && scripts/test.sh test
+    uv python install 3.15 && PATH="$(dirname "$(uv python find 3.15)"):$PATH" scripts/test.sh test
     RC=$?
     ;;
   *) echo "unknown mode: $MODE"; exit 2 ;;

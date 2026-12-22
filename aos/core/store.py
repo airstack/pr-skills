@@ -1,261 +1,285 @@
-"""One offline workspace per fleet and capture window. No access to live state."""
+"""One connection per caller. No snapshot crosses a command boundary."""
 
+import errno
+import os
 import sqlite3
+import time
+from contextlib import closing, contextmanager
 from pathlib import Path
-from uuid import UUID, uuid4
+lazy import random
 
-import msgspec
+from . import Failure, location, uid
 
-from .api import Context, Refused
-from .delivery import held_subject
-from .history import History
-from .identity import check_scope
-from .state import read_resource
-from .types import Delivery, Signal
-from .watcher.timing import eligible_ms
+APP_ID = 1095717642
+SCHEMA = 13
+now = time.monotonic
+
+
+def database_identity(db, project):
+    if db.execute("PRAGMA application_id").fetchone()[0] != APP_ID:
+        raise ValueError("Unknown state format")
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version != SCHEMA:
+        raise ValueError(
+            f"State schema {version}. This runtime needs {SCHEMA}. "
+            "Use fresh state (migrations/v0.10.0/README.md, step 9)."
+        )
+    row = db.execute("SELECT project_id,database_uuid,epoch FROM project").fetchone()
+    if not row or row[0] != project:
+        raise ValueError("Project mismatch")
+    return tuple(row)
+
+
+def create(root, project):
+    location.provision(root)
+    path = root / "state/state.sqlite"
+    location.database(path, location.mounts())
+    os.close(os.open(path, os.O_CREAT | os.O_EXCL, 0o600))
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.executescript(Path(__file__).with_name("schema.sql").read_text())
+        db.execute(
+            "INSERT INTO project(singleton,project_id,database_uuid) VALUES(1,?,?)",
+            (project, uid()),
+        )
+        db.commit()
+        return database_identity(db, project)
+
+
+class Tx:
+    def __init__(self, db, project, call, actor, operator):
+        self.db, self.project, self.call = db, project, call
+        self.actor, self.operator = actor, operator
+        self.execution = None
+        self.token = None
+        self.events = []
+        self.recipients = 0
+        self.wake_targets = set()
+        self.sequence, self.number = db.execute(
+            "SELECT seq,next_number FROM project"
+        ).fetchone()
+        self.initial_number = self.number
+
+    def allocate_number(self):
+        number = self.number
+        self.number += 1
+        return number
+
+    def flush(self):
+        if self.events or self.initial_number != self.number:
+            self.db.execute(
+                "UPDATE project SET seq=?,next_number=?", (self.sequence, self.number)
+            )
+
+    def event(
+        self,
+        kind,
+        subject,
+        rev=1,
+        *,
+        cause=None,
+        topic=None,
+        seat=None,
+        event_id=None,
+        **data,
+    ):
+        self.sequence += 1
+        event = dict(
+            seq=self.sequence,
+            id=event_id or uid(),
+            type=kind,
+            v=1,
+            project=self.project,
+            subject=subject,
+            rev=rev,
+            call=self.call,
+            cause=cause,
+            topic=topic,
+            seat_id=seat or self.actor,
+            actor=self.actor,
+            execution=self.token.execution if self.token else self.execution,
+            operator=self.operator,
+            recorded_at=time.time(),
+            data=data,
+        )
+        self.events.append(event)
+        return event
 
 
 class Store:
-    def __init__(self, directory: Path, decode, history=False, *, readonly=False):
-        self.directory = directory
-        self.decode = decode
-        self.production = (directory / "managed").exists()
-        self.readonly = readonly
-        self.writer_pin = None
-        if readonly:
-            from .enrollment import inspect
-
-            if self.production:
-                self.repository, self.node = inspect(directory)
-            self.history = History(None)
-            self.db = sqlite3.connect(
-                (directory / "state.sqlite").resolve().as_uri() + "?mode=ro", uri=True
-            )
-            self.db.execute("PRAGMA query_only=ON")
-            return
-        if self.production:
-            from .enrollment import inspect
-
-            self.repository, self.node = inspect(directory)
-            self.db = sqlite3.connect(
-                (directory / "state.sqlite").as_uri() + "?mode=rw", uri=True
-            )
-        else:
-            directory.mkdir(mode=0o700, exist_ok=True)
-            self.db = sqlite3.connect(directory / "state.sqlite")
-            if self.db.execute(
-                "SELECT 1 FROM sqlite_master WHERE name='enrollment'"
-            ).fetchone():
-                self.db.close()
-                raise Refused("fleet.missing_marker")
-        self.history = History(directory / "events.sqlite" if history else None)
-        self.history.keep_open = True
-        if self.production:
-            return
-        self.db.executescript("""
-            CREATE TABLE IF NOT EXISTS fact(
-                key TEXT PRIMARY KEY, body BLOB NOT NULL, disputed INTEGER DEFAULT 0);
-            CREATE TABLE IF NOT EXISTS pending(
-                id BLOB PRIMARY KEY, key TEXT UNIQUE NOT NULL, scope TEXT NOT NULL);
-            CREATE INDEX IF NOT EXISTS by_scope ON pending(scope);
-        """)
+    def __init__(self, root, project, history=None, timing=None):
+        self.root, self.project = root, project
+        self.invocation = None
+        self.history, self.timing = history, timing
+        self.routing = None
+        self.machine_id = None
+        self.wake_targets = set()
+        self.wake_deadline = None
+        self.remaining_wait = None
+        self.path = root / "state/state.sqlite"
+        location.database(self.path, location.mounts())
+        uri = location.sqlite_uri(self.path)
+        with closing(
+            sqlite3.connect(uri + "?mode=ro", uri=True, timeout=0.25)
+        ) as probe:
+            self.identity = database_identity(probe, project)
+        self.db = sqlite3.connect(
+            uri + "?mode=rw", uri=True, isolation_level=None, timeout=0.25
+        )
+        self.db.row_factory = sqlite3.Row
+        self.db.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+        if self.db.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+            raise ValueError("Expected WAL")
+        for setting in ("foreign_keys=ON", "synchronous=FULL", "wal_autocheckpoint=0"):
+            self.db.execute("PRAGMA " + setting)
+        self.db.execute("PRAGMA busy_timeout=0")
 
     def close(self):
-        self.history.close()
         self.db.close()
 
-    def apply(self, signal: Signal):
-        if self.production:
-            raise Refused("capture.offline_only")
-        key = signal.key()
-        body = msgspec.json.encode(signal)
-        with self.db as db:
-            created = db.execute(
-                "INSERT OR IGNORE INTO fact(key, body) VALUES(?,?)", (key, body)
-            ).rowcount
-            if created:
-                db.execute(
-                    "INSERT INTO pending VALUES(?,?,?)",
-                    (uuid4().bytes, key, signal.scope()),
-                )
-                outcome = "created"
-            else:
-                prior, disputed = db.execute(
-                    "SELECT body, disputed FROM fact WHERE key=?", (key,)
-                ).fetchone()
-                if not disputed and prior == body:
-                    outcome = "duplicate"
-                else:
-                    # Conflicting observations cannot select a recipient.
-                    db.execute("UPDATE fact SET disputed=1 WHERE key=?", (key,))
-                    db.execute("DELETE FROM pending WHERE key=?", (key,))
-                    outcome = "conflict"
-        self.history.record(signal.__struct_config__.tag, outcome)
-        return outcome
+    @contextmanager
+    def read(self):
+        self.db.execute("BEGIN")
+        try:
+            yield self.db
+        finally:
+            self.db.rollback()
 
-    def _check(self, caller, scope):
-        def read(key):
-            return read_resource(self.db, key)
-
-        check_scope(Context(None, 0, read, production=self.production), caller, scope)
-
-    def manual(self, caller=None):
-        if not self.production:
-            return False
-        return bool(
-            read_resource(self.db, "watch-mode/fleet")[1]
-            or (
-                caller
-                and read_resource(self.db, "watch-mode/execution/" + caller.execution)[
-                    1
-                ]
-            )
-        )
-
-    def paused(self, caller):
-        if not self.production or caller is None or caller.seat == "operator":
-            return False
-        seat = msgspec.json.decode(read_resource(self.db, "seat/" + caller.seat)[1])
-        selectors = ["fleet", "seat/" + caller.seat]
-        if seat.get("lane"):
-            selectors.append("lane/" + seat["lane"])
-        return any(
-            msgspec.json.decode(raw).get("active")
-            for selector in selectors
-            if (raw := read_resource(self.db, "control/" + selector)[1])
-        )
-
-    def wait(self, scope: str, caller=None, *, windows=None, preview=None):
-        if caller is not None:
-            with self.db as db:
-                db.execute("BEGIN")
-                if scope == "@self":
-                    own = "seat/" + caller.seat
-                    self._check(caller, own)
-                    scopes = [own]
-                    row = msgspec.json.decode(read_resource(db, own)[1])
-                    if row["role"] == "coordinator" and row.get("lane"):
-                        scopes.append("lane/" + row["lane"])
-                    return self._pending(
-                        *scopes,
-                        paused=self.paused(caller),
-                        windows=windows,
-                        preview=preview,
-                    )
-                self._check(caller, scope)
-                return self._pending(
-                    scope, paused=self.paused(caller), windows=windows, preview=preview
-                )
-        if scope == "@self":
-            raise Refused("bound_seat_required")
-        return self._pending(scope)
-
-    def _pending(self, *scopes, paused=False, windows=None, preview=None):
-        # Watch previews collect bounded non-mail hints from this same snapshot.
-        # Mail has its own priority-ordered preview and receipt protocol.
-        hints = []
-        ctx = Context(None, 0, lambda key: read_resource(self.db, key))
-
-        def first(scope):
-            best = None
-            for seq, token, raw in self.db.execute(
-                """SELECT pending.rowid, id, body FROM pending JOIN fact USING(key)
-                WHERE scope=? AND (?=0 OR key GLOB 'wake/control/*' OR key GLOB 'wake/handoff/*')
-                ORDER BY pending.rowid""",
-                (scope, paused),
-            ):
-                signal = self.decode(raw)
-                if self.production and held_subject(ctx, signal.subject, signal.reason):
-                    continue
-                if not windows:
-                    return 0, seq, token, signal, scope
-                receipt = (
-                    ctx.get(signal.subject) if signal.reason == "inbox.unread" else None
-                )
-                if receipt and receipt.get("state") != "pending":
-                    continue
-                due = (
-                    eligible_ms(signal.reason, signal.at_ms, receipt, *windows)
-                    if receipt
-                    else 0
-                )
-                candidate = due, seq, token, signal, scope
-                if not best or candidate[:2] < best[:2]:
-                    best = candidate
-                if not due:
-                    if not preview:
-                        return candidate
-                    if signal.reason != "inbox.unread":
-                        hints.append(candidate)
-                        if len(hints) >= 16:
-                            return best
-            return best
-
-        row = min(filter(None, map(first, scopes)), default=None)
-        if row:
-            due, _, token, signal, scope = row
-            if preview and not preview(
-                due, paused, sorted(hints, key=lambda h: h[1])[:16]
-            ):
-                return None
-            if self.production:
-                epoch = self.db.execute("SELECT epoch FROM authority").fetchone()[0]
-                return Delivery(
-                    UUID(bytes=token),
-                    signal,
-                    scope,
-                    epoch,
-                    ctx.revision(signal.subject),
-                )
-            return Delivery(UUID(bytes=token), signal, scope)
-
-    def ack(self, scope: str, token: UUID, caller=None):
-        with self.db as db:
-            db.execute("BEGIN IMMEDIATE")
-            if self.production and (
-                not self.writer_pin
-                or not db.execute(
-                    "SELECT 1 FROM authority WHERE pin=?", (self.writer_pin,)
-                ).fetchone()
-            ):
-                raise Refused("writer_pin_mismatch")
-            if self.production and (not caller or caller.seat == "operator"):
-                raise Refused("bound_seat_required")
-            if scope is None:
-                row = db.execute(
-                    "SELECT scope FROM pending WHERE id=?", (token.bytes,)
-                ).fetchone()
-                if not row:
-                    return "unchanged"
-                scope = row[0]
-            if caller is not None:
-                self._check(caller, scope)
-            if self.production:
-                item = db.execute(
-                    "SELECT body FROM pending JOIN fact USING(key) WHERE id=? AND scope=?",
-                    (token.bytes, scope),
-                ).fetchone()
-                if item:
-                    signal = self.decode(item[0])
-                    ctx = Context(None, 0, lambda key: read_resource(db, key))
-                    if held_subject(ctx, signal.subject, signal.reason) or (
-                        self.paused(caller)
-                        and not signal.subject.startswith(("control/", "handoff/"))
-                    ):
-                        raise Refused("delivery_held")
-            removed = db.execute(
-                "DELETE FROM pending WHERE scope=? AND id=? RETURNING key",
-                (scope, token.bytes),
-            ).fetchone()
-            if removed and removed[0].startswith("wake/"):
-                db.execute("DELETE FROM fact WHERE key=?", removed)
-        outcome = "acked" if removed else "unchanged"
-        self.history.record("delivery.ack", outcome)
-        return outcome
-
-    def counts(self):
+    def checkpoint(self, idle=False):
+        mode = "TRUNCATE" if idle else "PASSIVE"
+        busy, frames, done = self.db.execute(
+            f"PRAGMA wal_checkpoint({mode})"
+        ).fetchone()
+        wal = Path(str(self.path) + "-wal")
         return dict(
-            self.db.execute("""
-            SELECT CASE WHEN instr(scope,'/') THEN substr(scope,1,instr(scope,'/')-1) ELSE scope END, count(*) FROM pending GROUP BY 1
-        """)
+            busy=busy,
+            frames=frames,
+            checkpointed=done,
+            blocked=frames > done,
+            bytes=wal.stat().st_size if wal.exists() else 0,
         )
+
+    @contextmanager
+    def command(self):
+        """Share the acquisition budget across intent and result commits."""
+        previous = self.remaining_wait
+        self.remaining_wait = 0.25 if previous is None else previous
+        try:
+            yield
+        finally:
+            if previous is None:
+                self.remaining_wait = None
+
+    def _begin(self, deadline):
+        first = now()
+        end = min(
+            first + (0.250 if self.remaining_wait is None else self.remaining_wait),
+            deadline,
+        )
+        retries = 0
+        while not retries or now() < end:
+            try:
+                self.db.execute("BEGIN IMMEDIATE")
+                acquired = now()
+                if self.remaining_wait is not None:
+                    self.remaining_wait = max(
+                        0, self.remaining_wait - (acquired - first)
+                    )
+                return first, acquired, retries
+            except sqlite3.OperationalError as exc:
+                if exc.sqlite_errorcode & 255 not in (
+                    sqlite3.SQLITE_BUSY,
+                    sqlite3.SQLITE_LOCKED,
+                ):
+                    raise
+                retries += 1
+                cap = 0.001 * 2 ** min(retries - 1, 4)
+                time.sleep(min(random.uniform(cap / 2, cap), max(0, end - now())))
+        raise Failure(
+            "STATE_BUSY",
+            elapsed=now() - first,
+            retries=retries,
+            project=self.project,
+            path=str(self.path),
+            next="Resume or stop a paused writer or container and retry",
+        )
+
+    def write(
+        self,
+        handler,
+        *,
+        deadline=float("inf"),
+        call=None,
+        actor="system",
+        operator=False,
+    ):
+        call = call or self.invocation or uid()
+        with self.command():
+            for attempt in range(2):
+                try:
+                    return self._write_once(handler, deadline, call, actor, operator)
+                except Failure as exc:
+                    if (
+                        exc.code != "BUDGET"
+                        or attempt
+                        or not self.remaining_wait
+                        or now() >= deadline
+                    ):
+                        raise
+
+    def _write_once(self, handler, deadline, call, actor, operator):
+        db = self.db
+        first = now()
+        acquired = prepared = None
+        outcome = "rollback"
+        retries = 0
+        try:
+            first, acquired, retries = self._begin(deadline)
+            end = min(deadline, acquired + 0.010)
+            db.set_progress_handler(lambda: now() >= end, 500)
+            if database_identity(db, self.project) != self.identity:
+                raise Failure("FENCED")
+            tx = Tx(db, self.project, call, actor, operator)
+            tx.routing = self.routing
+            tx.machine_id = self.machine_id
+            result = handler(tx)
+            tx.flush()
+            db.set_progress_handler(None, 0)
+            if now() >= end:
+                raise Failure("BUDGET", elapsed=now() - acquired)
+            prepared = now()
+            db.commit()
+            outcome = "committed"
+            self.wake_targets.update(tx.wake_targets)
+        except Failure as exc:
+            outcome = exc.code
+            retries = exc.details.get("retries", retries)
+            if acquired is None:
+                self.remaining_wait = 0
+            raise
+        except (sqlite3.Error, OSError) as exc:
+            code = getattr(exc, "sqlite_errorcode", 0)
+            if code == sqlite3.SQLITE_INTERRUPT:
+                outcome = "BUDGET"
+                raise Failure(outcome) from exc
+            full = (
+                code == sqlite3.SQLITE_FULL or getattr(exc, "errno", 0) == errno.ENOSPC
+            )
+            outcome = "STATE_FULL" if full else "STORAGE"
+            raise Failure(
+                outcome, path=str(self.path), unknown=prepared is not None and not full
+            ) from exc
+        finally:
+            ended = now()
+            db.set_progress_handler(None, 0)
+            if db.in_transaction:
+                db.rollback()
+            if self.timing:
+                self.timing(first, acquired, prepared, ended, retries, outcome)
+        if self.history and tx.events:
+            try:
+                self.history.offer(tx.events)
+            except Exception:
+                # Observers cannot invalidate a commit.
+                pass
+        return result

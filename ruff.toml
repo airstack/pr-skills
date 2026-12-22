@@ -1,0 +1,11 @@
+# Only errors. The code uses Python 3.15 syntax and has no enforced format.
+target-version = "py315"
+line-length = 120
+
+[lint]
+select = ["E9", "F"]
+# A loop variable may reuse the name of an imported helper.
+ignore = ["F402"]
+
+[lint.per-file-ignores]
+"tests/test_coverage.py" = ["F841"]

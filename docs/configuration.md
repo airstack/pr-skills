@@ -1,325 +1,158 @@
-# Configure the first checkout
+# Configuration
 
-For an existing installation start with the [paused migration](../migrations/v0.9.0/README.md).
-For a new checkout, run setup and commit the generated shared files. Setup
-creates missing files once. It leaves existing files and comments intact.
+[Set up a repository](../guides/setup.md) gives the steps. This page is the reference.
 
-## Shared files
+Run `aos config` to see every value and its source. Run `aos doctor` after a change.
 
-The default installation root is `.aos/`. For a custom installation, place a
-single literal assignment such as `AOS_DIR=tools/aos` in the repository root's
-`.aos.env` before installing. A process `AOS_DIR` takes priority and must agree
-with the committed location for trusted operations. Use that same value across
-installations, worktrees, harnesses and CI. AOS ignores `.env`. Use a checkout-relative
-directory without symlinks. Reinstall after a move so installed skill examples
-use the new launcher path.
+## Files
 
-Run `.aos/aos --operator setup doctor` after installation. A ready runtime can
-still report `policy_warning` before the first publication. Scoped commands
-read shared policy and optional signature settings from the local
-`refs/remotes/origin/HEAD` snapshot. Doctor checks it offline. If the ref
-is missing, run `git fetch origin` and `git remote set-head origin --auto`.
-If the config is missing or invalid, check the installation path, run
-`.aos/aos config validate`, publish the shared files to the default branch
-and fetch again. Repeat doctor and [check account selection](native.md).
+| File | Holds | In Git |
+|---|---|---|
+| `.aos/config/project.jsonc` | Version pin, project ID, boards, routing, accounts | Yes |
+| `.aos/config/runtime.jsonc` | Models, waits, logs and other settings for agents | Yes |
+| `.aos/config/runtime.local.jsonc` | Your local changes to runtime settings | No |
+| `~/.airstack/aos/projects/<id>/config.jsonc` | Machine settings: polling, retention and backups | No |
 
-| Path relative to the installation | Purpose |
-| --- | --- |
-| `config/config.jsonc` | Committed repository configuration, including [extensions](extensions.md). |
-| `config/config.local.jsonc` | Optional private machine preferences shared across linked worktrees. |
-| `config/.gitignore` | Excludes the local file. |
-| `policy/pr-review.md` | Review instructions. |
-| `policy/docs-only-prs.md` | Optional policy for a managed review exemption. |
+- The files are JSON with comments.
+- AOS reads the `.aos/config/` files only from the **primary checkout**. It ignores copies in linked worktrees.
+- `runtime.local.jsonc` changes only the keys it names. An array replaces the whole earlier array.
+- An unknown key is an error. Never put credentials in these files.
 
-Use UTF-8 JSON up to 64 KiB per file. Line and block comments and one trailing
-comma are allowed. Duplicate keys, non-finite numbers and unknown settings fail
-validation. Write newlines in strings as `\n`. Quote numeric identifiers.
+`AIRSTACK_AOS_HOME` moves `~/.airstack/aos` to another private local directory. Use an absolute path
+outside Git and set it for every session. An empty value counts as unset.
 
-A sample shared file follows. Choose review requirements using
-[review rules](scoped-policy.md) and configure [native accounts](native.md)
-on the trusted default branch. See [test publication](test-broker.md) before
-enabling automatic broker evidence.
+## Project settings
+
+Only `id` and `aos` are required. This example shows the common keys:
 
 ```jsonc
 {
-  "schema": 1,
-  "extensions": {"plugins": []},
-  "roles": {
-    "review-reader": {"models": ["@top"], "differFrom": "implementer"}
-  },
-  "telemetry": {
-    // Env override AOS_TELEMETRY_EVENT_TAG
-    "eventTag": "baseline",
-    // Env override AOS_TELEMETRY_LOG_LEVEL
-    "logLevel": "off",
-  },
-}
-```
-
-## Inspect and validate
-
-Run commands from the checkout root. Use `--json` for a structured response.
-
-```sh
-.aos/aos config defaults
-.aos/aos config validate
-.aos/aos config show
-.aos/aos config get telemetry.eventTag
-.aos/aos config explain telemetry.logLevel
-```
-
-`defaults` lists supported fields, types, readers and allowed sources.
-`validate` checks the candidate checkout and primary local file separately from
-process overrides. It does not approve plugins. Use setup checks to verify
-installed packages and model availability. `show`, `get` and `explain` inspect
-effective settings and mask private inventory and account information.
-Telemetry uses the primary checkout’s shared file. Trusted policy such as
-review requirements and account routing comes from the default branch.
-If the trusted default branch cannot be resolved locally, use `validate` to
-check your candidate and configure the origin default branch before retrying.
-
-Layers apply in increasing priority from built-in values through shared JSONC,
-local JSONC, permitted process overrides and supported command flags. Omitted
-fields inherit. Objects merge by key and arrays replace earlier arrays. Use
-only listed overrides. Local required reads add to mandatory shared reads. Naming a variable after a field does not grant override
-permission. Edit JSONC directly and run `config validate` after changes.
-
-## Local switches
-
-In the primary checkout verify that the shared file is tracked and the local
-file is ignored and untracked before adding any machine settings.
-
-```sh
-git ls-files --error-unmatch .aos/config/config.jsonc
-git check-ignore .aos/config/config.local.jsonc
-```
-
-Example `config.local.jsonc` for a temporary [telemetry](telemetry.md) experiment
-
-```jsonc
-{
-  "schema": 1,
-  "telemetry": {
-    "mode": "shadow",
-    // Compare this tag with baseline after changing policy.
-    "eventTag": "review-trial",
-    "components": {"forge": "debug"}
-  }
-}
-```
-
-Use `off` or `shadow` for collector mode. Event tags contain 1–64 ASCII letters,
-digits, dots, underscores or hyphens. Levels are `off`, `error`, `warn`, `info`,
-`debug` and `trace`. Component levels override the general level. Keep credentials
-with their providers. Set `machine.alias` locally only if needed.
-The collector reads its fleet pin from local `machine.fleetId`. A local
-`repository` pin overrides the shared value. Configuration commands redact
-both pins. The local collector status interface reports them for verification.
-
-## Give the machine its own inventory
-
-Create `.aos/config/config.local.jsonc` in the primary checkout.
-Linked worktrees share it. Use the actual local instance ID, driver and
-approved model IDs. The example below uses illustrative IDs. Replace
-`team` and every occurrence of `chosen`. Include only options supported
-by that instance. Credentials stay with the provider.
-
-```json
-{
-  "schema": 1,
-  "catalog": {"chosen": {"vendor": "openai", "tier": "top"}},
-  "instances": {"team": {"driver": "codex", "models": ["chosen"]}},
-  "options": {"team/chosen": {"reasoningEffort": "{effort}"}}
-}
-```
-
-To use a native harness instead of a T3 instance, supply a model list in
-the same file. Replace the example model and effort values with those
-the harness accepts.
-
-```json
-{
-  "schema": 1,
-  "catalog": {"chosen": {"vendor": "openai", "tier": "top"}},
-  "harnessModels": {"codex": [{"model": "chosen", "efforts": ["medium"]}]}
-}
-```
-
-The installer never invents a machine inventory. Before configuration,
-`runtime.invalid_machine` means to check this local file. Run the check
-for your environment. Host and fleet checks also report missing enrollment
-until you complete [enrollment](managed.md). An empty plugin list needs
-no activation.
-
-```sh
-# T3
-.aos/aos --operator setup check
-# Native Codex
-.aos/aos --operator setup check --harness codex
-```
-
-Model checks read local files only. Confirm the actual route before
-dispatch. See [model choices](runtime.md) for panels, approval scopes
-and temporary overrides.
-
-## Set repository policy
-
-Set `review.requireSignoff: true` in shared JSONC to request an explicit
-[review exception](scoped-policy.md#trusted-configuration) on incomplete
-review evidence. Unreadable or invalid trusted configuration falls back to
-advisory defaults with a warning.
-
-Scoped review ignores `AOS_REVIEW_FINDINGS_ONLY`. Put any read-only reviewer
-instructions in the repository policy. Use repository
-permissions or a repository check when edits must be prevented.
-
-### Managed workflow settings
-
-Only managed review reads `AOS_REVIEW_FINDINGS_ONLY`. Set it to `"security"`
-to exclude edited reader attestations in that class. See [review recovery](review-cutover.md)
-before changing managed policy with signed work in the queue.
-
-Use string values in the shared `managed.environment` object for supported
-managed-only settings. Existing names here denote JSONC keys. For example,
-
-```jsonc
-{
-  "managed": {
-    "environment": {
-      "AOS_BASE_BRANCH": "develop",
-      "AOS_MERGE_ASIS_CI": "yes"
+  "id": "demo",                          // permanent
+  "aos": "0.10.0",                       // exact version, without the v
+  "board": "main",                       // default board
+  "boards": {
+    "main": {
+      "repo": "example/app",
+      "repo_id": 123456789,              // gh api repos/example/app --jq .id
+      "lanes": ["api", "web"],
+      "public": "issue:example/app#42"   // optional: for public board and lane posts
     }
-  }
+  },
+  "labels": {"area: api": "lane:api"},   // GitHub label to lane
+  "adapters": {"forge": "github", "tracker": "github-issues"},
+  "account": "my-login",                 // GitHub login for posts and PRs
+  "bots": ["ci-helper"],                 // comments from these logins are news
+  "docs": {"pr": ".agents/skills/pr-protocol", "docs": "docs"},
+  "docAliases": {"testing": "docs:testing.md#local-tests"}
 }
 ```
 
-Scoped landing ignores `AOS_GENERATED_*` and `AOS_MERGE_*`.
+| Key | Default | Meaning |
+|---|---|---|
+| `routing` | `{"board":"director","lane":"coordinator","assignment":"owner"}` | The role that answers for each kind of topic. |
+| `visibility` | `pr` and `issue` are `public`; `board` and `lane` are `local` | Where new messages go. |
+| `review` | `{"required":1,"independent":true}` | Advice on `pr ready` and `pr merge`. It blocks nothing. |
+| `adapters` | `harness` is `local` | See [adapters](extensions.md#adapters-in-010). A T3 thread is detected by itself. |
+| `docs` | Seeded at install | Prefixes for `aos read`, such as `docs:`. Paths start at the checkout root. |
+| `docAliases` | Starter guides, seeded at install | Names for `aos read @name`. An alias cannot name another alias. |
+| `subject_limit` | 100 | Characters in a subject. |
+| `body_limit` | 4096 | Bytes in an inline body. |
+| `file_limit` | 1048576 | Bytes in a `--body-file`. |
+| `limits` | `{}` | The three limits above for `local`, `pr` or `issue`. |
+| `read_budget` | 65536 | Bytes in one `inbox read` page. |
 
-- To land on a development branch, set `AOS_BASE_BRANCH="develop"` on
-  the repository's default branch. Keep the config and policy files on
-  the target branch too. Its tip supplies the review and landing inputs.
-- If a person starts CI, use `AOS_MERGE_CI_START="manual"`. Keep
-  `AOS_MERGE_ASIS_CI="yes"` to require a successful run. When setting
-  `AOS_GATE_RUNNER`, also commit the [gate manifest](review.md).
-- To use existing policy, set `AOS_DOC_PR_REVIEW` or `AOS_DOC_DOCS_ONLY_PRS`
-  to a repository-relative Markdown path. Append `#Heading` to select a
-  unique section by title. Leave the docs-only template unchanged unless
-  you intend to make the reports exemption available. A nonempty custom
-  policy enables the root to grant that exemption on eligible PRs.
+IDs, names and aliases use letters, digits, `_` and `-`. They start with a letter or digit and have at most 64 characters.
+A lane name cannot contain a colon. Map a label such as `area: api` to a lane with `labels`.
 
-### Managed watch
+## Runtime settings
 
-Set `AOS_HISTORY` to `"yes"` under local `managed.environment` for
-[local diagnostics](history.md). For [unified watch](supervision.md), merge
-the following into the shared configuration and override individual fields
-in the local file. Values are seconds.
+| Key | Default | Meaning |
+|---|---|---|
+| `roles` | `{}` | Settings per role. See below. |
+| `log` | `{"level":"off"}` | [Command logs](telemetry.md#command-logs). `info` records writes, waits and `--help` calls. Command summaries need at least `info`. |
+| `telemetry` | `{"enabled":false,"tag":""}` | [Local export](telemetry.md#export). |
+| `memory` | `{"enabled":false,"retention_days":30}` | [Private notes](memory.md). |
+| `test_broker` | `{"backfill":false}` | [Automatic test evidence](test-broker.md#enable-automatic-backfill). |
+| `wake` | `auto` | Wake settled T3 threads. `off` stops this. |
+| `wake_verify_seconds` | 5 | Time to verify a wake, at most 30. |
+| `t3` | `{"mcp":"auto"}` | [T3 transport](t3.md#configuration). |
+| `urgent_status` | `true` | Show urgent mail after other commands. |
+| `hooks` | `true` | Run the built-in advice hooks. |
+
+### Roles
 
 ```json
-{"watch":{"unified":true,"timeout":1800,"batch":{"normal":10,"low":300},
-          "fallback":true,"fallbackAfter":120}}
+{"roles": {
+  "owner":    {"models": ["model-a", "model-b"], "effort": "high"},
+  "reviewer": {"model": "model-b", "account": "team-reviewer", "timeout": 1200}
+}}
 ```
 
-Use `aos watch --unified --timeout 30 --batch 0 --low-batch 0` for a short
-diagnostic. Flags override execution preferences for one wait. Fleet holds
-still apply. Use `--no-unified` for manual inspection. Migration maps legacy `AOS_UNIFIED_WATCH`
-and `AOS_WATCH_TIMEOUT` to `watch.unified` and `watch.timeout`.
-`--fallback-after 30` returns an alert after 30 seconds of persistent source
-failure. `--no-fallback` disables that alert only. The supervisor grace period
-starts when delivery becomes eligible. Service restarts retain pending work.
-Use `aos inbox list --order chronological` to reconstruct message order.
-Follow printed next commands. Urgent arrivals appear above the saved page.
+| Key | Meaning |
+|---|---|
+| `model`, `models` | One model, or models in order of preference. AOS does not check that they exist. |
+| `effort`, `options` | Values for the harness. AOS passes them to the agent that launches a session. |
+| `account` | GitHub login for this role. |
+| `timeout`, `min_timeout`, `max_timeout` | Wait timeout and its limits, in seconds. The default timeout is 600. |
+| `batch_window`, `min_batch`, `max_batch` | Batch window and its limits, in seconds. The default is 30 for directors and coordinators and 1 for others. |
+| `log`, `urgent_status` | The shared settings for this role only. |
+| `startup`, `references`, `format` | What the role reads at start. See below. |
+| `reads` | The older form of role reading. Use `startup` and `references` for new projects. |
 
-## Public PR comments
+### What a role reads at start
 
-The shared `signatures` object controls public attribution. These are the
-defaults for a fresh installation with trusted configuration.
-
-```jsonc
-{
-  "signatures": {
-    "footer": "– From {LABEL}",
-    "reference": "{LABEL}",
-    "tagFields": ["runtime", "harness", "model", "effort"],
-    "contributors": true
-  }
-}
+```json
+{"roles": {
+  "*":        {"startup": {"inject": ["@protocol"]}},
+  "reviewer": {"startup": {"instructions": "Check transaction boundaries."},
+               "references": ["@review", "@testing"]}
+}}
 ```
 
-AOS signs new issue claims, board posts, readiness notices, reviews,
-signoffs, test reports and landing exceptions. Direct `aos gh` commands
-pass through unchanged. A scoped publisher reads the default branch’s
-configuration. If that configuration is unavailable it omits the footer.
+- `startup.inject` prints documents in full at `seat start`. `references` lists documents to read later.
+  `startup.instructions` adds text.
+- The `*` role applies to all roles. Each role adds to it. Use `{"replace": []}` to clear a list.
+- Each list has at most 16 entries per role.
+- Check the result with `aos seat protocol reviewer`.
 
-`{LABEL}` joins the known skill or operation, model and effort, and public
-agent alias. Missing parts drop out. For example, a post can end with
-“– From pr-director | director-1”. A [board template](board-templates.md)
-can name a different owner as “pr-reviewer | security-reader” using
-`{{aos.assignment.owner.signature}}`. Set `reference` independently to change
-how that person appears. Neither signature proves reviewer independence.
+`aos project init` writes the `*` entry for a new project.
+[Role reading](../guides/setup.md#role-reading) explains how to move from `reads`.
 
-Set `footer` to an empty string to hide the publisher signature. HTML
-comments remain public. Set `tagFields` to `[]` to omit optional run facts
-from tags and footers, and `contributors` to `false` to omit the roster.
-Legacy placeholders such as `{MODEL}` print `-` for missing or suppressed
-values. Scoped posts require both `machine` in `tagFields` and `{MACHINE}`
-in the format to show a machine alias in the footer. Selecting `machine`
-also makes it public in supported tags.
+## Machine settings
 
-## Manual CI
+Put these positive numbers in `~/.airstack/aos/projects/<id>/config.jsonc`. All checkouts of the project
+on this machine share them.
 
-Only maintainers on the default branch can opt into workflow dispatch proof.
-Under shared `managed.environment` set AOS_MERGE_CI_START to "manual",
-AOS_MERGE_CI_WORKFLOW to the exact path such as ".github/workflows/checks.yml"
-and AOS_MERGE_CI_JOBS to comma-separated job names such as "tests".
-Keep AOS_MERGE_ASIS_CI="yes". Verify the latest successful run on the same
-repository, branch, unchanged workflow and reviewed commit. Missing or
-conflicting evidence stops landing. The workflow comparison covers only the
-entry file. Protect any reusable workflows and local actions separately. Branch protections still apply.
+| Key | Default | Meaning |
+|---|---|---|
+| `poll_seconds` | 60 | Time between GitHub polls of one topic. |
+| `listener_grace` | 120 | Seconds without a wait before a seat counts as unreachable. |
+| `open_days`, `obligation_days` | 30 | Life of an open message and an open item. |
+| `acked_days`, `closed_days`, `attachment_days` | 30 | Life of read messages, closed messages and attachments. |
+| `event_days`, `history_bytes` | 30, 512 MiB | Limits of the event history. |
+| `log_days`, `log_bytes` | 1, 32 MiB | Limits of the logs. |
+| `sync_days`, `attempt_days`, `observation_days` | 30 | Life of finished delivery records and imported facts. |
+| `fence_days` | 30 (minimum) | Life of records that reject old sessions. |
+| `inactive_days` | 30 | Fallback for retiring an unused seat. |
+| `backup_days`, `backup_copies`, `backup_bytes` | 1, 3, 2 GiB | Backup interval, number and size. |
+| `sweep_seconds`, `checkpoint_seconds` | 300 | Time between cleanup passes and database checkpoints. |
+| `counter_ms` | 250 | Time between checks in a wait. |
+| `retries`, `age`, `backoff` | 6, 3600, 0.25 | Tries, maximum age and first delay (seconds) for a queued comment. |
+| `lease`, `request` | 2, 0.5 | Time limits of background work. GitHub uses its own longer limits. |
 
-## Report upstream issues
+A deadline is fixed when AOS creates a message. A later change affects new messages only.
 
-The installed launcher reads the release tag from the checkout's skills lock.
-A fork can choose its own issue tracker under shared `managed.environment`.
+## Other files in the machine home
 
-```jsonc
-{
-  "managed": {
-    "environment": {
-      "AOS_SKILLS_UPSTREAM": "airstack/pr-skills",
-      "AOS_REPORT_PUBLIC_NAME": "airship"
-    }
-  }
-}
-```
+| File | Holds |
+|---|---|
+| `machine.json` | The machine alias and ID. |
+| `projects.json` | Registered project IDs and display names. |
+| `checkout-pins.json`, `checkouts.json` | Known checkouts. |
+| `cli/<version>/` | Installed versions. |
 
-The public name is optional. Use a public alias of up to 63 letters, digits,
-dots, underscores or hyphens, starting with a letter or digit. Leave it
-empty to omit the consumer name. AOS never derives it from a Git remote.
-The destination defaults to `airstack/pr-skills`. Use `owner/repository`
-or a GitHub HTTPS or SSH URL. For a local mirror or another host, the
-command prints a report to file manually.
-
-Prepare a short Markdown file with reproduction steps, expected behavior
-and actual results. Omit private information. A bound seat runs these
-commands from the checkout. An unbound operator adds `--operator` before
-`setup`.
-
-```sh
-.aos/aos --operator setup report --title "Watch missed a wake" --body-file issue.md
-.aos/aos --operator setup report --title "Watch missed a wake" --body-file issue.md --publish
-```
-
-The preview compares titles locally against the 100 most recent tracker
-entries. Use `--dry-run` before `setup` to skip GitHub entirely. Only publish
-after checking the destination, duplicates and public content. The command
-sends the title and supplied Markdown with the installed version and a footer
-such as “– From airship pr-director on v0.9.0”. If the binding cannot be
-verified, the footer says “unverified reporter”. The footer is attribution,
-not proof of identity.
-
-Use `--kind enhancement` for a feature request. The default is `bug`.
-The command tries to attach existing version and kind labels after filing.
-A missing label or insufficient permission does not invalidate the issue.
-If the create response is lost, check GitHub before trying again.
-When history is enabled and available, the local event identifies the
-upstream issue without retaining its title or body.
+- **Moved checkout:** run `aos project init` in its new location.
+- **Moved project directory:** if `projects.json` names a project but its directory is gone, put the
+  directory back. To start with empty state, remove that entry and run `aos project init`.
+- **Separate Git directory** (`git init --separate-git-dir`): run `aos project init` in the primary
+  checkout before you use a linked worktree.

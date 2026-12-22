@@ -1,76 +1,133 @@
-# test-broker plugin
+# Publish test-broker evidence
 
-The optional test-broker plugin reports completed [test-broker](https://github.com/airstack/test-broker)
-runs on a PR. It follows [Tests belong to the PR](specs/2026-12-17-scoped-work.md#tests-belong-to-the-pr).
-It never starts tests.
+[test-broker](https://github.com/airstack/test-broker) runs test suites and records the results. AOS can publish
+those results on a PR. This is optional.
 
-```console
-$ aos test-broker publish 203
-#203 · unit · passed · reported on a13be42 · run L-105-mxssgfan
+Run the required suites through test-broker on a clean checkout of the commit
+you push. Wait for them to finish. On the machine that ran them, publish
+the results for the open PR. Replace the number and SHA with yours.
+
+```sh
+aos pr tests publish 12 --verified --head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aos pr tests 12
+aos report pr:12
 ```
 
-## What the command does
+Publication starts no tests. It can publish failures. For example, if lint
+failed and unit passed, the publication includes these lines.
 
-1. Resolve the PR and its full head through the forge adapter.
-2. Read `test-broker usage --runs --json --days N --repo <owner/name>` from the checkout.
-   The call reads the broker's history. It admits no run. Only schema `test-broker-usage/2` is accepted.
-3. Keep a run only when all of these hold:
-   - it has the same repository and the exact PR head;
-   - its `tree` equals the tree of that head in the checkout, so it did not test a dirty or unknown snapshot;
-   - it ended with `endedHow: done` and a test exit code;
-   - it was a whole-suite run, not a narrowed one.
-4. Hand one record per suite and run to the evidence publisher. It merges, trims and writes the comment.
+```text
+lint · failed · run L2 · remote
+unit · passed · run L1 · remote
+```
 
-An older head, a foreign repository and a dirty tree are never relabelled with the current head.
-Runs for the same head that are skipped appear in `skipped` with a reason. Exit 3, signals (above 127),
-interrupted, released, infra and not-started runs are not test results.
+After a poll, both readers show the current statuses. Look for these lines.
 
-## Record
+```text
+status · test-broker/lint · failure · verified · run L2 · remote · base unknown · https://example.invalid/comments/1
+status · test-broker/unit · success · verified · run L1 · remote · base unknown · https://example.invalid/comments/1
+Checks · 1/2 passing
+```
 
-| Field | Source |
-| --- | --- |
-| `head`, `suite`, `run` | run `head`, `suite`, `id` |
-| `attempt` | always 1. A rerun is a new broker run |
-| `started`, `completed` | `startedAt`, `endedAt` as UTC ISO with milliseconds |
-| `result` | exit 0 is `passed`. Any other test exit is `failed` |
-| `environment` | `where`: `local` or `remote` |
-| `inputs` | `tree:<tested tree>` |
-| `total`, `passed`, `failed`, `skipped` | sum of shard log counts. Omitted unless every shard has them |
-| `skill`, `agent` | `--skill` and `--agent`, falling back to `AOS_SKILL` and `AOS_PUBLIC_AGENT` |
+Use `aos pr tests 12` for rerun history. It marks the current head with
+`current` and prints the full SHA for an earlier head.
 
-`base`, `candidate` and `definition` are not set. The broker does not record them.
-The newest three runs per suite are sent. The evidence publisher keeps the latest attempt and a short history.
+## Select runs
 
-## Options
+Use repeated `--suite NAME` options to select suites. Omit them for all
+verified suites. Use `--days N` for 1 to 366 UTC days including today.
+The default is seven. AOS reads only the local command below for this
+default window. It never reads the broker database.
 
-| Option | Effect |
-| --- | --- |
-| `--days N` | Read N days of broker history. Default 7, at most 366 |
-| `--suite NAME` | Publish only this suite. Repeat it. A suite with no verified run appears in `missing` |
-| `--skill`, `--agent` | Add attribution fields |
+```sh
+test-broker usage --runs --json --no-color --days 7 --repo sample/project
+```
 
-The command returns `published`, `skipped`, `missing`, `warnings`, `summary` and `next`.
-With no verified run it publishes nothing and says to run the suite. If the writer cannot confirm
-publication, the command fails and names the retry: `aos test-broker publish 203`.
+The JSON object must have schema `test-broker-usage/2` or a numeric minor
+such as `test-broker-usage/2.1`, and a `runs` list. The read times out after
+30 seconds or 10 seconds for backfill. If it fails, run `test-broker doctor`.
 
-## Backfill
+- AOS matches the repository without regard to case. It counts other heads
+  separately. The full 40-character head must match the PR. If the checkout
+  lacks the commit, fetch it with `git fetch origin <full-sha>`.
+- The run's tree must equal the Git tree of that commit. A missing tree,
+  a dirty snapshot or a narrowed run cannot qualify. The shape must be
+  `whole`. The argument count must be zero or absent.
+- AOS requires a run ID, suite name, environment, `endedHow=done` and
+  ordered start and end times with time zones. Exit 0 passes. Exits 1–127
+  except 3 fail. Exit 3, signals, incomplete runs and infrastructure
+  failures give no result. Counts appear only if all shards supply valid
+  passed, failed and skipped counts.
+- The newest start time wins per suite. The higher run ID breaks ties.
+  AOS lists skipped runs with reasons and warns about missing named suites.
+  Without any qualifying run, publication returns `UNAVAILABLE` before writing.
+  A missing suite never blocks another command.
 
-`aos.plugins.scoped.broker.backfill(api, pr)` runs automatically on `pr.ready`,
-`pr.approve` or `pr.request-changes`. It never raises. A broker, git or writer failure becomes a
-warning plus the retry command, so the PR action continues.
-Enable backfill with `"testBroker": {"enabled": true}` in trusted `config.jsonc`. It defaults to off.
+## Read or verify the evidence
 
-Run the repository’s required suite on the clean commit you intend to publish.
-With backfill enabled, `aos pr create --ready` also runs `pr ready`. No extra publish step or runner change is needed.
-If the suite finishes later or its history is on another machine, run `aos test-broker publish <pr>`
-on the machine with the results. If a write is uncertain, inspect `aos pr tests <pr>` before retrying.
+AOS updates the oldest evidence comment by the publishing login or creates
+one. It compares the comment and statuses before writing and reads them
+back. Each suite gets a `test-broker/<suite>` commit status on the pinned
+head. The status links to the comment. Its description includes the result,
+run ID and short tree prefix, subject to the 140-character limit.
 
-## Limits
+The first line identifies the PR. Consecutive run markers follow it.
+The visible table is for people. For example, the marker block begins like this.
 
-- It reads only this machine's broker history. Runs from other machines are invisible.
-- A tree match proves the content equals the head. It cannot prove the runner's environment.
-- Narrowed runs, such as `test-file`, are not published as suite results.
-- Pending records and integration `base` and `candidate` trees are not supplied.
-- Counts come from broker shard logs. Local runs have none.
-- The comment tag is a claim. See the spec for trust limits.
-- The broker JSON can change. Unknown schema versions are refused.
+```html
+<!-- aos:test-evidence v=1 provider=test-broker repo=sample/project pr=12 -->
+<!-- aos:test v=1 suite=unit run=L1 head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa tree=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb result=passed started=2026-01-01T00:00:00.000Z completed=2026-01-01T00:01:00.000Z environment=remote seat=%40owner-1 role=owner -->
+```
+
+Decode percent-encoded values. Each record requires the fields shown
+except `seat` and `role`. It can also include the group `total`, `passed`,
+`failed`, `skipped`. AOS excludes machine and account details, paths and
+logs. Polls store evidence as facts. They send no inbox mail.
+
+To use this evidence in your own CI, first check the latest status creator
+against your trusted logins. Require a success for every required suite on
+the exact head. Check the same author's evidence for that repository and PR.
+Match the newest record for that suite and head to the run in the status
+description. Check the tree against Git. Require `passed` for success or
+`failed` for failure. Anyone with write access can set a status. Keep CI
+if any proof is missing or ambiguous.
+
+AOS labels matching polled statuses `verified`. A broker status without
+matching proof is `unconfirmed`. A local verified receipt can appear before
+the poll. For a manual claim, use `aos pr tests publish 12 --state success`.
+The default context is `aos/manual`, labelled `manual`. Its description is
+`Manual result · not verified`. Custom manual contexts cannot start with
+`test-broker/`.
+
+## Enable automatic backfill
+
+Backfill defaults to off. In `.aos/config/runtime.jsonc`, or in its sibling
+`runtime.local.jsonc` for one machine, set the following option.
+
+```json
+{"test_broker": {"backfill": true}}
+```
+
+After a fresh confirmation of a ready PR creation, `pr ready`, `pr approve`
+or `pr request-changes`, AOS tries verified publication on the confirmed
+head. It skips draft creation, ordinary review comments, previews and
+inspections. A warning leaves the primary result intact. Publish late
+results explicitly on the machine that ran them.
+
+## Limits and recovery
+
+- Select at most 24 qualifying suites per publication. AOS keeps three
+  runs per suite, preferring the pinned head. It merges by suite and run ID.
+  Conflicting heads, trees or results for the same key cause rejection.
+  AOS refuses a stale result that would replace a newer winner.
+- The publisher reads up to 1,000 comments and 300 statuses. The evidence
+  body must be shorter than 60,000 characters. A malformed own marker
+  stops edits. Check the comment, remove the broken evidence and republish.
+- A head change before dispatch causes a conflict. A changed head or closed
+  PR at execution causes rejection. Check the new head before publishing.
+- If a reply is lost, use `aos pr tests publish --inspect <attempt>`.
+  Inspection sends nothing. After an absent or partial result, publish
+  again to fill the gaps. An identical publication reports `unchanged`.
+- Different logins have separate comments. Machines with the same login
+  share one comment and keep each run's seat. Concurrent edits can overwrite
+  records. Republish missing records from their source machine.

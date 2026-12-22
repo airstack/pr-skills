@@ -1,101 +1,228 @@
-# Scoped commands
+# Commands
 
-Run `.aos/aos` from the checkout root. No seat registration is required.
-Use `--help` on a command for its options, `--json` for structured output and
-`--dry-run` to preview writes. Keep wrapper options before `git` and `gh`.
+Use the launcher `.aos/aos` in the primary checkout. This page writes `aos`.
+From a linked worktree, use the launcher of the primary checkout.
 
-| Task | Command |
-| --- | --- |
-| Inspect issues | `aos issue view 101` |
-| Open a draft on the current branch | `aos pr create --closes 101 102 --refs 105` |
-| Publish the tested revision | `aos pr ready 203` |
-| Read the review brief and diff | `aos pr review 203 --agent reader` |
-| Record a verdict | `aos pr approve 203 --agent reader` or `aos pr request-changes 203 --agent reader --body-file findings.md` |
-| Inspect validation | `aos pr tests 203` |
-| Land the observed revision | `aos pr merge 203` |
-| Inspect issue outcomes | `aos pr issues 203` |
-| Recover missed work | `aos report --fleet`, `aos report --lane platform` or `aos report --pr 203` |
-| Wait for a decision | `aos watch --pr 203` in the background |
+- `aos --help` lists the commands. `aos pr --help` lists one group. `aos pr merge --help` lists all arguments.
+- Output is short text. Add `--json` for one JSON object with `result` and `warnings`.
 
-See [shared guidance](../skills/pr-protocol/protocol.md), [board](../skills/pr-protocol/board.md),
-[landing](../skills/pr-protocol/landing.md) and [native commands](native.md).
-Private messages stay in this clone. Without an independent monitor, call report on
-resume. Always check coverage before inferring that a queue is empty.
+## Global flags
 
-## Managed state diagnostics
+Put these flags before the command: `aos --dry-run pr merge 41`.
 
-These commands describe the older managed store used in offline exercises and
-operator diagnostics. They do not drive installed scoped work.
+| Flag | Meaning |
+|---|---|
+| `--dry-run` | Preview changes and blockers. Send nothing. |
+| `--override` | Pass a pause or merge lock for this one action. AOS records it. |
+| `--operator` | Record that a human operator ran the command. It gives no extra rights. |
+| `--json` | Print structured output. |
 
-Use `--workspace NAME` for an isolated offline example. Commands print readable text by default, including when piped. Use
-`aos --json setup check` for the result envelope and inspect its exit code,
-`code` and `data`. Existing scripts that parse the original payload can use
-`--raw-json` or set `AOS_RAW_JSON=1` for that process. API commands keep
-their machine formats. Trace steps go to stderr in text mode.
+## Documents and settings
 
-| Group | Commands | Purpose |
-| --- | --- | --- |
-| `seat` | `bind`, `status`, `retire`, `retire-batch`, `continue` | Bind or replace a verified receiver under its supervisor. |
-| `fleet assignment` | `admit`, `refer`, `receive` | Route incoming work and acknowledge referrals. |
-| `fleet` | `reset` | [Preview and confirm a fresh local fleet](managed.md#reset-a-local-fleet) with a private backup. |
-| `fleet` | `sync` | Refresh scheduler evidence. |
-| `fleet assignment` | `snapshot`, `inspect`, `observe` | Refresh and read PR evidence. Manual observation is offline only. |
-| `fleet assignment` | `reserve`, `dispatch`, `expand`, `bind`, `status`, `release` | Manage assignments under a stable request ID. |
-| `fleet` | `hold`, `release` | Restrict a single scope or the whole fleet using the same token and action. |
-| `inbox` | `send`, `list`, `read`, `ack`, `status`, `clear`, `cancel` | Publish private instructions and track acknowledgments. |
-| `fleet effect` | `prepare`, `status`, `reconcile` | Reserve a manual external action, then record the destination's proof. |
-| `fleet decision` | `ask`, `answer`, `status`, `close`, `escalate` | Track revision-specific questions and rulings. |
-| `seat handoff` | `begin`, `inventory`, `disable`, `bind`, `attest`, `complete`, `abort` | Replace one receiver while its work stays frozen. |
-| `state prune` | `preview`, `apply` | Inspect cleanup of terminal work and confirm the exact preview digest. |
+| Command | Result |
+|---|---|
+| `aos read SELECTOR…` | Print a file, line range, section or search result. |
+| `aos read --dirs`, `--aliases`, `--references` | List document directories, aliases and a role's references. |
+| `aos config` | Show each setting, its value and the file it came from. |
+| `aos doctor` | Check local health. Exit 1 means at least one problem. |
 
-For a verified receiver lookup use `aos --operator seat status SEAT`. Treat the route as private and verify the thread before sending anything. For multiple confirmed shutdowns, follow [seat recovery](seat-cutover.md).
+`aos read` accepts these selectors. You can pass several at once.
 
-## Assign work offline
+| Selector | Example |
+|---|---|
+| File from the checkout root | `docs/testing.md` |
+| Lines | `docs/testing.md:10-40`, `docs/testing.md:10-` |
+| Markdown section | `docs/testing.md#local-tests` |
+| Search | `docs/testing.md:/timeout/` |
+| Document directory | `aos:setup.md`, `pr:protocol.md`, `docs:testing.md` |
+| Alias from the project settings | `@testing` |
 
-Use a fresh workspace. The sample uses a simulated PR and makes no
-GitHub requests.
+Use `--toc` for headings, `-C N` for context lines and `--max-chars N` for the output limit (default 25000).
+Cut output prints the selector that continues it.
 
-```sh
-aos --workspace demo7 seat bind d --role director --identity lead --execution d1
-aos --workspace demo7 --as d d1 seat bind o --role owner --identity jo --parent d --execution o1
-aos --workspace demo7 fleet assignment observe 7 --state open --head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --branch feature --generation 1 --issue 42
-aos --workspace demo7 --as d d1 fleet assignment reserve o --request task7 --terminal land --pr 7
-aos --workspace demo7 --as d d1 fleet assignment dispatch o --request task7
-aos --workspace demo7 --as o o1 fleet assignment status o
+## Seats
+
+See [Seats and assignments](seats.md).
+
+```text
+seat start ROLE [--assignment ID] [--return-to @PARENT | --delegated] [--board BOARD] [--lane LANE]
+seat protocol [ROLE]
+seat list [--refresh]
+seat takeover @ALIAS
+seat retire [@ALIAS]
+seat trace [@ALIAS | --session ID] [--from N] [--limit N] [--output]
 ```
 
-The reservation includes issue 42. In an enrolled checkout, use
-`scheduler sync --repo OWNER/REPOSITORY` to refresh GitHub evidence.
-Repeat `--issue` and `--pr` on commands that accept several targets.
-See [assignment and decision rules](scheduler.md).
+### Trace a session
 
-## Private inputs and retries
+`aos seat trace @owner-3` shows how the newest session of a seat loaded its context and used its tools. Without an
+argument it shows your own session. `--session ID` takes any Claude Code or Codex session or subagent ID, with or without a seat.
 
-- Use `inbox send MESSAGE --target seat/o --subject brief --body-file -`
-  with UTF-8 text on stdin. Use `inbox ack MESSAGE ...` after reading.
-  Keep the output of `inbox read` private.
-- Follow the [handoff procedure](seats.md). Give `handoff disable` the
-  digest in `--claim-sha256`. Repeat `--survivor SEAT EXECUTION` or
-  `--lost SEAT EXECUTION` for each descendant. The successor pipes the
-  private hexadecimal claim to `handoff bind SEAT TRANSFER` on stdin.
-  Never put the raw claim on the command line.
-- A pending effect needs a destination check before any retry.
-  Reconcile provider-managed writes through their provider. The
-  [landing procedure](review.md) covers a lost merge response.
-- Use `aos schema GROUP.COMMAND` to inspect operation types. The
-  [operation API](contracts.md) and these commands share the same
-  authorization and transaction rules.
+The page has three parts:
 
-### PR comment signatures
+1. A header: seat, model, duration, calls by tool, output size and context size at the end.
+2. Notes with call numbers: repeated reads of a file, outputs over the harness limit, `sleep` before a wait and failed calls.
+3. One line per call: number, time since the start, tool, output size and command. `--output` adds one line of output.
 
-Merge this into the shared `.aos/config/config.jsonc` to customize the public
-footer on AOS issue and PR comments.
+A page has at most 12,000 characters. Its last line gives the command for the next page. `--json` returns 100 calls by default.
 
-```jsonc
-{"signatures":{"footer":"– From {SKILL} | {RUNTIME}/{HARNESS} | {MODEL} on {EFFORT}"}}
+The command reads the local transcript and AOS state only. It sends nothing, wakes nobody and does not count as activity
+of the seat. It cannot show a session from another machine, or one that the harness deleted. AOS removes known secret formats
+from the text. Read the text before you share it.
+
+## Inbox
+
+See [Inbox and waits](inbox.md).
+
+```text
+inbox [list] [--seat @ALIAS]
+inbox read [ADDRESS | ID] [--seat @ALIAS]
+inbox --wait [--timeout DURATION] [--batch-window DURATION] [--takeover]
+inbox send ADDRESS SUBJECT [--body-file FILE] [--local | --public]
+inbox ask ADDRESS SUBJECT [--body-file FILE] [--local | --public]
+inbox reply ID SUBJECT [--body-file FILE] [--local | --public]
+inbox edit ID SUBJECT [--body-file FILE] [--local | --public]
+inbox follow ADDRESS --until merged|closed|green|approved|changed
+inbox unfollow ADDRESS
+inbox attachment ID
+inbox resolve SYNC_ID
+ack ID…
 ```
 
-`{RUNTIME}` prints `t3` for a T3 route and `native` for a direct Claude or Codex
-route. Missing values print `-`. This never prints the route address.
-An empty template disables the footer. See [configuration](configuration.md#public-pr-comments) for default attribution.
-The footer is independent of the hidden v2 tag.
+When you have urgent mail, other commands print `inbox_urgent: …` on stderr.
+
+## Reports
+
+```text
+report board:main | lane:api | pr:12 | issue:12 | @owner-3
+report session [--since TIME] [--until TIME]
+```
+
+| Address | Shows |
+|---|---|
+| Board | Priorities, lanes, assignments, controls, questions, merge lock and sync backlog |
+| Lane | Current work, blockers and open items |
+| PR | Head, base, reviews, tests, linked issues, readiness and merge attempts |
+| Issue | State, claims, linked PRs and assignments |
+| Seat | Role, work, wait state and latest activity |
+
+`report session` needs [memory](memory.md).
+
+## Board
+
+```text
+board init [BOARD]
+board assign ADDRESS… --role ROLE [--from @ALIAS] [--brief TEXT] [--lane LANE]
+board release ID
+board complete ID
+board plan [CODE]
+board priority ADDRESS [CODE]
+board hold ADDRESS [CODE]
+board defer ADDRESS [CODE] [--until CONDITION]
+board pause [SCOPE] [CODE]
+board drain [SCOPE] [CODE]
+board resume [SCOPE] [ID] [CODE]
+board decide [CODE] [--answers MESSAGE_ID]
+```
+
+`CODE` is a short public text. Put reasons in `--private TEXT`. They stay on this machine.
+`SCOPE` is `board:main` or `lane:api`. `--due DURATION` sets a deadline for the ack, and
+`--revise ID` replaces an earlier directive. All forms accept `--board BOARD`.
+
+| Control | Effect |
+|---|---|
+| Pause | Stops claims, PR and issue changes and test publication for seats on that board or lane. Reads, messages and `board resume` still work. |
+| Drain | Advice: finish current work and take no new work. |
+| Hold | Advice: leave this PR or issue alone. |
+| Defer | Advice: skip this item until its condition is met. |
+| Priority, plan | Advice for the order of work. |
+
+`board resume d14@3` lifts one directive. Use its current revision. `board resume lane:api` lifts the
+only pause or drain in that scope.
+
+## Issues and PRs
+
+Write a number (`12`) or an address (`pr:org/repo#12`). Add `--board BOARD` to select a repository.
+`SHA` is a full commit ID or a unique prefix of a local commit.
+
+```text
+issue list
+issue view ISSUE
+issue triage ISSUE --label LABEL…
+issue claim ISSUE [--lane LANE]
+pr create --branch BRANCH --title TITLE [--draft] [--base BASE] [--body TEXT] [--lane LANE]
+pr claim PR [--lane LANE]
+pr link-issues PR ISSUE…
+pr ready PR [--head SHA]
+pr diff PR
+pr tests PR
+pr tests publish PR --verified [--head SHA] [--suite NAME]… [--days N]
+pr tests publish PR --state success|failure|pending|error [--head SHA] [--context NAME] [--description TEXT]
+pr review PR --body TEXT [--head SHA] [--approve-comment]
+pr approve PR [--body TEXT] [--head SHA]
+pr request-changes PR --body TEXT [--head SHA]
+pr merge PR [--head SHA] [--target BRANCH] [--method merge|squash|rebase]
+pr export PR
+```
+
+- `--base` defaults to `main` and `--method` to `merge`.
+- Always give `--head` for reviews and merges. AOS refuses if the PR has another head.
+- `pr merge` warns about missing reviews, tests or readiness. It does not block. Use GitHub branch
+  protection for rules that must hold.
+- One merge at a time runs per board. A second merge returns `MERGE_LOCKED`.
+- GitHub can change the target branch between the check and the merge. AOS reports a difference.
+- To check an uncertain change, replace all arguments with `--inspect ATTEMPT`. See
+  [Other changes cannot wait](github.md#other-changes-cannot-wait).
+- `pr tests` shows the failed jobs. It never starts CI.
+
+## Memory
+
+`memory list`, `memory read`, `memory write` and `memory delete` are described in [Memory](memory.md).
+
+## History and logs
+
+`events read`, `events status`, `events log`, `events summary` and `events export` are described in
+[Logs, history and telemetry](telemetry.md).
+
+## Setup
+
+| Command | Effect |
+|---|---|
+| `aos project init [--id ID] [--name NAME] [--alias ALIAS]` | Register this checkout. Use `--id` only for a new project. |
+| `aos project restore BUNDLE DESTINATION [--ledger PROJECT_DIR]` | Rebuild a stopped project from a [backup](operations.md#restore). |
+| `aos setup install [TAG]` | Install a version on this machine. Change no checkout. |
+| `aos setup update [TAG]` | Install a version if needed, then change this checkout's pin and launcher. |
+| `aos setup skills install [TAG]`, `aos setup skills update [TAG]` | Copy the skills of a version. The default is the pinned version. |
+| `aos setup list` | Show installed versions and the checkouts that use them. |
+| `aos setup prune` | Remove versions that nothing uses. Try `--dry-run` first. |
+| `aos setup steering` | Propose a role reading setup. Change nothing. |
+
+Without `TAG`, install and update use the latest GitHub release.
+
+## T3 Code
+
+`aos t3 status` and `aos t3 mcp enable|pair|disable` are described in [T3 Code](t3.md).
+
+## Git and gh
+
+`aos git …` and `aos gh …` run the native tool with the same arguments. AOS does not record them.
+They work even when AOS state is broken.
+
+## Exit codes
+
+A failed command prints a message, a `next` command and one JSON line on stderr.
+
+| Exit | Code | What to do |
+|---|---|---|
+| 0 | `OK` | Nothing. A comment can still be `queued`. |
+| 1 | `UNHEALTHY` | Read the problems from `aos doctor`. |
+| 2 | `USAGE`, `CONFIG`, `AMBIGUOUS`, `NOT_FOUND` | Correct the arguments, settings, address or ID. |
+| 3 | `CONFLICT`, `SUPERSEDED`, `ALREADY_CLAIMED` | Read the current revision or claimant. |
+| 4 | `FENCED`, `ALREADY_WAITING` | Another session has the seat or the wait. See [Take over a seat](seats.md#take-over-a-seat). |
+| 5 | `MERGE_LOCKED` | Wait for the other merge, or inspect its holder. |
+| 6 | `PAUSED` | Read the pause. Resume it or ask the user before you override. |
+| 7 | `UNCERTAIN`, `REJECTED`, `UNSUPPORTED`, `UNAVAILABLE` | Inspect the attempt or fix the cause. Nothing is queued. |
+| 74 | `STATE_FULL`, `STORAGE` | Free disk space or repair the named path. |
+| 75 | `STATE_BUSY`, `BUDGET` | Try again. The machine is busy. |
+
+`--override` cannot pass a fence, a stale revision, a head mismatch or an uncertain earlier attempt.

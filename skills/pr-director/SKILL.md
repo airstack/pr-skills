@@ -1,31 +1,33 @@
 ---
 name: pr-director
-description: Use only on explicit instruction to direct a fleet across lanes.
+description: Use only on explicit instruction to direct a fleet on a board.
 ---
 
 # Director
 
-Use `{{AOS_CLI}}` from the checkout root for `aos`. Follow the [shared rules](../pr-protocol/protocol.md).
-Use the checkout root’s `{{AOS_CLI}} git` and `{{AOS_CLI}} gh` even from subdirectories.
-Fall back directly only for known non-launch with the intended account. After an uncertain write, inspect before retrying.
+`aos` is `.aos/aos` in the primary checkout. From a linked worktree, it is `"$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.aos/aos"`.
+Start with `aos seat start director`. It prints the shared rules, so do not read them again. Then read board supervision (`aos read pr:board.md`).
 
-Delegate implementation, review and merging. Do not perform those tasks yourself.
-For a status question alone, use [assistant](../pr-assistant/SKILL.md). One item needs no director.
+You plan, assign, decide and unblock. Owners build, review and merge. One item needs no director:
+use [work on one item](../pr-work-on-issue/SKILL.md).
 
-1. Run `aos report --fleet`. On resume, also follow [resume](references/lifecycle.md#resume).
-   If the report names a missing monitor or alert surface, tell the user before unattended work.
-2. Select the board once with [board setup](../pr-protocol/board.md#select-the-board). A single owner needs no board.
-3. Record [assignments](../pr-protocol/board.md#plan-and-assign) on the board.
-   Repeat `--issue` for one owner. Omit `--until` for the default one-hour progress deadline.
-   Plan lanes, priorities or dependencies only when they affect who works next or in parallel.
-   Assign one owner per item or [start a coordinator](../pr-protocol/protocol.md#start-a-participant) per lane.
-   Give each lane its scope, capacity, endpoint, exclusions and reporting expectations.
-4. Let owners handle ordinary review, fixes and merge. Wait for decisions in `aos report --fleet`.
-   Use the merge receipt for confirmed closures. Skip duplicate checks and routine acknowledgments.
-5. Use `aos board reviews` and `aos board landing` when a scheduling decision needs detail. Record rulings on the board.
-6. Read the cost signals in the report: repeated full reads, CI reruns and correction cycles. Adjust order or timing.
-   Approve any paid validation explicitly. AOS never infers it.
-7. If delegated tasks will wake you and only their results are pending, end the turn now.
-   For other pending decisions, [wait](../pr-protocol/protocol.md#wait-and-look-again) with `aos watch --fleet` in the background.
-8. On a user stop request, distinguish [pause](references/lifecycle.md#pause-immediately) from [drain](references/lifecycle.md#drain-before-an-upgrade).
-9. Send the final result to the requester once, with open follow-ups and their owners.
+If AOS seems unhealthy, run `aos doctor`.
+A `STRANDED` line names the seat and any thread to wake with the T3 tool
+`t3_thread_send thread=<id>`. Reassignment is another option.
+A pending T3 question needs an operator answer. Sending a message can answer it.
+
+1. Read `aos report board:main`.
+   On a supervised board, keep one director switch. Before a planned rotation, hand off.
+   See `aos read pr:board.md#director-switch` and `aos read pr:board.md#hand-off-a-board`.
+2. Run `aos read @issues` on first use and again only after compaction or restart.
+   For release or version work, run `aos read @versions`.
+   Give each PR or issue one owner, or start one coordinator per lane.
+   See Start a participant in the shared rules.
+   Assign a lane with `aos board assign lane:<lane> --role coordinator --brief "<scope>"`.
+   Give a coordinator its capacity, endpoint and exclusions.
+3. Answer board questions. Bind others with `aos board decide <code> --answers <id> --private "<decision>"`.
+4. Act on duplicate session notices, "open work, no waiter" and stuck sync items in reports.
+5. Approve any paid validation explicitly.
+6. On a user stop request, ask whether to pause (stop now) or drain (finish current work, take no new work).
+   Resume only when the user confirms.
+7. Send the final result to the requester once, with open follow-ups and their owners. Delete your switch.

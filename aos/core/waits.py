@@ -1,0 +1,441 @@
+"""One generation-fenced waiter. No heartbeat or durable hint queue."""
+
+from dataclasses import dataclass
+import time
+from . import views, claims, seats, mail, router
+from .store import Failure, uid
+
+
+@dataclass(frozen=True)
+class Wait:
+    owner: seats.Token
+    token: str
+    generation: int
+    started: float
+    deadline: float
+    batch: float
+    warning: str
+
+    def check(self, db):
+        self.owner.check(db)
+        if not db.execute(
+            """SELECT 1 FROM waits WHERE seat=? AND execution=? AND generation=? AND token=? AND boot=?""",
+            (
+                self.owner.seat,
+                self.owner.execution,
+                self.generation,
+                self.token,
+                claims.BOOT,
+            ),
+        ).fetchone():
+            raise Failure("FENCED", message="Wait replaced · stop this waiter")
+
+
+def live(row):
+    return (
+        row
+        and row["boot"] == claims.BOOT
+        and row["deadline"] > time.monotonic()
+        and not claims.gone(row["process"])
+    )
+
+
+def arm(tx, token, roles, timeout, batch, takeover, process):
+    seat = token.check(tx.db)
+    bounds = roles.get(seat["role"], {})
+    timeout = timeout if timeout is not None else bounds.get("timeout", 600)
+    default_batch = 30 if seat["role"] in ("director", "coordinator") else 1
+    batch = batch if batch is not None else bounds.get("batch_window", default_batch)
+    seconds = max(
+        bounds.get("min_timeout", 0.01), min(timeout, bounds.get("max_timeout", 3600))
+    )
+    window = max(bounds.get("min_batch", 0), min(batch, bounds.get("max_batch", 60)))
+    warning = (
+        ""
+        if (timeout, batch) == (seconds, window)
+        else f"Clamped timeout to {seconds}s and batch window to {window}s"
+    )
+    old = tx.db.execute("SELECT * FROM waits WHERE seat=?", (token.seat,)).fetchone()
+    if not takeover and live(old):
+        raise Failure(
+            "ALREADY_WAITING",
+            message="same session: do nothing / other session: --takeover",
+        )
+    generation = seat["wait_generation"] + 1
+    started = time.monotonic()
+    w = Wait(token, uid(), generation, started, started + seconds, window, warning)
+    tx.db.execute(
+        "UPDATE seats SET wait_generation=?,deaf_since=NULL WHERE id=?",
+        (generation, token.seat),
+    )
+    tx.db.execute(
+        "INSERT OR REPLACE INTO waits VALUES(?,?,?,?,?,?,?)",
+        (
+            token.seat,
+            token.execution,
+            generation,
+            w.token,
+            process,
+            claims.BOOT,
+            w.deadline,
+        ),
+    )
+    if old:
+        tx.event(
+            "wait.ended", token.seat, old["generation"], seat=token.seat,
+            outcome="replaced", wait_execution=old["execution"], live=bool(live(old)),
+        )
+    tx.event(
+        "wait.started", token.seat, generation, seat=token.seat,
+        timeout=seconds, batch_window=window, takeover=takeover,
+    )
+    return w
+
+
+def wake_kind(db, seat):
+    urgent = db.execute(
+        "SELECT max(urgent) FROM current_obligations WHERE seat=? AND shown_at IS NULL AND closed IS NULL AND expires>?",
+        (seat, time.time()),
+    ).fetchone()[0]
+    if urgent is not None:
+        return "urgent_obligation" if urgent else "obligation"
+    if db.execute(
+        "SELECT 1 FROM news WHERE seat=? AND presented=0 AND wake=1", (seat,)
+    ).fetchone():
+        return "news"
+
+
+def pending(db, seat):
+    kind = wake_kind(db, seat)
+    return 2 if kind == "urgent_obligation" else int(bool(kind))
+
+
+def finish(tx, w):
+    w.check(tx.db)
+    now = time.monotonic()
+    timed_out = now >= w.deadline
+    wake = None if timed_out else wake_kind(tx.db, w.owner.seat)
+    if not timed_out and not wake:
+        return
+    page = views.compact(
+        tx.db, w.owner.seat, present=not timed_out, accountable=tx.routing.assignment_role
+    )
+    tx.db.execute("DELETE FROM waits WHERE seat=? AND token=?", (w.owner.seat, w.token))
+    tx.execution = w.owner.execution
+    tx.event(
+        "wait.ended", w.owner.seat, w.generation, seat=w.owner.seat,
+        outcome="timeout" if timed_out else "woke",
+        elapsed=round(now - w.started, 6), wake=wake,
+    )
+    return page
+
+
+# Neither state has pending work in T3. Only idle-unsettled permits an automatic wake.
+UNSETTLED = ("idle-unsettled", "cancelled")
+
+
+def unattended(row, grace, machine):
+    """No wait, recent activity or harness process. T3 also ends healthy idle processes."""
+    return (
+        time.time() - (row["last_seen"] or 0) >= grace
+        and not (row["process"] and live(row))
+        and seats.gone(row["instance"], machine)
+    )
+
+
+def reachability(row, grace, machine):
+    if row["process"] and live(row):
+        return "listening"
+    if row["availability"] in ("waiting", "archived", "missing"):
+        return row["availability"]
+    if row["retired"] is not None:
+        return "retired"
+    if row["availability"] == "idle-unsettled" and unattended(row, grace, machine):
+        return "wakeable-unsettled"
+    if row["availability"]:
+        return row["availability"]
+    if time.time() - (row["last_seen"] or 0) < grace:
+        return "working"
+    return "dormant" if seats.gone(row["instance"], machine) else "unknown"
+
+
+def held(row):
+    return row["wake_error"] in ("pending", "uncertain")
+
+
+def describe(row, grace, machine, *, show_thread=True):
+    state = reachability(row, grace, machine)
+    if state == "retired" and row["auto_memberships"] is not None:
+        state = "auto-retired"
+    needs_hint = state in (*UNSETTLED, "wakeable-unsettled", "paused", "dormant", "auto-retired", "waiting", "unknown")
+    if show_thread and row["role"] and row["thread"]:
+        state += f" · thread {row['thread']} {row['thread_status']}"
+        if row["settled_at"] and row["settled"]:
+            state += f" · settled {row['settled_at']}"
+        if row["restriction"]:
+            state += " · " + row["restriction"]
+        if held(row):
+            return state + " · wake uncertain"
+        if row["wake_error"]:
+            state += f" · wake failed ({row['wake_error']})"
+        if row["hint"] and (row["wake_error"] or needs_hint):
+            state += " · " + row["hint"]
+    return state
+
+
+# Direct mail can still reach an auto-retired seat. An old board notice
+# alone never warrants reassigning that seat's work.
+WORK = """SELECT o.seat FROM current_obligations o
+          WHERE o.closed IS NULL AND o.opened<=? AND o.expires>?
+          AND NOT EXISTS (SELECT 1 FROM directives d JOIN seats s ON s.id=o.seat
+                          WHERE d.subject=o.subject AND d.rev=o.rev AND s.retired IS NOT NULL)
+          UNION ALL SELECT claimant FROM assignments WHERE status='claimed'"""
+
+
+def has_work(db, seat):
+    now = time.time()
+    return db.execute(
+        f"SELECT 1 FROM ({WORK}) WHERE seat=? LIMIT 1", (now, now, seat)
+    ).fetchone() is not None
+
+
+# Start at the seat's own questions. Other seats' obligations can be numerous.
+# A question can wait in pending_mail until the accountable assignment is claimed.
+ASKED = """SELECT 1 FROM mail m WHERE m.author=? AND m.kind='ask' AND m.expired=0 AND m.expires>?
+    AND (EXISTS(SELECT 1 FROM obligations o WHERE o.subject=m.subject AND o.rev=m.rev
+                AND o.closed IS NULL AND o.needs_response AND o.expires>?)
+      OR EXISTS(SELECT 1 FROM pending_mail p JOIN assignments a ON a.id=p.assignment
+                WHERE p.subject=m.subject AND p.rev=m.rev AND a.status='pending' AND a.role=?))
+    LIMIT 1"""
+
+
+def holds_work(db, seat, accountable):
+    """Open work, a follow, an unanswered question this seat asked or a child seat."""
+    now = time.time()
+    return has_work(db, seat) or db.execute(
+        """SELECT 1 FROM subscriptions WHERE seat=?
+           UNION ALL SELECT 1 FROM seats WHERE parent=? AND retired IS NULL
+           LIMIT 1""",
+        (seat, seat),
+    ).fetchone() is not None or db.execute(
+        ASKED, (seat, now, now, accountable)
+    ).fetchone() is not None
+
+
+def fresh_sample(row, now):
+    refreshed = row["refreshed_at"]
+    return refreshed is not None and refreshed >= max(now - 60, row["last_seen"])
+
+
+def defer_notices(store, row):
+    # The sampler never revisits missing threads. Keep their stranded alert.
+    return row["availability"] != "missing" and router.releasable_notices(
+        store, row["id"], require_all=True
+    )
+
+
+def stranded(tx, row, reason="dormant", *, uncertain=False):
+    if not row["role"]:
+        return
+    if uncertain:
+        tx.db.execute("UPDATE seats SET deaf_since=? WHERE id=?", (time.time(), row["id"]))
+        seats.alert(tx, row["id"], f"STRANDED {row['alias']} · wake uncertain · check the thread before resending", urgent=True)
+        return
+    if held(row):
+        return
+    released = False
+    if fresh_sample(row, time.time()):
+        released = router.settle_notices(tx, row["id"])
+    elif defer_notices(tx, row):
+        # Wait for a fresh sample before closing mail or alerting the supervisor.
+        return
+    # A child, follow or outstanding write can prevent retirement without
+    # leaving any assignment or mail for the supervisor to reassign.
+    check_work = reason == "dormant" or row["availability"] in UNSETTLED or row["retired"] is not None or (released and row["wake_error"])
+    if check_work and not has_work(tx.db, row["id"]):
+        return
+    if tx.db.execute(
+        "UPDATE seats SET deaf_since=? WHERE id=? AND deaf_since IS NULL",
+        (time.time(), row["id"]),
+    ).rowcount:
+        hint = row["hint"] if row["availability"] not in ("archived", "missing") else None
+        seats.alert(tx, row["id"], f"STRANDED {row['alias']} · {reason}", urgent=True, child_hint=hint, action="reassign its work")
+
+
+def health(db, seat, grace, *, machine=None, running=False, completion=True, source=True):
+    if not source:
+        return "source-down"
+    if not completion:
+        return "lost harness completion"
+    row = db.execute(
+        "SELECT * FROM presence WHERE id=?",
+        (seat,),
+    ).fetchone()
+    if row["retired"] and row["auto_memberships"] is None:
+        return "retired"
+    if running or row["availability"] == "working" or row["last_seen"] and time.time() - row["last_seen"] < grace:
+        return "busy"
+    if live(db.execute("SELECT * FROM waits WHERE seat=?", (seat,)).fetchone()):
+        return "listening"
+    oldest = db.execute(
+        "SELECT min(opened) FROM current_obligations WHERE seat=? AND closed IS NULL AND expires>?",
+        (seat, time.time()),
+    ).fetchone()[0]
+    if oldest is not None and time.time() - oldest >= grace:
+        return "deaf"
+    if db.execute(
+        "SELECT 1 FROM assignments WHERE claimant=? AND status='claimed' LIMIT 1",
+        (seat,),
+    ).fetchone():
+        return "gone" if seats.gone(row["instance"], machine) else "stalled"
+    return "gone" if row["auto_memberships"] is not None else "quiet"
+
+
+def supervise(tx, seat, grace):
+    row = tx.db.execute("SELECT * FROM presence WHERE id=?", (seat,)).fetchone()
+    if not row["role"]:
+        return
+    state = reachability(row, grace, tx.machine_id)
+    if state in ("working", "listening") or row["availability"] == "paused":
+        return
+    if row["availability"] in UNSETTLED:
+        if row["retired"] is None and unattended(row, grace, tx.machine_id) and fresh_sample(row, time.time()):
+            stranded(tx, row, state)
+        return
+    if row["thread"] and (state in ("dormant", "waiting", "archived", "missing") or row["auto_memberships"] is not None):
+        stranded(tx, row, row["restriction"] or state)
+        return
+    if row["retired"] is not None and not has_work(tx.db, seat):
+        return
+    status = health(tx.db, seat, grace, machine=tx.machine_id)
+    notices = {
+        "deaf": "open work, no waiter",
+        "stalled": "claimed work, no waiter · check progress",
+        "gone": "harness process ended, no waiter · check progress",
+    }
+    if status in notices:
+        row = tx.db.execute(
+            "UPDATE seats SET deaf_since=? WHERE id=? AND deaf_since IS NULL RETURNING alias",
+            (time.time(), seat),
+        ).fetchone()
+        if row:
+            text = f"{row[0]} · {notices[status]}"
+            if state == "dormant" or status == "gone":
+                seats.alert(tx, seat, f"STRANDED {text} · reassign its work", urgent=True)
+            else:
+                seats.alert(tx, seat, text)
+    else:
+        tx.db.execute(
+            "UPDATE seats SET deaf_since=NULL WHERE id=? AND deaf_since IS NOT NULL",
+            (seat,),
+        )
+
+
+def retire_idle(tx, seat, now):
+    """Check dependencies and retire in one transaction, including old executions."""
+    db = tx.db
+    row = db.execute(
+        """SELECT e.instance,s.execution,s.last_seen,t.thread,t.availability,t.refreshed_at,t.wake_error
+           FROM seats s JOIN executions e ON e.id=s.execution LEFT JOIN threads t ON t.seat=s.id
+           WHERE s.id=? AND s.retired IS NULL
+           AND NOT EXISTS(SELECT 1 FROM seats c WHERE c.parent=s.id AND c.retired IS NULL)
+           AND NOT EXISTS(SELECT 1 FROM assignments WHERE claimant=s.id AND status='claimed')
+           AND NOT EXISTS(SELECT 1 FROM subscriptions WHERE seat=s.id)
+           AND NOT EXISTS(SELECT 1 FROM executions x JOIN attempts a ON a.execution=x.id
+                          WHERE x.seat=s.id AND (a.status IN ('started','uncertain') OR a.quarantine))
+           AND NOT EXISTS(SELECT 1 FROM outbox o WHERE o.seat=s.id AND
+                          (o.quarantine OR (o.stop IS NULL AND o.status NOT IN ('confirmed','rejected'))))
+           AND NOT EXISTS(SELECT 1 FROM attempts a INDEXED BY unresolved CROSS JOIN outbox o
+                          ON o.id=a.operation WHERE (a.status IN ('started','uncertain') OR a.quarantine)
+                          AND a.execution IS NULL AND o.seat=s.id)""",
+        (seat,),
+    ).fetchone()
+    if not row or held(row):
+        return
+    if row["thread"]:
+        if row["availability"] != "dormant" or not fresh_sample(row, now):
+            return
+    elif not seats.gone(row["instance"], tx.machine_id):
+        return
+    if live(db.execute("SELECT * FROM waits WHERE seat=?", (seat,)).fetchone()):
+        return
+    router.settle_notices(tx, seat)
+    if db.execute(
+        "SELECT 1 FROM obligations WHERE seat=? AND closed IS NULL AND expires>? LIMIT 1",
+        (seat, now),
+    ).fetchone():
+        return
+    # Even an empty membership snapshot distinguishes automatic retirement.
+    # Keep the execution pointer so the next process can find the route.
+    seats.invalidate(tx, seat, row["execution"])
+    db.execute(
+        """UPDATE seats SET retired=?,retired_through=generation,deaf_since=NULL,
+           counter=counter+1,delivered=delivered+1,
+           auto_memberships=(SELECT json_group_array(json_array(board,lane)) FROM memberships WHERE seat=?)
+           WHERE id=?""",
+        (now, seat, seat),
+    )
+    db.execute("DELETE FROM memberships WHERE seat=?", (seat,))
+    tx.event("seat.auto_retired", seat, seat=seat)
+    return True
+
+
+DUE = """SELECT id FROM seats INDEXED BY idle_probe WHERE retired IS NULL AND execution IS NOT NULL
+         AND max(last_seen,probed)<=? ORDER BY max(last_seen,probed) LIMIT 8"""
+
+
+def probe_idle(tx, now, grace):
+    # Share the schedule across listeners. Recheck under the writer lock.
+    if not tx.db.execute(
+        "UPDATE maintenance SET probe_due=? WHERE probe_due<=?",
+        (now + min(5, grace), now),
+    ).rowcount:
+        return
+    for (seat,) in tx.db.execute(DUE, (now - grace,)).fetchall():
+        tx.db.execute("UPDATE seats SET probed=? WHERE id=?", (now, seat))
+        retire_idle(tx, seat, now)
+
+
+def duties(store, grace, *, foreground=False):
+    """Probe before writing. Skip idle work between scheduled batches."""
+    router.deliver_directives(store)
+    now = time.time()
+    if (
+        not foreground
+        and store.db.execute(
+            "SELECT 1 FROM mail WHERE expired=0 AND closed_at IS NULL AND expires<=? LIMIT 1",
+            (now,),
+        ).fetchone()
+    ):
+        store.write(lambda tx: mail.expire(tx, now))
+    # CROSS JOIN keeps the indexed work set first even with no planner stats.
+    rows = store.db.execute(
+        f"""WITH work(seat) AS (SELECT DISTINCT seat FROM ({WORK}))
+        SELECT s.id,s.last_seen,e.instance,t.availability,t.refreshed_at,w.process,w.deadline,w.boot FROM work
+        CROSS JOIN seats s ON s.id=work.seat LEFT JOIN executions e ON e.id=s.execution
+        LEFT JOIN waits w ON w.seat=s.id
+        LEFT JOIN threads t ON t.seat=s.id
+        WHERE s.role IS NOT NULL AND t.availability IS NOT 'working' AND t.availability IS NOT 'paused'
+          AND s.last_seen<=? AND (s.retired IS NULL OR s.auto_memberships IS NOT NULL)
+          AND (t.thread IS NULL OR t.refreshed_at IS NOT NULL) AND s.deaf_since IS NULL""",
+        (now - grace, now, now - grace),
+    )
+    for row in rows:
+        if row["availability"] in UNSETTLED and (
+            not fresh_sample(row, now) or not unattended(row, grace, store.machine_id)
+        ):
+            continue
+        if not live(row):
+            # A deferred seat keeps deaf_since unset. Keep scanning so it cannot
+            # prevent the next seat's claims or questions from being supervised.
+            if row["refreshed_at"] is not None and not fresh_sample(row, now):
+                if defer_notices(store, row):
+                    continue
+            rows.close()
+            store.write(lambda tx: supervise(tx, row["id"], grace))
+            break
+    if (
+        store.db.execute("SELECT 1 FROM maintenance WHERE probe_due<=?", (now,)).fetchone()
+        and store.db.execute(DUE, (now - grace,)).fetchone()
+    ):
+        store.write(lambda tx: probe_idle(tx, now, grace))

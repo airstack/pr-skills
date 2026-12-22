@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Read changed paths on stdin. Exit 0 when every path is documentation, 1 for full CI.
-# Documentation: anything under docs/ (specs included), a Markdown file in the repo root, and LICENSE.
-# No test reads these files. examples/ is not documentation: tests read it.
+# Read changed paths on stdin. Exit 0 when every path is documentation, 1 for the full suite.
+# Documentation: anything under docs/, a Markdown file in the repo root, and LICENSE.
+# tests.test_docs and tests.test_ci_evidence read these files. CI runs them for such a change.
 set -euo pipefail
 
 seen=0

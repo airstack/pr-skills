@@ -1,19 +1,31 @@
 {
-  "advice": "Nothing ran. Do not loop, and never use --here (or TEST_BROKER_OFF) to get past this. When the message names an earlier pass of this suite on the same code, cite that pass (its run id and commit) as the result. Else run only the test files your change touches: `scripts/test.sh test-file <files>`. Set TEST_BROKER_CONFIRM only for a real need (a flaky test, a release check). Policy: docs/DEVELOPMENT.md, Tests.",
+  "advice": "Nothing ran. Do not loop, and never use --here (or TEST_BROKER_OFF) to get past this. When the message names an earlier pass of this suite on the same code, cite that pass (its run id and commit) as the result. Else run only the test modules your change touches: `scripts/test.sh tests.test_<name>`. Set TEST_BROKER_CONFIRM only for a real need (a flaky test, a release check). Policy: docs/DEVELOPMENT.md, Tests.",
   "remote": {
     "remoteScript": ".test-broker/remote.sh",
-    "infraExitCodes": [89, 90, 91, 92, 96]
+    "infraExitCodes": [
+      89,
+      90,
+      91,
+      92,
+      96
+    ]
   },
   "suites": {
     "test": {
       "heavy": true,
-      "local": { "cpus": 4, "minCpus": 2, "memGb": 4 },
+      "local": {
+        "cpus": 4,
+        "minCpus": 2,
+        "memGb": 4
+      },
       "remote": {
         "shards": [
           {
             "name": "all",
             "units": 2,
-            "args": ["unittest"]
+            "args": [
+              "unittest"
+            ]
           }
         ],
         "maxSec": 900
@@ -21,7 +33,11 @@
     },
     "test-file": {
       "heavy": false,
-      "local": { "cpus": 2, "minCpus": 1, "memGb": 2 }
+      "local": {
+        "cpus": 2,
+        "minCpus": 1,
+        "memGb": 2
+      }
     }
   }
 }

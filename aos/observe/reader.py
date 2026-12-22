@@ -1,43 +1,96 @@
-"""Read-only SQLite snapshots shared by the local inspector and collector."""
-
-import os
+import json
 import sqlite3
-from contextlib import closing, contextmanager
+from contextlib import closing
+
+from aos.core.location import database, mounts, sqlite_uri
 
 
-def identity(path):
-    try:
-        info = path.stat()
-    except FileNotFoundError:
-        return None
-    return info.st_ino, info.st_size, info.st_mtime_ns
+def open_history(root):
+    path = root / "events/events.sqlite"
+    database(path, mounts())
+    return closing(sqlite3.connect(sqlite_uri(path) + "?mode=ro", uri=True, timeout=0))
 
 
-@contextmanager
-def reader(path):
-    # SQLite can create sidecars even with mode=ro on a closed WAL database.
-    # A closed database is read immutable, with a race check at the end.
-    journal = path.with_name(path.name + "-journal")
-    if os.path.lexists(journal):
-        raise OSError("Rollback journal requires a writer to verify recovery")
-    wal = path.with_name(path.name + "-wal")
-    shm = path.with_name(path.name + "-shm")
-    if any(p.is_symlink() for p in (path, wal, shm)):
-        raise ValueError("Unexpected database symlink")
-    closed = not wal.exists() and not shm.exists()
-    if not closed and not (wal.is_file() and shm.is_file()):
-        raise OSError("WAL transition")
-    stamp = identity(path)
-    uri = path.as_uri() + "?mode=ro" + ("&immutable=1" if closed else "")
-    with closing(sqlite3.connect(uri, uri=True, timeout=0.1)) as db:
-        db.row_factory = sqlite3.Row
-        db.execute("PRAGMA trusted_schema=OFF")
-        db.execute("PRAGMA query_only=ON")
-        db.execute("BEGIN")
-        yield db
-    if (
-        os.path.lexists(journal)
-        or closed
-        and (stamp != identity(path) or wal.exists() or shm.exists())
+def page(root, cursor=None, limit=100, **filters):
+    if cursor is not None and (
+        not isinstance(cursor, (list, tuple))
+        or len(cursor) != 2
+        or not isinstance(cursor[0], str)
+        or type(cursor[1]) != int
+        or cursor[1] < 0
+        or cursor[1] >= 2**63
     ):
-        raise OSError("snapshot changed")
+        raise ValueError("Invalid history cursor")
+    if not 1 <= limit <= 256 or set(filters) - {
+        "seat",
+        "topic",
+        "call",
+        "type",
+        "since",
+        "until",
+    }:
+        raise ValueError("Invalid history query")
+    with open_history(root) as db:
+        store, floor = db.execute("SELECT id,floor FROM store").fetchone()
+        if cursor and (cursor[0] != store or cursor[1] < floor):
+            raise ValueError("Replaced store or retention overrun")
+        where = ["seq>?"]
+        values = [cursor[1] if cursor else floor]
+        for key, value in filters.items():
+            where.append(
+                {"since": "recorded>=?", "until": "recorded<=?"}.get(key, key + "=?")
+            )
+            values.append(value)
+        rows = db.execute(
+            "SELECT payload FROM events WHERE "
+            + " AND ".join(where)
+            + " ORDER BY seq LIMIT ?",
+            (*values, limit),
+        )
+        events = [json.loads(row[0]) for row in rows]
+        return dict(
+            events=events, cursor=(store, events[-1]["seq"] if events else values[0])
+        )
+
+
+def status(store, high=None, *, opener=open_history):
+    if high is None:
+        (high,) = store.db.execute("SELECT seq FROM project").fetchone()
+    report = dict(
+        log_gap=(store.root / "logs/gap").exists(),
+        high=high,
+        losses={},
+        gaps=[],
+        retained=None,
+    )
+    try:
+        with (store.root / "events/losses").open() as log:
+            for line in log:
+                count, reason, *_ = line.split()
+                losses = report["losses"]
+                losses[reason] = losses.get(reason, 0) + int(count)
+    except (OSError, ValueError):
+        pass
+    last = 0
+    try:
+        with opener(store.root) as db:
+            (last,) = db.execute("SELECT floor FROM store").fetchone()
+            report["floor"] = last
+            report["maintenance_failures"] = db.execute(
+                "SELECT count(*) FROM events WHERE type='maintenance.failed' AND seq<=?",
+                (high,),
+            ).fetchone()[0]
+            report["retained"] = tuple(
+                db.execute("SELECT min(seq),max(seq) FROM events").fetchone()
+            )
+            for (seq,) in db.execute(
+                "SELECT seq FROM events WHERE seq<=? ORDER BY seq", (high,)
+            ):
+                if seq > last + 1:
+                    report["gaps"].append((last + 1, seq - 1))
+                last = seq
+    except (ValueError, sqlite3.Error, OSError):
+        report["unavailable"] = True
+    if last < high:
+        report["gaps"].append((last + 1, high))
+    return report

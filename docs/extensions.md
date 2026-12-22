@@ -1,65 +1,97 @@
-# Repository commands and hooks
+# Extensions
 
-Use `aos --help` for the task groups and `aos --help-all` for the raw operation API and offline tools. Global flags come first. Run `aos setup explain pr.landing.run` to see the active provider, hooks and child commands. Help and explanation do not import repository modules.
+AOS has a fixed set of built-in extensions. It does not load code from a consumer repository.
+To add one, change this repository. There are three kinds:
 
-## Try an extension
+| Kind | Adds | Registered in |
+|---|---|---|
+| Plugin | Commands, report sections, advice | `aos/plugins/__init__.py` |
+| Integration | A thread provider, runtime settings or commands that run before project setup | `aos/integrations/__init__.py` |
+| Adapter | Access to a forge, tracker, chat service or harness | `aos/host/catalog.py` |
 
-In a disposable Git checkout merge this into `.aos/config/config.jsonc`.
+Shared records are in `aos/sdk.py`. Read [Architecture](architecture.md) before you add a write.
 
-```json
-{"schema":1,"extensions":{"plugins":["plugins/example/tools"]}}
-```
+## Adapters in 0.10
 
-Create `.aos/plugins/example/tools/plugin.json` with this content.
+| Slot | Available in project config | Test doubles only |
+|---|---|---|
+| Forge | `github` | `fake-github`, `gitlab` |
+| Tracker | `github-issues` | None |
+| Chat | None | `slack` |
+| Harness | `local`, `claude`, `codex`, `t3` | `fake` |
 
-```json
-{
-  "name":"example/tools",
-  "version":"1.0.0",
-  "api":1,
-  "commands":{"demo":"commands/"},
-  "hooks":[{"command":"pr.landing.run","after":"hooks/landing.py"}]
-}
-```
+The default harness, `local`, uses process identity. A thread provider such as T3 replaces it when its
+identity variable is present, or when `adapters.harness` names it.
 
-In that package create `commands/version/status.py`.
+## Plugins
 
-```python
-from aos.sdk import command, option
-
-
-@command(write=False)
-@option("--target", required=True)
-def command(ctx, target):
-    """Report pending version intents for a branch."""
-    return {"target": target, "count": 0}
-```
-
-Create `hooks/landing.py` beside the commands directory.
+A plugin has an `id` and a `register` method:
 
 ```python
-from aos.sdk import after_hook
+class Memory:
+    id = "memory"
 
-
-@after_hook(write=False)
-def after(ctx, result):
-    if (
-        result.execution == "executed"
-        and result.code == "merged_pending_reconciliation"
-    ):
-        report = ctx.run("demo.version.status", target=result.data.target)
-        if report.ok:
-            ctx.note(f"Pending version intents: {report.data.count}")
+    def register(self, registry):
+        registry.command("memory list", "read", run, parse=parse_list)
 ```
 
-Inspect `aos --repo-root . --operator setup check`. Review the package and use its `extensions.digest` in `aos --repo-root . --operator setup activate DIGEST` in the primary checkout. Check also reports unrelated harness readiness gaps. Then try `aos --repo-root . --operator --trace demo version status --target development`. This example works without fleet enrollment. A command that uses the fleet API needs an enrolled checkout and an authorized actor.
+| Method | Purpose |
+|---|---|
+| `registry.command(path, mode, handler, …)` | Add a command. `mode` is `read`, `write` or `wait`. |
+| `registry.section(kind, name, handler)` | Add a section to `aos report` for one address kind. |
+| `registry.hook(path, phase, fn)` | Add advice before or after a command. |
+| `registry.routing_policy(policy)` | Set the routing rules. Only one plugin can do this. |
 
-## What runs
+- One plugin owns each noun, such as `pr`. The exception is `pr tests publish`, which belongs to `test-broker`.
+- A duplicate path or an ambiguous prefix stops the start.
+- A hook runs in its own process with 100 ms and returns a tuple of strings. A failed hook becomes a warning.
+  A hook cannot stop or change a command.
+- A write handler runs inside the state transaction and can run twice. It returns its external work as a plan.
 
-The order in the configuration selects the first compatible provider. Explicitly approve duplicate leaves using the exact ordered `replace` list in the [registration contract](specs/0.9-cli/plugins.md). The package name sets the directory. The commands map sets the namespaces. Both must be explicit. No bundled command currently opts into replacement.
+## Integrations
 
-The operator approves trusted Python. Activation imports code to validate the interface. All worktrees use the selected private snapshot until another activation. Editing a file does not activate it. After a damaged selection, use the bundled setup commands to check and activate a reviewed digest again. Fleet holds, releases and the independent overdue check remain accessible.
+Add `aos/integrations/<name>/registration.py` and list the module in `REGISTRATIONS`. The module must not import
+other AOS code, because every command reads it. All fields are optional:
 
-Hooks run in list order. The before hook receives `ctx`. It can change declared editable options and declared environment keys, give guidance or explicitly refuse. An after hook receives `ctx, result`. Use `ctx.run` for another command, `ctx.api` for a typed operation and `ctx.script` for an approved package executable. Both hook phases may write. Mark reads with `write=False`. Journal external effects and make each follow-up safe to repeat independently. A merge receipt does not authorize a release.
+| Field | Content |
+|---|---|
+| `RUNTIME_SECTIONS` | Setting name to `(defaults, validator)` |
+| `EARLY_COMMANDS` | Command prefix to `"module:function"` |
+| `THREADS` | Harness name to `"module:factory"` |
+| `DETECT` | Thread provider name to the environment variable that identifies it |
+| `PRIVATE_ENV` | More identity variables that background workers must not inherit |
 
-Use `--trace` for normal execution with step information. Use `--dry-run` for a preview. Unsupported writes are skipped, and a skipped prerequisite defers its dependent command. A command declaring `dry_run=True` must honor `ctx.dry_run` for all direct I/O. Trusted Python is not sandboxed. Use `--json` for the result envelope and inspect the retry rule and follow-ups before deciding whether to try again. Use `--raw-json` for scripts that require the earlier unwrapped output.
+The [T3 registration](../aos/integrations/t3/registration.py) is a complete example.
+
+### Thread providers
+
+The factory returns an object with:
+
+| Member | Purpose |
+|---|---|
+| `label`, `process_names` | Display name and harness process names |
+| `current_thread()`, `is_child()` | Identity of the caller |
+| `observe(thread, timeout)` | Current evidence, including `availability` and `latest_run`. Never return message text. |
+| `summaries(project, timeout)` | Evidence for the threads of one project |
+| `send(thread, message, timeout, *, alias)` | Send one message, once |
+| `hint(thread)`, `reason(availability)` | Text for the supervisor |
+| `available(*, wake)` | Optional. Return `False` when the provider cannot run here. No network. |
+| `for_wake(deadline)` | Optional. Return one fixed route for check, send and verification. |
+
+`send` raises `ValueError` for a certain refusal, `aos.sdk.WakeBudgetExpired` if time ran out before it sent anything,
+and `aos.sdk.SendUncertain` if the message may have arrived. AOS counts a wake as delivered only when the thread's
+latest run ID changes.
+
+AOS saves the provider name with each seat. Later reads and wakes use that provider, also from a plain shell.
+
+## Adapters
+
+`aos/adapters/github.py` is the reference. An adapter reads pages, sends an attempt once and inspects an attempt
+without sending.
+
+- Return normalized records from `aos/sdk.py`. Keep provider fields out of plugins.
+- Disable transport retries. One attempt is one request.
+- Report `uncertain` when a request may have arrived.
+- State what a complete listing proves. A partial list never proves that an object is missing.
+- Set `limited_until` on an error that is a rate limit.
+- Add an offline fake and replay tests.

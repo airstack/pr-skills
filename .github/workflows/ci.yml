@@ -1,6 +1,7 @@
 name: ci
-# A PR or push that changes only documentation skips lint, tests and the upgrade rehearsal.
-# .github/scripts/ci-docs-only.sh lists what counts. A skipped job still passes the required "tests" check.
+# Every pull request and every push to main runs the offline suite.
+# A change to documentation alone runs only the documentation tests. The required check is "tests" in both cases.
+# This workflow never creates a tag or a release. See release.yml.
 on:
   pull_request:
   push:
@@ -11,16 +12,21 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  scope:
+  tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      code: ${{ steps.scope.outputs.code }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
+      - name: Install Python 3.15
+        run: |
+          uv python install 3.15
+          dirname "$(uv python find 3.15)" >> "$GITHUB_PATH"
+          git config --global user.name ci
+          git config --global user.email ci@example.invalid
       - id: scope
         # Compare the PR merge commit with its base, or the whole push with the previous main.
         env:
@@ -30,34 +36,13 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then base=HEAD^1; fi
           if [ -n "$base" ] && git diff --no-renames --name-only "$base" HEAD -- > "$RUNNER_TEMP/paths" &&
               .github/scripts/ci-docs-only.sh < "$RUNNER_TEMP/paths"; then
-            echo "code=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
           fi
-  tests:
-    needs: scope
-    if: needs.scope.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
-      - run: uv sync --locked --python 3.14
-      - run: .venv/bin/ruff check . && .venv/bin/ruff format --check .
-      - run: scripts/test.sh test
-  upgrade:
-    needs: scope
-    if: needs.scope.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
-      - run: uv sync --locked --python 3.14
-      - run: .venv/bin/python scripts/rehearse.py --upstream .
+      - name: Lint
+        run: uvx ruff@0.17.7 check .
+      - name: Documentation tests
+        if: steps.scope.outputs.docs_only == 'true'
+        run: scripts/test.sh tests.test_docs tests.test_ci_evidence
+      - name: Full suite
+        if: steps.scope.outputs.docs_only != 'true'
+        run: scripts/test.sh

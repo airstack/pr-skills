@@ -1,0 +1,393 @@
+"""Materialize Git release tags once and write checkout launchers."""
+
+import compileall
+import fcntl
+import json
+import os
+import re
+import secrets
+import shlex
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+
+from aos.core import location
+from aos.docs.standard import STANDARD_ALIASES
+
+from . import config, pin, projects
+
+DOC_DEFAULTS = {
+    "docs": config.DOCS,
+    "docAliases": dict({name: f"aos:starters/{name}.md" for name in STANDARD_ALIASES}, protocol="pr:protocol.md"),
+}
+
+REPO = "airstack/pr-skills"
+
+
+def target(tag):
+    if tag is None:
+        try:
+            tag = subprocess.check_output(
+                [
+                    "gh",
+                    "release",
+                    "view",
+                    "--repo",
+                    REPO,
+                    "--json",
+                    "tagName",
+                    "--jq",
+                    ".tagName",
+                ],
+                text=True,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+        except OSError, subprocess.CalledProcessError:
+            raise ValueError(
+                "Cannot read the latest GitHub release. Specify a release tag."
+            ) from None
+        if not tag.startswith("v"):
+            raise ValueError("Expected a v* release tag")
+    return pin.version(tag.removeprefix("v"))
+
+
+MARKER = "# AOS checkout launcher"
+
+
+def shim(version, root):
+    return f"""#!/bin/sh
+{MARKER}
+set -eu
+version={pin.version(version)}
+home=${{AIRSTACK_AOS_HOME:-${{HOME:+$HOME/.airstack/aos}}}}
+case $home in
+/*) ;;
+"") echo "Set AIRSTACK_AOS_HOME or HOME to an absolute path." >&2; exit 1 ;;
+*)
+    echo "AOS home $home is not absolute. Set AIRSTACK_AOS_HOME or HOME to an absolute path." >&2
+    exit 1
+    ;;
+esac
+release=$home/cli/$version
+if [ ! -f "$release/aos" ] || [ ! -x "$release/aos" ]; then
+    root={shlex.quote(str(root))}
+    echo "AOS $version unavailable. Run aos setup install $version using an installed version, or scripts/install.sh \\"$root\\" v$version from the release checkout." >&2
+    exit 1
+fi
+exec "$release/aos" "$@"
+"""
+
+
+def shim_version(root):
+    """The version a checkout launcher runs, or None without one."""
+    local = root / ".aos/aos"
+    if local.resolve() != local or (local.exists() and not local.is_file()):
+        raise ValueError(f"Invalid path: {local}")
+    if not local.exists():
+        return None
+    # The launcher names its version on one `version=` line. Prune keeps it.
+    match = re.search(r"^version=(\S+)$", local.read_text(errors="replace"), re.M)
+    if match:
+        return pin.version(match[1])
+    raise ValueError(f"Unrecognized launcher: {local}")
+
+
+def machine_launcher(python):
+    # Resolve a symlinked launcher, for example one in ~/bin, to its release.
+    return f"""#!/bin/sh
+set -eu
+launcher=$0
+[ ! -L "$launcher" ] || launcher=$(readlink -f -- "$launcher")
+python={shlex.quote(str(python))}
+if [ ! -f "$python" ] || [ ! -x "$python" ]; then
+    echo "Python 3.15 unavailable at $python. Restore Python at this path, or stop sessions using this version, remove ${{launcher%/*}} and reinstall it with scripts/install.sh." >&2
+    exit 1
+fi
+export PYTHONPATH="${{launcher%/*}}/lib"
+exec "$python" -BP -m aos.entry "$@"
+"""
+
+
+def installed_commit(root):
+    marker = root / ".aos-release"
+    if (
+        root.is_symlink()
+        or any(path.is_symlink() for path in root.rglob("*"))
+        or not marker.is_file()
+        or not (root / "aos").is_file()
+        or not os.access(root / "aos", os.X_OK)
+    ):
+        return None
+    fields = marker.read_text().splitlines()
+    if (
+        len(fields) == 2
+        and fields[0] == "v" + root.name
+        and re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", fields[1])
+    ):
+        return fields[1]
+    return None
+
+
+def release_commit(source, version, work):
+    """Peel the exact tag once. Archive the resolved commit even if the tag moves."""
+    ref = f"refs/tags/v{version}"
+    try:
+        if source is None:
+            source = work / "git"
+            source.mkdir()
+            for args in (
+                ["init", "-q"],
+                [
+                    "fetch",
+                    "--depth=1",
+                    "--no-tags",
+                    f"https://github.com/{REPO}.git",
+                    f"{ref}:{ref}",
+                ],
+            ):
+                subprocess.run(
+                    ["git", "-C", source, *args],
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+        commit = subprocess.check_output(
+            ["git", "-C", source, "rev-parse", "--verify", ref + "^{commit}"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        return source, commit
+    except subprocess.CalledProcessError:
+        raise ValueError(
+            f"Cannot read release v{version}. Check the tag and repository access."
+        ) from None
+
+
+def extract(source, commit, work):
+    try:
+        with (work / "tag.tar").open("wb") as out:
+            subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    source,
+                    "archive",
+                    "--format=tar",
+                    commit,
+                    "aos",
+                    "skills",
+                    "guides",
+                ],
+                stdout=out,
+                stderr=subprocess.DEVNULL,
+                check=True,
+            )
+        release = work / "release"
+        with tarfile.open(work / "tag.tar") as archive:
+            for member in archive:
+                if not (member.isfile() or member.isdir()):
+                    raise ValueError(f"Unexpected link or special file in {commit}")
+                archive.extract(member, release, filter="data")
+        (release / "lib").mkdir()
+        (release / "aos").rename(release / "lib/aos")
+        return release
+    except subprocess.CalledProcessError, tarfile.TarError:
+        raise ValueError(f"Cannot extract release commit {commit}") from None
+
+
+@contextmanager
+def runtime(version, dry_run, *, source=None, python=None, verify=False):
+    """Call under the registration lock for writes. A preview uses only scratch space."""
+    base = config.home() / "cli"
+    table = location.mounts()
+    location.check(base, table, directory=True)
+    dest = base / version
+    installed = installed_commit(dest)
+    if installed:
+        if source is not None or verify:
+            with tempfile.TemporaryDirectory() as tmp:
+                _, commit = release_commit(source, version, Path(tmp))
+            if installed != commit:
+                raise ValueError(
+                    f"Release tag v{version} moved from {installed} to {commit}. "
+                    "The installed runtime is unchanged."
+                )
+        yield dest, False
+        return
+    if dest.exists() or dest.is_symlink():
+        raise ValueError(f"Unrecognized installation at {dest}")
+    if not dry_run:
+        location.private(base, table, True)
+        if shutil.disk_usage(base).free < 5 << 30:
+            raise ValueError("Need at least 5 GiB free for installation")
+    with tempfile.TemporaryDirectory(
+        dir=None if dry_run else base, prefix=".install-"
+    ) as tmp:
+        source, commit = release_commit(source, version, Path(tmp))
+        release = extract(source, commit, Path(tmp))
+        if dry_run:
+            yield release, True
+            return
+        (release / ".aos-release").write_text(f"v{version}\n{commit}\n")
+        (release / "aos").write_text(machine_launcher(python or sys.executable))
+        (release / "aos").chmod(0o755)
+        if not compileall.compile_dir(release / "lib", quiet=2, ddir=str(dest / "lib")):
+            raise ValueError(f"Cannot precompile AOS {version}")
+        release.rename(dest)
+        yield dest, True
+
+
+def write(path, text, mode=0o644):
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="wb", delete=False) as out:
+        out.write(text.encode() if isinstance(text, str) else text)
+    try:
+        os.chmod(out.name, mode)
+        os.replace(out.name, path)
+    finally:
+        Path(out.name).unlink(missing_ok=True)
+
+
+def project_file(cwd):
+    path = config.primary(cwd) / "project.jsonc"
+    if path.resolve() != path:
+        raise ValueError("Linked configuration")
+    return path
+
+
+def set_pin(path, version):
+    """Replace only the top-level value, preserving comments and nested settings."""
+    data = config.load(path) if path.exists() else {}
+    if data.get("aos") == version:
+        return
+    text = path.read_text() if path.exists() else "{}\n"
+    clean = pin.TOKEN.sub(
+        lambda m: " " * len(m[0]) if m[0].startswith("/") else m[0], text
+    )
+    start = clean.index("{") + 1
+    if "aos" not in data:
+        end = start
+        value = f'"aos": "{version}"' + (", " if data else "")
+    else:
+        pin.version(data["aos"])
+        decoder = json.JSONDecoder()
+        while True:
+            key, offset = decoder.raw_decode(
+                clean, len(clean) - len(clean[start:].lstrip())
+            )
+            start = clean.index(":", offset) + 1
+            start = len(clean) - len(clean[start:].lstrip())
+            _, end = decoder.raw_decode(clean, start)
+            if key == "aos":
+                break
+            start = clean.index(",", end) + 1
+        value = json.dumps(version)
+    write(
+        path,
+        text[:start] + value + text[end:],
+        path.stat().st_mode & 0o777 if path.exists() else 0o644,
+    )
+
+
+def prepare(path, version):
+    root = path.parents[2]
+    ignore = root / ".gitignore"
+    local = root / ".aos/aos"
+    for file in (ignore, local):
+        if file.is_symlink() or (file.exists() and not file.is_file()):
+            raise ValueError(f"Invalid path: {file}")
+    previous = local.read_bytes() if local.exists() else None
+    if previous is not None and MARKER.encode() not in previous.splitlines():
+        raise ValueError(f"Unrecognized launcher: {local}")
+    projects.pin_roots(root)
+    content = ignore.read_text() if ignore.exists() else ""
+    if ".aos/aos" not in content.splitlines():
+        with ignore.open("a") as out:
+            if content and not content.endswith("\n"):
+                print(file=out)
+            print(".aos/aos", file=out)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    set_pin(path, version)
+    settings = config.load(path)
+    missing = "".join(
+        f'"{key}": {json.dumps(value)}, '
+        for key, value in DOC_DEFAULTS.items() if key not in settings
+    )
+    if missing:
+        text = path.read_text()
+        start = pin.TOKEN.sub(lambda m: " " * len(m[0]) if m[0].startswith("/") else m[0], text).index("{") + 1
+        write(path, text[:start] + missing + text[start:],
+              path.stat().st_mode & 0o777)
+    content = shim(version, root).encode()
+    if previous != content or not os.access(local, os.X_OK):
+        write(local, content, 0o755)
+
+
+def checkout_pins():
+    """Map each version to the checkouts that pin it or whose launcher runs it."""
+    pins, warnings = {}, []
+    for root in projects.pin_roots():
+        name = root
+        try:
+            path = Path(root) / ".aos/config/project.jsonc"
+            if path.resolve() != path:
+                raise ValueError("Linked configuration")
+            data = config.load(path)
+            version = pin.version(data.get("aos"))
+            if isinstance(data.get("id"), str) and config.NAME.fullmatch(data["id"]):
+                name = data["id"]
+            pins.setdefault(version, set()).add(name)
+        except (ValueError, OSError) as error:
+            warnings.append(f"Skipped {root}: {error}")
+        try:
+            if launcher := shim_version(Path(root)):
+                pins.setdefault(launcher, set()).add(name)
+        except (ValueError, OSError) as error:
+            warnings.append(f"Skipped launcher in {root}: {error}")
+    return pins, warnings
+
+
+def inventory(prune, dry_run):
+    pins, warnings = checkout_pins()
+    rows, cleanup = [], []
+    base = config.home() / "cli"
+    location.check(base, location.mounts(), directory=True)
+    for folder in sorted(base.glob("*")):
+        if folder.is_symlink() or not folder.is_dir():
+            continue
+        version = folder.name
+        if not pin.VERSION.fullmatch(version):
+            # Install and prune hold the registration lock, so these are abandoned.
+            if prune and version.startswith((".remove-", ".install-")):
+                cleanup.append(version)
+                if not dry_run:
+                    shutil.rmtree(folder)
+            continue
+        commit = installed_commit(folder)
+        if not commit:
+            continue
+        names = sorted(pins.get(version, ()))
+        with (folder / ".aos-release").open() as marker:
+            try:
+                fcntl.flock(marker, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                running = False
+            except BlockingIOError:
+                running = True
+            remove = prune and not names and not running
+            rows.append(
+                dict(
+                    version=version,
+                    commit=commit,
+                    projects=names,
+                    running=running,
+                    remove=remove,
+                )
+            )
+            if remove and not dry_run:
+                retired = base / f".remove-{version}-{secrets.token_hex(8)}"
+                folder.rename(retired)
+                shutil.rmtree(retired)
+    return rows, warnings, cleanup
