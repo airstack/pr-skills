@@ -149,7 +149,7 @@ def refresh_failed(row):
 
 
 def unknown_claim(db, row):
-    if not refresh_failed(row) or row["retired"] or live(row) or row["provider"] != "t3":
+    if not refresh_failed(row) or row["retired"] or row["deaf_since"] is not None or live(row) or row["provider"] != "t3":
         return False
     idle = time.time() - row["last_seen"]
     if idle < 900 or not db.execute(
@@ -159,6 +159,13 @@ def unknown_claim(db, row):
     # Allow a full pass at two claims per poll, including the worker budget.
     count = db.execute("SELECT count(DISTINCT claimant) FROM assignments WHERE status='claimed'").fetchone()[0]
     return idle > ((count + 1) // 2) * (60 + 45)
+
+
+def warned_unknown(db, row):
+    """Whether warn_unknown reported this inactive period and the state is still unknown."""
+    return refresh_failed(row) and db.execute(
+        "SELECT 1 FROM leases WHERE kind='unknown' AND key=?", (f"{row['id']}/{row['last_seen']}",)
+    ).fetchone() is not None
 
 
 def warn_unknown(tx, row):

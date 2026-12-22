@@ -118,7 +118,8 @@ def apply_sample(tx, lease, adapter, row, state, started, sampled, grace, *, def
         return
     availability = current["availability"]
     if waits.refresh_failed(current):
-        if not deferred:
+        # One failed read is not an outage. Warn when the state was unknown before it too.
+        if not deferred and waits.refresh_failed(row):
             waits.warn_unknown(tx, current)
     elif availability == "working":
         tx.db.execute("UPDATE seats SET deaf_since=NULL WHERE id=?", (seat,))
@@ -281,10 +282,11 @@ def target(db, seat, sender, grace, machine):
         return
     if waits.held(row) or row["availability"] in ALERT:
         return row
-    if waits.refresh_failed(row) and waits.unattended(row, 0, machine):
+    active = row["retired"] is None or row["auto_memberships"] is not None
+    if active and waits.refresh_failed(row) and waits.unattended(row, 0, machine):
         return row
     if row["availability"] in waits.UNSETTLED:
-        if (row["retired"] is None or row["auto_memberships"] is not None) and not (row["process"] and waits.live(row)):
+        if active and not (row["process"] and waits.live(row)):
             return row
         return
     if row["availability"] in ("working", "paused"):

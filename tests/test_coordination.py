@@ -27,7 +27,8 @@ from tests.test_host import fake_layers, repo, LAUNCHER
 
 class CoordinationCase(unittest.TestCase):
     def setUp(self):
-        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        # A detached duty can still write history while the directory goes away.
+        tmp = self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))
         self.cwd = Path(tmp) / "repo"
         self.config = repo(self.cwd)
         self.enterContext(patch.dict(os.environ, AIRSTACK_AOS_HOME=tmp + "/home"))

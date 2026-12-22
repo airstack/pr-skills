@@ -1,5 +1,6 @@
 """Exercise detached sampling and wake verification with a local T3 double."""
 
+import contextlib
 from dataclasses import replace
 import json
 import os
@@ -580,6 +581,50 @@ class Reach(CoordinationCase):
         receipt = self.run_as("a", "inbox", "ask", self.target, "check")
         self.assertIn("woke " + self.target, receipt)
         self.assertEqual([c[0] for c in self.calls()], ["read", "read", "send", "read"])
+
+    def test_ask_never_wakes_a_retired_seat_after_failed_refresh(self):
+        self.people["b"] = replace(self.people["b"], process="old/ns/1/1")
+        self.start()
+        os.environ["TEST_MODE"] = "fail-read"
+        self.sample()
+        self.db.execute("UPDATE seats SET retired=? WHERE id=?", (time.time(), self.seat))
+        os.environ["TEST_MODE"] = "settled"
+        with contextlib.suppress(Failure):
+            self.assertNotIn("woke", self.run_as("a", "inbox", "ask", self.target, "check"))
+        self.assertNotIn("send", [c[0] for c in self.calls()])
+
+    def test_one_failed_refresh_of_a_busy_seat_is_silent(self):
+        self.start(hold=True)
+        os.environ["TEST_MODE"] = "running"
+        self.sample()
+
+        def outage():
+            self.age()
+            with patch.object(self.adapter, "summaries", side_effect=T3Error("T3 list exit 1")), patch.object(
+                self.adapter, "observe", side_effect=T3Error("T3 show exit 1")
+            ):
+                self.sample()
+            self.assertIsNone(self.row("SELECT availability FROM threads")[0])
+            problems = []
+            doctor.state(self.layers, {}, lambda message, _: problems.append(message))
+            return self.run_as("a", "inbox").count("state unknown"), str(problems).count("state unknown")
+
+        for _ in range(2):
+            self.assertEqual(outage(), (0, 0))
+            self.age()
+            self.sample()
+            self.assertEqual(self.row("SELECT availability FROM threads")[0], "working")
+        outage()
+        self.assertEqual(outage(), (1, 1))
+
+    def test_unknown_state_adds_no_warning_to_an_alerted_seat(self):
+        self.start(hold=True)
+        os.environ["TEST_MODE"] = "fail-read"
+        self.db.execute("UPDATE seats SET deaf_since=? WHERE id=?", (time.time(), self.seat))
+        for _ in range(3):
+            self.age()
+            self.sample()
+        self.assertNotIn("state unknown", self.run_as("a", "inbox"))
 
     def test_failed_refresh_defers_claim_alert_until_observed_stall(self):
         self.start(hold=True)
