@@ -438,12 +438,8 @@ def normalize(source, resource, collection, row):
         ):
             from aos.core import verdicts
 
-            verdict, reader = verdicts.stamped(row.get("body"))
-            if verdict == "changes_requested":
-                facts["state"] = "CHANGES_REQUESTED"
-            # An imported sign-off stays a comment. It only replaces its reader's request.
-            if reader:
-                facts["reader"] = reader
+            if mark := verdicts.stamped(row.get("body")):
+                facts.update(state="CHANGES_REQUESTED", seat=mark[0])
         return observation(
             resource,
             "review:" + str(row["id"]),
@@ -1368,19 +1364,24 @@ class Github:
                 "pr approve": "APPROVED",
                 "pr request-changes": "COMMENTED" if params.get("as_comment") else "CHANGES_REQUESTED",
             }[kind]
-            for row in client(base + f"/pulls/{number}/reviews?per_page=100"):
-                if (
-                    row["commit_id"] == head
-                    and authored(row)
-                    and (row.get("body") or "") == params["body"]
-                    and row["state"] == verdict
-                ):
-                    return Outcome(
-                        "confirmed",
-                        f"{row['state']} · {row['id']}",
-                        url=row.get("html_url", ""),
-                        review_id=row["id"],
-                    )
+            for page in range(1, 11):
+                rows = client(base + f"/pulls/{number}/reviews?per_page=100&page={page}")
+                for row in rows:
+                    # The body of a marked request contains the operation of this attempt.
+                    if (
+                        row["commit_id"] == head
+                        and authored(row)
+                        and (row.get("body") or "") == params["body"]
+                        and row["state"] == verdict
+                    ):
+                        return Outcome(
+                            "confirmed",
+                            f"{row['state']} · {row['id']}",
+                            url=row.get("html_url", ""),
+                            review_id=row["id"],
+                        )
+                if len(rows) < 100:
+                    break
             return unknown
         except (APIError, KeyError, TypeError):
             return unknown

@@ -236,6 +236,11 @@ def accept(tx, source, item, files, observed):
             (source.topic, item.facts.get("head")),
         )
     elif kind == "review" and (head := item.facts.get("head")):
+        if old and item.facts["state"] != "DISMISSED" and (
+            seat := json.loads(old["details"]).get("seat")
+        ):
+            # An edit of the comment cannot close the request.
+            details = dict(details, state="CHANGES_REQUESTED", seat=seat)
         state = item.facts["state"].lower()
         if (
             state in ("approved", "changes_requested")

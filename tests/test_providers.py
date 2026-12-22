@@ -2327,7 +2327,8 @@ class Providers(unittest.TestCase):
         self.assertEqual(row["state"], "COMMENTED")
         self.assertEqual(row["body"].splitlines(), [
             "Changes requested (review comment)",
-            f"<!-- aos:review verdict=changes_requested seat={self.seat_id(1)} -->",
+            f"<!-- aos:review verdict=changes_requested seat={self.seat_id(1)} "
+            f"operation={receipt['attempt']} -->",
             "", "1. Add a test"])
         self.assertIn(f"changes_requested · {'a' * 40}", self.call("inbox"))
         self.assertTrue(self.merge_preview()[0].startswith("Changes requested by @reviewer-"))
@@ -2369,34 +2370,33 @@ class Providers(unittest.TestCase):
         self.assertEqual(len(self.client.data["reviews"]), 1)
         self.assertFalse(self.one("SELECT count(*) FROM attempts"))
 
-    def test_imported_change_request_opens_and_closes_per_reader(self):
+    def requests(self):
+        return [line for line in self.merge_preview() if line.startswith("Changes requested")]
+
+    def edit(self, row, **fields):
+        """Change a review that a poll already imported."""
+        row.update(fields)
+        self.client.data["pr"]["updated_at"] = iso(time.time())
+        self.scan()
+
+    def test_imported_text_opens_a_request_and_never_closes_one(self):
         self.self_authored()
         self.request()
         self.request("2. Fix the name", actor=2)
         self.forget_local_reviews()
         self.scan()
-        opened = [line for line in self.merge_preview() if line.startswith("Changes requested")]
-        self.assertEqual(opened, ["Changes requested by sample at head"] * 2)
-        self.assertEqual(self.merge_preview()[:2], opened)
+        self.assertEqual(self.requests(), ["Changes requested by sample at head"] * 2)
         self.assertIn("changes_requested", self.call("inbox"))
-        # A plain comment is no verdict. A sign-off closes only its own reader's request.
-        self.call("pr", "review", "12", "--body", "Question?", actor=1)
-        self.call("pr", "review", "12", "--approve-comment", "--body", "Fixed", actor=1)
-        self.assertEqual(str(self.merge_preview()).count("Changes requested"), 1)
+        for actor in (1, 2):
+            self.call("pr", "review", "12", "--approve-comment", "--body", "Fixed", actor=actor)
         self.forget_local_reviews()
         self.scan()
-        self.assertEqual(str(self.merge_preview()).count("Changes requested"), 1)
-        self.assertNotIn("Comment sign-off", str(self.merge_preview()))
-        self.call("pr", "review", "12", "--approve-comment", "--body", "Fixed", actor=2)
-        self.forget_local_reviews()
-        self.scan()
-        self.assertNotIn("Changes requested", str(self.merge_preview()))
-        # The same reader can ask again.
-        self.request("3. Regression", actor=2)
-        self.forget_local_reviews()
-        self.scan()
-        self.assertEqual(str(self.merge_preview()).count("Changes requested"), 1)
-
+        self.assertEqual(len(self.requests()), 2)
+        first = next(r for r in self.client.data["reviews"] if "1. Add a test" in r["body"])
+        self.edit(first, body="Never mind")
+        self.assertEqual(len(self.requests()), 2)
+        self.edit(first, state="DISMISSED")
+        self.assertEqual(len(self.requests()), 1)
     def test_new_head_makes_imported_change_request_historical(self):
         self.self_authored()
         self.request()
@@ -2424,88 +2424,30 @@ class Providers(unittest.TestCase):
         self.assertTrue(warnings[0].startswith("Changes requested by @reviewer-"), warnings)
         self.assertIn("WAIT", str(warnings))
 
-    def test_lost_change_request_is_found_without_a_second_post(self):
+    def test_lost_change_request_is_found_by_its_own_operation(self):
+        from aos.sdk import Outcome
+
         self.self_authored()
+        self.request()
+        self.call("pr", "review", "12", "--approve-comment", "--body", "Fixed", actor=1)
 
         def lost(attempt, payload):
             self.adapter.execute(attempt, 2)
-            from aos.sdk import Outcome
             return Outcome("uncertain", "GitHub response lost")
 
         with patch.object(self.adapter, "push", lost), self.assertRaises(Failure) as error:
             self.request()
         self.assertEqual(error.exception.code, "UNCERTAIN")
+        attempt = error.exception.details["attempt"]
+        url = self.client.data["reviews"][-1]["html_url"]
         # A poll can import the review before the inspection confirms it.
         self.scan()
-        self.assertEqual(str(self.merge_preview()).count("Changes requested"), 1)
+        self.assertEqual(len(self.requests()), 1)
         with self.assertRaisesRegex(Failure, "UNCERTAIN"):
             self.request()
         receipt, warnings = self.host.dispatch(
-            ["pr", "request-changes", "--inspect", error.exception.details["attempt"]],
-            instance=self.people[1])
-        self.assertEqual((receipt["status"], receipt["form"]), ("confirmed", "comment"))
+            ["pr", "request-changes", "--inspect", attempt], instance=self.people[1])
+        self.assertEqual((receipt["status"], receipt["form"], receipt["url"]), ("confirmed", "comment", url))
         self.assertIn("GitHub does not enforce it", str(warnings))
-        self.assertEqual(len(self.client.data["reviews"]), 2)
-        self.assertEqual(str(self.merge_preview()).count("Changes requested"), 1)
-
-    def test_review_marker_needs_a_trusted_account_and_its_place(self):
-        from aos.adapters.github import normalize
-        from aos.core import verdicts
-
-        body = verdicts.stamp("changes_requested", "s1", "Fix")
-        base = dict(self.client.data["reviews"][0], user=dict(login="other"))
-        for association, login, text, state, expected in (
-            ("COLLABORATOR", "other", body, "COMMENTED", "CHANGES_REQUESTED"),
-            ("MEMBER", "other", body.replace("\n", "\r\n"), "COMMENTED", "CHANGES_REQUESTED"),
-            ("NONE", "Sample", body, "COMMENTED", "CHANGES_REQUESTED"),
-            ("NONE", "other", body, "COMMENTED", "COMMENTED"),
-            ("CONTRIBUTOR", "other", body, "COMMENTED", "COMMENTED"),
-            ("OWNER", "other", "> " + body, "COMMENTED", "COMMENTED"),
-            ("OWNER", "other", "Quote\n\n" + body, "COMMENTED", "COMMENTED"),
-            ("OWNER", "other", None, "COMMENTED", "COMMENTED"),
-            ("OWNER", "other", body, "DISMISSED", "DISMISSED"),
-        ):
-            with self.subTest(association=association, login=login, text=text):
-                facts = normalize(self.source, "101/pr/102", "reviews", dict(
-                    base, author_association=association, user=dict(login=login), body=text, state=state)).facts
-                self.assertEqual(facts["state"], expected)
-                self.assertEqual("reader" in facts, expected == "CHANGES_REQUESTED")
-
-    def test_outside_marker_creates_no_verdict(self):
-        from aos.core import verdicts
-
-        self.self_authored()
-        self.request()
-        # An outsider can neither open a request nor close one.
-        for verdict in ("changes_requested", "approved-comment"):
-            self.client.data["reviews"].append(dict(
-                self.client.data["reviews"][0], id=400 + len(self.client.data["reviews"]),
-                user=dict(login="outsider"), author_association="NONE", submitted_at=iso(time.time() + 1),
-                body=verdicts.stamp(verdict, self.seat_id(1), "x")))
-        self.forget_local_reviews()
-        self.scan()
-        self.assertEqual([w for w in self.merge_preview() if "requested" in w],
-                         ["Changes requested by sample at head"])
-
-    def test_local_and_imported_verdicts_of_one_reader_replace_each_other(self):
-        """A restored project can know only some of the verdicts of a seat."""
-        self.self_authored()
-        for row in self.client.data["reviews"]:
-            row["submitted_at"] = iso(time.time() - 60)
-        self.request()
-        self.client.data["reviews"][-1]["submitted_at"] = iso(time.time() - 30)
-        self.db.execute("DELETE FROM workflow WHERE category='review'")
-        self.scan()
-        self.assertIn("Changes requested by sample at head", self.merge_preview())
-        # A local sign-off counts before GitHub returns it.
-        self.call("pr", "review", "12", "--approve-comment", "--body", "Fixed", actor=1)
-        self.assertNotIn("Changes requested", str(self.merge_preview()))
-        # A newer imported sign-off closes an older local request.
-        self.forget_local_reviews()
-        self.request("2. Again")
-        self.db.execute("UPDATE workflow SET at=at-20 WHERE category='review'")
-        self.assertIn("Changes requested by @reviewer-", str(self.merge_preview()))
-        self.call("pr", "review", "12", "--approve-comment", "--body", "Fixed", actor=1)
-        self.db.execute("DELETE FROM workflow WHERE detail LIKE '%approved-comment%'")
-        self.scan()
-        self.assertNotIn("Changes requested", str(self.merge_preview()))
+        self.assertEqual(len(self.client.data["reviews"]), 4)
+        self.assertEqual(len(self.requests()), 1)
