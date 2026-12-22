@@ -57,11 +57,10 @@ To turn AOS memory off, set `enabled` to `false`. Remove the aliases and the `@m
 ## Turn off automatic memory
 
 AOS does not change your harness. If you want only AOS memory, turn automatic memory off yourself.
-Both settings below stop reading and writing. Existing files stay on disk.
 
 ### Claude Code
 
-Automatic memory is on by default in local sessions. Set this key:
+Automatic memory is on by default in local sessions. This key stops Claude from reading and writing it:
 
 ```json
 {"autoMemoryEnabled": false}
