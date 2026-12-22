@@ -61,6 +61,8 @@ such as `test-broker-usage/2.1`, and a `runs` list. The read times out after
 - The newest start time wins per suite. The higher run ID breaks ties.
   AOS lists skipped runs with reasons and warns about missing named suites.
   Without any qualifying run, publication returns `UNAVAILABLE` before writing.
+  The message names up to five narrowed runs for the head. If your project tests only the changed parts, record
+  the result with `aos pr tests publish <n> --state success --head <sha>`. AOS marks it as manual and not verified.
   A missing suite never blocks another command.
 
 ## Read or verify the evidence
