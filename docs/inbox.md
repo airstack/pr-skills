@@ -102,17 +102,15 @@ A seat that holds nothing needs no wait.
 
 If the recipient runs in T3 Code, AOS can start a new turn in its thread. The thread must be settled, or idle with a harness
 process that has exited. AOS never wakes an unsettled thread whose turn was cancelled. A wake happens
-for urgent mail, for mail that needs a response, and for mail about work that the recipient has claimed. A plain message
-to `pr:<n>` thus wakes the reviewer that holds an assignment for the PR. It does not wake a seat that only follows the PR.
-If the stored thread state is older than one minute, AOS reads the thread before it decides. The receipt tells you
-the result for each local recipient:
+only for urgent mail or mail that needs a response. The receipt gives the result for each local recipient:
 
 | Receipt | Meaning |
 |---|---|
 | `woke @owner-417` | A new run started. The message is still open for the recipient. |
 | `listening @owner-417` | A background wait is live. The recipient sees the message now. |
 | `busy @owner-417` | The recipient is active. It sees the message at its next inbox view. |
-| `not woken · …` | AOS sent nothing. The text gives the reason and how to wake the thread yourself. |
+| `not woken · …` | AOS sent nothing. The text gives the reason. |
+| `not woken · state unknown · …` | AOS has no thread state from the last minute. |
 | `not woken · for information only` | The recipient only reads this topic. Use `aos inbox ask` if you need an answer. |
 | `wake uncertain · check the thread` | The wake may have arrived. Check the thread in T3 before you send again. |
 

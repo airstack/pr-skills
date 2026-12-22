@@ -55,7 +55,7 @@ class Tx:
         self.events = []
         self.recipients = 0
         self.wake_targets = set()
-        # Recipients whose sender gets an outcome, with the reason if this mail wakes nobody.
+        # Recipients whose sender gets an outcome, with the reason if the item should not wake it.
         self.told = {}
         self.sequence, self.number = db.execute(
             "SELECT seq,next_number FROM project"

@@ -295,52 +295,38 @@ def target(db, seat, sender, grace, machine):
         return row
 
 
-def unsure(row):
-    """No route to a wake is known, and the stored state is too old to say why."""
-    return (row and row["role"] and row["thread"] and not (row["process"] and waits.live(row))
-            and (row["retired"] is None or row["auto_memberships"] is not None)
-            and not waits.fresh_sample(row, time.time()))
+LATER = "AOS wakes it when its thread is idle"
 
 
-def verify(store, adapter, row, deadline):
-    """Read one thread before deciding. Return why the read failed, if it did."""
-    left = deadline - time.monotonic()
-    if left <= 0:
-        return "wake budget"
-    started = time.time()
-    try:
-        state = adapter.observe(row["thread"], min(4, left))
-    except (ValueError, TimeoutError) as exc:
-        return "thread state unknown (" + getattr(exc, "diagnostic", "observation unavailable") + ")"
-    try:
-        if not store.write(lambda tx: record(tx, row, state, started, adapter)):
-            return "it became active during the check"
-    except Failure as exc:
-        return f"wake state unavailable ({exc.code})"
-
-
-def standing(row, sender, adapter, grace, why):
-    """Why this recipient got no wake, from stored state. Return a kind and its text."""
-    alias = row["alias"]
+def standing(row, sender, adapter, grace, wake, why):
+    """What the sender learns about a recipient without a wake attempt. Stored state only."""
+    alias, now = row["alias"], time.time()
     if row["process"] and waits.live(row):
         return "listening", alias
-    recent = time.time() - (row["last_seen"] or 0) < grace
+    fresh = row["thread"] and waits.fresh_sample(row, now)
     if row["retired"] is not None and row["auto_memberships"] is None:
         reason = "retired"
     elif not row["role"]:
         reason = "no role yet"
     elif row["thread"] and (row["provider"], row["thread"]) == sender:
         reason = "it shares your thread"
-    elif row["availability"] == "working" and waits.fresh_sample(row, time.time()) or recent and (
-            not row["thread"] or why == "for information only"):
+    elif row["availability"] == "working" if fresh else now - (row["last_seen"] or 0) < grace:
         return "busy", alias
     elif not row["thread"]:
         reason = "no thread to wake"
+    elif adapter is None:
+        reason = f"thread provider unavailable ({row['provider']})"
     else:
-        if not why and row["availability"] == "paused" and adapter:
-            why = adapter.reason("paused")
-        reason = why or "thread state unknown"
-        if adapter:
+        known = fresh and row["availability"]
+        if why:
+            reason = why
+        elif wake == "off":
+            reason = "wake off"
+        elif known and known != "dormant":
+            reason = adapter.reason(known)
+        else:
+            reason = LATER if known else "state unknown · " + LATER
+        if not reason.endswith(LATER) and known not in ("archived", "missing"):
             reason += " · " + adapter.hint(row["thread"])
     return "not woken", f"{alias} · not woken · {reason}"
 
@@ -460,9 +446,6 @@ def attempt(store, adapter, row, count, lease, runtime, deadline, grace):
     store.write(lambda tx: finish(tx, lease, error))
     try:
         store.write(lambda tx: record_wake(tx, lease, row, adapter, started, state, error, verified))
-        if state and not verified and not error:
-            # Nothing was sent. The next mail must not read this as a requested wake.
-            store.write(lambda tx: lease.renew(tx.db, 0))
     except Failure as exc:
         if exc.code != "FENCED":
             raise
@@ -485,9 +468,11 @@ def deliver(store, layers, sender=None):
     quiet = dict(listening=[], busy=[])
 
     def explain(seat, why):
-        row = store.db.execute("SELECT *,id AS seat FROM presence WHERE id=?", (seat,)).fetchone()
-        adapter = harness.for_provider(row["provider"]) if row["thread"] else None
-        kind, text = standing(row, sender, adapter, grace, why)
+        if seat not in told:
+            return
+        row = store.db.execute("SELECT * FROM presence WHERE id=?", (seat,)).fetchone()
+        adapter = harness.for_provider(row["provider"], wake=True) if row["thread"] else None
+        kind, text = standing(row, sender, adapter, grace, runtime["wake"], why)
         quiet.get(kind, receipts).append(text)
 
     while store.wake_targets:
@@ -496,19 +481,8 @@ def deliver(store, layers, sender=None):
             continue
         visited.add(seat)
         row = target(store.db, seat, sender, grace, store.machine_id)
-        why = None
-        if not row and seat in told:
-            row = store.db.execute("SELECT *,id AS seat FROM presence WHERE id=?", (seat,)).fetchone()
-            adapter = None
-            if (row["provider"], row["thread"]) != sender and unsure(row):
-                adapter = harness.for_provider(row["provider"], wake=True)
-                why = f"thread provider unavailable ({row['provider']})" if adapter is None else "wake off"
-            if adapter and runtime["wake"] != "off":
-                why = verify(store, adapter, row, store.wake_deadline)
-            row = target(store.db, seat, sender, grace, store.machine_id)
         if not row:
-            if seat in told:
-                explain(seat, why)
+            explain(seat, None)
             continue
         adapter = harness.for_provider(row["provider"], wake=True)
         if adapter is None:
@@ -532,7 +506,7 @@ def deliver(store, layers, sender=None):
         except Failure as exc:
             receipts.append(f"{row['alias']} · wake state unavailable ({exc.code})")
             continue
-        if not reserved and seat in told:
+        if not reserved:
             explain(seat, "its state changed before the wake")
     for seat, why in told.items():
         if seat not in visited:

@@ -2414,8 +2414,8 @@ class Providers(unittest.TestCase):
         return f"Changes requested by {self.alias_of(actor)} at {letter * 7} · not reviewed again since"
 
     def history(self):
-        """The report's lines about a change request at an older head, without their links."""
-        return [line.partition(" · http")[0] for line in self.call("report", "pr:12").splitlines()
+        """The report's lines about a change request at an older head."""
+        return [line for line in self.call("report", "pr:12").splitlines()
                 if "changes_requested" in line and "a" * 40 in line and "=" not in line]
 
     def check_history(self, outcome):
