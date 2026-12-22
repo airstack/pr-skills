@@ -431,21 +431,23 @@ def receipt_notes(ended, seat):
     )
 
 
-def wake_follower(tx, seat, topic, outcome):
+def wake_news(tx, seat, *, ended=None):
     """Leave NEWS for a listener or a later sample if the route isn't ready."""
     from . import waits
 
     row = tx.db.execute("SELECT * FROM presence WHERE id=?", (seat,)).fetchone()
     if not row or row["provider"] != "t3" or (row["retired"] and row["auto_memberships"] is None):
         return
-    # Preserve the existing NEWS line, including its head. A separate follow
-    # on the same topic can remain open after this one ends.
-    kind = "follow-ended:" + outcome
-    if not tx.db.execute(
-        """UPDATE OR REPLACE news SET kind=? WHERE seat=? AND topic=? AND kind=?
-           AND wake AND NOT presented""", (kind, seat, topic, outcome)
-    ).rowcount:
-        news(tx, seat, topic, kind, f"Follow ended · {outcome}", wake=True)
+    if ended:
+        topic, outcome = ended
+        # Preserve the existing NEWS line, including its head. A separate follow
+        # on the same topic can remain open after this one ends.
+        kind = "follow-ended:" + outcome
+        if not tx.db.execute(
+            """UPDATE OR REPLACE news SET kind=? WHERE seat=? AND topic=? AND kind=?
+               AND wake AND NOT presented""", (kind, seat, topic, outcome)
+        ).rowcount:
+            news(tx, seat, topic, kind, f"Follow ended · {outcome}", wake=True)
     if waits.can_wake(row, tx.routing.listener_grace, tx.machine_id):
         waits.queue_unread(tx, row)
 
@@ -473,5 +475,5 @@ def complete_follows(tx, topic, head, verdict, version=None, *, told_seat=None, 
                 condition = verdict
             ended.append((seat, condition, code))
     for seat in {who for who, _, _ in ended} - {told_seat}:
-        wake_follower(tx, seat, topic, verdict)
+        wake_news(tx, seat, ended=(topic, verdict))
     return ended

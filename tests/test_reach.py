@@ -1073,7 +1073,7 @@ class Reach(CoordinationCase):
 
     def test_old_writer_follow_end_wakes_on_next_sample(self):
         self.park()
-        with patch("aos.core.mail.wake_follower"):
+        with patch("aos.core.mail.wake_news"):
             self.assertEqual(self.poll_follow(), [])
         self.assertNotIn("send", [c[0] for c in self.calls()])
         waits.duties(self.host.store, 120)
@@ -1152,8 +1152,8 @@ class Reach(CoordinationCase):
             self.assertEqual("parked" in self.run_as("a", "seat", "list"), parked)
             self.host.store.write(lambda tx: verdicts.notify(
                 tx, "pr:12", "head", outcome, news=outcome != "changes_requested"))
+            reach.deliver(self.host.store, self.layers, sender=())
             self.assertNotIn("parked", self.run_as("a", "seat", "list"))
-            self.sample_and_deliver()
             self.assertEqual([c[0] for c in self.calls()].count("send"), n)
             self.assertIn(outcome, self.run_as("b", "inbox"))
             self.db.execute("DELETE FROM leases WHERE kind='wake'")
@@ -1412,6 +1412,22 @@ class Reach(CoordinationCase):
         self.sample_and_deliver()
         self.assertNotIn("send", [c[0] for c in self.calls()])
 
+    def test_retired_seats_do_not_wake_for_old_news(self):
+        names = [str(i) for i in range(20)]
+        for name in names:
+            self.people[name] = replace(self.people["b"], native=name, thread=name)
+            self.run_as(name, "seat", "start", "owner")
+        self.db.execute("UPDATE threads SET project='other'")
+        os.environ["LIST_IDS"] = " ".join(names)
+        self.sample_and_deliver()
+        self.assertEqual(self.row("SELECT count(*) FROM seats WHERE retired IS NOT NULL")[0], 20)
+        self.db.execute("INSERT INTO topics(id) VALUES('issue:8')")
+        self.db.execute("""INSERT INTO news(seat,topic,kind,summary,wake)
+                           SELECT seat,'issue:8','closed','closed',1 FROM threads""")
+        self.sample_and_deliver()
+        self.assertNotIn("send", [c[0] for c in self.calls()])
+        self.assertEqual(self.row("SELECT count(*) FROM news WHERE wake")[0], 20)
+
     def test_other_claim_and_board_hold_do_not_wake(self):
         self.follow_external()
         self.run_as("a", "board", "hold", "issue:7", "WAIT")
@@ -1424,9 +1440,21 @@ class Reach(CoordinationCase):
         from aos.core import verdicts
         self.start()
         self.run_as("b", "pr", "claim", "12")
-        self.host.store.write(lambda tx: verdicts.notify(tx, "pr:12", "head", "green", news=True))
-        self.sample_and_deliver()
-        inbox = self.run_as("b", "inbox")
+        self.run_as("c", "seat", "start", "owner")
+        self.run_as("c", "issue", "claim", "8")
+        self.run_as("b", "inbox", "follow", "issue:8", "--until", "closed")
+        for n, outcome in enumerate(("failure", "green") * 3, 1):
+            self.sample_and_deliver()
+            self.assertIn("parked", self.run_as("a", "seat", "list"))
+            self.host.store.write(lambda tx: verdicts.notify(tx, "pr:12", "head", outcome, news=True))
+            reach.deliver(self.host.store, self.layers, sender=())
+            with patch.object(time, "time", return_value=time.time() + 600):
+                waits.duties(self.host.store, 120)
+            self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+            self.assertEqual([c[0] for c in self.calls()].count("send"), n)
+            inbox = self.run_as("b", "inbox")
+            self.db.execute("DELETE FROM leases WHERE kind='wake'")
+            self.log.with_suffix(".target").unlink()
         self.assertIn("pr:12 · green", inbox)
         self.assertNotIn("Follow ended", inbox)
 

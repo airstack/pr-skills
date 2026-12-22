@@ -229,6 +229,7 @@ WAKING_NEWS = """seat=? AND wake AND NOT presented
             SELECT 1 FROM assignment_scopes x JOIN assignments a ON a.id=x.assignment
             WHERE x.topic=news.topic AND a.claimant=news.seat AND a.status='claimed')) OR (
         kind IN ('merged','closed','green','approved','open')
+        AND NOT EXISTS (SELECT 1 FROM seats WHERE id=news.seat AND retired IS NOT NULL)
         AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.seat=news.seat AND s.topic=news.topic)))"""
 
 
@@ -261,10 +262,11 @@ def parked(db, row, owner="owner"):
             or row["retired"] is not None or row["wake_error"] or live(row)
             or unread(db, seat, for_wake=False) or pending_news(db, seat)):
         return
+    # Expand only this seat’s dependencies, depth first. Stop at a cycle or the depth limit.
     follow = db.execute(
-        """WITH RECURSIVE edges AS MATERIALIZED (
+        """WITH RECURSIVE edges AS NOT MATERIALIZED (
              SELECT f.seat,a.claimant,f.topic,f.condition FROM subscriptions f
-             JOIN topics t ON t.id=f.topic JOIN assignment_scopes x ON x.topic=t.id
+             CROSS JOIN assignment_scopes x ON x.topic=f.topic JOIN topics t ON t.id=x.topic
              JOIN assignments a ON a.id=x.assignment AND a.status='claimed' AND a.role=:owner
              JOIN seats s ON s.id=a.claimant AND s.retired IS NULL
              LEFT JOIN threads h ON h.seat=s.id
@@ -274,7 +276,8 @@ def parked(db, row, owner="owner"):
            ), chain(seat,depth) AS (
              VALUES(:seat,0)
              UNION
-             SELECT e.claimant,c.depth+1 FROM chain c JOIN edges e ON e.seat=c.seat WHERE c.depth<8
+             SELECT e.claimant,c.depth+1 FROM chain c CROSS JOIN edges e ON e.seat=c.seat WHERE c.depth<8
+             ORDER BY 2 DESC
            )
            SELECT topic,condition FROM edges WHERE seat=:seat
            AND EXISTS (SELECT 1 FROM assignments WHERE claimant=:seat AND status='claimed')

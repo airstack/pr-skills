@@ -265,7 +265,7 @@ def publish(tx, actor, d, pub):
             (old["scope"], old["author"], subject),
         ).rowcount
         if removed and old["author"] != tx.actor:
-            mail.wake_follower(tx, old["author"], old["scope"], "removed")
+            mail.wake_news(tx, old["author"], ended=(old["scope"], "removed"))
     if d.follow:
         mail.follow(tx, d.scope, d.follow, d.board, d.lane, directive=subject)
     now = time.time()
