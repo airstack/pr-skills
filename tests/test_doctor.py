@@ -430,7 +430,7 @@ class T3Advice(DoctorCases):
         from aos.integrations.t3 import advice
 
         self.in_t3()
-        self.failure(1)
+        self.failure(0)  # in the hour that current_log() names
         record = self.current_log().read_bytes()
         # The tail of a long record is not a record of its own.
         self.current_log().write_bytes(b"x" * advice.MAX_RECORD + record)
@@ -443,7 +443,7 @@ class T3Advice(DoctorCases):
 
     def test_unsafe_logs_are_not_read(self):
         self.in_t3()
-        self.failure(1)
+        self.failure(0)  # in the hour that current_log() names
         path = self.current_log()
         path.chmod(0o644)
         self.assertEqual(self.advice(), (0, 1))

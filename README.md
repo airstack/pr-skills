@@ -42,7 +42,7 @@ Never install from `main`.
 1. Install AOS and the skills.
 
    ```sh
-   TAG=v0.10.0
+   TAG=v0.10.1
    git clone --branch "$TAG" --single-branch https://github.com/airstack/pr-skills.git ../aos-release
    ../aos-release/scripts/install.sh "$PWD" "$TAG"
    .aos/aos --version

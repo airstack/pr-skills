@@ -132,7 +132,7 @@ def shim(version, root, fallback=None):
 series=$version
 file=$home/cli/selected-$series
 invalid() {{
-    printf '%s\\n' "Invalid AOS selection at $file." {shlex.quote(f"From the release checkout run {command}")} >&2
+    printf '%s\\n' "Invalid AOS selection at $file." {shlex.quote(f"From the release checkout run {command}, then aos setup update for the newest patch")} >&2
     exit 1
 }}
 if [ -L "$file" ]; then invalid; fi

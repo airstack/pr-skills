@@ -279,6 +279,8 @@ def bootstrap(consumer, tag, source, python, mode=""):
                     print(warning, file=sys.stderr)
             if not skills.manifest(root)[0]:
                 skills.install(root, release, version, False)
+            elif warning := skills.note(root, version, release):
+                print(warning, file=sys.stderr)
     print(f"Installed {tag} in {root}. Run .aos/aos project init in the primary checkout.")
 
 
