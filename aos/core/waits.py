@@ -118,7 +118,7 @@ def finish(tx, w):
     if not timed_out and not wake:
         return
     page = views.compact(
-        tx.db, w.owner.seat, present=not timed_out, accountable=tx.routing.assignment_role
+        tx.db, w.owner.seat, present=not timed_out, waiting=True, accountable=tx.routing.assignment_role
     )
     tx.db.execute("DELETE FROM waits WHERE seat=? AND token=?", (w.owner.seat, w.token))
     tx.execution = w.owner.execution

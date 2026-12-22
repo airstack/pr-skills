@@ -74,6 +74,16 @@ class Reach(CoordinationCase):
     def sample(self):
         reach.refresh(self.host.store, self.adapter, 120)
 
+    def problems(self):
+        """Doctor findings. A detached duty can still write while doctor reads."""
+        for _ in range(50):
+            found = []
+            with contextlib.suppress(doctor.ConcurrentWrite):
+                doctor.state(self.layers, {}, lambda message, _: found.append(message))
+                return found
+            time.sleep(0.05)
+        self.fail("The store never came to rest")
+
     def plain_host(self):
         self.enterContext(patch.dict(os.environ, T3CODE_THREAD_ID=""))
         host = Host(fake_layers(self.cwd))
@@ -323,6 +333,109 @@ class Reach(CoordinationCase):
         with self.assertRaisesRegex(Failure, "FENCED"):
             old.check(self.db)
 
+    def test_finished_seat_retires_after_each_follow_up(self):
+        key = self.run_as("a", "board", "assign", "issue:7", "--role", "designer").split()[2]
+        self.run_as("b", "seat", "start", "designer", "--assignment", key)
+        self.run_as("b", "board", "complete", key)
+        seat = self.token("b").seat
+        alias = self.alias("b")
+        for turn in range(4):
+            with self.subTest(turn=turn):
+                if turn:
+                    if turn == 2:
+                        os.environ["TEST_MODE"] = "quick"
+                        self.run_as("a", "inbox", "send", alias, "For information")
+                    page = self.run_as("b", "seat", "start", "designer")
+                    self.assertEqual(self.token("b").seat, seat)
+                    if turn == 2:
+                        self.assertIn("For information", page)
+                self.db.execute("UPDATE thread_polls SET due=0")
+                reach.refresh(self.host.store, self.adapter, 0)
+                self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+                self.assertIsNotNone(self.row("SELECT retired FROM seats WHERE id=?", seat)[0])
+
+    def check_shown_reply(self, kind):
+        self.start()
+        ref = self.posting("b", kind, self.alias("a"), "Ready")
+        self.run_as("a", "inbox", "reply", ref, "Thanks, merged")
+        self.assertIn("Thanks, merged", self.run_as("b", "inbox"))
+        reach.refresh(self.host.store, self.adapter, 0)
+        self.assertIsNotNone(self.row("SELECT retired FROM seats WHERE id=?", self.seat)[0])
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+
+    def test_shown_reply_allows_retirement(self):
+        self.check_shown_reply("send")
+
+    def test_shown_answer_allows_retirement(self):
+        self.check_shown_reply("ask")
+
+    def test_cancelled_turn_keeps_shown_mail(self):
+        self.people["b"] = replace(self.people["b"], process="old/ns/1/1")
+        self.start()
+        with patch.object(reach, "deliver", return_value=[]):
+            self.run_as("a", "inbox", "send", self.target, "Fix lint")
+        self.assertIn("Fix lint", self.run_as("b", "inbox"))
+        os.environ["TEST_MODE"] = "cancelled"
+        reach.refresh(self.host.store, self.adapter, 0)
+        self.assertIn("STRANDED " + self.target + " · cancelled", self.run_as("a", "inbox"))
+        self.assertIsNone(self.row("SELECT closed FROM obligations WHERE seat=?", self.seat)[0])
+
+    def test_releasing_one_shown_message_preserves_alert_for_unread_mail(self):
+        os.environ["TEST_MODE"] = "quick"
+        self.start()
+        self.run_as("a", "inbox", "send", self.target, "First")
+        self.assertIn("First", self.run_as("b", "inbox"))
+        self.run_as("a", "inbox", "send", self.target, "Second")
+        self.db.execute("UPDATE threads SET availability='dormant',refreshed_at=1")
+        self.host.store.write(lambda tx: waits.supervise(tx, self.seat, 0))
+        self.assertIsNotNone(self.row("SELECT deaf_since FROM seats WHERE id=?", self.seat)[0])
+        reach.refresh(self.host.store, self.adapter, 0)
+        self.assertEqual(self.row("SELECT count(*) FROM obligations WHERE seat=? AND closed='released'", self.seat)[0], 1)
+        self.assertEqual(self.run_as("a", "inbox").count("STRANDED " + self.target), 1)
+
+    def test_background_wait_needs_later_activity_before_release(self):
+        os.environ["TEST_MODE"] = "quick"
+        self.start()
+        self.run_as("a", "inbox", "send", self.target, "Check build")
+        self.assertIn("Check build", self.run_as("b", "inbox", "--wait", "--timeout", "1", "--batch-window", "0"))
+        reach.refresh(self.host.store, self.adapter, 0)
+        self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
+        self.assertIn("Check build", self.run_as("b", "inbox"))
+        self.db.execute("UPDATE thread_polls SET due=0")
+        reach.refresh(self.host.store, self.adapter, 0)
+        self.assertIsNotNone(self.row("SELECT retired FROM seats WHERE id=?", self.seat)[0])
+
+    def check_dormant(self, alerts=1):
+        for _ in range(2):
+            self.age()
+            self.sample()
+            waits.duties(self.host.store, 120)
+        self.assertIsNone(self.token("b").check(self.db)["retired"])
+        self.assertEqual(self.run_as("a", "inbox").count("STRANDED " + self.target), alerts)
+
+    def test_dormant_seat_with_active_child_stays_quiet(self):
+        self.start()
+        self.run_as("c", "seat", "start", "reviewer", "--return-to", self.target)
+        self.check_dormant(alerts=0)
+
+    def test_dormant_seat_with_open_follow_stays_quiet(self):
+        self.start()
+        self.run_as("b", "inbox", "follow", "pr:8", "--until", "merged")
+        self.check_dormant(alerts=0)
+
+    def test_dormant_seat_with_claim_alerts_once(self):
+        self.start(hold=True)
+        self.check_dormant()
+
+    def test_question_received_while_retired_still_needs_an_answer(self):
+        self.start()
+        self.sample()
+        self.assertIsNotNone(self.row("SELECT retired FROM seats WHERE id=?", self.seat)[0])
+        os.environ["TEST_MODE"] = "quick"
+        self.run_as("a", "inbox", "ask", self.target, "Ready?")
+        self.assertIn("Ready?", self.run_as("b", "seat", "start", "owner"))
+        self.check_dormant()
+
     def test_settled_claim_alert_and_wake(self):
         self.start(hold=True)
         waits.duties(self.host.store, 120)
@@ -565,8 +678,7 @@ class Reach(CoordinationCase):
             self.assertEqual([call.args for call in show.call_args_list], [("target", 4)] * 4)
         self.assertEqual(self.run_as("a", "inbox").count(warning), 1)
         self.assertIsNone(self.row("SELECT deaf_since FROM seats WHERE id=?", self.seat)[0])
-        problems = []
-        doctor.state(self.layers, {}, lambda message, _: problems.append(message))
+        problems = self.problems()
         self.assertIn(f"{self.target} {warning}", problems)
         self.age()
         self.sample()
@@ -605,8 +717,7 @@ class Reach(CoordinationCase):
             ):
                 self.sample()
             self.assertIsNone(self.row("SELECT availability FROM threads")[0])
-            problems = []
-            doctor.state(self.layers, {}, lambda message, _: problems.append(message))
+            problems = self.problems()
             return self.run_as("a", "inbox").count("state unknown"), str(problems).count("state unknown")
 
         for _ in range(2):
