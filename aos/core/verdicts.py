@@ -71,12 +71,12 @@ def local(db, topic, head):
     return [next(accepted) if number(row) else row for row in rows]
 
 
-def superseded(db, topic, head, actor, review_id):
-    """A later verdict of this seat was confirmed before this one."""
+def superseded(db, topic, actor, review_id):
+    """A later verdict of this seat, on any head, was confirmed before this one."""
     return review_id and db.execute(
-        """SELECT 1 FROM workflow WHERE topic=? AND head=? AND actor=? AND category='review'
+        """SELECT 1 FROM workflow WHERE topic=? AND actor=? AND category='review'
            AND json_extract(detail,'$.verdict')!='commented' AND json_extract(detail,'$.review_id')>?""",
-        (topic, head, actor, review_id),
+        (topic, actor, review_id),
     ).fetchone()
 
 

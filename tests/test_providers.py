@@ -2565,3 +2565,15 @@ class Providers(unittest.TestCase):
                         self.call("pr", *approve, actor=1)
                         self.assertEqual(len(self.client.data["reviews"]), posted + 1)
                         self.assertEqual(self.requests(), [])
+
+    def test_late_signoff_on_an_old_head_leaves_the_review_open(self):
+        self.self_authored()
+        review = self.call("board", "assign", "pr:12", "--role", "reviewer").split()[2]
+        self.call("seat", "start", "reviewer", "--assignment", review, actor=1)
+        attempt = self.lose("review", "12", "--approve-comment", "--body", "Checked", actor=1)
+        self.client.data["pr"]["head"]["sha"] = "c" * 40
+        self.scan()
+        self.call("pr", "request-changes", "12", "--body", "Fix", actor=1)
+        self.call("pr", "review", "--inspect", attempt, actor=1)
+        status = self.db.execute("SELECT status FROM assignments WHERE id=?", (review,)).fetchone()[0]
+        self.assertEqual(status, "claimed")

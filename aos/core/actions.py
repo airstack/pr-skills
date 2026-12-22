@@ -359,7 +359,7 @@ def finish(tx, actor, attempt, outcome, policy, inspect, reader):
             evidence(tx, row["actor"], topic, row["head"], row["action"],
                      detail, data["evidence"], op, **fields)
         if data["evidence"] == "review" and verdicts.superseded(
-            db, topic, row["head"], row["actor"], outcome.review_id
+            db, topic, row["actor"], outcome.review_id
         ):
             return status, completed, mail.receipt_notes(ended, reader)
         if data["evidence"] == "review" and data["verdict"] in ("approved", "approved-comment"):
