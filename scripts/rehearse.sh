@@ -16,6 +16,9 @@ else
     git init -q "$work/consumer"
 fi
 cd "$work/consumer"
+git config user.name Rehearsal
+git config user.email rehearsal@example.invalid
+git config core.hooksPath /dev/null
 export AIRSTACK_AOS_HOME="$work/home"
 unset CLAUDE_CODE_SESSION_ID CLAUDE_CODE_AGENT_ID CLAUDE_CODE_CHILD_SESSION T3CODE_THREAD_ID T3CODE_RELATIONSHIP_TO_PARENT
 install="$work/distribution/scripts/install.sh"
