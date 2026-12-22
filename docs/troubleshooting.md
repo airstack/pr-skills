@@ -19,7 +19,7 @@ aos events log --level error
 | `AOS <version> unavailable` | Another machine changed the pin, or the version was removed. Run the command in the message. |
 | `pin X · running Y · incompatible` | For a series, run `aos setup update`. For an exact pin, run `aos setup update X`. |
 | `No AOS <series> selected` | Run the install command in the message from the release checkout. |
-| `Invalid AOS selection` | The selection is unreadable or the release is missing. Run the install command in the message. Prune removes nothing until you repair the selection. |
+| `Invalid AOS selection` | The selection is unreadable or the release is missing. Run the install command in the message, then `.aos/aos setup update`. The command can name an older patch. Prune removes nothing until you repair the selection. |
 | `Release tag vX moved` | Do not install it. Report it to the maintainers. |
 | `Need at least 5 GiB free` | Free disk space. |
 | `Use a private local home` | Set `AIRSTACK_AOS_HOME` to a directory on a local disk. |

@@ -16,7 +16,8 @@ You need:
 ## Install
 
 Run these commands in the primary checkout of your repository. This is the main clone, not a linked worktree.
-Set `TAG` to the release you want.
+Set `TAG` to the release you want. If `../aos-release` exists from an earlier install, get the new tag there
+instead of the clone: `git -C ../aos-release fetch origin tag "$TAG"`, then `git -C ../aos-release checkout "$TAG"`.
 
 ```sh
 TAG=v0.10.1
@@ -103,7 +104,7 @@ Set it for every later session too. The directory must be outside Git.
 The repository already has the settings and skills. In the primary checkout of the new clone:
 
 1. Read `aos` in `.aos/config/project.jsonc`. For an exact pin, use that version with a `v` in front.
-2. For a series, run `aos setup list` from an installed release. Use the version marked as selected for the series.
+2. For a series, run `~/.airstack/aos/cli/<version>/aos setup list` with any installed version. Use the version marked as selected for the series.
    If this is a new machine or the series has no selection, choose a patch that supports series pins, such as `v0.10.1`.
 3. Run the install commands above with that tag. Installing an older patch downgrades every project on this machine
    that pins the series.
@@ -117,14 +118,17 @@ Read the [changelog](https://github.com/airstack/pr-skills/blob/main/CHANGELOG.m
 Setup uses the primary checkout even when you run it from a linked worktree.
 
 To move an exact 0.10.0 checkout to the series, use the v0.10.1 release checkout from the install steps above.
-Run this command once. It replaces the old launcher and changes the pin. Commit the settings change.
+Run the first command once. It replaces the old launcher and changes the pin.
 A running wait survives the move. On each other machine, prepare the release checkout first. Run the same
 command immediately after pulling the commit. New commands fail until you replace the old launcher.
 Never edit the pin back by hand.
 
 ```sh
 ../aos-release/scripts/install.sh "$PWD" v0.10.1 --series
+.aos/aos setup skills update
 ```
+
+The first command keeps the installed skills. The second one updates them. Commit both changes together.
 
 With a series pin, run the following on each machine. The preview lists the affected projects.
 AOS selects the newest stable release in the series. To select a particular patch, append its tag to the update command.

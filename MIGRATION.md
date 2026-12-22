@@ -3,6 +3,13 @@
 What each release asks you to do, newest first. Start with the [upgrade index](migrations/README.md).
 The 0.8 updater prints these sections. Sections for older releases describe older tools.
 
+## v0.10.1
+
+- manual: from v0.10.0, no action is required. To update the command line tool without a commit in later releases, move
+  the repository to the series pin. Follow [Upgrade](guides/install.md#upgrade).
+- manual: update all checkouts of a project together. A v0.10.0 process on the same project still sends the old false
+  notices. After a series is selected, never run `aos setup prune` from a v0.10.0 checkout.
+
 ## v0.10.0
 
 - manual: do not use `aos skills update` for this release. It stops with `REFUSED` and changes nothing.
