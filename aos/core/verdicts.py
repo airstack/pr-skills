@@ -280,7 +280,9 @@ def notify(tx, topic, head, verdict, actor=None, *, news=False, told_seat=None, 
             if wake:
                 waking.add(seat)
         else:
-            urgent = verdict in ("changes_requested", "failure", "error", "merge conflict") and bool(db.execute(
+            urgent = verdict in (
+                "approved", "approved-comment", "changes_requested", "failure", "error", "merge conflict"
+            ) and bool(db.execute(
                 """SELECT 1 FROM assignments a JOIN assignment_scopes x ON x.assignment=a.id
                    JOIN threads t ON t.seat=a.claimant AND t.provider='t3'
                    WHERE a.claimant=? AND a.status='claimed' AND x.topic=?""", (seat, topic)

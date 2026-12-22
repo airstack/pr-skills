@@ -1436,13 +1436,34 @@ class Reach(CoordinationCase):
         self.assertNotIn("send", [c[0] for c in self.calls()])
         self.assertIn("parked", self.run_as("a", "seat", "list"))
 
-    def test_owner_news_does_not_claim_a_follow_ended(self):
-        from aos.core import verdicts
+    def claim_pr_and_follow_issue(self):
         self.start()
         self.run_as("b", "pr", "claim", "12")
         self.run_as("c", "seat", "start", "owner")
         self.run_as("c", "issue", "claim", "8")
         self.run_as("b", "inbox", "follow", "issue:8", "--until", "closed")
+
+    def test_parked_owner_wakes_once_for_each_approval(self):
+        from aos.core import verdicts
+
+        self.claim_pr_and_follow_issue()
+        for n, outcome in enumerate(("approved", "approved-comment", "approved"), 1):
+            if n == 3:
+                self.run_as("b", "inbox", "follow", "pr:12", "--until", "approved")
+            self.sample_and_deliver()
+            self.assertIn("parked", self.run_as("a", "seat", "list"))
+            self.host.store.write(lambda tx: verdicts.notify(tx, "pr:12", "head", outcome))
+            reach.deliver(self.host.store, self.layers, sender=())
+            self.assertEqual([c[0] for c in self.calls()].count("send"), n)
+            self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+            self.assertIn(outcome, self.run_as("b", "inbox"))
+            self.db.execute("DELETE FROM leases WHERE kind='wake'")
+            self.log.with_suffix(".target").unlink()
+
+    def test_owner_news_does_not_claim_a_follow_ended(self):
+        from aos.core import verdicts
+
+        self.claim_pr_and_follow_issue()
         for n, outcome in enumerate(("failure", "green") * 3, 1):
             self.sample_and_deliver()
             self.assertIn("parked", self.run_as("a", "seat", "list"))
