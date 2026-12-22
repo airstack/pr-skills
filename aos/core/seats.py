@@ -3,7 +3,6 @@
 import json
 import re
 import math
-import shlex
 from pathlib import Path
 import time
 from dataclasses import dataclass, replace
@@ -680,7 +679,7 @@ def unassigned(tx, topics, role, board, lane, source, owner):
                 words += ["--board", board]
             if lane:
                 words += ["--lane", lane]
-        return shlex.join(words)
+        return " ".join(words)
 
     # A claim under another role, board or lane is easy to miss. A second
     # assignment for the same work would hide it.
