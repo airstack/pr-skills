@@ -371,6 +371,16 @@ Use your alias in place of `studio`. Check the project ID, the alias and the sou
 A linked worktree has no launcher of its own. In one of them, run `"$aos" config` with the path that you just saved.
 It must show the primary checkout's values.
 
+**If you use T3 Code**, we recommend the T3 MCP connection. It is faster than the `t3` command and reads threads in pages.
+Without it, a project with many threads can time out. It is off by default. An agent asks the user before it runs this:
+
+```sh
+.aos/aos t3 mcp enable
+```
+
+This creates a sign-in with full access to T3. It covers all projects on this machine.
+`.aos/aos t3 mcp disable` revokes the sign-in. If it prints a cleanup warning, follow it. The sign-in may still be active.
+
 ## 8. Commit
 
 Commit `.aos/config/project.jsonc`, `.aos/config/runtime.jsonc`, the installed skill files, `.gitignore`,
