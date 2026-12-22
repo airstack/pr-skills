@@ -7,6 +7,8 @@ is its section here.
 
 - **Series pins.** New installs pin a series such as `0.10`. Existing exact pins still work. No repository change is required.
   A move to the series needs one commit. (#442)
+- **Slow T3 thread lists.** When the thread list times out, AOS reads the active seats one by one. It no longer reports a busy
+  seat as idle. If the state of a seat with claimed work stays unknown, AOS warns once and `aos doctor` reports it. (#440)
 - **T3 MCP advice.** The guides recommend the T3 MCP connection. In T3, `aos project init` and `aos doctor` suggest
   `aos t3 mcp enable` while MCP is off. `aos doctor` reports a problem if the T3 thread list timed out in the last 24 hours.
   MCP stays off by default. Set `t3.mcp` to `off` to hide the advice. (#443)

@@ -50,7 +50,8 @@ def settle(store, providers, policy, operation):
 
 class Case(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
+        # A detached duty can still write history while the directory goes away.
+        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name) / "p7"
         create(self.root, "p7")

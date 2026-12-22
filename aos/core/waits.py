@@ -143,6 +143,39 @@ def unattended(row, grace, machine):
     )
 
 
+def refresh_failed(row):
+    """Missing evidence cannot prove a stall. A wake can still verify the thread itself."""
+    return row["availability"] is None and row["restriction"] is not None
+
+
+def unknown_claim(db, row):
+    if not refresh_failed(row) or row["retired"] or row["deaf_since"] is not None or live(row) or row["provider"] != "t3":
+        return False
+    idle = time.time() - row["last_seen"]
+    if idle < 900 or not db.execute(
+        "SELECT 1 FROM assignments WHERE claimant=? AND status='claimed'", (row["id"],)
+    ).fetchone():
+        return False
+    # Allow a full pass at two claims per poll, including the worker budget.
+    count = db.execute("SELECT count(DISTINCT claimant) FROM assignments WHERE status='claimed'").fetchone()[0]
+    return idle > ((count + 1) // 2) * (60 + 45)
+
+
+def warned_unknown(db, row):
+    """Whether warn_unknown reported this inactive period and the claim is still unknown."""
+    return unknown_claim(db, row) and db.execute(
+        "SELECT 1 FROM leases WHERE kind='unknown' AND key=?", (f"{row['id']}/{row['last_seen']}",)
+    ).fetchone() is not None
+
+
+def warn_unknown(tx, row):
+    # One warning per inactive period. Leave deaf_since for a confirmed stall.
+    if unknown_claim(tx.db, row) and claims.acquire(
+        tx, "unknown", f"{row['id']}/{row['last_seen']}", uid(), float("inf")
+    ):
+        seats.alert(tx, row["id"], f"{row['alias']} · claimed work · state unknown · check T3")
+
+
 def reachability(row, grace, machine):
     if row["process"] and live(row):
         return "listening"
@@ -150,6 +183,8 @@ def reachability(row, grace, machine):
         return row["availability"]
     if row["retired"] is not None:
         return "retired"
+    if refresh_failed(row):
+        return "unknown"
     if row["availability"] == "idle-unsettled" and unattended(row, grace, machine):
         return "wakeable-unsettled"
     if row["availability"]:
@@ -277,6 +312,8 @@ def health(db, seat, grace, *, machine=None, running=False, completion=True, sou
         return "busy"
     if live(db.execute("SELECT * FROM waits WHERE seat=?", (seat,)).fetchone()):
         return "listening"
+    if refresh_failed(row):
+        return "unknown"
     oldest = db.execute(
         "SELECT min(opened) FROM current_obligations WHERE seat=? AND closed IS NULL AND expires>?",
         (seat, time.time()),
@@ -293,7 +330,7 @@ def health(db, seat, grace, *, machine=None, running=False, completion=True, sou
 
 def supervise(tx, seat, grace):
     row = tx.db.execute("SELECT * FROM presence WHERE id=?", (seat,)).fetchone()
-    if not row["role"]:
+    if not row["role"] or refresh_failed(row):
         return
     state = reachability(row, grace, tx.machine_id)
     if state in ("working", "listening") or row["availability"] == "paused":
@@ -417,7 +454,7 @@ def duties(store, grace, *, foreground=False):
         LEFT JOIN threads t ON t.seat=s.id
         WHERE s.role IS NOT NULL AND t.availability IS NOT 'working' AND t.availability IS NOT 'paused'
           AND s.last_seen<=? AND (s.retired IS NULL OR s.auto_memberships IS NOT NULL)
-          AND (t.thread IS NULL OR t.refreshed_at IS NOT NULL) AND s.deaf_since IS NULL""",
+          AND (t.thread IS NULL OR t.availability IS NOT NULL) AND s.deaf_since IS NULL""",
         (now - grace, now, now - grace),
     )
     for row in rows:

@@ -88,6 +88,10 @@ class Threads:
             latest_run=data.get("latestRunId"),
         )
 
+    def using_mcp(self):
+        select = getattr(self.transport, "select", None)
+        return select is not None and select() is not None
+
     def summaries(self, project, timeout):
         result = {}
         for data in self.transport.thread_list(project, timeout):
