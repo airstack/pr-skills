@@ -242,7 +242,7 @@ def prepare(action, snapshot, layers, seat, role):
         number = action.topic.split("#")[-1].removeprefix("pr:")
         raise Failure("UNAVAILABLE", message=unverified(head, selection["skipped"]),
                       next=f"Run the whole suite on a clean checkout of {head}, then aos pr tests publish {number} --verified"
-                           f" · or record your own result: {manual(action, layers, number, head)}",
+                           f" · or, if the tests that your project requires passed: {manual(action, layers, number, head)}",
                       **selection)
     latest = {r["suite"]: r for r in reversed(selection["records"])}
     checks = []

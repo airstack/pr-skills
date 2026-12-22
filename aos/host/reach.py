@@ -295,7 +295,7 @@ def target(db, seat, sender, grace, machine):
         return row
 
 
-def unsure(row, grace, machine):
+def unsure(row):
     """No route to a wake is known, and the stored state is too old to say why."""
     return (row and row["role"] and row["thread"] and not (row["process"] and waits.live(row))
             and (row["retired"] is None or row["auto_memberships"] is not None)
@@ -460,12 +460,12 @@ def attempt(store, adapter, row, count, lease, runtime, deadline, grace):
     store.write(lambda tx: finish(tx, lease, error))
     try:
         store.write(lambda tx: record_wake(tx, lease, row, adapter, started, state, error, verified))
+        if state and not verified and not error:
+            # Nothing was sent. The next mail must not read this as a requested wake.
+            store.write(lambda tx: lease.renew(tx.db, 0))
     except Failure as exc:
         if exc.code != "FENCED":
             raise
-    if state and not verified and not error:
-        # Nothing was sent. The next mail must not read this as a requested wake.
-        store.write(lambda tx: lease.renew(tx.db, 0))
     return text
 
 
@@ -500,7 +500,7 @@ def deliver(store, layers, sender=None):
         if not row and seat in told:
             row = store.db.execute("SELECT *,id AS seat FROM presence WHERE id=?", (seat,)).fetchone()
             adapter = None
-            if (row["provider"], row["thread"]) != sender and unsure(row, grace, store.machine_id):
+            if (row["provider"], row["thread"]) != sender and unsure(row):
                 adapter = harness.for_provider(row["provider"], wake=True)
                 why = f"thread provider unavailable ({row['provider']})" if adapter is None else "wake off"
             if adapter and runtime["wake"] != "off":
