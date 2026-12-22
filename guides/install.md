@@ -41,6 +41,23 @@ Then register the project.
 
 You can delete `../aos-release` afterward.
 
+### If you use T3 Code
+
+We recommend the T3 MCP connection. It is faster than the `t3` command and reads threads in pages. Without it, a project
+with many threads can time out. It is off by default. Turn it on once per machine:
+
+```sh
+.aos/aos t3 mcp enable
+```
+
+- It creates a sign-in with full access to T3 and stores it in `~/.airstack/aos/t3/`, readable only by you.
+- It covers all projects on this machine.
+- `.aos/aos t3 mcp disable` revokes the sign-in. If it prints a cleanup warning, follow it. The sign-in may still be active.
+- To keep MCP off and hide the suggestion, set `{"t3": {"mcp": "off"}}` in `.aos/config/runtime.jsonc`.
+
+An agent that does the installation asks the user first. See
+[T3 Code](https://github.com/airstack/pr-skills/blob/main/docs/t3.md).
+
 ### What the installer writes
 
 | Path | Content | Commit it |
