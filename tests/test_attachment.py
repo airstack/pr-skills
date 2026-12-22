@@ -101,7 +101,7 @@ class Attachments(CoordinationCase):
         self.assertEqual(error["code"], "USAGE")
         self.assertIn("Unknown command", error["message"])
         self.assertRegex("aos files read", REMOVED)
-        for folder in ("aos", "skills", "guides", "docs/architecture"):
+        for folder in ("aos", "skills", "guides", "docs"):
             for path in (ROOT / folder).rglob("*"):
                 if path.is_file() and "__pycache__" not in path.parts:
                     self.assertNotIn(b"files read", path.read_bytes(), str(path))
