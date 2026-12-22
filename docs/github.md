@@ -94,10 +94,15 @@ as a review comment. The comment starts with a verdict line and a hidden marker 
 
 - AOS records `changes_requested`, as for a native change request. The owner gets the same notice.
 - The request stays open until the same seat gives a new verdict. A session that takes over the seat can close it.
-  A new head makes it historical.
+  After a push, `aos pr merge`, `aos pr ready` and `aos report pr:<n>` still show it first:
+  `Changes requested by @reviewer-3 at 1a2b3c4 · not reviewed again since`.
+- The line ends when the same seat approves, signs off or requests changes at a newer head, when GitHub shows the review
+  as dismissed, or when the PR closes. A plain comment or the approval of another reader does not end it. If the seat
+  is retired for good, the line says so and stays. The merger decides. Native change requests follow the same rule.
 - If the local record is lost, AOS reads the request back from the marker. It accepts a marker only from the project
-  account or from an owner, member or collaborator of the repository. Such a request stays open until a new head.
-  A later sign-off or an edit of the comment does not close it.
+  account or from an owner, member or collaborator of the repository. An edit of the comment or a sign-off
+  that AOS only reads back does not close such a request. After a push, a verdict that the same seat gives on this
+  machine closes it. A review without a marker belongs to its GitHub login.
 - GitHub does not enforce it, and `aos pr merge` does not refuse. For enforcement, give the review roles their own
   `account` and require reviews on the branch.
 

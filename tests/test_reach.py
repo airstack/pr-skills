@@ -217,6 +217,9 @@ class Reach(CoordinationCase):
             text, _ = self.host.dispatch(("seat", "start", "owner"),
                                          instance=replace(self.people["b"], native=key, thread=key))
         self.run_as("a", "inbox", "ask", text.split()[0], "please reply")
+        self.db.execute("UPDATE threads SET refreshed_at=NULL,availability=NULL")
+        self.log.unlink()
+        self.log.with_suffix(".4").unlink()
         self.age()
         self.sample()
         self.assertEqual(self.calls()[0][:2], ["read", "4"])
@@ -322,6 +325,92 @@ class Reach(CoordinationCase):
         self.assertEqual(self.token("b").seat, old.seat)
         with self.assertRaisesRegex(Failure, "FENCED"):
             old.check(self.db)
+
+    def idle_holder(self):
+        """A claim holder with a live harness process. Its thread was never read."""
+        self.start(hold=True)
+        self.db.execute("UPDATE seats SET last_seen=? WHERE id=?", (time.time() - 420, self.seat))
+        row = self.row("SELECT * FROM presence WHERE id=?", self.seat)
+        self.assertEqual((row["availability"], row["refreshed_at"]), (None, None))
+        self.assertEqual(waits.reachability(row, 120, self.host.store.machine_id), "unknown")
+
+    def plain(self, *flags, title="Fixes pushed"):
+        return self.run_as("a", "inbox", "send", "issue:7", title, "--local", *flags)
+
+    def test_plain_mail_wakes_the_idle_holder_of_its_topic(self):
+        self.idle_holder()
+        self.assertIn("woke " + self.target, self.plain())
+        self.assertEqual(tuple(self.row("SELECT urgent,needs_response,closed FROM obligations WHERE seat=?", self.seat)),
+                         (0, 0, None))
+        self.assertEqual([c[0] for c in self.calls()], ["read", "read", "send", "read"])
+        # The wake left a fresh sample, so the next mail needs no read.
+        self.assertIn("busy " + self.target, self.plain())
+        self.assertEqual(len(self.calls()), 4)
+
+    def test_plain_mail_receipt_names_each_state_that_prevents_a_wake(self):
+        self.idle_holder()
+        hint = "wake with T3 tool t3_thread_send thread=target"
+        for mode, expected in (
+            ("running", "busy " + self.target),
+            ("background", f"{self.target} · not woken · thread paused · {hint}"),
+            ("unsettled", f"{self.target} · not woken · idle unsettled thread"),
+            ("question", f"{self.target} · not woken · waiting on a question in T3"),
+            ("archived", f"{self.target} · not woken · thread archived"),
+            ("fail-read", f"{self.target} · not woken · thread state unknown ("),
+        ):
+            with self.subTest(mode=mode):
+                self.db.execute("UPDATE threads SET availability=NULL,restriction=NULL,refreshed_at=NULL")
+                os.environ["TEST_MODE"] = mode
+                text = self.plain()
+                self.assertIn(expected, text)
+                if mode in ("unsettled", "question", "fail-read"):
+                    self.assertIn(hint, text)
+        self.assertEqual({c[0] for c in self.calls()}, {"read"})
+        self.assertIsNone(self.row("SELECT wake_error FROM threads")[0])
+        # A failed read is no proof of a stall. It alerts nobody.
+        self.db.execute("UPDATE seats SET deaf_since=NULL")
+        self.assertNotIn("thread state unknown", self.run_as("a", "inbox"))
+
+    def test_old_busy_sample_is_read_again_before_the_decision(self):
+        self.idle_holder()
+        self.db.execute("UPDATE threads SET availability='working',refreshed_at=?", (time.time() - 90,))
+        self.assertIn("woke " + self.target, self.run_as("a", "inbox", "ask", self.target, "ready?"))
+
+    def test_wake_off_reads_nothing_and_says_so(self):
+        self.idle_holder()
+        self.layers["runtime"]["wake"] = "off"
+        self.assertIn(f"{self.target} · not woken · wake off · wake with T3 tool", self.plain())
+        self.assertFalse(self.calls())
+
+    def test_plain_mail_receipt_covers_readers_waiters_and_local_seats(self):
+        from aos.core import claims
+
+        self.idle_holder()
+        self.people["c"] = replace(self.people["c"], thread_provider="t3", thread="reader")
+        reader = self.run_as("c", "seat", "start", "reviewer").split()[0]
+        local = self.run_as("d", "seat", "start", "reviewer").split()[0]
+        for name in "cd":
+            self.run_as(name, "inbox", "follow", "issue:7", "--until", "closed")
+        self.db.execute("UPDATE seats SET last_seen=1 WHERE alias IN (?,?)", (reader, local))
+        self.db.execute("INSERT INTO waits VALUES(?,?,1,'live',?,?,?)",
+                        (self.seat, self.token("b").execution, claims.identity(), claims.BOOT, time.monotonic() + 60))
+        note = self.plain()
+        self.assertIn("listening " + self.target, note)
+        self.assertIn(f"{reader} · not woken · for information only · wake with T3 tool t3_thread_send thread=reader", note)
+        self.assertIn(f"{local} · not woken · no thread to wake", note)
+        self.db.execute("DELETE FROM waits")
+        text = self.run_as("a", "inbox", "edit", note.split()[0], "Fixes pushed again")
+        self.assertIn(f"{self.target} · not woken · an edit wakes nobody", text)
+        self.assertFalse(self.calls())
+
+    def test_unsent_wake_does_not_block_the_next_one(self):
+        self.start()
+        self.sample()
+        os.environ["TEST_MODE"] = "background"
+        self.assertIn("thread paused", self.run_as("a", "inbox", "ask", self.target, "ready?"))
+        os.environ["TEST_MODE"] = "settled"
+        self.db.execute("UPDATE threads SET refreshed_at=1")
+        self.assertIn("woke " + self.target, self.run_as("a", "inbox", "ask", self.target, "ready now?"))
 
     def test_settled_claim_alert_and_wake(self):
         self.start(hold=True)
@@ -590,7 +679,9 @@ class Reach(CoordinationCase):
         self.db.execute("UPDATE seats SET retired=? WHERE id=?", (time.time(), self.seat))
         os.environ["TEST_MODE"] = "settled"
         with contextlib.suppress(Failure):
-            self.assertNotIn("woke", self.run_as("a", "inbox", "ask", self.target, "check"))
+            receipt = self.run_as("a", "inbox", "ask", self.target, "check")
+            self.assertNotIn("woke " + self.target, receipt)
+            self.assertIn(self.target + " · not woken · retired", receipt)
         self.assertNotIn("send", [c[0] for c in self.calls()])
 
     def test_one_failed_refresh_of_a_busy_seat_is_silent(self):
@@ -965,8 +1056,10 @@ class Reach(CoordinationCase):
     def test_dormant_ruler_still_holding_claim_after_decision_is_stranded(self):
         key = self.run_as("a", "board", "assign", "issue:7", "--role", "ruler").split()[2]
         alias = self.run_as("b", "seat", "start", "ruler", "--assignment", key).split()[0]
+        os.environ["TEST_MODE"] = "running"
         q = self.posting("a", "ask", "issue:7", "Merge?", "--local")
         self.run_as("b", "board", "decide", "YES", "--answers", q)
+        os.environ["TEST_MODE"] = "settled"
         self.age()
         self.sample()
         self.assertEqual(self.row("SELECT status FROM assignments WHERE id=?", key)[0], "claimed")
@@ -978,8 +1071,10 @@ class Reach(CoordinationCase):
         key = self.run_as("a", "board", "assign", "issue:7", "--role", "ruler").split()[2]
         self.run_as("b", "seat", "start", "ruler", "--assignment", key)
         self.run_as("b", "inbox", "follow", "issue:7", "--until", "closed")
+        os.environ["TEST_MODE"] = "running"
         q = self.posting("a", "ask", "issue:7", "Merge?", "--local")
         self.run_as("b", "board", "decide", "YES", "--answers", q)
+        os.environ["TEST_MODE"] = "settled"
         self.run_as("b", "board", "complete", key)
         self.age()
         self.sample()

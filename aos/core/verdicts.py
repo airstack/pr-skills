@@ -67,6 +67,10 @@ def local(db, topic, head):
         (topic, head),
     ).fetchall()
     number = lambda row: row["category"] == "review" and json.loads(row["detail"]).get("review_id")
+    return accepted_order(rows, number)
+
+
+def accepted_order(rows, number):
     accepted = iter(sorted(filter(number, rows), key=number))
     return [next(accepted) if number(row) else row for row in rows]
 
@@ -155,6 +159,56 @@ def current(db, topic, head, *, details=None, evidence=None):
             evidence.setdefault("remote:" + data["author"].casefold(),
                                 (data["author"], state, data.get("url")))
     return reviews, checks
+
+
+def carried(db, topic, head):
+    """Change requests from other heads that their own reviewer has not decided again.
+
+    Yields the reviewer's name, the head of the request and whether that seat retired for good.
+    """
+    if db.execute(
+        "SELECT 1 FROM topics WHERE id=? AND (verdict IN ('merged','closed') OR ended_at IS NOT NULL)", (topic,)
+    ).fetchone():
+        return
+    # The last decisive verdict of each reviewer, as (review ID, state, head, url, name).
+    latest, urls = {}, set()
+    rows = db.execute(
+        """SELECT w.head,w.detail,w.actor,s.alias FROM workflow w LEFT JOIN seats s ON s.id=w.actor
+           WHERE w.topic=? AND w.category='review' ORDER BY w.at,w.rowid""", (topic,)
+    ).fetchall()
+    for row in accepted_order(rows, lambda row: json.loads(row["detail"]).get("review_id")):
+        data = json.loads(row["detail"])
+        if data["url"]:
+            urls.add(data["url"])
+        if data["verdict"] in ("approved", "approved-comment", "changes_requested"):
+            latest[row["actor"]] = (data.get("review_id") or 0, data["verdict"], row["head"],
+                                    data["url"], row["alias"] or row["actor"])
+    dismissed = set()
+    for raw, obj in db.execute(
+        """SELECT details,object FROM facts WHERE topic=? AND kind='review' AND deleted=0
+           ORDER BY updated, CAST(substr(object,instr(object,':')+1) AS INTEGER)""", (topic,)
+    ):
+        data = json.loads(raw)
+        state, url, author = data["state"].lower(), data.get("url"), data.get("author")
+        if state == "dismissed" and url:
+            dismissed.add(url)
+        if url in urls or state not in ("approved", "changes_requested", "dismissed"):
+            continue
+        number = obj.rpartition(":")[2]
+        number = int(number) if number.isdecimal() else 0
+        if seat := data.get("seat"):
+            # The marker names the seat, so a later verdict that this store recorded ends the request.
+            if seat not in latest or latest[seat][0] < number:
+                known = db.execute("SELECT alias FROM seats WHERE id=?", (seat,)).fetchone()
+                latest[seat] = number, state, data["head"], url, known and known[0] or author
+        elif author not in (None, "unknown"):
+            latest["remote:" + author.casefold()] = number, state, data["head"], url, author
+    for actor, (_, state, old, url, name) in latest.items():
+        if state == "changes_requested" and old and old != head and url not in dismissed:
+            gone = db.execute(
+                "SELECT 1 FROM seats WHERE id=? AND retired IS NOT NULL AND auto_memberships IS NULL", (actor,)
+            ).fetchone()
+            yield name, old, gone is not None
 
 
 def notify(tx, topic, head, verdict, actor=None, *, news=False, told_seat=None, keep=True):

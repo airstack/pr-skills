@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, replace
 import time
-lazy from aos.core import topics, polling
+lazy from aos.core import topics, polling, reports
 lazy from . import broker_report
 from aos.core.store import Failure
 from aos.sdk import Request, ResultPlan
@@ -167,6 +167,10 @@ class Reports:
                     lines.extend([name, *section])
                 except (Failure, OSError):
                     lines.append("Gap · " + name + " unavailable")
+            if kind == "pr":
+                first, *rest = lines
+                reports.requests_first(rest)
+                lines = [first, *rest]
             return ResultPlan(result=(lines, high, req.budget))
 
         registry.command("report", "read", handle, group=True,

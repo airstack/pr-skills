@@ -299,6 +299,25 @@ exec /bin/cat history
                          [(str(i), reason) for i, (_, reason) in enumerate(cases)])
         self.assert_no_write()
 
+    def test_narrow_runs_get_a_named_reason_and_a_fallback(self):
+        fallback = f"aos pr tests publish 12 --state success --head {self.head}"
+        self.history()
+        details = self.failure("UNAVAILABLE", self.publish)
+        self.assertIn("only whole-suite runs count", details["message"])
+        self.assertNotIn("narrow runs", details["message"])
+        self.assertTrue(details["next"].endswith(fallback), details["next"])
+        self.history(*(dict(self.unit, id=f"N{i}", argsN=2) for i in range(7)),
+                     dict(self.unit, **self.b, id="OTHER", argsN=2), dict(self.unit, id="DIRTY", tree=None))
+        details = self.failure("UNAVAILABLE", self.publish)
+        self.assertTrue(details["message"].endswith(
+            "narrow runs for this head: " + ", ".join(f"unit run N{i}" for i in range(5)) + " and 2 more"),
+            details["message"])
+        self.assertTrue(details["next"].endswith(fallback))
+        self.assert_no_write()
+        # The printed command works as written.
+        row, _ = self.host.dispatch(tuple(fallback.split()[1:]), instance=self.people[0])
+        self.assertEqual(row["status"], "confirmed")
+
     def test_f7_unavailable(self):
         # Shorten only the synthetic broker timeout. Each approval needs
         # a fresh head so the host does not reuse a confirmed review.

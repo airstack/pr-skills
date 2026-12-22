@@ -482,6 +482,11 @@ def missing(db, topic, head, required=1, independent=True, *, require_ready=True
         if state == "changes_requested"
     ]
     warnings.extend(
+        f"Changes requested by {name} at {old[:7]} · not reviewed again since"
+        + (" · reviewer retired for good" if gone else "")
+        for name, old, gone in verdicts.carried(db, topic, head)
+    )
+    warnings.extend(
         f"Failed check {name} at head"
         for name, state in checks.items()
         if state in verdicts.FAILED

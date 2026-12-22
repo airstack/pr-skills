@@ -217,14 +217,16 @@ def publish(tx, post, subject, files):
     number = db.execute(
         "SELECT number FROM messages WHERE id=?", (subject,)
     ).fetchone()[0]
-    if not post.edit:
-        tx.wake_targets.update(
-            seat for (seat,) in db.execute(
-                """SELECT o.seat FROM obligations o JOIN threads t ON t.seat=o.seat
-                   WHERE o.subject=? AND o.rev=? AND o.closed IS NULL AND (o.urgent OR o.needs_response)""",
-                (subject, rev),
-            )
-        )
+    # Plain mail wakes the seat that holds the work it is about, not its other readers.
+    for seat, wakes, thread in db.execute(
+        """SELECT o.seat,o.urgent OR o.needs_response OR EXISTS(
+             SELECT 1 FROM obligation_reasons r WHERE r.event=o.event AND r.reason LIKE 'assignment:%'),t.thread
+           FROM obligations o LEFT JOIN threads t ON t.seat=o.seat WHERE o.subject=? AND o.rev=? AND o.closed IS NULL ORDER BY o.seq""",
+        (subject, rev),
+    ):
+        if wakes and thread and not post.edit:
+            tx.wake_targets.add(seat)
+        tx.told[seat] = "an edit wakes nobody" if post.edit else None if wakes else "for information only"
     receipt["auto_retired"] = [
         alias
         for (alias,) in db.execute(

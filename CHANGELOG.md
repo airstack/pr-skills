@@ -3,6 +3,19 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.2 — unreleased
+
+No repository change is required.
+
+- **Change request after a push.** `aos pr merge`, `aos pr ready` and `aos report pr:<n>` show an open change request
+  first, also at a newer head. The line stays until the same reviewer decides again, GitHub shows the review as dismissed
+  or the PR closes. It is advice. (#455)
+- **Plain mail wakes the holder of the work.** `aos inbox send pr:<n>` wakes an idle T3 thread whose seat has a claim on
+  that PR or issue. AOS reads the thread first if its stored state is unknown or old. The receipt gives the result for each
+  local recipient: woken, listening, busy, or not woken with the reason. (#455)
+- **Narrow test runs.** When `aos pr tests publish --verified` finds only narrow runs, the message names them and gives the
+  command for a manual result. (#455)
+
 ## v0.10.1 — 2026-12-22
 
 Fixes from the first day of real use, and series pins. No repository change is required. To get the new skill text, run

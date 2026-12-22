@@ -2397,15 +2397,122 @@ class Providers(unittest.TestCase):
         self.assertEqual(len(self.requests()), 2)
         self.edit(first, state="DISMISSED")
         self.assertEqual(len(self.requests()), 1)
-    def test_new_head_makes_imported_change_request_historical(self):
+
+    def push(self, letter):
+        self.client.data["pr"].update(head={"sha": letter * 40}, updated_at=iso(time.time()))
+        self.scan()
+
+    def review(self, *words, actor, letter):
+        return self.call("pr", *words, "--head", letter * 40, "--body", "Text", actor=actor)
+
+    def alias_of(self, actor):
+        return self.db.execute("SELECT alias FROM seats WHERE id=?", (self.seat_id(actor),)).fetchone()[0]
+
+    def carried(self, actor=1, letter="a"):
+        return f"Changes requested by {self.alias_of(actor)} at {letter * 7} · not reviewed again since"
+
+    def test_change_request_stays_open_after_a_push(self):
+        self.self_authored()
+        self.request()
+        self.push("b")
+        line = self.carried()
+        self.assertEqual(self.merge_preview()[0], line)
+        self.assertEqual(self.requests(), [line])
+        self.assertEqual(self.call("report", "pr:12").splitlines()[1], line)
+        for dry_run in (True, False):
+            _, warnings = self.host.dispatch(
+                ["pr", "ready", "12", "--head", "b" * 40], instance=self.people[0], dry_run=dry_run)
+            self.assertEqual(warnings[0], line)
+        # Neither a comment of this reviewer nor the approval of another one ends it.
+        self.review("review", "12", actor=1, letter="b")
+        self.review("review", "12", "--approve-comment", actor=2, letter="b")
+        self.assertEqual(self.requests(), [line])
+        self.push("c")
+        self.assertEqual(self.requests(), [line])
+        self.review("review", "12", "--approve-comment", actor=1, letter="c")
+        self.assertEqual(self.requests(), [])
+        self.push("d")
+        self.assertEqual(self.requests(), [])
+
+    def test_newer_change_request_replaces_the_older_one(self):
+        self.self_authored()
+        self.request()
+        self.push("b")
+        self.review("request-changes", "12", actor=1, letter="b")
+        self.assertEqual(self.requests(), [f"Changes requested by {self.alias_of(1)} at head"])
+        self.push("c")
+        self.assertEqual(self.requests(), [self.carried(letter="b")])
+
+    def test_dismissal_and_closure_end_an_older_change_request(self):
+        self.self_authored()
+        self.client.data["pr"]["user"] = {"login": "someone"}
+        self.request()
+        self.request(actor=2)
+        self.push("b")
+        self.assertCountEqual(self.requests(), [self.carried(1), self.carried(2)])
+        self.edit(self.client.data["reviews"][-1], state="DISMISSED")
+        self.assertEqual(self.requests(), [self.carried(1)])
+        self.client.data["pr"].update(state="closed", closed_at=iso(time.time()), updated_at=iso(time.time()))
+        self.scan()
+        self.assertNotIn("not reviewed again since", self.call("report", "pr:12"))
+
+    def test_change_request_of_a_retired_reviewer_stays_and_says_so(self):
+        self.self_authored()
+        self.request()
+        self.push("b")
+        self.call("seat", "retire", actor=1)
+        self.assertEqual(self.requests(), [self.carried() + " · reviewer retired for good"])
+        # An automatic retirement ends when the reviewer comes back.
+        self.db.execute("UPDATE seats SET auto_memberships='[]' WHERE id=?", (self.seat_id(1),))
+        self.assertEqual(self.requests(), [self.carried()])
+
+    def test_merge_after_a_push_shows_the_older_request_and_proceeds(self):
+        self.self_authored()
+        self.request()
+        self.push("b")
+        original = self.adapter.client
+
+        def send(path, method="GET", *args, **kwargs):
+            if path.endswith("/merge"):
+                return dict(merged=True, sha="c" * 40)
+            return original(path, method, *args, **kwargs)
+
+        with patch.object(self.adapter, "client", send):
+            receipt, warnings = self.host.dispatch(
+                ["pr", "merge", "12", "--head", "b" * 40], instance=self.people[0])
+        self.assertEqual((receipt["status"], warnings[0]), ("confirmed", self.carried()))
+
+    def test_imported_change_request_of_a_login_follows_the_same_rule(self):
+        self.call("pr", "claim", "12")
+        row = self.client.data["reviews"][0]
+        row["state"] = "CHANGES_REQUESTED"
+        self.scan()
+        self.push("b")
+        line = "Changes requested by sample at aaaaaaa · not reviewed again since"
+        self.assertEqual(self.requests(), [line])
+        later = dict(row, id=row["id"] + 1, commit_id="b" * 40, html_url="https://example.test/1",
+                     submitted_at=iso(time.time()))
+        self.client.data["reviews"].append(dict(later, state="COMMENTED"))
+        self.scan()
+        self.assertEqual(self.requests(), [line])
+        self.client.data["reviews"].append(dict(later, id=later["id"] + 1, html_url="https://example.test/2",
+                                                state="APPROVED"))
+        self.push("b")
+        self.assertEqual(self.requests(), [])
+
+    def test_imported_change_request_stays_until_its_seat_decides(self):
         self.self_authored()
         self.request()
         self.forget_local_reviews()
         self.client.data["pr"].update(head={"sha": "b" * 40}, updated_at=iso(time.time()))
         self.scan()
-        self.assertNotIn("Changes requested", str(self.merge_preview()))
+        self.assertEqual(self.requests(), [self.carried()])
         self.assertRegex(self.call("report", "pr:12"),
                          "changes_requested at " + "a" * 40 + " · historical")
+        self.review("review", "12", "--approve-comment", actor=2, letter="b")
+        self.assertEqual(self.requests(), [self.carried()])
+        self.review("review", "12", "--approve-comment", actor=1, letter="b")
+        self.assertEqual(self.requests(), [])
 
     def test_merge_shows_change_request_first_and_proceeds(self):
         self.self_authored()
