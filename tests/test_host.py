@@ -59,7 +59,6 @@ class HostCases(unittest.TestCase):
         with self.assertRaises(pin.PinError):
             pin.version("1.10")
 
-
     def setUp(self):
         # A detached history writer can still create a file here during cleanup.
         temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)

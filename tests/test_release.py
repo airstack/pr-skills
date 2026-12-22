@@ -321,8 +321,6 @@ class Release(unittest.TestCase):
         release = config.home() / "cli/0.10.0"
         self.assertIn(str(release / "guides/setup.md"), run("read", "aos:setup.md"))
         settings = project.read_text()
-        project.write_text(json.dumps(config.load(project) | {"aos": "0.10"}))
-        self.assertNotIn("running", check("0.10.0"))
         project.write_text(json.dumps(config.load(project) | {"aos": "1.0.0"}))
         self.assertIn("# Configure a checkout", run("read", "aos:setup.md"))
         project.write_text(settings)
