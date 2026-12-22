@@ -204,28 +204,36 @@ def can_wake(row, grace, machine):
     ))
 
 
-def unread(db, seat, *, attempted=False):
+def unread(db, seat, *, for_wake=True):
     """Only new, actionable inbox items can initiate a T3 wake."""
     now = time.time()
     return db.execute(
         """SELECT max(o.seq) FROM obligations o JOIN messages m ON m.id=o.subject AND m.rev=o.rev
            JOIN seats s ON s.id=o.seat JOIN revisions r ON r.subject=m.id AND r.rev=m.rev
            WHERE o.seat=? AND o.closed IS NULL AND o.shown_at IS NULL AND o.expires>?
-           AND o.opened>max(?,coalesce(s.deaf_since,0)) AND r.type!='inbox.revised'
+           AND r.type!='inbox.revised'
            AND NOT EXISTS (SELECT 1 FROM directives d WHERE d.subject=m.id AND d.rev=m.rev)
            AND (o.urgent OR o.needs_response OR EXISTS (
                SELECT 1 FROM assignment_scopes x JOIN assignments a ON a.id=x.assignment
                WHERE x.topic=m.topic AND a.claimant=o.seat AND a.status='claimed'))
-           AND (? OR o.seq>coalesce((SELECT CAST(holder AS INTEGER) FROM leases
-                                      WHERE kind='wake-through' AND key=o.seat),0))""",
-        (seat, now, now - 86400, attempted),
+           AND (NOT ? OR (o.opened>max(?,coalesce(s.deaf_since,0))
+                          AND o.seq>coalesce((SELECT CAST(holder AS INTEGER) FROM leases
+                                      WHERE kind='wake-through' AND key=o.seat),0)))""",
+        (seat, now, for_wake, now - 86400),
     ).fetchone()[0]
 
 
-FOLLOW_NEWS = """seat=? AND wake AND NOT presented
-    AND (kind LIKE 'follow-ended:%' OR (
+WAKING_NEWS = """seat=? AND wake AND NOT presented
+    AND (kind LIKE 'follow-ended:%' OR
+        (kind IN ('changes_requested','failure','error','merge conflict') AND EXISTS (
+            SELECT 1 FROM assignment_scopes x JOIN assignments a ON a.id=x.assignment
+            WHERE x.topic=news.topic AND a.claimant=news.seat AND a.status='claimed')) OR (
         kind IN ('merged','closed','green','approved','open')
         AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.seat=news.seat AND s.topic=news.topic)))"""
+
+
+def pending_news(db, seat):
+    return db.execute(f"SELECT 1 FROM news WHERE {WAKING_NEWS} LIMIT 1", (seat,)).fetchone()
 
 
 def queue_unread(tx, row):
@@ -233,11 +241,11 @@ def queue_unread(tx, row):
     # A listener can consume NEWS directly. For T3, move its wake to one
     # durable inbox item. Older writers also leave NEWS when a follow ends.
     for topic, outcome in tx.db.execute(
-        f"UPDATE news SET wake=0 WHERE {FOLLOW_NEWS} RETURNING topic,kind", (seat,)
+        f"UPDATE news SET wake=0 WHERE {WAKING_NEWS} RETURNING topic,kind", (seat,)
     ).fetchall():
         prefix = "Follow ended · " if outcome.startswith("follow-ended:") else ""
         title = f"{prefix}{topic} · {outcome.removeprefix('follow-ended:')}"
-        mail.notice(tx, seat, title, urgent=True, reason="follow-ended")
+        mail.notice(tx, seat, title, urgent=True, reason="follow-ended" if prefix else "pr-result")
     if not held(row) and unread(tx.db, seat):
         # A new wake must not release the unread item as an incidental copy.
         if fresh_sample(row, time.time()):
@@ -251,21 +259,25 @@ def parked(db, row, owner="owner"):
     seat = row["id"]
     if (not owner or row["provider"] != "t3" or row["availability"] != "dormant"
             or row["retired"] is not None or row["wake_error"] or live(row)
-            or unread(db, seat, attempted=True)):
+            or unread(db, seat, for_wake=False) or pending_news(db, seat)):
         return
     follow = db.execute(
-        """WITH RECURSIVE chain(seat,topic,condition,depth) AS (
-             SELECT :seat,NULL,NULL,0 WHERE EXISTS (
-                 SELECT 1 FROM assignments WHERE claimant=:seat AND status='claimed')
-             UNION
-             SELECT a.claimant,f.topic,f.condition,c.depth+1 FROM chain c
-             JOIN subscriptions f ON f.seat=c.seat AND f.directive=''
+        """WITH RECURSIVE edges AS MATERIALIZED (
+             SELECT f.seat,a.claimant,f.topic,f.condition FROM subscriptions f
              JOIN topics t ON t.id=f.topic JOIN assignment_scopes x ON x.topic=t.id
              JOIN assignments a ON a.id=x.assignment AND a.status='claimed' AND a.role=:owner
              JOIN seats s ON s.id=a.claimant AND s.retired IS NULL
-             WHERE c.depth<8 AND coalesce(t.verdict,'') NOT IN ('closed','merged',f.condition)
+             LEFT JOIN threads h ON h.seat=s.id
+             WHERE f.directive='' AND a.claimant!=f.seat
+             AND coalesce(h.status,'') NOT IN ('interrupted','failed')
+             AND coalesce(t.verdict,'') NOT IN ('closed','merged',f.condition)
+           ), chain(seat,depth) AS (
+             VALUES(:seat,0)
+             UNION
+             SELECT e.claimant,c.depth+1 FROM chain c JOIN edges e ON e.seat=c.seat WHERE c.depth<8
            )
-           SELECT topic,condition FROM chain WHERE depth=1
+           SELECT topic,condition FROM edges WHERE seat=:seat
+           AND EXISTS (SELECT 1 FROM assignments WHERE claimant=:seat AND status='claimed')
            AND NOT EXISTS (SELECT 1 FROM chain WHERE (depth>0 AND seat=:seat) OR depth=8)
            AND NOT EXISTS (SELECT 1 FROM current_obligations WHERE seat=:seat
                            AND closed IS NULL AND needs_response AND expires>:now)
@@ -284,16 +296,14 @@ def defer_dormant(store, row, grace, *, write=False):
     # Another worker may be delivering this sample's wakes one at a time.
     if (row["provider"] == "t3" and fresh_sample(row, time.time())
             and can_wake(row, grace, store.machine_id) and (
-                unread(store.db, seat) or store.db.execute(
-                    f"SELECT 1 FROM news WHERE {FOLLOW_NEWS} LIMIT 1", (seat,)
-                ).fetchone())):
+                unread(store.db, seat) or pending_news(store.db, seat))):
         return True
     # An older claim may already be overdue when its dependency clears.
     # Give the wake a listener grace period, even if T3 settles immediately.
     return row["availability"] == "dormant" and not row["wake_error"] and store.db.execute(
         """SELECT 1 FROM current_obligations o JOIN obligation_reasons r ON r.event=o.event
            WHERE o.seat=? AND o.closed IS NULL AND o.shown_at IS NULL AND o.opened>?
-           AND r.reason='follow-ended' LIMIT 1""", (row["id"], time.time() - grace)
+           AND r.reason IN ('follow-ended','pr-result') LIMIT 1""", (row["id"], time.time() - grace)
     ).fetchone() is not None
 
 

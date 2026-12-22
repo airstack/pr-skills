@@ -1137,9 +1137,85 @@ class Reach(CoordinationCase):
         self.sample()
         self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
 
+    def check_pr_problems(self, parked):
+        from aos.core import verdicts
+
+        self.start()
+        self.run_as("b", "pr", "claim", "12")
+        self.run_as("b", "inbox", "follow", "pr:12", "--until", "merged")
+        if parked:
+            self.run_as("c", "seat", "start", "owner")
+            self.run_as("c", "issue", "claim", "8")
+            self.run_as("b", "inbox", "follow", "issue:8", "--until", "closed")
+        for n, outcome in enumerate(("changes_requested", "failure", "merge conflict"), 1):
+            self.sample_and_deliver()
+            self.assertEqual("parked" in self.run_as("a", "seat", "list"), parked)
+            self.host.store.write(lambda tx: verdicts.notify(
+                tx, "pr:12", "head", outcome, news=outcome != "changes_requested"))
+            self.assertNotIn("parked", self.run_as("a", "seat", "list"))
+            self.sample_and_deliver()
+            self.assertEqual([c[0] for c in self.calls()].count("send"), n)
+            self.assertIn(outcome, self.run_as("b", "inbox"))
+            self.db.execute("DELETE FROM leases WHERE kind='wake'")
+            self.log.with_suffix(".target").unlink()
+
+    def test_parked_claimant_wakes_for_pr_problems(self):
+        self.check_pr_problems(True)
+
+    def test_ordinary_claimant_wakes_for_pr_problems(self):
+        self.check_pr_problems(False)
+
+    def test_old_unread_claim_mail_alerts_instead_of_parking(self):
+        self.follow_external()
+        self.posting("a", "send", "issue:7", "Still blocked", "--local")
+        self.db.execute("UPDATE obligations SET opened=? WHERE seat=?", (time.time() - 25 * 3600, self.seat))
+        self.sample_and_deliver()
+        self.assertNotIn("send", [c[0] for c in self.calls()])
+        self.assertNotIn("parked", self.run_as("a", "seat", "list"))
+        self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
+
+    def test_interrupted_or_failed_owner_cannot_keep_follower_parked(self):
+        self.people["c"] = replace(self.people["c"], thread_provider="t3", thread="upstream")
+        self.follow_external()
+        self.db.execute("UPDATE threads SET availability='dormant' WHERE seat=?", (self.seat,))
+        for status in ("interrupted", "failed"):
+            self.db.execute("UPDATE threads SET availability='paused',status=? WHERE seat=?",
+                            (status, self.token("c").seat))
+            waits.duties(self.host.store, 120)
+            self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
+            self.db.execute("UPDATE threads SET status='snoozed' WHERE seat=?", (self.token("c").seat,))
+            self.host.store.write(lambda tx: waits.supervise(tx, self.seat, 120))
+            self.assertIn("parked", self.run_as("a", "seat", "list"))
+
+    def test_dense_follow_graph_bounds_recursive_steps(self):
+        self.start(hold=True)
+        self.db.execute("UPDATE threads SET availability='dormant'")
+        for i in range(200):
+            self.db.execute("INSERT INTO seats(id) VALUES(?)", (str(i),))
+            self.db.execute("INSERT INTO assignments(id,claimant,role,status) VALUES(?,?,'owner','claimed')",
+                            (str(i), str(i)))
+            for j in range(4):
+                topic = str(4 * i + j)
+                self.db.execute("INSERT INTO topics(id) VALUES(?)", (topic,))
+                self.db.execute("INSERT INTO assignment_scopes VALUES(?,?)", (str(i), topic))
+        self.db.executemany("INSERT INTO subscriptions(topic,seat,condition) VALUES(?,?,'closed')",
+                            [(str(4 * ((i + k) % 200) + j), str(i))
+                             for i in range(200) for j, k in enumerate((1, 7, 31, 79))]
+                            + [("0", self.seat)])
+        row = self.row("SELECT * FROM presence WHERE id=?", self.seat)
+        # Abort if SQLite spends over 100,000 VM instructions on one seat.
+        self.db.set_progress_handler(lambda: 1, 100000)
+        try:
+            self.assertIsNone(waits.parked(self.db, row))
+        finally:
+            self.db.set_progress_handler(None, 0)
+
     def test_mutual_follows_report_both_owners(self):
         self.people["c"] = replace(self.people["c"], thread_provider="t3", thread="other-owner")
         self.follow_external()
+        self.run_as("b", "inbox", "follow", "issue:7", "--until", "closed")
+        self.db.execute("UPDATE threads SET availability='dormant' WHERE seat=?", (self.seat,))
+        self.assertIn("parked · waits for issue:8", self.run_as("a", "seat", "list"))
         self.run_as("c", "inbox", "follow", "issue:7", "--until", "closed")
         self.age()
         os.environ["LIST_IDS"] = "target other-owner"

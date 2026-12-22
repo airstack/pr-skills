@@ -92,6 +92,8 @@ background. Run `aos seat list` again after a few seconds.
 `aos seat trace @owner-417` shows what the seat's newest session read and ran. See
 [Trace a session](commands.md#trace-a-session).
 
+When a receipt says AOS will wake an idle thread, the message can trigger that wake only during its first 24 hours.
+
 A `STRANDED` line means that a seat has open work but cannot react. Wake its thread or reassign the work.
 
 ## Retire

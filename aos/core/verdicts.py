@@ -277,7 +277,12 @@ def notify(tx, topic, head, verdict, actor=None, *, news=False, told_seat=None, 
         if news or not wake:
             mail.news(tx, seat, topic, verdict, f"{verdict} · {head}", wake=wake)
         else:
-            mail.notice(tx, seat, f"{topic} · {verdict} · {head}")
+            urgent = verdict in ("changes_requested", "failure", "error", "merge conflict") and bool(db.execute(
+                """SELECT 1 FROM assignments a JOIN assignment_scopes x ON x.assignment=a.id
+                   JOIN threads t ON t.seat=a.claimant AND t.provider='t3'
+                   WHERE a.claimant=? AND a.status='claimed' AND x.topic=?""", (seat, topic)
+            ).fetchone())
+            mail.notice(tx, seat, f"{topic} · {verdict} · {head}", urgent=urgent, reason="pr-result")
     return mail.complete_follows(tx, topic, head, verdict, told_seat=told_seat, keep=keep)
 
 

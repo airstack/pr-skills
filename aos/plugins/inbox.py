@@ -14,7 +14,7 @@ class Policy:
     supervisor = "director"
     scope_roles = {"board": supervisor, "lane": "coordinator"}
     assignment_role = "owner"
-    urgent = {"direct", "mention", "answer", "reply-required", "directive", "stranded", "follow-ended"}
+    urgent = {"direct", "mention", "answer", "reply-required", "directive", "stranded", "follow-ended", "pr-result"}
 
     listener_grace = 120
     runtime = {}
