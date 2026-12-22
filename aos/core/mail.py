@@ -222,9 +222,9 @@ def publish(tx, post, subject, files):
             seat for (seat,) in db.execute(
                 """SELECT o.seat FROM obligations o JOIN threads t ON t.seat=o.seat
                    WHERE o.subject=? AND o.rev=? AND o.closed IS NULL AND (o.urgent OR o.needs_response OR
-                      (t.provider='t3' AND EXISTS (SELECT 1 FROM assignments a
-                       WHERE a.claimant=o.seat AND a.status='claimed')))""",
-                (subject, rev),
+                      (t.provider='t3' AND EXISTS (SELECT 1 FROM assignments a JOIN assignment_scopes x
+                       ON x.assignment=a.id WHERE a.claimant=o.seat AND a.status='claimed' AND x.topic=?)))""",
+                (subject, rev, topic),
             )
         )
     receipt["auto_retired"] = [

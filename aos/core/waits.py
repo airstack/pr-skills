@@ -204,15 +204,21 @@ def can_wake(row, grace, machine):
     ))
 
 
-def unread(db, seat):
-    """Use the inbox sequence, independent of lease expiry and thread resampling."""
+def unread(db, seat, *, attempted=False):
+    """Only new, actionable inbox items can initiate a T3 wake."""
+    now = time.time()
     return db.execute(
-        """SELECT max(o.seq) FROM current_obligations o WHERE o.seat=? AND o.closed IS NULL
-           AND o.shown_at IS NULL AND o.expires>? AND (o.urgent OR o.needs_response OR
-             EXISTS (SELECT 1 FROM assignments WHERE claimant=o.seat AND status='claimed'))
-           AND o.seq>coalesce((SELECT CAST(holder AS INTEGER) FROM leases
-                               WHERE kind='wake-through' AND key=o.seat),0)""",
-        (seat, time.time()),
+        """SELECT max(o.seq) FROM obligations o JOIN messages m ON m.id=o.subject AND m.rev=o.rev
+           JOIN seats s ON s.id=o.seat JOIN revisions r ON r.subject=m.id AND r.rev=m.rev
+           WHERE o.seat=? AND o.closed IS NULL AND o.shown_at IS NULL AND o.expires>?
+           AND o.opened>max(?,coalesce(s.deaf_since,0)) AND r.type!='inbox.revised'
+           AND NOT EXISTS (SELECT 1 FROM directives d WHERE d.subject=m.id AND d.rev=m.rev)
+           AND (o.urgent OR o.needs_response OR EXISTS (
+               SELECT 1 FROM assignment_scopes x JOIN assignments a ON a.id=x.assignment
+               WHERE x.topic=m.topic AND a.claimant=o.seat AND a.status='claimed'))
+           AND (? OR o.seq>coalesce((SELECT CAST(holder AS INTEGER) FROM leases
+                                      WHERE kind='wake-through' AND key=o.seat),0))""",
+        (seat, now, now - 86400, attempted),
     ).fetchone()[0]
 
 
@@ -229,8 +235,9 @@ def queue_unread(tx, row):
     for topic, outcome in tx.db.execute(
         f"UPDATE news SET wake=0 WHERE {FOLLOW_NEWS} RETURNING topic,kind", (seat,)
     ).fetchall():
-        outcome = outcome.removeprefix("follow-ended:")
-        mail.notice(tx, seat, f"Follow ended · {topic} · {outcome}", urgent=True, reason="follow-ended")
+        prefix = "Follow ended · " if outcome.startswith("follow-ended:") else ""
+        title = f"{prefix}{topic} · {outcome.removeprefix('follow-ended:')}"
+        mail.notice(tx, seat, title, urgent=True, reason="follow-ended")
     if not held(row) and unread(tx.db, seat):
         # A new wake must not release the unread item as an incidental copy.
         if fresh_sample(row, time.time()):
@@ -239,66 +246,47 @@ def queue_unread(tx, row):
         return True
 
 
-def parked(db, row, grace, machine, owner="owner", *, defer=False):
-    """Only wait on an independent, active owner. Never follow a chain of sleepers."""
+def parked(db, row, owner="owner"):
+    """A claimant can wait on another live claim, but never on itself."""
+    seat = row["id"]
     if (not owner or row["provider"] != "t3" or row["availability"] != "dormant"
-            or row["retired"] is not None or row["wake_error"] or live(row)):
+            or row["retired"] is not None or row["wake_error"] or live(row)
+            or unread(db, seat, attempted=True)):
         return
-    if not db.execute(
-        "SELECT 1 FROM assignments WHERE claimant=? AND status='claimed' LIMIT 1", (row["id"],)
-    ).fetchone():
-        return
-    if pending(db, row["id"]) or db.execute(
-        """SELECT 1 FROM current_obligations WHERE seat=? AND closed IS NULL
-           AND needs_response AND expires>? LIMIT 1""", (row["id"], time.time())
-    ).fetchone():
-        return
-    sampling = False
-    for other in db.execute(
-        """SELECT p.*,f.topic,f.condition FROM subscriptions f JOIN topics t ON t.id=f.topic
-           JOIN assignment_scopes x ON x.topic=f.topic JOIN assignments a ON a.id=x.assignment
-           JOIN presence p ON p.id=a.claimant
-           WHERE f.seat=? AND f.directive='' AND a.status='claimed' AND a.role=?
-           AND p.retired IS NULL AND coalesce(t.verdict,'') NOT IN ('closed','merged',f.condition)
-           AND NOT EXISTS (SELECT 1 FROM assignment_scopes y JOIN assignments b ON b.id=y.assignment
-                           WHERE y.topic=f.topic AND b.status='claimed' AND b.claimant=f.seat)
-           ORDER BY f.topic""", (row["id"], owner)
-    ):
-        state = reachability(other, grace, machine)
-        if not fresh_sample(row, time.time()) or (
-            other["provider"] == "t3" and state != "listening"
-            and (state == "unknown" or not fresh_sample(other, time.time()))
-        ):
-            sampling = True
-            continue
-        if state in ("working", "listening"):
-            return f"parked · waits for {other['topic']} until {other['condition']}"
-    if defer and sampling:
-        return "sampling"
+    follow = db.execute(
+        """WITH RECURSIVE chain(seat,topic,condition,depth) AS (
+             SELECT :seat,NULL,NULL,0 WHERE EXISTS (
+                 SELECT 1 FROM assignments WHERE claimant=:seat AND status='claimed')
+             UNION
+             SELECT a.claimant,f.topic,f.condition,c.depth+1 FROM chain c
+             JOIN subscriptions f ON f.seat=c.seat AND f.directive=''
+             JOIN topics t ON t.id=f.topic JOIN assignment_scopes x ON x.topic=t.id
+             JOIN assignments a ON a.id=x.assignment AND a.status='claimed' AND a.role=:owner
+             JOIN seats s ON s.id=a.claimant AND s.retired IS NULL
+             WHERE c.depth<8 AND coalesce(t.verdict,'') NOT IN ('closed','merged',f.condition)
+           )
+           SELECT topic,condition FROM chain WHERE depth=1
+           AND NOT EXISTS (SELECT 1 FROM chain WHERE (depth>0 AND seat=:seat) OR depth=8)
+           AND NOT EXISTS (SELECT 1 FROM current_obligations WHERE seat=:seat
+                           AND closed IS NULL AND needs_response AND expires>:now)
+           ORDER BY topic LIMIT 1""", dict(seat=seat, owner=owner, now=time.time())
+    ).fetchone()
+    if follow:
+        return f"parked · waits for {follow['topic']} until {follow['condition']}"
 
 
 def defer_dormant(store, row, grace, *, write=False):
-    status = parked(store.db, row, grace, store.machine_id, store.routing.park_owner, defer=True)
     seat = row["id"]
-    if row["provider"] == "t3" and row["availability"] == "dormant" and store.db.execute(
-        f"SELECT 1 FROM news WHERE {FOLLOW_NEWS} LIMIT 1", (seat,)
-    ).fetchone():
-        status = "sampling"
-    if status == "sampling":
-        # Give both routes a sampling pass. Never extend the deadline on a failed list.
-        lease = store.db.execute(
-            "SELECT until FROM leases WHERE kind='park-sample' AND key=? AND boot=?", (seat, claims.BOOT)
-        ).fetchone()
-        if lease:
-            return lease[0] > time.monotonic()
-        if write:
-            claims.acquire(store, "park-sample", seat, uid(), 900)
-        return write
-    if write:
-        store.db.execute("DELETE FROM leases WHERE kind='park-sample' AND key=?", (seat,))
-    if status:
+    if parked(store.db, row, store.routing.park_owner):
         if write:
             store.db.execute("UPDATE seats SET deaf_since=NULL WHERE id=?", (seat,))
+        return True
+    # Another worker may be delivering this sample's wakes one at a time.
+    if (row["provider"] == "t3" and fresh_sample(row, time.time())
+            and can_wake(row, grace, store.machine_id) and (
+                unread(store.db, seat) or store.db.execute(
+                    f"SELECT 1 FROM news WHERE {FOLLOW_NEWS} LIMIT 1", (seat,)
+                ).fetchone())):
         return True
     # An older claim may already be overdue when its dependency clears.
     # Give the wake a listener grace period, even if T3 settles immediately.
@@ -389,7 +377,7 @@ def stranded(tx, row, reason="dormant", *, uncertain=False):
         return
     if held(row):
         return
-    if reason == "dormant" and defer_dormant(tx, row, tx.routing.listener_grace, write=True):
+    if reason in ("dormant", "wakeable-unsettled") and defer_dormant(tx, row, tx.routing.listener_grace, write=True):
         return
     released = False
     if fresh_sample(row, time.time()):
@@ -427,7 +415,7 @@ def health(db, seat, grace, *, machine=None, running=False, completion=True, sou
         return "listening"
     if refresh_failed(row):
         return "unknown"
-    if parked(db, row, grace, machine, park_owner):
+    if parked(db, row, park_owner):
         return "parked"
     oldest = db.execute(
         "SELECT min(opened) FROM current_obligations WHERE seat=? AND closed IS NULL AND expires>?",

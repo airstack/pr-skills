@@ -913,7 +913,7 @@ class Reach(CoordinationCase):
         self.assertIn("not acknowledged", self.run_as(sender, "inbox"))
         self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
 
-    def test_supervision_keeps_re_review_until_a_fresh_sample(self):
+    def test_supervision_keeps_re_review_until_delivery(self):
         alias, seat = self.dormant_reviewer()
         with patch.object(reach, "deliver", return_value=[]):
             self.posting("a", "send", "board:main", "Please re-review " + alias)
@@ -925,7 +925,8 @@ class Reach(CoordinationCase):
             self.assertIsNone(self.row("SELECT closed FROM obligations WHERE seat=?", seat)[0])
         self.db.execute("UPDATE threads SET refreshed_at=? WHERE seat=?", (time.time(), seat))
         self.host.store.write(lambda tx: waits.supervise(tx, seat, 0))
-        self.assertEqual(self.row("SELECT closed FROM obligations WHERE seat=?", seat)[0], "released")
+        self.assertIsNone(self.row("SELECT closed FROM obligations WHERE seat=?", seat)[0])
+        self.assertIn("woke " + alias, " ".join(self.sample_and_deliver()))
 
     def test_unattempted_wake_reports_release_only_after_fresh_idle_check(self):
         alias, seat = self.dormant_reviewer()
@@ -1102,16 +1103,11 @@ class Reach(CoordinationCase):
         problems = self.problems()
         self.assertFalse(any(self.target in item for item in problems), problems)
 
-    def test_unreachable_or_stale_thread_is_not_parked(self):
+    def test_unreachable_thread_is_not_parked(self):
         self.park()
-        for state in ("archived", "missing", "dormant"):
-            self.db.execute("UPDATE threads SET availability=?,refreshed_at=1", (state,))
+        for state in ("archived", "missing"):
+            self.db.execute("UPDATE threads SET availability=? WHERE seat=?", (state, self.seat))
             self.assertNotIn("parked", self.run_as("a", "seat", "list"))
-        waits.duties(self.host.store, 120)
-        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
-        self.db.execute("UPDATE leases SET until=0 WHERE kind='park-sample'")
-        waits.duties(self.host.store, 120)
-        self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
 
     def test_merge_wakes_dormant_follower(self):
         self.start()
@@ -1180,17 +1176,107 @@ class Reach(CoordinationCase):
         self.assertEqual([c[0] for c in self.calls()].count("send"), 1)
         self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
 
-    def test_stale_sample_after_owner_wait_ends_defers_alert(self):
+    def test_hour_of_owner_commands_keeps_claim_parked(self):
         self.people["c"] = replace(self.people["c"], thread_provider="t3", thread="upstream")
         self.follow_external()
-        with patch.object(Duties, "turn"):
-            self.run_as("c", "inbox", "--wait", "--timeout", "0.1")
-        self.db.execute("UPDATE seats SET last_seen=? WHERE id=?", (time.time() - 121, self.token("c").seat))
         self.db.execute("UPDATE threads SET availability='dormant', refreshed_at=? WHERE seat=?", (time.time(), self.seat))
-        waits.duties(self.host.store, 120)
+        now = time.time()
+        for interval in (60, 100, 150, 200, 300):
+            for elapsed in range(0, 3600, 60):
+                self.db.execute("UPDATE seats SET last_seen=? WHERE id=?",
+                                (now + elapsed - elapsed % interval, self.token("c").seat))
+                with patch.object(time, "time", return_value=now + elapsed):
+                    self.host.store.write(lambda tx: waits.supervise(tx, self.seat, 120))
+                    self.assertEqual(waits.health(self.db, self.seat, 120), "parked", (interval, elapsed))
         self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
-        self.db.execute("UPDATE threads SET availability='working',refreshed_at=? WHERE thread='upstream'", (time.time(),))
+        key = self.row("SELECT id FROM assignments WHERE claimant=?", self.token("c").seat)[0]
+        self.run_as("c", "board", "release", key)
+        waits.duties(self.host.store, 120)
+        self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
+
+    def test_chain_of_three_only_alerts_when_it_becomes_a_cycle(self):
+        self.people["c"] = replace(self.people["c"], thread_provider="t3", thread="middle")
+        self.people["d"] = replace(self.people["d"], thread_provider="t3", thread="end")
+        self.follow_external()
+        self.run_as("c", "inbox", "follow", "issue:9", "--until", "closed")
+        self.run_as("d", "seat", "start", "owner")
+        self.run_as("d", "issue", "claim", "9")
+        os.environ["LIST_IDS"] = "target middle end"
+        self.log.with_suffix(".end").write_text("x")
+        self.sample_and_deliver()
+        self.assertEqual(self.run_as("a", "seat", "list").count("parked"), 2)
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.run_as("d", "inbox", "follow", "issue:7", "--until", "closed")
+        self.log.with_suffix(".end").unlink()
+        self.sample_and_deliver()
+        page = self.run_as("a", "inbox")
+        for name in "bcd":
+            self.assertEqual(page.count("STRANDED " + self.alias(name)), 1)
+
+    def check_wake_batch(self, count):
+        for name in "bcd"[:count]:
+            self.people[name] = replace(self.people[name], thread_provider="t3", thread=name)
+            self.run_as(name, "seat", "start", "owner")
+            self.run_as("a", "inbox", "ask", self.alias(name), "Ready?")
+        os.environ["LIST_IDS"] = "b c d"
+        self.db.execute("UPDATE obligations SET opened=?", (time.time() - 180,))
+        self.age()
+        self.sample()
+        other = self.plain_host()
+        wake = self.adapter.wake
+        def during_send(*args, **kwargs):
+            waits.duties(other.store, 120)
+            return wake(*args, **kwargs)
+        with patch.object(self.adapter, "wake", during_send):
+            reach.deliver(self.host.store, self.layers, sender=())
+        self.assertEqual([c[0] for c in self.calls()].count("send"), count)
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+
+    def test_two_wakes_before_supervision(self):
+        self.check_wake_batch(2)
+
+    def test_three_wakes_before_supervision(self):
+        self.check_wake_batch(3)
+
+    def test_upgrade_skips_old_mail_and_already_reported_items(self):
+        names = [str(i) for i in range(30)]
+        for name in names:
+            self.people[name] = replace(self.people["b"], native=name, thread=name)
+            self.run_as(name, "seat", "start", "owner")
+            self.run_as("a", "inbox", "send", self.alias(name), "FYI")
+        self.db.execute("UPDATE obligations SET opened=?", (time.time() - 86401,))
+        self.db.execute("UPDATE threads SET project='other'")
+        os.environ["LIST_IDS"] = " ".join(names)
+        self.sample_and_deliver()
+        self.assertEqual(self.row("SELECT count(*) FROM threads WHERE availability='dormant'")[0], 30)
+        self.db.execute("UPDATE obligations SET opened=? WHERE seat IN (SELECT seat FROM threads)", (time.time() - 60,))
+        self.sample_and_deliver()
+        self.assertNotIn("send", [c[0] for c in self.calls()])
+
+    def test_other_claim_and_board_hold_do_not_wake(self):
+        self.follow_external()
+        self.run_as("a", "board", "hold", "issue:7", "WAIT")
+        self.posting("a", "send", "issue:8", "FYI", "--local")
+        self.sample_and_deliver()
+        self.assertNotIn("send", [c[0] for c in self.calls()])
         self.assertIn("parked", self.run_as("a", "seat", "list"))
+
+    def test_owner_news_does_not_claim_a_follow_ended(self):
+        from aos.core import verdicts
+        self.start()
+        self.run_as("b", "pr", "claim", "12")
+        self.host.store.write(lambda tx: verdicts.notify(tx, "pr:12", "head", "green", news=True))
+        self.sample_and_deliver()
+        inbox = self.run_as("b", "inbox")
+        self.assertIn("pr:12 · green", inbox)
+        self.assertNotIn("Follow ended", inbox)
+
+    def test_edit_does_not_initiate_a_wake(self):
+        self.start(hold=True)
+        msg = self.posting("a", "send", "issue:7", "First", "--local")
+        self.posting("a", "edit", msg, "Updated")
+        self.sample_and_deliver()
+        self.assertNotIn("send", [c[0] for c in self.calls()])
 
     def test_parking_clears_old_alert_before_a_new_stall(self):
         self.follow_external()

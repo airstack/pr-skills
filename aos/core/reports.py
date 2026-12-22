@@ -107,7 +107,7 @@ def coordination(db, address, grace=120, machine=None, leads=("director", "coord
             and not address.startswith("lane:")
         ):
             continue
-        parking = waits.parked(db, row, grace, machine, park_owner)
+        parking = waits.parked(db, row, park_owner)
         listener = waits.describe(row, grace, machine, show_thread=not draft, parking=parking)
         no_waiter = not parking and not row["retired"] and not waits.refresh_failed(row) and not (row["process"] and waits.live(row))
         if draft:

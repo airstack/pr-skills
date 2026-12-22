@@ -99,7 +99,7 @@ def state(layers, result, problem):
         for row in db.execute("SELECT * FROM presence WHERE retired IS NULL OR auto_memberships IS NOT NULL"):
             seat = row["alias"] or row["id"]
             reach = waits.reachability(row, grace, machine)
-            if waits.parked(db, row, grace, machine, owner):
+            if waits.parked(db, row, owner):
                 continue
             if row["deadline"] is not None and reach != "listening":
                 problem(f"{seat} stale or expired wait", "aos seat list --refresh")
