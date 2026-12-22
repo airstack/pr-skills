@@ -71,6 +71,7 @@ CASES = {
     "seat retire": ("seat retire --invalid", 2),
     "seat start": ("seat start --invalid", 2),
     "seat takeover": ("seat takeover --invalid", 2),
+    "seat trace": ("seat trace --invalid", 2),
     "t3": ("t3 --invalid", 2),
 }
 

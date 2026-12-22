@@ -79,6 +79,7 @@ Target a skill, doc (`pr:…`, `docs:…` or `@alias`), repo path, config key or
 | Which arm improved? | `pr-telemetry report compare --series FILE --from control --to candidate` | Paired medians and verdict |
 | Which trials explain it? | `pr-telemetry report digest --series FILE --arm candidate` | Arm digest. Omit the arm for the union. |
 | What ran? | `pr-telemetry session NAME UUID --tools --pattern RE` | Local tool matches. Omit both flags for the session summary. |
+| How did a session load its context and use its tools? | `aos seat trace --session UUID` | Repeated reads, oversized output, failed calls and one line per tool call |
 | What happened to a call? | `pr-telemetry trace NAME CALL` | Correlated records |
 | What failed? | `pr-telemetry problems NAME` | Problem groups |
 | Who is idle? | `pr-telemetry live NAME` | Current activity |

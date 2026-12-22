@@ -72,7 +72,7 @@ from aos.host.cli import main
 assert main(["config", "--json"]) == 0
 for module in (
     "aos.adapters.github", "aos.adapters.fake", "aos.host.poll",
-    "aos.observe.summary",
+    "aos.observe.summary", "aos.observe.trace", "aos.adapters.transcripts", "aos.adapters.redact",
     "aos.adapters.harness", "aos.integrations.t3.threads", "aos.integrations.t3.commands",
     "aos.integrations.t3.transport", "aos.integrations.t3.auth", "aos.integrations.t3.health",
     "aos.integrations.t3.settings",

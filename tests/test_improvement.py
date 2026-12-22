@@ -55,7 +55,7 @@ class Improvement(unittest.TestCase):
         for name, command in examples(tool):
             with self.subTest(skill=name, command=command):
                 words = command.split()
-                path = tuple(words[:2] if words[0] in ("report", "events") else words[:1])
+                path = tuple(words[:2] if words[0] in ("report", "events", "seat") else words[:1])
                 if path not in cache:
                     cache[path] = subprocess.check_output([*cli, *path, "--help"], cwd=cwd, env=env, text=True)
                 help_text = cache[path]

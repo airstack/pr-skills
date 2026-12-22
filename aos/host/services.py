@@ -41,6 +41,11 @@ class Services:
         from aos.observe.summary import summarize
         return summarize(self.__store, self.layers, self.structured, **dict(args))
 
+    def trace(self, args):
+        from aos.observe.trace import trace
+        providers = self.layers.providers
+        return trace(self.__store.db, providers[providers.slots["harness"]], self.structured, **args)
+
     def logs(self, args):
         if "call" in dict(args):
             from aos.observe.log import joined

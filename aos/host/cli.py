@@ -88,7 +88,8 @@ class Host:
                 p for p in self.registry.commands if p.split()[0] == words[0]
             )
             return "\n".join(
-                paths + ["Report: aos report " + self.registry.hints[words[0]]]
+                [p + ("  " + desc if (desc := self.registry.descriptions.get(p)) else "") for p in paths]
+                + ["Report: aos report " + self.registry.hints[words[0]]]
             ), []
         if not path:
             paths = sorted(
@@ -447,7 +448,7 @@ class Host:
 
             if note := follow.run(self, fn, call, result, fresh, instance):
                 warnings.append(note)
-        if not bound and path != "events export" and not dry_run and not inspect and not stale and mode != "wait":
+        if not bound and path not in ("events export", "seat trace") and not dry_run and not inspect and not stale and mode != "wait":
             if (self.duties and path in ("seat start", "seat takeover") and instance.thread
                     and instance.thread_provider == "t3" and not instance.agent):
                 try:
