@@ -5,12 +5,13 @@ import json
 import re
 import time
 from . import mail, content
-lazy from . import waits, polling
+lazy import hashlib
+lazy from . import waits, polling, seats
 from .store import Failure
 
 SELECT = """
  SELECT m.number,m.id,m.rev,m.topic,p.title,p.kind,p.author,p.created,
-        r.body,f.retired,o.expires AS obligation_expires,coalesce(f.size,0) AS size,o.closed,o.shown_at,o.urgent,o.event AS obligation, o.needs_response AS required,o.acknowledged,
+        r.body,f.retired,f.digest,o.expires AS obligation_expires,coalesce(f.size,0) AS size,o.closed,o.shown_at,o.urgent,o.event AS obligation, o.needs_response AS required,o.acknowledged,
         coalesce(a.alias,p.author) AS sender FROM messages m JOIN mail p ON p.subject=m.id AND p.rev=m.rev
  JOIN revisions r ON r.subject=m.id AND r.rev=m.rev LEFT JOIN files f ON f.id=r.body
  LEFT JOIN seats a ON a.id=p.author LEFT JOIN obligations o
@@ -34,6 +35,7 @@ class Page:
     def render(self, store):
         lines = list(self.lines)
         ids = []
+        unread = []
         left = self.budget
         for row in self.rows:
             key = mail.label(row["number"], row["rev"], row["kind"])
@@ -57,7 +59,11 @@ class Page:
                 lines.append("body pruned")
                 lines.extend(attachments)
                 continue
-            if self.compact and row["size"] > 160:
+            if self.compact and row["size"] > 160 and (
+                row["size"] != len(title.encode())
+                or row["digest"] != hashlib.sha256(title.encode()).hexdigest()
+            ):
+                unread.append(key)
                 continue
             try:
                 data = content.read(store, row["body"]) if row["body"] else b""
@@ -88,6 +94,8 @@ class Page:
                 lines.append(data.decode())
             if open_item and not row["acknowledged"]:
                 ids.append(key)
+        if unread:
+            lines.append("aos inbox read " + " ".join(unread) + (" --seat " + self.inspect if self.inspect else ""))
         if ids:
             lines.append("aos ack " + " ".join(ids))
         if self.tail:
@@ -209,10 +217,10 @@ def read(db, seat, target, after, budget, board, inspect=None):
     args.extend((seat, seat, "system:" + seat))
     if not target:
         where += " AND o.seat IS NOT NULL AND o.closed IS NULL AND o.expires>unixepoch('subsec')"
-    elif mail.REFERENCE.fullmatch(target):
-        root = mail.find(db, target, seat)["root"]
-        where += " AND p.root=?"
-        args.append(root)
+    elif all(map(mail.REFERENCE.fullmatch, target.split())):
+        roots = [mail.find(db, key, seat)["root"] for key in target.split()]
+        where += " AND p.root IN (SELECT value FROM json_each(?))"
+        args.append(json.dumps(roots))
     else:
         where += " AND m.topic=?"
         args.append(mail.topic_key(db, seat, mail.address(target, board)))
@@ -278,7 +286,7 @@ def roster(db, grace, machine):
             provider = thread = route = None
         rows.append(dict(
             alias=row["alias"], role=row["role"], scopes=scopes, route=route,
-            provider=provider, thread=thread, listener=waits.describe(row, grace, machine),
+            provider=provider, thread=thread, listener=waits.describe(row, grace, machine) + seats.missing_link(db, row),
             changes=row["counter"] - row["delivered"], last_seen=row["last_seen"],
             gap=row["gap"], controls=control_summary(db, row["id"]),
         ))

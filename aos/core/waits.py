@@ -351,12 +351,13 @@ def supervise(tx, seat, grace):
         "gone": "harness process ended, no waiter · check progress",
     }
     if status in notices:
+        link = seats.missing_link(tx.db, row)
         row = tx.db.execute(
             "UPDATE seats SET deaf_since=? WHERE id=? AND deaf_since IS NULL RETURNING alias",
             (time.time(), seat),
         ).fetchone()
         if row:
-            text = f"{row[0]} · {notices[status]}"
+            text = f"{row[0]} · {notices[status]}{link}"
             if state == "dormant" or status == "gone":
                 seats.alert(tx, seat, f"STRANDED {text} · reassign its work", urgent=True)
             else:

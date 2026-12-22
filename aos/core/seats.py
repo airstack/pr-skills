@@ -408,6 +408,67 @@ def bind(tx, instance, target=None, *, restart=False, started=None, dispatch=Non
     return Token(seat, execution, generation)
 
 
+def unlinked(db, row):
+    """The harness thread of an active seat that has no link to it, from its presence row."""
+    if row["thread"] or not row["role"] or row["retired"] is not None:
+        return
+
+    def identity(key):
+        try:
+            return json.loads(key)[4:6]
+        except (ValueError, TypeError):
+            return []
+
+    # A native subagent, or a session that reports to a seat of this thread, runs inside it.
+    own = identity(row["instance"])
+    if len(own) < 2 or own[0] or not own[1]:
+        return
+    parent = db.execute("SELECT instance FROM presence WHERE id=?", (row["parent"],)).fetchone()
+    if not parent or identity(parent[0])[1:] != own[1:]:
+        return own[1]
+
+
+def holder(db, route):
+    return db.execute(
+        "SELECT s.id,s.alias FROM threads t JOIN seats s ON s.id=t.seat WHERE t.provider=? AND t.thread=?", route
+    ).fetchone()
+
+
+def missing_link(db, row):
+    if route := unlinked(db, row):
+        old = holder(db, route)
+        return " · no thread link" + (f" · thread held by {old['alias']}" if old else "")
+    return ""
+
+
+def take(tx, route):
+    tx.db.execute("INSERT INTO threads(seat,provider,thread,hint) VALUES(?,?,?,?)",
+                  (tx.actor, *route, getattr(tx, "wake_hint", None)))
+
+
+def link(tx):
+    """At an explicit start, take a free thread or name the seat that holds it.
+
+    AOS cannot know that one session replaced another. The session decides.
+    """
+    db = tx.db
+    route = unlinked(db, db.execute("SELECT * FROM presence WHERE id=?", (tx.actor,)).fetchone())
+    if not route:
+        return
+    old = holder(db, route)
+    if not old:
+        return take(tx, route)
+    text = (f"This T3 thread is still linked to {old['alias']}. AOS cannot see or wake this seat. If this session "
+            f"replaced it, run aos seat retire {old['alias']}. Your seat then gets the link.")
+    held = db.execute(
+        """SELECT a.id,group_concat(s.topic,', ') FROM assignments a LEFT JOIN assignment_scopes s ON s.assignment=a.id
+           WHERE a.claimant=? AND a.status='claimed' GROUP BY a.id ORDER BY a.id""", (old["id"],)
+    ).fetchall()
+    if held:
+        text += " Retiring releases its claims: " + ", ".join(f"{key} ({topics})" for key, topics in held) + "."
+    return text + " A subagent, or a session that is not sure, leaves the link alone and asks its parent."
+
+
 def start(tx, role, assignment=None, parent=None):
     db = tx.db
     seat = db.execute("SELECT * FROM seats WHERE id=?", (tx.actor,)).fetchone()
@@ -499,8 +560,16 @@ def assign(tx, topics, role, board, lane, brief, source):
              WHERE s.topic=? AND role=? AND claimant=? AND status='claimed' AND board=? AND lane=?""",
             (topics[0], role, owner, board, lane),
         ).fetchall()
-        if len(rows) != 1:
-            raise Failure("AMBIGUOUS", message="Select exactly one claimed assignment")
+        if not rows:
+            raise unassigned(tx, topics, role, board, lane, source, owner)
+        if len(rows) > 1:
+            ids = [row["id"] for row in rows]
+            raise Failure(
+                "AMBIGUOUS",
+                message=f"{source} holds {len(ids)} assignments for {topics[0]}: {', '.join(ids)}. Release the one to move",
+                next=f"aos board release {ids[0]}",
+                choices=ids,
+            )
         transition(tx, rows[0], "pending", None)
         return rows[0]["id"]
     key = "a" + str(tx.allocate_number())
@@ -515,6 +584,38 @@ def assign(tx, topics, role, board, lane, brief, source):
         "INSERT INTO assignment_scopes VALUES(?,?)", [(key, t) for t in topics]
     )
     return key
+
+
+def unassigned(tx, topics, role, board, lane, source, owner):
+    def command(role, board, lane):
+        words = ["aos", "board", "assign", *topics, "--role", role]
+        if not topics[0].startswith("lane:"):
+            if board != getattr(tx.routing, "project", {}).get("board", board):
+                words += ["--board", board]
+            if lane:
+                words += ["--lane", lane]
+        return " ".join(words)
+
+    # A claim under another role, board or lane is easy to miss. A second
+    # assignment for the same work would hide it.
+    others = tx.db.execute(
+        """SELECT a.* FROM assignments a JOIN assignment_scopes s ON s.assignment=a.id
+           WHERE s.topic=? AND claimant=? AND status='claimed' ORDER BY a.id""",
+        (topics[0], owner),
+    ).fetchall()
+    if not others:
+        return Failure("NOT_FOUND", message=f"{source} holds no assignment for {topics[0]}",
+                       next=command(role, board, lane))
+    text = ", ".join(
+        f"{row['id']} (role {row['role']}, board {row['board']}" + (f", lane {row['lane']}" if row["lane"] else "") + ")"
+        for row in others
+    )
+    match = next((row for row in others if row["role"] == role), None)
+    return Failure(
+        "NOT_FOUND",
+        message=f"{source} holds no such assignment for {topics[0]}. It holds {text}",
+        next=f"{command(role, match['board'], match['lane'])} --from {source}" if match else command(role, board, lane),
+    )
 
 
 def release(tx, key):
@@ -641,9 +742,15 @@ def retire(tx, alias=None):
            auto_memberships=NULL,gap=? WHERE id=?""",
         (time.time(), tx.actor if seat != tx.actor else None, gap, seat),
     )
-    thread = db.execute("DELETE FROM threads WHERE seat=? RETURNING wake_error", (seat,)).fetchone()
+    thread = db.execute("DELETE FROM threads WHERE seat=? RETURNING wake_error,provider,thread", (seat,)).fetchone()
     if not thread or not waits_held(thread):
         router.settle_notices(tx, seat)
+    if thread and seat != tx.actor:
+        # Hand over at once. A child that starts before the actor's next start could take a free link.
+        actor = db.execute("SELECT * FROM presence WHERE id=?", (tx.actor,)).fetchone()
+        route = actor and unlinked(db, actor)
+        if route == [thread["provider"], thread["thread"]]:
+            take(tx, route)
     tx.event("seat.retired", seat)
 
 

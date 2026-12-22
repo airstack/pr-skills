@@ -35,7 +35,8 @@ aos inbox edit m91 "Ready for a second review"
 ## Read and acknowledge
 
 - `aos inbox` shows all open items, urgent first.
-- `aos inbox read m234` shows the full message and its replies. `aos inbox read pr:12` shows a topic.
+- `aos inbox read m234` shows the full message and its replies. You can give several IDs. `aos inbox read pr:12` shows a topic.
+  The inbox prints this command for the items whose body it does not show.
 - `aos ack m91 d14@3` records that you read these items. The inbox prints the exact command.
 - `aos inbox attachment <id>` writes the bytes of an attachment to standard output.
 - Add `--seat @owner-417` to `inbox`, `inbox list` or `inbox read` to look at another inbox. This changes nothing.

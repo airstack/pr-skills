@@ -201,12 +201,13 @@ def prepare(path, opts, request, snapshot, layers, seat):
             ),
         )
     if path == "inbox read":
+        if len(opts.target) > 1 and not all(map(mail.REFERENCE.fullmatch, opts.target)):
+            raise Failure("USAGE", message="Give one address, or one or more message IDs")
+        target = " ".join(opts.target)
         return replace(
             request,
             params=(
-                resources.resolve(project, opts.target, board)
-                if opts.target and ":" in opts.target
-                else opts.target,
+                resources.resolve(project, target, board) if ":" in target else target,
                 opts.after,
                 opts.budget if opts.budget is not None else project["read_budget"],
                 board,
@@ -366,7 +367,7 @@ def parse(path, words, *, roles=(), checkout=None, readings=None):
     elif path in ("inbox", "inbox list", "inbox read"):
         arg("--seat")
         if path == "inbox read":
-            arg("target", nargs="?")
+            arg("target", nargs="*")
             arg("--after")
             arg("--budget", type=int)
     elif path == "inbox --wait":
@@ -452,7 +453,9 @@ def handle(call, snapshot):
     request = call.args[0]
     if call.path in ("inbox", "inbox list"):
         if request.inspection:
-            return ResultPlan(result=snapshot.query("compact", call.seat))
+            page = snapshot.query("compact", call.seat)
+            page.inspect = request.inspection
+            return ResultPlan(result=page)
         return ResultPlan(events=(("mail.presented",),))
     if request.query == "protocol":
         role, roles, checkout, readings = request.params
