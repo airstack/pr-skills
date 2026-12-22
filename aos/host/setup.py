@@ -21,6 +21,13 @@ def initialize(words):
     parser.add_argument("--name")
     opts = parser.parse_args(words)
     cwd = Path.cwd()
+    file = installation.project_file(cwd)
+    if opts.exact and file.exists():
+        existing = config.load(file).get("aos")
+        if existing and pin.SERIES.fullmatch(pin.project_pin(existing)):
+            release = installation.previous(existing) or VERSION
+            raise ValueError(f'Already pinned to series {existing}. '
+                             f'Run scripts/install.sh "{file.parents[2]}" v{release} --exact.')
     machine = config.home() / "machine.json"
     alias = opts.alias or (
         projects.identity(machine)["alias"]
@@ -28,7 +35,6 @@ def initialize(words):
         else input("Machine alias: ").strip()
     )
     config.label(alias)
-    file = installation.project_file(cwd)
     path = file.parent
     if VERSION:
         with projects.locked():
@@ -38,9 +44,6 @@ def initialize(words):
             if pin.SERIES.fullmatch(current):
                 previous = installation.previous(current)
                 version = previous or VERSION
-                if opts.exact:
-                    raise ValueError(f'Already pinned to series {current}. '
-                                     f'Run scripts/install.sh "{file.parents[2]}" v{version} --exact.')
                 if not previous:
                     installation.select(current, version)
             with installation.runtime(version, False):

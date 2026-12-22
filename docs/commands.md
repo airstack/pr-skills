@@ -188,16 +188,17 @@ pr export PR
 
 | Command | Effect |
 |---|---|
-| `aos project init [--id ID] [--name NAME] [--alias ALIAS]` | Register this checkout. Use `--id` only for a new project. |
+| `aos project init [--exact] [--id ID] [--name NAME] [--alias ALIAS]` | Register this checkout. Use `--id` only for a new project. A new pin defaults to the series. Use `--exact` for one release. |
 | `aos project restore BUNDLE DESTINATION [--ledger PROJECT_DIR]` | Rebuild a stopped project from a [backup](operations.md#restore). |
 | `aos setup install [TAG]` | Install a version on this machine. Change no checkout. |
-| `aos setup update [TAG]` | Install a version if needed, then change this checkout's pin and launcher. |
-| `aos setup skills install [TAG]`, `aos setup skills update [TAG]` | Copy the skills of a version. The default is the pinned version. |
+| `aos setup update [TAG]` | Select a patch for every project on this machine that pins the series. For an exact pin, update the primary checkout’s pin and launcher. |
+| `aos setup skills install [TAG]`, `aos setup skills update [TAG]` | Copy the skills of a version. The default is the selected patch or exact pin. |
 | `aos setup list` | Show installed versions and the checkouts that use them. |
 | `aos setup prune` | Remove versions that nothing uses. Try `--dry-run` first. |
 | `aos setup steering` | Propose a role reading setup. Change nothing. |
 
-Without `TAG`, install and update use the latest GitHub release.
+Without `TAG`, a series update selects the newest stable release in that series. Install and exact pin updates
+default to the latest GitHub release. Use `aos setup update --dry-run` to see which projects would change.
 
 ## T3 Code
 

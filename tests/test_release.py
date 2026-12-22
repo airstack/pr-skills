@@ -223,6 +223,8 @@ class Release(unittest.TestCase):
         project = fresh / ".aos/config/project.jsonc"
         project.write_text(json.dumps(config.load(project) | {"aos": "0.10"}))
         self.assertNotIn("running", check("0.10.0"))
+        project.write_text(json.dumps(config.load(project) | {"aos": "0.11"}))
+        self.assertIn("install a release in series 0.11", check("0.10.0", 1))
         project.write_text(json.dumps(config.load(project) | {"aos": "1.0.0"}))
         error = check("0.10.0", 1)
         self.assertIn(f"{project}: pin 1.0.0", error)
@@ -1088,7 +1090,7 @@ exec "$REAL_PYTHON" "$@"
         for bad in ("0.11.0", "0.10.99", "0.10.0"):
             with self.assertRaises(ValueError):
                 installation.select("0.10", bad)
-        for args in (["project", "init", "--exact", "--alias", "dev"],
+        for args in (["project", "init", "--exact"],
                      ["setup", "update", "v0.10.0"], ["setup", "update", "--dry-run", "v0.10.0"]):
             error = self.aos(*args)
             self.assertNotEqual(error.returncode, 0)

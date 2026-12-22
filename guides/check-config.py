@@ -30,8 +30,9 @@ def check(worktree):
         proposed = pin.project_pin(project.get("aos"))
         if VERSION and pin.compatibility(proposed, VERSION) != "equal":
             verdict = pin.compatibility(proposed, VERSION)
+            release_hint = f"a release in series {proposed}" if pin.SERIES.fullmatch(proposed) else proposed
             hint = (f"pin {proposed} · running {VERSION} · {verdict} · "
-                    f"install {proposed} and run its guides/check-config.py")
+                    f"install {release_hint} and run its guides/check-config.py")
             if verdict == "incompatible":
                 raise pin.PinError(hint)
             print(f"{source}: {hint}", file=sys.stderr)

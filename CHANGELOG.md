@@ -5,7 +5,7 @@ is its section here.
 
 ## v0.10.1 — unreleased
 
-- New installs pin a series such as `0.10`. Existing exact pins still work. [Switch once](guides/install.md#upgrade) with a repository commit to take later CLI fixes without repository changes.
+- New installs pin a series such as `0.10`. Existing exact pins still work. No repository change is required. A move to the series needs one commit.
 
 ## v0.10.0 — 2026-12-22
 
