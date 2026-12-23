@@ -26,7 +26,9 @@ A pending T3 question needs an operator answer. Sending a message can answer it.
    If a builder returns only a plan before opening a PR, check progress.
    Ask for a push, a PR, a blocker or a named run with an ETA.
 3. Answer questions addressed to your lane.
-4. Ask the director about scope changes and decisions outside your lane with `aos inbox ask board:main "<subject>"`.
+4. When a ruler is assigned to a PR or issue, ask it about details inside an approved scope. For advice, ask `@<alias>`.
+   For a binding ruling, ask on the PR or issue and give the ruler the question ID.
+   Ask the director about scope changes and decisions outside your lane with `aos inbox ask board:main "<subject>"`.
 5. On a stand-down order, run `aos board drain lane:<lane> <code>` and report what remains.
    The director controls board-wide controls. Resume your lane only when whoever ordered the stand-down agrees.
 6. Check each owner's endpoint. AOS completes assignments when all their topics close after assignment creation.
