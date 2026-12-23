@@ -83,7 +83,10 @@ The creator sees a claim at the next wake or inbox view. The claim alone does no
 
 ## Seat status
 
-`aos seat list` shows each seat with its role, thread and state.
+`aos seat list` shows active and parked seats with their roles, threads and states.
+It counts retired seats separately unless they still have work or need attention.
+Open mail, claims, uncertain writes and wake errors keep a retired seat visible.
+Use `aos seat list --verbose` for all seats. `--json` always includes every seat.
 
 | State | Meaning |
 |---|---|

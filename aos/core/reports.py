@@ -36,7 +36,7 @@ def scope(db, address):
     return {address}
 
 
-def coordination(db, address, grace=120, machine=None, leads=("director", "coordinator"), *, draft=False, park_owner="owner"):
+def coordination(db, address, grace=120, machine=None, leads=("director", "coordinator"), *, draft=False, park_owner="owner", omitted=None):
     now = time.time()
     topics = scope(db, address)
     direct = address.startswith("@")
@@ -56,6 +56,11 @@ def coordination(db, address, grace=120, machine=None, leads=("director", "coord
             and address != f"lane:{row['board']}/{row['lane']}"
         ):
             continue
+        people.add(row["claimant"])
+        if (omitted is not None and row["status"] == "done" and row["alias"]
+                and row["updated"] and 0 < row["updated"] < now - 4 * 3600):
+            omitted["assignments"] = omitted.get("assignments", 0) + 1
+            continue
         assignments.append(
             f"{row['id']} {row['topic']} · {row['role']} · {row['status']} {row['alias'] or ''} · {row['brief'] or ''}"
         )
@@ -63,7 +68,6 @@ def coordination(db, address, grace=120, machine=None, leads=("director", "coord
             assignments[-1] = f"{row['id']} {row['topic']}" + (
                 f" · {row['role']} · {row['status']} {row['alias'] or ''} · lane {row['lane'] or '-'}"
             )
-        people.add(row["claimant"])
     for row in db.execute(
         """SELECT o.seat,s.alias,m.topic,m.number,p.kind,p.rev,p.title,p.author,
         o.needs_response AS reply
@@ -93,6 +97,7 @@ def coordination(db, address, grace=120, machine=None, leads=("director", "coord
             "SELECT parent FROM seats WHERE id IN (SELECT value FROM json_each(?))",
             (json.dumps(list(people)),),
         ))
+    hidden = views.quiet_retired(db) if omitted is not None else set()
     seats = []
     for row in db.execute(
         """SELECT s.*,p.alias AS supervisor,
@@ -107,6 +112,9 @@ def coordination(db, address, grace=120, machine=None, leads=("director", "coord
             and row["id"] not in people
             and not address.startswith("lane:")
         ):
+            continue
+        if row["id"] in hidden:
+            omitted["seats"] = omitted.get("seats", 0) + 1
             continue
         parking = waits.parked(db, row, park_owner)
         listener = waits.describe(row, grace, machine, show_thread=not draft, parking=parking)
@@ -195,7 +203,7 @@ def health(db, address, providers):
     topics = scope(db, address)
     feeds = [
         dict(r)
-        for r in db.execute(f"""SELECT f.topic,f.observed,f.coverage,f.error,f.failures,s.due,s.complete,
+        for r in db.execute(f"""SELECT f.topic,f.observed,f.coverage,f.error,f.failures,s.due,s.complete,s.cursor,
       json_extract(f.spec,'$.host') AS host,coalesce({polling.IDLE},0) AS idle FROM feeds f
       JOIN sources s ON s.id=f.id ORDER BY f.topic""")
         if r["topic"] in topics
@@ -362,7 +370,21 @@ def issue_lines(db, topic, head, repos, *, preflight=False, target=""):
     return lines if preflight else ["Issues · " + lines[0], *lines[1:]]
 
 
-def workflow(db, address, review=(), repos=(), accounts=(), annotate=None):
+def repeated(db, row):
+    """A new operation must confirm the same recorded request, including its parameters."""
+    return db.execute("""
+        SELECT 1 FROM actions a JOIN attempts t ON t.operation=a.id
+        WHERE a.provider=? AND a.resource=? AND a.action=? AND a.created>?
+          AND a.board=? AND a.subject=? AND a.head IS ? AND a.target IS ?
+          AND t.status='confirmed' AND t.quarantine=0 AND a.mismatched_target IS NULL
+          AND CASE WHEN json_valid(t.intent) AND json_valid(?) THEN
+              json_remove(t.intent,'$.operation','$.params.github_date')=
+              json_remove(?,'$.operation','$.params.github_date') END LIMIT 1""",
+        (row["provider"], row["resource"], row["action"], row["created"], row["board"],
+         row["subject"], row["head"], row["target"], row["intent"], row["intent"])).fetchone()
+
+
+def workflow(db, address, review=(), repos=(), accounts=(), annotate=None, *, compact=False):
     from . import board
 
     topics = scope(db, address)
@@ -375,13 +397,14 @@ def workflow(db, address, review=(), repos=(), accounts=(), annotate=None):
     if address.startswith(("board:", "lane:")):
         boards.add(address.split(":")[1].split("/")[0])
     lines = []
+    limit = "" if compact else "LIMIT 100"
     for row in db.execute(
-        """SELECT d.*,m.title,s.alias FROM active_directives d
+        f"""SELECT d.*,m.title,s.alias FROM active_directives d
        JOIN mail m ON m.subject=d.subject AND m.rev=d.rev JOIN seats s ON s.id=d.author
        WHERE d.board IN (SELECT value FROM json_each(?))
          AND (? OR d.scope IN (SELECT value FROM json_each(?)) OR d.scope='board:'||d.board
               OR (d.kind='hold' AND d.scope IN (SELECT issue FROM issue_links WHERE pr=?)))
-       ORDER BY d.number DESC LIMIT 100""",
+       ORDER BY d.number DESC {limit}""",
         (
             json.dumps(list(boards)),
             address.startswith("board:"),
@@ -406,21 +429,38 @@ def workflow(db, address, review=(), repos=(), accounts=(), annotate=None):
             lines.append(
                 f"merge lock · board:{row[0]} · {lock['alias']} · {lock['subject']} · generation {lock['generation']} · {lock['operation']} · {lock['status'] or 'reserved'}"
             )
+    writes = """FROM actions a JOIN attempts t ON t.operation=a.id
+                WHERE (a.board=? OR (? IS NULL AND a.subject IN (SELECT value FROM json_each(?))))"""
+    params = (board_name, board_name, json.dumps(list(topics)))
+    hidden = 0
+    if compact:
+        # Apply no history limit to exceptions. A run of successes can bury an old failure.
+        settled = """t.quarantine=0 AND a.mismatched_target IS NULL AND (
+            t.status='confirmed' OR (t.status='rejected' AND EXISTS (
+                SELECT 1 FROM topics WHERE id=a.subject AND ended_at IS NOT NULL
+                AND (id LIKE 'pr:%' OR id LIKE 'issue:%'))))"""
+        hidden = db.execute(f"SELECT count(*) {writes} AND {settled}", params).fetchone()[0]
+        writes += f" AND ({settled}) IS NOT TRUE"
     for r in db.execute(
-        """SELECT a.*,t.status,(SELECT proof FROM evidence WHERE operation=a.id ORDER BY observed DESC LIMIT 1) proof
-           FROM actions a JOIN attempts t ON t.operation=a.id
-           WHERE a.board=? OR (? IS NULL AND a.subject IN (SELECT value FROM json_each(?)))
-           ORDER BY a.created DESC LIMIT 100""",
-        (board_name, board_name, json.dumps(list(topics))),
+        f"""SELECT a.*,t.status,t.quarantine,t.intent,
+           (SELECT proof FROM evidence WHERE operation=a.id ORDER BY observed DESC LIMIT 1) proof
+           {writes} ORDER BY a.created DESC {limit}""", params,
     ):
+        if (compact and r["status"] == "rejected" and r["quarantine"] == 0
+                and r["mismatched_target"] is None and repeated(db, r)):
+            hidden += 1
+            continue
         if r["mismatched_target"]:
             lines.append(
                 f"Target mismatch · expected {r['target']} · observed {r['mismatched_target']}"
             )
         lines.append(
             f"{r['action']} · {r['id']} · board:{r['board']} · {r['subject']} · {r['status']} · {r['head']} · expected target {r['target']} · {r['proof'] or ''}"
+            + (" · quarantined" if compact and r["quarantine"] else "")
             + (" · override" if r["bypass"] else "")
         )
+    if hidden:
+        lines.append(f"{hidden} settled write{'s' if hidden != 1 else ''} · aos report {address} --verbose")
     for pr, issue in db.execute(
         "SELECT pr,issue FROM issue_links WHERE pr=? OR issue=?", (address, address)
     ):
