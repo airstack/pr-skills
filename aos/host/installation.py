@@ -201,6 +201,14 @@ def shim_version(root):
     raise ValueError(f"Unrecognized launcher: {local}")
 
 
+def shim_recovery(root):
+    local = root / ".aos/aos"
+    if local.is_file():
+        match = re.search(r"^recovery=(\S+)$", local.read_text(errors="replace"), re.M)
+        if match:
+            return pin.version(match[1])
+
+
 def applied_fork(common):
     try:
         data = config.load(common / "aos-fork.json")
@@ -353,6 +361,14 @@ def runtime(version, dry_run, *, source=None, python=None, verify=False, commit=
         (release / "aos").write_text(machine_launcher(python or sys.executable))
         (release / "aos").chmod(0o755)
         if not compileall.compile_dir(release / "lib", quiet=2, ddir=str(dest / "lib")):
+            # compileall suppresses diagnostics. Locate the syntax error only on failure.
+            for path in (release / "lib").rglob("*.py"):
+                name = path.relative_to(release / "lib")
+                try:
+                    compile(path.read_bytes(), str(name), "exec")
+                except SyntaxError as error:
+                    source_line = f"{name}:{error.lineno}" if error.lineno else str(name)
+                    raise ValueError(f"{source_line}: {error.msg}. Fix the file and retry.") from None
             raise ValueError(f"Cannot precompile AOS {version}")
         release.rename(dest)
         yield dest, True
@@ -468,9 +484,8 @@ def checkout_pins():
             if launcher := shim_version(Path(root)):
                 pins.setdefault(launcher, set()).add(name)
                 if "-fork." in launcher:
-                    text = (Path(root) / ".aos/aos").read_text()
-                    if recovery := re.search(r"^recovery=(\S+)$", text, re.M):
-                        pins.setdefault(pin.version(recovery[1]), set()).add(name)
+                    if recovery := shim_recovery(Path(root)):
+                        pins.setdefault(recovery, set()).add(name)
         except (ValueError, OSError) as error:
             warnings.append(f"Skipped launcher in {root}: {error}")
     return pins, warnings

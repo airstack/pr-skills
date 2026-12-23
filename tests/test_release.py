@@ -1133,6 +1133,10 @@ exec "$REAL_PYTHON" "$@"
             installation.selected("0.10")
         selection.unlink()
         self.assertFalse((config.home() / "cli/0.10.3").exists())
+        (self.checkout / ".git/aos-fork.json").unlink()
+        again = self.aos("setup", "fork", "apply")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertIn("0.10.2/aos setup fork drop", again.stdout)
         self.aos("project", "init").check_returncode()
         self.assertEqual(installation.selected("0.10"), "0.10.3")
         self.assertEqual(installation.shim_version(self.checkout), fork)
@@ -1195,6 +1199,62 @@ exec "$REAL_PYTHON" "$@"
         self.assertIn("setup fork drop", error)
         self.assertNotIn("setup install", error)
 
+    def test_fork_check_leaves_due_sync_alone(self):
+        import sqlite3
+        from contextlib import closing
+        from aos.core import sync
+
+        source, _ = self.fork_distribution()
+        subprocess.check_output([source / "scripts/install.sh", self.checkout, "v0.10.2"])
+        self.aos("project", "init", "--alias", "dev").check_returncode()
+        self.aos("setup", "fork").check_returncode()
+        clone = self.checkout / ".aos/cli"
+        entry = clone / "aos/entry.py"
+        entry.write_text("""import sys
+def record(event, args):
+    if event == "subprocess.Popen" and any(str(arg).startswith("aos.") for arg in args[1]):
+        open("worker-started", "w").close()
+sys.addaudithook(record)
+""" + entry.read_text())
+        subprocess.run(["git", "commit", "-qam", "Record background launches"], cwd=clone, check=True)
+        (self.cfg / "runtime.local.jsonc").write_text('{"log":{"level":"debug"}}')
+        state = config.home() / "projects/p7/state"
+        with closing(sqlite3.connect(state / "state.sqlite")) as db:
+            db.execute("INSERT INTO outbox(id,kind,status,due) VALUES('due','chat.post','pending',0)")
+            db.commit()
+            self.assertIsNotNone(sync.next_item(db))
+            result = self.aos("setup", "fork", "apply")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((state / "sync.start").exists())
+            self.assertFalse((self.checkout / "worker-started").exists())
+        (self.checkout / ".git/aos-fork.json").unlink()
+        (config.home() / "cli/selected-0.10").unlink()
+        again = self.aos("setup", "fork", "apply")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertIn("0.10.2/aos setup fork drop", again.stdout)
+
+    def test_fork_apply_from_source_without_recovery(self):
+        (self.cfg / "project.jsonc").write_text('{"id":"p7","aos":"0.10"}')
+        result = self.aos("setup", "fork", "apply", launcher=LAUNCHER)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("installed release launcher", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_fork_start_timeout(self):
+        from aos.host.fork import check_start
+
+        failed = subprocess.CompletedProcess([], 2, stdout="", stderr='error: Bad state [CONFIG]\naos doctor\n{"code": "CONFIG"}\n')
+        with patch.object(subprocess, "run", return_value=failed):
+            with self.assertRaisesRegex(ValueError, r"failed\. error: Bad state \[CONFIG\]\. Fix the clone"):
+                check_start(self.root, "0.10.3", self.checkout)
+
+        with patch.object(subprocess, "run", side_effect=[
+            subprocess.CompletedProcess([], 0, stdout="aos v0.10.3"),
+            subprocess.TimeoutExpired(["seat", "list"], 15),
+        ]):
+            with self.assertRaisesRegex(ValueError, "aos seat list did not finish in 15 seconds.*setup fork apply"):
+                check_start(self.root, "0.10.3", self.checkout)
+
     def test_fork_start_and_recovery(self):
         import shlex
 
@@ -1209,13 +1269,15 @@ exec "$REAL_PYTHON" "$@"
         original = entry.read_text()
         launcher = self.checkout / ".aos/aos"
         before = launcher.read_bytes()
-        for change, message in [("if :\n", "precompile"),
-                                ("if 'seat' in sys.argv: sys.exit('cannot list seats')\n", "cannot list seats")]:
+        for change, message in [("if :\n", "aos/entry.py:2"),
+                                ("\0", "aos/entry.py: source code string cannot contain null bytes"),
+                                ("if 'seat' in sys.argv: raise RuntimeError('cannot list seats')\n", "cannot list seats. Fix")]:
             entry.write_text("import sys\n" + change + original)
             subprocess.run(["git", "commit", "-qam", "Broken patch"], cwd=clone, check=True)
             result = self.aos("setup", "fork", "apply")
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(message, result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
             self.assertIn("launcher did not change", result.stderr)
             self.assertEqual(launcher.read_bytes(), before)
 
