@@ -3,6 +3,35 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.4 — 2026-12-22
+
+Shorter output for agents, and a clear next step after a lost GitHub response. No repository change is required. Run
+`aos setup update` on each machine. The skills did not change.
+
+### Compact output
+
+These commands now print what is open or needs attention, and count the rest. Each count names the command that shows it.
+Add `--verbose` for the full text. `--json` does not change.
+
+- **Settings.** `aos config` prints the settings that your files set, below each file, and always shows where new messages
+  are public. `aos config <prefix>`, for example `aos config runtime.roles.reviewer`, prints one part in full. (#434)
+- **Board and lane reports.** `aos report board:<name>` and `lane:<name>` count healthy sources, retired seats without open
+  work, settled writes and assignments that ended more than four hours ago. An old failed write no longer disappears
+  behind 100 newer writes. (#470)
+- **Seats.** `aos seat list` counts retired seats that have no open work and need no attention. (#470)
+
+### GitHub
+
+- **Lost responses.** For `aos pr create` and a manual `aos pr tests publish`, AOS now checks when GitHub created a matching
+  result and who made it. An older equal result no longer confirms a write that failed. (#459)
+- **Uncertain writes.** The message gives the command that inspects the attempt. If GitHub shows no result, it says what to
+  check and how to close the attempt. (#459)
+
+### Local fixes
+
+- **Fork check.** The check of a new fork starts no background work. Its errors are short, and a syntax error names the file
+  and line. The recovery command always names an installed release. (#467)
+
 ## v0.10.3 — 2026-12-22
 
 A fast path for local fixes. No repository change is required. Run `aos setup update` on each machine. The skills did not
