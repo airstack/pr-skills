@@ -255,6 +255,10 @@ def queue_unread(tx, row):
         return True
 
 
+# A reviewer can get its turn back without a trace in AOS, so the wait must end.
+REVIEW_WAIT_SECONDS = 3600
+
+
 def dependencies(db, seat, owner, cache):
     """Return live waits and whether they cover all of this seat's claims."""
     if seat in cache:
@@ -302,11 +306,15 @@ def dependencies(db, seat, owner, cache):
         from . import verdicts
 
         request = next((r for r in verdicts.requests(db, topic, reviewer=seat) if r.open), None)
+        if not request or not request.recorded or time.time() >= request.recorded + REVIEW_WAIT_SECONDS:
+            covered = False
+            continue
         # A harness can resume a reviewer without AOS mail. Reading or closing
         # a recheck in the same execution also leaves the turn with the reviewer.
-        if not request or db.execute(
-            """SELECT 1 FROM seats s JOIN executions e ON e.id=s.execution
-               WHERE s.id=:seat AND e.started>:recorded
+        if db.execute(
+            """SELECT 1 FROM seats s LEFT JOIN executions e ON e.id=s.execution
+               LEFT JOIN threads t ON t.seat=s.id
+               WHERE s.id=:seat AND (e.started>:recorded OR t.status IN ('failed','interrupted','cancelled'))
                UNION ALL
                SELECT 1 FROM obligations o CROSS JOIN messages m ON m.id=o.subject
                JOIN mail p ON p.subject=o.subject AND p.rev=o.rev
@@ -328,8 +336,7 @@ def parked(db, row, owner="owner", *, cache=None):
     """A claimant can wait on another live claim, but never on itself."""
     seat = row["id"]
     if (not owner or row["provider"] != "t3" or row["availability"] != "dormant"
-            or row["retired"] is not None or row["wake_error"] or live(row)
-            or row["thread_status"] in ("failed", "interrupted", "cancelled")):
+            or row["retired"] is not None or row["wake_error"] or live(row)):
         return
     if cache is None:
         cache = {}
@@ -634,7 +641,7 @@ def duties(store, grace, *, foreground=False):
     # CROSS JOIN keeps the indexed work set first even with no planner stats.
     rows = store.db.execute(
         f"""WITH work(seat) AS (SELECT DISTINCT seat FROM ({WORK}))
-        SELECT s.id,s.retired,s.last_seen,e.instance,t.provider,t.availability,t.status AS thread_status,t.refreshed_at,t.wake_error,
+        SELECT s.id,s.retired,s.last_seen,e.instance,t.provider,t.availability,t.refreshed_at,t.wake_error,
                w.process,w.deadline,w.boot FROM work
         CROSS JOIN seats s ON s.id=work.seat LEFT JOIN executions e ON e.id=s.execution
         LEFT JOIN waits w ON w.seat=s.id

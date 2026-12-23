@@ -1079,6 +1079,17 @@ class Reach(CoordinationCase):
         self.check_review_wait(False)
         self.assertEqual([c[0] for c in self.calls()].count("send"), 1)
 
+    def test_silent_reviewer_alerts_once_after_one_hour(self):
+        self.review_claim()
+        self.age()
+        self.sample()
+        recorded = self.row("SELECT at FROM workflow WHERE actor=? AND category='review'", self.seat)[0]
+        for elapsed in (3599, 3600, 7200):
+            with self.subTest(elapsed=elapsed), patch.object(time, "time", return_value=recorded + elapsed):
+                self.db.execute("UPDATE threads SET refreshed_at=?", (time.time(),))
+                self.check_review_wait(elapsed < 3600, sample=False)
+                self.assertEqual(f"{self.target} stranded" in self.problems(), elapsed >= 3600)
+
     def test_reviewer_resumed_without_mail_needs_a_verdict(self):
         current = self.people["b"]
         self.people["b"] = replace(current, process="old/ns/1/1")
@@ -1272,6 +1283,14 @@ class Reach(CoordinationCase):
         waits.duties(self.host.store, 120)
         self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
         self.assertIn("parked · waits for issue:8 until closed", self.run_as("a", "seat", "list"))
+
+    def test_owner_with_failed_thread_keeps_follow_after_an_hour(self):
+        self.park()
+        with patch.object(time, "time", return_value=time.time() + 7200):
+            self.db.execute("UPDATE threads SET status='failed',refreshed_at=?", (time.time(),))
+            waits.duties(self.host.store, 120)
+            self.assertIn("parked · waits for issue:8", self.run_as("a", "seat", "list"))
+            self.assertNotIn("STRANDED " + self.target, self.run_as("a", "inbox"))
 
     def test_parked_claim_wakes_on_poll_and_reads_news(self):
         self.park()
