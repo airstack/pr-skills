@@ -15,8 +15,10 @@ LIST_TIMEOUT = 20
 LIST_RETRY = 600
 BATCH_SECONDS = 45
 ALERT = {"waiting", "archived", "missing"}
+# Nothing wakes or supervises a seat without a role. Its thread is read only so that the seat can
+# retire, which an open follow prevents.
 DUE = """SELECT t.*,s.execution,s.last_seen,
-         (t.provider='t3' AND json_extract(e.dispatch,'$.requested') IS NULL
+         (t.provider='t3' AND s.role IS NOT NULL AND json_extract(e.dispatch,'$.requested') IS NULL
           AND CASE WHEN json_valid(e.instance) THEN json_extract(e.instance,'$[4]')='' ELSE 0 END) AS unobserved,
          w.process,w.boot,w.deadline,p.delay,
          EXISTS(SELECT 1 FROM assignments a WHERE a.claimant=t.seat AND a.status='claimed'
@@ -26,7 +28,9 @@ DUE = """SELECT t.*,s.execution,s.last_seen,
          FROM threads t JOIN seats s ON s.id=t.seat JOIN executions e ON e.id=s.execution
          LEFT JOIN waits w ON w.seat=t.seat
          LEFT JOIN thread_polls p ON p.provider=t.provider AND p.project=t.project
-         WHERE s.role IS NOT NULL AND (? OR t.refreshed_at IS NULL OR coalesce(p.due,0)<=?)
+         WHERE (s.role IS NOT NULL OR (s.retired IS NULL
+                AND NOT EXISTS(SELECT 1 FROM subscriptions u WHERE u.seat=s.id)))
+         AND (? OR t.refreshed_at IS NULL OR coalesce(p.due,0)<=?)
          AND (s.last_seen<=? OR (? AND unobserved)) AND t.availability IS NOT 'missing'"""
 # Rotate individual reads by age while a list is unavailable.
 PRIORITY = """ ORDER BY claimed DESC,

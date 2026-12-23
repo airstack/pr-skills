@@ -568,6 +568,24 @@ class Reach(CoordinationCase):
         self.host.store.write(lambda tx: mail.expire(tx, time.time()))
         self.assertNotIn("open work, no waiter", self.run_as("a", "inbox"))
 
+    def test_seat_without_a_role_retires_after_its_thread_settles(self):
+        self.start()
+        self.db.execute("UPDATE seats SET role=NULL WHERE id=?", (self.seat,))
+        os.environ["TEST_MODE"] = "unsettled"
+        self.sample()
+        state = "SELECT s.retired,t.availability FROM seats s JOIN threads t ON t.seat=s.id WHERE s.id=?"
+        self.assertEqual(tuple(self.row(state, self.seat)), (None, "idle-unsettled"))
+        os.environ["TEST_MODE"] = "settled"
+        self.age()
+        self.sample()
+        retired, availability = self.row(state, self.seat)
+        self.assertIsNotNone(retired)
+        self.assertEqual(availability, "dormant")
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        # Unlike a seat with a role, nothing can wake it, so its thread is not read again.
+        self.age()
+        self.assertFalse(reach.due(self.db, self.adapter, 120))
+
     def test_auto_retirement_ends_alert(self):
         self.start()
         os.environ["TEST_MODE"] = "question"
