@@ -69,17 +69,19 @@ class GithubRecovery(unittest.TestCase):
                    title="Title", body="Work", state="closed", created_at="2029-12-31T23:59:59Z")
         self.assertEqual(self.lost(attempt, [old])[0].status, "uncertain")
         for state in ("open", "closed"):
-            new = dict(old, number=35, state=state, created_at="2030-01-01T00:00:01Z")
-            self.assertEqual(self.lost(attempt, [old, new])[0].proof, "pr:org/project#35")
+            for second in "01":
+                new = dict(old, number=35, state=state, created_at=f"2030-01-01T00:00:0{second}Z")
+                self.assertEqual(self.lost(attempt, [old, new])[0].proof, "pr:org/project#35")
             self.assertEqual(self.lost(attempt, [dict(old, state=state)])[0].status, "uncertain")
 
     def test_manual_status_after_preflight(self):
         params = dict(state="success", description="tested", context="ci")
         attempt = self.candidate_attempt("pr tests publish", params)
         row = dict(params, id=1, creator=dict(login="operator"), created_at="2030-01-01T00:00:01Z")
-        self.assertEqual(self.lost(attempt, [row])[0].status, "confirmed")
-        for change in (dict(created_at="2029-12-31T23:59:59Z"), dict(created_at="2030-01-01T00:00:00Z"),
-                       dict(created_at=None), dict(creator=None), dict(creator=dict(login="other"))):
+        for second in "01":
+            self.assertEqual(self.lost(attempt, [row | dict(created_at=f"2030-01-01T00:00:0{second}Z")])[0].status,
+                             "confirmed")
+        for change in (dict(created_at="2029-12-31T23:59:59Z"), dict(created_at=None), dict(creator=None), dict(creator=dict(login="other"))):
             with self.subTest(change=change):
                 self.assertEqual(self.lost(attempt, [row | change])[0].status, "uncertain")
         self.assertEqual(self.lost(attempt, [row, dict(row, id=2)])[0].status, "uncertain")

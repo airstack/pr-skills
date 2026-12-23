@@ -1304,7 +1304,8 @@ class Github:
             if not params["github_date"] or not row.get("created_at"):
                 return False
             try:
-                return datetime.fromisoformat(row["created_at"]) > parsedate_to_datetime(params["github_date"])
+                # GitHub gives whole seconds, and the write often follows the read in the same one.
+                return datetime.fromisoformat(row["created_at"]) >= parsedate_to_datetime(params["github_date"])
             except (TypeError, ValueError, OverflowError):
                 return False
 
