@@ -3,6 +3,19 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.8 — 2026-12-22
+
+Fewer false alerts and fewer false questions. No repository change is required. The skills did not change. Run
+`aos setup update` on each machine and update all checkouts of a project together.
+
+- **Reviewers that wait for a fix.** A reviewer that requested changes shows as parked while the PR has an active owner. AOS
+  no longer reports it as stranded. The wait ends when the reviewer gets work again, or after one hour. (#484)
+- **Old comments.** Comments from before AOS watched an issue or PR no longer arrive as questions. The owner sees their
+  number and the command to read them, once. In doubt, a comment stays a question. (#485)
+- **Comments of older fleet tools.** A comment that starts with the tag of the tools before 0.10 is news, never a
+  question. (#485)
+- **Damaged poll state.** A damaged saved cursor no longer stops the updates of a topic. AOS starts a full scan. (#485)
+
 ## v0.10.7 — 2026-12-22
 
 One more field for a local telemetry collector. No repository change is required. The skills did not change. Run
