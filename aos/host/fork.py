@@ -1,6 +1,7 @@
 """Edit a release in a clone. Only a committed snapshot runs in the project."""
 
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -54,13 +55,24 @@ def clone(root, record, data, directory, base, dry_run):
 
 
 def check_start(release, version, root):
-    # Seat list loads the project settings and opens its state.
-    for args in (["--version"], ["seat", "list"]):
-        result = subprocess.run([release / "aos", *args], cwd=root, capture_output=True,
-                                text=True, timeout=15)
-        if result.returncode or (args == ["--version"] and result.stdout.strip() != f"aos v{version}"):
-            detail = result.stderr.strip() or result.stdout.strip()
-            raise ValueError(f"aos {' '.join(args)} failed. {detail} Fix the clone, commit and run aos setup fork apply.")
+    # Dry run opens project state without starting sync. Skip the log writer too.
+    for args in (["--version"], ["seat", "list", "--dry-run"]):
+        command = "aos " + " ".join(args[:2])
+        try:
+            result = subprocess.run([release / "aos", *args], cwd=root, capture_output=True,
+                                    text=True, timeout=15, env=dict(os.environ, _AOS_FORK_CHECK="1"))
+        except subprocess.TimeoutExpired:
+            error = f"{command} did not finish in 15 seconds."
+        else:
+            if not result.returncode and (args[0] != "--version" or result.stdout.strip() == f"aos v{version}"):
+                continue
+            detail = result.stderr.strip() or result.stdout.strip() or f"exit {result.returncode}"
+            # AOS prints its message first and JSON last. A traceback ends with its message.
+            lines = detail.splitlines()
+            error = f"{command} failed. {next((x for x in lines if x.startswith('error: ')), lines[-1])}"
+        if not error.endswith((".", "!", "?")):
+            error += "."
+        raise ValueError(f"{error} Fix the clone, commit and run aos setup fork apply.")
 
 
 def manage_fork(args, dry_run):
@@ -95,14 +107,20 @@ def manage_fork(args, dry_run):
         base = args.base or pin.release(VERSION or current)
         return clone(root, record, data, directory, base, dry_run)
 
+    cli = config.home() / "cli"
     recovery = VERSION
     if not recovery or "-fork." in recovery:
-        recovery = data.get("recovery") or (installation.selected(current) if pin.SERIES.fullmatch(current) else current)
-    launcher = config.home() / "cli" / recovery / "aos"
+        pinned = installation.previous(current) if pin.SERIES.fullmatch(current) else current
+        candidates = (installation.shim_recovery(root), data.get("recovery"), pinned, VERSION and pin.release(VERSION))
+        recovery = next((v for v in candidates if v and pin.VERSION.fullmatch(v)
+                         and "-fork." not in v and installation.installed_commit(cli / v)), None)
+        if not recovery:
+            raise ValueError("Run setup fork apply from an installed release launcher.")
+    launcher = cli / recovery / "aos"
     drop = f"{shlex.quote(str(launcher))} setup fork drop"
     try:
         version, commit, count = apply(root, directory, record, data, current, recovery, dry_run)
-    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+    except (OSError, ValueError) as error:
         raise ValueError(f"{error} The project launcher did not change. To restore the pin, run {drop}") from None
     return dict(version=version, commit=commit, preview=dry_run, drop=drop, commits=count), [
         f"{'Would apply' if dry_run else 'Applied'} AOS {version} from {directory} · {count} local commit{'' if count == 1 else 's'}",
