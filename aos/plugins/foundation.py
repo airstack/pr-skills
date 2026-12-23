@@ -110,9 +110,25 @@ def export_options(words):
     return args.protocol, args.probe
 
 
+def config_options(words):
+    parser = argument_parser(prog="aos config", allow_abbrev=False, exit_on_error=False,
+                             description="Show the settings that files set, below the file name, and count the defaults.")
+    parser.add_argument("prefix", nargs="*",
+                        help="show every setting at or below this path, such as runtime.roles.reviewer")
+    parser.add_argument("--verbose", action="store_true", help="show every setting, also the defaults")
+    return tuple(parser.parse_args(words).prefix)
+
+
+def settings(services, prefixes):
+    from aos.host import config
+
+    # Redact first. A path below a secret must not reach its value.
+    return config.select(config.printable(services.layers), prefixes)
+
+
 READS = {
     "events export": (export_options, lambda services, args: services.export(*args)),
-    "config": (empty, lambda services, args: services.layers),
+    "config": (config_options, settings),
     "events status": (status_options, lambda services, args: services.history()),
     "events log": (lambda words: filters(words, logs=True), lambda services, args: services.logs(args)),
     "events summary": (lambda words: filters(words, summary=True), lambda services, args: services.summary(args)),

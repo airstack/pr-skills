@@ -3,12 +3,14 @@
 lazy import json
 import math
 import re
+lazy import shlex
 lazy import subprocess
 from pathlib import Path, PurePosixPath
 
 from .catalog import CATALOG, RUNTIME_SECTIONS
 from aos.core.sync import Policy
 lazy from aos.core import labels
+lazy from aos.core.store import Failure
 from aos import VERSION
 lazy from .pin import PinError, compatibility, home, load, project_pin, release
 
@@ -498,24 +500,89 @@ def printable(layers):
     return result
 
 
-def table(layers):
-    def rows(data, prefix=""):
-        for key, value in data.items():
-            path = prefix + key
-            if isinstance(value, dict):
-                yield from rows(value, path + ".")
-            else:
-                yield (
-                    path,
-                    json.dumps(value, ensure_ascii=False),
-                    layers["sources"].get(path, "adapter default"),
-                )
+def inside(path, prefix):
+    return path == prefix or path.startswith(prefix + ".")
 
-    values = [
-        ("Setting", "Value", "Source"),
-        *rows({k: v for k, v in layers.items() if k != "sources"}),
-    ]
-    a, b = [max(len(r[i]) for r in values) for i in (0, 1)]
-    return "\n".join(
-        f"{key:<{a}}  {value:<{b}}  {source}" for key, value, source in values
-    )
+
+def select(layers, prefixes):
+    """Keep the settings at or below the given paths, and their sources."""
+    if not prefixes:
+        return layers
+    data = {k: v for k, v in layers.items() if k != "sources"}
+    known = {}
+
+    # A key can contain a dot. One written path can name several settings.
+    def walk(values, keys=()):
+        for key, value in values.items():
+            at = (*keys, key)
+            known.setdefault(".".join(at), []).append((at, value))
+            if isinstance(value, dict):
+                walk(value, at)
+
+    walk(data)
+    for prefix in prefixes:
+        if prefix not in known:
+            parent = prefix
+            while parent and parent not in known:
+                parent = parent.rpartition(".")[0]
+            below = known[parent][0][1] if parent else data
+            names = ", ".join(below) if isinstance(below, dict) else ""
+            raise Failure(
+                "USAGE",
+                message=f"Unknown setting {prefix}. Nearest: {parent or 'top level'}" + (f" ({names})" if names else ""),
+                next="aos config" + (" " + shlex.quote(parent) if parent else ""),
+            )
+
+    chosen = [at for prefix in prefixes for at, _ in known[prefix]]
+    kept = set()
+
+    def pick(values, keys=(), whole=False):
+        result = {}
+        for key, value in values.items():
+            at = (*keys, key)
+            take = whole or at in chosen
+            if take or any(c[:len(at)] == at for c in chosen):
+                kept.add(".".join(at))
+                result[key] = pick(value, at, take) if isinstance(value, dict) else value
+        return result
+
+    result = pick(data)
+    # A source can belong to an object above the selected path, or to a key inside a redacted object.
+    return result | {"sources": {
+        k: v for k, v in layers["sources"].items()
+        if (k in kept or k not in known) and any(inside(k, p) or inside(p, k) for p in prefixes)
+    }}
+
+
+def text(layers, compact=False):
+    """Name each source once, with its settings below it. Compact output counts defaults instead."""
+    groups = {}
+    hidden = 0
+
+    def add(values, parent="", above=None):
+        nonlocal hidden
+        for key, value in values.items():
+            path = parent + key
+            source = layers["sources"].get(path, above)
+            if not source and value == "[redacted]":
+                # Redaction replaced an object. Its sources belong to the keys inside it.
+                source = " + ".join(dict.fromkeys(v for k, v in layers["sources"].items() if inside(k, path)))
+            if value and isinstance(value, dict):
+                add(value, path + ".", source)
+            else:
+                # Files have absolute paths. Top-level values identify this machine and checkout.
+                # A post can be public by default, so the reader must see that.
+                if compact and parent not in ("", "project.visibility.") and not (source or "").startswith("/"):
+                    hidden += 1
+                    continue
+                source = source or (
+                    "this checkout" if path == "worktree"
+                    else "empty, source not recorded" if value in ({}, "[redacted]") else "adapter default"
+                )
+                groups.setdefault(source, []).append(f"  {path} = {json.dumps(value, ensure_ascii=False)}")
+
+    add({k: v for k, v in layers.items() if k != "sources"})
+    result = [line for source, lines in groups.items() for line in (source, *lines)]
+    if hidden:
+        result.append(f"{hidden} more settings are defaults or empty. Show them: aos config --verbose")
+    return "\n".join(result)

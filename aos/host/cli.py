@@ -627,10 +627,8 @@ def main(argv, *, started=None):
             if aos.trace:
                 aos.trace.output = time.monotonic()
             warnings = pin_warnings + warnings
-            if path == "config" and isinstance(result, dict):
-                result = config.printable(result)
-                if not structured:
-                    result = config.table(result)
+            if path == "config" and isinstance(result, dict) and not structured:
+                result = config.text(result, compact=words == ["config"])
             if structured:
                 print(
                     json.dumps(

@@ -23,8 +23,15 @@ Put these flags before the command: `aos --dry-run pr merge 41`.
 |---|---|
 | `aos read SELECTOR…` | Print a file, line range, section or search result. |
 | `aos read --dirs`, `--aliases`, `--references` | List document directories, aliases and a role's references. |
-| `aos config` | Show each setting, its value and the file it came from. |
+| `aos config` | Show the settings that this project or machine sets, below the file that sets them. It always shows where new messages are public. The last line counts the other defaults. |
+| `aos config --verbose` | Show every setting, also the defaults, below its source. |
+| `aos config PREFIX…` | Show every setting under a path, also the defaults. |
 | `aos doctor` | Check local health. Exit 1 means at least one problem. A suggestion does not change the exit code. |
+
+For example, `aos config runtime.roles.reviewer` shows one role and `aos config project.docs` shows the document directories.
+A prefix matches whole path parts, so `runtime.roles.rev` is an error that names the nearest valid parent.
+`aos config --json` always holds every setting. With a prefix, it has the same shape but holds only the selected settings
+and their `sources`.
 
 `aos read` accepts these selectors. You can pass several at once.
 
