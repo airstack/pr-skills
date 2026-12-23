@@ -3,7 +3,7 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
-## v0.10.16 — unreleased
+## v0.10.16 — 2026-12-23
 
 No repository change is required. The skills did not change.
 
