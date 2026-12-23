@@ -1133,6 +1133,10 @@ exec "$REAL_PYTHON" "$@"
             installation.selected("0.10")
         selection.unlink()
         self.assertFalse((config.home() / "cli/0.10.3").exists())
+        (self.checkout / ".git/aos-fork.json").unlink()
+        again = self.aos("setup", "fork", "apply")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertIn("0.10.2/aos setup fork drop", again.stdout)
         self.aos("project", "init").check_returncode()
         self.assertEqual(installation.selected("0.10"), "0.10.3")
         self.assertEqual(installation.shim_version(self.checkout), fork)
@@ -1229,12 +1233,19 @@ sys.addaudithook(record)
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertIn("0.10.2/aos setup fork drop", again.stdout)
 
+    def test_fork_apply_from_source_without_recovery(self):
+        (self.cfg / "project.jsonc").write_text('{"id":"p7","aos":"0.10"}')
+        result = self.aos("setup", "fork", "apply", launcher=LAUNCHER)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("installed release launcher", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_fork_start_timeout(self):
         from aos.host.fork import check_start
 
         failed = subprocess.CompletedProcess([], 2, stdout="", stderr='error: Bad state [CONFIG]\naos doctor\n{"code": "CONFIG"}\n')
         with patch.object(subprocess, "run", return_value=failed):
-            with self.assertRaisesRegex(ValueError, r"failed\. error: Bad state \[CONFIG\] Fix the clone"):
+            with self.assertRaisesRegex(ValueError, r"failed\. error: Bad state \[CONFIG\]\. Fix the clone"):
                 check_start(self.root, "0.10.3", self.checkout)
 
         with patch.object(subprocess, "run", side_effect=[
@@ -1259,7 +1270,8 @@ sys.addaudithook(record)
         launcher = self.checkout / ".aos/aos"
         before = launcher.read_bytes()
         for change, message in [("if :\n", "aos/entry.py:2"),
-                                ("if 'seat' in sys.argv: raise RuntimeError('cannot list seats')\n", "cannot list seats")]:
+                                ("\0", "aos/entry.py: source code string cannot contain null bytes"),
+                                ("if 'seat' in sys.argv: raise RuntimeError('cannot list seats')\n", "cannot list seats. Fix")]:
             entry.write_text("import sys\n" + change + original)
             subprocess.run(["git", "commit", "-qam", "Broken patch"], cwd=clone, check=True)
             result = self.aos("setup", "fork", "apply")

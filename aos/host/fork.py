@@ -70,6 +70,8 @@ def check_start(release, version, root):
             # AOS prints its message first and JSON last. A traceback ends with its message.
             lines = detail.splitlines()
             error = f"{command} failed. {next((x for x in lines if x.startswith('error: ')), lines[-1])}"
+        if not error.endswith((".", "!", "?")):
+            error += "."
         raise ValueError(f"{error} Fix the clone, commit and run aos setup fork apply.")
 
 
@@ -105,11 +107,16 @@ def manage_fork(args, dry_run):
         base = args.base or pin.release(VERSION or current)
         return clone(root, record, data, directory, base, dry_run)
 
+    cli = config.home() / "cli"
     recovery = VERSION
     if not recovery or "-fork." in recovery:
-        recovery = data.get("recovery") or (installation.selected(current) if pin.SERIES.fullmatch(current) else current)
-    recovery = recovery or pin.release(VERSION)
-    launcher = config.home() / "cli" / recovery / "aos"
+        pinned = installation.previous(current) if pin.SERIES.fullmatch(current) else current
+        candidates = (installation.shim_recovery(root), data.get("recovery"), pinned, VERSION and pin.release(VERSION))
+        recovery = next((v for v in candidates if v and pin.VERSION.fullmatch(v)
+                         and "-fork." not in v and installation.installed_commit(cli / v)), None)
+        if not recovery:
+            raise ValueError("Run setup fork apply from an installed release launcher.")
+    launcher = cli / recovery / "aos"
     drop = f"{shlex.quote(str(launcher))} setup fork drop"
     try:
         version, commit, count = apply(root, directory, record, data, current, recovery, dry_run)

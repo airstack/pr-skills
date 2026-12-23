@@ -2043,24 +2043,25 @@ class Reach(CoordinationCase):
         self.assertIsNone(self.row("SELECT wake_error FROM threads WHERE thread='supervisor'")[0])
 
     def test_17_off_in_detached_duty(self):
+        from aos.host import duties
+
         self.start()
         self.layers["runtime"]["t3"]["mcp"] = "off"
-        duties = Duties(self.host)
+        runner = Duties(self.host)
         before = len(self.transport_requests)
         start = time.monotonic()
         with patch("aos.host.duties.time.monotonic", return_value=start), patch.object(subprocess, "Popen") as launch:
-            duties.launch("threads", force=True)
-        _, deadline = duties.active["threads"]
+            runner.launch("threads", force=True)
+        _, deadline = runner.active["threads"]
         budget = reach.BATCH_SECONDS + 1 + 5 + self.layers["runtime"]["wake_verify_seconds"]
         self.assertAlmostEqual(deadline, start + budget)
 
         # Exercise the worker's pinned transport without the later, budgeted sample write.
-        from aos.host import projects
-
         spec = json.loads(launch.call_args.args[0][-1])
         with patch.dict(os.environ, launch.call_args.kwargs["env"], clear=True):
-            providers = projects.resolve(pinned=spec).providers
-            adapter = providers[providers.slots["harness"]].for_provider("t3")
+            with patch.object(reach, "refresh") as refresh:
+                duties.run(spec)
+            adapter = refresh.call_args.args[1].for_provider("t3")
             adapter.observe("target")
         self.assertEqual(self.calls(), [["read", "target"]])
         self.assertEqual(len(self.transport_requests), before)
