@@ -113,6 +113,62 @@ sys.exit(main(["--json", "report"]))
         self.assertIn("pr:<owner>/<repo>#<n>", error["message"])
         self.assertEqual(error["next"], "aos report board:main")
 
+    def test_config_text_and_prefixes(self):
+        (self.path / "runtime.jsonc").write_text(json.dumps({"roles": {
+            "owner": {"model": "a\nb", "effort": "low", "options": {"api_key": "hidden", "fast": True}},
+            "owner-2": {"model": "other", "references": {"file": "@x", "description": "Read it"}},
+        }}))
+        (self.path / "runtime.local.jsonc").write_text('{"roles":{"owner":{"effort":"high"}}}')
+        projects.register(self.repo, "dev", "name")
+        shared, local = (str(self.path / name) for name in ("runtime.jsonc", "runtime.local.jsonc"))
+
+        def run(*args, status=0):
+            result = subprocess.run([LAUNCHER, "config", *args], cwd=self.repo, text=True, capture_output=True)
+            self.assertEqual(result.returncode, status, result.stderr)
+            return result.stderr if status else result.stdout
+
+        full = json.loads(run("--json"))["result"]
+        lines = run().splitlines()
+        shown, source = {}, None
+        for line in lines:
+            if line.startswith("  "):
+                path, value = line[2:].split(" = ", 1)
+                shown[path] = json.loads(value), source
+            else:
+                self.assertNotIn(line, [s for _, s in shown.values()])
+                source = line
+        for path, source in full["sources"].items():
+            if path != "runtime.roles.owner-2.references":
+                self.assertEqual(shown[path][1], source, path)
+        self.assertEqual(shown["runtime.roles.owner-2.references.file"], ("@x", shared))
+        self.assertEqual(shown["project.limits"], ({}, "empty, source not recorded"))
+
+        self.assertEqual(run("runtime.roles.owner").splitlines(), [
+            shared,
+            '  runtime.roles.owner.model = "a\\nb"',
+            '  runtime.roles.owner.options.api_key = "[redacted]"',
+            '  runtime.roles.owner.options.fast = true',
+            local,
+            '  runtime.roles.owner.effort = "high"',
+        ])
+        part = json.loads(run("runtime.roles.owner", "project.id", "--json"))["result"]
+        self.assertEqual(part, {
+            "project": {"id": "p7"},
+            "runtime": {"roles": {"owner": full["runtime"]["roles"]["owner"]}},
+            "sources": {k: v for k, v in full["sources"].items()
+                        if k == "project.id" or k.startswith("runtime.roles.owner.")},
+        })
+        part = json.loads(run("runtime.roles.owner-2.references.file", "--json"))["result"]
+        self.assertEqual(part["sources"], {"runtime.roles.owner-2.references": shared})
+
+        for args, parent in ((["runtime.roles.own"], "runtime.roles"), (["runtime", "runtime.roles.x.y"], "runtime.roles"),
+                             (["project.id.x"], "project.id"), (["sources"], "")):
+            error = json.loads(run(*args, "--json", status=2))
+            self.assertEqual((error["code"], error["next"]), ("USAGE", f"aos config {parent}".strip()))
+            self.assertIn(f"Nearest: {parent or 'top level'}", error["message"])
+        self.assertIn("(owner, owner-2)", run("runtime.roles.own", status=2))
+        self.assertNotIn("hidden", run("runtime.roles.owner.options.api_key.x", status=2))
+
     def test_report_default_board(self):
         from aos.core.store import Failure
 
@@ -182,6 +238,7 @@ print(len(loaded), *sorted(loaded))
         self.assertNotIn("aos.docs.steering", loaded)
         for command, budget in (
             ("config", 95),
+            ("config runtime.roles.coordinator", 95),
             ("seat list", 103),
             ("inbox", 109),
             ("hook", 52),
