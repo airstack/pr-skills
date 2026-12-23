@@ -93,12 +93,19 @@ def state(layers, result, problem):
 
         grace = settings["listener_grace"]
         machine = layers["machine_id"]
-        owner = layers["project"].get("routing", {}).get("assignment", "owner")
+        routing = layers["project"]["routing"]
+        leads = routing["board"], routing["lane"]
+        owner = routing["assignment"]
         if layers["runtime"]["wake"] == "off":
             owner = None
         for row in db.execute("SELECT * FROM presence WHERE retired IS NULL OR auto_memberships IS NOT NULL"):
             seat = row["alias"] or row["id"]
             reach = waits.reachability(row, grace, machine)
+            if row["role"] in leads:
+                gap = waits.lead_gap(db, row["id"], row["execution"], leads, routing["assignment"], diagnostic=True)
+                if gap is not None:
+                    problem(f"{seat} {reach} · {gap}",
+                            f"aos seat start {row['role']}, then aos inbox --wait in the background")
             if waits.parked(db, row, owner):
                 continue
             if row["deadline"] is not None and reach != "listening":

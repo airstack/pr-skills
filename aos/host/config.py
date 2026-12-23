@@ -48,6 +48,7 @@ RUNTIME = {
     "roles": {},
     "hooks": True,
     "urgent_status": True,
+    "no_wait_status": True,
     "wake": "auto",
     "wake_verify_seconds": 5.0,
 }
@@ -304,6 +305,7 @@ def validate(layer, data):
             "timeout",
             "batch_window",
             "urgent_status",
+            "no_wait_status",
             "log",
             "reads", "startup", "format", "references",
             "min_timeout",
@@ -328,9 +330,9 @@ def validate(layer, data):
                     raise ValueError(f"{path}: Invalid {key}")
             elif key == "log":
                 validate_log(value, path)
-            elif key == "urgent_status":
+            elif key in ("urgent_status", "no_wait_status"):
                 if not isinstance(value, bool):
-                    raise ValueError(f"{path}: Invalid urgent_status")
+                    raise ValueError(f"{path}: Invalid {key}")
             elif key == "options":
                 if not isinstance(value, dict):
                     raise ValueError(f"{path}: Invalid provider options")

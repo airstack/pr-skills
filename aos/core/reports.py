@@ -154,7 +154,12 @@ def coordination(db, address, grace=120, machine=None, leads=("director", "coord
             seats.append(f"{row['alias']} · {row['role']} · {listener} · last seen {seen}"
                          + (f" · STALE · inspect: aos report {row['alias']}" if not parking and not row["retired"] and (age is None or age > grace) else ""))
             continue
-        if no_waiter:
+        gap = None
+        if row["role"] in leads and not row["retired"]:
+            gap = waits.lead_gap(db, row["id"], row["execution"], leads, owner, diagnostic=True)
+        if gap is not None:
+            listener += f" · {gap} · needs attention"
+        elif no_waiter:
             if row["last_seen"] is not None and now - row["last_seen"] >= grace:
                 listener += f" · idle {int(now - row['last_seen'])}s"
             open_work = row["id"] in pending if board is not None else row["pending"]

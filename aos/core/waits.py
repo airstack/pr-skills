@@ -17,7 +17,7 @@ class Wait:
     warning: str
 
     def check(self, db):
-        self.owner.check(db)
+        seat = self.owner.check(db)
         if not db.execute(
             """SELECT 1 FROM waits WHERE seat=? AND execution=? AND generation=? AND token=? AND boot=?""",
             (
@@ -29,6 +29,7 @@ class Wait:
             ),
         ).fetchone():
             raise Failure("FENCED", message="Wait replaced · stop this waiter")
+        return seat
 
 
 def live(row):
@@ -37,6 +38,14 @@ def live(row):
         and row["boot"] == claims.BOOT
         and row["deadline"] > time.monotonic()
         and not claims.gone(row["process"])
+    )
+
+
+def mark_wait(db, seat):
+    # One expired lease per seat. The holder records wall time across boots.
+    db.execute(
+        """INSERT OR REPLACE INTO leases VALUES('last-wait',?,?,?,0,1)""",
+        (seat, str(time.time()), claims.BOOT),
     )
 
 
@@ -81,6 +90,8 @@ def arm(tx, token, roles, timeout, batch, takeover, process):
             w.deadline,
         ),
     )
+    if seat["role"] in tx.routing.scope_roles.values():
+        mark_wait(tx.db, token.seat)
     if old:
         tx.event(
             "wait.ended", token.seat, old["generation"], seat=token.seat,
@@ -112,7 +123,7 @@ def pending(db, seat):
 
 
 def finish(tx, w):
-    w.check(tx.db)
+    seat = w.check(tx.db)
     now = time.monotonic()
     timed_out = now >= w.deadline
     wake = None if timed_out else wake_kind(tx.db, w.owner.seat)
@@ -122,6 +133,8 @@ def finish(tx, w):
         tx.db, w.owner.seat, present=not timed_out, waiting=True, accountable=tx.routing.assignment_role
     )
     tx.db.execute("DELETE FROM waits WHERE seat=? AND token=?", (w.owner.seat, w.token))
+    if seat["role"] in tx.routing.scope_roles.values():
+        mark_wait(tx.db, w.owner.seat)
     tx.execution = w.owner.execution
     tx.event(
         "wait.ended", w.owner.seat, w.generation, seat=w.owner.seat,
@@ -440,6 +453,44 @@ def holds_work(db, seat, accountable):
     ).fetchone() is not None or db.execute(
         ASKED, (seat, now, now, accountable)
     ).fetchone() is not None
+
+
+def lead_gap(db, seat, execution, leads, accountable, *, diagnostic=False):
+    """Describe a missing waiter. A paused lead needs attention even during grace."""
+    row = db.execute(
+        """SELECT s.role,s.started,l.holder,w.process,w.boot,w.deadline,
+                  t.availability
+           FROM seats s
+           LEFT JOIN leases l ON l.kind='last-wait' AND l.key=s.id
+           LEFT JOIN waits w ON w.seat=s.id LEFT JOIN threads t ON t.seat=s.id
+           WHERE s.id=? AND s.execution=? AND s.retired IS NULL""",
+        (seat, execution),
+    ).fetchone()
+    if not row or row["role"] not in leads or (row["process"] and live(row)):
+        return
+    # A harness wake changes the execution even when nobody has waited.
+    recorded = row["holder"] is not None
+    since = float(row["holder"]) if recorded else row["started"]
+    minutes = int((time.time() - since) / 60)
+    if minutes < 15 and not (diagnostic and row["availability"] == "paused"):
+        return
+    # Check explicit memberships first. A lead with a claim of its own
+    # already qualifies through holds_work.
+    if db.execute(
+        """SELECT 1 FROM memberships m JOIN assignments a ON a.board=m.board
+           WHERE m.seat=? AND a.status='claimed' AND (? OR a.lane=m.lane) LIMIT 1""",
+        (seat, row["role"] == leads[0]),
+    ).fetchone() or holds_work(db, seat, accountable):
+        if diagnostic:
+            return "open work, no waiter" + (f" for {max(0, minutes)} min" if recorded else "")
+        return f"none for {minutes} min" if recorded else "no wait recorded"
+
+
+def no_wait_status(db, token, role, routing):
+    gap = lead_gap(db, token.seat, token.execution,
+                   (routing["board"], routing["lane"]), routing["assignment"])
+    if gap:
+        return f"{gap} · run aos seat start {role}, then aos inbox --wait in the background"
 
 
 def fresh_sample(row, now):
