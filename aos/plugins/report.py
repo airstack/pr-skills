@@ -27,6 +27,7 @@ class Report(Request):
     repos: tuple = ()
     freshness: float = 120
     grace: float = 120
+    compact: bool = False
     handoff: bool = False
     budget: int = 65536
 
@@ -56,31 +57,40 @@ def parse(words, board="main"):
 
         parser = argument_parser(prog="aos report")
         parser.add_argument("address", help="board:<name>, lane:<name>, pr:<n>, issue:<n> or @<alias>")
+        parser.add_argument("--verbose", action="store_true", help="Include settled board or lane work")
         parser.add_argument("--handoff", action="store_true", help="Include board handoff details")
         parser.parse_args(words)
     handoff = len(words) == 2 and words[1] == "--handoff"
     if handoff and not words[0].startswith("board:"):
         raise Failure("USAGE", message="--handoff needs a board address, such as board:main")
-    if not handoff and len(words) != 1:
+    group = bool(words and words[0].startswith(("board:", "lane:")))
+    verbose = group and len(words) == 2 and words[1] == "--verbose"
+    if not handoff and not verbose and len(words) != 1:
         raise Failure(
             "USAGE",
             message="aos report <address>\nAddresses: board:<name>, lane:<name>, "
             "pr:<n>, issue:<n>, @<alias>. With several repos: pr:<owner>/<repo>#<n>.",
             next="aos report board:" + board,
         )
-    return Report(prepare=prepare, address=words[0], handoff=handoff)
+    return Report(prepare=prepare, address=words[0], handoff=handoff, compact=group and not (verbose or handoff))
 
 
 def work(snapshot, req, providers):
-    assignments, obligations, seats = snapshot.coordination(req.address, req.grace, req.leads)
+    omitted = {}
+    assignments, obligations, seats = snapshot.coordination(
+        req.address, req.grace, req.leads, omitted if req.compact else None)
     lines = ["Lanes · " + ", ".join(req.lanes)] if req.lanes else []
-    for name, rows in (
-        ("Assignments and claims", assignments),
-        ("Open obligations and questions", obligations),
-        ("Seats and waits", seats),
+    for name, rows, key, label in (
+        ("Assignments and claims by topic" if req.compact else "Assignments and claims",
+         assignments, "assignments", "completed assignment scope"),
+        ("Open obligations and questions", obligations, "", ""),
+        ("Seats and waits", seats, "seats", "retired seat"),
     ):
-        lines.append(name + " · " + str(len(rows)))
+        hidden = omitted.get(key, 0)
+        lines.append(name + " · " + str(len(rows) + hidden))
         lines.extend(rows)
+        if hidden:
+            lines.append(f"{hidden} {label}{'s' if hidden != 1 else ''} · aos report {req.address} --verbose")
     return lines
 
 
@@ -114,8 +124,14 @@ def health(snapshot, req, providers):
     until = snapshot.rate_limit()
     if until and any(f["host"] == "github.com" for f in feeds):
         lines.append(polling.notice(until))
+    healthy = 0
     for f in feeds:
         age = now - f["observed"] if f["observed"] else None
+        if (req.compact and f["coverage"] == "complete" and (f["complete"] or 0) > 0
+                and f["complete"] == f["cursor"] and f["failures"] == 0 and not f["error"]
+                and age is not None and age >= 0 and (f["idle"] or age <= req.freshness)):
+            healthy += 1
+            continue
         due = f["observed"] + polling.IDLE_SECONDS if f["idle"] else f["due"]
         lines.append(
             f"{f['topic']} · coverage {f['coverage']} · last complete {f['complete'] or 'none'} · next poll {max(0, int(due - now))}s"
@@ -123,13 +139,15 @@ def health(snapshot, req, providers):
             + (" · idle, finished and unfollowed" if f["idle"] else
                " · stale" if age is None or age > req.freshness else "")
             + (
-                " · source-down · " + f["error"]
+                " · source-down · " + (f["error"] or "unknown error")
                 if f["failures"]
                 else " · " + f["error"]
                 if f["error"]
                 else ""
             )
         )
+    if healthy:
+        lines.append(f"{healthy} healthy source{'s' if healthy != 1 else ''} · aos report {req.address} --verbose")
     if not feeds and req.address.startswith(("pr:", "issue:")):
         lines.append("Gap · no source subscription")
     stuck = []
@@ -155,6 +173,8 @@ class Reports:
 
         def handle(call, snapshot):
             req = call.args[0]
+            if snapshot.structured and req.compact:
+                req = replace(req, compact=False)
             kind = "seat" if req.address.startswith("@") else req.address.split(":")[0]
             high = snapshot.high()
             if req.handoff:
@@ -193,7 +213,7 @@ class CoordinationSections:
                 kind,
                 "Workflow",
                 lambda snapshot, req, providers: snapshot.workflow(
-                    req.address, req.review, req.repos, req.accounts, broker_report.labels
+                    req.address, req.review, req.repos, req.accounts, broker_report.labels, compact=req.compact
                 ),
             )
 

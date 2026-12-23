@@ -10,6 +10,9 @@ from .store import Failure, uid
 from . import claims, mail, scrub
 
 
+RETIREMENT_NOTICE = "Retired · inspect outstanding work"
+
+
 def urgent_status(db, token):
     now = time.time()
     rows = db.execute(
@@ -700,6 +703,11 @@ def observe_endpoints(tx, states, **evidence):
     return completed
 
 
+def release_notice(held, role):
+    return (f"Released {', '.join(held)}. To reclaim a pending assignment, run "
+            f"aos seat start {role} --assignment {held[0]}.")
+
+
 def retire(tx, alias=None):
     from . import router
     from .waits import held as waits_held, live
@@ -733,12 +741,7 @@ def retire(tx, alias=None):
         )
     for key in held:
         release(tx, key)
-    gap = "Retired · inspect outstanding work"
-    if held:
-        gap = (
-            f"Released {', '.join(held)}. To reclaim a pending assignment, run "
-            f"aos seat start {row['role']} --assignment {held[0]}."
-        )
+    gap = release_notice(held, row["role"]) if held else RETIREMENT_NOTICE
     invalidate(tx, seat, row["execution"])
     db.execute("DELETE FROM memberships WHERE seat=?", (seat,))
     db.execute(

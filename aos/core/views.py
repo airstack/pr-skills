@@ -257,6 +257,7 @@ def read(db, seat, target, after, budget, board, inspect=None):
 @dataclass
 class Roster:
     rows: list
+    hidden: int = 0
 
     def render(self):
         lines = []
@@ -267,12 +268,51 @@ class Roster:
                 f" · changes {row['changes']} · last seen {row['last_seen']:.3f} · {row['gap'] or ''}"
                 + row["controls"]
             )
+        if self.hidden:
+            lines.append(f"{self.hidden} retired seat{'s' if self.hidden != 1 else ''} · aos seat list --verbose")
         return "\n".join(lines)
 
 
-def roster(db, grace, machine, park_owner="owner"):
+def quiet_retired(db):
+    """Exclude seats with outstanding responsibilities, controls or trouble."""
+    candidates = db.execute("""
+        SELECT id FROM presence WHERE alias IS NOT NULL AND retired IS NOT NULL
+          AND process IS NULL AND wake_error IS NULL
+          AND (((thread IS NULL OR availability='dormant') AND restriction IS NULL)
+               OR (auto_memberships IS NOT NULL AND provider='t3' AND availability IN ('archived','missing')))
+        EXCEPT SELECT claimant FROM assignments WHERE status IS NOT 'done'
+        EXCEPT SELECT seat FROM current_obligations WHERE closed IS NULL AND expires>unixepoch('subsec')
+        EXCEPT SELECT holder FROM merge_locks
+        EXCEPT SELECT seat FROM subscriptions
+        EXCEPT SELECT parent FROM seats WHERE retired IS NULL
+        EXCEPT SELECT author FROM mail WHERE kind='ask' AND expired=0 AND closed_at IS NULL AND expires>unixepoch('subsec')
+        EXCEPT SELECT b.seat FROM members b JOIN active_directives d ON d.board=b.board
+            AND (d.lane='' OR d.lane=b.lane) WHERE d.kind IN ('pause','drain')
+        EXCEPT SELECT seat FROM outbox WHERE quarantine IS NOT 0
+            OR (stop IS NOT 'resolved' AND stop IS NOT 'expired' AND status IS NOT 'confirmed')
+        EXCEPT SELECT coalesce(e.seat,x.actor,o.seat) FROM attempts t
+            LEFT JOIN executions e ON e.id=t.execution LEFT JOIN actions x ON x.id=t.operation
+            LEFT JOIN outbox o ON o.id=t.operation
+            WHERE t.quarantine IS NOT 0 OR t.status IS NULL OR t.status NOT IN ('confirmed','rejected','absent','resolved')
+        """)
+    hidden = {r[0] for r in candidates}
+    for seat, role, gap in db.execute("SELECT id,role,gap FROM seats WHERE retired IS NOT NULL AND gap IS NOT NULL"):
+        if seat not in hidden or gap in ("", seats.RETIREMENT_NOTICE):
+            continue
+        released = gap.removeprefix("Released ").partition(".")[0].split(", ")
+        if gap != seats.release_notice(released, role) or db.execute("""
+            SELECT 1 FROM json_each(?) x LEFT JOIN assignments a ON a.id=x.value
+            WHERE a.status IS NOT 'done' LIMIT 1""", (json.dumps(released),)).fetchone():
+            hidden.remove(seat)
+    return hidden
+
+
+def roster(db, grace, machine, park_owner="owner", *, compact=False):
     rows = []
-    for row in db.execute("""SELECT * FROM presence WHERE alias IS NOT NULL ORDER BY number"""):
+    hidden = quiet_retired(db) if compact else set()
+    for row in db.execute("""SELECT * FROM presence WHERE alias IS NOT NULL
+                           AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY number""",
+                          (json.dumps(list(hidden)),)):
         scopes = [
             dict(assignment=a, topic=t)
             for a, t in db.execute(
@@ -284,11 +324,14 @@ def roster(db, grace, machine, park_owner="owner"):
         route = f"thread:{provider}:{thread}" if thread else row["route"]
         if not row["role"]:
             provider = thread = route = None
+        listener = waits.describe(row, grace, machine, compact=compact,
+                                  parking=waits.parked(db, row, park_owner)) + seats.missing_link(db, row)
+        if compact and thread and f"thread={thread}" in listener:
+            route = provider
         rows.append(dict(
             alias=row["alias"], role=row["role"], scopes=scopes, route=route,
-            provider=provider, thread=thread, listener=waits.describe(
-                row, grace, machine, parking=waits.parked(db, row, park_owner)) + seats.missing_link(db, row),
+            provider=provider, thread=thread, listener=listener,
             changes=row["counter"] - row["delivered"], last_seen=row["last_seen"],
             gap=row["gap"], controls=control_summary(db, row["id"]),
         ))
-    return Roster(rows)
+    return Roster(rows, len(hidden))

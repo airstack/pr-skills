@@ -314,7 +314,7 @@ class Host:
         if mode == "read" or dry_run:
             with self.store.read() as db:
                 plan = handler(call, Snapshot(
-                    db, machine=self.store.machine_id,
+                    db, machine=self.store.machine_id, structured=structured,
                     grace=self.layers["machine"]["listener_grace"],
                     accountable=self.store.routing.assignment_role, park_owner=self.store.routing.park_owner,
                 ))
