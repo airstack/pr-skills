@@ -64,7 +64,7 @@ def arm(tx, token, roles, timeout, batch, takeover, process):
     generation = seat["wait_generation"] + 1
     started = time.monotonic()
     w = Wait(token, uid(), generation, started, started + seconds, window, warning)
-    seats.clear_alerts(tx, token.seat)
+    seats.clear_alerts(tx, token.seat, end_unknown=True)
     tx.db.execute(
         "UPDATE seats SET wait_generation=? WHERE id=?",
         (generation, token.seat),
@@ -454,16 +454,9 @@ def defer_notices(store, row):
     )
 
 
-def closed_items(tx, recipients):
-    """An expired or resolved item may have been its recipient's last work."""
-    for seat in set(recipients):
-        if tx.db.execute("SELECT 1 FROM seats WHERE id=? AND deaf_since IS NOT NULL", (seat,)).fetchone():
-            clear_if_finished(tx, seat)
-
-
 def clear_if_finished(tx, seat):
     if not has_work(tx.db, seat):
-        seats.clear_alerts(tx, seat)
+        seats.clear_alerts(tx, seat, end_unknown=True)
         return True
 
 
@@ -606,7 +599,7 @@ def retire_idle(tx, seat, now):
         (now, seat, seat),
     )
     db.execute("DELETE FROM memberships WHERE seat=?", (seat,))
-    seats.clear_alerts(tx, seat, force=True)
+    seats.clear_alerts(tx, seat, end_unknown=True, force=True)
     tx.event("seat.auto_retired", seat, seat=seat)
     return True
 
@@ -628,7 +621,11 @@ def probe_idle(tx, now, grace):
         if (row["provider"] == "t3" and fresh_sample(row, now)
                 and can_wake(row, grace, tx.machine_id) and queue_unread(tx, row)):
             continue
-        retire_idle(tx, seat, now)
+        # A supervisor's last item may have been a child's alert. Recheck
+        # here instead of propagating each recovery up the supervisor chain.
+        if not retire_idle(tx, seat, now) and row["deaf_since"] is not None:
+            if not row["restriction"] and not row["wake_error"]:
+                clear_if_finished(tx, seat)
 
 
 def duties(store, grace, *, foreground=False):

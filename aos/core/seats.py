@@ -227,13 +227,14 @@ def state_alert(tx, row, reason, *, stranded=False, **options):
     alert(tx, row["id"], alert_prefix(row["alias"], stranded) + reason, urgent=stranded, **options)
 
 
-def clear_alerts(tx, seat, *, force=False):
-    """End the inactive period even if its supervisor has since changed."""
+def clear_alerts(tx, seat, *, end_unknown=False, force=False):
+    """Close resolved warnings even if the supervisor has since changed."""
     db = tx.db
     row = db.execute("SELECT alias,deaf_since,last_seen FROM seats WHERE id=?", (seat,)).fetchone()
     # Retirement and replacement also sweep pre-upgrade notices whose
-    # marker was already reset. Unknown-state warnings use a lease instead.
-    if not (force or row["deaf_since"] is not None or db.execute(
+    # marker was already reset. A good sample cannot end an unknown-state
+    # warning because its lease lasts until the seat's next command.
+    if not (force or row["deaf_since"] is not None or end_unknown and db.execute(
         "SELECT 1 FROM leases WHERE kind='unknown' AND key=?", (f"{seat}/{row['last_seen']}",)
     ).fetchone()):
         return
@@ -254,14 +255,11 @@ def clear_alerts(tx, seat, *, force=False):
                   OR instr(m.title,?)=1 OR instr(m.title,?)=1 OR m.title=?)
            RETURNING event,subject,rev,seat""",
         (time.time(), urgent, urgent + UNCERTAIN if held else None,
-         plain + STALL["deaf"], plain + STALL["stalled"], plain + UNKNOWN),
+         plain + STALL["deaf"], plain + STALL["stalled"], plain + UNKNOWN if end_unknown else None),
     ).fetchall()
     for event, subject, rev, recipient in closed:
         tx.event("inbox.closed", subject, rev, seat=recipient, topic="system:" + recipient,
                  cause=event, reason="acted")
-    if closed:
-        from . import waits
-        waits.closed_items(tx, (item[3] for item in closed))
 
 
 def alert(tx, seat, text, *, urgent=False, child_hint=None, action=None):
@@ -453,7 +451,7 @@ def bind(tx, instance, target=None, *, restart=False, started=None, dispatch=Non
     if held:
         db.execute("UPDATE threads SET wake_error=?,wake_boot=?,wake_until=? WHERE seat=?", (*held, seat))
     if row:
-        clear_alerts(tx, seat, force=True)
+        clear_alerts(tx, seat, end_unknown=True, force=True)
     tx.actor = seat
     tx.execution = execution
     if resumed:
@@ -816,7 +814,7 @@ def retire(tx, alias=None):
         (time.time(), tx.actor if seat != tx.actor else None, gap, seat),
     )
     thread = db.execute("DELETE FROM threads WHERE seat=? RETURNING wake_error,provider,thread", (seat,)).fetchone()
-    clear_alerts(tx, seat, force=True)
+    clear_alerts(tx, seat, end_unknown=True, force=True)
     if not thread or not waits_held(thread):
         router.settle_notices(tx, seat)
     if thread and seat != tx.actor:

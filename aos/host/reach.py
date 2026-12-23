@@ -121,10 +121,7 @@ def apply_sample(tx, lease, adapter, row, state, started, sampled, grace, *, def
         # One failed read is not an outage. Warn when the state was unknown before it too.
         if not deferred and waits.refresh_failed(row):
             waits.warn_unknown(tx, current)
-        return
-    if waits.refresh_failed(row) and current["deaf_since"] is None:
-        seats.clear_alerts(tx, seat)
-    if availability == "working":
+    elif availability == "working":
         tx.db.execute("""UPDATE threads SET wake_error=NULL WHERE seat=? AND
                       (wake_error NOT IN ('pending','uncertain') OR wake_boot!=? OR wake_until<?)""",
                       (seat, *sampled))

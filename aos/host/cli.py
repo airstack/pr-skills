@@ -376,7 +376,7 @@ class Host:
                                WHERE seat=? AND (availability IS NOT NULL OR wake_error IS NOT NULL)""",
                             (claims.BOOT, started, tx.actor),
                         )
-                    seats.clear_alerts(tx, tx.actor)
+                    seats.clear_alerts(tx, tx.actor, end_unknown=True)
                     tx.db.execute(
                         "UPDATE seats SET last_seen=? WHERE id=?",
                         (now, tx.actor),

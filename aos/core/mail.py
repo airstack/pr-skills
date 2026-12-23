@@ -338,7 +338,8 @@ def expire_obligations(tx, now, limit):
         tx.event("expired", key, rev, seat=seat, cause=event)
     if due:
         from . import waits
-        waits.closed_items(tx, (row[1] for row in due))
+        for seat in {row[1] for row in due}:
+            waits.clear_if_finished(tx, seat)
     return len(due) == limit
 
 

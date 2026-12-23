@@ -531,15 +531,22 @@ class Reach(CoordinationCase):
 
     def test_supervisors_last_open_item_was_the_alert(self):
         self.start(hold=True)
-        self.sample()
         supervisor = self.token("a").seat
         self.run_as("c", "seat", "start", "director")
         self.db.execute("UPDATE seats SET last_seen=1 WHERE id=?", (supervisor,))
-        self.db.execute("UPDATE obligations SET opened=1 WHERE seat=?", (supervisor,))
-        self.host.store.write(lambda tx: waits.supervise(tx, supervisor, 120))
-        self.assertIn("open work, no waiter", self.run_as("c", "inbox"))
-        self.run_as("b", "inbox")
-        self.assertNotIn("open work, no waiter", self.run_as("c", "inbox"))
+        warning = "open work, no waiter"
+        for _ in range(3):
+            self.age()
+            self.sample()
+            self.db.execute("UPDATE obligations SET opened=1 WHERE seat=?", (supervisor,))
+            waits.duties(self.host.store, 120)
+            self.assertIn(warning, self.run_as("c", "inbox"))
+            self.run_as("b", "inbox")
+        self.assertEqual(self.row("SELECT count(*) FROM mail WHERE instr(title,?)", warning)[0], 1)
+        self.db.execute("UPDATE maintenance SET probe_due=0")
+        self.db.execute("UPDATE seats SET probed=0 WHERE id=?", (supervisor,))
+        waits.duties(self.host.store, 120)
+        self.assertNotIn(warning, self.run_as("c", "inbox"))
         self.assertIsNone(self.token("a").check(self.db)["deaf_since"])
 
     def test_acknowledged_alert_keeps_its_ack(self):
@@ -878,8 +885,11 @@ class Reach(CoordinationCase):
         self.assertIn(f"{self.target} {warning}", problems)
         self.age()
         self.sample()
-        self.assertNotIn(warning, self.run_as("a", "inbox"))
+        self.assertIn(warning, self.run_as("a", "inbox"))
         self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
+        key = self.row("SELECT id FROM assignments WHERE claimant=?", self.seat)[0]
+        self.run_as("a", "board", "complete", key)
+        self.assertNotIn(warning, self.run_as("a", "inbox"))
 
     def test_ask_verifies_and_wakes_after_failed_refresh(self):
         self.people["b"] = replace(self.people["b"], process="old/ns/1/1")
@@ -926,8 +936,15 @@ class Reach(CoordinationCase):
             self.assertEqual(self.row("SELECT availability FROM threads")[0], "working")
         outage()
         self.assertEqual(outage(), (1, 1))
-        self.db.execute("UPDATE assignments SET status='done'")
-        self.assertEqual(outage(), (1, 0))
+        self.age()
+        self.sample()
+        self.assertEqual(self.row("SELECT availability FROM threads")[0], "working")
+        self.assertIn("state unknown", self.run_as("a", "inbox"))
+        self.assertEqual(outage(), (1, 1))
+        self.assertEqual(outage(), (1, 1))
+        self.assertEqual(self.row("SELECT count(*) FROM mail WHERE instr(title,'state unknown')")[0], 1)
+        self.run_as("b", "inbox")
+        self.assertNotIn("state unknown", self.run_as("a", "inbox"))
 
     def test_unknown_state_adds_no_warning_to_an_alerted_seat(self):
         self.start(hold=True)
