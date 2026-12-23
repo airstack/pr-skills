@@ -1,3 +1,3 @@
-"""Only static registration modules belong here. Load implementations on demand."""
+"""Only modules with static declarations belong here. Load implementations on demand."""
 
-REGISTRATIONS = ("aos.integrations.t3.registration",)
+REGISTRATIONS = ("aos.integrations.t3.registration", "aos.integrations.telemetry")

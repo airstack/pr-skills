@@ -1,5 +1,6 @@
 def installed():
     from aos.plugins import foundation, coordination, report, inbox, board, workflow, memory
+    from aos.integrations import telemetry
 
     return (
         foundation.PLUGINS
@@ -8,4 +9,5 @@ def installed():
         + (inbox.Policy(), board.Board())
         + workflow.PLUGINS
         + (memory.Memory(),)
+        + telemetry.PLUGINS
     )

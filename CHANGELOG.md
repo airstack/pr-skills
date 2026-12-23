@@ -3,6 +3,16 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.18 — 2026-12-23
+
+AOS no longer reads session transcripts. No repository change is required. The skills did not change.
+
+- **`aos seat trace`** now needs `pr-telemetry` with the `transcript` commands on `PATH`. The options and the report stay the
+  same. The `pr-telemetry` version removes more kinds of secrets from the report and handles very long commands. Do not share a
+  report that an earlier AOS version printed before you check it for secrets. (#511)
+- **`model` conditions** in startup documents now work when `pr-telemetry` is on `PATH`. A missing tool, an error or an answer
+  that takes more than one second means unknown. It never stops `aos seat start`. (#511)
+
 ## v0.10.17 — 2026-12-23
 
 One document can now serve several harnesses and machines. No repository change is required. The skills changed: run

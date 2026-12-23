@@ -91,18 +91,6 @@ class Harness:
         names = [self.id] if self.id in SESSION_KEYS else SESSION_KEYS
         return next(((name, sid) for name in names if (sid := os.environ.get(SESSION_KEYS[name]))), ("", ""))
 
-    def transcript(self, sid=""):
-        """Find a local session file. The default is the caller's own session."""
-        from aos.adapters import transcripts
-
-        if sid:
-            return transcripts.locate(sid)
-        name, sid = self.session()
-        if not sid:
-            raise Failure("UNSUPPORTED", message="This harness gives no session ID, so AOS cannot find its transcript.",
-                          next="aos seat trace --session <id>")
-        return transcripts.locate(os.environ.get(AGENT_KEY) or sid, name)
-
     def identify(self, machine, *, child=False):
         env = os.environ
         chain = list(ancestors(os.getppid()))
