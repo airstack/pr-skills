@@ -90,8 +90,6 @@ def manage_fork(args, dry_run):
     data = config.load(record) if record.exists() else {}
     directory = Path(data.get("directory", root / ".aos/cli"))
     if args.operation != "apply":
-        if args.operation == "aply":
-            raise ValueError("Run aos setup fork apply. For a directory named aply, use ./aply.")
         if args.operation:
             directory = (root / args.operation).resolve()
         base = args.base or pin.release(VERSION or current)

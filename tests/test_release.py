@@ -1157,8 +1157,6 @@ exec "$REAL_PYTHON" "$@"
         git("tag", "v0.11.0")
         subprocess.check_output([source / "scripts/install.sh", self.checkout, "v0.10.2"])
         self.aos("project", "init", "--alias", "dev").check_returncode()
-        self.assertIn("fork apply", self.aos("setup", "fork", "aply").stderr)
-        self.assertFalse((self.checkout / "aply").exists())
         for tag in ("0.10.0", "0.11.0"):
             self.aos("setup", "fork", tag, "--from", tag).check_returncode()
             failed = self.aos("setup", "fork", "apply")
