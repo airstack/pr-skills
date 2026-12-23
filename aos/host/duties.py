@@ -43,6 +43,31 @@ def run(spec):
                 reach.deliver(store, layers, sender=())
 
 
+def checkpoint_due(store, seconds):
+    """Only a checkpoint job writes or touches the main file, so its age is the shared schedule."""
+    try:
+        return (Path(str(store.path) + "-wal").stat().st_size > 0
+                and not 0 <= time.time() - store.path.stat().st_mtime < seconds)
+    except FileNotFoundError:
+        return False
+
+
+def checkpoint(store, project, seconds, duration):
+    if not checkpoint_due(store, seconds):
+        return
+    lease = store.write(lambda tx: claims.acquire(tx, "checkpoint", project, claims.identity(), duration))
+    if not lease:
+        return
+    try:
+        # Another worker can finish between the first check and the lease.
+        if checkpoint_due(store, seconds):
+            store.checkpoint()
+            # A reader can block all progress. The next attempt still waits its turn.
+            os.utime(store.path)
+    finally:
+        store.write(lambda tx: lease.renew(tx.db, 0))
+
+
 def work(store, layers, project):
     key = layers["key"]
     duration = layers["lease"]
@@ -51,6 +76,8 @@ def work(store, layers, project):
                       layers["machine"]["listener_grace"], force=layers["force"], started_at=layers.get("duty_started"))
         return
     if key == "sweep":
+        # A sweep comes first in a turn. Rare writes without a wait would never reach the checkpoint.
+        checkpoint(store, project, layers["machine"]["checkpoint_seconds"], duration)
         retention.sweep(store, layers["machine"])
         memory = layers["runtime"].get("memory", {})
         if memory.get("enabled"):
@@ -58,13 +85,7 @@ def work(store, layers, project):
             sweep(store.root, store.db, store.machine_id, memory["retention_days"], store=store)
         return
     if key is None:
-        holder = claims.identity()
-        lease = store.write(
-            lambda tx: claims.acquire(tx, "checkpoint", project, holder, duration)
-        )
-        if lease:
-            store.checkpoint()
-            store.write(lambda tx: lease.renew(tx.db, 0))
+        checkpoint(store, project, layers["machine"]["checkpoint_seconds"], duration)
         return
     adapter = layers.providers[layers["provider"]]
     if layers.get("inspection"):
@@ -120,16 +141,9 @@ class Duties:
         return reach.due(host.store.db, harness, host.layers["machine"]["listener_grace"], force=force)
 
     def checkpoint_due(self):
-        """Only a checkpoint writes the main file, so its age is the schedule all processes share."""
         seconds = self.host.layers["machine"].get("checkpoint_seconds")
-        if seconds is None or time.monotonic() < self.checkpoint_at:
-            return False
-        path = self.host.store.path
-        try:
-            return (Path(str(path) + "-wal").stat().st_size > 0
-                    and not 0 <= time.time() - path.stat().st_mtime < seconds)
-        except FileNotFoundError:
-            return False
+        return (seconds is not None and time.monotonic() >= self.checkpoint_at
+                and checkpoint_due(self.host.store, seconds))
 
     def turn(self, *, foreground=False):
         self.reap()
@@ -173,7 +187,7 @@ class Duties:
             self.sources[key] = due_action[1]
         elif None not in self.active and self.checkpoint_due():
             key = None
-            # A reader can block progress. Do not start a worker each turn.
+            # A worker that dies leaves the file old. Do not start one each turn.
             self.checkpoint_at = (
                 time.monotonic() + host.layers["machine"]["checkpoint_seconds"]
             )

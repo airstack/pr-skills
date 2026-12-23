@@ -297,6 +297,21 @@ class DutiesTests(Case):
             self.assertFalse(second.checkpoint_due())
             self.store.write(lambda tx: claims.acquire(tx, "x", str(stamp), claims.identity(), 1))
 
+    def test_blocked_checkpoint_waits_for_its_next_turn(self):
+        from aos.host import duties
+
+        with closing(Store(self.root, "p7")) as reader, reader.read() as db:
+            db.execute("SELECT count(*) FROM sources").fetchone()
+            self.store.write(lambda tx: claims.acquire(tx, "x", "x", claims.identity(), 1))
+            os.utime(self.store.path, (0, 0))
+            with patch.object(self.store, "checkpoint", wraps=self.store.checkpoint) as run:
+                duties.checkpoint(self.store, "p7", 30, 5)
+                duties.checkpoint(self.store, "p7", 30, 5)
+            run.assert_called_once()
+            self.assertFalse(duties.checkpoint_due(self.store, 30))
+        lease = self.store.write(lambda tx: claims.acquire(tx, "checkpoint", "p7", claims.identity(), 5))
+        self.assertTrue(lease)  # The job gave its lease back.
+
     def test_checkpoint_shrinks_a_large_log_after_readers_leave(self):
         with patch("aos.core.store.WAL_BYTES", 0):
             with closing(Store(self.root, "p7")) as reader:

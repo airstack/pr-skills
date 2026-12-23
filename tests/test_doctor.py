@@ -276,6 +276,29 @@ class Doctor(DoctorCases):
                 dict(message="State changed during inspection", next="aos doctor")
             ])
 
+    def test_checkpoint_during_a_read_is_a_retry(self):
+        from aos.host import doctor
+
+        db = self.enterContext(closing(sqlite3.connect(self.path)))
+        db.execute("UPDATE maintenance SET backed=unixepoch(),swept=unixepoch()")
+        db.commit()
+        runs = []
+
+        def race(layers, result, problem, state=doctor.state):
+            runs.append(1)
+            if len(runs) == 1:
+                problem("Wrong", "wrong")
+                with doctor.snapshot(self.path) as reader:
+                    reader.execute("SELECT count(*) FROM seats").fetchone()
+                    db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                    raise sqlite3.OperationalError("disk I/O error")
+            return state(layers, result, problem)
+
+        with patch.object(doctor, "state", race):
+            messages = [p["message"] for p in self.run_doctor()["problems"]]
+        self.assertEqual(len(runs), 2)
+        self.assertFalse({"Wrong", "Unreadable or incompatible state", "State changed during inspection"} & set(messages))
+
     def test_stuck_deliveries_match_report(self):
         from aos.core.snapshot import Snapshot
         from aos.plugins.report import Report, health

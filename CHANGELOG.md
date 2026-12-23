@@ -8,9 +8,10 @@ is its section here.
 The state database no longer grows without limit. No repository change is required. The skills did not change.
 
 - **Database checkpoints.** SQLite collects changes in a log file next to the database. AOS never moved them into the
-  database, so the log only grew: about 90 MB per hour in a busy project. No data was lost. AOS now moves the changes
-  every five minutes and makes a large log small again. The first wait or write after the update does this. (#503)
-- **`aos doctor`** shows the log size as `wal_bytes` and reports a problem when the log is larger than 64 MB. (#503)
+  database, so the log only grew: about 90 MB per hour in a busy project. No data was lost. While AOS is in use, it now
+  moves the changes about every five minutes and makes a large log small again. (#503)
+- **`aos doctor`** shows the log size as `wal_bytes` and reports a problem when the log is larger than 64 MB. It tries again
+  when the state changes while it reads, before it reports that. (#503)
 
 ## v0.10.13 — 2026-12-23
 

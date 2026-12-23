@@ -37,12 +37,18 @@ def snapshot(path):
     before = files()
     active = before[1] and before[1][1]
     options = "?mode=ro&vfs=unix-none" if active else "?mode=ro&immutable=1"
-    with closing(sqlite3.connect(location.sqlite_uri(path) + options, uri=True, timeout=0)) as db:
-        if active:
-            db.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
-            db.execute("PRAGMA locking_mode=EXCLUSIVE")
-        db.execute("PRAGMA temp_store=MEMORY")
-        yield db
+    try:
+        with closing(sqlite3.connect(location.sqlite_uri(path) + options, uri=True, timeout=0)) as db:
+            if active:
+                db.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+                db.execute("PRAGMA locking_mode=EXCLUSIVE")
+            db.execute("PRAGMA temp_store=MEMORY")
+            yield db
+    except Exception:
+        # A checkpoint can move pages under this reader. That error says nothing about the data.
+        if files() != before:
+            raise ConcurrentWrite from None
+        raise
     if files() != before:
         raise ConcurrentWrite
 
@@ -70,7 +76,7 @@ def state(layers, result, problem):
                                wal_bytes=sum(f.st_size for f in files[1:]),
                                last_write=int(last_write))
         if result["state"]["wal_bytes"] > 4 * store.WAL_BYTES:
-            problem("Database log is large · no recent checkpoint", "aos inbox --wait")
+            problem("Database log is large", "aos inbox --wait")
         store.database_identity(db, layers["project"]["id"])
         high, = db.execute("SELECT seq FROM project").fetchone()
         swept, backed = db.execute("SELECT swept,backed FROM maintenance").fetchone()
@@ -247,7 +253,22 @@ def diagnose():
         inspecting("project adapters")
         layers = projects.Resolved(layers)
         result["config"] = dict(valid=True)
-        state(layers, result, problem)
+        for retry in (True, True, False):
+            # Values read during a write can be wrong. Keep only those of a quiet attempt.
+            found, notes = {}, []
+            try:
+                state(layers, found, lambda message, step: notes.append(dict(message=message, next=step)))
+            except ConcurrentWrite:
+                if retry:
+                    continue
+                raise
+            except BaseException:
+                result.update(found)
+                problems.extend(notes)
+                raise
+            result.update(found)
+            problems.extend(notes)
+            break
     except ConcurrentWrite:
         problem("State changed during inspection", f"aos {DOCTOR}")
     except (OSError, ValueError, KeyError, TypeError, IndexError, OverflowError, sqlite3.Error):
