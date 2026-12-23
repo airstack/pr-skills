@@ -138,6 +138,9 @@ def api(path, method="GET", data=None, timeout=8, headers=(), *, account=None, r
     if response is not None:
         date = re.search(rb"(?im)^date:[ \t]*(.*)$", head)
         response["github_date"] = date[1].strip().decode("ascii", "replace") if date else None
+        tag = re.search(rb"(?im)^etag:[ \t]*(.*)$", head)
+        if tag:
+            response["etag"] = tag[1].strip().decode("ascii", "replace")
     if headers and status == "304":
         return None
     if result.returncode:
@@ -404,6 +407,48 @@ def clock(response):
         return (date.timestamp(), boot_clock()) if date.tzinfo else None
     except (TypeError, ValueError, OverflowError):
         return None
+
+
+def etag(value):
+    return isinstance(value, str) and re.fullmatch(r'(?:W/)?"[!#-~]{1,128}"', value)
+
+
+def poll_state(row):
+    """Keep just the input to normalization and freshness, never the issue body."""
+    state = {k: row[k] for k in (
+        "id", "title", "updated_at", "state", "closed_at", "mergeable", "draft",
+        "merged", "merged_at",
+    ) if k in row}
+    state["labels"] = [{"name": label["name"]} for label in row["labels"]]
+    if "head" in row:
+        state["user"] = {"login": (row.get("user") or {}).get("login")}
+        for side in ("base", "head"):
+            branch = row[side]
+            state[side] = dict(ref=branch.get("ref"), sha=branch.get("sha"),
+                               repo={"id": (branch.get("repo") or {}).get("id")})
+    return state
+
+
+def validator(path, data):
+    # A corrupt entry or a different URL (including head or since) is a cache miss.
+    signature = digest(json.dumps([path, data], sort_keys=True).encode())[:24]
+    return dict(data, signature=signature)
+
+
+def conditional(client, path, saved, fallback=()):
+    headers = fallback
+    if isinstance(saved, dict) and etag(saved.get("etag")):
+        data = saved.copy()
+        data.pop("signature", None)
+        if validator(path, data) == saved:
+            headers = ("If-None-Match: " + saved["etag"],)
+    response = {}
+    result = client(path, headers=headers, response=response)
+    if result is None and headers and headers != fallback:
+        return None, saved, clock(response)
+    tag = response.get("etag")
+    entry = dict(etag=tag) if result is not None and etag(tag) else {}
+    return result, entry, clock(response)
 
 
 def observation(resource, key, updated, kind, facts, body="", stamp=None, created=None):
@@ -814,11 +859,20 @@ class Github:
         ):
             return restart("invalid cursor, restarting full scan")
         repo = "repos/" + source.repo
-        response = {}
-        meta = self.client(repo, response=response)
-        received = clock(response)
-        if meta["id"] != source.repo_id:
-            raise APIError("repository identity changed")
+        full = cursor.get("full", now - cursor.get("reconciled", 0) >= HOUR)
+        validators = cursor.get("validators")
+        if not isinstance(validators, dict) or (full and "upper" not in cursor):
+            validators = {}
+        validators = validators.copy()
+        checked = validators.get("checked")
+        received = None
+        if (validators.get("repo") != repo or type(checked) not in (float, int)
+                or not 0 <= now - checked < HOUR):
+            response = {}
+            if self.client(repo, response=response)["id"] != source.repo_id:
+                raise APIError("repository identity changed")
+            received = clock(response)
+            validators = dict(repo=repo, checked=now)
         prefix = source.topic.split(":")[0]
         path = repo + ("/pulls/" if prefix == "pr" else "/issues/") + str(source.number)
         headers = ()
@@ -828,14 +882,23 @@ class Github:
             or not exact(cursor.get("modified"))
         ):
             return restart("invalid continuation")
-        if "upper" in cursor and cursor.get("modified"):
+        if "upper" in cursor and cursor.get("modified") and "state" not in validators:
             headers = (
                 "If-Modified-Since: "
                 + format_datetime(
                     datetime.fromisoformat(cursor["modified"]), usegmt=True
                 ),
             )
-        state = self.client(path, headers=headers)
+        state, entry, server_clock = conditional(
+            self.client, path, validators.pop("state", None), headers
+        )
+        if entry:
+            if state is None:
+                state = entry["state"]
+                validators["state"] = entry
+            else:
+                validators["state"] = validator(path, dict(entry, state=poll_state(state)))
+        received = server_clock or received
         if state is None and headers:
             state = {
                 "id": cursor["resource"].split("/")[-1],
@@ -844,12 +907,11 @@ class Github:
             }
         if prefix == "issue" and "pull_request" in state:
             raise APIError("use the pull request topic")
-        resource = f"{meta['id']}/{prefix}/{state['id']}"
+        resource = f"{source.repo_id}/{prefix}/{state['id']}"
         if cursor.get("resource", resource) != resource:
             return restart("resource changed")
         # Freeze one upper timestamp and one head through all bounded pages.
         upper = cursor.get("upper", now)
-        full = cursor.get("full", now - cursor.get("reconciled", 0) >= HOUR)
         since = 0 if full else max(0, cursor.get("through", 0) - 120)
         head = state.get("head", {}).get("sha")
         moved = cursor.get("head", head) != head
@@ -867,27 +929,52 @@ class Github:
             "checks": repo + f"/commits/{head}/check-runs",
         }
 
-        def fetch(n):
+        def fetch(n, lower):
+            nonlocal received
             params = dict(per_page=SIZE, page=n)
-            if part == "comments":
-                if since:
-                    params["since"] = iso(since)
-            result = self.client(paths[part] + "?" + urlencode(params))
-            return result["check_runs"] if part == "checks" else result
+            if part == "comments" and lower:
+                params["since"] = iso(lower)
+            url = paths[part] + "?" + urlencode(params)
+            key = part if n == 1 else f"{part}:{n}"
+            result, entry, date = conditional(self.client, url, validators.pop(key, None))
+            received = received or date
+            if result is None and entry:
+                validators[key] = entry
+                return [], entry.get("anchor")
+            rows = result["check_runs"] if part == "checks" else result
+            anchor = None
+            if len(rows) == SIZE:
+                anchor = digest(json.dumps([(r["id"], r.get("updated_at")) for r in rows]).encode())
+            # An anchor read must not acknowledge edits we have not imported.
+            if n != page:
+                return [], anchor
+            if part == "statuses":
+                rows = [dict(row, sha=head) for row in rows]
+            items = [normalize(source, resource, part, r) for r in rows]
+            if entry and all(i.updated <= iso(upper) for i in items):
+                validators[key] = validator(url, dict(entry, anchor=anchor))
+            return items, anchor
 
-        def anchor(rows):
-            return digest(
-                json.dumps([(r["id"], r.get("updated_at")) for r in rows]).encode()
-            )
-
-        if page > 1 and cursor.get("anchor") != anchor(fetch(page - 1)):
-            return restart("pages moved, restarting full scan", received)
-        rows = fetch(page)
-        if part == "statuses":
-            rows = [dict(row, sha=head) for row in rows]
-        items = [normalize(source, resource, part, r) for r in rows]
+        if page > 1:
+            _, previous = fetch(page - 1, since)
+            if not previous or cursor.get("anchor") != previous:
+                return restart("pages moved, restarting full scan", received)
+        # Revalidate a short comments list at its previous URL. If it fills up,
+        # paginate at the normal overlap so older readers can resume the scan.
+        lower = since
+        if part == "comments" and page == 1 and not full and part in validators:
+            saved = validators.get("since")
+            if type(saved) in (int, float) and 0 <= saved <= since:
+                lower = saved
+        items, anchor = fetch(page, lower)
+        if lower != since and anchor:
+            lower = since
+            items, anchor = fetch(page, lower)
+        if part == "comments":
+            validators["since"] = lower
         items.sort(key=lambda item: (item.updated, item.object, item.version))
-        items = [i for i in items if i.updated <= iso(upper)]
+        items = [i for i in items if i.updated <= iso(upper)
+                 and (lower == since or i.updated >= iso(since))]
         freshness = cursor.get("freshness", {})
         closing = cursor.get("closing")
         if not isinstance(closing, dict) or not isinstance(closing.get("data"), dict):
@@ -915,21 +1002,24 @@ class Github:
             next_cursor["closing"] = closing
         if freshness:
             next_cursor["freshness"] = freshness
-        if len(rows) == SIZE or part != collections[-1]:
+        # Leave room for the continuation and the first-scan clock in saved_cursor.
+        if len(json.dumps(next_cursor)) > 7000:
+            next_cursor.pop("closing", None)
+        available = 7000 - len(json.dumps(next_cursor))
+        if len(json.dumps(validators)) > available:
+            validators.pop("state", None)
+        if len(json.dumps(validators)) <= available:
+            next_cursor["validators"] = validators
+        if anchor or part != collections[-1]:
             next_cursor.update(
                 upper=upper,
                 head=head,
                 modified=state["updated_at"],
                 full=full,
-                collection=part
-                if len(rows) == SIZE
-                else collections[collections.index(part) + 1],
+                collection=part if anchor else collections[collections.index(part) + 1],
             )
-            if len(rows) == SIZE:
-                next_cursor.update(
-                    page=page + 1,
-                    anchor=anchor(rows),
-                )
+            if anchor:
+                next_cursor.update(page=page + 1, anchor=anchor)
             return Page(tuple(items), next_cursor, "scanning", now, clock=received)
         next_cursor.update(
             through=upper, reconciled=upper if full else next_cursor["reconciled"]

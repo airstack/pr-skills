@@ -3,6 +3,14 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.12 — 2026-12-22
+
+An urgent fix for projects that reach the hourly GitHub limit. No repository change is required. The skills did not change.
+Run `aos setup update` on each machine, then start each `aos inbox --wait` again.
+
+- **GitHub polling.** An unchanged issue or PR no longer uses the hourly GitHub limit. Before, about 30 active issues could
+  use it up in less than an hour, and all agents on the account stopped until the reset. The 60-second interval stays. (#500)
+
 ## v0.10.11 — 2026-12-22
 
 Clearer wait results and guide text. No repository change is required. The skills did not change. Run `aos setup update` on
