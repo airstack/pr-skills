@@ -53,7 +53,7 @@ See [Seats and assignments](seats.md).
 ```text
 seat start ROLE [--assignment ID] [--return-to @PARENT | --delegated] [--board BOARD] [--lane LANE]
 seat protocol [ROLE]
-seat list [--refresh]
+seat list [--refresh] [--verbose]
 seat takeover @ALIAS
 seat retire [@ALIAS]
 seat trace [@ALIAS | --session ID] [--from N] [--limit N] [--output]
@@ -100,7 +100,9 @@ When you have urgent mail, other commands print `inbox_urgent: …` on stderr.
 ## Reports
 
 ```text
-report board:main | lane:api | pr:12 | issue:12 | @owner-3
+report board:main [--verbose | --handoff]
+report lane:api [--verbose]
+report pr:12 | issue:12 | @owner-3
 report session [--since TIME] [--until TIME]
 ```
 
@@ -111,6 +113,11 @@ report session [--since TIME] [--until TIME]
 | PR | Head, base, reviews, tests, linked issues, readiness and merge attempts |
 | Issue | State, claims, linked PRs and assignments |
 | Seat | Role, work, wait state and latest activity |
+
+Board and lane reports count healthy sources, quiet retired seats, assignments completed
+more than four hours ago with a known claimant, and confirmed writes, including successful
+retries. They list problems and recent work. Use `--verbose` for the detailed report.
+JSON keeps the same detail as before.
 
 `report session` needs [memory](memory.md).
 

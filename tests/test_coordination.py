@@ -539,7 +539,7 @@ class Coordination(CoordinationCase):
         waits.duties(self.host.store, 120, foreground=True)
         self.assertEqual(events[-1]["type"], "seat.auto_retired")
         self.assertFalse(self.row("SELECT 1 FROM members WHERE seat=?", old.seat))
-        self.assertIn("auto-retired", self.run_as("a", "seat", "list"))
+        self.assertIn("auto-retired", self.run_as("a", "seat", "list", "--verbose"))
         ref = self.run_as("a", "board", "pause", "lane:x", "FREEZE").split()[0]
         self.assertFalse(self.row("SELECT 1 FROM obligations WHERE seat=?", old.seat))
         self.people["c"] = replace(self.people["b"], process=claims.identity())
@@ -610,7 +610,7 @@ class Coordination(CoordinationCase):
             else:
                 self.db.execute("UPDATE seats SET last_seen=1 WHERE alias=?", (alias,))
                 waits.duties(self.host.store, 120)
-                self.assertIn("auto-retired", self.run_as("a", "seat", "list"))
+                self.assertIn("auto-retired", self.run_as("a", "seat", "list", "--verbose"))
                 self.run_as("a", "seat", "retire", alias)
             self.people[p] = replace(self.people[p], process=claims.identity())
             with self.assertRaisesRegex(Failure, "FENCED"):

@@ -310,13 +310,13 @@ def defer_dormant(store, row, grace, *, write=False):
     ).fetchone() is not None
 
 
-def describe(row, grace, machine, *, show_thread=True, parking=None):
+def describe(row, grace, machine, *, show_thread=True, parking=None, compact=False):
     state = parking or reachability(row, grace, machine)
     if state == "retired" and row["auto_memberships"] is not None:
         state = "auto-retired"
     needs_hint = state in (*UNSETTLED, "wakeable-unsettled", "paused", "dormant", "auto-retired", "waiting", "unknown")
     if show_thread and row["role"] and row["thread"]:
-        state += f" · thread {row['thread']} {row['thread_status']}"
+        state += " · thread " + ("" if compact else row["thread"] + " ") + row["thread_status"]
         if row["settled_at"] and row["settled"]:
             state += f" · settled {row['settled_at']}"
         if row["restriction"]:

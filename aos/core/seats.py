@@ -10,6 +10,9 @@ from .store import Failure, uid
 from . import claims, mail, scrub
 
 
+RETIREMENT_NOTICE = "Retired · inspect outstanding work"
+
+
 def urgent_status(db, token):
     now = time.time()
     rows = db.execute(
@@ -733,7 +736,7 @@ def retire(tx, alias=None):
         )
     for key in held:
         release(tx, key)
-    gap = "Retired · inspect outstanding work"
+    gap = RETIREMENT_NOTICE
     if held:
         gap = (
             f"Released {', '.join(held)}. To reclaim a pending assignment, run "

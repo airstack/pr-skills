@@ -350,6 +350,7 @@ def parse(path, words, *, roles=(), checkout=None, readings=None):
             arg("--return-to")
             arg("--delegated", action="store_true")
     elif path == "seat list":
+        arg("--verbose", action="store_true", help="Include all retired seats")
         arg("--refresh", action="store_true", help="Request a detached refresh of idle threads")
     elif path == "seat takeover":
         arg("alias")
@@ -431,7 +432,7 @@ def parse(path, words, *, roles=(), checkout=None, readings=None):
     if path == "seat retire":
         return Arguments(event=("seat.retired", opts.alias))
     if path == "seat list":
-        return Arguments(query="roster", refresh_threads=opts.refresh)
+        return Arguments(query="roster", params=(not opts.verbose,), refresh_threads=opts.refresh)
     if path == "inbox resolve":
         return Arguments(event=("sync.resolved", opts.operation))
     if path == "board complete":

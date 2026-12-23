@@ -165,7 +165,9 @@ class Reach(CoordinationCase):
 
     def test_roster_displays_provider_and_returns_separate_json_fields(self):
         self.start()
-        self.assertIn(" · thread:t3:target · ", self.run_as("a", "seat", "list"))
+        text = self.run_as("a", "seat", "list")
+        self.assertIn(" · thread:t3:target · ", text)
+        self.assertEqual(text.count("target"), 1)
         output = subprocess.check_output([LAUNCHER, "seat", "list", "--json"], cwd=self.cwd)
         rows = json.loads(output)["result"]
         owner = next(row for row in rows if row["alias"] == self.target)
@@ -210,7 +212,7 @@ class Reach(CoordinationCase):
         self.db.execute("INSERT INTO thread_polls VALUES('t3','',?,600)", (time.time() + 500,))
         self.sample()
         self.assertEqual(dict(self.db.execute("SELECT thread,project FROM threads")), projects)
-        self.assertEqual(self.run_as("a", "seat", "list").count("auto-retired"), 6)
+        self.assertEqual(self.run_as("a", "seat", "list", "--verbose").count("auto-retired"), 6)
         calls = self.calls()
         self.assertEqual(sum(c[0] == "read" for c in calls), 3)
         self.assertCountEqual([c[1] for c in calls if c[0] == "list"], set(projects.values()))
@@ -237,7 +239,7 @@ class Reach(CoordinationCase):
         self.sample()
         self.assertFalse(reach.due(self.db, self.adapter, 120))
         self.assertEqual(dict(self.db.execute("SELECT thread,project FROM threads")), projects)
-        self.assertEqual(self.run_as("a", "seat", "list").count("auto-retired"), 4)
+        self.assertEqual(self.run_as("a", "seat", "list", "--verbose").count("auto-retired"), 4)
 
     def test_known_project_omission_uses_show_and_updates_mapping(self):
         self.start()
@@ -246,7 +248,7 @@ class Reach(CoordinationCase):
         self.sample()
         self.assertEqual([c[0] for c in self.calls()], ["list", "read"])
         self.assertEqual(self.row("SELECT project FROM threads")[0], "/moved")
-        self.assertIn("auto-retired", self.run_as("a", "seat", "list"))
+        self.assertIn("auto-retired", self.run_as("a", "seat", "list", "--verbose"))
 
     def test_working_threads_are_checked_before_quiet_projects(self):
         self.start()
@@ -264,7 +266,7 @@ class Reach(CoordinationCase):
         self.age()
         with patch.object(reach, "MAX_LISTS", 1):
             self.sample()
-        self.assertIn("auto-retired", self.run_as("a", "seat", "list"))
+        self.assertIn("auto-retired", self.run_as("a", "seat", "list", "--verbose"))
         self.assertEqual(self.calls()[-1][1], "other")
         self.assertTrue(reach.due(self.db, self.adapter, 120))
 
@@ -303,7 +305,7 @@ class Reach(CoordinationCase):
         self.assertFalse(self.host.duties.active)
         self.assertIn("unknown", self.run_as("a", "seat", "list", "--refresh"))
         self.assertEqual(self.host.duties.active["threads"][0].wait(5), 0)
-        self.assertIn("auto-retired", self.run_as("a", "seat", "list"))
+        self.assertIn("auto-retired", self.run_as("a", "seat", "list", "--verbose"))
         self.assertEqual(self.calls(), [["list", "other"]])
 
     def test_detached_refresh_retirement_wake_and_same_process_resume(self):
@@ -317,7 +319,7 @@ class Reach(CoordinationCase):
         duties.turn(foreground=True)
         self.assertEqual(duties.active["threads"][0].wait(5), 0)
         self.assertEqual(self.calls(), [["read", "target"]])
-        self.assertIn("auto-retired", self.run_as("a", "seat", "list"))
+        self.assertIn("auto-retired", self.run_as("a", "seat", "list", "--verbose"))
         row = self.row("SELECT * FROM threads")
         self.assertEqual((row["settled_at"], row["archived"]), ("yesterday", 0))
         self.assertTrue(row["refreshed_at"])
@@ -515,6 +517,7 @@ class Reach(CoordinationCase):
         self.assertIsNotNone(self.row("SELECT retired FROM seats WHERE id=?", self.seat)[0])
         os.environ["TEST_MODE"] = "quick"
         self.run_as("a", "inbox", "ask", self.target, "Ready?")
+        self.assertIn(self.target, self.run_as("a", "seat", "list"))
         self.assertIn("Ready?", self.run_as("b", "seat", "start", "owner"))
         self.check_dormant()
 
@@ -561,7 +564,9 @@ class Reach(CoordinationCase):
         os.environ["TEST_MODE"] = "unsettled"
         self.sample()
         waits.duties(self.host.store, 120)
-        self.assertIn("idle-unsettled · thread target", self.run_as("a", "seat", "list"))
+        roster = self.run_as("a", "seat", "list")
+        self.assertIn("idle-unsettled · thread ", roster)
+        self.assertEqual(roster.count("target"), 1)
         text = self.run_as("a", "inbox", "ask", self.target, "please respond")
         self.assertIn("not woken", text)
         self.assertIn("t3_thread_send thread=target", text)
@@ -644,7 +649,9 @@ class Reach(CoordinationCase):
         self.sample()
         waits.duties(self.host.store, 120)
         self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
-        self.assertIn("wakeable-unsettled · thread target", self.run_as("a", "seat", "list"))
+        roster = self.run_as("a", "seat", "list")
+        self.assertIn("wakeable-unsettled · thread ", roster)
+        self.assertEqual(roster.count("target"), 1)
         self.age()
         before = self.row("SELECT * FROM threads")
         with patch.dict(os.environ, PATH=""):
