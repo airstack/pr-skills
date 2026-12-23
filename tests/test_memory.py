@@ -147,17 +147,26 @@ class Memory(LoggingCase):
         self.assertEqual(readings[1]["error"], "not_found")
 
     def test_machine_primary_checkout(self):
-        from aos.docs.roots import Roots, Refusal
-        from aos.memory.access import resolve
+        from aos.docs.reader import read
+        from aos.docs.roots import Roots
+
+        self.layers["runtime"]["memory"]["enabled"] = False
+        spec = "machine:AGENTS.local.md"
+        _, failed, facts = read(self.cwd, [spec, "workspace:notes.md"], 3, 25000)
+        self.assertTrue(failed)
+        self.assertEqual([f["error"] for f in facts], ["not_found", "memory_disabled"])
         (self.cwd / "AGENTS.local.md").write_text("Primary only")
-        with self.assertRaises(Refusal):
-            resolve(Roots(self.cwd), "machine")
+        self.assertEqual(read(self.cwd, [spec], 3, 25000)[2][0]["error"], "machine_file_must_be_ignored")
         (self.cwd / ".gitignore").write_text("AGENTS.local.md\n")
         linked = self.cwd.parent / "another"
         linked.mkdir()
+        (linked / "AGENTS.local.md").write_text("Linked only")
         with chdir(linked), patch("aos.host.config.git_layout",
                                    return_value=(self.cwd / ".git", linked / ".git", linked)):
-            self.assertEqual(resolve(Roots(linked), "machine"), self.cwd)
+            data, failed, _ = read(Roots.current(), [spec], 3, 25000)
+            self.assertFalse(failed, data)
+            self.assertIn("Primary only", str(data))
+            self.assertNotIn("Linked only", str(data))
 
     def test_disabled_no_create_and_private_workspace_safety(self):
         self.start()

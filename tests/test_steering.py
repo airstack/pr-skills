@@ -34,13 +34,54 @@ class Steering(LoggingCase):
         self.assertIn("# Priorités\nFirst\nSecond", out)
         self.assertIn("Private text", out)
         self.assertIn("Override", out)
-        self.assertNotIn("Source:", out)
+        self.assertNotIn("aos:source", out)
         self.assertNotIn("#One", out)
         row = log.read(self.root, True)[0]
         self.assertNotIn("Private text", json.dumps(row))
         self.assertIn("covered", [x["state"] for x in row["steering"]["entries"]])
         for target in ([], ["--seat", "@reviewer-1"]):
             self.assertEqual(self.cli("read", "--references", *target)["result"]["text"], listing["text"])
+
+    def test_optional_machine_notes(self):
+        from aos.host.doctor import documents
+
+        spec = "machine:AGENTS.local.md"
+        path = self.config / "project.jsonc"
+        project = config.load(path)
+        project["docAliases"]["machine"] = spec
+        path.write_text(json.dumps(project))
+        roles = {"*": {"startup": {"inject": ["@protocol"]}}}
+        before, initial = render(roles, "director", {})
+        for name in (spec, "@machine"):
+            roles["*"].update(startup={"inject": [name, "@protocol", name]}, references=[name])
+            out, facts = render(roles, "director", {})
+            self.assertEqual(out, before)
+            self.assertEqual(facts["digest"], initial["digest"])
+            self.assertEqual([e["state"] for e in facts["entries"]], ["absent", "delivered", "absent", "absent"])
+            self.assertEqual(render(roles, "director", {}, listing=True)[0], "")
+            problems = []
+            documents(self.cwd, {"docs": {}, **project}, {}, problems, roles)
+            self.assertFalse([p for p in problems if spec in p["message"] or "roles." in p["message"]])
+        Path("AGENTS.local.md").write_text("Private notes")
+        self.assertIn("machine_file_must_be_ignored", render(roles, "director", {})[0])
+        Path(".gitignore").write_text("AGENTS.local.md\n")
+        self.assertIn("Private notes", render(roles, "director", {})[0])
+        self.assertNotIn("Private notes", render(self.roles, "director", {})[0])
+
+    def test_source_format_and_empty_documents(self):
+        Path("empty.md").write_text("---\ndescription: Empty\n---\n")
+        Path("blank.md").write_text("")
+        settings = {"startup": {"inject": ["empty.md", {"text": "Intro"}, "blank.md", "@protocol", "blank.md"]}}
+        roles = {"*": settings}
+        out, facts = render(roles, "director", {})
+        self.assertEqual(out, "<!-- aos:source @protocol -->\nIntro\n# One\nPrivate text")
+        self.assertEqual([e["state"] for e in facts["entries"]], ["empty", "delivered", "empty", "delivered"])
+        settings["format"] = {"source": "From {selector} ({path})"}
+        self.assertTrue(render(roles, "director", {})[0].startswith("From @protocol (guide.md#one)\n"))
+        settings["startup"]["inject"] = ["@protocol", "empty.md", "missing.md"]
+        out, _ = render(roles, "director", {})
+        self.assertEqual(out.count("---"), 1)
+        self.assertIn("cannot read missing.md: not_found", out)
 
     def test_local_replace_and_validation(self):
         local = self.config / "runtime.local.jsonc"
@@ -80,7 +121,7 @@ class Steering(LoggingCase):
         notice = "Shared rules not included. Run `aos read pr:protocol.md`."
         inject = self.roles["*"]["startup"]
         for entries, missing in (
-            (["@protocol"], False), ([], True), (["guide.md#Two"], True), (["@absent"], True),
+            (["@protocol"], False), (["machine:AGENTS.local.md"], True), ([], True), (["guide.md#Two"], True), (["@absent"], True),
             ([{"text": "x" * LIMIT}, "@protocol"], True), (["@protocol", {"text": "x" * LIMIT}], False),
         ):
             inject["inject"] = entries

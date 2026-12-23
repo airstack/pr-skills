@@ -84,9 +84,23 @@ class Roots:
         return value
 
     def resolve_root(self, key):
-        if key in ("workspace", "machine"):
+        if key == "machine":
+            import subprocess
+
+            try:
+                folder = config.primary(self.checkout).parents[1]
+                try:
+                    (folder / "AGENTS.local.md").lstat()
+                except FileNotFoundError:
+                    raise Refusal("not_found", prefix="machine:") from None
+                if subprocess.run(["git", "check-ignore", "-q", "--", "AGENTS.local.md"], cwd=folder).returncode:
+                    raise Refusal("machine_file_must_be_ignored")
+                return folder
+            except (OSError, ValueError) as exc:
+                raise Refusal("machine_unavailable") from exc
+        if key == "workspace":
             from aos.memory.access import resolve
-            return resolve(self, key)
+            return resolve(self)
         if key == "aos":
             base, path = self.release, self.release / "guides"
         else:

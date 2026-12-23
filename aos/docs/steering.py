@@ -13,7 +13,7 @@ from .roots import Refusal, Roots, check
 
 FORMAT = dict(instructions_heading="# Instructions", references_heading="# References",
               references_hint="Read these with `aos read` when relevant to your workflow.",
-              separator="---", source="Source: {selector} · {path}")
+              separator="---", source="<!-- aos:source {selector} -->")
 LIMIT = 32768
 KEYS = {"startup", "references", "format"}
 
@@ -165,16 +165,26 @@ def render(roles, role, sources, *, listing=False, roots=None):
             try:
                 key, content = resolve(item, fact, roots, document)
             except (Refusal, ValueError, OSError, RuntimeError, IndexError) as exc:
-                fact["error"] = getattr(exc, "code", "unreadable")
-                content = f"{origin(fact)}: cannot read {spec}: {fact['error']}. Run aos doctor."
                 key = None
+                if isinstance(exc, Refusal) and exc.code == "not_found" and exc.fields.get("prefix") == "machine:":
+                    fact["state"] = "absent"
+                    content = ""
+                else:
+                    fact["error"] = getattr(exc, "code", "unreadable")
+                    content = f"{origin(fact)}: cannot read {spec}: {fact['error']}. Run aos doctor."
             if key and key in chunks and "description" not in item:
                 continue
             chunks[key or len(chunks)] = (item, fact, content)
         first = True
-        values = list(chunks.values())
-        for pos, (key, (item, fact, content)) in enumerate(chunks.items()):
+        # Only visible entries can start a group or supply its source label.
+        visible = []
+        for key, (item, fact, content) in chunks.items():
             facts.append(fact)
+            if not content.strip():
+                fact.setdefault("state", "empty")
+                continue
+            visible.append((key, item, fact, content))
+        for pos, (key, item, fact, content) in enumerate(visible):
             ref = kind == "references"
             if ref and isinstance(key, tuple):
                 a, b = fact["span"]
@@ -182,15 +192,15 @@ def render(roles, role, sources, *, listing=False, roots=None):
                     fact["state"] = "covered"
                     continue
             prefix = []
-            if first and content:
+            if first:
                 if kind == "instructions":
                     prefix.append(fmt["instructions_heading"])
                 elif ref:
                     prefix.extend([fmt["references_heading"], fmt["references_hint"]])
-            if kind == "inject" and (pos == 0 or "file" in values[pos-1][0]):
+            if kind == "inject" and (pos == 0 or "file" in visible[pos-1][1]):
                 if output:
                     prefix.append(fmt["separator"])
-                for following, attribution, _ in values[pos:]:
+                for _, following, attribution, _ in visible[pos:]:
                     if "file" in following:
                         if "target" in attribution and "error" not in attribution:
                             prefix.append(re.sub(r"{(selector|path)}",
@@ -198,9 +208,6 @@ def render(roles, role, sources, *, listing=False, roots=None):
                                                  else attribution["target"], fmt["source"]))
                         break
             chunk = "\n".join(filter(None, [*prefix, content]))
-            if not chunk:
-                fact["state"] = "empty"
-                continue
             first = False
             raw = (("\n" if output else "") + chunk).encode()
             remaining = LIMIT - 512 - used

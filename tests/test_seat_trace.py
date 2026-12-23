@@ -53,6 +53,13 @@ class Trace(LoggingCase):
         path.write_text("".join(json.dumps(r) + "\n" for r in rows))
         self.enterContext(patch.dict(os.environ, CLAUDE_CONFIG_DIR=str(root)))
 
+    def test_injected_guides_in_old_and_new_sessions(self):
+        for label in ("Source: @guide · pr:guide.md", "<!-- aos:source pr:guide.md -->"):
+            step = dict(output=label, tool="Bash", command="aos seat start director")
+            trace.digest(step)
+            trace.inspect(step, {})
+            self.assertIn(("pr:guide.md", "seat start"), step["reads"])
+
     def test_claude_session(self):
         text = self.text("--session", CLAUDE)
         head, notes, calls = text.split("\n\n")

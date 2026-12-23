@@ -103,7 +103,8 @@ text or a file object. Inject takes selectors or text objects. References
 take selectors or file objects with a description. Each list accepts up
 to 16 entries per role. Override format keys instructions_heading,
 references_heading, references_hint, separator and source individually.
-Use {selector} and {path} in source. Empty strings hide labels.
+The default source label is `<!-- aos:source {selector} -->`.
+Use `{selector}` and `{path}` in a custom label. Set `source` to `""` to hide it.
 
 Run `aos doctor`, inspect `aos seat protocol reviewer` and retrieve the
 full library with `aos read --references --role reviewer`. Use
@@ -209,6 +210,15 @@ aliases and steering together when disabling. A seat gets a private local
 workspace on next start. Use `aos read workspace:` to inspect it.
 For a truncated note, run the printed `aos memory read --seat ID NAME
 --resume LINE` command to continue in the same workspace.
-For optional machine notes set the machine alias to machine:AGENTS.local.md.
-Keep that file untracked and ignored in the primary checkout. Only inject
-it if it exists and should be visible to all matching roles.
+
+## Machine notes
+
+Machine notes work with memory on or off. Create `AGENTS.local.md` in the
+primary checkout and add it to `.gitignore`. AOS refuses the file if Git
+does not ignore it. Linked worktrees use the same file.
+
+Read it with `aos read machine:AGENTS.local.md`. To include it at startup,
+add `machine:AGENTS.local.md` to the role's `startup.inject` list. You can
+also set `"machine": "machine:AGENTS.local.md"` in `docAliases` and use
+`@machine`. If the file is missing, AOS skips it in `startup.inject` and
+`references`. A direct read still reports the missing file.
