@@ -3,12 +3,19 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
-## v0.10.3 — unreleased
+## v0.10.3 — 2026-12-22
 
-No repository change is required.
+A fast path for local fixes. No repository change is required. Run `aos setup update` on each machine. The skills did not
+change.
 
-- **Local fixes.** An agent can [fork AOS](guides/fork.md) to fix a blocking bug in one checkout.
-  Run `aos setup fork apply` to try a commit. Run `aos setup fork drop` to restore the project pin. (#464)
+- **Local fixes.** When a bug in AOS blocks a project, an agent can fix it without waiting for a release or stopping the
+  fleet. `aos setup fork` clones the running version. `aos setup fork apply` installs a commit of that clone for this
+  project only. `aos setup fork drop` returns to the release. See the
+  [fork guide](https://github.com/airstack/pr-skills/blob/v0.10.3/guides/fork.md) or run `aos read aos:fork.md`. (#464)
+- **Safe switch.** AOS starts the fork before it switches the project. If the start fails, the project keeps its version.
+  Each apply prints a command that removes the fork even if the fork is broken. (#464)
+- **Updates keep local fixes.** In a project with a fork, `aos setup update` keeps it and lists the local commits that the
+  release does not contain. (#464)
 
 ## v0.10.2 — 2026-12-22
 
