@@ -186,9 +186,10 @@ class Verdict:
     name: str
     open: bool = False
     outcome: str = ""
+    recorded: float = 0
 
 
-def requests(db, topic):
+def requests(db, topic, *, reviewer=None):
     """Every recorded change request, with its outcome. The preview and the report share this decision.
 
     A request ends when the same seat gives a later decisive verdict, on the same head or on a newer one, or when
@@ -198,8 +199,9 @@ def requests(db, topic):
     """
     decided, urls = {}, set()
     rows = db.execute(
-        """SELECT w.event,w.head,w.detail,w.actor,s.alias FROM workflow w LEFT JOIN seats s ON s.id=w.actor
-           WHERE w.topic=? AND w.category='review' ORDER BY w.at,w.rowid""", (topic,)
+        """SELECT w.event,w.head,w.detail,w.actor,s.alias,w.at FROM workflow w LEFT JOIN seats s ON s.id=w.actor
+           WHERE w.topic=? AND w.category='review' AND (? IS NULL OR w.actor=?)
+           ORDER BY w.at,w.rowid""", (topic, reviewer, reviewer)
     ).fetchall()
     for row in accepted_order(rows, lambda row: json.loads(row["detail"]).get("review_id")):
         data = json.loads(row["detail"])
@@ -208,16 +210,23 @@ def requests(db, topic):
         if data["verdict"] in DECISIVE:
             decided.setdefault(row["actor"], []).append(Verdict(
                 row["actor"], row["event"], data.get("review_id") or 0, data["verdict"], row["head"],
-                data["url"], row["alias"] or row["actor"]))
+                data["url"], row["alias"] or row["actor"], recorded=row["at"]))
     dismissed = set()
-    for raw, obj in db.execute(
-        """SELECT details,object FROM facts WHERE topic=? AND kind='review' AND deleted=0
-           ORDER BY updated, CAST(substr(object,instr(object,':')+1) AS INTEGER)""", (topic,)
+    # A dismissal can lack a seat marker. Match it to the local review by URL.
+    for raw, obj, recorded in db.execute(
+        """SELECT details,object,coalesce((
+               SELECT min(o.observed) FROM observations o WHERE o.host=f.host
+               AND o.resource=f.resource AND o.object=f.object),f.seen)
+           FROM facts f WHERE topic=? AND kind='review' AND deleted=0
+           AND (? IS NULL OR json_extract(details,'$.seat')=? OR lower(json_extract(details,'$.state'))='dismissed')
+           ORDER BY updated, CAST(substr(object,instr(object,':')+1) AS INTEGER)""", (topic, reviewer, reviewer)
     ):
         data = json.loads(raw)
         state, url, author = data["state"].lower(), data.get("url"), data.get("author")
         if state == "dismissed" and url:
             dismissed.add(url)
+        if reviewer is not None and data.get("seat") != reviewer:
+            continue
         if url in urls or state not in DECISIVE:
             continue
         number = obj.rpartition(":")[2]
@@ -227,7 +236,8 @@ def requests(db, topic):
             known = db.execute("SELECT alias FROM seats WHERE id=?", (seat,)).fetchone()
             line = decided.setdefault(seat, [])
             place = next((i for i, v in enumerate(line) if v.number > number), len(line))
-            line.insert(place, Verdict(seat, obj, number, state, data["head"], url, known and known[0] or author))
+            line.insert(place, Verdict(seat, obj, number, state, data["head"], url, known and known[0] or author,
+                                       recorded=recorded))
         elif author not in (None, "unknown"):
             key = "remote:" + author.casefold()
             decided.setdefault(key, []).append(Verdict(key, obj, number, state, data["head"], url, author))

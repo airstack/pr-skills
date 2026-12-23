@@ -310,6 +310,7 @@ def quiet_retired(db):
 def roster(db, grace, machine, park_owner="owner", *, compact=False):
     rows = []
     hidden = quiet_retired(db) if compact else set()
+    parking_cache = {}
     for row in db.execute("""SELECT * FROM presence WHERE alias IS NOT NULL
                            AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY number""",
                           (json.dumps(list(hidden)),)):
@@ -325,7 +326,7 @@ def roster(db, grace, machine, park_owner="owner", *, compact=False):
         if not row["role"]:
             provider = thread = route = None
         listener = waits.describe(row, grace, machine, compact=compact,
-                                  parking=waits.parked(db, row, park_owner)) + seats.missing_link(db, row)
+                                  parking=waits.parked(db, row, park_owner, cache=parking_cache)) + seats.missing_link(db, row)
         if compact and thread and f"thread={thread}" in listener:
             route = provider
         rows.append(dict(

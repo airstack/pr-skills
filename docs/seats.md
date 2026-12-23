@@ -98,7 +98,7 @@ Use `aos seat list --verbose` for all seats. `--json` always includes every seat
 | `cancelled` | T3 cancelled the turn, for example at a restart. AOS alerts the supervisor and does not wake it. |
 | `waiting` | The harness asked a question. An operator must answer it. |
 | `dormant` | The session ended or its thread settled. |
-| `parked · …` | The session is dormant and follows work that another active owner holds. AOS wakes it when the follow ends. |
+| `parked · …` | The seat follows another active owner’s work or waits up to one hour for a requested fix. The owner asks for a recheck. A new execution, direct message or PR message ends the reviewer’s wait. |
 | `archived`, `missing` | The thread cannot continue. Reassign the work. |
 | `unknown` | AOS has no clear evidence. |
 

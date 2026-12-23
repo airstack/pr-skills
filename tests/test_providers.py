@@ -2658,6 +2658,7 @@ class Providers(unittest.TestCase):
         self.assertIn("WAIT", str(warnings))
 
     def test_lost_change_request_is_found_by_its_own_operation(self):
+        from aos.core import verdicts
         from aos.sdk import Outcome
 
         self.self_authored()
@@ -2678,12 +2679,16 @@ class Providers(unittest.TestCase):
         self.assertEqual(len(self.requests()), 1)
         with self.assertRaisesRegex(Failure, "UNCERTAIN"):
             self.request()
+        confirming = time.time()
         receipt, warnings = self.host.dispatch(
             ["pr", "request-changes", "--inspect", attempt], instance=self.people[1])
         self.assertEqual((receipt["status"], receipt["form"], receipt["url"]), ("confirmed", "comment", url))
         self.assertIn("GitHub does not enforce it", str(warnings))
         self.assertEqual(len(self.client.data["reviews"]), 4)
         self.assertEqual(len(self.requests()), 1)
+
+        request, = (r for r in verdicts.requests(self.db, self.source.topic, reviewer=self.seat_id(1)) if r.open)
+        self.assertGreaterEqual(request.recorded, confirming)
 
     def marked(self, body="Fix"):
         from aos.core import verdicts

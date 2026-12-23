@@ -255,44 +255,116 @@ def queue_unread(tx, row):
         return True
 
 
-def parked(db, row, owner="owner"):
+# A reviewer can get its turn back without a trace in AOS, so the wait must end.
+REVIEW_WAIT_SECONDS = 3600
+
+
+def dependencies(db, seat, owner, cache):
+    """Return live waits and whether they cover all of this seat's claims."""
+    if seat in cache:
+        return cache[seat]
+    # Issue scopes alongside a PR add no review. Keep claims with no PR as a NULL row.
+    claims = db.execute(
+        """SELECT a.role,x.topic FROM assignments a LEFT JOIN assignment_scopes x
+           ON x.assignment=a.id AND x.topic GLOB 'pr:*'
+           WHERE a.claimant=? AND a.status='claimed'""", (seat,)
+    ).fetchall()
+    if not claims:
+        return [], False
+
+    def owners(topic):
+        key = ("owners", topic)
+        if key not in cache:
+            cache[key] = [other for other, in db.execute(
+                """SELECT a.claimant FROM assignment_scopes x JOIN assignments a ON a.id=x.assignment
+                   JOIN seats s ON s.id=a.claimant AND s.retired IS NULL
+                   LEFT JOIN threads h ON h.seat=s.id
+                   WHERE x.topic=? AND a.status='claimed' AND a.role=?
+                   AND coalesce(h.status,'') NOT IN ('interrupted','failed')""", (topic, owner)
+            )]
+        return [other for other in cache[key] if other != seat]
+
+    waits = []
+    for topic, condition in db.execute(
+        """SELECT f.topic,f.condition FROM subscriptions f JOIN topics t ON t.id=f.topic
+           WHERE f.seat=? AND f.directive='' AND coalesce(t.verdict,'') NOT IN ('closed','merged',f.condition)
+           ORDER BY f.topic""", (seat,)
+    ):
+        waits.extend((other, f"{topic} until {condition}") for other in owners(topic))
+
+    # Follows are seat-wide. A review request covers only its own PR.
+    covered = True
+    following = bool(waits)
+    for role, topic in claims:
+        if role not in ("reviewer", "security-reviewer"):
+            if not following:
+                covered = False
+            continue
+        if not topic:
+            covered = False
+            continue
+        from . import verdicts
+
+        request = next((r for r in verdicts.requests(db, topic, reviewer=seat) if r.open), None)
+        if not request or not request.recorded or time.time() >= request.recorded + REVIEW_WAIT_SECONDS:
+            covered = False
+            continue
+        # A harness can resume a reviewer without AOS mail. Reading or closing
+        # a recheck in the same execution also leaves the turn with the reviewer.
+        if db.execute(
+            """SELECT 1 FROM seats s LEFT JOIN executions e ON e.id=s.execution
+               LEFT JOIN threads t ON t.seat=s.id
+               WHERE s.id=:seat AND (e.started>:recorded OR t.status IN ('failed','interrupted','cancelled'))
+               UNION ALL
+               SELECT 1 FROM obligations o CROSS JOIN messages m ON m.id=o.subject
+               JOIN mail p ON p.subject=o.subject AND p.rev=o.rev
+               WHERE o.seat=:seat AND o.opened>:recorded AND (m.topic=:topic OR m.topic GLOB 'dm:*')
+               AND p.author!=:seat AND p.kind IN ('send','ask','reply') LIMIT 1""",
+            dict(topic=topic, seat=seat, recorded=request.recorded)
+        ).fetchone():
+            covered = False
+            continue
+        active = owners(topic)
+        if not active:
+            covered = False
+        waits.extend((other, f"a fix on {topic}") for other in active)
+    cache[seat] = waits, covered
+    return waits, covered
+
+
+def parked(db, row, owner="owner", *, cache=None):
     """A claimant can wait on another live claim, but never on itself."""
     seat = row["id"]
     if (not owner or row["provider"] != "t3" or row["availability"] != "dormant"
-            or row["retired"] is not None or row["wake_error"] or live(row)
-            or unread(db, seat, for_wake=False) or pending_news(db, seat)):
+            or row["retired"] is not None or row["wake_error"] or live(row)):
         return
-    # Expand only this seat’s dependencies, depth first. Stop at a cycle or the depth limit.
-    follow = db.execute(
-        """WITH RECURSIVE edges AS NOT MATERIALIZED (
-             SELECT f.seat,a.claimant,f.topic,f.condition FROM subscriptions f
-             CROSS JOIN assignment_scopes x ON x.topic=f.topic JOIN topics t ON t.id=x.topic
-             JOIN assignments a ON a.id=x.assignment AND a.status='claimed' AND a.role=:owner
-             JOIN seats s ON s.id=a.claimant AND s.retired IS NULL
-             LEFT JOIN threads h ON h.seat=s.id
-             WHERE f.directive='' AND a.claimant!=f.seat
-             AND coalesce(h.status,'') NOT IN ('interrupted','failed')
-             AND coalesce(t.verdict,'') NOT IN ('closed','merged',f.condition)
-           ), chain(seat,depth) AS (
-             VALUES(:seat,0)
-             UNION
-             SELECT e.claimant,c.depth+1 FROM chain c CROSS JOIN edges e ON e.seat=c.seat WHERE c.depth<8
-             ORDER BY 2 DESC
-           )
-           SELECT topic,condition FROM edges WHERE seat=:seat
-           AND EXISTS (SELECT 1 FROM assignments WHERE claimant=:seat AND status='claimed')
-           AND NOT EXISTS (SELECT 1 FROM chain WHERE (depth>0 AND seat=:seat) OR depth=8)
-           AND NOT EXISTS (SELECT 1 FROM current_obligations WHERE seat=:seat
-                           AND closed IS NULL AND needs_response AND expires>:now)
-           ORDER BY topic LIMIT 1""", dict(seat=seat, owner=owner, now=time.time())
-    ).fetchone()
-    if follow:
-        return f"parked · waits for {follow['topic']} until {follow['condition']}"
+    if cache is None:
+        cache = {}
+    waits, covered = dependencies(db, seat, owner, cache)
+    if not covered or unread(db, seat, for_wake=False) or pending_news(db, seat):
+        return
+    if db.execute(
+        """SELECT 1 FROM current_obligations WHERE seat=? AND closed IS NULL
+           AND needs_response AND expires>? LIMIT 1""", (seat, time.time())
+    ).fetchone():
+        return
+    # Walk both kinds of wait depth first. Bound dense graphs by seat and depth.
+    pending = [(other, 1) for other, _ in waits]
+    seen = set()
+    while pending:
+        other, depth = pending.pop()
+        if other == seat or depth == 8:
+            return
+        if (other, depth) not in seen:
+            seen.add((other, depth))
+            edges, _ = dependencies(db, other, owner, cache)
+            pending.extend((target, depth + 1) for target, _ in edges)
+    return f"parked · waits for {waits[0][1]}"
 
 
-def defer_dormant(store, row, grace, *, write=False):
+def defer_dormant(store, row, grace, *, write=False, cache=None):
     seat = row["id"]
-    if parked(store.db, row, store.routing.park_owner):
+    if parked(store.db, row, store.routing.park_owner, cache=cache):
         if write:
             store.db.execute("UPDATE seats SET deaf_since=NULL WHERE id=?", (seat,))
         return True
@@ -579,13 +651,15 @@ def duties(store, grace, *, foreground=False):
           AND (t.thread IS NULL OR t.availability IS NOT NULL) AND s.deaf_since IS NULL""",
         (now - grace, now, now - grace),
     )
+    # Share dependencies only while this read cursor holds its snapshot.
+    cache = {}
     for row in rows:
         if row["availability"] in UNSETTLED and (
             not fresh_sample(row, now) or not unattended(row, grace, store.machine_id)
         ):
             continue
         if not live(row):
-            if defer_dormant(store, row, grace):
+            if defer_dormant(store, row, grace, cache=cache):
                 continue
             # A deferred seat keeps deaf_since unset. Keep scanning so it cannot
             # prevent the next seat's claims or questions from being supervised.
