@@ -128,7 +128,8 @@ sys.exit(main(["--json", "report"]))
             return result.stderr if status else result.stdout
 
         full = json.loads(run("--json"))["result"]
-        lines = run().splitlines()
+        self.assertEqual(json.loads(run("--json", "--verbose"))["result"], full)
+        lines = run("--verbose").splitlines()
         shown, source = {}, None
         for line in lines:
             if line.startswith("  "):
@@ -142,6 +143,14 @@ sys.exit(main(["--json", "report"]))
                 self.assertEqual(shown[path][1], source, path)
         self.assertEqual(shown["runtime.roles.owner-2.references.file"], ("@x", shared))
         self.assertEqual(shown["project.limits"], ({}, "empty, source not recorded"))
+
+        *compact, last = run().splitlines()
+        kept = {line[2:].split(" = ", 1)[0] for line in compact if line.startswith("  ")}
+        hidden = shown.keys() - kept
+        self.assertEqual({k for k in shown if shown[k][1].startswith("/") or "." not in k}, kept)
+        self.assertEqual(last, f"{len(hidden)} more settings are defaults or empty. Show them: aos config --verbose")
+        self.assertIn("machine.poll_seconds = ", run("machine"))
+        self.assertEqual(run("machine"), run("machine", "--verbose"))
 
         self.assertEqual(run("runtime.roles.owner").splitlines(), [
             shared,

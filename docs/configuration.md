@@ -2,7 +2,7 @@
 
 [Set up a repository](../guides/setup.md) gives the steps. This page is the reference.
 
-Run `aos config` to see every value and its source. Run `aos doctor` after a change.
+Run `aos config` to see what your files set, or `aos config --verbose` for every value and its source. Run `aos doctor` after a change.
 
 ## Files
 

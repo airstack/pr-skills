@@ -112,9 +112,10 @@ def export_options(words):
 
 def config_options(words):
     parser = argument_parser(prog="aos config", allow_abbrev=False, exit_on_error=False,
-                             description="Show settings below the file or default that sets them.")
+                             description="Show the settings that files set, below the file name, and count the defaults.")
     parser.add_argument("prefix", nargs="*",
-                        help="show only this path and the settings below it, such as runtime.roles.reviewer")
+                        help="show every setting at or below this path, such as runtime.roles.reviewer")
+    parser.add_argument("--verbose", action="store_true", help="show every setting, also the defaults")
     return tuple(parser.parse_args(words).prefix)
 
 

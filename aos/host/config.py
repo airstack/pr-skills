@@ -547,19 +547,28 @@ def select(layers, prefixes):
     }}
 
 
-def text(layers):
-    """Name each source once, with its settings below it."""
+def text(layers, compact=False):
+    """Name each source once, with its settings below it. Compact output counts defaults instead."""
     groups = {}
+    hidden = 0
 
     def add(values, parent="", above=None):
+        nonlocal hidden
         for key, value in values.items():
             path = parent + key
             source = layers["sources"].get(path, above)
             if value and isinstance(value, dict):
                 add(value, path + ".", source)
             else:
+                # Files have absolute paths. Top-level values identify this machine and checkout.
+                if compact and parent and not (source or "").startswith("/"):
+                    hidden += 1
+                    continue
                 source = source or ("empty, source not recorded" if value == {} else "adapter default")
                 groups.setdefault(source, []).append(f"  {path} = {json.dumps(value, ensure_ascii=False)}")
 
     add({k: v for k, v in layers.items() if k != "sources"})
-    return "\n".join(line for source, lines in groups.items() for line in (source, *lines))
+    result = [line for source, lines in groups.items() for line in (source, *lines)]
+    if hidden:
+        result.append(f"{hidden} more settings are defaults or empty. Show them: aos config --verbose")
+    return "\n".join(result)

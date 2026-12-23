@@ -9,8 +9,9 @@ Run `aos doctor` to identify gaps. For a fresh install or another machine, follo
 `aos read aos:install.md`. For 0.8 upgrades, start with `migrations/v0.10.0/README.md`
 in the release checkout. Preserve the permanent project `id` across machines.
 
-- `aos config` names each source once, with its settings and values below it. `aos config --json` prints the same data as JSON.
-- `aos config runtime.roles.<role>` prints one role. Any setting path works as a prefix, also with `--json`.
+- `aos config` prints the settings that this project or machine sets, below each source file. Its last line counts the defaults.
+- `aos config --verbose` prints every setting with its source. `aos config --json` prints the same data as JSON.
+- `aos config runtime.roles.<role>` prints one role in full. Any setting path works as a prefix, also with `--json`.
 - `aos --version` prints the installed release.
 - AOS reads settings only from the primary checkout's `.aos/config/`. Copies in linked worktrees are ignored.
 
