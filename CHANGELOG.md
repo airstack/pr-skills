@@ -3,6 +3,15 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.16 — unreleased
+
+No repository change is required. The skills did not change.
+
+- **Machine notes.** Roles can use `machine:AGENTS.local.md` when memory is off. If the file is missing, AOS skips it
+  at startup and in the reference list. A direct read still reports the missing file. (#508)
+- **Source labels.** AOS now puts a comment such as `<!-- aos:source @protocol -->` before each injected document.
+  Empty documents have no label. AOS keeps your `format.source` setting. (#509)
+
 ## v0.10.15 — 2026-12-23
 
 No repository change is required. The skills did not change.

@@ -23,7 +23,7 @@ def locate(roots, spec, fact):
     if sel.kind == "heading":
         fact["target"] += "#" + reader.slug(unquote(sel.fragment))[:128]
     if not path.exists():
-        raise Refusal("not_found")
+        raise Refusal("not_found", prefix=prefix)
     return sel, path
 
 

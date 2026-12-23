@@ -27,7 +27,7 @@ PREFIXES = {"do", "then", "else", "{", "!", "time", "exec", "env", "command", "n
 ASSIGNMENT = re.compile(r"\w+=")
 PART = re.compile(r"(#[^#]*|:\d+(?:-\d*)?|:/.*/)$")
 BLOCK = re.compile(r"(?m)^==> (.+?) \((?:lines |outline|no matches|empty file)")
-GUIDE = re.compile(r"(?m)^Source: \S+ · (\S+)$")
+GUIDE = re.compile(r"(?m)^(?:Source: \S+ · (\S+)|<!-- aos:source (.+) -->)$")
 REFUSED = re.compile(r"(?m)^error: .* \[([A-Z_]+)\]$")
 NOISE = re.compile(r"\s*(?:\[aos:call:|==> |Exit code \d+\s*$|Session cwd|Shell cwd|Wall time|Script completed|Output:|"
                    r"<persisted-output>|Output too large|Preview \(first|total \d+$|[-=]{3,}|[{}\[\]()\s]*$)")
@@ -156,7 +156,10 @@ def digest(step):
     text = step["output"]
     step["size"] = len(text)
     step["blocks"] = BLOCK.findall(text) if "==> " in text else []
-    step["guides"] = GUIDE.findall(text) if "Source: " in text else []
+    step["guides"] = [
+        path or ("pr:protocol.md" if selector == "@protocol" else selector)
+        for path, selector in GUIDE.findall(text)
+    ]
     step["refused"] = REFUSED.findall(text) if "error: " in text else []
     if match := transcripts.SEAT.search(text):
         step["seat"] = match[1]

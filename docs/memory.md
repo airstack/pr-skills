@@ -129,13 +129,7 @@ If AOS cannot tell whether a seat has ended, it keeps the notes. `aos doctor` sh
 
 Notes are in `~/.airstack/aos/projects/<id>/workspaces/<seat id>/memory/`. `MEMORY.md` beside them is a generated index.
 
-## Machine notes
+## Related documents
 
-To share untracked notes with all seats on one machine:
-
-1. Create `AGENTS.local.md` in the primary checkout.
-2. Add it to `.gitignore`. AOS refuses the file if Git does not ignore it.
-3. Read it with `aos read machine:AGENTS.local.md`.
-4. Optional: add an alias such as `"machine": "machine:AGENTS.local.md"` and inject `@machine`.
-
+[Machine notes](../guides/setup.md#machine-notes) work independently of seat memory.
 The document prefixes `workspace` and `machine` are reserved, even when memory is off.

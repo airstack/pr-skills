@@ -186,7 +186,8 @@ class Checker:
             try:
                 self.resolve("@" + name)
             except Refusal as exc:
-                self.problem(PROJECT, 1, target, exc.code)
+                if target != "machine:AGENTS.local.md" or exc.code != "not_found":
+                    self.problem(PROJECT, 1, target, exc.code)
             except OSError:
                 self.problem(PROJECT, 1, target, "unreadable")
 
