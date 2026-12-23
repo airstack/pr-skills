@@ -162,6 +162,11 @@ class Doctor(DoctorCases):
         before = database_files()
         result = self.run_doctor(1)
         self.assertEqual(before, database_files())
+        wal = len(before[self.path.with_name("state.sqlite-wal")])
+        self.assertEqual(result["state"]["wal_bytes"], wal)
+        self.assertFalse([p for p in result["problems"] if "log is large" in p["message"]])
+        with patch("aos.core.store.WAL_BYTES", wal // 5):
+            self.assertTrue([p for p in self.run_doctor(1)["problems"] if "log is large" in p["message"]])
         self.assertEqual(result["sync"]["uncertain"], 1)
         self.assertEqual(result["sync"]["stuck"], 1)
         self.assertNotIn("seats", result)
@@ -270,6 +275,29 @@ class Doctor(DoctorCases):
             self.assertEqual(self.run_doctor(1)["problems"], [
                 dict(message="State changed during inspection", next="aos doctor")
             ])
+
+    def test_checkpoint_during_a_read_is_a_retry(self):
+        from aos.host import doctor
+
+        db = self.enterContext(closing(sqlite3.connect(self.path)))
+        db.execute("UPDATE maintenance SET backed=unixepoch(),swept=unixepoch()")
+        db.commit()
+        runs = []
+
+        def race(layers, result, problem, state=doctor.state):
+            runs.append(1)
+            if len(runs) == 1:
+                problem("Wrong", "wrong")
+                with doctor.snapshot(self.path) as reader:
+                    reader.execute("SELECT count(*) FROM seats").fetchone()
+                    db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                    raise sqlite3.OperationalError("disk I/O error")
+            return state(layers, result, problem)
+
+        with patch.object(doctor, "state", race):
+            messages = [p["message"] for p in self.run_doctor()["problems"]]
+        self.assertEqual(len(runs), 2)
+        self.assertFalse({"Wrong", "Unreadable or incompatible state", "State changed during inspection"} & set(messages))
 
     def test_stuck_deliveries_match_report(self):
         from aos.core.snapshot import Snapshot

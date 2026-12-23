@@ -15,6 +15,10 @@ SCHEMA = 13
 now = time.monotonic
 
 
+# SQLite reuses a fully checkpointed log but never makes the file smaller.
+WAL_BYTES = 16 << 20
+
+
 def database_identity(db, project):
     if db.execute("PRAGMA application_id").fetchone()[0] != APP_ID:
         raise ValueError("Unknown state format")
@@ -148,12 +152,15 @@ class Store:
         finally:
             self.db.rollback()
 
-    def checkpoint(self, idle=False):
-        mode = "TRUNCATE" if idle else "PASSIVE"
-        busy, frames, done = self.db.execute(
-            f"PRAGMA wal_checkpoint({mode})"
-        ).fetchone()
+    def checkpoint(self, limit=WAL_BYTES):
+        """Move the log into the database without blocking writers, then shrink a large log.
+
+        A truncate holds the write lock, so it runs only when almost nothing is left to move.
+        """
+        busy, frames, done = self.db.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
         wal = Path(str(self.path) + "-wal")
+        if not busy and frames == done and wal.exists() and wal.stat().st_size > limit:
+            busy, frames, done = self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
         return dict(
             busy=busy,
             frames=frames,

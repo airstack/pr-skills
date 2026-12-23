@@ -113,7 +113,7 @@ def pinned(root):
         closing(Store(root, "p7")) as reader,
         closing(Store(root, "p7", timing=timing)) as store,
     ):
-        store.checkpoint(True)
+        store.checkpoint(limit=0)
         with reader.read() as db:
             db.execute("SELECT * FROM project").fetchone()
             for i in range(10000):
@@ -123,7 +123,7 @@ def pinned(root):
                     )
                 )
             pinned = store.checkpoint()
-        final = store.checkpoint(True)
+        final = store.checkpoint(limit=0)
         assert (
             store.db.execute("SELECT counter FROM seats WHERE id='0'").fetchone()[0]
             == 10000

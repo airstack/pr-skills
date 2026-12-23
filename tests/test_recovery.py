@@ -279,6 +279,52 @@ store.close()
 
 
 class DutiesTests(Case):
+    def test_checkpoint_schedule_is_shared(self):
+        from types import SimpleNamespace
+        from aos.host.duties import Duties
+
+        host = SimpleNamespace(store=self.store, layers={"machine": {"checkpoint_seconds": 30}})
+        self.store.write(lambda tx: claims.acquire(tx, "x", "x", claims.identity(), 1))
+        first, second = Duties(host), Duties(host)
+        os.utime(self.store.path)
+        self.assertFalse(first.checkpoint_due())
+        for stamp in (time.time() - 31, time.time() + 9999):  # A clock can move back.
+            os.utime(self.store.path, (stamp, stamp))
+            self.assertTrue(first.checkpoint_due())
+            self.assertTrue(second.checkpoint_due())
+            self.assertFalse(self.store.checkpoint()["blocked"])
+            self.assertFalse(first.checkpoint_due())
+            self.assertFalse(second.checkpoint_due())
+            self.store.write(lambda tx: claims.acquire(tx, "x", str(stamp), claims.identity(), 1))
+
+    def test_blocked_checkpoint_waits_for_its_next_turn(self):
+        from aos.host import duties
+
+        with closing(Store(self.root, "p7")) as reader, reader.read() as db:
+            db.execute("SELECT count(*) FROM sources").fetchone()
+            self.store.write(lambda tx: claims.acquire(tx, "x", "x", claims.identity(), 1))
+            os.utime(self.store.path, (0, 0))
+            with patch.object(self.store, "checkpoint", wraps=self.store.checkpoint) as run:
+                duties.checkpoint(self.store, "p7", 30, 5)
+                duties.checkpoint(self.store, "p7", 30, 5)
+            run.assert_called_once()
+            self.assertFalse(duties.checkpoint_due(self.store, 30))
+        lease = self.store.write(lambda tx: claims.acquire(tx, "checkpoint", "p7", claims.identity(), 5))
+        self.assertTrue(lease)  # The job gave its lease back.
+
+    def test_checkpoint_shrinks_a_large_log_after_readers_leave(self):
+        with closing(Store(self.root, "p7")) as reader:
+            with reader.read() as db:
+                db.execute("SELECT count(*) FROM sources").fetchone()
+                self.store.write(lambda tx: claims.acquire(tx, "x", "x", claims.identity(), 1))
+                held = self.store.checkpoint(limit=0)
+                self.assertTrue(held["blocked"])
+                self.assertGreater(held["bytes"], 0)
+                self.store.write(lambda tx: claims.acquire(tx, "x", "y", claims.identity(), 1))
+        self.assertEqual(self.store.checkpoint(limit=0)["bytes"], 0)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM leases WHERE kind='x'").fetchone()[0], 2)
+        self.assertEqual(self.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+
     def test_round_robin_and_lease_takeover(self):
         from types import SimpleNamespace
         from aos.host.duties import Duties
@@ -307,8 +353,9 @@ class DutiesTests(Case):
         duties = Duties(
             host,
             {"hot": "fake-github", "stalled": "slack", "other": "fake-github"},
-            checkpoint_at=0,
         )
+
+        os.utime(self.store.path, (0, 0))  # The last checkpoint is long ago.
 
         def reached(source):
             return (
