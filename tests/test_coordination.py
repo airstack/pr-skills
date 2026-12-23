@@ -1867,12 +1867,14 @@ class Coordination(CoordinationCase):
             self.db.set_progress_handler(None, 0)
         with patch.object(claims, "gone", return_value=False) as probe:
             waits.duties(self.host.store, 120)
-            self.assertEqual(probe.call_count, 8)
+            # A rolled-back write may call the mock before the fixture replays it.
+            self.assertEqual(self.row("SELECT count(*) FROM seats WHERE probed>0")[0], 8)
+            probe.reset_mock()
             changes = self.db.total_changes
             for foreground in (False, True):
                 waits.duties(self.host.store, 120, foreground=foreground)
             self.assertEqual(self.db.total_changes, changes)
-            self.assertEqual(probe.call_count, 8)
+            probe.assert_not_called()
             self.db.execute("UPDATE maintenance SET probe_due=0")
             waits.duties(self.host.store, 120)
             self.assertEqual(self.row("SELECT count(*) FROM seats WHERE probed>0")[0], 16)

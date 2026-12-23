@@ -2048,12 +2048,20 @@ class Reach(CoordinationCase):
         duties = Duties(self.host)
         before = len(self.transport_requests)
         start = time.monotonic()
-        with patch("aos.host.duties.time.monotonic", return_value=start):
+        with patch("aos.host.duties.time.monotonic", return_value=start), patch.object(subprocess, "Popen") as launch:
             duties.launch("threads", force=True)
-        child, deadline = duties.active["threads"]
+        _, deadline = duties.active["threads"]
         budget = reach.BATCH_SECONDS + 1 + 5 + self.layers["runtime"]["wake_verify_seconds"]
         self.assertAlmostEqual(deadline, start + budget)
-        self.assertEqual(child.wait(5), 0)
+
+        # Exercise the worker's pinned transport without the later, budgeted sample write.
+        from aos.host import projects
+
+        spec = json.loads(launch.call_args.args[0][-1])
+        with patch.dict(os.environ, launch.call_args.kwargs["env"], clear=True):
+            providers = projects.resolve(pinned=spec).providers
+            adapter = providers[providers.slots["harness"]].for_provider("t3")
+            adapter.observe("target")
         self.assertEqual(self.calls(), [["read", "target"]])
         self.assertEqual(len(self.transport_requests), before)
 

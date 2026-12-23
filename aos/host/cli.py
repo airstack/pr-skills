@@ -7,6 +7,7 @@ from io import StringIO
 from itertools import islice
 lazy import json
 lazy import multiprocessing
+import os
 lazy import sqlite3
 import sys
 import time
@@ -494,7 +495,7 @@ def main(argv, *, started=None):
         return {}
 
     def begin(layers, command, mode):
-        if not layers:
+        if not layers or os.environ.get("_AOS_FORK_CHECK") == "1":
             return
         runtime = layers["runtime"]
         if runtime["log"]["level"] != "off" or any("log" in r for r in runtime["roles"].values()):

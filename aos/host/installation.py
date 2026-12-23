@@ -353,6 +353,13 @@ def runtime(version, dry_run, *, source=None, python=None, verify=False, commit=
         (release / "aos").write_text(machine_launcher(python or sys.executable))
         (release / "aos").chmod(0o755)
         if not compileall.compile_dir(release / "lib", quiet=2, ddir=str(dest / "lib")):
+            # compileall suppresses diagnostics. Locate the syntax error only on failure.
+            for path in (release / "lib").rglob("*.py"):
+                name = path.relative_to(release / "lib")
+                try:
+                    compile(path.read_bytes(), str(name), "exec")
+                except SyntaxError as error:
+                    raise ValueError(f"{name}:{error.lineno}: {error.msg}. Fix the file and retry.") from None
             raise ValueError(f"Cannot precompile AOS {version}")
         release.rename(dest)
         yield dest, True
