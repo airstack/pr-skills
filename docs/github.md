@@ -78,6 +78,9 @@ If the answer from GitHub is lost, the attempt is **uncertain**. The change may 
 - Each review that AOS publishes has a hidden marker with the ID of its attempt. Inspection accepts only the review
   with that ID, so an equal review of another seat on the same account does not count.
   An approval without text shows `Approved.`
+- For PR creation and manual test results, AOS looks for one matching result from the same account.
+  GitHub must have created it after the second of the last preflight read. A PR can have closed since then.
+  A result from the same second stays uncertain. Older attempts without a saved GitHub time skip the time check.
 - If AOS proves that the change did not happen, you can run the command again.
 
 ## Accounts
