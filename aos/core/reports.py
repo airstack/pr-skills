@@ -277,7 +277,11 @@ def review_lines(db, topic, head, coverage, accounts, required=1, independent=Tr
         evidence = {}
         reviews, _ = verdicts.current(db, topic, sha, evidence=evidence)
         # Structured reports retain the original role-based output.
-        if sha == head and required and (structured or review_warnings(db, topic, reviews, required, independent)):
+        # A comment sign-off counts as a review. Its warning is only about the native approval.
+        if sha == head and required and (structured or any(
+            not warning.startswith("Comment sign-off")
+            for warning in review_warnings(db, topic, reviews, required, independent)
+        )):
             expected.setdefault("reviewer", "")
         # History keeps one line per role. A plain comment must not hide a verdict.
         for actor, (name, state, url) in sorted(evidence.items(), key=lambda row: row[1][1] == "commented"):

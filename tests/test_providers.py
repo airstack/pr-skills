@@ -754,6 +754,24 @@ class Providers(unittest.TestCase):
         self.assertIn("approved at " + "a" * 40 + " · historical", old)
         self.assertIn("Missing review evidence", old)
 
+    def test_comment_sign_off_leaves_no_reviewer_missing(self):
+        from aos.host.sync import Sender
+        from aos.sdk import Outcome
+
+        self.own()
+        key = self.call("board", "assign", "pr:12", "--role", "security-reviewer").split()[2]
+        self.call("seat", "start", "security-reviewer", "--assignment", key, actor=2)
+        self.scan()
+        self.assertIn("\nreviewer · missing", self.call("report", "pr:12"))
+        with patch.object(Sender, "push", return_value=Outcome("confirmed", "COMMENTED · 301")):
+            self.call("pr", "review", "12", "--approve-comment", "--body", "Checked", actor=2)
+        report = self.call("report", "pr:12")
+        self.assertIn("approved-comment", report)
+        self.assertIn("no native approval", report)
+        self.assertNotIn("\nreviewer · missing", report)
+        self.host.layers["project"]["review"]["required"] = 2
+        self.assertIn("\nreviewer · missing", self.call("report", "pr:12"))
+
     def test_report_latest_role_and_status_publisher(self):
         from aos.host.sync import Sender
         from aos.sdk import Outcome
