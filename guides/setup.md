@@ -11,7 +11,7 @@ in the release checkout. Preserve the permanent project `id` across machines.
 
 - `aos config` prints the settings that this project or machine sets, below each source file. Its last line counts the defaults.
 - `aos config --verbose` prints every setting with its source. `aos config --json` prints the same data as JSON.
-- `aos config runtime.roles.<role>` prints one role in full. Any setting path works as a prefix, also with `--json`.
+- `aos config runtime.roles.<role>` prints one configured role in full. Any setting path works as a prefix, also with `--json`.
 - `aos --version` prints the installed release.
 - AOS reads settings only from the primary checkout's `.aos/config/`. Copies in linked worktrees are ignored.
 

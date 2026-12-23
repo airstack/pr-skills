@@ -12,7 +12,7 @@ You plan, assign, decide and unblock. Owners build, review and merge. One item n
 use [work on one item](../pr-work-on-issue/SKILL.md).
 
 If AOS seems unhealthy, run `aos doctor`.
-If a bug in AOS blocks work and has no workaround, a local fix can run without a release. See `aos read aos:fork.md`.
+If an AOS bug blocks work without a workaround, read `aos read aos:fork.md`.
 A `STRANDED` line names the seat and any thread to wake with the T3 tool
 `t3_thread_send thread=<id>`. Reassignment is another option.
 A pending T3 question needs an operator answer. Sending a message can answer it.

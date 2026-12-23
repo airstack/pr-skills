@@ -34,11 +34,10 @@ Install dependencies in your own worktree. Never link `node_modules` or other de
   If yours finished or is missing, run `aos inbox --wait`. It blocks until something arrives, so it needs no sleep.
   You can start it before or after `aos ack`.
 - When you hold nothing, end the turn without a wait.
-- When your work waits for a PR or issue that another owner holds, follow it, for example with
-  `aos inbox follow issue:<n> --until closed`. `aos seat list` then shows a settled T3 seat as `parked`, and AOS wakes it
-  when the follow ends.
-- AOS wakes a settled T3 thread for urgent mail, mail that needs a response, mail to a PR or issue you claim and the end
-  of a follow. It also wakes you for a review decision, a check result or a merge conflict on a PR you claim.
+- When your work depends on a PR or issue of another owner, follow it, for example with
+  `aos inbox follow issue:<n> --until closed`.
+- AOS can wake a settled T3 thread for new urgent mail, questions, mail on work you claim and a completed follow.
+  On a PR you claim, approvals, requested changes, failed checks and merge conflicts can also wake it.
 - If a child repeats a status with no new information or decision and your wait is live, skip repeated inspection.
   Leave that wait running. Still resume your seat after compaction. Handle new blockers and questions.
 - Directors and coordinators batch routine updates for 30 seconds by default. Other roles default to one second.
@@ -110,7 +109,8 @@ Install dependencies in your own worktree. Never link `node_modules` or other de
 
 ## Choose readers and models
 
-- Check the brief and repo policy for required independent reads. Use the role's settings from `aos config runtime.roles.<role>`.
+- Check the brief and repo policy for required independent reads. Get the role's settings with
+  `aos config runtime.roles.<role>`. An unknown setting error means that the role has none.
   Check model IDs, effort and options against the harness's advertised capabilities before dispatch.
 - Treat `models` as ordered alternatives unless the brief or policy requires specific readers.
   Pick the first available match. For each required reader, launch a separate independent session.
@@ -121,8 +121,7 @@ Install dependencies in your own worktree. Never link `node_modules` or other de
 
 1. Create the work: `aos board assign pr:<n> --role <role> --brief "<one line>"`. Use `issue:<n>` for an issue
    and `lane:<x>` for a coordinator's lane. For work in a lane, add `--lane <x>` and name the lane in the brief. AOS prints the assignment id, for example `a81`.
-2. Launch a fresh session in its own worktree. Use the role's model, effort and options
-   from `aos config runtime.roles.<role>`.
+2. Launch a fresh session in its own worktree. Use the role's model, effort and options.
 3. Brief it with the role skill, the assignment id, the checkout and branch, the issue or PR,
    the exact head, the endpoint (`build`, `review` or `land`), exclusions and the first command:
    `aos seat start <role> --assignment <id>`.

@@ -73,7 +73,7 @@ check_stack() {
    Start each reviewer in a separate session. A subagent in your session shares your seat, so its review is yours.
    Use each role's model, effort and options from `aos config runtime.roles.<role>`.
    Include the PR, head, scope and required checks.
-   Start an initial cold read after the other reads have no open blocker.
+   Start the final cold security read after the ordinary findings clear.
    Omit earlier findings from an initial cold read. Give each reader its own start command.
    - Reviewer runs `aos seat start reviewer --return-to @<your alias>`.
    - Security reviewer runs `aos seat start security-reviewer --return-to @<your alias>`.
