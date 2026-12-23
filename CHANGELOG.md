@@ -3,6 +3,13 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.3 — unreleased
+
+No repository change is required.
+
+Use [a local fork](guides/fork.md) to fix a blocking bug in one checkout. Run `aos setup fork apply`
+to try a commit and `aos setup fork drop` to return to the project pin. (#464)
+
 ## v0.10.2 — 2026-12-22
 
 Fixes for agents that sleep or restart in T3, and clearer output for reviews and reading. No repository change is required.

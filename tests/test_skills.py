@@ -32,7 +32,7 @@ def setup_paths():
     from aos.host.setup import parser
 
     paths = {" ".join(m) for m in re.findall(r'argv\[:2\] == \["([a-z]+)", "([a-z]+)"\]', source)}
-    for command in ("install", "update", "list", "prune", "skills install", "skills update"):
+    for command in ("install", "update", "list", "prune", "fork", "fork apply", "fork drop", "skills install", "skills update"):
         parser().parse_args(command.split())
         paths.add("setup " + command)
     return paths

@@ -416,7 +416,7 @@ def check_pin(data, warn):
     repair = "aos setup update" if pin.count(".") == 1 else f"aos setup update {pin}"
     if verdict == "incompatible":
         raise PinError(f"{status} · incompatible · {repair}", next=repair)
-    if verdict == "compatible":
+    if verdict == "compatible" and "-fork." not in VERSION:
         warn(f"{status} · {repair}")
 
 
@@ -491,7 +491,11 @@ def printable(layers):
             return [clean(v) for v in data]
         return data
 
-    return clean(dict(layers)) | {"sources": layers["sources"]}
+    result = clean(dict(layers)) | {"sources": layers["sources"]}
+    if VERSION and "-fork." in VERSION:
+        result["running"] = VERSION
+        result["sources"] = result["sources"] | {"running": "launcher"}
+    return result
 
 
 def table(layers):

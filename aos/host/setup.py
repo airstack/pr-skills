@@ -129,6 +129,9 @@ def parser():
         command = commands.add_parser(name, exit_on_error=False)
         if name in ("install", "update"):
             command.add_argument("tag", nargs="?", metavar="TAG")
+    fork = commands.add_parser("fork", exit_on_error=False)
+    fork.add_argument("operation", nargs="?", metavar="DIR|apply|drop")
+    fork.add_argument("--from", dest="base", metavar="VERSION")
     group = commands.add_parser("skills", exit_on_error=False)
     group.add_argument("operation", choices=("install", "update"))
     group.add_argument("tag", nargs="?", metavar="TAG")
@@ -145,6 +148,41 @@ def selection_change(previous, version):
         return version
     downgrade = " (downgrade)" if order(version) < order(previous) else ""
     return f"{previous} → {version}{downgrade}"
+
+
+def fork_update(root, launcher, version, dry_run):
+    """Compare the installed commit even if the working branch has moved."""
+    import shlex
+    import subprocess
+    import tempfile
+
+    record = config.load(config.git_layout(root)[0] / "aos-fork.json")
+    directory = Path(record["applied"])
+    commit = installation.installed_commit(config.home() / "cli" / launcher)
+    base = "v" + launcher.split("-fork.")[0]
+    tag = "v" + version
+
+    def git(repo, *args):
+        return subprocess.check_output(["git", "-C", repo, *args], text=True, stderr=subprocess.DEVNULL).strip()
+
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = directory
+            target = f"refs/tags/{tag}"
+            if not git(repo, "tag", "--list", tag):
+                # Compare a newer release without changing the user's clone, even in a preview.
+                git(directory, "clone", "--bare", "--shared", ".", tmp)
+                git(tmp, "fetch", "--no-tags", git(directory, "remote", "get-url", "origin"), target)
+                repo, target = tmp, "FETCH_HEAD"
+            missing = git(repo, "log", "--oneline", "--right-only", "--cherry-pick",
+                          f"{target}...{commit}", f"^{base}").splitlines()
+    except (OSError, subprocess.CalledProcessError):
+        raise ValueError(f"Kept {launcher}. Fetch {tag} in {directory} and retry, or run aos setup fork drop.") from None
+    cd = f"git -C {shlex.quote(str(directory))}"
+    lines = [f"Kept AOS {launcher}. Local commits missing from {tag}:",
+             *(missing or ["None"]), f"Run {cd} fetch origin tag {tag} and {cd} rebase {tag}, then aos setup fork apply.",
+             "Or run aos setup fork drop, then aos setup update."]
+    return dict(version=version, fork=launcher, missing=missing, preview=dry_run), lines, []
 
 
 def manage(words, dry_run):
@@ -164,6 +202,10 @@ def manage(words, dry_run):
     if action == "skills":
         skills.destination(installation.project_file(Path.cwd()).parents[2])
     with nullcontext() if dry_run or action == "list" else projects.locked():
+        if action == "fork":
+            from .fork import manage_fork
+
+            return manage_fork(args, dry_run)
         if action in ("list", "prune"):
             rows, warnings, cleanup = installation.inventory(action == "prune", dry_run)
             lines = []
@@ -205,6 +247,8 @@ def manage(words, dry_run):
             version = installation.target(args.tag, series)
         if series and action == "update":
             previous = installation.previous(series)
+        if action == "update" and "-fork." in (launcher := installation.shim_version(root) or ""):
+            return fork_update(root, launcher, version, dry_run)
         warnings = []
         with installation.runtime(version, dry_run, verify=action == "install") as (
             release,

@@ -297,7 +297,7 @@ def extract(source, commit, work):
 
 
 @contextmanager
-def runtime(version, dry_run, *, source=None, python=None, verify=False):
+def runtime(version, dry_run, *, source=None, python=None, verify=False, commit=None):
     """Call under the registration lock for writes. A preview uses only scratch space."""
     base = config.home() / "cli"
     table = location.mounts()
@@ -306,8 +306,9 @@ def runtime(version, dry_run, *, source=None, python=None, verify=False):
     installed = installed_commit(dest)
     if installed:
         if source is not None or verify:
-            with tempfile.TemporaryDirectory() as tmp:
-                _, commit = release_commit(source, version, Path(tmp))
+            if commit is None:
+                with tempfile.TemporaryDirectory() as tmp:
+                    _, commit = release_commit(source, version, Path(tmp))
             if installed != commit:
                 raise ValueError(
                     f"Release tag v{version} moved from {installed} to {commit}. "
@@ -324,7 +325,8 @@ def runtime(version, dry_run, *, source=None, python=None, verify=False):
     with tempfile.TemporaryDirectory(
         dir=None if dry_run else base, prefix=".install-"
     ) as tmp:
-        source, commit = release_commit(source, version, Path(tmp))
+        if commit is None:
+            source, commit = release_commit(source, version, Path(tmp))
         release = extract(source, commit, Path(tmp))
         if dry_run:
             yield release, True
@@ -418,6 +420,8 @@ def prepare(path, version, fallback=None):
         start = pin.TOKEN.sub(lambda m: " " * len(m[0]) if m[0].startswith("/") else m[0], text).index("{") + 1
         write(path, text[:start] + missing + text[start:],
               path.stat().st_mode & 0o777)
+    if previous and re.search(rb"^version=\S+-fork\.", previous, re.M):
+        return
     content = shim(version, root, fallback).encode()
     if previous != content or not os.access(local, os.X_OK):
         write(local, content, 0o755)

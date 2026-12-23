@@ -25,6 +25,7 @@ outside Git and set it for every session. An empty value counts as unset.
 
 Only `id` and `aos` are required. A series pin such as `0.10` uses the version selected for that series on this
 machine. An exact pin such as `0.10.1` always names one release. Omit the leading `v`. AOS never updates itself.
+A [local fork](../guides/fork.md) overrides the launcher only. It leaves the pin and machine selection intact.
 See [Upgrade](../guides/install.md#upgrade) to change the selection or switch pin types.
 
 This example shows the common keys:

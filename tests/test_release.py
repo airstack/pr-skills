@@ -1017,6 +1017,124 @@ exec "$REAL_PYTHON" "$@"
         run("prune")
         self.assertEqual(list(cli.iterdir()), [cli / "0.10.1"])
 
+    def fork_distribution(self):
+        source, git = self.distribution()
+        git("commit", "--allow-empty", "-qm", "Release")
+        git("tag", "v0.10.2")
+        self.enterContext(patch.dict(
+            os.environ, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=f"url.{source.as_uri()}.insteadOf",
+            GIT_CONFIG_VALUE_0="https://github.com/airstack/pr-skills.git", CODEX_THREAD_ID="fork-wait"))
+        return source, git
+
+    def test_fork_cycle(self):
+        source, git = self.fork_distribution()
+        install = source / "scripts/install.sh"
+        other = self.root / "other"
+        (repo(other) / "project.jsonc").write_text('{"id":"other"}')
+        for root in (self.checkout, other):
+            subprocess.check_output([install, root, "v0.10.2"])
+        self.aos("project", "init", "--alias", "dev").check_returncode()
+        linked = self.root / "linked"
+        for args in (["add", "."], ["commit", "-qm", "Install"],
+                     ["worktree", "add", "-q", "--detach", linked]):
+            subprocess.run(["git", *args], cwd=self.checkout, check=True)
+        clone = self.checkout / ".aos/cli"
+        cli = config.home() / "cli"
+        selection = cli / "selected-0.10"
+
+        def run(*args):
+            result = self.aos(*args, cwd=linked)
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            for cwd in (self.checkout, linked):
+                self.assertFalse(subprocess.check_output(["git", "status", "--porcelain"], cwd=cwd))
+            self.assertEqual(subprocess.check_output([other / ".aos/aos", "--version"], cwd=other,
+                                                     text=True).strip(), "aos v" + selection.read_text().strip())
+            return result.stdout
+
+        self.assertIn("blocking AOS bug", run("read", "aos:fork.md"))
+        run("seat", "start", "owner")
+        with subprocess.Popen([self.checkout / ".aos/aos", "inbox", "--wait", "--timeout", "90"],
+                              cwd=linked, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as wait:
+            try:
+                self.assertIn("AGENTS.md", run("setup", "fork"))
+                self.assertIn("aos-fix", run("setup", "fork"))
+                for i in (1, 2):
+                    (clone / "fix").write_text(str(i))
+                    subprocess.run(["git", "add", "fix"], cwd=clone, check=True)
+                    subprocess.run(["git", "commit", "-qm", f"Fix {i}"], cwd=clone, check=True)
+                    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=clone, text=True).strip()
+                    version = f"0.10.2-fork.{head[:12]}"
+                    run("setup", "fork", "apply", "--dry-run")
+                    self.assertFalse((cli / version).exists())
+                    self.assertIn(version, run("setup", "fork", "apply"))
+                    self.assertIn(version, run("--version"))
+                    self.assertEqual(selection.read_text(), "0.10.2\n")
+                    self.assertIn(version, run("config"))
+                    self.assertIn(version, run("setup", "list"))
+                    doctor = json.loads(self.aos("doctor", "--json", cwd=linked).stdout)["result"]["launcher"]
+                    self.assertEqual((doctor["shim"], doctor["local_commits"]), (version, i))
+                    run("setup", "prune")
+                    self.assertTrue((cli / version).exists())
+                    if i == 1:
+                        first = cli / version
+                self.assertFalse(first.exists())
+                # A newer release has the first fix. The clone has an unapplied commit.
+                git("fetch", "-q", str(clone), "HEAD")
+                git("merge", "--ff-only", "-q", "FETCH_HEAD~1")
+                subprocess.run(["git", "commit", "--allow-empty", "-qm", "Unapplied"], cwd=clone, check=True)
+                git("commit", "--allow-empty", "-qm", "Next patch")
+                git("tag", "v0.10.3")
+                run("setup", "install", "v0.10.3")
+                subprocess.check_output([install, linked, "v0.10.2"])
+                self.assertIn(version, run("--version"))
+                update = run("setup", "update", "v0.10.3")
+                self.assertNotIn("Fix 1", update)
+                self.assertNotIn("Unapplied", update)
+                for phrase in ("Fix 2", "rebase", "fork drop"):
+                    self.assertIn(phrase, update)
+                self.assertEqual(selection.read_text(), "0.10.2\n")
+                self.aos("setup", "update", "v0.10.3", cwd=other, launcher=other / ".aos/aos").check_returncode()
+                self.assertIn(version, run("--version"))
+                run("setup", "fork", "drop")
+                self.assertIn("v0.10.3", run("--version"))
+                self.assertTrue((clone / "fix").exists())
+                run("setup", "prune")
+                self.assertFalse((cli / version).exists())
+                self.assertIsNone(wait.poll())
+                self.assertTrue((cli / "0.10.2").exists())
+                self.assertIn(cli / "0.10.2/.aos-release",
+                              [fd.resolve() for fd in Path(f"/proc/{wait.pid}/fd").iterdir()])
+                self.assertFalse((linked / ".aos/aos").exists())
+            finally:
+                wait.terminate()
+                wait.communicate(timeout=10)
+
+    def test_fork_exact_and_errors(self):
+        source, git = self.fork_distribution()
+        self.install(source, self.checkout, "v0.10.2")
+        clone = self.checkout / "my [fix]"
+        self.aos("setup", "fork", clone.name, "--from", "0.10.2").check_returncode()
+        store = clone / "aos/core/store.py"
+        original = store.read_text()
+        store.write_text(re.sub(r"SCHEMA = \d+", "SCHEMA = 999", original))
+        (clone / "extra").touch()
+        dirty = self.aos("setup", "fork", "apply")
+        self.assertNotEqual(dirty.returncode, 0)
+        for name in ("extra", "store.py"):
+            self.assertIn(name, dirty.stderr)
+        subprocess.run(["git", "add", "."], cwd=clone, check=True)
+        subprocess.run(["git", "commit", "-qm", "Change schema"], cwd=clone, check=True)
+        self.assertIn("schema", self.aos("setup", "fork", "apply").stderr)
+        store.write_text(original)
+        subprocess.run(["git", "commit", "-qam", "Restore schema"], cwd=clone, check=True)
+        self.aos("setup", "fork", "apply").check_returncode()
+        self.assertIn("-fork.", self.aos("--version").stdout)
+        self.assertIn("fork drop", self.aos("setup", "update", "v0.10.0").stdout)
+        self.assertIn("-fork.", self.aos("--version").stdout)
+        self.aos("setup", "fork", "drop").check_returncode()
+        self.assertEqual(self.aos("--version").stdout, "aos v0.10.2\n")
+        self.assertFalse((config.home() / "cli/selected-0.10").exists())
+
     def test_series_selection_and_exact_checkout(self):
         from aos.host import installation
 
