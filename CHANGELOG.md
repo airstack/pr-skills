@@ -5,6 +5,8 @@ is its section here.
 
 ## v0.10.11 — unreleased
 
+- **Timed-out waits.** A wait that reaches its limit says so. A director no longer sees a paused seat that another active
+  seat supervises. (#497)
 - **Where a new seat runs.** The T3 guide explains delegates and top-level threads, and shows how a repository sets its own
   rule in its seat policy. The setup guide asks the owner about it. (#495)
 

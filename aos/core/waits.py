@@ -132,6 +132,11 @@ def finish(tx, w):
     page = views.compact(
         tx.db, w.owner.seat, present=not timed_out, waiting=True, accountable=tx.routing.assignment_role
     )
+    if timed_out:
+        # Without this line, the seat states below it read as the reason for the wake.
+        limit = max(0, round(w.deadline - w.started))
+        limit = f"{limit // 60}m" if limit and limit % 60 == 0 else f"{limit}s"
+        page.lines.insert(1, f"Wait timed out after {limit} · start it again while you hold work")
     tx.db.execute("DELETE FROM waits WHERE seat=? AND token=?", (w.owner.seat, w.token))
     if seat["role"] in tx.routing.scope_roles.values():
         mark_wait(tx.db, w.owner.seat)

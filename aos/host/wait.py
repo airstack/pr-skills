@@ -80,6 +80,11 @@ def listen(store, ticket, duties, interval, instance):
                         state = waits.reachability(row, grace, store.machine_id)
                         if state in ("working", "listening") or row["availability"] == "working":
                             continue
+                        # A paused thread waits on something T3 tracks. Its own active parent sees it.
+                        if state == "paused" and row["parent"] != seat and store.db.execute(
+                            "SELECT 1 FROM seats WHERE id=? AND retired IS NULL", (row["parent"],)
+                        ).fetchone():
+                            continue
                         description = waits.describe(
                             row, grace, store.machine_id, show_thread=row["parent"] == seat,
                             parking=waits.parked(store.db, row, store.routing.park_owner),
