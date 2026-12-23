@@ -11,7 +11,7 @@ from aos.core import imports, content, verdicts
 import time
 
 from aos.core import claims, router, mail, location
-lazy from aos.core import polling
+lazy from aos.core import polling, earlier
 from aos.core.diagnostics import scrub
 from aos.core.store import Failure, uid
 
@@ -123,7 +123,7 @@ def split(items, commit, final=True):
     split(items[half:], commit, final)
 
 
-def prepare(store, adapter, source, item):
+def prepare(store, adapter, source, item, before=None):
     db = store.db
     if item.kind != "comment":
         return item, None
@@ -142,7 +142,10 @@ def prepare(store, adapter, source, item):
         current = adapter.verify(source, item.resource, item.object)
         if current.version != item.version:
             return (current, None) if current.kind == "deleted" else (None, None)
-    if imports.classification(source, item, store.project) != "comment":
+    kind = imports.classification(source, item, store.project)
+    if not old and kind in ("comment", "news") and None not in (item.created, before) and item.created < before:
+        return replace(item, kind="earlier"), None
+    if kind != "comment":
         return item, None
     if old and old["kind"] == "comment":
         key = old["subject"]
@@ -199,7 +202,9 @@ def refresh(store, key, adapter, duration=45, interval=60):
         if not deadline:
             raise Failure("FENCED")
         adapter = adapter.bounded(deadline[0])
-        page = adapter.pull(source, json.loads(feed["cursor"] or "{}"))
+        saved = mail.saved_cursor(feed["cursor"])
+        page = adapter.pull(source, saved)
+        before = earlier.limit(saved, source.key, page.clock)
         if page.reconcile:
             # A missing row on a moving page is never enough to infer a delete.
             missing = store.db.execute(
@@ -214,7 +219,7 @@ def refresh(store, key, adapter, duration=45, interval=60):
             )
             page = replace(page, items=page.items + verified)
         items = [
-            prepare(store, adapter, source, item)
+            prepare(store, adapter, source, item, before)
             for item in {i.object: i for i in page.items}.values()
         ]
 
@@ -246,9 +251,17 @@ def refresh(store, key, adapter, duration=45, interval=60):
                     check(tx.db, lease, cursor)
                     for item, files in staged:
                         imports.accept(tx, source, item, files, page.observed)
+                    added = sum(item.kind == "earlier" for item, _ in staged)
+                    # The first scan can take several polls. All use the same start.
+                    # A start that did not fit is gone for good.
+                    following = earlier.carry(
+                        tx, key, page.cursor if final else None, added,
+                        before is not None and page.coverage != "complete",
+                    )
                     if not final:
                         tx.db.execute(
-                            "UPDATE feeds SET coverage='scanning' WHERE id=?", (key,)
+                            "UPDATE feeds SET coverage='scanning',cursor=? WHERE id=?",
+                            (json.dumps(following), key),
                         )
                         return
                     if (
@@ -260,6 +273,8 @@ def refresh(store, key, adapter, duration=45, interval=60):
                     due = time.time() + (
                         0 if page.coverage == "scanning" or page.error else interval
                     )
+                    first = page.coverage == "complete" and not tx.db.execute(
+                        "SELECT complete FROM sources WHERE id=?", (key,)).fetchone()[0]
                     tx.db.execute(
                         """UPDATE sources SET cursor=cursor+1,complete=CASE WHEN ? THEN cursor+1 ELSE complete END,due=?
                        WHERE id=?""",
@@ -269,7 +284,7 @@ def refresh(store, key, adapter, duration=45, interval=60):
                         """UPDATE feeds SET cursor=?,coverage=?,observed=CASE WHEN ? THEN observed ELSE ? END,
                        error=?, failures=0 WHERE id=?""",
                         (
-                            json.dumps(page.cursor),
+                            json.dumps(following),
                             page.coverage,
                             bool(page.error),
                             page.observed,
@@ -277,6 +292,8 @@ def refresh(store, key, adapter, duration=45, interval=60):
                             key,
                         ),
                     )
+                    if first:
+                        earlier.scanned(tx, source.topic)
                     lease.renew(tx.db, 0)
 
                 store.write(write)

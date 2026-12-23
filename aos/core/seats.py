@@ -555,6 +555,11 @@ def transition(tx, row, status, claimant, *, notify=None, endpoint=None, **evide
         "INSERT INTO assignment_changes VALUES(?,?,?,?,?,?,?)",
         (key, change["id"], now, status, row["claimant"], claimant, notify),
     )
+    if status == "claimed" and claimant != row["claimant"]:
+        for (topic,) in tx.db.execute(
+            "SELECT topic FROM assignment_scopes WHERE assignment=?", (key,)
+        ).fetchall():
+            mail.tell_earlier(tx, topic, (claimant,))
 
 
 def assign(tx, topics, role, board, lane, brief, source):

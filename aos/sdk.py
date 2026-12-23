@@ -179,6 +179,7 @@ class Observation:
     facts: Facts
     body: str = ""
     marker: dict | None = None
+    created: float | None = None  # On the provider's clock. It is not part of the version.
 
 
 @dataclass(frozen=True)
@@ -189,6 +190,7 @@ class Page:
     observed: float
     error: str = ""
     reconcile: tuple[str, float] | None = None
+    clock: tuple[float, float] | None = None  # A provider time and the local boot clock at its receipt.
 
 
 class SendUncertain(ValueError):
