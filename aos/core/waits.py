@@ -302,12 +302,17 @@ def dependencies(db, seat, owner, cache):
         from . import verdicts
 
         request = next((r for r in verdicts.requests(db, topic, reviewer=seat) if r.open), None)
-        # Reading or closing a recheck does not return the turn to the owner.
+        # A harness can resume a reviewer without AOS mail. Reading or closing
+        # a recheck in the same execution also leaves the turn with the reviewer.
         if not request or db.execute(
-            """SELECT 1 FROM messages m CROSS JOIN obligations o ON o.subject=m.id
+            """SELECT 1 FROM seats s JOIN executions e ON e.id=s.execution
+               WHERE s.id=:seat AND e.started>:recorded
+               UNION ALL
+               SELECT 1 FROM obligations o CROSS JOIN messages m ON m.id=o.subject
                JOIN mail p ON p.subject=o.subject AND p.rev=o.rev
-               WHERE m.topic=? AND o.seat=? AND p.author!=? AND p.kind IN ('send','ask','reply')
-               AND o.opened>? LIMIT 1""", (topic, seat, seat, request.recorded)
+               WHERE o.seat=:seat AND o.opened>:recorded AND (m.topic=:topic OR m.topic GLOB 'dm:*')
+               AND p.author!=:seat AND p.kind IN ('send','ask','reply') LIMIT 1""",
+            dict(topic=topic, seat=seat, recorded=request.recorded)
         ).fetchone():
             covered = False
             continue

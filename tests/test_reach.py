@@ -1079,6 +1079,45 @@ class Reach(CoordinationCase):
         self.check_review_wait(False)
         self.assertEqual([c[0] for c in self.calls()].count("send"), 1)
 
+    def test_reviewer_resumed_without_mail_needs_a_verdict(self):
+        current = self.people["b"]
+        self.people["b"] = replace(current, process="old/ns/1/1")
+        self.review_claim()
+        self.check_review_wait(True)
+        previous = self.token("b")
+        self.people["b"] = current
+        self.run_as("b", "inbox")
+        resumed = self.token("b")
+        self.assertEqual(resumed.seat, previous.seat)
+        self.assertNotEqual(resumed.execution, previous.execution)
+        self.check_review_wait(False)
+
+    def test_imported_request_uses_first_local_observation_across_resumes(self):
+        current = self.people["b"]
+        self.people["b"] = replace(current, process="old/ns/1/1")
+        self.review_claim(request=False)
+        source = Source("fake-github", "", 0, "pr:12", "test")
+        facts = dict(head="old", author="shared", seat=self.seat, state="CHANGES_REQUESTED", url="review/1")
+        item = Observation("fixture", "review:1", "1", "1", "review", facts)
+        # The remote timestamp predates this execution. A later poll updates
+        # last seen but must not make the old request look new again.
+        self.host.store.write(lambda tx: imports.accept(tx, source, item, None, time.time()))
+        self.check_review_wait(True)
+        self.people["b"] = current
+        self.run_as("b", "inbox")
+        self.host.store.write(lambda tx: imports.accept(tx, source, item, None, time.time()))
+        self.check_review_wait(False)
+
+    def test_reviewer_who_read_a_direct_message_needs_a_verdict(self):
+        self.review_claim()
+        self.check_review_wait(True)
+        previous = self.token("b")
+        self.posting("c", "send", self.target, "Please recheck")
+        self.assertIn("Please recheck", self.run_as("b", "inbox"))
+        self.assertEqual(self.token("b"), previous)
+        self.log.with_suffix(".target").unlink()
+        self.check_review_wait(False)
+
     def test_review_claim_with_issue_and_pr_parks(self):
         self.review_claim("reviewer", "issue:7")
         self.check_review_wait(True)
