@@ -3,12 +3,13 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
-## v0.10.13 — unreleased
+## v0.10.13 — 2026-12-23
 
-No repository change is required. The skills did not change.
+Fewer GitHub calls while seats wait. No repository change is required. The skills did not change.
 
-- **GitHub polling.** AOS checks up to 32 active topics together so waits start fewer processes.
-  At the default interval, a change the summary misses can take five minutes to trigger a direct read. (#501)
+- **GitHub polling.** One request now checks up to 32 active topics. AOS reads a topic in detail only when its summary
+  changed, and at least every five minutes. A few changes do not show in the summary, such as an edit to an older
+  comment. These can take up to five minutes to arrive. [docs/github.md](docs/github.md) lists them. (#501)
 
 ## v0.10.12 — 2026-12-22
 
