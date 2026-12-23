@@ -145,6 +145,9 @@ def api(path, method="GET", data=None, timeout=8, headers=(), *, account=None, r
         return None
     if result.returncode:
         until = rate_limit(status, head, result.stderr + result.stdout, time.time())
+        # A primary GraphQL refusal on a linked-issue lookup cannot exhaust REST.
+        if path == "graphql" and re.search(rb"(?im)^x-ratelimit-remaining:\s*0\s*$", head):
+            until = None
         if method != "GET" and status in (
             "400",
             "401",
@@ -824,6 +827,10 @@ class Github:
             strict=cache.get("strict"),
         ), cache
 
+    def summaries(self, sources):
+        from .github_summary import summaries
+        return summaries(self.client, sources)
+
     def pull(self, source, cursor=None):
         now = time.time()
         cursor = cursor or {}
@@ -998,6 +1005,9 @@ class Github:
             through=cursor.get("through", 0),
             reconciled=cursor.get("reconciled", 0),
         )
+        # A baseline travels with this scan only. Older readers safely drop it.
+        if before := cursor.get("before"):
+            next_cursor["before"] = before
         if closing and closing["data"].get("closing") is not None:
             next_cursor["closing"] = closing
         if freshness:
@@ -1021,6 +1031,8 @@ class Github:
             if anchor:
                 next_cursor.update(page=page + 1, anchor=anchor)
             return Page(tuple(items), next_cursor, "scanning", now, clock=received)
+        if before:
+            next_cursor["summary"] = next_cursor.pop("before")
         next_cursor.update(
             through=upper, reconciled=upper if full else next_cursor["reconciled"]
         )

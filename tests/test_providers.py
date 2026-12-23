@@ -509,6 +509,205 @@ class Providers(unittest.TestCase):
                 duties.turn()
         return self.source.key in [c.args[0] for c in launch.call_args_list]
 
+    def batch_fixture(self):
+        self.own()
+        self.client.data["checks"]["check_runs"] = [dict(id=4, name="test", head_sha="a"*40,
+            conclusion="success", completed_at=iso(time.time()-5))]
+        self.scan()
+        self.db.execute("UPDATE sources SET due=1")
+        self.summary = dict(updatedAt=iso(time.time()), state="OPEN", title="One",
+                            comments=dict(totalCount=1, nodes=[dict(id="c", updatedAt=iso(time.time()))]),
+                            labels=dict(totalCount=0, nodes=[]), headRefOid="a"*40, baseRefOid="b"*40,
+                            baseRefName="main", isDraft=False, mergeable="MERGEABLE",
+                            reviews=dict(totalCount=1, nodes=[dict(id="r", state="APPROVED")]),
+                            commits=dict(nodes=[dict(commit=dict(statusCheckRollup=dict(state="SUCCESS")))]))
+        self.response = dict(databaseId=101, t0=self.summary)
+        self.graph = Mock(return_value=dict(data=dict(repository=self.response)))
+        self.adapter.client = self.graph
+
+    def batch(self):
+        poll.batch(self.host.store, self.source.key, self.adapter, 45, 60)
+
+    def warm(self):
+        self.batch_fixture()
+        self.batch()  # Old cursor. Capture a baseline before the next REST read.
+        self.assertEqual(self.one("SELECT due FROM sources"), 0)
+        self.adapter.client = self.client
+        self.scan()
+        self.adapter.client = self.graph
+        self.db.execute("UPDATE sources SET due=1")
+
+    def test_summary_before_rest_and_changes(self):
+        self.warm()
+        saved = self.one("SELECT cursor FROM feeds")
+        self.batch()
+        self.assertGreater(self.one("SELECT due FROM sources"), time.time())
+        for field, value in dict(state="CLOSED", title="Two", isDraft=True, mergeable="CONFLICTING",
+                                 headRefOid="c"*40, baseRefOid="d"*40, baseRefName="other",
+                                 labels=dict(totalCount=1, nodes=[dict(name="bug")]),
+                                 comments=dict(totalCount=0, nodes=[]),
+                                 reviews=dict(totalCount=1, nodes=[dict(id="r", state="DISMISSED")]),
+                                 commits=dict(nodes=[dict(commit=dict(statusCheckRollup=dict(state="FAILURE")))])).items():
+            with self.subTest(field=field), patch.dict(self.summary, {field:value}):
+                self.db.execute("UPDATE feeds SET cursor=?", (saved,))
+                self.db.execute("UPDATE sources SET due=1")
+                self.batch()
+                self.assertEqual(self.one("SELECT due FROM sources"), 0)
+
+    def test_summary_fallback_and_deadline(self):
+        self.warm()
+        saved = self.one("SELECT cursor FROM feeds")
+        for result in [None, dict(errors=[{}], data=dict(repository=self.response)),
+                       dict(data=dict(repository=dict(databaseId=102, t0=self.summary))),
+                       dict(data=dict(repository=dict(databaseId=101, t0=None))),
+                       dict(data=dict(repository=dict(databaseId=101, t0={}))), APIError()]:
+            self.graph.side_effect = [result]
+            self.db.execute("UPDATE feeds SET cursor=?", (saved,))
+            self.db.execute("UPDATE sources SET due=1")
+            self.batch()
+            self.assertEqual(self.one("SELECT due FROM sources"), 0)
+            self.assertIsNone(polling.limited(self.host.store.root))
+        self.graph.side_effect = None
+        self.db.execute("UPDATE feeds SET cursor=json_set(?, '$.through', ?)", (saved,time.time()-301))
+        self.db.execute("UPDATE sources SET due=1")
+        self.batch()
+        self.assertEqual(self.one("SELECT due FROM sources"), 0)
+
+    def test_summary_partial_and_check_states(self):
+        self.batch_fixture()
+        issue = topics.source(self.host.layers, "issue:sample/project#13")
+        self.response["t1"] = self.summary
+        self.graph.return_value["errors"] = [dict(path=["repository", "t0", "reviews"])]
+        values = self.adapter.summaries([self.source, issue])
+        self.assertTrue(values[issue.key])
+        self.assertNotIn(self.source.key, values)
+        self.graph.return_value.pop("errors")
+        for rollup in (None, dict(state="PENDING"), dict(state="EXPECTED"), dict(state="UNKNOWN")):
+            self.summary["commits"]["nodes"][0]["commit"]["statusCheckRollup"] = rollup
+            self.assertFalse(self.adapter.summaries([self.source]).get(self.source.key))
+
+    def test_summary_quota_does_not_stop_rest(self):
+        self.warm()
+        self.refuse("graphql", headers="X-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: 123")
+        self.batch()
+        self.assertEqual(self.one("SELECT due FROM sources"), 0)
+        self.db.execute("UPDATE feeds SET cursor=json_remove(cursor,'$.closing')")
+        self.scan()
+        self.assertIsNone(polling.limited(self.host.store.root))
+
+    def test_summary_comment_and_review_changes(self):
+        self.warm()
+        saved = self.one("SELECT cursor FROM feeds")
+        comment = self.summary["comments"]["nodes"][0]
+        for field, value in [
+            ("comments", dict(totalCount=2, nodes=[dict(comment, id="new")])),
+            ("comments", dict(totalCount=1, nodes=[dict(comment, updatedAt=iso(time.time()-60))])),
+            ("comments", dict(totalCount=0, nodes=[])),
+            ("reviews", dict(totalCount=2, nodes=[dict(id="new", state="COMMENTED")])),
+        ]:
+            with self.subTest(value=value), patch.dict(self.summary, {field: value}):
+                self.db.execute("UPDATE feeds SET cursor=?", (saved,))
+                self.db.execute("UPDATE sources SET due=1")
+                self.batch()
+                self.assertEqual(self.one("SELECT due FROM sources"), 0)
+                if not value["totalCount"]:
+                    self.assertTrue(json.loads(self.one("SELECT cursor FROM feeds"))["full"])
+
+    def test_summary_concurrent_wait_and_explicit_read(self):
+        self.warm()
+        def concurrent(*args, **kwargs):
+            self.batch()
+            self.db.execute("UPDATE sources SET due=0")
+            return dict(data=dict(repository=self.response))
+        self.graph.reset_mock()
+        self.graph.side_effect = concurrent
+        self.batch()
+        self.assertEqual(self.graph.call_count, 1)
+        self.assertEqual(self.one("SELECT due FROM sources"), 0)
+
+    def test_summary_twenty_topics_one_worker(self):
+        from aos.host import duties
+
+        self.warm()
+        self.enterContext(patch("time.time", return_value=time.time()))
+        self.client.save([])
+        self.graph.reset_mock()
+        for number in range(13, 32):
+            source = topics.source(self.host.layers, f"issue:sample/project#{number}")
+            self.host.store.write(lambda tx: topics.subscribe(tx, source, created=True))
+            self.response[f"t{number-12}"] = self.summary
+
+        def read(url, *args, **kwargs):
+            if url == "graphql" and "closingIssuesReferences" not in args[1]["query"]:
+                return self.graph(url, *args, **kwargs)
+            if url.rsplit("/", 1)[-1].isdigit() and "/issues/" in url:
+                self.client.calls.append(url)
+                return dict(self.client.data["issue"], id=int(url.rsplit("/",1)[1]))
+            return self.client(url, *args, **kwargs)
+
+        self.adapter.client = self.host.providers["github-issues"].client = read
+        self.db.execute("UPDATE maintenance SET swept=?,backed=?", (time.time(), time.time()))
+
+        def run(command, **kwargs):
+            layers = projects.resolve(pinned=json.loads(command[-1]))
+            layers.providers = self.host.providers
+            duties.work(self.host.store, layers, self.host.store.project)
+            return Mock(**{"poll.return_value": 0})
+
+        wait = duties.Duties(self.host)
+        with patch.object(wait, "threads_due", return_value=False), patch("subprocess.Popen", side_effect=run) as workers:
+            for _ in range(25):
+                wait.turn()
+            self.db.execute("UPDATE sources SET due=0")
+            workers.reset_mock()
+            self.client.calls.clear()
+            for _ in range(25):
+                wait.turn()
+            self.assertEqual((workers.call_count, len(self.client.calls)), (23, 46))
+            self.db.execute("UPDATE sources SET due=1")
+            for _ in range(25):
+                wait.turn()
+            self.assertEqual(self.one("SELECT count(*) FROM sources WHERE due % 60 != 0"), 0)
+            self.db.execute("UPDATE sources SET due=1")
+            self.db.execute("UPDATE feeds SET observed=1")
+            workers.reset_mock()
+            self.graph.reset_mock()
+            self.client.calls.clear()
+            for _ in range(4):
+                wait.turn()
+            self.assertEqual((workers.call_count, self.graph.call_count, self.client.calls), (1, 1, []))
+            self.assertEqual(self.one("SELECT count(*) FROM feeds WHERE observed>1 AND coverage='complete'"), 20)
+
+    def test_summary_batches_are_bounded(self):
+        self.batch_fixture()
+        for number in range(13, 47):
+            source = topics.source(self.host.layers, f"issue:sample/project#{number}")
+            self.host.store.write(lambda tx: topics.subscribe(tx, source, created=True))
+        self.db.execute("UPDATE sources SET cursor=1,complete=1,due=1")
+        self.db.execute("UPDATE feeds SET coverage='complete'")
+        self.batch()
+        self.assertEqual(self.one("SELECT count(*) FROM sources WHERE due=0"), 32)
+        self.batch()
+        self.assertEqual(self.one("SELECT count(*) FROM sources WHERE due=0"), 35)
+        self.assertEqual(self.graph.call_count, 2)
+
+    def test_summary_requires_complete_and_settled(self):
+        self.warm()
+        for state in ("pending", "unknown"):
+            self.db.execute("UPDATE topics SET last_checks=?", (json.dumps(["a"*40, {"test":state}]),))
+            self.db.execute("UPDATE sources SET due=1")
+            self.graph.reset_mock()
+            self.batch()
+            self.assertFalse(self.graph.called)
+            self.assertFalse(self.one(f"SELECT {polling.BATCHABLE} FROM sources s JOIN feeds f ON s.id=f.id"))
+        self.db.execute("UPDATE topics SET last_checks=?", (json.dumps(["a"*40, {"test":"success"}]),))
+        for update in ("UPDATE sources SET due=0", "UPDATE sources SET complete=0",
+                       "UPDATE feeds SET coverage='scanning'", "UPDATE feeds SET error='failed'"):
+            self.db.execute("UPDATE sources SET due=1,complete=cursor")
+            self.db.execute("UPDATE feeds SET coverage='complete',error=NULL")
+            self.db.execute(update)
+            self.assertFalse(self.one(f"SELECT {polling.BATCHABLE} FROM sources s JOIN feeds f ON s.id=f.id"))
+
     def test_finished_unfollowed_topic_is_not_polled_and_rearms(self):
         self.own()
         self.finish_pr()
