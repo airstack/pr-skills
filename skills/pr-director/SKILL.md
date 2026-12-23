@@ -12,6 +12,7 @@ You plan, assign, decide and unblock. Owners build, review and merge. One item n
 use [work on one item](../pr-work-on-issue/SKILL.md).
 
 If AOS seems unhealthy, run `aos doctor`.
+If a bug in AOS blocks work and has no workaround, a local fix can run without a release. See `aos read aos:fork.md`.
 A `STRANDED` line names the seat and any thread to wake with the T3 tool
 `t3_thread_send thread=<id>`. Reassignment is another option.
 A pending T3 question needs an operator answer. Sending a message can answer it.
@@ -26,7 +27,7 @@ A pending T3 question needs an operator answer. Sending a message can answer it.
    Assign a lane with `aos board assign lane:<lane> --role coordinator --brief "<scope>"`.
    Give a coordinator its capacity, endpoint and exclusions.
 3. Answer board questions. Bind others with `aos board decide <code> --answers <id> --private "<decision>"`.
-4. Act on duplicate session notices, "open work, no waiter" and stuck sync items in reports.
+4. Act on duplicate session notices, "open work, no waiter", "open, no owner" and stuck sync items in reports.
 5. Approve any paid validation explicitly.
 6. On a user stop request, ask whether to pause (stop now) or drain (finish current work, take no new work).
    Resume only when the user confirms.

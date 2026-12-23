@@ -5,7 +5,9 @@ It grants no permission. A single owner needs no board.
 
 ## Look
 
-- Board reports show seats involved in that board and its uncertain operations. Use `aos seat list` for all seats.
+- Board reports show seats involved in that board and its uncertain operations. Use `aos seat list` for the
+  whole project.
+- Board reports and `aos seat list` count settled work and quiet retired seats. Each count names the command that lists them.
 - `aos report <address>` is read-only. Use `board:main`, `lane:<x>`, `pr:<n>`, `issue:<n>` or `@<alias>`.
 - `aos seat list` shows each seat's role, scope, session, wait state and last activity.
 - `aos inbox --seat @<alias>` shows that seat's inbox without changing it.
@@ -13,6 +15,8 @@ It grants no permission. A single owner needs no board.
   Use `--board <name>` to select another board.
 - `aos issue triage <n> --label <label>` sets labels on GitHub.
 - "Open work, no waiter" means a seat has open items and no live wait. Contact or replace it.
+- "Open, no owner" marks an open PR or issue whose owner completed its assignment. Assign it again if work remains.
+- A `parked` seat waits for work that another active owner holds. It needs no action.
 - A busy seat is working. A deaf seat has open work and no listener. A source outage makes data stale.
 - A stuck sync item stays in the report until it is resolved. Check the report and the GitHub object first.
   Then close it with `aos --operator inbox resolve <sync id>`. Nothing is resent.

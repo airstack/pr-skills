@@ -11,7 +11,7 @@ Make no claim, assignment, board change or wait for a status request. Reads need
 - `aos report board:main`, `aos report lane:<x>`, `aos report pr:<n>`, `aos report issue:<n>` or `aos report @<alias>`.
 - `aos seat list` for seats and waits. `aos inbox --seat @<alias>` for one seat's inbox, without changes.
 - `aos seat trace @<alias>` for how that seat's session loaded its context and used its tools.
-- `aos config` for settings and their sources.
+- `aos config` for the settings that files set. Add `--verbose` for the defaults, or a path such as `runtime.roles.owner`.
 - Report the owner, full head, blockers, evidence, age and next action. Separate facts from unknown coverage.
   An assignment does not prove a session is live.
 - Ask the director for facts you cannot verify.
