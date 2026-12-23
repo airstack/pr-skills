@@ -252,6 +252,35 @@ class UrgentStatus(CoordinationCase):
         self.assertIn((self.alias("b") + " paused · open work, no waiter",
                        "aos seat start director, then aos inbox --wait in the background"), problems)
 
+    def test_timed_out_wait_names_its_cause(self):
+        lead = self.lead()
+        self.run_as("a", "seat", "start", "owner")
+        self.run_as("c", "seat", "start", "coordinator")
+        owner, parent = self.token("a").seat, self.token("c").seat
+        self.db.execute("""INSERT INTO threads(seat,provider,thread,availability,status)
+                           VALUES(?,'t3','fixture','paused','waiting')""", (owner,))
+        line = self.alias("a") + " · paused"
+
+        def wait():
+            return self.run_as("b", "inbox", "--wait", "--timeout", "0")
+
+        # The supervisor sees a paused seat that has no other active parent.
+        for supervisor in (None, lead.seat):
+            self.db.execute("UPDATE seats SET parent=? WHERE id=?", (supervisor, owner))
+            self.assertIn(line, wait())
+        self.db.execute("UPDATE seats SET parent=? WHERE id=?", (parent, owner))
+        text = wait()
+        self.assertNotIn(line, text)
+        self.assertRegex(text.splitlines()[1], r"^Wait timed out after \d+[ms] · start it again while you hold work$")
+        # Trouble still reaches the supervisor.
+        self.db.execute("UPDATE threads SET availability='waiting' WHERE seat=?", (owner,))
+        self.assertIn(self.alias("a") + " · waiting", wait())
+        self.db.execute("UPDATE threads SET availability='paused' WHERE seat=?", (owner,))
+        self.db.execute("UPDATE seats SET retired=1 WHERE id=?", (parent,))
+        self.assertIn(line, wait())
+        self.posting("a", "send", self.alias("b"), "news")
+        self.assertNotIn("timed out", self.run_as("b", "inbox", "--wait", "--timeout", "5", "--batch-window", "0"))
+
     def test_routed_lane_and_children(self):
         token = self.lead()
         self.layers["project"]["routing"].update(board="chief", lane="director")

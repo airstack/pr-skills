@@ -107,6 +107,8 @@ The command returns when an item needs you or the timeout passes. The harness mu
 a background command ends.
 
 - The default timeout is 10 minutes. Set it per role, or with `--timeout 30m`.
+- `Wait timed out after …` means that nothing woke the seat. Seat states in a lead's result are for information. They
+  never end a wait. The supervisor does not see a paused seat that has another active parent.
 - Urgent items return at once: directives, direct messages, mentions and questions to you.
 - Routine items wait for a short batch window: 30 seconds for directors and coordinators, one second
   for other roles.
