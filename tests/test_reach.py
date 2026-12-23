@@ -1034,6 +1034,135 @@ class Reach(CoordinationCase):
         self.assertNotIn("not acknowledged", self.run_as("a", "inbox"))
         self.assertNotIn("not acknowledged", self.run_as("c", "inbox"))
 
+    def review_claim(self, role="reviewer", *, request=True):
+        self.run_as("c", "seat", "start", "owner")
+        self.run_as("c", "pr", "claim", "12")
+        key = self.run_as("a", "board", "assign", "pr:12", "--role", role).split()[2]
+        self.run_as("b", "seat", "start", role, "--assignment", key)
+        self.target = self.alias("b")
+        self.review_role = role
+        self.seat = self.token("b").seat
+        if request:
+            self.run_as("b", "pr", "request-changes", "12", "--body", "Fix the boundary")
+        self.run_as("b", "inbox")
+
+    def check_review_wait(self, parked, *, sample=True):
+        if sample:
+            self.age()
+            self.sample()
+        for _ in range(2):
+            waits.duties(self.host.store, 120)
+        state = "parked · waits for a fix on pr:12" if parked else "dormant"
+        for args in (("seat", "list"), ("report", self.target)):
+            page = self.run_as("a", *args)
+            line = next(line for line in page.splitlines() if line.startswith(f"{self.target} · {self.review_role} ·"))
+            self.assertIn(state, line)
+        self.assertEqual(waits.health(self.db, self.seat, 120) == "parked", parked)
+        self.assertEqual(self.run_as("a", "inbox").count("STRANDED " + self.target), int(not parked))
+
+    def test_reviewer_waits_for_fix_across_heads(self):
+        self.review_claim()
+        self.check_review_wait(True)
+        self.assertFalse(any(self.target in item for item in self.problems()))
+        self.db.execute("UPDATE topics SET head=? WHERE id='pr:12'", ("b" * 40,))
+        self.check_review_wait(True)
+        with patch.object(reach, "deliver", return_value=[]):
+            self.posting("c", "send", "pr:12", "Please recheck", "--local")
+            self.assertTrue(waits.unread(self.db, self.seat))
+            self.assertNotIn("parked", self.run_as("a", "seat", "list"))
+        self.sample_and_deliver()
+        self.assertNotIn("STRANDED " + self.target, self.run_as("a", "inbox"))
+        self.assertEqual([c[0] for c in self.calls()].count("send"), 1)
+
+    def test_reviewer_without_verdict_needs_work(self):
+        self.review_claim(request=False)
+        self.check_review_wait(False)
+
+    def test_reviewer_without_owner_needs_help(self):
+        self.review_claim()
+        self.db.execute("UPDATE assignments SET status='done' WHERE role='owner'")
+        self.check_review_wait(False)
+
+    def test_reviewer_cannot_wait_on_itself(self):
+        self.review_claim()
+        self.db.execute("UPDATE assignments SET claimant=? WHERE role='owner'", (self.seat,))
+        self.check_review_wait(False)
+
+    def test_imported_request_parks_only_the_named_security_reviewer(self):
+        self.review_claim("security-reviewer", request=False)
+        source = Source("fake-github", "", 0, "pr:12", "test")
+
+        def review(number, seat, state):
+            facts = dict(head="old", author="shared", seat=seat, state=state, url=f"review/{number}")
+            item = Observation("fixture", f"review:{number}", str(number), str(number), "review", facts)
+            self.host.store.write(lambda tx: imports.accept(tx, source, item, None, time.time()))
+
+        review(1, self.seat, "CHANGES_REQUESTED")
+        review(2, self.token("a").seat, "APPROVED")
+        self.check_review_wait(True)
+        review(3, self.seat, "APPROVED")
+        review(4, self.token("a").seat, "CHANGES_REQUESTED")
+        self.check_review_wait(False)
+
+    def test_ended_pr_does_not_park_reviewer(self):
+        self.review_claim()
+        self.db.execute("UPDATE topics SET verdict='closed' WHERE id='pr:12'")
+        self.check_review_wait(False)
+
+    def test_retired_owner_does_not_park_reviewer(self):
+        self.review_claim()
+        self.db.execute("UPDATE seats SET retired=1 WHERE id=?", (self.token("c").seat,))
+        self.check_review_wait(False)
+
+    def test_failed_or_interrupted_owner_does_not_park_reviewer(self):
+        self.review_claim()
+        self.age()
+        self.sample()
+        self.db.execute("""INSERT INTO threads(seat,provider,thread,status,availability)
+                           VALUES(?,'t3','upstream','failed','paused')""",
+                        (self.token("c").seat,))
+        self.check_review_wait(False, sample=False)
+        self.db.execute("UPDATE threads SET status='interrupted' WHERE thread='upstream'")
+        self.assertNotIn("parked", self.run_as("a", "seat", "list"))
+
+    def test_reviewer_with_another_claim_needs_work(self):
+        self.review_claim()
+        self.run_as("b", "issue", "claim", "7")
+        self.check_review_wait(False)
+
+    def test_each_review_claim_needs_its_own_request(self):
+        self.review_claim()
+        self.run_as("c", "pr", "claim", "13")
+        key = self.run_as("a", "board", "assign", "pr:13", "--role", "reviewer").split()[2]
+        self.run_as("b", "seat", "start", "reviewer", "--assignment", key)
+        self.run_as("b", "inbox", "follow", "pr:13", "--until", "merged")
+        self.db.execute("UPDATE threads SET availability='dormant'")
+        self.assertNotIn("parked", self.run_as("a", "seat", "list"))
+        self.run_as("b", "inbox", "unfollow", "pr:13")
+        self.run_as("b", "pr", "request-changes", "13", "--body", "Fix this too")
+        self.run_as("b", "inbox")
+        self.check_review_wait(True)
+
+    def test_review_and_follow_cycle_stays_visible(self):
+        self.review_claim()
+        self.run_as("b", "issue", "claim", "7")
+        self.run_as("d", "seat", "start", "owner")
+        self.run_as("d", "issue", "claim", "8")
+        self.run_as("b", "inbox", "follow", "issue:8", "--until", "closed")
+        self.run_as("c", "inbox", "follow", "issue:7", "--until", "closed")
+        self.run_as("c", "inbox")
+        self.db.execute("""INSERT INTO threads(seat,provider,thread,status,availability,refreshed_at)
+                           VALUES(?,'t3','upstream','completed','dormant',?)""",
+                        (self.token("c").seat, time.time()))
+        self.age()
+        self.db.execute("UPDATE threads SET availability='dormant'")
+        self.assertNotIn("parked", self.run_as("a", "seat", "list"))
+        for _ in range(2):
+            waits.duties(self.host.store, 120)
+        page = self.run_as("a", "inbox")
+        for name in ("b", "c"):
+            self.assertEqual(page.count("STRANDED " + self.alias(name)), 1)
+
     def follow_external(self, *, claim=True):
         self.start(hold=claim)
         self.run_as("c", "seat", "start", "owner")
