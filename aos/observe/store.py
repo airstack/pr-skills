@@ -52,10 +52,14 @@ def allocation(folder):
     )
 
 
+# Only the detached consumer waits here. No command waits for it.
+WAIT_SECONDS = 2
+
+
 def record(root, events, cap=CAP):
     folder = root / "events"
     path = folder / "events.sqlite"
-    end = time.monotonic() + 0.010
+    end = time.monotonic() + WAIT_SECONDS
     try:
         table = mounts()
         check(folder, table, directory=True)
@@ -82,8 +86,9 @@ def record(root, events, cap=CAP):
                     break
                 except BlockingIOError:
                     if time.monotonic() >= end:
-                        raise
-                    time.sleep(0.0005)
+                        loss(folder, len(events), "lock_busy")
+                        return
+                    time.sleep(0.002)
             # SQLite creates and unlinks sidecars on open and last close.
             # Inspect them only while other history writers are excluded.
             database(path, table)
@@ -96,7 +101,7 @@ def record(root, events, cap=CAP):
                 loss(folder, len(rows), "quota")
                 return
             with closing(
-                sqlite3.connect(path, timeout=0.002, isolation_level=None)
+                sqlite3.connect(path, timeout=max(0.002, end - time.monotonic()), isolation_level=None)
             ) as db:
                 os.chmod(path, 0o600)
                 db.execute("PRAGMA journal_mode=WAL")

@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import time
 from contextlib import closing
 
 from aos.core.location import database, mounts, sqlite_uri
@@ -54,6 +55,11 @@ def page(root, cursor=None, limit=100, **filters):
 
 
 def status(store, high=None, *, opener=open_history):
+    """Report every gap and loss. `recent` says whether one is less than a day old.
+
+    A trailing gap can still be in flight, so it does not count as recent.
+    """
+    since = time.time() - 86400
     if high is None:
         (high,) = store.db.execute("SELECT seq FROM project").fetchone()
     report = dict(
@@ -62,11 +68,14 @@ def status(store, high=None, *, opener=open_history):
         losses={},
         gaps=[],
         retained=None,
+        recent=False,
     )
     try:
         with (store.root / "events/losses").open() as log:
             for line in log:
-                count, reason, *_ = line.split()
+                count, reason, *at = line.split()
+                # Old versions wrote no time.
+                report["recent"] |= not at or float(at[0]) > since
                 losses = report["losses"]
                 losses[reason] = losses.get(reason, 0) + int(count)
     except (OSError, ValueError):
@@ -83,11 +92,12 @@ def status(store, high=None, *, opener=open_history):
             report["retained"] = tuple(
                 db.execute("SELECT min(seq),max(seq) FROM events").fetchone()
             )
-            for (seq,) in db.execute(
-                "SELECT seq FROM events WHERE seq<=? ORDER BY seq", (high,)
+            for seq, recorded in db.execute(
+                "SELECT seq,recorded FROM events WHERE seq<=? ORDER BY seq", (high,)
             ):
                 if seq > last + 1:
                     report["gaps"].append((last + 1, seq - 1))
+                    report["recent"] |= not recorded or recorded > since
                 last = seq
     except (ValueError, sqlite3.Error, OSError):
         report["unavailable"] = True
