@@ -114,6 +114,8 @@ If the machine already has the selected release, run `~/.airstack/aos/cli/<versi
 
 ## Upgrade
 
+For a blocking bug with no workaround, use a [local fork](fork.md). An update from that checkout lists missing fixes and keeps the fork.
+
 Read the [changelog](https://github.com/airstack/pr-skills/blob/main/CHANGELOG.md) first. A new series may need a migration.
 Setup uses the primary checkout even when you run it from a linked worktree.
 

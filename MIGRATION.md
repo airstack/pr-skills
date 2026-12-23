@@ -3,6 +3,10 @@
 What each release asks you to do, newest first. Start with the [upgrade index](migrations/README.md).
 The 0.8 updater prints these sections. Sections for older releases describe older tools.
 
+## v0.10.3
+
+- manual: no action is required.
+
 ## v0.10.2
 
 - manual: no repository change is required. Update the command line tool with `aos setup update` on each machine.

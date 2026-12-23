@@ -162,6 +162,7 @@ else:
     else:
         assert main(sys.argv[2:]) == 0
 loaded = sys.modules.keys() - initial
+assert "aos.host.fork" not in loaded
 print(len(loaded), *sorted(loaded))
 """
 

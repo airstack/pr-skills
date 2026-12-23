@@ -200,6 +200,9 @@ pr export PR
 |---|---|
 | `aos project init [--exact] [--id ID] [--name NAME] [--alias ALIAS]` | Register this checkout. Use `--id` only for a new project. A new pin defaults to the series. Use `--exact` for one release. |
 | `aos project restore BUNDLE DESTINATION [--ledger PROJECT_DIR]` | Rebuild a stopped project from a [backup](operations.md#restore). |
+| `aos setup fork [DIR] [--from VERSION]` | [Clone a release](../guides/fork.md) for a local fix. |
+| `aos setup fork apply [--dry-run]` | Run the clone’s committed revision in this checkout. |
+| `aos setup fork drop` | Restore the project pin and keep the clone. |
 | `aos setup install [TAG]` | Install a version on this machine. Change no checkout. |
 | `aos setup update [TAG]` | Select a patch for every project on this machine that pins the series. For an exact pin, update the primary checkout’s pin and launcher. |
 | `aos setup skills install [TAG]`, `aos setup skills update [TAG]` | Copy the skills of a version. The default is the selected patch or exact pin. |

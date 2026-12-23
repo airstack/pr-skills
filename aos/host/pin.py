@@ -34,6 +34,10 @@ def project_pin(value):
     return value
 
 
+def release(version):
+    return version.split("-fork.")[0]
+
+
 def series(version):
     return ".".join(version.split(".")[:2])
 
