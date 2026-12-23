@@ -3,12 +3,16 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
-## v0.10.11 — unreleased
+## v0.10.11 — 2026-12-22
+
+Clearer wait results and guide text. No repository change is required. The skills did not change. Run `aos setup update` on
+each machine.
 
 - **Timed-out waits.** A wait that reaches its limit says so. A director no longer sees a paused seat that another active
   seat supervises. (#497)
 - **Where a new seat runs.** The T3 guide explains delegates and top-level threads, and shows how a repository sets its own
   rule in its seat policy. The setup guide asks the owner about it. (#495)
+- **Longer waits.** The inbox guide says how to run a wait for longer than 30 minutes in Claude Code. (#497)
 
 ## v0.10.10 — 2026-12-22
 
