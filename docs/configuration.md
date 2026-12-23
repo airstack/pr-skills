@@ -82,7 +82,10 @@ A lane name cannot contain a colon. Map a label such as `area: api` to a lane wi
 | `wake_verify_seconds` | 5 | Time to verify a wake, at most 30. |
 | `t3` | `{"mcp":"auto"}` | [T3 transport](t3.md#configuration). |
 | `urgent_status` | `true` | Show urgent mail after other commands. |
+| `no_wait_status` | `true` | Remind a board or lane lead to [restart its wait](inbox.md) after 15 minutes with open work. |
 | `hooks` | `true` | Run the built-in advice hooks. |
+
+Leave `no_wait_status` unset to use the default. Earlier 0.10 versions reject this key, including in role settings.
 
 ### Roles
 
@@ -100,7 +103,7 @@ A lane name cannot contain a colon. Map a label such as `area: api` to a lane wi
 | `account` | GitHub login for this role. |
 | `timeout`, `min_timeout`, `max_timeout` | Wait timeout and its limits, in seconds. The default timeout is 600. |
 | `batch_window`, `min_batch`, `max_batch` | Batch window and its limits, in seconds. The default is 30 for directors and coordinators and 1 for others. |
-| `log`, `urgent_status` | The shared settings for this role only. |
+| `log`, `urgent_status`, `no_wait_status` | The shared settings for this role only. |
 | `startup`, `references`, `format` | What the role reads at start. See below. |
 | `reads` | The older form of role reading. Use `startup` and `references` for new projects. |
 

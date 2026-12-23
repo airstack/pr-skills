@@ -114,7 +114,16 @@ a background command ends.
 - A wait checks local state four times per second. It also does short background jobs: GitHub polls,
   cleanup and thread checks. No daemon is needed.
 
-A seat that holds nothing needs no wait.
+Board and lane leads need a wait while they have open mail, a claim, an active child, a follow or an unanswered
+question. A claim on the board or lane they supervise also counts. Membership alone does not.
+
+After 15 minutes without a live wait, commands from that lead show a reminder on stderr or in the `no_wait`
+field with `--json`. The reminder sends no mail and wakes nobody. To turn it off, set
+[`no_wait_status`](configuration.md) to `false` globally or for the role.
+
+The clock starts at the latest of seat start, execution start and the last recorded wait start or finish.
+If the process died during a wait, the time can include time spent listening. Waits that ended before
+the upgrade have no timestamp. The report and doctor flag a paused lead with open work immediately.
 
 ## Wake a stopped agent
 

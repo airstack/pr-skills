@@ -42,7 +42,7 @@ class Host:
         self.layers = layers
         self.duties = None
         self.helper = None
-        self.status_token = None
+        self.status_token = self.wait_status = None
         root = Path(layers["directory"])
         self.registry = registry.build(layers, root)
         self.providers = layers.providers
@@ -63,7 +63,7 @@ class Host:
         self.writer.close()
 
     def dispatch(self, words, *, instance=None, **flags):
-        self.status_token = None
+        self.status_token = self.wait_status = None
         words = list(words)
         path = self.registry.command_path(words)
         if path and "--help" in words:
@@ -223,10 +223,14 @@ class Host:
                 aos.trace.seat = token.seat
                 aos.trace.token = token
                 aos.trace.select(role)
-            if path.split()[0] == "inbox":
-                return
             runtime = self.layers["runtime"]
-            if runtime["roles"].get(role, {}).get("urgent_status", runtime["urgent_status"]):
+            settings = runtime["roles"].get(role, {})
+            routing = self.layers["project"]["routing"]
+            if (role in (routing["board"], routing["lane"]) and not operator and not registry.in_hook
+                    and path != "seat start" and mode != "wait"
+                    and settings.get("no_wait_status", runtime["no_wait_status"])):
+                self.wait_status = token, role, routing
+            if path.split()[0] != "inbox" and settings.get("urgent_status", runtime["urgent_status"]):
                 self.status_token = token
 
         fresh = None
@@ -626,6 +630,12 @@ def main(argv, *, started=None):
                                 status_fields["inbox_urgent"] = line
                         except sqlite3.Error:
                             pass
+                    if host.wait_status:
+                        try:
+                            if line := waits.no_wait_status(host.store.db, *host.wait_status):
+                                status_fields["no_wait"] = line
+                        except sqlite3.Error:
+                            pass
             if aos.trace:
                 aos.trace.output = time.monotonic()
             warnings = pin_warnings + warnings
@@ -660,8 +670,8 @@ def main(argv, *, started=None):
                 print(result)
             else:
                 print(json.dumps(result, sort_keys=True))
-            if status_fields:
-                print("inbox_urgent:", status_fields["inbox_urgent"], file=sys.stderr)
+            for name, line in status_fields.items():
+                print(f"{name}: {line}", file=sys.stderr)
         finally:
             if host:
                 if aos.trace:
@@ -740,8 +750,9 @@ def main(argv, *, started=None):
             ),
             file=sys.stderr,
         )
-        if status_fields and "--json" not in argv:
-            print("inbox_urgent:", status_fields["inbox_urgent"], file=sys.stderr)
+        if "--json" not in argv:
+            for name, line in status_fields.items():
+                print(f"{name}: {line}", file=sys.stderr)
         return status
     except KeyboardInterrupt:
         status, code = 130, "INTERRUPTED"

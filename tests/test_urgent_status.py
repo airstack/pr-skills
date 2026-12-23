@@ -8,8 +8,8 @@ from io import StringIO
 from unittest.mock import patch
 
 from aos.adapters.harness import Harness
-from aos.core import mail, seats
-from aos.host import config, projects
+from aos.core import claims, mail, seats, waits
+from aos.host import config, doctor, projects
 from aos.host.cli import main
 from tests.base import retry_fixture_writes
 from tests.test_coordination import CoordinationCase
@@ -135,3 +135,116 @@ class UrgentStatus(CoordinationCase):
         self.assertFalse(future.done())
         self.assertIn("routine", future.result(3))
         self.assertAlmostEqual(time.monotonic() - start, 2, delta=0.6)
+
+    def lead(self, minutes=42):
+        self.run_as("b", "seat", "start", "director")
+        token = self.token("b")
+        self.db.execute("UPDATE seats SET started=started-? WHERE id=?", (minutes * 60, token.seat))
+        self.db.execute("UPDATE executions SET started=started-? WHERE id=?", (minutes * 60, token.execution))
+        self.db.execute("""INSERT INTO assignments(id,board,lane,status,claimant)
+                           VALUES('job','main','x','claimed',?)""", (self.token("a").seat,))
+        return token
+
+    def test_lead_status(self):
+        token = self.lead(14)
+
+        def command(*args):
+            return self.cli("seat", "list", *args, instance=self.people["b"])
+
+        self.assertNotIn("no_wait", command()[1])
+        self.db.execute("UPDATE seats SET started=started-60 WHERE id=?", (token.seat,))
+        self.assertNotIn("no_wait", command()[1])
+        self.db.execute("UPDATE executions SET started=started-60 WHERE id=?", (token.execution,))
+        line = "none for 15 min · run aos seat start director, then aos inbox --wait in the background"
+        self.assertEqual(command()[1].splitlines()[-1], "no_wait: " + line)
+        self.assertEqual(json.loads(command("--json")[0])["no_wait"], line)
+        self.db.execute("UPDATE assignments SET status='done'")
+        self.assertNotIn("no_wait", command()[1])
+        self.posting("a", "send", self.alias("b"), "check")
+        err = command()[1].splitlines()
+        self.assertTrue(err[-2].startswith("inbox_urgent:"))
+        self.assertEqual(err[-1], "no_wait: " + line)
+        original = waits.no_wait_status
+
+        def outside_write(db, *args):
+            self.assertFalse(db.in_transaction)
+            return original(db, *args)
+
+        with patch.object(waits, "no_wait_status", side_effect=outside_write):
+            self.assertIn("no_wait", self.cli("inbox", instance=self.people["b"])[1])
+        with patch.object(waits, "no_wait_status", side_effect=AssertionError):
+            self.cli("seat", "list")
+            command("--operator")
+            with patch("aos.host.registry.in_hook", True):
+                command()
+            self.cli("inbox", "--seat", self.me, instance=self.people["b"])
+            for args in [("seat", "start", "director"), ("inbox", "--wait", "--timeout", "0.01")]:
+                for flags in [("--dry-run",), ()]:
+                    self.cli(*args, *flags, instance=self.people["b"])
+
+    def test_wait_clock(self):
+        token = self.lead()
+
+        def arm(tx):
+            return waits.arm(tx, token, {}, 3600, 0, True, claims.identity())
+
+        def status():
+            return self.cli("seat", "list", instance=self.people["b"])[1]
+
+        self.host.store.write(arm)
+        self.db.execute("UPDATE waits SET process='old/namespace/1/0'")
+        self.assertNotIn("no_wait", status())
+        self.db.execute("UPDATE waits SET process=?", (claims.identity(),))
+        self.db.execute("UPDATE leases SET holder=? WHERE kind='last-wait'", (time.time() - 1200,))
+        self.assertNotIn("no_wait", status())
+        self.db.execute("UPDATE waits SET process='old/namespace/1/0'")
+        self.assertIn("no_wait: none for 20 min", status())
+        w = self.host.store.write(arm)
+        self.db.execute("UPDATE leases SET holder=0 WHERE kind='last-wait'")
+        self.host.store.write(lambda tx: waits.finish(tx, replace(w, deadline=0)))
+        self.assertFalse(self.row("SELECT 1 FROM waits"))
+        self.assertNotIn("no_wait", status())
+
+    def test_no_wait_setting(self):
+        self.lead()
+        for shared, override, enabled in [(False, {}, False), (False, {"no_wait_status": True}, True),
+                                          (True, {"no_wait_status": False}, False)]:
+            self.layers["runtime"].update(no_wait_status=shared, roles={"director": override}, urgent_status=False)
+            with patch.object(waits, "no_wait_status", wraps=waits.no_wait_status) as read:
+                err = self.cli("seat", "list", instance=self.people["b"])[1]
+                self.assertEqual("no_wait" in err, enabled)
+                self.assertEqual(read.call_count, int(enabled))
+        for bad in ({"no_wait_status": 1}, {"roles": {"director": {"no_wait_status": "no"}}}):
+            with self.assertRaises(ValueError):
+                config.validate("runtime", bad)
+
+    def test_paused_lead(self):
+        token = self.lead()
+        self.db.execute("""INSERT INTO threads(seat,provider,thread,availability,status)
+                           VALUES(?,'t3','fixture','paused','idle')""", (token.seat,))
+        report = self.run_as("a", "report", "board:main")
+        self.assertIn(self.alias("b") + " · director · paused", report)
+        self.assertIn("open work, no waiter for 42 min · needs attention", report)
+        problems = []
+        doctor.state(self.layers, {}, lambda msg, action: problems.append((msg, action)))
+        self.assertIn((self.alias("b") + " paused · open work, no waiter for 42 min",
+                       "aos seat start director, then aos inbox --wait in the background"), problems)
+
+    def test_routed_lane_and_children(self):
+        token = self.lead()
+        self.layers["project"]["routing"].update(board="chief", lane="director")
+        self.db.execute("UPDATE memberships SET lane='y' WHERE seat=?", (token.seat,))
+
+        def reminded():
+            return "no_wait" in self.cli("seat", "list", instance=self.people["b"])[1]
+
+        self.assertFalse(reminded())
+        self.db.execute("UPDATE assignments SET lane='y'")
+        self.assertTrue(reminded())
+        self.db.execute("UPDATE assignments SET status='done'")
+        self.run_as("c", "seat", "start", "reviewer", "--return-to", self.alias("b"))
+        self.assertTrue(reminded())
+        self.run_as("c", "seat", "retire")
+        self.assertFalse(reminded())
+        self.run_as("b", "inbox", "follow", "pr:1", "--until", "merged")
+        self.assertTrue(reminded())
