@@ -180,6 +180,14 @@ def compact(db, seat, *, present=False, now=None, starting=False, waiting=False,
             released.append(item["summary"])
             older.append((item["rowid"],))
             continue
+        if item["kind"] == "earlier":
+            # Useful once. It never becomes the STATE of the topic. A wait that
+            # timed out removes nothing, so it leaves the line for the next view.
+            if waiting and not present:
+                continue
+            lines.append(f"NEWS {item['topic']} · {item['summary']}")
+            older.append((item["rowid"],))
+            continue
         if item["topic"] in latest:
             older.append((item["rowid"],))
         else:

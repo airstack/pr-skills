@@ -4,6 +4,7 @@ from dataclasses import asdict
 import json
 import aos
 from . import mail, labels
+lazy from . import earlier
 from .store import Failure
 from aos.sdk import Source
 
@@ -98,6 +99,7 @@ def source(layers, topic):
     )
     if not provider:
         return None
+    earlier.MARGIN  # Load the module here, before `subscribe` needs it in a transaction.
     return Source(
         provider,
         repo,
@@ -110,14 +112,19 @@ def source(layers, topic):
     )
 
 
-def subscribe(tx, source):
+def subscribe(tx, source, *, created=False):
+    """A topic that AOS `created` has no history, so it gets no start."""
     if not source:
         return
     tx.db.execute("INSERT OR IGNORE INTO sources VALUES(?,0,0,0)", (source.key,))
+    # A conflict keeps the start of the first subscription.
+    # Earlier 0.10 versions accept this cursor and drop the start.
+    cursor = None if created or earlier.creating(tx, source) else json.dumps(
+        dict(source=source.key, page=1, start=earlier.start(source.key)))
     tx.db.execute(
-        """INSERT INTO feeds(id,spec,topic) VALUES(?,?,?) ON CONFLICT(id)
+        """INSERT INTO feeds(id,spec,topic,cursor) VALUES(?,?,?,?) ON CONFLICT(id)
                   DO UPDATE SET spec=excluded.spec,topic=excluded.topic""",
-        (source.key, json.dumps(asdict(source)), source.topic),
+        (source.key, json.dumps(asdict(source)), source.topic, cursor),
     )
 
 

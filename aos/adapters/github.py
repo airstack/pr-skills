@@ -387,9 +387,28 @@ def timestamp(value):
         return datetime.fromisoformat(value).timestamp()
 
 
-def observation(resource, key, updated, kind, facts, body="", stamp=None):
+def exact(value):
+    """True for a real time in the form that GitHub uses."""
+    try:
+        return isinstance(value, str) and iso(timestamp(value)) == value
+    except (TypeError, ValueError, OverflowError, OSError):
+        return False
+
+
+def clock(response):
+    """GitHub's time and our boot clock after it. Whole seconds and latency only make it earlier."""
+    from aos.core.earlier import boot_clock
+
+    try:
+        date = parsedate_to_datetime(response.get("github_date") or "")
+        return (date.timestamp(), boot_clock()) if date.tzinfo else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def observation(resource, key, updated, kind, facts, body="", stamp=None, created=None):
     version = digest(json.dumps((updated, facts, body, stamp), sort_keys=True).encode())
-    return Observation(resource, key, version, updated, kind, facts, body, stamp)
+    return Observation(resource, key, version, updated, kind, facts, body, stamp, created)
 
 
 def normalize(source, resource, collection, row):
@@ -425,6 +444,7 @@ def normalize(source, resource, collection, row):
             facts,
             body,
             stamp,
+            timestamp(row.get("created_at")),
         )
     if collection == "reviews":
         author = (row.get("user") or {}).get("login", "unknown")
@@ -763,7 +783,7 @@ class Github:
         now = time.time()
         cursor = cursor or {}
 
-        def restart(reason):
+        def restart(reason, received=None):
             saved = {}
             if isinstance(cursor, dict) and cursor.get("source") == source.key:
                 for field in ("through", "reconciled"):
@@ -772,7 +792,7 @@ class Github:
                         saved[field] = value
             if saved:
                 saved.update(source=source.key, page=1, full=True)
-            return Page((), saved, "partial", now, reason)
+            return Page((), saved, "partial", now, reason, clock=received)
 
         if cursor and (
             not isinstance(cursor, dict)
@@ -794,7 +814,9 @@ class Github:
         ):
             return restart("invalid cursor, restarting full scan")
         repo = "repos/" + source.repo
-        meta = self.client(repo)
+        response = {}
+        meta = self.client(repo, response=response)
+        received = clock(response)
         if meta["id"] != source.repo_id:
             raise APIError("repository identity changed")
         prefix = source.topic.split(":")[0]
@@ -803,8 +825,7 @@ class Github:
         if "upper" in cursor and (
             not isinstance(cursor.get("resource"), str)
             or "head" not in cursor
-            or not isinstance(cursor.get("modified"), str)
-            or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", cursor["modified"])
+            or not exact(cursor.get("modified"))
         ):
             return restart("invalid continuation")
         if "upper" in cursor and cursor.get("modified"):
@@ -860,7 +881,7 @@ class Github:
             )
 
         if page > 1 and cursor.get("anchor") != anchor(fetch(page - 1)):
-            return restart("pages moved, restarting full scan")
+            return restart("pages moved, restarting full scan", received)
         rows = fetch(page)
         if part == "statuses":
             rows = [dict(row, sha=head) for row in rows]
@@ -909,7 +930,7 @@ class Github:
                     page=page + 1,
                     anchor=anchor(rows),
                 )
-            return Page(tuple(items), next_cursor, "scanning", now)
+            return Page(tuple(items), next_cursor, "scanning", now, clock=received)
         next_cursor.update(
             through=upper, reconciled=upper if full else next_cursor["reconciled"]
         )
@@ -919,6 +940,7 @@ class Github:
             "complete",
             now,
             reconcile=(resource, upper) if full else None,
+            clock=received,
         )
 
     actions = frozenset(

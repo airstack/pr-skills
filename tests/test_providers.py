@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import time
 from contextlib import closing
+from email.utils import formatdate
 import unittest
 from unittest.mock import Mock, patch
 from urllib.parse import urlsplit, parse_qs
@@ -36,6 +37,7 @@ class Replay:
         self.calls = []
         self.refs = []
         self.conditional = False
+        self.skew = None  # Seconds that GitHub's clock is ahead. None sends no Date header.
         self.save(self.data["comments"])
 
     def save(self, rows):
@@ -65,6 +67,8 @@ class Replay:
         parts = urlsplit(url)
         path = parts.path.removeprefix("repos/sample/project")
         args = parse_qs(parts.query)
+        if self.skew is not None and kwargs.get("response") is not None:
+            kwargs["response"]["github_date"] = formatdate(time.time() + self.skew, usegmt=True)
         if path == "graphql":
             if self.refs is None:
                 raise APIError()

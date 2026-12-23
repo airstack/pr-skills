@@ -334,7 +334,7 @@ def finish(tx, actor, attempt, outcome, policy, inspect, reader):
         if data["evidence"] == "created":
             topic = detail
             if feed := data["creation_feed"]:
-                topics.subscribe(tx, Source(**(feed | {"topic": topic})))
+                topics.subscribe(tx, Source(**(feed | {"topic": topic})), created=True)
         mail.link(db, topic, row["board"], data["params"].get("lane", ""))
         checks = []
         if data["evidence"] == "check":

@@ -2,12 +2,16 @@
 
 import hashlib
 import json
+import re
 import time
 
 from . import mail, router, seats, sync, verdicts
 from .observed import UNHEARD, record_head, superseded
 from .store import Failure
 from aos.sdk import Outcome
+
+# The fleet tools before 0.10 start each comment with this tag, in the first column.
+LEGACY = re.compile(r"\A<!-- @aos action=\S[^\r\n]*?-->\s*")
 
 
 def object_key(source, item):
@@ -33,7 +37,12 @@ def classification(source, item, project):
         ):
             return "echo"
         return "comment"
-    if item.marker or facts["bot"] or not facts["collaborator"]:
+    if (
+        item.marker
+        or facts["bot"]
+        or not facts["collaborator"]
+        or LEGACY.match(item.body)
+    ):
         return "news"
     return "comment"
 
@@ -190,9 +199,12 @@ def accept(tx, source, item, files, observed):
             if not subject:
                 kind = "ambiguous"
         elif kind == "news":
-            news(tx, source, item.facts["author"] + " · " + item.body)
+            news(tx, source, item.facts["author"] + " · " + LEGACY.sub("", item.body))
         else:
             subject = comment(tx, source, item, files)
+    elif kind == "earlier":
+        # History opens no mail and no news. The poll counts it.
+        kind = "news"
     elif kind == "state":
         from . import labels
 
