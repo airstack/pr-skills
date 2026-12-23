@@ -23,7 +23,7 @@ Put these flags before the command: `aos --dry-run pr merge 41`.
 |---|---|
 | `aos read SELECTOR…` | Print a file, line range, section or search result. |
 | `aos read --dirs`, `--aliases`, `--references` | List document directories, aliases and a role's references. |
-| `aos config` | Show the settings that this project or machine sets, below the file that sets them. The last line counts the defaults. |
+| `aos config` | Show the settings that this project or machine sets, below the file that sets them. It always shows where new messages are public. The last line counts the other defaults. |
 | `aos config --verbose` | Show every setting, also the defaults, below its source. |
 | `aos config PREFIX…` | Show every setting under a path, also the defaults. |
 | `aos doctor` | Check local health. Exit 1 means at least one problem. A suggestion does not change the exit code. |

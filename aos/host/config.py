@@ -561,7 +561,8 @@ def text(layers, compact=False):
                 add(value, path + ".", source)
             else:
                 # Files have absolute paths. Top-level values identify this machine and checkout.
-                if compact and parent and not (source or "").startswith("/"):
+                # A post can be public by default, so the reader must see that.
+                if compact and parent not in ("", "project.visibility.") and not (source or "").startswith("/"):
                     hidden += 1
                     continue
                 source = source or ("empty, source not recorded" if value == {} else "adapter default")

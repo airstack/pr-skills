@@ -147,7 +147,9 @@ sys.exit(main(["--json", "report"]))
         *compact, last = run().splitlines()
         kept = {line[2:].split(" = ", 1)[0] for line in compact if line.startswith("  ")}
         hidden = shown.keys() - kept
-        self.assertEqual({k for k in shown if shown[k][1].startswith("/") or "." not in k}, kept)
+        self.assertEqual({k for k in shown if shown[k][1].startswith("/") or "." not in k
+                          or k.startswith("project.visibility.")}, kept)
+        self.assertIn('  project.visibility.pr = "public"', compact)
         self.assertEqual(last, f"{len(hidden)} more settings are defaults or empty. Show them: aos config --verbose")
         self.assertIn("machine.poll_seconds = ", run("machine"))
         self.assertEqual(run("machine"), run("machine", "--verbose"))
