@@ -20,14 +20,14 @@ Set `TAG` to the release you want. If `../aos-release` exists from an earlier in
 instead of the clone: `git -C ../aos-release fetch origin tag "$TAG"`, then `git -C ../aos-release checkout "$TAG"`.
 
 ```sh
-TAG=v0.10.5
+TAG=v0.10.6
 git clone --branch "$TAG" --single-branch https://github.com/airstack/pr-skills.git ../aos-release
 ../aos-release/scripts/install.sh "$PWD" "$TAG"
 .aos/aos --version
 ```
 
 A new install pins the series (`"aos": "0.10"`). The installer selects the named release for every checkout on
-this machine that uses the series. Append `--exact` to the install command to pin only this checkout to `0.10.5`.
+this machine that uses the series. Append `--exact` to the install command to pin only this checkout to `0.10.6`.
 
 Then register the project.
 
@@ -105,7 +105,7 @@ The repository already has the settings and skills. In the primary checkout of t
 
 1. Read `aos` in `.aos/config/project.jsonc`. For an exact pin, use that version with a `v` in front.
 2. For a series, run `~/.airstack/aos/cli/<version>/aos setup list` with any installed version. Use the version marked as selected for the series.
-   If this is a new machine or the series has no selection, choose a patch that supports series pins, such as `v0.10.5`.
+   If this is a new machine or the series has no selection, choose a patch that supports series pins, such as `v0.10.6`.
 3. Run the install commands above with that tag. Installing an older patch downgrades every project on this machine
    that pins the series.
 4. Run `.aos/aos project init` without `--id`. Give the new machine its own alias.
@@ -119,14 +119,14 @@ For a blocking bug with no workaround, use a [local fork](fork.md). An update fr
 Read the [changelog](https://github.com/airstack/pr-skills/blob/main/CHANGELOG.md) first. A new series may need a migration.
 Setup uses the primary checkout even when you run it from a linked worktree.
 
-To move an exact 0.10.0 checkout to the series, use the v0.10.5 release checkout from the install steps above.
+To move an exact 0.10.0 checkout to the series, use the v0.10.6 release checkout from the install steps above.
 Run the first command once. It replaces the old launcher and changes the pin.
 A running wait survives the move. On each other machine, prepare the release checkout first. Run the same
 command immediately after pulling the commit. New commands fail until you replace the old launcher.
 Never edit the pin back by hand.
 
 ```sh
-../aos-release/scripts/install.sh "$PWD" v0.10.5 --series
+../aos-release/scripts/install.sh "$PWD" v0.10.6 --series
 .aos/aos setup skills update
 ```
 
@@ -160,7 +160,7 @@ Run `.aos/aos setup update v0.10.1` to select that older patch for the series on
 Check `.aos/aos --version`. Revert any related skill commit. For an exact pin, revert the pin commit too
 and run `.aos/aos setup update <previous version>`.
 
-Version 0.10.0 predates series pins. To return to it, fetch its tag into the v0.10.5 release checkout and use
+Version 0.10.0 predates series pins. To return to it, fetch its tag into the v0.10.6 release checkout and use
 that checkout's installer. Commit the restored exact pin.
 
 ```sh

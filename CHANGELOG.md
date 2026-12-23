@@ -3,6 +3,14 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.6 — 2026-12-22
+
+More data for a local telemetry collector. No repository change is required. The skills did not change. Run
+`aos setup update` on each machine.
+
+- **Telemetry export.** The events of PR commands include the commit, so a collector can count review rounds.
+  `aos pr tests publish` is exported as `tests-publish`, with the test state. The export stays off by default. (#481)
+
 ## v0.10.5 — 2026-12-22
 
 Updated skill text and corrections to reports. Run `aos setup update` on each machine first. To get the new skill text, run
