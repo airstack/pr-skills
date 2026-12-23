@@ -3,6 +3,14 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.15 — 2026-12-23
+
+No repository change is required. The skills did not change.
+
+- **Seats without a role.** A command such as `aos pr review` from a T3 thread with no active seat creates a seat without a
+  role. AOS never read the state of such a thread, so the seat stayed active for good. It now retires after its thread
+  settles, like other seats. An open follow still keeps it. (#505)
+
 ## v0.10.14 — 2026-12-23
 
 The state database no longer grows without limit. No repository change is required. The skills did not change.

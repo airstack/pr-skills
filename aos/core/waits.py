@@ -257,6 +257,8 @@ def pending_news(db, seat):
 
 
 def queue_unread(tx, row):
+    if not row["role"]:
+        return  # Nothing wakes this seat, so mail must not hold up its retirement check.
     seat = row["id"]
     # A listener can consume NEWS directly. For T3, move its wake to one
     # durable inbox item. Older writers also leave NEWS when a follow ends.
