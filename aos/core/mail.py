@@ -397,6 +397,9 @@ def news(tx, seat, topic, kind, summary, *, wake):
 
 def saved_cursor(text):
     """The saved cursor. A damaged one is empty, so the poll starts a full scan."""
+    # A real cursor has under 1 KB. A write transaction has no time to parse a huge one.
+    if text and len(text) > 8192:
+        return {}
     try:
         saved = json.loads(text or "{}")
     except (ValueError, RecursionError):
