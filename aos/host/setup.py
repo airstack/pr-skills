@@ -22,10 +22,11 @@ def initialize(words):
     opts = parser.parse_args(words)
     cwd = Path.cwd()
     file = installation.project_file(cwd)
+    base = pin.release(VERSION) if VERSION else None
     if opts.exact and file.exists():
         existing = config.load(file).get("aos")
         if existing and pin.SERIES.fullmatch(pin.project_pin(existing)):
-            release = installation.previous(existing) or VERSION
+            release = installation.previous(existing) or base
             raise ValueError(f'Already pinned to series {existing}. '
                              f'Run scripts/install.sh "{file.parents[2]}" v{release} --exact.')
     machine = config.home() / "machine.json"
@@ -39,14 +40,13 @@ def initialize(words):
     if VERSION:
         with projects.locked():
             data = config.load(file) if file.exists() else {}
-            current = pin.project_pin(data.get("aos", VERSION if opts.exact else pin.series(VERSION)))
-            version = current
-            if pin.SERIES.fullmatch(current):
-                previous = installation.previous(current)
-                version = previous or VERSION
-                if not previous:
-                    installation.select(current, version)
+            current = pin.project_pin(data.get("aos", base if opts.exact else pin.series(base)))
+            series = pin.SERIES.fullmatch(current)
+            previous = installation.previous(current) if series else None
+            version = (previous or base) if series else current
             with installation.runtime(version, False):
+                if series and not previous:
+                    installation.select(current, version)
                 installation.prepare(file, current, version)
     if opts.id:
         config.label(opts.id)
@@ -204,6 +204,10 @@ def manage(words, dry_run):
             current = pin.project_pin(settings["aos"])
             if pin.SERIES.fullmatch(current):
                 series = current
+        if action == "update" and "-fork." in (launcher := installation.shim_version(root) or ""):
+            from .fork import fork_update
+
+            return fork_update(root, launcher, args.tag, series, dry_run)
         if action == "skills" and not args.tag:
             version = installation.selected(series) if series else current
             if not version:
@@ -212,10 +216,6 @@ def manage(words, dry_run):
             version = installation.target(args.tag, series)
         if series and action == "update":
             previous = installation.previous(series)
-        if action == "update" and "-fork." in (launcher := installation.shim_version(root) or ""):
-            from .fork import fork_update
-
-            return fork_update(root, launcher, version, dry_run)
         warnings = []
         with installation.runtime(version, dry_run, verify=action == "install") as (
             release,

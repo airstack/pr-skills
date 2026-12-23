@@ -331,12 +331,14 @@ class Release(unittest.TestCase):
                      ["--toc", "policy.md"], ["pr:"], ["policy.md", "policy.md:2-3"]):
             data = json.loads(run("read", "--json", *args))["result"]
             self.assertEqual(render(data, 25000), run("read", *args))
+        # The reader charges the absolute path against each page.
+        budget = str(270 + len(str(self.checkout / "policy.md")))
         for regex in (False, True):
             selector = "policy.md:/item/" if regex else "policy.md"
             args = [selector]
             seen = []
             for _ in range(15):
-                data = json.loads(run("read", "--json", "--max-chars", "300", *args))["result"]
+                data = json.loads(run("read", "--json", "--max-chars", budget, *args))["result"]
                 for b in data["blocks"]:
                     seen.extend(range(b["start"], b["end"] + 1))
                 if not (mark := data.get("truncated")):
@@ -1108,6 +1110,92 @@ exec "$REAL_PYTHON" "$@"
             finally:
                 wait.terminate()
                 wait.communicate(timeout=10)
+
+    def test_fork_init_and_drop_without_selection(self):
+        from aos.host import installation
+
+        source, git = self.fork_distribution()
+        git("commit", "--allow-empty", "-qm", "New patch")
+        git("tag", "v0.10.3")
+        subprocess.check_output([source / "scripts/install.sh", self.checkout, "v0.10.2"])
+        self.aos("project", "init", "--alias", "dev").check_returncode()
+        self.aos("setup", "fork", "--from", "0.10.3").check_returncode()
+        self.assertIn("0 local commits", self.aos("setup", "fork", "apply").stdout)
+        fork = installation.shim_version(self.checkout)
+        project = self.cfg / "project.jsonc"
+        selection = installation.selection("0.10")
+        with self.assertRaises(ValueError):
+            installation.select("0.10", fork)
+        with self.assertRaises(ValueError):
+            installation.set_pin(project, fork)
+        selection.write_text(fork + "\n")
+        with self.assertRaises(ValueError):
+            installation.selected("0.10")
+        selection.unlink()
+        self.assertFalse((config.home() / "cli/0.10.3").exists())
+        self.aos("project", "init").check_returncode()
+        self.assertEqual(installation.selected("0.10"), "0.10.3")
+        self.assertEqual(installation.shim_version(self.checkout), fork)
+        project.write_text('{"id":"p7"}')
+        self.aos("project", "init", "--exact").check_returncode()
+        self.assertEqual(config.load(project)["aos"], "0.10.3")
+
+        selection.unlink()
+        machine = config.home() / "cli" / fork / "aos"
+        for series in ("0.10", "0.11"):
+            installation.set_pin(project, series)
+            result = self.aos("setup", "fork", "drop", launcher=machine)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f"No release selected for {series}", result.stdout)
+            self.assertIn(f"v{series}.", result.stdout)
+            self.assertEqual(installation.shim_version(self.checkout), series)
+            self.assertIn(f"v{series}.", self.aos("--version").stderr)
+
+    def test_fork_release_base_and_lost_clone(self):
+        source, git = self.fork_distribution()
+        git("commit", "--allow-empty", "-qm", "New series")
+        git("tag", "v0.11.0")
+        subprocess.check_output([source / "scripts/install.sh", self.checkout, "v0.10.2"])
+        self.aos("project", "init", "--alias", "dev").check_returncode()
+        self.assertIn("fork apply", self.aos("setup", "fork", "aply").stderr)
+        self.assertFalse((self.checkout / "aply").exists())
+        for tag in ("0.10.0", "0.11.0"):
+            self.aos("setup", "fork", tag, "--from", tag).check_returncode()
+            failed = self.aos("setup", "fork", "apply")
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("series", failed.stderr)
+            self.assertEqual(self.aos("--version").stdout, "aos v0.10.2\n")
+        clone = self.checkout / "fix"
+        self.aos("setup", "fork", "fix").check_returncode()
+        schema = clone / "aos/core/schema.sql"
+        content = schema.read_text()
+        schema.write_text(content + "\nCREATE TABLE added (id INTEGER);\n")
+        subprocess.run(["git", "commit", "-qam", "Change schema"], cwd=clone, check=True)
+        self.assertIn("schema.sql", self.aos("setup", "fork", "apply").stderr)
+        schema.write_text(content)
+        subprocess.run(["git", "commit", "-qam", "Restore schema"], cwd=clone, check=True)
+        for tag in ("v0-mytest", "v0.10.4-local"):
+            subprocess.run(["git", "tag", tag], cwd=clone, check=True)
+        applied = self.aos("setup", "fork", "apply")
+        self.assertIn(f"from {clone} · 2 local commits", applied.stdout)
+        self.assertIn("0.10.2-fork.", applied.stdout)
+        self.assertIn("Restore schema", self.aos("setup", "update", "v0.10.2").stdout)
+        record = self.checkout / ".git/aos-fork.json"
+        for item in (record, clone):
+            moved = item.rename(self.root / "moved")
+            doctor = json.loads(self.aos("doctor", "--json").stdout)["result"]
+            self.assertEqual(doctor["launcher"]["local_commits"], "unknown")
+            self.assertNotIn("Invalid checkout launcher", str(doctor["problems"]))
+            error = self.aos("setup", "update").stderr
+            self.assertIn("fork drop", error)
+            self.assertNotIn("Errno", error)
+            moved.rename(item)
+        version = self.aos("--version").stdout.strip().split(" v")[1]
+        (config.home() / "cli" / version).rename(self.root / "missing")
+        error = self.aos("--version").stderr
+        self.assertIn("0.10.2/aos", error)
+        self.assertIn("setup fork drop", error)
+        self.assertNotIn("setup install", error)
 
     def test_fork_start_and_recovery(self):
         import shlex

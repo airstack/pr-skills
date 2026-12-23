@@ -95,7 +95,7 @@ def selected(series):
     if not path.is_symlink() and path.is_file():
         value = path.read_bytes()
         version = value.rstrip(b"\n").decode("ascii", errors="replace")
-        if (pin.VERSION.fullmatch(version) and pin.series(version) == series
+        if (pin.VERSION.fullmatch(version) and pin.release(version) == version and pin.series(version) == series
                 and supports_series(version) and value == (version + "\n").encode()
                 and installed_commit(path.parent / version)):
             return version
@@ -114,7 +114,7 @@ def select(series, version):
     """Publish only a complete installation under the registration lock."""
     path = selection(series)
     check_series(series, version)
-    if not installed_commit(path.parent / version):
+    if pin.release(version) != version or not installed_commit(path.parent / version):
         raise ValueError(f"Cannot select AOS {version} for {series}")
     write(path, version + "\n", prefix=".install-")
 
@@ -128,6 +128,8 @@ def shim(version, root, fallback=None):
     if pin.SERIES.fullmatch(version):
         fallback = pin.version(fallback or selected(version))
         command = f"scripts/install.sh {shlex.quote(str(root))} v{fallback}"
+        if pin.series(fallback) != version:
+            command = f"scripts/install.sh {shlex.quote(str(root))} v{version}.PATCH"
         resolve = f"""
 series=$version
 file=$home/cli/selected-$series
@@ -146,7 +148,7 @@ fi
     if IFS= read -r extra || [ -n "$extra" ]; then invalid; fi
 }} < "$file" || invalid
 case $version in
-    0.10.0|0.10.0-*|*[!0-9A-Za-z.-]*) invalid ;;
+    0.10.0|0.10.0-*|*-fork.*|*[!0-9A-Za-z.-]*) invalid ;;
     "$series".[0-9]*) ;;
     *) invalid ;;
 esac
@@ -156,6 +158,12 @@ dir=$home/cli/$version
 [ -f "$dir/.aos-release" ] && [ ! -L "$dir/.aos-release" ] || invalid
 IFS= read -r tag < "$dir/.aos-release" && [ "$tag" = "v$version" ] || invalid
 """
+    if "-fork." in version:
+        recovery = pin.version(fallback or pin.release(version))
+        resolve = f"\nrecovery={recovery}"
+        unavailable = 'echo "AOS $version unavailable. Run \\"$home/cli/$recovery/aos\\" setup fork drop." >&2'
+    else:
+        unavailable = 'echo "AOS $version unavailable. Run aos setup install $version using an installed version, or scripts/install.sh \\"$root\\" v$version from the release checkout." >&2'
     return f"""#!/bin/sh
 {MARKER}
 set -eu
@@ -172,7 +180,7 @@ esac{resolve}
 release=$home/cli/$version
 if [ ! -f "$release/aos" ] || [ ! -x "$release/aos" ]; then
     root={shlex.quote(str(root))}
-    echo "AOS $version unavailable. Run aos setup install $version using an installed version, or scripts/install.sh \\"$root\\" v$version from the release checkout." >&2
+    {unavailable}
     exit 1
 fi
 exec "$release/aos" "$@"
@@ -191,6 +199,16 @@ def shim_version(root):
     if match:
         return pin.project_pin(match[1])
     raise ValueError(f"Unrecognized launcher: {local}")
+
+
+def applied_fork(common):
+    try:
+        data = config.load(common / "aos-fork.json")
+        if (Path(data["applied"]) / ".git").exists():
+            return data
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return {}
 
 
 def machine_launcher(python):
@@ -359,6 +377,8 @@ def project_file(cwd):
 
 def set_pin(path, version):
     """Replace only the top-level value, preserving comments and nested settings."""
+    if pin.release(version) != version:
+        raise ValueError("Use a release for the project pin. Run aos setup fork apply for a fork.")
     data = config.load(path) if path.exists() else {}
     if data.get("aos") == version:
         return
@@ -448,9 +468,9 @@ def checkout_pins():
             if launcher := shim_version(Path(root)):
                 pins.setdefault(launcher, set()).add(name)
                 if "-fork." in launcher:
-                    record = config.git_layout(Path(root))[0] / "aos-fork.json"
-                    if recovery := config.load(record).get("recovery"):
-                        pins.setdefault(pin.version(recovery), set()).add(name)
+                    text = (Path(root) / ".aos/aos").read_text()
+                    if recovery := re.search(r"^recovery=(\S+)$", text, re.M):
+                        pins.setdefault(pin.version(recovery[1]), set()).add(name)
         except (ValueError, OSError) as error:
             warnings.append(f"Skipped launcher in {root}: {error}")
     return pins, warnings

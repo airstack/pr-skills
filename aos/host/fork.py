@@ -41,8 +41,9 @@ def clone(root, record, data, directory, base, dry_run):
             exclude = record.parent / "info/exclude"
             exclude.parent.mkdir(exist_ok=True)
             pattern = re.sub(r"([\\*?\[ ])", r"\\\1", str(directory.relative_to(root)))
-            with exclude.open("a") as out:
-                print(f"\n/{pattern}/", file=out)
+            if not exclude.exists() or f"/{pattern}/" not in exclude.read_text().splitlines():
+                with exclude.open("a") as out:
+                    print(f"\n/{pattern}/", file=out)
         if existing:
             data.pop("base", None)
         data["directory"] = str(directory)
@@ -67,20 +68,33 @@ def manage_fork(args, dry_run):
     root = path.parents[2]
     common = config.git_layout(root)[0]
     record = common / "aos-fork.json"
+    if not path.exists():
+        raise ValueError("Return to the project and run aos setup fork there.")
     current = pin.project_pin(config.load(path).get("aos"))
     if args.operation == "drop":
+        lines = [f"{'Would restore' if dry_run else 'Restored'} pin {current}. Kept the clone and its commits."]
+        fallback = pin.release(VERSION or current)
+        if pin.SERIES.fullmatch(current):
+            selected = installation.previous(current)
+            fallback = selected or fallback
+            if not selected:
+                tag = fallback if pin.series(fallback) == current else current + ".PATCH"
+                lines.append(f"No release selected for {current}. From a release checkout run "
+                             f"scripts/install.sh {shlex.quote(str(root))} v{tag}.")
+        elif not installation.installed_commit(config.home() / "cli" / current):
+            lines.append(f"AOS {current} is missing. Run scripts/install.sh {shlex.quote(str(root))} v{current}.")
         if not dry_run:
-            installation.write(root / ".aos/aos", installation.shim(current, root), 0o755)
-        return dict(pin=current, preview=dry_run), [
-            f"{'Would restore' if dry_run else 'Restored'} pin {current}. Kept the clone and its commits."
-        ], []
+            installation.write(root / ".aos/aos", installation.shim(current, root, fallback), 0o755)
+        return dict(pin=current, preview=dry_run), lines, []
 
     data = config.load(record) if record.exists() else {}
     directory = Path(data.get("directory", root / ".aos/cli"))
     if args.operation != "apply":
+        if args.operation == "aply":
+            raise ValueError("Run aos setup fork apply. For a directory named aply, use ./aply.")
         if args.operation:
             directory = (root / args.operation).resolve()
-        base = args.base or (VERSION or current).split("-fork.")[0]
+        base = args.base or pin.release(VERSION or current)
         return clone(root, record, data, directory, base, dry_run)
 
     recovery = VERSION
@@ -89,16 +103,16 @@ def manage_fork(args, dry_run):
     launcher = config.home() / "cli" / recovery / "aos"
     drop = f"{shlex.quote(str(launcher))} setup fork drop"
     try:
-        version, commit = apply(root, directory, record, data, recovery, dry_run)
+        version, commit, count = apply(root, directory, record, data, current, recovery, dry_run)
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         raise ValueError(f"{error} The project launcher did not change. To restore the pin, run {drop}") from None
-    return dict(version=version, commit=commit, preview=dry_run, drop=drop), [
-        f"{'Would apply' if dry_run else 'Applied'} AOS {version} to {root}.",
+    return dict(version=version, commit=commit, preview=dry_run, drop=drop, commits=count), [
+        f"{'Would apply' if dry_run else 'Applied'} AOS {version} from {directory} · {count} local commit{'' if count == 1 else 's'}",
         f"To restore the pin, run {drop}"
     ], []
 
 
-def apply(root, directory, record, data, recovery, dry_run):
+def apply(root, directory, record, data, current, recovery, dry_run):
     if not (directory / ".git").exists():
         raise ValueError(f"No clone at {directory}. Run aos setup fork.")
     commit = git(directory, "rev-parse", "HEAD")
@@ -109,12 +123,20 @@ def apply(root, directory, record, data, recovery, dry_run):
     schema = re.search(r"^SCHEMA\s*=\s*(\d+)\s*$", store, re.M)
     if not schema or int(schema[1]) != SCHEMA:
         raise ValueError(f"Restore state schema {SCHEMA} in aos/core/store.py, commit and run aos setup fork apply.")
-    tag = git(directory, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", commit)
-    # Multiple tags can name the same release commit.
-    if data.get("base") and git(directory, "rev-parse", f"v{data['base']}^{{commit}}") == git(
-            directory, "rev-parse", f"{tag}^{{commit}}"):
-        tag = "v" + data["base"]
-    version = f"{pin.version(tag[1:])}-fork.{commit[:12]}"
+    tags = git(directory, "tag", "--merged", commit).splitlines()
+    base = "v" + data.get("base", "")
+    releases = [t for t in tags if re.fullmatch(r"v\d+\.\d+\.\d+", t) or
+                (t == base and re.fullmatch(r"v\d+\.\d+\.\d+-rc\.\d+", t))]
+    if not releases:
+        raise ValueError("Rebase the clone onto a release tag and run aos setup fork apply.")
+    tag = git(directory, "describe", "--tags", "--abbrev=0", *[f"--match={t}" for t in releases], commit)
+    if base in releases and base in git(directory, "tag", "--points-at", f"{tag}^{{commit}}").splitlines():
+        tag = base
+    if git(directory, "diff", "--name-only", tag, commit, "--", "aos/core/schema.sql"):
+        raise ValueError(f"Restore aos/core/schema.sql from {tag}, commit and run aos setup fork apply.")
+    if pin.SERIES.fullmatch(current):
+        installation.check_series(current, tag[1:])
+    version = f"{tag[1:]}-fork.{commit[:12]}"
     count = int(git(directory, "rev-list", "--count", f"{tag}..{commit}"))
     with installation.runtime(version, dry_run, source=directory, commit=commit) as (release, _):
         if not dry_run:
@@ -122,16 +144,19 @@ def apply(root, directory, record, data, recovery, dry_run):
             projects.pin_roots(root)
             data.update(applied=str(directory), commits=count, recovery=recovery)
             installation.write(record, json.dumps(data))
-            installation.write(root / ".aos/aos", installation.shim(version, root), 0o755)
-    return version, commit
+            installation.write(root / ".aos/aos", installation.shim(version, root, recovery), 0o755)
+    return version, commit, count
 
 
-def fork_update(root, launcher, version, dry_run):
+def fork_update(root, launcher, requested, series, dry_run):
     """Compare the installed commit even if the working branch has moved."""
-    record = config.load(config.git_layout(root)[0] / "aos-fork.json")
+    record = installation.applied_fork(config.git_layout(root)[0])
+    if not record:
+        raise ValueError("The fork clone or its record is missing. Restore it or run aos setup fork drop.")
+    version = installation.target(requested, series)
     directory = Path(record["applied"])
     commit = installation.installed_commit(config.home() / "cli" / launcher)
-    base = "v" + launcher.split("-fork.")[0]
+    base = "v" + pin.release(launcher)
     tag = "v" + version
 
     try:
@@ -143,7 +168,7 @@ def fork_update(root, launcher, version, dry_run):
                 git(directory, "clone", "--bare", "--shared", ".", tmp)
                 git(tmp, "fetch", "--no-tags", git(directory, "remote", "get-url", "origin"), target)
                 repo, target = tmp, "FETCH_HEAD"
-            missing = git(repo, "log", "--oneline", "--right-only", "--cherry-pick",
+            missing = git(repo, "log", "--oneline", "--no-merges", "--right-only", "--cherry-pick",
                           f"{target}...{commit}", f"^{base}").splitlines()
     except (OSError, ValueError):
         raise ValueError(f"Kept {launcher}. Fetch {tag} in {directory} and retry, or run aos setup fork drop.") from None

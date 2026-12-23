@@ -212,7 +212,7 @@ def diagnose():
                 shim = installation.selected(shim)
             launcher["shim"] = shim
             if shim and "-fork." in shim:
-                launcher["local_commits"] = config.load(layout[0] / "aos-fork.json")["commits"]
+                launcher["local_commits"] = installation.applied_fork(layout[0]).get("commits", "unknown")
         except (ValueError, OSError):
             problem("Invalid checkout launcher", "aos setup list")
         layers = config.read_checkout(primary, inspecting=inspecting)
