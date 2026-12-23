@@ -1232,6 +1232,11 @@ sys.addaudithook(record)
     def test_fork_start_timeout(self):
         from aos.host.fork import check_start
 
+        failed = subprocess.CompletedProcess([], 2, stdout="", stderr='error: Bad state [CONFIG]\naos doctor\n{"code": "CONFIG"}\n')
+        with patch.object(subprocess, "run", return_value=failed):
+            with self.assertRaisesRegex(ValueError, r"failed\. error: Bad state \[CONFIG\] Fix the clone"):
+                check_start(self.root, "0.10.3", self.checkout)
+
         with patch.object(subprocess, "run", side_effect=[
             subprocess.CompletedProcess([], 0, stdout="aos v0.10.3"),
             subprocess.TimeoutExpired(["seat", "list"], 15),

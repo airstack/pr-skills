@@ -67,7 +67,9 @@ def check_start(release, version, root):
             if not result.returncode and (args[0] != "--version" or result.stdout.strip() == f"aos v{version}"):
                 continue
             detail = result.stderr.strip() or result.stdout.strip() or f"exit {result.returncode}"
-            error = f"{command} failed. {detail.splitlines()[-1]}"
+            # AOS prints its message first and JSON last. A traceback ends with its message.
+            lines = detail.splitlines()
+            error = f"{command} failed. {next((x for x in lines if x.startswith('error: ')), lines[-1])}"
         raise ValueError(f"{error} Fix the clone, commit and run aos setup fork apply.")
 
 
