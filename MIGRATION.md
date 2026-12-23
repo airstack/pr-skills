@@ -5,7 +5,7 @@ The 0.8 updater prints these sections. Sections for older releases describe olde
 
 ## v0.10.3
 
-- manual: no action is required.
+- manual: no repository change is required. Update the command line tool with `aos setup update` on each machine.
 
 ## v0.10.2
 
