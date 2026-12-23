@@ -78,6 +78,14 @@ If the answer from GitHub is lost, the attempt is **uncertain**. The change may 
 - Each review that AOS publishes has a hidden marker with the ID of its attempt. Inspection accepts only the review
   with that ID, so an equal review of another seat on the same account does not count.
   An approval without text shows `Approved.`
+- For PR creation, AOS needs exactly one matching PR, even if it has since closed. For manual test results,
+  one or more matching statuses count. Both checks require the same account and a creation time in or after
+  the second of the last GitHub read before the write. Older attempts without the time field skip the time check.
+  If AOS could not save a usable GitHub time for a new attempt, check the result by hand.
+- If inspection still leaves the outcome uncertain, check the PR, commit or issue on GitHub. Once you know
+  the outcome and the sender has stopped, run `aos inbox resolve <attempt>`. Any seat can do this.
+  Human operators use `aos --operator inbox resolve <attempt>`. This closes the local attempt without
+  resending the change or recording it as successful.
 - If AOS proves that the change did not happen, you can run the command again.
 
 ## Accounts

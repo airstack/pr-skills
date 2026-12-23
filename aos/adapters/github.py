@@ -11,7 +11,7 @@ import re
 import time
 lazy from datetime import datetime, timezone
 lazy from urllib.parse import urlencode, quote
-lazy from email.utils import format_datetime
+lazy from email.utils import format_datetime, parsedate_to_datetime
 
 from . import GITHUB_TIMING
 from .comments import render
@@ -74,7 +74,7 @@ class Missing(APIError):
     pass
 
 
-def api(path, method="GET", data=None, timeout=8, headers=(), *, account=None):
+def api(path, method="GET", data=None, timeout=8, headers=(), *, account=None, response=None):
     # The response headers say when a rate limit ends.
     cmd = ["gh", "api", "--hostname", "github.com", "--method", method, path, "--include"]
     for header in headers:
@@ -135,6 +135,9 @@ def api(path, method="GET", data=None, timeout=8, headers=(), *, account=None):
         match := re.search(rb"HTTP(?:/[\d.]+)? (\d{3})\b", result.stderr)
     ):
         status = match[1].decode()
+    if response is not None:
+        date = re.search(rb"(?im)^date:[ \t]*(.*)$", head)
+        response["github_date"] = date[1].strip().decode("ascii", "replace") if date else None
     if headers and status == "304":
         return None
     if result.returncode:
@@ -1002,15 +1005,20 @@ class Github:
                 )
             if a.kind == "pr create":
                 ref = a.params["branch"]
-                head = client(base + "/commits/" + quote(ref, safe=""))["sha"]
+                response = {}
+                head = client(base + "/commits/" + quote(ref, safe=""), response=response)["sha"]
                 return dict(
                     resource=f"{a.repo_id}/create/{ref}",
                     head=head,
                     target=a.params["base"],
+                    params=dict(a.params, github_date=response.get("github_date")),
                 )
             kind = "issue" if a.kind.startswith("issue ") else "pr"
             number = a.topic.split("#")[-1]
-            row = client(base + ("/issues/" if kind == "issue" else "/pulls/") + number)
+            manual = a.kind == "pr tests publish" and a.params.get("mode") != "verified"
+            response = {}
+            path = base + ("/issues/" if kind == "issue" else "/pulls/") + number
+            row = client(path, response=response) if manual else client(path)
             if a.kind == "pr approve":
                 self.check_approval(a, (row.get("user") or {}).get("login"))
             if kind == "issue" and "pull_request" in row:
@@ -1025,6 +1033,8 @@ class Github:
                 head=head,
                 target=row.get("base", {}).get("ref", ""),
             )
+            if manual:
+                result["params"] = dict(a.params, github_date=response.get("github_date"))
             if a.kind == "pr request-changes" and own(a, (row.get("user") or {}).get("login")):
                 result["params"] = dict(a.params, as_comment=True)
             return result
@@ -1287,8 +1297,27 @@ class Github:
             from .publication import publish
             return publish(EvidenceForge(client, a, GITHUB_TIMING["request"]), a, inspect=True)
 
-        def authored(row):
-            return (row.get("user") or {}).get("login", "").casefold() == a[
+        # Legacy attempts omit the key. New attempts record null if the Date header was missing.
+        since = None
+        if "github_date" in params:
+            try:
+                since = parsedate_to_datetime(params["github_date"] or "")
+                if since.tzinfo is None:
+                    raise ValueError
+            except (TypeError, ValueError, OverflowError):
+                return Outcome("uncertain", "No usable GitHub time was saved. Check the result by hand")
+
+        def fresh(row):
+            if since is None:
+                return True
+            try:
+                # GitHub gives whole seconds, and the write often follows the read in the same one.
+                return datetime.fromisoformat(row["created_at"]) >= since
+            except (KeyError, TypeError, ValueError, OverflowError):
+                return False
+
+        def authored(row, field="user"):
+            return (row.get(field) or {}).get("login", "").casefold() == a[
                 "account"
             ].casefold()
 
@@ -1314,7 +1343,7 @@ class Github:
                 matches = [
                     row
                     for row in rows
-                    if authored(row)
+                    if authored(row) and fresh(row)
                     and row["head"]["sha"] == head
                     and row["base"]["ref"] == params["base"]
                     and row["title"] == params["title"]
@@ -1335,11 +1364,14 @@ class Github:
                 return unknown
             if kind == "pr tests publish":
                 rows = client(base + f"/commits/{head}/statuses?per_page=100")
-                for row in rows:
-                    if all(
-                        row[k] == params[k] for k in ("state", "context", "description")
-                    ):
-                        return Outcome("confirmed", f"{row['state']} · {row['id']}")
+                matches = [
+                    row for row in rows
+                    if authored(row, "creator") and fresh(row)
+                    and all(row[k] == params[k] for k in ("state", "context", "description"))
+                ]
+                if matches:
+                    row = matches[0]
+                    return Outcome("confirmed", f"{row['state']} · {row['id']}")
                 return unknown
             if kind == "pr merge":
                 row = client(base + "/pulls/" + number)

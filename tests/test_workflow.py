@@ -698,6 +698,31 @@ class Workflow(unittest.TestCase):
         client.side_effect = Rejected("SHA mismatch")
         self.assertEqual(adapter.execute(attempt, 3).status, "rejected")
 
+    def test_lost_write_inspect_and_resolve(self):
+        from aos.sdk import Outcome
+
+        for kind, args, target in (
+            ("pr create", ["--branch", "dev", "--title", "Work"], "PR"),
+            ("pr tests publish", ["12", "--state", "success"], "commit"),
+            ("issue triage", ["12", "--label", "task"], "issue"),
+        ):
+            with self.subTest(kind=kind):
+                lost = Outcome("uncertain", "GitHub response lost")
+                with patch.object(sync.Sender, "push", return_value=lost):
+                    error = self.failure(*kind.split(), *args)
+                self.assertEqual(error.code, "UNCERTAIN")
+                op = error.details["attempt"]
+                self.assertEqual(error.details["next"], f"aos {kind} --inspect {op}")
+                unknown = Outcome("uncertain", "No matching GitHub evidence")
+                with patch.object(self.fake, "inspect_action", return_value=unknown):
+                    checked = self.failure(*error.details["next"].split()[1:])
+                self.assertEqual(checked.code, "UNCERTAIN")
+                self.assertIn(f"Check the {target} on GitHub", checked.details["message"])
+                self.assertIn(f"aos inbox resolve {op}", checked.details["message"])
+                self.assertEqual(self.call("inbox", "resolve", op, actor=1),
+                                 f"{op} · resolved locally · no resend")
+                self.assertEqual(self.call(*kind.split(), "--inspect", op)["status"], "resolved")
+
     def test_lost_post_inspection_duty_and_pending_conflicts(self):
         from aos.host import actions
 

@@ -48,10 +48,10 @@ def inspect(store, adapter, op, policy, reader=None):
     status, completed, ended = apply_step(
         store, "action.finished", attempt, outcome, policy, True, reader, actor=row["actor"]
     )
-    return result(op, status, outcome, row["subject"], attempt, completed, ended)
+    return result(op, status, outcome, row["subject"], attempt, completed, ended, inspecting=True)
 
 
-def result(op, status, outcome, topic, attempt, completed, notes=()):
+def result(op, status, outcome, topic, attempt, completed, notes=(), *, inspecting=False):
     receipt = dict(attempt=op, status=status, subject=topic, proof=outcome.proof)
     if notes:
         receipt["notes"] = list(notes)
@@ -63,18 +63,21 @@ def result(op, status, outcome, topic, attempt, completed, notes=()):
     if params.get("mode") == "verified":
         if status == "absent":
             hint = f"aos {intent['kind']} {topic.split('#')[-1].removeprefix('pr:')} --verified --head {intent['head']}"
-        elif status == "uncertain":
-            hint = f"aos {intent['kind']} --inspect {op}"
         receipt.update(head=intent["head"], published=params["records"], skipped=params["skipped"],
                        other_heads=params["other_heads"], missing=params["missing"],
                        evidence_url=outcome.url, unchanged=outcome.proof.endswith(" · unchanged"))
-    elif intent["kind"] == "pr ready" and status == "uncertain":
-        hint = f"aos pr ready --inspect {op}"
     if status != "confirmed":
+        message = f"{topic} · {status} · {outcome.proof}. Nothing queued."
+        if status in ("uncertain", "stale"):
+            hint = f"aos {intent['kind']} --inspect {op}"
+            if inspecting and status == "uncertain":
+                target = {"issue triage": "issue", "pr tests publish": "commit"}.get(intent["kind"], "PR")
+                message += (f" Check the {target} on GitHub. Once you know the outcome, "
+                            f"run aos inbox resolve {op} to close the attempt locally without resending.")
         raise Failure(
             {"absent": "UNAVAILABLE", "rejected": "REJECTED"}.get(status, "UNCERTAIN"),
             **receipt,
-            message=f"{topic} · {status} · {outcome.proof}. Nothing queued.",
+            message=message,
             next=hint,
         )
     if intent["evidence"] == "created":
@@ -372,6 +375,7 @@ def run(host, call, action, apply, warnings):
             "UNCERTAIN",
             attempt=r.operation,
             message="Dispatch started. Inspect the attempt before retrying",
+            next=f"aos {call.path} --inspect {r.operation}",
             **noted(),
         ) from exc
     receipt = result(
