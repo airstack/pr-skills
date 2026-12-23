@@ -16,7 +16,13 @@ writes, nothing polls.
 | Finished, with no follow, open assignment, open mail or active directive | 4 hours, to notice a reopened PR or issue. |
 | Failed poll | A growing delay, up to about 15 minutes. |
 
-Once per hour AOS reads each active topic in full. This finds deleted and changed comments.
+AOS checks the issue or PR and its comments separately. For a PR it also checks reviews,
+check runs and commit statuses. AOS sends the last ETag, a value GitHub supplies to identify
+a response, so GitHub can reply without sending unchanged data. AOS checks the PR head again
+between pages in case a push changed it.
+
+Once per hour AOS checks the repository ID again and reads each active topic in full.
+This finds deleted and changed comments.
 
 `aos report pr:12` shows the **coverage** of the data:
 
@@ -31,7 +37,12 @@ A report shows saved data. Check its age before you act on it.
 
 ## Rate limits
 
-GitHub limits requests per account and hour. When GitHub refuses a request for this reason:
+GitHub limits requests per account and hour. An authenticated request that returns
+`304 Not Modified` does not count against the primary limit. An unchanged poll can therefore
+use no hourly quota. First reads, full scans, changed pages and requests without a usable
+ETag still count.
+
+When GitHub refuses a request because of a rate limit:
 
 1. AOS stops all GitHub polls on this machine, for every project.
 2. Reports and inbox headers show `GitHub rate limited until <time>`.

@@ -94,7 +94,9 @@ class Replay:
         if path.endswith("/reviews"):
             if method == "POST":
                 return self.review(data)
-            return self.data["reviews"]
+            size = int(args.get("per_page", [100])[0])
+            start = (int(args.get("page", [1])[0]) - 1) * size
+            return self.data["reviews"][start : start + size]
         if path.endswith("/statuses"):
             return self.data.get("statuses", [])
         if path.endswith("/check-runs"):
@@ -979,6 +981,141 @@ class Providers(unittest.TestCase):
         self.assertEqual(read.call_count, 1)
         self.assertIn("not expected to close", str(warnings))
         self.assertEqual(receipt["closing"], ["issue:sample/project#13"])
+
+    def conditional_scan(self, source, cursor, counted):
+        from aos.adapters.github import digest
+
+        charged = []
+        self.client.calls.clear()
+        self.client.skew = 0
+
+        def get(url, *args, **kwargs):
+            if "/compare/" in url:
+                self.client.calls.append(url)
+                result = dict(behind_by=0, base_commit=self.client.data["pr"]["base"])
+            else:
+                result = self.client(url, *args, **kwargs)
+            tag = 'W/"' + digest(json.dumps((url, result)).encode()) + '"'
+            if "response" in kwargs:
+                kwargs["response"]["etag"] = tag
+            if kwargs.get("headers") == ("If-None-Match: " + tag,):
+                return None
+            charged.append(url)
+            return result
+
+        self.adapter.client = get
+        items = []
+        for _ in range(12):
+            page = self.adapter.pull(source, cursor)
+            self.assertIsNotNone(page.clock)
+            items.extend(page.items)
+            cursor = json.loads(json.dumps(page.cursor))
+            if page.coverage != "scanning":
+                break
+        self.assertEqual(page.coverage, "complete")
+        self.assertEqual(len(charged), counted, charged)
+        return cursor, {item.object: item for item in items}
+
+    def test_issue_poll_budget(self):
+        source = topics.source(self.host.layers, "issue:sample/project#13")
+        cursor, _ = self.conditional_scan(source, {}, 3)
+        with patch("time.time", return_value=time.time() + 60):
+            cursor, items = self.conditional_scan(source, cursor, 0)
+            self.assertIn("state", items)
+            self.assertEqual(len(self.client.calls), 2)
+            rows = self.client.rows()
+            rows.append(dict(rows[0], id=201, body="new"))
+            for body in ("new", "edited"):
+                rows[-1]["body"] = body
+                self.client.save(rows)
+                cursor, items = self.conditional_scan(source, cursor, 1)
+                self.assertEqual(items["comment:201"].body, body)
+            self.client.save(rows[:-1])
+            cursor, _ = self.conditional_scan(source, cursor, 1)
+            cursor["validators"]["state"]["etag"] = '"bad"\r\nInjected: value'
+            cursor, _ = self.conditional_scan(source, cursor, 1)
+            cursor.pop("validators")
+            cursor, _ = self.conditional_scan(source, cursor, 3)
+        with patch("time.time", return_value=time.time() + 3700):
+            self.conditional_scan(source, cursor, 3)
+            self.client.data["repository"]["id"] = 999
+            with self.assertRaisesRegex(APIError, "identity"):
+                self.adapter.pull(source, cursor)
+
+    def test_poll_cursor_budget_and_comment_overlap(self):
+        source = topics.source(self.host.layers, "issue:sample/project#13")
+        cursor, _ = self.conditional_scan(source, {}, 3)
+        with patch("time.time", return_value=time.time() + 300):
+            cursor, _ = self.conditional_scan(source, cursor, 0)
+            row = self.client.rows()[0]
+            self.client.save([dict(row, id=i) for i in range(24)] +
+                             [dict(row, id=25, updated_at=iso(time.time()))])
+            cursor, items = self.conditional_scan(source, cursor, 2)
+            self.assertEqual(set(items), {"state", "comment:25"})
+            self.assertIn("since=", self.client.calls[-1])
+        with patch("time.time", return_value=time.time() + 360):
+            cursor, _ = self.conditional_scan(source, cursor, 0)
+            self.client.data["issue"]["labels"] = [dict(name="x" * 50) for _ in range(150)]
+            cursor, _ = self.conditional_scan(source, cursor, 1)
+            self.assertLess(len(json.dumps(cursor)), 8192)
+            self.conditional_scan(source, cursor, 1)
+
+    def test_pr_poll_budget(self):
+        cursor, _ = self.conditional_scan(self.source, {}, 7)
+        cursor, _ = self.conditional_scan(self.source, cursor, 0)
+        self.assertEqual(len(self.client.calls), 8)
+        data = self.client.data
+        data["reviews"].append(dict(data["reviews"][0], id=301))
+        cursor, items = self.conditional_scan(self.source, cursor, 1)
+        self.assertIn("review:301", items)
+        data["checks"]["check_runs"].append(dict(id=42, name="unit", conclusion="success"))
+        cursor, items = self.conditional_scan(self.source, cursor, 1)
+        self.assertEqual(items["check:42"].facts["state"], "success")
+        data["statuses"] = [dict(id=43, context="lint", state="failure", updated_at=iso(time.time()))]
+        cursor, items = self.conditional_scan(self.source, cursor, 1)
+        self.assertIn("status:43", items)
+        data["pr"]["mergeable"] = False
+        cursor, items = self.conditional_scan(self.source, cursor, 1)
+        self.assertFalse(items["state"].facts["mergeable"])
+        data["pr"]["head"]["sha"] = "c" * 40
+        cursor, items = self.conditional_scan(self.source, cursor, 4)
+        self.assertEqual(items["state"].facts["head"], "c" * 40)
+        data["pr"]["base"]["sha"] = "d" * 40
+        cursor, items = self.conditional_scan(self.source, cursor, 2)
+        self.assertEqual(items["state"].facts["base_sha"], "d" * 40)
+        cursor, _ = self.conditional_scan(self.source, cursor, 0)
+        first = self.adapter.pull(self.source, cursor)
+        second = self.adapter.pull(self.source, first.cursor)
+        data["pr"]["head"]["sha"] = "e" * 40
+        moved = self.adapter.pull(self.source, second.cursor)
+        self.assertEqual(moved.cursor["head"], "e" * 40)
+        self.assertEqual(moved.cursor["collection"], "checks")
+        self.assertIn("/reviews?", self.client.calls[-3])
+
+    def test_conditional_pages_and_cutoff(self):
+        data = self.client.data
+        data["reviews"] = [dict(data["reviews"][0], id=i) for i in range(25)]
+        cursor, _ = self.conditional_scan(self.source, {}, 8)
+        cursor, _ = self.conditional_scan(self.source, cursor, 0)
+        data["reviews"][-1]["state"] = "APPROVED"
+        cursor, items = self.conditional_scan(self.source, cursor, 1)
+        self.assertEqual(items["review:24"].facts["state"], "APPROVED")
+        data["checks"]["check_runs"].append(dict(
+            id=42, name="unit", conclusion="success", completed_at=iso(time.time() + 15)))
+        cursor, items = self.conditional_scan(self.source, cursor, 1)
+        self.assertNotIn("check:42", items)
+        with patch("time.time", return_value=time.time() + 60):
+            cursor, items = self.conditional_scan(self.source, cursor, 1)
+            self.assertIn("check:42", items)
+
+    def test_poll_etag_headers(self):
+        from aos.adapters.github import api
+
+        response = {}
+        reply = subprocess.CompletedProcess([], 0, b'HTTP/2 200 OK\r\nETag: W/"abc"\r\n\r\n{}', b"")
+        with patch("subprocess.run", return_value=reply):
+            api("pulls/12", response=response)
+        self.assertEqual(response["etag"], 'W/"abc"')
 
     def test_ties_movement_invalid_cursor_and_overlap(self):
         row = self.client.rows()[0]

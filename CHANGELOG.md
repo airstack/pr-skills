@@ -3,6 +3,11 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.12 — unreleased
+
+- **GitHub polling.** AOS uses conditional requests to reduce hourly quota use on unchanged issues and PRs.
+  No repository change is required.
+
 ## v0.10.11 — 2026-12-22
 
 Clearer wait results and guide text. No repository change is required. The skills did not change. Run `aos setup update` on
