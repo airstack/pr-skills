@@ -275,11 +275,11 @@ class Roster:
 
 def quiet_retired(db):
     """Exclude seats with outstanding responsibilities, controls or trouble."""
-    return {r[0] for r in db.execute("""
+    candidates = db.execute("""
         SELECT id FROM presence WHERE alias IS NOT NULL AND retired IS NOT NULL
-          AND coalesce(gap,'') IN ('',?) AND process IS NULL
-          AND wake_error IS NULL AND restriction IS NULL
-          AND (thread IS NULL OR availability='dormant')
+          AND process IS NULL AND wake_error IS NULL
+          AND (((thread IS NULL OR availability='dormant') AND restriction IS NULL)
+               OR (auto_memberships IS NOT NULL AND provider='t3' AND availability IN ('archived','missing')))
         EXCEPT SELECT claimant FROM assignments WHERE status IS NOT 'done'
         EXCEPT SELECT seat FROM current_obligations WHERE closed IS NULL AND expires>unixepoch('subsec')
         EXCEPT SELECT holder FROM merge_locks
@@ -294,7 +294,17 @@ def quiet_retired(db):
             LEFT JOIN executions e ON e.id=t.execution LEFT JOIN actions x ON x.id=t.operation
             LEFT JOIN outbox o ON o.id=t.operation
             WHERE t.quarantine IS NOT 0 OR t.status IS NULL OR t.status NOT IN ('confirmed','rejected','absent','resolved')
-        """, (seats.RETIREMENT_NOTICE,))}
+        """)
+    hidden = {r[0] for r in candidates}
+    for seat, role, gap in db.execute("SELECT id,role,gap FROM seats WHERE retired IS NOT NULL AND gap IS NOT NULL"):
+        if seat not in hidden or gap in ("", seats.RETIREMENT_NOTICE):
+            continue
+        released = gap.removeprefix("Released ").partition(".")[0].split(", ")
+        if gap != seats.release_notice(released, role) or db.execute("""
+            SELECT 1 FROM json_each(?) x LEFT JOIN assignments a ON a.id=x.value
+            WHERE a.status IS NOT 'done' LIMIT 1""", (json.dumps(released),)).fetchone():
+            hidden.remove(seat)
+    return hidden
 
 
 def roster(db, grace, machine, park_owner="owner", *, compact=False):

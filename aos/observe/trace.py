@@ -283,7 +283,7 @@ def sessions(db, alias):
     """Session IDs of one seat, newest first. A subagent has its own transcript."""
     row = db.execute("SELECT id FROM seats WHERE alias=?", (alias,)).fetchone()
     if not row:
-        raise Failure("USAGE", message=f"Unknown seat {alias}", next="aos seat list")
+        raise Failure("USAGE", message=f"Unknown seat {alias}", next="aos seat list --verbose")
     found = []
     for (instance,) in db.execute("SELECT instance FROM executions WHERE seat=? ORDER BY id DESC", (row[0],)):
         _, _, native, _, agent, *_ = json.loads(instance)
