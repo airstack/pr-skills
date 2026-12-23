@@ -1034,10 +1034,10 @@ class Reach(CoordinationCase):
         self.assertNotIn("not acknowledged", self.run_as("a", "inbox"))
         self.assertNotIn("not acknowledged", self.run_as("c", "inbox"))
 
-    def review_claim(self, role="reviewer", *, request=True):
+    def review_claim(self, role="reviewer", *extra, request=True):
         self.run_as("c", "seat", "start", "owner")
         self.run_as("c", "pr", "claim", "12")
-        key = self.run_as("a", "board", "assign", "pr:12", "--role", role).split()[2]
+        key = self.run_as("a", "board", "assign", "pr:12", *extra, "--role", role).split()[2]
         self.run_as("b", "seat", "start", role, "--assignment", key)
         self.target = self.alias("b")
         self.review_role = role
@@ -1073,6 +1073,45 @@ class Reach(CoordinationCase):
         self.sample_and_deliver()
         self.assertNotIn("STRANDED " + self.target, self.run_as("a", "inbox"))
         self.assertEqual([c[0] for c in self.calls()].count("send"), 1)
+
+        self.assertIn("Please recheck", self.run_as("b", "inbox"))
+        self.log.with_suffix(".target").unlink()
+        self.check_review_wait(False)
+        self.assertEqual([c[0] for c in self.calls()].count("send"), 1)
+
+    def test_review_claim_with_issue_and_pr_parks(self):
+        self.review_claim("reviewer", "issue:7")
+        self.check_review_wait(True)
+
+    def test_failed_reviewer_does_not_park(self):
+        self.review_claim()
+        self.age()
+        self.db.execute("UPDATE threads SET status='failed',availability='dormant',refreshed_at=?", (time.time(),))
+        self.check_review_wait(False, sample=False)
+        for status in ("interrupted", "cancelled"):
+            self.db.execute("UPDATE threads SET status=?", (status,))
+            self.assertNotIn("parked", self.run_as("a", "seat", "list"))
+
+    def test_review_comment_and_system_notice_leave_owner_responsible(self):
+        from aos.core import mail
+
+        self.review_claim()
+        self.run_as("b", "pr", "review", "12", "--body", "More detail")
+        self.host.store.write(lambda tx: mail.notice(tx, self.seat, "pr:12 · failure", reason="pr-result"))
+        self.run_as("b", "inbox")
+        self.check_review_wait(True)
+
+    def test_new_change_request_returns_turn_to_owner(self):
+        self.review_claim()
+        message = self.posting("c", "send", "pr:12", "Please recheck", "--local")
+        self.run_as("b", "inbox")
+        self.run_as("b", "ack", message)
+        self.run_as("b", "pr", "review", "12", "--body", "Checking")
+        self.db.execute("UPDATE threads SET availability='dormant'")
+        self.assertNotIn("parked", self.run_as("a", "seat", "list"))
+        self.run_as("b", "pr", "request-changes", "12", "--body", "Another fix")
+        self.run_as("b", "inbox")
+        self.check_review_wait(True)
 
     def test_reviewer_without_verdict_needs_work(self):
         self.review_claim(request=False)

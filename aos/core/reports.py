@@ -121,6 +121,7 @@ def coordination(db, address, grace=120, machine=None, leads=("director", "coord
             (json.dumps(list(people)),),
         ))
     hidden = views.quiet_retired(db) if omitted is not None else set()
+    parking_cache = {}
     seats = []
     for row in db.execute(
         """SELECT s.*,p.alias AS supervisor,
@@ -139,7 +140,7 @@ def coordination(db, address, grace=120, machine=None, leads=("director", "coord
         if row["id"] in hidden:
             omitted["seats"] = omitted.get("seats", 0) + 1
             continue
-        parking = waits.parked(db, row, park_owner)
+        parking = waits.parked(db, row, park_owner, cache=parking_cache)
         listener = waits.describe(row, grace, machine, show_thread=not draft, parking=parking)
         if not draft:
             listener += missing_link(db, row)

@@ -259,21 +259,26 @@ def dependencies(db, seat, owner, cache):
     """Return live waits and whether they cover all of this seat's claims."""
     if seat in cache:
         return cache[seat]
+    # Issue scopes alongside a PR add no review. Keep claims with no PR as a NULL row.
     claims = db.execute(
-        """SELECT a.role,x.topic FROM assignments a LEFT JOIN assignment_scopes x ON x.assignment=a.id
+        """SELECT a.role,x.topic FROM assignments a LEFT JOIN assignment_scopes x
+           ON x.assignment=a.id AND x.topic GLOB 'pr:*'
            WHERE a.claimant=? AND a.status='claimed'""", (seat,)
     ).fetchall()
     if not claims:
         return [], False
 
     def owners(topic):
-        return db.execute(
-            """SELECT a.claimant FROM assignment_scopes x JOIN assignments a ON a.id=x.assignment
-               JOIN seats s ON s.id=a.claimant AND s.retired IS NULL
-               LEFT JOIN threads h ON h.seat=s.id
-               WHERE x.topic=? AND a.status='claimed' AND a.role=? AND a.claimant!=?
-               AND coalesce(h.status,'') NOT IN ('interrupted','failed')""", (topic, owner, seat)
-        )
+        key = ("owners", topic)
+        if key not in cache:
+            cache[key] = [other for other, in db.execute(
+                """SELECT a.claimant FROM assignment_scopes x JOIN assignments a ON a.id=x.assignment
+                   JOIN seats s ON s.id=a.claimant AND s.retired IS NULL
+                   LEFT JOIN threads h ON h.seat=s.id
+                   WHERE x.topic=? AND a.status='claimed' AND a.role=?
+                   AND coalesce(h.status,'') NOT IN ('interrupted','failed')""", (topic, owner)
+            )]
+        return [other for other in cache[key] if other != seat]
 
     waits = []
     for topic, condition in db.execute(
@@ -281,7 +286,7 @@ def dependencies(db, seat, owner, cache):
            WHERE f.seat=? AND f.directive='' AND coalesce(t.verdict,'') NOT IN ('closed','merged',f.condition)
            ORDER BY f.topic""", (seat,)
     ):
-        waits.extend((other, f"{topic} until {condition}") for other, in owners(topic))
+        waits.extend((other, f"{topic} until {condition}") for other in owners(topic))
 
     # Follows are seat-wide. A review request covers only its own PR.
     covered = True
@@ -291,17 +296,25 @@ def dependencies(db, seat, owner, cache):
             if not following:
                 covered = False
             continue
-        from . import verdicts
-
-        if not topic or not topic.startswith("pr:") or not any(
-            r.open and r.key == seat for r in verdicts.requests(db, topic)
-        ):
+        if not topic:
             covered = False
             continue
-        active = list(owners(topic))
+        from . import verdicts
+
+        request = next((r for r in verdicts.requests(db, topic, reviewer=seat) if r.open), None)
+        # Reading or closing a recheck does not return the turn to the owner.
+        if not request or db.execute(
+            """SELECT 1 FROM messages m CROSS JOIN obligations o ON o.subject=m.id
+               JOIN mail p ON p.subject=o.subject AND p.rev=o.rev
+               WHERE m.topic=? AND o.seat=? AND p.author!=? AND p.kind IN ('send','ask','reply')
+               AND o.opened>? LIMIT 1""", (topic, seat, seat, request.recorded)
+        ).fetchone():
+            covered = False
+            continue
+        active = owners(topic)
         if not active:
             covered = False
-        waits.extend((other, f"a fix on {topic}") for other, in active)
+        waits.extend((other, f"a fix on {topic}") for other in active)
     cache[seat] = waits, covered
     return waits, covered
 
@@ -310,7 +323,8 @@ def parked(db, row, owner="owner", *, cache=None):
     """A claimant can wait on another live claim, but never on itself."""
     seat = row["id"]
     if (not owner or row["provider"] != "t3" or row["availability"] != "dormant"
-            or row["retired"] is not None or row["wake_error"] or live(row)):
+            or row["retired"] is not None or row["wake_error"] or live(row)
+            or row["thread_status"] in ("failed", "interrupted", "cancelled")):
         return
     if cache is None:
         cache = {}
@@ -615,7 +629,7 @@ def duties(store, grace, *, foreground=False):
     # CROSS JOIN keeps the indexed work set first even with no planner stats.
     rows = store.db.execute(
         f"""WITH work(seat) AS (SELECT DISTINCT seat FROM ({WORK}))
-        SELECT s.id,s.retired,s.last_seen,e.instance,t.provider,t.availability,t.refreshed_at,t.wake_error,
+        SELECT s.id,s.retired,s.last_seen,e.instance,t.provider,t.availability,t.status AS thread_status,t.refreshed_at,t.wake_error,
                w.process,w.deadline,w.boot FROM work
         CROSS JOIN seats s ON s.id=work.seat LEFT JOIN executions e ON e.id=s.execution
         LEFT JOIN waits w ON w.seat=s.id
