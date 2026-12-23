@@ -26,6 +26,8 @@ the checkout separately. Version, tag and skills labels use up to 80
 letters, digits or characters from `_.:+@-`.
 
 The scripted ready action records a typed PR topic and a workflow event.
+A workflow event for a PR has `action` and the full `head`. The action
+`tests-publish` also has `state` when the event records one.
 The read uses a disposable guide with a fixed display path under the
 synthetic primary checkout. The fixture contains no local checkout paths.
 
