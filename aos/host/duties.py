@@ -187,7 +187,7 @@ class Duties:
         else:
             self.prefer_inspection = True
             due = host.store.db.execute(
-                f"""SELECT s.id,f.spec,{polling.batchable()} FROM feeds f JOIN sources s ON s.id=f.id
+                f"""SELECT s.id,f.spec,{polling.BATCHABLE} FROM feeds f JOIN sources s ON s.id=f.id
                 WHERE s.due<=? AND NOT EXISTS (SELECT 1 FROM leases WHERE kind='poll'
                 AND key=s.id AND boot=? AND until>?) AND NOT {polling.IDLE}
                 AND NOT (? AND json_extract(f.spec,'$.host')='github.com')

@@ -699,14 +699,14 @@ class Providers(unittest.TestCase):
             self.graph.reset_mock()
             self.batch()
             self.assertFalse(self.graph.called)
-            self.assertFalse(self.one(f"SELECT {polling.batchable()} FROM sources s JOIN feeds f ON s.id=f.id"))
+            self.assertFalse(self.one(f"SELECT {polling.BATCHABLE} FROM sources s JOIN feeds f ON s.id=f.id"))
         self.db.execute("UPDATE topics SET last_checks=?", (json.dumps(["a"*40, {"test":"success"}]),))
         for update in ("UPDATE sources SET due=0", "UPDATE sources SET complete=0",
                        "UPDATE feeds SET coverage='scanning'", "UPDATE feeds SET error='failed'"):
             self.db.execute("UPDATE sources SET due=1,complete=cursor")
             self.db.execute("UPDATE feeds SET coverage='complete',error=NULL")
             self.db.execute(update)
-            self.assertFalse(self.one(f"SELECT {polling.batchable()} FROM sources s JOIN feeds f ON s.id=f.id"))
+            self.assertFalse(self.one(f"SELECT {polling.BATCHABLE} FROM sources s JOIN feeds f ON s.id=f.id"))
 
     def test_finished_unfollowed_topic_is_not_polled_and_rearms(self):
         self.own()

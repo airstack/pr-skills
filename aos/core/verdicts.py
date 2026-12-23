@@ -4,18 +4,9 @@ import json
 import re
 from dataclasses import dataclass
 from . import mail
+from .polling import FAILED, PASSING
 
-PASSING = {"success", "neutral", "skipped"}
 REVIEWS = {"approved", "approved-comment", "changes_requested", "commented"}
-FAILED = {
-    "failure",
-    "error",
-    "timed_out",
-    "action_required",
-    "startup_failure",
-    "cancelled",
-    "stale",
-}
 MARK = "<!-- aos:review "
 REQUEST = re.compile(
     r"Changes requested \(review comment\)\r?\n" + MARK

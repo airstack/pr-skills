@@ -10,6 +10,17 @@ from pathlib import Path
 IDLE_SECONDS = 4 * 3600
 # GitHub resets its quota hourly. A longer stored time is damage, not a limit.
 LIMIT_SECONDS = 3660
+# Finished check results. They live here so a plain command need not load verdicts.
+PASSING = {"success", "neutral", "skipped"}
+FAILED = {
+    "failure",
+    "error",
+    "timed_out",
+    "action_required",
+    "startup_failure",
+    "cancelled",
+    "stale",
+}
 
 # The directive scopes that bear on a topic: itself and, for a PR, its linked
 # issues. Board controls use the same list, so the two cannot drift.
@@ -91,14 +102,12 @@ def notice(until):
 
 # Only normal repeats can be satisfied by a summary. A batch hands a topic
 # back to the ordinary page workers by setting due=0.
-def batchable():
-    from .verdicts import PASSING, FAILED
-    settled = tuple(sorted(PASSING | FAILED))
-    return f"""(s.due>0 AND s.complete>0 AND s.cursor=s.complete
+SETTLED = tuple(sorted(PASSING | FAILED))
+BATCHABLE = f"""(s.due>0 AND s.complete>0 AND s.cursor=s.complete
  AND f.coverage='complete' AND f.error IS NULL AND f.failures=0
  AND json_extract(f.spec,'$.host')='github.com'
  AND json_extract(f.spec,'$.provider') IN ('github','github-issues')
  AND (f.topic LIKE 'issue:%' OR EXISTS (
    SELECT count(*) FROM topics t, json_each(t.last_checks,'$[1]') c
    WHERE t.id=f.topic AND t.head=json_extract(t.last_checks,'$[0]')
-   HAVING count(*)>0 AND min(c.value IN {settled})=1)))"""
+   HAVING count(*)>0 AND min(c.value IN {SETTLED})=1)))"""

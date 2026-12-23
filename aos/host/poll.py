@@ -346,7 +346,7 @@ def batch(store, key, adapter, duration, interval):
         rows = store.db.execute(
             f"""SELECT s.id,s.due,s.cursor AS generation,f.cursor,f.spec
             FROM sources s JOIN feeds f ON s.id=f.id
-            WHERE s.due<=? AND {polling.batchable()} AND NOT {polling.IDLE}
+            WHERE s.due<=? AND {polling.BATCHABLE} AND NOT {polling.IDLE}
             AND json_extract(f.spec,'$.repo')=? AND json_extract(f.spec,'$.repo_id')=?
             AND json_extract(f.spec,'$.account')=?
             AND NOT EXISTS (SELECT 1 FROM leases WHERE kind='poll' AND key=s.id AND boot=? AND until>?)
