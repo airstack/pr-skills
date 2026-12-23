@@ -1297,16 +1297,23 @@ class Github:
             from .publication import publish
             return publish(EvidenceForge(client, a, GITHUB_TIMING["request"]), a, inspect=True)
 
+        # Legacy attempts omit the key. New attempts record null if the Date header was missing.
+        since = None
+        if "github_date" in params:
+            try:
+                since = parsedate_to_datetime(params["github_date"] or "")
+                if since.tzinfo is None:
+                    raise ValueError
+            except (TypeError, ValueError, OverflowError):
+                return Outcome("uncertain", "No usable GitHub time was saved. Check the result by hand")
+
         def fresh(row):
-            # Before v0.10.4 attempts had no GitHub clock sample. Keep their old time semantics.
-            if "github_date" not in params:
+            if since is None:
                 return True
-            if not params["github_date"] or not row.get("created_at"):
-                return False
             try:
                 # GitHub gives whole seconds, and the write often follows the read in the same one.
-                return datetime.fromisoformat(row["created_at"]) >= parsedate_to_datetime(params["github_date"])
-            except (TypeError, ValueError, OverflowError):
+                return datetime.fromisoformat(row["created_at"]) >= since
+            except (KeyError, TypeError, ValueError, OverflowError):
                 return False
 
         def authored(row, field="user"):
@@ -1362,7 +1369,7 @@ class Github:
                     if authored(row, "creator") and fresh(row)
                     and all(row[k] == params[k] for k in ("state", "context", "description"))
                 ]
-                if len(matches) == 1:
+                if matches:
                     row = matches[0]
                     return Outcome("confirmed", f"{row['state']} · {row['id']}")
                 return unknown

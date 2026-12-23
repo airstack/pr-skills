@@ -73,6 +73,7 @@ class GithubRecovery(unittest.TestCase):
                 new = dict(old, number=35, state=state, created_at=f"2030-01-01T00:00:0{second}Z")
                 self.assertEqual(self.lost(attempt, [old, new])[0].proof, "pr:org/project#35")
             self.assertEqual(self.lost(attempt, [dict(old, state=state)])[0].status, "uncertain")
+            self.assertEqual(self.lost(attempt, [new, dict(new, number=36)])[0].status, "uncertain")
 
     def test_manual_status_after_preflight(self):
         params = dict(state="success", description="tested", context="ci")
@@ -84,10 +85,14 @@ class GithubRecovery(unittest.TestCase):
         for change in (dict(created_at="2029-12-31T23:59:59Z"), dict(created_at=None), dict(creator=None), dict(creator=dict(login="other"))):
             with self.subTest(change=change):
                 self.assertEqual(self.lost(attempt, [row | change])[0].status, "uncertain")
-        self.assertEqual(self.lost(attempt, [row, dict(row, id=2)])[0].status, "uncertain")
+        for op in (attempt, self.attempt("pr tests publish", **params)):
+            result, _ = self.lost(op, [row, dict(row, id=2)])
+            self.assertEqual((result.status, result.proof), ("confirmed", "success · 1"))
         for date in ("", "invalid"):
             missing = self.candidate_attempt("pr tests publish", params, date=date)
-            self.assertEqual(self.lost(missing, [row])[0].status, "uncertain")
+            result = Github(None, client=Mock()).inspect_action(missing)
+            self.assertEqual(result.status, "uncertain")
+            self.assertIn("No usable GitHub time was saved", result.proof)
 
     def test_v0103_create(self):
         attempt = self.attempt(
