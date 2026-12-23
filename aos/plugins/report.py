@@ -90,7 +90,7 @@ def work(snapshot, req, providers):
         lines.append(name + " · " + str(len(rows) + hidden))
         lines.extend(rows)
         if hidden:
-            lines.append(f"{hidden} {label}{'s' if hidden != 1 else ''} · aos report {req.address} --verbose")
+            lines.append(reports.CompactCount(f"{hidden} {label}{'s' if hidden != 1 else ''} · aos report {req.address} --verbose"))
     return lines
 
 
@@ -147,7 +147,7 @@ def health(snapshot, req, providers):
             )
         )
     if healthy:
-        lines.append(f"{healthy} healthy source{'s' if healthy != 1 else ''} · aos report {req.address} --verbose")
+        lines.append(reports.CompactCount(f"{healthy} healthy source{'s' if healthy != 1 else ''} · aos report {req.address} --verbose"))
     if not feeds and req.address.startswith(("pr:", "issue:")):
         lines.append("Gap · no source subscription")
     stuck = []
@@ -191,7 +191,7 @@ class Reports:
                 first, *rest = lines
                 reports.requests_first(rest)
                 lines = [first, *rest]
-            return ResultPlan(result=(lines, high, req.budget))
+            return ResultPlan(result=(lines, high, req.budget, req.compact))
 
         registry.command("report", "read", handle, group=True,
                          parse=lambda words: parse(words, registry.default_board), render=render)
@@ -227,10 +227,11 @@ class ProviderSections:
 
 
 def render(services, result):
-    lines, high, budget = result
+    lines, high, budget, *compact = result
     draft = lines if isinstance(lines, dict) else None
     if draft is not None:
         lines = []
+    end = len(lines)
     history = services.history(high)
     lines.append(
         "History gaps · "
@@ -245,7 +246,13 @@ def render(services, result):
         return render_draft(services, draft, high, budget, lines)
     text = "\n".join(lines)
     if len(text.encode()) > budget:
-        return text.encode()[:budget].decode(errors="ignore") + "\nReport truncated"
+        suffix = "\nReport truncated"
+        if compact and compact[0]:
+            # Put history and compact counts before the detail rows that may be cut.
+            details = sorted(lines[1:end], key=lambda line: not isinstance(line, reports.CompactCount))
+            text = "\n".join([lines[0], *lines[end:], *details])
+            budget = max(0, budget - len(suffix.encode()))
+        return text.encode()[:budget].decode(errors="ignore") + suffix
     return text
 
 

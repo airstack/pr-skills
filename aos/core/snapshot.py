@@ -53,7 +53,8 @@ class Snapshot:
         return reports.health(self.__db, address, providers)
 
     def workflow(self, address, review=(), repos=(), accounts=(), annotate=None, compact=False):
-        return reports.workflow(self.__db, address, review, repos, accounts, annotate, compact=compact)
+        return reports.workflow(self.__db, address, review, repos, accounts, annotate,
+                                compact=compact, structured=self.structured)
 
     def high(self):
         return self.__db.execute("SELECT seq FROM project").fetchone()[0]
