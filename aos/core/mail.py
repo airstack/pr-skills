@@ -336,6 +336,9 @@ def expire_obligations(tx, now, limit):
     for event, seat, key, rev in due:
         db.execute("UPDATE obligations SET closed='expired' WHERE event=?", (event,))
         tx.event("expired", key, rev, seat=seat, cause=event)
+    if due:
+        from . import waits
+        waits.closed_items(tx, (row[1] for row in due))
     return len(due) == limit
 
 

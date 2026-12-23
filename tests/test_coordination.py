@@ -1826,7 +1826,7 @@ class Coordination(CoordinationCase):
         self.db.execute("UPDATE seats SET last_seen=1 WHERE id=?", (token.seat,))
         waits.duties(self.host.store, 120)
         self.assertEqual(waits.health(self.db, token.seat, 120), "quiet")
-        self.assertEqual(self.run_as("a", "inbox").count("claimed work, no waiter"), 1)
+        self.assertNotIn("claimed work, no waiter", self.run_as("a", "inbox"))
 
     def test_gone_session_without_mail_alerts_director(self):
         self.run_as("a", "seat", "start", "director")

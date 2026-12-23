@@ -9,7 +9,7 @@ from tests import thread_state
 import time
 from unittest.mock import Mock, patch
 
-from aos.core import imports, waits
+from aos.core import imports, mail, waits
 from aos.sdk import Observation, Source
 from aos.core.store import Failure
 from aos.host import catalog, reach, config, doctor
@@ -511,6 +511,112 @@ class Reach(CoordinationCase):
         self.start(hold=True)
         self.check_dormant()
 
+    def test_retirement_ends_unread_alert_and_supervisor_deaf_finding(self):
+        self.start(hold=True)
+        self.sample()
+        supervisor = self.token("a").seat
+        finding = self.alias("a") + " deaf"
+
+        def age_supervisor():
+            self.db.execute("UPDATE seats SET last_seen=1 WHERE id=?", (supervisor,))
+            self.db.execute("UPDATE obligations SET opened=1 WHERE seat=?", (supervisor,))
+
+        age_supervisor()
+        self.assertIn(finding, self.problems())
+        self.run_as("a", "seat", "retire", self.target)
+        age_supervisor()
+        self.assertNotIn(finding, self.problems())
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.assertIsNone(self.row("SELECT acknowledged FROM obligations WHERE seat=?", supervisor)[0])
+
+    def test_supervisors_last_open_item_was_the_alert(self):
+        self.start(hold=True)
+        self.sample()
+        supervisor = self.token("a").seat
+        self.run_as("c", "seat", "start", "director")
+        self.db.execute("UPDATE seats SET last_seen=1 WHERE id=?", (supervisor,))
+        self.db.execute("UPDATE obligations SET opened=1 WHERE seat=?", (supervisor,))
+        self.host.store.write(lambda tx: waits.supervise(tx, supervisor, 120))
+        self.assertIn("open work, no waiter", self.run_as("c", "inbox"))
+        self.run_as("b", "inbox")
+        self.assertNotIn("open work, no waiter", self.run_as("c", "inbox"))
+        self.assertIsNone(self.token("a").check(self.db)["deaf_since"])
+
+    def test_acknowledged_alert_keeps_its_ack(self):
+        self.start(hold=True)
+        self.check_dormant()
+        number = self.row("SELECT number FROM messages WHERE topic=?", "system:" + self.token("a").seat)[0]
+        self.run_as("a", "ack", f"m{number}")
+        self.run_as("b", "inbox")
+        self.assertEqual(self.row("SELECT closed FROM obligations WHERE seat=?", self.token("a").seat)[0], "ack")
+
+    def test_last_open_mail_expires(self):
+        self.start()
+        self.db.execute("DELETE FROM threads WHERE seat=?", (self.seat,))
+        self.posting("a", "send", self.target, "Check this")
+        self.db.execute("UPDATE obligations SET opened=1 WHERE seat=?", (self.seat,))
+        self.host.store.write(lambda tx: waits.supervise(tx, self.seat, 120))
+        self.assertIn("open work, no waiter", self.run_as("a", "inbox"))
+        self.db.execute("UPDATE obligations SET expires=1 WHERE seat=?", (self.seat,))
+        self.host.store.write(lambda tx: mail.expire(tx, time.time()))
+        self.assertNotIn("open work, no waiter", self.run_as("a", "inbox"))
+
+    def test_auto_retirement_ends_alert(self):
+        self.start()
+        os.environ["TEST_MODE"] = "question"
+        self.sample()
+        self.assertIn("STRANDED", self.run_as("a", "inbox"))
+        os.environ["TEST_MODE"] = "settled"
+        self.age()
+        self.sample()
+        self.assertIsNotNone(self.row("SELECT retired FROM seats WHERE id=?", self.seat)[0])
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+
+    def test_resuming_then_stalling_again_opens_a_new_notice(self):
+        self.start(hold=True)
+        self.check_dormant()
+        self.run_as("b", "inbox")
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.check_dormant()
+        self.assertEqual(self.row("SELECT count(*) FROM mail WHERE title LIKE 'STRANDED %'")[0], 2)
+
+    def test_supervisor_completes_last_claim(self):
+        self.start(hold=True)
+        self.check_dormant()
+        key = self.row("SELECT id FROM assignments WHERE claimant=?", self.seat)[0]
+        self.run_as("a", "board", "complete", key)
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+        self.assertIsNone(self.token("b").check(self.db)["deaf_since"])
+
+    def test_takeover_ends_legacy_alerts_only_for_exact_alias(self):
+        self.start()
+        supervisor = self.token("a").seat
+        titles = [
+            f"STRANDED {self.target} · dormant · reassign its work",
+            f"{self.target} · claimed work, no waiter · check progress",
+            f"STRANDED {self.target}9 · dormant · reassign its work",
+            f"Duplicate instance on {self.target} · execution 1",
+        ]
+        for title in titles:
+            self.host.store.write(lambda tx: mail.notice(tx, supervisor, title))
+        self.run_as("c", "seat", "takeover", self.target)
+        page = self.run_as("a", "inbox")
+        for title in titles[:2]:
+            self.assertNotIn(title, page)
+        for title in titles[2:]:
+            self.assertIn(title, page)
+        self.assertIn("Takeover on " + self.target, page)
+
+    def test_return_to_work_ends_notice_at_retired_supervisor(self):
+        self.start(hold=True)
+        self.check_dormant()
+        old = self.token("a").seat
+        self.run_as("a", "seat", "retire")
+        self.run_as("c", "seat", "start", "director")
+        self.run_as("b", "inbox")
+        self.assertEqual(self.row("SELECT closed FROM obligations WHERE seat=?", old)[0], "acted")
+        self.assertNotIn("STRANDED", self.run_as("c", "inbox"))
+
     def test_question_received_while_retired_still_needs_an_answer(self):
         self.start()
         self.sample()
@@ -551,6 +657,7 @@ class Reach(CoordinationCase):
         self.age()
         self.sample()
         self.assertIsNone(self.row("SELECT deaf_since FROM seats WHERE id=?", self.seat)[0])
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
         os.environ["TEST_MODE"] = "unsettled"
         self.age()
         self.sample()
@@ -771,6 +878,7 @@ class Reach(CoordinationCase):
         self.assertIn(f"{self.target} {warning}", problems)
         self.age()
         self.sample()
+        self.assertNotIn(warning, self.run_as("a", "inbox"))
         self.assertIn("STRANDED " + self.target, self.run_as("a", "inbox"))
 
     def test_ask_verifies_and_wakes_after_failed_refresh(self):
@@ -2151,11 +2259,20 @@ class Reach(CoordinationCase):
         self.assertIn("wake uncertain", self.run_as("a", "inbox", "send", self.target, "more"))
         self.assertEqual(self.row("SELECT wake_error FROM threads")[0], "uncertain")
         self.assertEqual(self.run_as("a", "inbox").count("wake uncertain"), 1)
+        self.db.execute("UPDATE threads SET wake_until=?", (time.monotonic() + 60,))
+        os.environ["TEST_MODE"] = "running"
+        self.age()
+        self.sample()
+        self.assertEqual(self.row("SELECT availability FROM threads")[0], "working")
+        self.assertIn("wake uncertain", self.run_as("a", "inbox"))
+        self.db.execute("UPDATE threads SET wake_until=1")
         lease = reach.claims.Lease("wake", self.seat, "old", 1, 1)
         store.write(lambda tx: reach.finish(tx, replace(lease, until=2), None))
         self.assertEqual(self.row("SELECT wake_error FROM threads")[0], "uncertain")
+        self.assertIn("wake uncertain", self.run_as("a", "inbox"))
         store.write(lambda tx: reach.finish(tx, lease, None))
         self.assertIsNone(self.row("SELECT wake_error FROM threads")[0])
+        self.assertNotIn("wake uncertain", self.run_as("a", "inbox"))
 
     def test_09_failed_gate_clears_pending(self):
         self.start()

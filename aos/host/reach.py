@@ -4,7 +4,7 @@ from collections import Counter
 import time
 
 from aos.sdk import WakeNotReserved, WakeUncertain
-from aos.core import claims, waits
+from aos.core import claims, seats, waits
 from aos.core.store import Failure, uid
 lazy from .poll import log_failure
 
@@ -121,11 +121,14 @@ def apply_sample(tx, lease, adapter, row, state, started, sampled, grace, *, def
         # One failed read is not an outage. Warn when the state was unknown before it too.
         if not deferred and waits.refresh_failed(row):
             waits.warn_unknown(tx, current)
-    elif availability == "working":
-        tx.db.execute("UPDATE seats SET deaf_since=NULL WHERE id=?", (seat,))
+        return
+    if waits.refresh_failed(row) and current["deaf_since"] is None:
+        seats.clear_alerts(tx, seat)
+    if availability == "working":
         tx.db.execute("""UPDATE threads SET wake_error=NULL WHERE seat=? AND
                       (wake_error NOT IN ('pending','uncertain') OR wake_boot!=? OR wake_until<?)""",
                       (seat, *sampled))
+        seats.clear_alerts(tx, seat)
     elif availability in ALERT:
         waits.stranded(tx, current, current["restriction"])
     elif (not deferred and current["provider"] == "t3" and waits.can_wake(current, grace, tx.machine_id)
@@ -398,10 +401,16 @@ def mark_attempt(tx, row):
 def finish(tx, lease, error):
     if error == "uncertain":
         uncertain(tx, lease.key, claims.BOOT, lease.until)
-    else:
-        tx.db.execute("""UPDATE threads SET wake_error=? WHERE seat=? AND wake_boot=? AND wake_until=?
-                       AND wake_error IN ('pending','uncertain')""",
-                      (error, lease.key, claims.BOOT, lease.until))
+        return
+    # Only late proof for this exact attempt resolves an uncertain wake.
+    for prior in ("pending", "uncertain"):
+        if tx.db.execute(
+            """UPDATE threads SET wake_error=? WHERE seat=? AND wake_boot=? AND wake_until=?
+               AND wake_error=?""", (error, lease.key, claims.BOOT, lease.until, prior)
+        ).rowcount:
+            if prior == "uncertain":
+                seats.clear_alerts(tx, lease.key, force=True)
+            return
 
 
 def record_wake(tx, lease, row, adapter, started, state, error, verified):
@@ -416,7 +425,7 @@ def record_wake(tx, lease, row, adapter, started, state, error, verified):
     if current["execution"] != row["execution"] or current["last_seen"] > started:
         return
     if verified:
-        tx.db.execute("UPDATE seats SET deaf_since=NULL WHERE id=?", (seat,))
+        seats.clear_alerts(tx, seat)
     elif error and error != "uncertain":
         mark_attempt(tx, row)
         waits.stranded(tx, current, f"not delivered · wake failed ({error})")

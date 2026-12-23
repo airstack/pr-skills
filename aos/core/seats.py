@@ -208,6 +208,62 @@ def supervisor(tx, seat):
     ).fetchone()[0]
 
 
+STALL = {
+    "deaf": "open work, no waiter",
+    "stalled": "claimed work, no waiter · check progress",
+    "gone": "harness process ended, no waiter · check progress",
+}
+UNKNOWN = "claimed work · state unknown · check T3"
+UNCERTAIN = "wake uncertain · check the thread before resending"
+
+
+def alert_prefix(alias, stranded):
+    # System mail records the recipient only. The title is the only link to
+    # the affected seat, including on older releases. Include the delimiter.
+    return f"{'STRANDED ' if stranded else ''}{alias} · "
+
+
+def state_alert(tx, row, reason, *, stranded=False, **options):
+    alert(tx, row["id"], alert_prefix(row["alias"], stranded) + reason, urgent=stranded, **options)
+
+
+def clear_alerts(tx, seat, *, force=False):
+    """End the inactive period even if its supervisor has since changed."""
+    db = tx.db
+    row = db.execute("SELECT alias,deaf_since,last_seen FROM seats WHERE id=?", (seat,)).fetchone()
+    # Retirement and replacement also sweep pre-upgrade notices whose
+    # marker was already reset. Unknown-state warnings use a lease instead.
+    if not (force or row["deaf_since"] is not None or db.execute(
+        "SELECT 1 FROM leases WHERE kind='unknown' AND key=?", (f"{seat}/{row['last_seen']}",)
+    ).fetchone()):
+        return
+    # A sample or command can leave a wake in doubt. Keep its notice until
+    # the matching hold clears, even across a restart on the same thread.
+    held = db.execute(
+        "SELECT 1 FROM threads WHERE seat=? AND wake_error='uncertain'", (seat,)
+    ).fetchone()
+    if not held:
+        db.execute("UPDATE seats SET deaf_since=NULL WHERE id=?", (seat,))
+    urgent = alert_prefix(row["alias"], True)
+    plain = alert_prefix(row["alias"], False)
+    closed = db.execute(
+        """UPDATE obligations AS o SET closed='acted' FROM mail AS m
+           WHERE o.closed IS NULL AND o.expires>? AND o.needs_response=0
+             AND m.subject=o.subject AND m.rev=o.rev AND m.kind='notice' AND m.author='system'
+             AND ((instr(m.title,?)=1 AND m.title IS NOT ?)
+                  OR instr(m.title,?)=1 OR instr(m.title,?)=1 OR m.title=?)
+           RETURNING event,subject,rev,seat""",
+        (time.time(), urgent, urgent + UNCERTAIN if held else None,
+         plain + STALL["deaf"], plain + STALL["stalled"], plain + UNKNOWN),
+    ).fetchall()
+    for event, subject, rev, recipient in closed:
+        tx.event("inbox.closed", subject, rev, seat=recipient, topic="system:" + recipient,
+                 cause=event, reason="acted")
+    if closed:
+        from . import waits
+        waits.closed_items(tx, (item[3] for item in closed))
+
+
 def alert(tx, seat, text, *, urgent=False, child_hint=None, action=None):
     parent = supervisor(tx, seat)
     if parent:
@@ -379,7 +435,7 @@ def bind(tx, instance, target=None, *, restart=False, started=None, dispatch=Non
     ).lastrowid
     db.execute(
         """UPDATE seats SET execution=?,generation=?,last_seen=?,retired=NULL,retired_by=NULL,
-                  auto_memberships=NULL,deaf_since=NULL,counter=counter+?,delivered=? WHERE id=?""",
+                  auto_memberships=NULL,counter=counter+?,delivered=? WHERE id=?""",
         (execution, generation, now, int(bool(row)), row["delivered"] + 1 if same_session else 0, seat),
     )
     held = db.execute("""SELECT wake_error,wake_boot,wake_until FROM threads WHERE seat=? AND provider=? AND thread=?
@@ -396,6 +452,8 @@ def bind(tx, instance, target=None, *, restart=False, started=None, dispatch=Non
         )
     if held:
         db.execute("UPDATE threads SET wake_error=?,wake_boot=?,wake_until=? WHERE seat=?", (*held, seat))
+    if row:
+        clear_alerts(tx, seat, force=True)
     tx.actor = seat
     tx.execution = execution
     if resumed:
@@ -555,6 +613,9 @@ def transition(tx, row, status, claimant, *, notify=None, endpoint=None, **evide
         "INSERT INTO assignment_changes VALUES(?,?,?,?,?,?,?)",
         (key, change["id"], now, status, row["claimant"], claimant, notify),
     )
+    if row["status"] == "claimed" and (status != "claimed" or claimant != row["claimant"]):
+        from . import waits
+        waits.clear_if_finished(tx, row["claimant"])
     if status == "claimed" and claimant != row["claimant"]:
         for (topic,) in tx.db.execute(
             "SELECT topic FROM assignment_scopes WHERE assignment=?", (key,)
@@ -755,6 +816,7 @@ def retire(tx, alias=None):
         (time.time(), tx.actor if seat != tx.actor else None, gap, seat),
     )
     thread = db.execute("DELETE FROM threads WHERE seat=? RETURNING wake_error,provider,thread", (seat,)).fetchone()
+    clear_alerts(tx, seat, force=True)
     if not thread or not waits_held(thread):
         router.settle_notices(tx, seat)
     if thread and seat != tx.actor:
