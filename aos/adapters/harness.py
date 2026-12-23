@@ -4,7 +4,7 @@ import os
 import time
 from itertools import islice
 from pathlib import Path
-lazy from aos.core import Failure, claims
+lazy from aos.core import claims
 lazy from aos.sdk import Instance, SendUncertain, WakeBudgetExpired, WakeNotReserved, WakeUncertain
 lazy from aos.host import catalog
 

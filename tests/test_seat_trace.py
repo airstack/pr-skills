@@ -71,7 +71,7 @@ class Trace(LoggingCase):
             self.trace()
         self.assertEqual(self.words()[2:4], ["codex", "c1"])
         with patch.dict(os.environ, CLAUDE_CODE_SESSION_ID=""):
-            self.assertIn("gives no session ID", self.trace(status=7))
+            self.assertIn("cannot tell which harness session", self.trace(status=7))
 
     def test_seat_facts(self):
         self.seat("@owner-9", "owner", ("s1", ""), ("s2", ""), ("s2", ""), ("s3", "a3"), retired=5)
@@ -101,7 +101,12 @@ class Trace(LoggingCase):
             (dict(code=3, out='{"version": 1, "error": {"code": "new", "message": "Odd."}}'), ("--json",), 7, "Odd."),
             (dict(code=2, err="usage: ..."), (), 7, "Update pr-telemetry"),
             (dict(code=1, err="Traceback: private"), (), 7, "failed with exit 1"),
-            (dict(out='{"version": 2}'), ("--json",), 7, "Unknown pr-telemetry format 2"),
+            (dict(out='{"version": 2}'), ("--json",), 7, "cannot read"),
+            (dict(code=3, err="warning: private\nerror: No transcript. [not_found]\n"), (), 7, "No transcript."),
+            (dict(code=3, err="private\n"), (), 7, "cannot read this session"),
+            (dict(code=3, out='{"version": 1, "error": {"code": [], "message": "private"}}'), ("--json",), 7,
+             "cannot read this session"),
+            (dict(code=3, out='{"version": 1, "error": "private"}'), ("--json",), 7, "cannot read this session"),
             (dict(out="[]"), ("--json",), 7, "cannot read"),
             (dict(out="no json"), ("--json",), 7, "cannot read"),
         ):
@@ -139,10 +144,17 @@ class Trace(LoggingCase):
     def test_every_model_failure_is_unknown(self):
         for fields in (dict(out='{"version": 1, "model": null}'), dict(out='{"version": 2, "model": "x"}'), dict(out="[]"),
                        dict(out="x"), dict(out=""), dict(code=2), dict(code=3, out='{"version": 1, "error": {}}'),
-                       dict(out='{"version": 1, "model": 5}')):
+                       dict(out='{"version": 1, "model": 5}'), dict(out='{"version": true, "model": "x"}'),
+                       dict(out='{"a":' * 100000), dict(out='{"version": 1, "model": "x"' + " " * 5000 + "}")):
             with self.subTest(fields=fields):
                 self.answer(**fields)
                 self.assertEqual(when.session_model(), "")
+        with patch.dict(os.environ, CODEX_THREAD_ID="c1"), patch.object(when, "harness", return_value="") as nearest:
+            self.answer(out='{"version": 1, "model": "x"}')
+            self.assertEqual(when.session_model(), "")
+            nearest.return_value = "codex"
+            self.assertEqual(when.session_model(), "x")
+            self.assertEqual(self.words()[2:4], ["codex", "c1"])
         self.answer(sleep=5, out='{"version": 1, "model": "x"}')
         started = time.monotonic()
         with patch.object(transcripts, "MODEL_SECONDS", 0.2):
@@ -152,6 +164,24 @@ class Trace(LoggingCase):
         self.assertIsNone(when.Setup().condition("model.opus or model.sonnet"))
         with patch.dict(os.environ, CLAUDE_CODE_SESSION_ID=""):
             self.assertEqual(when.session_model(), "")
+
+    def test_a_timeout_ends_the_children_of_a_wrapper(self):
+        tool = self.bin / "pr-telemetry"
+        tool.write_text(f"#!/bin/sh\nsleep 30 &\necho $! > {self.bin}/child\nwait\n")
+        with patch.object(transcripts, "MODEL_SECONDS", 0.5):
+            self.assertEqual(when.session_model(), "")
+        child = int((self.bin / "child").read_text())
+        for _ in range(100):
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                return
+            # A killed child stays as a zombie until init collects it.
+            stat = Path(f"/proc/{child}/stat")
+            if stat.exists() and ") Z" in stat.read_text():
+                return
+            time.sleep(0.02)
+        self.fail("the child is still alive")
 
     def test_lazy_import(self):
         probe = """

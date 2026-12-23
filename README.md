@@ -96,7 +96,7 @@ To move from 0.8, follow the [upgrade index](migrations/README.md).
 |---|---|
 | `aos report board:main` | All work on a board. Also takes `lane:api`, `pr:12`, `issue:12` or `@owner-3`. |
 | `aos seat list` | Each seat and its state |
-| `aos seat trace @owner-3` | What a session read, ran and got wrong |
+| `aos seat trace @owner-3` | What a session read, ran and got wrong. Needs `pr-telemetry`. |
 | `aos inbox` | Your open messages |
 | `aos config` | The settings that your files set. Add `--verbose` for the defaults. |
 | `aos doctor` | Local problems, with the next command for each |

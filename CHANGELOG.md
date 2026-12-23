@@ -5,7 +5,7 @@ is its section here.
 
 ## v0.10.18 — 2026-12-23
 
-AOS no longer reads session transcripts. No repository change is required. The skills did not change.
+AOS no longer reads session transcripts. No repository change is required. One line in the `pr-assistant` skill changed.
 
 - **`aos seat trace`** now needs `pr-telemetry` with the `transcript` commands on `PATH`. The options and the report stay the
   same. The `pr-telemetry` version removes more kinds of secrets from the report and handles very long commands. Do not share a

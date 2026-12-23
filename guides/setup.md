@@ -154,6 +154,12 @@ Declare each trait in `runtime.jsonc`. Change it for one machine in `runtime.loc
 
 Earlier 0.10 versions reject these two keys, so update every machine first. They ignore markers and show every part.
 
+## pr-telemetry
+
+`pr-telemetry` is a separate tool that is not published yet. It is optional. `aos seat trace`, `model` conditions and the
+skills `pr-session-analyze` and `pr-skills-improve` need it. Install it as its README describes, and put `pr-telemetry` on
+`PATH`. Without it, everything else works.
+
 ## Roles and accounts
 
 Walk the routed and review roles with the owner. Start with the team's usual
