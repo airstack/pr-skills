@@ -16,8 +16,8 @@ Add `--verbose` for the full text. `--json` does not change.
 - **Settings.** `aos config` prints the settings that your files set, below each file, and always shows where new messages
   are public. `aos config <prefix>`, for example `aos config runtime.roles.reviewer`, prints one part in full. (#434)
 - **Board and lane reports.** `aos report board:<name>` and `lane:<name>` count healthy sources, retired seats without open
-  work, settled writes and assignments that ended more than four hours ago. An old failed write no longer disappears
-  behind 100 newer writes. (#470)
+  work, settled writes and assignments that ended more than four hours ago. An open PR or issue whose owner is done stays
+  visible as `open, no owner`. An old failed write no longer disappears behind 100 newer writes. (#470)
 - **Seats.** `aos seat list` counts retired seats that have no open work and need no attention. (#470)
 
 ### GitHub
