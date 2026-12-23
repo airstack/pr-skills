@@ -87,3 +87,18 @@ def limit(root, until):
 
 def notice(until):
     return "GitHub rate limited until " + time.strftime("%H:%M:%SZ", time.gmtime(until))
+
+
+# Only normal repeats can be satisfied by a summary. A batch hands a topic
+# back to the ordinary page workers by setting due=0.
+def batchable():
+    from .verdicts import PASSING, FAILED
+    settled = tuple(sorted(PASSING | FAILED))
+    return f"""(s.due>0 AND s.complete>0 AND s.cursor=s.complete
+ AND f.coverage='complete' AND f.error IS NULL AND f.failures=0
+ AND json_extract(f.spec,'$.host')='github.com'
+ AND json_extract(f.spec,'$.provider') IN ('github','github-issues')
+ AND (f.topic LIKE 'issue:%' OR EXISTS (
+   SELECT count(*) FROM topics t, json_each(t.last_checks,'$[1]') c
+   WHERE t.id=f.topic AND t.head=json_extract(t.last_checks,'$[0]')
+   HAVING count(*)>0 AND min(c.value IN {settled})=1)))"""

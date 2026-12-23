@@ -75,6 +75,9 @@ def work(store, layers, project):
             state_sync.Policy(**layers["timing"]),
         )
         return
+    if layers.get("batch"):
+        poll.batch(store, key, adapter, duration, layers["interval"])
+        return
     if store.db.execute("SELECT 1 FROM feeds WHERE id=?", (key,)).fetchone():
         poll.refresh(store, key, adapter, duration, layers["interval"])
         return
@@ -98,6 +101,7 @@ class Duties:
         self.checkpoint_at = checkpoint_at
         self.slots = slots
         self.active = {}
+        self.batch = None
         self.helper = None
         self.prefer_inspection = True
 
@@ -105,6 +109,8 @@ class Duties:
         for key, (child, end) in list(self.active.items()):
             if child.poll() is not None:
                 del self.active[key]
+                if self.batch == key:
+                    self.batch = None
             elif time.monotonic() >= end:
                 child.kill()
 
@@ -181,7 +187,7 @@ class Duties:
         else:
             self.prefer_inspection = True
             due = host.store.db.execute(
-                f"""SELECT s.id,f.spec FROM feeds f JOIN sources s ON s.id=f.id
+                f"""SELECT s.id,f.spec,{polling.batchable()} FROM feeds f JOIN sources s ON s.id=f.id
                 WHERE s.due<=? AND NOT EXISTS (SELECT 1 FROM leases WHERE kind='poll'
                 AND key=s.id AND boot=? AND until>?) AND NOT {polling.IDLE}
                 AND NOT (? AND json_extract(f.spec,'$.host')='github.com')
@@ -189,9 +195,21 @@ class Duties:
                 (time.time(), claims.BOOT, time.monotonic(),
                  bool(polling.limited(host.store.root))),
             )
-            for key, source in due:
+            busy = self.batch is not None and self.batch in self.active
+            for key, source, batch in due:
+                batch = batch and machine["poll_seconds"] < 300
+                if batch and (busy or host.store.db.execute(
+                    "SELECT 1 FROM leases WHERE kind='batch' AND boot=? AND until>?",
+                    (claims.BOOT, time.monotonic()),
+                ).fetchone()):
+                    busy = True
+                    continue
                 provider = json.loads(source)["provider"]
                 if key not in self.active and provider in host.providers:
+                    if batch:
+                        self.batch = key
+                    elif key == self.batch:
+                        self.batch = None
                     self.sources[key] = provider
                     break
             else:
@@ -226,6 +244,7 @@ class Duties:
                 **{k: v for k, v in host.layers.get("runtime", {}).items()
                    if k in ("wake", "wake_verify_seconds", "memory") or k in RUNTIME_SECTIONS},
             },
+            batch=key is not None and key == self.batch,
             inspection=inspection,
             timing=vars(host.policy),
         )

@@ -273,6 +273,9 @@ def refresh(store, key, adapter, duration=45, interval=60):
                     due = time.time() + (
                         0 if page.coverage == "scanning" or page.error else interval
                     )
+                    if interval and github and page.coverage == "complete" and following.get("summary"):
+                        # Page workers finish at different times. Rejoin the next shared tick.
+                        due -= due % interval
                     first = page.coverage == "complete" and not tx.db.execute(
                         "SELECT complete FROM sources WHERE id=?", (key,)).fetchone()[0]
                     tx.db.execute(
@@ -326,3 +329,79 @@ def refresh(store, key, adapter, duration=45, interval=60):
         except Failure:
             pass
         raise
+
+
+def batch(store, key, adapter, duration, interval):
+    """One project lease for the request. Fence each result against ordinary polls too."""
+    if polling.limited(store.root):
+        return
+    holder = claims.identity()
+    lease = store.write(lambda tx: claims.acquire(tx, "batch", store.project, holder, duration))
+    if not lease:
+        return
+    try:
+        spec = store.db.execute("SELECT spec FROM feeds WHERE id=?", (key,)).fetchone()
+        first = Source(**json.loads(spec[0]))
+        now = time.time()
+        rows = store.db.execute(
+            f"""SELECT s.id,s.due,s.cursor AS generation,f.cursor,f.spec
+            FROM sources s JOIN feeds f ON s.id=f.id
+            WHERE s.due<=? AND {polling.batchable()} AND NOT {polling.IDLE}
+            AND json_extract(f.spec,'$.repo')=? AND json_extract(f.spec,'$.repo_id')=?
+            AND json_extract(f.spec,'$.account')=?
+            AND NOT EXISTS (SELECT 1 FROM leases WHERE kind='poll' AND key=s.id AND boot=? AND until>?)
+            ORDER BY s.due LIMIT 32""",
+            (now, first.repo, first.repo_id, first.account, claims.BOOT, time.monotonic()),
+        ).fetchall()
+        sources = [Source(**json.loads(row["spec"])) for row in rows]
+        try:
+            values = adapter.bounded(lease.until).summaries(sources) if sources else {}
+        except Exception:
+            # This optional query has its own quota. Never set the REST backoff.
+            values = {}
+        for row in rows:
+            finish_summary(store, lease, row, values.get(row["id"]), now, interval)
+    finally:
+        store.write(lambda tx: lease.renew(tx.db, 0))
+
+
+def finish_summary(store, lease, row, value, now, interval):
+    saved = mail.saved_cursor(row["cursor"])
+    through = saved.get("through")
+    reconciled = saved.get("reconciled")
+    previous = saved.pop("summary", None)
+    # Round down to a shared tick so topics read by staggered page workers
+    # converge again. Go direct now if the next tick would exceed five minutes.
+    due = (now // interval + 1) * interval if interval else 0
+    unchanged = (value and value == previous and saved.get("source") == row["id"]
+                 and "upper" not in saved and saved.get("page") == 1
+                 and type(through) in (int, float) and through <= now < due <= through + 300
+                 and type(reconciled) in (int, float) and 0 <= now - reconciled < 3600)
+    if unchanged:
+        due = min(due, reconciled + 3600)
+    else:
+        due = 0
+        if value:
+            saved["before"] = value
+            if (isinstance(previous, list) and len(previous) == 2
+                    and type(previous[1]) == int and value[1] < previous[1]):
+                saved["full"] = True  # Reconcile missing comments, including older ones.
+            saved.pop("closing", None)  # Links can change without a push.
+    cursor = json.dumps(saved)
+
+    def finish(tx):
+        lease.check(tx.db)
+        if not tx.db.execute(
+            """UPDATE sources SET due=? WHERE id=? AND due=? AND cursor=?
+            AND NOT EXISTS (SELECT 1 FROM leases WHERE kind='poll' AND key=? AND boot=? AND until>?)
+            AND EXISTS (SELECT 1 FROM feeds WHERE id=? AND spec=? AND cursor IS ?)""",
+            (due, row["id"], row["due"], row["generation"], row["id"], claims.BOOT,
+             time.monotonic(), row["id"], row["spec"], row["cursor"]),
+        ).rowcount:
+            return
+        if unchanged:
+            tx.db.execute("UPDATE feeds SET observed=? WHERE id=?", (now, row["id"]))
+        elif len(cursor) <= 8192:
+            tx.db.execute("UPDATE feeds SET cursor=? WHERE id=?", (cursor, row["id"]))
+
+    store.write(finish)

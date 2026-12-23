@@ -16,7 +16,29 @@ writes, nothing polls.
 | Finished, with no follow, open assignment, open mail or active directive | 4 hours, to notice a reopened PR or issue. |
 | Failed poll | A growing delay, up to about 15 minutes. |
 
-AOS checks the issue or PR and its comments separately. For a PR it also checks reviews,
+For active topics with a complete scan, AOS asks GitHub for a summary of up to 32 due
+topics in one GraphQL request per repository and account. One wait holds the project lease
+for this request. If the summary matches, the report shows the time of this check.
+AOS saves a summary for comparison only after the direct read that follows it finishes.
+A change during the read can therefore trigger another read on the next check.
+
+| Change | How AOS checks |
+|---|---|
+| Title, state (including reopen), first 20 labels and label count | Summary |
+| New comment, edit to the newest comment, change in comment count | Summary. A drop in count also starts a full scan to verify deletions. |
+| PR head, base, draft, mergeability, newest review and review count | Summary |
+| Overall check result on the same head | Summary |
+| Edit to an older comment, older review dismissal, individual check or status with the same overall result, other labels, linked issues | Direct read at least every five minutes at the default interval |
+
+The five minutes bound the time until AOS requests a read while a wait runs.
+Pages, retries and rate limits can add time. Changes can cancel out between checks.
+AOS still reconciles missing comments hourly, including a deletion hidden by an addition.
+
+New topics, unfinished or failed scans, explicit requests and PRs with pending or unknown
+checks go directly to the page reader. Missing or invalid summaries and GraphQL failures
+also fall back to this reader. At intervals of five minutes or longer every poll reads directly.
+
+During a direct read AOS checks the issue or PR and its comments separately. For a PR it also checks reviews,
 check runs and commit statuses. AOS sends the last ETag, a value GitHub supplies to identify
 a response, so GitHub can reply without sending unchanged data. AOS checks the PR head again
 between pages in case a push changed it.
@@ -38,11 +60,12 @@ A report shows saved data. Check its age before you act on it.
 ## Rate limits
 
 GitHub limits requests per account and hour. An authenticated request that returns
-`304 Not Modified` does not count against the primary limit. An unchanged poll can therefore
-use no hourly quota. First reads, full scans, changed pages and requests without a usable
+`304 Not Modified` does not count against the primary limit. An unchanged direct read can therefore
+use no hourly REST quota. Summary queries use GitHub's separate GraphQL quota.
+An exhausted summary quota does not stop REST reads. First reads, full scans, changed pages and requests without a usable
 ETag still count.
 
-When GitHub refuses a request because of a rate limit:
+When GitHub rate limits a direct read:
 
 1. AOS stops all GitHub polls on this machine, for every project.
 2. Reports and inbox headers show `GitHub rate limited until <time>`.

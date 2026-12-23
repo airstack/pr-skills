@@ -3,6 +3,13 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.13 — unreleased
+
+No repository change is required. The skills did not change.
+
+- **GitHub polling.** AOS checks up to 32 active topics together so waits start fewer processes.
+  At the default interval, a change the summary misses can take five minutes to trigger a direct read. (#501)
+
 ## v0.10.12 — 2026-12-22
 
 An urgent fix for projects that reach the hourly GitHub limit. No repository change is required. The skills did not change.
