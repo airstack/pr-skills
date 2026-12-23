@@ -71,15 +71,18 @@ def status(store, high=None, *, opener=open_history):
         recent=False,
     )
     try:
-        with (store.root / "events/losses").open() as log:
-            for line in log:
-                count, reason, *at = line.split()
-                # Old versions wrote no time.
-                report["recent"] |= not at or float(at[0]) > since
-                losses = report["losses"]
-                losses[reason] = losses.get(reason, 0) + int(count)
-    except (OSError, ValueError):
-        pass
+        lines = (store.root / "events/losses").read_text(errors="replace").splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        try:
+            count, reason, *at = line.split()
+            count, at = int(count), float(at[0]) if at else None
+        except ValueError:
+            continue
+        # Old versions wrote no time.
+        report["recent"] |= at is None or at > since
+        report["losses"][reason] = report["losses"].get(reason, 0) + count
     last = 0
     try:
         with opener(store.root) as db:

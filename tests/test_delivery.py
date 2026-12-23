@@ -75,14 +75,16 @@ class History(Case):
             fcntl.flock(guard, fcntl.LOCK_EX)
             timer = threading.Timer(0.1, fcntl.flock, (guard, fcntl.LOCK_UN))
             timer.start()
-            history.record(self.root, [event])
+            history.record(self.root, [event], wait=history.WAIT_SECONDS)
             timer.join()
             self.assertEqual(reader.page(self.root)["events"], [event])
             status = reader.status(self.store)
             self.assertEqual((status["losses"], status["recent"]), ({}, False))
             fcntl.flock(guard, fcntl.LOCK_EX)
-            with patch.object(history, "WAIT_SECONDS", 0.01):
-                history.record(self.root, [event, event])
+            start = time.monotonic()
+            history.record(self.root, [event, event])
+            history.record(self.root, [])
+            self.assertLess(time.monotonic() - start, 1)
         status = reader.status(self.store)
         self.assertEqual((status["losses"], status["recent"]), ({"lock_busy": 2}, True))
 
@@ -97,8 +99,9 @@ class History(Case):
         losses.write_text(f"1 quota {old}\n")
         status = reader.status(self.store)
         self.assertEqual((status["gaps"], status["losses"], status["recent"]), ([(2, 2)], {"quota": 1}, False))
-        losses.write_text(f"1 quota {time.time()}\n")
-        self.assertTrue(reader.status(self.store)["recent"])
+        losses.write_text(f"1 quota bad\nx\n2 lock_busy {time.time()}\n")
+        status = reader.status(self.store)
+        self.assertEqual((status["losses"], status["recent"]), ({"lock_busy": 2}, True))
 
     def test_frozen(self):
         writer = history.Writer(self.root)

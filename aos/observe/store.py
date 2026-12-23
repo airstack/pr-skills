@@ -27,6 +27,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS ordering ON events(project,seq);
 
 
 def loss(folder, n, reason):
+    if not n:
+        return
     try:
         with (folder / "losses").open("ab", buffering=0) as log:
             if log.tell() < 1 << 20:
@@ -52,14 +54,14 @@ def allocation(folder):
     )
 
 
-# Only the detached consumer waits here. No command waits for it.
+# The detached consumer can wait for the lock. No command waits for it.
 WAIT_SECONDS = 2
 
 
-def record(root, events, cap=CAP):
+def record(root, events, cap=CAP, wait=0.010):
     folder = root / "events"
     path = folder / "events.sqlite"
-    end = time.monotonic() + WAIT_SECONDS
+    end = time.monotonic() + wait
     try:
         table = mounts()
         check(folder, table, directory=True)
@@ -203,7 +205,7 @@ def consume():
                 from aos.observe.log import append
                 append(root, batch)
             else:
-                record(root, batch, cap)
+                record(root, batch, cap, WAIT_SECONDS)
 
 
 def prune(root, settings, now):
