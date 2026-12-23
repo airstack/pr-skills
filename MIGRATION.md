@@ -3,6 +3,12 @@
 What each release asks you to do, newest first. Start with the [upgrade index](migrations/README.md).
 The 0.8 updater prints these sections. Sections for older releases describe older tools.
 
+## v0.10.8
+
+- manual: no repository change is required. Update the command line tool with `aos setup update` on each machine.
+- manual: questions that old comments opened before the update stay open. End one with
+  `aos inbox reply <id> "No answer needed" --local`. This posts nothing on GitHub.
+
 ## v0.10.7
 
 - manual: no repository change is required. Update the command line tool with `aos setup update` on each machine.
