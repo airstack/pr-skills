@@ -27,6 +27,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS ordering ON events(project,seq);
 
 
 def loss(folder, n, reason):
+    if not n:
+        return
     try:
         with (folder / "losses").open("ab", buffering=0) as log:
             if log.tell() < 1 << 20:
@@ -52,10 +54,14 @@ def allocation(folder):
     )
 
 
-def record(root, events, cap=CAP):
+# The detached consumer can wait for the lock. No command waits for it.
+WAIT_SECONDS = 2
+
+
+def record(root, events, cap=CAP, wait=0.010):
     folder = root / "events"
     path = folder / "events.sqlite"
-    end = time.monotonic() + 0.010
+    end = time.monotonic() + wait
     try:
         table = mounts()
         check(folder, table, directory=True)
@@ -82,8 +88,9 @@ def record(root, events, cap=CAP):
                     break
                 except BlockingIOError:
                     if time.monotonic() >= end:
-                        raise
-                    time.sleep(0.0005)
+                        loss(folder, len(events), "lock_busy")
+                        return
+                    time.sleep(0.002)
             # SQLite creates and unlinks sidecars on open and last close.
             # Inspect them only while other history writers are excluded.
             database(path, table)
@@ -96,7 +103,7 @@ def record(root, events, cap=CAP):
                 loss(folder, len(rows), "quota")
                 return
             with closing(
-                sqlite3.connect(path, timeout=0.002, isolation_level=None)
+                sqlite3.connect(path, timeout=max(0.002, end - time.monotonic()), isolation_level=None)
             ) as db:
                 os.chmod(path, 0o600)
                 db.execute("PRAGMA journal_mode=WAL")
@@ -198,7 +205,7 @@ def consume():
                 from aos.observe.log import append
                 append(root, batch)
             else:
-                record(root, batch, cap)
+                record(root, batch, cap, WAIT_SECONDS)
 
 
 def prune(root, settings, now):
