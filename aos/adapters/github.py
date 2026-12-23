@@ -387,11 +387,13 @@ def timestamp(value):
         return datetime.fromisoformat(value).timestamp()
 
 
-def clock_offset(response):
-    """GitHub's clock minus ours. Whole seconds and latency only make it smaller."""
+def clock(response):
+    """GitHub's time and our boot clock after it. Whole seconds and latency only make it earlier."""
+    from aos.core.earlier import boot_clock
+
     try:
         date = parsedate_to_datetime(response.get("github_date") or "")
-        return date.timestamp() - time.time() if date.tzinfo else None
+        return (date.timestamp(), boot_clock()) if date.tzinfo else None
     except (TypeError, ValueError, OverflowError):
         return None
 
@@ -773,7 +775,7 @@ class Github:
         now = time.time()
         cursor = cursor or {}
 
-        def restart(reason):
+        def restart(reason, received=None):
             saved = {}
             if isinstance(cursor, dict) and cursor.get("source") == source.key:
                 for field in ("through", "reconciled"):
@@ -782,7 +784,7 @@ class Github:
                         saved[field] = value
             if saved:
                 saved.update(source=source.key, page=1, full=True)
-            return Page((), saved, "partial", now, reason)
+            return Page((), saved, "partial", now, reason, clock=received)
 
         if cursor and (
             not isinstance(cursor, dict)
@@ -806,7 +808,7 @@ class Github:
         repo = "repos/" + source.repo
         response = {}
         meta = self.client(repo, response=response)
-        offset = clock_offset(response)
+        received = clock(response)
         if meta["id"] != source.repo_id:
             raise APIError("repository identity changed")
         prefix = source.topic.split(":")[0]
@@ -872,7 +874,7 @@ class Github:
             )
 
         if page > 1 and cursor.get("anchor") != anchor(fetch(page - 1)):
-            return restart("pages moved, restarting full scan")
+            return restart("pages moved, restarting full scan", received)
         rows = fetch(page)
         if part == "statuses":
             rows = [dict(row, sha=head) for row in rows]
@@ -921,7 +923,7 @@ class Github:
                     page=page + 1,
                     anchor=anchor(rows),
                 )
-            return Page(tuple(items), next_cursor, "scanning", now, offset=offset)
+            return Page(tuple(items), next_cursor, "scanning", now, clock=received)
         next_cursor.update(
             through=upper, reconciled=upper if full else next_cursor["reconciled"]
         )
@@ -931,7 +933,7 @@ class Github:
             "complete",
             now,
             reconcile=(resource, upper) if full else None,
-            offset=offset,
+            clock=received,
         )
 
     actions = frozenset(

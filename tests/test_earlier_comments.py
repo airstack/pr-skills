@@ -8,11 +8,11 @@ import time
 import unittest
 from unittest.mock import patch
 
-from aos.adapters.github import iso, normalize
-from aos.core import claims, imports, topics, waits
+from aos.adapters.github import iso
+from aos.core import Failure, claims, earlier, topics, waits
 from aos.host import poll, projects
 from aos.host.cli import Host
-from aos.sdk import Instance
+from aos.sdk import Instance, Outcome
 from tests.base import retry_fixture_writes
 from tests.test_host import repo
 from tests.test_providers import Replay
@@ -89,13 +89,16 @@ class EarlierComments(unittest.TestCase):
         self.assertEqual(self.questions(), [])
         self.assertFalse(waits.pending(self.db, self.seat))
         self.assertEqual(self.one("SELECT max(counter) FROM seats"), counter)
-        for table in ("obligations", "news", "pending_mail"):
+        for table in ("obligations", "pending_mail", "news WHERE wake"):
             self.assertEqual(self.one(f"SELECT count(*) FROM {table}"), 0)
         inbox = self.call("inbox")
         self.assertEqual(inbox.count("earlier comment"), 1)
-        self.assertIn("STATE issue:sample/project#13 · claimed · 5 earlier comments · "
+        self.assertIn("NEWS issue:sample/project#13 · 5 earlier comments · "
                       "gh issue view 13 --repo sample/project --comments", inbox)
         self.assertNotIn("aos ack", inbox)
+        # It is shown once. Later polls do not repeat it.
+        self.scan()
+        self.assertNotIn("earlier comment", self.call("inbox"))
         # The assignment is the only work.
         self.call("board", "complete", self.one("SELECT id FROM assignments"), actor=0)
         self.assertFalse(waits.has_work(self.db, self.seat))
@@ -113,9 +116,9 @@ class EarlierComments(unittest.TestCase):
         key = self.call("board", "assign", "issue:13", "--role", "owner", "--lane", "x", actor=0).split()[2]
         self.client.save(self.client.rows() + [self.row(9, created=0, body="Which API?")])
         self.scan()
-        self.call("seat", "start", "owner", "--assignment", key)
+        self.assertIn("1 earlier comment ·", str(self.call("seat", "start", "owner", "--assignment", key)))
         self.assertEqual(self.questions(), ["Which API?"])
-        self.assertIn("1 earlier comment ·", self.call("inbox"))
+        self.assertNotIn("earlier comment", self.call("inbox"))
 
     def test_uncertain_time_is_a_question(self):
         self.client.save([self.row(1, created=-5), self.row(2)])
@@ -130,16 +133,119 @@ class EarlierComments(unittest.TestCase):
         self.scan()
         self.assertEqual(self.questions(), ["Note 1"])
 
-    def test_clock_differences(self):
-        for skew in (-3600, 3600):
-            with self.subTest(skew):
+    def test_wall_clocks_do_not_matter(self):
+        # GitHub's clock is an hour off, and ours is corrected between the claim and the read.
+        real = time.time
+        for number, (skew, step) in enumerate(((-3600, 0), (3600, 0), (0, -120), (0, 120))):
+            with self.subTest(skew=skew, step=step):
                 self.client.skew = skew
-                watched = time.time()
-                page = self.host.providers["github"].pull(topics.source(self.host.layers, "pr:sample/project#12"))
-                source = topics.source(self.host.layers, "issue:sample/project#13")
-                for created, expected in ((-60, True), (0, False)):
-                    item = normalize(source, "r", "comments", self.row(1, created=created))
-                    self.assertIs(imports.earlier(item, watched, page.offset), expected)
+                self.client.save([self.row(1, created=-60), self.row(2, created=0)])
+                key = topics.source(self.host.layers, "issue:sample/project#13").key
+                saved = dict(source=key, start=earlier.start(key))
+                with patch("time.time", lambda: real() + step):
+                    self.client.skew = skew - step
+                    source = topics.source(self.host.layers, "issue:sample/project#13")
+                    page = self.host.providers["github"].pull(source, saved | dict(page=1))
+                before = earlier.limit(saved, key, page.clock)
+                now = real() + skew
+                self.assertTrue(now - 60 < before < now - 5)
+
+    def test_question_after_a_clock_correction(self):
+        real = time.time
+        self.client.save([self.row(1)])
+        with patch("time.time", lambda: real() + 120):
+            self.own()
+        self.client.save(self.client.rows() + [self.row(9, created=0, body="Which API?")])
+        self.scan()
+        self.assertEqual(self.questions(), ["Which API?"])
+
+    def test_start_that_does_not_fit_is_dropped(self):
+        key = "k"
+        good = dict(source=key, start=earlier.start(key))
+        clock = (time.time(), earlier.boot_clock())
+        self.assertIsNotNone(earlier.limit(good, key, clock))
+        for bad in (["x"], {}, dict(good, source="other"), dict(good, start=5),
+                    *(dict(good, start=good["start"] | change) for change in (
+                        dict(source="other"), dict(boot="earlier"), dict(at=None), dict(at=True), dict(at="1"),
+                        dict(at=-1), dict(at=float("nan")), dict(at=clock[1] + 60)))):
+            with self.subTest(bad):
+                self.assertIsNone(earlier.limit(bad, key, clock))
+        self.assertIsNone(earlier.limit(good, key, None))
+
+    def test_rejected_cursor_and_reboot_leave_questions(self):
+        for change in ("json_set(cursor,'$.page',0)", "json_set(cursor,'$.source','other')",
+                       "json_set(cursor,'$.start.boot','earlier')"):
+            with self.subTest(change):
+                self.client.save([self.row(1)])
+                if not self.one("SELECT count(*) FROM feeds"):
+                    self.own()
+                else:
+                    self.db.executescript(
+                        "DELETE FROM facts; DELETE FROM observations; UPDATE obligations SET closed='test';"
+                        "UPDATE sources SET cursor=0,complete=0,due=0")
+                    key = self.one("SELECT id FROM feeds")
+                    self.db.execute("UPDATE feeds SET cursor=?", (json.dumps(
+                        dict(source=key, page=1, start=earlier.start(key))),))
+                self.db.execute(f"UPDATE feeds SET cursor={change}")
+                self.scan()
+                self.assertEqual(self.questions(), ["Note 1"])
+
+    def test_created_pr_has_no_history(self):
+        adapter = self.host.providers["github"]
+        proposed = dict(resource="101/create/b", head="a" * 40, target="main")
+        lost = Outcome("uncertain", "GitHub response lost")
+        with (
+            patch.object(type(adapter), "candidate", return_value=proposed),
+            patch("aos.host.sync.Sender.push", return_value=lost),
+            self.assertRaises(Failure) as error,
+        ):
+            self.call("pr", "create", "--branch", "b", "--title", "Work", "--draft")
+        self.assertEqual(error.exception.code, "UNCERTAIN")
+        self.client.save([self.row(1, created=-600, body="Which API?")])
+        # Another seat can follow the PR before AOS confirms it.
+        self.call("inbox", "follow", "pr:12", "--until", "merged", actor=2)
+        self.assertIn("start", json.loads(self.one("SELECT cursor FROM feeds")))
+        found = Outcome("confirmed", "pr:sample/project#12")
+        with patch.object(adapter, "inspect_action", lambda attempt: found):
+            self.call("pr", "create", "--inspect", error.exception.details["attempt"])
+        self.assertNotIn("start", json.loads(self.one("SELECT cursor FROM feeds")))
+        # A poll that read the start before the receipt must read its page again.
+        with self.assertRaisesRegex(Failure, "FENCED"):
+            self.host.store.write(lambda tx: earlier.carry(tx, self.one("SELECT id FROM feeds"), {}, 1, True))
+        self.own("pr:12")
+        self.scan("pr:12")
+        self.assertEqual(self.questions(), ["Which API?"])
+
+    def test_split_page_counts_each_comment_once(self):
+        from aos.core import imports
+
+        self.client.save([self.row(i) for i in range(8)])
+        self.own()
+        original = imports.accept
+        seen = []
+
+        def bounded(tx, source, item, *args):
+            if seen and seen[-1][0] is tx and len(seen) % 3 == 0:
+                seen.append((tx, 0))
+                raise Failure("BUDGET")
+            seen.append((tx, item.object))
+            original(tx, source, item, *args)
+
+        with patch.object(imports, "accept", bounded):
+            self.scan()
+        self.assertIn("· 8 earlier comments", self.call("inbox"))
+
+    def test_view_cost_does_not_grow_with_the_comments(self):
+        self.client.save([self.row(1)])
+        self.own()
+        self.scan()
+        from aos.core import views
+
+        statements = []
+        self.db.set_trace_callback(statements.append)
+        views.compact(self.db, self.seat)
+        self.db.set_trace_callback(None)
+        self.assertFalse([sql for sql in statements if "facts" in sql])
 
     def test_first_scan_over_several_polls(self):
         self.client.save([self.row(i, created=-DAY + i) for i in range(30)])
@@ -169,7 +275,6 @@ class EarlierComments(unittest.TestCase):
         self.client.save([self.row(1, updated=0), self.row(2, updated=0, body="Changed")])
         self.scan()
         self.assertEqual(self.questions(), ["Changed"])
-        self.assertIn("1 earlier comment ·", self.call("inbox"))
 
     def test_comment_in_a_pause_is_new(self):
         self.client.save([self.row(1)])
@@ -202,11 +307,13 @@ class EarlierComments(unittest.TestCase):
         self.scan()
         self.client.save(self.client.rows() + [
             self.row(2, created=0, body=tag + "\nNew status"),
-            self.row(3, created=0, body=f"Why do I see `{tag}`?")])
+            self.row(3, created=0, body=f"Why do I see `{tag}`?"),
+            self.row(4, created=0, body=f"    {tag}\n\nWhat is this?"),
+            self.row(5, created=0, body="<!-- @aos action=status\nIs it broken? -->")])
         self.scan()
-        self.assertEqual(len(self.questions()), 1)
-        self.assertIn("Why do I see", self.questions()[0])
-        self.assertEqual(self.one("SELECT summary FROM news"), "sample · New status")
+        self.assertEqual(self.questions(), [
+            "<!-- @aos action=status", tag, f"Why do I see `{tag}`?"])
+        self.assertEqual(self.one("SELECT summary FROM news WHERE kind='comment'"), "sample · New status")
 
     def test_reviews_keep_their_effect(self):
         self.client.save([self.row(1)])

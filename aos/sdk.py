@@ -190,7 +190,7 @@ class Page:
     observed: float
     error: str = ""
     reconcile: tuple[str, float] | None = None
-    offset: float | None = None  # The provider's clock minus the local clock.
+    clock: tuple[float, float] | None = None  # A provider time and the local boot clock at its receipt.
 
 
 class SendUncertain(ValueError):
