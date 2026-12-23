@@ -139,7 +139,8 @@ def state(layers, result, problem):
         problem(f"{failures} recorded maintenance failures", "aos events read --type maintenance.failed")
     if history.get("unavailable") and (root / "events/events.sqlite").exists():
         problem("History unavailable", "aos events status")
-    if gaps or history["losses"] or history["log_gap"]:
+    # Nobody can repair an old gap. `aos events status` still shows it.
+    if history["recent"] or history["log_gap"]:
         problem("History gaps or losses", "aos events status")
 
 

@@ -9,6 +9,7 @@ AOS keeps two local records. Neither leaves the machine by itself.
 
 History is best effort. A busy disk can lose a record without an effect on the work itself.
 `aos events status` shows gaps and losses. Check it before you count anything.
+`aos doctor` ignores those with a time more than 24 hours ago, because lost events cannot be recovered.
 
 ## Command logs
 
