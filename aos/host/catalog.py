@@ -45,15 +45,6 @@ RUNTIME_SECTIONS, EARLY_COMMANDS, THREADS, DETECT, PRIVATE_ENV = registrations(
 )
 
 
-def session_model():
-    """Ask the plugin that knows session models. An empty string means unknown."""
-    for entry in map(import_module, REGISTRATIONS):
-        if target := getattr(entry, "SESSION_MODEL", ""):
-            module, function = target.split(":")
-            return getattr(import_module(module), function)()
-    return ""
-
-
 def thread_provider(provider, settings, transport=None):
     if provider not in THREADS:
         matches = [name for name, marker in DETECT.items() if os.environ.get(marker)]

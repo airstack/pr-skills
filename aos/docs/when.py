@@ -33,9 +33,9 @@ def validate(runtime):
 
 def session_model():
     """The model of this session, or "" when nobody can tell. The telemetry plugin answers. AOS reads no transcript."""
-    from aos.host.catalog import session_model as lookup
+    from aos.integrations.telemetry.transcripts import model
 
-    return lookup()
+    return model()
 
 
 def pieces(model):

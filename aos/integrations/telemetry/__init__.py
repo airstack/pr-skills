@@ -7,9 +7,6 @@ lazy from aos.arguments import argument_parser
 lazy from aos.core.store import Failure
 lazy from aos.sdk import ResultPlan
 
-# `catalog.session_model` finds this one.
-SESSION_MODEL = "aos.integrations.telemetry.transcripts:model"
-
 
 def options(words):
     from argparse import RawDescriptionHelpFormatter
