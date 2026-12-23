@@ -134,6 +134,20 @@ class Dispatch(LoggingCase):
         self.assertEqual(facts["configured"]["effort"], "invalid")
         self.assertEqual(facts["requested"]["latest"]["model"], "m-b")
 
+    def test_observation_before_the_role_keeps_its_settings(self):
+        self.identify.return_value = replace(self.identity, thread="fixture", thread_provider="t3")
+        self.cli("inbox", "follow", "pr:1", "--until", "merged")
+        row = dict(self.row("SELECT id AS seat,execution FROM seats"), thread="fixture")
+        launch = dict(model="m-a", providerInstanceId="fixture")
+        self.host.store.write(lambda tx: dispatch.observe(tx, row, launch, 1))
+        self.assertIsNone(self.row("SELECT dispatch FROM executions WHERE id=?", row["execution"])[0])
+        self.cli("seat", "start", "owner")
+        self.host.store.write(lambda tx: dispatch.observe(tx, row, launch, 2))
+        facts = self.facts()
+        self.assertEqual(facts["role"], "owner")
+        self.assertIn("configured", facts)
+        self.assertNotEqual(facts["match"]["model"], "unconfigured")
+
     def test_resumed_and_child_observation(self):
         self.identify.return_value = replace(self.identity, thread="fixture", thread_provider="t3")
         self.cli("seat", "start", "owner")

@@ -18,7 +18,7 @@ ALERT = {"waiting", "archived", "missing"}
 # Nothing wakes or supervises a seat without a role. Its thread is read only so that the seat can
 # retire, which an open follow prevents.
 DUE = """SELECT t.*,s.execution,s.last_seen,
-         (t.provider='t3' AND json_extract(e.dispatch,'$.requested') IS NULL
+         (t.provider='t3' AND s.role IS NOT NULL AND json_extract(e.dispatch,'$.requested') IS NULL
           AND CASE WHEN json_valid(e.instance) THEN json_extract(e.instance,'$[4]')='' ELSE 0 END) AS unobserved,
          w.process,w.boot,w.deadline,p.delay,
          EXISTS(SELECT 1 FROM assignments a WHERE a.claimant=t.seat AND a.status='claimed'

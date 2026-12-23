@@ -28,6 +28,8 @@ def observe(tx, row, launch, stamp):
     if not current:
         return
     instance, data, role = current
+    if not role:
+        return  # seat start records the role's settings first. It skips an execution with facts.
     identity = json.loads(instance)
     if identity[4] or identity[5] != ["t3", row["thread"]]:
         return
