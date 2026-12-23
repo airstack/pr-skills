@@ -387,9 +387,18 @@ def timestamp(value):
         return datetime.fromisoformat(value).timestamp()
 
 
-def observation(resource, key, updated, kind, facts, body="", stamp=None):
+def clock_offset(response):
+    """GitHub's clock minus ours. Whole seconds and latency only make it smaller."""
+    try:
+        date = parsedate_to_datetime(response.get("github_date") or "")
+        return date.timestamp() - time.time() if date.tzinfo else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def observation(resource, key, updated, kind, facts, body="", stamp=None, created=None):
     version = digest(json.dumps((updated, facts, body, stamp), sort_keys=True).encode())
-    return Observation(resource, key, version, updated, kind, facts, body, stamp)
+    return Observation(resource, key, version, updated, kind, facts, body, stamp, created)
 
 
 def normalize(source, resource, collection, row):
@@ -425,6 +434,7 @@ def normalize(source, resource, collection, row):
             facts,
             body,
             stamp,
+            timestamp(row.get("created_at")),
         )
     if collection == "reviews":
         author = (row.get("user") or {}).get("login", "unknown")
@@ -794,7 +804,9 @@ class Github:
         ):
             return restart("invalid cursor, restarting full scan")
         repo = "repos/" + source.repo
-        meta = self.client(repo)
+        response = {}
+        meta = self.client(repo, response=response)
+        offset = clock_offset(response)
         if meta["id"] != source.repo_id:
             raise APIError("repository identity changed")
         prefix = source.topic.split(":")[0]
@@ -909,7 +921,7 @@ class Github:
                     page=page + 1,
                     anchor=anchor(rows),
                 )
-            return Page(tuple(items), next_cursor, "scanning", now)
+            return Page(tuple(items), next_cursor, "scanning", now, offset=offset)
         next_cursor.update(
             through=upper, reconciled=upper if full else next_cursor["reconciled"]
         )
@@ -919,6 +931,7 @@ class Github:
             "complete",
             now,
             reconcile=(resource, upper) if full else None,
+            offset=offset,
         )
 
     actions = frozenset(

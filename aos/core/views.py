@@ -121,6 +121,12 @@ def control_summary(db, seat, board=None):
     )
 
 
+def earlier_comments(topic, count):
+    kind, _, name = topic.partition(":")
+    repo, _, number = name.partition("#")
+    return f" · {count} earlier comment{'s' if count != 1 else ''} · gh {kind} view {number} --repo {repo} --comments"
+
+
 def compact(db, seat, *, present=False, now=None, starting=False, waiting=False, accountable="owner"):
     now = time.time() if now is None else now
     who = db.execute("SELECT * FROM seats WHERE id=?", (seat,)).fetchone()
@@ -164,12 +170,13 @@ def compact(db, seat, *, present=False, now=None, starting=False, waiting=False,
         (seat,),
     ):
         lines.append(f"{assignment} claimed by {alias}")
-    for topic, status in db.execute(
-        """SELECT s.topic,a.status FROM assignments a JOIN assignment_scopes s ON a.id=s.assignment
+    for topic, status, earlier in db.execute(
+        """SELECT s.topic,a.status,(SELECT count(*) FROM facts f WHERE f.topic=s.topic AND f.kind='news'
+                               AND json_extract(f.details,'$.earlier')) FROM assignments a JOIN assignment_scopes s ON a.id=s.assignment
                              WHERE a.claimant=? AND a.status='claimed' ORDER BY s.topic""",
         (seat,),
     ):
-        lines.append(f"STATE {topic} · {status}")
+        lines.append(f"STATE {topic} · {status}" + (earlier_comments(topic, earlier) if earlier else ""))
     latest = set()
     released = []
     older = []

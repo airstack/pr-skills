@@ -2,12 +2,18 @@
 
 import hashlib
 import json
+import re
 import time
 
 from . import mail, router, seats, sync, verdicts
 from .observed import UNHEARD, record_head, superseded
 from .store import Failure
 from aos.sdk import Outcome
+
+# The fleet tools before 0.10 start each comment with this tag.
+LEGACY = re.compile(r"\A\s*<!-- @aos action=[^\n]*?(?:-->\s*|(?=\n)|\Z)")
+# Seconds that cover whole-second provider times and small clock corrections.
+MARGIN = 10
 
 
 def object_key(source, item):
@@ -33,9 +39,25 @@ def classification(source, item, project):
         ):
             return "echo"
         return "comment"
-    if item.marker or facts["bot"] or not facts["collaborator"]:
+    if (
+        item.marker
+        or facts["bot"]
+        or not facts["collaborator"]
+        or LEGACY.match(item.body)
+    ):
         return "news"
     return "comment"
+
+
+def earlier(item, watched, offset):
+    """True only if the comment certainly existed before AOS watched the topic.
+
+    `watched` is a local time. `offset` moves it to the provider's clock.
+    """
+    return (
+        None not in (item.created, watched, offset)
+        and item.created < watched + offset - MARGIN
+    )
 
 
 def echo(tx, source, item):
@@ -190,9 +212,12 @@ def accept(tx, source, item, files, observed):
             if not subject:
                 kind = "ambiguous"
         elif kind == "news":
-            news(tx, source, item.facts["author"] + " · " + item.body)
+            news(tx, source, item.facts["author"] + " · " + LEGACY.sub("", item.body, count=1))
         else:
             subject = comment(tx, source, item, files)
+    elif kind == "earlier":
+        # History opens no mail and no news. The claimant's STATE line counts it.
+        kind, details = "news", dict(details, earlier=True)
     elif kind == "state":
         from . import labels
 

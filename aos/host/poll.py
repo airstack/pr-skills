@@ -123,7 +123,7 @@ def split(items, commit, final=True):
     split(items[half:], commit, final)
 
 
-def prepare(store, adapter, source, item):
+def prepare(store, adapter, source, item, watched=None, offset=None):
     db = store.db
     if item.kind != "comment":
         return item, None
@@ -142,7 +142,10 @@ def prepare(store, adapter, source, item):
         current = adapter.verify(source, item.resource, item.object)
         if current.version != item.version:
             return (current, None) if current.kind == "deleted" else (None, None)
-    if imports.classification(source, item, store.project) != "comment":
+    kind = imports.classification(source, item, store.project)
+    if not old and kind in ("comment", "news") and imports.earlier(item, watched, offset):
+        return replace(item, kind="earlier"), None
+    if kind != "comment":
         return item, None
     if old and old["kind"] == "comment":
         key = old["subject"]
@@ -199,7 +202,12 @@ def refresh(store, key, adapter, duration=45, interval=60):
         if not deadline:
             raise Failure("FENCED")
         adapter = adapter.bounded(deadline[0])
-        page = adapter.pull(source, json.loads(feed["cursor"] or "{}"))
+        saved = json.loads(feed["cursor"] or "{}")
+        watched = saved.pop("watched", None) if isinstance(saved, dict) else None
+        page = adapter.pull(source, saved)
+        if watched is not None and page.coverage != "complete":
+            # The first scan can take several polls. All use the same start.
+            page = replace(page, cursor=dict(page.cursor, watched=watched))
         if page.reconcile:
             # A missing row on a moving page is never enough to infer a delete.
             missing = store.db.execute(
@@ -214,7 +222,7 @@ def refresh(store, key, adapter, duration=45, interval=60):
             )
             page = replace(page, items=page.items + verified)
         items = [
-            prepare(store, adapter, source, item)
+            prepare(store, adapter, source, item, watched, page.offset)
             for item in {i.object: i for i in page.items}.values()
         ]
 

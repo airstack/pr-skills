@@ -58,7 +58,20 @@ Messages expire after 30 days by default. Expiry is silent. It does not lift an 
 
 AOS imports comments on the PRs and issues it follows. A comment by a human collaborator asks the topic
 owner for a response. Comments by bots and people outside the project are news.
-Name extra automation accounts in the `bots` setting.
+Name extra automation accounts in the `bots` setting. Comments that start with the tag of the tools before 0.10
+(`<!-- @aos action=`) are also news.
+
+Comments from before the first command that made AOS watch the topic, such as `aos board assign` or `aos inbox follow`,
+are history. They ask nobody and wake nobody, also if they name a seat. The inbox of the owner counts them on one line:
+
+```text
+STATE issue:acme/app#12 · claimed · 5 earlier comments · gh issue view 12 --repo acme/app --comments
+```
+
+- A comment after that command is new, also if AOS reads it later. If the times are too close to tell, the comment is new.
+- If somebody edits an old comment after AOS read it, it is new. An edit before the first read changes nothing.
+- AOS remembers a topic. If you stop following it and return, comments from the pause are new.
+- Reviews are not comments. An old approval or change request on the current head still counts.
 
 ## Follow a PR or issue
 

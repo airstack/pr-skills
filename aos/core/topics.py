@@ -2,6 +2,7 @@
 
 from dataclasses import asdict
 import json
+import time
 import aos
 from . import mail, labels
 from .store import Failure
@@ -114,10 +115,13 @@ def subscribe(tx, source):
     if not source:
         return
     tx.db.execute("INSERT OR IGNORE INTO sources VALUES(?,0,0,0)", (source.key,))
+    # A conflict keeps the cursor, so `watched` is the time of the first subscription.
+    # Earlier 0.10 versions accept this cursor and drop the field.
+    cursor = dict(source=source.key, page=1, watched=time.time())
     tx.db.execute(
-        """INSERT INTO feeds(id,spec,topic) VALUES(?,?,?) ON CONFLICT(id)
+        """INSERT INTO feeds(id,spec,topic,cursor) VALUES(?,?,?,?) ON CONFLICT(id)
                   DO UPDATE SET spec=excluded.spec,topic=excluded.topic""",
-        (source.key, json.dumps(asdict(source)), source.topic),
+        (source.key, json.dumps(asdict(source)), source.topic, json.dumps(cursor)),
     )
 
 
