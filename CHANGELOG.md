@@ -3,6 +3,15 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.9 — 2026-12-22
+
+Notices that end by themselves. No repository change is required. The skills did not change. Run `aos setup update` on each
+machine and update all checkouts of a project together.
+
+- **Notices about a seat.** A STRANDED or "no waiter" notice ends when the seat is active again, finishes its work or
+  retires. "State unknown" ends when the seat runs a command, finishes or retires. "Wake uncertain" ends when AOS knows the
+  result of the wake or the seat retires. This wakes nobody. Notices from earlier 0.10 versions end in the same way. (#489)
+
 ## v0.10.8 — 2026-12-22
 
 Fewer false alerts and fewer false questions. No repository change is required. The skills did not change. Run
