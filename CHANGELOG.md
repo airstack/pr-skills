@@ -3,6 +3,19 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.10 — 2026-12-22
+
+A reminder for a lead that works without a background wait. No repository change is required. The skills did not change. Run
+`aos setup update` on each machine.
+
+- **Lead without a wait.** After a compaction, a director or coordinator can forget its background wait. Then AOS polls
+  GitHub and checks the seats only when somebody runs a command. After 15 minutes without a wait and with open work, each
+  command of the lead shows one `no_wait` line with the commands to run. (#492)
+- **Report and doctor.** The board report and `aos doctor` show a paused lead that has open work and no wait. (#492)
+- **Damaged poll state.** AOS no longer reads a huge damaged cursor inside a transaction. It starts a full scan at once.
+- **Setting.** `no_wait_status` turns the line off, for all roles or for one. Earlier 0.10 versions reject this key, so set
+  it only after all machines are updated. (#492)
+
 ## v0.10.9 — 2026-12-22
 
 Notices that end by themselves. No repository change is required. The skills did not change. Run `aos setup update` on each
