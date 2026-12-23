@@ -25,6 +25,8 @@ agent ID. Worktree names are git names or `primary`. The header identifies
 the checkout separately. Version, tag and skills labels use up to 80
 letters, digits or characters from `_.:+@-`.
 
+Each row of the `seats` page has the alias of its `parent`, or null.
+
 The scripted ready action records a typed PR topic and a workflow event.
 A workflow event for a PR has `action` and the full `head`. The action
 `tests-publish` also has `state` when the event records one.

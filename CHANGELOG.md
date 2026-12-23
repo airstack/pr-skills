@@ -3,6 +3,14 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.7 — 2026-12-22
+
+One more field for a local telemetry collector. No repository change is required. The skills did not change. Run
+`aos setup update` on each machine.
+
+- **Telemetry export.** Each seat includes the alias of its parent, so a collector can show who works for whom. The export
+  stays off by default.
+
 ## v0.10.6 — 2026-12-22
 
 More data for a local telemetry collector. No repository change is required. The skills did not change. Run
