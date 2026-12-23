@@ -64,8 +64,9 @@ def arm(tx, token, roles, timeout, batch, takeover, process):
     generation = seat["wait_generation"] + 1
     started = time.monotonic()
     w = Wait(token, uid(), generation, started, started + seconds, window, warning)
+    seats.clear_alerts(tx, token.seat, end_unknown=True)
     tx.db.execute(
-        "UPDATE seats SET wait_generation=?,deaf_since=NULL WHERE id=?",
+        "UPDATE seats SET wait_generation=? WHERE id=?",
         (generation, token.seat),
     )
     tx.db.execute(
@@ -173,7 +174,7 @@ def warn_unknown(tx, row):
     if unknown_claim(tx.db, row) and claims.acquire(
         tx, "unknown", f"{row['id']}/{row['last_seen']}", uid(), float("inf")
     ):
-        seats.alert(tx, row["id"], f"{row['alias']} · claimed work · state unknown · check T3")
+        seats.state_alert(tx, row, seats.UNKNOWN)
 
 
 def reachability(row, grace, machine):
@@ -366,7 +367,7 @@ def defer_dormant(store, row, grace, *, write=False, cache=None):
     seat = row["id"]
     if parked(store.db, row, store.routing.park_owner, cache=cache):
         if write:
-            store.db.execute("UPDATE seats SET deaf_since=NULL WHERE id=?", (seat,))
+            seats.clear_alerts(store, seat)
         return True
     # Another worker may be delivering this sample's wakes one at a time.
     if (row["provider"] == "t3" and fresh_sample(row, time.time())
@@ -453,12 +454,18 @@ def defer_notices(store, row):
     )
 
 
+def clear_if_finished(tx, seat):
+    if not has_work(tx.db, seat):
+        seats.clear_alerts(tx, seat, end_unknown=True)
+        return True
+
+
 def stranded(tx, row, reason="dormant", *, uncertain=False):
     if not row["role"]:
         return
     if uncertain:
         tx.db.execute("UPDATE seats SET deaf_since=? WHERE id=?", (time.time(), row["id"]))
-        seats.alert(tx, row["id"], f"STRANDED {row['alias']} · wake uncertain · check the thread before resending", urgent=True)
+        seats.state_alert(tx, row, seats.UNCERTAIN, stranded=True)
         return
     if held(row):
         return
@@ -473,14 +480,14 @@ def stranded(tx, row, reason="dormant", *, uncertain=False):
     # A child, follow or outstanding write can prevent retirement without
     # leaving any assignment or mail for the supervisor to reassign.
     check_work = reason == "dormant" or row["availability"] in UNSETTLED or row["retired"] is not None or (released and row["wake_error"])
-    if check_work and not has_work(tx.db, row["id"]):
+    if check_work and clear_if_finished(tx, row["id"]):
         return
     if tx.db.execute(
         "UPDATE seats SET deaf_since=? WHERE id=? AND deaf_since IS NULL",
         (time.time(), row["id"]),
     ).rowcount:
         hint = row["hint"] if row["availability"] not in ("archived", "missing") else None
-        seats.alert(tx, row["id"], f"STRANDED {row['alias']} · {reason}", urgent=True, child_hint=hint, action="reassign its work")
+        seats.state_alert(tx, row, reason, stranded=True, child_hint=hint, action="reassign its work")
 
 
 def health(db, seat, grace, *, machine=None, running=False, completion=True, source=True, park_owner="owner"):
@@ -521,7 +528,10 @@ def supervise(tx, seat, grace):
     if not row["role"] or refresh_failed(row):
         return
     state = reachability(row, grace, tx.machine_id)
-    if state in ("working", "listening") or row["availability"] == "paused":
+    if state in ("working", "listening"):
+        seats.clear_alerts(tx, seat)
+        return
+    if row["availability"] == "paused":
         return
     if row["availability"] in UNSETTLED:
         if row["retired"] is None and unattended(row, grace, tx.machine_id) and fresh_sample(row, time.time()):
@@ -530,31 +540,18 @@ def supervise(tx, seat, grace):
     if row["thread"] and (state in ("dormant", "waiting", "archived", "missing") or row["auto_memberships"] is not None):
         stranded(tx, row, row["restriction"] or state)
         return
-    if row["retired"] is not None and not has_work(tx.db, seat):
+    if row["retired"] is not None and clear_if_finished(tx, seat):
         return
     status = health(tx.db, seat, grace, machine=tx.machine_id, park_owner=tx.routing.park_owner)
-    notices = {
-        "deaf": "open work, no waiter",
-        "stalled": "claimed work, no waiter · check progress",
-        "gone": "harness process ended, no waiter · check progress",
-    }
-    if status in notices:
-        link = seats.missing_link(tx.db, row)
-        row = tx.db.execute(
-            "UPDATE seats SET deaf_since=? WHERE id=? AND deaf_since IS NULL RETURNING alias",
-            (time.time(), seat),
-        ).fetchone()
-        if row:
-            text = f"{row[0]} · {notices[status]}{link}"
-            if state == "dormant" or status == "gone":
-                seats.alert(tx, seat, f"STRANDED {text} · reassign its work", urgent=True)
-            else:
-                seats.alert(tx, seat, text)
-    else:
-        tx.db.execute(
-            "UPDATE seats SET deaf_since=NULL WHERE id=? AND deaf_since IS NOT NULL",
-            (seat,),
-        )
+    if status not in seats.STALL:
+        seats.clear_alerts(tx, seat)
+    elif tx.db.execute(
+        "UPDATE seats SET deaf_since=? WHERE id=? AND deaf_since IS NULL",
+        (time.time(), seat),
+    ).rowcount:
+        urgent = state == "dormant" or status == "gone"
+        seats.state_alert(tx, row, seats.STALL[status] + seats.missing_link(tx.db, row),
+                          stranded=urgent, action="reassign its work" if urgent else None)
 
 
 def retire_idle(tx, seat, now):
@@ -595,13 +592,14 @@ def retire_idle(tx, seat, now):
     # Keep the execution pointer so the next process can find the route.
     seats.invalidate(tx, seat, row["execution"])
     db.execute(
-        """UPDATE seats SET retired=?,retired_through=generation,deaf_since=NULL,
+        """UPDATE seats SET retired=?,retired_through=generation,
            counter=counter+1,delivered=delivered+1,
            auto_memberships=(SELECT json_group_array(json_array(board,lane)) FROM memberships WHERE seat=?)
            WHERE id=?""",
         (now, seat, seat),
     )
     db.execute("DELETE FROM memberships WHERE seat=?", (seat,))
+    seats.clear_alerts(tx, seat, end_unknown=True, force=True)
     tx.event("seat.auto_retired", seat, seat=seat)
     return True
 
@@ -623,7 +621,11 @@ def probe_idle(tx, now, grace):
         if (row["provider"] == "t3" and fresh_sample(row, now)
                 and can_wake(row, grace, tx.machine_id) and queue_unread(tx, row)):
             continue
-        retire_idle(tx, seat, now)
+        # A supervisor's last item may have been a child's alert. Recheck
+        # here instead of propagating each recovery up the supervisor chain.
+        if not retire_idle(tx, seat, now) and row["deaf_since"] is not None:
+            if not row["restriction"] and not row["wake_error"]:
+                clear_if_finished(tx, seat)
 
 
 def duties(store, grace, *, foreground=False):

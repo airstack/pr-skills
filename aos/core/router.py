@@ -371,10 +371,8 @@ def settle_notices(tx, seat, *, shown_only=False):
                           f"{row['alias']} · {row['title']}", wake=False)
             tx.event("inbox.closed", row["subject"], row["rev"], seat=seat,
                      topic=row["topic"], cause=row["event"], reason="released")
-        tx.db.execute(
-            "UPDATE seats SET counter=counter+1,deaf_since=CASE WHEN ? THEN deaf_since END WHERE id=?",
-            (waits.has_work(tx.db, seat), seat),
-        )
+        tx.db.execute("UPDATE seats SET counter=counter+1 WHERE id=?", (seat,))
+        waits.clear_if_finished(tx, seat)
         return True
 
 

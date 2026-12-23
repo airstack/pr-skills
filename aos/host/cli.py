@@ -368,10 +368,6 @@ class Host:
                         call, seat=token.seat, generation=token.generation
                     )
                     now = time.time()
-                    tx.db.execute(
-                        "UPDATE seats SET last_seen=?,deaf_since=NULL WHERE id=?",
-                        (now, tx.actor),
-                    )
                     if instance.thread:
                         tx.db.execute(
                             """UPDATE threads SET wake_error=CASE WHEN wake_error IN ('pending','uncertain')
@@ -380,6 +376,11 @@ class Host:
                                WHERE seat=? AND (availability IS NOT NULL OR wake_error IS NOT NULL)""",
                             (claims.BOOT, started, tx.actor),
                         )
+                    seats.clear_alerts(tx, tx.actor, end_unknown=True)
+                    tx.db.execute(
+                        "UPDATE seats SET last_seen=? WHERE id=?",
+                        (now, tx.actor),
+                    )
                 snapshot = snapshot_type(tx.db)
                 snapshot.expect(current.seat, current.generation)
                 plan = handler(current, snapshot)
