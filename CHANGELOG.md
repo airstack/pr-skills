@@ -3,6 +3,11 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.11 — unreleased
+
+- **Where a new seat runs.** The T3 guide explains delegates and top-level threads, and shows how a repository sets its own
+  rule in its seat policy. The setup guide asks the owner about it. (#495)
+
 ## v0.10.10 — 2026-12-22
 
 A reminder for a lead that works without a background wait. No repository change is required. The skills did not change. Run

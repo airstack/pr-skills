@@ -118,6 +118,9 @@ against the harness's current inventory. Leave options unset unless needed.
 Inherit the project account where possible. Choose a separate reviewer login
 so GitHub accepts approvals. Keep credentials in the harness and GitHub CLI.
 
+Under T3, ask the owner which seats get their own top-level thread. The default is delegates. Record the answer in the
+seat policy. See `aos read 'aos:runtime/t3.md#where-a-new-seat-runs'`.
+
 ## Config PR
 
 Draft shared changes under `.aos/config/` in a worktree. Keep machine-only
