@@ -2,7 +2,9 @@
 
 import json
 import re
+import shlex
 import subprocess
+import tempfile
 from pathlib import Path
 
 from aos import VERSION
@@ -20,7 +22,8 @@ def git(directory, *args):
 
 def clone(root, record, data, directory, base, dry_run):
     lines = []
-    if directory.exists():
+    existing = directory.exists()
+    if existing:
         if not (directory / ".git").exists():
             raise ValueError(f"{directory} already exists. Run aos setup fork DIR with a new path.")
         lines.append(git(directory, "status", "--short", "--branch"))
@@ -32,17 +35,31 @@ def clone(root, record, data, directory, base, dry_run):
             git(root, "clone", "--quiet", "--no-checkout", "--branch", f"v{version}",
                 f"https://github.com/{installation.REPO}.git", str(directory))
             git(directory, "switch", "-c", "aos-fix", f"refs/tags/v{version}")
-            if directory.is_relative_to(root):
-                exclude = record.parent / "info/exclude"
-                exclude.parent.mkdir(exist_ok=True)
-                pattern = re.sub(r"([\\*?\[ ])", r"\\\1", str(directory.relative_to(root)))
-                with exclude.open("a") as out:
-                    print(f"\n/{pattern}/", file=out)
-            data.update(directory=str(directory), base=version)
-            installation.write(record, json.dumps(data))
-    lines.extend([f"Read {directory / 'AGENTS.md'} and {directory / 'guides/fork.md'}.",
+            data["base"] = version
+    if not dry_run and (not existing or data.get("directory") != str(directory)):
+        if directory.is_relative_to(root):
+            exclude = record.parent / "info/exclude"
+            exclude.parent.mkdir(exist_ok=True)
+            pattern = re.sub(r"([\\*?\[ ])", r"\\\1", str(directory.relative_to(root)))
+            with exclude.open("a") as out:
+                print(f"\n/{pattern}/", file=out)
+        if existing:
+            data.pop("base", None)
+        data["directory"] = str(directory)
+        installation.write(record, json.dumps(data))
+    lines.extend([f"Read {directory / 'AGENTS.md'} and run aos read aos:fork.md.",
                   "Edit, test and commit in the clone. In the project run aos setup fork apply."])
     return dict(directory=str(directory), preview=dry_run), lines, []
+
+
+def check_start(release, version, root):
+    # Seat list loads the project settings and opens its state.
+    for args in (["--version"], ["seat", "list"]):
+        result = subprocess.run([release / "aos", *args], cwd=root, capture_output=True,
+                                text=True, timeout=15)
+        if result.returncode or (args == ["--version"] and result.stdout.strip() != f"aos v{version}"):
+            detail = result.stderr.strip() or result.stdout.strip()
+            raise ValueError(f"aos {' '.join(args)} failed. {detail} Fix the clone, commit and run aos setup fork apply.")
 
 
 def manage_fork(args, dry_run):
@@ -66,6 +83,22 @@ def manage_fork(args, dry_run):
         base = args.base or (VERSION or current).split("-fork.")[0]
         return clone(root, record, data, directory, base, dry_run)
 
+    recovery = VERSION
+    if not recovery or "-fork." in recovery:
+        recovery = data.get("recovery") or (installation.selected(current) if pin.SERIES.fullmatch(current) else current)
+    launcher = config.home() / "cli" / recovery / "aos"
+    drop = f"{shlex.quote(str(launcher))} setup fork drop"
+    try:
+        version, commit = apply(root, directory, record, data, recovery, dry_run)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        raise ValueError(f"{error} The project launcher did not change. To restore the pin, run {drop}") from None
+    return dict(version=version, commit=commit, preview=dry_run, drop=drop), [
+        f"{'Would apply' if dry_run else 'Applied'} AOS {version} to {root}.",
+        f"To restore the pin, run {drop}"
+    ], []
+
+
+def apply(root, directory, record, data, recovery, dry_run):
     if not (directory / ".git").exists():
         raise ValueError(f"No clone at {directory}. Run aos setup fork.")
     commit = git(directory, "rev-parse", "HEAD")
@@ -83,12 +116,44 @@ def manage_fork(args, dry_run):
         tag = "v" + data["base"]
     version = f"{pin.version(tag[1:])}-fork.{commit[:12]}"
     count = int(git(directory, "rev-list", "--count", f"{tag}..{commit}"))
-    with installation.runtime(version, dry_run, source=directory, commit=commit):
+    with installation.runtime(version, dry_run, source=directory, commit=commit) as (release, _):
         if not dry_run:
+            check_start(release, version, root)
             projects.pin_roots(root)
-            data.update(applied=str(directory), commits=count)
+            data.update(applied=str(directory), commits=count, recovery=recovery)
             installation.write(record, json.dumps(data))
             installation.write(root / ".aos/aos", installation.shim(version, root), 0o755)
-    return dict(version=version, commit=commit, preview=dry_run), [
-        f"{'Would apply' if dry_run else 'Applied'} AOS {version} to {root}."
-    ], []
+    return version, commit
+
+
+def fork_update(root, launcher, version, dry_run):
+    """Compare the installed commit even if the working branch has moved."""
+    record = config.load(config.git_layout(root)[0] / "aos-fork.json")
+    directory = Path(record["applied"])
+    commit = installation.installed_commit(config.home() / "cli" / launcher)
+    base = "v" + launcher.split("-fork.")[0]
+    tag = "v" + version
+
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = directory
+            target = f"refs/tags/{tag}"
+            if not git(repo, "tag", "--list", tag):
+                # Compare a newer release without changing the user's clone, even in a preview.
+                git(directory, "clone", "--bare", "--shared", ".", tmp)
+                git(tmp, "fetch", "--no-tags", git(directory, "remote", "get-url", "origin"), target)
+                repo, target = tmp, "FETCH_HEAD"
+            missing = git(repo, "log", "--oneline", "--right-only", "--cherry-pick",
+                          f"{target}...{commit}", f"^{base}").splitlines()
+    except (OSError, ValueError):
+        raise ValueError(f"Kept {launcher}. Fetch {tag} in {directory} and retry, or run aos setup fork drop.") from None
+    cd = f"git -C {shlex.quote(str(directory))}"
+    lines = [f"Kept AOS {launcher}."]
+    if missing:
+        lines.extend([f"Local commits missing from {tag}:", *missing,
+                      f"Run {cd} fetch origin tag {tag} and {cd} rebase {tag}, then aos setup fork apply.",
+                      "Or run aos setup fork drop, then aos setup update."])
+    else:
+        lines.extend([f"Release {tag} contains all local commits.",
+                      "Run aos setup fork drop, then aos setup update."])
+    return dict(version=version, fork=launcher, missing=missing, preview=dry_run), lines, []

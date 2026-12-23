@@ -20,8 +20,11 @@ Use a fork when a bug blocks work and you have no workaround. For other problems
 The launcher in the primary checkout selects the fork. The project pin and machine selection stay intact.
 Git ignores the clone through the local exclude file. Other projects keep their launchers.
 
-If you start from a release that predates these commands, use the machine launcher for the release
-that created the clone. For example, run `~/.airstack/aos/cli/0.10.3/aos setup fork drop` in the project.
+## If the fork breaks AOS
+
+Save the recovery command that `aos setup fork apply` prints. It runs an installed release directly.
+Run it from the project if the fork fails or lacks the drop command. For example, run
+`~/.airstack/aos/cli/0.10.3/aos setup fork drop`. Prune keeps that release while the fork is active.
 
 ## Send the fix upstream
 

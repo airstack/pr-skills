@@ -1109,9 +1109,54 @@ exec "$REAL_PYTHON" "$@"
                 wait.terminate()
                 wait.communicate(timeout=10)
 
+    def test_fork_start_and_recovery(self):
+        import shlex
+
+        source, git = self.fork_distribution()
+        install = source / "scripts/install.sh"
+        subprocess.check_output([install, self.checkout, "v0.10.2"])
+        self.aos("project", "init", "--alias", "dev").check_returncode()
+        clone = self.root / "existing clone"
+        subprocess.run(["git", "clone", "-q", source, clone], check=True)
+        self.assertIn("aos read aos:fork.md", self.aos("setup", "fork", str(clone)).stdout)
+        entry = clone / "aos/entry.py"
+        original = entry.read_text()
+        launcher = self.checkout / ".aos/aos"
+        before = launcher.read_bytes()
+        for change, message in [("if :\n", "precompile"),
+                                ("if 'seat' in sys.argv: sys.exit('cannot list seats')\n", "cannot list seats")]:
+            entry.write_text("import sys\n" + change + original)
+            subprocess.run(["git", "commit", "-qam", "Broken patch"], cwd=clone, check=True)
+            result = self.aos("setup", "fork", "apply")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(message, result.stderr)
+            self.assertIn("launcher did not change", result.stderr)
+            self.assertEqual(launcher.read_bytes(), before)
+
+        entry.write_text("import os, sys\nif os.getenv('BREAK_FORK'): sys.exit(1)\n" + original)
+        subprocess.run(["git", "commit", "-qam", "Fix startup"], cwd=clone, check=True)
+        applied = self.aos("setup", "fork", "apply")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        recovery = shlex.split(applied.stdout.split("To restore the pin, run ")[1])
+        self.assertEqual(recovery, [str(config.home() / "cli/0.10.2/aos"), "setup", "fork", "drop"])
+        git("fetch", "-q", str(clone), "HEAD")
+        git("merge", "-q", "--ff-only", "FETCH_HEAD")
+        git("tag", "v0.10.3")
+        update = self.aos("setup", "update", "v0.10.3").stdout
+        self.assertIn("contains all local commits", update)
+        self.assertNotIn("rebase", update)
+        self.assertIn("stays active", self.aos("project", "init").stdout)
+        self.assertIn("stays active", subprocess.check_output([install, self.checkout, "v0.10.3"], text=True))
+        self.aos("setup", "prune").check_returncode()
+        with patch.dict(os.environ, BREAK_FORK="1"):
+            self.assertNotEqual(self.aos("--version").returncode, 0)
+            subprocess.check_output(recovery, cwd=self.checkout)
+        self.assertEqual(self.aos("--version").stdout, "aos v0.10.3\n")
+
     def test_fork_exact_and_errors(self):
         source, git = self.fork_distribution()
         self.install(source, self.checkout, "v0.10.2")
+        self.aos("project", "init", "--alias", "dev").check_returncode()
         clone = self.checkout / "my [fix]"
         self.aos("setup", "fork", clone.name, "--from", "0.10.2").check_returncode()
         store = clone / "aos/core/store.py"

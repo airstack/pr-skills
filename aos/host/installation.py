@@ -421,6 +421,7 @@ def prepare(path, version, fallback=None):
         write(path, text[:start] + missing + text[start:],
               path.stat().st_mode & 0o777)
     if previous and re.search(rb"^version=\S+-fork\.", previous, re.M):
+        print(f"Fork {shim_version(root)} stays active. Run aos setup fork drop to restore the pin.")
         return
     content = shim(version, root, fallback).encode()
     if previous != content or not os.access(local, os.X_OK):
@@ -446,6 +447,10 @@ def checkout_pins():
         try:
             if launcher := shim_version(Path(root)):
                 pins.setdefault(launcher, set()).add(name)
+                if "-fork." in launcher:
+                    record = config.git_layout(Path(root))[0] / "aos-fork.json"
+                    if recovery := config.load(record).get("recovery"):
+                        pins.setdefault(pin.version(recovery), set()).add(name)
         except (ValueError, OSError) as error:
             warnings.append(f"Skipped launcher in {root}: {error}")
     return pins, warnings
