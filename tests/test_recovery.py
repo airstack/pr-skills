@@ -313,16 +313,15 @@ class DutiesTests(Case):
         self.assertTrue(lease)  # The job gave its lease back.
 
     def test_checkpoint_shrinks_a_large_log_after_readers_leave(self):
-        with patch("aos.core.store.WAL_BYTES", 0):
-            with closing(Store(self.root, "p7")) as reader:
-                with reader.read() as db:
-                    db.execute("SELECT count(*) FROM sources").fetchone()
-                    self.store.write(lambda tx: claims.acquire(tx, "x", "x", claims.identity(), 1))
-                    held = self.store.checkpoint()
-                    self.assertTrue(held["blocked"])
-                    self.assertGreater(held["bytes"], 0)
-                    self.store.write(lambda tx: claims.acquire(tx, "x", "y", claims.identity(), 1))
-            self.assertEqual(self.store.checkpoint()["bytes"], 0)
+        with closing(Store(self.root, "p7")) as reader:
+            with reader.read() as db:
+                db.execute("SELECT count(*) FROM sources").fetchone()
+                self.store.write(lambda tx: claims.acquire(tx, "x", "x", claims.identity(), 1))
+                held = self.store.checkpoint(limit=0)
+                self.assertTrue(held["blocked"])
+                self.assertGreater(held["bytes"], 0)
+                self.store.write(lambda tx: claims.acquire(tx, "x", "y", claims.identity(), 1))
+        self.assertEqual(self.store.checkpoint(limit=0)["bytes"], 0)
         self.assertEqual(self.db.execute("SELECT count(*) FROM leases WHERE kind='x'").fetchone()[0], 2)
         self.assertEqual(self.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
