@@ -718,6 +718,7 @@ class Providers(unittest.TestCase):
         report = self.call("report", "pr:12")
         self.assertIn("security-reviewer · missing · assignment " + key + " claimed", report)
         self.assertIn("reviewer · sample · approved", report)
+        self.assertIn("Missing independent review evidence", report)
         self.assertNotIn("\nreviewer · missing", report)
         roles["owner"] = {"account": "Sample"}
         self.assertIn("account shared by owner, reviewer", self.call("report", "pr:12"))
@@ -726,6 +727,32 @@ class Providers(unittest.TestCase):
         report = self.call("report", "pr:12")
         self.assertIn("reviewer · sample · approved at " + "a" * 40 + " · historical", report)
         self.assertIn("\nreviewer · missing", report)
+
+    def test_security_approval_and_missing_reviews(self):
+        from aos.host.sync import Sender
+        from aos.sdk import Outcome
+
+        self.own()
+        key = self.call("board", "assign", "pr:12", "--role", "security-reviewer").split()[2]
+        self.call("seat", "start", "security-reviewer", "--assignment", key, actor=2)
+        self.scan()
+        with patch.object(Sender, "push", return_value=Outcome("confirmed", "APPROVED · 301")):
+            self.call("pr", "approve", "12", actor=2)
+        approved = self.call("report", "pr:12")
+        self.assertNotIn("\nreviewer · missing", approved)
+        self.assertIn("\nreviewer · missing", self.call("report", "pr:12", structured=True))
+        self.assertNotIn("Missing independent review evidence", self.merge_preview())
+        policy = self.host.layers["project"]["review"]
+        policy["required"] = 2
+        self.assertIn("Review evidence 1/2 reviewers", self.call("report", "pr:12"))
+        policy["required"] = 1
+        key = self.call("board", "assign", "pr:12", "--role", "reviewer").split()[2]
+        assigned = self.call("report", "pr:12")
+        self.assertIn("reviewer · missing · assignment " + key + " pending", assigned)
+        self.db.execute("UPDATE topics SET head=? WHERE id LIKE 'pr:%'", ("b" * 40,))
+        old = self.call("report", "pr:12")
+        self.assertIn("approved at " + "a" * 40 + " · historical", old)
+        self.assertIn("Missing review evidence", old)
 
     def test_report_latest_role_and_status_publisher(self):
         from aos.host.sync import Sender

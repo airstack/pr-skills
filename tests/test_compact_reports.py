@@ -202,3 +202,23 @@ class CompactReports(CoordinationCase):
             self.assertIn("102 settled writes", text)
             self.assertIn("--verbose (latest 100 writes)", text)
             self.assertIn("quarantined", text)
+
+    def test_verbose_limit_counts_all_writes(self):
+        for i in range(60):
+            self.write(f"ok{i}", "confirmed")
+        for i in range(100):
+            self.write(f"no{i}", "rejected")
+        text = self.run_as("a", "report", "board:main")
+        self.assertIn("60 settled writes · aos report board:main --verbose (latest 100 writes)", text)
+        self.assertNotIn("close · ok", self.run_as("a", "report", "board:main", "--verbose"))
+
+    def test_truncated_report_keeps_counts_and_history(self):
+        self.host.layers["project"]["read_budget"] = 1024
+        self.write("ok", "confirmed")
+        for i in range(30):
+            self.write(str(i), "uncertain")
+        text = self.run_as("a", "report", "board:main")
+        self.assertIn("Report truncated", text)
+        self.assertIn("1 settled write ·", text)
+        self.assertIn("History gaps ·", text)
+        self.assertLessEqual(len(text.encode()), 1024)

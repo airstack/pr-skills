@@ -7,6 +7,10 @@ from .seats import missing_link
 lazy from . import polling
 
 
+class CompactCount(str):
+    """Summary to retain when report details are truncated."""
+
+
 def scope(db, address):
     kind, _, value = address.partition(":")
     if kind == "board":
@@ -240,11 +244,11 @@ def health(db, address, providers):
     return feeds, list(outbox(db, providers)), foreground
 
 
-def review_lines(db, topic, head, coverage, required, accounts):
+def review_lines(db, topic, head, coverage, accounts, required=1, independent=True, *, structured=False):
     lines = [f"Reviews at head {head} · feed {coverage}"]
     if coverage != "complete":
         lines.append("GitHub reviews may be missing")
-    expected = {"reviewer": ""} if required else {}
+    expected = {}
     roles = {}
     for row in db.execute(
         """SELECT DISTINCT a.*,s.alias FROM assignments a
@@ -271,7 +275,10 @@ def review_lines(db, topic, head, coverage, required, accounts):
     requests = {(r.key, r.head): r for r in verdicts.requests(db, topic)}
     for sha in [head, *(r[0] for r in history)]:
         evidence = {}
-        verdicts.current(db, topic, sha, evidence=evidence)
+        reviews, _ = verdicts.current(db, topic, sha, evidence=evidence)
+        # Structured reports retain the original role-based output.
+        if sha == head and required and (structured or review_warnings(db, topic, reviews, required, independent)):
+            expected.setdefault("reviewer", "")
         # History keeps one line per role. A plain comment must not hide a verdict.
         for actor, (name, state, url) in sorted(evidence.items(), key=lambda row: row[1][1] == "commented"):
             if actor.startswith("remote:"):
@@ -403,7 +410,7 @@ def repeated(db, row):
          row["subject"], row["head"], row["target"], row["intent"], row["intent"])).fetchone()
 
 
-def workflow(db, address, review=(), repos=(), accounts=(), annotate=None, *, compact=False):
+def workflow(db, address, review=(), repos=(), accounts=(), annotate=None, *, compact=False, structured=False):
     from . import board
 
     topics = scope(db, address)
@@ -459,7 +466,9 @@ def workflow(db, address, review=(), repos=(), accounts=(), annotate=None, *, co
             t.status='confirmed' OR (t.status='rejected' AND EXISTS (
                 SELECT 1 FROM topics WHERE id=a.subject AND ended_at IS NOT NULL
                 AND (id LIKE 'pr:%' OR id LIKE 'issue:%'))))"""
-        hidden = db.execute(f"SELECT count(*) {writes} AND {settled}", params).fetchone()[0]
+        total, hidden = db.execute(
+            f"SELECT count(*), count(*) FILTER (WHERE {settled}) {writes}", params
+        ).fetchone()
         writes += f" AND ({settled}) IS NOT TRUE"
         order = "(t.status='rejected' AND t.quarantine=0 AND a.mismatched_target IS NULL), " + order
     for r in db.execute(
@@ -481,8 +490,8 @@ def workflow(db, address, review=(), repos=(), accounts=(), annotate=None, *, co
             + (" · override" if r["bypass"] else "")
         )
     if hidden:
-        note = " (latest 100 writes)" if hidden > 100 else ""
-        lines.append(f"{hidden} settled write{'s' if hidden != 1 else ''} · aos report {address} --verbose{note}")
+        note = " (latest 100 writes)" if total > 100 else ""
+        lines.append(CompactCount(f"{hidden} settled write{'s' if hidden != 1 else ''} · aos report {address} --verbose{note}"))
     for pr, issue in db.execute(
         "SELECT pr,issue FROM issue_links WHERE pr=? OR issue=?", (address, address)
     ):
@@ -534,8 +543,7 @@ def workflow(db, address, review=(), repos=(), accounts=(), annotate=None, *, co
                 coverage = feed[0] if feed and feed[0] in ("complete", "scanning") else "partial"
                 cursor = json.loads(feed[1]) if feed and feed[1] else {}
                 compared = cursor.get("freshness", {}).get("at") if isinstance(cursor, dict) else None
-                lines.extend(review_lines(db, address, head, coverage,
-                                          review[0] if review else 1, dict(accounts)))
+                lines.extend(review_lines(db, address, head, coverage, dict(accounts), *review, structured=structured))
                 lines.extend(test_lines(db, address, head, coverage, compared, annotate))
             lines.extend(missing(db, address, head, *review))
             lines.extend(issue_lines(db, address, head, repos))
@@ -547,13 +555,37 @@ def requests_first(warnings):
     warnings.sort(key=lambda line: not line.startswith("Changes requested"))
 
 
+def review_warnings(db, topic, reviews, required, independent):
+    warnings = []
+    approved = {actor for actor, (_, state) in reviews.items() if state == "approved"}
+    # Ending a claim stops notices without erasing who owned the reviewed work.
+    owners = verdicts.owners(db, topic, include_completed=True)
+    count = len(approved)
+    if required and not approved:
+        signoffs = [
+            f"Comment sign-off by {name} · no native approval"
+            for name, state in reviews.values()
+            if state == "approved-comment"
+        ]
+        warnings.extend(signoffs or ["Missing review evidence"])
+    if required > 1 and count < required:
+        warnings.append(f"Review evidence {count}/{required} reviewers")
+    if independent and (
+        not owners
+        or not any(
+            actor not in owners and not actor.startswith("remote:")
+            for actor, (_, state) in reviews.items()
+            if state in ("approved", "approved-comment")
+        )
+    ):
+        warnings.append("Missing independent review evidence")
+    return warnings
+
+
 def missing(db, topic, head, required=1, independent=True, *, require_ready=True, test_hint=None):
     if not head:
         return ["Head unknown · evidence not checked"]
     reviews, checks = verdicts.current(db, topic, head)
-    approved = {actor for actor, (_, state) in reviews.items() if state == "approved"}
-    # Ending a claim stops notices without erasing who owned the reviewed work.
-    owners = verdicts.owners(db, topic, include_completed=True)
     # The current head only changes the wording. It never decides whether a request is open.
     requests = [request for request in verdicts.requests(db, topic) if request.open]
     warnings = [f"Changes requested by {request.name} at head" for request in requests if request.head == head]
@@ -591,25 +623,7 @@ def missing(db, topic, head, required=1, independent=True, *, require_ready=True
             warnings.append(
                 f"Stack ancestry break · {topic} does not contain {lower[0]} ({target})"
             )
-    count = len(approved)
-    if required and not approved:
-        signoffs = [
-            f"Comment sign-off by {name} · no native approval"
-            for name, state in reviews.values()
-            if state == "approved-comment"
-        ]
-        warnings.extend(signoffs or ["Missing review evidence"])
-    if required > 1 and count < required:
-        warnings.append(f"Review evidence {count}/{required} reviewers")
-    if independent and (
-        not owners
-        or not any(
-            actor not in owners and not actor.startswith("remote:")
-            for actor, (_, state) in reviews.items()
-            if state in ("approved", "approved-comment")
-        )
-    ):
-        warnings.append("Missing independent review evidence")
+    warnings.extend(review_warnings(db, topic, reviews, required, independent))
     if not checks:
         if require_ready:
             warnings.append("Missing test evidence")
