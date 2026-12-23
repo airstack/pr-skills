@@ -103,6 +103,19 @@ class When(Base):
         self.assertEqual(facts["entries"][0]["state"], "hidden")
         self.assertEqual(self.text(body, setup, "guide.md#Three")[0].splitlines()[1:], ["Last"])
 
+    def test_a_section_of_an_unknown_part_keeps_its_markers(self):
+        body = "<!-- aos:when model.opus -->\n# One\nRule\n# Two\nMore\n<!-- aos:end -->\n# Three\n"
+        for spec, text in (("guide.md#One", "# One\nRule"), ("guide.md#Two", "# Two\nMore")):
+            out, facts = self.text(body, spec=spec)
+            self.assertEqual(out, f"<!-- aos:source {spec} -->\n<!-- aos:when model.opus -->\n{text}\n<!-- aos:end -->")
+            self.assertNotIn("filtered", facts["entries"][0])
+
+    def test_a_marker_alone_is_not_filtered_text(self):
+        body = "# One\nText\n<!-- aos:when trait.no -->\n# Two\nPrivate\n<!-- aos:end -->\n"
+        out, facts = self.text(body, when.Setup({"traits": {"no": False}}), "guide.md#One")
+        self.assertEqual(out, "<!-- aos:source guide.md#One -->\n# One\nText")
+        self.assertNotIn("filtered", facts["entries"][0])
+
     def test_bad_markers_show_everything(self):
         for body, problem in (
             ("<!-- aos:when trait.no -->\nText\n", "line 1: aos:when without aos:end"),
@@ -113,6 +126,7 @@ class When(Base):
              "line 1: cannot read `trait.no and trait.no`"),
             ("<!-- aos:when not trait.no or trait.no -->\nText\n<!-- aos:end -->\n",
              "line 1: cannot read `not trait.no or trait.no`"),
+            ("<!-- aos:when trait.no -->\nNo\n<!-- aos:else -->\nYes\n<!-- aos:end -->\n", "line 3: unknown marker aos:else"),
             ("<!-- aos:when -->\nText\n<!-- aos:end -->\n", "line 1: cannot read ``"),
             ("<!-- aos:when trait.no --> Text\n<!-- aos:end -->\n", "line 1: a marker needs its own line"),
             ("<!-- aos:when trait.no -->\nA\n<!-- aos:end -->\n<!-- aos:end -->\n", "line 4: unexpected aos:end"),

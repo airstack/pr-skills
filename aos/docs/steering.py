@@ -132,15 +132,17 @@ def resolve(item, fact, roots, document, setup):
         note = note if len(note) <= 120 else note[:119].rstrip() + "…"
         return identity(path, sel), "- " + shlex.quote(spec) + (" — " + note if note else ""), (), ()
     shown, hidden = range(a, b + 1), ()
-    if fact["kind"] == "inject" and doc.markdown() and any("aos:when" in line or "aos:end" in line for line in doc.lines):
+    if fact["kind"] == "inject" and doc.markdown() and any("<!--" in line and "aos:" in line for line in doc.lines):
         from . import when
 
         # Read the markers of the whole file. A section can start or end inside a part.
         problems = len(setup.problems)
-        dropped, hidden = when.select(doc.lines, setup)
+        dropped, hidden, unknown = when.select(doc.lines, setup)
         setup.problems[problems:] = [f"{spec}: {p}" for p in setup.problems[problems:]]
-        shown = when.kept(doc.lines, a, b, dropped)
+        shown = when.kept(doc.lines, a, b, dropped, unknown)
         hidden = sorted(n for n in hidden if a <= n <= b)
+        if any(doc.lines[n-1].strip() and not when.LINE.match(doc.lines[n-1]) for n in hidden):
+            fact["filtered"] = True
     return identity(path, sel), "\n".join(doc.lines[n-1] for n in shown), shown, hidden
 
 
@@ -198,10 +200,8 @@ def render(roles, role, sources, *, listing=False, roots=None, setup=None):
                     content = f"{origin(fact)}: cannot read {spec}: {fact['error']}. Run aos doctor."
             if key and key in chunks and "description" not in item:
                 continue
-            if hidden:
-                fact["filtered"] = True
-                if not content.strip():
-                    fact["state"] = "hidden"
+            if fact.get("filtered") and not content.strip():
+                fact["state"] = "hidden"
             chunks[key or len(chunks)] = (item, fact, content, shown, hidden)
         first = True
         # Only visible entries can start a group or supply its source label.
@@ -246,7 +246,9 @@ def render(roles, role, sources, *, listing=False, roots=None, setup=None):
                         lead = len(raw) - len(content.encode())
                         remember(kind, fact, raw[lead:remaining].decode(errors="ignore"))
                         if "span" in fact:
+                            # Added markers can be outside the span.
                             resume = shown[raw[lead:remaining].count(b"\n")]
+                            resume = min(max(resume, fact["span"][0]), fact["span"][1])
                             overflow = f"aos read {shlex.quote(item['file'])} --resume 1:{resume}"
                 fact["state"] = "partial" if fact.get("bytes") else "omitted"
                 continue

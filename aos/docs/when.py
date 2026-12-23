@@ -14,7 +14,7 @@ import sys
 
 MARK = "<!-- aos:when"
 NOTE = "parts for other setups left out"
-LINE = re.compile(r" {0,3}<!--\s*aos:(when|end)\b(.*)")
+LINE = re.compile(r" {0,3}<!--\s*aos:(\w+)(.*)")
 ATOM = re.compile(r"([a-z]+)\.(@?[A-Za-z0-9][A-Za-z0-9._-]*)")
 HARNESSES = {"claude": "CLAUDE_CODE_SESSION_ID", "codex": "CODEX_THREAD_ID", "opencode": "OPENCODE"}
 SYSTEMS = {"linux": "linux", "darwin": "macos", "win32": "windows"}
@@ -159,6 +159,10 @@ def parts(lines):
         if not found:
             continue
         kind, rest = found[1], found[2].rstrip()
+        if kind == "source":
+            continue
+        if kind not in ("when", "end"):
+            raise ValueError(f"line {number}: unknown marker aos:{kind}")
         if not rest.endswith("-->") or "-->" in rest[:-3]:
             raise ValueError(f"line {number}: a marker needs its own line")
         rest = rest[:-3].strip()
@@ -176,11 +180,14 @@ def parts(lines):
 
 
 def select(lines, setup):
-    """Return (dropped, hidden) line numbers. `hidden` is content. `dropped` adds the markers of true parts.
+    """Return (dropped, hidden, unknown).
+
+    `hidden` has the lines of false parts. `dropped` adds the markers of true parts. `unknown` has the (first, last)
+    marker lines of parts that stay with their markers.
 
     Bad markers never hide text. They become a problem, and the whole document stays as it is.
     """
-    dropped, hidden = set(), set()
+    dropped, hidden, unknown = set(), set(), []
     before = len(setup.problems)
     try:
         for first, last, text in parts(lines):
@@ -192,15 +199,21 @@ def select(lines, setup):
                 dropped.update((first, last))
             elif result is False:
                 hidden.update(range(first, last + 1))
+            else:
+                unknown.append((first, last))
     except ValueError as exc:
         del setup.problems[before:]
         setup.problems.append(str(exc))
-        return set(), set()
-    return dropped | hidden, hidden
+        return set(), set(), []
+    return dropped | hidden, hidden, unknown
 
 
-def kept(lines, first, last, dropped):
-    """Line numbers of a span to print. Removing a part never leaves two blank lines in its place."""
+def kept(lines, first, last, dropped, unknown):
+    """Line numbers of a span to print. Removing a part never leaves two blank lines in its place.
+
+    A span that starts or ends inside an unknown part gets the markers of that part. Its text must not look
+    unconditional.
+    """
     result, removed = [], False
     for number in range(first, last + 1):
         if number in dropped:
@@ -210,4 +223,6 @@ def kept(lines, first, last, dropped):
             continue
         removed = False
         result.append(number)
-    return result
+    before = [a for a, b in unknown if a < first <= b]
+    after = [b for a, b in unknown if a <= last < b]
+    return before + result + after
