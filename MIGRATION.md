@@ -3,6 +3,11 @@
 What each release asks you to do, newest first. Start with the [upgrade index](migrations/README.md).
 The 0.8 updater prints these sections. Sections for older releases describe older tools.
 
+## v0.10.5
+
+- manual: update the command line tool with `aos setup update` on each machine. Do this before you update the skills.
+- manual: optional. Run `aos setup skills update` and commit the new skill text.
+
 ## v0.10.4
 
 - manual: no repository change is required. Update the command line tool with `aos setup update` on each machine.
