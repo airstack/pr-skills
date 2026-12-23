@@ -121,9 +121,8 @@ After 15 minutes without a live wait, commands from that lead show a reminder on
 field with `--json`. The reminder sends no mail and wakes nobody. To turn it off, set
 [`no_wait_status`](configuration.md) to `false` globally or for the role.
 
-The clock starts at the latest of seat start, execution start and the last recorded wait start or finish.
-If the process died during a wait, the time can include time spent listening. Waits that ended before
-the upgrade have no timestamp. The report and doctor flag a paused lead with open work immediately.
+Only a wait resets the clock. A killed wait counts from its start. Without a record, AOS checks seat age
+and omits the duration. The report and doctor flag paused leads with open work immediately.
 
 ## Wake a stopped agent
 

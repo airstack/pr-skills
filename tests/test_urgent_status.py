@@ -140,7 +140,6 @@ class UrgentStatus(CoordinationCase):
         self.run_as("b", "seat", "start", "director")
         token = self.token("b")
         self.db.execute("UPDATE seats SET started=started-? WHERE id=?", (minutes * 60, token.seat))
-        self.db.execute("UPDATE executions SET started=started-? WHERE id=?", (minutes * 60, token.execution))
         self.db.execute("""INSERT INTO assignments(id,board,lane,status,claimant)
                            VALUES('job','main','x','claimed',?)""", (self.token("a").seat,))
         return token
@@ -153,9 +152,7 @@ class UrgentStatus(CoordinationCase):
 
         self.assertNotIn("no_wait", command()[1])
         self.db.execute("UPDATE seats SET started=started-60 WHERE id=?", (token.seat,))
-        self.assertNotIn("no_wait", command()[1])
-        self.db.execute("UPDATE executions SET started=started-60 WHERE id=?", (token.execution,))
-        line = "none for 15 min · run aos seat start director, then aos inbox --wait in the background"
+        line = "no wait recorded · run aos seat start director, then aos inbox --wait in the background"
         self.assertEqual(command()[1].splitlines()[-1], "no_wait: " + line)
         self.assertEqual(json.loads(command("--json")[0])["no_wait"], line)
         self.db.execute("UPDATE assignments SET status='done'")
@@ -181,6 +178,31 @@ class UrgentStatus(CoordinationCase):
             for args in [("seat", "start", "director"), ("inbox", "--wait", "--timeout", "0.01")]:
                 for flags in [("--dry-run",), ()]:
                     self.cli(*args, *flags, instance=self.people["b"])
+
+    def test_wakes_do_not_reset_wait_clock(self):
+        self.people["b"] = replace(self.people["b"], process="old/ns/1/1")
+        token = self.lead()
+        waits.mark_wait(self.db, token.seat)
+
+        def status():
+            return self.cli("seat", "list", instance=self.people["b"])[1]
+
+        for turn, minutes in enumerate((20, 30, 40), 2):
+            self.db.execute("UPDATE leases SET holder=? WHERE kind='last-wait'", (time.time() - minutes * 60,))
+            process = claims.identity() if minutes == 40 else f"old/ns/{turn}/1"
+            self.people["b"] = replace(self.people["b"], process=process)
+            self.run_as("b", "seat", "start", "director")
+            previous, token = token, self.token("b")
+            self.assertEqual(token.seat, previous.seat)
+            self.assertNotEqual(token.execution, previous.execution)
+            self.assertIn(f"no_wait: none for {minutes} min", status())
+
+        self.run_as("b", "inbox", "--wait", "--timeout", "0.01")
+        self.assertNotIn("no_wait", status())
+        self.db.execute("UPDATE leases SET holder=holder-840 WHERE kind='last-wait'")
+        self.assertNotIn("no_wait", status())
+        self.db.execute("UPDATE leases SET holder=holder-60 WHERE kind='last-wait'")
+        self.assertIn("no_wait: none for 15 min", status())
 
     def test_wait_clock(self):
         token = self.lead()
@@ -224,10 +246,10 @@ class UrgentStatus(CoordinationCase):
                            VALUES(?,'t3','fixture','paused','idle')""", (token.seat,))
         report = self.run_as("a", "report", "board:main")
         self.assertIn(self.alias("b") + " · director · paused", report)
-        self.assertIn("open work, no waiter for 42 min · needs attention", report)
+        self.assertIn("open work, no waiter · needs attention", report)
         problems = []
         doctor.state(self.layers, {}, lambda msg, action: problems.append((msg, action)))
-        self.assertIn((self.alias("b") + " paused · open work, no waiter for 42 min",
+        self.assertIn((self.alias("b") + " paused · open work, no waiter",
                        "aos seat start director, then aos inbox --wait in the background"), problems)
 
     def test_routed_lane_and_children(self):

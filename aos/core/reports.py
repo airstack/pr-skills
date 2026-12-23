@@ -158,7 +158,7 @@ def coordination(db, address, grace=120, machine=None, leads=("director", "coord
         if row["role"] in leads and not row["retired"]:
             gap = waits.lead_gap(db, row["id"], row["execution"], leads, owner, diagnostic=True)
         if gap is not None:
-            listener += f" · open work, no waiter for {gap} min · needs attention"
+            listener += f" · {gap} · needs attention"
         elif no_waiter:
             if row["last_seen"] is not None and now - row["last_seen"] >= grace:
                 listener += f" · idle {int(now - row['last_seen'])}s"

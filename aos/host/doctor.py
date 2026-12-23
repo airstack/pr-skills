@@ -104,7 +104,7 @@ def state(layers, result, problem):
             if row["role"] in leads:
                 gap = waits.lead_gap(db, row["id"], row["execution"], leads, routing["assignment"], diagnostic=True)
                 if gap is not None:
-                    problem(f"{seat} {reach} · open work, no waiter for {gap} min",
+                    problem(f"{seat} {reach} · {gap}",
                             f"aos seat start {row['role']}, then aos inbox --wait in the background")
             if waits.parked(db, row, owner):
                 continue

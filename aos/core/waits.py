@@ -456,11 +456,11 @@ def holds_work(db, seat, accountable):
 
 
 def lead_gap(db, seat, execution, leads, accountable, *, diagnostic=False):
-    """Minutes without a waiter. A paused lead needs attention even during grace."""
+    """Describe a missing waiter. A paused lead needs attention even during grace."""
     row = db.execute(
-        """SELECT s.role,s.started,e.started AS resumed,l.holder,w.process,w.boot,w.deadline,
+        """SELECT s.role,s.started,l.holder,w.process,w.boot,w.deadline,
                   t.availability
-           FROM seats s JOIN executions e ON e.id=s.execution
+           FROM seats s
            LEFT JOIN leases l ON l.kind='last-wait' AND l.key=s.id
            LEFT JOIN waits w ON w.seat=s.id LEFT JOIN threads t ON t.seat=s.id
            WHERE s.id=? AND s.execution=? AND s.retired IS NULL""",
@@ -468,7 +468,9 @@ def lead_gap(db, seat, execution, leads, accountable, *, diagnostic=False):
     ).fetchone()
     if not row or row["role"] not in leads or (row["process"] and live(row)):
         return
-    since = max(row["started"] or 0, row["resumed"], float(row["holder"] or 0))
+    # A harness wake changes the execution even when nobody has waited.
+    recorded = row["holder"] is not None
+    since = float(row["holder"]) if recorded else row["started"]
     minutes = int((time.time() - since) / 60)
     if minutes < 15 and not (diagnostic and row["availability"] == "paused"):
         return
@@ -479,14 +481,16 @@ def lead_gap(db, seat, execution, leads, accountable, *, diagnostic=False):
            WHERE m.seat=? AND a.status='claimed' AND (? OR a.lane=m.lane) LIMIT 1""",
         (seat, row["role"] == leads[0]),
     ).fetchone() or holds_work(db, seat, accountable):
-        return max(0, minutes)
+        if diagnostic:
+            return "open work, no waiter" + (f" for {max(0, minutes)} min" if recorded else "")
+        return f"none for {minutes} min" if recorded else "no wait recorded"
 
 
 def no_wait_status(db, token, role, routing):
-    minutes = lead_gap(db, token.seat, token.execution,
-                       (routing["board"], routing["lane"]), routing["assignment"])
-    if minutes is not None:
-        return f"none for {minutes} min · run aos seat start {role}, then aos inbox --wait in the background"
+    gap = lead_gap(db, token.seat, token.execution,
+                   (routing["board"], routing["lane"]), routing["assignment"])
+    if gap:
+        return f"{gap} · run aos seat start {role}, then aos inbox --wait in the background"
 
 
 def fresh_sample(row, now):
