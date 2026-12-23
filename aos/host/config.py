@@ -45,6 +45,8 @@ RUNTIME = {
     "test_broker": {"backfill": False},
     "telemetry": {"enabled": False, "tag": ""},
     "log": {"level": "off"},
+    "traits": {},
+    "model_groups": {},
     "roles": {},
     "hooks": True,
     "urgent_status": True,
@@ -182,6 +184,9 @@ def validate(layer, data):
                 or type(memory.get("enabled", False)) is not bool or type(days) is not int
                 or not 1 <= days <= 3650):
             raise ValueError("Invalid memory settings")
+        if data.get("traits") or data.get("model_groups"):
+            from aos.docs.when import validate as validate_when
+            validate_when(data)
         validate_log(data.get("log", {}))
         broker = data.get("test_broker", {})
         if broker.keys() - {"backfill"} or type(broker.get("backfill", False)) is not bool:

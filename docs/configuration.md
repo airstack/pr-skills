@@ -76,6 +76,8 @@ A lane name cannot contain a colon. Map a label such as `area: api` to a lane wi
 | `roles` | `{}` | Settings per role. See below. |
 | `log` | `{"level":"off"}` | [Command logs](telemetry.md#command-logs). `info` records writes, waits and `--help` calls. Command summaries need at least `info`. |
 | `telemetry` | `{"enabled":false,"tag":""}` | [Local export](telemetry.md#export). |
+| `traits` | `{}` | Facts about a machine, each `true` or `false`, for [parts of a document](../guides/setup.md#parts-for-one-setup). |
+| `model_groups` | `{}` | Names for lists of models, for the same use. |
 | `memory` | `{"enabled":false,"retention_days":30}` | [Private notes](memory.md). |
 | `test_broker` | `{"backfill":false}` | [Automatic test evidence](test-broker.md#enable-automatic-backfill). |
 | `wake` | `auto` | Wake settled T3 threads. `off` stops this. |
@@ -85,6 +87,7 @@ A lane name cannot contain a colon. Map a label such as `area: api` to a lane wi
 | `no_wait_status` | `true` | Remind a board or lane lead to [restart its wait](inbox.md) after 15 minutes with open work. |
 | `hooks` | `true` | Run the built-in advice hooks. |
 
+Before you set `traits` or `model_groups`, update every machine to v0.10.17. Earlier versions reject these keys.
 Leave `no_wait_status` unset to use the default. Earlier 0.10 versions reject this key, including in role settings.
 
 ### Roles
@@ -119,6 +122,7 @@ Leave `no_wait_status` unset to use the default. Earlier 0.10 versions reject th
 
 - `startup.inject` prints documents in full at `seat start`. `references` lists documents to read later.
   `startup.instructions` adds text.
+- A document can have [parts for one setup](../guides/setup.md#parts-for-one-setup), such as one harness or machine.
 - The `*` role applies to all roles. Each role adds to it. Use `{"replace": []}` to clear a list.
 - Each list has at most 16 entries per role.
 - Check the result with `aos seat protocol reviewer`.

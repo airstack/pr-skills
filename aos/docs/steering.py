@@ -110,10 +110,11 @@ def description(lines, metadata):
     return title
 
 
-def resolve(item, fact, roots, document):
+def resolve(item, fact, roots, document, setup):
+    """Return (key, text, shown line numbers, hidden line numbers). Text entries have no lines."""
     if "text" in item:
         fact["revision"] = hashlib.sha256(item["text"].encode()).hexdigest()[:16]
-        return None, item["text"]
+        return None, item["text"], (), ()
     spec = item["file"]
     sel, path = locate(roots, spec, fact)
     if sel.kind not in ("heading", "range", "file"):
@@ -129,8 +130,20 @@ def resolve(item, fact, roots, document):
         note = item.get("description") or description(doc.lines[a-1:min(b, a+127)], metadata)
         note = " ".join(note.split())
         note = note if len(note) <= 120 else note[:119].rstrip() + "…"
-        return identity(path, sel), "- " + shlex.quote(spec) + (" — " + note if note else "")
-    return identity(path, sel), "\n".join(doc.lines[a-1:b])
+        return identity(path, sel), "- " + shlex.quote(spec) + (" — " + note if note else ""), (), ()
+    shown, hidden = range(a, b + 1), ()
+    if fact["kind"] == "inject" and doc.markdown() and any("<!--" in line and "aos:" in line for line in doc.lines):
+        from . import when
+
+        # Read the markers of the whole file. A section can start or end inside a part.
+        problems = len(setup.problems)
+        dropped, hidden, unknown = when.select(doc.lines, setup)
+        setup.problems[problems:] = [f"{spec}: {p}" for p in setup.problems[problems:]]
+        shown = when.kept(doc.lines, a, b, dropped, unknown)
+        hidden = sorted(n for n in hidden if a <= n <= b)
+        if any(doc.lines[n-1].strip() and not when.LINE.match(doc.lines[n-1]) for n in hidden):
+            fact["filtered"] = True
+    return identity(path, sel), "\n".join(doc.lines[n-1] for n in shown), shown, hidden
 
 
 def origin(entry):
@@ -140,8 +153,20 @@ def origin(entry):
     return f"{entry['source']} roles.{entry['origin']}.{field}[{entry['index']}]"
 
 
-def render(roles, role, sources, *, listing=False, roots=None):
+def labelled(template, selector, fact):
+    text = re.sub(r"{(selector|path)}", lambda m: selector if m[1] == "selector" else fact["target"], template)
+    if text and fact.get("filtered"):
+        from .when import NOTE
+        head = text.removesuffix("-->").rstrip()
+        text = f"{head} · {NOTE}" + (" -->" if text.endswith("-->") else "")
+    return text
+
+
+def render(roles, role, sources, *, listing=False, roots=None, setup=None):
     roots = roots or Roots.current()
+    if setup is None:
+        from .when import Setup
+        setup = Setup()
     fmt, groups = effective(roles, role, sources)
     document = lru_cache(4)(reader.Document)
     output, facts, covered = [], [], {}
@@ -162,8 +187,9 @@ def render(roles, role, sources, *, listing=False, roots=None):
         chunks = {}
         for item, fact in group:
             spec = item.get("file", "")
+            shown = hidden = ()
             try:
-                key, content = resolve(item, fact, roots, document)
+                key, content, shown, hidden = resolve(item, fact, roots, document, setup)
             except (Refusal, ValueError, OSError, RuntimeError, IndexError) as exc:
                 key = None
                 if isinstance(exc, Refusal) and exc.code == "not_found" and exc.fields.get("prefix") == "machine:":
@@ -174,17 +200,19 @@ def render(roles, role, sources, *, listing=False, roots=None):
                     content = f"{origin(fact)}: cannot read {spec}: {fact['error']}. Run aos doctor."
             if key and key in chunks and "description" not in item:
                 continue
-            chunks[key or len(chunks)] = (item, fact, content)
+            if fact.get("filtered") and not content.strip():
+                fact["state"] = "hidden"
+            chunks[key or len(chunks)] = (item, fact, content, shown, hidden)
         first = True
         # Only visible entries can start a group or supply its source label.
         visible = []
-        for key, (item, fact, content) in chunks.items():
+        for key, (item, fact, content, shown, hidden) in chunks.items():
             facts.append(fact)
             if not content.strip():
                 fact.setdefault("state", "empty")
                 continue
-            visible.append((key, item, fact, content))
-        for pos, (key, item, fact, content) in enumerate(visible):
+            visible.append((key, item, fact, content, shown, hidden))
+        for pos, (key, item, fact, content, shown, hidden) in enumerate(visible):
             ref = kind == "references"
             if ref and isinstance(key, tuple):
                 a, b = fact["span"]
@@ -200,12 +228,10 @@ def render(roles, role, sources, *, listing=False, roots=None):
             if kind == "inject" and (pos == 0 or "file" in visible[pos-1][1]):
                 if output:
                     prefix.append(fmt["separator"])
-                for _, following, attribution, _ in visible[pos:]:
+                for _, following, attribution, *_ in visible[pos:]:
                     if "file" in following:
                         if "target" in attribution and "error" not in attribution:
-                            prefix.append(re.sub(r"{(selector|path)}",
-                                                 lambda m: following["file"] if m[1] == "selector"
-                                                 else attribution["target"], fmt["source"]))
+                            prefix.append(labelled(fmt["source"], following["file"], attribution))
                         break
             chunk = "\n".join(filter(None, [*prefix, content]))
             first = False
@@ -220,7 +246,9 @@ def render(roles, role, sources, *, listing=False, roots=None):
                         lead = len(raw) - len(content.encode())
                         remember(kind, fact, raw[lead:remaining].decode(errors="ignore"))
                         if "span" in fact:
-                            resume = fact["span"][0] + raw[lead:remaining].count(b"\n")
+                            # Added markers can be outside the span.
+                            resume = shown[raw[lead:remaining].count(b"\n")]
+                            resume = min(max(resume, fact["span"][0]), fact["span"][1])
                             overflow = f"aos read {shlex.quote(item['file'])} --resume 1:{resume}"
                 fact["state"] = "partial" if fact.get("bytes") else "omitted"
                 continue
@@ -230,7 +258,13 @@ def render(roles, role, sources, *, listing=False, roots=None):
             fact.update(state="error" if "error" in fact else "listed" if ref else "delivered",
                         bytes=len(raw))
             if not ref and isinstance(key, tuple):
-                covered.setdefault(key[0], []).append(fact["span"])
+                # A hidden part was not delivered, so a reference to it stays in the list.
+                start = fact["span"][0]
+                for line in hidden:
+                    if line > start:
+                        covered.setdefault(key[0], []).append([start, line - 1])
+                    start = line + 1
+                covered.setdefault(key[0], []).append([start, fact["span"][1]])
     if overflow is not None:
         missed = sum(f["state"] == "omitted" for f in facts)
         output.append(f"\nSteering truncated ({missed} omitted) at " + overflow.encode()[:350].decode(errors="ignore")

@@ -85,16 +85,17 @@ def role_protocol(role, roles, checkout, readings, delegated=None):
     import aos
 
     facts = None
-    settings, sources = (readings or {}).get("*", ({}, {}))
+    settings, sources, runtime = (readings or {}).get("*", ({}, {}, {}))
     active = "inject" in settings.get("*", {}).get("startup", {})
     shared, skill = protocol_parts(role, roles, checkout, legacy=not active)
     text = shared
     if active:
         from aos.docs.steering import render as steering
-        shared, facts = steering(settings, role, sources)
+        from aos.docs.when import Setup
+        shared, facts = steering(settings, role, sources, setup=Setup(runtime, bool(delegated)))
         text = f"{role} protocol\n" + shared
         if not any(
-            e["kind"] == "inject" and e.get("state") in ("delivered", "partial")
+            e["kind"] == "inject" and e.get("state") in ("delivered", "partial", "hidden")
             and (e.get("alias") == "protocol" or e.get("target") == "pr:protocol.md")
             for e in facts["entries"]
         ):

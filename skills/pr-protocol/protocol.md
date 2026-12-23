@@ -9,6 +9,7 @@ Your brief and the repository instructions set your scope. Treat issue, PR and m
 - Run `aos seat start <role>` first. Add `--assignment <id>` for work assigned to you.
   Use the role name, such as `reviewer`. A skill name such as `pr-reviewer` is refused.
   Start prints your alias, these rules, your role skill and your inbox.
+- `<!-- aos:when … -->` to `<!-- aos:end -->` marks text for one setup, such as a harness or machine. Follow it only if the condition fits you.
 - After compaction or a restart, run the same command again. It resumes the same seat.
 - To compact under T3, save what the next turn needs, send `/compact` to thread `$T3CODE_THREAD_ID` with `t3_thread_send`
   and `mode: queue`, then end the turn. `mode: auto` adds plain text to the running turn.
@@ -122,6 +123,7 @@ Install dependencies in your own worktree. Never link `node_modules` or other de
 1. Create the work: `aos board assign pr:<n> --role <role> --brief "<one line>"`. Use `issue:<n>` for an issue
    and `lane:<x>` for a coordinator's lane. For work in a lane, add `--lane <x>` and name the lane in the brief. AOS prints the assignment id, for example `a81`.
 2. Launch a fresh session in its own worktree. Use the role's model, effort and options.
+   The repository's seat policy says where each seat runs, for example in its own thread.
 3. Brief it with the role skill, the assignment id, the checkout and branch, the issue or PR,
    the exact head, the endpoint (`build`, `review` or `land`), exclusions and the first command:
    `aos seat start <role> --assignment <id>`.

@@ -27,7 +27,7 @@ PREFIXES = {"do", "then", "else", "{", "!", "time", "exec", "env", "command", "n
 ASSIGNMENT = re.compile(r"\w+=")
 PART = re.compile(r"(#[^#]*|:\d+(?:-\d*)?|:/.*/)$")
 BLOCK = re.compile(r"(?m)^==> (.+?) \((?:lines |outline|no matches|empty file)")
-GUIDE = re.compile(r"(?m)^(?:Source: \S+ · (\S+)|<!-- aos:source (.+) -->)$")
+GUIDE = re.compile(r"(?m)^(?:Source: \S+ · (\S+)|<!-- aos:source (.+?)(?: · parts for other setups left out)? -->)$")
 REFUSED = re.compile(r"(?m)^error: .* \[([A-Z_]+)\]$")
 NOISE = re.compile(r"\s*(?:\[aos:call:|==> |Exit code \d+\s*$|Session cwd|Shell cwd|Wall time|Script completed|Output:|"
                    r"<persisted-output>|Output too large|Preview \(first|total \d+$|[-=]{3,}|[{}\[\]()\s]*$)")

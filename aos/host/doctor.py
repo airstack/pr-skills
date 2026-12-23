@@ -160,7 +160,7 @@ def state(layers, result, problem):
         problem("History gaps or losses", "aos events status")
 
 
-def documents(checkout, project, result, problems, roles=None, sources=None):
+def documents(checkout, project, result, problems, roles=None, sources=None, runtime=None):
     from aos.docs.check import Checker, installed
     from aos.docs.roots import Roots
 
@@ -171,17 +171,21 @@ def documents(checkout, project, result, problems, roles=None, sources=None):
         from aos.docs.steering import enabled, origin, render
         if not enabled(roles):
             problems.append(dict(message="Steering inactive", next="aos setup steering"))
+        from aos.docs.when import Setup
+        setup = Setup(runtime)
         seen = set()
         for role in (roles.keys() - {"*"}) | {"director"}:
             if roles.get(role, {}).get("reads"):
                 problems.append(dict(message=f"Legacy roles.{role}.reads", next="Classify as inject or references"))
-            _, facts = render(roles, role, sources or {}, roots=roots)
+            _, facts = render(roles, role, sources or {}, roots=roots, setup=setup)
             for entry in facts["entries"]:
                 reason = entry.get("error") or (entry["state"] if entry["state"] in ("partial", "omitted") else "")
                 key = origin(entry)
                 if reason and (key, reason) not in seen:
                     seen.add((key, reason))
                     problems.append(dict(message=f"{key}: {reason}", next="aos seat protocol " + role))
+        for message in dict.fromkeys(setup.problems):
+            problems.append(dict(message=message, next="aos read 'aos:setup.md#parts-for-one-setup'"))
     unmapped = {p["target"] for p in checker.problems if p["reason"] == "unmapped_alias"}
     for item in checker.problems:
         if item["reason"] == "unknown_alias" and item["target"] in unmapped:
@@ -233,7 +237,8 @@ def diagnose():
         except (ValueError, OSError):
             problem("Invalid checkout launcher", "aos setup list")
         layers = config.read_checkout(primary, inspecting=inspecting)
-        documents(layout[2], layers["project"], result, problems, layers["runtime"]["roles"], layers["sources"])
+        documents(layout[2], layers["project"], result, problems, layers["runtime"]["roles"], layers["sources"],
+                  layers["runtime"])
         target = launcher["pin"] = layers["project"].get("aos")
         if target:
             for name in ("running", "shim"):
