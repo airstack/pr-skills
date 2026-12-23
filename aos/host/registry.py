@@ -171,7 +171,7 @@ def build(layers, root, plugins=None):
     registry.roles.discard("*")
     settings = layers["runtime"].get("roles", {})
     if any(r.keys() & {"startup", "references", "format"} for r in settings.values()):
-        registry.readings["*"] = settings, layers["sources"]
+        registry.readings["*"] = settings, layers["sources"], layers["runtime"]
     registry.default_board = layers["project"].get("board", "main")
     if source := layers.get("sources", {}).get("project.id"):
         registry.checkout = Path(source).parents[2]

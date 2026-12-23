@@ -110,6 +110,49 @@ Run `aos doctor`, inspect `aos seat protocol reviewer` and retrieve the
 full library with `aos read --references --role reviewer`. Use
 `aos read --references` for your role and add `--seat @owner-1` for a peer.
 
+## Parts for one setup
+
+One document can serve several setups. Put markers around a part that applies only to some of them:
+
+```md
+<!-- aos:when thread.t3 -->
+With a T3 thread: settle your thread when your work is done.
+<!-- aos:end -->
+```
+
+`aos seat start` and `aos seat protocol` leave out a part whose condition is false. This applies to the Markdown files
+in `startup.inject`. `aos read`, the `references` list and other tools show the whole file. So say in words when a part
+applies.
+
+| Condition | True when |
+|---|---|
+| `harness.claude`, `harness.codex`, `harness.opencode` | The seat runs in this harness. |
+| `thread.t3` | The seat has its own T3 thread. False for a native subagent of Claude Code and with `--delegated`. |
+| `os.linux`, `os.macos`, `os.windows` | The machine runs this system. |
+| `machine.<alias>` | The machine has this alias in `~/.airstack/aos/machine.json`. |
+| `trait.<name>` | `traits` in the runtime settings sets this name to `true`. |
+| `model.<name>` | The model ID contains these parts. `model.opus-5` matches `claude-opus-5-6`. |
+| `model.@<group>` | One name in this `model_groups` list matches the model. |
+
+- Join conditions with `or`, or put `not` before a single one. There is no `and`, no `else` and no part inside a part.
+- Each marker has its own line. Markers in a code block are plain text.
+- A condition can be unknown. Then the part shows with its markers, and the agent decides.
+- AOS cannot tell the model of a session yet, so `model` conditions are always unknown.
+- When a part is left out, the source label says `parts for other setups left out`. A document with nothing left prints
+  nothing.
+- After a mistake in a marker, the whole file shows. `aos doctor` reports the mistake, and names that it does not know.
+
+Declare each trait in `runtime.jsonc`. Change it for one machine in `runtime.local.jsonc`:
+
+```jsonc
+// runtime.jsonc
+{"traits": {"docker": true}, "model_groups": {"top": ["opus", "gpt-6.3-astra"]}}
+// runtime.local.jsonc
+{"traits": {"docker": false}}
+```
+
+Earlier 0.10 versions reject these two keys, so update every machine first. They ignore markers and show every part.
+
 ## Roles and accounts
 
 Walk the routed and review roles with the owner. Start with the team's usual

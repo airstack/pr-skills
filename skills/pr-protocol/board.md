@@ -183,7 +183,7 @@ Then decide:
   operator" in one line and stop.
 - @<alias> is retired or not a director: reply in one line and stop. Do not
   start a seat.
-- @<alias> is listening or busy, no seat on the board shows "open work, no
+- @<alias> has a live background wait or no open work, no seat on the board shows "open work, no
   waiter", "stalled", "gone" or STRANDED, and every lane with open
   assignments has a listening or busy seat: reply "healthy" in one line and
   stop.

@@ -174,7 +174,7 @@ def commands(root, cursor, result):
                             steering = record["steering"]
                             keys = "version role digest delegated listing".split()
                             safe = {k: steering[k] for k in keys if k in steering}
-                            fields = "origin source kind index target revision span bytes state error alias".split()
+                            fields = "origin source kind index target revision span bytes state error alias filtered".split()
                             safe["entries"] = [{k: e[k] for k in fields if k in e}
                                                for e in steering.get("entries", [])[:96] if isinstance(e, dict)]
                             row["steering"] = safe

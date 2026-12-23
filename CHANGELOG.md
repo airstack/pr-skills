@@ -3,6 +3,20 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.17 — 2026-12-23
+
+One document can now serve several harnesses and machines. No repository change is required. The skills changed: run
+`aos setup skills update` in a config PR when you want to use the markers.
+
+- **Parts for one setup.** Text between `<!-- aos:when thread.t3 -->` and `<!-- aos:end -->` prints at `aos seat start`
+  only when the condition is true. Conditions can name a harness, a T3 thread, an operating system, a machine, a trait
+  or a model. `aos read` still shows the whole file. AOS cannot tell the model yet, so `model` parts always show with their
+  markers. See [Parts for one setup](guides/setup.md#parts-for-one-setup). (#507)
+- **`traits` and `model_groups`** are new runtime settings. Earlier versions reject them, so update each machine first. (#507)
+- **`aos doctor`** reports mistakes in markers and names that it does not know. (#507)
+- **Skills.** Starting a participant now points to the seat policy for where a seat runs. The director switch no longer calls
+  a director healthy when it has open work and no wait. (#495)
+
 ## v0.10.16 — 2026-12-23
 
 No repository change is required. The skills did not change.
