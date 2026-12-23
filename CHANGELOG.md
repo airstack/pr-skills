@@ -3,6 +3,29 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.5 — 2026-12-22
+
+Updated skill text and corrections to reports. Run `aos setup update` on each machine first. To get the new skill text, run
+`aos setup skills update` and commit it. The old skill text still works.
+
+### Skills
+
+- **Waits and wakes.** The shared rules say what can wake a settled T3 thread and how to follow work that another owner
+  holds. (#468)
+- **Shorter lookups.** Agents read one role's settings with `aos config runtime.roles.<role>`. This needs v0.10.4 or later.
+  (#468)
+- **Roles.** The director acts on `open, no owner` and knows the guide for a local fix. A coordinator asks an assigned ruler
+  about details inside an approved scope. An owner starts the final cold security read after the ordinary findings
+  clear. (#468)
+
+### Fixes
+
+- **False missing reviewer.** `aos report pr:<n>` no longer prints `reviewer · missing` when the review of another role
+  satisfies the requirement. This includes a comment sign-off. An assigned reviewer without a verdict stays visible. (#475)
+- **Long reports.** A compact report that reaches its size limit keeps the counts and the history gaps. (#475)
+- **Lost history events.** The background writer of the event history waits up to 2 seconds for a busy lock, not 10 ms.
+  `aos doctor` ignores losses and gaps that are more than 24 hours old. `aos events status` still shows them. (#477)
+
 ## v0.10.4 — 2026-12-22
 
 Shorter output for agents, and a clear next step after a lost GitHub response. No repository change is required. Run
