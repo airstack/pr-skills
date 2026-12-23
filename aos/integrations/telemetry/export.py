@@ -206,7 +206,9 @@ def commands(root, cursor, result):
 
 def state(db):
     db.row_factory = sqlite3.Row
-    emit("seats", map(dict, db.execute("SELECT id,alias,role,execution,retired FROM seats")))
+    emit("seats", map(dict, db.execute(
+        """SELECT s.id,s.alias,s.role,s.execution,s.retired,p.alias AS parent
+           FROM seats s LEFT JOIN seats p ON p.id=s.parent""")))
     def assignments():
         for row in db.execute("""SELECT a.id,claimant,role,status,s.topic FROM assignments a
                                  LEFT JOIN assignment_scopes s ON s.assignment=a.id"""):
