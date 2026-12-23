@@ -36,11 +36,27 @@ def scope(db, address):
     return {address}
 
 
-def coordination(db, address, grace=120, machine=None, leads=("director", "coordinator"), *, draft=False, park_owner="owner", omitted=None):
+def uncovered(db, address, owner):
+    """Newest completed owner assignment in scope for each open, uncovered topic."""
+    board, _, lane = address.split(":", 1)[1].partition("/")
+    return dict(db.execute("""
+        SELECT x.topic,a.id FROM assignments a JOIN assignment_scopes x ON x.assignment=a.id
+        JOIN topics t ON t.id=x.topic
+        WHERE a.board=? AND (?='' OR a.lane=?) AND a.role=? AND a.status='done'
+          AND (t.id LIKE 'pr:%' OR t.id LIKE 'issue:%') AND t.ended_at IS NULL
+          AND EXISTS (SELECT 1 FROM feeds f WHERE f.topic=t.id)
+          AND NOT EXISTS (SELECT 1 FROM assignment_scopes y JOIN assignments b ON b.id=y.assignment
+                          WHERE y.topic=t.id AND b.role=a.role AND b.status IN ('pending','claimed'))
+        ORDER BY a.updated,a.created,a.rowid""", (board, lane, lane, owner)))
+
+
+def coordination(db, address, grace=120, machine=None, leads=("director", "coordinator"), *,
+                 draft=False, park_owner="owner", omitted=None, owner="owner"):
     now = time.time()
     topics = scope(db, address)
     direct = address.startswith("@")
     board = address[6:] if address.startswith("board:") else None
+    unowned = uncovered(db, address, owner) if omitted is not None else {}
     people = set()
     pending = set()
     assignments = []
@@ -57,12 +73,15 @@ def coordination(db, address, grace=120, machine=None, leads=("director", "coord
         ):
             continue
         people.add(row["claimant"])
-        if (omitted is not None and row["status"] == "done" and row["alias"]
-                and row["updated"] and 0 < row["updated"] < now - 4 * 3600):
+        latest = unowned.get(row["topic"]) if row["role"] == owner else None
+        alert = latest is not None and row["id"] == latest
+        if (omitted is not None and row["status"] == "done" and row["alias"] and not alert
+                and (latest or (row["updated"] and 0 < row["updated"] < now - 4 * 3600))):
             omitted["assignments"] = omitted.get("assignments", 0) + 1
             continue
         assignments.append(
             f"{row['id']} {row['topic']} · {row['role']} · {row['status']} {row['alias'] or ''} · {row['brief'] or ''}"
+            + (" · open, no owner" if alert else "")
         )
         if draft:
             assignments[-1] = f"{row['id']} {row['topic']}" + (
@@ -373,7 +392,7 @@ def issue_lines(db, topic, head, repos, *, preflight=False, target=""):
 def repeated(db, row):
     """A new operation must confirm the same recorded request, including its parameters."""
     return db.execute("""
-        SELECT 1 FROM actions a JOIN attempts t ON t.operation=a.id
+        SELECT 1 FROM actions a INDEXED BY foreground_subject JOIN attempts t ON t.operation=a.id
         WHERE a.provider=? AND a.resource=? AND a.action=? AND a.created>?
           AND a.board=? AND a.subject=? AND a.head IS ? AND a.target IS ?
           AND t.status='confirmed' AND t.quarantine=0 AND a.mismatched_target IS NULL
@@ -433,6 +452,7 @@ def workflow(db, address, review=(), repos=(), accounts=(), annotate=None, *, co
                 WHERE (a.board=? OR (? IS NULL AND a.subject IN (SELECT value FROM json_each(?))))"""
     params = (board_name, board_name, json.dumps(list(topics)))
     hidden = 0
+    order = "a.created DESC"
     if compact:
         # Apply no history limit to exceptions. A run of successes can bury an old failure.
         settled = """t.quarantine=0 AND a.mismatched_target IS NULL AND (
@@ -441,10 +461,11 @@ def workflow(db, address, review=(), repos=(), accounts=(), annotate=None, *, co
                 AND (id LIKE 'pr:%' OR id LIKE 'issue:%'))))"""
         hidden = db.execute(f"SELECT count(*) {writes} AND {settled}", params).fetchone()[0]
         writes += f" AND ({settled}) IS NOT TRUE"
+        order = "(t.status='rejected' AND t.quarantine=0 AND a.mismatched_target IS NULL), " + order
     for r in db.execute(
         f"""SELECT a.*,t.status,t.quarantine,t.intent,
            (SELECT proof FROM evidence WHERE operation=a.id ORDER BY observed DESC LIMIT 1) proof
-           {writes} ORDER BY a.created DESC {limit}""", params,
+           {writes} ORDER BY {order} {limit}""", params,
     ):
         if (compact and r["status"] == "rejected" and r["quarantine"] == 0
                 and r["mismatched_target"] is None and repeated(db, r)):
@@ -460,7 +481,8 @@ def workflow(db, address, review=(), repos=(), accounts=(), annotate=None, *, co
             + (" · override" if r["bypass"] else "")
         )
     if hidden:
-        lines.append(f"{hidden} settled write{'s' if hidden != 1 else ''} · aos report {address} --verbose")
+        note = " (latest 100 writes)" if hidden > 100 else ""
+        lines.append(f"{hidden} settled write{'s' if hidden != 1 else ''} · aos report {address} --verbose{note}")
     for pr, issue in db.execute(
         "SELECT pr,issue FROM issue_links WHERE pr=? OR issue=?", (address, address)
     ):

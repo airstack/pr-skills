@@ -27,7 +27,8 @@ class Snapshot:
         )
 
     def coordination(self, address, grace, leads=("director", "coordinator"), omitted=None):
-        return reports.coordination(self.__db, address, grace, self.machine, leads, park_owner=self.park_owner, omitted=omitted)
+        return reports.coordination(self.__db, address, grace, self.machine, leads, park_owner=self.park_owner,
+                                    omitted=omitted, owner=self.accountable)
 
     def handoff(self, request, now):
         return reports.handoff(self.__db, request, now, self.machine, self.park_owner)
@@ -100,7 +101,7 @@ class Snapshot:
         if not row:
             raise Failure(
                 "USAGE",
-                message=f"Unknown assignment {key}. List assignments with aos report board:{board} "
+                message=f"Unknown assignment {key}. List assignments with aos report board:{board} --verbose "
                 f"or start without one with aos seat start {role}.",
             )
         return tuple(row)

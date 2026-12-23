@@ -81,7 +81,8 @@ def work(snapshot, req, providers):
         req.address, req.grace, req.leads, omitted if req.compact else None)
     lines = ["Lanes · " + ", ".join(req.lanes)] if req.lanes else []
     for name, rows, key, label in (
-        ("Assignments and claims", assignments, "assignments", "older done assignment"),
+        ("Assignments and claims by topic" if req.compact else "Assignments and claims",
+         assignments, "assignments", "completed assignment scope"),
         ("Open obligations and questions", obligations, "", ""),
         ("Seats and waits", seats, "seats", "retired seat"),
     ):
