@@ -99,6 +99,7 @@ def source(layers, topic):
     )
     if not provider:
         return None
+    earlier.MARGIN  # Load the module here, before `subscribe` needs it in a transaction.
     return Source(
         provider,
         repo,
@@ -118,15 +119,13 @@ def subscribe(tx, source, *, created=False):
     tx.db.execute("INSERT OR IGNORE INTO sources VALUES(?,0,0,0)", (source.key,))
     # A conflict keeps the start of the first subscription.
     # Earlier 0.10 versions accept this cursor and drop the start.
-    cursor = None if created else json.dumps(
+    cursor = None if created or earlier.creating(tx, source) else json.dumps(
         dict(source=source.key, page=1, start=earlier.start(source.key)))
     tx.db.execute(
         """INSERT INTO feeds(id,spec,topic,cursor) VALUES(?,?,?,?) ON CONFLICT(id)
                   DO UPDATE SET spec=excluded.spec,topic=excluded.topic""",
         (source.key, json.dumps(asdict(source)), source.topic, cursor),
     )
-    if created:
-        tx.db.execute("UPDATE feeds SET cursor=json_remove(cursor,'$.start') WHERE id=?", (source.key,))
 
 
 def repositories(project):

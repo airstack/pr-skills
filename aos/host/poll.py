@@ -202,7 +202,7 @@ def refresh(store, key, adapter, duration=45, interval=60):
         if not deadline:
             raise Failure("FENCED")
         adapter = adapter.bounded(deadline[0])
-        saved = json.loads(feed["cursor"] or "{}")
+        saved = mail.saved_cursor(feed["cursor"])
         page = adapter.pull(source, saved)
         before = earlier.limit(saved, source.key, page.clock)
         if page.reconcile:

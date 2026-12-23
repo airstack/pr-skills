@@ -556,12 +556,10 @@ def transition(tx, row, status, claimant, *, notify=None, endpoint=None, **evide
         (key, change["id"], now, status, row["claimant"], claimant, notify),
     )
     if status == "claimed" and claimant != row["claimant"]:
-        from . import earlier
-
         for (topic,) in tx.db.execute(
             "SELECT topic FROM assignment_scopes WHERE assignment=?", (key,)
         ).fetchall():
-            earlier.tell(tx, topic, (claimant,))
+            mail.tell_earlier(tx, topic, (claimant,))
 
 
 def assign(tx, topics, role, board, lane, brief, source):

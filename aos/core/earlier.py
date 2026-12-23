@@ -3,12 +3,10 @@
 The first scan alone uses the start. Without a certain answer, a comment stays a question.
 """
 
-import json
 import time
 
 from . import mail
 from .claims import BOOT
-from .store import Failure
 
 # Seconds that cover GitHub's whole-second times. Clock drift adds to it.
 MARGIN = 10
@@ -41,40 +39,30 @@ def limit(saved, key, clock):
     return clock[0] - elapsed * 1.001 - MARGIN
 
 
-def tell(tx, topic, seats):
-    """Leave each claimant one quiet line. Its first inbox view removes the line."""
-    count = tx.db.execute(
-        """SELECT max(CASE WHEN json_valid(f.cursor) THEN json_extract(f.cursor,'$.earlier') END)
-           FROM feeds f JOIN sources s ON s.id=f.id WHERE f.topic=? AND s.complete>0""",
-        (topic,),
-    ).fetchone()[0]
-    if not count:
-        return
-    kind, _, name = topic.partition(":")
-    repo, _, number = name.partition("#")
-    text = (f"{count} earlier comment{'s' if count != 1 else ''} · "
-            f"gh {kind} view {number} --repo {repo} --comments")
-    for seat in seats:
-        mail.news(tx, seat, topic, "earlier", text, wake=False)
+def creating(tx, source):
+    """A PR can come from a creation that AOS has not confirmed. Such a PR has no history."""
+    # A restore quarantines only attempts with these states. CROSS JOIN starts at their index.
+    return source.topic.startswith("pr:") and tx.db.execute(
+        """SELECT 1 FROM attempts t CROSS JOIN actions a ON a.id=t.operation
+           WHERE t.status IN ('started','uncertain') AND a.action='pr create'
+             AND lower(json_extract(t.intent,'$.repo'))=? LIMIT 1""",
+        (source.repo.lower(),),
+    ).fetchone() is not None
 
 
 def carry(tx, key, cursor, added, keep):
     """Return the next saved cursor with the count and, if `keep`, the start. None means no new cursor yet."""
-    row = tx.db.execute("SELECT cursor FROM feeds WHERE id=?", (key,)).fetchone()
-    saved = json.loads(row[0] or "{}")
-    saved = saved if isinstance(saved, dict) else {}
-    if added and "start" not in saved:
-        # A creation receipt removed the start during this poll. Read the page again.
-        raise Failure("FENCED")
+    saved = mail.saved_cursor(tx.db.execute("SELECT cursor FROM feeds WHERE id=?", (key,)).fetchone()[0])
     following = dict(saved if cursor is None else cursor)
-    if count := (saved.get("earlier") or 0) + added:
+    following.pop("earlier", None)
+    if count := mail.earlier_count(saved) + added:
         following["earlier"] = count
-    if keep and "start" in saved:
-        following["start"] = saved["start"]
+    if keep:
+        following["start"] = saved.get("start")
     return following
 
 
 def scanned(tx, topic):
-    tell(tx, topic, [seat for (seat,) in tx.db.execute(
+    mail.tell_earlier(tx, topic, [seat for (seat,) in tx.db.execute(
         """SELECT DISTINCT a.claimant FROM assignments a JOIN assignment_scopes s ON s.assignment=a.id
            WHERE s.topic=? AND a.status='claimed'""", (topic,))])

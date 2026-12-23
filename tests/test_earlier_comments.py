@@ -1,5 +1,6 @@
 """Comments that existed before AOS watched a topic are history, not questions."""
 
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -9,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from aos.adapters.github import iso
-from aos.core import Failure, claims, earlier, topics, waits
+from aos.core import Failure, claims, earlier, mail, topics, waits
 from aos.host import poll, projects
 from aos.host.cli import Host
 from aos.sdk import Instance, Outcome
@@ -190,31 +191,77 @@ class EarlierComments(unittest.TestCase):
                 self.scan()
                 self.assertEqual(self.questions(), ["Note 1"])
 
-    def test_created_pr_has_no_history(self):
+    def create(self):
+        """Run `pr create` and lose the response. Return the attempt."""
         adapter = self.host.providers["github"]
         proposed = dict(resource="101/create/b", head="a" * 40, target="main")
-        lost = Outcome("uncertain", "GitHub response lost")
         with (
             patch.object(type(adapter), "candidate", return_value=proposed),
-            patch("aos.host.sync.Sender.push", return_value=lost),
+            patch("aos.host.sync.Sender.push", return_value=Outcome("uncertain", "GitHub response lost")),
             self.assertRaises(Failure) as error,
         ):
             self.call("pr", "create", "--branch", "b", "--title", "Work", "--draft")
         self.assertEqual(error.exception.code, "UNCERTAIN")
-        self.client.save([self.row(1, created=-600, body="Which API?")])
-        # Another seat can follow the PR before AOS confirms it.
-        self.call("inbox", "follow", "pr:12", "--until", "merged", actor=2)
-        self.assertIn("start", json.loads(self.one("SELECT cursor FROM feeds")))
-        found = Outcome("confirmed", "pr:sample/project#12")
-        with patch.object(adapter, "inspect_action", lambda attempt: found):
-            self.call("pr", "create", "--inspect", error.exception.details["attempt"])
-        self.assertNotIn("start", json.loads(self.one("SELECT cursor FROM feeds")))
-        # A poll that read the start before the receipt must read its page again.
-        with self.assertRaisesRegex(Failure, "FENCED"):
-            self.host.store.write(lambda tx: earlier.carry(tx, self.one("SELECT id FROM feeds"), {}, 1, True))
+        return error.exception.details["attempt"]
+
+    def test_created_pr_has_no_history(self):
+        attempt = self.create()
+        rows = [self.row(i, created=-600, body=f"Question {i:02}") for i in range(60)]
+        self.client.save(rows)
+        # The owner reads the whole PR before AOS confirms that it created it.
         self.own("pr:12")
         self.scan("pr:12")
-        self.assertEqual(self.questions(), ["Which API?"])
+        expected = [f"Question {i:02}" for i in range(60)]
+        self.assertEqual(self.questions(), expected)
+        found = Outcome("confirmed", "pr:sample/project#12")
+        with patch.object(self.host.providers["github"], "inspect_action", lambda attempt: found):
+            self.call("pr", "create", "--inspect", attempt)
+        self.scan("pr:12")
+        self.assertEqual(self.questions(), expected)
+
+    def test_only_an_open_creation_in_the_same_repository_counts(self):
+        self.create()
+        store = self.host.store
+        pr, issue = (topics.source(self.host.layers, f"{kind}:sample/project#12") for kind in ("pr", "issue"))
+        self.assertTrue(earlier.creating(store, pr))
+        self.assertFalse(earlier.creating(store, issue))
+        self.assertFalse(earlier.creating(store, replace(pr, repo="other/project")))
+        self.db.execute("UPDATE attempts SET status='resolved'")
+        self.assertFalse(earlier.creating(store, pr))
+        self.db.execute("UPDATE attempts SET status='uncertain',quarantine=1")
+        self.assertTrue(earlier.creating(store, pr))
+
+    def test_wait_that_times_out_leaves_the_line_for_the_next_view(self):
+        self.client.save([self.row(1)])
+        self.own()
+        self.scan()
+        with patch("aos.host.duties.Duties.launch"):
+            for _ in range(2):
+                self.assertNotIn("earlier comment", str(self.call("inbox", "--wait", "--timeout", "0.1s")))
+        self.assertIn("1 earlier comment", self.call("inbox"))
+        self.assertNotIn("earlier comment", self.call("inbox"))
+
+    def test_damaged_cursor_never_stops_a_poll(self):
+        self.client.save([self.row(1)])
+        self.own()
+        self.scan()
+        key = self.one("SELECT id FROM feeds")
+        good = json.loads(self.one("SELECT cursor FROM feeds"))
+        self.assertEqual(good["earlier"], 1)
+        damaged = ["{", "[1]", "5", "null", '"x"', "[" * 100000]
+        for value in ("abc", -1, 1.5, True, None, [], {}, 10**400):
+            damaged.append(json.dumps(good | dict(earlier=value)))
+            damaged.append(json.dumps(good | dict(start=value)))
+            damaged.append(json.dumps(good | dict(start=earlier.start(key) | dict(at=value))))
+        scanning = good | dict(upper=time.time() - 5, head=None, full=True, collection="comments")
+        for value in ("2026-99-99T00:00:00Z", "x", 5, None):
+            damaged.append(json.dumps(scanning | dict(modified=value)))
+        for text in damaged:
+            with self.subTest(text[:300]):
+                self.db.execute("UPDATE feeds SET cursor=?", (text,))
+                self.scan()
+                self.host.store.write(lambda tx: mail.tell_earlier(tx, "issue:sample/project#13", [self.seat]))
+        self.assertEqual(self.questions(), [])
 
     def test_split_page_counts_each_comment_once(self):
         from aos.core import imports

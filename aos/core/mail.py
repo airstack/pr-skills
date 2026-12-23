@@ -1,6 +1,7 @@
 """Mail routing and closure on the writer's current snapshot."""
 
 from dataclasses import dataclass
+import json
 import re
 import time
 
@@ -388,6 +389,35 @@ def news(tx, seat, topic, kind, summary, *, wake):
     )
     if wake:
         tx.db.execute("UPDATE seats SET counter=counter+1 WHERE id=?", (seat,))
+
+
+def saved_cursor(text):
+    """The saved cursor. A damaged one is empty, so the poll starts a full scan."""
+    try:
+        saved = json.loads(text or "{}")
+    except (ValueError, RecursionError):
+        return {}
+    return saved if isinstance(saved, dict) else {}
+
+
+def earlier_count(saved):
+    count = saved.get("earlier")
+    return count if type(count) is int and 0 <= count < 10**9 else 0
+
+
+def tell_earlier(tx, topic, seats):
+    """Leave each claimant one quiet line. Its first inbox view removes the line."""
+    count = max((earlier_count(saved_cursor(text)) for (text,) in tx.db.execute(
+        "SELECT f.cursor FROM feeds f JOIN sources s ON s.id=f.id WHERE f.topic=? AND s.complete>0",
+        (topic,))), default=0)
+    if not count:
+        return
+    kind, _, name = topic.partition(":")
+    repo, _, number = name.partition("#")
+    text = (f"{count} earlier comment{'s' if count != 1 else ''} · "
+            f"gh {kind} view {number} --repo {repo} --comments")
+    for seat in seats:
+        news(tx, seat, topic, "earlier", text, wake=False)
 
 
 def observe(tx, topic, head, verdict, *, told_seat=None):

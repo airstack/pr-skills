@@ -387,6 +387,14 @@ def timestamp(value):
         return datetime.fromisoformat(value).timestamp()
 
 
+def exact(value):
+    """True for a real time in the form that GitHub uses."""
+    try:
+        return isinstance(value, str) and iso(timestamp(value)) == value
+    except (TypeError, ValueError, OverflowError, OSError):
+        return False
+
+
 def clock(response):
     """GitHub's time and our boot clock after it. Whole seconds and latency only make it earlier."""
     from aos.core.earlier import boot_clock
@@ -817,8 +825,7 @@ class Github:
         if "upper" in cursor and (
             not isinstance(cursor.get("resource"), str)
             or "head" not in cursor
-            or not isinstance(cursor.get("modified"), str)
-            or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", cursor["modified"])
+            or not exact(cursor.get("modified"))
         ):
             return restart("invalid continuation")
         if "upper" in cursor and cursor.get("modified"):
