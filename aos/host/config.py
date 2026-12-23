@@ -511,11 +511,13 @@ def select(layers, prefixes):
     data = {k: v for k, v in layers.items() if k != "sources"}
     known = {}
 
-    def walk(values, parent=""):
+    # A key can contain a dot. One written path can name several settings.
+    def walk(values, keys=()):
         for key, value in values.items():
-            known[parent + key] = value
+            at = (*keys, key)
+            known.setdefault(".".join(at), []).append((at, value))
             if isinstance(value, dict):
-                walk(value, parent + key + ".")
+                walk(value, at)
 
     walk(data)
     for prefix in prefixes:
@@ -523,7 +525,7 @@ def select(layers, prefixes):
             parent = prefix
             while parent and parent not in known:
                 parent = parent.rpartition(".")[0]
-            below = known[parent] if parent else data
+            below = known[parent][0][1] if parent else data
             names = ", ".join(below) if isinstance(below, dict) else ""
             raise Failure(
                 "USAGE",
@@ -531,19 +533,24 @@ def select(layers, prefixes):
                 next="aos config" + (" " + shlex.quote(parent) if parent else ""),
             )
 
-    def pick(values, parent=""):
+    chosen = [at for prefix in prefixes for at, _ in known[prefix]]
+    kept = set()
+
+    def pick(values, keys=(), whole=False):
         result = {}
         for key, value in values.items():
-            path = parent + key
-            if any(inside(path, p) for p in prefixes):
-                result[key] = value
-            elif isinstance(value, dict) and (part := pick(value, path + ".")):
-                result[key] = part
+            at = (*keys, key)
+            take = whole or at in chosen
+            if take or any(c[:len(at)] == at for c in chosen):
+                kept.add(".".join(at))
+                result[key] = pick(value, at, take) if isinstance(value, dict) else value
         return result
 
-    # A source can belong to a whole object above the selected path.
-    return pick(data) | {"sources": {
-        k: v for k, v in layers["sources"].items() if any(inside(k, p) or inside(p, k) for p in prefixes)
+    result = pick(data)
+    # A source can belong to an object above the selected path, or to a key inside a redacted object.
+    return result | {"sources": {
+        k: v for k, v in layers["sources"].items()
+        if (k in kept or k not in known) and any(inside(k, p) or inside(p, k) for p in prefixes)
     }}
 
 
@@ -557,6 +564,9 @@ def text(layers, compact=False):
         for key, value in values.items():
             path = parent + key
             source = layers["sources"].get(path, above)
+            if not source and value == "[redacted]":
+                # Redaction replaced an object. Its sources belong to the keys inside it.
+                source = " + ".join(dict.fromkeys(v for k, v in layers["sources"].items() if inside(k, path)))
             if value and isinstance(value, dict):
                 add(value, path + ".", source)
             else:
@@ -565,7 +575,10 @@ def text(layers, compact=False):
                 if compact and parent not in ("", "project.visibility.") and not (source or "").startswith("/"):
                     hidden += 1
                     continue
-                source = source or ("empty, source not recorded" if value == {} else "adapter default")
+                source = source or (
+                    "this checkout" if path == "worktree"
+                    else "empty, source not recorded" if value in ({}, "[redacted]") else "adapter default"
+                )
                 groups.setdefault(source, []).append(f"  {path} = {json.dumps(value, ensure_ascii=False)}")
 
     add({k: v for k, v in layers.items() if k != "sources"})

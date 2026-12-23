@@ -180,6 +180,45 @@ sys.exit(main(["--json", "report"]))
         self.assertIn("(owner, owner-2)", run("runtime.roles.own", status=2))
         self.assertNotIn("hidden", run("runtime.roles.owner.options.api_key.x", status=2))
 
+    def test_config_redacted_objects_and_dotted_keys(self):
+        from aos.host import config
+
+        (self.path / "runtime.jsonc").write_text(json.dumps({"telemetry": {"enabled": True}, "roles": {"owner": {
+            "options": {"token": {"child": "hidden"}, "secret": {"one": "hidden"}, "password": {},
+                        "a": "one", "a.b": "two", "c": {"d": 1}, "c.d": 2},
+        }}}))
+        (self.path / "runtime.local.jsonc").write_text('{"roles":{"owner":{"options":{"secret":{"two":"hidden"}}}}}')
+        projects.register(self.repo, "dev", "name")
+        layers = config.printable(projects.resolve(self.repo))
+        shared, local = (str(self.path / name) for name in ("runtime.jsonc", "runtime.local.jsonc"))
+        base = "runtime.roles.owner.options"
+
+        def shown(prefixes=(), **options):
+            found, source = {}, None
+            for line in config.text(config.select(layers, prefixes), **options).splitlines():
+                self.assertNotIn("hidden", line)
+                if line.startswith("  "):
+                    found[line[2:].split(" = ")[0]] = source
+                else:
+                    source = line
+            return found
+
+        for found in (shown(), shown(compact=True), shown([base])):
+            self.assertEqual(found[base + ".token"], shared)
+            self.assertEqual(found[base + ".secret"], f"{shared} + {local}")
+        self.assertEqual(shown()[base + ".password"], "empty, source not recorded")
+        self.assertEqual(shown()["worktree"], "this checkout")
+        self.assertEqual(shown(compact=True)["worktree"], "this checkout")
+
+        def picked(path):
+            result = config.select(layers, [path])
+            return result["runtime"]["roles"]["owner"]["options"], set(result["sources"])
+
+        self.assertEqual(picked(base + ".a"), ({"a": "one"}, {base + ".a"}))
+        self.assertEqual(picked(base + ".a.b"), ({"a.b": "two"}, {base + ".a.b"}))
+        self.assertEqual(picked(base + ".c.d"), ({"c": {"d": 1}, "c.d": 2}, {base + ".c.d"}))
+        self.assertEqual(picked(base + ".token"), ({"token": "[redacted]"}, {base + ".token.child"}))
+
     def test_report_default_board(self):
         from aos.core.store import Failure
 
