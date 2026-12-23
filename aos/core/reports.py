@@ -378,7 +378,8 @@ def repeated(db, row):
           AND a.board=? AND a.subject=? AND a.head IS ? AND a.target IS ?
           AND t.status='confirmed' AND t.quarantine=0 AND a.mismatched_target IS NULL
           AND CASE WHEN json_valid(t.intent) AND json_valid(?) THEN
-              json_remove(t.intent,'$.operation')=json_remove(?,'$.operation') END LIMIT 1""",
+              json_remove(t.intent,'$.operation','$.params.github_date')=
+              json_remove(?,'$.operation','$.params.github_date') END LIMIT 1""",
         (row["provider"], row["resource"], row["action"], row["created"], row["board"],
          row["subject"], row["head"], row["target"], row["intent"], row["intent"])).fetchone()
 
@@ -434,7 +435,10 @@ def workflow(db, address, review=(), repos=(), accounts=(), annotate=None, *, co
     hidden = 0
     if compact:
         # Apply no history limit to exceptions. A run of successes can bury an old failure.
-        settled = "t.status='confirmed' AND t.quarantine=0 AND a.mismatched_target IS NULL"
+        settled = """t.quarantine=0 AND a.mismatched_target IS NULL AND (
+            t.status='confirmed' OR (t.status='rejected' AND EXISTS (
+                SELECT 1 FROM topics WHERE id=a.subject AND ended_at IS NOT NULL
+                AND (id LIKE 'pr:%' OR id LIKE 'issue:%'))))"""
         hidden = db.execute(f"SELECT count(*) {writes} AND {settled}", params).fetchone()[0]
         writes += f" AND ({settled}) IS NOT TRUE"
     for r in db.execute(
@@ -456,7 +460,7 @@ def workflow(db, address, review=(), repos=(), accounts=(), annotate=None, *, co
             + (" · override" if r["bypass"] else "")
         )
     if hidden:
-        lines.append(f"{hidden} confirmed or successfully retried write{'s' if hidden != 1 else ''} · aos report {address} --verbose")
+        lines.append(f"{hidden} settled write{'s' if hidden != 1 else ''} · aos report {address} --verbose")
     for pr, issue in db.execute(
         "SELECT pr,issue FROM issue_links WHERE pr=? OR issue=?", (address, address)
     ):

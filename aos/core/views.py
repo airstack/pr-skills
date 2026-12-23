@@ -277,7 +277,7 @@ def quiet_retired(db):
     """Exclude seats with outstanding responsibilities, controls or trouble."""
     return {r[0] for r in db.execute("""
         SELECT id FROM presence WHERE alias IS NOT NULL AND retired IS NOT NULL
-          AND coalesce(gap,'') IN ('',?) AND deaf_since IS NULL AND process IS NULL
+          AND coalesce(gap,'') IN ('',?) AND process IS NULL
           AND wake_error IS NULL AND restriction IS NULL
           AND (thread IS NULL OR availability='dormant')
         EXCEPT SELECT claimant FROM assignments WHERE status IS NOT 'done'

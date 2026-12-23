@@ -88,26 +88,59 @@ class CompactReports(CoordinationCase):
             self.assertEqual(f"pr:{i} ·" in text, i not in (1, 6))
         self.assertIn("last complete none", text)
 
+    def test_old_deaf_alert_alone_does_not_keep_retired_seat_visible(self):
+        self.run_as("b", "seat", "retire")
+        self.db.execute("UPDATE seats SET deaf_since=1 WHERE id=?", (self.owner,))
+        self.assertNotIn(self.name, self.run_as("a", "seat", "list"))
+        self.assertIn(self.name, self.run_as("a", "seat", "list", "--verbose"))
+
+    def write(self, key, status, quarantine=0, target=None, param="same"):
+        intent = json.dumps(dict(operation=key, params=param))
+        self.db.execute("""INSERT INTO actions(id,board,subject,action,provider,resource,created,mismatched_target)
+            VALUES(?,'main','issue:7','close','fake','7',(SELECT count(*) FROM actions),?)""", (key, target))
+        self.db.execute("""INSERT INTO attempts(operation,number,status,boot,quarantine,intent)
+            VALUES(?,1,?,'test',?,?)""", (key, status, quarantine, intent))
+
+    def test_ended_topic_settles_only_clean_rejections_until_reopened(self):
+        self.write("declined", "rejected")
+        self.write("held", "rejected", quarantine=1)
+        self.write("wrong", "rejected", target="other")
+        self.write("started", "started")
+        self.write("uncertain", "uncertain")
+        for topic in ("issue:7", "pr:8"):
+            self.db.execute("UPDATE actions SET subject=?", (topic,))
+            self.db.execute("INSERT INTO topics(id,ended_at) VALUES(?,1)", (topic,))
+            text = self.run_as("a", "report", "board:main")
+            self.assertIn("1 settled write ·", text)
+            self.assertNotIn("close · declined", text)
+            for key in ("held", "wrong", "started", "uncertain"):
+                self.assertIn("close · " + key, text)
+            self.db.execute("UPDATE topics SET ended_at=NULL WHERE id=?", (topic,))
+            self.assertIn("close · declined", self.run_as("a", "report", "board:main"))
+
+    def test_retry_ignores_only_github_date_in_params(self):
+        self.write("retry", "rejected", param={"github_date": "earlier", "context": "build"})
+        self.write("other", "rejected", param={"github_date": "earlier", "context": "lint"})
+        self.write("success", "confirmed", param={"github_date": "later", "context": "build"})
+        text = self.run_as("a", "report", "board:main")
+        self.assertNotIn("close · retry", text)
+        self.assertIn("close · other", text)
+        self.assertIn("2 settled writes", text)
+
     def test_workflow_retains_exceptions_beyond_history_limit(self):
-        def write(key, status, quarantine=0, target=None, param="same"):
-            intent = json.dumps(dict(operation=key, params=param))
-            self.db.execute("""INSERT INTO actions(id,board,subject,action,provider,resource,created,mismatched_target)
-                VALUES(?,'main','issue:7','close','fake','7',(SELECT count(*) FROM actions),?)""", (key, target))
-            self.db.execute("""INSERT INTO attempts(operation,number,status,boot,quarantine,intent)
-                VALUES(?,1,?,'test',?,?)""", (key, status, quarantine, intent))
-        write("retry", "rejected")
-        write("different", "rejected", param="other")
-        write("held", "confirmed", 1)
-        write("wrong", "confirmed", target="other")
+        self.write("retry", "rejected")
+        self.write("different", "rejected", param="other")
+        self.write("held", "confirmed", 1)
+        self.write("wrong", "confirmed", target="other")
         for key in ("started", "uncertain", "unknown", "absent"):
-            write(key, key)
+            self.write(key, key)
         for i in range(101):
-            write(str(i), "confirmed")
-        write("later", "rejected")
+            self.write(str(i), "confirmed")
+        self.write("later", "rejected")
         for address in ("board:main", "lane:x"):
             text = self.run_as("a", "report", address)
             for key in ("different", "held", "wrong", "started", "uncertain", "unknown", "absent", "later"):
                 self.assertIn("close · " + key + " ·", text)
             self.assertNotIn("close · retry", text)
-            self.assertIn("102 confirmed or successfully retried", text)
+            self.assertIn("102 settled writes", text)
             self.assertIn("quarantined", text)

@@ -115,8 +115,9 @@ report session [--since TIME] [--until TIME]
 | Seat | Role, work, wait state and latest activity |
 
 Board and lane reports count healthy sources, quiet retired seats, assignments completed
-more than four hours ago with a known claimant, and confirmed writes, including successful
-retries. They list problems and recent work. Use `--verbose` for the detailed report.
+more than four hours ago with a known claimant, and settled writes. A write settles on
+confirmation, a successful retry or rejection on a closed issue or closed or merged PR.
+Quarantined writes and target mismatches stay visible. Use `--verbose` for the detailed report.
 JSON keeps the same detail as before.
 
 `report session` needs [memory](memory.md).
