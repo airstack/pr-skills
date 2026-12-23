@@ -117,17 +117,25 @@ class Telemetry(unittest.TestCase):
 
     def test_workflow_action(self):
         root, db = self.fixture()
-        for seq, name in enumerate(("pr approve", "pr ready", "private"), 1):
+        head = "a" * 40
+        for seq, (name, fields) in enumerate((
+            ("pr approve", dict(head=head)), ("pr ready", dict(head="private")), ("private", dict(head=head)),
+            ("pr tests publish", dict(head=head, state="success", context="private")),
+            ("pr tests publish", dict(head=head, state=["private"])),
+        ), 1):
             event = dict(id=str(seq), seq=seq, type="workflow.recorded", topic="pr:7", call="test",
                          seat_id=None, execution=None, recorded_at=1, v=1,
-                         data={"kind_name": name, "message": "private", "path": "/private"})
+                         data={"kind_name": name, "message": "private", "path": "/private"} | fields)
             db.execute("INSERT INTO events(seq,payload) VALUES(?,?)", (seq, json.dumps(event)))
         db.commit()
         with redirect_stdout(io.StringIO()) as out:
-            history(root, {}, dict(high=3))
+            history(root, {}, dict(high=5))
         self.assertNotIn("private", out.getvalue())
         rows = json.loads(out.getvalue().splitlines()[1])["history"]
-        self.assertEqual([r.get("action") for r in rows], ["approve", "ready", None])
+        self.assertEqual([(r.get("action"), r.get("head"), r.get("state")) for r in rows], [
+            ("approve", head, None), ("ready", None, None), (None, None, None),
+            ("tests-publish", head, "success"), ("tests-publish", head, None),
+        ])
 
     def test_start_checkpoint(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

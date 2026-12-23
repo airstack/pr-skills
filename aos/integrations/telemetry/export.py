@@ -22,6 +22,8 @@ COMMAND = "kind call command seat role time version exit code elapsed_ms tag ses
 COMMAND += "model effort model_from effort_from models dispatch".split()
 COMMAND += "mode flags topics work steps_dropped session_from harness agent".split()
 ACTIONS = {f"pr {name}": name for name in ("create", "ready", "approve", "review", "request-changes", "merge")}
+ACTIONS["pr tests publish"] = "tests-publish"
+STATES = ("success", "failure", "pending", "error")
 
 
 def emit(kind, rows):
@@ -70,9 +72,14 @@ def history(root, cursor, result):
                     if request := public_request(event["data"].get("requested")):
                         row["requested"] = request
                 if event["type"] == "workflow.recorded":
-                    kind = event.get("data", {}).get("kind_name")
+                    data = event.get("data", {})
+                    kind, head = data.get("kind_name"), data.get("head")
                     if isinstance(kind, str) and kind in ACTIONS:
                         row["action"] = ACTIONS[kind]
+                        if isinstance(head, str) and re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", head):
+                            row["head"] = head
+                        if kind == "pr tests publish" and data.get("state") in STATES:
+                            row["state"] = data["state"]
                 if event["type"] in ("memory.create", "memory.update", "memory.delete"):
                     row["memory"] = dict(version=1, id=event["subject"],
                                          type=event["data"]["memory_type"], revision=event["data"]["revision"])
