@@ -67,7 +67,10 @@ def state(layers, result, problem):
         last_write = max(f.st_mtime for f in files)
         result["state"] = dict(schema=db.execute("PRAGMA user_version").fetchone()[0],
                                bytes=sum(f.st_size for f in files),
+                               wal_bytes=sum(f.st_size for f in files[1:]),
                                last_write=int(last_write))
+        if result["state"]["wal_bytes"] > 4 * store.WAL_BYTES:
+            problem("Database log is large · no recent checkpoint", "aos inbox --wait")
         store.database_identity(db, layers["project"]["id"])
         high, = db.execute("SELECT seq FROM project").fetchone()
         swept, backed = db.execute("SELECT swept,backed FROM maintenance").fetchone()

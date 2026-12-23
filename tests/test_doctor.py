@@ -162,6 +162,11 @@ class Doctor(DoctorCases):
         before = database_files()
         result = self.run_doctor(1)
         self.assertEqual(before, database_files())
+        wal = len(before[self.path.with_name("state.sqlite-wal")])
+        self.assertEqual(result["state"]["wal_bytes"], wal)
+        self.assertFalse([p for p in result["problems"] if "log is large" in p["message"]])
+        with patch("aos.core.store.WAL_BYTES", wal // 5):
+            self.assertTrue([p for p in self.run_doctor(1)["problems"] if "log is large" in p["message"]])
         self.assertEqual(result["sync"]["uncertain"], 1)
         self.assertEqual(result["sync"]["stuck"], 1)
         self.assertNotIn("seats", result)

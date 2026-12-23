@@ -96,6 +96,10 @@ No process has to stay alive. A wait, and each write, gives one due job a turn: 
 evidence, cleanup, a backup or a checkpoint. Each job runs in a separate process under a lease. If the process dies,
 the lease ends and another turn continues from the saved cursor. Waits never send messages.
 
+SQLite's own checkpoint is off, because it would run inside an agent's command. The checkpoint job is due when the
+main database file is older than `checkpoint_seconds`; only a checkpoint writes that file. It does not block writers.
+If the log is larger than 16 MB after that, the job also shrinks it, which holds the write lock for a moment.
+
 ## State schema
 
 `aos/core/schema.sql` is the schema. `user_version` holds its number. AOS refuses a database with another number and

@@ -3,6 +3,15 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.14 — 2026-12-23
+
+The state database no longer grows without limit. No repository change is required. The skills did not change.
+
+- **Database checkpoints.** SQLite collects changes in a log file next to the database. AOS never moved them into the
+  database, so the log only grew: about 90 MB per hour in a busy project. No data was lost. AOS now moves the changes
+  every five minutes and makes a large log small again. The first wait or write after the update does this. (#503)
+- **`aos doctor`** shows the log size as `wal_bytes` and reports a problem when the log is larger than 64 MB. (#503)
+
 ## v0.10.13 — 2026-12-23
 
 Fewer GitHub calls while seats wait. No repository change is required. The skills did not change.

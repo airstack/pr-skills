@@ -94,11 +94,11 @@ def work(store, layers, project):
 
 
 class Duties:
-    def __init__(self, host, sources=(), *, checkpoint_at=None, slots=2):
+    def __init__(self, host, sources=(), *, slots=2):
         self.host = host
         self.sources = dict(sources)
         self.queue = deque(self.sources)
-        self.checkpoint_at = checkpoint_at
+        self.checkpoint_at = 0
         self.slots = slots
         self.active = {}
         self.batch = None
@@ -118,6 +118,18 @@ class Duties:
         host = self.host
         harness = host.providers[host.providers.slots["harness"]]
         return reach.due(host.store.db, harness, host.layers["machine"]["listener_grace"], force=force)
+
+    def checkpoint_due(self):
+        """Only a checkpoint writes the main file, so its age is the schedule all processes share."""
+        seconds = self.host.layers["machine"].get("checkpoint_seconds")
+        if seconds is None or time.monotonic() < self.checkpoint_at:
+            return False
+        path = self.host.store.path
+        try:
+            return (Path(str(path) + "-wal").stat().st_size > 0
+                    and not 0 <= time.time() - path.stat().st_mtime < seconds)
+        except FileNotFoundError:
+            return False
 
     def turn(self, *, foreground=False):
         self.reap()
@@ -159,12 +171,9 @@ class Duties:
             self.prefer_inspection = False
             key = inspection = due_action[0]
             self.sources[key] = due_action[1]
-        elif (
-            self.checkpoint_at is not None
-            and time.monotonic() >= self.checkpoint_at
-            and None not in self.active
-        ):
+        elif None not in self.active and self.checkpoint_due():
             key = None
+            # A reader can block progress. Do not start a worker each turn.
             self.checkpoint_at = (
                 time.monotonic() + host.layers["machine"]["checkpoint_seconds"]
             )
