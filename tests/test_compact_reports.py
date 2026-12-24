@@ -141,6 +141,16 @@ class CompactReports(CoordinationCase):
         self.assertNotIn(self.name, self.run_as("a", "seat", "list"))
         self.assertIn(self.name, self.run_as("a", "seat", "list", "--verbose"))
 
+    def test_paused_thread_shows_no_missing_waiter_until_the_limit(self):
+        self.db.execute("""INSERT INTO threads(seat,provider,thread,status,availability)
+                           VALUES(?,'t3','sample','waiting','paused')""", (self.owner,))
+        for idle, missing in ((600, False), (3 * 3600, True)):
+            self.db.execute("UPDATE seats SET last_seen=? WHERE id=?", (time.time() - idle, self.owner))
+            text = self.run_as("a", "report", self.name)
+            line = next(x for x in text.splitlines() if x.startswith(self.name + " · owner"))
+            self.assertIn("paused", line)
+            self.assertEqual("no waiter" in line, missing)
+
     def write(self, key, status, quarantine=0, target=None, param="same"):
         intent = json.dumps(dict(operation=key, params=param))
         self.db.execute("""INSERT INTO actions(id,board,subject,action,provider,resource,created,mismatched_target)
