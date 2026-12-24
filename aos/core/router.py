@@ -297,9 +297,9 @@ def releasable_notices(tx, seat, *, require_all=False, shown_only=False):
                   )))) AS shown_fyi,
                   f.author GLOB 'remote:*' AND f.kind='ask' AND o.needs_response
                   AND o.shown_at<=s.last_seen AND (s.retired IS NOT NULL OR t.availability='dormant')
-                  AND EXISTS (SELECT 1 FROM assignments a JOIN assignment_scopes x ON x.assignment=a.id
-                              WHERE a.claimant=s.id AND a.status='done' AND x.topic=m.topic) AS read_comment,
-                  o.needs_response,
+                  AND (SELECT min(a.claimant IS s.id AND a.status='done') FROM obligation_reasons r
+                       JOIN assignments a ON r.reason='assignment:'||a.id WHERE r.event=o.event) AS shown_comment,
+                  o.needs_response,m.number,
                   (SELECT min(r.closure='ack' AND r.reason IN ('scope','mention','reply'))
                    FROM obligation_reasons r WHERE r.event=o.event) AS transferable,
                   (SELECT min(r.reason IN ('mention','reply') AND r.closure='ack')
@@ -313,7 +313,7 @@ def releasable_notices(tx, seat, *, require_all=False, shown_only=False):
            WHERE o.seat=? AND o.closed IS NULL AND o.expires>?""",
         (seat, time.time()),
     ).fetchall()
-    if not rows or any(row["needs_response"] and not row["read_comment"] for row in rows) or tx.db.execute(
+    if not rows or any(row["needs_response"] and not row["shown_comment"] for row in rows) or tx.db.execute(
         "SELECT 1 FROM assignments WHERE claimant=? AND status='claimed' LIMIT 1", (seat,)
     ).fetchone():
         return []
@@ -324,10 +324,16 @@ def releasable_notices(tx, seat, *, require_all=False, shown_only=False):
         # The seat is about to wake, so it can still answer its questions.
         return shown
     # A GitHub comment has no known sender when people and agents share an account.
-    # The seat read it and finished the work. Tell a supervisor instead of holding the seat.
-    comments = [(row, recipient) for row in rows if row["read_comment"]
-                and (recipient := release_recipient(tx, row["author"], row["topic"])) not in (None, seat)]
-    remaining = [row for row in rows if not row["shown_fyi"] and not row["read_comment"]]
+    # The seat saw it and finished the assignment that received it. A released assignment
+    # keeps the question for its next claimant. Tell the seat's own supervisor.
+    comments = [row for row in rows if row["shown_comment"]]
+    if comments:
+        from .seats import supervisor
+
+        parent = supervisor(tx, seat)
+        deliverable = parent and reachable(tx, parent, allow_dormant=True)
+        comments = [(row, parent) for row in comments] if deliverable else []
+    remaining = [row for row in rows if not row["shown_fyi"] and not row["shown_comment"]]
     stale = shown + comments + stale_notices(tx, seat, remaining)
     if require_all and len(stale) != len(rows):
         return []
@@ -379,7 +385,7 @@ def settle_notices(tx, seat, *, shown_only=False):
                           [(row["event"],) for row, _ in stale])
         for row, recipient in stale:
             if recipient:
-                label = f"read, no reply · {row['topic']} · " if row["read_comment"] else ""
+                label = f"seen, no reply · {row['topic']} · m{row['number']} · " if row["shown_comment"] else ""
                 mail.news(tx, recipient, row["topic"], "released:" + row["event"],
                           f"{row['alias']} · {label}{row['title']}", wake=False)
             tx.event("inbox.closed", row["subject"], row["rev"], seat=seat,

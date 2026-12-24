@@ -7,9 +7,9 @@ is its section here.
 
 No repository change is required. The skills did not change.
 
-- **Comments without a reply.** A GitHub comment that an owner read no longer keeps the owner stranded after it finished its
-  work and its thread ended. AOS closes the question and tells a supervisor once, without a wake. Unread comments and
-  questions from other seats stay open. (#514)
+- **Comments without a reply.** A GitHub comment that the inbox showed to an owner no longer keeps the owner stranded after
+  it finished its work and its thread ended. AOS closes the question and tells the owner's supervisor once, without a wake.
+  Comments that nobody saw and questions from other seats stay open. (#514)
 
 ## v0.10.18 — 2026-12-23
 

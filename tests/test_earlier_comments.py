@@ -151,7 +151,9 @@ class EarlierComments(unittest.TestCase):
         self.assertEqual(self.questions(), [])
         inbox = self.call("inbox", actor=0)
         self.assertNotIn("STRANDED", inbox)
-        self.assertIn("read, no reply · issue:sample/project#13 · State of each item", inbox)
+        number = self.one("SELECT m.number FROM messages m JOIN mail p ON p.subject=m.id WHERE p.title='State of each item'")
+        self.assertIn(f"seen, no reply · issue:sample/project#13 · m{number} · State of each item", inbox)
+        self.assertIn("State of each item", self.call("inbox", "read", f"m{number}", actor=0))
         self.assertTrue(self.host.store.write(lambda tx: waits.retire_idle(tx, self.seat, time.time())))
 
     def test_stranded_owner_recovers_after_it_read_the_comment(self):
@@ -185,6 +187,36 @@ class EarlierComments(unittest.TestCase):
         self.end_thread()
         self.assertEqual(self.questions(), ["State of each item", "Which head? " + alias])
         self.assertIn("STRANDED", self.call("inbox", actor=0))
+
+    def test_released_assignment_passes_the_comment_on(self):
+        # An earlier finished assignment on the issue must not close it.
+        self.people[1] = replace(self.people[1], thread="one", thread_provider="t3")
+        self.call("seat", "start", "director", actor=0)
+        self.client.save([])
+        self.own()
+        self.finish()
+        key = self.call("board", "assign", "issue:13", "--role", "owner", "--lane", "x", actor=0).split()[2]
+        self.call("seat", "start", "owner", "--assignment", key)
+        self.scan()
+        self.client.save([self.row(9, created=0, body="Which API?")])
+        self.scan()
+        self.call("inbox")
+        self.call("board", "release", key)
+        self.end_thread()
+        self.assertEqual(self.questions(), ["Which API?"])
+        self.call("seat", "start", "owner", "--assignment", key, actor=2)
+        holder = self.one("SELECT seat FROM obligations WHERE needs_response AND closed IS NULL")
+        self.assertEqual(holder, self.one(f"SELECT claimant FROM assignments WHERE id='{key}'"))
+
+    def test_parent_on_the_lane_receives_the_line(self):
+        self.comment_for_owner()
+        self.call("seat", "start", "coordinator", "--lane", "x", actor=2)
+        parent = self.one("SELECT id FROM seats WHERE role='coordinator'")
+        self.db.execute("UPDATE seats SET parent=? WHERE id=?", (parent, self.seat))
+        self.finish()
+        self.end_thread()
+        self.assertNotIn("seen, no reply", self.call("inbox", actor=0))
+        self.assertIn("seen, no reply", self.call("inbox", actor=2))
 
     def test_read_comment_stays_open_without_a_supervisor(self):
         self.comment_for_owner()
