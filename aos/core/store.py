@@ -33,7 +33,7 @@ def over_budget(used, elapsed):
     return Failure(
         "BUDGET",
         message=f"The write stopped because {limit}",
-        next="Nothing was saved by this write. Run the command again",
+        next="The database did not change. Run the command again",
         elapsed=elapsed,
         cpu=used,
     )
@@ -236,7 +236,7 @@ class Store:
             retries=retries,
             project=self.project,
             path=str(self.path),
-            next="Nothing was saved by this write. Run the command again. If it repeats, look for a paused aos process or container",
+            next="The database did not change. Run the command again. If it repeats, look for a paused aos process or container",
         )
 
     def write(

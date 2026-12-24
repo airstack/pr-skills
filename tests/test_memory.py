@@ -271,3 +271,19 @@ class Memory(LoggingCase):
         self.assertEqual(len(retries), 2)
         self.assertFalse(self.path.exists())
         self.assertNotIn("Private summary", (self.folder / "MEMORY.md").read_text())
+
+    def test_failed_history_write_reports_the_changed_file(self):
+        from aos.core.store import Tx
+        self.start()
+        original = Tx.flush
+
+        def interrupt(tx):
+            original(tx)
+            if tx.events and tx.events[0]["type"].startswith("memory."):
+                raise Failure("BUDGET", elapsed=0.3, next="The database did not change")
+
+        with patch.object(Tx, "flush", interrupt):
+            error = self.cli(*self.create, status=75)
+        self.assertIn("The memory file changed", json.dumps(error))
+        self.assertNotIn("The database did not change", json.dumps(error))
+        self.assertTrue(self.path.is_file())

@@ -316,7 +316,12 @@ def prepare(path, opts, request, snapshot, layers, seat):
         )
     mentions = tuple(sorted(set(mail.MENTION.findall(title + " " + data.decode()))))
     if len(mentions) > 256:
-        raise Failure("BUDGET", bound=256)
+        raise Failure(
+            "BUDGET",
+            message=f"{len(mentions)} different mentions, allowed 256",
+            next="Mention fewer seats",
+            bound=256,
+        )
     expires = time.time() + layers["machine"]["open_days"] * 86400
     post = mail.Post(
         addr, title, kind, mentions, board, lane, visibility, expires, parent, edit

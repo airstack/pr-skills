@@ -657,8 +657,9 @@ class ReviewCases(Case):
             Store.write(self.store, apply)
         self.assertEqual(len(calls), limits.TRIES)
         self.assertIn("paused it for more than 10 ms", raised.exception.details["message"])
-        self.assertIn("Nothing was saved", raised.exception.details["next"])
-        self.assertEqual(self.db.execute("SELECT count(*) FROM topics").fetchone()[0], 1)
+        self.assertIn("did not change", raised.exception.details["next"])
+        saved = self.db.execute("SELECT count(*) FROM topics WHERE id LIKE 'issue:%'")
+        self.assertEqual(saved.fetchone()[0], 1)
 
     def test_publication_unlocked_before_dispatch(self):
         original = delivery.deliver

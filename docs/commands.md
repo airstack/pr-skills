@@ -257,6 +257,6 @@ A failed command prints a message, a `next` command and one JSON line on stderr.
 | 6 | `PAUSED` | Read the pause. Resume it or ask the user before you override. |
 | 7 | `UNCERTAIN`, `REJECTED`, `UNSUPPORTED`, `UNAVAILABLE` | Inspect the attempt or fix the cause. Nothing is queued. |
 | 74 | `STATE_FULL`, `STORAGE` | Free disk space or repair the named path. |
-| 75 | `STATE_BUSY`, `BUDGET` | Try again. The machine is busy. |
+| 75 | `STATE_BUSY`, `BUDGET` | Try again. The machine is busy. A `BUDGET` with a `bound` value is a size limit: make the request smaller. |
 
 `--override` cannot pass a fence, a stale revision, a head mismatch or an uncertain earlier attempt.

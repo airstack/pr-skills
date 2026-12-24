@@ -10,7 +10,8 @@ No repository change is required. The skills did not change.
 - **Fewer `BUDGET` and `STATE_BUSY` errors on a busy machine.** The 10 ms limit of a write now counts processor time. Before,
   it counted elapsed time, so a write failed when the machine only paused the process. A write that runs into a time limit is
   tried up to five times, and a command waits up to three seconds for the database. (#520)
-- Both errors now say what ended and that the write saved nothing.
+- Both errors now say which limit ended the write and what to do next. After a failed memory command, the error says if the
+  file already changed.
 
 ## v0.10.21 — 2026-12-24
 
