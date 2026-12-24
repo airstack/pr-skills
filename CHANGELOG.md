@@ -3,6 +3,14 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.23 — 2026-12-24
+
+No repository change is required. The skills did not change.
+
+- **Answered questions.** When a lead answers a question on a board or lane, the other seats that got it owe no reply. Before,
+  each named seat kept "reply required" for 30 days and showed as `stranded` after its thread ended. A seat that did not
+  read the question still sees it as information. Questions on an issue or pull request did not change. (#522)
+
 ## v0.10.22 — 2026-12-24
 
 No repository change is required. The skills did not change.

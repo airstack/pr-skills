@@ -924,6 +924,44 @@ class Coordination(CoordinationCase):
         self.posting("a", "reply", done, "Still needed")
         self.assertEqual(self.row("SELECT count(*) FROM obligations WHERE seat=? AND closed IS NULL", owner)[0], 2)
 
+    def test_lead_answer_ends_the_reply_duty_of_others(self):
+        self.run_as("a", "seat", "start", "director")
+        for name in ("b", "c", "d"):
+            self.run_as(name, "seat", "start", "reviewer")
+        names = self.alias("b") + " " + self.alias("c")
+        state = "SELECT needs_response,closed FROM obligations o JOIN messages m ON m.id=o.subject WHERE m.number=? AND o.seat=?"
+        duty = lambda ref, name: tuple(self.row(state, int(ref[1:]), self.token(name).seat))
+
+        question = self.posting("d", "ask", "board:main", "May " + names + " rehearse it?")
+        self.run_as("b", "ack", question)
+        self.assertEqual(duty(question, "b"), (1, None))
+        self.posting("c", "reply", question, "I can")
+        # A named seat does not answer for the lead.
+        self.assertEqual([duty(question, name) for name in "ab"], [(1, None)] * 2)
+        self.posting("a", "reply", question, "Yes")
+        self.assertEqual([duty(question, name) for name in "ab"], [(1, "answered"), (0, "answered")])
+
+        question = self.posting("d", "ask", "board:main", "Later, " + self.alias("b") + "?")
+        self.posting("a", "reply", question, "No")
+        self.assertEqual(duty(question, "b"), (0, None))
+        self.assertIn("Later", self.run_as("b", "inbox"))
+        self.run_as("b", "ack", question)
+        self.assertEqual(duty(question, "b"), (0, "ack"))
+
+    def test_pr_answer_keeps_the_reply_duty_of_named_seats(self):
+        self.run_as("a", "seat", "start", "owner")
+        self.run_as("a", "pr", "claim", "8")
+        for name in ("b", "c", "d"):
+            self.run_as(name, "seat", "start", "reviewer")
+        self.posting("d", "ask", "pr:8", "Ready, " + self.alias("b") + " and " + self.alias("c") + "?", "--local")
+        question = "m" + str(self.row("SELECT max(number) FROM messages")[0])
+        self.posting("a", "reply", question, "Yes", "--local")
+        self.posting("b", "reply", question, "Yes", "--local")
+        self.assertEqual(
+            self.row("SELECT needs_response,closed FROM obligations WHERE seat=? AND needs_response", self.token("c").seat)[:],
+            (1, None),
+        )
+
     def test_unread_board_decision_does_not_block_finished_owner_retirement(self):
         self.people["b"] = replace(self.people["b"], thread="two", thread_provider="example")
         self.run_as("a", "seat", "start", "director")
