@@ -1,4 +1,4 @@
-"""Handlers may run twice after BUDGET rollback. Never perform side effects outside the transaction."""
+"""Handlers may run several times after BUDGET rollback. Never perform side effects outside the transaction."""
 
 from dataclasses import dataclass
 

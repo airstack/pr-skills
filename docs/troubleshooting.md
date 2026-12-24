@@ -52,7 +52,7 @@ waits or writes. See [Rate limits](github.md#rate-limits).
 **`GitHub account unavailable`.** Run `gh auth status`. Sign in to the account that `aos config` shows for the role.
 
 **A command returns `STATE_BUSY` or `BUDGET`.** The machine is busy or a process that holds the database is
-stopped. Try again. If it repeats, look for a suspended `aos` process and resume or end it.
+stopped. AOS already tried for up to three seconds. The failed write saved nothing. Run the command again. If it repeats, look for a suspended `aos` process and resume or end it.
 
 ## Known limits
 

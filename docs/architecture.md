@@ -51,9 +51,10 @@ Test files check this for the hot paths.
 5. Send a started attempt once, outside the transaction. Save the result in a new transaction.
 6. If a comment remains unsent, start the sync helper.
 
-The transaction has no network, file or history work. A handler can run twice after a busy rollback, so it must
-have no side effects outside the transaction. Limits: 250 ms to get the write lock, 32 observations and 256
-recipients per transaction. Over a limit, AOS returns `STATE_BUSY` or `BUDGET` and saves nothing.
+The transaction has no network, file or history work. A handler can run up to five times after a busy rollback, so
+it must have no side effects outside the transaction. Limits: 3 s to get the write lock, 10 ms of processor time and
+250 ms of elapsed time before the commit, 32 observations and 256 recipients per transaction. Over a limit, AOS returns
+`STATE_BUSY` or `BUDGET` and saves nothing.
 
 An event is one committed fact with an ID, a type and a sequence number. History stores a copy. Order events by
 sequence, not by time. A gap in the sequence is normal.

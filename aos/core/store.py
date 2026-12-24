@@ -13,6 +13,30 @@ from . import Failure, location, uid
 APP_ID = 1095717642
 SCHEMA = 13
 now = time.monotonic
+cpu = time.thread_time
+
+# A loaded machine pauses a process for longer than a transaction needs. Limit the work by
+# processor time. The elapsed limit only stops a paused writer from holding the lock for long.
+WORK_SECONDS = 0.010
+HOLD_SECONDS = 0.250
+WAIT_SECONDS = 3.0
+TRIES = 5
+
+
+def over_budget(used, elapsed):
+    if used >= WORK_SECONDS:
+        limit = f"it needed more than {WORK_SECONDS * 1000:.0f} ms of processor time"
+    elif elapsed >= HOLD_SECONDS:
+        limit = f"the machine paused it for more than {HOLD_SECONDS * 1000:.0f} ms"
+    else:
+        limit = "the time for this command ended"
+    return Failure(
+        "BUDGET",
+        message=f"The write stopped because {limit}",
+        next="Nothing was saved by this write. Run the command again",
+        elapsed=elapsed,
+        cpu=used,
+    )
 
 
 # SQLite reuses a fully checkpointed log but never makes the file smaller.
@@ -173,7 +197,7 @@ class Store:
     def command(self):
         """Share the acquisition budget across intent and result commits."""
         previous = self.remaining_wait
-        self.remaining_wait = 0.25 if previous is None else previous
+        self.remaining_wait = WAIT_SECONDS if previous is None else previous
         try:
             yield
         finally:
@@ -183,7 +207,7 @@ class Store:
     def _begin(self, deadline):
         first = now()
         end = min(
-            first + (0.250 if self.remaining_wait is None else self.remaining_wait),
+            first + (WAIT_SECONDS if self.remaining_wait is None else self.remaining_wait),
             deadline,
         )
         retries = 0
@@ -207,11 +231,12 @@ class Store:
                 time.sleep(min(random.uniform(cap / 2, cap), max(0, end - now())))
         raise Failure(
             "STATE_BUSY",
+            message=f"Another process held the database for {now() - first:.1f} s",
             elapsed=now() - first,
             retries=retries,
             project=self.project,
             path=str(self.path),
-            next="Resume or stop a paused writer or container and retry",
+            next="Nothing was saved by this write. Run the command again. If it repeats, look for a paused aos process or container",
         )
 
     def write(
@@ -225,13 +250,15 @@ class Store:
     ):
         call = call or self.invocation or uid()
         with self.command():
-            for attempt in range(2):
+            for attempt in range(1, TRIES + 1):
                 try:
                     return self._write_once(handler, deadline, call, actor, operator)
                 except Failure as exc:
+                    # A size limit fails again. A time limit usually does not.
                     if (
                         exc.code != "BUDGET"
-                        or attempt
+                        or "bound" in exc.details
+                        or attempt == TRIES
                         or not self.remaining_wait
                         or now() >= deadline
                     ):
@@ -245,8 +272,11 @@ class Store:
         retries = 0
         try:
             first, acquired, retries = self._begin(deadline)
-            end = min(deadline, acquired + 0.010)
-            db.set_progress_handler(lambda: now() >= end, 500)
+            end = min(deadline, acquired + HOLD_SECONDS)
+            started = cpu()
+            db.set_progress_handler(
+                lambda: cpu() - started >= WORK_SECONDS or now() >= end, 500
+            )
             if database_identity(db, self.project) != self.identity:
                 raise Failure("FENCED")
             tx = Tx(db, self.project, call, actor, operator)
@@ -255,8 +285,8 @@ class Store:
             result = handler(tx)
             tx.flush()
             db.set_progress_handler(None, 0)
-            if now() >= end:
-                raise Failure("BUDGET", elapsed=now() - acquired)
+            if cpu() - started >= WORK_SECONDS or now() >= end:
+                raise over_budget(cpu() - started, now() - acquired)
             prepared = now()
             db.commit()
             outcome = "committed"
@@ -272,7 +302,7 @@ class Store:
             code = getattr(exc, "sqlite_errorcode", 0)
             if code == sqlite3.SQLITE_INTERRUPT:
                 outcome = "BUDGET"
-                raise Failure(outcome) from exc
+                raise over_budget(cpu() - started, now() - acquired) from exc
             full = (
                 code == sqlite3.SQLITE_FULL or getattr(exc, "errno", 0) == errno.ENOSPC
             )
