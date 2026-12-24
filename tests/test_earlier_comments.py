@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from aos.adapters.github import iso
-from aos.core import Failure, claims, earlier, mail, topics, waits
+from aos.core import Failure, claims, earlier, mail, retention, topics, waits
 from aos.host import poll, projects
 from aos.host.cli import Host
 from aos.sdk import Instance, Outcome
@@ -244,6 +244,11 @@ class EarlierComments(unittest.TestCase):
         required = f"SELECT count(*) FROM obligations WHERE seat='{self.seat}' AND needs_response AND closed IS NULL"
         self.assertEqual(self.one(required), 1)
         self.call("inbox", actor=2)
+        # The first reviewer's copy is closed. Cleanup must not forget that the comment named a seat.
+        self.db.execute("UPDATE obligations SET closed='ack' WHERE seat!=?", (self.seat,))
+        self.db.execute("UPDATE obligations SET closed_at=1 WHERE seat!=?", (self.seat,))
+        self.host.store.write(lambda tx: tx.db.execute(
+            retention.CLOCKS["closed"], dict(now=time.time(), cutoff=2, limit=100)))
         self.finish()
         self.end_thread()
         self.assertEqual(self.one(required), 1)

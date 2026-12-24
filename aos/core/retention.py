@@ -32,7 +32,9 @@ CLOCKS = {
         AND NOT EXISTS (SELECT 1 FROM obligations WHERE subject=files.subject AND rev=files.rev AND closed IS NULL)
         AND NOT EXISTS (SELECT 1 FROM sync_files WHERE file=files.id) LIMIT :limit)""",
     "closed": """DELETE FROM obligation_reasons WHERE event IN (SELECT event FROM obligations o WHERE closed_at<=:cutoff AND closed IS NOT NULL
-        AND EXISTS(SELECT 1 FROM obligation_reasons r WHERE r.event=o.event) LIMIT :limit)""",
+        AND EXISTS(SELECT 1 FROM obligation_reasons r WHERE r.event=o.event)
+        AND NOT EXISTS(SELECT 1 FROM obligations c WHERE c.subject=o.subject AND c.rev=o.rev
+                       AND c.closed IS NULL AND c.expires>:now) LIMIT :limit)""",
     "observation": """UPDATE observations SET observed=NULL,event=NULL WHERE rowid IN
         (SELECT o.rowid FROM observations o WHERE observed<=:cutoff AND NOT EXISTS
         (SELECT 1 FROM facts f WHERE (f.host,f.resource,f.object,f.version)=(o.host,o.resource,o.object,o.version)) LIMIT :limit)""",
