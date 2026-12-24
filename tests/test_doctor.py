@@ -203,6 +203,27 @@ class Doctor(DoctorCases):
         self.assertNotIn("@quiet", output.getvalue())
         self.assertNotIn("open_waits", output.getvalue())
 
+    def test_paused_thread_is_deaf_only_without_a_resume(self):
+        cases = [
+            ("waiting", 600, False), ("completed", 600, False), ("running", 600, False),
+            ("waiting", 3 * 3600, True),
+            ("failed", 600, True), ("interrupted", 600, True), ("new-status", 600, True),
+        ]
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("INSERT INTO messages(id,rev) VALUES ('m',1)")
+            for number, (status, idle, _) in enumerate(cases):
+                seat = f"s{number}"
+                db.execute("INSERT INTO seats(id,alias,last_seen) VALUES (?,?,unixepoch()-?)", (seat, "@" + seat, idle))
+                db.execute("INSERT INTO threads(seat,provider,thread,status,availability) VALUES (?,'t3',?,?,'paused')",
+                           (seat, seat, status))
+                db.execute("""INSERT INTO obligations(seat,subject,rev,opened,expires)
+                              VALUES (?,'m',1,unixepoch()-500,unixepoch()+300)""", (seat,))
+            db.commit()
+        self.assertCountEqual(
+            [p["message"] for p in self.run_doctor(1)["problems"]],
+            [f"@s{number} deaf" for number, case in enumerate(cases) if case[2]],
+        )
+
     def test_bad_layers_and_state(self):
         for path, layer in [(self.config / "runtime.local.jsonc", "runtime.local.jsonc"),
                             (self.root / "config.jsonc", "machine")]:

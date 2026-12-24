@@ -3,6 +3,14 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.20 — 2026-12-24
+
+No repository change is required. The skills did not change.
+
+- **Paused threads.** `aos doctor` and `aos report` no longer show a missing listener for a seat whose T3 thread waits
+  for its own background command, waits for another thread or is snoozed. After two hours without activity the line
+  returns. A failed or interrupted thread still shows at once. (#516)
+
 ## v0.10.19 — 2026-12-24
 
 No repository change is required. The skills did not change.
