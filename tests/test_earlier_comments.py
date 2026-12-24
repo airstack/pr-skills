@@ -159,6 +159,18 @@ class EarlierComments(unittest.TestCase):
         self.assertIn("State of each item", self.call("inbox", "read", f"m{number}", actor=0))
         self.assertTrue(self.host.store.write(lambda tx: waits.retire_idle(tx, self.seat, time.time())))
 
+    def test_seen_comments_use_indexes(self):
+        self.comment_for_owner()
+        queries = []
+        self.db.set_trace_callback(queries.append)
+        self.addCleanup(self.db.set_trace_callback, None)
+        self.finish()
+        self.end_thread()
+        self.db.set_trace_callback(None)
+        query = next(q for q in queries if "AS shown_comment" in q)
+        plan = [row["detail"] for row in self.db.execute("EXPLAIN QUERY PLAN " + query)]
+        self.assertFalse([line for line in plan if line.startswith("SCAN")], plan)
+
     def test_stranded_owner_recovers_after_it_read_the_comment(self):
         self.comment_for_owner()
         self.finish()

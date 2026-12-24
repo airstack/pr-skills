@@ -302,7 +302,8 @@ def releasable_notices(tx, seat, *, require_all=False, shown_only=False):
                   AND NOT EXISTS (SELECT 1 FROM obligations c JOIN obligation_reasons r ON r.event=c.event
                                   WHERE c.subject=o.subject AND c.rev=o.rev AND r.reason='mention')
                   AND (SELECT min(a.claimant IS s.id AND a.status='done' AND a.role=:owner) FROM obligation_reasons r
-                       JOIN assignments a ON r.reason='assignment:'||a.id WHERE r.event=o.event) AS shown_comment,
+                       CROSS JOIN assignments a ON a.id=substr(r.reason,12)
+                       WHERE r.event=o.event AND r.reason GLOB 'assignment:*') AS shown_comment,
                   o.needs_response,m.number,
                   (SELECT min(r.closure='ack' AND r.reason IN ('scope','mention','reply'))
                    FROM obligation_reasons r WHERE r.event=o.event) AS transferable,
