@@ -948,6 +948,18 @@ class Coordination(CoordinationCase):
         self.run_as("b", "ack", question)
         self.assertEqual(duty(question, "b"), (0, "ack"))
 
+    def test_new_owner_still_owes_an_answer_on_a_pr(self):
+        self.run_as("a", "seat", "start", "director")
+        self.run_as("b", "seat", "start", "owner")
+        self.run_as("d", "seat", "start", "reviewer")
+        key = self.run_as("a", "board", "assign", "pr:8", "--role", "owner").split()[2]
+        self.posting("d", "ask", "pr:8", "Ready, " + self.alias("b") + "?", "--local")
+        question = "m" + str(self.row("SELECT max(number) FROM messages")[0])
+        self.posting("b", "reply", question, "Not yet", "--local")
+        self.run_as("b", "seat", "start", "owner", "--assignment", key)
+        copy = "SELECT needs_response,closed FROM obligations o JOIN messages m ON m.id=o.subject WHERE m.number=? AND o.seat=?"
+        self.assertEqual(tuple(self.row(copy, int(question[1:]), self.token("b").seat)), (1, None))
+
     def test_answered_lane_question_wakes_and_transfers_no_duty(self):
         self.run_as("a", "seat", "start", "director")
         self.run_as("d", "seat", "start", "reviewer")
