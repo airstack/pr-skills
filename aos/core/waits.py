@@ -167,6 +167,20 @@ def refresh_failed(row):
     return row["availability"] is None and row["restriction"] is not None
 
 
+# T3 starts a paused thread again when its background command, its thread wait or its
+# snooze ends. After a failed, interrupted or unknown status it does not.
+RESUMES = ("waiting", "completed", "idle", "preparing", "queued", "starting", "running")
+PAUSE_LIMIT = 2 * 3600
+
+
+def will_resume(row):
+    """Paused by T3 itself. After the limit, the pause counts as a missing listener."""
+    return (
+        row["availability"] == "paused" and row["thread_status"] in RESUMES
+        and not row["retired"] and time.time() - (row["last_seen"] or 0) < PAUSE_LIMIT
+    )
+
+
 def unknown_claim(db, row):
     if not refresh_failed(row) or row["retired"] or row["deaf_since"] is not None or live(row) or row["provider"] != "t3":
         return False
@@ -565,6 +579,8 @@ def health(db, seat, grace, *, machine=None, running=False, completion=True, sou
         return "listening"
     if refresh_failed(row):
         return "unknown"
+    if will_resume(row):
+        return "paused"
     if parked(db, row, park_owner):
         return "parked"
     oldest = db.execute(

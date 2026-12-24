@@ -144,7 +144,7 @@ def coordination(db, address, grace=120, machine=None, leads=("director", "coord
         listener = waits.describe(row, grace, machine, show_thread=not draft, parking=parking)
         if not draft:
             listener += missing_link(db, row)
-        no_waiter = not parking and not row["retired"] and not waits.refresh_failed(row) and not (row["process"] and waits.live(row))
+        no_waiter = not parking and not row["retired"] and not waits.refresh_failed(row) and not waits.will_resume(row) and not (row["process"] and waits.live(row))
         if draft:
             age = now - row["last_seen"] if row["last_seen"] is not None else None
             seen = "unknown" if age is None else f"{int(age)}s ago"
