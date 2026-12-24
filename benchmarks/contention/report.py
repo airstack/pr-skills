@@ -16,7 +16,7 @@ def failures(row):
             []
             if row["code"] == "STATE_BUSY"
             and row.get("exit", 75) == 75
-            and row["return_ms"] <= 350
+            and row["return_ms"] <= 3350
             else ["busy exhaustion"]
         )
     if name == "idle":

@@ -101,8 +101,8 @@ def deliver(store, attempt, sender, policy, payload, lease=None, deadline=float(
     # An accepted external mutation needs a chance to record evidence even
     # when the intent used the entire shared acquisition budget.
     if store.remaining_wait is not None:
-        store.remaining_wait = max(store.remaining_wait, 0.025)
-    deadline = max(deadline, time.monotonic() + 0.025)
+        store.remaining_wait = max(store.remaining_wait, 0.250)
+    deadline = max(deadline, time.monotonic() + 0.250)
     return store.write(
         lambda tx: sync.record(tx, attempt, outcome, policy, lease=lease),
         deadline=deadline,

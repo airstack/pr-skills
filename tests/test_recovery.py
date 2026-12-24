@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from aos.adapters.fake import Fake
 from aos.core import claims, content, location, router, seats, sync, mail
+from aos.core import store as limits
 from aos.core.store import Failure, Store
 from aos.host import poll
 from aos.host import sync as delivery
@@ -629,6 +630,49 @@ class ReviewCases(Case):
         self.assertEqual([span[-1] for span in spans], ["BUDGET", "committed"])
         self.assertEqual(self.db.execute("SELECT seq FROM project").fetchone()[0], 1)
 
+    def test_time_limits_retry_and_size_limits_do_not(self):
+        for details, tries in ((dict(elapsed=1), limits.TRIES), (dict(bound=256), 1)):
+            calls = []
+
+            def apply(tx):
+                calls.append(tx.call)
+                raise Failure("BUDGET", **details)
+
+            with self.subTest(details), self.assertRaisesRegex(Failure, "BUDGET"):
+                Store.write(self.store, apply)
+            self.assertEqual(len(calls), tries)
+
+    def test_error_after_a_saved_step_does_not_advise_a_repeat(self):
+        def fail(tx):
+            raise Failure("BUDGET", elapsed=1, next="The database did not change. Run the command again")
+
+        for step, text in ((None, "did not change"), (lambda tx: tx.event("test", "pr:1"), "earlier step")):
+            with self.subTest(text):
+                if step:
+                    Store.write(self.store, step)
+                with self.assertRaises(Failure) as raised:
+                    Store.write(self.store, fail)
+                self.assertIn(text, raised.exception.details["next"])
+
+    def test_paused_writer_commits_within_the_elapsed_limit(self):
+        def apply(tx):
+            calls.append(tx.call)
+            time.sleep(pause)
+            tx.db.execute("INSERT INTO topics(id) VALUES(?)", (f"issue:{pause}{len(calls)}",))
+
+        calls, pause = [], 0.03
+        with patch.object(limits, "HOLD_SECONDS", 5):
+            Store.write(self.store, apply)
+        self.assertEqual(len(calls), 1)
+        calls, pause = [], 0.02
+        with patch.object(limits, "HOLD_SECONDS", 0.01), self.assertRaises(Failure) as raised:
+            Store.write(self.store, apply)
+        self.assertEqual(len(calls), limits.TRIES)
+        self.assertIn("paused it for more than 10 ms", raised.exception.details["message"])
+        self.assertIn("did not change", raised.exception.details["next"])
+        saved = self.db.execute("SELECT count(*) FROM topics WHERE id LIKE 'issue:%'")
+        self.assertEqual(saved.fetchone()[0], 1)
+
     def test_publication_unlocked_before_dispatch(self):
         original = delivery.deliver
 
@@ -690,7 +734,7 @@ class EvidenceBudget(Case):
                 launch=False,
             )
         self.assertEqual(result["status"], "confirmed")
-        self.assertEqual(waits, [0.25, 0.025])
+        self.assertEqual(waits, [limits.WAIT_SECONDS, 0.25])
 
     def test_missing_payload_stops_before_attempt(self):
         fake = Fake(self.root)

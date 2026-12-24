@@ -61,6 +61,13 @@ def mutate(host, token, row, opts, instance, flags):
         try:
             # A crash after rename can leave a valid file with no history row.
             recorded = store.write(commit, actor=token.seat, operator=flags.get("operator", False))
+        except Failure as exc:
+            if applied:
+                exc.details["next"] = (
+                    "The memory file changed, but its history record can be missing. "
+                    "Do not repeat the command. Check the note with aos memory list"
+                )
+            raise
         finally:
             if staged:
                 staged.unlink(missing_ok=True)

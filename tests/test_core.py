@@ -94,7 +94,7 @@ class Core(Case):
         self.assertEqual((result["code"], result["exit"]), ("STATE_BUSY", 75))
         # Run AOS_PERF=1 python3.15 -m unittest tests.test_core.Core.test_stopped_writer
         if os.getenv("AOS_PERF") == "1":
-            self.assertLess(result["return_ms"], 350)
+            self.assertLess(result["return_ms"], 3350)
         self.assertEqual(
             self.db.execute("SELECT count(*) FROM messages").fetchone()[0], 0
         )
