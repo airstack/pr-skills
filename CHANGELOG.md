@@ -3,6 +3,14 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.19 — 2026-12-24
+
+No repository change is required. The skills did not change.
+
+- **Comments without a reply.** A GitHub comment that an owner read no longer keeps the owner stranded after it finished its
+  work and its thread ended. AOS closes the question and tells a supervisor once, without a wake. Unread comments and
+  questions from other seats stay open. (#514)
+
 ## v0.10.18 — 2026-12-23
 
 AOS no longer reads session transcripts. No repository change is required. One line in the `pr-assistant` skill changed.

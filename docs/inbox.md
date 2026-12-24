@@ -61,6 +61,10 @@ owner for a response. Comments by bots and people outside the project are news.
 Name extra automation accounts in the `bots` setting. Comments that start with the tag of the tools before 0.10
 (`<!-- @aos action=`) are also news.
 
+People and agents can share one GitHub account, so AOS cannot tell who wrote a comment without an AOS marker. If the
+owner read the comment, finished its assignments and its thread ended, AOS closes the question. A supervisor sees one line
+without a wake: `read, no reply`, the address and the title. A comment that the owner did not read stays open.
+
 Comments from before the first command that made AOS watch the topic, such as `aos board assign` or `aos inbox follow`,
 are history. They ask nobody and wake nobody, also if they name a seat. The owner sees one line, once, at its first
 inbox view after the scan or the claim:

@@ -121,6 +121,78 @@ class EarlierComments(unittest.TestCase):
         self.assertEqual(self.questions(), ["Which API?"])
         self.assertNotIn("earlier comment", self.call("inbox"))
 
+    def comment_for_owner(self, *, read=True):
+        self.people[1] = replace(self.people[1], thread="one", thread_provider="t3")
+        self.call("seat", "start", "director", actor=0)
+        self.client.save([])
+        self.own()
+        self.scan()
+        self.client.save([self.row(9, created=0, body="State of each item")])
+        self.scan()
+        self.assertEqual(self.questions(), ["State of each item"])
+        if read:
+            self.call("inbox")
+
+    def finish(self):
+        self.call("board", "complete", self.one("SELECT id FROM assignments"), actor=0)
+
+    def end_thread(self):
+        now = time.time()
+        self.db.execute("UPDATE seats SET last_seen=? WHERE id=?", (now - 5, self.seat))
+        self.db.execute("UPDATE obligations SET shown_at=? WHERE seat=? AND shown_at IS NOT NULL", (now - 5, self.seat))
+        self.db.execute("UPDATE threads SET availability='dormant',refreshed_at=? WHERE seat=?", (now, self.seat))
+        self.host.store.write(lambda tx: waits.supervise(tx, self.seat, 0))
+
+    def test_read_comment_does_not_strand_a_finished_owner(self):
+        self.comment_for_owner()
+        self.finish()
+        self.assertEqual(self.questions(), ["State of each item"])  # The owner can still reply.
+        self.end_thread()
+        self.assertEqual(self.questions(), [])
+        inbox = self.call("inbox", actor=0)
+        self.assertNotIn("STRANDED", inbox)
+        self.assertIn("read, no reply · issue:sample/project#13 · State of each item", inbox)
+        self.assertTrue(self.host.store.write(lambda tx: waits.retire_idle(tx, self.seat, time.time())))
+
+    def test_stranded_owner_recovers_after_it_read_the_comment(self):
+        self.comment_for_owner()
+        self.finish()
+        self.db.execute("UPDATE seats SET deaf_since=1 WHERE id=?", (self.seat,))
+        now = time.time()
+        self.db.execute("UPDATE seats SET last_seen=? WHERE id=?", (now, self.seat))
+        self.db.execute("UPDATE threads SET availability='dormant',refreshed_at=? WHERE seat=?", (now + 1, self.seat))
+        self.assertTrue(self.host.store.write(lambda tx: waits.retire_idle(tx, self.seat, time.time())))
+        self.assertEqual(self.questions(), [])
+
+    def test_unread_comment_stays_open_for_a_wake(self):
+        self.comment_for_owner(read=False)
+        self.finish()
+        self.end_thread()
+        self.assertEqual(self.questions(), ["State of each item"])
+        self.assertTrue(waits.pending(self.db, self.seat))
+
+    def test_read_comment_stays_open_while_the_owner_has_work(self):
+        self.comment_for_owner()
+        self.end_thread()
+        self.assertEqual(self.questions(), ["State of each item"])
+
+    def test_question_of_a_seat_stays_open_beside_a_read_comment(self):
+        self.comment_for_owner()
+        alias = self.one(f"SELECT alias FROM seats WHERE id='{self.seat}'")
+        self.call("inbox", "ask", "board:main", "Which head? " + alias, actor=0)
+        self.call("inbox")
+        self.finish()
+        self.end_thread()
+        self.assertEqual(self.questions(), ["State of each item", "Which head? " + alias])
+        self.assertIn("STRANDED", self.call("inbox", actor=0))
+
+    def test_read_comment_stays_open_without_a_supervisor(self):
+        self.comment_for_owner()
+        self.finish()
+        self.db.execute("UPDATE seats SET retired=1 WHERE role='director'")
+        self.end_thread()
+        self.assertEqual(self.questions(), ["State of each item"])
+
     def test_uncertain_time_is_a_question(self):
         self.client.save([self.row(1, created=-5), self.row(2)])
         self.own()
