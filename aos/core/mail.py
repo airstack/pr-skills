@@ -215,6 +215,7 @@ def publish(tx, post, subject, files):
              AND closed IS NULL AND expires>? AND needs_response""",
             (subject, tx.routing.answered, tx.actor, parent["id"], parent["rev"], now),
         )
+        router.answered(tx, parent["id"], parent["rev"], subject)
     number = db.execute(
         "SELECT number FROM messages WHERE id=?", (subject,)
     ).fetchone()[0]

@@ -45,7 +45,7 @@ aos inbox edit m91 "Ready for a second review"
 
 | Item | What closes it |
 |---|---|
-| Question | A linked reply, a decision that answers it, or expiry. |
+| Question | Your linked reply, a decision that answers it, or expiry. On a board or lane, a reply from a lead ends it for every recipient. |
 | Mention, direct message or reply to you | Your ack, or expiry. |
 | Directive such as a hold or pause | Your ack closes the notice. The directive stays active until someone resumes it. |
 | System notice | Your ack or expiry. A confirmed merge also closes your notices for that PR. |

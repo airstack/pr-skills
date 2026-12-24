@@ -220,6 +220,28 @@ def ack(tx, seat, subject, rev):
         tx.db.execute("UPDATE seats SET counter=counter+1 WHERE id=?", (seat,))
 
 
+def answered(tx, subject, rev, answer):
+    """After a board or lane lead answers, the other recipients owe no reply."""
+    db, reply = tx.db, tx.routing.reply
+    if not db.execute(
+        """SELECT 1 FROM obligations o JOIN obligation_reasons r ON r.event=o.event
+           WHERE o.seat=? AND o.subject=? AND o.rev=? AND r.reason='scope'""",
+        (tx.actor, subject, rev),
+    ).fetchone():
+        return
+    # An unread copy stays open as information.
+    for (event,) in db.execute(
+        """UPDATE obligations SET needs_response=0,answered=?,
+             closed=CASE WHEN acknowledged IS NOT NULL THEN ? END
+           WHERE subject=? AND rev=? AND closed IS NULL AND needs_response RETURNING event""",
+        (answer, tx.routing.answered, subject, rev),
+    ).fetchall():
+        db.execute("DELETE FROM obligation_reasons WHERE event=? AND closure=?", (event, reply))
+        reasons = db.execute("SELECT reason FROM obligation_reasons WHERE event=?", (event,)).fetchall()
+        urgent = any(reason in tx.routing.urgent for (reason,) in reasons)
+        db.execute("UPDATE obligations SET urgent=? WHERE event=?", (urgent, event))
+
+
 def reachable(tx, seat, *, allow_dormant=False):
     from .waits import reachability
 
@@ -292,7 +314,8 @@ def releasable_notices(tx, seat, *, require_all=False, shown_only=False):
         """SELECT o.event,o.subject,o.rev,m.topic,s.role,s.alias,f.author,f.title,
                   d.board,d.lane,d.kind,q.author AS asker,
                   o.shown_at<=s.last_seen AND (s.retired IS NOT NULL OR t.availability='dormant')
-                  AND (f.kind IN ('send','reply') OR (f.kind='notice' AND (NOT o.urgent OR EXISTS (
+                  AND (f.kind IN ('send','reply') OR (f.kind='ask' AND o.answered IS NOT NULL AND NOT o.needs_response)
+                  OR (f.kind='notice' AND (NOT o.urgent OR EXISTS (
                       SELECT 1 FROM obligation_reasons r WHERE r.event=o.event AND r.reason IN ('follow-ended','pr-result')
                   )))) AS shown_fyi,
                   f.author GLOB 'remote:*' AND f.kind='ask' AND o.needs_response

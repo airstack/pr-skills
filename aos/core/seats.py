@@ -889,6 +889,9 @@ def receive(tx, recipient, row, reasons):
         "SELECT * FROM obligations WHERE seat=? AND subject=? AND rev=?",
         (recipient, row["subject"], row["rev"]),
     ).fetchone()
+    if existing and existing["answered"] and row["topic"].startswith(("board:", "lane:")):
+        # The question has its answer. On an issue or PR, the new owner must still answer.
+        return
     if existing:
         tx.db.executemany(
             "INSERT OR IGNORE INTO obligation_reasons VALUES(?,?,?)",
