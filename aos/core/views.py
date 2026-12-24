@@ -282,12 +282,16 @@ class Roster:
 
 
 def quiet_retired(db):
-    """Exclude seats with outstanding responsibilities, controls or trouble."""
+    """Exclude seats with outstanding responsibilities, controls or trouble.
+
+    Automatic retirement needs a dormant thread. A later failed read, which leaves
+    availability empty, says nothing new about that seat."""
     candidates = db.execute("""
         SELECT id FROM presence WHERE alias IS NOT NULL AND retired IS NOT NULL
           AND process IS NULL AND wake_error IS NULL
           AND (((thread IS NULL OR availability='dormant') AND restriction IS NULL)
-               OR (auto_memberships IS NOT NULL AND provider='t3' AND availability IN ('archived','missing')))
+               OR (auto_memberships IS NOT NULL AND provider='t3'
+                   AND (availability IS NULL OR availability IN ('archived','missing'))))
         EXCEPT SELECT claimant FROM assignments WHERE status IS NOT 'done'
         EXCEPT SELECT seat FROM current_obligations WHERE closed IS NULL AND expires>unixepoch('subsec')
         EXCEPT SELECT holder FROM merge_locks
