@@ -297,6 +297,7 @@ def releasable_notices(tx, seat, *, require_all=False, shown_only=False):
                   )))) AS shown_fyi,
                   f.author GLOB 'remote:*' AND f.kind='ask' AND o.needs_response
                   AND o.shown_at<=s.last_seen AND (s.retired IS NOT NULL OR t.availability='dormant')
+                  AND NOT EXISTS (SELECT 1 FROM obligation_reasons r WHERE r.event=o.event AND r.reason='mention')
                   AND (SELECT min(a.claimant IS s.id AND a.status='done') FROM obligation_reasons r
                        JOIN assignments a ON r.reason='assignment:'||a.id WHERE r.event=o.event) AS shown_comment,
                   o.needs_response,m.number,
@@ -385,8 +386,10 @@ def settle_notices(tx, seat, *, shown_only=False):
                           [(row["event"],) for row, _ in stale])
         for row, recipient in stale:
             if recipient:
-                label = f"seen, no reply · {row['topic']} · m{row['number']} · " if row["shown_comment"] else ""
-                mail.news(tx, recipient, row["topic"], "released:" + row["event"],
+                kind, label = "released:", ""
+                if row["shown_comment"]:
+                    kind, label = "seen:", f"seen, no reply · m{row['number']} · "
+                mail.news(tx, recipient, row["topic"], kind + row["event"],
                           f"{row['alias']} · {label}{row['title']}", wake=False)
             tx.event("inbox.closed", row["subject"], row["rev"], seat=seat,
                      topic=row["topic"], cause=row["event"], reason="released")

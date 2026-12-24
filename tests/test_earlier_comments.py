@@ -152,7 +152,10 @@ class EarlierComments(unittest.TestCase):
         inbox = self.call("inbox", actor=0)
         self.assertNotIn("STRANDED", inbox)
         number = self.one("SELECT m.number FROM messages m JOIN mail p ON p.subject=m.id WHERE p.title='State of each item'")
-        self.assertIn(f"seen, no reply · issue:sample/project#13 · m{number} · State of each item", inbox)
+        alias = self.one(f"SELECT alias FROM seats WHERE id='{self.seat}'")
+        self.assertIn(f"NEWS issue:sample/project#13 · {alias} · seen, no reply · m{number} · State of each item", inbox)
+        self.assertNotIn("ALERT", inbox)
+        self.assertNotIn("seen, no reply", self.call("inbox", actor=0))
         self.assertIn("State of each item", self.call("inbox", "read", f"m{number}", actor=0))
         self.assertTrue(self.host.store.write(lambda tx: waits.retire_idle(tx, self.seat, time.time())))
 
@@ -207,6 +210,22 @@ class EarlierComments(unittest.TestCase):
         self.call("seat", "start", "owner", "--assignment", key, actor=2)
         holder = self.one("SELECT seat FROM obligations WHERE needs_response AND closed IS NULL")
         self.assertEqual(holder, self.one(f"SELECT claimant FROM assignments WHERE id='{key}'"))
+
+    def test_comment_that_names_a_finished_reviewer_stays_open(self):
+        self.people[1] = replace(self.people[1], thread="one", thread_provider="t3")
+        self.call("seat", "start", "director", actor=0)
+        self.client.save([])
+        key = self.call("board", "assign", "issue:13", "--role", "reviewer", "--lane", "x", actor=0).split()[2]
+        self.call("seat", "start", "reviewer", "--assignment", key)
+        self.seat = self.one(f"SELECT claimant FROM assignments WHERE id='{key}'")
+        alias = self.one(f"SELECT alias FROM seats WHERE id='{self.seat}'")
+        self.scan()
+        self.client.save([self.row(9, created=0, body="Which API? " + alias)])
+        self.scan()
+        self.call("inbox")
+        self.finish()
+        self.end_thread()
+        self.assertEqual(self.questions(), ["Which API? " + alias])
 
     def test_parent_on_the_lane_receives_the_line(self):
         self.comment_for_owner()
