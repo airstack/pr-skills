@@ -297,10 +297,11 @@ def releasable_notices(tx, seat, *, require_all=False, shown_only=False):
                   )))) AS shown_fyi,
                   f.author GLOB 'remote:*' AND f.kind='ask' AND o.needs_response
                   AND o.shown_at<=s.last_seen AND (s.retired IS NOT NULL OR t.availability='dormant')
-                  -- A transfer leaves the mention with the first recipient, so check every copy.
+                  -- Other roles must answer only when a comment names them. A transfer drops that
+                  -- mention and cleanup can delete it, so the role below decides for them.
                   AND NOT EXISTS (SELECT 1 FROM obligations c JOIN obligation_reasons r ON r.event=c.event
                                   WHERE c.subject=o.subject AND c.rev=o.rev AND r.reason='mention')
-                  AND (SELECT min(a.claimant IS s.id AND a.status='done') FROM obligation_reasons r
+                  AND (SELECT min(a.claimant IS s.id AND a.status='done' AND a.role=:owner) FROM obligation_reasons r
                        JOIN assignments a ON r.reason='assignment:'||a.id WHERE r.event=o.event) AS shown_comment,
                   o.needs_response,m.number,
                   (SELECT min(r.closure='ack' AND r.reason IN ('scope','mention','reply'))
@@ -313,8 +314,8 @@ def releasable_notices(tx, seat, *, require_all=False, shown_only=False):
            JOIN mail f ON f.subject=o.subject AND f.rev=o.rev
            LEFT JOIN directives d ON d.subject=o.subject AND d.rev=o.rev
            LEFT JOIN mail q ON q.subject=d.answer AND q.rev=d.answer_rev
-           WHERE o.seat=? AND o.closed IS NULL AND o.expires>?""",
-        (seat, time.time()),
+           WHERE o.seat=:seat AND o.closed IS NULL AND o.expires>:now""",
+        dict(seat=seat, now=time.time(), owner=tx.routing.assignment_role),
     ).fetchall()
     if not rows or any(row["needs_response"] and not row["shown_comment"] for row in rows) or tx.db.execute(
         "SELECT 1 FROM assignments WHERE claimant=? AND status='claimed' LIMIT 1", (seat,)

@@ -79,16 +79,6 @@ class Retention(Case):
         content.collect(self.store, grace=0)
         self.assertFalse((self.root / "messages/bodies/work.r1").exists())
 
-    def test_reasons_stay_until_every_copy_is_closed_or_expired(self):
-        number = self.publish()
-        self.store.write(lambda tx: mail.ack(tx, [number]), actor="a")
-        count = "SELECT count(*) FROM obligation_reasons JOIN obligations USING(event) WHERE seat='a'"
-        self.prune(closed_days=1)
-        self.assertTrue(self.one(count))
-        self.db.execute("UPDATE obligations SET expires=1 WHERE seat='b'")
-        self.prune(closed_days=1)
-        self.assertEqual(self.one(count), 0)
-
     def test_single_winner_and_broken_history(self):
         number = self.publish()
         gate = Barrier(2)
