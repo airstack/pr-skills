@@ -3,6 +3,14 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.21 — 2026-12-24
+
+No repository change is required. The skills did not change.
+
+- **Shorter seat list.** `aos seat list` and board reports count an automatically retired seat again after a failed read of
+  its T3 thread. Before, one timeout of the T3 thread list could print every retired seat for hours. Seats with work,
+  mail or a wake error still show. (#518)
+
 ## v0.10.20 — 2026-12-24
 
 No repository change is required. The skills did not change.
