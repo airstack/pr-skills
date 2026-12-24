@@ -83,7 +83,7 @@ from aos.host.cli import main
 assert main(["config", "--json"]) == 0
 for module in (
     "aos.adapters.github", "aos.adapters.fake", "aos.host.poll",
-    "aos.observe.summary", "aos.observe.trace", "aos.adapters.transcripts", "aos.adapters.redact",
+    "aos.observe.summary", "aos.integrations.telemetry.transcripts", "aos.integrations.telemetry.export",
     "aos.adapters.harness", "aos.integrations.t3.threads", "aos.integrations.t3.commands",
     "aos.integrations.t3.transport", "aos.integrations.t3.auth", "aos.integrations.t3.health",
     "aos.integrations.t3.settings",
@@ -92,7 +92,6 @@ for module in (
     "aos.observe.log", "aos.observe.reader", "aos.core.reports", "aos.core.plans",
 ):
     assert module not in sys.modules, module
-assert not any(name.startswith("aos.integrations.telemetry") for name in sys.modules)
 sys.exit(main(["--json", "report"]))
 """
         result = subprocess.run(
@@ -290,7 +289,7 @@ print(len(loaded), *sorted(loaded))
             ("config", 95),
             ("config runtime.roles.coordinator", 95),
             ("seat list", 103),
-            ("inbox", 109),
+            ("inbox", 110),
             ("hook", 52),
         ):
             with self.subTest(command=command):

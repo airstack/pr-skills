@@ -79,9 +79,9 @@ The page has three parts:
 
 A page has at most 12,000 characters. Its last line gives the command for the next page. `--json` returns 100 calls by default.
 
-The command reads the local transcript and AOS state only. It sends nothing, wakes nobody and does not count as activity
-of the seat. It cannot show a session from another machine, or one that the harness deleted. AOS removes known secret formats
-from the text. Read the text before you share it.
+The command needs [`pr-telemetry`](telemetry.md#session-analysis) on `PATH`, which reads the local transcript. AOS adds the seat
+and does not read transcripts itself. It sends nothing, wakes nobody and does not count as activity of the seat. It cannot show a session from another machine, or one that the harness deleted. `pr-telemetry` removes known
+secret formats from the text. Read the text before you share it.
 
 ## Inbox
 

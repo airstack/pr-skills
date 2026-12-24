@@ -3,6 +3,11 @@
 What each release asks you to do, newest first. Start with the [upgrade index](migrations/README.md).
 The 0.8 updater prints these sections. Sections for older releases describe older tools.
 
+## v0.10.18
+
+- manual: update the command line tool with `aos setup update` on each machine. `aos seat trace` now needs a current
+  `pr-telemetry` on `PATH`.
+
 ## v0.10.17
 
 - manual: update the command line tool with `aos setup update` on each machine before you set `traits` or `model_groups`.

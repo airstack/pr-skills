@@ -65,7 +65,7 @@ class Registry:
             raise ValueError(f"{path}: {self.commands[path][0]} and {self.owner}")
         if mode not in ("read", "write", "wait") or path != " ".join(path.split()):
             raise ValueError("Invalid command")
-        if (self.owner, path) != ("test-broker", "pr tests publish"):
+        if (self.owner, path) not in (("test-broker", "pr tests publish"), ("telemetry", "seat trace")):
             if (
                 self.owners.setdefault(noun, self.owner) != self.owner
                 or self.owner == "test-broker"

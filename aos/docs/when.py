@@ -32,11 +32,10 @@ def validate(runtime):
 
 
 def session_model():
-    """The model of this session, or "" when nobody can tell.
+    """The model of this session, or "" when nobody can tell. The telemetry plugin answers. AOS reads no transcript."""
+    from aos.integrations.telemetry.transcripts import model
 
-    AOS never reads a transcript to find it. The telemetry plugin will answer here (#511).
-    """
-    return ""
+    return model()
 
 
 def pieces(model):

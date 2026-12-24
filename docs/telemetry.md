@@ -53,7 +53,7 @@ aos events summary --by command --since 24h
 
 A wait that started but has no end can still be running, or was killed.
 
-For one session, including tool calls outside AOS, use [`aos seat trace`](commands.md#trace-a-session).
+For one session, including tool calls outside AOS, use [`aos seat trace`](commands.md#trace-a-session). It needs `pr-telemetry`.
 
 ## Event types
 
@@ -99,3 +99,7 @@ session IDs. It has no message text, arguments or event payloads. Treat it as pr
 [pr-session-analyze](../skills/pr-session-analyze/SKILL.md) and [pr-skills-improve](../skills/pr-skills-improve/SKILL.md)
 use this export through a separate collector, `pr-telemetry`. The collector is not part of pr-skills and is not
 published yet. Without it, these two skills stop at their first check. All other skills work without it.
+
+`pr-telemetry` is also the only reader of session transcripts. AOS runs its `transcript` commands for
+[`aos seat trace`](commands.md#trace-a-session) and for `model` conditions in
+[startup documents](../guides/setup.md#parts-for-one-setup). These work with the export turned off.

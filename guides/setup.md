@@ -137,7 +137,8 @@ applies.
 - Join conditions with `or`, or put `not` before a single one. There is no `and`, no `else` and no part inside a part.
 - Each marker has its own line. Markers in a code block are plain text.
 - A condition can be unknown. Then the part shows with its markers, and the agent decides.
-- AOS cannot tell the model of a session yet, so `model` conditions are always unknown.
+- Only `pr-telemetry` can tell the model of a session. Without it, or when the session has no answer yet, `model` conditions
+  are unknown.
 - When a part is left out, the source label says `parts for other setups left out`. A document with nothing left prints
   nothing.
 - After a mistake in a marker, the whole file shows. `aos doctor` reports the mistake, and names that it does not know.
@@ -152,6 +153,12 @@ Declare each trait in `runtime.jsonc`. Change it for one machine in `runtime.loc
 ```
 
 Earlier 0.10 versions reject these two keys, so update every machine first. They ignore markers and show every part.
+
+## pr-telemetry
+
+`pr-telemetry` is a separate tool that is not published yet. It is optional. `aos seat trace`, `model` conditions and the
+skills `pr-session-analyze` and `pr-skills-improve` need it. Install it as its README describes, and put `pr-telemetry` on
+`PATH`. Without it, everything else works.
 
 ## Roles and accounts
 
