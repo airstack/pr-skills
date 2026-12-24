@@ -174,12 +174,14 @@ class Trace(LoggingCase):
         for _ in range(100):
             try:
                 os.kill(child, 0)
+                # A killed child stays as a zombie until init collects it.
+                if ") Z" in Path(f"/proc/{child}/stat").read_text():
+                    return
             except ProcessLookupError:
                 return
-            # A killed child stays as a zombie until init collects it.
-            stat = Path(f"/proc/{child}/stat")
-            if stat.exists() and ") Z" in stat.read_text():
-                return
+            except FileNotFoundError:
+                # It ended after the signal check, or this system has no /proc. Check again.
+                pass
             time.sleep(0.02)
         self.fail("the child is still alive")
 
