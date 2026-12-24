@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from aos.adapters.github import iso
-from aos.core import Failure, claims, earlier, mail, topics, waits
+from aos.core import Failure, claims, earlier, mail, retention, topics, waits
 from aos.host import poll, projects
 from aos.host.cli import Host
 from aos.sdk import Instance, Outcome
@@ -120,6 +120,167 @@ class EarlierComments(unittest.TestCase):
         self.assertIn("1 earlier comment ·", str(self.call("seat", "start", "owner", "--assignment", key)))
         self.assertEqual(self.questions(), ["Which API?"])
         self.assertNotIn("earlier comment", self.call("inbox"))
+
+    def comment_for_owner(self, *, read=True):
+        self.people[1] = replace(self.people[1], thread="one", thread_provider="t3")
+        self.call("seat", "start", "director", actor=0)
+        self.client.save([])
+        self.own()
+        self.scan()
+        self.client.save([self.row(9, created=0, body="State of each item")])
+        self.scan()
+        self.assertEqual(self.questions(), ["State of each item"])
+        if read:
+            self.call("inbox")
+
+    def finish(self):
+        self.call("board", "complete", self.one("SELECT id FROM assignments"), actor=0)
+
+    def end_thread(self):
+        now = time.time()
+        self.db.execute("UPDATE seats SET last_seen=? WHERE id=?", (now - 5, self.seat))
+        self.db.execute("UPDATE obligations SET shown_at=? WHERE seat=? AND shown_at IS NOT NULL", (now - 5, self.seat))
+        self.db.execute("UPDATE threads SET availability='dormant',refreshed_at=? WHERE seat=?", (now, self.seat))
+        self.host.store.write(lambda tx: waits.supervise(tx, self.seat, 0))
+
+    def test_read_comment_does_not_strand_a_finished_owner(self):
+        self.comment_for_owner()
+        self.finish()
+        self.assertEqual(self.questions(), ["State of each item"])  # The owner can still reply.
+        self.end_thread()
+        self.assertEqual(self.questions(), [])
+        inbox = self.call("inbox", actor=0)
+        self.assertNotIn("STRANDED", inbox)
+        number = self.one("SELECT m.number FROM messages m JOIN mail p ON p.subject=m.id WHERE p.title='State of each item'")
+        alias = self.one(f"SELECT alias FROM seats WHERE id='{self.seat}'")
+        self.assertIn(f"NEWS issue:sample/project#13 · {alias} · seen, no reply · m{number} · State of each item", inbox)
+        self.assertNotIn("ALERT", inbox)
+        self.assertNotIn("seen, no reply", self.call("inbox", actor=0))
+        self.assertIn("State of each item", self.call("inbox", "read", f"m{number}", actor=0))
+        self.assertTrue(self.host.store.write(lambda tx: waits.retire_idle(tx, self.seat, time.time())))
+
+    def test_seen_comments_use_indexes(self):
+        self.comment_for_owner()
+        queries = []
+        self.db.set_trace_callback(queries.append)
+        self.addCleanup(self.db.set_trace_callback, None)
+        self.finish()
+        self.end_thread()
+        self.db.set_trace_callback(None)
+        query = next(q for q in queries if "AS shown_comment" in q)
+        plan = [row["detail"] for row in self.db.execute("EXPLAIN QUERY PLAN " + query)]
+        self.assertFalse([line for line in plan if line.startswith("SCAN")], plan)
+
+    def test_stranded_owner_recovers_after_it_read_the_comment(self):
+        self.comment_for_owner()
+        self.finish()
+        self.db.execute("UPDATE seats SET deaf_since=1 WHERE id=?", (self.seat,))
+        now = time.time()
+        self.db.execute("UPDATE seats SET last_seen=? WHERE id=?", (now, self.seat))
+        self.db.execute("UPDATE threads SET availability='dormant',refreshed_at=? WHERE seat=?", (now + 1, self.seat))
+        self.assertTrue(self.host.store.write(lambda tx: waits.retire_idle(tx, self.seat, time.time())))
+        self.assertEqual(self.questions(), [])
+
+    def test_unread_comment_stays_open_for_a_wake(self):
+        self.comment_for_owner(read=False)
+        self.finish()
+        self.end_thread()
+        self.assertEqual(self.questions(), ["State of each item"])
+        self.assertTrue(waits.pending(self.db, self.seat))
+
+    def test_read_comment_stays_open_while_the_owner_has_work(self):
+        self.comment_for_owner()
+        self.end_thread()
+        self.assertEqual(self.questions(), ["State of each item"])
+
+    def test_question_of_a_seat_stays_open_beside_a_read_comment(self):
+        self.comment_for_owner()
+        alias = self.one(f"SELECT alias FROM seats WHERE id='{self.seat}'")
+        self.call("inbox", "ask", "board:main", "Which head? " + alias, actor=0)
+        self.call("inbox")
+        self.finish()
+        self.end_thread()
+        self.assertEqual(self.questions(), ["State of each item", "Which head? " + alias])
+        self.assertIn("STRANDED", self.call("inbox", actor=0))
+
+    def test_released_assignment_passes_the_comment_on(self):
+        # An earlier finished assignment on the issue must not close it.
+        self.people[1] = replace(self.people[1], thread="one", thread_provider="t3")
+        self.call("seat", "start", "director", actor=0)
+        self.client.save([])
+        self.own()
+        self.finish()
+        key = self.call("board", "assign", "issue:13", "--role", "owner", "--lane", "x", actor=0).split()[2]
+        self.call("seat", "start", "owner", "--assignment", key)
+        self.scan()
+        self.client.save([self.row(9, created=0, body="Which API?")])
+        self.scan()
+        self.call("inbox")
+        self.call("board", "release", key)
+        self.end_thread()
+        self.assertEqual(self.questions(), ["Which API?"])
+        self.call("seat", "start", "owner", "--assignment", key, actor=2)
+        holder = self.one("SELECT seat FROM obligations WHERE needs_response AND closed IS NULL")
+        self.assertEqual(holder, self.one(f"SELECT claimant FROM assignments WHERE id='{key}'"))
+
+    def test_comment_that_names_a_finished_reviewer_stays_open(self):
+        self.people[1] = replace(self.people[1], thread="one", thread_provider="t3")
+        self.call("seat", "start", "director", actor=0)
+        self.client.save([])
+        key = self.call("board", "assign", "issue:13", "--role", "reviewer", "--lane", "x", actor=0).split()[2]
+        self.call("seat", "start", "reviewer", "--assignment", key)
+        self.seat = self.one(f"SELECT claimant FROM assignments WHERE id='{key}'")
+        alias = self.one(f"SELECT alias FROM seats WHERE id='{self.seat}'")
+        self.scan()
+        self.client.save([self.row(9, created=0, body="Which API? " + alias)])
+        self.scan()
+        self.call("inbox")
+        self.finish()
+        self.end_thread()
+        self.assertEqual(self.questions(), ["Which API? " + alias])
+
+    def test_comment_that_names_the_previous_reviewer_stays_open(self):
+        self.people[1:] = [replace(p, thread=p.key, thread_provider="t3") for p in self.people[1:]]
+        self.call("seat", "start", "director", actor=0)
+        self.client.save([])
+        key = self.call("board", "assign", "issue:13", "--role", "reviewer", "--lane", "x", actor=0).split()[2]
+        self.call("seat", "start", "reviewer", "--assignment", key)
+        alias = self.one("SELECT alias FROM seats WHERE role='reviewer'")
+        self.scan()
+        self.client.save([self.row(9, created=0, body="Which API? " + alias)])
+        self.scan()
+        self.call("inbox")
+        self.call("board", "release", key)
+        self.call("seat", "start", "reviewer", "--assignment", key, actor=2)
+        self.seat = self.one(f"SELECT claimant FROM assignments WHERE id='{key}'")
+        required = f"SELECT count(*) FROM obligations WHERE seat='{self.seat}' AND needs_response AND closed IS NULL"
+        self.assertEqual(self.one(required), 1)
+        self.call("inbox", actor=2)
+        # The first reviewer's copy is closed. Cleanup must not forget that the comment named a seat.
+        self.db.execute("UPDATE obligations SET closed='ack' WHERE seat!=?", (self.seat,))
+        self.db.execute("UPDATE obligations SET closed_at=1 WHERE seat!=?", (self.seat,))
+        self.host.store.write(lambda tx: tx.db.execute(
+            retention.CLOCKS["closed"], dict(now=time.time(), cutoff=2, limit=100)))
+        self.finish()
+        self.end_thread()
+        self.assertEqual(self.one(required), 1)
+
+    def test_parent_on_the_lane_receives_the_line(self):
+        self.comment_for_owner()
+        self.call("seat", "start", "coordinator", "--lane", "x", actor=2)
+        parent = self.one("SELECT id FROM seats WHERE role='coordinator'")
+        self.db.execute("UPDATE seats SET parent=? WHERE id=?", (parent, self.seat))
+        self.finish()
+        self.end_thread()
+        self.assertNotIn("seen, no reply", self.call("inbox", actor=0))
+        self.assertIn("seen, no reply", self.call("inbox", actor=2))
+
+    def test_read_comment_stays_open_without_a_supervisor(self):
+        self.comment_for_owner()
+        self.finish()
+        self.db.execute("UPDATE seats SET retired=1 WHERE role='director'")
+        self.end_thread()
+        self.assertEqual(self.questions(), ["State of each item"])
 
     def test_uncertain_time_is_a_question(self):
         self.client.save([self.row(1, created=-5), self.row(2)])
