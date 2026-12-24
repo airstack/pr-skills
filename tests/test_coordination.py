@@ -948,6 +948,24 @@ class Coordination(CoordinationCase):
         self.run_as("b", "ack", question)
         self.assertEqual(duty(question, "b"), (0, "ack"))
 
+    def test_answered_lane_question_wakes_and_transfers_no_duty(self):
+        self.run_as("a", "seat", "start", "director")
+        self.run_as("d", "seat", "start", "reviewer")
+        key = self.run_as("a", "board", "assign", "lane:x", "--role", "coordinator").split()[2]
+        self.run_as("b", "seat", "start", "coordinator", "--assignment", key)
+        self.run_as("c", "seat", "start", "coordinator")
+        copy = "SELECT needs_response,urgent,closed FROM obligations o JOIN messages m ON m.id=o.subject WHERE m.number=? AND o.seat=?"
+        first = self.posting("d", "ask", "lane:x", "Which head?")
+        self.posting("b", "reply", first, "The last one")
+        self.assertEqual(tuple(self.row(copy, int(first[1:]), self.token("c").seat)), (0, 0, None))
+        self.assertIsNone(waits.unread(self.db, self.token("c").seat))
+
+        second = self.posting("d", "ask", "lane:x", "Which base?")
+        self.posting("c", "reply", second, "The default")
+        self.run_as("b", "board", "release", key)
+        self.run_as("c", "seat", "start", "coordinator", "--assignment", key)
+        self.assertEqual(tuple(self.row(copy, int(second[1:]), self.token("c").seat)), (1, 1, "answered"))
+
     def test_pr_answer_keeps_the_reply_duty_of_named_seats(self):
         self.run_as("a", "seat", "start", "owner")
         self.run_as("a", "pr", "claim", "8")

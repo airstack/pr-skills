@@ -237,6 +237,9 @@ def answered(tx, subject, rev, answer):
         (answer, tx.routing.answered, subject, rev),
     ).fetchall():
         db.execute("DELETE FROM obligation_reasons WHERE event=? AND closure=?", (event, reply))
+        reasons = db.execute("SELECT reason FROM obligation_reasons WHERE event=?", (event,)).fetchall()
+        urgent = any(reason in tx.routing.urgent for (reason,) in reasons)
+        db.execute("UPDATE obligations SET urgent=? WHERE event=?", (urgent, event))
 
 
 def reachable(tx, seat, *, allow_dormant=False):
