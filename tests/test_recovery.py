@@ -646,13 +646,13 @@ class ReviewCases(Case):
         def apply(tx):
             calls.append(tx.call)
             time.sleep(pause)
-            tx.db.execute("INSERT INTO topics(id) VALUES(?)", (f"issue:{len(calls)}",))
+            tx.db.execute("INSERT INTO topics(id) VALUES(?)", (f"issue:{pause}{len(calls)}",))
 
         calls, pause = [], 0.03
         with patch.object(limits, "HOLD_SECONDS", 5):
             Store.write(self.store, apply)
         self.assertEqual(len(calls), 1)
-        calls = []
+        calls, pause = [], 0.02
         with patch.object(limits, "HOLD_SECONDS", 0.01), self.assertRaises(Failure) as raised:
             Store.write(self.store, apply)
         self.assertEqual(len(calls), limits.TRIES)
