@@ -52,13 +52,15 @@ waits or writes. See [Rate limits](github.md#rate-limits).
 **`GitHub account unavailable`.** Run `gh auth status`. Sign in to the account that `aos config` shows for the role.
 
 **A command returns `STATE_BUSY` or `BUDGET`.** The machine is busy or a process that holds the database is
-stopped. AOS already tried again. The database did not change. Follow the `next` text of the error. Usually you run the
-command again. If it repeats, look for a suspended `aos` process and resume or end it. There are two exceptions:
+stopped. AOS already tried again. The write that failed changed nothing. Follow the `next` text of the error. Usually you run the
+command again. If it repeats, look for a suspended `aos` process and resume or end it. There are three exceptions:
 
 - `BUDGET` with a `bound` value is a size limit, for example more than 256 mentions in one post. The same command
   fails again. Make the request smaller.
 - `aos memory write` and `aos memory delete` can change the file before the error. The `next` text then tells you to
   check the note. Do not repeat the command.
+- If an earlier step of the command was saved, the `next` text says so. Check the result first. For example, a second
+  `aos inbox send` can send the message twice.
 
 ## Known limits
 

@@ -642,6 +642,18 @@ class ReviewCases(Case):
                 Store.write(self.store, apply)
             self.assertEqual(len(calls), tries)
 
+    def test_error_after_a_saved_step_does_not_advise_a_repeat(self):
+        def fail(tx):
+            raise Failure("BUDGET", elapsed=1, next="The database did not change. Run the command again")
+
+        for step, text in ((None, "did not change"), (lambda tx: tx.event("test", "pr:1"), "earlier step")):
+            with self.subTest(text):
+                if step:
+                    Store.write(self.store, step)
+                with self.assertRaises(Failure) as raised:
+                    Store.write(self.store, fail)
+                self.assertIn(text, raised.exception.details["next"])
+
     def test_paused_writer_commits_within_the_elapsed_limit(self):
         def apply(tx):
             calls.append(tx.call)

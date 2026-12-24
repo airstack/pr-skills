@@ -524,8 +524,11 @@ def deliver(store, layers, sender=None):
             continue
         hint = adapter.hint(row["thread"])
         if waits.held(row):
-            store.write(lambda tx: recover(tx, seat))
-            receipts.append(skipped(adapter, row, None))
+            try:
+                store.write(lambda tx: recover(tx, seat))
+                receipts.append(skipped(adapter, row, None))
+            except Failure as exc:
+                receipts.append(f"{row['alias']} · wake state unavailable ({exc.code})")
             continue
         if blocked(row, grace, store.machine_id):
             receipts.append(skipped(adapter, row, row["availability"]))

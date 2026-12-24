@@ -21,6 +21,7 @@ WORK_SECONDS = 0.010
 HOLD_SECONDS = 0.250
 WAIT_SECONDS = 3.0
 TRIES = 5
+SAVED = "An earlier step of this command was saved. Check its result before you run the command again"
 
 
 def over_budget(used, elapsed):
@@ -147,6 +148,7 @@ class Store:
         self.told = {}
         self.wake_deadline = None
         self.remaining_wait = None
+        self.saved = False
         self.path = root / "state/state.sqlite"
         location.database(self.path, location.mounts())
         uri = location.sqlite_uri(self.path)
@@ -262,6 +264,9 @@ class Store:
                         or not self.remaining_wait
                         or now() >= deadline
                     ):
+                        # A repeated command would also repeat its earlier writes.
+                        if self.saved and "bound" not in exc.details and exc.code in ("BUDGET", "STATE_BUSY"):
+                            exc.details["next"] = SAVED
                         raise
 
     def _write_once(self, handler, deadline, call, actor, operator):
@@ -290,6 +295,7 @@ class Store:
             prepared = now()
             db.commit()
             outcome = "committed"
+            self.saved = self.saved or bool(tx.events)
             self.wake_targets.update(tx.wake_targets)
             self.told.update(tx.told)
         except Failure as exc:

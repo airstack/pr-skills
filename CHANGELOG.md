@@ -11,7 +11,7 @@ No repository change is required. The skills did not change.
   it counted elapsed time, so a write failed when the machine only paused the process. A write that runs into a time limit is
   tried up to five times, and a command waits up to three seconds for the database. (#520)
 - Both errors now say which limit ended the write and what to do next. After a failed memory command, the error says if the
-  file already changed.
+  file already changed. If an earlier step of a command was saved, the error tells you to check it before you repeat.
 
 ## v0.10.21 — 2026-12-24
 

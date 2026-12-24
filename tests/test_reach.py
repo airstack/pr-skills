@@ -1602,6 +1602,14 @@ class Reach(CoordinationCase):
         for alias in (self.target, self.alias("c")):
             self.assertEqual(page.count("STRANDED " + alias), 1)
 
+    def test_failed_recovery_does_not_fail_a_sent_message(self):
+        self.start()
+        self.db.execute("UPDATE threads SET wake_error='pending',wake_boot='old',wake_until=0 WHERE seat=?", (self.seat,))
+        self.host.store.wake_targets.add(self.seat)
+        with patch.object(reach, "recover", side_effect=Failure("BUDGET", bound=1)):
+            receipts = reach.deliver(self.host.store, self.layers, sender=())
+        self.assertIn("wake state unavailable (BUDGET)", " ".join(receipts))
+
     def test_confirmed_deletion_wakes_follower(self):
         self.park()
         self.poll_follow("open")
