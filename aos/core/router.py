@@ -297,7 +297,9 @@ def releasable_notices(tx, seat, *, require_all=False, shown_only=False):
                   )))) AS shown_fyi,
                   f.author GLOB 'remote:*' AND f.kind='ask' AND o.needs_response
                   AND o.shown_at<=s.last_seen AND (s.retired IS NOT NULL OR t.availability='dormant')
-                  AND NOT EXISTS (SELECT 1 FROM obligation_reasons r WHERE r.event=o.event AND r.reason='mention')
+                  -- A transfer leaves the mention with the first recipient, so check every copy.
+                  AND NOT EXISTS (SELECT 1 FROM obligations c JOIN obligation_reasons r ON r.event=c.event
+                                  WHERE c.subject=o.subject AND c.rev=o.rev AND r.reason='mention')
                   AND (SELECT min(a.claimant IS s.id AND a.status='done') FROM obligation_reasons r
                        JOIN assignments a ON r.reason='assignment:'||a.id WHERE r.event=o.event) AS shown_comment,
                   o.needs_response,m.number,

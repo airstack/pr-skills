@@ -227,6 +227,27 @@ class EarlierComments(unittest.TestCase):
         self.end_thread()
         self.assertEqual(self.questions(), ["Which API? " + alias])
 
+    def test_comment_that_names_the_previous_reviewer_stays_open(self):
+        self.people[1:] = [replace(p, thread=p.key, thread_provider="t3") for p in self.people[1:]]
+        self.call("seat", "start", "director", actor=0)
+        self.client.save([])
+        key = self.call("board", "assign", "issue:13", "--role", "reviewer", "--lane", "x", actor=0).split()[2]
+        self.call("seat", "start", "reviewer", "--assignment", key)
+        alias = self.one("SELECT alias FROM seats WHERE role='reviewer'")
+        self.scan()
+        self.client.save([self.row(9, created=0, body="Which API? " + alias)])
+        self.scan()
+        self.call("inbox")
+        self.call("board", "release", key)
+        self.call("seat", "start", "reviewer", "--assignment", key, actor=2)
+        self.seat = self.one(f"SELECT claimant FROM assignments WHERE id='{key}'")
+        required = f"SELECT count(*) FROM obligations WHERE seat='{self.seat}' AND needs_response AND closed IS NULL"
+        self.assertEqual(self.one(required), 1)
+        self.call("inbox", actor=2)
+        self.finish()
+        self.end_thread()
+        self.assertEqual(self.one(required), 1)
+
     def test_parent_on_the_lane_receives_the_line(self):
         self.comment_for_owner()
         self.call("seat", "start", "coordinator", "--lane", "x", actor=2)
