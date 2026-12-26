@@ -371,6 +371,9 @@ class Retention(Case):
 
         now = time.time() + 32 * DAY
         for clock, limit in retention.batches(config.MACHINE, now):
+            if isinstance(clock, retention.Bodies):
+                clock.find(self.db, limit)
+                self.assertTrue(clock.found)
 
             def interrupt(tx):
                 clock(tx, now, limit)
