@@ -3,6 +3,14 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.24 — 2026-12-26
+
+No repository change is required. The skills did not change.
+
+- **Clean-up of old message bodies.** The search for old bodies no longer runs inside a write that is limited to 10 ms. Before,
+  it read every file record in that write, also when nothing was old enough. With several thousand messages, some clean-ups
+  recorded `maintenance.failed` with `BUDGET`, and with more messages all of them would fail. (#524)
+
 ## v0.10.23 — 2026-12-24
 
 No repository change is required. The skills did not change.
