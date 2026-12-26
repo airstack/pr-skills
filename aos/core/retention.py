@@ -22,11 +22,6 @@ def due(db, settings, now):
 
 
 CLOCKS = {
-    "acked": """UPDATE files SET retired=:now WHERE id IN (
-        SELECT f.id FROM mail m JOIN files f ON f.subject=m.subject AND f.rev=m.rev
-        WHERE m.closed_at<=:cutoff AND f.retired IS NULL AND f.kind='body'
-        AND NOT EXISTS (SELECT 1 FROM sync_files WHERE file=f.id)
-        AND NOT EXISTS (SELECT 1 FROM obligations WHERE subject=m.subject AND rev=m.rev AND closed IS NULL) LIMIT :limit)""",
     "attachment": """UPDATE files SET retired=:now WHERE id IN (SELECT id FROM files
         WHERE kind='attachment' AND retired IS NULL AND created<=:cutoff
         AND NOT EXISTS (SELECT 1 FROM obligations WHERE subject=files.subject AND rev=files.rev AND closed IS NULL)
@@ -48,6 +43,30 @@ CLOCKS = {
         AND NOT EXISTS(SELECT 1 FROM attempts WHERE execution=e.id)
         AND NOT EXISTS(SELECT 1 FROM waits WHERE execution=e.id) LIMIT :limit)""",
 }
+
+
+class Bodies:
+    """Retire the bodies of messages that closed before the cutoff.
+
+    The search reads every file record, so it takes longer as a project grows. It runs before
+    the write, and the write checks only the files that it found.
+    """
+
+    DUE = """SELECT f.id FROM files f JOIN mail m ON f.subject=m.subject AND f.rev=m.rev
+        WHERE m.closed_at<=:cutoff AND f.retired IS NULL AND f.kind='body'
+        AND NOT EXISTS (SELECT 1 FROM sync_files WHERE file=f.id)
+        AND NOT EXISTS (SELECT 1 FROM obligations WHERE subject=m.subject AND rev=m.rev AND closed IS NULL)"""
+
+    def __init__(self, cutoff):
+        self.cutoff, self.found = cutoff, []
+
+    def find(self, db, limit):
+        self.found = [row[0] for row in db.execute(self.DUE + " LIMIT :limit", dict(cutoff=self.cutoff, limit=limit))]
+
+    def __call__(self, tx, now, limit):
+        for file in self.found[:limit]:
+            tx.db.execute(f"UPDATE files SET retired=:now WHERE id IN ({self.DUE} AND f.id=:file)",
+                          dict(now=now, cutoff=self.cutoff, file=file))
 
 
 def release_pins(tx, now, limit):
@@ -88,6 +107,7 @@ def batches(settings, now):
     yield mail.expire_messages, 32
     yield mail.expire_obligations, 64
     yield release_pins, 64
+    yield Bodies(now - settings["acked_days"] * 86400), 64
     for key, sql in CLOCKS.items():
         cutoff = now - settings[key + "_days"] * 86400
         yield partial(compact, sql=sql, cutoff=cutoff), 64
@@ -99,6 +119,9 @@ def compact(tx, now, limit, *, sql, cutoff):
 
 
 def batch(store, check, clock, now, limit):
+    if isinstance(clock, Bodies):
+        clock.find(store.db, limit)
+
     def apply(tx):
         check()
         return clock(tx, now, limit)

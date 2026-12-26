@@ -315,6 +315,33 @@ class Retention(Case):
             )
             self.assertFalse((destination / "events/events.sqlite").exists())
 
+    def test_body_search_runs_outside_the_write(self):
+        number = self.publish()
+        for seat in ("a", "b"):
+            self.store.write(lambda tx: mail.ack(tx, [number]), actor=seat)
+        clock = retention.Bodies(time.time() + DAY)
+        find, writing = clock.find, []
+
+        def spy(db, limit):
+            writing.append(db.in_transaction)
+            find(db, limit)
+
+        clock.find = spy
+        retention.batch(self.store, lambda: None, clock, time.time(), 64)
+        self.assertEqual(writing, [False])
+        self.assertEqual(self.one("SELECT kind FROM files WHERE retired IS NOT NULL"), "body")
+
+    def test_body_that_reopens_after_the_search_stays(self):
+        number = self.publish()
+        for seat in ("a", "b"):
+            self.store.write(lambda tx: mail.ack(tx, [number]), actor=seat)
+        clock = retention.Bodies(time.time() + DAY)
+        clock.find(self.db, 64)
+        self.assertEqual(len(clock.found), 1)
+        self.db.execute("UPDATE obligations SET closed=NULL WHERE seat='a'")
+        self.store.write(lambda tx: clock(tx, time.time(), 64))
+        self.assertEqual(self.one("SELECT count(*) FROM files WHERE retired IS NOT NULL"), 0)
+
     def test_race_sweep_holders(self):
         settings = dict(config.MACHINE)
         self.db.execute("UPDATE maintenance SET backed=0")
@@ -344,6 +371,9 @@ class Retention(Case):
 
         now = time.time() + 32 * DAY
         for clock, limit in retention.batches(config.MACHINE, now):
+            if isinstance(clock, retention.Bodies):
+                clock.find(self.db, limit)
+                self.assertTrue(clock.found)
 
             def interrupt(tx):
                 clock(tx, now, limit)
