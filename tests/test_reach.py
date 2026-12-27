@@ -1263,30 +1263,59 @@ class Reach(CoordinationCase):
         self.review_claim()
         self.db.execute("""UPDATE assignment_scopes SET topic='issue:7' WHERE assignment IN
                            (SELECT id FROM assignments WHERE role='owner')""")
-        self.age()
-        self.sample()
         owner = self.token("c").seat
+        started = time.time()
+
+        def mark(kind, topic="pr:12", actor=owner, at=started):
+            self.db.execute("INSERT INTO workflow(event,topic,kind,actor,at) VALUES(?,?,?,?,?)",
+                            (f"{kind}/{topic}/{actor}/{at}", topic, kind, actor, at))
 
         def parked():
-            row = self.row("SELECT * FROM presence WHERE id=?", self.seat)
-            return waits.parked(self.db, row) == "parked · waits for a fix on pr:12"
+            return waits.parked(self.db, self.row("SELECT * FROM presence WHERE id=?", self.seat))
 
-        self.assertFalse(parked())
-        for kind, topic, expected in (("pr review", "pr:12", False), ("pr ready", "pr:13", False),
-                                      ("pr ready", "pr:12", True), ("pr create", "pr:12", True)):
-            with self.subTest(kind=kind, topic=topic):
-                self.db.execute("INSERT INTO workflow(event,topic,kind,actor,at) VALUES('mark',?,?,?,1)",
-                                (topic, kind, owner))
-                self.assertEqual(parked(), expected)
-                if expected:
-                    self.check_review_wait(True, sample=False)
-                self.db.execute("DELETE FROM workflow WHERE event='mark'")
-        self.db.execute("INSERT INTO workflow(event,topic,kind,actor,at) VALUES('mark','pr:12','pr ready',?,1)", (owner,))
+        # Sample while the seat is parked, so that no earlier notice hides a new one.
+        mark("pr ready")
+        self.check_review_wait(True)
+        self.db.execute("DELETE FROM workflow WHERE kind='pr ready'")
+        mark("pr review")
+        mark("pr ready", "pr:13")
+        mark("pr ready", at=1)
+        self.assertIsNone(parked())
+        for kind in ("pr create", "pr ready"):
+            with self.subTest(kind=kind):
+                mark(kind)
+                self.check_review_wait(True, sample=False)
+                self.db.execute("DELETE FROM workflow WHERE topic='pr:12' AND kind=? AND at=?", (kind, started))
+                self.assertIsNone(parked())
+        mark("pr ready")
+        self.assertTrue(parked())
+        # Another seat took over the PR.
+        mark("pr ready", actor=self.token("a").seat, at=started + 1)
+        self.assertIsNone(parked())
+        self.db.execute("DELETE FROM workflow WHERE at=?", (started + 1,))
         self.db.execute("UPDATE seats SET retired=1 WHERE id=?", (owner,))
-        self.assertFalse(parked())
+        self.assertIsNone(parked())
         self.db.execute("UPDATE seats SET retired=NULL WHERE id=?", (owner,))
         self.db.execute("UPDATE assignments SET status='done' WHERE claimant=?", (owner,))
         self.check_review_wait(False, sample=False)
+
+    def test_former_author_is_not_a_dependency_after_a_handover(self):
+        self.review_claim()
+        reviewer, current = self.seat, self.token("c").seat
+        former = self.token("a").seat
+        self.age()
+        self.sample()
+        self.db.execute("INSERT INTO assignments(id,claimant,role,status,created) VALUES('old',?,'owner','claimed',1)",
+                        (former,))
+        self.db.execute("INSERT INTO workflow(event,topic,kind,actor,at) VALUES('old','pr:12','pr ready',?,?)",
+                        (former, time.time()))
+        self.db.execute("INSERT INTO subscriptions(topic,seat,condition,directive) VALUES('pr:12',?,'merged','')",
+                        (current,))
+        self.assertEqual(waits.dependencies(self.db, current, "owner", {})[0], [])
+        self.assertEqual([seat for seat, _ in waits.dependencies(self.db, reviewer, "owner", {})[0]], [current])
+        # The current owner's claim counts even when that owner cannot continue.
+        self.db.execute("INSERT INTO threads(seat,provider,thread,status) VALUES(?,'t3','current','failed')", (current,))
+        self.assertEqual(waits.dependencies(self.db, reviewer, "owner", {}), ([], False))
 
     def test_silent_reviewer_alerts_once_after_one_hour(self):
         self.review_claim()

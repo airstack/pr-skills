@@ -307,22 +307,32 @@ def dependencies(db, seat, owner, cache):
     if not claims:
         return [], False
 
-    # An owner can claim only the issue. Then the seat that opened the PR or marked it ready counts.
     def owners(topic):
         key = ("owners", topic)
         if key not in cache:
             cache[key] = [other for other, in db.execute(
-                """SELECT s.id FROM (
-                       SELECT a.claimant FROM assignment_scopes x JOIN assignments a ON a.id=x.assignment
-                       WHERE x.topic=:topic AND a.status='claimed' AND a.role=:owner
-                       UNION SELECT a.claimant FROM workflow w JOIN assignments a ON a.claimant=w.actor
-                       WHERE w.topic=:topic AND w.kind IN ('pr create','pr ready')
-                       AND a.status='claimed' AND a.role=:owner) c
-                   JOIN seats s ON s.id=c.claimant AND +s.retired IS NULL
+                """SELECT a.claimant FROM assignment_scopes x JOIN assignments a ON a.id=x.assignment
+                   JOIN seats s ON s.id=a.claimant AND s.retired IS NULL
                    LEFT JOIN threads h ON h.seat=s.id
-                   WHERE coalesce(h.status,'') NOT IN ('interrupted','failed')""", dict(topic=topic, owner=owner)
+                   WHERE x.topic=? AND a.status='claimed' AND a.role=?
+                   AND coalesce(h.status,'') NOT IN ('interrupted','failed')""", (topic, owner)
             )]
         return [other for other in cache[key] if other != seat]
+
+    def author(topic):
+        """An owner can claim only the issue. Without an owner claim on the PR, its last author owes the fix."""
+        return [other for other, in db.execute(
+            """SELECT s.id FROM (SELECT actor,at FROM workflow WHERE topic=:topic
+                                 AND kind IN ('pr create','pr ready') ORDER BY at DESC LIMIT 1) w
+               CROSS JOIN seats s ON s.id=w.actor LEFT JOIN threads h ON h.seat=s.id
+               WHERE s.id!=:seat AND s.retired IS NULL
+               AND coalesce(h.status,'') NOT IN ('interrupted','failed')
+               AND EXISTS(SELECT 1 FROM assignments a WHERE a.claimant=s.id AND a.status='claimed'
+                          AND a.role=:owner AND a.created<=w.at)
+               AND NOT EXISTS(SELECT 1 FROM assignment_scopes x JOIN assignments a ON a.id=x.assignment
+                              WHERE x.topic=:topic AND a.status IN ('open','claimed') AND a.role=:owner)""",
+            dict(topic=topic, seat=seat, owner=owner)
+        )]
 
     waits = []
     for topic, condition in db.execute(
@@ -364,7 +374,7 @@ def dependencies(db, seat, owner, cache):
         ).fetchone():
             covered = False
             continue
-        active = owners(topic)
+        active = owners(topic) or author(topic)
         if not active:
             covered = False
         waits.extend((other, f"a fix on {topic}") for other in active)
