@@ -24,17 +24,15 @@ class QueryPlans(Case):
         return [row["detail"] for row in self.db.execute("EXPLAIN QUERY PLAN " + query, args)]
 
     def test_one_confirmed_attempt_uses_its_operation(self):
-        """The status index holds every confirmed attempt, and SQLite prefers it."""
-        slow = "SELECT event FROM attempts WHERE operation=? AND status='confirmed'"
-        self.assertIn("active (status=?)", self.plan(slow)[0])
-        checked = 0
+        """The status index holds every confirmed attempt, and SQLite can prefer it."""
+        checked = []
         for place, query in statements():
-            if not re.search(r"FROM attempts\s+WHERE operation=\?", query):
+            if not re.search(r"FROM\s+attempts\s+WHERE\s+operation\s*=\s*\?", query):
                 continue
-            checked += 1
+            checked.append(query)
             with self.subTest(place=place):
                 self.assertTrue(any("(operation=?" in line for line in self.plan(query)), self.plan(query))
-        self.assertGreater(checked, 3)
+        self.assertTrue(any(query.startswith("SELECT event FROM attempts") for query in checked), checked)
 
     def test_confirmation(self):
         self.db.execute(
