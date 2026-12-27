@@ -261,10 +261,11 @@ def notify(tx, topic, head, verdict, actor=None, *, news=False, told_seat=None, 
     db = tx.db
     followers = mail.followers(tx, topic, verdict)
     audience = owners(db, topic, tx.routing.assignment_role) | followers.keys()
+    launchers = set()
     if actor and verdict in REVIEWS:
         # The seat that launched a reader needs its verdict. A child's check
         # results are its own work; its supervisor waits for its report.
-        audience.update(
+        launchers.update(
             r[0]
             for r in db.execute(
                 """SELECT p.id FROM seats s JOIN seats p ON p.id=s.parent
@@ -272,10 +273,15 @@ def notify(tx, topic, head, verdict, actor=None, *, news=False, told_seat=None, 
                 (actor,),
             )
         )
+        audience |= launchers
     audience.discard(told_seat)
+    # A merged PR needs no act from its owner, unless a reviewer objects. A closed one can reopen.
+    merged = verdict in REVIEWS - {"changes_requested"} and db.execute(
+        "SELECT 1 FROM topics WHERE id=? AND verdict='merged'", (topic,)
+    ).fetchone()
     waking = set()
     for seat in audience:
-        wake = followers.get(seat, True)
+        wake = followers.get(seat, not merged or seat in launchers)
         if news or not wake:
             mail.news(tx, seat, topic, verdict, f"{verdict} · {head}", wake=wake)
             if wake:
