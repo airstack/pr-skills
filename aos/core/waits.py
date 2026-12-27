@@ -319,6 +319,21 @@ def dependencies(db, seat, owner, cache):
             )]
         return [other for other in cache[key] if other != seat]
 
+    def author(topic):
+        """An owner can claim only the issue. Without an owner claim on the PR, its last author owes the fix."""
+        return [other for other, in db.execute(
+            """SELECT s.id FROM (SELECT actor,at FROM workflow WHERE topic=:topic
+                                 AND kind IN ('pr create','pr ready') ORDER BY at DESC LIMIT 1) w
+               CROSS JOIN seats s ON s.id=w.actor LEFT JOIN threads h ON h.seat=s.id
+               WHERE s.id!=:seat AND s.retired IS NULL
+               AND coalesce(h.status,'') NOT IN ('interrupted','failed')
+               AND EXISTS(SELECT 1 FROM assignments a WHERE a.claimant=s.id AND a.status='claimed'
+                          AND a.role=:owner AND a.created<=w.at)
+               AND NOT EXISTS(SELECT 1 FROM assignment_scopes x JOIN assignments a ON a.id=x.assignment
+                              WHERE x.topic=:topic AND a.status IN ('pending','claimed') AND a.role=:owner)""",
+            dict(topic=topic, seat=seat, owner=owner)
+        )]
+
     waits = []
     for topic, condition in db.execute(
         """SELECT f.topic,f.condition FROM subscriptions f JOIN topics t ON t.id=f.topic
@@ -359,7 +374,7 @@ def dependencies(db, seat, owner, cache):
         ).fetchone():
             covered = False
             continue
-        active = owners(topic)
+        active = owners(topic) or author(topic)
         if not active:
             covered = False
         waits.extend((other, f"a fix on {topic}") for other in active)
