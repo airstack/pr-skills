@@ -48,6 +48,17 @@ def latest(db, operation):
     return Attempt(*row) if row else None
 
 
+def confirmation(db, operation):
+    """The event that confirmed this operation, or None.
+
+    The plus sign keeps SQLite off the status index, which holds every confirmed attempt.
+    """
+    row = db.execute(
+        "SELECT event FROM attempts WHERE operation=? AND +status='confirmed'", (operation,)
+    ).fetchone()
+    return row and row[0]
+
+
 def next_item(db):
     return db.execute(
         f"SELECT * FROM outbox WHERE {PENDING} ORDER BY due LIMIT 1"

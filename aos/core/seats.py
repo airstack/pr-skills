@@ -8,6 +8,7 @@ import time
 from dataclasses import dataclass, replace
 from .store import Failure, uid
 from . import claims, mail, scrub
+lazy from . import sync
 
 
 RETIREMENT_NOTICE = "Retired · inspect outstanding work"
@@ -738,9 +739,7 @@ def reopen(tx, topic, **evidence):
 def observe_endpoints(tx, states, **evidence):
     """Apply the whole receipt before testing assignments that span several topics."""
     if operation := evidence.get("operation"):
-        evidence["cause"] = tx.db.execute(
-            "SELECT event FROM attempts WHERE operation=? AND status='confirmed'", (operation,)
-        ).fetchone()[0]
+        evidence["cause"] = sync.confirmation(tx.db, operation)
     closed = {}
     for topic, (state, ended_at) in states.items():
         if state == "open":

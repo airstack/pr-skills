@@ -253,8 +253,9 @@ def publish(tx, actor, d, pub):
             (subject, answer["id"], answer["rev"]),
         )
         db.execute(
-            "UPDATE seats SET counter=counter+1 WHERE id IN (SELECT seat FROM obligations WHERE answered=?)",
-            (subject,),
+            """UPDATE seats SET counter=counter+1 WHERE id IN
+               (SELECT seat FROM obligations WHERE subject=? AND rev=? AND answered=?)""",
+            (answer["id"], answer["rev"], subject),
         )
     mail.link(db, d.scope, d.board, d.lane)
     if pub.previous and old["kind"] == "defer":
