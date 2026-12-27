@@ -32,7 +32,7 @@ DUE = """SELECT t.*,s.execution,s.last_seen,
                 AND NOT EXISTS(SELECT 1 FROM subscriptions u WHERE u.seat=s.id)))
          AND (? OR t.refreshed_at IS NULL OR coalesce(p.due,0)<=?)
          AND (s.last_seen<=? OR (? AND unobserved)) AND t.availability IS NOT 'missing'"""
-# An active seat without a read for 10 minutes goes before seats with mail and before retired seats.
+# Claimed work goes first. Then the active seat with the oldest read goes first, if that read is over 10 minutes old.
 # Otherwise a few seats with old mail take every individual read, and the seat can never retire.
 # Rotate individual reads by age while a list is unavailable.
 PRIORITY = """ ORDER BY claimed DESC,

@@ -9,7 +9,8 @@ No repository change is required. The skills did not change.
 
 - **Finished seats that never retired.** Each round, AOS reads at most three T3 threads one by one, and one of these reads
   is for seats without claimed work. Seats with old open mail took that read every time. A finished seat could then stay
-  `unknown` for hours, with a `stale or expired wait` alert. A seat that nobody read for 10 minutes now goes first. (#531)
+  `unknown` for hours, with a `stale or expired wait` alert. Among active seats without claimed work, the one with the
+  oldest read now goes first when that read is more than 10 minutes old. (#531)
 
 ## v0.10.26 — 2026-12-27
 
