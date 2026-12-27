@@ -259,7 +259,9 @@ class Reach(CoordinationCase):
         self.assertEqual(self.row("SELECT delay FROM thread_polls WHERE project='other'")[0], 60)
         os.environ["TEST_MODE"] = "settled"
         self.host.dispatch(("seat", "start", "owner"), instance=replace(self.people["c"], thread_provider="t3", thread="quiet"))
-        self.db.execute("UPDATE threads SET project='quiet',refreshed_at=1,availability='paused' WHERE thread='quiet'")
+        # An older sample than the working thread's, but not one that is overdue.
+        self.db.execute("UPDATE threads SET project='quiet',refreshed_at=?,availability='paused' WHERE thread='quiet'",
+                        (time.time() - 300,))
         # Both executions have already been observed. A new request takes priority over either.
         self.db.execute("""UPDATE executions SET dispatch=json_set(dispatch,'$.requested',json('{"from":"t3","model":"m-b","effort":null}'))
                            WHERE id=(SELECT execution FROM seats JOIN threads ON threads.seat=seats.id WHERE thread='quiet')""")
@@ -863,6 +865,41 @@ class Reach(CoordinationCase):
         self.assertEqual([c[1] for c in self.calls() if c[1] >= "6"], list("987"))
         self.assertIn("list paused", self.row("SELECT restriction FROM threads WHERE thread='6'")[0])
         self.assertEqual(self.row("SELECT count(*) FROM threads WHERE availability='working'")[0], 9)
+
+    def test_seats_with_mail_do_not_take_every_read(self):
+        """A list omits settled threads, so each needs its own read."""
+        for i in range(8):
+            self.host.dispatch(("seat", "start", "owner"),
+                               instance=replace(self.people["b"], native=str(i), thread=str(i)))
+        for i in "34":
+            alias = self.row("SELECT alias FROM seats JOIN threads ON seat=id WHERE thread=?", i)[0]
+            self.run_as("a", "inbox", "ask", alias, "please reply")
+        self.db.execute("""INSERT INTO assignments(id,claimant,status)
+                           SELECT thread,seat,'claimed' FROM threads WHERE thread<'3'""")
+        self.db.execute("UPDATE seats SET retired=1 WHERE id IN (SELECT seat FROM threads WHERE thread>='6')")
+        for paused in (False, True):
+            with self.subTest(paused=paused):
+                now = time.time()
+                self.db.execute("UPDATE threads SET project='other',refreshed_at=?", (now - 60,))
+                self.db.execute("UPDATE threads SET refreshed_at=? WHERE thread='5'", (now - 700,))
+                self.db.execute("UPDATE threads SET refreshed_at=1 WHERE thread>='6'")
+                if paused:
+                    self.db.execute("INSERT INTO leases VALUES('list:t3','other','x',?,?,1)",
+                                    (reach.claims.BOOT, time.monotonic() + 600))
+                os.environ["TEST_MODE"] = "running"
+                before = len(self.calls())
+                with patch.object(self.adapter.threads, "using_mcp", return_value=False), \
+                        patch.object(self.adapter, "summaries", return_value={}):
+                    self.age()
+                    self.sample()
+                    first = [c[1] for c in self.calls()[before:]]
+                    self.assertEqual(len(first), reach.MAX_SHOWS)
+                    self.assertEqual(first[2], "5")
+                    if not paused:
+                        # Nobody is overdue now, so mail goes first again.
+                        self.age()
+                        self.sample()
+                        self.assertIn(self.calls()[-1][1], ("3", "4"))
 
     def test_short_list_budget_and_protocol_errors_do_not_pause_listing(self):
         self.start(hold=True)

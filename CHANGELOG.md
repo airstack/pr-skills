@@ -3,6 +3,15 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.27 — 2026-12-27
+
+No repository change is required. The skills did not change.
+
+- **Finished seats that never retired.** Each round, AOS reads at most three T3 threads one by one, and one of these reads
+  is for seats without claimed work. Seats with old open mail took that read every time. A finished seat could then stay
+  `unknown` for hours, with a `stale or expired wait` alert. Among active seats without claimed work, the one with the
+  oldest read now goes first when that read is more than 10 minutes old. (#531)
+
 ## v0.10.26 — 2026-12-27
 
 No repository change is required. The skills did not change.
