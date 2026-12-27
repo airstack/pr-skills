@@ -1316,6 +1316,12 @@ class Reach(CoordinationCase):
         # The current owner's claim counts even when that owner cannot continue.
         self.db.execute("INSERT INTO threads(seat,provider,thread,status) VALUES(?,'t3','current','failed')", (current,))
         self.assertEqual(waits.dependencies(self.db, reviewer, "owner", {}), ([], False))
+        # An owner assignment that nobody claimed yet also ends the former author's part.
+        work = "UPDATE assignments SET claimant=?,status=? WHERE id IN (SELECT assignment FROM assignment_scopes) AND role='owner'"
+        self.db.execute(work, (None, "pending"))
+        self.assertEqual(waits.dependencies(self.db, reviewer, "owner", {}), ([], False))
+        self.db.execute(work, (current, "done"))
+        self.assertEqual([seat for seat, _ in waits.dependencies(self.db, reviewer, "owner", {})[0]], [former])
 
     def test_silent_reviewer_alerts_once_after_one_hour(self):
         self.review_claim()

@@ -330,7 +330,7 @@ def dependencies(db, seat, owner, cache):
                AND EXISTS(SELECT 1 FROM assignments a WHERE a.claimant=s.id AND a.status='claimed'
                           AND a.role=:owner AND a.created<=w.at)
                AND NOT EXISTS(SELECT 1 FROM assignment_scopes x JOIN assignments a ON a.id=x.assignment
-                              WHERE x.topic=:topic AND a.status IN ('open','claimed') AND a.role=:owner)""",
+                              WHERE x.topic=:topic AND a.status IN ('pending','claimed') AND a.role=:owner)""",
             dict(topic=topic, seat=seat, owner=owner)
         )]
 

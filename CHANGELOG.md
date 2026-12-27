@@ -9,8 +9,9 @@ No repository change is required. The skills did not change.
 
 - **Reviewers that wait for a fix.** A reviewer that asked for changes shows as `parked` while an active owner works on the PR.
   AOS found that owner only through a claim on the PR. When the owner claimed only the issue, the supervisor got a false
-  `STRANDED` notice. When nobody has an owner claim on the PR, the seat that last ran `aos pr create` or
-  `aos pr ready` now counts, while it holds an owner claim from before that. The limit of one hour stays. (#533)
+  `STRANDED` notice. When no pending or claimed owner assignment covers the PR, the seat that last ran
+  `aos pr create` or `aos pr ready` now counts, while it holds an owner assignment that is older than that. The limit of
+  one hour stays. (#533)
 
 ## v0.10.27 — 2026-12-27
 
