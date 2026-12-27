@@ -275,13 +275,13 @@ def notify(tx, topic, head, verdict, actor=None, *, news=False, told_seat=None, 
         )
         audience |= launchers
     audience.discard(told_seat)
-    # A finished PR needs no act from its owner, unless a reviewer objects.
-    over = verdict in REVIEWS - {"changes_requested"} and db.execute(
-        "SELECT 1 FROM topics WHERE id=? AND verdict IN ('merged','closed')", (topic,)
+    # A merged PR needs no act from its owner, unless a reviewer objects. A closed one can reopen.
+    merged = verdict in REVIEWS - {"changes_requested"} and db.execute(
+        "SELECT 1 FROM topics WHERE id=? AND verdict='merged'", (topic,)
     ).fetchone()
     waking = set()
     for seat in audience:
-        wake = followers.get(seat, not over or seat in launchers)
+        wake = followers.get(seat, not merged or seat in launchers)
         if news or not wake:
             mail.news(tx, seat, topic, verdict, f"{verdict} · {head}", wake=wake)
             if wake:

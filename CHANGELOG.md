@@ -10,9 +10,9 @@ No repository change is required. The skills did not change.
 - **Parallel reviews.** When two seats sent a review for the same head at the same time, the second one failed with
   `UNCERTAIN` and the attempt of the other seat. An open review attempt now blocks only its own seat. Other actions keep
   their rule. (#535)
-- **Reviews after the merge.** An approval or a comment on a merged or closed PR gave the finished owner a notice, so its
-  seat could not retire and became `stranded`. The owner now gets a quiet inbox line. Followers and the seat that launched
-  the reviewer still get their notice, and a change request still gives everybody a notice. (#536)
+- **Reviews after the merge.** An approval or a comment on a merged PR gave the finished owner a notice, so its seat could
+  not retire and became `stranded`. The owner now gets a quiet inbox line. Nothing changes for followers, for the seat that
+  launched the reviewer, for change requests and for closed PRs, which can reopen. (#536)
 
 ## v0.10.28 — 2026-12-27
 

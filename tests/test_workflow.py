@@ -1129,26 +1129,42 @@ class Workflow(unittest.TestCase):
         self.call("pr", "approve", "12", actor=2)
         self.assertEqual(self.call("inbox").count("· approved ·"), 1)
 
-    def test_late_review_of_a_merged_pr_leaves_the_owner_no_work(self):
-        from aos.core import waits
-
+    def late_review(self, finish):
+        """Return a function that counts a seat's open notices, after a review of a finished PR."""
         self.call("seat", "start", "director")
         self.call("seat", "start", "owner", actor=1)
         self.call("pr", "create", "--branch", "work", "--title", "Work", actor=1)
         self.call("seat", "start", "reviewer", "--return-to", "@director-1", actor=2)
-        self.call("pr", "merge", "12", actor=1)
+        finish()
         self.call("inbox", actor=1)
-        owner = self.one("SELECT id FROM seats WHERE role='owner'")
-        before = waits.has_work(self.db, owner)
-        review = ("pr", "review", "12", "--body", "Read after the merge")
-        self.call(*review, "--approve-comment", actor=2)
-        self.call(*review, actor=2)
-        self.assertEqual(waits.has_work(self.db, owner), before)
-        self.assertFalse(before)
+
+        def notices(role):
+            return self.one(f"""SELECT COUNT(*) FROM obligations o JOIN mail m ON m.subject=o.subject
+                                JOIN seats s ON s.id=o.seat
+                                WHERE s.role='{role}' AND o.closed IS NULL AND m.title LIKE 'pr:%12 · %'""")
+
+        self.assertEqual((notices("owner"), notices("director")), (0, 0))
+        self.call("pr", "review", "12", "--body", "Read late", "--approve-comment", actor=2)
+        return notices
+
+    def test_late_review_of_a_merged_pr_leaves_the_owner_no_work(self):
+        notices = self.late_review(lambda: self.call("pr", "merge", "12", actor=1))
+        self.call("pr", "review", "12", "--body", "Read late", actor=2)
+        self.assertEqual((notices("owner"), notices("director")), (0, 2))
+        news = self.db.execute("""SELECT n.kind,n.wake FROM news n JOIN seats s ON s.id=n.seat
+                                  WHERE s.role='owner' AND n.kind IN ('approved-comment','commented')""").fetchall()
+        self.assertEqual(sorted(map(tuple, news)), [("approved-comment", 0), ("commented", 0)])
         self.assertIn("approved-comment", self.call("inbox", actor=1))
-        self.assertIn("· approved-comment ·", self.call("inbox"))
         self.call("pr", "request-changes", "12", "--body", "This is wrong", actor=2)
-        self.assertTrue(waits.has_work(self.db, owner))
+        self.assertEqual(notices("owner"), 1)
+
+    def test_review_of_a_closed_pr_still_reaches_the_owner(self):
+        # GitHub can reopen the PR before the next poll sees it.
+        def close():
+            with self.db:
+                self.db.execute("UPDATE topics SET verdict='closed' WHERE id LIKE 'pr:%12'")
+
+        self.assertEqual(self.late_review(close)("owner"), 1)
 
     def test_publish_flags(self):
         from aos.plugins.test_broker import parse
