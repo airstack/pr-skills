@@ -3,6 +3,14 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.28 — 2026-12-27
+
+No repository change is required. The skills did not change.
+
+- **Reviewers that wait for a fix.** A reviewer that asked for changes shows as `parked` while an active owner works on the PR.
+  AOS found that owner only through a claim on the PR. When the owner claimed only the issue, the supervisor got a false
+  `STRANDED` notice. The seat that ran `aos pr create` or `aos pr ready` now also counts, while it holds an owner claim. (#533)
+
 ## v0.10.27 — 2026-12-27
 
 No repository change is required. The skills did not change.

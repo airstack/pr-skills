@@ -1259,6 +1259,35 @@ class Reach(CoordinationCase):
         self.check_review_wait(False)
         self.assertEqual([c[0] for c in self.calls()].count("send"), 1)
 
+    def test_reviewer_waits_for_an_owner_that_claimed_only_the_issue(self):
+        self.review_claim()
+        self.db.execute("""UPDATE assignment_scopes SET topic='issue:7' WHERE assignment IN
+                           (SELECT id FROM assignments WHERE role='owner')""")
+        self.age()
+        self.sample()
+        owner = self.token("c").seat
+
+        def parked():
+            row = self.row("SELECT * FROM presence WHERE id=?", self.seat)
+            return waits.parked(self.db, row) == "parked · waits for a fix on pr:12"
+
+        self.assertFalse(parked())
+        for kind, topic, expected in (("pr review", "pr:12", False), ("pr ready", "pr:13", False),
+                                      ("pr ready", "pr:12", True), ("pr create", "pr:12", True)):
+            with self.subTest(kind=kind, topic=topic):
+                self.db.execute("INSERT INTO workflow(event,topic,kind,actor,at) VALUES('mark',?,?,?,1)",
+                                (topic, kind, owner))
+                self.assertEqual(parked(), expected)
+                if expected:
+                    self.check_review_wait(True, sample=False)
+                self.db.execute("DELETE FROM workflow WHERE event='mark'")
+        self.db.execute("INSERT INTO workflow(event,topic,kind,actor,at) VALUES('mark','pr:12','pr ready',?,1)", (owner,))
+        self.db.execute("UPDATE seats SET retired=1 WHERE id=?", (owner,))
+        self.assertFalse(parked())
+        self.db.execute("UPDATE seats SET retired=NULL WHERE id=?", (owner,))
+        self.db.execute("UPDATE assignments SET status='done' WHERE claimant=?", (owner,))
+        self.check_review_wait(False, sample=False)
+
     def test_silent_reviewer_alerts_once_after_one_hour(self):
         self.review_claim()
         self.age()

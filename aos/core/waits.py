@@ -307,15 +307,20 @@ def dependencies(db, seat, owner, cache):
     if not claims:
         return [], False
 
+    # An owner can claim only the issue. Then the seat that opened the PR or marked it ready counts.
     def owners(topic):
         key = ("owners", topic)
         if key not in cache:
             cache[key] = [other for other, in db.execute(
-                """SELECT a.claimant FROM assignment_scopes x JOIN assignments a ON a.id=x.assignment
-                   JOIN seats s ON s.id=a.claimant AND s.retired IS NULL
+                """SELECT s.id FROM (
+                       SELECT a.claimant FROM assignment_scopes x JOIN assignments a ON a.id=x.assignment
+                       WHERE x.topic=:topic AND a.status='claimed' AND a.role=:owner
+                       UNION SELECT a.claimant FROM workflow w JOIN assignments a ON a.claimant=w.actor
+                       WHERE w.topic=:topic AND w.kind IN ('pr create','pr ready')
+                       AND a.status='claimed' AND a.role=:owner) c
+                   JOIN seats s ON s.id=c.claimant AND +s.retired IS NULL
                    LEFT JOIN threads h ON h.seat=s.id
-                   WHERE x.topic=? AND a.status='claimed' AND a.role=?
-                   AND coalesce(h.status,'') NOT IN ('interrupted','failed')""", (topic, owner)
+                   WHERE coalesce(h.status,'') NOT IN ('interrupted','failed')""", dict(topic=topic, owner=owner)
             )]
         return [other for other in cache[key] if other != seat]
 
