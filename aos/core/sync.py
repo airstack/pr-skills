@@ -1,6 +1,7 @@
 """Durable intent and compare-and-set transitions. Core never calls a provider."""
 
 lazy import json
+lazy import re
 import time
 from dataclasses import dataclass
 
@@ -329,6 +330,18 @@ def resolve(tx, actor, operation):
             or row["status"] in ("uncertain", "rejected")
         )
     ):
+        if re.fullmatch(r"m\d+(@\d+)?", operation):
+            question = db.execute(
+                """SELECT 1 FROM messages m JOIN current_obligations o ON o.subject=m.id
+                   WHERE m.number=? AND o.seat=? AND o.closed IS NULL AND o.needs_response""",
+                (int(operation[1:].partition("@")[0]), actor),
+            ).fetchone()
+            raise Failure(
+                "CONFLICT",
+                message=f"{operation} is a message, not a stuck sync ID. A reply closes a question. "
+                        "An ack closes other mail",
+                next=f'aos inbox reply {operation} "<answer>" --local' if question else f"aos ack {operation}",
+            )
         raise Failure("CONFLICT", message="Expected a stuck message sync ID")
     if (
         attempt

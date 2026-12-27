@@ -1,5 +1,6 @@
 """M2 contract tests use real connections, transactions, body files and senders."""
 
+import io
 import json
 import os
 import re
@@ -1621,6 +1622,12 @@ class Coordination(CoordinationCase):
         self.assertIn("efghijk", next_page)
         self.assertIn("answer", next_page)
         self.assertIn("aos ack " + msg, next_page)
+        with patch("sys.stdin", io.TextIOWrapper(io.BytesIO(b"from stdin"))):
+            msg = self.posting("b", "send", address, "piped", "--body-file", "-")
+        self.assertIn("from stdin", self.run_as("a", "inbox", "read", msg))
+        with self.assertRaisesRegex(Failure, "USAGE") as e:
+            self.posting("b", "send", address, "gone", "--body-file", str(self.cwd / "gone"))
+        self.assertIn("Cannot read --body-file", e.exception.details["message"])
 
     def test_unknown_assignment_has_recovery_commands(self):
         with self.assertRaisesRegex(Failure, "USAGE") as error:

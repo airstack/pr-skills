@@ -188,6 +188,70 @@ class EarlierComments(unittest.TestCase):
         self.assertEqual(self.questions(), ["State of each item"])
         self.assertTrue(waits.pending(self.db, self.seat))
 
+    def test_acknowledged_comment_counts_as_seen(self):
+        self.comment_for_owner(read=False)
+        number = self.one("SELECT m.number FROM messages m JOIN mail p ON p.subject=m.id WHERE p.title='State of each item'")
+        self.call("inbox", "read")
+        self.call("ack", f"m{number}")
+        self.assertFalse(waits.unread(self.db, self.seat))
+        self.finish()
+        self.assertEqual(self.questions(), ["State of each item"])
+        self.end_thread()
+        self.assertEqual(self.questions(), [])
+        self.assertIn("seen, no reply", self.call("inbox", actor=0))
+
+    def test_acknowledged_comment_closes_after_a_new_session(self):
+        self.comment_for_owner()
+        number = self.one("SELECT m.number FROM messages m JOIN mail p ON p.subject=m.id WHERE p.title='State of each item'")
+        self.call("ack", f"m{number}")
+        self.finish()
+        now = time.time()
+        self.db.execute("UPDATE obligations SET shown_at=NULL")
+        self.db.execute("UPDATE seats SET deaf_since=1,last_seen=? WHERE id=?", (now, self.seat))
+        self.db.execute("UPDATE threads SET availability='dormant',refreshed_at=? WHERE seat=?", (now + 1, self.seat))
+        self.assertTrue(self.host.store.write(lambda tx: waits.retire_idle(tx, self.seat, time.time())))
+        self.assertEqual(self.questions(), [])
+
+    def reviewer_copy(self, *, read):
+        self.people[1] = replace(self.people[1], thread="one", thread_provider="t3")
+        self.call("seat", "start", "director", actor=0)
+        self.client.save([])
+        key = self.call("board", "assign", "issue:13", "--role", "reviewer", "--lane", "x", actor=0).split()[2]
+        self.call("seat", "start", "reviewer", "--assignment", key)
+        self.seat = self.one(f"SELECT claimant FROM assignments WHERE id='{key}'")
+        self.scan()
+        self.client.save([self.row(9, created=0, body="State of each item")])
+        self.scan()
+        if read:
+            self.call("inbox")
+        self.finish()
+        self.end_thread()
+        return self.one(f"SELECT count(*) FROM obligations WHERE seat='{self.seat}' AND closed IS NULL")
+
+    def test_reviewer_that_saw_a_comment_owes_nothing(self):
+        self.assertEqual(self.reviewer_copy(read=True), 0)
+        self.assertNotIn("seen, no reply", self.call("inbox", actor=0))
+
+    def test_unread_copy_of_a_reviewer_stays_open(self):
+        self.assertEqual(self.reviewer_copy(read=False), 1)
+
+    def test_resolve_of_a_message_names_the_command_that_closes_it(self):
+        self.comment_for_owner()
+        number = self.one("SELECT m.number FROM messages m JOIN mail p ON p.subject=m.id WHERE p.title='State of each item'")
+        with self.assertRaises(Failure) as failed:
+            self.call("inbox", "resolve", f"m{number}")
+        self.assertIn(f"aos inbox reply m{number} ", failed.exception.details["next"])
+        self.call("inbox", "reply", f"m{number}", "This is my own comment", "--local")
+        self.assertEqual(self.questions(), [])
+        alias = self.one(f"SELECT alias FROM seats WHERE id='{self.seat}'")
+        self.call("inbox", "send", alias, "For your information", actor=0)
+        number = self.one("SELECT m.number FROM messages m JOIN mail p ON p.subject=m.id WHERE p.title='For your information'")
+        with self.assertRaises(Failure) as failed:
+            self.call("inbox", "resolve", f"m{number}")
+        self.assertEqual(failed.exception.details["next"], f"aos ack m{number}")
+        self.call("ack", f"m{number}")
+        self.assertFalse(self.one(f"SELECT count(*) FROM obligations WHERE seat='{self.seat}' AND closed IS NULL"))
+
     def test_read_comment_stays_open_while_the_owner_has_work(self):
         self.comment_for_owner()
         self.end_thread()

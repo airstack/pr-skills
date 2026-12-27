@@ -5,6 +5,7 @@ from functools import partial
 from pathlib import Path
 import math
 import re
+import sys
 import time
 
 from aos.arguments import argument_parser
@@ -303,9 +304,15 @@ def prepare(path, opts, request, snapshot, layers, seat):
             message=f"Subject {len(title)} characters, allowed {project['subject_limit']} on one line · attach via --body-file",
         )
     if opts.body_file:
-        with Path(opts.body_file).open("rb") as f:
-            data = f.read(min(project["file_limit"], 1 << 20) + 1)
         limit = min(project["file_limit"], 1 << 20)
+        try:
+            if opts.body_file == "-":
+                data = sys.stdin.buffer.read(limit + 1)
+            else:
+                with Path(opts.body_file).open("rb") as f:
+                    data = f.read(limit + 1)
+        except OSError as error:
+            raise Failure("USAGE", message=f"Cannot read --body-file {opts.body_file} · {error.strerror}") from None
     else:
         data = title.encode()
         limit = min(project["body_limit"], 1 << 20)

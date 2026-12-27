@@ -3,6 +3,19 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.26 — 2026-12-27
+
+No repository change is required. The skills did not change.
+
+- **Comments without a reply.** v0.10.19 closes a GitHub comment that a finished owner saw. It missed two cases, and the seat
+  stayed `stranded`: an owner that read the comment with `aos inbox read` and acknowledged it, and a reviewer that got the
+  comment as information only. (#529)
+- **Acknowledged questions are read.** A question that you acknowledged after `aos inbox read` stayed unread until you ran
+  `aos inbox`, so AOS could wake your thread for it again. It stays open until you reply. (#529)
+- `aos inbox resolve` with a message number now says how to close a message. It accepts only the ID of a stuck delivery.
+- `--body-file -` reads the text from stdin in `aos inbox send`, `ask`, `reply` and `edit`. A file that cannot be read is now
+  a `USAGE` error that names the file. Before, it was a `CONFIG` error.
+
 ## v0.10.25 — 2026-12-27
 
 No repository change is required. The skills did not change.
