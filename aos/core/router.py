@@ -209,8 +209,11 @@ def ack(tx, seat, subject, rev):
         raise Failure("CONFLICT")
     if not row[0]:
         event = tx.event("inbox.acked", subject, rev, seat=seat)
+        # `inbox read` does not set shown_at. A question stays open after the ack, but it is not unread.
         tx.db.execute(
-            "UPDATE obligations SET acknowledged=?,closed=? WHERE seat=? AND subject=? AND rev=?",
+            """UPDATE obligations SET acknowledged=?,closed=?,
+               shown_at=coalesce(shown_at,(SELECT last_seen FROM seats WHERE id=seat))
+               WHERE seat=? AND subject=? AND rev=?""",
             (
                 event["id"],
                 None if row[1] else "ack",
@@ -314,12 +317,15 @@ def releasable_notices(tx, seat, *, require_all=False, shown_only=False):
         """SELECT o.event,o.subject,o.rev,m.topic,s.role,s.alias,f.author,f.title,
                   d.board,d.lane,d.kind,q.author AS asker,
                   o.shown_at<=s.last_seen AND (s.retired IS NOT NULL OR t.availability='dormant')
-                  AND (f.kind IN ('send','reply') OR (f.kind='ask' AND o.answered IS NOT NULL AND NOT o.needs_response)
+                  AND (f.kind IN ('send','reply')
+                  OR (f.kind='ask' AND NOT o.needs_response AND (o.answered IS NOT NULL OR f.author GLOB 'remote:*'))
                   OR (f.kind='notice' AND (NOT o.urgent OR EXISTS (
                       SELECT 1 FROM obligation_reasons r WHERE r.event=o.event AND r.reason IN ('follow-ended','pr-result')
                   )))) AS shown_fyi,
                   f.author GLOB 'remote:*' AND f.kind='ask' AND o.needs_response
-                  AND o.shown_at<=s.last_seen AND (s.retired IS NOT NULL OR t.availability='dormant')
+                  -- A new session clears shown_at. An ack still proves that the seat saw the comment.
+                  AND (o.shown_at<=s.last_seen OR o.acknowledged IS NOT NULL)
+                  AND (s.retired IS NOT NULL OR t.availability='dormant')
                   -- Other roles must answer only when a comment names them. A transfer drops that
                   -- mention and cleanup can delete it, so the role below decides for them.
                   AND NOT EXISTS (SELECT 1 FROM obligations c JOIN obligation_reasons r ON r.event=c.event
