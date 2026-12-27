@@ -243,6 +243,14 @@ class EarlierComments(unittest.TestCase):
         self.assertIn(f"aos inbox reply m{number} ", failed.exception.details["next"])
         self.call("inbox", "reply", f"m{number}", "This is my own comment", "--local")
         self.assertEqual(self.questions(), [])
+        alias = self.one(f"SELECT alias FROM seats WHERE id='{self.seat}'")
+        self.call("inbox", "send", alias, "For your information", actor=0)
+        number = self.one("SELECT m.number FROM messages m JOIN mail p ON p.subject=m.id WHERE p.title='For your information'")
+        with self.assertRaises(Failure) as failed:
+            self.call("inbox", "resolve", f"m{number}")
+        self.assertEqual(failed.exception.details["next"], f"aos ack m{number}")
+        self.call("ack", f"m{number}")
+        self.assertFalse(self.one(f"SELECT count(*) FROM obligations WHERE seat='{self.seat}' AND closed IS NULL"))
 
     def test_read_comment_stays_open_while_the_owner_has_work(self):
         self.comment_for_owner()
