@@ -736,6 +736,19 @@ class Workflow(unittest.TestCase):
         self.assertEqual(self.one("SELECT status FROM attempts"), "confirmed")
         self.assertFalse(self.one("SELECT count(*) FROM outbox"))
 
+    def test_an_open_review_attempt_blocks_only_its_own_seat(self):
+        self.fake.control.write_text("lost")
+        op = self.failure("pr", "review", "12", "--approve-comment", "--body", "One", actor=1).details["attempt"]
+        ready = self.failure("pr", "ready", "13", actor=1).details["attempt"]
+        self.fake.control.unlink()
+        again = self.failure("pr", "review", "12", "--approve-comment", "--body", "One", actor=1)
+        self.assertEqual((again.code, again.details["attempt"]), ("UNCERTAIN", op))
+        other = self.call("pr", "review", "12", "--approve-comment", "--body", "Two", actor=2)
+        self.assertEqual(other["status"], "confirmed")
+        # Two seats must not repeat any other action.
+        error = self.failure("pr", "ready", "13", actor=2)
+        self.assertEqual((error.code, error.details["attempt"]), ("UNCERTAIN", ready))
+
     def test_multiple_controls_and_atomic_override(self):
         self.start()
         self.fake.control.write_text("lost")
@@ -1115,6 +1128,27 @@ class Workflow(unittest.TestCase):
         self.call("seat", "start", "reviewer", "--return-to", "@director-1", actor=2)
         self.call("pr", "approve", "12", actor=2)
         self.assertEqual(self.call("inbox").count("· approved ·"), 1)
+
+    def test_late_review_of_a_merged_pr_leaves_the_owner_no_work(self):
+        from aos.core import waits
+
+        self.call("seat", "start", "director")
+        self.call("seat", "start", "owner", actor=1)
+        self.call("pr", "create", "--branch", "work", "--title", "Work", actor=1)
+        self.call("seat", "start", "reviewer", "--return-to", "@director-1", actor=2)
+        self.call("pr", "merge", "12", actor=1)
+        self.call("inbox", actor=1)
+        owner = self.one("SELECT id FROM seats WHERE role='owner'")
+        before = waits.has_work(self.db, owner)
+        review = ("pr", "review", "12", "--body", "Read after the merge")
+        self.call(*review, "--approve-comment", actor=2)
+        self.call(*review, actor=2)
+        self.assertEqual(waits.has_work(self.db, owner), before)
+        self.assertFalse(before)
+        self.assertIn("approved-comment", self.call("inbox", actor=1))
+        self.assertIn("· approved-comment ·", self.call("inbox"))
+        self.call("pr", "request-changes", "12", "--body", "This is wrong", actor=2)
+        self.assertTrue(waits.has_work(self.db, owner))
 
     def test_publish_flags(self):
         from aos.plugins.test_broker import parse

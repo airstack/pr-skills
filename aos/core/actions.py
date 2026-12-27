@@ -57,23 +57,26 @@ class Reservation:
         return self.action.refresh
 
 
-def outstanding(db, action):
+def outstanding(db, action, actor):
+    """Find an open attempt that this action could repeat. Reviews of other seats are independent."""
     return db.execute(
         """SELECT a.id FROM actions a JOIN attempts t ON t.operation=a.id
       WHERE a.provider=? AND a.resource=? AND a.action=? AND (?=0 OR a.head=?) AND (t.status IN ('started','uncertain') OR t.quarantine)
-      LIMIT 1""",
+      AND (?!='review' OR a.actor IS ?) LIMIT 1""",
         (
             action.provider,
             action.resource,
             action.kind,
             action.scoped_head,
             action.head,
+            action.evidence,
+            actor,
         ),
     ).fetchone()
 
 
-def check_outstanding(db, action):
-    if prior := outstanding(db, action):
+def check_outstanding(db, action, actor):
+    if prior := outstanding(db, action, actor):
         raise Failure(
             "UNCERTAIN",
             attempt=prior[0],
@@ -83,7 +86,7 @@ def check_outstanding(db, action):
 
 
 def reserve(tx, actor, action, call, deadline):
-    check_outstanding(tx.db, action)
+    check_outstanding(tx.db, action, actor)
     op = uid()
     generation = None
     bypass = False
@@ -132,7 +135,7 @@ def start(tx, actor, r, sender, policy):
     tx.token = r.token
     if r.deadline <= time.monotonic():
         raise Failure("FENCED", message="Reservation expired")
-    check_outstanding(tx.db, a)
+    check_outstanding(tx.db, a, actor)
     if a.verdict in ("approved", "approved-comment"):
         # Check in the dispatch transaction, after the outstanding-attempt fence.
         prior = tx.db.execute(
