@@ -370,12 +370,9 @@ def finish(tx, actor, attempt, outcome, policy, inspect, reader):
                    AND a.role IN ('reviewer','security-reviewer')""",
                 (topic, row["actor"]),
             ).fetchall():
-                cause = db.execute(
-                    "SELECT event FROM attempts WHERE operation=? AND status='confirmed'", (op,)
-                ).fetchone()
                 seats.finish(
                     tx, assignment, topic=topic, reason="approved", operation=op,
-                    cause=cause[0] if cause else None,
+                    cause=sync.confirmation(db, op),
                 )
                 completed.append(assignment["id"])
         if verdict := data["verdict"]:

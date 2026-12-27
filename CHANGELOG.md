@@ -3,6 +3,15 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.25 — 2026-12-27
+
+No repository change is required. The skills did not change.
+
+- **Reviews that AOS could not save.** `aos pr review` and `aos pr approve` could publish the review and then end with
+  `UNCERTAIN`, and `--inspect` ended with `BUDGET` again and again. The write that saves the result read every confirmed
+  attempt, so it became slower with each GitHub write and passed the 10 ms limit. It now reads only its own attempt. (#526)
+- A decision that answers a question no longer reads every mail item of the project.
+
 ## v0.10.24 — 2026-12-26
 
 No repository change is required. The skills did not change.
