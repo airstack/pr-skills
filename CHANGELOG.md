@@ -3,6 +3,14 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.30 — 2026-12-28
+
+No repository change is required. The skills did not change.
+
+- **`BUDGET` from `aos inbox` and `aos seat start`.** Both commands list the active directives of the seat inside a write that
+  is limited to 10 ms. That query read every message of the project, so the errors became more frequent as the project grew.
+  It now starts at the directives. With 14,800 messages it takes 0.02 ms of processor time, not 3.8 ms. (#538)
+
 ## v0.10.29 — 2026-12-27
 
 No repository change is required. The skills did not change.
