@@ -104,11 +104,12 @@ class Page:
 
 
 def controls(db, seat):
+    # The + stops SQLite from reading all messages in number order to avoid a small sort.
     return db.execute(
         """SELECT d.*,m.expires FROM active_directives d
            JOIN mail m ON m.subject=d.subject AND m.rev=d.rev WHERE d.kind IN ('pause','drain','hold','defer','priority')
            AND EXISTS (SELECT 1 FROM members b WHERE b.seat=? AND b.board=d.board
-                       AND (d.lane='' OR d.lane=b.lane)) ORDER BY d.number""",
+                       AND (d.lane='' OR d.lane=b.lane)) ORDER BY +d.number""",
         (seat,),
     )
 

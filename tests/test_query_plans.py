@@ -48,3 +48,11 @@ class QueryPlans(Case):
                    if place.startswith("core/board.py") and "SELECT seat FROM obligations" in q]
         plan = self.plan(query)
         self.assertTrue(any(re.search(r"obligations USING .*\(subject=\? AND rev=\?", line) for line in plan), plan)
+
+    def test_active_directives_do_not_read_all_messages(self):
+        """Every inbox and seat start lists them. The message number index would avoid only a small sort."""
+        [query] = [q for place, q in statements()
+                   if place.startswith("core/views.py") and "'defer','priority'" in q]
+        plan = self.plan(query)
+        self.assertFalse([line for line in plan if line.startswith("SCAN m")], plan)
+        self.assertTrue(any(re.search(r"SEARCH m USING .*\(id=\?", line) for line in plan), plan)
