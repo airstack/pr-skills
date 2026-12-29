@@ -92,7 +92,10 @@ class CompactReports(CoordinationCase):
         line = f"{key} issue:8 · owner · withdrawn  · Fix it · withdrawn: Not needed"
         self.assertIn(line, self.run_as("a", "report", "board:main"))
         self.db.execute("UPDATE assignments SET updated=1 WHERE id=?", (key,))
-        self.assertNotIn(line, self.run_as("a", "report", "board:main"))
+        text = self.run_as("a", "report", "board:main")
+        self.assertNotIn(line, text)
+        self.assertIn("1 withdrawn assignment scope · aos report board:main --verbose", text)
+        self.assertNotIn("completed assignment scope", text)
         self.assertIn(line, self.run_as("a", "report", "board:main", "--verbose"))
 
     def test_auto_retired_with_work(self):
