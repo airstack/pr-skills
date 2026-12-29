@@ -121,6 +121,14 @@ class Invocation:
                 fields.update(labels(self.layers, self.db, self.token, self.command))
                 if getattr(self, "dispatch", None):
                     fields["dispatch"] = self.dispatch
+                if getattr(self, "config", None):
+                    fields["config"] = self.config
+                elif self.mode != "dry-run" and self.command != "seat protocol":
+                    from aos.observe import settings
+                    if key := settings.remember(self.layers):
+                        fields["config"] = {"hash": key}
+                if getattr(self, "context_states", None):
+                    fields["context"] = self.context_states
             except Exception:
                 pass
         return fields

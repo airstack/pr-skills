@@ -109,6 +109,8 @@ class Correlation(LoggingCase):
         self.enterContext(patch("aos.plugins.coordination.protocol_parts", return_value=("Fixture protocol", None)))
         self.enterContext(patch.object(store.Writer, "send", persist))
         self.enterContext(patch("time.time", side_effect=lambda: now))
+        # On a loaded machine a retried write takes one more ID, and all later IDs differ from the fixture.
+        self.enterContext(patch.multiple("aos.core.store", WORK_SECONDS=60, HOLD_SECONDS=60))
         from importlib import import_module
         for name in ("actions", "claims", "waits", "mail", "content", "seats", "views", "router"):
             import_module("aos.core." + name)

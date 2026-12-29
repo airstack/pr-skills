@@ -7,13 +7,13 @@ import sqlite3
 import sys
 import time
 from contextlib import closing
-from itertools import batched
 from pathlib import Path
 
 from aos.core import location, verdicts
 from aos.core.dispatch import public_request, public_snapshot, value
 from aos.core.diagnostics import typed_topic as topic
 from aos.core.store import Failure
+from aos.observe import settings
 from aos.observe.store import record
 from aos.observe.reader import open_history
 
@@ -27,11 +27,36 @@ STATES = ("success", "failure", "pending", "error")
 
 
 def emit(kind, rows):
-    for batch in batched(rows, 128):
-        print(json.dumps({kind: batch}, separators=(",", ":")))
+    """Print pages of at most 128 rows. A collector rejects a line above 1 MiB, so keep pages well below it."""
+    page, size = [], 0
+
+    def flush():
+        print('{"' + kind + '":[' + ",".join(page) + "]}")
+
+    for row in rows:
+        text = json.dumps(row, separators=(",", ":"))
+        if page and (len(page) == 128 or size + len(text) > 1 << 19):
+            flush()
+            page, size = [], 0
+        page.append(text)
+        size += len(text) + 1
+    if page:
+        flush()
 
 
-def history(root, cursor, result):
+def attach(row, fact, root, sent):
+    """Add the config fact. The first row of each hash in one export also carries the definition."""
+    if fact := settings.public(fact):
+        row["config"] = fact
+        key = fact["hash"]
+        if key not in sent:
+            sent.add(key)
+            if found := settings.load(root, key):
+                row["config_def"] = found
+
+
+def history(root, cursor, result, sent=None):
+    sent = set() if sent is None else sent
     if not (root / "events/events.sqlite").exists():
         result.update(generation=None, floor=0, pruned_arrival=0, arrival=0, gaps=result["high"], through=0)
         print(json.dumps({"generation": None}))
@@ -71,6 +96,8 @@ def history(root, cursor, result):
                 if event["type"] == "seat.request_observed":
                     if request := public_request(event["data"].get("requested")):
                         row["requested"] = request
+                if event["type"] == "seat.configured":
+                    attach(row, event["data"], root, sent)
                 if event["type"] == "workflow.recorded":
                     data = event.get("data", {})
                     kind, head = data.get("kind_name"), data.get("head")
@@ -120,7 +147,8 @@ def read_fields(record):
     return fields
 
 
-def commands(root, cursor, result):
+def commands(root, cursor, result, sent=None):
+    sent = set() if sent is None else sent
     folder = root / "logs"
     table = location.mounts()
     location.check(folder, table, directory=True)
@@ -162,6 +190,9 @@ def commands(root, cursor, result):
                         if "models" in row:
                             row["models"] = list(map(value, row["models"])) if isinstance(row["models"], list) else []
                         row.update(read_fields(record))
+                        if isinstance(record.get("context"), dict):
+                            row["context"] = {k: v for k, v in record["context"].items() if re.fullmatch("[a-z0-9_-]{1,32}", k)
+                                              and v in ("delivered", "failed", "disabled")}
                         if isinstance(record.get("memory"), dict):
                             m = record["memory"]
                             safe = {k: m[k] for k in ("version", "action", "seat", "id", "revision",
@@ -193,6 +224,7 @@ def commands(root, cursor, result):
                         result["malformed"] += 1
                         continue
                     result["latest_us"] = max(result["latest_us"], stamp)
+                    attach(row, record.get("config"), root, sent)
                     yield row
             emit("commands", rows())
             positions[key] = stream.tell()
@@ -272,8 +304,9 @@ def run(layers, protocol, probe):
     location.check(losses, location.mounts())
     if losses.exists():
         result["losses"] = sum(int(line.split()[0]) for line in losses.read_text().splitlines())
-    history(root, cursor, result)
-    commands(root, cursor if cursor.get("generation") == result["generation"] else {}, result)
+    sent = set()
+    history(root, cursor, result, sent)
+    commands(root, cursor if cursor.get("generation") == result["generation"] else {}, result, sent)
     if cursor.get("generation") == result["generation"]:
         result["latest_us"] = max(result["latest_us"], cursor.get("latest_us", 0))
     print(json.dumps({"checkpoint": result}))

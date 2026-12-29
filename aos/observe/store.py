@@ -251,6 +251,8 @@ def prune(root, settings, now):
     except (sqlite3.Error, OSError, ValueError):
         pass
     prune_logs(root, settings, now)
+    from aos.observe.settings import prune as prune_definitions
+    prune_definitions(root, settings["event_days"], now)
 
 
 def prune_logs(root, settings, now):
