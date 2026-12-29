@@ -3,6 +3,20 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.31 — 2026-12-29
+
+One skill file changed. Run `aos setup update`, then `aos setup skills update`, and commit the result. The command line tool
+did not change.
+
+- **Changes lost in a merge.** The review delta (`aos read pr:review/delta.md`) called a merge clean when its resolution showed
+  no diff. For a conflict in a binary file, or in a file that one side deleted, Git keeps one side and leaves no markers. A
+  resolution that kept the same side dropped the other change, and the reviewer saw nothing. The delta now prints Git's
+  conflict report for each merge that had a conflict. (#540)
+- **Binary files after a rebase.** `git range-diff` shows a commit as unchanged when only the content of a binary file changed.
+  The delta now lists the binary files that differ from the reviewed head. (#540)
+- **Any folder, and zsh.** With Git's `diff.relative` setting, the delta left out changes outside the current folder. It now
+  runs from the top folder. It also failed in zsh. (#540)
+
 ## v0.10.30 — 2026-12-28
 
 No repository change is required. The skills did not change.
