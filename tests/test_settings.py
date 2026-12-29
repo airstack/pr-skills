@@ -80,7 +80,7 @@ class Settings(LoggingCase):
                                     "boards": {"main": {"repo": "own/er", "lanes": ["x"]}}})
             same = layers(self.path, base | {"roles": {"owner": {}}})
             self.assertEqual(key(other), key(same))
-        many = layers(self.path, {}, {"roles": {"owner": {"options": {f"k{i}": i for i in range(40)}}}})
+        many = layers(self.path, {}, {"traits": {f"k{i}": True for i in range(40)}})
         fact = settings.describe(many, "owner")
         self.assertEqual((len(fact["local"]), fact["local_more"]), (32, 8))
 
@@ -128,11 +128,13 @@ class Settings(LoggingCase):
         })["options"], {"max_tokens": 2, "tokenLimit": 3} | dict.fromkeys(
             ("token", "password", "admin_token", "max_password", "token_budget", "credentials"), "[redacted]"))
         local = layers(self.path, {}, {"roles": {"ghp_example": {"effort": "low"}, "tokenizer": {"effort": "low"},
-                                                 "owner": {"options": {"credentials": {"my_login": "x", "b": 1}}}}})
+                                                 "owner": {"options": {"credentials": {"my_login": "x"}, "api.key": {"my_login": 1},
+                                                                       "token_budget": {"my_login": 2}, "n": 1}}}})
         fact = settings.describe(local, "ghp_example")
-        self.assertEqual(fact["local"], ["roles.owner.options.credentials", "roles.tokenizer.effort", "…"])
+        self.assertEqual(fact["local"], ["roles.owner.options", "roles.tokenizer.effort", "…"])
         self.assertEqual(fact["role"], "key:" + settings.digest("ghp_example")["sha"])
         self.assertEqual(settings.public(fact), fact)
+        self.assertEqual(settings.public(fact | {"local": ["roles.a.options.api.key.my_login"]})["local"], ["roles.a.options"])
         self.assertNotIn("ghp_example", json.dumps(settings.public(fact | {"role": "ghp_example"})))
         found = settings.definition(layers(self.path, {"roles": {"tokenizer": {"effort": "low"}}}))
         self.assertEqual(found["runtime"]["roles"]["tokenizer"], {"effort": "low"})

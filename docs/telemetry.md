@@ -70,7 +70,8 @@ For one session, including tool calls outside AOS, use [`aos seat trace`](comman
 ## Settings of a session
 
 Each `aos seat start`, restart and takeover writes a `seat.configured` event. A restart in the same session writes one too.
-It holds the role, a hash of the effective settings and the names of the settings that `runtime.local.jsonc` sets. A start
+It holds the role, a hash of the effective settings and the names of the settings that `runtime.local.jsonc` sets, without
+the names of single provider options. A start
 with configured steering also has the digest of the steering text. A delegated start has no event. Its command row holds the
 same fact, only while `telemetry` is on.
 

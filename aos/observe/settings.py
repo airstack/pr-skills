@@ -74,7 +74,7 @@ def named(key):
     return key if KEY.fullmatch(key) and unchanged(key) else "key:" + digest(key)["sha"]
 
 
-def secret(key, value=None):
+def secret(key, value):
     """`max_tokens` with a number is a setting. All other values of a secret-like name are hidden."""
     if not SECRET.search(key):
         return False
@@ -119,9 +119,8 @@ def fingerprint(text):
 def local_name(name):
     parts = name.split(".")
     if parts[0] == "roles" and parts[2:3] == ["options"]:
-        # The names below a credential can be logins. Stop at the credential.
-        end = next((i for i in range(3, len(parts)) if secret(parts[i], 0)), len(parts))
-        parts = parts[:end + 1]
+        # Names below provider options can be logins, and a name with a dot has no clear end.
+        parts = parts[:3]
     name = ".".join(parts)
     return name if len(name) <= 160 and all(KEY.fullmatch(p) and unchanged(p) for p in parts) else "…"
 
