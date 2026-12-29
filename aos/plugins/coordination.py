@@ -12,6 +12,7 @@ from aos.arguments import argument_parser
 lazy from aos.core import mail, claims, views, topics as resources
 from aos.core.store import Failure, uid
 lazy from aos.core.board import Scope
+lazy from aos.observe import settings as configuration
 from aos.sdk import Request, Publication, Destination, ResultPlan
 
 
@@ -19,6 +20,7 @@ from aos.sdk import Request, Publication, Destination, ResultPlan
 class Arguments(Request):
     event: tuple = ()
     dispatch: dict | None = None
+    config: dict | None = None
     query: str = ""
     params: tuple = ()
     sources: tuple = ()
@@ -141,10 +143,13 @@ def prepare(path, opts, request, snapshot, layers, seat):
     lane = getattr(opts, "lane", None) or ""
     if path == "seat takeover":
         from aos.core.seats import snapshot as capture
-        return replace(request, dispatch=capture(layers, snapshot.role_for_alias(opts.alias)))
+        role = snapshot.role_for_alias(opts.alias)
+        return replace(request, dispatch=capture(layers, role),
+                       config=configuration.describe(layers, role, start=False))
     if path == "seat start":
         from aos.core.seats import snapshot as capture
-        request = replace(request, dispatch=capture(layers, opts.role, opts.return_to))
+        request = replace(request, dispatch=capture(layers, opts.role, opts.return_to),
+                          config=configuration.describe(layers, opts.role, request.steering))
         if opts.assignment:
             board, lane = snapshot.assignment_scope(opts.assignment, board, opts.role)
         return replace(

@@ -21,6 +21,7 @@ lazy from .services import Services
 from aos.core import Failure, uid
 lazy from aos.core.store import Store
 from aos.core.sync import Policy
+lazy from aos.observe import settings
 lazy from aos.observe.store import Writer
 lazy from aos.sdk import Call, Request
 lazy from .duties import Duties
@@ -128,13 +129,25 @@ class Host:
         def context(text):
             if flags.get("dry_run"):
                 return text
+            states = {}
             for key, contribute in self.registry.contexts.items():
+                states[key] = "disabled"
                 if self.layers["runtime"].get(key, {}).get("enabled"):
                     try:
                         text += "\n" + contribute(self, instance)
+                        states[key] = "delivered"
                     except (Failure, OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+                        states[key] = "failed"
                         warnings.append(f"{key} context unavailable. Run aos doctor.")
+            if aos.trace:
+                aos.trace.context_states = states
             return text
+
+        def configured(fact):
+            if fact and not flags.get("dry_run"):
+                settings.remember(self.layers)
+                if aos.trace:
+                    aos.trace.config = fact
 
         if req.protocol:
             parent = seats.shared_parent(self.store.db, instance)
@@ -143,6 +156,7 @@ class Host:
             if aos.trace:
                 aos.trace.select(req.params[0])
                 aos.trace.dispatch = seats.snapshot(self.layers, req.params[0], parent, delegated=True)
+            configured(settings.describe(self.layers, req.params[0], args.steering))
             hint = (
                 f"Inspect your parent's inbox with `aos inbox --seat {parent}`."
                 if parent else "Parent seat unknown. Ask your parent for its alias."
@@ -152,8 +166,10 @@ class Host:
                 result = dict(text=result, steering=args.steering)
             return result, warnings
         result, advice = self.invoke(path, args, instance=instance, **flags)
-        if path in ("seat start", "seat takeover") and isinstance(result, str):
-            result = context(result)
+        if path in ("seat start", "seat takeover"):
+            configured(self.config_fact)
+            if isinstance(result, str):
+                result = context(result)
         if path == "seat start" and flags.get("dry_run") and args.reading:
             if flags.get("structured"):
                 result["protocol"] = args.reading
@@ -282,6 +298,7 @@ class Host:
                 self.layers,
                 seat,
             )
+        self.config_fact = getattr(request, "config", None)
         call = Call(
             path,
             self.store.project,
@@ -397,7 +414,10 @@ class Host:
                     )
                 if staged:
                     plan = replace(plan, publication=staged)
-                return apply_plan(tx, plan, dest, current)
+                outcome = apply_plan(tx, plan, dest, current)
+                if self.config_fact and not isinstance(outcome, Failure):
+                    tx.event("seat.configured", tx.actor, **self.config_fact)
+                return outcome
 
             if request and request.plan and request.plan.foreground:
                 result, fresh = actions.run(

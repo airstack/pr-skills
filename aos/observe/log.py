@@ -121,6 +121,10 @@ class Invocation:
                 fields.update(labels(self.layers, self.db, self.token, self.command))
                 if getattr(self, "dispatch", None):
                     fields["dispatch"] = self.dispatch
+                if getattr(self, "config", None):
+                    fields["config"] = self.config
+                if getattr(self, "context_states", None):
+                    fields["context"] = self.context_states
             except Exception:
                 pass
         return fields

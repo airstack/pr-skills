@@ -59,13 +59,31 @@ For one session, including tool calls outside AOS, use [`aos seat trace`](comman
 
 | Prefix | Examples |
 |---|---|
-| `seat.` | `seat.started`, `seat.taken_over`, `seat.auto_retired`, `seat.retired` |
+| `seat.` | `seat.started`, `seat.configured`, `seat.taken_over`, `seat.auto_retired`, `seat.retired` |
 | `assignment.` | `assignment.created`, `assignment.claimed`, `assignment.done`, `assignment.withdrawn` |
 | `inbox.` | `inbox.sent`, `inbox.opened`, `inbox.acked`, `inbox.closed` |
 | `wait.` | `wait.started`, `wait.ended` |
 | `attempt.`, `sync.` | `attempt.started`, `attempt.confirmed`, `attempt.uncertain`, `sync.stuck` |
 | `board.`, `control.` | `board.directed`, `board.resumed`, `control.overridden` |
 | `workflow.recorded` | One confirmed PR step. `data.kind_name` names the command and `data.verdict` a review result. |
+
+## Settings of a session
+
+Each `aos seat start`, restart and takeover writes a `seat.configured` event. A restart in the same session writes one too.
+It holds the role, a hash of the effective settings, the names of the settings that `runtime.local.jsonc` sets, and the
+digest of the steering text. A delegated start has no event. Its command row holds the same fact.
+
+`~/.airstack/aos/projects/<id>/config-snapshots/<hash>.json` holds the settings behind each hash. AOS deletes a file
+that was not used for `event_days`. Both are written also when `telemetry` is off. While it is on, each command row that
+loads the machine settings holds the hash, so a change during a session shows.
+
+- Numbers, choices, model names and document selectors stay readable.
+- Instruction text and other free text become a digest and a size. Values with secret-like names become `[redacted]`.
+- Project ID, accounts, bots, boards, lanes, labels, the version pin, the telemetry tag and machine paths are left out.
+- Comments, key order and `5` or `5.0` do not change the hash. The order of a list does. A new AOS version can change it.
+- The hash is the first 16 hex digits of the SHA-256 of the file. The file is JSON in UTF-8 with sorted keys and no spaces.
+
+A start command row also has `context`, for example `{"memory": "delivered"}`. The other values are `failed` and `disabled`.
 
 ## Export
 
@@ -92,7 +110,8 @@ echo '{}' | aos events export --protocol aos/0.10
 - Exit 7 means that telemetry is off. Exit 2 means invalid arguments or an invalid checkpoint.
 
 The export includes seats, assignments, PR summaries, event types, timing, model names, worktree names and
-session IDs. It has no message text, arguments or event payloads. Treat it as private.
+session IDs, and the settings record described above. The first row with a hash in each export also carries its settings
+as `config_def`. The export has no message text, arguments or event payloads. Treat it as private.
 
 ## Session analysis
 

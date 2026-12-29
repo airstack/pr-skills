@@ -1204,9 +1204,10 @@ class Coordination(CoordinationCase):
         self.assertNotEqual(first, second)
         self.run_as("b", "pr", "ready", "12")
         self.run_as("b", "seat", "retire")
-        self.assertEqual(events[0]["execution"], first)
+        self.assertEqual([e["type"] for e in events[:2]], ["seat.started", "seat.configured"])
+        self.assertEqual({e["execution"] for e in events[:2]}, {first})
         self.assertIn("workflow.recorded", {e["type"] for e in events})
-        self.assertEqual({e["execution"] for e in events[1:]}, {second})
+        self.assertEqual({e["execution"] for e in events[2:]}, {second})
 
     def test_unbound_thread_reads_and_previews_leave_no_identity(self):
         self.people["a"] = replace(self.people["a"], thread="operator", thread_provider="t3")

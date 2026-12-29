@@ -3,6 +3,18 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.33 — 2026-12-29
+
+No repository change is required. The skills did not change.
+
+- **The settings of each session.** Nothing recorded which settings a session ran with, so reports could mix sessions with
+  different settings. Each `aos seat start`, restart and takeover now writes a `seat.configured` event with a hash of the
+  effective settings and the names of the local overrides. A private file on this machine holds the settings behind each
+  hash. Instruction text becomes a digest. Accounts, repository names and paths are left out.
+  See [Settings of a session](docs/telemetry.md#settings-of-a-session). (#544)
+- **Export.** While `telemetry` is on, command rows hold the hash, so a change during a session shows. The export carries the
+  settings once for each hash. A start row says whether the memory context was `delivered`, `failed` or `disabled`. (#544)
+
 ## v0.10.32 — 2026-12-29
 
 No repository change is required. The skills did not change.
