@@ -18,16 +18,22 @@ review_delta() {
         old_base=$(git merge-base "$base" "$reviewed") || return 2
         new_base=$(git merge-base "$base" "$new") || return 2
         git range-diff "$old_base..$reviewed" "$new_base..$new" || return 2
+        stats=$(git diff --no-renames --numstat "$reviewed" "$new") || return 2
+        binary=$(printf '%s\n' "$stats" | grep '^-') || return 0
+        printf 'Binary files that differ from the reviewed head:\n%s\n' "$binary"
         return 0
     fi
     echo "Authored commits:"
     git log --no-merges --reverse -p "$reviewed..$new" "^$base" || return 2
     merges=$(git rev-list --merges --reverse "$reviewed..$new" "^$base") || return 2
     for merge in $merges; do
-        echo "Resolution in $merge (empty means a clean merge):"
-        result=$(git merge-tree --write-tree "$merge^1" "$merge^2") || [ "$?" = 1 ] || return 2
+        echo "Resolution in $merge (no diff and no conflicts means a clean merge):"
+        conflict=0
+        result=$(git merge-tree --write-tree --name-only "$merge^1" "$merge^2") || conflict=$?
+        [ "$conflict" -le 1 ] || return 2
         tree=$(printf '%s\n' "$result" | head -n 1)
         git diff "$tree" "$merge" || return 2
+        [ "$conflict" = 0 ] || { echo "Conflicts in this merge:"; printf '%s\n' "$result" | sed 1d; }
     done
     behind=$(git rev-list --count "$new..$base") || return 2
     echo "Behind base: $behind commits"
@@ -37,11 +43,19 @@ review_delta() {
 - **Authored commits** are the changes the author made since the review.
   Read them in full.
 - **Resolution** shows how each merge differs from Git's automatic merge.
-  An empty diff means a clean merge. A non-empty diff is the conflict
+  No diff and no conflicts means a clean merge. A diff is the conflict
   resolution plus any hand edit. Read it in full. Conflict markers on the
   left side are expected.
+- **Conflicts** lists the files that Git could not merge, then its messages.
+  For a binary file, or a file that one side deleted, Git keeps one side and
+  leaves no markers. A resolution that keeps the same side shows no diff.
+  Compare each listed file without a diff with both parents:
+  `git diff <merge>^1 <merge> -- <file>` and `git diff <merge>^2 <merge> -- <file>`.
+  If no file is listed, read the messages.
 - **History rewritten** means a rebase or force push. Read the range-diff.
-  A change in the patch needs a full read of that part.
+  A change in the patch needs a full read of that part. Range-diff does not
+  compare the content of binary files, so the files that differ are listed
+  after it. A change on the base branch can also list a file.
 - **Behind base** is advice. Tests on an older base do not cover the
   current base. See `aos read pr:landing.md` (Check generated files).
 - A recheck covers the delta. It needs no new cold read unless the brief, a

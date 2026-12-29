@@ -64,6 +64,7 @@ class Delta(unittest.TestCase):
         out = self.delta()
         self.assertIn("Resolution in", out)
         self.assertNotIn("diff --git", out)
+        self.assertNotIn("Conflicts in", out)
         (self.root / "file").write_text("manual\n")
         self.git("commit", "-a", "--amend", "--no-edit")
         self.assertIn("+manual", self.delta())
@@ -83,6 +84,60 @@ class Delta(unittest.TestCase):
         self.git("merge", "main", code=1)
         self.commit("resolved")
         self.assertIn("+resolved", self.delta())
+
+    def binary(self, value):
+        (self.root / "logo").write_bytes(b"\0" + value)
+        self.git("add", "logo")
+
+    def test_conflict_that_keeps_one_side(self):
+        # Git keeps one side of a binary file, or of a file that one side deleted, and leaves no markers.
+        self.git("checkout", "main")
+        self.binary(b"old")
+        self.commit("old", "gone")
+        self.git("checkout", "topic")
+        self.git("merge", "--no-edit", "main")
+        self.binary(b"topic")
+        self.reviewed = self.commit("topic", "gone")
+        self.git("checkout", "main")
+        self.binary(b"main")
+        self.git("rm", "gone")
+        self.git("commit", "-m", "drop gone")
+        self.git("checkout", "topic")
+        self.git("merge", "main", code=1)
+        self.git("checkout", "--ours", "logo")
+        self.git("add", "logo", "gone")
+        self.git("commit", "--no-edit")
+        out = self.delta()
+        self.assertNotIn("diff --git", out)
+        self.assertIn("Conflicts in this merge:\ngone\nlogo\n", out)
+
+    def test_conflict_without_a_file(self):
+        self.git("checkout", "main")
+        for name in "abcd":
+            (self.root / "dir").mkdir(exist_ok=True)
+            self.commit("\n".join(name + str(n) for n in range(30)), f"dir/{name}")
+        self.git("checkout", "topic")
+        self.git("merge", "--no-edit", "main")
+        self.reviewed = self.commit("new", "dir/new")
+        self.git("checkout", "main")
+        for name, target in zip("abcd", "xxyy"):
+            (self.root / target).mkdir(exist_ok=True)
+            self.git("mv", f"dir/{name}", target)
+        self.git("commit", "-m", "split")
+        self.git("checkout", "topic")
+        self.git("merge", "main", code=1)
+        self.git("commit", "--no-edit")
+        out = self.delta()
+        self.assertNotIn("diff --git", out)
+        self.assertRegex(out, r"Conflicts in this merge:\n\nCONFLICT \(directory rename split\)")
+
+    def test_rewrite_lists_changed_binary_files(self):
+        self.binary(b"one")
+        self.git("commit", "-m", "logo")
+        self.reviewed = self.git("rev-parse", "HEAD")
+        self.binary(b"two")
+        self.git("commit", "--amend", "--no-edit")
+        self.assertRegex(self.delta(), r"Binary files that differ .*\n-\t-\tlogo\n")
 
     def test_rewrite(self):
         self.advance()
