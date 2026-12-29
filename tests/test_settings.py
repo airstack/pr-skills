@@ -1,4 +1,5 @@
 import copy
+import fcntl
 import json
 import os
 import stat
@@ -10,7 +11,7 @@ from unittest.mock import patch
 
 from aos.adapters.harness import Harness
 from aos.host import config
-from aos.integrations.telemetry.export import commands, history
+from aos.integrations.telemetry.export import commands, emit, history
 from aos.observe import log, reader, settings, store
 from tests.test_logging import LoggingCase
 
@@ -111,11 +112,77 @@ class Settings(LoggingCase):
         self.assertEqual(found["runtime"]["roles"]["*"]["startup"]["inject"], ["@protocol", "docs:a.md#Some part"])
         self.assertEqual(found["project"]["docs"], {"docs": "docs"})
 
+    def test_unsafe_text_and_names(self):
+        def owner(**values):
+            return settings.definition(layers(self.path, {"roles": {"owner": values}}))["runtime"]["roles"]["owner"]
+        for bad in ("ghp_example", "--file=/home/demo/x", "/home/demo", "x:/home/demo", "a b", "https://x.y", "~/x"):
+            with self.subTest(bad):
+                self.assertEqual(owner(model=bad, effort=bad, models=[bad]),
+                                 dict(model=settings.digest(bad), effort=settings.digest(bad), models=[settings.digest(bad)]))
+        for good in ("provider/model:fast[1m]", "claude-opus-5-6", "high"):
+            self.assertEqual(owner(model=good)["model"], good)
+        self.assertNotIn("ghp_example", json.dumps(owner(options={"ghp_example": 1})))
+        self.assertEqual(owner(options={"max_tokens": 2, "token": "private", "secrets": {"a": ["private", 3]}})["options"],
+                         {"max_tokens": 2, "token": "[redacted]", "secrets": {"a": ["[redacted]", 3]}})
+        found = settings.definition(layers(self.path, {"roles": {"tokenizer": {"effort": "low"}}}))
+        self.assertEqual(found["runtime"]["roles"]["tokenizer"], {"effort": "low"})
+        self.assertEqual(settings.public(dict(hash="a" * 16, local=["wake", "ghp_example"]))["local"], ["wake"])
+
+    def test_pages_stay_below_the_collector_limit(self):
+        out = StringIO()
+        with redirect_stdout(out):
+            emit("history", ({"n": n, "text": "x" * 11000} for n in range(300)))
+            emit("commands", ({"n": n} for n in range(300)))
+            emit("prs", [])
+        lines = out.getvalue().splitlines()
+        self.assertLess(max(map(len, lines)), 1 << 20)
+        pages = [json.loads(line) for line in lines]
+        for kind in ("history", "commands"):
+            rows = [page[kind] for page in pages if kind in page]
+            self.assertLessEqual(max(map(len, rows)), 128)
+            self.assertEqual([r["n"] for page in rows for r in page], list(range(300)))
+        self.assertEqual({k for page in pages for k in page}, {"history", "commands"})
+
+    def test_storage_is_private(self):
+        folder = self.root / settings.FOLDER
+        other = self.path / "other"
+        other.mkdir(mode=0o700)
+        victim = other / ("a" * 16 + ".json")
+        victim.write_text("keep")
+        os.utime(victim, (1, 1))
+        folder.symlink_to(other)
+        settings.prune(self.root, 1)
+        settings.remember(self.layers)
+        self.assertEqual((os.listdir(other), victim.stat().st_mtime), ([victim.name], 1))
+        folder.unlink()
+        settings.remember(self.layers)
+        (path,) = self.files()
+        (folder / "note.txt").write_text("keep")
+        draft = folder / ("." + "b" * 16 + ".77")
+        draft.write_text("")
+        for file in (path, folder / "note.txt", draft):
+            os.utime(file, (1, 1))
+        handle = settings.opened(self.root)
+        try:
+            # A start that renews a file holds the lock. The sweep tries again later.
+            fcntl.flock(handle, fcntl.LOCK_SH)
+            settings.prune(self.root, 1)
+            self.assertTrue(path.exists())
+        finally:
+            os.close(handle)
+        settings.prune(self.root, 1)
+        self.assertEqual(self.files(), [folder / "note.txt"])
+        with patch.object(settings, "LIMIT", 10):
+            self.assertTrue(settings.remember(self.layers))
+        self.assertEqual(self.files(), [folder / "note.txt"])
+
     def test_starts_are_recorded(self):
-        self.runtime["telemetry"]["enabled"] = False
-        self.cli("seat", "start", "owner", "--dry-run")
-        self.cli("seat", "protocol", "owner")
-        self.assertEqual((self.configured(), self.files()), ([], []))
+        for enabled in (True, False):
+            self.runtime["telemetry"]["enabled"] = enabled
+            self.cli("seat", "start", "owner", "--dry-run")
+            self.cli("seat", "protocol", "owner")
+            self.assertNotIn("config", log.read(self.root, True)[0])
+            self.assertEqual((self.configured(), self.files()), ([], []))
         self.cli("seat", "start", "owner")
         (first,) = self.configured()
         (path,) = self.files()

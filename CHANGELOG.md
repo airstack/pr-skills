@@ -13,7 +13,7 @@ No repository change is required. The skills did not change.
   hash. Instruction text becomes a digest. Accounts, repository names and paths are left out.
   See [Settings of a session](docs/telemetry.md#settings-of-a-session). (#544)
 - **Export.** While `telemetry` is on, command rows hold the hash, so a change during a session shows. The export carries the
-  settings once for each hash. A start row says whether the memory context was `delivered`, `failed` or `disabled`. (#544)
+  settings once for each hash. A start row in the command log says whether the memory context was `delivered`, `failed` or `disabled`. (#544)
 
 ## v0.10.32 — 2026-12-29
 

@@ -7,7 +7,6 @@ import sqlite3
 import sys
 import time
 from contextlib import closing
-from itertools import batched
 from pathlib import Path
 
 from aos.core import location, verdicts
@@ -28,8 +27,21 @@ STATES = ("success", "failure", "pending", "error")
 
 
 def emit(kind, rows):
-    for batch in batched(rows, 128):
-        print(json.dumps({kind: batch}, separators=(",", ":")))
+    """Print pages of at most 128 rows. A collector rejects a line above 1 MiB, so keep pages well below it."""
+    page, size = [], 0
+
+    def flush():
+        print('{"' + kind + '":[' + ",".join(page) + "]}")
+
+    for row in rows:
+        text = json.dumps(row, separators=(",", ":"))
+        if page and (len(page) == 128 or size + len(text) > 1 << 19):
+            flush()
+            page, size = [], 0
+        page.append(text)
+        size += len(text) + 1
+    if page:
+        flush()
 
 
 def attach(row, fact, root, sent):

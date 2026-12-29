@@ -9,7 +9,6 @@ from uuid import UUID
 from aos.adapters.harness import AGENT_KEY, SESSION_KEYS
 from aos.core.diagnostics import scrub
 from aos.host import skills
-from aos.observe import settings
 
 
 def worktree(layers, primary):
@@ -38,8 +37,6 @@ def labels(layers, db, token, command=None):
     tag = layers["runtime"]["telemetry"].get("tag")
     if tag and scrub(tag) == tag:
         result["tag"] = tag
-    if config := settings.remember(layers):
-        result["config"] = {"hash": config}
     try:
         primary = Path(layers["sources"]["project.id"]).parents[2]
         if name := worktree(layers, primary):
