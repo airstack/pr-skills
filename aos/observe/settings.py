@@ -24,6 +24,7 @@ KEY = re.compile(r"[A-Za-z0-9*_][A-Za-z0-9*_.-]{0,79}")
 # Too short for a token and without a separator, so there is nothing to scrub. The scrubber is slow.
 SHORT = re.compile(r"(?!.*(?:gh[pousr]_|github_pat_))[A-Za-z0-9*@_-]{1,19}", re.I)
 SECRET = re.compile(r"token|secret|password|passphrase|credential|authorization|private.?key|api.?key", re.I)
+AMOUNT = {"max", "min", "limit", "budget", "count", "window"}
 # A model name, a level or another single word. A slash can only separate two words.
 CHOICE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._:+@\[\]-]|(?<=[A-Za-z0-9])/(?=[A-Za-z0-9])){0,127}")
 # An absolute path can follow a separator, as in --file=/x.
@@ -69,6 +70,19 @@ def unchanged(text):
     return bool(SHORT.fullmatch(text)) or scrub(text) == text
 
 
+def named(key):
+    return key if KEY.fullmatch(key) and unchanged(key) else "key:" + digest(key)["sha"]
+
+
+def secret(key, value=None):
+    """`max_tokens` with a number is a setting. All other values of a secret-like name are hidden."""
+    if not SECRET.search(key):
+        return False
+    words = {w.lower() for w in re.findall(r"[A-Z]?[a-z]+|[A-Z]+", key)}
+    amount = type(value) in (int, float) and words & AMOUNT and not SECRET.search(re.sub("token", "", key, flags=re.I))
+    return not amount
+
+
 def plain(text, path):
     if path in CHOICES:
         return bool(CHOICE.fullmatch(text)) and "://" not in text and unchanged(text)
@@ -76,23 +90,21 @@ def plain(text, path):
             and not ABSOLUTE.search(text) and unchanged(text))
 
 
-def clean(value, path=(), secret=False):
-    """Hide the text of a secret. Keep its numbers: `max_tokens` is a setting, not a token."""
+def clean(value, path=()):
     if isinstance(value, Mapping):
         result = {}
         for key, item in value.items():
             at = (*path, "*" if path in NAMED else key)
             if at in LEFT_OUT:
                 continue
-            name = key if KEY.fullmatch(key) and unchanged(key) else "key:" + digest(key)["sha"]
-            result[name] = clean(item, at, secret or (path not in NAMED and bool(SECRET.search(key))))
+            result[named(key)] = "[redacted]" if path not in NAMED and secret(key, item) else clean(item, at)
         return result
     if isinstance(value, (list, tuple)):
-        return [clean(item, path, secret) for item in value]
+        return [clean(item, path) for item in value]
     if isinstance(value, float) and value.is_integer():
         return int(value)
     if isinstance(value, str):
-        return "[redacted]" if secret else value if plain(value, path) else digest(value)
+        return value if plain(value, path) else digest(value)
     return value
 
 
@@ -105,21 +117,26 @@ def fingerprint(text):
 
 
 def local_name(name):
-    return len(name) <= 160 and all(KEY.fullmatch(part) and unchanged(part) for part in name.split("."))
+    parts = name.split(".")
+    if parts[0] == "roles" and parts[2:3] == ["options"]:
+        # The names below a credential can be logins. Stop at the credential.
+        end = next((i for i in range(3, len(parts)) if secret(parts[i], 0)), len(parts))
+        parts = parts[:end + 1]
+    name = ".".join(parts)
+    return name if len(name) <= 160 and all(KEY.fullmatch(p) and unchanged(p) for p in parts) else "…"
 
 
 def local_keys(layers):
     """Name the settings that this machine's local file sets. Git has no copy of them."""
-    names = sorted(name.removeprefix("runtime.") for name, source in layers["sources"].items()
-                   if name.startswith("runtime.") and Path(source).name == "runtime.local.jsonc")
-    shown = [n if local_name(n) else "…" for n in names[:LOCAL_KEYS]]
-    return {"local": shown} | ({"local_more": len(names) - LOCAL_KEYS} if len(names) > LOCAL_KEYS else {})
+    names = sorted({local_name(name.removeprefix("runtime.")) for name, source in layers["sources"].items()
+                    if name.startswith("runtime.") and Path(source).name == "runtime.local.jsonc"})
+    return {"local": names[:LOCAL_KEYS]} | ({"local_more": len(names) - LOCAL_KEYS} if len(names) > LOCAL_KEYS else {})
 
 
 def describe(layers, role, steering=None, *, start=True):
     """The fact that a seat start records. None when it cannot be made. A start never depends on it."""
     try:
-        fact = {"v": VERSION, "hash": fingerprint(canonical(definition(layers))), "role": role} | local_keys(layers)
+        fact = {"v": VERSION, "hash": fingerprint(canonical(definition(layers))), "role": role and named(role)} | local_keys(layers)
         if start:
             fact["startup"] = "steering" if steering else "legacy"
         if steering:
@@ -180,7 +197,8 @@ def remember(layers):
             handle = opened(layers["directory"], create=True)
         try:
             # The sweep holds this lock while it deletes, so it cannot remove a file that is renewed here.
-            fcntl.flock(handle, fcntl.LOCK_SH)
+            # Never wait for it. The next command stores the file again.
+            fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
             try:
                 if not private_file(os.stat(name, dir_fd=handle, follow_symlinks=False)):
                     return key
@@ -231,7 +249,10 @@ def public(fact):
     if not isinstance(fact, dict) or not isinstance(fact.get("hash"), str) or not HASH.fullmatch(fact["hash"]):
         return {}
     result = {"hash": fact["hash"]}
-    for key, pattern in (("role", r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}"), ("startup", "steering|legacy"),
+    if isinstance(fact.get("role"), str):
+        role = fact["role"]
+        result["role"] = role if re.fullmatch("key:" + HASH.pattern, role) else named(role)
+    for key, pattern in (("startup", "steering|legacy"),
                          ("steering", HASH.pattern)):
         if isinstance(fact.get(key), str) and re.fullmatch(pattern, fact[key]):
             result[key] = fact[key]
@@ -239,6 +260,5 @@ def public(fact):
         if type(fact.get(key)) is int and 0 <= fact[key] < 1 << 31:
             result[key] = fact[key]
     if isinstance(fact.get("local"), list):
-        result["local"] = [k for k in fact["local"][:LOCAL_KEYS]
-                           if isinstance(k, str) and (k == "…" or local_name(k))]
+        result["local"] = [local_name(k) for k in fact["local"][:LOCAL_KEYS] if isinstance(k, str)]
     return result

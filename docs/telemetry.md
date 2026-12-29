@@ -79,7 +79,7 @@ that was not used for `event_days`. Settings above 128 KiB get a hash but no fil
 loads the machine settings holds the hash, so a change during a session shows. Dry runs and `aos seat protocol` record nothing.
 
 - Numbers, choices, model names and document selectors stay readable.
-- Instruction text and other free text become a digest and a size. Text under secret-like names becomes `[redacted]`.
+- Instruction text and other free text become a digest and a size. Values under secret-like names become `[redacted]`.
 - Project ID, accounts, bots, boards, lanes, labels, the version pin, the telemetry tag and machine paths are left out.
 - Comments, key order and `5` or `5.0` do not change the hash. The order of a list does. A new AOS version can change it.
 - The hash is the first 16 hex digits of the SHA-256 of the file. The file is JSON in UTF-8 with sorted keys and no spaces.

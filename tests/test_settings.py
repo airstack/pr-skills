@@ -122,11 +122,21 @@ class Settings(LoggingCase):
         for good in ("provider/model:fast[1m]", "claude-opus-5-6", "high"):
             self.assertEqual(owner(model=good)["model"], good)
         self.assertNotIn("ghp_example", json.dumps(owner(options={"ghp_example": 1})))
-        self.assertEqual(owner(options={"max_tokens": 2, "token": "private", "secrets": {"a": ["private", 3]}})["options"],
-                         {"max_tokens": 2, "token": "[redacted]", "secrets": {"a": ["[redacted]", 3]}})
+        self.assertEqual(owner(options={
+            "max_tokens": 2, "tokenLimit": 3, "token": "private", "password": 123456, "admin_token": 5, "max_password": 6,
+            "token_budget": "private", "credentials": {"my_login": "private"},
+        })["options"], {"max_tokens": 2, "tokenLimit": 3} | dict.fromkeys(
+            ("token", "password", "admin_token", "max_password", "token_budget", "credentials"), "[redacted]"))
+        local = layers(self.path, {}, {"roles": {"ghp_example": {"effort": "low"}, "tokenizer": {"effort": "low"},
+                                                 "owner": {"options": {"credentials": {"my_login": "x", "b": 1}}}}})
+        fact = settings.describe(local, "ghp_example")
+        self.assertEqual(fact["local"], ["roles.owner.options.credentials", "roles.tokenizer.effort", "…"])
+        self.assertEqual(fact["role"], "key:" + settings.digest("ghp_example")["sha"])
+        self.assertEqual(settings.public(fact), fact)
+        self.assertNotIn("ghp_example", json.dumps(settings.public(fact | {"role": "ghp_example"})))
         found = settings.definition(layers(self.path, {"roles": {"tokenizer": {"effort": "low"}}}))
         self.assertEqual(found["runtime"]["roles"]["tokenizer"], {"effort": "low"})
-        self.assertEqual(settings.public(dict(hash="a" * 16, local=["wake", "ghp_example"]))["local"], ["wake"])
+        self.assertEqual(settings.public(dict(hash="a" * 16, local=["wake", "ghp_example"]))["local"], ["wake", "…"])
 
     def test_pages_stay_below_the_collector_limit(self):
         out = StringIO()
@@ -171,6 +181,14 @@ class Settings(LoggingCase):
         finally:
             os.close(handle)
         settings.prune(self.root, 1)
+        self.assertEqual(self.files(), [folder / "note.txt"])
+        handle = settings.opened(self.root)
+        try:
+            # A sweep that holds the lock never delays a start.
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            self.assertTrue(settings.remember(self.layers))
+        finally:
+            os.close(handle)
         self.assertEqual(self.files(), [folder / "note.txt"])
         with patch.object(settings, "LIMIT", 10):
             self.assertTrue(settings.remember(self.layers))
@@ -276,6 +294,6 @@ class Settings(LoggingCase):
 
     def test_public_fact(self):
         fact = dict(v=1, hash="a" * 16, role="owner", local=["wake", "/private"], startup="steering", steering="b" * 16)
-        self.assertEqual(settings.public(fact | {"note": "private"}), fact | {"local": ["wake"]})
+        self.assertEqual(settings.public(fact | {"note": "private"}), fact | {"local": ["wake", "…"]})
         for bad in (None, {}, dict(hash="x"), dict(hash=5)):
             self.assertEqual(settings.public(copy.copy(bad)), {})
