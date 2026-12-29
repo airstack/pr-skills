@@ -5,10 +5,11 @@ Use the verdict's full SHA, the full head from `aos report pr:<n>` and the base 
 If the head moved, refresh the report. Stop on a Git error.
 
 ```sh
-review_delta() {
+review_delta() (
     pr=$1 reviewed=$2 new=$3 branch=$4
+    root=$(git rev-parse --show-toplevel) && cd "$root" || return 2
     git fetch origin "+refs/pull/$pr/head:refs/aos-review/$pr" \
-        "+refs/heads/$branch:refs/remotes/origin/$branch" || return 2
+        "+refs/heads/${branch}:refs/remotes/origin/$branch" || return 2
     base=$(git rev-parse "origin/$branch") || return 2
     [ "$(git rev-parse "refs/aos-review/$pr")" = "$new" ] || { echo "Head moved: not $new"; return 1; }
     echo "Reviewed $reviewed · new $new · base $base"
@@ -19,14 +20,14 @@ review_delta() {
         new_base=$(git merge-base "$base" "$new") || return 2
         git range-diff "$old_base..$reviewed" "$new_base..$new" || return 2
         stats=$(git diff --no-renames --numstat "$reviewed" "$new") || return 2
-        binary=$(printf '%s\n' "$stats" | grep '^-') || return 0
-        printf 'Binary files that differ from the reviewed head:\n%s\n' "$binary"
+        binary=$(printf '%s\n' "$stats" | grep '^-') || [ "$?" = 1 ] || return 2
+        [ -z "$binary" ] || printf 'Binary files that differ from the reviewed head:\n%s\n' "$binary"
         return 0
     fi
     echo "Authored commits:"
     git log --no-merges --reverse -p "$reviewed..$new" "^$base" || return 2
     merges=$(git rev-list --merges --reverse "$reviewed..$new" "^$base") || return 2
-    for merge in $merges; do
+    for merge in $(printf '%s\n' "$merges"); do
         echo "Resolution in $merge (no diff and no conflicts means a clean merge):"
         conflict=0
         result=$(git merge-tree --write-tree --name-only "$merge^1" "$merge^2") || conflict=$?
@@ -37,7 +38,7 @@ review_delta() {
     done
     behind=$(git rev-list --count "$new..$base") || return 2
     echo "Behind base: $behind commits"
-}
+)
 ```
 
 - **Authored commits** are the changes the author made since the review.

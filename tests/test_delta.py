@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -35,12 +36,12 @@ class Delta(unittest.TestCase):
         self.git("commit", "-m", value)
         return self.git("rev-parse", "HEAD")
 
-    def delta(self, stale=False):
+    def delta(self, stale=False, shell="sh", folder="."):
         self.git("update-ref", "refs/pull/1/head", "topic")
         script = (SKILLS / REFERENCE).read_text().split("```sh")[1].split("```")[0]
         new = self.reviewed if stale else self.git("rev-parse", "topic")
-        result = subprocess.run(["sh", "-c", script + 'review_delta 1 "$1" "$2" main', "sh", self.reviewed, new],
-                                cwd=self.root, text=True, capture_output=True)
+        result = subprocess.run([shell, "-c", script + 'review_delta 1 "$1" "$2" main', "sh", self.reviewed, new],
+                                cwd=self.root / folder, text=True, capture_output=True)
         self.assertEqual(result.returncode, int(stale), result.stderr)
         return result.stdout
 
@@ -138,6 +139,30 @@ class Delta(unittest.TestCase):
         self.binary(b"two")
         self.git("commit", "--amend", "--no-edit")
         self.assertRegex(self.delta(), r"Binary files that differ .*\n-\t-\tlogo\n")
+
+    def test_relative_diff_in_a_subdirectory(self):
+        (self.root / "sub").mkdir()
+        self.git("config", "diff.relative", "true")
+        self.binary(b"one")
+        self.git("commit", "-m", "logo")
+        self.reviewed = self.git("rev-parse", "HEAD")
+        self.advance()
+        self.git("merge", "--no-edit", "main")
+        (self.root / "file").write_text("manual\n")
+        self.git("commit", "-a", "--amend", "--no-edit")
+        self.assertIn("+manual", self.delta(folder="sub"))
+        self.git("reset", "--hard", self.reviewed)
+        self.binary(b"two")
+        self.git("commit", "--amend", "--no-edit")
+        self.assertIn("-\t-\tlogo", self.delta(folder="sub"))
+
+    @unittest.skipUnless(shutil.which("zsh"), "zsh is not installed")
+    def test_zsh(self):
+        for name in ("base", "next"):
+            self.advance(name)
+            self.git("merge", "--no-edit", "main")
+        self.assertEqual(self.delta(shell="zsh"), self.delta())
+        self.assertEqual(self.delta().count("Resolution in"), 2)
 
     def test_rewrite(self):
         self.advance()
