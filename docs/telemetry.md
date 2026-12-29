@@ -60,7 +60,7 @@ For one session, including tool calls outside AOS, use [`aos seat trace`](comman
 | Prefix | Examples |
 |---|---|
 | `seat.` | `seat.started`, `seat.taken_over`, `seat.auto_retired`, `seat.retired` |
-| `assignment.` | `assignment.created`, `assignment.claimed`, `assignment.done` |
+| `assignment.` | `assignment.created`, `assignment.claimed`, `assignment.done`, `assignment.withdrawn` |
 | `inbox.` | `inbox.sent`, `inbox.opened`, `inbox.acked`, `inbox.closed` |
 | `wait.` | `wait.started`, `wait.ended` |
 | `attempt.`, `sync.` | `attempt.started`, `attempt.confirmed`, `attempt.uncertain`, `sync.stuck` |

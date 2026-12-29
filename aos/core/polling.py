@@ -35,7 +35,7 @@ IDLE = """(s.due>0 AND f.coverage='complete' AND f.observed IS NOT NULL
  AND NOT EXISTS(SELECT 1 FROM subscriptions u JOIN seats p ON p.id=u.seat
    WHERE u.topic=f.topic AND p.retired IS NULL)
  AND NOT EXISTS(SELECT 1 FROM assignment_scopes x JOIN assignments a ON a.id=x.assignment
-   WHERE x.topic=f.topic AND a.status!='done')
+   WHERE x.topic=f.topic AND a.status IN ('pending','claimed'))
  AND NOT EXISTS(SELECT 1 FROM messages m JOIN obligations o ON o.subject=m.id
    WHERE m.topic=f.topic AND o.closed IS NULL AND o.expires>unixepoch('subsec'))
  AND NOT EXISTS(SELECT 1 FROM active_directives d WHERE d.scope IN (%s)))""" % (

@@ -38,6 +38,11 @@ def complete(tx, actor, key):
     return f"local · {key} done"
 
 
+def withdraw(tx, actor, key, reason):
+    seats.withdraw(tx, key, reason)
+    return f"local · {key} withdrawn"
+
+
 def retire(tx, actor, alias):
     seats.retire(tx, alias)
     return "local · retired · another session can inspect outstanding work with --seat"
@@ -100,6 +105,7 @@ APPLY = {
     "assignment.done": (complete, 1),
     "assignment.created": (assignment, 6),
     "assignment.released": (release, 1),
+    "assignment.withdrawn": (withdraw, 2),
     "mail.posted": (
         lambda tx, actor, post, publication: mail.publish(
             tx, post, publication.subject, publication.files

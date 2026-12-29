@@ -160,6 +160,47 @@ class Coordination(CoordinationCase):
         self.assertIn(f"{key} is done", error.exception.details["message"])
         self.assertIsNone(self.token("c"))
 
+    def test_withdrawn_assignment_is_final(self):
+        events = []
+        self.host.store.history = type("Capture", (), {"offer": events.extend})()
+        self.run_as("a", "seat", "start", "director")
+        key = self.run_as("a", "board", "assign", "pr:12", "--role", "owner", "--brief", "Fix it").split()[2]
+        self.posting("a", "send", "pr:12", "For the next owner", "--local")
+        self.assertTrue(self.row("SELECT 1 FROM pending_mail WHERE assignment=?", key))
+        for words in ((), ("--reason", "  ")):
+            with self.assertRaisesRegex(Failure, "USAGE"):
+                self.run_as("a", "board", "withdraw", key, *words)
+        self.run_as("b", "seat", "start", "owner", "--assignment", key)
+        with self.assertRaisesRegex(Failure, "CONFLICT") as error:
+            self.run_as("a", "board", "withdraw", key, "--reason", "Stopped")
+        self.assertIn(self.alias("b") + " holds " + key, error.exception.details["message"])
+        self.run_as("b", "board", "release", key)
+        self.posting("a", "send", "pr:12", "Another note", "--local")
+        self.assertEqual(
+            f"local · {key} withdrawn",
+            self.run_as("a", "board", "withdraw", key, "--reason", "Director stopped\nthe work"),
+        )
+        self.assertFalse(self.row("SELECT 1 FROM pending_mail WHERE assignment=?", key))
+        event = events[-1]
+        self.assertEqual(
+            (event["type"], event["subject"], event["data"]["reason"]),
+            ("assignment.withdrawn", key, "Director stopped the work"),
+        )
+        for words in (
+            ("board", "withdraw", key, "--reason", "Again"),
+            ("board", "complete", key),
+            ("board", "release", key),
+        ):
+            with self.assertRaisesRegex(Failure, "CONFLICT"):
+                self.run_as("a", *words)
+        with self.assertRaisesRegex(Failure, "CONFLICT") as error:
+            self.run_as("c", "seat", "start", "owner", "--assignment", key)
+        self.assertIn(f"{key} is withdrawn", error.exception.details["message"])
+        # The end of its PR does not turn it into finished work.
+        self.run_as("d", "pr", "claim", "12")
+        self.run_as("d", "pr", "merge", "12")
+        self.assertEqual(self.row("SELECT status,claimant FROM assignments WHERE id=?", key)[:], ("withdrawn", None))
+
     def test_role_names_and_configured_roles(self):
         for role in ("reviever", "pr-reviewer", "protocol", "pr-protocol"):
             for words in (
