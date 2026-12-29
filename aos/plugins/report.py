@@ -80,16 +80,16 @@ def work(snapshot, req, providers):
     assignments, obligations, seats = snapshot.coordination(
         req.address, req.grace, req.leads, omitted if req.compact else None)
     lines = ["Lanes · " + ", ".join(req.lanes)] if req.lanes else []
-    for name, rows, key, label in (
+    for name, rows, groups in (
         ("Assignments and claims by topic" if req.compact else "Assignments and claims",
-         assignments, "assignments", "completed assignment scope"),
-        ("Open obligations and questions", obligations, "", ""),
-        ("Seats and waits", seats, "seats", "retired seat"),
+         assignments, (("assignments", "completed assignment scope"), ("withdrawn", "withdrawn assignment scope"))),
+        ("Open obligations and questions", obligations, ()),
+        ("Seats and waits", seats, (("seats", "retired seat"),)),
     ):
-        hidden = omitted.get(key, 0)
-        lines.append(name + " · " + str(len(rows) + hidden))
+        counts = [(omitted[key], label) for key, label in groups if key in omitted]
+        lines.append(name + " · " + str(len(rows) + sum(hidden for hidden, _ in counts)))
         lines.extend(rows)
-        if hidden:
+        for hidden, label in counts:
             lines.append(reports.CompactCount(f"{hidden} {label}{'s' if hidden != 1 else ''} · aos report {req.address} --verbose"))
     return lines
 

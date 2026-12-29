@@ -72,12 +72,16 @@ Check `aos report @owner-417` for uncertain attempts before the next write.
 | `aos board assign pr:214 --role owner --from @owner-417` | Move the work and its open mail to a new claimant. |
 | `aos board release a81` | Return it to pending. |
 | `aos board complete a81` | Finish it. Use this for lane work or work that ends before the PR closes. |
+| `aos board withdraw a81 --reason "<text>"` | End a pending assignment that nobody will do. |
 
 One assignment can cover several PRs and issues, or one lane.
 
 AOS completes an assignment by itself when all its PRs and issues have merged or closed after the
 assignment was created. A reviewer's assignment ends earlier, at its confirmed approval.
-If a PR or issue reopens, AOS restores the assignment. `board complete` is final.
+If a PR or issue reopens, AOS restores the assignment. `board complete` and `board withdraw` are final.
+
+`board withdraw` returns `CONFLICT` and names the seat when a seat holds the assignment. That seat must release
+it first. Reports show `withdrawn` with the reason.
 
 The creator sees a claim at the next wake or inbox view. The claim alone does not wake the creator.
 

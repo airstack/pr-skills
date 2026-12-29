@@ -293,7 +293,7 @@ def quiet_retired(db):
           AND (((thread IS NULL OR availability='dormant') AND restriction IS NULL)
                OR (auto_memberships IS NOT NULL AND provider='t3'
                    AND (availability IS NULL OR availability IN ('archived','missing'))))
-        EXCEPT SELECT claimant FROM assignments WHERE status IS NOT 'done'
+        EXCEPT SELECT claimant FROM assignments WHERE status IS NULL OR status NOT IN ('done','withdrawn')
         EXCEPT SELECT seat FROM current_obligations WHERE closed IS NULL AND expires>unixepoch('subsec')
         EXCEPT SELECT holder FROM merge_locks
         EXCEPT SELECT seat FROM subscriptions
@@ -315,7 +315,7 @@ def quiet_retired(db):
         released = gap.removeprefix("Released ").partition(".")[0].split(", ")
         if gap != seats.release_notice(released, role) or db.execute("""
             SELECT 1 FROM json_each(?) x LEFT JOIN assignments a ON a.id=x.value
-            WHERE a.status IS NOT 'done' LIMIT 1""", (json.dumps(released),)).fetchone():
+            WHERE a.status IS NULL OR a.status NOT IN ('done','withdrawn') LIMIT 1""", (json.dumps(released),)).fetchone():
             hidden.remove(seat)
     return hidden
 

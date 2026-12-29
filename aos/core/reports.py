@@ -79,9 +79,11 @@ def coordination(db, address, grace=120, machine=None, leads=("director", "coord
         people.add(row["claimant"])
         latest = unowned.get(row["topic"]) if row["role"] == owner else None
         alert = latest is not None and row["id"] == latest
-        if (omitted is not None and row["status"] == "done" and row["alias"] and not alert
-                and (latest or (row["updated"] and 0 < row["updated"] < now - 4 * 3600))):
-            omitted["assignments"] = omitted.get("assignments", 0) + 1
+        done = row["status"] == "done" and row["alias"]
+        old = row["updated"] and 0 < row["updated"] < now - 4 * 3600
+        if omitted is not None and not alert and ((done and (latest or old)) or (row["status"] == "withdrawn" and old)):
+            key = "assignments" if done else "withdrawn"
+            omitted[key] = omitted.get(key, 0) + 1
             continue
         assignments.append(
             f"{row['id']} {row['topic']} · {row['role']} · {row['status']} {row['alias'] or ''} · {row['brief'] or ''}"

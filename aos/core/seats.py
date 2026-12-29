@@ -579,6 +579,8 @@ def claim(tx, seat, assignment, role=None, return_to=None):
         raise Failure("USAGE", message="Unknown assignment or wrong role")
     if record["status"] == "done":
         raise Failure("CONFLICT", message=f"{assignment} is done")
+    if record["status"] == "withdrawn":
+        raise Failure("CONFLICT", message=f"{assignment} is withdrawn")
     if record["status"] == "pending":
         # The creator sees this change in the next inbox snapshot. It is
         # informational, so it creates no obligation or wake of its own.
@@ -708,11 +710,36 @@ def complete(tx, key):
     row = tx.db.execute("SELECT * FROM assignments WHERE id=?", (key,)).fetchone()
     if not row:
         raise Failure("USAGE", message="Unknown assignment")
+    if row["status"] == "withdrawn":
+        raise Failure("CONFLICT", message=f"{key} is withdrawn")
     if row["status"] != "done":
         finish(tx, row)
     elif row["endpoint"]:
         # An explicit completion remains final even after an automatic one.
         tx.db.execute("UPDATE assignments SET endpoint=NULL WHERE id=?", (key,))
+
+
+def withdraw(tx, key, reason):
+    """End work that no seat holds. It stays final when its topic closes or reopens."""
+    row = tx.db.execute(
+        "SELECT a.*,s.alias FROM assignments a LEFT JOIN seats s ON s.id=a.claimant WHERE a.id=?", (key,)
+    ).fetchone()
+    if not row:
+        raise Failure("USAGE", message="Unknown assignment")
+    if row["status"] == "claimed":
+        raise Failure(
+            "CONFLICT",
+            message=f"{row['alias']} holds {key}. Tell it to stop and to run aos board release {key}. Then withdraw it.",
+        )
+    if row["status"] != "pending":
+        raise Failure("CONFLICT", message=f"{key} is {row['status']}")
+    transition(tx, row, "withdrawn", None, reason=reason)
+    # Reports show the brief, so the reason stays visible without the event history.
+    tx.db.execute(
+        "UPDATE assignments SET brief=? WHERE id=?",
+        (" · ".join(filter(None, (row["brief"], "withdrawn: " + reason))), key),
+    )
+    tx.db.execute("DELETE FROM pending_mail WHERE assignment=?", (key,))
 
 
 def reopen(tx, topic, **evidence):
@@ -753,7 +780,7 @@ def observe_endpoints(tx, states, **evidence):
         tx.db.execute("UPDATE topics SET ended_at=? WHERE id=?", (ended_at, topic))
         rows = tx.db.execute(
             """SELECT a.* FROM assignment_scopes x JOIN assignments a ON a.id=x.assignment
-               WHERE x.topic=? AND a.status!='done' AND a.created<?
+               WHERE x.topic=? AND a.status IN ('pending','claimed') AND a.created<?
                AND NOT EXISTS (
                  SELECT 1 FROM assignment_scopes other JOIN topics t ON t.id=other.topic
                  WHERE other.assignment=a.id AND (t.ended_at IS NULL OR t.ended_at<=a.created)

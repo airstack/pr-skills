@@ -122,8 +122,8 @@ report session [--since TIME] [--until TIME]
 | Seat | Role, work, wait state and latest activity |
 
 Board and lane reports count healthy sources, quiet retired seats and settled writes.
-They count each topic of an assignment separately and summarize completed work with a known
-claimant after four hours. For a monitored open PR or issue with no pending or claimed owner
+They count each topic of an assignment separately. After four hours they summarize withdrawn work and
+completed work with a known claimant. For a monitored open PR or issue with no pending or claimed owner
 assignment, the latest completed owner assignment stays visible as `open, no owner`.
 
 Reports summarize confirmed writes and successful retries. They also summarize rejected writes
@@ -141,6 +141,7 @@ board init [BOARD]
 board assign ADDRESS… --role ROLE [--from @ALIAS] [--brief TEXT] [--lane LANE]
 board release ID
 board complete ID
+board withdraw ID --reason TEXT
 board plan [CODE]
 board priority ADDRESS [CODE]
 board hold ADDRESS [CODE]

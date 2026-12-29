@@ -82,6 +82,22 @@ class CompactReports(CoordinationCase):
         self.db.execute("UPDATE assignments SET status='done'")
         self.assertNotIn(self.name, self.run_as("a", "seat", "list"))
 
+    def test_withdrawn_work_is_quiet(self):
+        key = self.run_as("a", "board", "assign", "issue:8", "--role", "owner", "--brief", "Fix it").split()[2]
+        self.run_as("b", "seat", "start", "owner", "--assignment", key)
+        self.run_as("a", "seat", "retire", self.name)
+        self.assertIn(self.name, self.run_as("a", "seat", "list"))
+        self.run_as("a", "board", "withdraw", key, "--reason", "Not needed")
+        self.assertNotIn(self.name, self.run_as("a", "seat", "list"))
+        line = f"{key} issue:8 · owner · withdrawn  · Fix it · withdrawn: Not needed"
+        self.assertIn(line, self.run_as("a", "report", "board:main"))
+        self.db.execute("UPDATE assignments SET updated=1 WHERE id=?", (key,))
+        text = self.run_as("a", "report", "board:main")
+        self.assertNotIn(line, text)
+        self.assertIn("1 withdrawn assignment scope · aos report board:main --verbose", text)
+        self.assertNotIn("completed assignment scope", text)
+        self.assertIn(line, self.run_as("a", "report", "board:main", "--verbose"))
+
     def test_auto_retired_with_work(self):
         self.db.execute("UPDATE seats SET retired=1,auto_memberships='[]' WHERE id=?", (self.owner,))
         self.db.execute("INSERT INTO memberships VALUES(?,'main','x')", (self.owner,))

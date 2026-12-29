@@ -3,6 +3,15 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.32 — 2026-12-29
+
+No repository change is required. The skills did not change.
+
+- **Withdraw an assignment.** No command ended an assignment that nobody will do. `aos board complete` recorded work that
+  nobody did, and without it a new seat could still claim the assignment. `aos board withdraw <id> --reason "<text>"` now
+  ends a pending assignment. Reports show `withdrawn` with the reason, and the assignment cannot be claimed or completed.
+  When a seat holds the assignment, the command returns `CONFLICT` and names the seat. (#542)
+
 ## v0.10.31 — 2026-12-29
 
 One skill file changed. Run `aos setup update`, then `aos setup skills update`, and commit the result. The command line tool

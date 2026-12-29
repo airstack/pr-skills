@@ -376,8 +376,10 @@ def parse(path, words, *, roles=(), checkout=None, readings=None):
         arg("--brief", default="")
     elif path == "inbox resolve":
         arg("operation")
-    elif path in ("board release", "board complete"):
+    elif path in ("board release", "board complete", "board withdraw"):
         arg("assignment")
+        if path == "board withdraw":
+            arg("--reason", required=True)
     elif path in ("inbox", "inbox list", "inbox read"):
         arg("--seat")
         if path == "inbox read":
@@ -450,6 +452,11 @@ def parse(path, words, *, roles=(), checkout=None, readings=None):
         return Arguments(event=("sync.resolved", opts.operation))
     if path == "board complete":
         return Arguments(event=("assignment.done", opts.assignment))
+    if path == "board withdraw":
+        reason = " ".join(opts.reason.split())
+        if not reason:
+            raise Failure("USAGE", message="Give a reason")
+        return Arguments(event=("assignment.withdrawn", opts.assignment, reason))
     if path == "board release":
         return Arguments(event=("assignment.released", opts.assignment))
     if path == "ack":
@@ -554,7 +561,7 @@ PLUGINS = (
         "seat",
         ["seat " + p for p in ("start", "protocol", "list", "takeover", "retire")],
     ),
-    Commands("board", ["board assign", "board release", "board complete"]),
+    Commands("board", ["board assign", "board release", "board complete", "board withdraw"]),
     Commands("ack", ["ack"]),
     Commands(
         "inbox",

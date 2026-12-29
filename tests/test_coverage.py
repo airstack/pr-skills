@@ -26,6 +26,7 @@ CASES = {
     "board priority": ("board priority --invalid", 2),
     "board release": ("board release --invalid", 2),
     "board resume": ("board resume --invalid", 2),
+    "board withdraw": ("board withdraw --invalid", 2),
     "config": ("config", 0),
     "events log": ("events log", 0),
     "events read": ("events read", 0),
