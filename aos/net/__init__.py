@@ -44,7 +44,7 @@ def utc(stamp):
 
 def options(args):
     prepare = getattr(args, "prepare", None)
-    return prepare.args[-1] if prepare else args
+    return prepare.args[-1] if getattr(prepare, "args", ()) else args
 
 
 def command(registry, call):

@@ -655,7 +655,9 @@ def execute(argv, *, started=None, worker=None):
             else:
                 if spoke:
                     from aos.net.spoke import forward
-                    return forward(spoke, words, dict(json=structured, **vars(flags)))
+                    commands = registry.build(spoke, Path(spoke["directory"]))
+                    path = commands.command_path(words) or path
+                    return forward(spoke, commands, words, dict(json=structured, **vars(flags)))
                 layers = projects.resolve(warn=warn)
                 if worker:
                     worker.verify(layers)

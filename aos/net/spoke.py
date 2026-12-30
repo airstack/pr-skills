@@ -10,7 +10,7 @@ import sys
 import time
 
 from aos.core import Failure, uid
-from aos.host import cli, config, projects, registry
+from aos.host import cli, config, projects
 from . import LIMIT, QUEUE, directory, encode, options, pack, read, unpack
 lazy from .queue import Queue, queued, unavailable
 
@@ -96,6 +96,9 @@ def broker(layers, opts):
 
 def facts(layers, commands, path, words, flags, args):
     opts = options(args)
+    if path == "report":
+        from aos.core import mail
+        mail.address(args.address)
     instance = layers.providers[commands.providers["harness"]].identify(layers["machine_id"], child=getattr(args, "child", False))
     call = dict(id=uid(), project=layers["project"]["id"], path=path, words=words.copy(), flags=flags,
                 instance=asdict(instance))
@@ -174,11 +177,10 @@ def exchange(call, mode):
         conn.close()
 
 
-def forward(layers, words, flags):
+def forward(layers, commands, words, flags):
     from aos.docs import when
 
     when.spoke_name = layers["alias"]
-    commands = registry.build(layers, Path(layers["directory"]))
     path, args = cli.parse(commands, words)
     if not path:
         print(args)

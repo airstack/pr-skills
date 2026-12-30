@@ -139,6 +139,34 @@ link.loop()
         self.until(self.l, lambda: (read(self.link/"contact.json", {}).get("process","").split("/")[2:3]
                                     == [str(self.l.pid)]))
 
+    def test_all_usage_errors_offline(self):
+        import os
+        from contextlib import chdir, redirect_stdout, redirect_stderr
+        from io import StringIO
+        from unittest.mock import patch
+        from aos.host.cli import main
+        from aos.host import projects
+
+        self.stop(self.l)
+        self.enterContext(chdir(self.repo))
+        self.enterContext(patch.dict(os.environ, self.env, clear=True))
+        os.environ["AIRSTACK_AOS_HOME"] = str(self.hub)
+        layers = projects.resolve()
+        self.enterContext(patch.object(projects, "resolve", return_value=layers))
+
+        def usage(home, path):
+            os.environ["AIRSTACK_AOS_HOME"] = str(home)
+            with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
+                status = main([*path.split(), "--invalid", "--json"])
+            self.assertEqual(status, 2)
+            return out.getvalue(), err.getvalue()
+
+        commands = installed_commands()
+        for path in commands.parsers:
+            if commands.places[path] == "hub":
+                with self.subTest(path=path):
+                    self.assertEqual(usage(self.spoke, path), usage(self.hub, path))
+
     def test_commands(self):
         for words in (("config", "project.id"), ("seat", "list"), ("inbox", "--help")):
             local = self.run_cli(self.hub, *words)
@@ -147,6 +175,7 @@ link.loop()
         self.run_cli(self.spoke, "seat", "start", "director")
         self.assertTrue(read(self.link/"contexts.json"))
         self.run_cli(self.spoke, "inbox", "send", "board:main", "Hello", "--body-file=-", data=b"private")
+        self.run_cli(self.spoke, "report", "board:main")
         self.assertFalse((self.spoke/"projects").exists())
         self.run_cli(self.spoke, "seat", "protocol")
         self.run_cli(self.spoke, "doctor")
@@ -231,6 +260,32 @@ link.loop()
         for path in (self.server/"serve.sock", self.link/"link.sock", self.link/"token",
                      self.server/self.machine, self.server/"machines"/(self.machine+".json")):
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_link_killed_after_wait(self):
+        from aos.net.spoke import Unix
+        from aos.net import encode
+
+        def send(path, words):
+            item = self.request(path, words)
+            # Until the remote seat reader is merged, listen checks the
+            # worker host's /proc. Use a real, live test process here.
+            item["instance"] = dict(process=claims.identity())
+            with closing(Unix(self.link/"link.sock", 12)) as conn:
+                conn.request("POST", "/call", encode(item))
+                result = json.loads(conn.getresponse().read())
+            self.assertEqual(result.get("exit"), 0, result)
+            return result
+
+        start = send("seat start", ["seat", "start", "director"])
+        from aos.net.link import query
+        query(self.client(), start, "ack")
+        words = ["inbox", "--wait", "--timeout", "0"]
+        page = send("inbox --wait", words)
+        self.stop(self.l)
+        self.start_link()
+        recovered = send("inbox --wait", words)
+        self.assertIn(b"Recovered page from", unpack(recovered["out"]))
+        self.assertIn(unpack(page["out"]).strip(), unpack(recovered["out"]))
 
     def test_unix_jobs(self):
         from aos.net.spoke import Unix
