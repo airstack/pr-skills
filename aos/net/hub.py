@@ -99,7 +99,7 @@ class Hub:
                 self.sequence[machine["id"]] = seq
                 projects.save(self.root/"sequence.json", self.sequence)
                 machine["contact"] = machines.contact()
-                machine["gone"] = sorted(set(machine["gone"]) | set(data["gone"]))
+                machine["gone"] = list(dict.fromkeys(machine["gone"] + data["gone"]))[-8192:]
                 machines.write(self.root, machine["id"], **machine)
             elif path == "/v1/results":
                 self.jobs.receive(machine, data["results"])

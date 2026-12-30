@@ -69,6 +69,39 @@ class Runner:
         self.transport = transport
         self.lock = threading.Lock()
 
+    def reserve(self, ident, execution):
+        if ident in self.sends:
+            return False
+        archive = self.path.with_suffix(".bits")
+        if archive.exists() or len(self.sends) >= 4096:
+            # Retire in batches. False positives mean uncertain, never another send.
+            import hashlib
+            import mmap
+            import os
+
+            def bits(value):
+                digest = hashlib.sha256(value.encode()).digest()
+                for p in range(0, 32, 4):
+                    yield divmod(int.from_bytes(digest[p:p+4]) % (8*size), 8)
+
+            size = 4 << 20
+            fd = os.open(archive, os.O_RDWR | os.O_CREAT, 0o600)
+            with os.fdopen(fd, "r+b") as file:
+                file.truncate(size)
+                with mmap.mmap(fd, size) as data:
+                    if all(data[i] & 1 << bit for i, bit in bits(ident)):
+                        return False
+                    if len(self.sends) >= 4096:
+                        for value in self.sends:
+                            for i, bit in bits(value):
+                                data[i] |= 1 << bit
+                        data.flush()
+                        os.fsync(fd)
+                        self.sends.clear()
+        self.sends[ident] = execution
+        save(self.path, self.sends)
+        return True
+
     def run(self, job, generation, remaining):
         from aos.integrations.t3.transport import T3Error, ThreadNotFound
 
@@ -87,10 +120,8 @@ class Runner:
                         [args["thread"], args["text"]] if sending else [args["thread"]])
             if sending:
                 with self.lock:
-                    if job["id"] in self.sends:
+                    if not self.reserve(job["id"], job["execution"]):
                         return 409, dict(error="uncertain")
-                    self.sends[job["id"]] = job["execution"]
-                    save(self.path, self.sends)
                 if hasattr(transport, "for_wake"):
                     transport = transport.for_wake(end)
             left = end-time.monotonic()

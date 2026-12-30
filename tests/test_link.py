@@ -178,3 +178,11 @@ class LinkCases(unittest.TestCase):
             self.assertEqual(jobs.poll(machine, 2, stop)["id"], request["id"])
             jobs.receive(machine, [dict(id=request["id"], status=200, body={})])
             self.assertEqual(answer.result(2), (200, {}))
+
+    def test_retired_send_stays_uncertain_after_restart(self):
+        from aos.net.jobs import Runner
+        runner = Runner(self.root)
+        runner.sends = {str(i): 1 for i in range(4096)}
+        self.assertTrue(runner.reserve("new", 1))
+        self.assertEqual(read(runner.path), {"new": 1})
+        self.assertFalse(Runner(self.root).reserve("23", 1))

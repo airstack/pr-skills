@@ -28,6 +28,17 @@ def order_keys(item):
     return keys
 
 
+def retain(records, limit):
+    size = 0
+    kept = {}
+    for ident, entry in reversed(records.items()):
+        size += len(encode(entry))
+        if size > limit or len(kept) == 4096:
+            break
+        kept[ident] = entry
+    return dict(reversed(kept.items()))
+
+
 def elapsed(info, boot=claims.BOOT):
     return time.monotonic()-info["mono"] if info["boot"] == boot else time.time()-info["wall"]
 
@@ -74,8 +85,9 @@ class Queue:
             previous = contexts.get(agent(call))
             if (not previous or any(context[k] != previous[k] for k in ("uuid", "epoch"))
                     or context["seq"] >= previous["seq"]):
+                contexts.pop(agent(call), None)
                 contexts[agent(call)] = context
-                save(path, contexts)
+                save(path, retain(contexts, 4 << 20))
 
     def begin(self, call, info):
         with self.lock():
@@ -155,8 +167,9 @@ class Queue:
                     state = "UNCERTAIN"
                 elif state == "done" and result["exit"] and "queue" in item:
                     state = "refused"
-                history[label] = result | dict(agent=agent(item), state=state, notify=bool(result.get("exit", 1)))
-                save(path, history)
+                history[label] = result | dict(agent=agent(item), state=state, notify=bool(result.get("exit", 1)),
+                                               saved=time.time())
+                save(path, retain(history, 20 << 20))
             self.path(item).unlink(missing_ok=True)
             sync_dir(self.folder)
 
@@ -165,11 +178,15 @@ class Queue:
             path = self.root/"results.json"
             history = read(path, {})
             lines = []
+            now = time.time()
+            expired = [label for label, row in history.items() if now-row.get("saved", 0) > DAY]
+            for label in expired:
+                del history[label]
             for label, result in history.items():
                 if result.get("notify") and result["agent"] in agents(call):
                     lines.append(f"{label} · {result['state']} · see aos link status")
                     result["notify"] = False
-            if lines:
+            if lines or expired:
                 save(path, history)
             return lines
 
