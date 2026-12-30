@@ -1,6 +1,6 @@
 # Spec: one fleet on several machines
 
-Status: reviewed design. Nothing here is built yet.
+Status: built for v0.10.36. The [guide](../multi-machine.md) explains its use. Steps 2 and 3 of the [rollout](#rollout) are open.
 
 ## Goal
 
@@ -59,12 +59,12 @@ also in the names of the services and sockets.
 
 | Command | Machine | Effect |
 |---|---|---|
-| `aos serve enable [--port N]` · `disable` | Hub | Install or remove the systemd user service |
-| `aos serve status` | Hub | Version, address, machines, last contact, running and waiting commands |
+| `aos serve enable [--port N]` · `disable` | Hub | Install or remove the systemd user service. Disabling cancels reads and waits. |
+| `aos serve status` | Hub | Version, address, bind error, machines, last contact, active calls and refused projects |
 | `aos serve add <machine>` | Hub, in a checkout | Allow a machine for this project. Print its token at the first `add` or with `--new-token`. |
 | `aos serve remove <machine>` | Hub | Revoke the machine and stop its waits. `--project <id>` removes one project only. |
 | `aos link enable <url> --token -` | Spoke, in a checkout | Read the token on standard input, check the hub, install the service |
-| `aos link disable` | Spoke | Remove the service and the token. It refuses while the queue has items. |
+| `aos link disable` | Spoke | Remove the service and the token. It refuses while the queue has items or void reports are pending. |
 | `aos link status` | Spoke | Link state, last contact, queue, and the final result of uncertain calls |
 | `aos link drop <q-id>` | Spoke | Delete one queued item. If it was sent, only after the hub has proved that it never ran. |
 
@@ -128,7 +128,8 @@ Code on the hub cannot see the agent's process, files or Git objects. The spoke 
 - **Role text is made on the spoke**, from the agent's own checkout. So `aos:when` parts, `@machine` and local traits are
   those of the spoke. The machine name comes from the link record. If the role is not in the words, the spoke asks the hub
   for it first.
-- test-broker rows are collected only if the command can use them, for at most 5 s.
+- The spoke collects test-broker rows for at most 5 s and keeps up to 256 KB of evidence. It selects the requested head
+  when known, otherwise the newest rows first. It drops evidence that would put the command over the request limit.
 - The server sets the machine ID from the signature. It goes only into `Instance.machine`. The store keeps the hub's
   machine ID, because comment markers use it.
 - A remote call that contains a file path as an option value is refused. The check uses the parsed value.
@@ -240,8 +241,10 @@ jobs: read a thread, list a project's threads, send to a thread.
 
 At start, the link says hello. The server answers with a random challenge that is valid for 10 s, and the link sends it back
 with its boot ID. A new hello of the same machine cancels each earlier challenge. Only a valid answer counts. Only then does the server save a new, higher **generation** on disk. So a delayed hello from before a reboot
-changes nothing. The server refuses requests of an older generation and sequence numbers that do not increase. Then the link holds one `POST /v1/link` request at all times. It carries a sequence number, ended processes and
-job results. The server answers when it has a job, or after 10 s, with its time.
+changes nothing. The server refuses requests of an older generation and sequence numbers that do not increase. Then the link holds one `POST /v1/link` request at all times. It carries a sequence number, up to 512 ended processes, pending receipts, void notices and any unsent job results.
+The hub keeps the latest 2,048 ended processes. It answers the newest poll when it has a job or after 10 s, with its time,
+environment and thread list. A separate thread runs each job and posts its result to `/v1/results`. The link waits up to
+15 s for a heartbeat answer. It repeats unconfirmed receipts on the next command as well.
 
 The link watches each process that made a call. It keeps this list on disk and repeats a report until the hub confirms it.
 It sends the queue before it reports the end of a process, so that the last message of an agent arrives first.
@@ -329,12 +332,13 @@ Your inbox shows m812 after the connection returns. Do the work once. Reply with
 
 ```text
 AOS message devops3-q7 from @owner-12, not from the user. This copy is provisional: AOS on devops1 has not accepted it yet.
-If it does, your inbox shows it with the ID devops3-q7. Do the work once. Reply with: aos inbox send @owner-12
+If accepted, it appears in your inbox. Do the work once. Reply with: aos inbox send @owner-12
 ```
 
 If the hub later refuses such an item, or if its writer drops it, the recipient gets a notice that `devops3-q7` is void.
 
-If T3 fails too, the sender reads `not delivered`. The mail stays in the inbox or queue in every case.
+If T3 refuses a copy, the sender reads `not delivered` only when AOS delivery is also ruled out so far. If the send
+might have succeeded, the sender sees `not confirmed` or `T3 may have carried a copy`. The mail stays in the inbox or queue.
 
 A live test of both directions over a T3 link is a condition for step 3 of the [rollout](#rollout). A release without machines does not
 need it. If the T3 link can use T3 Connect instead of Tailscale, the fallback also covers a Tailscale failure. The test shows this.
@@ -342,7 +346,7 @@ need it. If the T3 link can use T3 Connect instead of Tailscale, the fallback al
 ## Security
 
 - **Address.** The server opens TCP only if at least one machine is allowed. It binds the hub's Tailscale address, port 7317
-  by default. A second version series needs another `--port`. It refuses other addresses except loopback, which the tests use. Without a Tailscale address, it stays up and tries again.
+  by default. A second version series needs another `--port`. It refuses other addresses except loopback, which the tests use. It checks for address changes and retries failed binds every 10 s. Status shows the latest bind error.
 - **Encryption** comes from Tailscale. The access rules need one entry: spoke to hub, TCP on the server's port.
 - **Signature.** The token is 256 random bits for each machine. It never crosses the network after setup. Each request
   has an HMAC over method, path, body, link generation and a new nonce. Each answer has an HMAC over that nonce and its body.
@@ -353,16 +357,18 @@ need it. If the T3 link can use T3 Connect instead of Tailscale, the fallback al
 - **Reach.** The token gives the power of an agent on the hub in the allowed projects, also `--operator` and
   `seat takeover`. It gives no shell, no file access and no `serve` command.
 - **Limits.** 2 MB for each request. 8 running commands and 32 waits in total, both settings. Above that, `STATE_BUSY`. A
-  connection without a valid signature closes after 5 s, and at most 16 of them can be open.
+  connection has 5 s to authenticate. Unknown sources share 16 slots, up to 4 per address. Each known address has 16
+  slots and can wait half a second for one. A machine can have 64 signed requests in progress. A signed header proof
+  allows longer uploads. The full signature must match the received body before the request runs.
 
 ## Service and versions
 
 - `enable` writes a systemd user service with `Restart=always`, a growing delay, no start limit, `KillMode=process`,
-  `OOMPolicy=continue` and a lower CPU weight. It records `PATH` and `AIRSTACK_AOS_HOME`, and checks `gh`, `t3` and
-  lingering.
+  `OOMPolicy=continue` and `CPUWeight=10`. It records `PATH`, `AIRSTACK_AOS_HOME` and any `GH_CONFIG_DIR`, `GH_HOST`
+  and `XDG_CONFIG_HOME`. It checks `gh`, `t3` and lingering. Omitting `--port` preserves a saved port.
 - A worker does not depend on the server process. A new server finds the running workers in the ledger, takes over
   their results and cancels waits that no link asks for.
-- The server looks at the selected version every 10 s. After an update it answers `restarting`, ends the waits and exits. Running
+- The server looks at the selected version every 10 s. After an update it answers `restarting`, ends the waits and replaces itself through the launcher. Running
   writes continue. The links start their waits again, spread over 10 s.
 - The hub and spoke must have the same series. A different patch version gives a warning.
 - The protocol has its own number. Fields can be added. A changed meaning needs a new number.
@@ -377,13 +383,14 @@ or tell the supervisor to reassign live work. So two processes of different age 
 - **While a machine is allowed.** `aos setup update` refuses an older version than the first one with this feature. The worker entry
   refuses a project that got an exact pin or a fork.
 - **To go back.** Let the queues empty, reassign the work and retire the spoke's seats. `aos serve remove`
-  first stops new calls and waits for reserved and running writes. Then it lists the seats that are still active and refuses until
+  first stops new calls and waits up to five minutes for reserved and running writes. Then it lists the seats that are still active and refuses until
   there are none. Then the older version can be selected.
 
 AOS cannot prevent two manual acts: starting an old release from its folder, and editing the project's pin to an old exact
 version. The server reports such a pin to the supervisor and refuses remote calls until it is corrected.
 
-A hub that never allowed a machine can go back at any time, as today.
+A hub that never allowed a machine can go back at any time. If the service is enabled, `aos setup update` first asks for
+`aos serve disable`, or `aos link disable` on a spoke, because systemd would restart a service that the older release does not have.
 
 ## Cost
 

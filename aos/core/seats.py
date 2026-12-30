@@ -268,12 +268,15 @@ def alert(tx, seat, text, *, urgent=False, child_hint=None, action=None):
     parent = supervisor(tx, seat)
     if parent:
         # Only a direct parent sees the child's thread hint. Others get the plain action.
-        if child_hint and (child := tx.db.execute(
-            """SELECT c.alias,c.instance,p.instance AS reader FROM presence c JOIN presence p ON p.id=c.parent
-               WHERE c.id=? AND p.id=?""", (seat, parent)
-        ).fetchone()):
-            same = claims.machine_of(child["instance"]) == claims.machine_of(child["reader"])
-            action = child_hint if same else f"aos inbox send {child['alias']}"
+        if child_hint and tx.db.execute(
+            "SELECT 1 FROM seats WHERE id=? AND parent=?", (seat, parent)
+        ).fetchone():
+            action = child_hint
+            if claims.serving(tx.machine_id):
+                child, reader = (tx.db.execute("SELECT alias,instance FROM presence WHERE id=?", (key,)).fetchone()
+                                 for key in (seat, parent))
+                if claims.machine_of(child["instance"]) != claims.machine_of(reader["instance"]):
+                    action = f"aos inbox send {child['alias']}"
         if action:
             text += " · " + action
         mail.notice(tx, parent, text, urgent=urgent)

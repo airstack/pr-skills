@@ -201,6 +201,41 @@ class Service(unittest.TestCase):
         self.assertEqual(len(record["gone"]), 2048)
         self.assertEqual(record["gone"][-512:], gone)
 
+    def test_heartbeat_exchanges_threads_receipts_and_voids(self):
+        from aos.net import read
+        from aos.net.link import Link
+
+        service = self.allow()
+        server, _ = self.client(service)
+        service.environment = "hub-env"
+        threads = {"@lead-1": ["home", 3]}
+        machines.write_threads(self.root, "p7", threads)
+        spoke = self.root.parents[1]/"link"/"series"
+        spoke.mkdir(parents=True)
+        save(spoke/"link.json", dict(id=self.ident, name="north", projects=["p7"], hub="hub",
+                                     url="http://127.0.0.1:"+str(server.server_address[1])))
+        save(spoke/"token", self.ident+"."+self.secret)
+        link = Link(spoke)
+        self.addCleanup(link.remote.close)
+        link.remote.generation = 1
+        link.contact(dict(time=time.time()))
+        void = dict(project="p7", label="north-q7", to="@lead-1")
+        save(spoke/"voids.json", [void])
+        item = call(created=time.time(), deadline=time.time()+30)
+        ident = key(self.ident, item["id"])
+        service.ledger.reserve(self.ident, item, "write", service.settings)
+        service.ledger.claim(ident)
+        service.ledger.finish(ident, dict(exit=0, out="", err=""))
+        link.queue.received(item["id"])
+        with patch.object(service.jobs, "poll", return_value=None):
+            link.heartbeat()
+        self.assertEqual(read(spoke/"hub.json"), dict(environment="hub-env", threads=dict(p7=threads)))
+        self.assertEqual(machines.read(self.root, self.ident)["voids"][0]["label"], "north-q7")
+        self.assertEqual(read(spoke/"voids.json"), [])
+        self.assertEqual(link.queue.receipts(), [])
+        with service.ledger.write() as db:
+            self.assertIsNotNone(db.execute("SELECT confirmed FROM calls WHERE id=?", (ident,)).fetchone()[0])
+
     def test_pending_wait_uses_completion_event(self):
         service = self.allow()
         clock = [0]

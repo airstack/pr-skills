@@ -3,6 +3,7 @@
 from dataclasses import replace
 import json
 import os
+import shutil
 from pathlib import Path
 import stat
 import tempfile
@@ -14,7 +15,7 @@ from aos.core import claims, machines, retention, router, seats, waits
 from aos.core.store import Failure
 from aos.host import doctor, reach
 from aos.host.wait import listen
-from aos.sdk import Instance
+from aos.sdk import Instance, WakeUncertain
 from tests.test_coordination import CoordinationCase
 
 SPOKE = "d" * 32
@@ -31,7 +32,7 @@ class Records(unittest.TestCase):
     def setUp(self):
         home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.folder = machines.directory(home)
-        self.here = claims.Here("hub", home)
+        self.here = claims.Here("hub", home, "p7")
 
     def write(self, **fields):
         return machines.write(self.folder, SPOKE, **fields)
@@ -69,9 +70,30 @@ class Records(unittest.TestCase):
             path.write_text(text)
             self.assertIsNone(machines.read(self.folder, SPOKE))
             self.assertFalse(self.gone())
-            self.assertEqual(str(machines.outage(claims.Here("hub", self.folder.parents[1]), SPOKE)), "unreachable")
+            self.assertEqual(str(machines.outage(claims.Here("hub", self.folder.parents[1], "p7"), SPOKE)), "unreachable")
         path.unlink()
         self.assertFalse(self.gone())
+
+    def test_invalid_boot_or_process_proves_nothing(self):
+        self.write(name="devops3", generation=1, boot=BOOT, contact=machines.contact())
+        path = self.folder / "machines" / f"{SPOKE}.json"
+        good = json.loads(path.read_text())
+        for bad in (dict(boot=7), dict(boot=""), dict(boot="a/b"), dict(gone=[PROCESS, 7]), dict(gone=[PROCESS, "x"]),
+                    dict(projects=[1]), dict(returned="now"), dict(contact=machines.contact() | dict(boot=None)),
+                    dict(contact=machines.contact() | dict(mono="1"))):
+            with self.subTest(bad=bad):
+                path.write_text(json.dumps(good | bad))
+                self.assertIsNone(machines.read(self.folder, SPOKE))
+                self.assertFalse(self.gone())
+                path.write_text(json.dumps(good))
+                with self.assertRaises(ValueError):
+                    self.write(**dict(generation=2) | bad)
+                self.assertEqual(json.loads(path.read_text()), good)
+
+    def test_new_boot_is_a_return(self):
+        first = self.write(name="devops3", generation=1, boot=BOOT, contact=silent(5))
+        again = self.write(generation=2, boot="later", contact=machines.contact())
+        self.assertGreater(again["returned"], first["returned"])
 
     def test_writes_keep_other_fields_and_mark_a_return(self):
         first = self.write(name="devops3", projects=["p7"], contact=silent(100), later="kept")
@@ -82,9 +104,9 @@ class Records(unittest.TestCase):
 
     def test_outage_time_and_reason(self):
         def found():
-            return machines.outages(claims.Here("hub", self.folder.parents[1]))
+            return machines.outages(claims.Here("hub", self.folder.parents[1], "p7"))
 
-        self.write(name="devops3", contact=silent(20))
+        self.write(name="devops3", projects=["p7"], contact=silent(20))
         self.assertEqual(found(), [])
         self.write(contact=silent(31))
         self.assertTrue(str(found()[0]).startswith("aos serve is down since "))
@@ -112,8 +134,8 @@ class RemoteSeats(CoordinationCase):
         self.run_as("a", "seat", "start", "director")
 
     def contact(self, seconds, **fields):
-        machines.write(self.folder, SPOKE, name="devops3", generation=1, boot=BOOT, projects=["p7"],
-                       contact=silent(seconds), **fields)
+        machines.write(self.folder, SPOKE, name="devops3", generation=1, boot=BOOT,
+                       **dict(projects=["p7"], contact=silent(seconds)) | fields)
         self.fresh()
 
     def fresh(self):
@@ -196,6 +218,141 @@ class RemoteSeats(CoordinationCase):
         self.assertIsNone(reach.target(self.db, far, None, 120, store.machine_id))
         self.assertIsNone(write(lambda tx: reach.reserve(tx, dict(row, seat=far), None, 120, 1)))
         self.assertEqual(before, state())
+
+    def test_a_sample_from_before_the_return_cannot_retire_a_seat(self):
+        far = self.start("c")
+        now = time.time()
+
+        def sweep(sampled, availability="dormant"):
+            self.sampled(far, availability)
+            self.db.execute("UPDATE threads SET refreshed_at=?", (sampled,))
+            self.fresh()
+            # A sweep can come before the duty turn that drops the sample.
+            self.db.execute("UPDATE maintenance SET retire_cursor=0")
+            self.store.write(lambda tx: retention.retire(tx, now, 16, now))
+            row, here = self.presence(far), self.store.machine_id
+            return row["retired"], waits.can_wake(row, 0, here), waits.reachability(row, 0, here)
+
+        self.contact(35)
+        self.contact(0)
+        self.assertEqual(sweep(now - 40), (None, False, "unreachable"))
+        # A quick restart of that machine causes no silence, but it ends every run there.
+        self.db.execute("UPDATE leases SET until=0")
+        machines.write(self.folder, SPOKE, generation=2, boot="later", contact=machines.contact())
+        self.assertEqual(sweep(now - 1, "missing"), (None, False, "unreachable"))
+        # The seat still gets its new read, and that one counts.
+        found = [row["seat"] for row in reach.candidates(
+            self.db, unittest.mock.Mock(), 120, {}, self.store.machine_id, force=True)]
+        self.assertEqual(found, [])  # A missing thread is dropped first.
+        waits.duties(self.store, 120)
+        found = [row["seat"] for row in reach.candidates(
+            self.db, unittest.mock.Mock(), 120, {}, self.store.machine_id, force=True)]
+        self.assertEqual(found, [far])
+        now = time.time()
+        self.assertIsNotNone(sweep(now)[0])
+
+    def test_removed_project_neither_reads_nor_wakes(self):
+        far = self.start("c")
+        self.sampled(far)
+        self.contact(0)
+        row, here = self.presence(far), self.store.machine_id
+        self.assertIsNotNone(reach.target(self.db, far, None, 120, here))
+        self.contact(0, projects=["another"])
+        here = self.store.machine_id
+        self.assertIsNone(reach.target(self.db, far, None, 120, here))
+        self.assertEqual(list(reach.candidates(self.db, unittest.mock.Mock(), 120, {}, here, force=True)), [])
+        self.assertIn("removed from this project", waits.describe(row, 120, here))
+
+    def test_outage_during_a_wake_becomes_visible_after_the_return(self):
+        far = self.start("c", topic="issue:1")
+        self.sampled(far)
+        self.db.execute("UPDATE seats SET last_seen=1")
+
+        class Adapter:
+            threads = unittest.mock.Mock()
+            hint = staticmethod(lambda thread: "T3 call")
+            reason = staticmethod(str)
+
+            def wake(this, *args):
+                self.assertTrue(args[-1]())
+                self.contact(31)
+                raise WakeUncertain
+
+        harness = self.layers.providers["fake"]
+        with patch.object(harness, "for_provider", return_value=Adapter()):
+            receipt = self.run_as("a", "inbox", "ask", self.alias("c"), "question")
+        self.assertIn("wake uncertain", receipt)
+        row = self.presence(far)
+        self.assertEqual((row["wake_error"], row["deaf_since"]), ("pending", None))
+        self.assertNotIn("STRANDED", self.inbox())
+        self.db.execute("UPDATE threads SET wake_until=0")
+        self.store.write(lambda tx: reach.recover(tx, far))
+        self.assertEqual(self.presence(far)["wake_error"], "pending")
+        self.contact(0)
+        waits.duties(self.store, 120)
+        lease = self.store.write(lambda tx: claims.acquire(tx, "observe", "threads", "w", 30))
+        [sample] = reach.candidates(self.db, unittest.mock.Mock(), 120, {}, self.store.machine_id, force=True)
+        state = dict(availability="dormant", status="completed", settled=True)
+        self.store.write(lambda tx: reach.apply_sample(
+            tx, lease, Adapter(), sample, state, time.time(), (claims.BOOT, time.monotonic()), 120))
+        self.assertEqual(self.presence(far)["wake_error"], "uncertain")
+        self.assertIn("STRANDED " + self.alias("c") + " · wake uncertain", self.inbox())
+
+    def test_unreachable_supervisor_replaces_nobody(self):
+        far = self.start("c", "director")
+        self.sampled(far)
+        near = self.token("a").seat
+        self.sampled(self.start("b"))
+        self.db.execute("UPDATE seats SET last_seen=1 WHERE id=?", (near,))
+        self.db.execute("INSERT INTO threads(seat,provider,thread,availability,refreshed_at) "
+                        "VALUES(?,'t3','near','dormant',?)", (near, time.time()))
+        self.db.execute("UPDATE threads SET availability='idle-unsettled' WHERE seat=?", (far,))
+        check = lambda: self.store.write(lambda tx: (
+            router.replaced(tx, near, "director", "main", ""), router.reachable(tx, far),
+            router.reachable(tx, far, candidate=True)))
+        self.assertEqual(check(), (True, True, True))
+        self.contact(31)
+        self.assertEqual(check(), (False, True, False))
+        self.db.execute("INSERT OR IGNORE INTO topics(id,address) VALUES('issue:9','issue:9')")
+        self.db.execute("INSERT INTO topic_links VALUES('issue:9','main','')")
+        self.assertEqual(self.store.write(lambda tx: router.release_recipient(tx, far, "issue:9")), near)
+
+    def test_server_without_machines_costs_nothing(self):
+        self.start("b")
+        alias = self.alias("b")
+        seen = []
+        # Only the first machine creates this directory.
+        shutil.rmtree(self.folder)
+        machines.write_server(self.folder)
+        self.fresh()
+        self.assertFalse(claims.serving(self.store.machine_id))
+        self.db.set_trace_callback(seen.append)
+        self.addCleanup(self.db.set_trace_callback, None)
+        used = AssertionError("used without machines")
+        with patch.object(machines, "attend", side_effect=used), patch.object(machines, "summary", side_effect=used), \
+                patch.object(machines, "outage", side_effect=used), patch.object(claims, "machine_of", side_effect=used):
+            waits.duties(self.store, 120)
+            self.run_as("a", "report", "board:main")
+            key = self.run_as("a", "board", "assign", "issue:5", "--role", "owner").split()[2]
+            self.run_as("b", "seat", "start", "owner", "--assignment", key)
+            self.run_as("a", "board", "assign", "issue:5", "--role", "owner", "--from", alias)
+            self.run_as("b", "seat", "start", "owner", "--assignment", key)
+            self.run_as("a", "board", "release", key)
+            self.store.write(lambda tx: seats.alert(tx, self.token("b").seat, "text", child_hint="hint"))
+            self.run_as("a", "seat", "retire", alias)
+        extra = [sql for sql in seen if "outage" in sql or "alias,instance FROM presence" in sql
+                 or "instance,refreshed_at FROM presence" in sql or sql.startswith("SELECT project_id FROM project")]
+        self.assertEqual(extra, [])
+        self.assertGreater(len(seen), 50)
+        # A wait turn makes no JSON of its own identity.
+        ticket = self.store.write(lambda tx: waits.arm(tx, self.token("a"), {}, 0.05, 0, False, claims.identity()))
+        with patch.object(Instance, "key", unittest.mock.PropertyMock(side_effect=used)):
+            listen(self.store, ticket, self.duties(), 0.01, self.people["a"])
+
+    def duties(self):
+        result = unittest.mock.Mock()
+        result.host.layers = self.layers
+        return result
 
     def test_outage_during_a_wake_keeps_the_hold_and_sends_nothing(self):
         far = self.start("c")
@@ -314,6 +471,27 @@ class RemoteSeats(CoordinationCase):
         turn(301)
         self.assertIn("aos serve is down since", titles()[1])
 
+    def test_removal_ends_the_notice(self):
+        self.start("c", topic="issue:1")
+        opened = lambda: self.row("SELECT count(*) FROM leases WHERE kind='outage'")[0]
+        for fields in (dict(projects=[]), dict(projects=["another"])):
+            with self.subTest(fields=fields):
+                self.contact(301)
+                waits.duties(self.store, 120)
+                self.assertEqual(opened(), 1)
+                path = self.folder / "machines" / f"{SPOKE}.json"
+                text = path.read_text()
+                path.write_text("{")  # An unreadable record proves nothing.
+                self.fresh()
+                waits.duties(self.store, 120)
+                self.assertEqual(opened(), 1)
+                path.write_text(text)
+                machines.write(self.folder, SPOKE, **fields)
+                self.fresh()
+                waits.duties(self.store, 120)
+                self.assertEqual(opened(), 0)
+                self.assertNotIn("devops3 · unreachable", self.inbox())
+
     def test_provider_name_and_hints(self):
         self.assertTrue(claims.t3("t3") and claims.t3("t3@devops3"))
         self.assertFalse(claims.t3(None) or claims.t3("t3x") or claims.t3("other@t3"))
@@ -356,6 +534,22 @@ class RemoteSeats(CoordinationCase):
                 patch.object(Adapter, "maintain", create=True):
             reach.refresh(self.store, harness, 120)
         self.assertEqual([name for name, _ in read], ["t3"] * reach.MAX_SHOWS + ["t3@devops3"] * reach.MAX_SHOWS)
+
+    def test_full_hub_batch_does_not_starve_remote_seats(self):
+        def row(name, i):
+            return dict(provider=name, thread=f"{name}{i}", claimed=0)
+
+        def rows(*args, **kwargs):
+            yield from (row("t3", i) for i in range(200))
+            yield row("t3@devops3", 0)
+
+        for serving, count in ((True, 1), (False, 0)):
+            with patch.object(reach, "candidates", side_effect=rows), patch.object(reach, "sample_batch") as sample, \
+                    patch.object(claims, "serving", return_value=serving):
+                reach.refresh(self.store, None, 120)
+            batch = sample.call_args.args[3]
+            self.assertEqual(len(batch), reach.BATCH + count)
+            self.assertEqual(sum(claims.remote(item["provider"]) for item in batch), count)
 
     def found(self, batch, routes, harness):
         for row in batch:

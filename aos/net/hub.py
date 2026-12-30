@@ -2,6 +2,7 @@
 
 import hmac
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -12,14 +13,25 @@ import aos
 from aos.core import claims, machines, uid
 from aos.host import projects
 from aos.host.cli import installed_commands
-from . import SERIES, VERSION, command, encode, read, wire
-from .manage import GH_SETTINGS, locked
+from . import DAY, SERIES, VERSION, command, encode, read, wire
+from .manage import GH_SETTINGS, locked, pinned
 from .jobs import Jobs
 from .ledger import Ledger, key
 
 
 def identity_field(value):
     return isinstance(value, str) and value.isascii() and 1 <= len(value) <= 128
+
+
+def voids(machine, reported):
+    """Keep each report for 7 days, so that a hub wait finds it. The link repeats a report until it has an answer."""
+    now = time.time()
+    kept = [v for v in machine.get("voids", []) if now - v["at"] < 7 * DAY]
+    known = {v["label"] for v in kept}
+    return kept + [dict(project=v["project"], label=v["label"], to=v["to"], at=now) for v in reported
+                   if v["project"] in machine["projects"] and v["label"] not in known
+                   and re.fullmatch(re.escape(machine["name"]) + r"-q[0-9]{1,15}", v["label"])
+                   and re.fullmatch(r"@[\w-]{1,80}", v["to"])]
 
 
 class Hub:
@@ -37,18 +49,43 @@ class Hub:
         self.workers = {}
         self.sequence = read(root/"sequence.json", {})
         self.settings = dict(port=7317, commands=8, waits=32) | read(root / "settings.json", {})
+        self.environment, self.environment_at = None, 0
         self.sweep()
 
     def refresh_sources(self):
-        allowed = [str(ident) for ident, m in machines.records(self.root).items() if m and m["projects"]]
-        self.sources = {source for ident in allowed if (source := read(self.root/ident, {}).get("source"))}
-        return bool(allowed)
+        records = machines.records(self.root)
+        self.allowed = {project for m in records.values() if m for project in m["projects"]}
+        self.sources = {source for ident, m in records.items() if m and m["projects"]
+                        and (source := read(self.root/str(ident), {}).get("source"))}
+        return bool(self.allowed)
 
     def sweep(self):
         try:
             self.ledger.sweep()
         except sqlite3.Error as exc:
             print(f"aos serve ledger sweep failed · {exc}", file=sys.stderr, flush=True)
+
+    def look(self, allowed):
+        """Every 10 s: find allowed projects that left the series, and with a machine this hub's T3 environment."""
+        checkouts = read(self.root/"projects.json", {}) if allowed else {}
+        machines.write_pins(self.root, {project: why for project, checkout in checkouts.items()
+                                        if project in allowed and (why := pinned(checkout))})
+        if allowed and time.monotonic() >= self.environment_at:
+            from aos.integrations.t3.fallback import environment
+            self.environment = environment(self.root.parents[1]/"t3")
+            self.environment_at = time.monotonic() + (3600 if self.environment else 300)
+
+    def refusal(self, machine, project, ident=None):
+        if why := machines.read_pins(self.root).get(project):
+            return f"The project uses {why} on the hub. Go back to the series pin there."
+        leaving = read(self.root/"removing.json", {}).get(machine["id"])
+        if leaving and project in leaving["projects"] and not claims.gone(leaving["process"]):
+            # A worker may have died before claiming an existing reservation.
+            # The drain needs that same write to finish, even during removal.
+            if ident and any(row["id"] == ident and row["mode"] == "write" and row["project"] == project
+                             for row in self.ledger.active()):
+                return
+            return "The hub is removing this machine. Try again in a moment."
 
     def authenticate(self, handler, size, body=None):
         headers = handler.headers
@@ -123,6 +160,7 @@ class Hub:
                 machine["contact"] = machines.contact()
                 recent = filter(identity_field, machine["gone"][-2048:] + gone)
                 machine["gone"] = list(dict.fromkeys(recent))[-2048:]
+                machine["voids"] = voids(machine, data.get("voids", []))
                 machines.write(self.root, machine["id"], **machine)
             elif path == "/v1/results":
                 self.jobs.receive(machine, data["results"])
@@ -130,12 +168,15 @@ class Hub:
             elif path == "/v1/calls":
                 if data["project"] not in machine["projects"]:
                     raise ValueError
+                ident = key(machine["id"], data["id"])
+                if why := self.refusal(machine, data["project"], ident):
+                    # Without a state, the link keeps a queued item. This ID did not run now.
+                    return 200, dict(error="REJECTED", message=why)
                 if not self.commands:
                     self.commands = installed_commands()
                 mode = command(self.commands, data)
                 if handler.headers["Proof"] and handler.headers["Ended"] == "1":
                     data["ended"] = True
-                ident = key(machine["id"], data["id"])
                 state = self.ledger.reserve(machine["id"], data, mode, self.settings)
                 if state == "unknown":
                     return 200, dict(state=state)
@@ -157,7 +198,8 @@ class Hub:
             if current["generation"] != machine["generation"] or not current["projects"]:
                 return 409, dict(error="generation")
             return 200, dict(job=job, time=time.time(), generation=machine["generation"],
-                             restarting=self.stopping.is_set())
+                             restarting=self.stopping.is_set(), environment=self.environment,
+                             threads={p: machines.read_threads(self.root, p) for p in current["projects"]})
         return self.answer(handler, ident)
 
     def hello(self, machine, data, file, auth, source):
@@ -292,6 +334,7 @@ def run(root, host=tailscale):
     try:
         while not hub.stopping.is_set():
             tcp = listen(hub, tcp, host)
+            hub.look(hub.allowed)
             hub.sweep()
             if aos.VERSION:
                 from aos.host.installation import selected

@@ -118,7 +118,7 @@ def state(layers, result, problem, shared=False):
             problem("Uncertain or expired attempts", report)
 
         grace = settings["listener_grace"]
-        machine = claims.Here(layers["machine_id"], root.parents[1])
+        machine = claims.Here(layers["machine_id"], root.parents[1], layers["project"]["id"])
         if claims.serving(machine):
             for line in machines.summary(db, machine):
                 problem(line, "aos serve status")

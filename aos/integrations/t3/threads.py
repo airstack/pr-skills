@@ -10,7 +10,7 @@ def make_threads(settings, transport=None, machine=""):
         from .transport.remote import RemoteTransport
         from aos.host.config import home
 
-        transport = RemoteTransport(home(), machine)
+        transport = RemoteTransport(home(), machine, settings["project"]["id"])
     project = (settings or {}).get("runtime", {}).get("t3", {}).get("mcp", "auto")
     return Threads(project, transport)
 

@@ -73,7 +73,58 @@ def target(tag, series=None):
 
 
 def supports_series(version):
-    return tuple(map(int, version.split("-")[0].split("."))) >= (0, 10, 1)
+    return number(version) >= (0, 10, 1)
+
+
+# The first release that knows seats on other machines.
+MACHINES = (0, 10, 36)
+
+
+def number(version):
+    return tuple(map(int, version.split("-")[0].split(".")))
+
+
+def service_file(service, series):
+    base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return base / "systemd/user" / f"aos-{service}-{series}.service"
+
+
+def service_enabled(service, series):
+    """Whether a unit runs this machine home. A trial home of the same user can have its own."""
+    try:
+        text = service_file(service, series).read_text()
+    except FileNotFoundError:
+        return False
+    return json.dumps("AIRSTACK_AOS_HOME=" + str(config.home()).replace("%", "%%"), ensure_ascii=False) in text
+
+
+def check_machines(version, project=None):
+    """An older release could retire seats on another machine, or give their live work away.
+
+    It also has no `serve` and `link` commands, so systemd would restart an enabled service forever.
+    """
+    if number(version) >= MACHINES:
+        return
+    check_allowed(version, project)
+    if not project:
+        for service in ("serve", "link"):
+            if service_enabled(service, pin.series(version)):
+                raise ValueError(f"AOS {version} cannot run the enabled aos {service} service. "
+                                 f"Run aos {service} disable first.")
+
+
+def check_allowed(version, project):
+    folder = config.home() / "serve" / pin.series(version)
+    if not (folder / "machines").is_dir():
+        return
+    from aos.core import machines
+
+    # An unreadable record can belong to an allowed machine.
+    names = sorted(record["name"] if record else key for key, record in machines.records(folder).items()
+                   if not record or (project in record["projects"] if project else record["projects"]))
+    if names:
+        raise ValueError(f"AOS {version} does not know seats on other machines, and this hub allows {', '.join(names)}. "
+                         f"Run aos serve remove {names[0]} first.")
 
 
 def check_series(series, version):
@@ -82,6 +133,7 @@ def check_series(series, version):
     if not supports_series(version):
         raise ValueError(f"AOS {version} cannot read a series pin. "
                          f'Run scripts/install.sh "$PWD" v{version} --exact instead.')
+    check_machines(version)
 
 
 def selection(series):

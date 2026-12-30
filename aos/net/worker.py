@@ -30,7 +30,8 @@ def context(db, instance):
         bound, = db.execute("SELECT instance FROM executions WHERE id=?", (token.execution,)).fetchone()
         uuid, epoch, seq = db.execute("SELECT database_uuid,epoch,seq FROM project").fetchone()
         claims = dict(db.execute("SELECT id,event FROM assignments WHERE status='claimed' AND claimant=?", (token.seat,)))
-        return dict(instance=bound, uuid=uuid, epoch=epoch, seq=seq, claims=claims, **vars(token))
+        alias, = db.execute("SELECT alias FROM seats WHERE id=?", (token.seat,)).fetchone()
+        return dict(instance=bound, uuid=uuid, epoch=epoch, seq=seq, claims=claims, alias=alias, **vars(token))
 
 
 class Worker:

@@ -19,8 +19,9 @@ SERIES = ".".join((VERSION or "0.10.0").split(".")[:2])
 class Here(str):
     """The ID of this machine. It also knows where the records of the other machines are."""
 
-    def __new__(cls, value, home):
+    def __new__(cls, value, home, project=None):
         self = super().__new__(cls, value)
+        self.project = project
         self.directory = home / "serve" / SERIES
         self.caller = str(value)  # The machine of the agent that reads the output.
         self.records, self.down, self.until = {}, None, 0
@@ -28,8 +29,8 @@ class Here(str):
 
 
 def serving(here):
-    """The only cost of other machines on a hub that has none."""
-    return isinstance(here, Here) and os.path.isdir(here.directory)
+    """The only cost of other machines on a hub that has none. The first machine record creates the directory."""
+    return isinstance(here, Here) and os.path.isdir(here.directory / "machines")
 
 
 def machine_of(instance):
@@ -39,19 +40,25 @@ def machine_of(instance):
         return None
 
 
-def away(instance, here):
-    """The outage of a seat's machine, or None. Nothing may judge, wake or retire the seat during it."""
+def away(row, here, *, sample=True):
+    """The outage of a seat's machine, or None. Nothing may judge, wake or retire the seat during it.
+
+    A thread sample from before the machine returned counts as an outage too. Pass `sample=False`
+    only where the caller replaces the sample or has a newer one.
+    """
+    instance = row["instance"]
     # A string test keeps the seats of this machine free of file access.
     if not instance or instance.startswith(f'["{here}"') or not serving(here):
         return None
     machine = machine_of(instance)
-    return machines.outage(here, machine) if machine and machine != here else None
+    if machine and machine != here:
+        return machines.outage(here, machine, row["refreshed_at"] if sample else None)
 
 
-def seat_away(db, seat, here):
+def seat_away(db, seat, here, *, sample=True):
     if serving(here):
-        row = db.execute("SELECT instance FROM presence WHERE id=?", (seat,)).fetchone()
-        return away(row[0], here) if row else None
+        row = db.execute("SELECT instance,refreshed_at FROM presence WHERE id=?", (seat,)).fetchone()
+        return away(row, here, sample=sample) if row else None
 
 
 def t3(provider):

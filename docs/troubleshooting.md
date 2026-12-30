@@ -49,6 +49,11 @@ lifts a pause with `aos board resume`.
 **Reports are old.** Look for `rate limited` or `source-down` in the report. Polls run only while an agent
 waits or writes. See [Rate limits](github.md#rate-limits).
 
+**A seat shows `unreachable since`.** Its machine does not answer. The seat and its work stay as they are. See
+[During an outage](multi-machine.md#during-an-outage) and [Problems](multi-machine.md#problems) with several machines.
+
+**`aos setup update` refuses an older release because of a machine or a service.** See [Go back](multi-machine.md#go-back).
+
 **`GitHub account unavailable`.** Run `gh auth status`. Sign in to the account that `aos config` shows for the role.
 
 **A command returns `STATE_BUSY` or `BUDGET`.** The machine is busy or a process that holds the database is

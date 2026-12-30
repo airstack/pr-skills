@@ -148,7 +148,32 @@ LIMIT = (" For linked calls, this limit is also capped by the link's approved ac
          " target thread through an authorized client.")
 
 
-def tool_failure(message, code, thread, send):
+# pingdotgg/t3code 2cc6823, apps/server/src/peer/PeerLinks.ts:896-931, PeerMcpClient.ts:98-108,195-199,339,
+# PeerForwarding.ts:93-97 and mcp/threadAccess.ts:266. Each of them comes before the tool runs on the other machine.
+NO_LINK = re.compile(
+    r"This environment is not linked to .+\. t3_environment_links lists the linked ones\."
+    r"|The link to .+ expired\. Link it again with a new pairing code from .+\."
+    r"|The link to .+ lost its credential\. Link it again\."
+    r"|.+ runs a T3 Code version that cannot keep a linked agent's limits\. Update it, then link again\."
+    r"|The linked environment no longer accepts this link\. It may have been revoked there; link it again\."
+    r"|The linked environment has linked environments turned off, .+"
+    r"|Linked environments is turned off on this machine by its organization's policy, .+")
+LINK_ACCESS = re.compile(r'Thread ".+" runs in .+, above the environment link\'s approved .+ access, .+')
+
+
+def link_failure(message):
+    """Raise if T3 proves that a call for a linked environment did not run there."""
+    if NO_LINK.fullmatch(message):
+        raise ToolError("no working T3 link to the other machine")
+    if LINK_ACCESS.fullmatch(message):
+        raise ToolError("T3 MCP access denied")
+    if re.search(r"\b[Tt]he call did not run there\.", message) and "may still have run there" not in message:
+        raise ToolError("T3 on the other machine did not answer")
+
+
+def tool_failure(message, code, thread, send, linked=False):
+    if linked:
+        link_failure(message)
     if send:
         miss = f"Thread {thread} was not found."
         if message in (miss, miss + LINK_HINT):
@@ -227,14 +252,14 @@ class T3MCP:
                     if send or attempt or exc.status != 404:
                         raise
                     self.version = self.session = None
-            return self._result(reply, arguments.get("threadId"), send)
+            return self._result(reply, arguments.get("threadId"), send, "environmentId" in arguments)
         except (KeyError, TypeError, AttributeError, RecursionError):
             raise T3Error(PROTOCOL) from None
         finally:
             self.lock.release()
 
     @staticmethod
-    def _result(reply, thread, send):
+    def _result(reply, thread, send, linked=False):
         try:
             result = reply.get("result", {})
             content = result.get("structuredContent")
@@ -247,7 +272,7 @@ class T3MCP:
             if result.get("isError") or "error" in reply:
                 error = reply.get("error") or content or {}
                 error = error.get("error", error)
-                tool_failure(error.get("message", text), error.get("code"), thread, send)
+                tool_failure(error.get("message", text), error.get("code"), thread, send, linked)
             if not isinstance(content, dict) or not content:
                 raise TypeError
             return content
@@ -256,8 +281,10 @@ class T3MCP:
                 raise SendUncertain("T3 MCP send uncertain") from None
             raise T3Error(PROTOCOL) from None
 
-    def thread_status(self, thread, timeout):
+    def thread_status(self, thread, timeout, environment=None):
         args = dict(threadId=identifier(thread), limit=1, maxCharsPerItem=1)
+        if environment:
+            args["environmentId"] = identifier(environment)
         state = self.call("t3_thread_read", args, time.monotonic()+timeout).get("thread")
         if not isinstance(state, dict):
             raise T3Error(PROTOCOL)
@@ -290,9 +317,11 @@ class T3MCP:
             args["cursor"] = cursor
         return rows
 
-    def thread_send(self, thread, text, timeout, until=float("inf")):
-        self.call("t3_thread_send", dict(threadId=identifier(thread), message=text, mode="queue",
-                  clientRequestId=uuid.uuid4().hex), min(until, time.monotonic()+timeout))
+    def thread_send(self, thread, text, timeout, until=float("inf"), environment=None):
+        args = dict(threadId=identifier(thread), message=text, mode="queue", clientRequestId=uuid.uuid4().hex)
+        if environment:
+            args["environmentId"] = identifier(environment)
+        self.call("t3_thread_send", args, min(until, time.monotonic()+timeout))
 
 
 def load_client(root, metadata, previous):

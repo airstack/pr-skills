@@ -8,7 +8,7 @@ import sqlite3
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from aos.core import claims
 from aos.core.store import Failure
@@ -329,6 +329,23 @@ class Workflow(unittest.TestCase):
         self.assertIn("more · inspect:", small)
         for heading in data["notes"]:
             self.assertIn("### " + heading, small)
+
+    def test_handoff_command_for_a_remote_seat(self):
+        import shlex
+        from aos.host.cli import installed_commands, parse
+        from aos.memory.files import SLUG
+        from aos.plugins.handoff import render_draft
+
+        for board in ("main", "Release_1.x", "A" * 64):
+            draft = dict(board=board, now=0, facts={"Source health": []})
+            services = Mock(structured=True, layers=dict(directory="/hub"))
+            with patch("aos.remote", object()):
+                command = render_draft(services, draft, 1, 4096, [])["save_to"]
+            words = shlex.split(command)
+            path, args = parse(installed_commands(), words[1:])
+            self.assertEqual(path, "memory write")
+            self.assertTrue(SLUG.fullmatch(args.name), args.name)
+            self.assertIn(board, args.description)
 
     def test_board_report_scope(self):
         self.start()

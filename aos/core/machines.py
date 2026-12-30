@@ -1,7 +1,7 @@
 """The other machines of this fleet, as hub processes see them.
 
 The server writes one record for each machine and one for itself. Every other process only reads.
-Load this module only if `claims.serving` is true. A hub without machines never needs it.
+Load this module only if `claims.serving` is true. A hub without machines never needs it, also with a server.
 """
 
 from dataclasses import dataclass
@@ -11,11 +11,14 @@ import os
 import time
 
 from . import claims, mail
+lazy from . import fallback
 
 LIMIT = 30
 NOTICE_SECONDS = 300
 # A process that checks many seats reads the directory once in this time.
 KEEP_SECONDS = 1
+# The key of the notice about a pin. A machine ID is never this word.
+PIN = "pin"
 NEW = dict(v=1, generation=0, boot=None, contact=None, gone=[], projects=[], environment=None)
 
 
@@ -53,22 +56,41 @@ def _save(path, value):
 
 
 def _folder(folder):
-    for path in (folder.parent, folder, folder / "machines"):
+    for path in (folder.parent, folder):
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return folder / "machines"
+
+
+def _process(value):
+    parts = value.split("/") if isinstance(value, str) else ()
+    return len(parts) == 4 and all(parts[:2]) and parts[2].isdecimal() and parts[3].isdecimal()
+
+
+def _boot(value):
+    return isinstance(value, str) and bool(value) and "/" not in value
+
+
+def _number(value):
+    return type(value) in (int, float) and 0 <= value < float("inf")
+
+
+def _valid(record, machine):
+    """A wrong boot ID or process could prove that a live process ended."""
+    try:
+        contact = record["contact"]
+        return (record["id"] == machine and isinstance(record["name"], str) and type(record["generation"]) is int
+                and (record["boot"] is None or _boot(record["boot"]))
+                and isinstance(record["gone"], list) and all(map(_process, record["gone"]))
+                and isinstance(record["projects"], list) and all(isinstance(p, str) for p in record["projects"])
+                and _number(record.get("returned", 0))
+                and (contact is None or _boot(contact["boot"]) and _number(contact["mono"]) and _number(contact["wall"])))
+    except (KeyError, TypeError):
+        return False
 
 
 def read(folder, machine):
     """The record of one machine. None means missing or unreadable, so its state is unknown."""
     record = _load(folder / "machines" / f"{machine}.json")
-    try:
-        contact = record["contact"]
-        if (record["id"] == machine and isinstance(record["name"], str) and type(record["generation"]) is int
-                and isinstance(record["gone"], list) and isinstance(record["projects"], list)
-                and (contact is None or isinstance(contact["boot"], str) and contact["mono"] + contact["wall"] >= 0)):
-            return record
-    except (KeyError, TypeError):
-        pass
+    return record if _valid(record, machine) else None
 
 
 def write(folder, machine, **fields):
@@ -76,8 +98,11 @@ def write(folder, machine, **fields):
 
     Return None and change nothing if the fields come from an older link generation, or if they
     have another boot ID without a newer generation. The first write must include `name`.
+    Raise ValueError for fields that no reader would accept.
     """
-    machines = _folder(folder)
+    _folder(folder)
+    machines = folder / "machines"
+    machines.mkdir(mode=0o700, exist_ok=True)
     with os.fdopen(os.open(machines / ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)) as guard:
         fcntl.flock(guard, fcntl.LOCK_EX)
         old = read(folder, machine) or NEW
@@ -85,8 +110,12 @@ def write(folder, machine, **fields):
         newer = record["generation"] - old["generation"]
         if newer < 0 or not newer and old["boot"] not in (None, record["boot"]):
             return
+        if not _valid(record, machine):
+            raise ValueError("Invalid machine record")
         now, before = record["contact"], old["contact"]
-        if now and (not before or before["boot"] != now["boot"] or now["mono"] - before["mono"] > LIMIT):
+        if old["boot"] not in (None, record["boot"]):
+            record["returned"] = time.time()
+        elif now and (not before or before["boot"] != now["boot"] or now["mono"] - before["mono"] > LIMIT):
             # Thread samples from before this time say nothing about the machine now.
             record["returned"] = now["wall"]
         _save(machines / f"{machine}.json", record)
@@ -101,6 +130,26 @@ def write_server(folder):
     """Name this process as the running server."""
     _folder(folder)
     _save(folder / "server.json", dict(v=1, process=claims.identity(), started=time.time()))
+
+
+def write_pins(folder, pins):
+    """Name each allowed project whose checkout does not run the release series. The value is the reason."""
+    if pins != read_pins(folder):
+        _save(folder / "pins.json", dict(v=1, projects=pins))
+
+
+def read_pins(folder):
+    return (_load(folder / "pins.json") or {}).get("projects", {})
+
+
+def write_threads(folder, project, threads):
+    """The hub threads that a link may use for its T3 fallback, as alias to thread and execution."""
+    if threads != read_threads(folder, project):
+        _save(folder / f"threads-{project}.json", dict(v=1, threads=threads))
+
+
+def read_threads(folder, project):
+    return (_load(folder / f"threads-{project}.json") or {}).get("threads", {})
 
 
 def records(folder):
@@ -120,7 +169,7 @@ class Outage:
     name: str
     since: float | None
     reason: str = "unreachable"
-    projects: tuple = ()
+    projects: tuple | None = ()  # None if the record is unreadable.
 
     def __str__(self):
         if self.since is None:
@@ -145,13 +194,21 @@ def _known(here):
     return here.records
 
 
-def outage(here, machine):
-    """Why this process cannot know the state of a machine now, or None."""
+def outage(here, machine, sampled=None):
+    """Why this process cannot know the state of a machine now, or None.
+
+    `sampled` is the time of the thread sample that the caller wants to use.
+    """
     record = _known(here).get(machine)
     if not record:
-        return Outage(machine, machine, None)
+        return Outage(machine, machine, None, projects=None)
+    if here.project not in record["projects"]:
+        return Outage(machine, record["name"], None, "removed from this project", tuple(record["projects"]))
     last = record["contact"]
     if last and last["boot"] == claims.BOOT and time.monotonic() - last["mono"] <= LIMIT:
+        if sampled is not None and sampled < record.get("returned", 0):
+            return Outage(machine, record["name"], None, "state unknown until the next thread read",
+                          tuple(record["projects"]))
         return
     if here.down is None:
         here.down = _down(here.directory)
@@ -161,6 +218,13 @@ def outage(here, machine):
 
 def outages(here):
     return [found for machine in sorted(_known(here)) if (found := outage(here, machine))]
+
+
+def active(db, machine):
+    return [alias for alias, in db.execute(
+        """SELECT s.alias FROM seats s JOIN executions e ON e.id=s.execution
+           WHERE s.retired IS NULL AND s.role IS NOT NULL
+             AND CASE WHEN json_valid(e.instance) THEN json_extract(e.instance,'$[0]') END=? ORDER BY s.number""", (machine,))]
 
 
 def held(db, machine, board=None):
@@ -186,13 +250,15 @@ def summary(db, here, board=None):
     """One line for each unreachable machine of this project."""
     if not claims.serving(here):
         return []
-    project, = db.execute("SELECT project_id FROM project").fetchone()
     return [describe(db, found, board) for found in outages(here)
-            if project in found.projects or held(db, found.machine)[0]]
+            if here.project in (found.projects or ()) or held(db, found.machine)[0]]
 
 
 def attend(store):
-    """One duty turn: drop samples from before an outage, and open or end the notice of each machine."""
+    """One duty turn: drop samples from before an outage, and open or end the notices about machines.
+
+    The server opens no project database, so a hub wait also saves the threads that a link may need.
+    """
     here, db = store.machine_id, store.db
     found = {item.machine: item for item in outages(here)}
     for machine, record in _known(here).items():
@@ -203,12 +269,22 @@ def attend(store):
             store.write(lambda tx: forget(tx, provider(record["name"]), record["returned"]))
     # A marker without an end, so that a restart of the hub does not repeat the notice.
     told = dict(db.execute("SELECT key,holder FROM leases WHERE kind='outage'").fetchall())
-    for machine in told.keys() - found.keys():
+    # An unreadable record proves nothing. A removed project has no outage.
+    lost = {key for key, item in found.items() if item.projects is None or store.project in item.projects}
+    pin = read_pins(here.directory).get(store.project)
+    for machine in told.keys() - lost - ({PIN} if pin else set()):
         store.write(lambda tx: end(tx, machine))
+    if pin and PIN not in told:
+        store.write(lambda tx: notify(
+            tx, PIN, f"Calls from other machines are refused · this project uses {pin}, which may not know their seats · "
+            "go back to the series pin, or remove the machines with aos serve remove"))
     for item in found.values():
-        if (item.machine not in told and store.project in item.projects and item.since is not None
+        if (item.machine not in told and item.machine in lost and item.since is not None
                 and time.time() - item.since >= NOTICE_SECONDS):
-            store.write(lambda tx: notify(tx, item))
+            store.write(lambda tx: notify(
+                tx, item.machine, describe(tx.db, item) + " · its work stays claimed · run aos serve status, then wait, "
+                "or reassign with aos board assign <topic> --role <role> --from <alias>"))
+    fallback.attend(store, _known(here))
 
 
 def forget(tx, name, returned):
@@ -218,21 +294,19 @@ def forget(tx, name, returned):
            archived=NULL,active_run=NULL,refreshed_at=NULL WHERE provider=? AND refreshed_at<?""", (name, returned))
 
 
-def notify(tx, item):
+def notify(tx, key, title):
     leads = tx.db.execute(
-        """SELECT id,instance FROM presence WHERE role=? AND (retired IS NULL OR auto_memberships IS NOT NULL)
+        """SELECT * FROM presence WHERE role=? AND (retired IS NULL OR auto_memberships IS NOT NULL)
            ORDER BY retired IS NOT NULL,number""", (tx.routing.supervisor if tx.routing else None,)
     ).fetchall()
-    # A supervisor on the lost machine cannot read it.
-    lead = next((row for row in leads if claims.machine_of(row["instance"]) != item.machine), leads[0] if leads else None)
+    # A supervisor on a lost machine cannot read it.
+    lead = next((row for row in leads if not claims.away(row, tx.machine_id, sample=False)), leads[0] if leads else None)
     if not lead or not tx.db.execute(
-        "INSERT OR IGNORE INTO leases VALUES('outage',?,'',?,0,1)", (item.machine, claims.BOOT)
+        "INSERT OR IGNORE INTO leases VALUES('outage',?,'',?,0,1)", (key, claims.BOOT)
     ).rowcount:
         return
-    subject = mail.notice(
-        tx, lead["id"], describe(tx.db, item) + " · its work stays claimed · run aos serve status, then wait, or "
-        "reassign with aos board assign <topic> --role <role> --from <alias>", urgent=True)
-    tx.db.execute("UPDATE leases SET holder=? WHERE kind='outage' AND key=?", (subject, item.machine))
+    subject = mail.notice(tx, lead["id"], title, urgent=True)
+    tx.db.execute("UPDATE leases SET holder=? WHERE kind='outage' AND key=?", (subject, key))
 
 
 def end(tx, machine):
