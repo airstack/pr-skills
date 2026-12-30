@@ -6,14 +6,15 @@ It does not change your active `gh` account.
 
 ## What AOS polls
 
-AOS polls a PR or issue after a command names it. One poll reads one page, and all agents on
+AOS polls a PR or issue after a command names it. One poll reads one page. All agents on
 the machine share the result. Polls run during `aos inbox --wait` and after writes. If nobody waits or
 writes, nothing polls.
 
 | Topic | Interval |
 |---|---|
 | Active | 60 seconds. Change `poll_seconds` in the [machine settings](configuration.md#machine-settings). |
-| Finished, with no follow, open assignment, open mail or active directive | 4 hours, to notice a reopened PR or issue. |
+| Finished, with no follow, open assignment or active directive | 4 hours, to notice a reopened PR or issue. |
+| The same, but with open mail about it | 15 minutes, to notice a late reply. |
 | Failed poll | A growing delay, up to about 15 minutes. |
 
 For active topics with a complete scan, AOS asks GitHub for a summary of up to 32 due

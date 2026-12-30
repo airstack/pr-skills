@@ -3,6 +3,18 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.36 — 2026-12-30
+
+No repository change is required. The skills did not change.
+
+- **GitHub polling costs much less CPU.** Each page of a PR or issue started its own process, and a full read of a PR has
+  at least four pages. A busy project started up to 11 processes each second. One process now reads the pages of a
+  source one after the other. (#552)
+- **AOS reads finished topics less often when they only have open mail.** An unanswered question kept a merged PR or a
+  closed issue on the one-minute schedule. AOS now reads such a topic every 15 minutes. A reply that somebody writes on
+  GitHub there can arrive that much later. Mail between seats is as fast as before. A follow, an open assignment or an
+  active directive puts the topic back on the normal schedule. `aos report` for the topic still asks for one read. (#552)
+
 ## v0.10.35 — 2026-12-30
 
 No repository change is required. The skills did not change.

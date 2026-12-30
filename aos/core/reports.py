@@ -235,8 +235,8 @@ def health(db, address, providers):
     feeds = [
         dict(r)
         for r in db.execute(f"""SELECT f.topic,f.observed,f.coverage,f.error,f.failures,s.due,s.complete,s.cursor,
-      json_extract(f.spec,'$.host') AS host,coalesce({polling.IDLE},0) AS idle FROM feeds f
-      JOIN sources s ON s.id=f.id ORDER BY f.topic""")
+      json_extract(f.spec,'$.host') AS host,coalesce({polling.IDLE},0) AS idle,
+      {polling.REST} AS rest FROM feeds f JOIN sources s ON s.id=f.id ORDER BY f.topic""")
         if r["topic"] in topics
     ]
     board = address[6:] if address.startswith("board:") else None
