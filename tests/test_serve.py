@@ -140,7 +140,7 @@ sys.exit(main(sys.argv[1:]))
         process.wait(timeout=5)
 
     def until(self, process, condition):
-        end = time.monotonic()+8
+        end = time.monotonic()+20  # An open heartbeat can last 10 s.
         while time.monotonic() < end:
             if condition():
                 return

@@ -477,7 +477,8 @@ class RemoteSeats(CoordinationCase):
         self.assertIn(f"{alias} · not woken · unreachable since ", self.run_as("a", "inbox", "ask", alias, "there?"))
         page = self.run_as("a", "inbox", "--wait", "--timeout", "0.05")
         self.assertRegex(page, r"devops3 · unreachable since .* · 1 seat, 1 assignment")
-        self.assertNotIn(alias + " · ", page)
+        # The page can also have a notice about the T3 copy of the question, which names the seat.
+        self.assertFalse([line for line in page.splitlines() if line.startswith(alias + " · ")])
         found = []
         for _ in range(50):
             found.clear()
