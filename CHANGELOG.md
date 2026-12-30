@@ -3,6 +3,19 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.36 — unreleased
+
+No repository change is required. The skills did not change. A hub without other machines needs no change and works as before.
+
+- **One fleet on several machines.** Agents on a second machine can use the boards, seats and mail of your main machine over
+  Tailscale. `aos serve` runs on the main machine and `aos link` on the other one. The main machine keeps the only database.
+  During an outage, messages wait in a queue on the second machine, and no seat loses its work.
+  See [Several machines](docs/multi-machine.md).
+- **T3 as a second carrier.** If AOS cannot reach the other machine for 30 seconds and the machines are linked in T3 Code, T3 carries
+  one copy of each new direct message. It never writes into a thread that waits for input.
+- **Going back.** With another machine allowed, or with the new service enabled, `aos setup update` refuses a release
+  before v0.10.36 and names the command to run first.
+
 ## v0.10.35 — 2026-12-30
 
 No repository change is required. The skills did not change.

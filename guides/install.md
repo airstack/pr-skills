@@ -110,6 +110,9 @@ The repository already has the settings and skills. In the primary checkout of t
    that pins the series.
 4. Run `.aos/aos project init` without `--id`. Give the new machine its own alias.
 
+This gives the new machine its own state. If its agents must join the fleet of your main machine instead, stop before step 4 and follow
+[Several machines](https://github.com/airstack/pr-skills/blob/main/docs/multi-machine.md).
+
 If the machine already has the selected release, run `~/.airstack/aos/cli/<version>/aos project init` in the new clone.
 
 ## Upgrade
