@@ -219,7 +219,8 @@ class Link:
 
     def submit(self, item, sending, handler):
         # Local delivery bookkeeping must not change a repeat's body.
-        payload = {k: v for k, v in item.items() if k not in ("sent", "answered", "seat", "number", "mono", "wall", "boot")}
+        local = {"sent", "answered", "seat", "number", "mono", "wall", "boot", "ended"}
+        payload = {k: v for k, v in item.items() if k not in local}
         post = True
         possible = item.get("sent", False)
         retry_until = None
@@ -227,17 +228,23 @@ class Link:
         while True:
             if post:
                 receipts = self.queue.receipts()
-                status, result = self.remote.request("/v1/calls", payload, sending=sending, receipts=receipts)
+                status, result = self.remote.request("/v1/calls", payload, sending=sending, receipts=receipts,
+                                                     ended=item.get("ended"))
                 if status in (200, 202):
                     self.queue.confirmed(receipts)
             else:
                 status, result = query(self.remote, item, "poll")
-            if result.get("error") in ("generation", "restarting"):
+            if status == 202 and result.get("restarting"):
+                possible = True
+                post = result["state"] == "reserved"
+                if handler and item.get("progress") and "timeout" in result:
+                    handler.progress(result["timeout"])
+            if result.get("restarting") or result.get("error") in ("generation", "restarting"):
                 # A signed refusal covers this POST only. A previous attempt
                 # or a poll can still represent a running write.
                 if post and not possible:
                     sending(False)
-                self.updating = result["error"] == "restarting"
+                self.updating = result.get("restarting") or result.get("error") == "restarting"
                 self.ready.clear()
                 retry_until = retry_until or time.monotonic()+30
                 left = retry_until-time.monotonic()

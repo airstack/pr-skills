@@ -301,6 +301,9 @@ link.loop()
         self.stop(self.l)
         self.start_link()
         self.until(self.l, lambda: not any((self.link/"pending").glob("*.json")))
+        posts = [data for op, data, _ in proxy.requests if op == "/v1/calls" and b"One delivery" in data]
+        self.assertGreaterEqual(len(posts), 2)
+        self.assertEqual(len(set(posts)), 1)
         with closing(sqlite3.connect(self.hub/"projects/p7/state/state.sqlite")) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM mail WHERE title='One delivery'").fetchone(), (1,))
 

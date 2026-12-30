@@ -51,7 +51,7 @@ class Hub:
 
         if proof := headers["Proof"]:
             if not hmac.compare_digest(proof, wire.sign(secret, b"", nonce, size, headers["Signature"],
-                                                        headers["Receipts"])):
+                                                        headers["Receipts"], headers["Ended"])):
                 raise ValueError
         elif not hmac.compare_digest(expected(body), headers["Signature"] or ""):
             raise ValueError
@@ -110,6 +110,8 @@ class Hub:
                 if not self.commands:
                     self.commands = installed_commands()
                 mode = command(self.commands, data)
+                if handler.headers["Proof"] and handler.headers["Ended"] == "1":
+                    data["ended"] = True
                 ident = key(machine["id"], data["id"])
                 state = self.ledger.reserve(machine["id"], data, mode, self.settings)
                 if state == "unknown":
@@ -189,7 +191,9 @@ class Hub:
             if wire.disconnected(handler):
                 self.ledger.status(ident, action="cancel")
                 return 202, result
-            if time.monotonic() >= end or self.stopping.is_set():
+            if self.stopping.is_set():
+                return 202, result | dict(restarting=True)
+            if time.monotonic() >= end:
                 return 202, result
             done = self.workers.get(ident)
             if (result["state"] == "reserved" and (not done or done.is_set())
