@@ -11,6 +11,7 @@ import os
 import socket
 import socketserver
 import queue
+import select
 import threading
 import time
 from urllib.parse import urlsplit
@@ -70,7 +71,7 @@ class Remote:
                                 headers.get("Receipts"), headers.get("Ended"))
         try:
             stamp, conn = self.pool.get_nowait()
-            if time.monotonic()-stamp >= 1:
+            if time.monotonic()-stamp >= 1 or (conn.sock and select.select([conn.sock], [], [], 0)[0]):
                 conn.close()
         except queue.Empty:
             conn = http.client.HTTPConnection(self.host, self.port, timeout=4)
@@ -279,7 +280,6 @@ class TCP(Server, socketserver.ThreadingTCPServer):
 
 
 def disconnected(handler):
-    import select
     sock = handler.connection
     return bool(select.select([sock], [], [], 0)[0] and not sock.recv(1, socket.MSG_PEEK))
 

@@ -52,7 +52,6 @@ class Hub:
         self.sequence = read(root/"sequence.json", {})
         self.settings = dict(port=7317, commands=8, waits=32) | read(root / "settings.json", {})
         self.environment, self.environment_at = None, 0
-        self.sweep()
 
     def refresh_sources(self):
         records = machines.records(self.root)
@@ -349,6 +348,7 @@ def run(root, host=tailscale):
             if pid > 0:
                 hub.adopted.add(pid)
                 hub.children.add(pid)
+    hub.sweep()
     machines.write_server(root)
     local = wire.start(wire.Local(root / "serve.sock", hub))
     tcp = None

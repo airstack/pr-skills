@@ -360,3 +360,19 @@ with patch.object(hub, "Hub", return_value=server), patch.object(hub.aos, "VERSI
         remote.pool.put_nowait((stamp-3.5, connection))
         self.assertEqual(remote.request("/v1/hello")[0], 200)
         self.assertEqual(original.fileno(), -1)
+
+    def test_reuse_starts_header_timer_at_first_byte(self):
+        handler = wire.Handler.__new__(wire.Handler)
+        handler.connection = Mock()
+        handler.client_address = ("127.0.0.1", 5000)
+        handler.server = Mock()
+        handler.server.app.sources = set()
+        handler.requestline_seen = True
+        handler.rfile = Mock()
+        events = []
+        handler.rfile.peek.side_effect = lambda _: events.append("byte") or b"P"
+        with patch.object(threading, "Timer") as timer, patch.object(wire.http.server.BaseHTTPRequestHandler, "handle_one_request"):
+            timer.return_value.start.side_effect = lambda: events.append("timer")
+            handler.handle_one_request()
+            timer.assert_called_once_with(5, handler.expire)
+        self.assertEqual(events, ["byte", "timer"])
