@@ -8,6 +8,8 @@ from pathlib import Path
 
 # A finished topic that no seat needs is still read this often, to notice a reopen.
 IDLE_SECONDS = 4 * 3600
+# A finished topic that only has open mail. A late remote reply must not wait for hours.
+MAIL_SECONDS = 900
 # GitHub resets its quota hourly. A longer stored time is damage, not a limit.
 LIMIT_SECONDS = 3660
 # Finished check results. They live here so a plain command need not load verdicts.
@@ -26,23 +28,26 @@ FAILED = {
 # issues. Board controls use the same list, so the two cannot drift.
 SCOPES = "SELECT {0} AS scope UNION SELECT issue FROM issue_links WHERE pr={0}"
 
-# True for a source `s` with feed `f` that can wait IDLE_SECONDS. It is computed
+# How long a finished source rests. The list of open mail does not depend on the
+# feed, so SQLite builds it only once per query.
+REST = """CASE WHEN f.topic IN (SELECT m.topic FROM obligations o CROSS JOIN messages m ON m.id=o.subject
+   WHERE o.closed IS NULL AND o.expires>unixepoch('subsec') AND m.topic IS NOT NULL)
+  THEN %d ELSE %d END""" % (MAIL_SECONDS, IDLE_SECONDS)
+
+# True for a source `s` with feed `f` that can wait REST seconds. It is computed
 # from current state, so a new follow, claim, assignment or reopen re-arms the
 # source without a hook. `due=0` is an explicit request for one read.
-# Most feeds of an old project are idle. The lists of open mail and directives do
-# not depend on the feed, so SQLite builds each of them only once per query.
+# Most feeds of an old project are idle. The list of directives is also built once.
 IDLE = """(s.due>0 AND f.coverage='complete' AND f.observed IS NOT NULL
- AND f.observed>unixepoch('subsec')-%d
+ AND f.observed>unixepoch('subsec')-(%s)
  AND EXISTS(SELECT 1 FROM topics t WHERE t.id=f.topic AND f.observed>=t.ended_at)
  AND NOT EXISTS(SELECT 1 FROM subscriptions u JOIN seats p ON p.id=u.seat
    WHERE u.topic=f.topic AND p.retired IS NULL)
  AND NOT EXISTS(SELECT 1 FROM assignment_scopes x JOIN assignments a ON a.id=x.assignment
    WHERE x.topic=f.topic AND a.status IN ('pending','claimed'))
- AND f.topic NOT IN (SELECT m.topic FROM obligations o CROSS JOIN messages m ON m.id=o.subject
-   WHERE o.closed IS NULL AND o.expires>unixepoch('subsec') AND m.topic IS NOT NULL)
  AND NOT EXISTS(SELECT 1 FROM (%s) WHERE scope IN
    (SELECT scope FROM active_directives WHERE scope IS NOT NULL)))""" % (
-    IDLE_SECONDS, SCOPES.format("f.topic"))
+    REST, SCOPES.format("f.topic"))
 
 
 def path(root):
