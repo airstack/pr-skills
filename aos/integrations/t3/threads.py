@@ -5,7 +5,12 @@ from .registration import PARENT_RELATION, THREAD_ID
 from .transport import T3Error, ThreadNotFound, identifier
 
 
-def make_threads(settings, transport=None):
+def make_threads(settings, transport=None, machine=""):
+    if machine and transport is None:
+        from .transport.remote import RemoteTransport
+        from aos.host.config import home
+
+        transport = RemoteTransport(home(), machine)
     project = (settings or {}).get("runtime", {}).get("t3", {}).get("mcp", "auto")
     return Threads(project, transport)
 

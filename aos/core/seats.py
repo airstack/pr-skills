@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass, replace
 from .store import Failure, uid
 from . import claims, mail, scrub
-lazy from . import sync
+lazy from . import machines, sync
 
 
 RETIREMENT_NOTICE = "Retired · inspect outstanding work"
@@ -184,14 +184,15 @@ def lookup(db, alias):
 
 
 def gone(instance, machine):
+    """Whether a seat's process has ended. `machine` is the store's own machine, never the caller's."""
     try:
         owner, process, *_ = json.loads(instance)
-        if not machine or owner != machine:
+        if not machine or owner != machine and not claims.serving(machine):
             return False
         boot, namespace, pid, ticks = process.split("/")
         if not (boot and namespace and pid.isdecimal() and ticks.isdecimal()):
             return False
-        return claims.gone(process)
+        return claims.gone(process) if owner == machine else machines.gone(machine, owner, process)
     except (ValueError, IndexError, KeyError, TypeError, AttributeError):
         return False
 
@@ -267,10 +268,12 @@ def alert(tx, seat, text, *, urgent=False, child_hint=None, action=None):
     parent = supervisor(tx, seat)
     if parent:
         # Only a direct parent sees the child's thread hint. Others get the plain action.
-        if child_hint and tx.db.execute(
-            "SELECT 1 FROM seats WHERE id=? AND parent=?", (seat, parent)
-        ).fetchone():
-            action = child_hint
+        if child_hint and (child := tx.db.execute(
+            """SELECT c.alias,c.instance,p.instance AS reader FROM presence c JOIN presence p ON p.id=c.parent
+               WHERE c.id=? AND p.id=?""", (seat, parent)
+        ).fetchone()):
+            same = claims.machine_of(child["instance"]) == claims.machine_of(child["reader"])
+            action = child_hint if same else f"aos inbox send {child['alias']}"
         if action:
             text += " · " + action
         mail.notice(tx, parent, text, urgent=urgent)
@@ -300,7 +303,7 @@ def invalidate(tx, seat, execution):
     )
 
 
-def routed(db, instance, *, restart=False):
+def routed(db, instance, machine, *, restart=False):
     # A new harness process has no exact binding. A start after explicit
     # retirement can return to an earlier seat on this route.
     routes = [instance.route]
@@ -317,7 +320,7 @@ def routed(db, instance, *, restart=False):
             continue
         # --return-to may be absent on later turns. Never take a live
         # child's seat on the strength of a shared parent thread.
-        if route != instance.route and row["auto_memberships"] is None and not gone(row["instance"], instance.machine):
+        if route != instance.route and row["auto_memberships"] is None and not gone(row["instance"], machine):
             continue
         if row["retired"] is not None and row["auto_memberships"] is None:
             raise Failure("FENCED", message=fenced(db, row["id"], row["generation"]))
@@ -390,11 +393,11 @@ def bind(tx, instance, target=None, *, restart=False, started=None, dispatch=Non
         if old and old.execution == row["execution"] and not row["retired"]:
             return old
     else:
-        row = routed(db, instance, restart=restart)
+        row = routed(db, instance, tx.machine_id, restart=restart)
         if row and row["route"] != instance.route:
             instance = replace(instance, child=True)
     resumed = row and not target and (
-        row["auto_memberships"] is not None or gone(row["instance"], instance.machine)
+        row["auto_memberships"] is not None or gone(row["instance"], tx.machine_id)
     )
     same_session = (
         resumed and instance.native and json.loads(row["instance"])[2:3] == [instance.native]

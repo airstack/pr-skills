@@ -149,7 +149,7 @@ class Store:
         self.invocation = None
         self.history, self.timing = history, timing
         self.routing = None
-        self.machine_id = None
+        self._machine_id = None
         self.wake_targets = set()
         self.told = {}
         self.wake_deadline = None
@@ -172,6 +172,16 @@ class Store:
         for setting in ("foreign_keys=ON", "synchronous=FULL", "wal_autocheckpoint=0"):
             self.db.execute("PRAGMA " + setting)
         self.db.execute("PRAGMA busy_timeout=0")
+
+    @property
+    def machine_id(self):
+        return self._machine_id
+
+    @machine_id.setter
+    def machine_id(self, value):
+        from .claims import Here
+
+        self._machine_id = value and Here(value, self.root.parents[1])
 
     def close(self):
         self.db.close()

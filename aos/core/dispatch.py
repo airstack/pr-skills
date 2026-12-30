@@ -3,7 +3,7 @@
 import json
 import re
 
-from . import scrub
+from . import claims, scrub
 from .seats import configured, value
 
 
@@ -31,7 +31,7 @@ def observe(tx, row, launch, stamp):
     if not role:
         return  # seat start records the role's settings first. It skips an execution with facts.
     identity = json.loads(instance)
-    if identity[4] or identity[5] != ["t3", row["thread"]]:
+    if identity[4] or identity[5][1:] != [row["thread"]] or not claims.t3(identity[5][0]):
         return
     facts = json.loads(data) if data else {"role": role}
     selection = dict(model=value(launch["model"]), effort=None, observed_at=stamp)

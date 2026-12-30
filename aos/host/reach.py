@@ -18,8 +18,8 @@ ALERT = {"waiting", "archived", "missing"}
 # Nothing wakes or supervises a seat without a role. Its thread is read only so that the seat can
 # retire, which an open follow prevents.
 # The poll time comes first, so that a thread of a project that is not due costs no further reads.
-DUE = """SELECT t.*,s.execution,s.last_seen,
-         (t.provider='t3' AND s.role IS NOT NULL AND json_extract(e.dispatch,'$.requested') IS NULL
+DUE = f"""SELECT t.*,s.execution,s.last_seen,e.instance,
+         ({claims.t3_sql("t.provider")} AND s.role IS NOT NULL AND json_extract(e.dispatch,'$.requested') IS NULL
           AND CASE WHEN json_valid(e.instance) THEN json_extract(e.instance,'$[4]')='' ELSE 0 END) AS unobserved,
          w.process,w.boot,w.deadline,p.delay,
          EXISTS(SELECT 1 FROM assignments a WHERE a.claimant=t.seat AND a.status='claimed'
@@ -47,7 +47,7 @@ PRIORITY = """ ORDER BY claimed DESC,
           t.refreshed_at, s.parent IS NULL, s.last_seen, s.number"""
 
 
-def candidates(db, adapter, grace, routes, *, force=False, deadline=None):
+def candidates(db, adapter, grace, routes, machine, *, force=False, deadline=None):
     """Use the same local eligibility check before launch and in the worker."""
     now = time.time()
     query = DUE + (PRIORITY if deadline is not None else "")
@@ -57,7 +57,7 @@ def candidates(db, adapter, grace, routes, *, force=False, deadline=None):
     for row in db.execute(query, params):
         if deadline is not None and time.monotonic() >= deadline:
             break
-        if row["process"] and waits.live(row):
+        if row["process"] and waits.live(row) or claims.away(row["instance"], machine):
             continue
         provider = row["provider"]
         if provider not in routes:
@@ -66,13 +66,13 @@ def candidates(db, adapter, grace, routes, *, force=False, deadline=None):
             yield dict(row, capture_only=row["last_seen"] > now - grace)
 
 
-def due(db, adapter, grace, *, force=False):
+def due(db, adapter, grace, machine=None, *, force=False):
     if db.execute(
         """SELECT 1 FROM leases WHERE kind='observe' AND key='threads'
            AND boot=? AND until>?""", (claims.BOOT, time.monotonic())
     ).fetchone():
         return False
-    return next(candidates(db, adapter, grace, {}, force=force), None) is not None
+    return next(candidates(db, adapter, grace, {}, machine, force=force), None) is not None
 
 
 def record(tx, row, state, started, adapter, *, discover=False, deferred=False):
@@ -108,12 +108,14 @@ def recover(tx, seat):
 
 
 def apply_sample(tx, lease, adapter, row, state, started, sampled, grace, *, deferred=False):
+    if claims.away(row["instance"], tx.machine_id):
+        return
     recover(tx, row["seat"])
     lease.check(tx.db)
     capture_only = "capture_only" in row.keys() and row["capture_only"]
     if not capture_only and not record(tx, row, state, started, adapter, discover=True, deferred=deferred):
         return
-    if row["provider"] == "t3" and state.get("launch"):
+    if claims.t3(row["provider"]) and state.get("launch"):
         try:
             from aos.core.dispatch import observe
             observe(tx, row, state["launch"], started)
@@ -137,7 +139,7 @@ def apply_sample(tx, lease, adapter, row, state, started, sampled, grace, *, def
         seats.clear_alerts(tx, seat)
     elif availability in ALERT:
         waits.stranded(tx, current, current["restriction"])
-    elif (not deferred and current["provider"] == "t3" and waits.can_wake(current, grace, tx.machine_id)
+    elif (not deferred and claims.t3(current["provider"]) and waits.can_wake(current, grace, tx.machine_id)
           and waits.queue_unread(tx, current)):
         return
     elif availability in waits.UNSETTLED:
@@ -151,23 +153,28 @@ def refresh(store, adapter, grace, *, force=False, started_at=None):
     """Discover projects from individual observations and share each listing."""
     deadline = (started_at or time.monotonic()) + BATCH_SECONDS - 2
     started = time.time()
-    routes, batch = {}, []
-    rows = candidates(store.db, adapter, grace, routes, force=force, deadline=deadline)
+    routes, hub, others = {}, [], []
+    rows = candidates(store.db, adapter, grace, routes, store.machine_id, force=force, deadline=deadline)
     try:
         for row in rows:
-            batch.append(row)
-            if len(batch) >= BATCH:
+            group = others if claims.remote(row["provider"]) else hub
+            if len(group) < BATCH:
+                group.append(row)
+            if len(hub) >= BATCH:
                 break
     finally:
         rows.close()
-    if not batch:
+    if not hub and not others:
         return
     # Give claims the first two reads and leave one for the oldest other seat.
-    if len(batch) >= MAX_SHOWS and batch[MAX_SHOWS - 1]["claimed"]:
-        for i, row in enumerate(batch):
-            if not row["claimed"]:
-                batch.insert(MAX_SHOWS - 1, batch.pop(i))
-                break
+    for group in (hub, others):
+        if len(group) >= MAX_SHOWS and group[MAX_SHOWS - 1]["claimed"]:
+            for i, row in enumerate(group):
+                if not row["claimed"]:
+                    group.insert(MAX_SHOWS - 1, group.pop(i))
+                    break
+    # Reads over the network come last, so that they never delay the threads of this machine.
+    batch = hub + others
     lease = store.write(lambda tx: claims.acquire(tx, "observe", "threads", uid(), BATCH_SECONDS))
     if not lease:
         return
@@ -183,7 +190,8 @@ def refresh(store, adapter, grace, *, force=False, started_at=None):
 
 def sample_batch(store, lease, routes, batch, started, deadline, grace):
     sampled = claims.BOOT, time.monotonic()
-    shows = 0
+    # Threads of other machines have their own limits.
+    shows = Counter()
     listed = {}
     delays = {}
     failed = {}
@@ -201,11 +209,11 @@ def sample_batch(store, lease, routes, batch, started, deadline, grace):
         return {"restriction": message}
 
     def observe(adapter, row):
-        nonlocal shows
+        away = claims.remote(row["provider"])
         left = deadline - time.monotonic()
-        if shows >= MAX_SHOWS or left <= 0:
+        if shows[away] >= MAX_SHOWS or left <= 0:
             return
-        shows += 1
+        shows[away] += 1
         try:
             return adapter.observe(row["thread"], min(4, left))
         except (ValueError, TimeoutError) as exc:
@@ -217,13 +225,13 @@ def sample_batch(store, lease, routes, batch, started, deadline, grace):
         if key in listed or key in failed or left <= 0:
             return
         kind = "list:" + provider
-        if (provider == "t3" and store.db.execute(
+        if (claims.t3(provider) and store.db.execute(
             "SELECT 1 FROM leases WHERE kind=? AND key=? AND boot=? AND until>?",
             (kind, project, claims.BOOT, time.monotonic())
         ).fetchone() and not routes[provider].threads.using_mcp()):
             failed[key] = {"restriction": "refresh failed (T3 list paused)"}
             return
-        if len(listed) >= MAX_LISTS:
+        if sum(claims.remote(name) == claims.remote(provider) for name, _ in listed) >= MAX_LISTS:
             return
         # Charge before the expensive call, including on worker failure.
         store.write(lambda tx: schedule(tx, key, 60))
@@ -231,7 +239,7 @@ def sample_batch(store, lease, routes, batch, started, deadline, grace):
             listed[key] = routes[provider].summaries(project, min(LIST_TIMEOUT, left))
         except (ValueError, TimeoutError) as exc:
             reason = getattr(exc, "diagnostic", "listing unavailable")
-            if provider == "t3" and left >= LIST_TIMEOUT and reason == "T3 list timed out":
+            if claims.t3(provider) and left >= LIST_TIMEOUT and reason == "T3 list timed out":
                 store.write(lambda tx: claims.acquire(tx, kind, project, uid(), LIST_RETRY))
             listed[key] = {}
             failed[key] = failure(reason)
@@ -292,6 +300,8 @@ def target(db, seat, sender, grace, machine):
     row = db.execute("SELECT *,id AS seat FROM presence WHERE id=? AND role IS NOT NULL", (seat,)).fetchone()
     if not row or not row["thread"] or (row["provider"], row["thread"]) == sender:
         return
+    if claims.away(row["instance"], machine):
+        return
     if waits.held(row) or row["availability"] in ALERT:
         return row
     active = row["retired"] is None or row["auto_memberships"] is not None
@@ -310,9 +320,15 @@ def target(db, seat, sender, grace, machine):
 LATER = "AOS wakes it when its thread is idle"
 
 
-def standing(row, sender, adapter, grace, wake, why):
+def hint(adapter, row, machine):
+    return claims.hint(row, machine, adapter.hint(row["thread"]))
+
+
+def standing(row, sender, adapter, grace, wake, why, machine):
     """What the sender learns about a recipient without a wake attempt. Stored state only."""
     alias, now = row["alias"], time.time()
+    if away := waits.away(row, machine):
+        return "not woken", f"{alias} · not woken · {away}"
     if row["process"] and waits.live(row):
         return "listening", alias
     fresh = row["thread"] and waits.fresh_sample(row, now)
@@ -339,7 +355,7 @@ def standing(row, sender, adapter, grace, wake, why):
         else:
             reason = LATER if known else "state unknown · " + LATER
         if not reason.endswith(LATER) and known not in ("archived", "missing"):
-            reason += " · " + adapter.hint(row["thread"])
+            reason += " · " + hint(adapter, row, machine)
     return "not woken", f"{alias} · not woken · {reason}"
 
 
@@ -367,7 +383,7 @@ def reserve(tx, expected, sender, grace, seconds):
     ).fetchone()[0]
     if count:
         through = waits.unread(tx.db, seat)
-        if row["provider"] == "t3" and not through:
+        if claims.t3(row["provider"]) and not through:
             return
         row = dict(row, through=through)
         lease = claims.acquire(tx, "wake", seat, uid(), max(30, seconds + 6))
@@ -386,7 +402,7 @@ def before_send(tx, lease, row, grace, *, unsettled=False):
                              AND wake_error='pending' AND wake_boot=? AND wake_until=? AND wake_until>=?""",
                              (row["seat"], row["execution"], row["provider"], row["thread"], claims.BOOT,
                               lease.until, time.monotonic() + 2)).fetchone()
-    if not current:
+    if not current or claims.away(current["instance"], tx.machine_id):
         return False
     if unsettled and not waits.unattended(current, grace, tx.machine_id):
         return False
@@ -425,6 +441,8 @@ def record_wake(tx, lease, row, adapter, started, state, error, verified):
         # No message was dispatched. A later event can try immediately.
         lease.renew(tx.db, 0)
     seat = row["seat"]
+    if claims.away(row["instance"], tx.machine_id):
+        return
     if state and not record(tx, row, state, started, adapter):
         return
     current = tx.db.execute("SELECT * FROM presence WHERE id=?", (seat,)).fetchone()
@@ -439,24 +457,27 @@ def record_wake(tx, lease, row, adapter, started, state, error, verified):
         waits.stranded(tx, current, current["restriction"])
 
 
-def skipped(adapter, row, availability):
+def skipped(adapter, row, availability, machine):
     if waits.held(row):
         return f"{row['alias']} · not woken · earlier wake uncertain · check the thread"
     text = f"{row['alias']} · not woken · {adapter.reason(availability)}"
     if availability not in ("archived", "missing"):
-        text += " · " + adapter.hint(row["thread"])
+        text += " · " + hint(adapter, row, machine)
     return text
 
 
 def attempt(store, adapter, row, count, lease, runtime, deadline, grace):
     thread, alias = row["thread"], row["alias"]
-    hint = adapter.hint(thread)
+    machine = store.machine_id
+    contact = hint(adapter, row, machine)
     if waits.held(row):
-        return skipped(adapter, row, None)
+        return skipped(adapter, row, None, machine)
+    if claims.remote(row["provider"]):
+        adapter.threads.transport.execution = row["execution"]
     if not lease:
         if row["wake_error"]:
-            return f"{alias} · not delivered · wake failed ({row['wake_error']}) · {hint}"
-        return f"{alias} · wake already requested · {hint}"
+            return f"{alias} · not delivered · wake failed ({row['wake_error']}) · {contact}"
+        return f"{alias} · wake already requested · {contact}"
     started = time.time()
     state, error, verified = None, None, False
     try:
@@ -468,7 +489,7 @@ def attempt(store, adapter, row, count, lease, runtime, deadline, grace):
                                        lambda tx: before_send(tx, lease, row, grace, unsettled=unsettled)))
         verified = text is not None
         if not verified:
-            text = skipped(adapter, row, state["availability"])
+            text = skipped(adapter, row, state["availability"], machine)
     except Failure:
         store.write(lambda tx: finish(tx, lease, None))
         raise
@@ -478,10 +499,10 @@ def attempt(store, adapter, row, count, lease, runtime, deadline, grace):
         error = "uncertain"
         text = f"{alias} · wake uncertain · check the thread"
     except TimeoutError:
-        text = f"{alias} · not woken · wake budget · {hint}"
+        text = f"{alias} · not woken · wake budget · {contact}"
     except ValueError as exc:
         error = str(exc)
-        text = f"{alias} · not delivered · wake failed ({error}) · {hint}"
+        text = f"{alias} · not delivered · wake failed ({error}) · {contact}"
     store.write(lambda tx: finish(tx, lease, error))
     try:
         store.write(lambda tx: record_wake(tx, lease, row, adapter, started, state, error, verified))
@@ -511,7 +532,7 @@ def deliver(store, layers, sender=None):
             return
         row = store.db.execute("SELECT * FROM presence WHERE id=?", (seat,)).fetchone()
         adapter = harness.for_provider(row["provider"], wake=True) if row["thread"] else None
-        kind, text = standing(row, sender, adapter, grace, runtime["wake"], why)
+        kind, text = standing(row, sender, adapter, grace, runtime["wake"], why, store.machine_id)
         quiet.get(kind, receipts).append(text)
 
     while store.wake_targets:
@@ -527,19 +548,18 @@ def deliver(store, layers, sender=None):
         if adapter is None:
             receipts.append(f"{row['alias']} · not woken · thread provider unavailable ({row['provider']})")
             continue
-        hint = adapter.hint(row["thread"])
         if waits.held(row):
             try:
                 store.write(lambda tx: recover(tx, seat))
-                receipts.append(skipped(adapter, row, None))
+                receipts.append(skipped(adapter, row, None, store.machine_id))
             except Failure as exc:
                 receipts.append(f"{row['alias']} · wake state unavailable ({exc.code})")
             continue
         if blocked(row, grace, store.machine_id):
-            receipts.append(skipped(adapter, row, row["availability"]))
+            receipts.append(skipped(adapter, row, row["availability"], store.machine_id))
             continue
         if time.monotonic() >= store.wake_deadline:
-            receipts.append(f"{row['alias']} · not woken · wake budget · {hint}")
+            receipts.append(f"{row['alias']} · not woken · wake budget · {hint(adapter, row, store.machine_id)}")
             continue
         try:
             reserved = store.write(lambda tx: reserve(tx, row, sender, grace, seconds))

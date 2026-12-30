@@ -1,6 +1,6 @@
 """Apply bounded proposals. Only core operations can mutate state."""
 
-from . import sync, router, mail, seats, views, waits, board, actions
+from . import sync, router, mail, seats, views, waits, board, actions, claims
 lazy from . import topics
 from .store import Failure
 
@@ -24,13 +24,24 @@ def resume(tx, actor, role, assignment, parent, protocol, board_id, lane):
     return page
 
 
+def untold(tx, actor, seat):
+    """A seat on an unreachable machine does not learn that it lost its work."""
+    row = tx.db.execute("SELECT id,alias,instance FROM presence WHERE id=?", (seat,)).fetchone()
+    away = row and row["id"] != actor and claims.away(row["instance"], tx.machine_id)
+    return f" · {away.name} · {away} · {row['alias']} may still work and has not been told" if away else ""
+
+
 def assignment(tx, actor, *args):
-    return f"local · {seats.assign(tx, *args)} pending"
+    source = args[-1]
+    note = untold(tx, actor, seats.lookup(tx.db, source)["id"]) if source else ""
+    return f"local · {seats.assign(tx, *args)} pending{note}"
 
 
 def release(tx, actor, key):
+    row = tx.db.execute("SELECT claimant FROM assignments WHERE id=?", (key,)).fetchone()
+    note = untold(tx, actor, row[0]) if row else ""
     seats.release(tx, key)
-    return f"local · {key} pending"
+    return f"local · {key} pending{note}"
 
 
 def complete(tx, actor, key):
@@ -44,8 +55,9 @@ def withdraw(tx, actor, key, reason):
 
 
 def retire(tx, actor, alias):
+    note = untold(tx, actor, seats.lookup(tx.db, alias)["id"]) if alias else ""
     seats.retire(tx, alias)
-    return "local · retired · another session can inspect outstanding work with --seat"
+    return "local · retired · another session can inspect outstanding work with --seat" + note
 
 
 def claim_work(tx, actor, topic, board_id, lane, role):

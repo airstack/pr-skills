@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 import time
+from . import claims
 from .store import Failure
 
 
@@ -311,7 +312,7 @@ def release_recipient(tx, author, topic):
 
 def releasable_notices(tx, seat, *, require_all=False, shown_only=False):
     """Classify notices without writing so stale samples can defer supervision."""
-    if not tx.routing:
+    if not tx.routing or claims.seat_away(tx.db, seat, tx.machine_id):
         return []
     rows = tx.db.execute(
         """SELECT o.event,o.subject,o.rev,m.topic,s.role,s.alias,f.author,f.title,

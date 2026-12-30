@@ -99,6 +99,7 @@ class Instance:
     agent: str = ""
     wake_hint: str = ""
     thread_provider: str = ""
+    remote: bool = False  # On another machine than the database.
 
     @property
     def thread_route(self):
@@ -119,7 +120,7 @@ class Instance:
         route = (
             "thread:" + json.dumps(self.thread_route)
             if self.thread
-            else ("session:" + self.native if self.native else self.key)
+            else ("session:" + (f"{self.machine}/" if self.remote else "") + self.native if self.native else self.key)
         )
         if self.child or self.agent:
             return "child:" + json.dumps((route, self.native, self.agent))
