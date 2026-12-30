@@ -1,19 +1,24 @@
 """Machine administration. Tokens never go through command logging."""
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager, suppress
 import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import time
 
+import aos
 from aos.arguments import argument_parser
 from aos.core import Failure, claims, machines, uid
+from aos.core.store import Store
 from aos.host import config, projects
 from . import SERIES, VERSION, directory, read, unpack, wire
+
+DRAIN_SECONDS = 300
 
 
 @contextmanager
@@ -76,7 +81,7 @@ WantedBy=default.target
 def install(service, root, enable):
     from aos.host import installation
 
-    path = Path(os.environ.get("XDG_CONFIG_HOME", Path.home()/".config")) / "systemd/user" / f"aos-{service}-{SERIES}.service"
+    path = installation.service_file(service, SERIES)
 
     def systemctl(*args):
         if subprocess.run(["systemctl", "--user", *args], timeout=30).returncode:
@@ -107,12 +112,60 @@ def checks():
     return warnings + ["User lingering is off or unavailable"]
 
 
+def pinned(checkout):
+    """Why the agents of a checkout do not run the selected release of the series, or None."""
+    from aos.host import installation
+
+    try:
+        path = Path(checkout)
+        pin = config.load(path/".aos/config/project.jsonc").get("aos", SERIES)
+        if pin != SERIES:
+            return f"the pin {pin}"
+        launcher = installation.shim_version(path)
+        if launcher and "-fork." in launcher:
+            return f"the fork {launcher}"
+    except (OSError, ValueError):
+        pass
+
+
+def older(state):
+    """Name each live AOS process of an older release that has this project database open."""
+    from aos.host.installation import MACHINES, number
+
+    limit = number(VERSION) if aos.VERSION else MACHINES
+    release = re.compile(re.escape(str((config.home()/"cli").resolve())) + r"/([^/]+)/\.aos-release")
+    found = []
+    for process in Path("/proc").glob("[0-9]*"):
+        # Each AOS process keeps the marker of its release open.
+        names = []
+        try:
+            for file in (process/"fd").iterdir():
+                with suppress(FileNotFoundError):
+                    names.append(os.readlink(file))
+            words = (process/"cmdline").read_bytes().decode(errors="replace").split("\0")
+        except OSError:
+            continue
+        version = next((match[1] for name in names if (match := release.fullmatch(name))), None)
+        if version and str(state) in names and number(version) < limit:
+            # Later words can hold private text.
+            words = words[words.index("-m")+1:][:3] if "-m" in words else words[:1]
+            words = [word for word in words if not word.startswith("{")]
+            found.append(f"PID {process.name} · AOS {version} · {' '.join(words)}")
+    return found
+
+
 def add(root, opts, dry):
     from .worker import eligible
 
     layers = projects.resolve()
     project = layers["project"]
     eligible(project)
+    checkout = config.primary(Path.cwd()).parents[1]
+    if why := pinned(checkout):
+        raise ValueError(f"Remote calls need the series pin. This project uses {why}.")
+    if found := older((Path(layers["directory"])/"state/state.sqlite").resolve()):
+        raise Failure("CONFLICT", message="Older AOS processes still run in this project and do not know other machines: "
+                      + "; ".join(found) + ". Stop them or wait for their end, then repeat the command.")
     if dry:
         return dict(machine=opts.machine, project=project["id"])
     with locked(root):
@@ -130,13 +183,40 @@ def add(root, opts, dry):
             result["token"] = record["id"] + "." + secret
             record["contact"] = None
         paths = root / "projects.json"
-        projects.save(paths, read(paths, {}) | {project["id"]: str(config.primary(Path.cwd()).parents[1])})
+        projects.save(paths, read(paths, {}) | {project["id"]: str(checkout)})
         record["projects"] = sorted(set(record["projects"]) | {project["id"]})
         machines.write(root, record["id"], **record)
         return result
 
 
+def drain(ledger, machine, leaving):
+    """Wait until each reserved or running write of a machine has its result."""
+    end = time.monotonic()+DRAIN_SECONDS
+    while True:
+        rows = [row["id"] for row in ledger.active() if row["mode"] == "write"
+                and row["id"].startswith(machine["id"]+"-") and row["project"] in leaving
+                and ledger.status(row["id"])["state"] in ("reserved", "running")]
+        if not rows:
+            return
+        if time.monotonic() >= end:
+            raise Failure("STATE_BUSY", message=f"{len(rows)} writes of {machine['name']} did not end. Nothing was removed.",
+                          next="aos serve status")
+        time.sleep(.1)
+
+
+def active(machine, leaving):
+    """The seats of a machine that still work, with their project."""
+    found = []
+    for project in leaving:
+        path = config.home()/"projects"/project/"state/state.sqlite"
+        if path.exists():
+            with closing(Store(path.parents[1], project)) as store:
+                found.extend(f"{alias} ({project})" for alias in machines.active(store.db, machine["id"]))
+    return found
+
+
 def remove(root, opts):
+    """Stop new calls, let writes end, and give up the machine only if none of its seats is active."""
     from .ledger import Ledger
 
     ledger = Ledger(root)
@@ -144,6 +224,24 @@ def remove(root, opts):
         machine = find(root, opts.machine)
         if not machine:
             raise ValueError("Unknown machine")
+        leaving = [p for p in machine["projects"] if not opts.project or p == opts.project]
+        # The server refuses new calls while this process lives. So a crash or a refusal opens the machine again.
+        path = root/"removing.json"
+        projects.save(path, read(path, {}) | {machine["id"]: dict(projects=leaving, process=claims.identity())})
+    try:
+        drain(ledger, machine, leaving)
+        if found := active(machine, leaving):
+            raise Failure("CONFLICT", message=f"{machine['name']} still has active seats: {', '.join(found)}. "
+                          "Reassign their work and run aos seat retire <alias> for each. Nothing was removed.")
+        return revoke(root, opts, ledger)
+    finally:
+        with locked(root):
+            projects.save(path, {k: v for k, v in read(path, {}).items() if k != machine["id"]})
+
+
+def revoke(root, opts, ledger):
+    with locked(root):
+        machine = find(root, opts.machine)
         machine["projects"] = [p for p in machine["projects"] if opts.project and p != opts.project]
         if not machine["projects"]:
             machine["contact"] = None
@@ -190,7 +288,10 @@ def status(service, root):
         running = bool(record and not claims.gone(record["process"]))
         return dict(version=VERSION, running=running,
                     address=read(root/"address.json") if running else None, machines=list(machines.records(root).values()),
-                    commands=[dict(id=r["id"], mode=r["mode"], state=r["state"]) for r in active])
+                    commands=[dict(id=r["id"], mode=r["mode"], state=r["state"]) for r in active],
+                    refused=machines.read_pins(root))
+    from .queue import copied
+
     info = read(root/"contact.json", {})
     contact = info.get("boot") == claims.BOOT and time.monotonic()-info["mono"] < 30
     pending = [item for p in sorted((root/"pending").glob("*.json")) if (item := read(p))]
@@ -203,7 +304,8 @@ def status(service, root):
                 result[key] = unpack(result[key]).decode(errors="replace")
     return dict(version=VERSION, link=read(root/"link.json"), contact=info,
                 up=bool(contact and not claims.gone(info["process"])),
-                queue=[i.get("queue", i["id"]) for i in pending], results=history)
+                queue=[i.get("queue", i["id"]) for i in pending], results=history,
+                copies={i["queue"]: copied(i) for i in pending if "copy" in i})
 
 
 def command(words, dry):
@@ -236,6 +338,8 @@ def command(words, dry):
     if action == "disable":
         if service == "link" and any((root/"pending").glob("*.json")):
             raise Failure("CONFLICT", message="The queue is not empty")
+        if service == "link" and read(root/"voids.json"):
+            raise Failure("CONFLICT", message="The hub does not know yet that a dropped message is void")
         install(service, root, False)
         for name in ("token", "link.json", "contact.json") if service == "link" else ():
             (root/name).unlink(missing_ok=True)
