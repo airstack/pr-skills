@@ -2,6 +2,7 @@
 
 import hmac
 import os
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -12,9 +13,13 @@ from aos.core import claims, machines, uid
 from aos.host import projects
 from aos.host.cli import installed_commands
 from . import SERIES, VERSION, command, encode, read, wire
-from .manage import locked
+from .manage import GH_SETTINGS, locked
 from .jobs import Jobs
 from .ledger import Ledger, key
+
+
+def identity_field(value):
+    return isinstance(value, str) and value.isascii() and 1 <= len(value) <= 128
 
 
 class Hub:
@@ -25,12 +30,25 @@ class Hub:
         self.jobs = Jobs()
         self.challenges = {}
         self.nonces = {}
+        self.nonce_lock = threading.Lock()
+        self.refresh_sources()
         self.stopping = threading.Event()
         self.lock = threading.RLock()
         self.workers = {}
         self.sequence = read(root/"sequence.json", {})
         self.settings = dict(port=7317, commands=8, waits=32) | read(root / "settings.json", {})
-        self.ledger.sweep()
+        self.sweep()
+
+    def refresh_sources(self):
+        allowed = [str(ident) for ident, m in machines.records(self.root).items() if m and m["projects"]]
+        self.sources = {source for ident in allowed if (source := read(self.root/ident, {}).get("source"))}
+        return bool(allowed)
+
+    def sweep(self):
+        try:
+            self.ledger.sweep()
+        except sqlite3.Error as exc:
+            print(f"aos serve ledger sweep failed · {exc}", file=sys.stderr, flush=True)
 
     def authenticate(self, handler, size, body=None):
         headers = handler.headers
@@ -56,7 +74,7 @@ class Hub:
         elif not hmac.compare_digest(expected(body), headers["Signature"] or ""):
             raise ValueError
         # Call IDs, generations and sequence numbers stop a replay after a restart. Memory is enough here.
-        with self.lock:
+        with self.nonce_lock:
             if nonce in self.nonces:
                 raise ValueError("Replay")
             self.nonces[nonce] = None
@@ -95,11 +113,16 @@ class Hub:
                 seq = data["seq"]
                 if type(seq) != int or seq <= self.sequence.get(machine["id"], 0):
                     raise ValueError
+                gone = data["gone"]
+                if not isinstance(gone, list) or len(gone) > 512 or any(
+                        not identity_field(p) for p in gone):
+                    raise ValueError("Invalid process list")
                 self.jobs.receive(machine, data["results"], seq)
                 self.sequence[machine["id"]] = seq
                 projects.save(self.root/"sequence.json", self.sequence)
                 machine["contact"] = machines.contact()
-                machine["gone"] = list(dict.fromkeys(machine["gone"] + data["gone"]))[-8192:]
+                recent = filter(identity_field, machine["gone"][-2048:] + gone)
+                machine["gone"] = list(dict.fromkeys(recent))[-2048:]
                 machines.write(self.root, machine["id"], **machine)
             elif path == "/v1/results":
                 self.jobs.receive(machine, data["results"])
@@ -149,12 +172,16 @@ class Hub:
         challenge, end, peer = self.challenges[ident]
         if challenge != data["challenge"] or time.monotonic() > end or source != peer:
             raise ValueError
+        environment = data.get("environment")
+        if not identity_field(data["boot"]) or (environment is not None and not identity_field(environment)):
+            raise ValueError("Invalid machine identity")
         del self.challenges[ident]
         projects.save(file, auth | dict(source=source))
+        self.sources.add(source)
         if machine["boot"] != data["boot"]:
             machine["gone"] = []
         machine.update(generation=machine["generation"]+1, boot=data["boot"], contact=machines.contact(),
-                       environment=data.get("environment"))
+                       environment=environment)
         machines.write(self.root, machine["id"], **machine)
         self.jobs.receive(machine, [], 0)
         self.sequence[ident] = 0
@@ -163,7 +190,7 @@ class Hub:
 
     def launch(self, machine, call, ident):
         checkout = read(self.root / "projects.json")[call["project"]]
-        env = {k: os.environ[k] for k in ("HOME", "PATH", "GH_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR", "GH_HOST")
+        env = {k: os.environ[k] for k in ("HOME", "PATH", "GH_TOKEN", "GITHUB_TOKEN", *GH_SETTINGS)
                if k in os.environ}
         env.update(AIRSTACK_AOS_HOME=str(self.root.parents[1]), PYTHONPATH=str(aos.LIB))
         payload = encode(dict(machine=dict(id=machine["id"], name=machine["name"]), call=call))
@@ -199,10 +226,20 @@ class Hub:
             if (result["state"] == "reserved" and (not done or done.is_set())
                     or handler.command == "POST" and "timeout" in result):
                 return 202, result
-            (done or self.stopping).wait(.25)
+            # A worker signals completion. Keep checking the socket without
+            # taking the ledger write lock on every tick of a long poll.
+            inspect = min(end, time.monotonic() + (5 if handler.command == "GET" else .25))
+            while time.monotonic() < inspect:
+                if (done or self.stopping).wait(min(.25, inspect-time.monotonic())):
+                    break
+                if self.stopping.is_set() or wire.disconnected(handler):
+                    break
+                if not done and (self.ledger.results / ident).exists():
+                    break
 
     def restart(self):
-        self.stopping.set()
+        with self.lock:
+            self.stopping.set()
         with self.jobs.changed:
             self.jobs.changed.notify_all()
         for row in self.ledger.active():
@@ -215,30 +252,52 @@ def tailscale():
     return wire.address(result.splitlines()[0])
 
 
+def listen(hub, tcp, host):
+    address = hub.root/"address.json"
+    error = hub.root/"bind-error.json"
+    target = problem = None
+    if hub.refresh_sources():
+        try:
+            target = wire.address(host())
+        except (ValueError, OSError, subprocess.SubprocessError, IndexError) as exc:
+            problem = str(exc) or "No Tailscale address"
+    if tcp and tcp.server_address[0] != target:
+        address.unlink(missing_ok=True)
+        tcp.shutdown()
+        tcp.server_close()
+        tcp = None
+    if target and not tcp:
+        try:
+            tcp = wire.start(wire.TCP(target, hub.settings["port"], hub))
+            projects.save(address, tcp.server_address)
+        except OSError as exc:
+            problem = str(exc)
+    if problem:
+        address.unlink(missing_ok=True)
+        if read(error) != problem:
+            projects.save(error, problem)
+    else:
+        error.unlink(missing_ok=True)
+    return tcp
+
+
 def run(root, host=tailscale):
+    for name in ("address.json", "bind-error.json"):
+        (root/name).unlink(missing_ok=True)
     hub = Hub(root)
     machines.write_server(root)
     local = wire.start(wire.Local(root / "serve.sock", hub))
     tcp = None
+    update = False
     try:
         while not hub.stopping.is_set():
-            allowed = any(m and m["projects"] for m in machines.records(root).values())
-            if allowed and not tcp:
-                try:
-                    tcp = wire.start(wire.TCP(host(), hub.settings["port"], hub))
-                    projects.save(root / "address.json", tcp.server_address)
-                except (ValueError, OSError, subprocess.SubprocessError, IndexError):
-                    pass
-            elif not allowed and tcp:
-                tcp.shutdown()
-                tcp.server_close()
-                tcp = None
-                (root / "address.json").unlink(missing_ok=True)
-            hub.ledger.sweep()
+            tcp = listen(hub, tcp, host)
+            hub.sweep()
             if aos.VERSION:
                 from aos.host.installation import selected
                 if selected(SERIES) != VERSION:
                     hub.restart()
+                    update = True
                     break
             hub.stopping.wait(10)
     finally:
@@ -246,3 +305,7 @@ def run(root, host=tailscale):
             if server:
                 server.shutdown()
                 server.server_close()
+        (root/"address.json").unlink(missing_ok=True)
+    if update:
+        launcher = str(root/"aos")
+        os.execv(launcher, [launcher, "serve", "run"])

@@ -1,5 +1,6 @@
 """Bounded HTTP requests. A response is useful only with the request's nonce."""
 
+from collections import Counter, defaultdict
 import hashlib
 import hmac
 import http.client
@@ -110,8 +111,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def handle_one_request(self):
         self.connection.settimeout(5)
         self.gated = False
+        self.signed = None
         if self.server.gate:
-            if not self.server.gate.acquire(False):
+            source = self.client_address[0]
+            self.known = source in self.server.app.sources
+            if not self.server.gate.acquire(source, self.known):
                 self.close_connection = True
                 return
             self.gated = True
@@ -122,6 +126,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             super().handle_one_request()
         finally:
             self.release()
+            if self.signed:
+                self.signed.release()
+
+    def authenticated(self, machine):
+        self.release()
+        slot = self.server.signed[machine["id"]]
+        if not slot.acquire(False):
+            self.close_connection = True
+            raise ConnectionAbortedError
+        self.signed = slot
+        self.connection.settimeout(25)
 
     def expire(self):
         if self.gated:
@@ -134,7 +149,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.gated:
             self.gated = False
             self.timer.cancel()
-            self.server.gate.release()
+            self.server.gate.release(self.client_address[0], self.known)
 
     streaming = False
 
@@ -159,19 +174,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             machine = None
             if self.gated and self.headers["Proof"]:
                 machine, expected = app.authenticate(self, size)
-                self.release()
-                self.connection.settimeout(25)
+                self.authenticated(machine)
             body = self.rfile.read(size)
             if len(body) != size:
                 raise ValueError
             if self.gated:
                 machine, expected = app.authenticate(self, size, body)
+                self.authenticated(machine)
             if machine:
                 if not hmac.compare_digest(expected(body), self.headers["Signature"] or ""):
                     self.close_connection = True
                     raise ValueError
                 secret = machine["secret"]
-                self.release()
             self.connection.settimeout(25)
             data = json.loads(body or b"{}")
             status, result = app.handle(self, machine, data)
@@ -217,10 +231,39 @@ class Local(Server, socketserver.ThreadingUnixStreamServer):
         os.chmod(path, 0o600)
 
 
+class Admission:
+    def __init__(self):
+        self.changed = threading.Condition()
+        self.counts = Counter()
+        self.unknown = 0
+
+    def acquire(self, source, known):
+        with self.changed:
+            if known:
+                if not self.changed.wait_for(lambda: self.counts[source] < 16, .5):
+                    return False
+            elif self.unknown >= 16 or self.counts[source] >= 4:
+                return False
+            else:
+                self.unknown += 1
+            self.counts[source] += 1
+            return True
+
+    def release(self, source, known):
+        with self.changed:
+            self.counts[source] -= 1
+            if not self.counts[source]:
+                del self.counts[source]
+            if not known:
+                self.unknown -= 1
+            self.changed.notify_all()
+
+
 class TCP(Server, socketserver.ThreadingTCPServer):
     def __init__(self, host, port, app):
         self.app = app
-        self.gate = threading.BoundedSemaphore(16)
+        self.gate = Admission()
+        self.signed = defaultdict(lambda: threading.BoundedSemaphore(64))
         super().__init__((address(host), port), Handler)
 
 

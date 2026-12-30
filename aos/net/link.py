@@ -108,7 +108,7 @@ class Link:
         self.seq += 1
         busy = {i["instance"]["process"] for i in self.queue.items()}
         with self.lock:
-            ended = [p for p in self.watched-busy if claims.gone(p)]
+            ended = [p for p in self.watched-busy if claims.gone(p)][:512]
             results = self.results.copy()
         receipts = self.queue.receipts()
         status, reply = self.remote.request("/v1/link", dict(seq=self.seq, gone=ended, results=results),
