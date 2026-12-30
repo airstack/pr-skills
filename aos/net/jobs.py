@@ -78,6 +78,7 @@ class Runner:
             import hashlib
             import mmap
             import os
+            from aos.core.content import sync_dir
 
             def bits(value):
                 digest = hashlib.sha256(value.encode()).digest()
@@ -97,6 +98,7 @@ class Runner:
                                 data[i] |= 1 << bit
                         data.flush()
                         os.fsync(fd)
+                        sync_dir(archive.parent)
                         self.sends.clear()
         self.sends[ident] = execution
         save(self.path, self.sends)
