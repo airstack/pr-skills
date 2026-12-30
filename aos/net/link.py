@@ -11,6 +11,7 @@ from aos.host.cli import installed_commands
 from aos.host.projects import save
 from . import DAY, LIMIT, command, encode, read, unpack, wire
 from .jobs import Runner
+from .ledger import write_window
 from .queue import Queue, agent, elapsed, order_keys, queued, unavailable
 
 OFFLINE = (OSError, http.client.HTTPException)
@@ -51,9 +52,9 @@ def remove(queue, item):
     return "Dropped " + item["queue"]
 
 
-def query(remote, item, action):
+def query(remote, item, action, generation=None):
     return remote.request("/v1/calls/" + item["id"] + "?wait=20",
-                          dict(action=action, created=item["created"]), method="GET")
+                          dict(action=action, created=item["created"]), method="GET", generation=generation)
 
 
 class Link:
@@ -262,7 +263,8 @@ class Link:
         if "created" not in item:
             age = elapsed(item, self.boot) if durable else 0
             item["created"] = self.clock()-age
-            item["deadline"] = item["created"]+(DAY if "queue" in item else 30)
+            window = write_window(item) if durable else 30
+            item["deadline"] = item["created"]+(DAY if "queue" in item else window)
         if not durable and handler:
             return self.cancellable(item, handler, sending)
         return self.submit(item, sending, handler)
@@ -278,14 +280,15 @@ class Link:
         retry_until = None
         reserved = 0
         while True:
+            generation = self.remote.generation
             if post:
                 receipts = self.queue.receipts()
                 status, result = self.remote.request("/v1/calls", payload, sending=sending, receipts=receipts,
-                                                     ended=item.get("ended"))
+                                                     ended=item.get("ended"), generation=generation)
                 if status in (200, 202):
                     self.queue.confirmed(receipts)
             else:
-                status, result = query(self.remote, item, "poll")
+                status, result = query(self.remote, item, "poll", generation)
             if status == 202 and result.get("restarting"):
                 possible = True
                 post = result["state"] == "reserved"
@@ -296,8 +299,10 @@ class Link:
                 # or a poll can still represent a running write.
                 if post and not possible:
                     sending(False)
-                self.updating = result.get("restarting") or result.get("error") == "restarting"
-                self.ready.clear()
+                with self.lock:
+                    if self.remote.generation == generation:
+                        self.updating = result.get("restarting") or result.get("error") == "restarting"
+                        self.ready.clear()
                 retry_until = retry_until or time.monotonic()+30
                 left = retry_until-time.monotonic()
                 if left <= 0 or not self.ready.wait(left):
@@ -345,8 +350,11 @@ class Link:
         try:
             if waiting:
                 if previous := read(file):
+                    end = time.monotonic()+30
                     _, result = query(self.remote, previous, "cancel")
                     while result.get("state") == "running":
+                        if time.monotonic() >= end or wire.disconnected(handler):
+                            raise ConnectionError
                         _, result = query(self.remote, previous, "poll")
                     if "error" in result:
                         raise ConnectionError

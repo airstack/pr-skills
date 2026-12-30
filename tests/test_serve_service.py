@@ -8,6 +8,8 @@ from pathlib import Path
 import signal
 import socket
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -103,6 +105,64 @@ class Service(unittest.TestCase):
             host.assert_not_called()
             self.assertFalse((self.root/"address.json").exists())
 
+    def test_real_exec_reaps_cancelled_wait_and_lost_write(self):
+        launcher = self.root/"aos"
+        launcher.write_text(f"#!{sys.executable}\n" + """
+from pathlib import Path
+import os, select, signal, sys
+from aos.net.hub import Hub
+
+hub = Hub(Path(sys.argv[0]).parent)
+assert len(hub.adopted) == 2
+for pid in hub.adopted:
+    os.kill(pid, signal.SIGCONT)
+    poll = select.poll()
+    poll.register(os.pidfd_open(pid), select.POLLIN)
+    assert poll.poll(5000)
+# Both children are still zombies when the ledger checks for results.
+for row in hub.ledger.active():
+    state = hub.ledger.status(row["id"])["state"]
+    assert state == ("cancelled" if row["mode"] == "wait" else "lost"), state
+assert not hub.ledger.active()
+children = hub.adopted.copy()
+hub.sweep()
+for pid in children:
+    try:
+        os.waitpid(pid, os.WNOHANG)
+    except ChildProcessError:
+        continue
+    raise AssertionError("unreaped worker")
+""")
+        launcher.chmod(0o700)
+        script = """
+import os, signal, subprocess, sys, time
+from pathlib import Path
+from unittest.mock import patch
+from aos.net import hub
+from aos.core import claims, uid
+from aos.net.ledger import key
+from tests.test_serve_state import call
+
+root = Path(sys.argv[1])
+server = hub.Hub(root)
+children = []
+for mode in ("wait", "write"):
+    item = call(created=time.time(), deadline=time.time()+30)
+    machine = uid()
+    server.ledger.reserve(machine, item, mode, server.settings)
+    child = subprocess.Popen([sys.executable, "-c", "import os,signal; os.kill(os.getpid(), signal.SIGSTOP)"])
+    children.append(child)
+    pid = child.pid
+    assert os.WIFSTOPPED(os.waitpid(pid, os.WUNTRACED)[1])
+    server.children.add(pid)
+    with patch.object(claims, "identity", return_value=claims.identity(pid)):
+        server.ledger.claim(key(machine, item["id"]))
+with patch.object(hub, "Hub", return_value=server), patch.object(hub.aos, "VERSION", "old"), patch("aos.host.installation.selected", return_value="new"):
+    hub.run(root)
+"""
+        subprocess.run([sys.executable, "-c", script, self.root], check=True, timeout=20,
+                       env=dict(os.environ, PYTHONPATH=str(Path.cwd()), AIRSTACK_AOS_HOME=str(self.root.parents[1])))
+
     def test_bind_conflict_address_change_and_recovery(self):
         service = self.allow()
         with closing(socket.socket()) as busy:
@@ -118,6 +178,10 @@ class Service(unittest.TestCase):
         server = hub.listen(service, None, lambda: "127.0.0.1")
         try:
             self.assertIsNone(manage.status("serve", self.root)["bind_error"])
+            lookup = Mock(side_effect=subprocess.TimeoutExpired("tailscale", 3))
+            self.assertIs(hub.listen(service, server, lookup), server)
+            with closing(socket.create_connection(server.server_address, timeout=2)):
+                self.assertEqual(manage.status("serve", self.root)["address"], list(server.server_address))
             old = server
             server = hub.listen(service, server, lambda: "127.0.0.2")
             self.assertEqual(old.fileno(), -1)
@@ -252,3 +316,64 @@ class Service(unittest.TestCase):
             self.assertEqual(service.answer(Mock(command="GET"), "wait")[0], 200)
             self.assertEqual(clock[0], 4)
             self.assertEqual(status.call_count, 2)
+
+    def test_old_generation_answer_after_new_hello(self):
+        from aos.net.link import Link
+
+        service = self.allow()
+        server, remote = self.client(service)
+        save(self.root/"link.json", dict(id=self.ident, name="north", projects=["p7"], hub="hub",
+                                         url="http://127.0.0.1:"+str(server.server_address[1])))
+        save(self.root/"token", self.ident+"."+self.secret)
+        link = Link(self.root)
+        link.remote = remote
+        link.contact(dict(time=time.time()))
+        paused, resume = threading.Event(), threading.Event()
+        real = service.handle
+
+        def delay(handler, machine, data):
+            if handler.path == "/v1/calls":
+                if handler.headers["Generation"] == "1":
+                    paused.set()
+                    self.assertTrue(resume.wait(5))
+                else:
+                    return 200, dict(state="done", exit=0)
+            return real(handler, machine, data)
+
+        with patch.object(service, "handle", delay), patch("aos.integrations.t3.fallback.environment", return_value=None), \
+                ThreadPoolExecutor(1) as pool:
+            write = pool.submit(link.send, call("pr merge"), "write", None)
+            try:
+                self.assertTrue(paused.wait(5))
+                link.hello()
+                resume.set()
+                self.assertEqual(write.result(5)["state"], "done")
+                self.assertTrue(link.ready.is_set())
+            finally:
+                resume.set()
+                link.ready.set()
+
+    def test_idle_connection_is_replaced(self):
+        server, remote = self.client(self.allow())
+        remote.request("/v1/hello")
+        stamp, connection = remote.pool.get_nowait()
+        original = connection.sock
+        remote.pool.put_nowait((stamp-3.5, connection))
+        self.assertEqual(remote.request("/v1/hello")[0], 200)
+        self.assertEqual(original.fileno(), -1)
+
+    def test_reuse_starts_header_timer_at_first_byte(self):
+        handler = wire.Handler.__new__(wire.Handler)
+        handler.connection = Mock()
+        handler.client_address = ("127.0.0.1", 5000)
+        handler.server = Mock()
+        handler.server.app.sources = set()
+        handler.requestline_seen = True
+        handler.rfile = Mock()
+        events = []
+        handler.rfile.peek.side_effect = lambda _: events.append("byte") or b"P"
+        with patch.object(threading, "Timer") as timer, patch.object(wire.http.server.BaseHTTPRequestHandler, "handle_one_request"):
+            timer.return_value.start.side_effect = lambda: events.append("timer")
+            handler.handle_one_request()
+            timer.assert_called_once_with(5, handler.expire)
+        self.assertEqual(events, ["byte", "timer"])

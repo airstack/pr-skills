@@ -185,3 +185,38 @@ class LinkCases(unittest.TestCase):
         self.assertTrue(runner.reserve("new", 1))
         self.assertEqual(read(runner.path), {"new": 1})
         self.assertFalse(Runner(self.root).reserve("23", 1))
+
+    def test_previous_wait_poll_has_an_end(self):
+        from aos.net.queue import agent
+        item = call("inbox --wait", created=time.time())
+        save(self.root/("wait-"+agent(item)), dict(id=uid(), created=time.time()))
+        with patch("aos.net.link.query", return_value=(202, dict(state="running"))) as query, \
+                patch("aos.net.link.wire.disconnected", return_value=False), \
+                patch("aos.net.link.time.monotonic", side_effect=[0, 10, 31]):
+            with self.assertRaises(ConnectionError):
+                self.link.cancellable(item, Mock(), Mock())
+        self.assertEqual(query.call_count, 2)
+
+    def test_unseen_notice_survives_a_day_then_leaves_time_for_status(self):
+        from aos.net import DAY
+        item, _ = self.queue.begin(self.send, self.link.info)
+        self.queue.finish(item, dict(state="refused"), report=True)
+        path = self.root/"results.json"
+        now = time.time()
+        with patch("aos.net.queue.time.time", return_value=now+2*DAY):
+            self.assertEqual(len(self.queue.notices(self.send)), 1)
+            self.assertFalse(self.queue.notices(self.send))
+            self.assertIn(item["queue"], read(path))
+        with patch("aos.net.queue.time.time", return_value=now+4*DAY):
+            self.queue.notices(self.send)
+            self.assertFalse(read(path))
+
+    def test_write_window_is_bounded_by_upload_size(self):
+        now = time.time()
+        ledger = Ledger(self.root, lambda: now)
+        item, _ = self.queue.begin(call(body="x"*300000), self.link.info)
+        self.assertAlmostEqual(item["deadline"]-item["created"], 50)
+        item.update(deadline=now+1000)
+        ledger.reserve(self.machine["id"], item, "write", dict(commands=8))
+        now += 51
+        self.assertIsNone(ledger.claim(key(self.machine["id"], item["id"])))

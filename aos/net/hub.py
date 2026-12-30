@@ -47,10 +47,11 @@ class Hub:
         self.stopping = threading.Event()
         self.lock = threading.RLock()
         self.workers = {}
+        self.children = self.ledger.inherited()
+        self.adopted = self.children.copy()
         self.sequence = read(root/"sequence.json", {})
         self.settings = dict(port=7317, commands=8, waits=32) | read(root / "settings.json", {})
         self.environment, self.environment_at = None, 0
-        self.sweep()
 
     def refresh_sources(self):
         records = machines.records(self.root)
@@ -60,6 +61,14 @@ class Hub:
         return bool(self.allowed)
 
     def sweep(self):
+        for pid in tuple(self.adopted):
+            try:
+                if not os.waitpid(pid, os.WNOHANG)[0]:
+                    continue
+            except ChildProcessError:
+                pass
+            self.adopted.remove(pid)
+            self.children.discard(pid)
         try:
             self.ledger.sweep()
         except sqlite3.Error as exc:
@@ -239,6 +248,7 @@ class Hub:
         process = subprocess.Popen([sys.executable, "-BP", "-m", "aos.net.worker"], cwd=checkout, env=env,
                                    start_new_session=True, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                    pass_fds=aos.release_fds())
+        self.children.add(process.pid)
         done = self.workers[ident] = threading.Event()
 
         def reap():
@@ -248,6 +258,7 @@ class Hub:
                 done.set()
                 with self.lock:
                     self.workers.pop(ident, None)
+                    self.children.discard(process.pid)
 
         threading.Thread(target=reap, daemon=True).start()
 
@@ -303,6 +314,8 @@ def listen(hub, tcp, host):
             target = wire.address(host())
         except (ValueError, OSError, subprocess.SubprocessError, IndexError) as exc:
             problem = str(exc) or "No Tailscale address"
+            if tcp:
+                return tcp
     if tcp and tcp.server_address[0] != target:
         address.unlink(missing_ok=True)
         tcp.shutdown()
@@ -327,6 +340,15 @@ def run(root, host=tailscale):
     for name in ("address.json", "bind-error.json"):
         (root/name).unlink(missing_ok=True)
     hub = Hub(root)
+    # On the first upgrade from a server without a handover list, the
+    # running rows still identify its children. waitpid ignores non-children.
+    for row in hub.ledger.active():
+        if row["process"] and not claims.gone(row["process"]):
+            pid = int(row["process"].split("/")[2])
+            if pid > 0:
+                hub.adopted.add(pid)
+                hub.children.add(pid)
+    hub.sweep()
     machines.write_server(root)
     local = wire.start(wire.Local(root / "serve.sock", hub))
     tcp = None
@@ -340,6 +362,8 @@ def run(root, host=tailscale):
                 from aos.host.installation import selected
                 if selected(SERIES) != VERSION:
                     hub.restart()
+                    with hub.lock:
+                        hub.ledger.handover(hub.children)
                     update = True
                     break
             hub.stopping.wait(10)

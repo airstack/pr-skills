@@ -167,6 +167,8 @@ Update the skills as described in [Install](../guides/install.md#upgrade).
    allowed a machine. The older release has no such service, and systemd would start it again and again.
 3. Run `aos setup update` with the older tag.
 
+Run `aos serve disable` before using an older release’s own `scripts/install.sh`, which cannot check for the service.
+
 `aos setup update` refuses the older release until both conditions are met. AOS cannot stop two manual acts: a start of
 an old release from its folder, and an old exact pin in `project.jsonc`. For such a pin or a fork, the server refuses calls from
 other machines, and the supervisor gets a notice from the next AOS wait.

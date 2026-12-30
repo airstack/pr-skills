@@ -4,6 +4,7 @@ from contextlib import closing, contextmanager
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import signal
 import sqlite3
@@ -26,6 +27,26 @@ def key(machine, ident):
     return machine + "-" + ident
 
 
+def write_window(call):
+    # Allow the encoded upload at the same minimum rate as the HTTP client.
+    return 30 + len(call.get("body", ""))/15000
+
+
+def ended(process):
+    if claims.gone(process):
+        return True
+    _, namespace, pid, ticks = process.split("/")
+    try:
+        if os.readlink("/proc/self/ns/pid") != namespace:
+            return False
+        stat = (Path("/proc") / str(int(pid)) / "stat").read_bytes().rsplit(b")", 1)[1].split()
+        return stat[19] != ticks.encode() or stat[0] in (b"Z", b"X")
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+
+
 class Ledger:
     def __init__(self, root, clock=time.time, *, initialize=True):
         self.root, self.clock = root, clock
@@ -39,6 +60,7 @@ class Ledger:
                   id TEXT PRIMARY KEY, hash TEXT, project TEXT, agent TEXT, mode TEXT, page INTEGER,
                   state TEXT, process TEXT, created REAL, deadline REAL, asked REAL,
                   finished REAL, confirmed REAL, size INTEGER DEFAULT 0, recovered TEXT);
+                CREATE TABLE IF NOT EXISTS children(parent TEXT, pid INTEGER PRIMARY KEY);
                 CREATE TABLE IF NOT EXISTS waiting(id TEXT PRIMARY KEY, seconds REAL);
                 CREATE INDEX IF NOT EXISTS created_at ON calls(created);
                 CREATE INDEX IF NOT EXISTS outputs ON calls(finished) WHERE state='done';
@@ -72,7 +94,8 @@ class Ledger:
                     return old["state"]
                 deadline = old["deadline"]
             else:
-                deadline = min(call["deadline"], created + (DAY if call.get("context") else 30))
+                window = write_window(call) if mode == "write" else 30
+                deadline = min(call["deadline"], created + (DAY if call.get("context") else window))
                 if not created <= deadline:
                     raise ValueError("Invalid deadline")
                 waiting = mode == "wait"
@@ -147,7 +170,7 @@ class Ledger:
                                         or now > row["deadline"]):
                 state = "refused"
             if state == "running":
-                dead = claims.gone(row["process"])
+                dead = ended(row["process"])
                 if path.exists():
                     result = read(path)
                     state = "done"
@@ -208,6 +231,16 @@ class Ledger:
                 if size + extra < CAPACITY:
                     break
         return size
+
+    def handover(self, pids):
+        parent = claims.identity()
+        with self.write() as db:
+            db.execute("DELETE FROM children")
+            db.executemany("INSERT INTO children VALUES(?,?)", [(parent, pid) for pid in pids])
+
+    def inherited(self):
+        with closing(sqlite3.connect(self.root / "calls.sqlite")) as db:
+            return {pid for pid, in db.execute("SELECT pid FROM children WHERE parent=? AND pid>0", (claims.identity(),))}
 
     def active(self):
         with closing(sqlite3.connect(self.root / "calls.sqlite")) as db:
