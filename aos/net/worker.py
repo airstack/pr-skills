@@ -1,0 +1,148 @@
+"""One isolated process per command. No native or administrative entry points."""
+
+import io
+import json
+import re
+import sys
+import time
+
+import aos
+from aos.core import Failure
+from aos.sdk import Instance
+from . import LIMIT, QUEUE, command, directory, encode, options, pack, unpack, utc
+from .ledger import Ledger, key
+
+
+def eligible(project):
+    from . import SERIES, VERSION
+
+    if project.get("aos", SERIES) != SERIES or "-fork." in VERSION:
+        raise ValueError("Remote calls require a series pin and an unforked release")
+
+
+def context(db, instance):
+    from aos.core import seats
+
+    token = seats.previous(db, instance)
+    if token:
+        token.check(db)
+        uuid, epoch, seq = db.execute("SELECT database_uuid,epoch,seq FROM project").fetchone()
+        claims = dict(db.execute("SELECT id,event FROM assignments WHERE status='claimed' AND claimant=?", (token.seat,)))
+        return dict(instance=instance.key, uuid=uuid, epoch=epoch, seq=seq, claims=claims, **vars(token))
+
+
+class Worker:
+    def __init__(self, machine, call):
+        self.call = call
+        self.context = call.get("context")
+        self.answer = None
+        fields = call["instance"].copy()
+        fields.update(machine=machine["id"], thread_provider="t3@" + machine["name"] if fields.get("thread") else "",
+                      wake_hint="")
+        self.instance = Instance(**fields)
+        if not all(isinstance(v, str) for k, v in fields.items() if k != "child") or type(self.instance.child) != bool:
+            raise ValueError("Invalid agent identity")
+
+    def check(self, registry):
+        command(registry, self.call)
+
+    def verify(self, layers):
+        eligible(layers["project"])
+        if layers["project"]["id"] != self.call["project"]:
+            raise ValueError("Project changed")
+
+    def validate(self, registry, path, args):
+        opts = options(args)
+        for field in registry.files[path]:
+            if getattr(opts, field) not in (None, "-"):
+                raise Failure("USAGE", message="Remote file paths are forbidden")
+        if head := getattr(opts, "head", ""):
+            if not re.fullmatch("[0-9a-f]{40}", head):
+                raise Failure("USAGE", message="Send a full SHA")
+        if self.context and path in QUEUE and path != "board complete":
+            if opts.public or opts.address.startswith(("pr:", "issue:")):
+                raise Failure("REJECTED", message="Cannot queue public mail")
+
+    def role(self, role):
+        fact = self.call["role"]
+        if role != fact["name"] or len(encode(fact)) > 256 << 10:
+            raise Failure("USAGE", message="Invalid role text")
+        if aos.trace:
+            aos.trace.steering = fact["steering"]
+        return fact["text"], fact["reading"], fact["steering"]
+
+    def evidence(self, head):
+        facts = self.call.get("broker", {})
+        tree = facts.get("trees", {}).get(head)
+        if not tree or not re.fullmatch("[0-9a-f]{40}", tree):
+            raise Failure("UNAVAILABLE", message=f"No spoke evidence for {head}")
+        return tree, facts["rows"]
+
+    def snapshot(self, store):
+        try:
+            with store.read() as db:
+                self.answer = context(db, self.instance)
+        except Failure:
+            pass
+
+    def guard(self, db, path, request):
+        current = context(db, self.instance)
+        if not current or any(current[k] != self.context.get(k) for k in
+                              ("uuid", "epoch", "instance", "seat", "execution", "generation")):
+            raise Failure("FENCED", message="Queued command belongs to a previous execution")
+        if path == "board complete":
+            assignment = request.event[1]
+            event = current["claims"].get(assignment)
+            if not event or event != self.context["claims"].get(assignment):
+                raise Failure("FENCED", message="The assignment claim changed")
+
+    def label(self):
+        created = self.call["created"]
+        return self.call["queue"] + (" · " + utc(created) if time.time()-created > 60 else "")
+
+
+def recover(stamp, result, structured):
+    title = "Recovered page from " + utc(stamp)
+    text = unpack(result["out"]).decode(errors="replace")
+    try:
+        data = json.loads(text)
+        if "command" in data and "result" in data:
+            text = data["result"]
+    except (ValueError, TypeError):
+        pass
+    if structured:
+        text = json.dumps(dict(code="OK", exit=0, recovered=text, warnings=[]))
+    else:
+        text = title + "\n" + (text if isinstance(text, str) else json.dumps(text))
+    return result | dict(out=pack((text.rstrip("\n")+"\n").encode()), err="")
+
+
+def run():
+    aos.release_fds()
+    data = json.loads(sys.stdin.buffer.read(LIMIT + 4096))
+    machine, call = data["machine"], data["call"]
+    ledger = Ledger(directory("serve"))
+    ident = key(machine["id"], call["id"])
+    row = ledger.claim(ident)
+    if not row:
+        return
+    if saved := ledger.page(row):
+        ledger.finish(ident, recover(*saved, call["flags"]["json"]))
+        return
+
+    from aos.host import cli
+    worker = aos.remote = Worker(machine, call)
+    sys.stdin = io.TextIOWrapper(io.BytesIO(unpack(call.get("body", ""))))
+    sys.stdout = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", write_through=True)
+    sys.stderr = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", write_through=True)
+    argv = ["--" + k.replace("_", "-") for k, v in call["flags"].items() if v] + call["words"]
+    try:
+        status = cli.execute(argv, worker=worker)
+    except SystemExit as exc:
+        status = exc.code
+    ledger.finish(ident, dict(exit=status, out=pack(sys.stdout.buffer.getvalue()),
+                              err=pack(sys.stderr.buffer.getvalue()), context=worker.answer))
+
+
+if __name__ == "__main__":
+    run()

@@ -340,6 +340,9 @@ def prepare(path, opts, request, snapshot, layers, seat):
             bound=256,
         )
     expires = time.time() + layers["machine"]["open_days"] * 86400
+    import aos
+    if aos.remote and aos.remote.context:
+        title = f"{title} · {aos.remote.label()}"
     post = mail.Post(
         addr, title, kind, mentions, board, lane, visibility, expires, parent, edit
     )
@@ -491,6 +494,9 @@ def handle(call, snapshot):
     if request.query == "protocol":
         role, roles, checkout, readings = request.params
         role = role or snapshot.role(call.seat)
+        import aos
+        if aos.remote and not aos.remote.call.get("role"):
+            return ResultPlan(result=role)
         if not role:
             raise Failure("USAGE", message="Specify a role for an unbound seat")
         text, _, facts = role_protocol(role, roles, checkout, readings)

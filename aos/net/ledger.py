@@ -1,0 +1,198 @@
+"""The server reserves. Only a worker may turn a reservation into a run."""
+
+from contextlib import closing, contextmanager
+import hashlib
+import json
+import os
+import re
+import signal
+import sqlite3
+import time
+
+from aos.core import Failure, claims
+from aos.host.projects import save
+from . import DAY, PAGES, read
+
+CAPACITY = 256 << 20
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def key(machine, ident):
+    if not re.fullmatch("[0-9a-f]{32}", ident):
+        raise ValueError("Invalid call ID")
+    return machine + "-" + ident
+
+
+class Ledger:
+    def __init__(self, root, clock=time.time):
+        self.root, self.clock = root, clock
+        self.results = root / "results"
+        self.results.mkdir(mode=0o700, exist_ok=True)
+        with self.write() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS calls(
+                  id TEXT PRIMARY KEY, hash TEXT, project TEXT, agent TEXT, mode TEXT, page INTEGER,
+                  state TEXT, process TEXT, created REAL, deadline REAL, asked REAL,
+                  finished REAL, confirmed REAL, size INTEGER DEFAULT 0, recovered TEXT);
+                CREATE INDEX IF NOT EXISTS active ON calls(state,mode);
+                CREATE INDEX IF NOT EXISTS pages ON calls(agent,page,confirmed);
+                CREATE TABLE IF NOT EXISTS nonces(id TEXT PRIMARY KEY, expires REAL);
+            """)
+
+    @contextmanager
+    def write(self):
+        with closing(sqlite3.connect(self.root / "calls.sqlite", timeout=3)) as db, db:
+            db.row_factory = sqlite3.Row
+            db.execute("BEGIN IMMEDIATE")
+            yield db
+
+    def nonce(self, nonce, expires):
+        with self.write() as db:
+            if not db.execute("INSERT OR IGNORE INTO nonces VALUES(?,?)", (nonce, expires)).rowcount:
+                raise ValueError("Replay")
+
+    def reserve(self, machine, call, mode, limits):
+        now = self.clock()
+        ident = key(machine, call["id"])
+        created = call["created"]
+        if created < now - 7 * DAY:
+            return "unknown"
+        if not now - 7 * DAY <= created <= now + 5:
+            raise ValueError("Invalid creation time")
+        agent = digest([machine, call["project"], call["instance"]])
+        signature = digest([agent, call["words"], call["flags"], call.get("body")])
+        with self.write() as db:
+            old = db.execute("SELECT * FROM calls WHERE id=?", (ident,)).fetchone()
+            if old:
+                if old["hash"] and old["hash"] != signature:
+                    raise ValueError("Call ID conflict")
+                if old["state"] != "reserved":
+                    return old["state"]
+                deadline = old["deadline"]
+            else:
+                deadline = min(call["deadline"], created + (DAY if call.get("context") else 30))
+                if not created <= deadline:
+                    raise ValueError("Invalid deadline")
+                waiting = mode == "wait"
+                count = db.execute("""SELECT count(*) FROM calls WHERE state IN ('reserved','running')
+                                      AND (mode='wait')=?""", (waiting,)).fetchone()[0]
+                if count >= limits["waits" if waiting else "commands"] or self.space(db) >= CAPACITY:
+                    raise Failure("STATE_BUSY")
+                db.execute("""INSERT INTO calls(id,hash,project,agent,mode,page,state,created,deadline,asked)
+                              VALUES(?,?,?,?,?,?,'reserved',?,?,?)""",
+                           (ident, signature, call["project"], agent, mode,
+                            call["path"] in PAGES and not call["flags"]["dry_run"], created, deadline, now))
+            if deadline < now:
+                db.execute("UPDATE calls SET state='refused' WHERE id=?", (ident,))
+                return "refused"
+            return "reserved"
+
+    def claim(self, ident):
+        with self.write() as db:
+            now = self.clock()
+            return db.execute("""UPDATE calls SET state='running',process=? WHERE id=? AND state='reserved'
+                                 AND deadline>=? RETURNING *""", (claims.identity(), ident, now)).fetchone()
+
+    def page(self, row):
+        if row["page"]:
+            with self.write() as db:
+                saved = db.execute("""SELECT id,finished FROM calls WHERE agent=? AND page=1 AND state='done'
+                                      AND confirmed IS NULL AND finished>? AND recovered IS NULL
+                                      ORDER BY finished LIMIT 1""", (row["agent"], self.clock()-DAY)).fetchone()
+                if saved:
+                    db.execute("UPDATE calls SET recovered=? WHERE id=?", (saved["id"], row["id"]))
+                    return saved["finished"], read(self.results / saved["id"])
+
+    def finish(self, ident, result):
+        save(self.results / ident, result)
+        self.status(ident)
+
+    def status(self, ident, *, created=None, action=None):
+        now = self.clock()
+        with self.write() as db:
+            if created is not None:
+                if not now-7*DAY <= created <= now+5:
+                    return dict(state="unknown")
+                # A negative answer fences even an earlier POST still in flight.
+                db.execute("INSERT OR IGNORE INTO calls(id,state,created) VALUES(?,'refused',?)", (ident, created))
+            row = db.execute("SELECT * FROM calls WHERE id=?", (ident,)).fetchone()
+            if not row:
+                return dict(state="unknown")
+            state = row["state"]
+            path = self.results / ident
+            if state == "reserved" and (action in ("cancel", "resolve") or now > row["deadline"]):
+                state = "refused"
+            if state == "running":
+                dead = claims.gone(row["process"])
+                if path.exists():
+                    result = read(path)
+                    state = "done"
+                    size = path.stat().st_size
+                    if self.space(db, size) + size > CAPACITY:
+                        path.unlink()
+                        state = "expired"
+                        size = 0
+                    db.execute("UPDATE calls SET finished=?,size=?,page=page AND ? WHERE id=?",
+                               (now, size, result["exit"] == 0, ident))
+                elif dead:
+                    state = "cancelled" if row["mode"] != "write" and row["asked"] == 0 else "lost"
+                elif row["mode"] != "write" and (action == "cancel" or now-row["asked"] > 60):
+                    self.stop(row)
+                    db.execute("UPDATE calls SET asked=0 WHERE id=?", (ident,))
+                elif action == "poll":
+                    db.execute("UPDATE calls SET asked=? WHERE id=? AND asked!=0", (now, ident))
+            if state != row["state"]:
+                db.execute("UPDATE calls SET state=? WHERE id=?", (state, ident))
+            if state == "done":
+                if action == "ack":
+                    db.execute("UPDATE calls SET confirmed=coalesce(confirmed,?) WHERE id IN (?,?)",
+                               (now, ident, row["recovered"]))
+                return dict(state=state, **read(path))
+            return dict(state=state)
+
+    @staticmethod
+    def stop(row):
+        # A PID can be reused between the liveness check and delivery.
+        try:
+            pid = int(row["process"].split("/")[2])
+            fd = os.pidfd_open(pid)
+            try:
+                if claims.identity(pid) == row["process"]:
+                    signal.pidfd_send_signal(fd, signal.SIGTERM)
+            finally:
+                os.close(fd)
+        except OSError:
+            pass
+
+    def expire(self, db, ident):
+        db.execute("UPDATE calls SET state='expired',size=0 WHERE id=?", (ident,))
+        (self.results / ident).unlink(missing_ok=True)
+
+    def space(self, db, extra=0):
+        size = db.execute("SELECT coalesce(sum(size),0) FROM calls WHERE state='done'").fetchone()[0]
+        if size + extra >= CAPACITY:
+            for row in db.execute("""SELECT id,size FROM calls WHERE state='done' AND confirmed IS NOT NULL
+                                     ORDER BY confirmed""").fetchall():
+                self.expire(db, row["id"])
+                size -= row["size"]
+                if size + extra < CAPACITY:
+                    break
+        return size
+
+    def active(self):
+        with self.write() as db:
+            return db.execute("SELECT * FROM calls WHERE state IN ('reserved','running')").fetchall()
+
+    def sweep(self):
+        for row in self.active():
+            self.status(row["id"])
+        now = self.clock()
+        with self.write() as db:
+            for row in db.execute("SELECT id FROM calls WHERE state='done' AND (confirmed<? OR finished<?)",
+                                  (now-600, now-DAY)).fetchall():
+                self.expire(db, row["id"])
+            db.execute("DELETE FROM calls WHERE created<? AND state NOT IN ('reserved','running','done')", (now-30*DAY,))
+            db.execute("DELETE FROM nonces WHERE expires<?", (now,))
