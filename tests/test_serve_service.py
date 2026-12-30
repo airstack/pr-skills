@@ -8,6 +8,8 @@ from pathlib import Path
 import signal
 import socket
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -102,6 +104,64 @@ class Service(unittest.TestCase):
             replace.assert_called_once_with(launcher, [launcher, "serve", "run"])
             host.assert_not_called()
             self.assertFalse((self.root/"address.json").exists())
+
+    def test_real_exec_reaps_cancelled_wait_and_lost_write(self):
+        launcher = self.root/"aos"
+        launcher.write_text(f"#!{sys.executable}\n" + """
+from pathlib import Path
+import os, select, signal, sys
+from aos.net.hub import Hub
+
+hub = Hub(Path(sys.argv[0]).parent)
+assert len(hub.adopted) == 2
+for pid in hub.adopted:
+    os.kill(pid, signal.SIGCONT)
+    poll = select.poll()
+    poll.register(os.pidfd_open(pid), select.POLLIN)
+    assert poll.poll(5000)
+# Both children are still zombies when the ledger checks for results.
+for row in hub.ledger.active():
+    state = hub.ledger.status(row["id"])["state"]
+    assert state == ("cancelled" if row["mode"] == "wait" else "lost"), state
+assert not hub.ledger.active()
+children = hub.adopted.copy()
+hub.sweep()
+for pid in children:
+    try:
+        os.waitpid(pid, os.WNOHANG)
+    except ChildProcessError:
+        continue
+    raise AssertionError("unreaped worker")
+""")
+        launcher.chmod(0o700)
+        script = """
+import os, signal, subprocess, sys, time
+from pathlib import Path
+from unittest.mock import patch
+from aos.net import hub
+from aos.core import claims, uid
+from aos.net.ledger import key
+from tests.test_serve_state import call
+
+root = Path(sys.argv[1])
+server = hub.Hub(root)
+children = []
+for mode in ("wait", "write"):
+    item = call(created=time.time(), deadline=time.time()+30)
+    machine = uid()
+    server.ledger.reserve(machine, item, mode, server.settings)
+    child = subprocess.Popen([sys.executable, "-c", "import os,signal; os.kill(os.getpid(), signal.SIGSTOP)"])
+    children.append(child)
+    pid = child.pid
+    assert os.WIFSTOPPED(os.waitpid(pid, os.WUNTRACED)[1])
+    server.children.add(pid)
+    with patch.object(claims, "identity", return_value=claims.identity(pid)):
+        server.ledger.claim(key(machine, item["id"]))
+with patch.object(hub, "Hub", return_value=server), patch.object(hub.aos, "VERSION", "old"), patch("aos.host.installation.selected", return_value="new"):
+    hub.run(root)
+"""
+        subprocess.run([sys.executable, "-c", script, self.root], check=True, timeout=20,
+                       env=dict(os.environ, PYTHONPATH=str(Path.cwd()), AIRSTACK_AOS_HOME=str(self.root.parents[1])))
 
     def test_bind_conflict_address_change_and_recovery(self):
         service = self.allow()

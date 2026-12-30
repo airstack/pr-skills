@@ -339,8 +339,11 @@ class Link:
         try:
             if waiting:
                 if previous := read(file):
+                    end = time.monotonic()+30
                     _, result = query(self.remote, previous, "cancel")
                     while result.get("state") == "running":
+                        if time.monotonic() >= end or wire.disconnected(handler):
+                            raise ConnectionError
                         _, result = query(self.remote, previous, "poll")
                     if "error" in result:
                         raise ConnectionError

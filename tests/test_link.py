@@ -185,3 +185,14 @@ class LinkCases(unittest.TestCase):
         self.assertTrue(runner.reserve("new", 1))
         self.assertEqual(read(runner.path), {"new": 1})
         self.assertFalse(Runner(self.root).reserve("23", 1))
+
+    def test_previous_wait_poll_has_an_end(self):
+        from aos.net.queue import agent
+        item = call("inbox --wait", created=time.time())
+        save(self.root/("wait-"+agent(item)), dict(id=uid(), created=time.time()))
+        with patch("aos.net.link.query", return_value=(202, dict(state="running"))) as query, \
+                patch("aos.net.link.wire.disconnected", return_value=False), \
+                patch("aos.net.link.time.monotonic", side_effect=[0, 10, 31]):
+            with self.assertRaises(ConnectionError):
+                self.link.cancellable(item, Mock(), Mock())
+        self.assertEqual(query.call_count, 2)
