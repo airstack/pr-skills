@@ -2,6 +2,7 @@
 
 from contextlib import closing
 import http.client
+import http.server
 import json
 from pathlib import Path
 import subprocess
@@ -18,8 +19,7 @@ from aos.net.ledger import Ledger, key
 from tests.test_host import repo
 
 
-
-class Cut(wire.http.server.BaseHTTPRequestHandler):
+class Cut(http.server.BaseHTTPRequestHandler):
     """Forward one request, optionally delaying it or throwing away its answer."""
 
     def log_message(self, *args):
@@ -64,7 +64,15 @@ class Network(unittest.TestCase):
         self.start_link()
 
     def run_cli(self, home, *words, code=0, data=None):
-        result = subprocess.run([sys.executable, "-BP", "-c", "import sys; from aos.core import claims; claims.BOOT=sys.argv.pop(1); from aos.host.cli import main; sys.exit(main(sys.argv[1:]))", "spoke" if home == self.spoke else claims.BOOT, *words], cwd=self.repo,
+        script = """
+import sys
+from aos.core import claims
+claims.BOOT = sys.argv.pop(1)
+from aos.host.cli import main
+sys.exit(main(sys.argv[1:]))
+"""
+        boot = "spoke" if home == self.spoke else claims.BOOT
+        result = subprocess.run([sys.executable, "-BP", "-c", script, boot, *words], cwd=self.repo,
                                 env=self.env | dict(AIRSTACK_AOS_HOME=str(home)), input=data,
                                 capture_output=True, timeout=15)
         self.assertEqual(result.returncode, code, (words, result.stdout, result.stderr))
@@ -105,9 +113,28 @@ run(directory('serve'), lambda: '127.0.0.1')
         self.l = self.launch(self.spoke, """
 from aos.core import claims
 claims.BOOT = "spoke"
-from aos.net.link import run
-from aos.net import directory
-run(directory('link'))
+from aos.net.link import Link
+from aos.net import directory, wire
+from aos.integrations.t3.transport import ThreadNotFound
+
+class Fake:
+    def thread_list(self, project, timeout):
+        return [{"threadId":"demo"}]
+
+    def thread_status(self, thread, timeout):
+        if thread == "missing":
+            raise ThreadNotFound()
+        return dict(pendingRequestCount=1)
+
+    def thread_send(self, thread, text, timeout):
+        if text == "cut":
+            raise TimeoutError
+
+root = directory("link")
+link = Link(root)
+link.runner.transport = Fake()
+wire.start(wire.Local(root/"link.sock", link))
+link.loop()
 """)
         self.until(self.l, lambda: (read(self.link/"contact.json", {}).get("process","").split("/")[2:3]
                                     == [str(self.l.pid)]))
@@ -150,7 +177,7 @@ run(directory('link'))
         from threading import Event
 
         remote = self.client()
-        with wire.http.server.ThreadingHTTPServer(("127.0.0.1", 0), Cut) as proxy:
+        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Cut) as proxy:
             proxy.target = wire.endpoint(self.url)
             wire.start(proxy)
             try:
@@ -204,6 +231,30 @@ run(directory('link'))
         for path in (self.server/"serve.sock", self.link/"link.sock", self.link/"token",
                      self.server/self.machine, self.server/"machines"/(self.machine+".json")):
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_unix_jobs(self):
+        from aos.net.spoke import Unix
+        from aos.net import encode
+
+        def job(op, args, ident=None):
+            data = dict(machine="north", op=op, args=args, execution=7, id=ident or uid(), timeout=4)
+            with closing(Unix(self.server/"serve.sock", 6)) as socket:
+                socket.request("POST", "/v1/jobs", encode(data))
+                response = socket.getresponse()
+                return response.status, json.loads(response.read())
+
+        self.assertEqual(job("thread_list", ["project"]), (200, dict(result=[dict(threadId="demo")])))
+        self.assertEqual(job("thread_status", ["demo"]), (200, dict(result=dict(pendingRequestCount=1))))
+        self.assertEqual(job("thread_status", ["missing"])[0], 404)
+        send = uid()
+        self.assertEqual(job("thread_send", ["demo", "first"], send)[0], 200)
+        self.assertEqual(job("thread_send", ["demo", "second"], send)[0], 409)
+        self.assertEqual(job("thread_send", ["demo", "cut"])[0], 409)
+        path = self.server/"machines"/(self.machine+".json")
+        record = read(path)
+        record["contact"]["mono"] -= 31
+        save(path, record)
+        self.assertEqual(job("thread_list", ["project"])[0], 503)
 
     def test_queue_restart(self):
         self.run_cli(self.spoke, "seat", "start", "director")

@@ -119,6 +119,10 @@ def command(words, structured, *, linked=False):
         from .steering import library
         return library(opts, structured)
     roots = Roots.current()
+    if linked and any(s.startswith("@") and roots.aliases.get(s[1:], "").startswith("workspace:")
+                      for s in opts.selectors):
+        from aos.core import Failure
+        raise Failure("USAGE", message="Use aos memory read on a spoke")
     if discovery:
         blocks, facts = [], []
         if opts.dirs:

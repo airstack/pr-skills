@@ -47,7 +47,7 @@ StartLimitIntervalSec=0
 [Service]
 Environment={quote('PATH='+os.environ['PATH'])}
 Environment={quote('AIRSTACK_AOS_HOME='+str(config.home()))}
-ExecStart=:{quote(root / 'aos')} {service} run
+ExecStart={quote(":"+str(root / "aos"))} {service} run
 Restart=always
 RestartSec=1
 RestartSteps=5
@@ -139,7 +139,8 @@ def remove(root, opts):
         if not machine["projects"]:
             (root / machine["id"]).unlink(missing_ok=True)
     for row in ledger.active():
-        if row["id"].startswith(machine["id"]+"-") and row["project"] not in machine["projects"]:
+        if (row["mode"] != "write" and row["id"].startswith(machine["id"]+"-")
+                and row["project"] not in machine["projects"]):
             ledger.status(row["id"], action="cancel")
     return machine
 

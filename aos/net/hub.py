@@ -37,7 +37,7 @@ class Hub:
             raise ValueError
         source = wire.address(handler.client_address[0])
         auth = read(self.root / machine["id"])
-        if auth.get("source", source) != source:
+        if auth.get("source", source) != source or ("source" not in auth and handler.path != "/v1/hello"):
             raise ValueError
         secret = auth["secret"]
         nonce = headers["Nonce"]

@@ -28,7 +28,7 @@ class Arguments(Request):
     steering: dict | None = None
 
 
-def protocol_parts(role, configured, checkout, *, legacy=True):
+def role_roots(role, configured, checkout):
     from aos import VERSION
 
     roots = [checkout / ".agents/skills"] if checkout else []
@@ -53,6 +53,11 @@ def protocol_parts(role, configured, checkout, *, legacy=True):
             "USAGE",
             message=f"Unknown role {role}. Known roles: {', '.join(sorted(known))}",
         )
+    return roots
+
+
+def protocol_parts(role, configured, checkout, *, legacy=True):
+    roots = role_roots(role, configured, checkout)
     texts = []
     if legacy and checkout:
         from aos.host.skills import destination
@@ -88,6 +93,7 @@ def role_protocol(role, roles, checkout, readings, delegated=None):
     import aos
 
     if aos.remote and aos.remote.call["path"] in ("seat start", "seat protocol"):
+        role_roots(role, roles, checkout)
         return aos.remote.role(role)
     facts = None
     settings, sources, runtime = (readings or {}).get("*", ({}, {}, {}))
@@ -431,7 +437,7 @@ def parse(path, words, *, roles=(), checkout=None, readings=None):
         arg("--lane")
     opts = parser.parse_args(words)
     if path == "board assign":
-        protocol(opts.role, roles, checkout)
+        role_roots(opts.role, roles, checkout)
     if path == "seat start":
         if opts.delegated and opts.role in ("reviewer", "security-reviewer"):
             raise Failure(

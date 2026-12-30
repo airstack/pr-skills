@@ -103,8 +103,16 @@ def facts(layers, commands, path, words, flags, args):
         from aos.integrations.telemetry.labels import worktree
         call["worktree"] = worktree(layers, commands.checkout)
     if path in QUEUE and not flags["dry_run"]:
-        call["queueable"] = path == "board complete" or (
-            not opts.public and opts.address.startswith(("@", "dm:", "board:", "lane:", "m")))
+        from aos.core import mail
+
+        if path == "board complete":
+            call["queueable"] = True
+        elif path == "inbox reply":
+            mail.reference(opts.address)
+            call["queueable"] = not opts.public and opts.address.startswith("m")
+        else:
+            target = mail.address(opts.address)
+            call["queueable"] = not opts.public and target.startswith(("@", "board:", "lane:"))
     for field in commands.files[path]:
         if value := getattr(opts, field):
             if value == "-":
