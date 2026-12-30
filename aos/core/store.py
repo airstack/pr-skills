@@ -42,6 +42,12 @@ def over_budget(used, elapsed):
 
 # SQLite reuses a fully checkpointed log but never makes the file smaller.
 WAL_BYTES = 16 << 20
+# On a busy project another process is active at almost every moment. One attempt would nearly always fail.
+SHRINK_TRIES = 6
+SHRINK_PAUSE = 0.3
+# Writers wait during an attempt, so this stays far below WAIT_SECONDS.
+SHRINK_HOLD = 0.5
+SHRINK_FRAMES = 1000
 
 
 def database_identity(db, project):
@@ -178,15 +184,28 @@ class Store:
         finally:
             self.db.rollback()
 
-    def checkpoint(self, limit=WAL_BYTES):
+    def checkpoint(self, limit=WAL_BYTES, tries=SHRINK_TRIES):
         """Move the log into the database without blocking writers, then shrink a large log.
 
-        A truncate holds the write lock, so it runs only when almost nothing is left to move.
+        A truncate holds the write lock while it waits for readers of older data. So it runs only when little is
+        left to move, waits for a short time only, and pauses between attempts to let writers in.
         """
-        busy, frames, done = self.db.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
         wal = Path(str(self.path) + "-wal")
-        if not busy and frames == done and wal.exists() and wal.stat().st_size > limit:
-            busy, frames, done = self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        for attempt in range(tries):
+            if attempt:
+                time.sleep(SHRINK_PAUSE)
+            busy, frames, done = self.db.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+            if not wal.exists() or wal.stat().st_size <= limit:
+                break
+            if busy or frames - done > SHRINK_FRAMES:
+                continue
+            self.db.execute(f"PRAGMA busy_timeout={int(SHRINK_HOLD * 1000)}")
+            try:
+                busy, frames, done = self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            finally:
+                self.db.execute("PRAGMA busy_timeout=0")
+            if not busy:
+                break
         return dict(
             busy=busy,
             frames=frames,

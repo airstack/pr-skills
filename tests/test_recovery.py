@@ -318,13 +318,31 @@ class DutiesTests(Case):
             with reader.read() as db:
                 db.execute("SELECT count(*) FROM sources").fetchone()
                 self.store.write(lambda tx: claims.acquire(tx, "x", "x", claims.identity(), 1))
-                held = self.store.checkpoint(limit=0)
+                held = self.store.checkpoint(limit=0, tries=1)
                 self.assertTrue(held["blocked"])
                 self.assertGreater(held["bytes"], 0)
                 self.store.write(lambda tx: claims.acquire(tx, "x", "y", claims.identity(), 1))
         self.assertEqual(self.store.checkpoint(limit=0)["bytes"], 0)
         self.assertEqual(self.db.execute("SELECT count(*) FROM leases WHERE kind='x'").fetchone()[0], 2)
         self.assertEqual(self.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+
+    def test_checkpoint_shrinks_a_log_between_short_reads(self):
+        from aos.core import store as core
+
+        self.store.write(lambda tx: claims.acquire(tx, "x", "x", claims.identity(), 1))
+        reader = self.enterContext(closing(Store(self.root, "p7")))
+        reader.db.execute("BEGIN")
+        reader.db.execute("SELECT count(*) FROM sources").fetchone()
+        pauses = []
+
+        def leave(seconds):
+            pauses.append(seconds)
+            reader.db.rollback()
+
+        with patch.object(core.time, "sleep", leave), patch.object(core, "SHRINK_HOLD", 0.01):
+            self.assertEqual(self.store.checkpoint(limit=0)["bytes"], 0)
+        self.assertEqual(pauses, [core.SHRINK_PAUSE])
+        self.assertEqual(self.store.db.execute("PRAGMA busy_timeout").fetchone()[0], 0)
 
     def test_round_robin_and_lease_takeover(self):
         from types import SimpleNamespace

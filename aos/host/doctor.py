@@ -21,9 +21,22 @@ class ConcurrentWrite(Exception):
 
 
 @contextmanager
-def snapshot(path):
+def snapshot(path, shared=False):
     location.database(path, location.mounts())
     wal = Path(str(path) + "-wal")
+    if shared:
+        # Constant writes leave no quiet moment. The live writers already maintain the shared index,
+        # so an ordinary read transaction gives one consistent view.
+        try:
+            with closing(sqlite3.connect(location.sqlite_uri(path) + "?mode=ro", uri=True, timeout=0.25)) as db:
+                db.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+                db.execute("PRAGMA temp_store=MEMORY")
+                yield db
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode & 255 in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise ConcurrentWrite from None
+            raise
+        return
 
     def signature(file):
         stat = file.stat()
@@ -53,7 +66,7 @@ def snapshot(path):
         raise ConcurrentWrite
 
 
-def state(layers, result, problem):
+def state(layers, result, problem, shared=False):
     root = Path(layers["directory"])
     settings = layers["machine"]
     path = root / "state/state.sqlite"
@@ -62,7 +75,7 @@ def state(layers, result, problem):
     def age(timestamp):
         return max(0, int(now - timestamp))
 
-    with snapshot(path) as db:
+    with snapshot(path, shared) as db:
         db.row_factory = sqlite3.Row
         if layers["runtime"].get("memory", {}).get("enabled"):
             from aos.memory.workspaces import sweep
@@ -144,7 +157,7 @@ def state(layers, result, problem):
         problem("Backup overdue", "aos events status")
 
     history = reader.status(SimpleNamespace(root=root), high,
-                            opener=lambda root: snapshot(root / "events/events.sqlite"))
+                            opener=lambda root: snapshot(root / "events/events.sqlite", shared))
     # History is committed asynchronously. A trailing gap can still be in flight.
     gaps = sum(end < high for _, end in history["gaps"])
     failures = history.get("maintenance_failures", 0)
@@ -260,9 +273,11 @@ def diagnose():
         result["config"] = dict(valid=True)
         for retry in (True, True, False):
             # Values read during a write can be wrong. Keep only those of a quiet attempt.
+            # The last attempt reads beside the writers.
             found, notes = {}, []
             try:
-                state(layers, found, lambda message, step: notes.append(dict(message=message, next=step)))
+                state(layers, found, lambda message, step: notes.append(dict(message=message, next=step)),
+                      shared=not retry)
             except ConcurrentWrite:
                 if retry:
                     continue
