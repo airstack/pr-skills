@@ -66,7 +66,7 @@ also in the names of the services and sockets.
 | `aos link enable <url> --token -` | Spoke, in a checkout | Read the token on standard input, check the hub, install the service |
 | `aos link disable` | Spoke | Remove the service and the token. It refuses while the queue has items. |
 | `aos link status` | Spoke | Link state, last contact, queue, and the final result of uncertain calls |
-| `aos link drop <q-id>` | Spoke | Delete one queued item |
+| `aos link drop <q-id>` | Spoke | Delete one queued item. If it was sent, only after the hub has proved that it never ran. |
 
 The services start `aos serve run` and `aos link run`. `--dry-run` works on `enable` and `add`.
 
@@ -152,7 +152,7 @@ Deadline and context are not in the hash. A known ID with a different hash is re
 | `running` | A worker claimed it and lives | That worker's result, when it is ready |
 | `done` | The result file is complete | The saved result |
 | `expired` | It was `done`, and the output is deleted | "It ran. The output is no longer saved." |
-| `lost` | The worker is gone without a complete result | A read runs again. A write returns `UNCERTAIN`. |
+| `lost` | The worker is gone without a complete result | A read runs again. A wait starts again as for `cancelled`. A write returns `UNCERTAIN`. |
 | `cancelled` | A wait or read was stopped | A new call with a new ID. A wait uses its remaining time. |
 | `refused` | It never ran and never will | `UNAVAILABLE` |
 
@@ -179,7 +179,8 @@ worker that is killed between commit and result file can still lose a page. A lo
 
 **Cancel.** If the `aos` process on the spoke ends, or if nobody asks for a call for 60 s, the server cancels a wait or a read. It
 never cancels a write. Before a new wait of an agent starts, the server ends an older wait of the same agent that no
-`aos` process is connected to. So the new wait does not get `ALREADY_WAITING`.
+`aos` process is connected to, and waits for its result file. If that file has a page, the new call returns it as a saved page.
+So the new wait does not get `ALREADY_WAITING`, and no page is lost between the two.
 
 **Retention.** The output is deleted 10 minutes after receipt is confirmed, or after 24 hours. The ID and state stay for 30 days, so
 an ID is never forgotten while a repeat is possible. All outputs together use at most 256 MB. Above that,
@@ -229,14 +230,15 @@ jobs: read a thread, list a project's threads, send to a thread.
 - Each send has an ID, the link generation, the seat's execution and the time that is left of its lease. The link drops a job of an
   older generation or without time left. It saves the ID before it calls T3 and never sends the same ID twice. An answer that is
   lost is `uncertain`.
-- The hub checks the execution again just before it gives the job to the link, as `before_send` does now.
+- The hub checks the execution again just before it gives the job to the link, as `before_send` does now. A takeover in the
+  moment after that can still get the message. The same gap exists on one machine today.
 - Remote reads have their own limit for each turn, so they do not delay the reads of hub threads.
 - If the link is down, a read is `refresh failed`, never `missing`.
 
 ## Heartbeat
 
 At start, the link says hello. The server answers with a random challenge that is valid for 10 s, and the link sends it back
-with its boot ID. Only then does the server save a new, higher **generation** on disk. So a delayed hello from before a reboot
+with its boot ID. A new hello of the same machine cancels each earlier challenge. Only a valid answer counts. Only then does the server save a new, higher **generation** on disk. So a delayed hello from before a reboot
 changes nothing. The server refuses requests of an older generation and sequence numbers that do not increase. Then the link holds one `POST /v1/link` request at all times. It carries a sequence number, ended processes and
 job results. The server answers when it has a job, or after 10 s, with its time.
 
@@ -270,9 +272,11 @@ code is `QUEUED`. The same words again from the same seat return the same item.
 
 ### Queue
 
-Each hub answer includes a small **context**: database UUID and epoch, seat, execution, generation, the claim event of each
-assignment of the seat, and the state's sequence number. The link keeps the one with the highest number for each agent. A call
-that can be queued carries it. Without a context, such a call can run online but is not queued: the command fails with `UNAVAILABLE`.
+Each hub answer includes a small **context**: the agent's instance, database UUID and epoch, seat, execution, generation, the
+claim event of each assignment of the seat, and the state's sequence number. For each agent the link keeps the one with the highest
+number. If the UUID or epoch changes, it drops the old one and keeps the one from the latest call. A call that can be queued
+carries it. Without a context, such a call follows the rules of a normal write: it is not queued, and it returns `UNAVAILABLE` before
+sending and `UNCERTAIN` after it.
 
 - Items are files on the spoke, synced to disk before the command returns. Each keeps its call ID.
 - The items of one seat go in order. New writes of that seat wait until its queue is empty.
@@ -299,8 +303,8 @@ that can be queued carries it. Without a context, such a call can run online but
 
 ### T3 fallback
 
-T3 is a second carrier for direct mail. It works when a server or link process is down. **It does not help when
-Tailscale is down**, because a direct T3 link uses the same network.
+T3 is a second carrier for direct mail. It works when a server or link process is down. **A direct T3 link does not help
+when Tailscale is down**, because it uses the same network.
 
 It applies only to mail that a seat writes to one other seat, after 30 s of silence, once for each message. Notices, boards and
 lanes never use it.
@@ -331,7 +335,8 @@ If the hub later refuses such an item, or if its writer drops it, the recipient 
 
 If T3 fails too, the sender reads `not delivered`. The mail stays in the inbox or queue in every case.
 
-This section depends on a live test of a T3 link. The build leaves out a direction that does not work.
+A live test of both directions over a T3 link is a condition for step 3 of the [rollout](#rollout). A release without machines does not
+need it. If the T3 link can use T3 Connect instead of Tailscale, the fallback also covers a Tailscale failure. The test shows this.
 
 ## Security
 
@@ -370,10 +375,12 @@ or tell the supervisor to reassign live work. So two processes of different age 
   names it. Waits last at most as long as the project's largest `max_timeout`.
 - **While a machine is allowed.** `aos setup update` refuses an older version than the first one with this feature. The worker entry
   refuses a project that got an exact pin or a fork.
-- **To go back.** Let the queues empty, reassign the work and retire the spoke's seats. `aos serve remove` lists the seats that are
-  still active and refuses until there are none. Then the older version can be selected.
+- **To go back.** Let the queues empty, reassign the work and retire the spoke's seats. `aos serve remove`
+  first stops new calls and waits for reserved and running writes. Then it lists the seats that are still active and refuses until
+  there are none. Then the older version can be selected.
 
-A person can still start an old release by hand from its folder. AOS does not prevent that.
+AOS cannot prevent two manual acts: starting an old release from its folder, and editing the project's pin to an old exact
+version. The server reports such a pin to the supervisor and refuses remote calls until it is corrected.
 
 A hub that never allowed a machine can go back at any time, as today.
 
@@ -415,7 +422,7 @@ cuts, delays and drops connections.
 ## Rollout
 
 1. Release it. Install it on `devops1` and run `aos serve enable`, without machines. Watch Airship.
-2. Test `devops3` with a trial project, in a separate machine home.
+2. Test `devops3` with a trial project, in a separate machine home. Test the T3 fallback in both directions.
 3. After the owner agrees, add `devops3` to Airship.
 
 This work delivers step 1 only.
