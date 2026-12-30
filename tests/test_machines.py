@@ -373,6 +373,18 @@ class RemoteSeats(CoordinationCase):
         machines.write(self.folder, SPOKE, generation=2, boot=LATER, contact=machines.contact())
         self.assertIsNone(self.store.write(lambda tx: waits.retire_idle(tx, far, time.time())))
 
+    def test_a_reboot_during_a_batch_of_retirements(self):
+        far = self.start("c")
+        self.sampled(far)
+
+        def batch(tx):
+            self.assertIsNone(machines.outage(tx.machine_id, SPOKE))
+            machines.write(self.folder, SPOKE, generation=2, boot=LATER, contact=machines.contact())
+            return waits.retire_idle(tx, far, time.time())
+
+        self.assertIsNone(self.store.write(batch))
+        self.assertIsNone(self.presence(far)["retired"])
+
     def test_every_end_of_a_wake_keeps_the_hold_during_an_outage(self):
         far = self.start("c")
         lease = self.store.write(lambda tx: claims.acquire(tx, "wake", far, "w", 30))

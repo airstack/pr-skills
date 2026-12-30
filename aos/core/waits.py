@@ -673,7 +673,12 @@ def retire_idle(tx, seat, now):
                           AND a.execution IS NULL AND o.seat=s.id)""",
         (seat,),
     ).fetchone()
-    if not row or held(row) or claims.away(row, tx.machine_id):
+    if not row or held(row):
+        return
+    if tx.machine_id:
+        # A batch retires several seats in one write. Read the machine records again for each.
+        tx.machine_id.until = 0
+    if claims.away(row, tx.machine_id):
         return
     if row["thread"]:
         if row["availability"] != "dormant" or not fresh_sample(row, now):
