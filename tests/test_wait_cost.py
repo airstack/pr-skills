@@ -129,12 +129,12 @@ class WaitCost(CoordinationCase):
         for make in (os.mkfifo, closed, lambda path: path.symlink_to(target), os.mkdir):
             self.path.unlink(missing_ok=True)
             make(self.path)
-            os.utime(self.path, (1, 1), follow_symlinks=False)
             wait = self.duties()
             self.assertTrue(self.scans(wait))  # A pipe without a reader must not block.
             self.assertFalse(self.scans(wait))
             wait.scan_at = 0
-            os.utime(self.path, (1, 1), follow_symlinks=False)
+            # Something else keeps the file new. That must not stop the scans.
+            os.utime(self.path, follow_symlinks=False)
             self.assertTrue(self.scans(wait))
         self.assertEqual(target.stat().st_mtime, 1)
 

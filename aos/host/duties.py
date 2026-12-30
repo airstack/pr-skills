@@ -128,6 +128,11 @@ def work(store, layers, project):
 SCAN_SECONDS = 5
 
 
+def own_file(found):
+    """Something else can change the time of any other file, and so stop or repeat the scans."""
+    return stat.S_ISREG(found.st_mode) and found.st_nlink == 1 and found.st_uid == os.geteuid()
+
+
 class Duties:
     def __init__(self, host, sources=(), *, slots=2):
         self.host = host
@@ -181,9 +186,10 @@ class Duties:
         if time.monotonic() < self.scan_at:
             return False
         try:
-            return not 0 <= time.time() - self.scan_path.lstat().st_mtime < SCAN_SECONDS
+            found = self.scan_path.lstat()
         except OSError:
             return True
+        return not own_file(found) or not 0 <= time.time() - found.st_mtime < SCAN_SECONDS
 
     def schedule_scan(self, times):
         """Set the file time. Return whether the file is usable. A wait must never block here."""
@@ -192,8 +198,7 @@ class Duties:
         except OSError:
             return False
         try:
-            found = os.fstat(handle)
-            if not stat.S_ISREG(found.st_mode) or found.st_nlink != 1 or found.st_uid != os.geteuid():
+            if not own_file(os.fstat(handle)):
                 return False
             os.utime(handle, times)
             return True
