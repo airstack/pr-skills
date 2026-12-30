@@ -250,7 +250,7 @@ default to the latest GitHub release. Use `aos setup update --dry-run` to see wh
 | `aos serve remove MACHINE [--project ID]` | Hub | Stop new calls and drain writes. Remove only if no seat is active in the selected projects. |
 | `aos link enable URL --token -` | Spoke, in a checkout | Connect to the hub. Read the token from standard input. |
 | `aos link disable` | Spoke | Remove the service and token once the queue is empty and void copies have been reported. |
-| `aos link status` | Spoke | Show the link, queue, T3 copies and results of uncertain calls. |
+| `aos link status` | Spoke | Show the link, queue, T3 copies, void reports and results of uncertain calls. |
 | `aos link drop ID` | Spoke | Delete one queued item if the link can prove it never ran. |
 
 `--dry-run` works with `enable` and `add`.
