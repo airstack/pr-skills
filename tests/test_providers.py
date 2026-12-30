@@ -752,6 +752,9 @@ class Providers(unittest.TestCase):
         report = self.call("report", "pr:12")
         wait = int(report.split("next poll ")[1].split("s")[0])
         self.assertTrue(polling.MAIL_SECONDS - 60 < wait <= polling.MAIL_SECONDS, report)
+        self.db.execute("UPDATE sources SET due=?", (time.time() + 1800,))
+        report = self.call("report", "pr:12")
+        self.assertGreater(int(report.split("next poll ")[1].split("s")[0]), 1700, "a longer interval still counts")
         self.db.execute("UPDATE sources SET due=1")
         self.db.execute("UPDATE feeds SET observed=observed-?", (polling.MAIL_SECONDS,))
         self.db.execute("UPDATE topics SET ended_at=ended_at-?", (polling.MAIL_SECONDS,))
@@ -784,7 +787,7 @@ class Providers(unittest.TestCase):
         self.assertEqual(self.one("SELECT coverage FROM feeds"), "complete")
         # A later page never gets more time than the parent gives the worker.
         left = [duration for _, duration in pages]
-        self.assertEqual(left, sorted(left, reverse=True))
+        self.assertEqual(left, sorted(set(left), reverse=True))
 
     def test_worker_leaves_a_long_scan_to_the_next_one(self):
         self.own()
