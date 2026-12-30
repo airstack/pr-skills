@@ -535,6 +535,8 @@ raise SystemExit(status)
         self.assertEqual(job("thread_send", ["demo", "first"], send)[0], 200)
         self.assertEqual(job("thread_send", ["demo", "second"], send)[0], 409)
         self.assertEqual(job("thread_send", ["demo", "cut"])[0], 409)
+        # A fresh heartbeat would overwrite the simulated outage.
+        self.stop(self.l)
         path = self.server/"machines"/(self.machine+".json")
         record = read(path)
         record["contact"]["mono"] -= 31
