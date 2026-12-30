@@ -304,8 +304,9 @@ raise SystemExit(status)
         del self.env["T3CODE_THREAD_ID"]
         with closing(sqlite3.connect(self.hub/"projects/p7/state/state.sqlite")) as db:
             self.until(waiter, lambda: db.execute("SELECT 1 FROM waits").fetchone())
-            alias, provider, instance = db.execute(
-                "SELECT alias,provider,instance FROM presence WHERE thread='demo'").fetchone()
+            alias, provider, instance, hint = db.execute(
+                "SELECT alias,provider,instance,hint FROM presence WHERE thread='demo'").fetchone()
+            self.assertIn("demo", hint)
             self.assertEqual(provider, "t3@north")
             self.assertEqual(json.loads(instance)[0], self.machine)
         self.run_cli(self.hub, "inbox", "send", alias, "Mail from hub")

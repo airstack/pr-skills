@@ -61,7 +61,7 @@ class Runner:
         self.lock = threading.Lock()
 
     def run(self, job, generation, remaining):
-        from aos.integrations.t3.transport import ThreadNotFound
+        from aos.integrations.t3.transport import T3Error, ThreadNotFound
 
         if job["generation"] != generation or job["op"] not in OPS or remaining <= 0:
             return 503, dict(error="unreachable")
@@ -90,5 +90,7 @@ class Runner:
             return 200, dict(result=getattr(transport, job["op"])(*args, left))
         except ThreadNotFound:
             return 404, dict(error="thread_not_found")
+        except T3Error as exc:
+            return 502, dict(error=str(exc))
         except Exception as exc:
             return (409, dict(error="uncertain")) if sending else (502, dict(error=str(exc)))

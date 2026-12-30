@@ -39,8 +39,12 @@ class Worker:
         self.answer = None
         self.cancelled = False
         fields = call["instance"].copy()
-        fields.update(machine=machine["id"], remote=True, thread_provider=machines.provider(machine["name"]) if fields.get("thread") else "",
-                      wake_hint="")
+        fields.update(machine=machine["id"], remote=True, thread_provider="", wake_hint="")
+        if thread := fields.get("thread"):
+            from aos.integrations.t3.threads import Threads
+            from aos.integrations.t3.transport import identifier
+
+            fields.update(thread_provider=machines.provider(machine["name"]), wake_hint=Threads.hint(identifier(thread)))
         self.instance = Instance(**fields)
         if not all(isinstance(v, str) for k, v in fields.items() if k not in ("child", "remote")) or type(self.instance.child) != bool:
             raise ValueError("Invalid agent identity")
