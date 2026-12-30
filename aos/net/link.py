@@ -11,7 +11,7 @@ from aos.host.cli import installed_commands
 from aos.host.projects import save
 from . import DAY, LIMIT, command, encode, read, wire
 from .jobs import Runner
-from .queue import Queue, agent, elapsed, queued, unavailable
+from .queue import Queue, agent, elapsed, order_keys, queued, unavailable
 
 OFFLINE = (OSError, http.client.HTTPException)
 
@@ -26,19 +26,28 @@ def drop(root, label):
         item = next((i for i in queue.items() if i.get("queue") == label), None)
         if not item:
             raise ValueError("Unknown queue ID")
-        if item["sent"]:
-            remote = credentials(root)
-            remote.generation = read(root/"contact.json")["generation"]
-            try:
-                _, reply = query(remote, item, "resolve")
-            finally:
-                remote.close()
-            if reply.get("state") != "refused":
-                raise ValueError("Cannot prove the call never ran")
-        from aos.core.content import sync_dir
-        queue.path(item).unlink()
-        sync_dir(queue.folder)
-        return "Dropped " + label
+        if not item["sent"]:
+            return remove(queue, item)
+    remote = credentials(root)
+    remote.generation = read(root/"contact.json")["generation"]
+    try:
+        _, reply = query(remote, item, "resolve")
+    finally:
+        remote.close()
+    if reply.get("state") != "refused":
+        raise ValueError("Cannot prove the call never ran")
+    with queue.lock():
+        current = read(queue.path(item))
+        if not current or current["id"] != item["id"]:
+            raise ValueError("Queue item changed")
+        return remove(queue, item)
+
+
+def remove(queue, item):
+    from aos.core.content import sync_dir
+    queue.path(item).unlink()
+    sync_dir(queue.folder)
+    return "Dropped " + item["queue"]
 
 
 def query(remote, item, action):
@@ -141,15 +150,15 @@ class Link:
     def flush(self):
         blocked = set()
         for item in self.queue.items():
-            seat = item["project"], item.get("context", {}).get("seat", agent(item))
-            if seat in blocked:
-                continue
+            keys = order_keys(item)
             lock = self.locks[agent(item)]
-            if not lock.acquire(False):
-                blocked.add(seat)
+            if keys & blocked or not lock.acquire(False):
+                blocked.update(keys)
                 continue
             try:
-                if not self.queue.path(item).exists():
+                # The foreground call may have sent it since the directory scan.
+                item = read(self.queue.path(item))
+                if not item:
                     continue
                 expired = self.queue.expired(item)
                 if item.get("answered") or (item["sent"] and (expired or "queue" not in item)):
@@ -162,7 +171,7 @@ class Link:
                 if result.get("state") in ("done", "lost", "refused", "expired", "unknown", "cancelled"):
                     self.queue.finish(item, result, report=True)
                 else:
-                    blocked.add(seat)
+                    blocked.update(keys)
             finally:
                 lock.release()
 

@@ -169,8 +169,9 @@ an hour later:
   says so. This is proof that the command did not run and never will. `aos link status` shows the final result.
 - Each call carries its creation time in hub time. For an ID older than 7 days the server answers `unknown`. It never
   takes such an ID as proof that nothing ran.
-- A call that can be [queued](#queue) has a deadline of 24 hours and carries its context from the first send. So the same checks
-  apply, whether the first request or a repeat arrives.
+- A call that can be [queued](#queue) has a deadline of 24 hours and carries its context from the first send.
+  Each repeat uses the same ID and request. If the worker claims it within 30 s of creation, it runs like a local command.
+  After 30 s the worker applies the queue checks and labels the mail, even on the first attempt.
 
 **Lost pages.** `inbox --wait`, `inbox` and `seat start` mark mail as shown when they commit. If receipt of such a result was
 not confirmed, the next of these commands from the same agent returns that saved page at once, before it does anything else, below the
@@ -280,17 +281,17 @@ sending and `UNCERTAIN` after it.
 
 - Items are files on the spoke, synced to disk before the command returns. Each keeps its call ID.
 - The items of one seat go in order. New writes of that seat wait until its queue is empty.
-- The hub checks the context inside the write transaction, before any seat binding. It refuses the call if the database, the epoch or
+- For a call that starts more than 30 s after creation, the hub checks the context inside the write transaction before any seat binding. It refuses the call if the database, the epoch or
   the seat's execution differs. It refuses `board complete` if the seat is not the claimant, the assignment is not
   claimed, or the claim event differs.
 - An item whose call is `lost` is `UNCERTAIN`. It is shown, never sent again, and the next item continues.
-- The hub refuses an item that would become public. A reply can inherit this from its parent. An address `pr:` or `issue:` is
+- After the same 30 s the hub refuses an item that would become public. A reply can inherit this from its parent. An address `pr:` or `issue:` is
   not queued at all.
 - After 24 hours an item is refused. The age counts from the last known hub time and the spoke's monotonic clock. After a
   reboot of the spoke, the wall clock counts, and an item with a time in the future is refused.
 - A refused item stays in `aos link status`. The next `aos` command of that seat prints one line about it. If the agent's
   process has ended, the supervisor on the hub gets a notice.
-- Delivered mail shows its queue ID, and the time it was written if that was more than 60 s before.
+- Mail that starts more than 30 s after creation shows its queue ID. After 60 s it also shows when it was written.
 - At most 200 items and 20 MB.
 
 ### Hub side

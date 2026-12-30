@@ -27,15 +27,16 @@ def context(db, instance):
     token = seats.previous(db, instance)
     if token:
         token.check(db)
+        bound, = db.execute("SELECT instance FROM executions WHERE id=?", (token.execution,)).fetchone()
         uuid, epoch, seq = db.execute("SELECT database_uuid,epoch,seq FROM project").fetchone()
         claims = dict(db.execute("SELECT id,event FROM assignments WHERE status='claimed' AND claimant=?", (token.seat,)))
-        return dict(instance=instance.key, uuid=uuid, epoch=epoch, seq=seq, claims=claims, **vars(token))
+        return dict(instance=bound, uuid=uuid, epoch=epoch, seq=seq, claims=claims, **vars(token))
 
 
 class Worker:
-    def __init__(self, machine, call):
+    def __init__(self, machine, call, age=0):
         self.call = call
-        self.context = call.get("context")
+        self.context = call.get("context") if age > 30 else None
         self.answer = None
         self.cancelled = False
         fields = call["instance"].copy()
@@ -164,12 +165,12 @@ def run():
     row = ledger.claim(ident)
     if not row:
         return
-    if saved := ledger.page(row):
+    if saved := ledger.page(row, machine["id"], call["instance"]):
         ledger.finish(ident, recover(*saved, call["flags"]["json"]))
         return
 
     from aos.host import cli
-    worker = aos.remote = Worker(machine, call)
+    worker = aos.remote = Worker(machine, call, row["age"])
     if row["mode"] == "wait":
         signal.signal(signal.SIGTERM, worker.cancel)
     sys.stdin = io.TextIOWrapper(io.BytesIO(unpack(call.get("body", ""))))

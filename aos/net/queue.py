@@ -15,6 +15,19 @@ def agent(call):
     return digest([call["project"], call["instance"]])
 
 
+def agents(call):
+    yield agent(call)
+    if not call["instance"].get("child"):
+        yield agent(call | dict(instance=call["instance"] | dict(child=True)))
+
+
+def order_keys(item):
+    keys = set(agents(item))
+    if seat := item.get("seat") or item.get("context", {}).get("seat"):
+        keys.add((item["project"], seat))
+    return keys
+
+
 def elapsed(info, boot=claims.BOOT):
     return time.monotonic()-info["mono"] if info["boot"] == boot else time.time()-info["wall"]
 
@@ -66,14 +79,14 @@ class Queue:
 
     def begin(self, call, info):
         with self.lock():
-            context = read(self.root/"contexts.json", {}).get(agent(call))
-            pending = self.items()
+            contexts = read(self.root/"contexts.json", {})
+            context = next((contexts[k] for k in agents(call) if k in contexts), None)
+            pending = [item for item in self.items() if not item.get("answered")]
+            keys = order_keys(call | dict(context=context or {}))
             can_queue = context and call["path"] in QUEUE and call.get("queueable")
             blocked = False
             for item in pending:
-                if item["project"] == call["project"] and (
-                    agent(item) == agent(call) or context and item.get("context", {}).get("seat") == context["seat"]
-                ):
+                if keys.intersection(order_keys(item)):
                     blocked = True
                     if not can_queue:
                         raise Failure("UNAVAILABLE", message="Waiting for the previous write. See aos link status.")
@@ -83,6 +96,8 @@ class Queue:
             number = read(counter, 0)+1
             save(counter, number)
             item = dict(call, number=number, sent=False, boot=self.boot, mono=time.monotonic(), wall=time.time())
+            if context:
+                item["seat"] = context["seat"]
             if info:
                 item["created"] = info["time"] + elapsed(info, self.boot)
                 item["deadline"] = item["created"] + (DAY if can_queue else 30)
@@ -134,7 +149,7 @@ class Queue:
             history = read(path, {})
             lines = []
             for label, result in history.items():
-                if result.get("notify") and result["agent"] == agent(call):
+                if result.get("notify") and result["agent"] in agents(call):
                     lines.append(f"{label} · {result['state']} · see aos link status")
                     result["notify"] = False
             if lines:

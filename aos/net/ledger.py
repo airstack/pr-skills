@@ -90,16 +90,22 @@ class Ledger:
         with self.write() as db:
             now = self.clock()
             return db.execute("""UPDATE calls SET state='running',process=? WHERE id=? AND state='reserved'
-                                 AND deadline>=? RETURNING *""", (claims.identity(), ident, now)).fetchone()
+                                 AND deadline>=? RETURNING *, ?-created AS age""",
+                              (claims.identity(), ident, now, now)).fetchone()
 
-    def page(self, row):
+    def page(self, row, machine=None, instance=None):
         if row["page"]:
             with self.write() as db:
-                saved = db.execute("""SELECT id,finished FROM calls WHERE agent=? AND page=1 AND state='done'
+                alternate = row["agent"]
+                if instance and not instance.get("child"):
+                    alternate = digest([machine, row["project"], instance | dict(child=True)])
+                saved = db.execute("""SELECT id,finished FROM calls WHERE agent IN (?,?) AND page=1 AND state='done'
                                       AND confirmed IS NULL AND finished>?
-                                      AND id NOT IN (SELECT recovered FROM calls WHERE agent=? AND recovered IS NOT NULL
+                                      AND id NOT IN (SELECT recovered FROM calls WHERE agent IN (?,?) AND recovered IS NOT NULL
                                                      AND state IN ('running','done'))
-                                      ORDER BY finished LIMIT 1""", (row["agent"], self.clock()-DAY, row["agent"])).fetchone()
+                                      ORDER BY agent=? DESC,finished LIMIT 1""",
+                                   (row["agent"], alternate, self.clock()-DAY, row["agent"], alternate,
+                                    row["agent"])).fetchone()
                 if saved:
                     db.execute("UPDATE calls SET recovered=? WHERE id=?", (saved["id"], row["id"]))
                     return saved["finished"], read(self.results / saved["id"])
@@ -121,7 +127,8 @@ class Ledger:
                 return dict(state="unknown")
             state = row["state"]
             path = self.results / ident
-            if state == "reserved" and (action in ("cancel", "resolve") or now > row["deadline"]):
+            if state == "reserved" and (action == "resolve" or (action == "cancel" and row["mode"] != "write")
+                                        or now > row["deadline"]):
                 state = "refused"
             if state == "running":
                 dead = claims.gone(row["process"])

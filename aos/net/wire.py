@@ -149,7 +149,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             data = json.loads(body or b"{}")
             status, result = app.handle(self, machine, data)
         except Failure as exc:
-            status, result = 503, dict(error=exc.code)
+            status, result = 503, dict(error=exc.code, message=exc.details.get("message", exc.code))
         except (KeyError, TypeError, ValueError, AttributeError, RecursionError, OverflowError, IndexError):
             status, result = 400, dict(error="Invalid request")
         if self.gated:
