@@ -23,6 +23,7 @@ In these pages, `aos` means the checkout launcher `.aos/aos`.
 | [GitHub polling and delivery](github.md) | Understand polling, rate limits, queued comments and uncertain writes. |
 | [Memory](memory.md) | Keep notes per seat in place of the harness's automatic memory. Off by default. |
 | [Logs, history and telemetry](telemetry.md) | Find a failed call, summarize commands or export data. |
+| [Several machines](multi-machine.md) | Let agents on a second machine join the fleet. |
 | [T3 Code](t3.md) | Wake agents in T3 threads and turn on the faster MCP transport. |
 | [Storage, backup and restore](operations.md) | Find files, set retention and recover a project. |
 | [Troubleshooting](troubleshooting.md) | Fix a problem or check a known limit. |
@@ -33,5 +34,5 @@ In these pages, `aos` means the checkout launcher `.aos/aos`.
 |---|---|
 | [Development](DEVELOPMENT.md) | Test, review and release this repository. |
 | [Architecture](architecture.md) | Learn the package layout, the commit path and the delivery rules. |
-| [Spec: one fleet on several machines](specs/aos-serve.md) | Read the planned design for a hub and its spokes. |
+| [Spec: one fleet on several machines](specs/aos-serve.md) | Read the design and the guarantees of a hub and its spokes. |
 | [Extensions](extensions.md) | Add a command, a harness integration or an adapter. |

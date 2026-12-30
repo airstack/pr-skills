@@ -10,6 +10,8 @@ AOS keeps its data in one private directory, `~/.airstack/aos` by default.
   machine.json                machine alias and ID
   projects.json               registered projects
   t3/                         T3 sign-in and settings
+  serve/<series>/             server for other machines, with their tokens
+  link/<series>/              link to a hub, with its token and queue
   projects/<id>/
     config.jsonc              machine settings
     state/state.sqlite        current work

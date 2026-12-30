@@ -11,11 +11,14 @@ import os
 import time
 
 from . import claims, mail
+lazy from . import fallback
 
 LIMIT = 30
 NOTICE_SECONDS = 300
 # A process that checks many seats reads the directory once in this time.
 KEEP_SECONDS = 1
+# The key of the notice about a pin. A machine ID is never this word.
+PIN = "pin"
 NEW = dict(v=1, generation=0, boot=None, contact=None, gone=[], projects=[], environment=None)
 
 
@@ -129,6 +132,26 @@ def write_server(folder):
     _save(folder / "server.json", dict(v=1, process=claims.identity(), started=time.time()))
 
 
+def write_pins(folder, pins):
+    """Name each allowed project whose checkout does not run the release series. The value is the reason."""
+    if pins != read_pins(folder):
+        _save(folder / "pins.json", dict(v=1, projects=pins))
+
+
+def read_pins(folder):
+    return (_load(folder / "pins.json") or {}).get("projects", {})
+
+
+def write_threads(folder, project, threads):
+    """The hub threads that a link may use for its T3 fallback, as alias to thread and execution."""
+    if threads != read_threads(folder, project):
+        _save(folder / f"threads-{project}.json", dict(v=1, threads=threads))
+
+
+def read_threads(folder, project):
+    return (_load(folder / f"threads-{project}.json") or {}).get("threads", {})
+
+
 def records(folder):
     return {path.stem: read(folder, path.stem) for path in (folder / "machines").glob("[!.]*.json")}
 
@@ -197,6 +220,13 @@ def outages(here):
     return [found for machine in sorted(_known(here)) if (found := outage(here, machine))]
 
 
+def active(db, machine):
+    return [alias for alias, in db.execute(
+        """SELECT s.alias FROM seats s JOIN executions e ON e.id=s.execution
+           WHERE s.retired IS NULL AND s.role IS NOT NULL
+             AND CASE WHEN json_valid(e.instance) THEN json_extract(e.instance,'$[0]') END=? ORDER BY s.number""", (machine,))]
+
+
 def held(db, machine, board=None):
     """How many active seats and claimed assignments are on a machine."""
     return tuple(db.execute(
@@ -225,7 +255,10 @@ def summary(db, here, board=None):
 
 
 def attend(store):
-    """One duty turn: drop samples from before an outage, and open or end the notice of each machine."""
+    """One duty turn: drop samples from before an outage, and open or end the notices about machines.
+
+    The server opens no project database, so a hub wait also saves the threads that a link may need.
+    """
     here, db = store.machine_id, store.db
     found = {item.machine: item for item in outages(here)}
     for machine, record in _known(here).items():
@@ -238,12 +271,20 @@ def attend(store):
     told = dict(db.execute("SELECT key,holder FROM leases WHERE kind='outage'").fetchall())
     # An unreadable record proves nothing. A removed project has no outage.
     lost = {key for key, item in found.items() if item.projects is None or store.project in item.projects}
-    for machine in told.keys() - lost:
+    pin = read_pins(here.directory).get(store.project)
+    for machine in told.keys() - lost - ({PIN} if pin else set()):
         store.write(lambda tx: end(tx, machine))
+    if pin and PIN not in told:
+        store.write(lambda tx: notify(
+            tx, PIN, f"Calls from other machines are refused · this project uses {pin}, which may not know their seats · "
+            "go back to the series pin, or remove the machines with aos serve remove"))
     for item in found.values():
         if (item.machine not in told and item.machine in lost and item.since is not None
                 and time.time() - item.since >= NOTICE_SECONDS):
-            store.write(lambda tx: notify(tx, item))
+            store.write(lambda tx: notify(
+                tx, item.machine, describe(tx.db, item) + " · its work stays claimed · run aos serve status, then wait, "
+                "or reassign with aos board assign <topic> --role <role> --from <alias>"))
+    fallback.attend(store, _known(here))
 
 
 def forget(tx, name, returned):
@@ -253,7 +294,7 @@ def forget(tx, name, returned):
            archived=NULL,active_run=NULL,refreshed_at=NULL WHERE provider=? AND refreshed_at<?""", (name, returned))
 
 
-def notify(tx, item):
+def notify(tx, key, title):
     leads = tx.db.execute(
         """SELECT * FROM presence WHERE role=? AND (retired IS NULL OR auto_memberships IS NOT NULL)
            ORDER BY retired IS NOT NULL,number""", (tx.routing.supervisor if tx.routing else None,)
@@ -261,13 +302,11 @@ def notify(tx, item):
     # A supervisor on a lost machine cannot read it.
     lead = next((row for row in leads if not claims.away(row, tx.machine_id, sample=False)), leads[0] if leads else None)
     if not lead or not tx.db.execute(
-        "INSERT OR IGNORE INTO leases VALUES('outage',?,'',?,0,1)", (item.machine, claims.BOOT)
+        "INSERT OR IGNORE INTO leases VALUES('outage',?,'',?,0,1)", (key, claims.BOOT)
     ).rowcount:
         return
-    subject = mail.notice(
-        tx, lead["id"], describe(tx.db, item) + " · its work stays claimed · run aos serve status, then wait, or "
-        "reassign with aos board assign <topic> --role <role> --from <alias>", urgent=True)
-    tx.db.execute("UPDATE leases SET holder=? WHERE kind='outage' AND key=?", (subject, item.machine))
+    subject = mail.notice(tx, lead["id"], title, urgent=True)
+    tx.db.execute("UPDATE leases SET holder=? WHERE kind='outage' AND key=?", (subject, key))
 
 
 def end(tx, machine):

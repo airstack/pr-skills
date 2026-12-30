@@ -63,7 +63,9 @@ class Docs(unittest.TestCase):
         for plugin in installed():
             registry.add(plugin)
         known = set(registry.commands) | setup_paths() | {
-            "git", "gh", "read", DOCTOR, "t3 status", "t3 mcp", "project restore", "setup steering"}
+            "git", "gh", "read", DOCTOR, "t3 status", "t3 mcp", "project restore", "setup steering",
+            "serve", "link", *(f"serve {x}" for x in ("enable", "disable", "status", "add", "remove")),
+            *(f"link {x}" for x in ("enable", "disable", "status", "drop"))}
         for page in pages():
             name = str(page.relative_to(ROOT))
             if name.startswith((*HISTORY, *PLANNED, "skills/")):

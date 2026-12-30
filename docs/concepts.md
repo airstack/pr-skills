@@ -46,8 +46,8 @@ Addresses have a colon or a leading `@`: `pr:12`, `lane:api`, `@owner-3`.
 - **It never queues a risky change.** Merges, reviews, PR creation and issue changes run once, in the
   command that asked. If GitHub is down, the command fails. Only comments can wait and retry.
 - **It does not import history.** Expired messages do not return.
-- **It does not cross machines.** One machine holds the state of a project. Other machines
-  see the work through GitHub.
+- **It does not copy state between machines.** One machine holds the state of a project. Agents on other machines can
+  [use it over the network](multi-machine.md), or see the work through GitHub.
 
 ## Next
 

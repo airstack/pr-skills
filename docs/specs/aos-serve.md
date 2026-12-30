@@ -1,6 +1,6 @@
 # Spec: one fleet on several machines
 
-Status: reviewed design. Nothing here is built yet.
+Status: built for v0.10.36. The [guide](../multi-machine.md) explains its use. Steps 2 and 3 of the [rollout](#rollout) are open.
 
 ## Goal
 
@@ -382,7 +382,8 @@ or tell the supervisor to reassign live work. So two processes of different age 
 AOS cannot prevent two manual acts: starting an old release from its folder, and editing the project's pin to an old exact
 version. The server reports such a pin to the supervisor and refuses remote calls until it is corrected.
 
-A hub that never allowed a machine can go back at any time, as today.
+A hub that never allowed a machine can go back at any time. If the service is enabled, `aos setup update` first asks for
+`aos serve disable`, or `aos link disable` on a spoke, because systemd would restart a service that the older release does not have.
 
 ## Cost
 

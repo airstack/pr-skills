@@ -90,7 +90,7 @@ for module in (
     "aos.integrations.t3.settings",
     "aos.core.board", "aos.core.actions", "aos.core.views",
     "urllib.request", "shutil", "multiprocessing",
-    "aos.net", "http", "socket",
+    "aos.net", "http", "socket", "aos.core.fallback", "aos.integrations.t3.fallback",
     "aos.observe.log", "aos.observe.reader", "aos.core.reports", "aos.core.plans",
     "aos.core.machines", "aos.integrations.t3.transport.remote", "http", "socket",
 ):
@@ -273,7 +273,7 @@ else:
         assert main(sys.argv[2:]) == 0
 loaded = sys.modules.keys() - initial
 assert "aos.host.fork" not in loaded
-new = {"aos.core.machines", "aos.integrations.t3.transport.remote", "http"}
+new = {"aos.core.machines", "aos.core.fallback", "aos.integrations.t3.transport.remote", "http"}
 if sys.argv[2:4] != ["seat", "start"]:  # This command loaded it before there were other machines.
     new.add("socket")
 assert not new & loaded, new & loaded
