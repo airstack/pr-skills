@@ -1,6 +1,6 @@
 """Narrow typed reads available to command handlers."""
 
-lazy from . import mail, views, reports, polling
+lazy from . import mail, views, reports, polling, claims, machines
 from .store import Failure
 
 
@@ -29,6 +29,9 @@ class Snapshot:
     def coordination(self, address, grace, leads=("director", "coordinator"), omitted=None):
         return reports.coordination(self.__db, address, grace, self.machine, leads, park_owner=self.park_owner,
                                     omitted=omitted, owner=self.accountable)
+
+    def unreachable(self, board):
+        return machines.summary(self.__db, self.machine, board) if claims.serving(self.machine) else []
 
     def handoff(self, request, now):
         return reports.handoff(self.__db, request, now, self.machine, self.park_owner)

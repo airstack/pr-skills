@@ -38,6 +38,52 @@ def installed_commands():
     return commands
 
 
+def parse(commands, words):
+    words = list(words)
+    path = commands.command_path(words)
+    if path and "--help" in words:
+        with redirect_stdout(StringIO()) as help_text:
+            try:
+                commands.parsers[path](["--help"])
+            except SystemExit as exc:
+                if exc.code:
+                    raise
+                text = help_text.getvalue().strip()
+                children = sorted(p for p in commands.parsers if p.startswith(path + " "))
+                if children:
+                    text += "\n\nSubcommands:"
+                    for child in children:
+                        text += "\n  " + child
+                        if description := commands.descriptions.get(child):
+                            text += "  " + description
+                return None, text
+            except Failure:
+                pass
+    if words and "--help" in words and words[0] in commands.hints:
+        paths = sorted(
+            p for p in commands.commands if p.split()[0] == words[0]
+        )
+        return None, "\n".join(
+            [p + ("  " + desc if (desc := commands.descriptions.get(p)) else "") for p in paths]
+            + ["Report: aos report " + commands.hints[words[0]]]
+        )
+    if not path:
+        paths = sorted(
+            p for p in commands.parsers if words and p.split()[0] == words[0]
+        )
+        usage = "\n".join(paths) or "Commands: " + ", ".join(
+            sorted({p.split()[0] for p in commands.parsers} | {"git", "gh"})
+        )
+        raise Failure(
+            "USAGE", message="Unknown command\n" + usage, next="aos --help"
+        )
+    try:
+        args = commands.parsers[path](words[len(path.split()) :])
+    except argparse.ArgumentError as exc:
+        raise Failure("USAGE", message=str(exc), next=f"aos {path} --help") from exc
+    return path, args
+
+
 class Host:
     def __init__(self, layers, timing=None):
         self.layers = layers
@@ -65,48 +111,11 @@ class Host:
 
     def dispatch(self, words, *, instance=None, **flags):
         self.status_token = self.wait_status = None
-        words = list(words)
-        path = self.registry.command_path(words)
-        if path and "--help" in words:
-            with redirect_stdout(StringIO()) as help_text:
-                try:
-                    self.registry.parsers[path](["--help"])
-                except SystemExit as exc:
-                    if exc.code:
-                        raise
-                    text = help_text.getvalue().strip()
-                    children = sorted(p for p in self.registry.parsers if p.startswith(path + " "))
-                    if children:
-                        text += "\n\nSubcommands:"
-                        for child in children:
-                            text += "\n  " + child
-                            if description := self.registry.descriptions.get(child):
-                                text += "  " + description
-                    return text, []
-                except Failure:
-                    pass
-        if words and "--help" in words and words[0] in self.registry.hints:
-            paths = sorted(
-                p for p in self.registry.commands if p.split()[0] == words[0]
-            )
-            return "\n".join(
-                [p + ("  " + desc if (desc := self.registry.descriptions.get(p)) else "") for p in paths]
-                + ["Report: aos report " + self.registry.hints[words[0]]]
-            ), []
+        path, args = parse(self.registry, words)
         if not path:
-            paths = sorted(
-                p for p in self.registry.parsers if words and p.split()[0] == words[0]
-            )
-            usage = "\n".join(paths) or "Commands: " + ", ".join(
-                sorted({p.split()[0] for p in self.registry.parsers} | {"git", "gh"})
-            )
-            raise Failure(
-                "USAGE", message="Unknown command\n" + usage, next="aos --help"
-            )
-        try:
-            args = self.registry.parsers[path](words[len(path.split()) :])
-        except argparse.ArgumentError as exc:
-            raise Failure("USAGE", message=str(exc), next=f"aos {path} --help") from exc
+            return args, []
+        if aos.remote:
+            aos.remote.validate(self.registry, path, args)
         req = args if isinstance(args, Request) else Request()
         warnings = []
         if path == "seat start":
@@ -121,6 +130,8 @@ class Host:
             instance = self.providers[self.registry.providers["harness"]].identify(
                 self.layers["machine_id"], child=req.child
             )
+        if instance:
+            self.store.machine_id.caller = instance.machine
         if path in self.registry.local:
             if registry.in_hook and self.registry.commands[path][1] != "read":
                 raise Failure("USAGE", message="Hooks are read-only")
@@ -259,7 +270,7 @@ class Host:
             if not expected and not target:
                 # Prepare with the seat's role account even on the first
                 # command from a resumed harness. Bind again under the lock.
-                match = seats.routed(self.store.db, instance, restart=restart)
+                match = seats.routed(self.store.db, instance, self.store.machine_id, restart=restart)
                 if match:
                     seat = match["id"]
                 elif instance.child and not inspect and path in ("inbox", "inbox list"):
@@ -366,6 +377,8 @@ class Host:
 
             def apply(tx, staged=None, foreground=None):
                 current = call
+                if aos.remote and aos.remote.context:
+                    aos.remote.guard(tx.db, path, request)
                 if instance:
                     token = (
                         expected
@@ -455,6 +468,8 @@ class Host:
                     warnings.append(result.warning)
                 for line in self.health():
                     print(line, file=sys.stderr, flush=True)
+                if aos.remote:
+                    aos.remote.watch(self.duties, result)
                 result = listen(
                     self.store,
                     result,
@@ -482,7 +497,7 @@ class Host:
                 warnings.append(note)
         if not bound and path not in ("events export", "seat trace") and not dry_run and not inspect and not stale and mode != "wait":
             if (self.duties and path in ("seat start", "seat takeover") and instance.thread
-                    and instance.thread_provider == "t3" and not instance.agent):
+                    and claims.t3(instance.thread_provider) and not instance.agent):
                 try:
                     self.duties.launch("threads", force=True)
                 except Exception:
@@ -506,6 +521,10 @@ class Host:
 
 
 def main(argv, *, started=None):
+    return execute(argv, started=started)
+
+
+def execute(argv, *, started=None, worker=None):
     started = started or time.monotonic()
     host = None
     managed = False
@@ -547,11 +566,18 @@ def main(argv, *, started=None):
             print(message, file=sys.stderr)
 
     try:
-        if argv[:2] == ["project", "restore"]:
+        spoke = None
+        if not worker and projects.has_link():
+            from aos.net.spoke import resolve
+
+            spoke = resolve()
+        if spoke and argv[:1] == ["project"]:
+            raise Failure("USAGE", message="Project administration requires the hub")
+        if not worker and argv[:2] == ["project", "restore"]:
             from .setup import restore
 
             return restore(argv[2:], warn)
-        if argv[:2] == ["project", "init"]:
+        if not worker and argv[:2] == ["project", "init"]:
             from .setup import initialize
 
             return initialize(argv[2:])
@@ -559,10 +585,14 @@ def main(argv, *, started=None):
         if "-h" in argv:
             end = argv.index("--") if "--" in argv else len(argv)
             argv = ["--help" if x == "-h" else x for x in argv[:end]] + argv[end:]
-        flags, words = parser.parse_known_args(argv)
+        if worker:
+            flags, words = argparse.Namespace(**worker.call["flags"]), worker.call["words"]
+            worker.check(installed_commands())
+        else:
+            flags, words = parser.parse_known_args(argv)
         if words == ["--help"]:
             try:
-                layers = projects.resolve(settings_only=True)
+                layers = spoke or projects.resolve(settings_only=True)
             except Exception:
                 layers = None
             begin(layers, "--help", "read")
@@ -579,21 +609,29 @@ def main(argv, *, started=None):
         managed = words[:1] != ["setup"]
         structured = vars(flags).pop("json")
         try:
+            if spoke and words[:1] in (["serve"], ["project"]):
+                raise Failure("USAGE", message=f"Run aos {words[0]} on the hub")
             if words[:len(doctor)] == doctor:
                 from .doctor import command
 
+                if spoke and words == doctor:
+                    from aos.net.spoke import health
+                    return health(spoke, structured)
                 return command(words[len(doctor):], structured)
             outcome = (0, "OK")
-            if words[:1] == [DOCUMENT_READ]:
+            if words[:1] in (["serve"], ["link"]):
+                from aos.net.manage import command
+                result, warnings = command(words, flags.dry_run)
+            elif words[:1] == [DOCUMENT_READ]:
                 from aos.docs.command import command
 
                 path = "read"
                 try:
-                    layers = projects.resolve(settings_only=True, warn=warn)
+                    layers = spoke or projects.resolve(settings_only=True, warn=warn)
                 except Exception:
                     layers = None
                 begin(layers, path, "read")
-                result, read_status, read_code = command(words[1:], structured)
+                result, read_status, read_code = command(words[1:], structured, linked=bool(spoke))
                 outcome = read_status, read_code
                 warnings = []
             elif words[:1] == ["setup"]:
@@ -607,7 +645,7 @@ def main(argv, *, started=None):
             elif words and (entry := EARLY_COMMANDS.get(words[0])):
                 module, function = entry.split(":")
                 try:
-                    layers = projects.resolve(settings_only=True, warn=warn)
+                    layers = spoke or projects.resolve(settings_only=True, warn=warn)
                 except config.PinError:
                     raise
                 except (Failure, OSError, ValueError, sqlite3.Error):
@@ -617,7 +655,14 @@ def main(argv, *, started=None):
                 result, warnings = getattr(import_module(module), function)(
                     words[1:], config.home(), layers, dry_run=flags.dry_run)
             else:
+                if spoke:
+                    from aos.net.spoke import forward
+                    commands = registry.build(spoke, Path(spoke["directory"]))
+                    path = commands.command_path(words) or path
+                    return forward(spoke, commands, words, dict(json=structured, **vars(flags)))
                 layers = projects.resolve(warn=warn)
+                if worker:
+                    worker.verify(layers)
                 if path not in UNLOGGED:
                     begin(layers, "unknown", "unknown")
                 host = Host(layers, aos.trace.timing if aos.trace else None)
@@ -642,7 +687,8 @@ def main(argv, *, started=None):
                     if mode != "read" and not flags.dry_run:
                         host.duties = Duties(host)
                 try:
-                    result, warnings = host.dispatch(words, structured=structured, **vars(flags))
+                    result, warnings = host.dispatch(words, instance=worker.instance if worker else None,
+                                                     structured=structured, **vars(flags))
                 finally:
                     if host.status_token:
                         try:
@@ -694,6 +740,10 @@ def main(argv, *, started=None):
                 print(f"{name}: {line}", file=sys.stderr)
         finally:
             if host:
+                if worker:
+                    worker.snapshot(host.store)
+                    if worker.context and worker.call.get("ended") and sys.exception():
+                        worker.refused(host.store)
                 if aos.trace:
                     aos.trace.inspect(host)
                 else:

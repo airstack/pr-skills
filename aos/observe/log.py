@@ -8,6 +8,7 @@ from contextlib import closing
 from heapq import nlargest
 from pathlib import Path
 
+import aos
 from aos import VERSION
 from aos.core import uid
 from aos.core.diagnostics import scrub
@@ -62,7 +63,8 @@ class Invocation:
         if self.mode != "wait" or self.level not in ("debug", "trace"):
             return
         try:
-            self.previous_signal = signal.signal(signal.SIGTERM, terminate)
+            if not aos.remote:
+                self.previous_signal = signal.signal(signal.SIGTERM, terminate)
         except ValueError:
             pass  # A test or embedded caller may dispatch on a non-main thread.
         try:

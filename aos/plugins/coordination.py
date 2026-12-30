@@ -28,7 +28,7 @@ class Arguments(Request):
     steering: dict | None = None
 
 
-def protocol_parts(role, configured, checkout, *, legacy=True):
+def role_roots(role, configured, checkout):
     from aos import VERSION
 
     roots = [checkout / ".agents/skills"] if checkout else []
@@ -53,6 +53,11 @@ def protocol_parts(role, configured, checkout, *, legacy=True):
             "USAGE",
             message=f"Unknown role {role}. Known roles: {', '.join(sorted(known))}",
         )
+    return roots
+
+
+def protocol_parts(role, configured, checkout, *, legacy=True):
+    roots = role_roots(role, configured, checkout)
     texts = []
     if legacy and checkout:
         from aos.host.skills import destination
@@ -87,6 +92,9 @@ def protocol(role, configured=(), checkout=None):
 def role_protocol(role, roles, checkout, readings, delegated=None):
     import aos
 
+    if aos.remote and aos.remote.call["path"] in ("seat start", "seat protocol"):
+        role_roots(role, roles, checkout)
+        return aos.remote.role(role)
     facts = None
     settings, sources, runtime = (readings or {}).get("*", ({}, {}, {}))
     active = "inject" in settings.get("*", {}).get("startup", {})
@@ -268,6 +276,9 @@ def prepare(path, opts, request, snapshot, layers, seat):
     dest = None
     visibility = "local " + ("DM" if addr.startswith(("@", "dm:")) else addr)
     if public:
+        import aos
+        if aos.remote and aos.remote.context:
+            raise Failure("REJECTED", message="Queued mail cannot be public")
         if addr.startswith(("@", "dm:", "system:")):
             raise Failure("USAGE", message="Direct mail is local only")
         target = addr if remote else project["boards"].get(board, {}).get("public")
@@ -335,6 +346,9 @@ def prepare(path, opts, request, snapshot, layers, seat):
             bound=256,
         )
     expires = time.time() + layers["machine"]["open_days"] * 86400
+    import aos
+    if aos.remote and aos.remote.context:
+        title = f"{title} · {aos.remote.label()}"
     post = mail.Post(
         addr, title, kind, mentions, board, lane, visibility, expires, parent, edit
     )
@@ -423,7 +437,7 @@ def parse(path, words, *, roles=(), checkout=None, readings=None):
         arg("--lane")
     opts = parser.parse_args(words)
     if path == "board assign":
-        protocol(opts.role, roles, checkout)
+        role_roots(opts.role, roles, checkout)
     if path == "seat start":
         if opts.delegated and opts.role in ("reviewer", "security-reviewer"):
             raise Failure(
@@ -486,6 +500,9 @@ def handle(call, snapshot):
     if request.query == "protocol":
         role, roles, checkout, readings = request.params
         role = role or snapshot.role(call.seat)
+        import aos
+        if aos.remote and not aos.remote.call.get("role"):
+            return ResultPlan(result=role)
         if not role:
             raise Failure("USAGE", message="Specify a role for an unbound seat")
         text, _, facts = role_protocol(role, roles, checkout, readings)
@@ -554,6 +571,7 @@ class Commands:
                 path,
                 mode,
                 handle,
+                place="hub", files=("body_file",) if path in ("inbox send", "inbox reply", "inbox ask", "inbox edit") else (),
                 parse=partial(parse, path, roles=r.roles, checkout=r.checkout, readings=r.readings),
                 group=path == "inbox",
                 description=WAIT_HELP if mode == "wait" else None,

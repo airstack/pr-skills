@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 from aos import VERSION
 from aos.core import claims, location, reports, store, waits
+lazy from aos.core import machines
 from aos.observe import reader
 from . import config, installation, pin, projects
 from .catalog import DOCTOR
@@ -117,13 +118,18 @@ def state(layers, result, problem, shared=False):
             problem("Uncertain or expired attempts", report)
 
         grace = settings["listener_grace"]
-        machine = layers["machine_id"]
+        machine = claims.Here(layers["machine_id"], root.parents[1], layers["project"]["id"])
+        if claims.serving(machine):
+            for line in machines.summary(db, machine):
+                problem(line, "aos serve status")
         routing = layers["project"]["routing"]
         leads = routing["board"], routing["lane"]
         owner = routing["assignment"]
         if layers["runtime"]["wake"] == "off":
             owner = None
         for row in db.execute("SELECT * FROM presence WHERE retired IS NULL OR auto_memberships IS NOT NULL"):
+            if waits.away(row, machine):
+                continue
             seat = row["alias"] or row["id"]
             reach = waits.reachability(row, grace, machine)
             if row["role"] in leads:

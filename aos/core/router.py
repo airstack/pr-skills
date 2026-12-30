@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 import time
+from . import claims
 from .store import Failure
 
 
@@ -245,7 +246,8 @@ def answered(tx, subject, rev, answer):
         db.execute("UPDATE obligations SET urgent=? WHERE event=?", (urgent, event))
 
 
-def reachable(tx, seat, *, allow_dormant=False):
+def reachable(tx, seat, *, allow_dormant=False, candidate=False):
+    """`candidate` asks whether the seat can receive something for another one now."""
     from .waits import reachability
 
     row = tx.db.execute("SELECT * FROM presence WHERE id=?", (seat,)).fetchone()
@@ -255,7 +257,8 @@ def reachable(tx, seat, *, allow_dormant=False):
         return allow_dormant
     if state == "retired":
         return allow_dormant and row["auto_memberships"] is not None
-    return state not in ("archived", "missing")
+    # An outage does not prove departure, so the seat keeps its own notices.
+    return state not in ("archived", "missing") and not (candidate and state == "unreachable")
 
 
 def requires_action(tx, seat):
@@ -277,17 +280,17 @@ def replaced(tx, seat, role, board, lane):
            WHERE m.board=? AND (?='' OR m.lane=?) AND s.role=? AND s.id!=?
            AND s.retired IS NULL""", (board, lane, lane, role, seat)
     )
-    return any(reachable(tx, peer) for (peer,) in peers)
+    return any(reachable(tx, peer, candidate=True) for (peer,) in peers)
 
 
 def release_recipient(tx, author, topic):
     sender = tx.db.execute("SELECT role FROM seats WHERE id=? AND retired IS NULL", (author,)).fetchone()
     fallback = None
     if sender:
-        if reachable(tx, author):
+        if reachable(tx, author, candidate=True):
             return author
         if sender["role"] in tx.routing.scope_roles.values():
-            if reachable(tx, author, allow_dormant=True):
+            if reachable(tx, author, allow_dormant=True, candidate=True):
                 fallback = author
         elif requires_action(tx, author) or not finished(tx, author):
             return author
@@ -304,14 +307,14 @@ def release_recipient(tx, author, topic):
     peers = [peer for peer, _ in candidates if peer != author]
     for allow_dormant in (False, True):
         for peer in peers:
-            if reachable(tx, peer, allow_dormant=allow_dormant):
+            if reachable(tx, peer, allow_dormant=allow_dormant, candidate=True):
                 return peer
     return fallback
 
 
 def releasable_notices(tx, seat, *, require_all=False, shown_only=False):
     """Classify notices without writing so stale samples can defer supervision."""
-    if not tx.routing:
+    if not tx.routing or claims.seat_away(tx.db, seat, tx.machine_id):
         return []
     rows = tx.db.execute(
         """SELECT o.event,o.subject,o.rev,m.topic,s.role,s.alias,f.author,f.title,
@@ -365,7 +368,7 @@ def releasable_notices(tx, seat, *, require_all=False, shown_only=False):
         from .seats import supervisor
 
         parent = supervisor(tx, seat)
-        deliverable = parent and reachable(tx, parent, allow_dormant=True)
+        deliverable = parent and reachable(tx, parent, allow_dormant=True, candidate=True)
         comments = [(row, parent) for row in comments] if deliverable else []
     remaining = [row for row in rows if not row["shown_fyi"] and not row["shown_comment"]]
     stale = shown + comments + stale_notices(tx, seat, remaining)

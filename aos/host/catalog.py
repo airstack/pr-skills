@@ -30,6 +30,8 @@ def registrations(entries):
 DOCTOR = "doctor"
 DOCUMENT_READ = "read"
 UNLOGGED = {
+    "serve": "machine service",
+    "link": "machine service",
     "git": "native passthrough",
     "gh": "native passthrough",
     "setup": "runs before project settings exist",
@@ -46,15 +48,18 @@ RUNTIME_SECTIONS, EARLY_COMMANDS, THREADS, DETECT, PRIVATE_ENV = registrations(
 
 
 def thread_provider(provider, settings, transport=None):
-    if provider not in THREADS:
+    # `t3@<machine>` is the same integration on another machine.
+    base, _, machine = provider.partition("@")
+    if base not in THREADS:
         matches = [name for name, marker in DETECT.items() if os.environ.get(marker)]
         if not matches:
             return provider, LocalThreads()
         if len(matches) > 1:
             raise ValueError("Multiple thread providers detected. Set adapters.harness explicitly.")
-        provider = matches[0]
-    module, factory = THREADS[provider].split(":")
-    return provider, getattr(import_module(module), factory)(settings, transport)
+        base = provider = matches[0]
+    module, factory = THREADS[base].split(":")
+    make = getattr(import_module(module), factory)
+    return provider, make(settings, transport, machine) if machine else make(settings, transport)
 
 
 # Keep the catalog static. Resolve only the selected adapter classes.

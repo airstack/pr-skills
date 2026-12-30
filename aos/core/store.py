@@ -149,7 +149,7 @@ class Store:
         self.invocation = None
         self.history, self.timing = history, timing
         self.routing = None
-        self.machine_id = None
+        self._machine_id = None
         self.wake_targets = set()
         self.told = {}
         self.wake_deadline = None
@@ -172,6 +172,16 @@ class Store:
         for setting in ("foreign_keys=ON", "synchronous=FULL", "wal_autocheckpoint=0"):
             self.db.execute("PRAGMA " + setting)
         self.db.execute("PRAGMA busy_timeout=0")
+
+    @property
+    def machine_id(self):
+        return self._machine_id
+
+    @machine_id.setter
+    def machine_id(self, value):
+        from .claims import Here
+
+        self._machine_id = value and Here(value, self.root.parents[1], self.project)
 
     def close(self):
         self.db.close()
@@ -306,6 +316,9 @@ class Store:
             tx = Tx(db, self.project, call, actor, operator)
             tx.routing = self.routing
             tx.machine_id = self.machine_id
+            if self.machine_id:
+                # A decision reads the machine records of this moment, not those of an earlier turn.
+                self.machine_id.until = 0
             result = handler(tx)
             tx.flush()
             db.set_progress_handler(None, 0)

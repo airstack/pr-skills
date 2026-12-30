@@ -238,6 +238,23 @@ default to the latest GitHub release. Use `aos setup update --dry-run` to see wh
 
 `aos t3 status` and `aos t3 mcp enable|pair|disable` are described in [T3 Code](t3.md).
 
+## Several machines
+
+[Several machines](multi-machine.md) explains when and in which order to use these commands.
+
+| Command | Where | Effect |
+|---|---|---|
+| `aos serve enable [--port N]`, `aos serve disable` | Hub | Install the service with the saved port unless specified. Disabling removes it, cancels waits and reads, and lets writes finish. |
+| `aos serve status` | Hub | Show the address, bind error, machines, running commands and refused projects. |
+| `aos serve add MACHINE [--new-token]` | Hub, in a checkout | Allow a machine for this project. Print its token the first time. |
+| `aos serve remove MACHINE [--project ID]` | Hub | Stop new calls and drain writes. Remove only if no seat is active in the selected projects. |
+| `aos link enable URL --token -` | Spoke, in a checkout | Connect to the hub. Read the token from standard input. |
+| `aos link disable` | Spoke | Remove the service and token once the queue is empty and void copies have been reported. |
+| `aos link status` | Spoke | Show the link, queue, T3 copies, void reports and results of uncertain calls. |
+| `aos link drop ID` | Spoke | Delete one queued item if the link can prove it never ran. |
+
+`--dry-run` works with `enable` and `add`.
+
 ## Git and gh
 
 `aos git …` and `aos gh …` run the native tool with the same arguments. AOS does not record them.
@@ -249,14 +266,14 @@ A failed command prints a message, a `next` command and one JSON line on stderr.
 
 | Exit | Code | What to do |
 |---|---|---|
-| 0 | `OK` | Nothing. A comment can still be `queued`. |
+| 0 | `OK`, `QUEUED` | Nothing. A comment can still be `queued`. On a spoke, `QUEUED` means that the link saved your message for the hub. |
 | 1 | `UNHEALTHY` | Read the problems from `aos doctor`. |
 | 2 | `USAGE`, `CONFIG`, `AMBIGUOUS`, `NOT_FOUND` | Correct the arguments, settings, address or ID. |
 | 3 | `CONFLICT`, `SUPERSEDED`, `ALREADY_CLAIMED` | Read the current revision or claimant. |
 | 4 | `FENCED`, `ALREADY_WAITING` | Another session has the seat or the wait. See [Take over a seat](seats.md#take-over-a-seat). |
 | 5 | `MERGE_LOCKED` | Wait for the other merge, or inspect its holder. |
 | 6 | `PAUSED` | Read the pause. Resume it or ask the user before you override. |
-| 7 | `UNCERTAIN`, `REJECTED`, `UNSUPPORTED`, `UNAVAILABLE` | Inspect the attempt or fix the cause. Nothing is queued. |
+| 7 | `UNCERTAIN`, `REJECTED`, `UNSUPPORTED`, `UNAVAILABLE` | Inspect the attempt or fix the cause. For `UNCERTAIN` on a spoke, do not repeat the write. Check `aos link status`. |
 | 74 | `STATE_FULL`, `STORAGE` | Free disk space or repair the named path. |
 | 75 | `STATE_BUSY`, `BUDGET` | Try again. The machine is busy. A `BUDGET` with a `bound` value is a size limit: make the request smaller. |
 

@@ -19,6 +19,12 @@ def render_draft(services, draft, high, budget, history):
     generated = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     name = draft["board"]
     path = f"{services.layers['directory']}/handoffs/board-{name}-{stamp}.md"
+    import aos
+    if aos.remote:
+        import re
+        # A memory slug has at most 64 characters.
+        slug = re.sub("[^a-z0-9]+", "-", f"board-{name}".lower())[:63 - len(stamp)].strip("-")
+        path = f"aos memory write {slug}-{stamp.lower()} --description 'Handoff of board:{name}' --body-file -"
     header = (f"# Director handoff · board:{name}\n\nGenerated {generated} from local snapshot {high} by AOS {VERSION or '0.10.0'}.\n"
               f"Save to: {path}\nThe generated facts are a snapshot. Before acting read live state: `aos report board:{name}`, `aos inbox`, `aos seat list`.\n\n"
               "## Generated facts")

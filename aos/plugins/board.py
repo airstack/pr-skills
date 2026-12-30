@@ -193,6 +193,7 @@ class Board:
                 "board " + kind,
                 "write",
                 lambda call, snapshot: call.args[0].plan,
+                place="hub", files=(),
                 parse=partial(parse, kind),
                 render=render,
             )

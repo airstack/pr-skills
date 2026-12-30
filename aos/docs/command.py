@@ -73,7 +73,7 @@ def page(roots, specs, context, cap, toc, resume, structured):
     return data, failed, facts
 
 
-def command(words, structured):
+def command(words, structured, *, linked=False):
     if "--help" in words:
         return HELP, 0, "OK"
     parser = argument_parser(prog="aos read", exit_on_error=False, allow_abbrev=False, add_help=False)
@@ -89,6 +89,10 @@ def command(words, structured):
     parser.add_argument("selectors", nargs="*")
     try:
         opts = parser.parse_intermixed_args(words)
+        if linked and any(s.startswith("workspace:") for s in opts.selectors):
+            raise ValueError("Use aos memory read on a spoke")
+        if linked and opts.references and not opts.role:
+            raise ValueError("Use aos read --references --role ROLE on a spoke")
         discovery = opts.dirs or opts.aliases or opts.references
         if opts.references and (opts.dirs or opts.aliases) or (opts.role or opts.seat) and not opts.references:
             raise ValueError("Use --references [--role ROLE | --seat @alias]")
@@ -115,6 +119,10 @@ def command(words, structured):
         from .steering import library
         return library(opts, structured)
     roots = Roots.current()
+    if linked and any(s.startswith("@") and roots.aliases.get(s[1:], "").startswith("workspace:")
+                      for s in opts.selectors):
+        from aos.core import Failure
+        raise Failure("USAGE", message="Use aos memory read on a spoke")
     if discovery:
         blocks, facts = [], []
         if opts.dirs:

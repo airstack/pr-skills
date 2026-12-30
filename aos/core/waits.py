@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 import time
 from . import views, claims, seats, mail, router
+lazy from . import machines
 from .store import Failure, uid
 
 
@@ -182,7 +183,7 @@ def will_resume(row):
 
 
 def unknown_claim(db, row):
-    if not refresh_failed(row) or row["retired"] or row["deaf_since"] is not None or live(row) or row["provider"] != "t3":
+    if not refresh_failed(row) or row["retired"] or row["deaf_since"] is not None or live(row) or not claims.t3(row["provider"]):
         return False
     idle = time.time() - row["last_seen"]
     if idle < 900 or not db.execute(
@@ -203,13 +204,21 @@ def warned_unknown(db, row):
 
 def warn_unknown(tx, row):
     # One warning per inactive period. Leave deaf_since for a confirmed stall.
-    if unknown_claim(tx.db, row) and claims.acquire(
+    if not claims.away(row, tx.machine_id) and unknown_claim(tx.db, row) and claims.acquire(
         tx, "unknown", f"{row['id']}/{row['last_seen']}", uid(), float("inf")
     ):
         seats.state_alert(tx, row, seats.UNKNOWN)
 
 
+def away(row, machine):
+    """The outage that hides the state of this seat. An explicit retirement stays known."""
+    if row["retired"] is None or row["auto_memberships"] is not None:
+        return claims.away(row, machine)
+
+
 def reachability(row, grace, machine):
+    if away(row, machine):
+        return "unreachable"
     if row["process"] and live(row):
         return "listening"
     if row["availability"] in ("waiting", "archived", "missing"):
@@ -232,7 +241,7 @@ def held(row):
 
 
 def can_wake(row, grace, machine):
-    return not live(row) and (row["availability"] == "dormant" or (
+    return not live(row) and not claims.away(row, machine) and (row["availability"] == "dormant" or (
         row["availability"] == "idle-unsettled" and unattended(row, grace, machine)
     ))
 
@@ -385,7 +394,7 @@ def dependencies(db, seat, owner, cache):
 def parked(db, row, owner="owner", *, cache=None):
     """A claimant can wait on another live claim, but never on itself."""
     seat = row["id"]
-    if (not owner or row["provider"] != "t3" or row["availability"] != "dormant"
+    if (not owner or not claims.t3(row["provider"]) or row["availability"] != "dormant"
             or row["retired"] is not None or row["wake_error"] or live(row)):
         return
     if cache is None:
@@ -419,7 +428,7 @@ def defer_dormant(store, row, grace, *, write=False, cache=None):
             seats.clear_alerts(store, seat)
         return True
     # Another worker may be delivering this sample's wakes one at a time.
-    if (row["provider"] == "t3" and fresh_sample(row, time.time())
+    if (claims.t3(row["provider"]) and fresh_sample(row, time.time())
             and can_wake(row, grace, store.machine_id) and (
                 unread(store.db, seat) or pending_news(store.db, seat))):
         return True
@@ -433,6 +442,8 @@ def defer_dormant(store, row, grace, *, write=False, cache=None):
 
 
 def describe(row, grace, machine, *, show_thread=True, parking=None, compact=False):
+    if outage := away(row, machine):
+        return str(outage)
     state = parking or reachability(row, grace, machine)
     if state == "retired" and row["auto_memberships"] is not None:
         state = "auto-retired"
@@ -448,7 +459,7 @@ def describe(row, grace, machine, *, show_thread=True, parking=None, compact=Fal
         if row["wake_error"]:
             state += f" · wake failed ({row['wake_error']})"
         if row["hint"] and (row["wake_error"] or needs_hint):
-            state += " · " + row["hint"]
+            state += " · " + claims.hint(row, machine, row["hint"])
     return state
 
 
@@ -554,7 +565,7 @@ def stranded(tx, row, reason="dormant", *, uncertain=False):
         tx.db.execute("UPDATE seats SET deaf_since=? WHERE id=?", (time.time(), row["id"]))
         seats.state_alert(tx, row, seats.UNCERTAIN, stranded=True)
         return
-    if held(row):
+    if held(row) or claims.away(row, tx.machine_id):
         return
     if reason in ("dormant", "wakeable-unsettled") and defer_dormant(tx, row, tx.routing.listener_grace, write=True):
         return
@@ -614,7 +625,7 @@ def health(db, seat, grace, *, machine=None, running=False, completion=True, sou
 
 def supervise(tx, seat, grace):
     row = tx.db.execute("SELECT * FROM presence WHERE id=?", (seat,)).fetchone()
-    if not row["role"] or refresh_failed(row):
+    if not row["role"] or refresh_failed(row) or claims.away(row, tx.machine_id):
         return
     state = reachability(row, grace, tx.machine_id)
     if state in ("working", "listening"):
@@ -664,6 +675,11 @@ def retire_idle(tx, seat, now):
     ).fetchone()
     if not row or held(row):
         return
+    if tx.machine_id:
+        # A batch retires several seats in one write. Read the machine records again for each.
+        tx.machine_id.until = 0
+    if claims.away(row, tx.machine_id):
+        return
     if row["thread"]:
         if row["availability"] != "dormant" or not fresh_sample(row, now):
             return
@@ -707,7 +723,9 @@ def probe_idle(tx, now, grace):
     for (seat,) in tx.db.execute(DUE, (now - grace,)).fetchall():
         tx.db.execute("UPDATE seats SET probed=? WHERE id=?", (now, seat))
         row = tx.db.execute("SELECT * FROM presence WHERE id=?", (seat,)).fetchone()
-        if (row["provider"] == "t3" and fresh_sample(row, now)
+        if claims.away(row, tx.machine_id):
+            continue
+        if (claims.t3(row["provider"]) and fresh_sample(row, now)
                 and can_wake(row, grace, tx.machine_id) and queue_unread(tx, row)):
             continue
         # A supervisor's last item may have been a child's alert. Recheck
@@ -717,9 +735,11 @@ def probe_idle(tx, now, grace):
                 clear_if_finished(tx, seat)
 
 
-def duties(store, grace, *, foreground=False):
+def duties(store, grace, *, foreground=False, serving=None):
     """Probe before writing. Skip idle work between scheduled batches."""
     router.deliver_directives(store)
+    if claims.serving(store.machine_id) if serving is None else serving:
+        machines.attend(store)
     now = time.time()
     if (
         not foreground
@@ -745,6 +765,8 @@ def duties(store, grace, *, foreground=False):
     # Share dependencies only while this read cursor holds its snapshot.
     cache = {}
     for row in rows:
+        if claims.away(row, store.machine_id):
+            continue
         if row["availability"] in UNSETTLED and (
             not fresh_sample(row, now) or not unattended(row, grace, store.machine_id)
         ):

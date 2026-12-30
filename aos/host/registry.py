@@ -21,6 +21,8 @@ class Registry:
         self.default_board = "main"
         self.sections = defaultdict(dict)
         self.commands = {}
+        self.places = {}
+        self.files = {}
         self.local = {}
         self.contexts = {}
         self.parsers = {}
@@ -54,7 +56,7 @@ class Registry:
         mode,
         handler,
         *,
-        group=False,
+        place=None, files=None, group=False,
         description=None,
         destination=None,
         parse=None,
@@ -84,6 +86,7 @@ class Registry:
             self.renderers[path] = render
         if destination:
             self.destinations[path] = destination
+        self.places[path], self.files[path] = place, files
         self.commands[path] = (self.owner, mode, handler, group)
 
     def section(self, kind, name, handler):

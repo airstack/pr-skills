@@ -1,4 +1,5 @@
 import time
+lazy from aos.core import machines
 
 
 def counter(store, seat):
@@ -41,8 +42,9 @@ def listen(store, ticket, duties, interval, instance):
     seat = ticket.owner.seat
     seen = None
     pending = 0
+    far = instance.key if instance.remote else None
     while True:
-        if claims.gone(instance.process):
+        if seats.gone(far, store.machine_id) if far else claims.gone(instance.process):
             raise Failure("FENCED", message=seats.fenced(store.db, seat))
         duties.tick()
         with store.read() as db:
@@ -69,6 +71,7 @@ def listen(store, ticket, duties, interval, instance):
                 role = ticket.owner.check(store.db)["role"]
                 if role in store.routing.scope_roles.values():
                     grace = duties.host.layers["machine"]["listener_grace"]
+                    unreachable = False
                     for row in store.db.execute(
                         """SELECT * FROM presence WHERE id!=? AND role IS NOT NULL
                            AND (retired IS NULL OR (auto_memberships IS NOT NULL AND EXISTS(
@@ -78,6 +81,9 @@ def listen(store, ticket, duties, interval, instance):
                         (seat, time.time(), role == store.routing.supervisor, seat),
                     ):
                         state = waits.reachability(row, grace, store.machine_id)
+                        if state == "unreachable":
+                            unreachable = True
+                            continue
                         if state in ("working", "listening") or row["availability"] == "working":
                             continue
                         # A paused thread waits on something T3 tracks. Its own active parent sees it.
@@ -90,6 +96,8 @@ def listen(store, ticket, duties, interval, instance):
                             parking=waits.parked(store.db, row, store.routing.park_owner),
                         )
                         page.lines.append(f"{row['alias']} · {description}")
+                    if unreachable:
+                        page.lines.extend(machines.summary(store.db, store.machine_id))
                 return page
             seen = batch_end = None
             continue

@@ -80,6 +80,8 @@ def work(snapshot, req, providers):
     assignments, obligations, seats = snapshot.coordination(
         req.address, req.grace, req.leads, omitted if req.compact else None)
     lines = ["Lanes · " + ", ".join(req.lanes)] if req.lanes else []
+    if req.address.startswith("board:"):
+        lines.extend(snapshot.unreachable(req.address[6:]))
     for name, rows, groups in (
         ("Assignments and claims by topic" if req.compact else "Assignments and claims",
          assignments, (("assignments", "completed assignment scope"), ("withdrawn", "withdrawn assignment scope"))),
@@ -194,9 +196,11 @@ class Reports:
             return ResultPlan(result=(lines, high, req.budget, req.compact))
 
         registry.command("report", "read", handle, group=True,
+                         place="hub", files=(),
                          parse=lambda words: parse(words, registry.default_board), render=render)
         from . import memory
         registry.command("report session", "read", memory.run,
+                         place="hub", files=(),
                          parse=lambda words: memory.parse("report session", words))
         registry.local["report session"] = memory.run
         for kind in HINTS:

@@ -98,7 +98,7 @@ def previous(store, row, values, routing):
             board = next(iter(keys)).removeprefix("board:")
             for note in sorted(path.glob(f"board-{board}-*.md"), reverse=True):
                 if note.is_file() and not note.is_symlink():
-                    lines.append(f"Handoff: {note}")
+                    lines.append("Handoff · ask the director via aos inbox" if aos.remote else f"Handoff: {note}")
                     break
     return lines
 
@@ -116,7 +116,7 @@ def startup(host, instance):
         files.publish(folder / ".seat.json", json.dumps(info).encode())
         lines, warnings = files.index(folder)
     hints = previous(store, row, values, host.layers["project"]["routing"])
-    header = [f"Workspace: {folder}/", *hints, lines[0]]
+    header = ["aos memory list" if aos.remote else f"Workspace: {folder}/", *hints, lines[0]]
     shown = 0
     for line in lines[1:]:
         if len(("\n".join(header) + line).encode()) > 3900:

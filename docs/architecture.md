@@ -5,7 +5,8 @@ This page is for contributors. Read [Concepts](concepts.md) first.
 ## Principles
 
 - **GitHub and the repository are the lasting record.** AOS holds work in flight and lets it expire.
-- **One machine, no daemon.** Commands and waits do the background work. All state is local SQLite.
+- **One writer machine, no daemon for local work.** Commands and waits do the background work. All state is local SQLite.
+  Only a fleet on [several machines](multi-machine.md) runs a server. Local commands never use it.
 - **No authority gates.** AOS gives advice and names conflicts. It does not block work that an agent can do without it.
 - **Intent first.** AOS saves what it will send before it sends it. It never repeats an uncertain write.
 - **Native tools always work.** `aos git` and `aos gh` start before AOS opens its state.
@@ -33,6 +34,7 @@ flowchart LR
 | `aos/plugins/` | Commands and report sections |
 | `aos/adapters/` | GitHub, comments, test evidence, harness identity and offline fakes |
 | `aos/integrations/` | T3 Code and the telemetry export |
+| `aos/net/` | The server, the link and the workers for other machines. Local commands never load it. |
 | `aos/docs/` | `aos read`, document checks and role reading |
 | `aos/memory/` | Seat notes |
 | `aos/observe/` | History and command logs |
@@ -100,6 +102,21 @@ the lease ends and another turn continues from the saved cursor. Waits never sen
 SQLite's own checkpoint is off, because it would run inside an agent's command. The checkpoint job is due when the
 main database file is older than `checkpoint_seconds`; only this job writes or touches that file. It does not block writers.
 If the log is larger than 16 MB after that, the job also shrinks it, which holds the write lock for a moment.
+
+## Other machines
+
+`aos serve` opens no project database. For each remote command it starts a worker, which runs the normal code on the hub. Because
+of that, hub processes and the server exchange facts in small files in `serve/<series>/`:
+
+| File | Written by | Read for |
+|---|---|---|
+| `machines/<id>.json` | Server | Last contact, ended processes and void copies of a machine |
+| `server.json`, `pins.json` | Server | Whether the server runs, and projects that left the series |
+| `threads-<project>.json` | Hub waits | Threads of leads and parents, which the heartbeat gives to the links |
+
+A hub wait turns these facts into notices, and a job of the wait makes the T3 attempts, each under a lease.
+`aos/core/machines.py` and `aos/core/fallback.py` load only if `serve/<series>/` exists.
+The [spec](specs/aos-serve.md) has the protocol and the rules for repeats.
 
 ## State schema
 

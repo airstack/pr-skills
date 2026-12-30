@@ -216,6 +216,8 @@ def manage(words, dry_run):
             version = installation.target(args.tag, series)
         if series and action == "update":
             previous = installation.previous(series)
+        elif action == "update" and settings.get("id"):
+            installation.check_machines(version, settings["id"])
         warnings = []
         with installation.runtime(version, dry_run, verify=action == "install") as (
             release,
@@ -275,6 +277,8 @@ def bootstrap(consumer, tag, source, python, mode=""):
         if current == series:
             installation.check_series(series, version)
             previous = installation.previous(series)
+        elif settings.get("id"):
+            installation.check_machines(version, settings["id"])
         with installation.runtime(version, False, source=source, python=python) as (
             release,
             _,

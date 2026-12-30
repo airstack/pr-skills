@@ -7,6 +7,7 @@ from pathlib import Path
 
 # One command per CLI process. Detached workers receive only the trace identifiers.
 trace = None
+remote = None  # Only the dedicated hub worker sets this.
 
 LIB = Path(__file__).resolve().parents[1]
 RELEASE = LIB.parent

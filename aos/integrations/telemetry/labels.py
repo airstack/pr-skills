@@ -12,6 +12,9 @@ from aos.host import skills
 
 
 def worktree(layers, primary):
+    import aos
+    if aos.remote:
+        return aos.remote.call.get("worktree")
     checkout = Path(layers["worktree"])
     if checkout == primary:
         return "primary"

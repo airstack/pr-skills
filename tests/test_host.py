@@ -8,6 +8,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
+from aos.core import machines
 from aos.host import projects
 from aos.host.cli import Host
 from aos.plugins.foundation import Fixture
@@ -89,7 +90,9 @@ for module in (
     "aos.integrations.t3.settings",
     "aos.core.board", "aos.core.actions", "aos.core.views",
     "urllib.request", "shutil", "multiprocessing",
+    "aos.net", "http", "socket", "aos.core.fallback", "aos.integrations.t3.fallback",
     "aos.observe.log", "aos.observe.reader", "aos.core.reports", "aos.core.plans",
+    "aos.core.machines", "aos.integrations.t3.transport.remote", "http", "socket",
 ):
     assert module not in sys.modules, module
 sys.exit(main(["--json", "report"]))
@@ -234,6 +237,8 @@ sys.exit(main(["--json", "report"]))
 
         (self.path / "project.jsonc").write_text('{"id":"p7","boards":{"main":{}}}')
         projects.register(self.repo, "dev", "name")
+        # A running server without machines must not add a module.
+        machines.write_server(machines.directory(self.home))
         # Count additions to the isolated interpreter, including dynamic imports.
         probe = """
 import sys
@@ -268,6 +273,10 @@ else:
         assert main(sys.argv[2:]) == 0
 loaded = sys.modules.keys() - initial
 assert "aos.host.fork" not in loaded
+new = {"aos.core.machines", "aos.core.fallback", "aos.integrations.t3.transport.remote", "http"}
+if sys.argv[2:4] != ["seat", "start"]:  # This command loaded it before there were other machines.
+    new.add("socket")
+assert not new & loaded, new & loaded
 print(len(loaded), *sorted(loaded))
 """
 
@@ -290,6 +299,7 @@ print(len(loaded), *sorted(loaded))
             ("config runtime.roles.coordinator", 95),
             ("seat list", 103),
             ("inbox", 110),
+            ("report board:main", 130),
             ("hook", 52),
         ):
             with self.subTest(command=command):
