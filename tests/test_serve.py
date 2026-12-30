@@ -203,11 +203,11 @@ link.loop()
         self.start_link()
         return server
 
-    def invoke(self, item):
+    def invoke(self, item, timeout=35):
         from aos.net import encode
         from aos.net.spoke import Unix
         item["instance"]["process"] = claims.identity().replace(claims.BOOT, "spoke")
-        with closing(Unix(self.link/"link.sock", 35)) as conn:
+        with closing(Unix(self.link/"link.sock", timeout)) as conn:
             conn.request("POST", "/call", encode(item))
             return json.loads(conn.getresponse().read())
 
@@ -283,6 +283,19 @@ link.loop()
         self.relay(rate=15000)
         item = self.request("seat list", ["seat", "list"])
         self.assertEqual(self.invoke(item | dict(padding="x"*200000))["exit"], 0)
+
+    def test_large_write_outlasts_normal_deadline(self):
+        from aos.net import pack
+        proxy = self.relay(rate=40000)
+        words = ["inbox", "send", "board:main", "Slow upload", "--body-file", "-"]
+        item = self.request("inbox send", words)
+        item["body"] = pack(b"x"*(1 << 20))
+        result = self.invoke(item, timeout=60)
+        self.assertEqual(result.get("exit"), 0, result)
+        post, = [json.loads(data) for op, data, _ in proxy.requests if op == "/v1/calls"]
+        self.assertGreater(post["deadline"]-post["created"], 35)
+        with closing(sqlite3.connect(self.hub/"projects/p7/state/state.sqlite")) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM mail WHERE title='Slow upload'").fetchone(), (1,))
 
     def test_relay_cuts_and_receipt_replay(self):
         proxy = self.relay(drop=["/v1/link", "ack"])

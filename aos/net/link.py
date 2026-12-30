@@ -11,6 +11,7 @@ from aos.host.cli import installed_commands
 from aos.host.projects import save
 from . import DAY, LIMIT, command, encode, read, unpack, wire
 from .jobs import Runner
+from .ledger import write_window
 from .queue import Queue, agent, elapsed, order_keys, queued, unavailable
 
 OFFLINE = (OSError, http.client.HTTPException)
@@ -256,7 +257,8 @@ class Link:
         if "created" not in item:
             age = elapsed(item, self.boot) if durable else 0
             item["created"] = self.clock()-age
-            item["deadline"] = item["created"]+(DAY if "queue" in item else 30)
+            window = write_window(item) if durable else 30
+            item["deadline"] = item["created"]+(DAY if "queue" in item else window)
         if not durable and handler:
             return self.cancellable(item, handler, sending)
         return self.submit(item, sending, handler)

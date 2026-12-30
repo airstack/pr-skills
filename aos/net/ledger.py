@@ -27,6 +27,11 @@ def key(machine, ident):
     return machine + "-" + ident
 
 
+def write_window(call):
+    # Allow the encoded upload at the same minimum rate as the HTTP client.
+    return 30 + len(call.get("body", ""))/15000
+
+
 def ended(process):
     if claims.gone(process):
         return True
@@ -89,7 +94,8 @@ class Ledger:
                     return old["state"]
                 deadline = old["deadline"]
             else:
-                deadline = min(call["deadline"], created + (DAY if call.get("context") else 30))
+                window = write_window(call) if mode == "write" else 30
+                deadline = min(call["deadline"], created + (DAY if call.get("context") else window))
                 if not created <= deadline:
                     raise ValueError("Invalid deadline")
                 waiting = mode == "wait"

@@ -196,3 +196,27 @@ class LinkCases(unittest.TestCase):
             with self.assertRaises(ConnectionError):
                 self.link.cancellable(item, Mock(), Mock())
         self.assertEqual(query.call_count, 2)
+
+    def test_unseen_notice_survives_a_day_then_leaves_time_for_status(self):
+        from aos.net import DAY
+        item, _ = self.queue.begin(self.send, self.link.info)
+        self.queue.finish(item, dict(state="refused"), report=True)
+        path = self.root/"results.json"
+        now = time.time()
+        with patch("aos.net.queue.time.time", return_value=now+2*DAY):
+            self.assertEqual(len(self.queue.notices(self.send)), 1)
+            self.assertFalse(self.queue.notices(self.send))
+            self.assertIn(item["queue"], read(path))
+        with patch("aos.net.queue.time.time", return_value=now+4*DAY):
+            self.queue.notices(self.send)
+            self.assertFalse(read(path))
+
+    def test_write_window_is_bounded_by_upload_size(self):
+        now = time.time()
+        ledger = Ledger(self.root, lambda: now)
+        item, _ = self.queue.begin(call(body="x"*300000), self.link.info)
+        self.assertAlmostEqual(item["deadline"]-item["created"], 50)
+        item.update(deadline=now+1000)
+        ledger.reserve(self.machine["id"], item, "write", dict(commands=8))
+        now += 51
+        self.assertIsNone(ledger.claim(key(self.machine["id"], item["id"])))

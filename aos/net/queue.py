@@ -8,7 +8,7 @@ from aos.core import Failure, claims
 from aos.core.content import sync_dir
 from aos.host.projects import save
 from . import DAY, QUEUE, encode, read, utc
-from .ledger import digest
+from .ledger import digest, write_window
 
 
 def agent(call):
@@ -151,7 +151,7 @@ class Queue:
                 item["seat"] = context["seat"]
             if info:
                 item["created"] = info["time"] + elapsed(info, self.boot)
-                item["deadline"] = item["created"] + (DAY if can_queue else 30)
+                item["deadline"] = item["created"] + (DAY if can_queue else write_window(call))
             if can_queue:
                 item.update(context=context, queue=f"{self.record['name']}-q{number}")
                 if len(pending) >= 200 or sum(self.path(i).stat().st_size for i in pending)+len(encode(item)) > 20 << 20:
@@ -223,13 +223,15 @@ class Queue:
             history = read(path, {})
             lines = []
             now = time.time()
-            expired = [label for label, row in history.items() if now-row.get("saved", 0) > DAY]
+            expired = [label for label, row in history.items()
+                       if now-row.get("saved", 0) > (7 if row.get("notify") else 1)*DAY]
             for label in expired:
                 del history[label]
             for label, result in history.items():
                 if result.get("notify") and result["agent"] in agents(call):
                     lines.append(f"{label} · {result['state']} · see aos link status")
                     result["notify"] = False
+                    result["saved"] = now
             if lines or expired:
                 save(path, history)
             for item in self.items():
