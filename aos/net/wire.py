@@ -61,6 +61,7 @@ class Remote:
         headers = {"Machine": self.machine, "Generation": generation, "Nonce": nonce,
                    "Protocol": str(PROTOCOL), "Series": SERIES, "Version": VERSION,
                    "Signature": sign(self.secret, body, method, path, generation, nonce, SERIES, PROTOCOL, VERSION)}
+        headers["Proof"] = sign(self.secret, b"", nonce, len(body), headers["Signature"])
         try:
             stamp, conn = self.pool.get_nowait()
             if time.monotonic()-stamp >= 4:
@@ -70,7 +71,7 @@ class Remote:
         try:
             if not conn.sock:
                 conn.connect()
-                conn.sock.settimeout(25)
+            conn.sock.settimeout(15 if path == "/v1/link" else 25+len(body)/15000)
             if sending:
                 sending()
             conn.request(method, path, body, headers)
@@ -149,13 +150,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not 0 <= size <= LIMIT or "Transfer-Encoding" in self.headers:
                 self.send_error(413)
                 return
+            app = self.server.app
+            machine = None
+            if self.gated and self.headers["Proof"]:
+                machine, expected = app.authenticate(self, size)
+                self.release()
+                self.connection.settimeout(25)
             body = self.rfile.read(size)
             if len(body) != size:
                 raise ValueError
-            app = self.server.app
-            machine = None
             if self.gated:
-                machine, secret = app.authenticate(self, body)
+                machine, expected = app.authenticate(self, size, body)
+            if machine:
+                if not hmac.compare_digest(expected(body), self.headers["Signature"] or ""):
+                    self.close_connection = True
+                    raise ValueError
+                secret = machine["secret"]
                 self.release()
             self.connection.settimeout(25)
             data = json.loads(body or b"{}")

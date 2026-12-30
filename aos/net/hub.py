@@ -32,7 +32,7 @@ class Hub:
         self.settings = dict(port=7317, commands=8, waits=32) | read(root / "settings.json", {})
         self.ledger.sweep()
 
-    def authenticate(self, handler, body):
+    def authenticate(self, handler, size, body=None):
         headers = handler.headers
         machine = machines.records(self.root).get(headers["Machine"])
         if not machine or not machine["projects"]:
@@ -45,9 +45,14 @@ class Hub:
         nonce = headers["Nonce"]
         if not nonce or len(nonce) != 32 or headers["Protocol"] != str(wire.PROTOCOL) or headers["Series"] != SERIES:
             raise ValueError
-        expected = wire.sign(secret, body, handler.command, handler.path, headers["Generation"], nonce,
+        def expected(body):
+            return wire.sign(secret, body, handler.command, handler.path, headers["Generation"], nonce,
                              SERIES, wire.PROTOCOL, headers["Version"])
-        if not hmac.compare_digest(expected, headers["Signature"] or ""):
+
+        if proof := headers["Proof"]:
+            if not hmac.compare_digest(proof, wire.sign(secret, b"", nonce, size, headers["Signature"])):
+                raise ValueError
+        elif not hmac.compare_digest(expected(body), headers["Signature"] or ""):
             raise ValueError
         # Call IDs, generations and sequence numbers stop a replay after a restart. Memory is enough here.
         with self.lock:
@@ -56,7 +61,7 @@ class Hub:
             self.nonces[nonce] = None
             if len(self.nonces) > 100_000:
                 del self.nonces[next(iter(self.nonces))]
-        return machine | dict(source=source, secret=secret), secret
+        return machine | dict(source=source, secret=secret), expected
 
     def handle(self, handler, signed, data):
         path = handler.path

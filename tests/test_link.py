@@ -149,3 +149,16 @@ class LinkCases(unittest.TestCase):
             with self.assertRaises(Failure):
                 spoke.wait(call("inbox --wait"), 0)
             request.assert_called_once()
+
+    def test_evidence_selects_heads_and_bounds_unknown_head(self):
+        from aos.net import encode, spoke
+        from aos.plugins import test_broker
+        a, b = "a"*40, "b"*40
+        layers = dict(project=dict(boards={"main": dict(repo="r")}))
+        rows = [dict(repo="r", startedAt=str(i), head=head, data="x"*130000)
+                for i, head in enumerate((a, b, b, b))]
+        with patch.object(test_broker, "history", return_value=rows), patch.object(test_broker, "head_tree", return_value=b):
+            self.assertEqual(spoke.broker(layers, object(), a)["rows"], rows[:1])
+            recent = spoke.broker(layers, object(), None)
+            self.assertEqual(recent["rows"], rows[:1:-1])
+            self.assertLess(len(encode(recent)), 256 << 10)

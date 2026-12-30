@@ -64,33 +64,43 @@ def replace_option(words, option, value):
             words[i] = option+"="+value
 
 
-def broker(layers, opts):
+def broker(layers, opts, head):
     from aos.plugins.test_broker import history, head_tree
     from aos.core.topics import repositories
 
     end = time.monotonic()+5
-    rows, trees = [], {}
-    for repo in set(repositories(layers["project"])):
+    project = layers["project"]
+    board = project["boards"].get(getattr(opts, "board", None))
+    repos = {board["repo"].lower()} if board and board.get("repo") else set(repositories(project))
+    candidates = []
+    for repo in sorted(repos):
+        if time.monotonic() >= end:
+            break
         try:
-            if time.monotonic() >= end:
-                break
             data = history(repo, getattr(opts, "days", None) or 7, timeout=end-time.monotonic())
-            for row in data:
-                if not isinstance(row, dict) or str(row.get("repo")).lower() != repo:
-                    continue
-                head = row.get("head")
-                if not isinstance(head, str) or not re.fullmatch("[0-9a-f]{40}", head):
-                    continue
-                if head not in trees:
-                    if time.monotonic() >= end:
-                        break
-                    try:
-                        trees[head] = head_tree(head, timeout=end-time.monotonic())
-                    except Failure:
-                        continue
-                rows.append(row)
         except Failure:
             continue
+        for row in data:
+            if (isinstance(row, dict) and str(row.get("repo")).lower() == repo
+                    and isinstance(row.get("head"), str) and re.fullmatch("[0-9a-f]{40}", row["head"])
+                    and (not head or head == row["head"])):
+                candidates.append(row)
+    rows, trees = [], {}
+    budget = 256 << 10
+    for row in sorted(candidates, key=lambda r: str(r.get("startedAt", "")), reverse=True):
+        if time.monotonic() >= end or budget <= 0:
+            break
+        sha = row["head"]
+        try:
+            cost = len(encode(row))+1+(0 if sha in trees else 86)
+            if cost > budget:
+                continue
+            if sha not in trees:
+                trees[sha] = head_tree(sha, timeout=end-time.monotonic())
+        except (Failure, ValueError, RecursionError):
+            continue
+        budget -= cost
+        rows.append(row)
     return dict(rows=rows, trees=trees)
 
 
@@ -129,10 +139,13 @@ def facts(layers, commands, path, words, flags, args):
             replace_option(call["words"], "--body-file", "-")
     if head := getattr(opts, "head", ""):
         from aos.plugins.workflow import resolve_head
-        replace_option(call["words"], "--head", resolve_head(head))
+        head = resolve_head(head)
+        replace_option(call["words"], "--head", head)
     if not flags["dry_run"] and (getattr(opts, "verified", False) or (
             path in commands.followers and layers["runtime"]["test_broker"]["backfill"])):
-        call["broker"] = broker(layers, opts)
+        call["broker"] = broker(layers, opts, head)
+        if len(encode(call)) > LIMIT-2048:
+            del call["broker"]
     if path == "seat start":
         role = args.params[0] if args.protocol else args.event[1]
         text = args.protocol.partition("\n")[2] if args.protocol else args.event[4]
