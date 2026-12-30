@@ -607,8 +607,8 @@ def execute(argv, *, started=None, worker=None):
         managed = words[:1] != ["setup"]
         structured = vars(flags).pop("json")
         try:
-            if spoke and words[:1] == ["serve"]:
-                raise Failure("USAGE", message="Run aos serve on the hub")
+            if spoke and words[:1] in (["serve"], ["project"]):
+                raise Failure("USAGE", message=f"Run aos {words[0]} on the hub")
             if words[:len(doctor)] == doctor:
                 from .doctor import command
 

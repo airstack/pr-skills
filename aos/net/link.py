@@ -104,6 +104,7 @@ class Link:
             self.updating = reply.get("restarting") or reply.get("error") == "restarting"
             self.remote.generation = 0
             raise ConnectionError
+        transit = max(0, self.clock()-reply["time"])
         self.contact(reply)
         with self.lock:
             del self.results[:len(results)]
@@ -111,7 +112,7 @@ class Link:
                 self.watched.difference_update(ended)
                 save(self.root/"watched.json", sorted(self.watched))
         if job := reply.get("job"):
-            status, body = self.runner.run(job, self.remote.generation, job["timeout"]-(self.clock()-reply["time"]))
+            status, body = self.runner.run(job, self.remote.generation, job["timeout"]-transit)
             self.results.append(dict(id=job["id"], status=status, body=body))
 
     def loop(self):
@@ -151,7 +152,7 @@ class Link:
                 if not self.queue.path(item).exists():
                     continue
                 expired = self.queue.expired(item)
-                if item["sent"] and (expired or "queue" not in item):
+                if item.get("answered") or (item["sent"] and (expired or "queue" not in item)):
                     _, result = query(self.remote, item, "resolve")
                 elif expired or "queue" not in item:
                     result = dict(state="refused")
@@ -247,6 +248,8 @@ class Link:
 
     def handle(self, handler, machine, call):
         if handler.path == "/ack":
+            self.queue.received(call["id"])
+
             def confirm():
                 try:
                     query(self.remote, call, "ack")
@@ -287,7 +290,10 @@ class Link:
                 self.queue.finish(call, {})
             return dict(error="UNAVAILABLE", message=unavailable(self.record, self.info), updating=self.updating)
         if durable:
-            self.queue.finish(call, result, report=result.get("state") == "lost")
+            if result.get("state") == "done":
+                self.queue.answered(call, result)
+            else:
+                self.queue.finish(call, result, report=result.get("state") == "lost")
         else:
             with self.queue.lock():
                 self.queue.remember(call, result)

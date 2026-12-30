@@ -95,10 +95,26 @@ class Queue:
             self.store(item)
             return item, blocked
 
+    def answered(self, item, result):
+        # A link crash between reading the response and writing to the CLI
+        # must leave the original ID available for a status query.
+        with self.lock():
+            self.remember(item, result)
+            item["answered"] = True
+            self.store(item)
+
+    def received(self, ident):
+        with self.lock():
+            for item in self.items():
+                if item["id"] == ident and item.get("answered"):
+                    self.path(item).unlink()
+                    sync_dir(self.folder)
+                    break
+
     def finish(self, item, result, *, report=False):
         with self.lock():
             self.remember(item, result)
-            if report:
+            if report and self.path(item).exists():
                 path = self.root/"results.json"
                 history = read(path, {})
                 label = item.get("queue", item["id"])

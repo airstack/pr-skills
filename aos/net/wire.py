@@ -39,17 +39,6 @@ def sign(secret, body, *fields):
     return hmac.new(bytes.fromhex(secret), prefix + body, hashlib.sha256).hexdigest()
 
 
-class Unix(http.client.HTTPConnection):
-    def __init__(self, path, timeout=None):
-        super().__init__("localhost", timeout=timeout)
-        self.path = path
-
-    def connect(self):
-        self.sock = socket.socket(socket.AF_UNIX)
-        self.sock.settimeout(self.timeout)
-        self.sock.connect(str(self.path))
-
-
 class Remote:
     def __init__(self, url, token):
         self.host, self.port = endpoint(url)

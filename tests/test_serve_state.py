@@ -149,6 +149,84 @@ class Calls(unittest.TestCase):
         with patch.object(queue, "items", return_value=[second]*200), self.assertRaises(Failure):
             queue.begin(item | dict(body="full"), {})
 
+    def test_restart_during_write_and_wait(self):
+        import subprocess
+        import sys
+        from aos.net.hub import Hub
+
+        hub = Hub(self.root)
+        children = []
+        for mode in ("wait", "write"):
+            item = self.call | dict(id=uid())
+            self.reserve(item, mode)
+            ident = key(self.machine, item["id"])
+            child = subprocess.Popen([sys.executable, "-I", "-c", "import signal; signal.pause()"])
+            children.append((child, ident))
+            self.addCleanup(child.wait, 3)
+            self.addCleanup(child.kill)
+            with patch.object(claims, "identity", return_value=claims.identity(child.pid)):
+                self.ledger.claim(ident)
+        hub.restart()
+        waiter, writer = children
+        waiter[0].wait(timeout=4)
+        self.assertEqual(self.ledger.status(waiter[1])["state"], "cancelled")
+        self.assertIsNone(writer[0].poll())
+        writer[0].kill()
+        writer[0].wait(timeout=4)
+        self.assertEqual(self.ledger.status(writer[1])["state"], "lost")
+
+    def test_idle_bind_retry(self):
+        from aos.net import hub
+        from unittest.mock import Mock
+
+        instance = hub.Hub(self.root)
+        stop = instance.stopping
+        bind = Mock(side_effect=[OSError, "127.0.0.1"])
+        local, tcp = Mock(), Mock()
+        tcp.server_address = ("127.0.0.1", 1234)
+        allowed = [[], [dict(projects=["p7"])], [dict(projects=["p7"])], []]
+        with (patch.object(hub, "Hub", return_value=instance),
+              patch.object(hub.records, "machines", side_effect=allowed),
+              patch.object(stop, "is_set", side_effect=[False]*4+[True]),
+              patch.object(stop, "wait"), patch.object(wire, "start", side_effect=[local, tcp]),
+              patch.object(wire, "Local"), patch.object(wire, "TCP") as listener):
+            hub.run(self.root, bind)
+        self.assertEqual(bind.call_count, 2)
+        listener.assert_called_once_with("127.0.0.1", 7317, instance)
+        tcp.server_close.assert_called_once()
+
+    def test_limits_and_queue_answers(self):
+        self.reserve()
+        with self.assertRaises(Failure):
+            self.ledger.reserve(self.machine, self.call | dict(id=uid()), "write", dict(commands=1))
+        self.ledger.claim(self.ident)
+        self.ledger.finish(self.ident, self.result)
+        with patch("aos.net.ledger.CAPACITY", 1):
+            with self.assertRaises(Failure):
+                self.reserve(self.call | dict(id=uid()))
+            self.ledger.status(self.ident, action="ack")
+            self.reserve(self.call | dict(id=uid()))
+        self.assertEqual(self.ledger.status(self.ident)["state"], "expired")
+        save(self.root/"link.json", dict(name="north", hub="hub"))
+        queue = Queue(self.root)
+        item, _ = queue.begin(self.call, {})
+        queue.answered(item, self.result)
+        self.assertTrue(Queue(self.root).items()[0]["answered"])
+        queue.received(item["id"])
+        self.assertEqual(queue.items(), [])
+
+    def test_public_parent(self):
+        import aos
+        from types import SimpleNamespace
+        from aos.plugins.coordination import prepare
+        from aos.sdk import Request
+
+        opts = SimpleNamespace(address="m1", public=False, local=False)
+        snapshot = SimpleNamespace(message=lambda *_: dict(topic="board:main", visibility="public pr:1"))
+        with patch.object(aos, "remote", SimpleNamespace(context={"seat":"s1"})):
+            with self.assertRaisesRegex(Failure, "REJECTED"):
+                prepare("inbox reply", opts, Request(), snapshot, dict(project=dict(board="main")), "s1")
+
     def test_jobs(self):
         from unittest.mock import Mock
         transport = Mock(spec=["thread_status", "thread_list", "thread_send"])

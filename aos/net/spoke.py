@@ -5,23 +5,37 @@ import http.client
 import json
 from pathlib import Path
 import re
+import socket
 import sys
 import time
 
 from aos.core import Failure, uid
 from aos.host import cli, config, projects, registry
-from . import LIMIT, QUEUE, directory, encode, options, pack, read, unpack, wire
-from .queue import Queue, queued, unavailable
+from . import LIMIT, QUEUE, directory, encode, options, pack, read, unpack
+lazy from .queue import Queue, queued, unavailable
+
+
+class Unix(http.client.HTTPConnection):
+    def __init__(self, path, timeout=None):
+        super().__init__("localhost", timeout=timeout)
+        self.path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(str(self.path))
 
 
 def resolve():
     root = directory("link")
     record = read(root/"link.json")
     try:
-        layers = config.checkout(Path.cwd())
+        layers = config.checkout(Path.cwd(), warn=lambda text: print(text, file=sys.stderr))
+    except config.PinError:
+        raise
     except (ValueError, OSError):
         return None
-    if layers["project"]["id"] in record["projects"]:
+    if record and layers["project"]["id"] in record["projects"]:
         projects.adapter_defaults(layers)
         projects.machine_settings(layers, None)
         layers.update(directory=str(root), machine_id=record["id"], alias=record["name"])
@@ -131,7 +145,7 @@ def facts(layers, commands, path, words, flags, args):
 
 def exchange(call, mode):
     root = directory("link")
-    conn = wire.Unix(root/"link.sock")
+    conn = Unix(root/"link.sock")
     try:
         try:
             conn.connect()
@@ -206,7 +220,7 @@ def forward(layers, words, flags):
         stream.buffer.write(unpack(result[field]))
         stream.flush()
     try:
-        conn = wire.Unix(directory("link")/"link.sock", 1)
+        conn = Unix(directory("link")/"link.sock", 2)
         conn.request("POST", "/ack", encode(dict(id=result["id"], created=result["created"])))
         conn.getresponse().read()
     except (OSError, http.client.HTTPException):

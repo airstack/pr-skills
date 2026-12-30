@@ -52,6 +52,8 @@ class Hub:
 
     def handle(self, handler, signed, data):
         path = handler.path
+        if handler.command != ("GET" if path.startswith("/v1/calls/") else "POST"):
+            raise ValueError
         if not signed:
             if path != "/v1/jobs" or handler.command != "POST":
                 raise ValueError
@@ -106,6 +108,9 @@ class Hub:
                 raise ValueError
         if path == "/v1/link":
             job = self.jobs.poll(machine, data["results"], self.stopping)
+            current = records.machine(self.root, machine["id"])
+            if current["generation"] != machine["generation"] or not current["projects"]:
+                return 409, dict(error="generation")
             return 200, dict(job=job, time=time.time(), generation=machine["generation"],
                              restarting=self.stopping.is_set())
         return self.answer(handler, ident)

@@ -112,7 +112,7 @@ def add(root, opts, dry):
             raise ValueError("Name conflicts with machine ID")
         result = dict(id=record["id"], machine=opts.machine, project=project["id"])
         file = root / record["id"]
-        if not file.exists() or opts.new_token:
+        if not file.exists() or opts.new_token or not record["projects"]:
             secret = os.urandom(32).hex()
             projects.save(file, dict(secret=secret, hub=layers["alias"]))
             result["token"] = record["id"] + "." + secret
@@ -145,7 +145,7 @@ def remove(root, opts):
 
 
 def link(root, opts, dry, warnings):
-    project = config.checkout(Path.cwd())["project"]["id"]
+    project = config.checkout(Path.cwd(), warn=warnings.append)["project"]["id"]
     if project in projects.read_registry(config.home()/"projects.json"):
         raise ValueError("Project is already registered on this machine")
     token = sys.stdin.readline().strip()
@@ -174,8 +174,9 @@ def status(service, root):
         from .ledger import Ledger
         active = Ledger(root).active() if (root/"calls.sqlite").exists() else []
         record = read(root/"server.json")
-        return dict(version=VERSION, running=bool(record and not claims.gone(record["process"])),
-                    address=read(root/"address.json"), machines=records.machines(root),
+        running = bool(record and not claims.gone(record["process"]))
+        return dict(version=VERSION, running=running,
+                    address=read(root/"address.json") if running else None, machines=records.machines(root),
                     commands=[dict(id=r["id"], mode=r["mode"], state=r["state"]) for r in active])
     info = read(root/"contact.json", {})
     contact = info.get("boot") == claims.BOOT and time.monotonic()-info["mono"] < 30
