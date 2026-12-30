@@ -246,6 +246,40 @@ class Transport(unittest.TestCase):
             with patch.object(subprocess, "run", side_effect=error), self.assertRaises(SendUncertain):
                 T3CLI().thread_send("target", "work", 1)
 
+    def test_linked_environment(self):
+        self.enable()
+        s = self.server
+        s.answer = dict(thread=dict(status="idle"))
+        with patch.object(mcp.T3MCP, "_post", autospec=True, side_effect=mcp.T3MCP._post) as post:
+            self.client.thread_status("target", 1, "env-2")
+            self.client.thread_send("target", "work", 1, environment="env-2")
+            self.client.thread_status("target", 1)
+        sent = [c.args[2]["arguments"].get("environmentId") for c in post.call_args_list if c.args[1] == "tools/call"]
+        self.assertEqual(sent, ["env-2", "env-2", None])
+
+        def failed(message, environment, read=False):
+            s.answer = dict(error=dict(message=message, code="orchestration_error"))
+            with self.assertRaises((T3Error, SendUncertain)) as caught:
+                if read:
+                    self.client.thread_status("target", 1, environment)
+                else:
+                    self.client.thread_send("target", "work", 1, environment=environment)
+            return caught.exception
+
+        for messages, reason in ((errors.NO_LINK, "no working T3 link"), (errors.NOT_RUN, "did not answer"),
+                                 ((errors.LINK_ACCESS,), "access denied")):
+            for message in messages:
+                with self.subTest(message=message):
+                    for read in (False, True):
+                        error = failed(message, "env-2", read)
+                        self.assertNotIsInstance(error, SendUncertain)
+                        self.assertIn(reason, str(error))
+                    # The same words for a thread of this machine prove nothing.
+                    self.assertIsInstance(failed(message, None), SendUncertain)
+        for message in errors.MAY_HAVE_RUN:
+            self.assertIsInstance(failed(message, "env-2"), SendUncertain)
+        self.assertIsInstance(failed(errors.MISS, "env-2"), ThreadNotFound)
+
     def test_07_dispatch_gate_and_cap(self):
         self.enable()
         self.client.thread_status("target", 1)
