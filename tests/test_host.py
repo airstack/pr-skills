@@ -89,6 +89,7 @@ for module in (
     "aos.integrations.t3.settings",
     "aos.core.board", "aos.core.actions", "aos.core.views",
     "urllib.request", "shutil", "multiprocessing",
+    "aos.net", "http", "socket",
     "aos.observe.log", "aos.observe.reader", "aos.core.reports", "aos.core.plans",
 ):
     assert module not in sys.modules, module

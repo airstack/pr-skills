@@ -1,0 +1,118 @@
+"""Durable spoke intents. Serialize allocation and changes across CLI and link processes."""
+
+from contextlib import contextmanager
+import fcntl
+import time
+
+from aos.core import Failure, claims
+from aos.core.content import sync_dir
+from aos.host.projects import save
+from . import DAY, QUEUE, encode, read, utc
+from .ledger import digest
+
+
+def agent(call):
+    return digest([call["project"], call["instance"]])
+
+
+def elapsed(info, boot=claims.BOOT):
+    return time.monotonic()-info["mono"] if info["boot"] == boot else time.time()-info["wall"]
+
+
+def unavailable(record, info):
+    since = " since " + utc(info["wall"]) if info else ""
+    return (f"{record['hub']} unreachable{since}. Local work, commits and git push still work.\n"
+            "Do not claim, approve or merge until it returns.")
+
+
+def queued(record, info, item):
+    label = item["queue"]
+    line = (f"Not confirmed. Saved as {label}. It arrives at most once." if item["sent"] else
+            f"Not delivered. Saved as {label}. It is sent when {record['hub']} answers again.")
+    return dict(code="QUEUED", exit=0, queue=label, message=line+"\n"+unavailable(record, info))
+
+
+class Queue:
+    def __init__(self, root, boot=claims.BOOT):
+        self.root, self.boot = root, boot
+        self.record = read(root/"link.json")
+        self.folder = root/"pending"
+        self.folder.mkdir(exist_ok=True, mode=0o700)
+
+    @contextmanager
+    def lock(self):
+        with (self.root/"queue.lock").open("a") as file:
+            fcntl.flock(file, fcntl.LOCK_EX)
+            yield
+
+    def items(self):
+        return [item for file in sorted(self.folder.glob("*.json")) if (item := read(file))]
+
+    def path(self, item):
+        return self.folder / f"{item['number']:016d}.json"
+
+    def store(self, item):
+        save(self.path(item), item)
+
+    def remember(self, call, result):
+        if context := result.get("context"):
+            path = self.root/"contexts.json"
+            contexts = read(path, {})
+            previous = contexts.get(agent(call))
+            if (not previous or any(context[k] != previous[k] for k in ("uuid", "epoch"))
+                    or context["seq"] >= previous["seq"]):
+                contexts[agent(call)] = context
+                save(path, contexts)
+
+    def begin(self, call, info):
+        with self.lock():
+            context = read(self.root/"contexts.json", {}).get(agent(call))
+            pending = self.items()
+            can_queue = context and call["path"] in QUEUE and call.get("queueable")
+            for item in pending:
+                if item["project"] == call["project"] and (
+                    agent(item) == agent(call) or context and item.get("context", {}).get("seat") == context["seat"]
+                ):
+                    if not can_queue:
+                        raise Failure("UNAVAILABLE", message="Waiting for the previous write. See aos link status.")
+                    if all(item.get(k) == call.get(k) for k in ("words", "body")) and "queue" in item:
+                        return item, True
+            counter = self.root/"sequence.json"
+            number = read(counter, 0)+1
+            save(counter, number)
+            item = dict(call, number=number, sent=False, boot=self.boot, mono=time.monotonic(), wall=time.time())
+            if can_queue:
+                item.update(context=context, queue=f"{self.record['name']}-q{number}")
+                if len(pending) >= 200 or sum(self.path(i).stat().st_size for i in pending)+len(encode(item)) > 20 << 20:
+                    raise Failure("STATE_FULL", message="Link queue full")
+            self.store(item)
+            return item, any(agent(i) == agent(item) for i in pending)
+
+    def finish(self, item, result, *, report=False):
+        with self.lock():
+            self.remember(item, result)
+            if report:
+                path = self.root/"results.json"
+                history = read(path, {})
+                label = item.get("queue", item["id"])
+                history[label] = result | dict(agent=agent(item), notify=bool(result.get("exit", 1)))
+                save(path, history)
+            self.path(item).unlink(missing_ok=True)
+            sync_dir(self.folder)
+
+    def notices(self, call):
+        with self.lock():
+            path = self.root/"results.json"
+            history = read(path, {})
+            lines = []
+            for label, result in history.items():
+                if result.get("notify") and result["agent"] == agent(call):
+                    lines.append(f"{label} · {result['state']} · see aos link status")
+                    result["notify"] = False
+            if lines:
+                save(path, history)
+            return lines
+
+    def expired(self, item):
+        age = elapsed(item, self.boot)
+        return age < 0 or age >= DAY
