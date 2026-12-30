@@ -80,6 +80,51 @@ class Service(unittest.TestCase):
                 self.assertIn(f'Environment="{k}={v}"', result["unit"])
                 self.assertEqual(launch.call_args.kwargs["env"][k], v)
 
+    def administer(self, home, *words, dry=False):
+        """Run a service command for one AOS home. Return its systemctl calls."""
+        with patch.dict(os.environ, AIRSTACK_AOS_HOME=str(home), XDG_CONFIG_HOME=str(self.root.parents[1]/"config")), \
+                patch.object(os, "umask"), patch.object(manage, "checks", return_value=[]), \
+                patch.object(manage.subprocess, "run", return_value=Mock(returncode=0)) as run:
+            manage.command(list(words), dry)
+            return [call.args[0][2] for call in run.call_args_list]
+
+    def test_another_home_keeps_its_service(self):
+        real, trial = self.root.parents[1]/"real", self.root.parents[1]/"trial"
+        unit = self.root.parents[1]/"config/systemd/user"/f"aos-serve-{manage.SERIES}.service"
+        self.assertEqual(self.administer(real, "serve", "enable"), ["daemon-reload", "enable", "restart"])
+        text = unit.read_text()
+        for words, dry in ((("serve", "enable"), True), (("serve", "enable"), False), (("serve", "disable"), False)):
+            with self.subTest(words=words, dry=dry), self.assertRaisesRegex(ValueError, "belongs to another AOS home"):
+                self.administer(trial, *words, dry=dry)
+            self.assertEqual(unit.read_text(), text)
+        self.assertEqual(self.administer(real, "serve", "enable"), ["daemon-reload", "enable", "restart"])
+        self.assertEqual(self.administer(real, "serve", "disable"), ["disable", "daemon-reload"])
+        self.assertFalse(unit.exists())
+        self.assertEqual(self.administer(trial, "serve", "disable"), [])
+
+    def test_enable_needs_a_selected_release_with_the_service(self):
+        from aos.host import installation
+
+        home = self.root.parents[1]/"home"
+        with patch.object(aos, "VERSION", "0.10.37"):
+            for chosen, text in ((None, "none is selected"), ("0.10.36", "0.10.36 has no aos serve")):
+                with patch.object(installation, "selected", return_value=chosen), \
+                        self.subTest(chosen=chosen), self.assertRaisesRegex(ValueError, text):
+                    self.administer(home, "serve", "enable")
+            self.assertFalse((home/"serve"/manage.SERIES/"settings.json").exists())
+            with patch.object(installation, "selected", return_value="0.10.37"):
+                self.assertIn("restart", self.administer(home, "serve", "enable"))
+
+    def test_enable_refuses_a_home_too_long_for_a_socket(self):
+        tail = len(os.fsencode(f"/serve/{manage.SERIES}/serve.sock"))
+        base = str(self.root.parents[1]) + "/"
+        fits = base + "h" * (manage.SOCKET_BYTES - tail - len(os.fsencode(base)))
+        with self.assertRaisesRegex(ValueError, "too long for a socket"):
+            self.administer(fits + "h", "serve", "enable")
+        self.assertIn("restart", self.administer(fits, "serve", "enable"))
+        with closing(socket.socket(socket.AF_UNIX)) as server:
+            server.bind(f"{fits}/serve/{manage.SERIES}/serve.sock")
+
     def test_busy_sweep_recovers(self):
         service = self.allow()
         connect = sqlite3.connect

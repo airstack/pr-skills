@@ -19,6 +19,7 @@ from aos.host import config, projects
 from . import SERIES, VERSION, directory, read, unpack, wire
 
 DRAIN_SECONDS = 300
+SOCKET_BYTES = 107  # The Linux limit for the path of a Unix socket, without its final zero byte.
 
 
 @contextmanager
@@ -93,6 +94,30 @@ CPUWeight=10
 [Install]
 WantedBy=default.target
 """
+
+
+def own_unit(service):
+    """All homes of a user share the unit name. A trial home must not take or stop the service of the real one."""
+    from aos.host import installation
+
+    path = installation.service_file(service, SERIES)
+    if path.exists() and not installation.service_enabled(service, SERIES):
+        raise ValueError(f"{path} belongs to another AOS home. Run aos {service} disable with that home first.")
+
+
+def ready(service, root):
+    """Refuse a service that cannot start. systemd would restart it forever."""
+    from aos.host import installation
+
+    own_unit(service)
+    if aos.VERSION:
+        chosen = installation.selected(SERIES)
+        if not chosen or installation.number(chosen) < installation.MACHINES:
+            raise ValueError(f"The service runs the release that this machine selects for {SERIES}, and "
+                             + (f"{chosen} has no aos {service}. " if chosen else "none is selected. ")
+                             + f"Select {VERSION} with aos setup update in a checkout that pins the series.")
+    if service == "serve" and len(os.fsencode(root/"serve.sock")) > SOCKET_BYTES:
+        raise ValueError(f"The path of the AOS home is too long for a socket: {root/'serve.sock'}")
 
 
 def install(service, root, enable):
@@ -366,6 +391,7 @@ def command(words, dry):
         from .link import drop
         return drop(root, opts.item), []
     if action == "disable":
+        own_unit(service)
         if service == "link" and any((root/"pending").glob("*.json")):
             raise Failure("CONFLICT", message="The queue is not empty")
         if service == "link" and read(root/"voids.json"):
@@ -380,6 +406,7 @@ def command(words, dry):
         for name in ("token", "link.json", "contact.json") if service == "link" else ():
             (root/name).unlink(missing_ok=True)
         return "Disabled", []
+    ready(service, root)
     warnings = checks()
     if service == "link":
         result = link(root, opts, dry, warnings)

@@ -3,7 +3,7 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
-## v0.10.37 — unreleased
+## v0.10.37 — 2026-12-30
 
 No repository change is required. The skills did not change. A hub without other machines needs no change and works as before.
 
