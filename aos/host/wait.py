@@ -44,7 +44,7 @@ def listen(store, ticket, duties, interval, instance):
     while True:
         if claims.gone(instance.process):
             raise Failure("FENCED", message=seats.fenced(store.db, seat))
-        duties.turn()
+        duties.tick()
         with store.read() as db:
             ticket.check(db)
             current = counter(store, seat)

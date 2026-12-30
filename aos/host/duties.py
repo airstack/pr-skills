@@ -15,7 +15,7 @@ from aos import release_fds
 from .registry import build
 from .catalog import RUNTIME_SECTIONS
 lazy from aos.adapters.harness import worker_environment
-lazy from aos.core import claims, waits, retention, polling, sync as state_sync
+lazy from aos.core import claims, waits, retention, polling, router, sync as state_sync
 from aos.core.store import Store, Failure
 from aos.observe.store import Writer
 lazy from . import poll, projects, sync, actions, reach
@@ -123,6 +123,10 @@ def work(store, layers, project):
         )
 
 
+# How often the waits of a project look for work in all seats, threads and feeds.
+SCAN_SECONDS = 5
+
+
 class Duties:
     def __init__(self, host, sources=(), *, slots=2):
         self.host = host
@@ -136,13 +140,48 @@ class Duties:
         self.prefer_inspection = True
 
     def reap(self):
+        """Forget finished workers. Return whether there was one."""
+        finished = False
         for key, (child, end) in list(self.active.items()):
             if child.poll() is not None:
                 del self.active[key]
+                finished = True
                 if self.batch == key:
                     self.batch = None
             elif time.monotonic() >= end:
                 child.kill()
+        return finished
+
+    def tick(self):
+        """One turn of a wait. The scans read many rows, so all waits share one schedule for them.
+
+        The schedule is the time of a file and has no owner. If the wait that took a turn dies, any
+        other wait takes the next one. A scan that finds work opens the schedule again.
+        """
+        # A finished worker can leave more work, for example the next page of a source.
+        scan = self.reap() or self.scan_due()
+        if scan:
+            self.schedule_scan(None)
+        if self.turn(scan=scan) and scan:
+            self.schedule_scan((0, 0))
+
+    @property
+    def scan_path(self):
+        return self.host.store.root / "state/duty.scan"
+
+    def scan_due(self):
+        try:
+            return not 0 <= time.time() - self.scan_path.stat().st_mtime < SCAN_SECONDS
+        except OSError:
+            return True
+
+    def schedule_scan(self, times):
+        try:
+            os.close(os.open(self.scan_path, os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600))
+            os.utime(self.scan_path, times)
+        except OSError:
+            # Without the file, each wait scans for itself.
+            pass
 
     def threads_due(self, *, force=False):
         host = self.host
@@ -154,14 +193,22 @@ class Duties:
         return (seconds is not None and time.monotonic() >= self.checkpoint_at
                 and checkpoint_due(self.host.store, seconds))
 
-    def turn(self, *, foreground=False):
+    def turn(self, *, foreground=False, scan=True):
+        """Do the due work. Return whether a scan can find more work at once."""
         self.reap()
+        more = False
         host = self.host
         if not self.helper or self.helper.poll() is not None:
             self.helper = sync.ensure(host.store, host.providers, host.policy)
         if grace := host.layers["machine"].get("listener_grace"):
             try:
-                waits.duties(host.store, grace, foreground=foreground)
+                if scan:
+                    changes = host.store.db.total_changes
+                    waits.duties(host.store, grace, foreground=foreground)
+                    more = host.store.db.total_changes != changes
+                else:
+                    # Each turn sends one page of a board notice. Recipients must not wait for a scan.
+                    router.deliver_directives(host.store)
                 if host.store.wake_targets:
                     reach.deliver(host.store, host.layers)
             except Failure as exc:
@@ -169,7 +216,7 @@ class Duties:
                 if exc.code not in ("STATE_BUSY", "BUDGET", "STORAGE", "STATE_FULL"):
                     raise
         if len(self.active) >= self.slots:
-            return
+            return True
         inspection = None
         due_action = host.store.db.execute(
             """SELECT a.id,a.provider FROM actions a JOIN attempts t ON a.id=t.operation
@@ -200,7 +247,7 @@ class Duties:
             self.checkpoint_at = (
                 time.monotonic() + host.layers["machine"]["checkpoint_seconds"]
             )
-        elif grace and "threads" not in self.active and self.threads_due():
+        elif scan and grace and "threads" not in self.active and self.threads_due():
             key = "threads"
         elif self.queue:
             self.prefer_inspection = True
@@ -215,9 +262,11 @@ class Duties:
                     (key, time.time(), bool(polling.limited(host.store.root))),
                 ).fetchone()
             ):
-                return
+                return more
         else:
             self.prefer_inspection = True
+            if not scan:
+                return
             due = host.store.db.execute(
                 f"""SELECT s.id,f.spec,{polling.BATCHABLE} FROM feeds f JOIN sources s ON s.id=f.id
                 WHERE s.due<=? AND NOT EXISTS (SELECT 1 FROM leases WHERE kind='poll'
@@ -245,9 +294,10 @@ class Duties:
                     self.sources[key] = provider
                     break
             else:
-                return
+                return more
             due.close()
         self.launch(key, inspection)
+        return True
 
     def launch(self, key, inspection=None, *, force=False):
         host = self.host
@@ -330,7 +380,7 @@ class Duties:
             seat,
             seen,
             deadline,
-            self.turn,
+            self.tick,
             self.host.layers["machine"]["counter_ms"] / 1000,
             **options,
         )
