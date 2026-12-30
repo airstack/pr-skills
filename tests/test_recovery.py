@@ -306,8 +306,8 @@ class DutiesTests(Case):
             self.store.write(lambda tx: claims.acquire(tx, "x", "x", claims.identity(), 1))
             os.utime(self.store.path, (0, 0))
             with patch.object(self.store, "checkpoint", wraps=self.store.checkpoint) as run:
-                duties.checkpoint(self.store, "p7", 30, 5)
-                duties.checkpoint(self.store, "p7", 30, 5)
+                duties.checkpoint(self.store, "p7", 30)
+                duties.checkpoint(self.store, "p7", 30)
             run.assert_called_once()
             self.assertFalse(duties.checkpoint_due(self.store, 30))
         lease = self.store.write(lambda tx: claims.acquire(tx, "checkpoint", "p7", claims.identity(), 5))
@@ -318,13 +318,48 @@ class DutiesTests(Case):
             with reader.read() as db:
                 db.execute("SELECT count(*) FROM sources").fetchone()
                 self.store.write(lambda tx: claims.acquire(tx, "x", "x", claims.identity(), 1))
-                held = self.store.checkpoint(limit=0)
+                held = self.store.checkpoint(limit=0, tries=1)
                 self.assertTrue(held["blocked"])
                 self.assertGreater(held["bytes"], 0)
                 self.store.write(lambda tx: claims.acquire(tx, "x", "y", claims.identity(), 1))
         self.assertEqual(self.store.checkpoint(limit=0)["bytes"], 0)
         self.assertEqual(self.db.execute("SELECT count(*) FROM leases WHERE kind='x'").fetchone()[0], 2)
         self.assertEqual(self.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+
+    def test_slow_checkpoint_does_not_stop_the_turn(self):
+        from aos.host import duties
+
+        self.store.write(lambda tx: claims.acquire(tx, "x", "x", claims.identity(), 1))
+        for lease, slow in ((0, 0.05), (duties.CHECKPOINT_LEASE, 6)):
+            os.utime(self.store.path, (0, 0))
+            clock = time.monotonic
+            shift = []
+
+            def run(clock=clock, shift=shift, slow=slow):
+                shift.append(slow)
+
+            with (patch.object(duties, "CHECKPOINT_LEASE", lease), patch.object(self.store, "checkpoint", run),
+                  patch.object(claims.time, "monotonic", lambda clock=clock, shift=shift: clock() + sum(shift))):
+                duties.checkpoint(self.store, "p7", 30)
+            self.assertEqual(shift, [slow])
+
+    def test_checkpoint_shrinks_a_log_between_short_reads(self):
+        from aos.core import store as core
+
+        self.store.write(lambda tx: claims.acquire(tx, "x", "x", claims.identity(), 1))
+        reader = self.enterContext(closing(Store(self.root, "p7")))
+        reader.db.execute("BEGIN")
+        reader.db.execute("SELECT count(*) FROM sources").fetchone()
+        pauses = []
+
+        def leave(seconds):
+            pauses.append(seconds)
+            reader.db.rollback()
+
+        with patch.object(core.time, "sleep", leave), patch.object(core, "SHRINK_HOLD", 0.01):
+            self.assertEqual(self.store.checkpoint(limit=0)["bytes"], 0)
+        self.assertEqual(pauses, [core.SHRINK_PAUSE])
+        self.assertEqual(self.store.db.execute("PRAGMA busy_timeout").fetchone()[0], 0)
 
     def test_round_robin_and_lease_takeover(self):
         from types import SimpleNamespace

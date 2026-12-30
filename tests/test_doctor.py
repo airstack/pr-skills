@@ -287,10 +287,10 @@ class Doctor(DoctorCases):
 
         snapshot = doctor.snapshot
 
-        def race(path):
+        def race(path, shared=False):
             if path.name == "events.sqlite":
                 raise doctor.ConcurrentWrite
-            return snapshot(path)
+            return snapshot(path, shared)
 
         with patch.object(doctor, "snapshot", race):
             self.assertEqual(self.run_doctor(1)["problems"], [
@@ -305,7 +305,7 @@ class Doctor(DoctorCases):
         db.commit()
         runs = []
 
-        def race(layers, result, problem, state=doctor.state):
+        def race(layers, result, problem, shared=False, state=doctor.state):
             runs.append(1)
             if len(runs) == 1:
                 problem("Wrong", "wrong")
@@ -313,12 +313,55 @@ class Doctor(DoctorCases):
                     reader.execute("SELECT count(*) FROM seats").fetchone()
                     db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
                     raise sqlite3.OperationalError("disk I/O error")
-            return state(layers, result, problem)
+            return state(layers, result, problem, shared)
 
         with patch.object(doctor, "state", race):
             messages = [p["message"] for p in self.run_doctor()["problems"]]
         self.assertEqual(len(runs), 2)
         self.assertFalse({"Wrong", "Unreadable or incompatible state", "State changed during inspection"} & set(messages))
+
+    def test_constant_writes_still_give_a_result(self):
+        from aos.host import doctor
+
+        db = self.enterContext(closing(sqlite3.connect(self.path)))
+        db.execute("UPDATE maintenance SET backed=unixepoch(),swept=unixepoch()")
+        db.commit()
+        calls = []
+
+        def busy(database, project, check=doctor.store.database_identity):
+            calls.append(1)
+            db.execute("UPDATE project SET seq=seq+1")
+            db.commit()
+            return check(database, project)
+
+        with patch.object(doctor.store, "database_identity", busy):
+            result = self.run_doctor()
+        self.assertEqual(len(calls), 3)
+        self.assertIn("sync", result)
+        self.assertNotIn("State changed during inspection", [p["message"] for p in result["problems"]])
+
+    def test_shared_read_is_one_view_and_creates_no_files(self):
+        from aos.host import doctor
+        from aos.observe.store import SCHEMA
+
+        history = self.root / "events/events.sqlite"
+        side = [history.with_name(history.name + end) for end in ("-wal", "-shm")]
+        with closing(sqlite3.connect(history)) as db:
+            history.chmod(0o600)
+            db.executescript("PRAGMA journal_mode=WAL;" + SCHEMA + """
+                INSERT INTO store(id,floor) VALUES('events',0);
+                INSERT INTO events(project,id,seq,type) VALUES('p7','a',1,'x'),('p7','b',2,'x');
+            """)
+            with doctor.snapshot(history, shared=True) as reader:
+                db.execute("UPDATE store SET floor=1")
+                db.execute("DELETE FROM events WHERE seq=1")
+                db.commit()
+                self.assertEqual(reader.execute("SELECT floor FROM store").fetchone()[0], 0)
+                self.assertEqual(reader.execute("SELECT min(seq) FROM events").fetchone()[0], 1)
+        self.assertFalse([p for p in side if p.exists()])
+        with doctor.snapshot(history, shared=True) as reader:
+            self.assertEqual(reader.execute("SELECT min(seq) FROM events").fetchone()[0], 2)
+        self.assertFalse([p for p in side if p.exists()])
 
     def test_stuck_deliveries_match_report(self):
         from aos.core.snapshot import Snapshot

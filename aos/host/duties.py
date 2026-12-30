@@ -43,6 +43,10 @@ def run(spec):
                 reach.deliver(store, layers, sender=())
 
 
+# Longer than all attempts to shrink the log, with time for slow disks.
+CHECKPOINT_LEASE = 30
+
+
 def checkpoint_due(store, seconds):
     """Only a checkpoint job writes or touches the main file, so its age is the shared schedule."""
     try:
@@ -52,10 +56,10 @@ def checkpoint_due(store, seconds):
         return False
 
 
-def checkpoint(store, project, seconds, duration):
+def checkpoint(store, project, seconds):
     if not checkpoint_due(store, seconds):
         return
-    lease = store.write(lambda tx: claims.acquire(tx, "checkpoint", project, claims.identity(), duration))
+    lease = store.write(lambda tx: claims.acquire(tx, "checkpoint", project, claims.identity(), CHECKPOINT_LEASE))
     if not lease:
         return
     try:
@@ -65,7 +69,12 @@ def checkpoint(store, project, seconds, duration):
             # A reader can block all progress. The next attempt still waits its turn.
             os.utime(store.path)
     finally:
-        store.write(lambda tx: lease.renew(tx.db, 0))
+        try:
+            store.write(lambda tx: lease.renew(tx.db, 0))
+        except Failure as exc:
+            # An expired lease is already free. The rest of the turn must still run.
+            if exc.code != "FENCED":
+                raise
 
 
 def work(store, layers, project):
@@ -77,7 +86,7 @@ def work(store, layers, project):
         return
     if key == "sweep":
         # A sweep comes first in a turn. Rare writes without a wait would never reach the checkpoint.
-        checkpoint(store, project, layers["machine"]["checkpoint_seconds"], duration)
+        checkpoint(store, project, layers["machine"]["checkpoint_seconds"])
         retention.sweep(store, layers["machine"])
         memory = layers["runtime"].get("memory", {})
         if memory.get("enabled"):
@@ -85,7 +94,7 @@ def work(store, layers, project):
             sweep(store.root, store.db, store.machine_id, memory["retention_days"], store=store)
         return
     if key is None:
-        checkpoint(store, project, layers["machine"]["checkpoint_seconds"], duration)
+        checkpoint(store, project, layers["machine"]["checkpoint_seconds"])
         return
     adapter = layers.providers[layers["provider"]]
     if layers.get("inspection"):
@@ -308,6 +317,8 @@ class Duties:
             budget = 300
         elif key == "threads":
             budget = reach.BATCH_SECONDS + 1
+        elif key is None:
+            budget = max(budget, CHECKPOINT_LEASE)
         # An inspection or poll may commit a notice before waking its recipient.
         if "wake_verify_seconds" in spec["runtime"]:
             budget += 5 + spec["runtime"]["wake_verify_seconds"]
