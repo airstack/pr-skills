@@ -146,7 +146,8 @@ def coordination(db, address, grace=120, machine=None, leads=("director", "coord
         listener = waits.describe(row, grace, machine, show_thread=not draft, parking=parking)
         if not draft:
             listener += missing_link(db, row)
-        no_waiter = not parking and not row["retired"] and not waits.refresh_failed(row) and not waits.will_resume(row) and not (row["process"] and waits.live(row))
+        away = waits.away(row, machine)
+        no_waiter = not away and not parking and not row["retired"] and not waits.refresh_failed(row) and not waits.will_resume(row) and not (row["process"] and waits.live(row))
         if draft:
             age = now - row["last_seen"] if row["last_seen"] is not None else None
             seen = "unknown" if age is None else f"{int(age)}s ago"
@@ -154,10 +155,10 @@ def coordination(db, address, grace=120, machine=None, leads=("director", "coord
                 listener += " · " + ("open work, " if row["id"] in pending else "") + "no waiter"
             listener += views.control_summary(db, row["id"], board)
             seats.append(f"{row['alias']} · {row['role']} · {listener} · last seen {seen}"
-                         + (f" · STALE · inspect: aos report {row['alias']}" if not parking and not row["retired"] and (age is None or age > grace) else ""))
+                         + (f" · STALE · inspect: aos report {row['alias']}" if not away and not parking and not row["retired"] and (age is None or age > grace) else ""))
             continue
         gap = None
-        if row["role"] in leads and not row["retired"]:
+        if row["role"] in leads and not row["retired"] and not away:
             gap = waits.lead_gap(db, row["id"], row["execution"], leads, owner, diagnostic=True)
         if gap is not None:
             listener += f" · {gap} · needs attention"

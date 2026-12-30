@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import json
 import re
 import time
-from . import mail, content
+from . import claims, mail, content
 lazy import hashlib
 lazy from . import waits, polling, seats
 from .store import Failure
@@ -287,11 +287,11 @@ def quiet_retired(db):
 
     Automatic retirement needs a dormant thread. A later failed read, which leaves
     availability empty, says nothing new about that seat."""
-    candidates = db.execute("""
+    candidates = db.execute(f"""
         SELECT id FROM presence WHERE alias IS NOT NULL AND retired IS NOT NULL
           AND process IS NULL AND wake_error IS NULL
           AND (((thread IS NULL OR availability='dormant') AND restriction IS NULL)
-               OR (auto_memberships IS NOT NULL AND provider='t3'
+               OR (auto_memberships IS NOT NULL AND {claims.t3_sql('provider')}
                    AND (availability IS NULL OR availability IN ('archived','missing'))))
         EXCEPT SELECT claimant FROM assignments WHERE status IS NULL OR status NOT IN ('done','withdrawn')
         EXCEPT SELECT seat FROM current_obligations WHERE closed IS NULL AND expires>unixepoch('subsec')

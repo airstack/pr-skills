@@ -57,7 +57,7 @@ class Harness:
 
     def for_provider(self, name, *, wake=False):
         """Resolve a stored destination exactly. Caller detection never substitutes a route."""
-        if name not in catalog.THREADS:
+        if name.partition("@")[0] not in catalog.THREADS:
             return None
         try:
             if name == self.thread_provider:

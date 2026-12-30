@@ -5,7 +5,7 @@ import json
 import re
 import time
 
-from . import router
+from . import claims, router
 from .store import Failure, uid
 
 MENTION = re.compile(r"(?<![\w@])@[a-zA-Z0-9_-]+-\d+\b")
@@ -138,6 +138,7 @@ def notice(tx, recipient, title, *, urgent=False, reason="stranded"):
     open_items(tx, key, 1, topic, {recipient: {reason if urgent else "system"}}, expires)
     if urgent:
         tx.wake_targets.add(recipient)
+    return key
 
 
 def settle_merge_notices(tx, seat, topic, operation):
@@ -220,17 +221,17 @@ def publish(tx, post, subject, files):
         "SELECT number FROM messages WHERE id=?", (subject,)
     ).fetchone()[0]
     # The sender learns what happened to each recipient. None marks an item that should wake it.
-    for seat, wakes, claims, thread in db.execute(
-        """SELECT o.seat,o.urgent OR o.needs_response,
-             t.provider='t3' AND EXISTS(SELECT 1 FROM assignments a JOIN assignment_scopes x ON x.assignment=a.id
+    for seat, wakes, claimed, thread in db.execute(
+        f"""SELECT o.seat,o.urgent OR o.needs_response,
+             {claims.t3_sql("t.provider")} AND EXISTS(SELECT 1 FROM assignments a JOIN assignment_scopes x ON x.assignment=a.id
                     WHERE a.claimant=o.seat AND a.status='claimed' AND x.topic=?),t.thread
            FROM obligations o LEFT JOIN threads t ON t.seat=o.seat
            WHERE o.subject=? AND o.rev=? AND o.closed IS NULL ORDER BY o.seq""",
         (topic, subject, rev),
     ):
-        if (wakes or claims) and thread and not post.edit:
+        if (wakes or claimed) and thread and not post.edit:
             tx.wake_targets.add(seat)
-        tx.told[seat] = "an edit sends no wake" if post.edit else None if wakes or claims else "for information only"
+        tx.told[seat] = "an edit sends no wake" if post.edit else None if wakes or claimed else "for information only"
     receipt["auto_retired"] = [
         alias
         for (alias,) in db.execute(
@@ -474,7 +475,7 @@ def wake_news(tx, seat, *, ended=None):
     from . import waits
 
     row = tx.db.execute("SELECT * FROM presence WHERE id=?", (seat,)).fetchone()
-    if not row or row["provider"] != "t3" or (row["retired"] and row["auto_memberships"] is None):
+    if not row or not claims.t3(row["provider"]) or (row["retired"] and row["auto_memberships"] is None):
         return
     if ended:
         topic, outcome = ended

@@ -210,7 +210,8 @@ class Duties:
     def threads_due(self, *, force=False):
         host = self.host
         harness = host.providers[host.providers.slots["harness"]]
-        return reach.due(host.store.db, harness, host.layers["machine"]["listener_grace"], force=force)
+        return reach.due(host.store.db, harness, host.layers["machine"]["listener_grace"], host.store.machine_id,
+                         force=force)
 
     def checkpoint_due(self):
         seconds = self.host.layers["machine"].get("checkpoint_seconds")

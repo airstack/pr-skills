@@ -130,6 +130,8 @@ class Host:
             instance = self.providers[self.registry.providers["harness"]].identify(
                 self.layers["machine_id"], child=req.child
             )
+        if instance:
+            self.store.machine_id.caller = instance.machine
         if path in self.registry.local:
             if registry.in_hook and self.registry.commands[path][1] != "read":
                 raise Failure("USAGE", message="Hooks are read-only")
@@ -268,7 +270,7 @@ class Host:
             if not expected and not target:
                 # Prepare with the seat's role account even on the first
                 # command from a resumed harness. Bind again under the lock.
-                match = seats.routed(self.store.db, instance, restart=restart)
+                match = seats.routed(self.store.db, instance, self.store.machine_id, restart=restart)
                 if match:
                     seat = match["id"]
                 elif instance.child and not inspect and path in ("inbox", "inbox list"):
@@ -495,7 +497,7 @@ class Host:
                 warnings.append(note)
         if not bound and path not in ("events export", "seat trace") and not dry_run and not inspect and not stale and mode != "wait":
             if (self.duties and path in ("seat start", "seat takeover") and instance.thread
-                    and instance.thread_provider == "t3" and not instance.agent):
+                    and claims.t3(instance.thread_provider) and not instance.agent):
                 try:
                     self.duties.launch("threads", force=True)
                 except Exception:

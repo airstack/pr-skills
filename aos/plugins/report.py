@@ -80,6 +80,8 @@ def work(snapshot, req, providers):
     assignments, obligations, seats = snapshot.coordination(
         req.address, req.grace, req.leads, omitted if req.compact else None)
     lines = ["Lanes · " + ", ".join(req.lanes)] if req.lanes else []
+    if req.address.startswith("board:"):
+        lines.extend(snapshot.unreachable(req.address[6:]))
     for name, rows, groups in (
         ("Assignments and claims by topic" if req.compact else "Assignments and claims",
          assignments, (("assignments", "completed assignment scope"), ("withdrawn", "withdrawn assignment scope"))),
