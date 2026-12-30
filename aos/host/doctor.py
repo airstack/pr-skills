@@ -24,13 +24,14 @@ class ConcurrentWrite(Exception):
 def snapshot(path, shared=False):
     location.database(path, location.mounts())
     wal = Path(str(path) + "-wal")
-    if shared:
-        # Constant writes leave no quiet moment. The live writers already maintain the shared index,
-        # so an ordinary read transaction gives one consistent view.
+    if shared and Path(str(path) + "-shm").exists():
+        # Constant writes leave no quiet moment. An ordinary read transaction gives one consistent view.
+        # It updates read marks in the shared index. Without an index nobody writes, and this would create one.
         try:
             with closing(sqlite3.connect(location.sqlite_uri(path) + "?mode=ro", uri=True, timeout=0.25)) as db:
                 db.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
                 db.execute("PRAGMA temp_store=MEMORY")
+                db.execute("BEGIN")
                 yield db
         except sqlite3.OperationalError as exc:
             if exc.sqlite_errorcode & 255 in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
@@ -56,6 +57,7 @@ def snapshot(path, shared=False):
                 db.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
                 db.execute("PRAGMA locking_mode=EXCLUSIVE")
             db.execute("PRAGMA temp_store=MEMORY")
+            db.execute("BEGIN")
             yield db
     except Exception:
         # A checkpoint can move pages under this reader. That error says nothing about the data.
@@ -81,7 +83,6 @@ def state(layers, result, problem, shared=False):
             from aos.memory.workspaces import sweep
             result["memory_eligible"] = sweep(root, db, layers["machine_id"],
                                               layers["runtime"]["memory"]["retention_days"])
-        db.execute("BEGIN")
         files = [p.stat() for p in (path, path.with_name("state.sqlite-wal")) if p.exists()]
         last_write = max(f.st_mtime for f in files)
         result["state"] = dict(schema=db.execute("PRAGMA user_version").fetchone()[0],

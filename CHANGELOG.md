@@ -9,8 +9,8 @@ No repository change is required. The skills did not change.
 
 - **The database log shrinks on a busy project.** AOS tried to shrink the log once every five minutes and gave up when any
   other process read or wrote at that moment. With many active seats that was nearly always so, and the log grew without a
-  limit. AOS now waits up to half a second for the readers and tries up to six times. Other writes wait during that time
-  and then continue. (#547)
+  limit. AOS now tries up to six times, and each attempt waits up to half a second for the readers. Other writes can
+  continue between the attempts. (#547)
 - **`aos doctor` on a busy project.** Doctor needed a moment without writes. On a busy project it found none and returned
   only `State changed during inspection`, which also hid the alert for a large log. After two attempts it now reads beside
   the writers. (#547)

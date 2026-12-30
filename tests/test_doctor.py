@@ -340,6 +340,29 @@ class Doctor(DoctorCases):
         self.assertIn("sync", result)
         self.assertNotIn("State changed during inspection", [p["message"] for p in result["problems"]])
 
+    def test_shared_read_is_one_view_and_creates_no_files(self):
+        from aos.host import doctor
+        from aos.observe.store import SCHEMA
+
+        history = self.root / "events/events.sqlite"
+        side = [history.with_name(history.name + end) for end in ("-wal", "-shm")]
+        with closing(sqlite3.connect(history)) as db:
+            history.chmod(0o600)
+            db.executescript("PRAGMA journal_mode=WAL;" + SCHEMA + """
+                INSERT INTO store(id,floor) VALUES('events',0);
+                INSERT INTO events(project,id,seq,type) VALUES('p7','a',1,'x'),('p7','b',2,'x');
+            """)
+            with doctor.snapshot(history, shared=True) as reader:
+                self.assertEqual(reader.execute("SELECT floor FROM store").fetchone()[0], 0)
+                db.execute("UPDATE store SET floor=1")
+                db.execute("DELETE FROM events WHERE seq=1")
+                db.commit()
+                self.assertEqual(reader.execute("SELECT min(seq) FROM events").fetchone()[0], 1)
+        self.assertFalse([p for p in side if p.exists()])
+        with doctor.snapshot(history, shared=True) as reader:
+            self.assertEqual(reader.execute("SELECT min(seq) FROM events").fetchone()[0], 2)
+        self.assertFalse([p for p in side if p.exists()])
+
     def test_stuck_deliveries_match_report(self):
         from aos.core.snapshot import Snapshot
         from aos.plugins.report import Report, health
