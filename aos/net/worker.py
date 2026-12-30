@@ -3,6 +3,7 @@
 import io
 import json
 import re
+import signal
 import sys
 import time
 
@@ -36,12 +37,28 @@ class Worker:
         self.call = call
         self.context = call.get("context")
         self.answer = None
+        self.cancelled = False
         fields = call["instance"].copy()
         fields.update(machine=machine["id"], thread_provider="t3@" + machine["name"] if fields.get("thread") else "",
                       wake_hint="")
         self.instance = Instance(**fields)
         if not all(isinstance(v, str) for k, v in fields.items() if k != "child") or type(self.instance.child) != bool:
             raise ValueError("Invalid agent identity")
+
+    def watch(self, duties):
+        tick = duties.tick
+
+        def check():
+            if self.cancelled:
+                raise InterruptedError
+            tick()
+
+        duties.tick = check
+
+    def cancel(self, *args):
+        # Exit only between scans. A page committed by the final scan must
+        # reach its result file even if the caller has gone away.
+        self.cancelled = True
 
     def check(self, registry):
         command(registry, self.call)
@@ -59,6 +76,8 @@ class Worker:
         if head := getattr(opts, "head", ""):
             if not re.fullmatch("[0-9a-f]{40}", head):
                 raise Failure("USAGE", message="Send a full SHA")
+        if self.context and not re.fullmatch(r"[A-Za-z0-9_-]+-q[0-9]+", self.call.get("queue", "")):
+            raise Failure("USAGE", message="Invalid queue ID")
         if self.context and path in QUEUE and path != "board complete":
             if opts.public or opts.address.startswith(("pr:", "issue:")):
                 raise Failure("REJECTED", message="Cannot queue public mail")
@@ -96,6 +115,19 @@ class Worker:
             if not event or event != self.context["claims"].get(assignment):
                 raise Failure("FENCED", message="The assignment claim changed")
 
+    def refused(self, store):
+        from aos.core import mail, seats
+
+        def warn(tx):
+            seat = self.context["seat"]
+            if tx.db.execute("SELECT 1 FROM seats WHERE id=?", (seat,)).fetchone():
+                mail.notice(tx, seats.supervisor(tx, seat), self.label()+" refused · agent process ended")
+
+        try:
+            store.write(warn)
+        except Failure:
+            pass
+
     def label(self):
         created = self.call["created"]
         return self.call["queue"] + (" · " + utc(created) if time.time()-created > 60 else "")
@@ -106,7 +138,9 @@ def recover(stamp, result, structured):
     text = unpack(result["out"]).decode(errors="replace")
     try:
         data = json.loads(text)
-        if "command" in data and "result" in data:
+        if isinstance(data, dict) and "recovered" in data:
+            text = data["recovered"]
+        elif "command" in data and "result" in data:
             text = data["result"]
     except (ValueError, TypeError):
         pass
@@ -121,7 +155,7 @@ def run():
     aos.release_fds()
     data = json.loads(sys.stdin.buffer.read(LIMIT + 4096))
     machine, call = data["machine"], data["call"]
-    ledger = Ledger(directory("serve"))
+    ledger = Ledger(directory("serve"), initialize=False)
     ident = key(machine["id"], call["id"])
     row = ledger.claim(ident)
     if not row:
@@ -132,6 +166,8 @@ def run():
 
     from aos.host import cli
     worker = aos.remote = Worker(machine, call)
+    if row["mode"] == "wait":
+        signal.signal(signal.SIGTERM, worker.cancel)
     sys.stdin = io.TextIOWrapper(io.BytesIO(unpack(call.get("body", ""))))
     sys.stdout = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", write_through=True)
     sys.stderr = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", write_through=True)
@@ -140,6 +176,8 @@ def run():
         status = cli.execute(argv, worker=worker)
     except SystemExit as exc:
         status = exc.code
+    if worker.cancelled and status:
+        return
     ledger.finish(ident, dict(exit=status, out=pack(sys.stdout.buffer.getvalue()),
                               err=pack(sys.stderr.buffer.getvalue()), context=worker.answer))
 

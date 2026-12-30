@@ -27,9 +27,11 @@ def key(machine, ident):
 
 
 class Ledger:
-    def __init__(self, root, clock=time.time):
+    def __init__(self, root, clock=time.time, *, initialize=True):
         self.root, self.clock = root, clock
         self.results = root / "results"
+        if not initialize:
+            return
         self.results.mkdir(mode=0o700, exist_ok=True)
         with self.write() as db:
             db.executescript("""
@@ -100,8 +102,10 @@ class Ledger:
         if row["page"]:
             with self.write() as db:
                 saved = db.execute("""SELECT id,finished FROM calls WHERE agent=? AND page=1 AND state='done'
-                                      AND confirmed IS NULL AND finished>? AND recovered IS NULL
-                                      ORDER BY finished LIMIT 1""", (row["agent"], self.clock()-DAY)).fetchone()
+                                      AND confirmed IS NULL AND finished>?
+                                      AND id NOT IN (SELECT recovered FROM calls WHERE agent=? AND recovered IS NOT NULL
+                                                     AND state IN ('running','done'))
+                                      ORDER BY finished LIMIT 1""", (row["agent"], self.clock()-DAY, row["agent"])).fetchone()
                 if saved:
                     db.execute("UPDATE calls SET recovered=? WHERE id=?", (saved["id"], row["id"]))
                     return saved["finished"], read(self.results / saved["id"])
@@ -139,6 +143,7 @@ class Ledger:
                                (now, size, result["exit"] == 0, ident))
                 elif dead:
                     state = "cancelled" if row["mode"] != "write" and row["asked"] == 0 else "lost"
+                    db.execute("UPDATE calls SET recovered=NULL WHERE id=?", (ident,))
                 elif row["mode"] != "write" and (action == "cancel" or now-row["asked"] > 60):
                     self.stop(row)
                     db.execute("UPDATE calls SET asked=0 WHERE id=?", (ident,))
@@ -148,8 +153,10 @@ class Ledger:
                 db.execute("UPDATE calls SET state=? WHERE id=?", (state, ident))
             if state == "done":
                 if action == "ack":
-                    db.execute("UPDATE calls SET confirmed=coalesce(confirmed,?) WHERE id IN (?,?)",
-                               (now, ident, row["recovered"]))
+                    db.execute("""WITH RECURSIVE pages(id) AS (SELECT ? UNION
+                                  SELECT recovered FROM calls JOIN pages USING(id) WHERE recovered IS NOT NULL)
+                                  UPDATE calls SET confirmed=coalesce(confirmed,?) WHERE id IN pages""", (ident, now))
+                    return dict(state=state)
                 return dict(state=state, **read(path))
             return dict(state=state)
 

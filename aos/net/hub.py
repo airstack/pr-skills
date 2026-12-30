@@ -20,13 +20,13 @@ class Hub:
     def __init__(self, root):
         self.root = root
         self.ledger = Ledger(root)
-        self.commands = installed_commands()
+        self.commands = None
         self.jobs = Jobs()
         self.challenges = {}
         self.stopping = threading.Event()
         self.lock = threading.RLock()
         self.workers = {}
-        self.sequence = {}
+        self.sequence = read(root/"sequence.json", {})
         self.settings = dict(port=7317, commands=8, waits=32) | read(root / "settings.json", {})
         self.ledger.sweep()
 
@@ -60,7 +60,7 @@ class Hub:
             if not last or not machine["projects"] or last["boot"] != claims.BOOT or time.monotonic()-last["mono"] >= 30:
                 return 503, dict(error="unreachable")
             return self.jobs.submit(machine, data)
-        with self.lock, projects.locked():
+        with self.lock, records.locked(self.root):
             machine = records.machine(self.root, signed["id"])
             file = self.root / machine["id"]
             auth = read(file)
@@ -78,12 +78,15 @@ class Hub:
                 if type(seq) != int or seq <= self.sequence.get(machine["id"], 0):
                     raise ValueError
                 self.sequence[machine["id"]] = seq
+                projects.save(self.root/"sequence.json", self.sequence)
                 machine["contact"] = wire.contact(claims.BOOT)
                 machine["gone"] = sorted(set(machine["gone"]) | set(data["gone"]))
                 records.put(self.root, machine)
             elif path == "/v1/calls":
                 if data["project"] not in machine["projects"]:
                     raise ValueError
+                if not self.commands:
+                    self.commands = installed_commands()
                 mode = command(self.commands, data)
                 ident = key(machine["id"], data["id"])
                 state = self.ledger.reserve(machine["id"], data, mode, self.settings)
@@ -127,6 +130,7 @@ class Hub:
                        environment=data.get("environment"))
         records.put(self.root, machine)
         self.sequence[ident] = 0
+        projects.save(self.root/"sequence.json", self.sequence)
         return 200, common | dict(generation=machine["generation"])
 
     def launch(self, machine, call, ident):
@@ -153,7 +157,7 @@ class Hub:
     def answer(self, handler, ident):
         end = time.monotonic()+19.9
         while True:
-            result = self.ledger.status(ident, action="poll")
+            result = self.ledger.status(ident)
             if result["state"] not in ("reserved", "running"):
                 return 200, result
             if wire.disconnected(handler):

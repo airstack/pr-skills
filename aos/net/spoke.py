@@ -180,12 +180,15 @@ def forward(layers, words, flags):
             if mode != "wait":
                 result = exchange(call | dict(id=uid()), mode)
                 break
+            if result.get("updating"):
+                import random
+                time.sleep(random.uniform(0, min(10, max(0, end-time.monotonic()))))
             if not down:
                 print("Link down. Reconnecting.", file=sys.stderr, flush=True)
                 down = True
             if time.monotonic() >= end:
                 raise Failure("UNAVAILABLE", message="Wait ended while the link was down")
-            time.sleep(min(.25, end-time.monotonic()))
+            time.sleep(max(0, min(.25, end-time.monotonic())))
             call["id"] = uid()
             call["words"] = [*words, "--timeout", str(max(.01, end-time.monotonic()))]
     for line in result.get("notices", []):

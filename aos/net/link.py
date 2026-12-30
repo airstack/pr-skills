@@ -29,10 +29,15 @@ def drop(root, label):
         if item["sent"]:
             remote = credentials(root)
             remote.generation = read(root/"contact.json")["generation"]
-            _, reply = query(remote, item, "resolve")
-            if reply["state"] != "refused":
+            try:
+                _, reply = query(remote, item, "resolve")
+            finally:
+                remote.close()
+            if reply.get("state") != "refused":
                 raise ValueError("Cannot prove the call never ran")
+        from aos.core.content import sync_dir
         queue.path(item).unlink()
+        sync_dir(queue.folder)
         return "Dropped " + label
 
 
@@ -57,6 +62,7 @@ class Link:
         self.results = []
         self.seq = 0
         self.updating = False
+        self.waits = {}
 
     def clock(self):
         return self.info["time"] + elapsed(self.info, self.boot)
@@ -114,7 +120,9 @@ class Link:
             try:
                 if not self.remote.generation:
                     self.hello()
-                self.flush()
+                if not getattr(self, "drain", None) or not self.drain.is_alive():
+                    self.drain = threading.Thread(target=self.drain_queue, daemon=True)
+                    self.drain.start()
                 self.heartbeat()
                 delay = 1
             except (*OFFLINE, KeyError, ValueError):
@@ -123,10 +131,21 @@ class Link:
                 time.sleep(random.uniform(.8, 1)*delay)
                 delay = min(15, delay*2)
 
+    def drain_queue(self):
+        try:
+            self.flush()
+        except OFFLINE:
+            pass
+
     def flush(self):
+        blocked = set()
         for item in self.queue.items():
+            seat = item["project"], item.get("context", {}).get("seat", agent(item))
+            if seat in blocked:
+                continue
             lock = self.locks[agent(item)]
             if not lock.acquire(False):
+                blocked.add(seat)
                 continue
             try:
                 if not self.queue.path(item).exists():
@@ -137,11 +156,12 @@ class Link:
                 elif expired or "queue" not in item:
                     result = dict(state="refused")
                 else:
+                    item["ended"] = claims.gone(item["instance"]["process"])
                     result = self.transmit(item, True)
                 if result.get("state") in ("done", "lost", "refused", "expired", "unknown", "cancelled"):
                     self.queue.finish(item, result, report=True)
                 else:
-                    break
+                    blocked.add(seat)
             finally:
                 lock.release()
 
@@ -162,6 +182,11 @@ class Link:
             item["deadline"] = item["created"]+(DAY if "queue" in item else 30)
         if len(encode(item)) > LIMIT:
             raise Failure("USAGE", message="Request exceeds 2 MB")
+        if not durable and handler:
+            return self.cancellable(item, handler, sending)
+        return self.submit(item, sending, handler)
+
+    def submit(self, item, sending, handler):
         status, result = self.remote.request("/v1/calls", item, sending=sending)
         while status == 202:
             if handler and wire.disconnected(handler):
@@ -174,9 +199,60 @@ class Link:
             raise ConnectionError
         return result
 
+    def cancellable(self, item, handler, sending):
+        # The hub also watches its TCP connection. The extra watch covers a CLI
+        # that exits while its link is still waiting for a long poll.
+        done = threading.Event()
+        waiting = item["path"] == "inbox --wait"
+        owner = agent(item)
+        file = self.root / ("wait-" + owner)
+        if waiting:
+            with self.lock:
+                old = self.waits.get(owner)
+                if old and not wire.disconnected(old):
+                    raise Failure("ALREADY_WAITING")
+                self.waits[owner] = handler
+
+        def watch():
+            while not done.wait(.25):
+                try:
+                    if wire.disconnected(handler):
+                        query(self.remote, item, "cancel")
+                        return
+                except OFFLINE:
+                    return
+
+        try:
+            if waiting:
+                if previous := read(file):
+                    _, result = query(self.remote, previous, "cancel")
+                    while result.get("state") == "running":
+                        _, result = query(self.remote, previous, "poll")
+                    if "error" in result:
+                        raise ConnectionError
+                save(file, dict(id=item["id"], created=item["created"]))
+            threading.Thread(target=watch, daemon=True).start()
+            result = self.submit(item, sending, handler)
+            if waiting:
+                with self.lock:
+                    if self.waits.get(owner) is handler:
+                        file.unlink(missing_ok=True)
+            return result
+        finally:
+            done.set()
+            if waiting:
+                with self.lock:
+                    if self.waits.get(owner) is handler:
+                        del self.waits[owner]
+
     def handle(self, handler, machine, call):
         if handler.path == "/ack":
-            query(self.remote, call, "ack")
+            def confirm():
+                try:
+                    query(self.remote, call, "ack")
+                except OFFLINE:
+                    pass
+            threading.Thread(target=confirm, daemon=True).start()
             return 200, {}
         if handler.path != "/call" or call["project"] not in self.record["projects"]:
             raise ValueError
@@ -197,6 +273,8 @@ class Link:
             if blocked:
                 return queued(self.record, self.info, call)
         try:
+            if self.info and elapsed(self.info, self.boot) >= 30:
+                self.ready.clear()
             if not self.ready.wait(30 if self.updating else 5):
                 raise ConnectionError
             result = self.transmit(call, durable, handler)
@@ -207,7 +285,7 @@ class Link:
                 return dict(error="UNCERTAIN", id=call["id"])
             if durable:
                 self.queue.finish(call, {})
-            return dict(error="UNAVAILABLE", message=unavailable(self.record, self.info))
+            return dict(error="UNAVAILABLE", message=unavailable(self.record, self.info), updating=self.updating)
         if durable:
             self.queue.finish(call, result, report=result.get("state") == "lost")
         else:

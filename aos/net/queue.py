@@ -69,10 +69,12 @@ class Queue:
             context = read(self.root/"contexts.json", {}).get(agent(call))
             pending = self.items()
             can_queue = context and call["path"] in QUEUE and call.get("queueable")
+            blocked = False
             for item in pending:
                 if item["project"] == call["project"] and (
                     agent(item) == agent(call) or context and item.get("context", {}).get("seat") == context["seat"]
                 ):
+                    blocked = True
                     if not can_queue:
                         raise Failure("UNAVAILABLE", message="Waiting for the previous write. See aos link status.")
                     if all(item.get(k) == call.get(k) for k in ("words", "body")) and "queue" in item:
@@ -81,12 +83,17 @@ class Queue:
             number = read(counter, 0)+1
             save(counter, number)
             item = dict(call, number=number, sent=False, boot=self.boot, mono=time.monotonic(), wall=time.time())
+            if info:
+                item["created"] = info["time"] + elapsed(info, self.boot)
+                item["deadline"] = item["created"] + (DAY if can_queue else 30)
             if can_queue:
                 item.update(context=context, queue=f"{self.record['name']}-q{number}")
                 if len(pending) >= 200 or sum(self.path(i).stat().st_size for i in pending)+len(encode(item)) > 20 << 20:
                     raise Failure("STATE_FULL", message="Link queue full")
+            if len(encode(item)) > (2 << 20)-128:
+                raise Failure("USAGE", message="Request exceeds 2 MB")
             self.store(item)
-            return item, any(agent(i) == agent(item) for i in pending)
+            return item, blocked
 
     def finish(self, item, result, *, report=False):
         with self.lock():
@@ -95,7 +102,12 @@ class Queue:
                 path = self.root/"results.json"
                 history = read(path, {})
                 label = item.get("queue", item["id"])
-                history[label] = result | dict(agent=agent(item), notify=bool(result.get("exit", 1)))
+                state = result["state"]
+                if state == "lost":
+                    state = "UNCERTAIN"
+                elif state == "done" and result["exit"] and "queue" in item:
+                    state = "refused"
+                history[label] = result | dict(agent=agent(item), state=state, notify=bool(result.get("exit", 1)))
                 save(path, history)
             self.path(item).unlink(missing_ok=True)
             sync_dir(self.folder)

@@ -12,7 +12,7 @@ import time
 from aos.arguments import argument_parser
 from aos.core import Failure, claims, uid
 from aos.host import config, projects
-from . import SERIES, VERSION, directory, read, records, wire
+from . import SERIES, VERSION, directory, read, records, unpack, wire
 
 
 def parse(words):
@@ -102,7 +102,7 @@ def add(root, opts, dry):
     eligible(project)
     if dry:
         return dict(machine=opts.machine, project=project["id"])
-    with projects.locked():
+    with records.locked(root):
         (root / "machines").mkdir(mode=0o700, exist_ok=True)
         record = records.machine(root, opts.machine)
         if not record:
@@ -128,15 +128,16 @@ def remove(root, opts):
     from .ledger import Ledger
 
     ledger = Ledger(root)
-    with projects.locked():
+    with records.locked(root):
         machine = records.machine(root, opts.machine)
         if not machine:
             raise ValueError("Unknown machine")
         machine["projects"] = [p for p in machine["projects"] if opts.project and p != opts.project]
         if not machine["projects"]:
             machine["contact"] = None
-            (root / machine["id"]).unlink(missing_ok=True)
         records.put(root, machine)
+        if not machine["projects"]:
+            (root / machine["id"]).unlink(missing_ok=True)
     for row in ledger.active():
         if row["id"].startswith(machine["id"]+"-") and row["project"] not in machine["projects"]:
             ledger.status(row["id"], action="cancel")
@@ -149,7 +150,10 @@ def link(root, opts, dry, warnings):
         raise ValueError("Project is already registered on this machine")
     token = sys.stdin.readline().strip()
     remote = wire.Remote(opts.url, token)
-    status, hello = remote.request("/v1/hello", dict(project=project))
+    try:
+        status, hello = remote.request("/v1/hello", dict(project=project))
+    finally:
+        remote.close()
     if status != 200:
         raise ValueError(hello["error"])
     if hello["version"] != VERSION:
@@ -176,9 +180,16 @@ def status(service, root):
     info = read(root/"contact.json", {})
     contact = info.get("boot") == claims.BOOT and time.monotonic()-info["mono"] < 30
     pending = [item for p in sorted((root/"pending").glob("*.json")) if (item := read(p))]
+    history = read(root/"results.json", {})
+    for result in history.values():
+        for key in ("context", "agent", "notify"):
+            result.pop(key, None)
+        for key in ("out", "err"):
+            if key in result:
+                result[key] = unpack(result[key]).decode(errors="replace")
     return dict(version=VERSION, link=read(root/"link.json"), contact=info,
                 up=bool(contact and not claims.gone(info["process"])),
-                queue=[i.get("queue", i["id"]) for i in pending], results=read(root/"results.json", {}))
+                queue=[i.get("queue", i["id"]) for i in pending], results=history)
 
 
 def command(words, dry):
@@ -190,9 +201,9 @@ def command(words, dry):
     if action == "status":
         return status(service, root), []
     if not dry:
+        os.umask(0o077)
         root.mkdir(parents=True, mode=0o700, exist_ok=True)
     if action == "run":
-        os.umask(0o077)
         with (root/"run.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             if service == "serve":

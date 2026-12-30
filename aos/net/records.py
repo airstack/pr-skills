@@ -1,7 +1,17 @@
 """Machine record access, shared with the hub readers after integration."""
 
+from contextlib import contextmanager
+import fcntl
+
 from aos.host.projects import save
 from . import read
+
+
+@contextmanager
+def locked(root):
+    with (root / "records.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 def machines(root):

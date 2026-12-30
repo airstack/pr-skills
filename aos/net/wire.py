@@ -9,6 +9,7 @@ import json
 import os
 import socket
 import socketserver
+import queue
 import threading
 import time
 from urllib.parse import urlsplit
@@ -56,7 +57,11 @@ class Remote:
         if len(bytes.fromhex(self.secret)) != 32:
             raise ValueError("Invalid token")
         self.generation = 0
-        self.local = threading.local()
+        self.pool = queue.LifoQueue(4)
+
+    def close(self):
+        while not self.pool.empty():
+            self.pool.get_nowait()[1].close()
 
     def request(self, path, data=None, *, method="POST", sending=None):
         body = encode(data or {})
@@ -67,9 +72,12 @@ class Remote:
         headers = {"Machine": self.machine, "Generation": generation, "Nonce": nonce,
                    "Protocol": str(PROTOCOL), "Series": SERIES, "Version": VERSION,
                    "Signature": sign(self.secret, body, method, path, generation, nonce, SERIES, PROTOCOL, VERSION)}
-        conn = getattr(self.local, "conn", None)
-        if not conn:
-            conn = self.local.conn = http.client.HTTPConnection(self.host, self.port, timeout=4)
+        try:
+            stamp, conn = self.pool.get_nowait()
+            if time.monotonic()-stamp >= 4:
+                conn.close()
+        except queue.Empty:
+            conn = http.client.HTTPConnection(self.host, self.port, timeout=4)
         try:
             if not conn.sock:
                 conn.connect()
@@ -82,7 +90,12 @@ class Remote:
             expected = sign(self.secret, raw, nonce, reply.status)
             if not hmac.compare_digest(expected, reply.getheader("Signature", "")):
                 raise ConnectionError("No signed answer")
-            return reply.status, json.loads(raw)
+            result = json.loads(raw)
+            try:
+                self.pool.put_nowait((time.monotonic(), conn))
+            except queue.Full:
+                conn.close()
+            return reply.status, result
         except BaseException:
             conn.close()
             raise
@@ -90,6 +103,11 @@ class Remote:
 
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+
+    def setup(self):
+        super().setup()
+        if self.server.gate:
+            self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
     def log_message(self, *args):
         pass

@@ -12,6 +12,16 @@ lazy from . import config
 lazy from .catalog import TIMING, Providers
 
 
+def has_link():
+    import aos
+
+    try:
+        series = ".".join((aos.VERSION or "0.10").split(".")[:2])
+        return (config.home() / "link" / series / "link.json").is_file()
+    except ValueError:
+        return False
+
+
 def save(path, value):
     with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as file:
         json.dump(value, file)

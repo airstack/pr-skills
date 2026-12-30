@@ -466,6 +466,8 @@ class Host:
                     warnings.append(result.warning)
                 for line in self.health():
                     print(line, file=sys.stderr, flush=True)
+                if aos.remote:
+                    aos.remote.watch(self.duties)
                 result = listen(
                     self.store,
                     result,
@@ -563,7 +565,7 @@ def execute(argv, *, started=None, worker=None):
 
     try:
         spoke = None
-        if not worker and (config.home() / "link" / ".".join((aos.VERSION or "0.10").split(".")[:2]) / "link.json").exists():
+        if not worker and projects.has_link():
             from aos.net.spoke import resolve
 
             spoke = resolve()
@@ -588,7 +590,7 @@ def execute(argv, *, started=None, worker=None):
             flags, words = parser.parse_known_args(argv)
         if words == ["--help"]:
             try:
-                layers = projects.resolve(settings_only=True)
+                layers = spoke or projects.resolve(settings_only=True)
             except Exception:
                 layers = None
             begin(layers, "--help", "read")
@@ -623,7 +625,7 @@ def execute(argv, *, started=None, worker=None):
 
                 path = "read"
                 try:
-                    layers = projects.resolve(settings_only=True, warn=warn)
+                    layers = spoke or projects.resolve(settings_only=True, warn=warn)
                 except Exception:
                     layers = None
                 begin(layers, path, "read")
@@ -641,7 +643,7 @@ def execute(argv, *, started=None, worker=None):
             elif words and (entry := EARLY_COMMANDS.get(words[0])):
                 module, function = entry.split(":")
                 try:
-                    layers = projects.resolve(settings_only=True, warn=warn)
+                    layers = spoke or projects.resolve(settings_only=True, warn=warn)
                 except config.PinError:
                     raise
                 except (Failure, OSError, ValueError, sqlite3.Error):
@@ -736,6 +738,8 @@ def execute(argv, *, started=None, worker=None):
             if host:
                 if worker:
                     worker.snapshot(host.store)
+                    if worker.context and worker.call.get("ended") and sys.exception():
+                        worker.refused(host.store)
                 if aos.trace:
                     aos.trace.inspect(host)
                 else:
