@@ -53,12 +53,12 @@ class Remote:
         while not self.pool.empty():
             self.pool.get_nowait()[1].close()
 
-    def request(self, path, data=None, *, method="POST", sending=None, receipts=(), ended=False):
+    def request(self, path, data=None, *, method="POST", sending=None, receipts=(), ended=False, generation=None):
         body = encode(data or {})
         if len(body) > LIMIT:
             raise ValueError("Request exceeds 2 MB")
         nonce = uid()
-        generation = str(self.generation)
+        generation = str(self.generation if generation is None else generation)
         headers = {"Machine": self.machine, "Generation": generation, "Nonce": nonce,
                    "Protocol": str(PROTOCOL), "Series": SERIES, "Version": VERSION,
                    "Signature": sign(self.secret, body, method, path, generation, nonce, SERIES, PROTOCOL, VERSION)}
@@ -70,7 +70,7 @@ class Remote:
                                 headers.get("Receipts"), headers.get("Ended"))
         try:
             stamp, conn = self.pool.get_nowait()
-            if time.monotonic()-stamp >= 4:
+            if time.monotonic()-stamp >= 1:
                 conn.close()
         except queue.Empty:
             conn = http.client.HTTPConnection(self.host, self.port, timeout=4)
@@ -99,6 +99,7 @@ class Remote:
 
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    requestline_seen = False
 
     def setup(self):
         super().setup()
@@ -118,6 +119,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not self.server.gate.acquire(source, self.known):
                 self.close_connection = True
                 return
+            if self.requestline_seen:
+                # Idle time between requests does not consume the header budget.
+                try:
+                    if not self.rfile.peek(1):
+                        raise ConnectionError
+                except OSError:
+                    self.server.gate.release(source, self.known)
+                    self.close_connection = True
+                    return
+            self.requestline_seen = True
             self.gated = True
             self.timer = threading.Timer(5, self.expire)
             self.timer.daemon = True

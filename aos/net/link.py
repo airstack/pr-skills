@@ -51,9 +51,9 @@ def remove(queue, item):
     return "Dropped " + item["queue"]
 
 
-def query(remote, item, action):
+def query(remote, item, action, generation=None):
     return remote.request("/v1/calls/" + item["id"] + "?wait=20",
-                          dict(action=action, created=item["created"]), method="GET")
+                          dict(action=action, created=item["created"]), method="GET", generation=generation)
 
 
 class Link:
@@ -272,14 +272,15 @@ class Link:
         retry_until = None
         reserved = 0
         while True:
+            generation = self.remote.generation
             if post:
                 receipts = self.queue.receipts()
                 status, result = self.remote.request("/v1/calls", payload, sending=sending, receipts=receipts,
-                                                     ended=item.get("ended"))
+                                                     ended=item.get("ended"), generation=generation)
                 if status in (200, 202):
                     self.queue.confirmed(receipts)
             else:
-                status, result = query(self.remote, item, "poll")
+                status, result = query(self.remote, item, "poll", generation)
             if status == 202 and result.get("restarting"):
                 possible = True
                 post = result["state"] == "reserved"
@@ -290,8 +291,10 @@ class Link:
                 # or a poll can still represent a running write.
                 if post and not possible:
                     sending(False)
-                self.updating = result.get("restarting") or result.get("error") == "restarting"
-                self.ready.clear()
+                with self.lock:
+                    if self.remote.generation == generation:
+                        self.updating = result.get("restarting") or result.get("error") == "restarting"
+                        self.ready.clear()
                 retry_until = retry_until or time.monotonic()+30
                 left = retry_until-time.monotonic()
                 if left <= 0 or not self.ready.wait(left):

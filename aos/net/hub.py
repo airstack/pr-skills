@@ -315,6 +315,8 @@ def listen(hub, tcp, host):
             target = wire.address(host())
         except (ValueError, OSError, subprocess.SubprocessError, IndexError) as exc:
             problem = str(exc) or "No Tailscale address"
+            if tcp:
+                return tcp
     if tcp and tcp.server_address[0] != target:
         address.unlink(missing_ok=True)
         tcp.shutdown()
