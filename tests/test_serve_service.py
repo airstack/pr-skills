@@ -121,6 +121,12 @@ class Service(unittest.TestCase):
         fits = base + "h" * (manage.SOCKET_BYTES - tail - len(os.fsencode(base)))
         with self.assertRaisesRegex(ValueError, "too long for a socket"):
             self.administer(fits + "h", "serve", "enable")
+        # The path of `link.sock` is two bytes shorter: folder and file.
+        with patch.object(manage, "link", return_value={}):
+            words = "link", "enable", "http://127.0.0.1:1", "--token", "-"
+            with self.assertRaisesRegex(ValueError, "too long for a socket"):
+                self.administer(fits + "hhh", *words)
+            self.assertIn("restart", self.administer(fits + "hh", *words))
         self.assertIn("restart", self.administer(fits, "serve", "enable"))
         with closing(socket.socket(socket.AF_UNIX)) as server:
             server.bind(f"{fits}/serve/{manage.SERIES}/serve.sock")

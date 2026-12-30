@@ -116,8 +116,9 @@ def ready(service, root):
             raise ValueError(f"The service runs the release that this machine selects for {SERIES}, and "
                              + (f"{chosen} has no aos {service}. " if chosen else "none is selected. ")
                              + f"Select {VERSION} with aos setup update in a checkout that pins the series.")
-    if service == "serve" and len(os.fsencode(root/"serve.sock")) > SOCKET_BYTES:
-        raise ValueError(f"The path of the AOS home is too long for a socket: {root/'serve.sock'}")
+    socket = root/f"{service}.sock"
+    if len(os.fsencode(socket)) > SOCKET_BYTES:
+        raise ValueError(f"The path of the AOS home is too long for a socket: {socket}")
 
 
 def install(service, root, enable):
