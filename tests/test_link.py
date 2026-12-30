@@ -10,10 +10,9 @@ from unittest.mock import Mock, patch
 
 from aos.core import uid
 from aos.host.projects import save
-from aos.net import read, wire
+from aos.net import read
 from aos.net.ledger import Ledger, key
 from aos.net.link import Link, drop
-from aos.net.queue import agent
 from aos.net.worker import Worker
 from tests.test_serve_state import call
 

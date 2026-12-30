@@ -1,6 +1,9 @@
 """Loopback only. No real units, providers or machine homes."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+import sqlite3
+import threading
 import http.client
 import http.server
 import json
@@ -36,6 +39,52 @@ class Cut(http.server.BaseHTTPRequestHandler):
             response = upstream.getresponse()
             self.server.answer = response.status, json.loads(response.read())
             self.server.complete.set()
+
+
+class Relay(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        try:
+            self.relay()
+        except ConnectionError:
+            pass
+
+    def relay(self):
+        data = self.rfile.read(int(self.headers["Content-Length"]))
+        payload = json.loads(data)
+        op = payload.get("action", self.path)
+        relay = self.server
+        relay.requests.append((op, data, self.headers.get("Receipts")))
+        if op in relay.drop:
+            relay.drop.remove(op)
+            return
+        with closing(http.client.HTTPConnection(*relay.target, timeout=30)) as upstream:
+            if relay.rate and len(data) > 200000:
+                upstream.putrequest(self.command, self.path, skip_host=True, skip_accept_encoding=True)
+                for field, value in self.headers.items():
+                    upstream.putheader(field, value)
+                upstream.endheaders()
+                start = time.monotonic()
+                for pos in range(0, len(data), 3000):
+                    relay.stop.wait(max(0, start+pos/relay.rate-time.monotonic()))
+                    upstream.send(data[pos:pos+3000])
+            else:
+                upstream.request(self.command, self.path, data, dict(self.headers))
+            response = upstream.getresponse()
+            body = response.read()
+            if op in relay.lose:
+                relay.lose.remove(op)
+                return
+            self.send_response(response.status)
+            self.send_header("Content-Length", str(len(body)))
+            if signature := response.getheader("Signature"):
+                self.send_header("Signature", signature)
+            self.end_headers()
+            self.wfile.write(body)
+
+    do_GET = do_POST
 
 
 class Network(unittest.TestCase):
@@ -138,6 +187,156 @@ link.loop()
 """)
         self.until(self.l, lambda: (read(self.link/"contact.json", {}).get("process","").split("/")[2:3]
                                     == [str(self.l.pid)]))
+
+    def relay(self, *, drop=(), lose=(), rate=None):
+        self.stop(self.l)
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Relay)
+        server.target = wire.endpoint(self.url)
+        server.drop, server.lose, server.rate = set(drop), set(lose), rate
+        server.requests, server.stop = [], threading.Event()
+        wire.start(server)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.stop.set)
+        path = self.link/"link.json"
+        save(path, read(path) | dict(url="http://127.0.0.1:"+str(server.server_port)))
+        self.start_link()
+        return server
+
+    def invoke(self, item):
+        from aos.net import encode
+        from aos.net.spoke import Unix
+        item["instance"]["process"] = claims.identity().replace(claims.BOOT, "spoke")
+        with closing(Unix(self.link/"link.sock", 35)) as conn:
+            conn.request("POST", "/call", encode(item))
+            return json.loads(conn.getresponse().read())
+
+    def test_restarts_and_worker_exit_before_claim(self):
+        from unittest.mock import patch
+        from aos.net.hub import Hub
+
+        self.stop(self.l)
+        self.stop(self.h)
+        root = self.server
+        stages = ["exit", "write", "reserved", "armed"]
+
+        class Updating(Hub):
+            def launch(self, machine, call, ident):
+                if stages and stages[0] == "exit" and call.get("queue"):
+                    self.dying = ident
+                    with patch.object(sys, "executable", "/bin/false"):
+                        return super().launch(machine, call, ident)
+                if stages and stages[0] == "reserved" and call["path"] == "inbox --wait":
+                    return
+                super().launch(machine, call, ident)
+
+            def answer(self, handler, ident):
+                if stages and handler.command == "POST":
+                    if getattr(self, "dying", None) == ident:
+                        del self.dying
+                        stages.pop(0)
+                        return super().answer(handler, ident)
+                    stage = stages[0]
+                    if stage == "write":
+                        while self.ledger.status(ident)["state"] == "reserved":
+                            if self.workers[ident].wait(.005):
+                                break
+                        if self.ledger.status(ident)["state"] != "running":
+                            raise AssertionError("missed the running worker")
+                    if stage == "armed":
+                        while "timeout" not in self.ledger.status(ident):
+                            if self.workers[ident].wait(.005):
+                                raise AssertionError("wait did not arm")
+                    if stage != "exit":
+                        stages.pop(0)
+                        self.restart()
+                        handler.server.app = Updating(root)
+                return super().answer(handler, ident)
+
+        import os
+        self.enterContext(patch.dict(os.environ, self.env, clear=True))
+        server = wire.start(wire.TCP("127.0.0.1", 0, Updating(root)))
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.url = "http://127.0.0.1:"+str(server.server_address[1])
+        proxy = self.relay()
+        self.run_cli(self.spoke, "seat", "start", "director")
+        self.run_cli(self.spoke, "inbox", "send", "board:main", "Restart")
+        posts = [data for op, data, _ in proxy.requests if op == "/v1/calls" and b"Restart" in data]
+        self.assertEqual(posts, [posts[0]]*2)
+        self.run_cli(self.spoke, "inbox", "--wait", "--timeout", "5", "--batch-window", "0")
+        self.assertFalse(stages)
+        with closing(sqlite3.connect(self.hub/"projects/p7/state/state.sqlite")) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM mail WHERE title='Restart'").fetchone(), (1,))
+
+    def test_takeover(self):
+        for home in (self.hub, self.spoke):
+            self.run_cli(home, "seat", "start", "director")
+            with ThreadPoolExecutor(1) as pool:
+                wait = pool.submit(self.run_cli, home, "inbox", "--wait", "--timeout", "10", code=4)
+                with closing(sqlite3.connect(self.hub/"projects/p7/state/state.sqlite")) as db:
+                    self.until(self.l, lambda: db.execute("SELECT 1 FROM waits").fetchone())
+                self.run_cli(home, "inbox", "--wait", "--takeover", "--timeout", "0")
+                wait.result()
+
+    def test_slow_authenticated_upload(self):
+        self.relay(rate=15000)
+        item = self.request("seat list", ["seat", "list"])
+        self.assertEqual(self.invoke(item | dict(padding="x"*200000))["exit"], 0)
+
+    def test_relay_cuts_and_receipt_replay(self):
+        proxy = self.relay(drop=["/v1/link", "ack"])
+        self.run_cli(self.spoke, "seat", "start", "director")
+        self.until(self.l, lambda: not proxy.drop)
+        self.assertTrue(read(self.link/"receipts.json"))
+        page = self.run_cli(self.spoke, "inbox")
+        self.assertNotIn(b"Recovered page", page.stdout)
+        self.assertTrue(any(receipts for op, _, receipts in proxy.requests if op == "/v1/calls"))
+        proxy.drop.add("poll")
+        self.run_cli(self.spoke, "inbox", "--wait", "--timeout", "3", "--batch-window", "0")
+        self.assertNotIn("poll", proxy.drop)
+        proxy.lose.add("/v1/calls")
+        result = self.run_cli(self.spoke, "inbox", "send", "board:main", "One delivery")
+        self.assertIn(b"Not confirmed", result.stdout)
+        self.stop(self.l)
+        self.start_link()
+        self.until(self.l, lambda: not any((self.link/"pending").glob("*.json")))
+        with closing(sqlite3.connect(self.hub/"projects/p7/state/state.sqlite")) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM mail WHERE title='One delivery'").fetchone(), (1,))
+
+    def test_parallel_writes_and_resumed_seat(self):
+        self.env["T3CODE_THREAD_ID"] = "demo"
+        self.run_cli(self.spoke, "seat", "start", "director")
+        def send(title):
+            result = self.run_cli(self.spoke, "inbox", "send", "board:main", title)
+            self.assertNotIn(b"Saved as", result.stdout)
+        with ThreadPoolExecutor(2) as pool:
+            list(pool.map(send, ["First", "Second"]))
+        with closing(sqlite3.connect(self.hub/"projects/p7/state/state.sqlite")) as db:
+            db.execute("UPDATE seats SET retired=1,auto_memberships='[]'")
+            db.commit()
+            send("Resumed")
+            self.assertEqual(set(db.execute("SELECT title FROM mail")), {("First",), ("Second",), ("Resumed",)})
+        for home, name in [(self.hub, "local"), (self.spoke, "demo")]:
+            self.env["T3CODE_THREAD_ID"] = name
+            if home == self.hub:
+                self.run_cli(home, "seat", "start", "director")
+            number = "1" if home == self.hub else "2"
+            assignment = self.run_cli(home, "board", "assign", "issue:"+number, "--role", "owner")
+            self.run_cli(home, "board", "complete", assignment.stdout.decode().split()[2])
+
+    def test_return_to_without_receipt(self):
+        self.run_cli(self.hub, "seat", "start", "director")
+        with closing(sqlite3.connect(self.hub/"projects/p7/state/state.sqlite")) as db:
+            alias, = db.execute("SELECT alias FROM seats").fetchone()
+        child = self.request(words=["seat", "start", "reviewer", "--return-to", alias])
+        child["role"]["name"] = "reviewer"
+        child["instance"]["child"] = True
+        started = self.invoke(child)
+        self.assertEqual(started["exit"], 0, started)
+        page = self.request("inbox", ["inbox"])
+        page["instance"]["child"] = False
+        self.assertIn(b"Recovered page from", unpack(self.invoke(page)["out"]))
 
     def test_all_usage_errors_offline(self):
         import os
