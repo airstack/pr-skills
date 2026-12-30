@@ -663,7 +663,7 @@ class Providers(unittest.TestCase):
             self.client.calls.clear()
             for _ in range(25):
                 wait.turn()
-            self.assertEqual((workers.call_count, len(self.client.calls)), (23, 46))
+            self.assertEqual((workers.call_count, len(self.client.calls)), (20, 46))
             self.db.execute("UPDATE sources SET due=1")
             for _ in range(25):
                 wait.turn()
@@ -738,6 +738,89 @@ class Providers(unittest.TestCase):
         self.db.execute("UPDATE assignments SET status='done'")
         self.db.execute("UPDATE topics SET ended_at=NULL")
         self.assertTrue(self.polled(), "a reopened topic is live again")
+
+    def test_open_mail_alone_keeps_a_finished_topic_on_a_slow_schedule(self):
+        self.own()
+        owner = self.one("SELECT s.alias FROM seats s JOIN assignments a ON a.claimant=s.id")
+        self.call("inbox", "ask", "pr:12", f"{owner} a late question?", "--local")
+        self.finish_pr()
+        self.db.execute("""UPDATE obligations SET closed=NULL WHERE subject IN
+                           (SELECT id FROM messages WHERE topic=?)""", (self.source.topic,))
+        self.assertTrue(self.one("SELECT count(*) FROM obligations WHERE closed IS NULL"))
+        self.db.execute("UPDATE sources SET due=1")
+        self.assertFalse(self.polled())
+        report = self.call("report", "pr:12")
+        wait = int(report.split("next poll ")[1].split("s")[0])
+        self.assertTrue(polling.MAIL_SECONDS - 60 < wait <= polling.MAIL_SECONDS, report)
+        self.db.execute("UPDATE sources SET due=?", (time.time() + 1800,))
+        report = self.call("report", "pr:12")
+        self.assertGreater(int(report.split("next poll ")[1].split("s")[0]), 1700, "a longer interval still counts")
+        self.db.execute("UPDATE sources SET due=1")
+        self.db.execute("UPDATE feeds SET observed=observed-?", (polling.MAIL_SECONDS,))
+        self.db.execute("UPDATE topics SET ended_at=ended_at-?", (polling.MAIL_SECONDS,))
+        self.assertTrue(self.polled())
+        self.db.execute("UPDATE obligations SET closed='test' WHERE closed IS NULL")
+        self.assertFalse(self.polled(), "without the mail the topic rests for hours")
+
+    def worker(self, duration=45):
+        """Run one poll worker. Return the coverage after each of its pages."""
+        from aos.host import duties
+
+        layers = dict(key=self.source.key, lease=duration, provider=self.source.provider, interval=60)
+        layers = type("Layers", (dict,), {"providers": self.host.providers})(layers)
+        pages, refresh = [], poll.refresh
+
+        def spy(*args):
+            page = refresh(*args)
+            pages.append((page and page.coverage, args[3]))
+            return page
+
+        with patch.object(poll, "refresh", side_effect=spy):
+            duties.work(self.host.store, layers, self.host.store.project)
+        return pages
+
+    def test_one_worker_reads_all_pages_of_a_source(self):
+        self.own()
+        self.host.store.wake_targets.clear()
+        pages = self.worker()
+        self.assertEqual([page for page, _ in pages], ["scanning"] * 3 + ["complete"])
+        self.assertEqual(self.one("SELECT coverage FROM feeds"), "complete")
+        # A later page never gets more time than the parent gives the worker.
+        left = [duration for _, duration in pages]
+        self.assertEqual(left, sorted(set(left), reverse=True))
+
+    def test_worker_leaves_a_long_scan_to_the_next_one(self):
+        self.own()
+        self.host.store.wake_targets.clear()
+        clock = time.monotonic()
+        with patch.object(poll.time, "monotonic", side_effect=lambda: clock):
+            real = poll.refresh
+
+            def slow(*args):
+                nonlocal clock
+                page = real(*args)
+                clock += 30
+                return page
+
+            with patch.object(poll, "refresh", side_effect=slow) as refresh:
+                poll.scan(self.host.store, self.source.key, self.adapter, 45, 60)
+        self.assertEqual(refresh.call_count, 1)
+        self.assertEqual(self.one("SELECT coverage FROM feeds"), "scanning")
+        self.assertLessEqual(self.one("SELECT due FROM sources"), time.time())
+
+    def test_worker_stops_early_to_wake_a_thread(self):
+        self.own()
+        self.host.store.wake_targets.clear()
+        real = poll.refresh
+
+        def mail(*args):
+            page = real(*args)
+            self.host.store.wake_targets.add("seat")
+            return page
+
+        with patch.object(poll, "refresh", side_effect=mail) as refresh:
+            poll.scan(self.host.store, self.source.key, self.adapter, 45, 60)
+        self.assertEqual(refresh.call_count, 1)
 
     def test_hold_keeps_a_finished_topic_polled_until_resume(self):
         self.own()

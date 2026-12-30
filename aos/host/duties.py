@@ -117,7 +117,7 @@ def work(store, layers, project):
         poll.batch(store, key, adapter, duration, layers["interval"])
         return
     if store.db.execute("SELECT 1 FROM feeds WHERE id=?", (key,)).fetchone():
-        poll.refresh(store, key, adapter, duration, layers["interval"])
+        poll.scan(store, key, adapter, duration, layers["interval"])
         return
     token = poll.claim(store, key, duration)
     if token:

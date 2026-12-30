@@ -17,7 +17,7 @@ in its transcript. The token gives its holder the power of an agent on the hub, 
 ## Requirements
 
 - Both machines are Linux machines in one Tailscale network. The hub has the `tailscale` command.
-- Both have the same AOS series, `v0.10.36` or later. A different patch works and gives a warning.
+- Both have the same AOS series, `v0.10.37` or later. A different patch works and gives a warning.
 - The project is registered on the hub and pins the series. An exact pin or a fork is refused, and so is a launcher
   that does not select the series.
 - The spoke has a clone of the repository with the launcher. Follow [Install](../guides/install.md), but do not run
@@ -160,7 +160,7 @@ Update the skills as described in [Install](../guides/install.md#upgrade).
 4. On the spoke, run `aos link disable`. This ends the link for **all** projects of the spoke. After a removal with
    `--project`, skip this step while another project still uses the link.
 
-### Return to a release before v0.10.36
+### Return to a release before v0.10.37
 
 1. Remove every machine.
 2. Run `aos serve disable` on the hub and `aos link disable` on each spoke. This is also necessary on a hub that never

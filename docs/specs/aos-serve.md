@@ -1,6 +1,6 @@
 # Spec: one fleet on several machines
 
-Status: built for v0.10.36. The [guide](../multi-machine.md) explains its use. Steps 2 and 3 of the [rollout](#rollout) are open.
+Status: built for v0.10.37. The [guide](../multi-machine.md) explains its use. Steps 2 and 3 of the [rollout](#rollout) are open.
 
 ## Goal
 

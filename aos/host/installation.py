@@ -77,7 +77,7 @@ def supports_series(version):
 
 
 # The first release that knows seats on other machines.
-MACHINES = (0, 10, 36)
+MACHINES = (0, 10, 37)
 
 
 def number(version):

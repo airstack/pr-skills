@@ -528,7 +528,7 @@ class Versions(CoordinationCase):
         self.home = config.home()
         self.root = machines.directory(self.home)
         self.root.mkdir(parents=True)
-        installation.write(self.cwd/".aos/aos", installation.shim("0.10", self.cwd, "0.10.36"), 0o755)
+        installation.write(self.cwd/".aos/aos", installation.shim("0.10", self.cwd, "0.10.37"), 0o755)
         # Never the units of the person who runs the tests.
         self.enterContext(patch.dict(os.environ, XDG_CONFIG_HOME=str(self.home/"xdg")))
 
@@ -550,7 +550,7 @@ class Versions(CoordinationCase):
 
     def test_add_names_an_older_live_process(self):
         old = self.old_process("0.10.35", self.host.store.path)
-        self.old_process("0.10.36", self.host.store.path)
+        self.old_process("0.10.37", self.host.store.path)
         other = self.cwd.parent/"other.sqlite"
         other.touch()
         self.old_process("0.10.34", other)
@@ -559,7 +559,7 @@ class Versions(CoordinationCase):
                 self.add(dry=dry)
             message = caught.exception.details["message"]
             self.assertIn(f"PID {old.pid} · AOS 0.10.35 · aos.entry inbox --wait", message)
-            for text in ("0.10.36", "0.10.34", "secret"):
+            for text in ("0.10.37", "0.10.34", "secret"):
                 self.assertNotIn(text, message)
         self.assertEqual(machines.records(self.root), {})
         old.stdin.close()
@@ -568,8 +568,8 @@ class Versions(CoordinationCase):
 
     def test_add_refuses_a_fork_and_an_exact_pin(self):
         launcher = self.cwd/".aos/aos"
-        launcher.write_text("version=0.10.36-fork.abc\n")
-        with self.assertRaisesRegex(ValueError, "launcher of 0.10.36-fork.abc"):
+        launcher.write_text("version=0.10.37-fork.abc\n")
+        with self.assertRaisesRegex(ValueError, "launcher of 0.10.37-fork.abc"):
             self.add()
         # The settings name the series, but this launcher runs one old release.
         installation.write(launcher, installation.shim("0.10.35", self.cwd), 0o755)
@@ -592,11 +592,11 @@ class Versions(CoordinationCase):
         # A server without machines changes nothing.
         installation.check_series("0.10", "0.10.35")
         machine = self.add()["id"]
-        installation.check_series("0.10", "0.10.36")
+        installation.check_series("0.10", "0.10.37")
         with self.assertRaisesRegex(ValueError, "devops3.*aos serve remove devops3"):
             installation.check_series("0.10", "0.10.35")
         path = self.cwd/".aos/config/project.jsonc"
-        for pin in ("0.10", "0.10.36"):
+        for pin in ("0.10", "0.10.37"):
             path.write_text(json.dumps(config.load(path) | dict(aos=pin)))
             for dry in (True, False):
                 with self.subTest(pin=pin, dry=dry), self.assertRaisesRegex(ValueError, "0.10.35 does not know seats"):
@@ -623,7 +623,7 @@ class Versions(CoordinationCase):
                 with self.subTest(service=service, dry=dry), self.assertRaisesRegex(
                         ValueError, f"Run aos {service} disable first"):
                     setup.manage(["update", "v0.10.35"], dry)
-            installation.check_series("0.10", "0.10.36")
+            installation.check_series("0.10", "0.10.37")
             with patch.dict(os.environ, AIRSTACK_AOS_HOME=str(self.home/"trial")):
                 installation.check_series("0.10", "0.10.35")
             with patch.object(manage.subprocess, "run", return_value=Mock(returncode=0)):

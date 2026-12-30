@@ -134,7 +134,7 @@ def health(snapshot, req, providers):
                 and age is not None and age >= 0 and (f["idle"] or age <= req.freshness)):
             healthy += 1
             continue
-        due = f["observed"] + polling.IDLE_SECONDS if f["idle"] else f["due"]
+        due = max(f["due"], f["observed"] + f["rest"]) if f["idle"] else f["due"]
         lines.append(
             f"{f['topic']} · coverage {f['coverage']} · last complete {f['complete'] or 'none'} · next poll {max(0, int(due - now))}s"
             + (f" · age {age:.0f}s" if age is not None else "")

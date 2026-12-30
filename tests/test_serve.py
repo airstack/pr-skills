@@ -93,7 +93,7 @@ class Network(unittest.TestCase):
         self.repo = self.base/"checkout"
         repo(self.repo)
         from aos.host import installation
-        installation.write(self.repo/".aos/aos", installation.shim("0.10", self.repo, "0.10.36"), 0o755)
+        installation.write(self.repo/".aos/aos", installation.shim("0.10", self.repo, "0.10.37"), 0o755)
         self.hub = self.base/"hub"
         self.spoke = self.base/"spoke"
         self.server = self.hub/"serve"/SERIES

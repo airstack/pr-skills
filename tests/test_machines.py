@@ -26,7 +26,8 @@ PROCESS = BOOT + "/pid:[1]/77/1000"
 
 def silent(seconds):
     now = machines.contact()
-    return now | dict(mono=now["mono"] - seconds, wall=now["wall"] - seconds)
+    # A fresh test machine can be up for less time than this. The clock never goes below zero.
+    return now | dict(mono=max(0, now["mono"] - seconds), wall=now["wall"] - seconds)
 
 
 class Records(unittest.TestCase):

@@ -331,6 +331,19 @@ def refresh(store, key, adapter, duration=45, interval=60):
         raise
 
 
+def scan(store, key, adapter, duration, interval):
+    """Read the pages of one source. A new process for each page costs more than the read."""
+    started = time.monotonic()
+    left = duration
+    # The parent kills the worker when the first lease ends. Keep half of it for the last page.
+    while left >= duration / 2:
+        page = refresh(store, key, adapter, left, interval)
+        # The worker wakes threads when it ends. New mail must not wait for the other pages.
+        if not page or page.coverage != "scanning" or store.wake_targets:
+            return
+        left = duration - (time.monotonic() - started)
+
+
 def batch(store, key, adapter, duration, interval):
     """One project lease for the request. Fence each result against ordinary polls too."""
     if polling.limited(store.root):
