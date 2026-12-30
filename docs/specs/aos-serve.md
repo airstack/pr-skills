@@ -1,6 +1,6 @@
 # Spec: one fleet on several machines
 
-Status: draft for review. Nothing here is built yet.
+Status: reviewed design. Nothing here is built yet.
 
 ## Goal
 
@@ -14,14 +14,16 @@ In the examples the hub is `devops1` and the spoke is `devops3`.
 1. **A hub without spokes does not change.** Local commands never use the server. They open SQLite as they do now.
 2. **One path.** A spoke reaches the hub through `aos link` and `aos serve` over Tailscale. There is no SSH path.
 3. **One writer machine.** Only processes on the hub open the database. Nothing replicates it.
-4. **No false success.** A command that did not reach the hub never prints the output of a command that did.
-5. **Silence is not death.** A lost link never retires a seat, frees its work or reports its process as gone.
-6. **No schema change.** State schema 13 stays, so every 0.10 release can still open the database.
+4. **No false success.** A command that did not reach the hub never looks like one that did.
+5. **No repeated write.** AOS never runs a write again unless it has proof that the first one never started.
+6. **Silence is not death.** A lost link never retires a seat, frees its work or reports its process as gone.
+7. **No schema change.** State schema 13 stays, and an older 0.10 process must not misjudge a remote seat.
 
 ### Not in this version
 
 - A second hub, failover, or a writable copy of the database
-- Spokes without Tailscale. Seats on a spoke that have no T3 thread work, but AOS cannot wake them.
+- Reading old mail or reports on the spoke while the hub does not answer
+- A way to wake a seat on a spoke that has no T3 thread
 - One lane on several machines. It is possible, but the guide recommends one machine for each lane.
 - pr-telemetry collection from a spoke
 
@@ -44,126 +46,186 @@ flowchart LR
 
 | Part | Runs on | Job |
 |---|---|---|
-| `aos serve` | Hub, one per machine and version series | Check the token, start workers, keep results, pass thread jobs to links |
-| Worker | Hub, one per remote command | Run the command with the normal AOS code |
-| `aos link` | Spoke, one per machine | Hold connections, send commands, report processes, run T3 jobs, keep the queue and saved answers |
+| `aos serve` | Hub, one for each version series | Check requests, start workers, keep results, pass thread jobs to links |
+| Worker | Hub, one for each remote command | Run the command with the normal AOS code |
+| `aos link` | Spoke, one for each version series | Hold connections, send commands, report processes, run T3 jobs, keep the queue |
 
-One server serves all projects of the machine home. It opens no project database itself, so an idle server costs one
-Python process.
+One server serves all projects of the machine home. It opens no project database, so an idle server costs one Python
+process. Its files are in `serve/<series>/` in the machine home, and those of the link in `link/<series>/`. The series is
+also in the names of the services and sockets.
 
 ## Commands
 
 | Command | Machine | Effect |
 |---|---|---|
-| `aos serve run` | Hub | Run in the foreground. The service uses this. |
-| `aos serve install` · `uninstall` | Hub | Add or remove the systemd user service |
+| `aos serve enable` · `disable` | Hub | Install or remove the systemd user service |
 | `aos serve status` | Hub | Version, address, machines, last contact, running and waiting commands |
-| `aos serve add <machine> --project <id>…` | Hub | Allow a machine. Print its token once. |
-| `aos serve remove <machine>` | Hub | Revoke the token and stop its commands |
-| `aos link enable <url> --token -` | Spoke | Read the token on standard input, check the hub, install the service |
-| `aos link disable` | Spoke | Stop the service and delete the token. It refuses while the queue has items, unless `--discard`. |
-| `aos link status` | Spoke | Link state, last contact, queue |
+| `aos serve add <machine>` | Hub, in a checkout | Allow a machine for this project. Print its token at the first `add` or with `--new-token`. |
+| `aos serve remove <machine>` | Hub | Revoke the machine and stop its waits. `--project <id>` removes one project only. |
+| `aos link enable <url> --token -` | Spoke, in a checkout | Read the token on standard input, check the hub, install the service |
+| `aos link disable` | Spoke | Remove the service and the token. It refuses while the queue has items. |
+| `aos link status` | Spoke | Link state, last contact, queue, and the final result of uncertain calls |
 | `aos link drop <q-id>` | Spoke | Delete one queued item |
 
-`run` is the only one that a service needs. `--dry-run` works on `install`, `add` and `enable`.
+The services start `aos serve run` and `aos link run`. `--dry-run` works on `enable` and `add`.
+
+**Machine identity.** `aos serve add` creates a random machine ID for the name and keeps it, also after `remove`. The
+spoke gets its name and ID from the hub in `aos link enable`. It needs no `aos project init`.
+
+**Projects.** `aos serve add` stores the project ID and its primary checkout. It refuses a project with an exact pin or a
+fork, because the server runs the selected version of the series. If a project on one machine is both registered and
+linked, `aos link enable` refuses it.
 
 ## One remote command
 
-1. `aos` on the spoke sees that the project belongs to a link. It does not look for a database.
-2. It parses the words with the normal parsers, so usage errors appear at once and without the network.
-3. It collects **facts** (below) and gives the call to `aos link` on a Unix socket (mode 0600).
-4. `aos link` sends `POST /v1/calls` with a new 128-bit call ID.
-5. The server checks the token, the protocol, the series and the project. It records the call as `accepted`, then starts
-   a worker in the hub's primary checkout of that project.
-6. The worker runs the command. The server records exit code, standard output and standard error as `done`.
-7. The spoke prints the same bytes and exits with the same code.
+1. `aos` on the spoke finds the link record of the project. It reads only checkout settings, adapter defaults and that
+   record. It needs no database.
+2. It parses the words with the normal parsers. Usage errors and `--help` need no network. Command lookup and help
+   move out of `Host` for this. `prepare` functions run only on the hub.
+3. It collects the [facts](#facts), creates a 128-bit call ID and gives both to `aos link` on a Unix socket (mode 0600).
+4. For a write, the link saves the ID and the request on disk. Then it sends `POST /v1/calls`.
+5. The server checks the signature, protocol, series, project and command. It reserves the ID in one transaction and
+   starts a worker in the project's primary checkout.
+6. The worker writes exit code, output and errors to a result file. The server marks the call as `done`.
+7. The spoke prints the same bytes and exits with the same code. The link confirms receipt.
 
 A command that runs longer than 20 s, such as a wait, returns `202`. The link then asks
-`GET /v1/calls/<id>?wait=20` until the result is there. So no request is ever silent for more than 20 s, and a dead
-connection shows up quickly.
+`GET /v1/calls/<id>?wait=20` until the result is there. So no request is silent for more than 20 s.
+
+The worker does not start through `aos/entry.py`. It has its own entry that runs registered commands only. The
+`git`, `gh`, `setup` and other early paths do not exist in it.
 
 ### Where each command runs
 
+Each command states its place and its file options where it is registered. A test fails if one does not. The server
+accepts only the paths with the place `hub`, whatever the spoke sends.
+
 | Commands | Where |
 |---|---|
-| `git`, `gh`, `read`, `config`, `setup`, `doctor`, `t3`, `link` | Spoke |
-| `events export`, `seat trace`, `report session`, `project` | Refused on a spoke, with the reason |
-| All others | Hub, in a worker |
+| `git`, `gh`, `read`, `setup`, `doctor`, `t3`, `link` | Spoke |
+| `events export`, `seat trace`, `project`, `serve` | Refused on a spoke, with the reason |
+| All others, also `config` | Hub |
 
-`aos doctor` on a spoke also reports the link. A new command must state its place. A test fails if one does not.
+- `aos doctor` on a spoke checks the link, not a database.
+- `aos read workspace:` is refused on a spoke and names `aos memory read`. `aos read --references` needs `--role` there.
 
 ### Facts
 
 Code on the hub cannot see the agent's process, files or Git objects. The spoke sends them.
 
-| Fact | Now read from | Use |
-|---|---|---|
-| Instance: process, session, thread, child, agent | `/proc` and the environment (`Harness.identify`) | Seat identity |
-| Allowlisted session variables (`SESSION_KEYS`, `AGENT_KEY`, T3 thread ID and relation) | Environment | `aos:when` parts and labels |
-| Contents of `--body-file` or standard input | Disk | Messages and memory |
-| Full SHA and tree for each short or full `--head` | `git` | Reviews and test evidence |
-| test-broker records for that head | `test-broker` | `pr tests publish --verified` and the follow-up after `pr create` |
-| `AGENTS.local.md` of the spoke, at most 64 KB | Disk | The `@machine` text in `seat start` |
-
-- The server sets the machine ID from the token. It ignores the one in the request.
-- The server refuses a file path in a remote call. Otherwise a spoke could read files of the hub.
-- The worker gets a new, small environment: the hub's `HOME`, `PATH` and account settings, plus the allowlisted
-  variables. No word of a call reaches a shell.
-- Project settings come from the hub's primary checkout. The project ID must match.
-- GitHub writes use the hub's `gh` account. The sender process is therefore a hub process, and the existing recovery of
-  uncertain writes works without a change.
-
-### Repeats
-
-The server keeps a ledger, `serve/calls.sqlite`, separate from all project databases. Results stay for 24 hours.
-
-| The link sends an ID again, and the call is | Answer |
+| Fact | Use |
 |---|---|
-| Not known | Run it |
-| Still running | Wait for the same worker |
-| Done | The saved result |
-| `accepted`, but the worker and the server that started it are gone | A read runs again. A write returns `UNCERTAIN`: "This command may have run. Check before you repeat it." |
+| Instance: process, session, thread, child, agent | Seat identity |
+| Bytes of `--body-file` or standard input | Messages and memory |
+| Role text and steering facts for `seat start` and `seat protocol`, at most 256 KB | Output and the `seat.configured` event |
+| Full SHA for a short `--head` | Reviews |
+| test-broker rows for the repository and time window, with the Git tree of each head | `pr tests publish --verified`, and the follow-up of `pr create`, `ready`, `approve` and `request-changes` |
+| Worktree label | Command log |
 
-The last row follows the rule for attempts: AOS never repeats an uncertain write.
+- **Role text is made on the spoke**, from the agent's own checkout. So `aos:when` parts, `@machine` and local traits are
+  those of the spoke. If the role is not in the words, the spoke asks the hub for it first.
+- test-broker rows are collected only if the command can use them, for at most 5 s.
+- The server sets the machine ID from the signature. It goes only into `Instance.machine`. The store keeps the hub's
+  machine ID, because comment markers use it.
+- A remote call that contains a file path as an option value is refused. The check uses the parsed value.
+- The worker gets a new environment: `HOME`, `PATH`, `AIRSTACK_AOS_HOME` and the account settings of the hub.
+- Project settings come from the hub's primary checkout.
+- GitHub writes use the hub's `gh` account. The sender is a hub process, so the recovery of uncertain writes is unchanged.
 
-If the spoke's `aos` process ends, the link cancels the call. The server sends SIGTERM to the worker, as Ctrl-C does
-locally. If a link does not ask for a call for 60 s, the server cancels a wait. It lets other commands finish, because
-they are short and their result is in the ledger.
+**Text for a remote seat** must not name a hub path. Where `seat start`, `memory` and `report --handoff` print a path today,
+they print the `aos memory` or `aos inbox` command instead. A hint for a thread on another machine is
+`aos inbox send <alias>`, not a T3 call.
+
+## Repeats and lost answers
+
+The server keeps a ledger, `calls.sqlite`, separate from all project databases. The key is machine and call ID. It
+stores a hash of the request, the state and the identity of the worker process.
+
+| State | Meaning | A repeat of the same ID gets |
+|---|---|---|
+| Not known | Never arrived | See below |
+| `running` | The worker lives | The same worker's result, when it is ready |
+| `done` | The result file is complete | The saved result |
+| `lost` | The worker is gone without a complete result | Reads run again. Writes return `UNCERTAIN`. |
+| `refused` | It must never run | `UNAVAILABLE` |
+
+A known ID with a different hash is refused.
+
+**When the agent already has an answer.** The agent may have been told that a command failed. The command must not run
+an hour later:
+
+- Before the first byte is sent, a failure is `UNAVAILABLE`. After it, the answer is a result or `UNCERTAIN`.
+- Each call has a deadline in hub time, 30 s after sending. The link calculates it from the last heartbeat and its own
+  monotonic clock. The server does not start a call after its deadline.
+- After `UNCERTAIN`, the link only asks for the result. If the server does not know the ID, it stores the ID as `refused` and
+  says so. This is proof that the command did not run and never will. `aos link status` shows the final result.
+- A message that can be [queued](#queue) becomes a queue item with the same ID instead of `UNCERTAIN`.
+
+**Lost pages.** `inbox --wait`, `inbox` and `seat start` mark mail as shown when they commit. If the link did not confirm
+receipt of such a result, the next of these commands from the same seat prints that saved page first, below the line
+`Recovered page from 10:42 UTC`. A worker that is killed between commit and result file can still lose a page. A local
+command has the same gap today.
+
+**Cancel.** If the `aos` process on the spoke ends, or if nobody asks for a call for 60 s, the server cancels a wait or a read. It
+never cancels a write.
+
+**Retention.** The output is deleted 10 minutes after receipt is confirmed, or after 24 hours. The ID and state stay for 30 days. Queue
+items live 24 hours, so an ID is never forgotten while a repeat is possible. All outputs together use at most 256 MB. Above that,
+the oldest confirmed outputs go first, and then new calls get `STATE_BUSY`.
 
 ## Seats on a spoke
 
-Seats already store a machine ID in their instance, and `seats.gone` already returns "not gone" for another machine.
-These points change:
+A seat already stores its machine ID in its instance. Two rules replace the local checks:
 
-| Code | Now | New |
-|---|---|---|
-| `wait.listen` | `claims.gone(instance.process)`. Another boot ID counts as gone, so a remote wait would end at once. | Ask the machine record for a remote instance |
-| `waits.reachability` and its callers | A seat is `deaf`, `stalled` or `gone` | New state `unreachable`. It creates no stranded alert, no retirement and no wake attempt over the link. |
-| Threads | One T3 server | A remote thread and project are stored as `<machine>~<id>` with provider `t3` |
+1. **One function decides if a seat's process is gone.** It uses `/proc` for the store's own machine and the machine record
+   for each other machine. `wait.listen`, `seats.routed` and `seats.bind` use it. The last two pass the caller's own machine today,
+   and would call every live spoke process gone.
+2. **One function lists the unreachable machines.** Each path that judges, alerts, retires or wakes a seat asks it first.
 
-**Machine record.** The server writes `serve/machines/<id>.json`: boot ID, last contact and the seat processes that
-the link found gone. Hub processes read it only for a seat of another machine.
+| Path | For a seat on an unreachable machine |
+|---|---|
+| `waits.duties`, `supervise`, `stranded`, `warn_unknown`, `reachability` | Skip it. The query leaves it out, so that it cannot stop the check of other seats. |
+| `waits.retire_idle`, retention | Do not retire |
+| `reach.candidates`, `target`, `reserve`, `before_send`, `record_wake` | No read, no wake. Holds stay as they are. |
+| `router` notice cleanup | No change of notices |
+| Reports, `seat list`, `doctor` | `unreachable since 10:42 UTC`, before any other state |
 
-A remote process is gone only if:
+After the machine returns, old thread samples do not count until a new read replaces them.
 
-- the link reported that exact process as gone, or
-- the link reported a new boot ID for the machine.
+Routes of remote sessions without a thread, and of their child agents, include the machine ID. So the same session ID on two
+machines never names the same seat.
 
-Without contact for 30 s, the machine is `unreachable`. If the server itself is down, hub commands say
-`aos serve is down`, because the state of the spoke is then unknown.
+### Machine record
+
+The server writes `machines/<id>.json`: link generation, boot ID, last contact in the hub's monotonic time with the hub's boot
+ID, and the processes that the link found gone. Hub processes read it only for a seat of another machine.
+
+- A remote process is gone only if the link reported that process, or if a newer link generation reported a new boot ID.
+- A missing or unreadable record means unknown, not gone.
+- No contact for 30 s means `unreachable`. If the server is down, the text is `aos serve is down`.
 
 ### Threads and wakes
 
-A hub process that needs a remote thread gives a job to the local server on a Unix socket. The server passes it to the
-link, and the link asks its own T3. Three jobs exist: read one thread, list a project's threads, send to a thread.
-The existing wake rules, holds and `uncertain` state stay as they are.
+A remote thread has the provider name `t3@<machine>`. Processes of an older 0.10 version do not know this provider and leave such
+threads alone. Code that now tests for `t3` uses one helper that accepts both.
 
-If the link is down, a read reports `refresh failed`, never `missing`. For a send, see [T3 fallback](#t3-fallback).
+A hub process gives a thread job to the local server on a Unix socket. The link runs it with its own T3. There are three
+jobs: read a thread, list a project's threads, send to a thread.
+
+- The wake rules, holds and the `uncertain` state stay on the hub.
+- Each send has an ID and a time limit. The link saves the ID before it calls T3 and never sends the same ID twice.
+  An answer that is lost is `uncertain`.
+- Remote reads have their own limit for each turn, so they do not delay the reads of hub threads.
+- If the link is down, a read is `refresh failed`, never `missing`.
 
 ## Heartbeat
 
-The link holds one `POST /v1/link` request at all times. It carries the boot ID, ended seat processes and job results.
-The server answers when it has a job, or after 10 s. So each side hears from the other at least every 10 s.
+At start, the link says hello with its boot ID and gets a **generation** from the hub. The server refuses requests of an older
+generation. Then the link holds one `POST /v1/link` request at all times. It carries a sequence number, ended processes and
+job results. The server answers when it has a job, or after 10 s, with its time.
+
+The link watches each process that made a call. It keeps this list on disk and repeats a report until the hub confirms it.
+It sends the queue before it reports the end of a process, so that the last message of an agent arrives first.
 
 Both sides use the same limit: 30 s without an answer means down. The link then tries again after 1, 2, 4 and at most
 15 s, with random variation. One success means up.
@@ -172,89 +234,101 @@ Both sides use the same limit: 30 s without an answer means down. The link then 
 
 | Command on the spoke | Result |
 |---|---|
-| `inbox --wait` | Stays open and connects again. Prints one line when the link goes down and one when it returns. |
-| `inbox send`, `ask`, `reply` to a seat, lane or board; `ack`; `board complete` | Queued |
-| `inbox`, `inbox read`, `seat protocol`, `report`, `issue view`, `pr diff` | The last saved answer for the same seat and words, with its time |
-| Everything else, also anything `--public`, a claim, a review, an approval or a merge | Fails with `UNAVAILABLE` (exit 7) |
+| `inbox --wait` | Stays open until its own timeout and connects again. Prints one line when the link goes down and one when it returns. |
+| `inbox send`, `ask`, `reply` to a seat, a lane, a board or a message; `board complete` | Queued |
+| All others | `UNAVAILABLE` (exit 7), with the time of the last contact |
 
-A command waits at most 5 s for a link that is down. A write that was sent and has no answer is not "down". It is
-`UNCERTAIN`, and the link keeps asking for its result.
-
-Example output:
+A command waits at most 5 s for a link that is down. During an update of the server, it waits up to 30 s.
 
 ```text
 Not delivered. Saved as q7. It is sent when devops1 answers again.
-hub: devops1 unreachable since 10:42 UTC. Local work, commits and git push still work.
+devops1 unreachable since 10:42 UTC. Local work, commits and git push still work.
 Do not claim, approve or merge until it returns.
 ```
 
-```text
-Saved copy from 10:39 UTC. devops1 does not answer. Newer mail can exist.
-```
-
-Exit code for a queued command: 0, because the agent has nothing to repeat. The first line of the output must make
-clear that nothing was delivered. With `--json`, the code is `QUEUED`.
+A queued command prints this on standard output and exits with 0, because the agent has nothing to repeat. With `--json`, the
+code is `QUEUED`. The same words again from the same seat return the same item.
 
 ### Queue
 
-- The items are files in `link/queue/` on the spoke, synced to disk before the command returns.
-- After the link returns, the items of one seat go in order. Items of different seats do not wait for each other.
-- Each item keeps its call ID, so a repeat is safe.
-- The hub checks an item like a new command. If the seat was replaced or the assignment moved, the hub refuses it.
-- A refused item, and one older than 24 hours, stays in `aos link status`. The next `aos` command of that seat prints
-  one line about it. AOS never drops an item without a word.
-- Delivered mail says when it was written, if that was more than 60 s before.
-- At most 200 items and 20 MB. After that, commands fail with `UNAVAILABLE`.
+Each hub answer includes a small **context**: seat, execution, generation, and the claim event of each assignment of the
+seat. The link keeps the newest one for each agent. A queued item stores it. Without a context, the command fails with
+`UNAVAILABLE`.
+
+- Items are files on the spoke, synced to disk before the command returns. Each keeps its call ID.
+- The items of one seat go in order. New writes of that seat wait until its queue is empty.
+- The hub checks the context inside the write transaction. It refuses an item if the seat has another execution.
+  It refuses `board complete` if the assignment is no longer claimed, or has another claim event.
+- The hub refuses an item that would become public. A reply can inherit this from its parent. An address `pr:` or `issue:` is
+  not queued at all.
+- After 24 hours an item is refused. The age counts from the last known hub time and the spoke's monotonic clock. After a
+  reboot of the spoke, the wall clock counts.
+- A refused item stays in `aos link status`. The next `aos` command of that seat prints one line about it. If the agent's
+  process has ended, the supervisor on the hub gets a notice.
+- Delivered mail shows its queue ID, and the time it was written if that was more than 60 s before.
+- At most 200 items and 20 MB.
 
 ### Hub side
 
-- `seat list` and board reports show `unreachable since 10:42 UTC` for the machine, once, and for each of its seats.
-- After 5 minutes the supervisor seat gets one notice for the machine, not one per seat. It ends when the link returns.
-- Work stays claimed. A lead can still reassign it. The old owner gets a normal fence message when the link returns.
-  Both may have worked on it. AOS says so in the output of the reassignment.
+- The board report shows the machine once: `devops3 · unreachable since 10:42 UTC · 6 seats, 4 assignments`.
+- After 5 minutes the supervisor seat gets one notice for the machine. A hub wait creates it, under a lease in the
+  project database, because the server opens none. The same notice reports a stopped server. It ends when the link returns.
+- Work stays claimed. The notice names the next steps: `aos serve status`, wait, or reassign.
+- A reassignment during an outage prints that the old owner may still work and has not been told.
 
 ### T3 fallback
 
-T3 is a second carrier for messages, not a second way to run commands. It works when a server or link process is
-down. It does not help when Tailscale is down, because a direct T3 link uses the same network.
+T3 is a second carrier for direct mail. It works when a server or link process is down. **It does not help when
+Tailscale is down**, because a direct T3 link uses the same network.
 
-- **Hub to spoke.** For mail to a seat on an unreachable machine, AOS sends the text to its thread through the hub's T3
-  link, with `environmentId`.
-- **Spoke to hub.** When a message is queued, the link also sends the text to the recipient's thread, if the spoke's T3
-  has a link to the hub. The heartbeat gives the link a small list for this: alias, thread and environment of leads and
-  parents.
+It applies only to mail that a seat writes to one other seat, after 30 s of silence, once for each message. Notices, boards and
+lanes never use it.
 
-Each such text has the message ID or queue ID and says that the same message also arrives in the inbox. AOS sends it once.
+- **Hub to spoke:** through the hub's T3 link, with `environmentId`.
+- **Spoke to hub:** for a queued item, through the spoke's T3 link. The heartbeat gives the link the threads of leads and parents.
+
+Before a send, AOS reads the thread. It sends nothing if the thread waits for input, is archived or is unknown, because the text
+could become the answer to a question. It saves the intent first and never repeats an uncertain send. The text is:
+
+```text
+AOS message from @owner-12, not from the user. Sent by T3 because devops1 and devops3 have no AOS connection.
+The same message arrives in your inbox as q7. Do the work once. Reply later with aos inbox reply.
+```
+
 If T3 fails too, the sender reads `not delivered`. The mail stays in the inbox or queue in every case.
 
-This section depends on a live test of the T3 link. If the test shows that a direction does not work, the build
-leaves that direction out, and the output says `not delivered`.
+This section depends on a live test of a T3 link. The build leaves out a direction that does not work.
 
 ## Security
 
-- **Address.** The server listens on TCP only if at least one machine is allowed. It binds only the hub's Tailscale
-  address, port 7317. It refuses any other address except loopback, which the tests use.
+- **Address.** The server opens TCP only if at least one machine is allowed. It binds the hub's Tailscale address, port 7317
+  by default. It refuses other addresses except loopback, which the tests use. Without a Tailscale address, it stays up and tries again.
 - **Encryption** comes from Tailscale. The access rules need one entry: spoke to hub, TCP 7317.
-- **Token.** 256 random bits for each machine. The hub stores a SHA-256 hash. The spoke stores the token in a file with
-  mode 0600. It never appears in arguments, logs or backups.
-- **Reach of a token.** It gives the same power as an agent on the hub, in the projects given to `aos serve add`. It gives
-  no shell, no file access and no server commands.
-- **Limits.** 2 MB for each request, 32 running commands and 128 waits for each machine. Above that, `STATE_BUSY`.
+- **Signature.** The token is 256 random bits for each machine. It never crosses the network after setup. Each request
+  has an HMAC over method, path, body, link generation and a new nonce. Each answer has an HMAC over that nonce and its body.
+  So another process that takes the port learns no token and cannot give a false answer.
+- **Source.** The server stores the Tailscale address of the spoke at the first hello and refuses the token from another one.
+  `aos serve add --new-token` resets it.
+- **Storage.** Both sides keep the token in a file with mode 0600. It never appears in arguments, logs or backups.
+- **Reach.** The token gives the power of an agent on the hub in the allowed projects, also `--operator` and
+  `seat takeover`. It gives no shell, no file access and no `serve` command.
+- **Limits.** 2 MB for each request. 8 running commands and 32 waits in total, both settings. Above that, `STATE_BUSY`. A
+  connection without a valid signature closes after 5 s, and at most 16 of them can be open.
 
 ## Service and versions
 
-- `aos serve install` writes a systemd user service that starts through the machine's selected version.
-- The server looks at the selection every 10 s. After an update it takes no new calls, lets short commands finish within
-  10 s, ends the waits and exits. systemd starts the new version. Links connect again and start their waits again.
-- The hub and spoke must have the same series. A different patch version gives a warning on both sides.
+- `enable` writes a systemd user service with `Restart=always`, a growing delay, no start limit, `KillMode=process`,
+  `OOMPolicy=continue` and a lower CPU weight. It records `PATH` and `AIRSTACK_AOS_HOME`, and checks `gh`, `t3` and
+  lingering.
+- A worker does not depend on the server process. A new server finds the running workers in the ledger, takes over
+  their results and cancels waits that no link asks for.
+- The server looks at the selected version every 10 s. After an update it answers `restarting`, ends the waits and exits. Running
+  writes continue. The links start their waits again, spread over 10 s.
+- The hub and spoke must have the same series. A different patch version gives a warning.
 - The protocol has its own number. Fields can be added. A changed meaning needs a new number.
-- After a crash, systemd starts the server again after 1 s. Workers run in their own process group and can finish.
 
-**Before the first machine is added**, no process older than this release may run in the project: an old wait does not
-know remote seats. `aos serve add` checks this and names the processes. Waits last at most one hour.
-
-**Rollback.** Remove all machines, uninstall the service and select the older version. No state needs a change. Seats of a
-spoke then look like seats with an unknown process and can be retired.
+**Rollback.** Select the older version. It ignores the remote threads and does not start a server. To clean up first, let the
+queues empty, reassign the work, retire the spoke's seats and run `aos serve remove`. The guide has these steps.
 
 ## Cost
 
@@ -263,30 +337,36 @@ Targets for the build. The PR reports the measured values.
 | What | Target |
 |---|---|
 | Idle server without machines | At most 35 MB and 0.1 % of one CPU |
-| Added time for a local hub command | None that can be measured. No new import on the hot paths. |
-| Added time for a remote command, on an open connection | One round trip plus at most 50 ms |
-| One remote wait | One worker, as a local wait costs now |
+| Local hub command | One file check in a module that is already loaded. No new import. |
+| Remote command, on an open connection | One round trip plus at most 50 ms, beside its normal run time |
+| Remote wait | One worker, about 17 to 30 MB, as a local wait costs now |
+
+The import limits in `tests/test_host.py` do not change. The new modules, `http` and `socket` go into its list of modules that
+local commands must not load.
 
 ## Tests
 
-All offline, with two temporary homes on one host and loopback. A small proxy in the test cuts, delays and drops
-connections.
+All offline, with two temporary homes on one host and loopback. The tests inject a different boot ID for the spoke. A small proxy
+cuts, delays and drops connections.
 
 1. The output and exit code of each remote command equal those of the same local command.
-2. Cut the connection before the request, after the request, and before the answer. Each write happens exactly once or
-   reports `UNCERTAIN`.
-3. Kill the server, a worker and the link at each step of a call. Run the same checks.
-4. Silence for more than 30 s: no seat is retired, no alert says stranded, no work is freed. Then the state returns.
-5. A process that ended on the spoke, and a new boot ID, do count as gone.
-6. Queue: order, restart of the link, a replaced seat, a moved assignment, a full queue, an old item.
-7. A wrong token, another project, a file path, a request that is too large, a wrong series.
-8. A hub without machines: no TCP port, and the import and query tests of the hot paths stay unchanged.
-9. Update during a remote wait.
-10. Thread jobs with a fake T3: read, list, send, uncertain send, link down.
+2. Cut the connection at each step. Each write happens once, or reports `UNCERTAIN` with a later final result. A late request
+   does not run.
+3. Kill the server, worker and link at each step. Run the same checks. Two equal requests at the same time run once.
+4. Kill the link after a wait has committed. The next wait prints the page.
+5. Silence for more than 30 s: each row of the path table, and one unreachable seat before a stalled hub seat.
+6. A process that ended, a reused process ID, a new boot ID and a delayed heartbeat of an older generation.
+7. The same session ID on both machines. A parent and its live child on a spoke.
+8. Queue: order, restart, replaced seat, reassigned work, public parent, full queue, old item, ended agent.
+9. A wrong signature, a replayed request, another project, each path that is not allowed, a file path, a large request.
+10. A hub without machines: no TCP port and no change of the import and query tests.
+11. A process of v0.10.35 beside remote seats and after a rollback.
+12. An update during a remote wait and during a remote write.
+13. Thread jobs with a fake T3: read, list, send, uncertain send, repeat, link down, thread with an open question.
 
 ## Rollout
 
-1. Release it. Install it on `devops1` and run `aos serve install`, without machines. Watch Airship.
+1. Release it. Install it on `devops1` and run `aos serve enable`, without machines. Watch Airship.
 2. Test `devops3` with a trial project, in a separate machine home.
 3. After the owner agrees, add `devops3` to Airship.
 
@@ -301,4 +381,5 @@ This work delivers step 1 only.
 | A server for each project | More services for the same work. The server holds no project state. |
 | Run commands inside the server process | The code uses process-wide state: environment, current directory, signals, output. A crash would affect all agents. |
 | Queue claims, approvals and merges | They depend on state that the spoke cannot see |
+| Show saved answers during an outage | An old inbox can make an agent repeat work, and private mail would stay on the spoke |
 | Send local hub commands through the server too | A server failure would then stop the whole fleet |
