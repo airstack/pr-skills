@@ -1,0 +1,218 @@
+"""Loopback admission and service lifecycle without systemd or real launchers."""
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from io import StringIO
+import os
+from pathlib import Path
+import signal
+import socket
+import sqlite3
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import Mock, patch
+
+import aos
+from aos.core import machines, uid
+from aos.host.projects import save
+from aos.net import hub, manage, wire
+from aos.net.ledger import Ledger, key
+from aos.observe.log import Invocation
+from tests.test_serve_state import call
+
+
+class Service(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))/"serve"/"series"
+        self.root.mkdir(parents=True)
+        self.ident = uid()
+        self.secret = "ab"*32
+
+    def allow(self):
+        machines.write(self.root, self.ident, name="north", projects=["p7"], generation=1, boot="spoke")
+        save(self.root/self.ident, dict(secret=self.secret, hub="hub", source="127.0.0.1"))
+        machines.write_server(self.root)
+        return hub.Hub(self.root)
+
+    def test_wait_logging_preserves_worker_signal(self):
+        for level in ("debug", "trace"):
+            worker = Mock()
+            log = Mock(mode="wait", level=level, started=0)
+            previous = signal.signal(signal.SIGTERM, worker.cancel)
+            try:
+                with patch.object(aos, "remote", worker):
+                    Invocation.start_wait(log, None)
+                    self.assertIs(signal.getsignal(signal.SIGTERM), worker.cancel)
+            finally:
+                signal.signal(signal.SIGTERM, previous)
+
+    def test_disable_cancels_reads_and_waits_only_after_stop(self):
+        ledger = Ledger(self.root)
+        for mode in ("read", "wait", "write"):
+            item = call(created=time.time(), deadline=time.time()+30)
+            ledger.reserve(self.ident, item, mode, dict(commands=8, waits=32))
+            ledger.claim(key(self.ident, item["id"]))
+        stopped = []
+        with patch.object(manage, "directory", return_value=self.root), patch.object(os, "umask"), \
+                patch.object(manage, "install", side_effect=lambda *args: stopped.append(args)), \
+                patch.object(Ledger, "stop") as stop:
+            stop.side_effect = lambda row: self.assertEqual(stopped, [("serve", self.root, False)])
+            manage.command(["serve", "disable"], False)
+            self.assertCountEqual([a.args[0]["mode"] for a in stop.call_args_list], ["wait", "read"])
+
+    def test_saved_port_weight_and_gh_settings(self):
+        service = self.allow()
+        save(self.root/"settings.json", dict(port=7400))
+        save(self.root/"projects.json", dict(p7=str(self.root)))
+        env = dict(GH_HOST="example.test", GH_CONFIG_DIR="/test gh", XDG_CONFIG_HOME="/test config")
+        with patch.dict(os.environ, env | dict(AIRSTACK_AOS_HOME=str(self.root.parents[1]))), \
+                patch.object(manage, "directory", return_value=self.root), patch.object(manage, "checks", return_value=[]), \
+                patch.object(hub.subprocess, "Popen") as launch:
+            result, _ = manage.command(["serve", "enable"], True)
+            self.assertEqual(result["port"], 7400)
+            self.assertIn("CPUWeight=10", result["unit"])
+            service.launch(dict(id=self.ident, name="north"), call(), uid())
+            for k, v in env.items():
+                self.assertIn(f'Environment="{k}={v}"', result["unit"])
+                self.assertEqual(launch.call_args.kwargs["env"][k], v)
+
+    def test_busy_sweep_recovers(self):
+        service = self.allow()
+        connect = sqlite3.connect
+        with closing(connect(self.root/"calls.sqlite")) as db, patch("sys.stderr", new_callable=StringIO) as log:
+            db.execute("BEGIN IMMEDIATE")
+            with patch.object(sqlite3, "connect", side_effect=lambda path, **kw: connect(path, timeout=0)):
+                service.sweep()
+                self.assertEqual(len(log.getvalue().splitlines()), 1)
+                self.assertIn("locked", log.getvalue())
+                db.rollback()
+                service.sweep()
+                self.assertEqual(len(log.getvalue().splitlines()), 1)
+            self.assertIn("created_at", {row[1] for row in db.execute("PRAGMA index_list(calls)")})
+
+    def test_update_uses_launcher_and_clears_stale_address(self):
+        save(self.root/"address.json", ["127.0.0.1", 7400])
+        host = Mock()
+        with patch.object(aos, "VERSION", "installed"), patch("aos.host.installation.selected", return_value="new"), \
+                patch.object(os, "execv") as replace:
+            hub.run(self.root, host)
+            launcher = str(self.root/"aos")
+            replace.assert_called_once_with(launcher, [launcher, "serve", "run"])
+            host.assert_not_called()
+            self.assertFalse((self.root/"address.json").exists())
+
+    def test_bind_conflict_address_change_and_recovery(self):
+        service = self.allow()
+        with closing(socket.socket()) as busy:
+            busy.bind(("127.0.0.1", 0))
+            busy.listen()
+            service.settings["port"] = busy.getsockname()[1]
+            save(self.root/"address.json", ["127.0.0.1", 7317])
+            self.assertIsNone(hub.listen(service, None, lambda: "127.0.0.1"))
+            state = manage.status("serve", self.root)
+            self.assertTrue(state["bind_error"])
+            self.assertIsNone(state["address"])
+        service.settings["port"] = 0
+        server = hub.listen(service, None, lambda: "127.0.0.1")
+        try:
+            self.assertIsNone(manage.status("serve", self.root)["bind_error"])
+            old = server
+            server = hub.listen(service, server, lambda: "127.0.0.2")
+            self.assertEqual(old.fileno(), -1)
+            self.assertEqual(manage.status("serve", self.root)["address"][0], "127.0.0.2")
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def client(self, service):
+        server = wire.start(wire.TCP("127.0.0.1", 0, service))
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        remote = wire.Remote("http://127.0.0.1:"+str(server.server_address[1]), self.ident+"."+self.secret)
+        remote.generation = 1
+        self.addCleanup(remote.close)
+        return server, remote
+
+    def test_admission_under_load(self):
+        service = self.allow()
+        server, remote = self.client(service)
+        gate = server.gate
+        for i in range(2, 6):
+            source = "127.0.0."+str(i)
+            for _ in range(4):
+                self.assertTrue(gate.acquire(source, False))
+            self.assertFalse(gate.acquire(source, False))
+        self.assertFalse(gate.acquire("127.0.0.9", False))
+        arrived = threading.Event()
+        real = service.handle
+
+        def handle(*args):
+            arrived.set()
+            return real(*args)
+
+        with patch.object(service, "handle", handle), ThreadPoolExecutor(1) as pool:
+            with service.lock:
+                reply = pool.submit(remote.request, "/v1/hello")
+                self.assertTrue(arrived.wait(3))
+                self.assertEqual(gate.counts["127.0.0.1"], 0)
+            self.assertEqual(reply.result(3)[0], 200)
+        remote.close()
+        slots = server.signed[self.ident]
+        for _ in range(64):
+            self.assertTrue(slots.acquire(timeout=1))
+        with self.assertRaises(ConnectionError):
+            remote.request("/v1/hello")
+        slots.release()
+        self.assertEqual(remote.request("/v1/hello")[0], 200)
+
+    def test_known_source_can_wait_for_a_slot(self):
+        gate = wire.Admission()
+        for _ in range(16):
+            self.assertTrue(gate.acquire("known", True))
+        waiting = threading.Event()
+        wait = gate.changed.wait
+
+        def signal_wait(timeout):
+            waiting.set()
+            return wait(timeout)
+
+        with patch.object(gate.changed, "wait", signal_wait), ThreadPoolExecutor(1) as pool:
+            admission = pool.submit(gate.acquire, "known", True)
+            self.assertTrue(waiting.wait(2))
+            gate.release("known", True)
+            self.assertTrue(admission.result(2))
+
+    def test_machine_fields_are_bounded(self):
+        service = self.allow()
+        _, remote = self.client(service)
+        _, challenge = remote.request("/v1/hello")
+        for value in ([], "x"*129):
+            self.assertEqual(remote.request("/v1/hello", dict(challenge=challenge["challenge"],
+                                                              boot="spoke", environment=value))[0], 400)
+        for gone in ("a", [123], ["x"*129], ["a"]*513):
+            self.assertEqual(remote.request("/v1/link", dict(gone=gone, seq=1, results=[]))[0], 400)
+        with patch.object(service.jobs, "poll", return_value=None):
+            for seq in range(1, 6):
+                gone = [f"spoke/pid:[1]/{i}/{seq}" for i in range(512)]
+                self.assertEqual(remote.request("/v1/link", dict(gone=gone, seq=seq, results=[]))[0], 200)
+        record = machines.read(self.root, self.ident)
+        self.assertEqual(len(record["gone"]), 2048)
+        self.assertEqual(record["gone"][-512:], gone)
+
+    def test_pending_wait_uses_completion_event(self):
+        service = self.allow()
+        clock = [0]
+        done = service.workers["wait"] = Mock()
+
+        def tick(seconds):
+            clock[0] += seconds
+            return clock[0] >= 4
+
+        done.wait.side_effect = tick
+        with patch.object(wire, "disconnected", return_value=False), patch.object(time, "monotonic", lambda: clock[0]), \
+                patch.object(service.ledger, "status", side_effect=[dict(state="running"), dict(state="done")]) as status:
+            self.assertEqual(service.answer(Mock(command="GET"), "wait")[0], 200)
+            self.assertEqual(clock[0], 4)
+            self.assertEqual(status.call_count, 2)
