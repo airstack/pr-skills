@@ -337,6 +337,7 @@ class Commands:
                 path,
                 "read" if path in READS else "write",
                 handler,
+                place="hub", files=(),
                 parse=partial(parse, path),
                 render=render,
                 group=path == "pr tests",

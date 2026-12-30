@@ -87,6 +87,8 @@ def protocol(role, configured=(), checkout=None):
 def role_protocol(role, roles, checkout, readings, delegated=None):
     import aos
 
+    if aos.remote and aos.remote.call["path"] in ("seat start", "seat protocol"):
+        return aos.remote.role(role)
     facts = None
     settings, sources, runtime = (readings or {}).get("*", ({}, {}, {}))
     active = "inject" in settings.get("*", {}).get("startup", {})
@@ -268,6 +270,9 @@ def prepare(path, opts, request, snapshot, layers, seat):
     dest = None
     visibility = "local " + ("DM" if addr.startswith(("@", "dm:")) else addr)
     if public:
+        import aos
+        if aos.remote and aos.remote.context:
+            raise Failure("REJECTED", message="Queued mail cannot be public")
         if addr.startswith(("@", "dm:", "system:")):
             raise Failure("USAGE", message="Direct mail is local only")
         target = addr if remote else project["boards"].get(board, {}).get("public")
@@ -554,6 +559,7 @@ class Commands:
                 path,
                 mode,
                 handle,
+                place="hub", files=("body_file",) if path in ("inbox send", "inbox reply", "inbox ask", "inbox edit") else (),
                 parse=partial(parse, path, roles=r.roles, checkout=r.checkout, readings=r.readings),
                 group=path == "inbox",
                 description=WAIT_HELP if mode == "wait" else None,

@@ -11,7 +11,7 @@ from aos.core.store import Failure
 NARROW = "narrowed run"
 
 
-def history(repo, days=7, *, backfill=False):
+def history(repo, days=7, *, backfill=False, timeout=None):
     def unavailable(reason):
         return Failure("UNAVAILABLE", message=reason, next="test-broker doctor")
 
@@ -20,7 +20,7 @@ def history(repo, days=7, *, backfill=False):
             ["test-broker", "usage", "--runs", "--json", "--no-color",
              "--days", str(days), "--repo", repo],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            timeout=10 if backfill else 30,
+            timeout=timeout or (10 if backfill else 30),
         )
     except FileNotFoundError:
         raise unavailable("test-broker is not on the PATH")
@@ -185,13 +185,13 @@ def parse(words, *, follow_board=None):
     return Request(prepare=partial(workflow.prepare, path, opts))
 
 
-def head_tree(head):
+def head_tree(head, timeout=5):
     if not re.fullmatch("[0-9a-f]{40}", head):
         raise Failure("UNAVAILABLE", message="Invalid PR head")
     try:
         tree = subprocess.check_output(
             ["git", "rev-parse", "--verify", "--quiet", head + "^{tree}"],
-            stderr=subprocess.DEVNULL, timeout=5, text=True,
+            stderr=subprocess.DEVNULL, timeout=timeout, text=True,
         ).strip()
         if re.fullmatch("[0-9a-f]{40}", tree):
             return tree
@@ -234,8 +234,12 @@ def prepare(action, snapshot, layers, seat, role):
     head = layers.providers[action.provider].candidate(action)["head"]
     if action.head and action.head != head:
         raise Failure("CONFLICT", message="Head changed", moved=head)
-    tree = head_tree(head)
-    rows = history(action.repo, 7, backfill=True) if opts.get("backfill") else history(action.repo, opts["days"] or 7)
+    import aos
+    if aos.remote:
+        tree, rows = aos.remote.evidence(head)
+    else:
+        tree = head_tree(head)
+        rows = history(action.repo, 7, backfill=True) if opts.get("backfill") else history(action.repo, opts["days"] or 7)
     alias = snapshot.alias(seat) if role else "operator"
     selection = select(rows, action.repo, head, tree, opts["suite"] or (), alias, role)
     if not selection["records"]:

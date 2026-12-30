@@ -194,9 +194,11 @@ class Reports:
             return ResultPlan(result=(lines, high, req.budget, req.compact))
 
         registry.command("report", "read", handle, group=True,
+                         place="hub", files=(),
                          parse=lambda words: parse(words, registry.default_board), render=render)
         from . import memory
         registry.command("report session", "read", memory.run,
+                         place="hub", files=(),
                          parse=lambda words: memory.parse("report session", words))
         registry.local["report session"] = memory.run
         for kind in HINTS:

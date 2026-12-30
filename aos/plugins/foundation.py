@@ -121,6 +121,7 @@ class Reads:
                 path,
                 "read",
                 lambda call, snapshot: ResultPlan(call.args),
+                place="refuse" if path == "events export" else "hub", files=(),
                 parse=parse,
                 render=read,
             )
@@ -136,6 +137,7 @@ class Fixture:
                 path,
                 "read" if path.endswith("snapshot") else "write",
                 self.plan,
+                place="refuse", files=(),
                 destination=(lambda call: call.args[0])
                 if path == "fixture send"
                 else None,

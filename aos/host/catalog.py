@@ -30,6 +30,8 @@ def registrations(entries):
 DOCTOR = "doctor"
 DOCUMENT_READ = "read"
 UNLOGGED = {
+    "serve": "machine service",
+    "link": "machine service",
     "git": "native passthrough",
     "gh": "native passthrough",
     "setup": "runs before project settings exist",

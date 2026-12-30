@@ -47,5 +47,5 @@ class Memory:
         registry.contexts["memory"] = startup
         for path in ("memory", "memory list", "memory read", "memory write", "memory delete"):
             mode = "write" if path in ("memory write", "memory delete") else "read"
-            registry.command(path, mode, run, group=path == "memory", parse=partial(parse, path))
+            registry.command(path, mode, run, place="hub", files=("body_file",) if path == "memory write" else (), group=path == "memory", parse=partial(parse, path))
             registry.local[path] = run

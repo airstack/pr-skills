@@ -62,7 +62,12 @@ def harness():
     return ""
 
 
+spoke_name = None
+
+
 def machine():
+    if spoke_name:
+        return spoke_name
     from aos.host import config
 
     try:

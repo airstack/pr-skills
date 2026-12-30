@@ -47,6 +47,7 @@ class Telemetry:
             "seat trace",
             "read",
             lambda call, snapshot: ResultPlan(call.args),
+            place="refuse", files=(),
             parse=options,
             render=lambda services, args: services.trace(*args),
             description="Show tool calls and context for one session.",

@@ -72,7 +72,7 @@ def mutate(host, token, row, opts, instance, flags):
             if staged:
                 staged.unlink(missing_ok=True)
         track(operation, token.seat, id=meta["id"], revision=rev, type=meta["type"], recorded_at=recorded)
-        result = dict(id=meta["id"], revision=rev, operation=operation, path=str(path))
+        result = dict(id=meta["id"], revision=rev, operation=operation, path=f"aos memory read {opts.name}" if aos.remote else str(path))
         try:
             files.index(folder)
         except files.BAD:

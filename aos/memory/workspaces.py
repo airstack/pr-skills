@@ -116,7 +116,7 @@ def startup(host, instance):
         files.publish(folder / ".seat.json", json.dumps(info).encode())
         lines, warnings = files.index(folder)
     hints = previous(store, row, values, host.layers["project"]["routing"])
-    header = [f"Workspace: {folder}/", *hints, lines[0]]
+    header = ["aos memory list" if aos.remote else f"Workspace: {folder}/", *hints, lines[0]]
     shown = 0
     for line in lines[1:]:
         if len(("\n".join(header) + line).encode()) > 3900:
