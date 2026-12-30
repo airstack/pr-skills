@@ -130,6 +130,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.timer.cancel()
             self.server.gate.release()
 
+    streaming = False
+
+    def progress(self, timeout):
+        # The local CLI can learn the actual role timeout before the wait ends.
+        if not self.streaming:
+            self.send_response(200)
+            self.send_header("Connection", "close")
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.end_headers()
+            self.streaming = self.close_connection = True
+        self.wfile.write(encode(dict(armed=timeout)) + b"\n")
+
     def do_POST(self):
         secret = None
         try:
@@ -155,6 +167,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.gated:
             self.close_connection = True
         raw = encode(result)
+        if self.streaming:
+            self.wfile.write(raw + b"\n")
+            return
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(raw)))

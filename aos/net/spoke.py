@@ -154,7 +154,7 @@ def facts(layers, commands, path, words, flags, args):
     return call
 
 
-def exchange(call, mode):
+def exchange(call, mode, progress=None):
     root = directory("link")
     conn = Unix(root/"link.sock")
     try:
@@ -170,11 +170,56 @@ def exchange(call, mode):
                 queue.finish(item, {})
             return dict(error="UNAVAILABLE", message=unavailable(read(root/"link.json"), info))
         conn.request("POST", "/call", encode(call))
-        return json.loads(conn.getresponse().read())
+        response = conn.getresponse()
+        if progress and response.getheader("Content-Type") == "application/x-ndjson":
+            for line in response:
+                event = json.loads(line)
+                if "armed" not in event:
+                    return event
+                progress(event["armed"])
+            raise ConnectionError
+        return json.loads(response.read())
     except (OSError, http.client.HTTPException, ValueError):
         return dict(error="UNCERTAIN" if mode == "write" else "UNAVAILABLE")
     finally:
         conn.close()
+
+
+def wait(call, timeout, clock=time.monotonic, pause=time.sleep):
+    started = clock()
+    end = started + (600 if timeout is None else timeout)
+    down = armed = False
+    original = call["words"]
+
+    def connected(seconds):
+        nonlocal end, down, armed
+        if not armed:
+            end = started + seconds if timeout is None else clock() + seconds
+            armed = True
+        if down:
+            print("Link restored.", file=sys.stderr, flush=True)
+            down = False
+
+    while True:
+        result = exchange(call | dict(progress=True), "wait", connected)
+        if not (result.get("state") in ("cancelled", "lost", "refused")
+                or result.get("error") == "UNAVAILABLE" or down and result.get("error") == "STATE_BUSY"):
+            if down and result.get("state") == "done":
+                connected(0)
+            return result
+        if not down:
+            print("Link down. Reconnecting.", file=sys.stderr, flush=True)
+            down = True
+        delay = .25
+        if result.get("updating"):
+            import random
+            delay = random.uniform(0, 10)
+        pause(max(0, min(delay, end-clock())))
+        remaining = end-clock()
+        if remaining <= 0:
+            raise Failure("UNAVAILABLE", message="Wait ended while the link was down")
+        words = original if timeout is None and not armed else [*original, "--timeout", f"{remaining:.6f}"]
+        call = call | dict(id=uid(), words=words)
 
 
 def forward(layers, commands, words, flags):
@@ -191,30 +236,12 @@ def forward(layers, commands, words, flags):
     mode = "read" if flags["dry_run"] else commands.commands[path][1]
     if "state" in call or "error" in call:
         result = call
+    elif mode == "wait":
+        result = wait(call, options(args).timeout)
     else:
-        end = time.monotonic() + ((options(args).timeout or 600) if mode == "wait" else 0)
-        down = False
-        while True:
-            result = exchange(call, mode)
-            retry = result.get("state") in ("cancelled", "lost") and mode != "write"
-            if not retry and not (mode == "wait" and result.get("error") == "UNAVAILABLE"):
-                if down:
-                    print("Link restored.", file=sys.stderr)
-                break
-            if mode != "wait":
-                result = exchange(call | dict(id=uid()), mode)
-                break
-            if result.get("updating"):
-                import random
-                time.sleep(random.uniform(0, min(10, max(0, end-time.monotonic()))))
-            if not down:
-                print("Link down. Reconnecting.", file=sys.stderr, flush=True)
-                down = True
-            if time.monotonic() >= end:
-                raise Failure("UNAVAILABLE", message="Wait ended while the link was down")
-            time.sleep(max(0, min(.25, end-time.monotonic())))
-            call["id"] = uid()
-            call["words"] = [*words, "--timeout", str(max(.01, end-time.monotonic()))]
+        result = exchange(call, mode)
+        if mode == "read" and result.get("state") in ("cancelled", "lost"):
+            result = exchange(call | dict(id=uid()), mode)
     for line in result.get("notices", []):
         print(line, file=sys.stderr)
     if result.get("code") == "QUEUED":

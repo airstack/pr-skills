@@ -179,6 +179,9 @@ class Hub:
             if time.monotonic() >= end or self.stopping.is_set():
                 return 202, result
             done = self.workers.get(ident)
+            if (result["state"] == "reserved" and (not done or done.is_set())
+                    or handler.command == "POST" and "timeout" in result):
+                return 202, result
             (done or self.stopping).wait(.25)
 
     def restart(self):

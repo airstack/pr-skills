@@ -50,7 +50,8 @@ class Worker:
         if not all(isinstance(v, str) for k, v in fields.items() if k not in ("child", "remote")) or type(self.instance.child) != bool:
             raise ValueError("Invalid agent identity")
 
-    def watch(self, duties):
+    def watch(self, duties, ticket):
+        self.ledger.armed(self.ident, ticket.deadline-ticket.started)
         tick = duties.tick
 
         def check():
@@ -172,6 +173,7 @@ def run():
     from aos.host import cli
     worker = aos.remote = Worker(machine, call, row["age"])
     if row["mode"] == "wait":
+        worker.ledger, worker.ident = ledger, ident
         signal.signal(signal.SIGTERM, worker.cancel)
     sys.stdin = io.TextIOWrapper(io.BytesIO(unpack(call.get("body", ""))))
     sys.stdout = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", write_through=True)

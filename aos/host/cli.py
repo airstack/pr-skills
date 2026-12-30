@@ -469,7 +469,7 @@ class Host:
                 for line in self.health():
                     print(line, file=sys.stderr, flush=True)
                 if aos.remote:
-                    aos.remote.watch(self.duties)
+                    aos.remote.watch(self.duties, result)
                 result = listen(
                     self.store,
                     result,

@@ -103,3 +103,49 @@ class LinkCases(unittest.TestCase):
             self.assertEqual(ledger.status(ident, action="cancel")["state"], "reserved")
             row = ledger.claim(ident)
             self.assertEqual(bool(Worker(self.machine, item, row["age"]).context), age > 30)
+
+    def test_signed_restart_and_generation_retry_the_same_operation(self):
+        replies = iter([(503, dict(error="restarting")), (409, dict(error="generation")),
+                        (202, dict(state="reserved")), (202, dict(state="running")),
+                        (409, dict(error="generation")), (200, self.done)])
+        sent = []
+
+        def request(path, data, *, sending=None, **kw):
+            if sending:
+                sending()
+            sent.append((path, data.copy()))
+            return next(replies)
+
+        self.link.remote.request.side_effect = request
+        with patch.object(self.link.ready, "wait", return_value=True):
+            self.assertEqual(self.link.send(self.send, "write", None)["state"], "done")
+        self.assertEqual(sent[:4], [sent[0]]*4)
+        self.assertEqual(sent[4], sent[5])
+        self.assertEqual(sent[4][1]["action"], "poll")
+
+    def test_role_timeout_and_reconnect(self):
+        from io import StringIO
+        from aos.net import spoke
+
+        now = [0]
+        errors = StringIO()
+        def exchange(item, mode, progress):
+            if not now[0]:
+                progress(900)
+                now[0] += 700
+                return dict(state="refused")
+            self.assertAlmostEqual(float(item["words"][-1]), 900-now[0])
+            if now[0] < 700.5:
+                return dict(error="STATE_BUSY")
+            progress(199.5)
+            self.assertIn("Link restored.", errors.getvalue())
+            return self.done
+
+        with patch.object(spoke, "exchange", exchange), patch("sys.stderr", errors):
+            self.assertEqual(spoke.wait(call("inbox --wait"), None, lambda: now[0],
+                                        lambda delay: now.__setitem__(0, now[0]+delay)), self.done)
+        from aos.core import Failure
+        with patch.object(spoke, "exchange", return_value=dict(error="UNAVAILABLE")) as request, patch("sys.stderr", errors):
+            with self.assertRaises(Failure):
+                spoke.wait(call("inbox --wait"), 0)
+            request.assert_called_once()

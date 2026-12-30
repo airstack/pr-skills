@@ -39,6 +39,7 @@ class Ledger:
                   id TEXT PRIMARY KEY, hash TEXT, project TEXT, agent TEXT, mode TEXT, page INTEGER,
                   state TEXT, process TEXT, created REAL, deadline REAL, asked REAL,
                   finished REAL, confirmed REAL, size INTEGER DEFAULT 0, recovered TEXT);
+                CREATE TABLE IF NOT EXISTS waiting(id TEXT PRIMARY KEY, seconds REAL);
                 CREATE INDEX IF NOT EXISTS active ON calls(state,mode);
                 CREATE INDEX IF NOT EXISTS pages ON calls(agent,page,confirmed);
             """)
@@ -110,6 +111,10 @@ class Ledger:
                     db.execute("UPDATE calls SET recovered=? WHERE id=?", (saved["id"], row["id"]))
                     return saved["finished"], read(self.results / saved["id"])
 
+    def armed(self, ident, seconds):
+        with self.write() as db:
+            db.execute("INSERT OR REPLACE INTO waiting VALUES(?,?)", (ident, seconds))
+
     def finish(self, ident, result):
         save(self.results / ident, result)
         self.status(ident)
@@ -150,7 +155,12 @@ class Ledger:
                     db.execute("UPDATE calls SET asked=0 WHERE id=?", (ident,))
                 elif action == "poll":
                     db.execute("UPDATE calls SET asked=? WHERE id=? AND asked!=0", (now, ident))
+            if state == "running" and row["mode"] == "wait":
+                if wait := db.execute("SELECT seconds FROM waiting WHERE id=?", (ident,)).fetchone():
+                    return dict(state=state, timeout=wait[0])
             if state != row["state"]:
+                if row["mode"] == "wait":
+                    db.execute("DELETE FROM waiting WHERE id=?", (ident,))
                 db.execute("UPDATE calls SET state=? WHERE id=?", (state, ident))
             if state == "done":
                 if action == "ack":

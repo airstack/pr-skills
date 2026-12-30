@@ -166,7 +166,7 @@ class Link:
                 elif expired or "queue" not in item:
                     result = dict(state="refused")
                 else:
-                    item["ended"] = claims.gone(item["instance"]["process"])
+                    item.setdefault("ended", claims.gone(item["instance"]["process"]))
                     result = self.transmit(item, True)
                 if result.get("state") in ("done", "lost", "refused", "expired", "unknown", "cancelled"):
                     self.queue.finish(item, result, report=True)
@@ -176,15 +176,15 @@ class Link:
                 lock.release()
 
     def transmit(self, item, durable, handler=None):
-        def sending():
+        def sending(sent=True):
             if durable:
                 with self.queue.lock():
                     if not self.queue.path(item).exists():
                         raise ValueError("Item dropped")
-                    item["sent"] = True
+                    item["sent"] = sent
                     self.queue.store(item)
             else:
-                item["sent"] = True
+                item["sent"] = sent
 
         if "created" not in item:
             age = elapsed(item, self.boot) if durable else 0
@@ -197,17 +197,42 @@ class Link:
         return self.submit(item, sending, handler)
 
     def submit(self, item, sending, handler):
-        status, result = self.remote.request("/v1/calls", item, sending=sending)
-        while status == 202:
+        # Local delivery bookkeeping must not change a repeat's body.
+        payload = {k: v for k, v in item.items() if k not in ("sent", "answered", "seat", "number", "mono", "wall", "boot")}
+        post = True
+        possible = item.get("sent", False)
+        retry_until = None
+        reserved = 0
+        while True:
+            if post:
+                status, result = self.remote.request("/v1/calls", payload, sending=sending)
+            else:
+                status, result = query(self.remote, item, "poll")
+            if result.get("error") in ("generation", "restarting"):
+                # A signed refusal covers this POST only. A previous attempt
+                # or a poll can still represent a running write.
+                if post and not possible:
+                    sending(False)
+                self.updating = result["error"] == "restarting"
+                self.ready.clear()
+                retry_until = retry_until or time.monotonic()+30
+                left = retry_until-time.monotonic()
+                if left <= 0 or not self.ready.wait(left):
+                    raise ConnectionError
+                continue
+            if status != 202:
+                return result
+            possible = True
             if handler and wire.disconnected(handler):
                 query(self.remote, item, "cancel")
                 raise ConnectionError
-            status, result = query(self.remote, item, "poll")
-        if result.get("error") in ("generation", "restarting"):
-            self.updating = result["error"] == "restarting"
-            self.ready.clear()
-            raise ConnectionError
-        return result
+            if post and item.get("progress") and "timeout" in result:
+                handler.progress(result["timeout"])
+            post = result["state"] == "reserved"
+            if post:
+                reserved += 1
+                if reserved >= 3:
+                    raise ConnectionError
 
     def cancellable(self, item, handler, sending):
         # The hub also watches its TCP connection. The extra watch covers a CLI
@@ -219,7 +244,7 @@ class Link:
         if waiting:
             with self.lock:
                 old = self.waits.get(owner)
-                if old and not wire.disconnected(old):
+                if old and "--takeover" not in item["words"] and not wire.disconnected(old):
                     raise Failure("ALREADY_WAITING")
                 self.waits[owner] = handler
 
@@ -240,13 +265,18 @@ class Link:
                         _, result = query(self.remote, previous, "poll")
                     if "error" in result:
                         raise ConnectionError
-                save(file, dict(id=item["id"], created=item["created"]))
+                with self.lock:
+                    if self.waits.get(owner) is not handler:
+                        raise Failure("FENCED", message="Wait replaced · stop this waiter")
+                    save(file, dict(id=item["id"], created=item["created"]))
             threading.Thread(target=watch, daemon=True).start()
             result = self.submit(item, sending, handler)
             if waiting:
                 with self.lock:
                     if self.waits.get(owner) is handler:
                         file.unlink(missing_ok=True)
+                    elif result.get("state") in ("cancelled", "refused", "lost"):
+                        raise Failure("FENCED", message="Wait replaced · stop this waiter")
             return result
         finally:
             done.set()
