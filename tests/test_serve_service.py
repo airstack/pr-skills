@@ -31,7 +31,7 @@ class Service(unittest.TestCase):
         self.secret = "ab"*32
 
     def allow(self):
-        machines.write(self.root, self.ident, name="north", projects=["p7"], generation=1, boot="spoke")
+        machines.write(self.root, self.ident, name="north", projects=["p7"], generation=1, boot="5b0e5b0e-0000-4000-8000-000000000001")
         save(self.root/self.ident, dict(secret=self.secret, hub="hub", source="127.0.0.1"))
         machines.write_server(self.root)
         return hub.Hub(self.root)
@@ -190,12 +190,12 @@ class Service(unittest.TestCase):
         _, challenge = remote.request("/v1/hello")
         for value in ([], "x"*129):
             self.assertEqual(remote.request("/v1/hello", dict(challenge=challenge["challenge"],
-                                                              boot="spoke", environment=value))[0], 400)
+                                                              boot="5b0e5b0e-0000-4000-8000-000000000001", environment=value))[0], 400)
         for gone in ("a", [123], ["x"*129], ["a"]*513):
             self.assertEqual(remote.request("/v1/link", dict(gone=gone, seq=1, results=[]))[0], 400)
         with patch.object(service.jobs, "poll", return_value=None):
             for seq in range(1, 6):
-                gone = [f"spoke/pid:[1]/{i}/{seq}" for i in range(512)]
+                gone = [f"5b0e5b0e-0000-4000-8000-000000000001/pid:[1]/{i}/{seq}" for i in range(512)]
                 self.assertEqual(remote.request("/v1/link", dict(gone=gone, seq=seq, results=[]))[0], 200)
         record = machines.read(self.root, self.ident)
         self.assertEqual(len(record["gone"]), 2048)
@@ -229,7 +229,8 @@ class Service(unittest.TestCase):
         link.queue.received(item["id"])
         with patch.object(service.jobs, "poll", return_value=None):
             link.heartbeat()
-        self.assertEqual(read(spoke/"hub.json"), dict(environment="hub-env", threads=dict(p7=threads)))
+        self.assertEqual(read(spoke/"hub.json"), dict(environment="hub-env", threads=dict(p7=threads),
+                                                         generation=link.remote.generation))
         self.assertEqual(machines.read(self.root, self.ident)["voids"][0]["label"], "north-q7")
         self.assertEqual(read(spoke/"voids.json"), [])
         self.assertEqual(link.queue.receipts(), [])

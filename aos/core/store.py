@@ -316,6 +316,9 @@ class Store:
             tx = Tx(db, self.project, call, actor, operator)
             tx.routing = self.routing
             tx.machine_id = self.machine_id
+            if self.machine_id:
+                # A decision reads the machine records of this moment, not those of an earlier turn.
+                self.machine_id.until = 0
             result = handler(tx)
             tx.flush()
             db.set_progress_handler(None, 0)

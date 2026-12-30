@@ -6,20 +6,20 @@
 import time
 
 from . import claims, content, machines, mail
-from .store import uid
+from .store import Failure, uid
 
 # One marker without an end for each message: sending, sent, uncertain or not delivered.
 KIND = "t3-copy"
 VOID = "t3-void"
 BATCH_SECONDS = 45
 # Mail from one seat to the other seat of the topic. Notices have no author seat, and boards and lanes no such topic.
-# Mail from before the last contact came by the normal way.
+# Mail from before the last contact came by the normal way. Mail that the recipient has seen needs no copy.
 MAIL = """SELECT m.id,m.number,m.rev,p.title,a.id AS author,a.alias AS sender,s.id AS seat,s.alias,s.execution,t.thread,
             (SELECT f.id FROM revisions r JOIN files f ON f.id=r.body WHERE r.subject=m.id AND r.rev=m.rev) AS body
           FROM threads t JOIN seats s ON s.id=t.seat JOIN obligations o ON o.seat=s.id
           JOIN messages m ON m.id=o.subject AND m.rev=o.rev JOIN mail p ON p.subject=m.id AND p.rev=m.rev
           JOIN seats a ON a.id=p.author
-          WHERE t.provider=? AND p.created>? AND o.closed IS NULL AND o.acknowledged IS NULL AND o.expires>unixepoch()
+          WHERE t.provider=? AND p.created>? AND o.closed IS NULL AND o.acknowledged IS NULL AND o.shown_at IS NULL AND o.expires>unixepoch()
             AND m.topic='dm:'||min(a.id,s.id)||':'||max(a.id,s.id) AND (s.retired IS NULL OR s.auto_memberships IS NOT NULL)
             AND coalesce((SELECT holder FROM leases WHERE kind='t3-copy' AND key=m.id),'')=? ORDER BY m.number"""
 
@@ -63,7 +63,12 @@ def run(store, hub, carrier, root, project):
                         f"AOS on {hub} cannot reach {found.name}, so T3 carries this copy.\n"
                         f"Your inbox shows {label} after the connection returns. Do the work once. "
                         f"Reply with: aos inbox reply {label}")
-                body = content.read(store, row["body"]).decode(errors="replace") if row["body"] else ""
+                try:
+                    body = content.read(store, row["body"]).decode(errors="replace") if row["body"] else ""
+                except (Failure, OSError, ValueError):
+                    # The marker ends the attempts, so that a damaged message does not hold up the others.
+                    store.write(lambda tx: finish(tx, lease, found, row, "not delivered", "its body cannot be read"))
+                    continue
                 result = carrier.carry(
                     root, record.get("environment"), row["thread"],
                     carrier.text(head, row["title"], body if body != row["title"] else ""),
@@ -97,11 +102,16 @@ def mark(tx, subject, state):
                               (KIND, subject, state, claims.BOOT)).rowcount)
 
 
+def unseen(tx, row):
+    return tx.db.execute("""SELECT 1 FROM obligations WHERE seat=? AND subject=? AND rev=? AND closed IS NULL
+                            AND acknowledged IS NULL AND shown_at IS NULL""", (row["seat"], row["id"], row["rev"])).fetchone()
+
+
 def finish(tx, lease, found, row, state, reason):
     lease.check(tx.db)
     if not mark(tx, row["id"], state):
         tx.db.execute("UPDATE leases SET holder=? WHERE kind=? AND key=?", (state, KIND, row["id"]))
-    if (state == "sent" or not machines.outage(tx.machine_id, found.machine)
+    if (state == "sent" or not machines.outage(tx.machine_id, found.machine) or not unseen(tx, row)
             or not tx.db.execute("SELECT 1 FROM seats WHERE id=? AND retired IS NULL", (row["author"],)).fetchone()):
         return
     said = f"not delivered · T3: {reason}" if state == "not delivered" else "T3 may have carried a copy"

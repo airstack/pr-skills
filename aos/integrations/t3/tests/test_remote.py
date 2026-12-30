@@ -173,7 +173,7 @@ class RemoteWake(CoordinationCase):
             return 200, {"result": [state] if job["op"] == "thread_list" else state}
 
         server.answer = answer
-        self.people["b"] = replace(self.people["b"], machine=SPOKE, process="spoke/pid:[1]/7/7", thread="far",
+        self.people["b"] = replace(self.people["b"], machine=SPOKE, process="5b0e5b0e-0000-4000-8000-000000000001/pid:[1]/7/7", thread="far",
                                    thread_provider="t3@devops3", remote=True)
         self.db.execute("UPDATE maintenance SET swept=?,backed=?", (time.time(), time.time()))
         self.run_as("a", "seat", "start", "director")

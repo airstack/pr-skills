@@ -5,6 +5,7 @@ The callers decide which message, once for each, and keep the intent. This modul
 
 import time
 
+from aos.core import Failure
 from . import auth, health
 from .threads import Threads
 from .transport import T3Error, ThreadNotFound
@@ -61,6 +62,11 @@ def carry(root, environment, thread, message, intend, project="auto"):
         return "not delivered", "the thread is unknown"
     except T3Error as exc:
         return "not delivered", str(exc)
+    except Failure:
+        # The intent was not saved, so nothing was sent. The caller decides about the next attempt.
+        raise
+    except Exception:
+        return "not delivered", "T3 gave an answer that AOS cannot read"
     finally:
         if client:
             client.close()

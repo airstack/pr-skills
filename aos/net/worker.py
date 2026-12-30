@@ -48,7 +48,8 @@ class Worker:
 
             fields.update(thread_provider=machines.provider(machine["name"]), wake_hint=Threads.hint(identifier(thread)))
         self.instance = Instance(**fields)
-        if not all(isinstance(v, str) for k, v in fields.items() if k not in ("child", "remote")) or type(self.instance.child) != bool:
+        if not all(isinstance(v, str) for k, v in fields.items() if k not in ("child", "remote")) or type(self.instance.child) != bool or not (
+                machines.process_id(self.instance.process)):
             raise ValueError("Invalid agent identity")
 
     def watch(self, duties, ticket):

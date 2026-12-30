@@ -228,6 +228,13 @@ class Calls(unittest.TestCase):
             with self.assertRaisesRegex(Failure, "REJECTED"):
                 prepare("inbox reply", opts, Request(), snapshot, dict(project=dict(board="main")), "s1")
 
+    def test_agent_identity_needs_a_real_process(self):
+        good = call()
+        Worker(dict(id=self.machine, name="north"), good)
+        for process in ("", " /pid:[1]/1/1", good["instance"]["process"] + "x"):
+            with self.subTest(process=process), self.assertRaises(ValueError):
+                Worker(dict(id=self.machine, name="north"), good | dict(instance=dict(process=process)))
+
     def test_jobs(self):
         from unittest.mock import Mock
         transport = Mock(spec=["thread_status", "thread_list", "thread_send"])

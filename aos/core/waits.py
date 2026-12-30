@@ -730,10 +730,10 @@ def probe_idle(tx, now, grace):
                 clear_if_finished(tx, seat)
 
 
-def duties(store, grace, *, foreground=False):
+def duties(store, grace, *, foreground=False, serving=None):
     """Probe before writing. Skip idle work between scheduled batches."""
     router.deliver_directives(store)
-    if claims.serving(store.machine_id):
+    if claims.serving(store.machine_id) if serving is None else serving:
         machines.attend(store)
     now = time.time()
     if (

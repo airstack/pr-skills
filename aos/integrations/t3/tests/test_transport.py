@@ -249,13 +249,25 @@ class Transport(unittest.TestCase):
     def test_linked_environment(self):
         self.enable()
         s = self.server
-        s.answer = dict(thread=dict(status="idle"))
+        # The answer of T3 v0.1.18: packages/contracts/src/orchestratorMcp.ts:738
+        receipt = dict(threadId="target", link="[x](t3-thread://v2/env/target)", messageId="m", runId="r", taskId="n",
+                       status="queued", delivery="queued", read=False, next="later field")
+        s.answer = receipt | dict(thread=dict(status="idle"))
         with patch.object(mcp.T3MCP, "_post", autospec=True, side_effect=mcp.T3MCP._post) as post:
             self.client.thread_status("target", 1, "env-2")
             self.client.thread_send("target", "work", 1, environment="env-2")
             self.client.thread_status("target", 1)
         sent = [c.args[2]["arguments"].get("environmentId") for c in post.call_args_list if c.args[1] == "tools/call"]
         self.assertEqual(sent, ["env-2", "env-2", None])
+
+        for delivery in ("started", "steered", "restarted"):
+            s.answer = receipt | dict(delivery=delivery)
+            self.client.thread_send("target", "work", 1)
+        for bad in (dict(unexpected=True), receipt | dict(threadId="other"), receipt | dict(delivery="maybe"),
+                    receipt | dict(messageId=""), {k: v for k, v in receipt.items() if k != "runId"}):
+            s.answer = bad
+            with self.subTest(bad=bad), self.assertRaises(SendUncertain):
+                self.client.thread_send("target", "work", 1)
 
         def failed(message, environment, read=False):
             s.answer = dict(error=dict(message=message, code="orchestration_error"))

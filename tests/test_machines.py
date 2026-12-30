@@ -19,7 +19,8 @@ from aos.sdk import Instance, WakeUncertain
 from tests.test_coordination import CoordinationCase
 
 SPOKE = "d" * 32
-BOOT = "spoke-boot"
+BOOT = "5b0e5b0e-0000-4000-8000-000000000001"
+LATER = "5b0e5b0e-0000-4000-8000-000000000002"
 PROCESS = BOOT + "/pid:[1]/77/1000"
 
 
@@ -54,15 +55,15 @@ class Records(unittest.TestCase):
 
     def test_new_boot_needs_a_newer_generation(self):
         self.write(name="devops3", generation=2, boot=BOOT)
-        self.assertIsNone(self.write(boot="later"))
-        self.assertIsNone(self.write(generation=1, boot="later", gone=[PROCESS]))
+        self.assertIsNone(self.write(boot=LATER))
+        self.assertIsNone(self.write(generation=1, boot=LATER, gone=[PROCESS]))
         self.assertFalse(self.gone())
-        self.assertTrue(self.write(generation=3, boot="later"))
+        self.assertTrue(self.write(generation=3, boot=LATER))
         self.assertTrue(self.gone())
-        self.assertFalse(self.gone(PROCESS.replace(BOOT, "later")))
+        self.assertFalse(self.gone(PROCESS.replace(BOOT, LATER)))
 
     def test_missing_or_unreadable_record_is_unknown(self):
-        self.write(name="devops3", generation=1, boot="later", gone=[PROCESS])
+        self.write(name="devops3", generation=1, boot=LATER, gone=[PROCESS])
         self.assertTrue(self.gone())
         path = self.folder / "machines" / f"{SPOKE}.json"
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
@@ -78,7 +79,8 @@ class Records(unittest.TestCase):
         self.write(name="devops3", generation=1, boot=BOOT, contact=machines.contact())
         path = self.folder / "machines" / f"{SPOKE}.json"
         good = json.loads(path.read_text())
-        for bad in (dict(boot=7), dict(boot=""), dict(boot="a/b"), dict(gone=[PROCESS, 7]), dict(gone=[PROCESS, "x"]),
+        for bad in (dict(boot=7), dict(boot=""), dict(boot="a/b"), dict(boot=" "), dict(boot=BOOT + " "), dict(boot=BOOT.upper()),
+                    dict(boot=BOOT[:-1]), dict(gone=[PROCESS.replace(BOOT, " ")]), dict(gone=[PROCESS, 7]), dict(gone=[PROCESS, "x"]),
                     dict(projects=[1]), dict(returned="now"), dict(contact=machines.contact() | dict(boot=None)),
                     dict(contact=machines.contact() | dict(mono="1"))):
             with self.subTest(bad=bad):
@@ -92,7 +94,7 @@ class Records(unittest.TestCase):
 
     def test_new_boot_is_a_return(self):
         first = self.write(name="devops3", generation=1, boot=BOOT, contact=silent(5))
-        again = self.write(generation=2, boot="later", contact=machines.contact())
+        again = self.write(generation=2, boot=LATER, contact=machines.contact())
         self.assertGreater(again["returned"], first["returned"])
 
     def test_writes_keep_other_fields_and_mark_a_return(self):
@@ -113,7 +115,7 @@ class Records(unittest.TestCase):
         machines.write_server(self.folder)
         self.assertRegex(str(found()[0]), r"^unreachable since .*\d\d:\d\d UTC$")
         # The monotonic clock of an earlier boot says nothing.
-        self.write(contact=machines.contact() | {"boot": "earlier"})
+        self.write(contact=machines.contact() | {"boot": "5b0e5b0e-0000-4000-8000-000000000003"})
         self.assertEqual([item.name for item in found()], ["devops3"])
         self.assertEqual(str(machines.Outage("m", "n", 0)), "unreachable since 1970-01-01 00:00 UTC")
 
@@ -238,7 +240,7 @@ class RemoteSeats(CoordinationCase):
         self.assertEqual(sweep(now - 40), (None, False, "unreachable"))
         # A quick restart of that machine causes no silence, but it ends every run there.
         self.db.execute("UPDATE leases SET until=0")
-        machines.write(self.folder, SPOKE, generation=2, boot="later", contact=machines.contact())
+        machines.write(self.folder, SPOKE, generation=2, boot=LATER, contact=machines.contact())
         self.assertEqual(sweep(now - 1, "missing"), (None, False, "unreachable"))
         # The seat still gets its new read, and that one counts.
         found = [row["seat"] for row in reach.candidates(
@@ -353,6 +355,36 @@ class RemoteSeats(CoordinationCase):
         result = unittest.mock.Mock()
         result.host.layers = self.layers
         return result
+
+    def test_a_decision_reads_the_current_record(self):
+        self.people["c"] = replace(self.people["c"], thread="", thread_provider="")
+        far = self.start("c")
+        self.db.execute("UPDATE seats SET last_seen=1 WHERE id=?", (far,))
+        # This process read the record of a moment ago, and then the machine stopped to answer.
+        self.assertIsNone(machines.outage(self.store.machine_id, SPOKE))
+        machines.write(self.folder, SPOKE, contact=silent(31), gone=[PROCESS])
+        self.assertIsNone(self.store.write(lambda tx: waits.retire_idle(tx, far, time.time())))
+        self.assertIsNone(self.presence(far)["retired"])
+
+    def test_a_reboot_outdates_the_sample_at_once(self):
+        far = self.start("c")
+        self.sampled(far)
+        self.assertIsNone(machines.outage(self.store.machine_id, SPOKE))
+        machines.write(self.folder, SPOKE, generation=2, boot=LATER, contact=machines.contact())
+        self.assertIsNone(self.store.write(lambda tx: waits.retire_idle(tx, far, time.time())))
+
+    def test_every_end_of_a_wake_keeps_the_hold_during_an_outage(self):
+        far = self.start("c")
+        lease = self.store.write(lambda tx: claims.acquire(tx, "wake", far, "w", 30))
+        for error in (None, "machine unreachable", "uncertain"):
+            with self.subTest(error=error):
+                self.db.execute("UPDATE threads SET wake_error='pending',wake_boot=?,wake_until=?", (claims.BOOT, lease.until))
+                self.contact(31)
+                self.store.write(lambda tx: reach.finish(tx, lease, error))
+                self.assertEqual(self.presence(far)["wake_error"], "pending")
+                self.contact(0)
+                self.store.write(lambda tx: reach.finish(tx, lease, error))
+                self.assertEqual(self.presence(far)["wake_error"], error)
 
     def test_outage_during_a_wake_keeps_the_hold_and_sends_nothing(self):
         far = self.start("c")

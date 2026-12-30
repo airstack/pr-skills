@@ -18,7 +18,8 @@ in its transcript. The token gives its holder the power of an agent on the hub, 
 
 - Both machines are Linux machines in one Tailscale network. The hub has the `tailscale` command.
 - Both have the same AOS series, `v0.10.36` or later. A different patch works and gives a warning.
-- The project is registered on the hub and pins the series. An exact pin or a fork is refused.
+- The project is registered on the hub and pins the series. An exact pin or a fork is refused, and so is a launcher
+  that does not select the series.
 - The spoke has a clone of the repository with the launcher. Follow [Install](../guides/install.md), but do not run
   `aos project init` there. A project that is registered on the spoke has its own database, and the link refuses it.
 - Both have a systemd user session that stays after logout. Run `loginctl enable-linger` once on each.
@@ -149,13 +150,15 @@ Update the skills as described in [Install](../guides/install.md#upgrade).
 
 ### Remove a machine
 
-1. Let the queue on the spoke empty. Check `aos link status` and let the link report any void copies before removing the machine.
+1. Let the queue on the spoke empty. `aos link status` shows both the queue and `voids`, the void copies that the hub does not
+   know yet. Wait until both are empty.
 2. Reassign or complete the work of its seats. Then retire each seat with `aos seat retire @owner-12`.
 3. On the hub, run `aos serve remove devops3`. `--project ID` removes one project only.
 
    The command stops new calls and waits up to five minutes for reserved and running writes. If seats are still active, it lists them, removes nothing and
-   lets the machine work again.
-4. On the spoke, run `aos link disable`.
+   lets the machine work again. While it runs, another `aos serve add` or `aos serve remove` for the machine is refused.
+4. On the spoke, run `aos link disable`. This ends the link for **all** projects of the spoke. After a removal with
+   `--project`, skip this step while another project still uses the link.
 
 ### Return to a release before v0.10.36
 

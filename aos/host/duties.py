@@ -233,11 +233,14 @@ class Duties:
         host = self.host
         if not self.helper or self.helper.poll() is not None:
             self.helper = sync.ensure(host.store, host.providers, host.policy)
-        if grace := host.layers["machine"].get("listener_grace"):
+        grace = host.layers["machine"].get("listener_grace")
+        # One check of the machine directory for each scan.
+        serving = bool(scan and grace) and claims.serving(host.store.machine_id)
+        if grace:
             try:
                 if scan:
                     changes = host.store.db.total_changes
-                    waits.duties(host.store, grace, foreground=foreground)
+                    waits.duties(host.store, grace, foreground=foreground, serving=serving)
                     more = host.store.db.total_changes != changes
                 else:
                     # Each turn sends one page of a board notice. Recipients must not wait for a scan.
@@ -280,8 +283,7 @@ class Duties:
             self.checkpoint_at = (
                 time.monotonic() + host.layers["machine"]["checkpoint_seconds"]
             )
-        elif (scan and grace and "fallback" not in self.active and claims.serving(host.store.machine_id)
-              and fallback.due(host.store)):
+        elif serving and "fallback" not in self.active and fallback.due(host.store):
             key = "fallback"
         elif scan and grace and "threads" not in self.active and self.threads_due():
             key = "threads"

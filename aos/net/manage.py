@@ -29,6 +29,19 @@ def locked(root):
         yield
 
 
+@contextmanager
+def administration(root, name):
+    """One `add` or `remove` for a machine at a time. A second one ends at once."""
+    machine = find(root, name)
+    with (root/f"admin-{machine['name'] if machine else name}.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Failure("CONFLICT", message=f"Another aos serve add or remove for {name} still runs. "
+                          "Wait for its end, then repeat the command.") from None
+        yield
+
+
 def find(root, name):
     return next((m for m in machines.records(root).values() if m and name in (m["name"], m["id"])), None)
 
@@ -116,8 +129,11 @@ def checks():
     return warnings + ["User lingering is off or unavailable"]
 
 
-def pinned(checkout):
-    """Why the agents of a checkout do not run the selected release of the series, or None."""
+def pinned(checkout, *, running=False):
+    """Why the agents of a checkout do not run the selected release of the series, or None.
+
+    A launcher that is missing for a moment does not stop a fleet that is `running`.
+    """
     from aos.host import installation
 
     try:
@@ -125,11 +141,14 @@ def pinned(checkout):
         pin = config.load(path/".aos/config/project.jsonc").get("aos", SERIES)
         if pin != SERIES:
             return f"the pin {pin}"
-        launcher = installation.shim_version(path)
-        if launcher and "-fork." in launcher:
-            return f"the fork {launcher}"
     except (OSError, ValueError):
-        pass
+        return None
+    try:
+        launcher = installation.shim_version(path)
+    except (OSError, ValueError):
+        return "an unknown launcher"
+    if launcher != SERIES and (launcher or not running):
+        return f"the launcher of {launcher}" if launcher else "no launcher"
 
 
 def older(state):
@@ -172,7 +191,7 @@ def add(root, opts, dry):
                       + "; ".join(found) + ". Stop them or wait for their end, then repeat the command.")
     if dry:
         return dict(machine=opts.machine, project=project["id"])
-    with locked(root):
+    with administration(root, opts.machine), locked(root):
         (root / "machines").mkdir(mode=0o700, exist_ok=True)
         record = find(root, opts.machine)
         if not record:
@@ -221,6 +240,11 @@ def active(machine, leaving):
 
 def remove(root, opts):
     """Stop new calls, let writes end, and give up the machine only if none of its seats is active."""
+    with administration(root, opts.machine):
+        return give_up(root, opts)
+
+
+def give_up(root, opts):
     from .ledger import Ledger
 
     ledger = Ledger(root)
@@ -237,16 +261,17 @@ def remove(root, opts):
         if found := active(machine, leaving):
             raise Failure("CONFLICT", message=f"{machine['name']} still has active seats: {', '.join(found)}. "
                           "Reassign their work and run aos seat retire <alias> for each. Nothing was removed.")
-        return revoke(root, opts, ledger)
+        return revoke(root, machine["id"], leaving, ledger)
     finally:
         with locked(root):
             projects.save(path, {k: v for k, v in read(path, {}).items() if k != machine["id"]})
 
 
-def revoke(root, opts, ledger):
+def revoke(root, ident, leaving, ledger):
+    """Take away exactly the projects that were drained and checked."""
     with locked(root):
-        machine = find(root, opts.machine)
-        machine["projects"] = [p for p in machine["projects"] if opts.project and p != opts.project]
+        machine = machines.read(root, ident)
+        machine["projects"] = [p for p in machine["projects"] if p not in leaving]
         if not machine["projects"]:
             machine["contact"] = None
         machines.write(root, machine["id"], **machine)
@@ -254,7 +279,7 @@ def revoke(root, opts, ledger):
             (root / machine["id"]).unlink(missing_ok=True)
     for row in ledger.active():
         if (row["mode"] != "write" and row["id"].startswith(machine["id"]+"-")
-                and row["project"] not in machine["projects"]):
+                and row["project"] in leaving):
             ledger.status(row["id"], action="cancel")
     return machine
 
@@ -309,6 +334,7 @@ def status(service, root):
     return dict(version=VERSION, link=read(root/"link.json"), contact=info,
                 up=bool(contact and not claims.gone(info["process"])),
                 queue=[i.get("queue", i["id"]) for i in pending], results=history,
+                voids=[item["label"] for item in read(root/"voids.json", [])],
                 copies={i["queue"]: copied(i) for i in pending if "copy" in i})
 
 

@@ -149,41 +149,56 @@ LIMIT = (" For linked calls, this limit is also capped by the link's approved ac
 
 
 # pingdotgg/t3code 2cc6823, apps/server/src/peer/PeerLinks.ts:896-931, PeerMcpClient.ts:98-108,195-199,339,
-# PeerForwarding.ts:93-97 and mcp/threadAccess.ts:266. Each of them comes before the tool runs on the other machine.
+# PeerForwarding.ts:93-97 and mcp/threadAccess.ts:266. v0.1.18 has the same texts.
+# Each of them comes before the tool runs on the other machine. Any other text leaves a send uncertain.
 NO_LINK = re.compile(
     r"This environment is not linked to .+\. t3_environment_links lists the linked ones\."
     r"|The link to .+ expired\. Link it again with a new pairing code from .+\."
     r"|The link to .+ lost its credential\. Link it again\."
     r"|.+ runs a T3 Code version that cannot keep a linked agent's limits\. Update it, then link again\."
     r"|The linked environment no longer accepts this link\. It may have been revoked there; link it again\."
-    r"|The linked environment has linked environments turned off, .+"
-    r"|Linked environments is turned off on this machine by its organization's policy, .+")
-LINK_ACCESS = re.compile(r'Thread ".+" runs in .+, above the environment link\'s approved .+ access, .+')
+    r"|The linked environment has linked environments turned off, by its organization's policy or, "
+    r"on an older version, in its Settings → Labs\."
+    r"|Linked environments is turned off on this machine by its organization's policy, so no tool can act on "
+    r"another machine\. Leave out environmentId to work here\.")
+MODES = r"(?:approval-required|auto-accept-edits|auto|full-access)/(?:default|plan)"
+LINK_ACCESS = (r" runs in " + MODES + r", above the environment link's approved [a-z-]+ access, not the caller's own mode\. "
+               r"Link the environments again with broader access to allow this\. This call does not create an approval request\. "
+               r"Have the user act directly in the target thread through an authorized client\.")
+RETRY = r" The call did not run there\. Retry once in a moment; if it fails again, tell the user instead of retrying\."
+NOT_RUN = re.compile(
+    r".+ did not answer at .+\. It may be offline or asleep, or its address may have changed, and the call did not run there\. "
+    r"Retrying right away rarely helps: go on with other work and try again later, or tell the user it is unreachable\."
+    r"|The linked environment answered a reachability check, then did not start a session\. "
+    r"It may be waking up or restarting\." + RETRY +
+    r"|The linked environment's address answered HTTP [0-9]{3} instead of T3 Code\. That is usually a tunnel or proxy in front "
+    r"of it reporting that T3 Code there is down, restarting, or took too long\." + RETRY)
+# packages/contracts/src/orchestratorMcp.ts:738 in v0.1.18
+DELIVERY = ("started", "queued", "steered", "restarted")
 
 
-def link_failure(message):
+def link_failure(message, thread):
     """Raise if T3 proves that a call for a linked environment did not run there."""
     if NO_LINK.fullmatch(message):
         raise ToolError("no working T3 link to the other machine")
-    if LINK_ACCESS.fullmatch(message):
+    if re.fullmatch(re.escape(f'Thread "{thread}"') + LINK_ACCESS, message):
         raise ToolError("T3 MCP access denied")
-    if re.search(r"\b[Tt]he call did not run there\.", message) and "may still have run there" not in message:
+    if NOT_RUN.fullmatch(message):
         raise ToolError("T3 on the other machine did not answer")
 
 
 def tool_failure(message, code, thread, send, linked=False):
     if linked:
-        link_failure(message)
+        link_failure(message, thread)
     if send:
         miss = f"Thread {thread} was not found."
         if message in (miss, miss + LINK_HINT):
             raise ThreadNotFound("thread not found")
-        modes = r"(?:approval-required|auto-accept-edits|auto|full-access)/(?:default|plan)"
         if message in ("This credential cannot control threads.",
                        "This tool changes the environment, and this MCP client was approved for read-only access.",
                        "This MCP credential does not grant orchestration capabilities.") or re.fullmatch(
-                re.escape(f'Thread "{thread}" runs in ') + modes + ", above this caller's " +
-                modes + r" limit\." + re.escape(LIMIT), message):
+                re.escape(f'Thread "{thread}" runs in ') + MODES + ", above this caller's " +
+                MODES + r" limit\." + re.escape(LIMIT), message):
             raise ToolError("T3 MCP access denied")
         raise UncertainToolError("T3 MCP send uncertain")
     if thread and (code == "thread_not_found" or message.startswith(f"Thread {thread} is no longer available")):
@@ -274,6 +289,10 @@ class T3MCP:
                 error = error.get("error", error)
                 tool_failure(error.get("message", text), error.get("code"), thread, send, linked)
             if not isinstance(content, dict) or not content:
+                raise TypeError
+            if send and (content.get("threadId") != thread or content.get("delivery") not in DELIVERY
+                         or not all(isinstance(content.get(key), str) and content[key] for key in ("messageId", "runId"))):
+                # Without the receipt of this message, nobody knows what T3 did.
                 raise TypeError
             return content
         except (KeyError, AttributeError, TypeError, RecursionError):

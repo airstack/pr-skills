@@ -92,6 +92,8 @@ class Network(unittest.TestCase):
         self.base = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True)))
         self.repo = self.base/"checkout"
         repo(self.repo)
+        from aos.host import installation
+        installation.write(self.repo/".aos/aos", installation.shim("0.10", self.repo, "0.10.36"), 0o755)
         self.hub = self.base/"hub"
         self.spoke = self.base/"spoke"
         self.server = self.hub/"serve"/SERIES
@@ -120,7 +122,7 @@ claims.BOOT = sys.argv.pop(1)
 from aos.host.cli import main
 sys.exit(main(sys.argv[1:]))
 """
-        boot = "spoke" if home == self.spoke else claims.BOOT
+        boot = "5b0e5b0e-0000-4000-8000-000000000001" if home == self.spoke else claims.BOOT
         result = subprocess.run([sys.executable, "-BP", "-c", script, boot, *words], cwd=self.repo,
                                 env=self.env | dict(AIRSTACK_AOS_HOME=str(home)), input=data,
                                 capture_output=True, timeout=15)
@@ -161,7 +163,7 @@ run(directory('serve'), lambda: '127.0.0.1')
     def start_link(self):
         self.l = self.launch(self.spoke, """
 from aos.core import claims
-claims.BOOT = "spoke"
+claims.BOOT = "5b0e5b0e-0000-4000-8000-000000000001"
 from aos.net.link import Link
 from aos.net import directory, wire
 from aos.integrations.t3.transport import ThreadNotFound
@@ -206,7 +208,7 @@ link.loop()
     def invoke(self, item):
         from aos.net import encode
         from aos.net.spoke import Unix
-        item["instance"]["process"] = claims.identity().replace(claims.BOOT, "spoke")
+        item["instance"]["process"] = claims.identity().replace(claims.BOOT, "5b0e5b0e-0000-4000-8000-000000000001")
         with closing(Unix(self.link/"link.sock", 35)) as conn:
             conn.request("POST", "/call", encode(item))
             return json.loads(conn.getresponse().read())
@@ -378,7 +380,7 @@ link.loop()
         context, = read(self.link/"contexts.json").values()
         self.assertRegex(context["alias"], "^@director-")
         self.until(self.l, lambda: read(self.link/"hub.json"))
-        self.assertEqual(read(self.link/"hub.json"), dict(environment=None, threads=dict(p7={})))
+        self.assertEqual(read(self.link/"hub.json"), dict(environment=None, threads=dict(p7={}), generation=1))
         self.run_cli(self.spoke, "inbox", "send", "board:main", "Hello", "--body-file=-", data=b"private")
         self.run_cli(self.spoke, "report", "board:main")
         self.assertFalse((self.spoke/"projects").exists())
@@ -401,7 +403,7 @@ link.loop()
         from tests.test_serve_state import call
         now = time.time()
         item = call(path, created=now, deadline=now+30)
-        item.update(instance=dict(process="spoke/pid:[1]/9/1"), words=words or ["seat", "start", "director"],
+        item.update(instance=dict(process="5b0e5b0e-0000-4000-8000-000000000001/pid:[1]/9/1"), words=words or ["seat", "start", "director"],
                     role=dict(name="director", text="local protocol", reading="", steering=None))
         return item
 
@@ -455,9 +457,9 @@ link.loop()
             with self.assertRaises(ConnectionError):
                 remote.request("/v1/hello")
         _, second = remote.request("/v1/hello")
-        self.assertEqual(remote.request("/v1/hello", dict(challenge=first["challenge"], boot="other"))[0], 400)
+        self.assertEqual(remote.request("/v1/hello", dict(challenge=first["challenge"], boot="5b0e5b0e-0000-4000-8000-000000000003"))[0], 400)
         self.assertEqual(remote.request("/v1/calls", self.request() | dict(project="elsewhere"))[0], 400)
-        self.assertEqual(remote.request("/v1/hello", dict(challenge=second["challenge"], boot="other"))[0], 200)
+        self.assertEqual(remote.request("/v1/hello", dict(challenge=second["challenge"], boot="5b0e5b0e-0000-4000-8000-000000000003"))[0], 200)
         self.assertEqual(remote.request("/v1/link", dict(seq=100, gone=[], results=[]))[0], 409)
         with closing(http.client.HTTPConnection(*wire.endpoint(self.url))) as conn:
             conn.request("POST", "/v1/calls", headers={"Content-Length": str((2 << 20)+1)})
@@ -472,7 +474,7 @@ link.loop()
 
         def send(path, words):
             item = self.request(path, words)
-            item["instance"] = dict(process=claims.identity().replace(claims.BOOT, "spoke"))
+            item["instance"] = dict(process=claims.identity().replace(claims.BOOT, "5b0e5b0e-0000-4000-8000-000000000001"))
             with closing(Unix(self.link/"link.sock", 12)) as conn:
                 conn.request("POST", "/call", encode(item))
                 result = json.loads(conn.getresponse().read())
@@ -499,7 +501,7 @@ link.loop()
         waiter = self.launch(self.spoke, """
 from pathlib import Path
 from aos.core import claims
-claims.BOOT = "spoke"
+claims.BOOT = "5b0e5b0e-0000-4000-8000-000000000001"
 from aos.host.cli import main
 from contextlib import redirect_stdout
 with Path("page").open("w") as output, redirect_stdout(output):

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import fcntl
 import json
 import os
+import re
 import time
 
 from . import claims, mail
@@ -60,13 +61,18 @@ def _folder(folder):
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
 
 
-def _process(value):
+BOOT_ID = re.compile("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+def boot_id(value):
+    """Linux writes this form. Any other text could prove that a live process ended."""
+    return isinstance(value, str) and bool(BOOT_ID.fullmatch(value))
+
+
+def process_id(value):
     parts = value.split("/") if isinstance(value, str) else ()
-    return len(parts) == 4 and all(parts[:2]) and parts[2].isdecimal() and parts[3].isdecimal()
-
-
-def _boot(value):
-    return isinstance(value, str) and bool(value) and "/" not in value
+    return (len(parts) == 4 and boot_id(parts[0]) and bool(re.fullmatch(r"[!-~]+", parts[1]))
+            and all(re.fullmatch("[0-9]+", part) for part in parts[2:]))
 
 
 def _number(value):
@@ -78,11 +84,11 @@ def _valid(record, machine):
     try:
         contact = record["contact"]
         return (record["id"] == machine and isinstance(record["name"], str) and type(record["generation"]) is int
-                and (record["boot"] is None or _boot(record["boot"]))
-                and isinstance(record["gone"], list) and all(map(_process, record["gone"]))
+                and (record["boot"] is None or boot_id(record["boot"]))
+                and isinstance(record["gone"], list) and all(map(process_id, record["gone"]))
                 and isinstance(record["projects"], list) and all(isinstance(p, str) for p in record["projects"])
                 and _number(record.get("returned", 0))
-                and (contact is None or _boot(contact["boot"]) and _number(contact["mono"]) and _number(contact["wall"])))
+                and (contact is None or boot_id(contact["boot"]) and _number(contact["mono"]) and _number(contact["wall"])))
     except (KeyError, TypeError):
         return False
 
@@ -159,7 +165,7 @@ def records(folder):
 def gone(here, machine, process):
     """Whether a process of another machine has ended. Only its link can say so."""
     record = read(here.directory, machine)
-    return bool(record) and (process in record["gone"]
+    return bool(record) and process_id(process) and (process in record["gone"]
                              or record["boot"] is not None and process.split("/")[0] != record["boot"])
 
 

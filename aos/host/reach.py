@@ -426,6 +426,9 @@ def mark_attempt(tx, row):
 
 
 def finish(tx, lease, error):
+    if claims.seat_away(tx.db, lease.key, tx.machine_id, sample=False):
+        # The hold stays, whatever the attempt learned. After the return it becomes uncertain.
+        return
     if error == "uncertain":
         uncertain(tx, lease.key, claims.BOOT, lease.until)
         return

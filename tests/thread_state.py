@@ -45,7 +45,7 @@ def call(command, arg, *args):
     if command == "send":
         with log.with_suffix("." + arg).open("ab") as f:
             f.write(b"x")
-        return {"queued": True}
+        return {"threadId": arg, "messageId": "message", "runId": "new", "status": "queued", "delivery": "queued"}
     if mode == "deleted":
         return {"error": {"code": "thread_not_found"}}
     return {"thread": state(arg)}

@@ -65,7 +65,7 @@ class Threads:
         status = data["status"]
         if data.get("archived"):
             availability = "archived"
-        elif pending > 0 or data.get("waitingForInput") is True:
+        elif pending > 0 or data.get("waitingForInput") is True or data.get("pendingQuestionRequestIds"):
             availability = "waiting"
         elif status == "waiting" or data.get("pendingBackgroundTasks") or data.get("blockedOnThreadWait"):
             availability = "paused"

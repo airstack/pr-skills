@@ -69,7 +69,7 @@ class Hub:
         """Every 10 s: find allowed projects that left the series, and with a machine this hub's T3 environment."""
         checkouts = read(self.root/"projects.json", {}) if allowed else {}
         machines.write_pins(self.root, {project: why for project, checkout in checkouts.items()
-                                        if project in allowed and (why := pinned(checkout))})
+                                        if project in allowed and (why := pinned(checkout, running=True))})
         if allowed and time.monotonic() >= self.environment_at:
             from aos.integrations.t3.fallback import environment
             self.environment = environment(self.root.parents[1]/"t3")
@@ -152,13 +152,13 @@ class Hub:
                     raise ValueError
                 gone = data["gone"]
                 if not isinstance(gone, list) or len(gone) > 512 or any(
-                        not identity_field(p) for p in gone):
+                        not machines.process_id(p) for p in gone):
                     raise ValueError("Invalid process list")
                 self.jobs.receive(machine, data["results"], seq)
                 self.sequence[machine["id"]] = seq
                 projects.save(self.root/"sequence.json", self.sequence)
                 machine["contact"] = machines.contact()
-                recent = filter(identity_field, machine["gone"][-2048:] + gone)
+                recent = machine["gone"][-2048:] + gone
                 machine["gone"] = list(dict.fromkeys(recent))[-2048:]
                 machine["voids"] = voids(machine, data.get("voids", []))
                 machines.write(self.root, machine["id"], **machine)
@@ -215,7 +215,7 @@ class Hub:
         if challenge != data["challenge"] or time.monotonic() > end or source != peer:
             raise ValueError
         environment = data.get("environment")
-        if not identity_field(data["boot"]) or (environment is not None and not identity_field(environment)):
+        if not machines.boot_id(data["boot"]) or (environment is not None and not identity_field(environment)):
             raise ValueError("Invalid machine identity")
         del self.challenges[ident]
         projects.save(file, auth | dict(source=source))

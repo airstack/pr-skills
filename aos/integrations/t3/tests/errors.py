@@ -35,11 +35,17 @@ NOT_RUN = ("spoke did not answer at http://100.64.0.2:3773. It may be offline or
            "and the call did not run there. Retrying right away rarely helps: go on with other work and try again later, "
            "or tell the user it is unreachable.",
            "The linked environment answered a reachability check, then did not start a session. It may be waking up or "
-           "restarting. The call did not run there. Retry once in a moment; if it fails again, tell the user instead of retrying.")
+           "restarting. The call did not run there. Retry once in a moment; if it fails again, tell the user instead of retrying.",
+           "The linked environment's address answered HTTP 502 instead of T3 Code. That is usually a tunnel or proxy in front of "
+           "it reporting that T3 Code there is down, restarting, or took too long. The call did not run there. "
+           "Retry once in a moment; if it fails again, tell the user instead of retrying.")
 MAY_HAVE_RUN = ("The connection to the linked environment dropped before its reply arrived. The call may still have run there. "
                 "Retry a read once.",
                 "The linked environment's address answered HTTP 502 instead of T3 Code. The call may still have run there.",
-                "The linked environment answered HTTP 418.")
+                "The linked environment answered HTTP 418.",
+                # A known sentence inside another message proves nothing.
+                "It failed late. The call did not run there.", NOT_RUN[0] + " Or it did.", NO_LINK[2] + " Later.",
+                'Thread "x" runs in full-access/default, above the environment link\'s approved auto access, in part.')
 # mcp/threadAccess.ts:266
 LINK_ACCESS = ('Thread "target" runs in full-access/default, above the environment link\'s approved auto access, not the '
                "caller's own mode. Link the environments again with broader access to allow this. This call does not create an "

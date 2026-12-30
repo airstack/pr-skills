@@ -182,6 +182,68 @@ class HubToSpoke(CoordinationCase):
             self.turn()
         self.assertEqual((self.t3.sent, self.markers()), ([], {}))
 
+    def test_mail_that_the_recipient_has_seen(self):
+        self.contact(31)
+
+        def see(*args):
+            self.db.execute("UPDATE obligations SET shown_at=1 WHERE seat=?", (self.token("c").seat,))
+            return IDLE
+
+        self.posting("a", "send", self.alias("c"), "Seen before the choice")
+        see()
+        self.assertFalse(fallback.due(self.store))
+        self.posting("a", "send", self.alias("c"), "Seen during the read")
+        with patch.object(self.t3, "thread_status", see):
+            self.turn()
+        self.assertEqual((self.t3.sent, self.markers()), ([], {}))
+        for error in (T3Error("refused"), SendUncertain("lost")):
+            self.posting("a", "send", self.alias("c"), "Seen during the send")
+            self.t3.before, self.t3.error = see, error
+            self.turn()
+        self.assertEqual(len(self.t3.sent), 2)
+        page = self.run_as("a", "inbox")
+        self.assertNotIn("not delivered", page)
+        self.assertNotIn("T3 may have", page)
+
+    def test_a_damaged_message_does_not_hold_up_the_others(self):
+        self.contact(31)
+        damaged = self.posting("a", "send", self.alias("c"), "Damaged")
+        name, = self.row("SELECT f.name FROM files f JOIN messages m ON m.id=f.subject WHERE m.number=?", int(damaged[1:]))
+        (self.store.root/name).write_bytes(b"other bytes")
+        self.posting("a", "send", self.alias("c"), "Whole")
+        self.turn()
+        self.assertFalse(fallback.due(self.store))
+        self.assertIn("Whole", self.t3.sent[0][2])
+        self.assertIn(f"{damaged} to {self.alias('c')} · not delivered · T3: its body cannot be read", self.run_as("a", "inbox"))
+        # The same for an answer that breaks the reader.
+        self.t3.failure = RuntimeError("bug")
+        self.posting("a", "send", self.alias("c"), "Third")
+        self.turn()
+        self.assertFalse(fallback.due(self.store))
+        self.assertIn("T3 gave an answer that AOS cannot read", self.run_as("a", "inbox"))
+
+    def test_open_question_ids_stop_a_send(self):
+        self.contact(31)
+        self.posting("a", "send", self.alias("c"), "Work")
+        self.t3.state = IDLE | dict(pendingQuestionRequestIds=["open"])
+        self.turn()
+        self.assertEqual(self.t3.sent, [])
+        self.assertIn("the thread waits for input", self.run_as("a", "inbox"))
+
+    def test_one_presence_check_for_each_scan(self):
+        turn = duties.Duties(self.host)
+        with (patch.object(duties.Duties, "launch"), patch.object(duties.sync, "ensure"),
+              patch.object(duties.Duties, "threads_due", return_value=False),
+              patch.object(duties.retention, "due", return_value=False)):
+            for present in (True, False):
+                with patch.object(claims, "serving", return_value=present) as serving:
+                    turn.turn(scan=False)
+                    serving.assert_not_called()
+                    turn.turn()
+                    # Seats on another machine add checks of their own, so count on a hub that has none.
+                    if not present:
+                        serving.assert_called_once()
+
     def test_unknown_environment_and_missing_client(self):
         self.contact(31, environment=None)
         self.posting("a", "send", self.alias("c"), "First")
@@ -257,9 +319,11 @@ class SpokeToHub(unittest.TestCase):
         save(self.root/"link.json", dict(id=SPOKE, name="devops3", hub="devops1", projects=["p7"],
                                          url="http://127.0.0.1:1"))
         save(self.root/"token", SPOKE + "." + "0"*64)
-        save(self.root/"hub.json", dict(environment="env-hub", threads=dict(p7={"@director-1": ["near", 4]})))
+        save(self.root/"hub.json", dict(environment="env-hub", threads=dict(p7={"@director-1": ["near", 4]}),
+                                        generation=3))
         now = time.time()
-        save(self.root/"contact.json", dict(mono=time.monotonic()-31, boot=claims.BOOT, wall=now-31, time=now-31))
+        save(self.root/"contact.json", dict(mono=time.monotonic()-31, boot=claims.BOOT, wall=now-31, time=now-31,
+                                            generation=3))
         self.t3 = T3(self)
         self.link = Link(self.root)
         self.queue = self.link.queue
@@ -430,7 +494,31 @@ class SpokeToHub(unittest.TestCase):
         self.link.heartbeat()
         self.assertEqual(remote.request.call_args.args[1]["voids"], [void])
         self.assertEqual(read(self.root/"voids.json"), [])
-        self.assertEqual(read(self.root/"hub.json"), dict(environment="env-2", threads=threads))
+        self.assertEqual(read(self.root/"hub.json"), dict(environment="env-2", threads=threads, generation=3))
+        status = manage.status("link", self.root)
+        self.assertEqual(status["voids"], [])
+        save(self.root/"voids.json", [void])
+        self.assertEqual(manage.status("link", self.root)["voids"], ["devops3-q9"])
+
+    def test_no_copy_to_a_route_that_changed_or_is_old(self):
+        self.put()
+        saved = read(self.root/"hub.json")
+
+        def moved(*args):
+            save(self.root/"hub.json", saved | dict(threads=dict(p7={"@director-1": ["next", 5]})))
+            return IDLE
+
+        with patch.object(self.t3, "thread_status", moved):
+            self.carry()
+        self.assertEqual(self.t3.sent, [])
+        self.assertNotIn("copy", self.item())
+        # The link said hello again, but no heartbeat gave it a route since then.
+        self.link.info["generation"] = 4
+        self.carry()
+        self.assertEqual(self.t3.sent, [])
+        self.link.info["generation"] = 3
+        self.carry()
+        self.assertEqual([thread for _, thread, _ in self.t3.sent], ["next"])
 
 
 class Versions(CoordinationCase):
@@ -440,6 +528,7 @@ class Versions(CoordinationCase):
         self.home = config.home()
         self.root = machines.directory(self.home)
         self.root.mkdir(parents=True)
+        installation.write(self.cwd/".aos/aos", installation.shim("0.10", self.cwd, "0.10.36"), 0o755)
         # Never the units of the person who runs the tests.
         self.enterContext(patch.dict(os.environ, XDG_CONFIG_HOME=str(self.home/"xdg")))
 
@@ -480,9 +569,21 @@ class Versions(CoordinationCase):
     def test_add_refuses_a_fork_and_an_exact_pin(self):
         launcher = self.cwd/".aos/aos"
         launcher.write_text("version=0.10.36-fork.abc\n")
-        with self.assertRaisesRegex(ValueError, "fork 0.10.36-fork.abc"):
+        with self.assertRaisesRegex(ValueError, "launcher of 0.10.36-fork.abc"):
+            self.add()
+        # The settings name the series, but this launcher runs one old release.
+        installation.write(launcher, installation.shim("0.10.35", self.cwd), 0o755)
+        for dry in (True, False):
+            with self.assertRaisesRegex(ValueError, "launcher of 0.10.35"):
+                self.add(dry=dry)
+        self.assertEqual(manage.pinned(self.cwd, running=True), "the launcher of 0.10.35")
+        launcher.write_text("another tool")
+        with self.assertRaisesRegex(ValueError, "an unknown launcher"):
             self.add()
         launcher.unlink()
+        with self.assertRaisesRegex(ValueError, "no launcher"):
+            self.add()
+        self.assertIsNone(manage.pinned(self.cwd, running=True))
         path = self.cwd/".aos/config/project.jsonc"
         path.write_text(json.dumps(config.load(path) | dict(aos="0.10.35")))
         self.assertEqual(manage.pinned(self.cwd), "the pin 0.10.35")
@@ -545,6 +646,28 @@ class Versions(CoordinationCase):
         manage.command(["serve", "remove", "devops3"], False)
         self.assertEqual(machines.read(self.root, machine)["projects"], [])
         self.assertFalse((self.root/machine).exists())
+
+    def test_remove_revokes_only_what_it_checked_and_refuses_another_command(self):
+        machine = self.add()["id"]
+        check = manage.active
+
+        def between(*args):
+            for words in (["add", "devops3"], ["remove", "devops3"], ["remove", machine]):
+                with self.assertRaisesRegex(Failure, "CONFLICT"):
+                    manage.command(["serve", *words], False)
+            # The first command still closes the machine for calls.
+            self.assertIn(machine, read(self.root/"removing.json"))
+            manage.command(["serve", "add", "another"], False)
+            # Even a change that passed the lock survives.
+            machines.write(self.root, machine, projects=["later", "p7"])
+            return check(*args)
+
+        with patch.object(manage, "active", between):
+            manage.command(["serve", "remove", "devops3"], False)
+        self.assertEqual(machines.read(self.root, machine)["projects"], ["later"])
+        self.assertTrue((self.root/machine).exists())
+        # A command that ended leaves no lock behind.
+        self.assertEqual(self.add()["id"], machine)
 
     def test_remove_stops_calls_and_waits_for_writes(self):
         machine = self.add()["id"]

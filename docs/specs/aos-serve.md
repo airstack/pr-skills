@@ -73,8 +73,8 @@ The services start `aos serve run` and `aos link run`. `--dry-run` works on `ena
 **Machine identity.** `aos serve add` creates a random machine ID for the name and keeps it, also after `remove`. The
 spoke gets its name and ID from the hub in `aos link enable`. It needs no `aos project init`.
 
-**Projects.** `aos serve add` stores the project ID and its primary checkout. It refuses a project with an exact pin or a
-fork, because the server runs the selected version of the series. If a project on one machine is both registered and
+**Projects.** `aos serve add` stores the project ID and its primary checkout. It refuses a project with an exact pin, a
+fork or a launcher that does not select the series, because the server runs the selected version of the series. If a project on one machine is both registered and
 linked, `aos link enable` refuses it.
 
 ## One remote command
@@ -319,9 +319,11 @@ lanes never use it.
 | Spoke to hub | The link | The spoke's T3 MCP transport with `environmentId` | The queue item |
 
 The link reports its T3 environment ID in the hello. The heartbeat gives it the hub's ID and the threads of leads and parents, with
-the execution of each seat.
+the execution of each seat. The link uses a route only if it came with a heartbeat of the current generation, and checks it again just
+before it saves the intent. During the outage it cannot learn about a takeover on the hub, so the thread of the previous execution
+can still get the provisional copy.
 
-Before a send, AOS reads the thread. It sends nothing if the thread waits for input, is archived or is unknown, because the text
+Mail that the recipient has already seen gets no copy and no report. Before a send, AOS reads the thread. It sends nothing if the thread waits for input, is archived or is unknown, because the text
 could become the answer to a question. It saves the intent first and never repeats an uncertain send. The text has the title and
 the body, at most 4,000 characters. The first lines are:
 
