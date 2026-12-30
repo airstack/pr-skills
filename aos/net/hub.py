@@ -8,10 +8,11 @@ import threading
 import time
 
 import aos
-from aos.core import claims, uid
+from aos.core import claims, machines, uid
 from aos.host import projects
 from aos.host.cli import installed_commands
-from . import SERIES, VERSION, command, encode, read, records, wire
+from . import SERIES, VERSION, command, encode, read, wire
+from .manage import locked
 from .jobs import Jobs
 from .ledger import Ledger, key
 
@@ -32,7 +33,7 @@ class Hub:
 
     def authenticate(self, handler, body):
         headers = handler.headers
-        machine = records.machine(self.root, headers["Machine"])
+        machine = machines.records(self.root).get(headers["Machine"])
         if not machine or not machine["projects"]:
             raise ValueError
         source = wire.address(handler.client_address[0])
@@ -57,13 +58,13 @@ class Hub:
         if not signed:
             if path != "/v1/jobs" or handler.command != "POST":
                 raise ValueError
-            machine = records.machine(self.root, data["machine"])
+            machine = machines.records(self.root).get(data["machine"])
             last = machine and machine.get("contact")
             if not last or not machine["projects"] or last["boot"] != claims.BOOT or time.monotonic()-last["mono"] >= 30:
                 return 503, dict(error="unreachable")
             return self.jobs.submit(machine, data)
-        with self.lock, records.locked(self.root):
-            machine = records.machine(self.root, signed["id"])
+        with self.lock, locked(self.root):
+            machine = machines.read(self.root, signed["id"])
             file = self.root / machine["id"]
             auth = read(file)
             if (not machine["projects"] or signed["secret"] != auth["secret"]
@@ -81,9 +82,9 @@ class Hub:
                     raise ValueError
                 self.sequence[machine["id"]] = seq
                 projects.save(self.root/"sequence.json", self.sequence)
-                machine["contact"] = wire.contact(claims.BOOT)
+                machine["contact"] = machines.contact()
                 machine["gone"] = sorted(set(machine["gone"]) | set(data["gone"]))
-                records.put(self.root, machine)
+                machines.write(self.root, machine["id"], **machine)
             elif path == "/v1/calls":
                 if data["project"] not in machine["projects"]:
                     raise ValueError
@@ -108,7 +109,7 @@ class Hub:
                 raise ValueError
         if path == "/v1/link":
             job = self.jobs.poll(machine, data["results"], self.stopping)
-            current = records.machine(self.root, machine["id"])
+            current = machines.read(self.root, machine["id"])
             if current["generation"] != machine["generation"] or not current["projects"]:
                 return 409, dict(error="generation")
             return 200, dict(job=job, time=time.time(), generation=machine["generation"],
@@ -131,9 +132,9 @@ class Hub:
         projects.save(file, auth | dict(source=source))
         if machine["boot"] != data["boot"]:
             machine["gone"] = []
-        machine.update(generation=machine["generation"]+1, boot=data["boot"], contact=wire.contact(claims.BOOT),
+        machine.update(generation=machine["generation"]+1, boot=data["boot"], contact=machines.contact(),
                        environment=data.get("environment"))
-        records.put(self.root, machine)
+        machines.write(self.root, machine["id"], **machine)
         self.sequence[ident] = 0
         projects.save(self.root/"sequence.json", self.sequence)
         return 200, common | dict(generation=machine["generation"])
@@ -189,12 +190,12 @@ def tailscale():
 
 def run(root, host=tailscale):
     hub = Hub(root)
-    records.server(root, claims.identity(), time.time())
+    machines.write_server(root)
     local = wire.start(wire.Local(root / "serve.sock", hub))
     tcp = None
     try:
         while not hub.stopping.is_set():
-            allowed = any(m["projects"] for m in records.machines(root))
+            allowed = any(m and m["projects"] for m in machines.records(root).values())
             if allowed and not tcp:
                 try:
                     tcp = wire.start(wire.TCP(host(), hub.settings["port"], hub))

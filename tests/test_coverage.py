@@ -155,7 +155,7 @@ class Coverage(LoggingCase):
             with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()):
                 self.assertEqual(main([flag]), 0)
             nouns = {p.split()[0] for p in installed_commands().parsers}
-            nouns.update({"git", "gh", "setup", "doctor", "read", *EARLY_COMMANDS})
+            nouns.update({"git", "gh", "setup", "doctor", "read", "serve", "link", *EARLY_COMMANDS})
             self.assertIn("Commands: project init, project restore, " + ", ".join(sorted(nouns)) + ".", out.getvalue())
         inbox = self.cli("inbox", "-h")["result"]
         self.assertIn("inbox --wait  Block until mail or news arrives.", inbox)

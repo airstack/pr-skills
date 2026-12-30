@@ -16,6 +16,9 @@ PAGES = {"inbox", "inbox list", "inbox --wait", "seat start"}
 
 
 def directory(service):
+    if service == "serve":
+        from aos.core import machines
+        return machines.directory(home())
     return home() / service / SERIES
 
 

@@ -8,7 +8,7 @@ import sys
 import time
 
 import aos
-from aos.core import Failure
+from aos.core import Failure, machines
 from aos.sdk import Instance
 from . import LIMIT, QUEUE, command, directory, encode, options, pack, unpack, utc
 from .ledger import Ledger, key
@@ -39,10 +39,10 @@ class Worker:
         self.answer = None
         self.cancelled = False
         fields = call["instance"].copy()
-        fields.update(machine=machine["id"], thread_provider="t3@" + machine["name"] if fields.get("thread") else "",
+        fields.update(machine=machine["id"], remote=True, thread_provider=machines.provider(machine["name"]) if fields.get("thread") else "",
                       wake_hint="")
         self.instance = Instance(**fields)
-        if not all(isinstance(v, str) for k, v in fields.items() if k != "child") or type(self.instance.child) != bool:
+        if not all(isinstance(v, str) for k, v in fields.items() if k not in ("child", "remote")) or type(self.instance.child) != bool:
             raise ValueError("Invalid agent identity")
 
     def watch(self, duties):

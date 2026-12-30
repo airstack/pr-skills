@@ -186,7 +186,7 @@ class Calls(unittest.TestCase):
         tcp.server_address = ("127.0.0.1", 1234)
         allowed = [[], [dict(projects=["p7"])], [dict(projects=["p7"])], []]
         with (patch.object(hub, "Hub", return_value=instance),
-              patch.object(hub.records, "machines", side_effect=allowed),
+              patch.object(hub.machines, "records", side_effect=[dict(enumerate(rows)) for rows in allowed]),
               patch.object(stop, "is_set", side_effect=[False]*4+[True]),
               patch.object(stop, "wait"), patch.object(wire, "start", side_effect=[local, tcp]),
               patch.object(wire, "Local"), patch.object(wire, "TCP") as listener):

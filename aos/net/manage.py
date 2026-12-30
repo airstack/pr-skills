@@ -1,5 +1,6 @@
 """Machine administration. Tokens never go through command logging."""
 
+from contextlib import contextmanager
 import fcntl
 import json
 import os
@@ -10,9 +11,21 @@ import sys
 import time
 
 from aos.arguments import argument_parser
-from aos.core import Failure, claims, uid
+from aos.core import Failure, claims, machines, uid
 from aos.host import config, projects
-from . import SERIES, VERSION, directory, read, records, unpack, wire
+from . import SERIES, VERSION, directory, read, unpack, wire
+
+
+@contextmanager
+def locked(root):
+    """Serialize changes that span a credential, a checkout and a machine record."""
+    with (root/"records.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def find(root, name):
+    return next((m for m in machines.records(root).values() if m and name in (m["name"], m["id"])), None)
 
 
 def parse(words):
@@ -102,12 +115,11 @@ def add(root, opts, dry):
     eligible(project)
     if dry:
         return dict(machine=opts.machine, project=project["id"])
-    with records.locked(root):
+    with locked(root):
         (root / "machines").mkdir(mode=0o700, exist_ok=True)
-        record = records.machine(root, opts.machine)
+        record = find(root, opts.machine)
         if not record:
-            record = dict(v=1, name=opts.machine, id=uid(), generation=0, boot=None, contact=None,
-                          gone=[], projects=[], environment=None)
+            record = machines.NEW | dict(name=opts.machine, id=uid())
         if record["name"] != opts.machine:
             raise ValueError("Name conflicts with machine ID")
         result = dict(id=record["id"], machine=opts.machine, project=project["id"])
@@ -120,7 +132,7 @@ def add(root, opts, dry):
         paths = root / "projects.json"
         projects.save(paths, read(paths, {}) | {project["id"]: str(config.primary(Path.cwd()).parents[1])})
         record["projects"] = sorted(set(record["projects"]) | {project["id"]})
-        records.put(root, record)
+        machines.write(root, record["id"], **record)
         return result
 
 
@@ -128,14 +140,14 @@ def remove(root, opts):
     from .ledger import Ledger
 
     ledger = Ledger(root)
-    with records.locked(root):
-        machine = records.machine(root, opts.machine)
+    with locked(root):
+        machine = find(root, opts.machine)
         if not machine:
             raise ValueError("Unknown machine")
         machine["projects"] = [p for p in machine["projects"] if opts.project and p != opts.project]
         if not machine["projects"]:
             machine["contact"] = None
-        records.put(root, machine)
+        machines.write(root, machine["id"], **machine)
         if not machine["projects"]:
             (root / machine["id"]).unlink(missing_ok=True)
     for row in ledger.active():
@@ -174,10 +186,10 @@ def status(service, root):
     if service == "serve":
         from .ledger import Ledger
         active = Ledger(root).active() if (root/"calls.sqlite").exists() else []
-        record = read(root/"server.json")
+        record = machines.read_server(root)
         running = bool(record and not claims.gone(record["process"]))
         return dict(version=VERSION, running=running,
-                    address=read(root/"address.json") if running else None, machines=records.machines(root),
+                    address=read(root/"address.json") if running else None, machines=list(machines.records(root).values()),
                     commands=[dict(id=r["id"], mode=r["mode"], state=r["state"]) for r in active])
     info = read(root/"contact.json", {})
     contact = info.get("boot") == claims.BOOT and time.monotonic()-info["mono"] < 30

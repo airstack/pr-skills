@@ -267,9 +267,7 @@ link.loop()
 
         def send(path, words):
             item = self.request(path, words)
-            # Until the remote seat reader is merged, listen checks the
-            # worker host's /proc. Use a real, live test process here.
-            item["instance"] = dict(process=claims.identity())
+            item["instance"] = dict(process=claims.identity().replace(claims.BOOT, "spoke"))
             with closing(Unix(self.link/"link.sock", 12)) as conn:
                 conn.request("POST", "/call", encode(item))
                 result = json.loads(conn.getresponse().read())
@@ -287,12 +285,41 @@ link.loop()
         self.assertIn(b"Recovered page from", unpack(recovered["out"]))
         self.assertIn(unpack(page["out"]).strip(), unpack(recovered["out"]))
 
+    def test_hub_and_spoke(self):
+        import sqlite3
+        from aos.integrations.t3.transport.remote import RemoteTransport
+
+        self.env["T3CODE_THREAD_ID"] = "demo"
+        self.run_cli(self.spoke, "seat", "start", "director")
+        waiter = self.launch(self.spoke, """
+from pathlib import Path
+from aos.core import claims
+claims.BOOT = "spoke"
+from aos.host.cli import main
+from contextlib import redirect_stdout
+with Path("page").open("w") as output, redirect_stdout(output):
+    status = main(["inbox", "--wait", "--timeout", "15", "--batch-window", "0"])
+raise SystemExit(status)
+""")
+        del self.env["T3CODE_THREAD_ID"]
+        with closing(sqlite3.connect(self.hub/"projects/p7/state/state.sqlite")) as db:
+            self.until(waiter, lambda: db.execute("SELECT 1 FROM waits").fetchone())
+            alias, provider, instance = db.execute(
+                "SELECT alias,provider,instance FROM presence WHERE thread='demo'").fetchone()
+            self.assertEqual(provider, "t3@north")
+            self.assertEqual(json.loads(instance)[0], self.machine)
+        self.run_cli(self.hub, "inbox", "send", alias, "Mail from hub")
+        self.assertEqual(waiter.wait(timeout=12), 0)
+        self.assertIn("Mail from hub", (self.repo/"page").read_text())
+        transport = RemoteTransport(self.hub, "north")
+        self.assertEqual(transport.thread_status("demo", 4), dict(pendingRequestCount=1))
+
     def test_unix_jobs(self):
         from aos.net.spoke import Unix
         from aos.net import encode
 
         def job(op, args, ident=None):
-            data = dict(machine="north", op=op, args=args, execution=7, id=ident or uid(), timeout=4)
+            data = dict(machine=self.machine, op=op, args=args, execution=7, id=ident or uid(), timeout=4)
             with closing(Unix(self.server/"serve.sock", 6)) as socket:
                 socket.request("POST", "/v1/jobs", encode(data))
                 response = socket.getresponse()
