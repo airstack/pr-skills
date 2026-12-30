@@ -353,10 +353,10 @@ class Doctor(DoctorCases):
                 INSERT INTO events(project,id,seq,type) VALUES('p7','a',1,'x'),('p7','b',2,'x');
             """)
             with doctor.snapshot(history, shared=True) as reader:
-                self.assertEqual(reader.execute("SELECT floor FROM store").fetchone()[0], 0)
                 db.execute("UPDATE store SET floor=1")
                 db.execute("DELETE FROM events WHERE seq=1")
                 db.commit()
+                self.assertEqual(reader.execute("SELECT floor FROM store").fetchone()[0], 0)
                 self.assertEqual(reader.execute("SELECT min(seq) FROM events").fetchone()[0], 1)
         self.assertFalse([p for p in side if p.exists()])
         with doctor.snapshot(history, shared=True) as reader:

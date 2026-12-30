@@ -27,11 +27,13 @@ def snapshot(path, shared=False):
     if shared and Path(str(path) + "-shm").exists():
         # Constant writes leave no quiet moment. An ordinary read transaction gives one consistent view.
         # It updates read marks in the shared index. Without an index nobody writes, and this would create one.
+        # If the last writer closes right here, empty sidecars can remain. They are valid, and the next writer uses them.
         try:
             with closing(sqlite3.connect(location.sqlite_uri(path) + "?mode=ro", uri=True, timeout=0.25)) as db:
                 db.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
                 db.execute("PRAGMA temp_store=MEMORY")
                 db.execute("BEGIN")
+                db.execute("SELECT 1 FROM sqlite_schema").fetchone()  # BEGIN alone takes no view.
                 yield db
         except sqlite3.OperationalError as exc:
             if exc.sqlite_errorcode & 255 in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
