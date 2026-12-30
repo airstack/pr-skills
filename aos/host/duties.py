@@ -4,6 +4,7 @@ import aos
 import json
 import os
 import fcntl
+import stat
 import subprocess
 import sys
 import time
@@ -133,6 +134,7 @@ class Duties:
         self.sources = dict(sources)
         self.queue = deque(self.sources)
         self.checkpoint_at = 0
+        self.scan_at = 0
         self.slots = slots
         self.active = {}
         self.batch = None
@@ -160,28 +162,45 @@ class Duties:
         """
         # A finished worker can leave more work, for example the next page of a source.
         scan = self.reap() or self.scan_due()
-        if scan:
-            self.schedule_scan(None)
-        if self.turn(scan=scan) and scan:
+        shared = scan and self.schedule_scan(None)
+        more = self.turn(scan=scan, reap=False)
+        if not scan:
+            return
+        if more:
             self.schedule_scan((0, 0))
+        # A wait without a free slot leaves the open schedule to the others until a worker ends.
+        # Without a usable file, each wait keeps its own schedule.
+        rest = not shared or len(self.active) >= self.slots
+        self.scan_at = time.monotonic() + SCAN_SECONDS if rest else 0
 
     @property
     def scan_path(self):
         return self.host.store.root / "state/duty.scan"
 
     def scan_due(self):
+        if time.monotonic() < self.scan_at:
+            return False
         try:
-            return not 0 <= time.time() - self.scan_path.stat().st_mtime < SCAN_SECONDS
+            return not 0 <= time.time() - self.scan_path.lstat().st_mtime < SCAN_SECONDS
         except OSError:
             return True
 
     def schedule_scan(self, times):
+        """Set the file time. Return whether the file is usable. A wait must never block here."""
         try:
-            os.close(os.open(self.scan_path, os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600))
-            os.utime(self.scan_path, times)
+            handle = os.open(self.scan_path, os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
         except OSError:
-            # Without the file, each wait scans for itself.
-            pass
+            return False
+        try:
+            found = os.fstat(handle)
+            if not stat.S_ISREG(found.st_mode) or found.st_nlink != 1 or found.st_uid != os.geteuid():
+                return False
+            os.utime(handle, times)
+            return True
+        except OSError:
+            return False
+        finally:
+            os.close(handle)
 
     def threads_due(self, *, force=False):
         host = self.host
@@ -193,9 +212,10 @@ class Duties:
         return (seconds is not None and time.monotonic() >= self.checkpoint_at
                 and checkpoint_due(self.host.store, seconds))
 
-    def turn(self, *, foreground=False, scan=True):
+    def turn(self, *, foreground=False, scan=True, reap=True):
         """Do the due work. Return whether a scan can find more work at once."""
-        self.reap()
+        if reap:
+            self.reap()
         more = False
         host = self.host
         if not self.helper or self.helper.poll() is not None:

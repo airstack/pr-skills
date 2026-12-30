@@ -118,11 +118,53 @@ class WaitCost(CoordinationCase):
         self.age(-60)
         self.assertTrue(self.scans(second))
 
-    def test_wait_scans_each_time_without_the_schedule_file(self):
+    def test_wait_keeps_its_own_schedule_without_a_usable_file(self):
+        def closed(path):
+            path.touch()
+            os.link(path, path.with_name("other"))
+
+        target = self.path.with_name("target")
+        target.touch()
+        os.utime(target, (1, 1))
+        for make in (os.mkfifo, closed, lambda path: path.symlink_to(target), os.mkdir):
+            self.path.unlink(missing_ok=True)
+            make(self.path)
+            os.utime(self.path, (1, 1), follow_symlinks=False)
+            wait = self.duties()
+            self.assertTrue(self.scans(wait))  # A pipe without a reader must not block.
+            self.assertFalse(self.scans(wait))
+            wait.scan_at = 0
+            os.utime(self.path, (1, 1), follow_symlinks=False)
+            self.assertTrue(self.scans(wait))
+        self.assertEqual(target.stat().st_mtime, 1)
+
+    def test_full_wait_does_not_scan_each_turn(self):
+        for i in range(3):
+            self.feed(f"due{i}", f"pr:{i + 1}", 1)
         wait = self.duties()
-        with patch.object(duties.os, "open", side_effect=PermissionError):
-            self.assertTrue(self.scans(wait))
-            self.assertTrue(self.scans(wait))
+        wait.tick()
+        wait.tick()
+        self.assertEqual(len(wait.active), wait.slots)
+        with patch.object(duties.waits, "duties") as supervise:
+            for _ in range(20):
+                wait.tick()
+            supervise.assert_not_called()
+            self.assertTrue(self.duties().scan_due())  # Another wait can take the rest.
+            wait.scan_at = 0
+            wait.tick()
+            wait.tick()
+            supervise.assert_called_once()
+
+    def test_worker_that_ends_during_a_turn_causes_a_scan(self):
+        wait = self.duties()
+        self.assertTrue(self.scans(wait))
+        self.feed("due", "pr:1", 1)
+        child = Mock(**{"poll.side_effect": [None, 0]})
+        wait.active["page"] = (child, float("inf"))
+        wait.tick()
+        self.assertIn("page", wait.active)
+        wait.tick()
+        self.assertEqual(list(wait.active), ["due"])
 
     def test_backlog_does_not_wait_for_the_schedule(self):
         for i in range(3):

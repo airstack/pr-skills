@@ -3,6 +3,16 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.35 — 2026-12-30
+
+No repository change is required. The skills did not change.
+
+- **An idle wait costs much less.** Each `aos inbox --wait` looked for due work in all feeds, threads and seats four times
+  each second, and read the history of finished topics each time. In a project with 1,500 retired seats that took more
+  than 10 % of a CPU for each wait. All waits of a project now share one look every five seconds, and one look reads less.
+  Mail arrives as fast as before. Other due work, such as a GitHub read, can start up to five seconds later. A wait that
+  already runs keeps the old cost until it restarts. (#546)
+
 ## v0.10.34 — 2026-12-30
 
 No repository change is required. The skills did not change.
