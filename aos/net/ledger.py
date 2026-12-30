@@ -41,7 +41,6 @@ class Ledger:
                   finished REAL, confirmed REAL, size INTEGER DEFAULT 0, recovered TEXT);
                 CREATE INDEX IF NOT EXISTS active ON calls(state,mode);
                 CREATE INDEX IF NOT EXISTS pages ON calls(agent,page,confirmed);
-                CREATE TABLE IF NOT EXISTS nonces(id TEXT PRIMARY KEY, expires REAL);
             """)
 
     @contextmanager
@@ -50,11 +49,6 @@ class Ledger:
             db.row_factory = sqlite3.Row
             db.execute("BEGIN IMMEDIATE")
             yield db
-
-    def nonce(self, nonce, expires):
-        with self.write() as db:
-            if not db.execute("INSERT OR IGNORE INTO nonces VALUES(?,?)", (nonce, expires)).rowcount:
-                raise ValueError("Replay")
 
     def reserve(self, machine, call, mode, limits):
         now = self.clock()
@@ -202,4 +196,3 @@ class Ledger:
                                   (now-600, now-DAY)).fetchall():
                 self.expire(db, row["id"])
             db.execute("DELETE FROM calls WHERE created<? AND state NOT IN ('reserved','running','done')", (now-30*DAY,))
-            db.execute("DELETE FROM nonces WHERE expires<?", (now,))

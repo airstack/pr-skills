@@ -24,6 +24,7 @@ class Hub:
         self.commands = None
         self.jobs = Jobs()
         self.challenges = {}
+        self.nonces = {}
         self.stopping = threading.Event()
         self.lock = threading.RLock()
         self.workers = {}
@@ -48,7 +49,13 @@ class Hub:
                              SERIES, wire.PROTOCOL, headers["Version"])
         if not hmac.compare_digest(expected, headers["Signature"] or ""):
             raise ValueError
-        self.ledger.nonce(nonce, time.time()+30*86400)
+        # Call IDs, generations and sequence numbers stop a replay after a restart. Memory is enough here.
+        with self.lock:
+            if nonce in self.nonces:
+                raise ValueError("Replay")
+            self.nonces[nonce] = None
+            if len(self.nonces) > 100_000:
+                del self.nonces[next(iter(self.nonces))]
         return machine | dict(source=source, secret=secret), secret
 
     def handle(self, handler, signed, data):

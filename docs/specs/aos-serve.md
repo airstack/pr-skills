@@ -392,7 +392,7 @@ Targets for the build. The PR reports the measured values.
 |---|---|
 | Idle server without machines | At most 35 MB and 0.1 % of one CPU |
 | Local hub command | One file check in a module that is already loaded. No new import. |
-| Remote command, on an open connection | One round trip plus at most 50 ms, beside its normal run time |
+| Remote command, on an open connection | One round trip and one more process start than a local command, because both machines start one |
 | Remote wait | One worker, about 17 to 30 MB, as a local wait costs now |
 
 The import limits in `tests/test_host.py` do not change. The new modules, `http` and `socket` go into its list of modules that
