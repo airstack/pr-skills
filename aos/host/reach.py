@@ -57,7 +57,7 @@ def candidates(db, adapter, grace, routes, machine, *, force=False, deadline=Non
     for row in db.execute(query, params):
         if deadline is not None and time.monotonic() >= deadline:
             break
-        if row["process"] and waits.live(row) or claims.away(row["instance"], machine):
+        if row["process"] and waits.live(row) or claims.away(row, machine, sample=False):
             continue
         provider = row["provider"]
         if provider not in routes:
@@ -93,6 +93,9 @@ def record(tx, row, state, started, adapter, *, discover=False, deferred=False):
 
 
 def uncertain(tx, seat, boot, until):
+    if claims.seat_away(tx.db, seat, tx.machine_id, sample=False):
+        # The hold stays until the machine returns. The first read after that comes here again.
+        return
     if tx.db.execute("""UPDATE threads SET wake_error='uncertain' WHERE seat=?
                        AND wake_boot=? AND wake_until=? AND wake_error='pending'""",
                      (seat, boot, until)).rowcount:
@@ -108,7 +111,7 @@ def recover(tx, seat):
 
 
 def apply_sample(tx, lease, adapter, row, state, started, sampled, grace, *, deferred=False):
-    if claims.away(row["instance"], tx.machine_id):
+    if claims.away(row, tx.machine_id, sample=False):
         return
     recover(tx, row["seat"])
     lease.check(tx.db)
@@ -154,13 +157,15 @@ def refresh(store, adapter, grace, *, force=False, started_at=None):
     deadline = (started_at or time.monotonic()) + BATCH_SECONDS - 2
     started = time.time()
     routes, hub, others = {}, [], []
+    # Without other machines, a full hub batch ends the search.
+    serving = claims.serving(store.machine_id)
     rows = candidates(store.db, adapter, grace, routes, store.machine_id, force=force, deadline=deadline)
     try:
         for row in rows:
             group = others if claims.remote(row["provider"]) else hub
             if len(group) < BATCH:
                 group.append(row)
-            if len(hub) >= BATCH:
+            if len(hub) >= BATCH and (not serving or len(others) >= BATCH):
                 break
     finally:
         rows.close()
@@ -300,7 +305,7 @@ def target(db, seat, sender, grace, machine):
     row = db.execute("SELECT *,id AS seat FROM presence WHERE id=? AND role IS NOT NULL", (seat,)).fetchone()
     if not row or not row["thread"] or (row["provider"], row["thread"]) == sender:
         return
-    if claims.away(row["instance"], machine):
+    if claims.away(row, machine):
         return
     if waits.held(row) or row["availability"] in ALERT:
         return row
@@ -402,7 +407,7 @@ def before_send(tx, lease, row, grace, *, unsettled=False):
                              AND wake_error='pending' AND wake_boot=? AND wake_until=? AND wake_until>=?""",
                              (row["seat"], row["execution"], row["provider"], row["thread"], claims.BOOT,
                               lease.until, time.monotonic() + 2)).fetchone()
-    if not current or claims.away(current["instance"], tx.machine_id):
+    if not current or claims.away(current, tx.machine_id, sample=False):
         return False
     if unsettled and not waits.unattended(current, grace, tx.machine_id):
         return False
@@ -441,7 +446,7 @@ def record_wake(tx, lease, row, adapter, started, state, error, verified):
         # No message was dispatched. A later event can try immediately.
         lease.renew(tx.db, 0)
     seat = row["seat"]
-    if claims.away(row["instance"], tx.machine_id):
+    if claims.away(row, tx.machine_id, sample=False):
         return
     if state and not record(tx, row, state, started, adapter):
         return

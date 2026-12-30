@@ -312,7 +312,7 @@ raise SystemExit(status)
         self.run_cli(self.hub, "inbox", "send", alias, "Mail from hub")
         self.assertEqual(waiter.wait(timeout=12), 0)
         self.assertIn("Mail from hub", (self.repo/"page").read_text())
-        transport = RemoteTransport(self.hub, "north")
+        transport = RemoteTransport(self.hub, "north", "p7")
         self.assertEqual(transport.thread_status("demo", 4), dict(pendingRequestCount=1))
 
     def test_unix_jobs(self):

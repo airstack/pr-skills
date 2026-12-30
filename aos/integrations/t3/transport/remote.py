@@ -17,12 +17,12 @@ class RemoteTransport:
     # The seat's execution for the next send. The link drops a send of an older one.
     execution = None
 
-    def __init__(self, home, name):
-        self.folder, self.name = machines.directory(home), name
+    def __init__(self, home, name, project):
+        self.folder, self.name, self.project = machines.directory(home), name, project
 
     def machine(self):
         for key, record in machines.records(self.folder).items():
-            if record and record["name"] == self.name:
+            if record and record["name"] == self.name and self.project in record["projects"]:
                 return key
 
     def available(self, *, wake):

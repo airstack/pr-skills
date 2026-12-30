@@ -181,7 +181,7 @@ class Store:
     def machine_id(self, value):
         from .claims import Here
 
-        self._machine_id = value and Here(value, self.root.parents[1])
+        self._machine_id = value and Here(value, self.root.parents[1], self.project)
 
     def close(self):
         self.db.close()

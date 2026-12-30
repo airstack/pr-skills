@@ -35,15 +35,16 @@ def wait(
 
 def listen(store, ticket, duties, interval, instance):
     """Rescan on changes, validate both tokens even if the counter is quiet."""
-    from aos.core import seats, waits
+    from aos.core import claims, seats, waits
     from aos.core.store import Failure
 
     batch_end = None
     seat = ticket.owner.seat
     seen = None
     pending = 0
+    far = instance.key if instance.remote else None
     while True:
-        if seats.gone(instance.key, store.machine_id):
+        if seats.gone(far, store.machine_id) if far else claims.gone(instance.process):
             raise Failure("FENCED", message=seats.fenced(store.db, seat))
         duties.tick()
         with store.read() as db:
