@@ -25,7 +25,7 @@ MAIL = """SELECT m.id,m.number,m.rev,p.title,a.id AS author,a.alias AS sender,s.
 
 
 def outages(here, project):
-    return [found for found in machines.outages(here) if project in found.projects and found.since is not None
+    return [found for found in machines.outages(here) if project in (found.projects or ()) and found.since is not None
             and time.time() - found.since >= machines.LIMIT]
 
 
