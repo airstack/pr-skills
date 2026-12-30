@@ -33,13 +33,15 @@ class Ledger:
         if not initialize:
             return
         self.results.mkdir(mode=0o700, exist_ok=True)
-        with self.write() as db:
+        with closing(sqlite3.connect(self.root / "calls.sqlite", timeout=3)) as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS calls(
                   id TEXT PRIMARY KEY, hash TEXT, project TEXT, agent TEXT, mode TEXT, page INTEGER,
                   state TEXT, process TEXT, created REAL, deadline REAL, asked REAL,
                   finished REAL, confirmed REAL, size INTEGER DEFAULT 0, recovered TEXT);
                 CREATE TABLE IF NOT EXISTS waiting(id TEXT PRIMARY KEY, seconds REAL);
+                CREATE INDEX IF NOT EXISTS created_at ON calls(created);
+                CREATE INDEX IF NOT EXISTS outputs ON calls(finished) WHERE state='done';
                 CREATE INDEX IF NOT EXISTS active ON calls(state,mode);
                 CREATE INDEX IF NOT EXISTS pages ON calls(agent,page,confirmed);
             """)
@@ -208,7 +210,8 @@ class Ledger:
         return size
 
     def active(self):
-        with self.write() as db:
+        with closing(sqlite3.connect(self.root / "calls.sqlite")) as db:
+            db.row_factory = sqlite3.Row
             return db.execute("SELECT * FROM calls WHERE state IN ('reserved','running')").fetchall()
 
     def sweep(self):

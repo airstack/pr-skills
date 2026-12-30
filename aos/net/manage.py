@@ -36,7 +36,7 @@ def parse(words):
     for action in ("disable", "run", "status"):
         commands.add_parser(action)
     if service == "serve":
-        enable.add_argument("--port", type=int, default=7317)
+        enable.add_argument("--port", type=int)
         add = commands.add_parser("add")
         add.add_argument("machine", type=config.label)
         add.add_argument("--new-token", action="store_true")
@@ -50,24 +50,28 @@ def parse(words):
     return parser.parse_args(words[1:])
 
 
+GH_SETTINGS = ("GH_CONFIG_DIR", "GH_HOST", "XDG_CONFIG_HOME")
+
+
 def unit(service, root):
     def quote(value):
         return json.dumps(str(value).replace("%", "%%"), ensure_ascii=False)
 
+    settings = "".join(f"Environment={quote(k+'='+os.environ[k])}\n" for k in GH_SETTINGS if k in os.environ)
     return f"""[Unit]
 Description=AOS {service} {SERIES}
 StartLimitIntervalSec=0
 [Service]
 Environment={quote('PATH='+os.environ['PATH'])}
 Environment={quote('AIRSTACK_AOS_HOME='+str(config.home()))}
-ExecStart={quote(":"+str(root / "aos"))} {service} run
+{settings}ExecStart={quote(":"+str(root / "aos"))} {service} run
 Restart=always
 RestartSec=1
 RestartSteps=5
 RestartMaxDelaySec=30
 KillMode=process
 OOMPolicy=continue
-CPUWeight=20
+CPUWeight=10
 [Install]
 WantedBy=default.target
 """
@@ -185,10 +189,10 @@ def link(root, opts, dry, warnings):
 def status(service, root):
     if service == "serve":
         from .ledger import Ledger
-        active = Ledger(root).active() if (root/"calls.sqlite").exists() else []
+        active = Ledger(root, initialize=False).active() if (root/"calls.sqlite").exists() else []
         record = machines.read_server(root)
         running = bool(record and not claims.gone(record["process"]))
-        return dict(version=VERSION, running=running,
+        return dict(version=VERSION, running=running, bind_error=read(root/"bind-error.json") if running else None,
                     address=read(root/"address.json") if running else None, machines=list(machines.records(root).values()),
                     commands=[dict(id=r["id"], mode=r["mode"], state=r["state"]) for r in active])
     info = read(root/"contact.json", {})
@@ -237,6 +241,12 @@ def command(words, dry):
         if service == "link" and any((root/"pending").glob("*.json")):
             raise Failure("CONFLICT", message="The queue is not empty")
         install(service, root, False)
+        if service == "serve" and (root/"calls.sqlite").exists():
+            from .ledger import Ledger
+            ledger = Ledger(root, initialize=False)
+            for row in ledger.active():
+                if row["mode"] != "write":
+                    ledger.status(row["id"], action="cancel")
         for name in ("token", "link.json", "contact.json") if service == "link" else ():
             (root/name).unlink(missing_ok=True)
         return "Disabled", []
@@ -244,9 +254,11 @@ def command(words, dry):
     if service == "link":
         result = link(root, opts, dry, warnings)
     else:
-        if not 1 <= opts.port <= 65535:
+        result = dict(port=7317) | read(root/"settings.json", {})
+        if opts.port is not None:
+            result["port"] = opts.port
+        if not 1 <= result["port"] <= 65535:
             raise ValueError("Invalid port")
-        result = read(root/"settings.json", {}) | dict(port=opts.port)
         if not dry:
             projects.save(root/"settings.json", result)
     if not dry:
