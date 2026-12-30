@@ -111,6 +111,15 @@ class Ledger:
                     db.execute("UPDATE calls SET recovered=? WHERE id=?", (saved["id"], row["id"]))
                     return saved["finished"], read(self.results / saved["id"])
 
+    def confirm(self, ids, db=None):
+        if db is None:
+            with self.write() as db:
+                return self.confirm(ids, db)
+        db.executemany("""WITH RECURSIVE pages(id) AS (SELECT ? UNION
+                              SELECT recovered FROM calls JOIN pages USING(id) WHERE recovered IS NOT NULL)
+                              UPDATE calls SET confirmed=coalesce(confirmed,?) WHERE state='done' AND id IN pages""",
+                           [(ident, self.clock()) for ident in ids])
+
     def armed(self, ident, seconds):
         with self.write() as db:
             db.execute("INSERT OR REPLACE INTO waiting VALUES(?,?)", (ident, seconds))
@@ -164,9 +173,7 @@ class Ledger:
                 db.execute("UPDATE calls SET state=? WHERE id=?", (state, ident))
             if state == "done":
                 if action == "ack":
-                    db.execute("""WITH RECURSIVE pages(id) AS (SELECT ? UNION
-                                  SELECT recovered FROM calls JOIN pages USING(id) WHERE recovered IS NOT NULL)
-                                  UPDATE calls SET confirmed=coalesce(confirmed,?) WHERE id IN pages""", (ident, now))
+                    self.confirm([ident], db)
                     return dict(state=state)
                 return dict(state=state, **read(path))
             return dict(state=state)

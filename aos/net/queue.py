@@ -118,8 +118,25 @@ class Queue:
             item["answered"] = True
             self.store(item)
 
+    def receipts(self):
+        return list(read(self.root/"receipts.json", {}))[:512]
+
+    def confirmed(self, ids):
+        if ids:
+            with self.lock():
+                path = self.root/"receipts.json"
+                pending = read(path, {})
+                for ident in ids:
+                    pending.pop(ident, None)
+                save(path, pending)
+
     def received(self, ident):
         with self.lock():
+            path = self.root/"receipts.json"
+            now = time.time()
+            pending = {k: t for k, t in read(path, {}).items() if now-t < DAY}
+            pending[ident] = now
+            save(path, pending)
             for item in self.items():
                 if item["id"] == ident and item.get("answered"):
                     self.path(item).unlink()

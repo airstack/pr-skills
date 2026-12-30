@@ -52,7 +52,7 @@ class Remote:
         while not self.pool.empty():
             self.pool.get_nowait()[1].close()
 
-    def request(self, path, data=None, *, method="POST", sending=None):
+    def request(self, path, data=None, *, method="POST", sending=None, receipts=()):
         body = encode(data or {})
         if len(body) > LIMIT:
             raise ValueError("Request exceeds 2 MB")
@@ -61,7 +61,9 @@ class Remote:
         headers = {"Machine": self.machine, "Generation": generation, "Nonce": nonce,
                    "Protocol": str(PROTOCOL), "Series": SERIES, "Version": VERSION,
                    "Signature": sign(self.secret, body, method, path, generation, nonce, SERIES, PROTOCOL, VERSION)}
-        headers["Proof"] = sign(self.secret, b"", nonce, len(body), headers["Signature"])
+        if receipts:
+            headers["Receipts"] = ",".join(receipts)
+        headers["Proof"] = sign(self.secret, b"", nonce, len(body), headers["Signature"], headers.get("Receipts"))
         try:
             stamp, conn = self.pool.get_nowait()
             if time.monotonic()-stamp >= 4:

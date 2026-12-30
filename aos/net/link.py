@@ -108,11 +108,14 @@ class Link:
         with self.lock:
             ended = [p for p in self.watched-busy if claims.gone(p)]
             results = self.results.copy()
-        status, reply = self.remote.request("/v1/link", dict(seq=self.seq, gone=ended, results=results))
+        receipts = self.queue.receipts()
+        status, reply = self.remote.request("/v1/link", dict(seq=self.seq, gone=ended, results=results),
+                                            receipts=receipts)
         if status != 200 or reply.get("restarting"):
             self.updating = reply.get("restarting") or reply.get("error") == "restarting"
             self.remote.generation = 0
             raise ConnectionError
+        self.queue.confirmed(receipts)
         transit = max(0, self.clock()-reply["time"])
         self.contact(reply)
         with self.lock:
@@ -205,7 +208,10 @@ class Link:
         reserved = 0
         while True:
             if post:
-                status, result = self.remote.request("/v1/calls", payload, sending=sending)
+                receipts = self.queue.receipts()
+                status, result = self.remote.request("/v1/calls", payload, sending=sending, receipts=receipts)
+                if status in (200, 202):
+                    self.queue.confirmed(receipts)
             else:
                 status, result = query(self.remote, item, "poll")
             if result.get("error") in ("generation", "restarting"):
@@ -287,11 +293,15 @@ class Link:
 
     def handle(self, handler, machine, call):
         if handler.path == "/ack":
+            from .ledger import key
+            key(self.record["id"], call["id"])
             self.queue.received(call["id"])
 
             def confirm():
                 try:
-                    query(self.remote, call, "ack")
+                    status, result = query(self.remote, call, "ack")
+                    if status == 200 and result.get("state") == "done":
+                        self.queue.confirmed([call["id"]])
                 except OFFLINE:
                     pass
             threading.Thread(target=confirm, daemon=True).start()

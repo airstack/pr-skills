@@ -50,7 +50,8 @@ class Hub:
                              SERIES, wire.PROTOCOL, headers["Version"])
 
         if proof := headers["Proof"]:
-            if not hmac.compare_digest(proof, wire.sign(secret, b"", nonce, size, headers["Signature"])):
+            if not hmac.compare_digest(proof, wire.sign(secret, b"", nonce, size, headers["Signature"],
+                                                        headers["Receipts"])):
                 raise ValueError
         elif not hmac.compare_digest(expected(body), headers["Signature"] or ""):
             raise ValueError
@@ -88,6 +89,8 @@ class Hub:
                 return self.hello(machine, data, file, auth, signed["source"])
             if not machine["generation"] or int(handler.headers["Generation"]) != machine["generation"]:
                 return 409, dict(error="generation")
+            if handler.headers["Proof"] and (ids := handler.headers["Receipts"]):
+                self.ledger.confirm([key(machine["id"], ident) for ident in ids.split(",")])
             if path == "/v1/link":
                 seq = data["seq"]
                 if type(seq) != int or seq <= self.sequence.get(machine["id"], 0):
