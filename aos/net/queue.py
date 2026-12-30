@@ -32,6 +32,17 @@ def queued(record, info, item):
     return dict(code="QUEUED", exit=0, queue=label, message=line+"\n"+unavailable(record, info))
 
 
+def copied(item):
+    """What T3 did with a queued item, for its writer."""
+    copy = item["copy"]
+    if copy["state"] == "sent":
+        return "T3 carried a copy · it stays in the queue"
+    if copy["state"] != "not delivered":
+        return "T3 may have carried a copy · AOS does not try T3 again · it stays in the queue"
+    said = "not confirmed" if item["sent"] else "not delivered"
+    return f"{said} · T3: {copy['reason']} · AOS does not try T3 again · it stays in the queue"
+
+
 class Queue:
     def __init__(self, root, boot=claims.BOOT):
         self.root, self.boot = root, boot
@@ -52,7 +63,33 @@ class Queue:
         return self.folder / f"{item['number']:016d}.json"
 
     def store(self, item):
+        # The T3 fallback works beside the sender of the queue. Its mark must survive an older view of the item.
+        if (saved := read(self.path(item))) and "copy" in saved:
+            item["copy"] = saved["copy"]
         save(self.path(item), item)
+
+    def copy(self, item, **mark):
+        """Mark what T3 did with an item. Return whether this is the first mark, or a change of it."""
+        with self.lock():
+            saved = read(self.path(item))
+            if not saved or saved.get("answered") or ("copy" in saved) == (mark["state"] == "sending"):
+                return False
+            saved["copy"] = saved.get("copy", {}) | mark
+            save(self.path(item), saved)
+            return True
+
+    def void(self, item):
+        """Before an item goes without delivery: keep a report for the recipient of a copy. Call it under the lock."""
+        copy = (read(self.path(item)) or {}).get("copy")
+        if copy and copy["state"] != "not delivered":
+            path = self.root/"voids.json"
+            save(path, read(path, []) + [dict(project=item["project"], label=item["queue"], to=copy["to"])])
+
+    def voided(self, reported):
+        if reported:
+            with self.lock():
+                path = self.root/"voids.json"
+                save(path, [v for v in read(path, []) if v not in reported])
 
     def remember(self, call, result):
         if context := result.get("context"):
@@ -114,6 +151,8 @@ class Queue:
     def finish(self, item, result, *, report=False):
         with self.lock():
             self.remember(item, result)
+            if result.get("state") == "refused" or result.get("state") == "done" and result["exit"]:
+                self.void(item)
             if report and self.path(item).exists():
                 path = self.root/"results.json"
                 history = read(path, {})
@@ -139,6 +178,11 @@ class Queue:
                     result["notify"] = False
             if lines:
                 save(path, history)
+            for item in self.items():
+                copy = item.get("copy")
+                if copy and copy["state"] in ("not delivered", "uncertain") and not copy.get("told") and agent(item) == agent(call):
+                    lines.append(f"{item['queue']} · {copied(item)}")
+                    save(self.path(item), item | dict(copy=copy | dict(told=True)))
             return lines
 
     def expired(self, item):

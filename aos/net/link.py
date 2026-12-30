@@ -9,7 +9,7 @@ import time
 from aos.core import Failure, claims
 from aos.host.cli import installed_commands
 from aos.host.projects import save
-from . import DAY, LIMIT, command, encode, read, wire
+from . import DAY, LIMIT, command, encode, read, unpack, wire
 from .jobs import Runner
 from .queue import Queue, agent, elapsed, queued, unavailable
 
@@ -36,6 +36,7 @@ def drop(root, label):
             if reply.get("state") != "refused":
                 raise ValueError("Cannot prove the call never ran")
         from aos.core.content import sync_dir
+        queue.void(item)
         queue.path(item).unlink()
         sync_dir(queue.folder)
         return "Dropped " + label
@@ -71,11 +72,15 @@ class Link:
         self.info = wire.contact(self.boot) | dict(time=reply["time"], process=claims.identity(),
                                                   generation=self.remote.generation)
         save(self.root/"contact.json", self.info)
+        if "threads" in reply:
+            hub = dict(environment=reply.get("environment"), threads=reply["threads"])
+            if hub != read(self.root/"hub.json"):
+                save(self.root/"hub.json", hub)
         self.ready.set()
         self.updating = False
 
     def hello(self):
-        from aos.integrations.t3.health import environment
+        from aos.integrations.t3.fallback import environment
 
         _, challenge = self.remote.request("/v1/hello", {})
         if "challenge" not in challenge:
@@ -99,13 +104,15 @@ class Link:
         with self.lock:
             ended = [p for p in self.watched-busy if claims.gone(p)]
             results = self.results.copy()
-        status, reply = self.remote.request("/v1/link", dict(seq=self.seq, gone=ended, results=results))
+        voids = read(self.root/"voids.json", [])
+        status, reply = self.remote.request("/v1/link", dict(seq=self.seq, gone=ended, results=results, voids=voids))
         if status != 200 or reply.get("restarting"):
             self.updating = reply.get("restarting") or reply.get("error") == "restarting"
             self.remote.generation = 0
             raise ConnectionError
         transit = max(0, self.clock()-reply["time"])
         self.contact(reply)
+        self.queue.voided(voids)
         with self.lock:
             del self.results[:len(results)]
             if ended:
@@ -129,8 +136,47 @@ class Link:
             except (*OFFLINE, KeyError, ValueError):
                 if self.updating or not self.info or elapsed(self.info, self.boot) >= 30:
                     self.ready.clear()
+                self.start_fallback()
                 time.sleep(random.uniform(.8, 1)*delay)
                 delay = min(15, delay*2)
+
+    def silent(self):
+        return bool(self.info) and elapsed(self.info, self.boot) >= 30
+
+    def start_fallback(self):
+        if self.silent() and not (getattr(self, "carrier", None) and self.carrier.is_alive()):
+            self.carrier = threading.Thread(target=self.fallback, daemon=True)
+            self.carrier.start()
+
+    def fallback(self):
+        """Give T3 one copy of each queued message to a lead or parent on the hub."""
+        from aos.integrations.t3 import fallback
+
+        hub = read(self.root/"hub.json", {})
+        for item in self.queue.items():
+            if item.get("copy", {}).get("state") == "sending":
+                # An earlier link process ended during its attempt.
+                self.queue.copy(item, state="uncertain", reason="")
+            direct, alias = item.get("direct"), item.get("context", {}).get("alias")
+            thread, execution = hub.get("threads", {}).get(item["project"], {}).get(direct and direct["to"], (None, None))
+            if (not thread or not alias or "queue" not in item or item.get("answered") or "copy" in item
+                    or self.queue.expired(item)):
+                continue
+            if not self.silent():
+                return
+            label, name = item["queue"], self.record["hub"]
+            head = (f"AOS message {label} from {alias}, not from the user. This copy is provisional: AOS on {name} has not "
+                    f"{'confirmed' if item['sent'] else 'accepted'} it yet.\nIf it does, your inbox shows it with the ID "
+                    f"{label}. Do the work once. Reply with: aos inbox send {alias}")
+            mark = dict(to=direct["to"], thread=thread, execution=execution)
+            result = fallback.carry(
+                self.root.parents[1]/"t3", hub.get("environment"), thread,
+                fallback.text(head, direct["title"], unpack(item.get("body", "")).decode(errors="replace")),
+                lambda: self.silent() and self.queue.copy(item, state="sending", **mark))
+            if result:
+                state, reason = result
+                self.queue.copy(item, state="sending", **mark)
+                self.queue.copy(item, state=state, reason=reason)
 
     def drain_queue(self):
         try:

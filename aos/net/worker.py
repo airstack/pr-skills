@@ -29,7 +29,8 @@ def context(db, instance):
         token.check(db)
         uuid, epoch, seq = db.execute("SELECT database_uuid,epoch,seq FROM project").fetchone()
         claims = dict(db.execute("SELECT id,event FROM assignments WHERE status='claimed' AND claimant=?", (token.seat,)))
-        return dict(instance=instance.key, uuid=uuid, epoch=epoch, seq=seq, claims=claims, **vars(token))
+        alias, = db.execute("SELECT alias FROM seats WHERE id=?", (token.seat,)).fetchone()
+        return dict(instance=instance.key, uuid=uuid, epoch=epoch, seq=seq, claims=claims, alias=alias, **vars(token))
 
 
 class Worker:

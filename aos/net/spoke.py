@@ -116,6 +116,9 @@ def facts(layers, commands, path, words, flags, args):
         else:
             target = mail.address(opts.address)
             call["queueable"] = not opts.public and target.startswith(("@", "board:", "lane:"))
+            if target.startswith("@"):
+                # The link can give a queued message to T3, and never reads the command words.
+                call["direct"] = dict(to=target, title=opts.title)
     for field in commands.files[path]:
         if value := getattr(opts, field):
             if value == "-":
