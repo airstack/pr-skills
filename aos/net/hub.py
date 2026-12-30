@@ -95,11 +95,15 @@ class Hub:
                 seq = data["seq"]
                 if type(seq) != int or seq <= self.sequence.get(machine["id"], 0):
                     raise ValueError
+                self.jobs.receive(machine, data["results"], seq)
                 self.sequence[machine["id"]] = seq
                 projects.save(self.root/"sequence.json", self.sequence)
                 machine["contact"] = machines.contact()
                 machine["gone"] = sorted(set(machine["gone"]) | set(data["gone"]))
                 machines.write(self.root, machine["id"], **machine)
+            elif path == "/v1/results":
+                self.jobs.receive(machine, data["results"])
+                return 200, {}
             elif path == "/v1/calls":
                 if data["project"] not in machine["projects"]:
                     raise ValueError
@@ -123,7 +127,7 @@ class Hub:
             else:
                 raise ValueError
         if path == "/v1/link":
-            job = self.jobs.poll(machine, data["results"], self.stopping)
+            job = self.jobs.poll(machine, seq, self.stopping)
             current = machines.read(self.root, machine["id"])
             if current["generation"] != machine["generation"] or not current["projects"]:
                 return 409, dict(error="generation")
@@ -150,6 +154,7 @@ class Hub:
         machine.update(generation=machine["generation"]+1, boot=data["boot"], contact=machines.contact(),
                        environment=data.get("environment"))
         machines.write(self.root, machine["id"], **machine)
+        self.jobs.receive(machine, [], 0)
         self.sequence[ident] = 0
         projects.save(self.root/"sequence.json", self.sequence)
         return 200, common | dict(generation=machine["generation"])

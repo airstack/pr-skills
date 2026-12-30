@@ -13,6 +13,7 @@ class Jobs:
     def __init__(self):
         self.changed = threading.Condition()
         self.pending = {}
+        self.latest = {}
 
     def submit(self, machine, job):
         if job["op"] not in OPS:
@@ -35,15 +36,23 @@ class Jobs:
             finally:
                 del self.pending[ident]
 
-    def poll(self, machine, results, stopping):
-        end = time.monotonic() + 10
+    def receive(self, machine, results, sequence=None):
         with self.changed:
+            if sequence is not None:
+                self.latest[machine["id"]] = machine["generation"], sequence
+                self.changed.notify_all()
             for result in results:
                 item = self.pending.get(result["id"])
                 if item and item["sent"] and item["machine"] == machine["id"] and item["generation"] == machine["generation"]:
                     item["answer"] = result["status"], result["body"]
                     self.changed.notify_all()
+
+    def poll(self, machine, sequence, stopping):
+        end = time.monotonic() + 10
+        with self.changed:
             while not stopping.is_set() and time.monotonic() < end:
+                if self.latest[machine["id"]] != (machine["generation"], sequence):
+                    return
                 for item in self.pending.values():
                     left = item["end"] - time.monotonic()
                     if (item["machine"] == machine["id"] and not item["sent"] and left > 0

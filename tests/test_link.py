@@ -162,3 +162,19 @@ class LinkCases(unittest.TestCase):
             recent = spoke.broker(layers, object(), None)
             self.assertEqual(recent["rows"], rows[:1:-1])
             self.assertLess(len(encode(recent)), 256 << 10)
+
+    def test_latest_poll_owns_job(self):
+        from aos.net.jobs import Jobs
+        jobs = Jobs()
+        machine = self.machine | dict(generation=1)
+        stop = threading.Event()
+        jobs.receive(machine, [], 1)
+        with ThreadPoolExecutor(2) as pool:
+            stale = pool.submit(jobs.poll, machine, 1, stop)
+            jobs.receive(machine, [], 2)
+            request = dict(op="thread_send", id=uid(), timeout=2)
+            answer = pool.submit(jobs.submit, machine, request)
+            self.assertIsNone(stale.result(2))
+            self.assertEqual(jobs.poll(machine, 2, stop)["id"], request["id"])
+            jobs.receive(machine, [dict(id=request["id"], status=200, body={})])
+            self.assertEqual(answer.result(2), (200, {}))

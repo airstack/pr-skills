@@ -92,7 +92,9 @@ class Link:
             raise ConnectionError
         _, result = self.remote.request("/v1/hello", dict(challenge=challenge["challenge"], boot=self.boot,
                                                        environment=environment(self.root.parents[1]/"t3")))
-        self.remote.generation = result["generation"]
+        with self.lock:
+            self.remote.generation = result["generation"]
+            self.results.clear()
         self.seq = 0
         self.contact(result)
 
@@ -124,8 +126,24 @@ class Link:
                 self.watched.difference_update(ended)
                 save(self.root/"watched.json", sorted(self.watched))
         if job := reply.get("job"):
-            status, body = self.runner.run(job, self.remote.generation, job["timeout"]-transit)
-            self.results.append(dict(id=job["id"], status=status, body=body))
+            threading.Thread(target=self.run_job, args=(job, time.monotonic()+job["timeout"]-transit),
+                             daemon=True).start()
+
+    def run_job(self, job, end):
+        generation = self.remote.generation
+        status, body = self.runner.run(job, generation, end-time.monotonic())
+        result = dict(id=job["id"], status=status, body=body)
+        if generation != self.remote.generation:
+            return
+        try:
+            status, _ = self.remote.request("/v1/results", dict(results=[result]))
+            if status == 200:
+                return
+        except OFFLINE:
+            pass
+        with self.lock:
+            if generation == self.remote.generation and time.monotonic() < end:
+                self.results.append(result)
 
     def loop(self):
         delay = 1
