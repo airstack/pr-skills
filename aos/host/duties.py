@@ -17,6 +17,7 @@ from .registry import build
 from .catalog import RUNTIME_SECTIONS
 lazy from aos.adapters.harness import worker_environment
 lazy from aos.core import claims, waits, retention, polling, router, sync as state_sync
+lazy from aos.core import fallback
 from aos.core.store import Store, Failure
 from aos.observe.store import Writer
 lazy from . import poll, projects, sync, actions, reach
@@ -84,6 +85,12 @@ def work(store, layers, project):
     if key == "threads":
         reach.refresh(store, layers.providers[layers.providers.slots["harness"]],
                       layers["machine"]["listener_grace"], force=layers["force"], started_at=layers.get("duty_started"))
+        return
+    if key == "fallback":
+        from aos.integrations.t3 import fallback as carrier
+
+        fallback.run(store, layers["alias"], carrier, store.root.parents[1] / "t3", 
+                     layers["runtime"].get("t3", {}).get("mcp", "auto"))
         return
     if key == "sweep":
         # A sweep comes first in a turn. Rare writes without a wait would never reach the checkpoint.
@@ -273,6 +280,9 @@ class Duties:
             self.checkpoint_at = (
                 time.monotonic() + host.layers["machine"]["checkpoint_seconds"]
             )
+        elif (scan and grace and "fallback" not in self.active and claims.serving(host.store.machine_id)
+              and fallback.due(host.store)):
+            key = "fallback"
         elif scan and grace and "threads" not in self.active and self.threads_due():
             key = "threads"
         elif self.queue:
@@ -333,6 +343,7 @@ class Duties:
             identity=host.store.identity,
             machine=host.layers["machine"],
             machine_id=host.store.machine_id,
+            alias=host.layers.get("alias", ""),
             project=dict(
                 id=host.store.project,
                 **{
@@ -393,6 +404,8 @@ class Duties:
             budget = 300
         elif key == "threads":
             budget = reach.BATCH_SECONDS + 1
+        elif key == "fallback":
+            budget = fallback.BATCH_SECONDS + 1
         elif key is None:
             budget = max(budget, CHECKPOINT_LEASE)
         # An inspection or poll may commit a notice before waking its recipient.
@@ -417,7 +430,7 @@ if __name__ == "__main__":
     if context := spec.pop("trace", None):
         from aos.observe.log import worker
         key = spec["key"]
-        kind = {None: "checkpoint", "threads": "threads", "sweep": "sweep"}.get(
+        kind = {None: "checkpoint", "threads": "threads", "fallback": "fallback", "sweep": "sweep"}.get(
             key, "inspect" if spec["inspection"] else "poll"
         )
         worker(context, "duty." + kind, run, spec)
