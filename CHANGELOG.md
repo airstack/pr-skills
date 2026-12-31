@@ -3,6 +3,18 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.38 — 2026-12-31
+
+No repository change is required. The skills did not change.
+
+- **A review by a coordinator no longer sends mail to the seat that started it.** AOS sends the verdict of a review to
+  the seat that started the reviewer. It did the same when a coordinator reviewed a PR itself, so each of these verdicts
+  ended the wait of the director. A lane or board seat now reports only to the owner of the PR and to seats that follow
+  it. Reviewers work as before. To hear about an approval of one PR, use
+  `aos inbox follow pr:N --until approved`. (#554)
+- **A verdict notice names the reviewer.** Two reviewers of one head gave two notices with the same text. The notice now
+  ends with `by @reviewer-12`. A review that somebody wrote on GitHub without AOS has no such name. (#554)
+
 ## v0.10.37 — 2026-12-30
 
 No repository change is required. The skills did not change. A hub without other machines needs no change and works as before.
