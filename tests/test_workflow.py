@@ -426,7 +426,8 @@ class Workflow(unittest.TestCase):
         notice = self.db.execute(
             """SELECT o.* FROM obligations o JOIN mail USING(subject,rev)
             WHERE seat=? AND title=?""",
-            (owner, "pr:12 · approved-comment · " + "a" * 40),
+            (owner, "pr:12 · approved-comment · " + "a" * 40 + " · by "
+             + self.one("SELECT s.alias FROM workflow w JOIN seats s ON s.id=w.actor WHERE w.category='review' AND w.topic='pr:12'")),
         ).fetchone()
         self.assertIsNone(notice["closed"])
         self.assertIsNone(notice["shown_at"])
@@ -1145,6 +1146,40 @@ class Workflow(unittest.TestCase):
         self.call("seat", "start", "reviewer", "--return-to", "@director-1", actor=2)
         self.call("pr", "approve", "12", actor=2)
         self.assertEqual(self.call("inbox").count("· approved ·"), 1)
+
+    def test_review_by_a_coordinator_does_not_reach_the_seat_that_started_it(self):
+        self.call("seat", "start", "director")
+        self.call("seat", "start", "coordinator", "--return-to", "@director-1", actor=1)
+        self.call("seat", "start", "owner", "--return-to", "@coordinator-2", actor=2)
+        self.call("pr", "claim", "12", actor=2)
+        for command in (("review", "12", "--approve-comment"), ("request-changes", "12")):
+            with self.subTest(command):
+                self.call("pr", *command, "--body", "Reviewed", actor=1)
+                self.assertNotIn("pr:12", self.call("inbox"))
+        self.assertEqual(self.call("inbox", actor=2).count("· by @coordinator-2"), 2)
+        # A follow still tells the parent.
+        self.call("inbox", "follow", "pr:12", "--until", "approved")
+        self.call("pr", "approve", "12", actor=1)
+        self.assertIn("approved", self.call("inbox"))
+
+    def test_reviewer_without_a_role_still_reports_to_the_seat_that_started_it(self):
+        self.call("seat", "start", "director")
+        self.call("seat", "start", "reviewer", "--return-to", "@director-1", actor=1)
+        self.host.store.write(lambda tx: tx.db.execute("UPDATE seats SET role=NULL WHERE parent IS NOT NULL"))
+        self.assertEqual(self.one("SELECT count(*) FROM seats WHERE role IS NULL"), 1)
+        self.call("pr", "approve", "12", actor=1)
+        self.assertIn("· approved ·", self.call("inbox"))
+
+    def test_notices_name_the_reviewer(self):
+        self.call("pr", "claim", "12")
+        for i in (1, 2):
+            self.call("seat", "start", "reviewer", actor=i)
+            self.call("pr", "approve", "12", actor=i)
+        names = [r[0] for r in self.db.execute("SELECT alias FROM seats WHERE role='reviewer'")]
+        self.assertEqual(len(names), 2)
+        inbox = self.call("inbox")
+        for name in names:
+            self.assertEqual(inbox.count(f"· by {name} "), 1, inbox)
 
     def late_review(self, finish):
         """Return a function that counts a seat's open notices, after a review of a finished PR."""

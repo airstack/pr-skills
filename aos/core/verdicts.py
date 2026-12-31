@@ -265,12 +265,14 @@ def notify(tx, topic, head, verdict, actor=None, *, news=False, told_seat=None, 
     if actor and verdict in REVIEWS:
         # The seat that launched a reader needs its verdict. A child's check
         # results are its own work; its supervisor waits for its report.
+        # A lane or board seat stands on its own: its parent did not ask for this review.
         launchers.update(
             r[0]
             for r in db.execute(
                 """SELECT p.id FROM seats s JOIN seats p ON p.id=s.parent
-                   WHERE s.id=? AND (p.retired IS NULL OR p.auto_memberships IS NOT NULL)""",
-                (actor,),
+                   WHERE s.id=? AND coalesce(s.role,'') NOT IN (SELECT value FROM json_each(?))
+                   AND (p.retired IS NULL OR p.auto_memberships IS NOT NULL)""",
+                (actor, json.dumps(list(tx.routing.scope_roles.values()))),
             )
         )
         audience |= launchers
@@ -280,6 +282,9 @@ def notify(tx, topic, head, verdict, actor=None, *, news=False, told_seat=None, 
         "SELECT 1 FROM topics WHERE id=? AND verdict='merged'", (topic,)
     ).fetchone()
     waking = set()
+    # Two seats can give the same verdict on one head. Their names keep the notices apart.
+    alias = actor and db.execute("SELECT alias FROM seats WHERE id=?", (actor,)).fetchone()
+    by = f" · by {alias[0]}" if alias else ""
     for seat in audience:
         wake = followers.get(seat, not merged or seat in launchers)
         if news or not wake:
@@ -294,7 +299,7 @@ def notify(tx, topic, head, verdict, actor=None, *, news=False, told_seat=None, 
                    JOIN threads t ON t.seat=a.claimant AND {claims.t3_sql("t.provider")}
                    WHERE a.claimant=? AND a.status='claimed' AND x.topic=?""", (seat, topic)
             ).fetchone())
-            mail.notice(tx, seat, f"{topic} · {verdict} · {head}", urgent=urgent, reason="pr-result")
+            mail.notice(tx, seat, f"{topic} · {verdict} · {head}{by}", urgent=urgent, reason="pr-result")
     ended = mail.complete_follows(tx, topic, head, verdict, told_seat=told_seat, keep=keep)
     # A completed follow already queued its own notice for this result.
     for seat in waking - {who for who, _, _ in ended}:
