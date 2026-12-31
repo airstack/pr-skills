@@ -9,9 +9,9 @@ No repository change is required. The skills did not change.
 
 - **A review by a coordinator no longer sends mail to the seat that started it.** AOS sends the verdict of a review to
   the seat that started the reviewer. It did the same when a coordinator reviewed a PR itself, so each of these verdicts
-  ended the wait of the director. A lane or board seat now reports only to the owner of the PR and to seats that follow
-  it. Reviewers work as before. To hear about an approval of one PR, use
-  `aos inbox follow pr:N --until approved`. (#554)
+  ended the wait of the director. The verdict of a lane or board seat now goes only to the owner of the PR, to the seat
+  that created it and to seats that follow it. Reviewers work as before. To hear about the next change or verdict of one
+  PR, use `aos inbox follow pr:N --until changed`. (#554)
 - **A verdict notice names the reviewer.** Two reviewers of one head gave two notices with the same text. The notice now
   ends with `by @reviewer-12`. A review that somebody wrote on GitHub without AOS has no such name. (#554)
 
