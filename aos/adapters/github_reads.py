@@ -32,10 +32,19 @@ def standard_route():
             continue
         except OSError:
             return False
+        empty = None
         for line in lines:
-            if re.search(rb"\b(http_unix_socket|api_host)\b", line.split(b"#", 1)[0]):
-                if line.partition(b":")[2].strip() not in (b"", b"''", b'""'):
+            content = line.lstrip()
+            if not content or content.startswith(b"#"):
+                continue
+            indent = len(line) - len(content)
+            if empty is not None and indent > empty:
+                return False
+            empty = None
+            if re.search(rb"\b(http_unix_socket|api_host)\b", content):
+                if not re.fullmatch(rb"""(?:http_unix_socket|api_host)\s*:\s*(?:''|"")?""", content.rstrip()):
                     return False
+                empty = indent
     return True
 
 
@@ -50,6 +59,51 @@ def expired(*_):
     raise APIError("transport unavailable", diagnostic="GitHub timeout")
 
 
+def connect(timeout):
+    # Socket timeouts do not bound DNS. Only the caller can send a request.
+    from http.client import HTTPSConnection, HTTPException
+
+    ready = threading.Condition()
+    finished = abandoned = False
+    connection = None
+
+    def open_socket():
+        nonlocal connection, finished
+        conn = None
+        try:
+            conn = HTTPSConnection(HOST, timeout=timeout)
+            conn.connect()
+        except (OSError, HTTPException, ValueError):
+            if conn:
+                conn.close()
+            conn = None
+        with ready:
+            if abandoned and conn:
+                conn.close()
+            else:
+                connection = conn
+                finished = True
+                ready.notify()
+
+    with ready:
+        threading.Thread(target=open_socket, daemon=True).start()
+        try:
+            ready.wait_for(lambda: finished, timeout)
+            return connection
+        finally:
+            abandoned = True
+
+
+def reason(body, token):
+    try:
+        data = json.loads(body)
+    except (ValueError, RecursionError):
+        return ""
+    if isinstance(data, dict) and isinstance(data.get("message"), str):
+        return data["message"].replace(token.decode(), "[redacted]")
+    return ""
+
+
 class Reads:
     token = None
     connection = None
@@ -60,7 +114,7 @@ class Reads:
             return
         try:
             login = subprocess.run(
-                ["gh", "auth", "token", "--hostname", "github.com"],
+                ["gh", "auth", "token", "--hostname", "github.com", "--no-refresh"],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=remaining(deadline),
             )
         except (OSError, subprocess.TimeoutExpired):
@@ -83,7 +137,8 @@ class Reads:
             result = self.read(path, method, data, headers, deadline)
             if result and result[0] != 401:
                 status, head, body = result
-                return decode(path, method, data, headers, response, str(status), head, body)
+                message = reason(body, self.token) if status > 299 and status != 304 else ""
+                return decode(path, method, data, headers, response, str(status), head, body, reason=message)
             # gh may renew an expired token or have a different trust store.
             self.token = b""
             if self.connection:
@@ -108,11 +163,11 @@ class Reads:
             signal.signal(signal.SIGALRM, previous)
 
     def request(self, path, method, data, headers, deadline):
-        from http.client import HTTPSConnection, HTTPException
+        from http.client import HTTPException
         from ssl import SSLCertVerificationError
 
         fields = {"Accept": "*/*", "X-GitHub-Api-Version": "2022-11-28",
-                  "User-Agent": "AOS", "Authorization": b"Bearer " + self.token}
+                  "User-Agent": "AOS", "Authorization": b"token " + self.token}
         for header in headers:
             key, value = header.split(":", 1)
             fields[key] = value.strip()
@@ -126,8 +181,10 @@ class Reads:
         while True:
             reused = self.connection is not None and self.connection.sock is not None
             try:
-                if self.connection is None:
-                    self.connection = HTTPSConnection(HOST, timeout=remaining(deadline))
+                if not reused:
+                    self.connection = connect(remaining(deadline) / 2)
+                    if self.connection is None:
+                        return None
                 conn = self.connection
                 conn.timeout = remaining(deadline)
                 if conn.sock:
@@ -150,6 +207,7 @@ class Reads:
             except (OSError, HTTPException, ValueError) as exc:
                 if reused and retry and isinstance(exc, ConnectionError):
                     self.connection.close()
+                    self.connection = None
                     retry = False
                     continue
                 raise APIError("transport unavailable", diagnostic=f"HTTPS {type(exc).__name__}") from None

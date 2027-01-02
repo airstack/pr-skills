@@ -9,6 +9,8 @@ No repository change is required. The skills did not change.
 
 - **Background GitHub polls use less CPU.** A poll gets its login from `gh` once and reuses one HTTPS connection for
   its reads. It still uses `gh` for a proxy, a custom API host or a Unix socket.
+- **A poll can use partial GitHub summaries.** When GitHub reports an error for one topic in a batch, AOS can still
+  use the summaries of the other topics. It checks the affected topic through REST.
 
 ## v0.10.42 — 2027-01-02
 

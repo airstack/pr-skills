@@ -10,6 +10,7 @@ import signal
 import ssl
 import subprocess
 import tempfile
+import threading
 import time
 from types import SimpleNamespace
 import unittest
@@ -52,7 +53,7 @@ class PollReads(unittest.TestCase):
                                  repo_id=101, key="key", bots=[], account="")
 
         def send(method, path, body, fields):
-            self.assertEqual(fields["Authorization"], b"Bearer " + self.token)
+            self.assertEqual(fields["Authorization"], b"token " + self.token)
             self.assertEqual(fields["Accept"], "*/*")
             self.assertEqual(fields["X-GitHub-Api-Version"], "2022-11-28")
             self.assertEqual(fields["User-Agent"], "AOS")
@@ -72,7 +73,7 @@ class PollReads(unittest.TestCase):
         self.assertEqual(replay.calls.count("graphql"), 2)
         self.assertTrue(any("/commits/" in path for path in replay.calls))
         self.run.assert_called_once()
-        self.assertEqual(self.run.call_args.args[0], ["gh", "auth", "token", "--hostname", "github.com"])
+        self.assertEqual(self.run.call_args.args[0], ["gh", "auth", "token", "--hostname", "github.com", "--no-refresh"])
         self.assertNotIn("env", self.run.call_args.kwargs)
         self.assertEqual(self.run.call_args.kwargs["stderr"], subprocess.DEVNULL)
         self.https.assert_called_once()
@@ -104,6 +105,78 @@ class PollReads(unittest.TestCase):
         self.assertEqual(self.gh.call_count, 6)
         self.run.assert_not_called()
         self.https.assert_not_called()
+
+    def test_ambiguous_routes(self):
+        path = self.root / "config.yml"
+        for config in ("http_unix_socket:\n  /tmp/socket", "api_host:\n  # comment\n  other",
+                       '{value: "#", api_host: other}'):
+            path.write_text(config)
+            Github(None).bounded(time.monotonic() + 5).client(REPO)
+        self.assertEqual(self.gh.call_count, 3)
+        self.https.assert_not_called()
+        path.write_text("http_unix_socket:\napi_host: ''")
+        self.conn.getresponse.return_value = reply()
+        self.read(REPO)
+        self.https.assert_called_once()
+
+    def test_late_connection_is_closed_without_sending(self):
+        release = threading.Event()
+        closed = threading.Event()
+        self.conn.connect.side_effect = lambda: release.wait(3)
+        self.conn.close.side_effect = closed.set
+        try:
+            self.assertTrue(self.read(REPO, timeout=0.4)["fallback"])
+            self.assertGreater(self.gh.call_args.args[3], 0)
+            self.assertLess(self.gh.call_args.args[3], 0.3)
+            self.assertTrue(self.read(REPO)["fallback"])
+        finally:
+            release.set()
+        self.assertTrue(closed.wait(1))
+        self.conn.connect.assert_called_once()
+        self.conn.request.assert_not_called()
+
+    def test_failed_address_or_certificate_uses_gh(self):
+        for error in (TimeoutError(), ssl.SSLCertVerificationError()):
+            self.conn.connect.side_effect = error
+            read = Github(None).bounded(time.monotonic() + 3).client
+            self.assertTrue(read(REPO)["fallback"])
+            self.assertTrue(read(REPO)["fallback"])
+        self.assertEqual(self.conn.connect.call_count, 2)
+        self.assertEqual(self.gh.call_count, 4)
+        self.conn.request.assert_not_called()
+
+    def test_partial_graphql_only_for_summaries(self):
+        from aos.adapters.github import CLOSING, graphql
+
+        sources = [SimpleNamespace(repo="sample/project", repo_id=101, number=i, key=i,
+                                   topic=f"issue:sample/project#{i}") for i in (1, 2)]
+        empty = dict(totalCount=0, nodes=[])
+        row = dict(updatedAt="2026-01-01T00:00:00Z", title="Title", state="OPEN",
+                   comments=empty, labels=empty)
+        result = dict(data=dict(repository=dict(databaseId=101, t0=row, t1=row)),
+                      errors=[dict(path=["repository", "t1"])])
+        self.conn.getresponse.return_value = reply(body=json.dumps(result).encode())
+        values = self.poll.summaries(sources)
+        self.assertEqual(list(values), [1])
+        self.assertTrue(values[1])
+        with self.assertRaises(APIError):
+            graphql(self.read, CLOSING, {}, 1)
+
+    def test_unhandled_redirect_is_an_error(self):
+        self.conn.getresponse.return_value = reply(300)
+        with self.assertRaises(APIError):
+            self.read(REPO)
+
+    def test_scrubbed_reason(self):
+        message = "Denied " + self.token.decode() + " https://private.invalid " + "x" * 300
+        self.conn.getresponse.return_value = reply(403, json.dumps(dict(message=message)).encode())
+        with self.assertRaises(APIError) as caught:
+            self.read(REPO)
+        detail = caught.exception.poll_diagnostic
+        self.assertIn("HTTP 403 · Denied", detail)
+        self.assertNotIn(self.token.decode(), detail)
+        self.assertNotIn("private", detail)
+        self.assertLessEqual(len(detail), 240)
 
     def test_no_login(self):
         self.run.return_value = subprocess.CompletedProcess([], 1, b"", b"")

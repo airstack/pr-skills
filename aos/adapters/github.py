@@ -138,7 +138,7 @@ def api(path, method="GET", data=None, timeout=8, headers=(), *, account=None, r
     return decode(path, method, data, headers, response, status, head, result.stdout, result)
 
 
-def decode(path, method, data, headers, response, status, head, body, gh=None):
+def decode(path, method, data, headers, response, status, head, body, gh=None, *, reason=""):
     if response is not None:
         date = re.search(rb"(?im)^date:[ \t]*(.*)$", head)
         response["github_date"] = date[1].strip().decode("ascii", "replace") if date else None
@@ -147,7 +147,7 @@ def decode(path, method, data, headers, response, status, head, body, gh=None):
             response["etag"] = tag[1].strip().decode("ascii", "replace")
     if headers and status == "304":
         return None
-    failed = gh.returncode if gh else int(status) >= 400
+    failed = gh.returncode if gh else int(status) > 299
     if failed:
         stderr = gh.stderr if gh else b""
         until = rate_limit(status, head, stderr + body, time.time())
@@ -172,6 +172,8 @@ def decode(path, method, data, headers, response, status, head, body, gh=None):
         detail = None
         if method == "GET":
             detail = diagnostic(gh, status) if gh else f"HTTP {status}"
+            if reason:
+                detail = scrub(f"{detail} · {reason}")
         if status and status.startswith("5"):
             raise ServerError("GitHub server error", diagnostic=detail)
         if status == "404":
