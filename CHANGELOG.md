@@ -3,14 +3,15 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
-## v0.10.44 — unreleased
+## v0.10.44 — 2027-01-02
 
 No repository change is required. The skills did not change.
 
 - **Background GitHub polls use less CPU.** A poll gets its login from `gh` once and reuses one HTTPS connection for
-  its reads. It still uses `gh` for a proxy, a custom API host or a Unix socket.
+  its reads. It still uses `gh` for a proxy, a custom API host or a Unix socket,
+  and for everything that it writes. (#569)
 - **A poll can use partial GitHub summaries.** When GitHub reports an error for one topic in a batch, AOS can still
-  use the summaries of the other topics. It checks the affected topic through REST.
+  use the summaries of the other topics. It checks the affected topic through REST. (#569)
 
 ## v0.10.43 — 2027-01-02
 
