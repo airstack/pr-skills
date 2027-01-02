@@ -72,15 +72,19 @@ class Bodies:
 class Questions:
     """End the reply duty of GitHub comments from before the end of their PR or issue.
 
-    An acknowledged copy closes. An unread copy stays open as information. A later reopening restores neither.
+    A copy closes if the seat acknowledged it or its inbox showed it an hour ago. An unseen copy stays open as
+    information. A later reopening restores neither.
     The search reads every open question, so it runs before the write, as in `Bodies`.
     """
 
     GRACE = 3600  # A seat can still answer a question that came just before the end.
     # The time is GitHub's. An import can be later than the end, and an edit after the end is a new question.
-    DUE = """SELECT o.event,o.seat FROM obligations o CROSS JOIN messages m ON m.id=o.subject
+    # A background wait can lose its output. Only what the seat saw before its last activity counts, as in the router.
+    SEEN = """(o.acknowledged IS NOT NULL OR o.shown_at<=:cutoff
+        AND o.shown_at<=(SELECT last_seen FROM seats WHERE id=o.seat))"""
+    DUE = f"""SELECT o.event,o.seat,o.subject,o.rev,o.acknowledged,m.topic,{SEEN} AS seen FROM obligations o CROSS JOIN messages m ON m.id=o.subject
         CROSS JOIN topics t ON t.id=m.topic CROSS JOIN mail p ON p.subject=o.subject AND p.rev=o.rev
-        WHERE o.closed IS NULL AND o.needs_response AND t.ended_at<=:cutoff
+        WHERE o.closed IS NULL AND (o.needs_response OR {SEEN}) AND t.ended_at<=:cutoff
         AND p.visibility='import' AND p.kind='ask' AND EXISTS (
             SELECT 1 FROM facts f WHERE f.topic=t.id AND f.kind='comment' AND f.subject=o.subject
             AND NOT f.deleted AND unixepoch(f.updated)<=t.ended_at)"""
@@ -101,8 +105,12 @@ class Questions:
             db.execute("DELETE FROM obligation_reasons WHERE event=? AND closure=?", (event, tx.routing.reply))
             db.execute(
                 """UPDATE obligations SET needs_response=0,urgent=0,
-                   closed=CASE WHEN acknowledged IS NOT NULL THEN 'ack' END WHERE event=?""", (event,),
+                   closed=CASE WHEN acknowledged IS NOT NULL THEN 'ack' WHEN ? THEN 'released' END WHERE event=?""",
+                (row["seen"], event),
             )
+            if row["seen"] and not row["acknowledged"]:
+                tx.event("inbox.closed", row["subject"], row["rev"], seat=row["seat"], topic=row["topic"],
+                         cause=event, reason="released")
         for seat in ended:
             waits.clear_if_finished(tx, seat)
 
