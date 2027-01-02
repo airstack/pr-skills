@@ -106,6 +106,7 @@ def batches(settings, now):
 
     yield mail.expire_messages, 32
     yield mail.expire_obligations, 64
+    yield mail.end_questions, 16
     yield release_pins, 64
     yield Bodies(now - settings["acked_days"] * 86400), 64
     for key, sql in CLOCKS.items():

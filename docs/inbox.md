@@ -71,6 +71,10 @@ the comment names a seat, if the owner released the assignment, or if no supervi
 Another seat that is assigned to the topic, such as a reviewer, gets a comment that does not name it as information.
 Its copy closes without a line when the inbox showed it and the thread of the seat ended.
 
+One hour after the PR or issue ended, a comment from before the end needs no reply any more. If you acknowledged it, it leaves
+the inbox. If not, it stays as information until you acknowledge it. A reply still works, but only an acknowledgement removes
+it. A comment from after the end is a question.
+
 Comments from before the first command that made AOS watch the topic, such as `aos board assign` or `aos inbox follow`,
 are history. They ask nobody and wake nobody, also if they name a seat. The owner sees one line, once, at its first
 inbox view after the scan or the claim:

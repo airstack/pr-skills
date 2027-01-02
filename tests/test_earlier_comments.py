@@ -267,6 +267,40 @@ class EarlierComments(unittest.TestCase):
         self.assertEqual(self.questions(), ["State of each item", "Which head? " + alias])
         self.assertIn("STRANDED", self.call("inbox", actor=0))
 
+    def test_questions_end_with_their_topic(self):
+        self.client.save([])
+        self.own()
+        self.scan()
+        alias = self.one(f"SELECT alias FROM seats WHERE id='{self.seat}'")
+        self.client.save([self.row(7, created=0, body="Read"), self.row(8, created=0, body="Unread"),
+                          self.row(9, created=0, body="Named " + alias), self.row(10, created=0, body="Late")])
+        self.scan()
+        number = lambda title: "m%d" % self.one(
+            f"SELECT number FROM messages m JOIN mail p ON p.subject=m.id WHERE p.title='{title}'")
+        self.call("ack", number("Read"))
+        self.call("inbox", "ask", "board:main", "Local? " + alias, actor=0)
+        now = time.time()
+        sweep = lambda at: self.host.store.write(lambda tx: mail.end_questions(tx, at, 16))
+        sweep(now + 9000)
+        self.assertEqual(len(self.questions()), 5)  # The issue is open.
+        self.db.execute("UPDATE topics SET ended_at=? WHERE id LIKE 'issue:%#13'", (now,))
+        self.db.execute("UPDATE mail SET created=? WHERE title='Late'", (now + 1,))
+        self.db.execute("UPDATE mail SET created=? WHERE visibility='import' AND title!='Late'", (now - 1,))
+        sweep(now + 3500)
+        self.assertEqual(len(self.questions()), 5)
+        sweep(now + 3700)
+        self.assertEqual(self.questions(), ["Late", "Local? " + alias])
+        text = self.call("inbox")
+        self.assertNotIn(number("Read") + " ", text)
+        for title in ("Unread", "Named " + alias):
+            line = next(x for x in text.splitlines() if x.startswith("OPEN " + number(title)))
+            self.assertNotIn("reply required", line)
+        self.call("inbox", "reply", number("Unread"), "Still answered", "--local")
+        self.call("ack", number("Named " + alias), number("Unread"))
+        text = self.call("inbox")
+        self.assertNotIn("Unread", text)
+        self.assertNotIn("Named", text)
+
     def test_released_assignment_passes_the_comment_on(self):
         # An earlier finished assignment on the issue must not close it.
         self.people[1] = replace(self.people[1], thread="one", thread_provider="t3")
