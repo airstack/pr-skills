@@ -11,6 +11,9 @@ No repository change is required. The skills did not change.
   worker for it. The worker took its lease only after its start, so other waits started the same job meanwhile. On a project
   with 12 waits, 8 of 10 workers found their job taken and ended at once. They used almost one processor core. A wait now
   reserves the job before it starts the worker. If the worker dies, the reservation ends after at most 15 seconds. (#566)
+- **A long wait wakes other seats each time.** `aos inbox --wait` had one time budget for all its wakes. Some seconds after its
+  first wake, it dropped every later one. Other processes often sent the wake instead, so this was hard to see. Each
+  turn of a wait now has its own budget. (#568)
 
 ## v0.10.42 — 2027-01-02
 

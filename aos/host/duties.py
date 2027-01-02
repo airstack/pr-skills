@@ -183,6 +183,8 @@ class Duties:
         # A finished worker can leave more work, for example the next page of a source.
         scan = self.reap() or self.scan_due()
         shared = scan and self.schedule_scan(None)
+        # A command has one budget for its wakes. A wait can run for an hour, so each turn has its own.
+        self.host.store.wake_deadline = None
         more = self.turn(scan=scan, reap=False)
         if not scan:
             return
