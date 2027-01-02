@@ -2598,6 +2598,19 @@ class Reach(CoordinationCase):
         self.assertTrue(self.quiet())  # Only the proof of the loss gives this alert.
         self.assertIn(f"STRANDED {self.target} · dormant", self.run_as("a", "inbox"))
 
+    def test_09_lost_wake_skips_the_listener_grace(self):
+        self.start(hold=True)
+        self.sample()
+        self.run_as("a", "inbox", "send", self.target, "result")
+        now = time.time()
+        self.db.execute("UPDATE obligations SET opened=?,shown_at=NULL WHERE seat=?", (now, self.seat))
+        self.db.execute("UPDATE obligation_reasons SET reason='pr-result'")
+        self.db.execute("UPDATE threads SET availability='dormant',status='completed',wake_error=NULL")
+        row = self.row("SELECT * FROM presence WHERE id=?", self.seat)
+        with patch.object(waits, "unread", lambda *a, **k: None), patch.object(waits, "pending_news", lambda *a: None):
+            self.assertTrue(waits.defer_dormant(self.host.store, row, 600))
+            self.assertFalse(waits.defer_dormant(self.host.store, row, 600, lost=True))
+
     def test_09_lost_wake_reaches_the_seat_on_the_second_try(self):
         self.start()
         self.sample()

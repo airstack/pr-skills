@@ -464,6 +464,8 @@ def defer_dormant(store, row, grace, *, write=False, cache=None, lost=False):
             and can_wake(row, grace, store.machine_id) and (
                 unread(store.db, seat) or pending_news(store.db, seat))):
         return True
+    if lost:
+        return False
     # An older claim may already be overdue when its dependency clears.
     # Give the wake a listener grace period, even if T3 settles immediately.
     if row["availability"] == "dormant" and not row["wake_error"] and store.db.execute(
@@ -472,7 +474,7 @@ def defer_dormant(store, row, grace, *, write=False, cache=None, lost=False):
            AND r.reason IN ('follow-ended','pr-result') LIMIT 1""", (row["id"], time.time() - grace)
     ).fetchone() is not None:
         return True
-    return not lost and acknowledged(store, row, time.time())
+    return acknowledged(store, row, time.time())
 
 
 def describe(row, grace, machine, *, show_thread=True, parking=None, compact=False):
