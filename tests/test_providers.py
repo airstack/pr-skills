@@ -759,6 +759,8 @@ class Providers(unittest.TestCase):
             self.db.execute("UPDATE maintenance SET swept=?,backed=?", (time.time(), time.time()))
             for _ in range(3):
                 duties.turn()
+        # These workers never start, so their reservations would stay.
+        self.db.execute("DELETE FROM leases WHERE holder LIKE 'reserved:%'")
         return self.source.key in [c.args[0] for c in launch.call_args_list]
 
     def batch_fixture(self):

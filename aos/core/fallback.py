@@ -42,10 +42,10 @@ def due(store):
     ).fetchone() and any(rows(store.db, found, state) for found in lost for state in ("", "sending"))
 
 
-def run(store, hub, carrier, root, project):
+def run(store, hub, carrier, root, project, reserved=None):
     """Carry each message once. The lease of the project keeps a second worker out."""
     deadline = time.monotonic() + BATCH_SECONDS - carrier.SECONDS - 2
-    lease = store.write(lambda tx: claims.acquire(tx, "carry", store.project, uid(), BATCH_SECONDS))
+    lease = store.write(lambda tx: claims.acquire(tx, "carry", store.project, uid(), BATCH_SECONDS, reserved))
     if not lease:
         return
     try:
