@@ -241,8 +241,10 @@ class Doctor(DoctorCases):
                                     (runtime, None, "runtime.jsonc"), (self.pr / "landing.md", None, "pr-protocol/landing.md"),
                                     (runtime, '{"roles":{"owner":{"reads":[2,"gone.md"]}}}', "reads"),
                                     (runtime, '{"roles":{"owner":{"reads":"gone.md"}}}', "reads"),
-                                    (manifest, bad("../x.md"), "invalid name"), (manifest, bad("a\0.md"), "invalid name"),
-                                    (manifest, bad(""), "skill file"), (manifest, '{"files":[]}', ".aos-skills"),(runtime, "{", "runtime.jsonc"), (manifest, None, ".agents/skills"),
+                                    *((manifest, bad(key), "Invalid skill path") for key in
+                                      ("../x.md", "pr-a/\0.md", "custom/SKILL.md", "pr-a//x.md", "pr-a.md")),
+                                    (runtime, '{"roles":{"owner":{"timeout":1' + "0" * 400 + "}}}", "runtime.jsonc"),
+                                    (manifest, bad(""), "Invalid skill path"), (manifest, '{"files":[]}', ".aos-skills"),(runtime, "{", "runtime.jsonc"), (manifest, None, ".agents/skills"),
                                     (runtime, '{"roles":{"owner":{"references":[7]}}}', "roles"),
                                     (self.project, "[", "project.jsonc"), (skill, None, "pr-owner/SKILL.md")):
             with self.subTest(name=name):
@@ -265,6 +267,13 @@ class Doctor(DoctorCases):
             path.unlink()
             outside.rename(path)
         self.documents("check")
+
+    def test_linked_protocol_directory_is_not_followed(self):
+        self.pr.rename(self.checkout / "docs/real")
+        self.pr.symlink_to("../real")
+        errors = " ".join(self.documents("check", 2)[0]["errors"])
+        self.assertIn("pr-protocol/protocol.md", errors)
+        self.assertIn("linked skill file", errors)
 
     def test_documents_with_similar_selectors_stay_apart(self):
         docs = self.checkout / "docs"
@@ -289,7 +298,7 @@ class Doctor(DoctorCases):
         data, _ = self.documents("check", 1)
         wrong = [(d["target"], d["status"], d["used_by"][0]["type"]) for d in data["documents"] if d["status"] != "ok"]
         self.assertCountEqual(wrong, [
-            ("docs/", "invalid", "role"), ("docs/policy.md", "invalid", "role"), ("docs/policy.md", "file_missing", "alias"),
+            ("docs/", "invalid", "role"), ("docs/policy.md", "invalid", "role"), ("docs/policy.md/", "file_missing", "alias"),
             ("docs/gone.md", "file_missing", "skill"), ("aos read 'docs:open.md", "invalid", "skill"),
             ("aos:gone.md:2-3", "file_missing", "skill"),
         ])

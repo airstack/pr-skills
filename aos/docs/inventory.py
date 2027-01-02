@@ -4,7 +4,7 @@ import argparse
 import os
 import shlex
 from functools import cache
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 from aos.arguments import argument_parser
 from aos.host import config, skills
@@ -64,7 +64,7 @@ class Inventory:
             data = config.load(path)
             config.validate(layer, data)
             return data
-        except (OSError, ValueError, TypeError, AttributeError) as exc:
+        except (OSError, ValueError, TypeError, AttributeError, OverflowError, RecursionError) as exc:
             self.errors.append(f"{name}: {exc.strerror if isinstance(exc, OSError) else exc}")
             return {}
 
@@ -81,13 +81,12 @@ class Inventory:
         paths = []
         for name in files:
             try:
-                parts = PurePosixPath(name).parts
-                if not name.isprintable() or name.startswith("/") or ".." in parts:
-                    raise ValueError("invalid name in the manifest")
-                base, rest = folder, name
-                if parts[0] == "pr-protocol":
-                    base, rest = self.roots.root("pr"), name.removeprefix("pr-protocol/")
-                path = base / rest
+                skills.check_name(name)
+                path = folder / name
+                if name.startswith("pr-protocol/"):
+                    self.roots.root("pr")
+                    # As written, so that a linked directory shows below.
+                    path = self.checkout / self.roots.docs["pr"] / name.removeprefix("pr-protocol/")
                 self.owned.add(path)
                 if not name.endswith(".md"):
                     continue
@@ -95,7 +94,7 @@ class Inventory:
                     raise ValueError("linked skill file")
                 self.document(path)
                 paths.append(path)
-            except (OSError, ValueError, IndexError) as exc:
+            except (OSError, ValueError) as exc:
                 self.errors.append(f"skill file {name!r}: {exc}")
             except Refusal as exc:
                 self.errors.append(f"skill file {name}: {exc.code.replace('_', ' ')}")
@@ -150,7 +149,7 @@ class Inventory:
         if not reason and (prefix == "aos:" or written in self.owned):
             return
         inside = prefix != "aos:" and written.is_relative_to(self.checkout)
-        slash = "/" if kind == "directory" else ""
+        slash = "/" if kind == "directory" or reason and sel.name.endswith("/") else ""
         name = str(written.relative_to(self.checkout)) + slash if inside else None
         target = name or sel.name.rstrip("/") + slash
         heading = lines = None
