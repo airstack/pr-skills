@@ -63,7 +63,7 @@ Install dependencies in your own worktree. Never link `node_modules` or other de
 
 - Ids such as `m91`, `d14@3` and `a81` have no colon. Addresses do. With several repos, use `pr:<org>/<repo>#<n>`.
 - `aos inbox send <address> "<subject>"` sends news. `aos inbox ask <address> "<subject>"` asks for an answer.
-  Put a long body in a file with `--body-file <file>`.
+  Put a long body in a file with `--body-file <file>`. Both take several seats: `aos inbox send @owner-1 @owner-2 "<subject>"`.
 - `--local` or `--public` overrides the project's default visibility for one post. Direct messages stay local.
 - `aos inbox follow pr:<n> --until merged` wakes you on merge, closure or a blocker.
   A PR owner also wakes on approval or a new head. Other updates appear as `NEWS` at the next wake.

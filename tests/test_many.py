@@ -185,6 +185,37 @@ class Many(CoordinationCase):
         self.run_as("a", *words)
         self.assertEqual(self.mail(title), crew)
 
+    def test_sender_can_find_what_was_saved(self):
+        crew = self.crew(10)
+        original, count = many.save, []
+
+        def fail(*args):
+            count.append(1)
+            if len(count) == 2:
+                raise Failure("STATE_BUSY")
+            return original(*args)
+        with patch.object(many, "save", fail):
+            self.refuse("send", *crew, TEXT, code="STATE_BUSY")
+        self.run_as("p0", "ack", "m" + str(self.row("""SELECT m.number FROM messages m JOIN obligations o ON o.subject=m.id
+            JOIN mail p ON p.subject=m.id WHERE p.title=? AND o.seat=?""", TEXT, self.token("p0").seat)[0]))
+        self.run_as("p9", "inbox", "send", self.alias("a"), "From the seat")
+        self.run_as("a", "inbox", "send", crew[9], "Other news")
+        self.assertNotIn(TEXT, str(self.run_as("a", "inbox", "list", "--seat", crew[0])))
+        self.assertIn(TEXT, str(self.run_as("a", "inbox", "read", crew[0])))
+        self.assertIn(TEXT, str(self.run_as("a", "inbox", "list", "--seat", crew[1])))
+        unsent = str(self.run_as("a", "inbox", "read", crew[9]))
+        self.assertIn("Other news", unsent)
+        self.assertNotIn(TEXT, unsent)
+
+    def test_history_accepts_a_seat_name(self):
+        from aos.host.services import Services
+        services = Services(self.layers, self.host.store)
+        with patch("aos.host.services.reader.page", lambda root, **args: args):
+            self.assertEqual(services.events((("seat", self.alias("a")),)), dict(seat=self.token("a").seat))
+            self.assertEqual(services.events((("seat", "raw"),)), dict(seat="raw"))
+            with self.assertRaises(Failure):
+                services.events((("seat", "@owner-99"),))
+
     def test_repeat_command_keeps_the_options(self):
         batch = many.Many((), (), "ask", "-x y", ("--body-file", "a b.md", "--local"))
         words = shlex.split(batch.again(["@o-1", "@o-2"]))

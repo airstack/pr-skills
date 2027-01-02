@@ -52,9 +52,13 @@ skipped @owner-388, @owner-390 · retired
 AOS wakes the seats one after another. If the time of the command ends, one background job wakes the others. If the command
 fails part way, the error names the seats that got nothing, and the last line is a command for only those seats.
 
-If the command was killed, find out what it saved before you repeat it:
-`aos events read --seat <your alias> --type inbox.sent --since <time>` lists your messages, and `aos inbox --seat <recipient>`
-shows an open one. If the history has a gap at that time, ask the seat.
+If the command was killed, find out for each recipient if your message was saved:
+
+1. Run `aos inbox list --seat @owner-417`. It shows the open messages of that seat.
+2. If yours is not there, the seat can have acknowledged it. Run `aos inbox read @owner-417` and follow `more:` to the last
+   page. It shows all direct messages between you and that seat. The newest come last.
+3. If you sent the same subject before and cannot tell which copy belongs to the stopped command, ask that seat first.
+4. Send again only to the seats without your message.
 
 - Use this for short news to named seats. Use a [board control](../skills/pr-protocol/board.md) for a state that must stay visible.
 - Put the end time in the first message. Send a second message only if the time changes.

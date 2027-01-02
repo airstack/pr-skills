@@ -64,7 +64,11 @@ class Services:
         return read(self.__store.root, self.structured, **dict(args))
 
     def events(self, args):
+        args = dict(args)
+        if args.get("seat", "").startswith("@"):
+            from aos.core import seats
+            args["seat"] = seats.lookup(self.__store.db, args["seat"])["id"]
         try:
-            return reader.page(self.__store.root, **dict(args))
+            return reader.page(self.__store.root, **args)
         except (sqlite3.Error, OSError):
             return self.history()
